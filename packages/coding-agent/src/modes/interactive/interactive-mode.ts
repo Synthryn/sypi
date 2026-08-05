@@ -131,6 +131,7 @@ import { sanitizeStatuslineOrder } from "../../core/tui/statusline/statusline-or
 import type { StatuslineLiveHooks } from "../../core/statusline-live-hooks.ts";
 import { copyToClipboard, readClipboardText } from "../../utils/clipboard.ts";
 import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipboard-image.ts";
+import { formatTokens } from "../../utils/format-tokens.ts";
 import { parseGitUrl } from "../../utils/git.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
@@ -149,11 +150,11 @@ import { DynamicBorder } from "./components/dynamic-border.ts";
 import { ExtensionEditorComponent } from "./components/extension-editor.ts";
 import { ExtensionInputComponent } from "./components/extension-input.ts";
 import { ExtensionSelectorComponent } from "./components/extension-selector.ts";
-import { FooterComponent, formatTokens } from "./components/footer.ts";
 import { HomeSurfaceComponent, type HomeSurfaceAction } from "./components/home-surface.ts";
 import { keyDisplayText, keyText } from "./components/keybinding-hints.ts";
 import { ModelSelectorComponent } from "./components/model-selector.ts";
 import { NewSessionComponent } from "./components/new-session-surface.ts";
+import { NoticesComponent } from "./components/notices.ts";
 import {
   type AuthSelectorProvider,
   formatAuthSelectorProviderType,
@@ -690,7 +691,7 @@ export class InteractiveMode {
   private autocompleteProviderWrappers: AutocompleteProviderFactory[] = [];
   private fdPath: string | undefined;
   private editorContainer: Container;
-  private footer: FooterComponent;
+  private notices: NoticesComponent;
   private footerDataProvider: FooterDataProvider;
   private statuslineHooks: StatuslineLiveHooks | undefined;
   // Stored so the same manager can be injected into custom editors, selectors, and extension UI.
@@ -772,7 +773,7 @@ export class InteractiveMode {
   private widgetContainerAbove!: Container;
   private widgetContainerBelow!: Container;
 
-  // Custom footer from extension (undefined = use built-in footer)
+  // Footer mounted at the UI root: the HUD statusline, or an extension's own.
   private customFooter: (Component & { dispose?(): void }) | undefined = undefined;
 
   // Header container that holds the built-in or custom header
@@ -870,15 +871,16 @@ export class InteractiveMode {
       options.getNativeSelectionStatuses,
       options.getToolResolutionStatuses,
     );
-    this.footer = new FooterComponent(this.session, this.footerDataProvider);
-    this.footer.setAutoCompactEnabled(this.session.autoCompactionEnabled);
+    this.notices = new NoticesComponent(this.footerDataProvider);
     this.viewportTrailing = new Container();
     this.viewportTrailing.addChild(this.pendingMessagesContainer);
     this.viewportTrailing.addChild(this.statusContainer);
     this.viewportTrailing.addChild(this.widgetContainerAbove);
     this.viewportTrailing.addChild(this.editorContainer);
     this.viewportTrailing.addChild(this.widgetContainerBelow);
-    this.viewportTrailing.addChild(this.footer);
+    // Notices only; the HUD statusline is the bottom chrome and mounts at the
+    // UI root through setFooter.
+    this.viewportTrailing.addChild(this.notices);
     this.viewport = new ViewportLayout(
       this.viewportLeading,
       this.chatContainer,
@@ -920,7 +922,6 @@ export class InteractiveMode {
         this.ui.setFocus(this.editor);
         this.ui.requestRender();
       },
-      invalidateFooter: () => this.footer.invalidate(),
       updateEditorBorderColor: () => this.updateEditorBorderColor(),
       updateAvailableProviderCount: async () => this.updateAvailableProviderCount(),
       warnAboutAnthropicSubscriptionAuth: (model) =>
@@ -1152,6 +1153,7 @@ export class InteractiveMode {
           ...(cmd.disabledRemedy ? { disabledRemedy: cmd.disabledRemedy } : {}),
           ...(cmd.description ? { inlineHint: cmd.description } : {}),
         },
+        ...(cmd.hidden === true ? { hiddenFromCommandPalette: true } : {}),
         ...(cmd.getArgumentCompletions === undefined
           ? {}
           : { getArgumentCompletions: cmd.getArgumentCompletions }),
@@ -1635,8 +1637,6 @@ export class InteractiveMode {
 
   private applyRuntimeSettings(): void {
     configureHttpDispatcher(this.settingsManager.getHttpIdleTimeoutMs());
-    this.footer.setSession(this.session);
-    this.footer.setAutoCompactEnabled(this.session.autoCompactionEnabled);
     this.footerDataProvider.setCwd(this.sessionManager.getCwd());
     this.hideThinkingBlock = this.settingsManager.getHideThinkingBlock();
     this.outputPad = this.settingsManager.getOutputPad();
@@ -1897,7 +1897,6 @@ export class InteractiveMode {
     this.setExtensionHeader(undefined);
     this.clearExtensionWidgets();
     this.footerDataProvider.clearExtensionStatuses();
-    this.footer.invalidate();
     this.autocompleteProviderWrappers = [];
     this.setCustomEditorComponent(undefined);
     this.setupAutocompleteProvider();
@@ -1951,7 +1950,8 @@ export class InteractiveMode {
   }
 
   /**
-   * Set a custom footer component, or restore the built-in footer.
+   * Mount a footer component at the UI root, or clear it. The HUD statusline
+   * installs itself through this path like any other footer.
    */
   private setExtensionFooter(
     factory:
@@ -1970,8 +1970,6 @@ export class InteractiveMode {
     // Remove current footer from UI
     if (this.customFooter) {
       this.ui.removeChild(this.customFooter);
-    } else {
-      this.ui.removeChild(this.footer);
     }
 
     if (factory) {
@@ -1979,9 +1977,7 @@ export class InteractiveMode {
       this.customFooter = factory(this.ui, theme, this.footerDataProvider);
       this.ui.addChild(this.customFooter);
     } else {
-      // Restore built-in footer
       this.customFooter = undefined;
-      this.ui.addChild(this.footer);
     }
 
     this.ui.requestRender();
@@ -2830,8 +2826,10 @@ export class InteractiveMode {
         return;
       }
       if (text === "/name" || text.startsWith("/name ")) {
-        this.commandHandlers.handleNameCommand(text);
+        // Cleared first: a bare /name opens a modal, and the composer must not
+        // keep the invocation behind it while the prompt owns the screen.
         this.editor.setText("");
+        await this.commandHandlers.handleNameCommand(text);
         return;
       }
       if (text === "/session") {
@@ -3005,8 +3003,6 @@ export class InteractiveMode {
       await this.init();
     }
 
-    this.footer.invalidate();
-
     switch (event.type) {
       case "agent_start":
         this.defaultEditor.setQueueActive?.(true);
@@ -3065,12 +3061,10 @@ export class InteractiveMode {
 
       case "session_info_changed":
         this.updateTerminalTitle();
-        this.footer.invalidate();
         this.ui.requestRender();
         break;
 
       case "thinking_level_changed":
-        this.footer.invalidate();
         this.updateEditorBorderColor();
         break;
 
@@ -3177,7 +3171,6 @@ export class InteractiveMode {
           }
           this.streamingComponent = undefined;
           this.streamingMessage = undefined;
-          this.footer.invalidate();
         }
         this.ui.requestRender();
         break;
@@ -3305,7 +3298,6 @@ export class InteractiveMode {
           this.showStatus(
             "compaction: context replaced; previous prompt-cache prefix no longer applies",
           );
-          this.footer.invalidate();
         } else if (event.errorMessage) {
           if (event.reason === "manual") {
             this.showError(event.errorMessage);
@@ -3316,6 +3308,10 @@ export class InteractiveMode {
         }
         void this.flushCompactionQueue({ willRetry: event.willRetry });
         this.ui.requestRender();
+        // A shutdown requested during compaction is deferred until the session
+        // is idle again; a compaction with no agent run around it settles here
+        // and nowhere else.
+        await this.checkShutdownRequested();
         break;
       }
 
@@ -3562,7 +3558,7 @@ export class InteractiveMode {
 
   private renderSessionItems(
     items: readonly RenderSessionItem[],
-    options: { updateFooter?: boolean; populateHistory?: boolean } = {},
+    options: { updateChrome?: boolean; populateHistory?: boolean } = {},
   ): void {
     this.pendingTools.clear();
     const renderedPendingTools = new Map<string, ToolExecutionComponent>();
@@ -3572,8 +3568,7 @@ export class InteractiveMode {
       ? collectCacheMisses(this.sessionManager.getEntries(), this.session.modelRuntime)
       : new Map<AssistantMessage, CacheMiss>();
 
-    if (options.updateFooter) {
-      this.footer.invalidate();
+    if (options.updateChrome) {
       this.updateEditorBorderColor();
     }
 
@@ -3651,12 +3646,12 @@ export class InteractiveMode {
   /**
    * Render session entries to chat. Used for initial load and rebuild after compaction.
    * @param entries Compaction-aware session entries to render
-   * @param options.updateFooter Update footer state
+   * @param options.updateChrome Refresh the editor border for the current model
    * @param options.populateHistory Add user messages to editor history
    */
   private renderSessionEntries(
     entries: SessionEntry[],
-    options: { updateFooter?: boolean; populateHistory?: boolean } = {},
+    options: { updateChrome?: boolean; populateHistory?: boolean } = {},
   ): void {
     const items = entries.flatMap((entry): RenderSessionItem[] => {
       if (entry.type === "custom") {
@@ -3703,7 +3698,7 @@ export class InteractiveMode {
   renderInitialMessages(): void {
     const entries = this.sessionManager.buildContextEntries();
     this.renderSessionEntries(entries, {
-      updateFooter: true,
+      updateChrome: true,
       populateHistory: true,
     });
     this.renderProjectTrustWarningIfNeeded();
@@ -3778,13 +3773,15 @@ export class InteractiveMode {
     void this.shutdown();
   }
 
-  /**
-   * Gracefully shutdown the agent.
-   * Stops the TUI before emitting shutdown events so extension UI cleanup cannot
-   * repaint the final frame while the process is exiting.
-   */
   private isShuttingDown = false;
 
+  /**
+   * Gracefully shutdown the agent.
+   * An interactive exit stops the TUI before emitting shutdown events, so
+   * extension UI cleanup cannot repaint the final frame while the process is
+   * exiting. A signal-triggered exit reverses that order on purpose: extension
+   * teardown must not be skipped when a dying terminal fails the restore writes.
+   */
   private async shutdown(options?: { fromSignal?: boolean }): Promise<void> {
     if (this.isShuttingDown) return;
     this.isShuttingDown = true;
@@ -4067,7 +4064,6 @@ export class InteractiveMode {
     if (newLevel === undefined) {
       this.showStatus("Current model does not support thinking");
     } else {
-      this.footer.invalidate();
       this.updateEditorBorderColor();
       this.showStatus(`Thinking level: ${newLevel}`);
     }
@@ -4091,7 +4087,6 @@ export class InteractiveMode {
       if (result === undefined) {
         this.showStatus("Only one model available");
       } else {
-        this.footer.invalidate();
         this.updateEditorBorderColor();
         const thinkingStr =
           result.model.reasoning && result.thinkingLevel !== "off"
@@ -4557,7 +4552,6 @@ export class InteractiveMode {
                 if (model === undefined)
                   throw new Error("model is no longer available; refresh models and retry");
                 await this.session.setModel(model);
-                this.footer.invalidate();
                 this.updateEditorBorderColor();
               },
             },
@@ -4632,7 +4626,6 @@ export class InteractiveMode {
             },
             onAutoCompactChange: (enabled) => {
               this.session.setAutoCompactionEnabled(enabled);
-              this.footer.setAutoCompactEnabled(enabled);
             },
             onShowImagesChange: (enabled) => {
               this.settingsManager.setShowImages(enabled);
@@ -4677,7 +4670,6 @@ export class InteractiveMode {
             },
             onThinkingLevelChange: (level) => {
               this.session.setPreferredThinkingLevel(level);
-              this.footer.invalidate();
               this.updateEditorBorderColor();
             },
             onThemeChange: (themeSetting) => {
@@ -4897,11 +4889,10 @@ export class InteractiveMode {
       return;
     }
 
-    const model = await this.findExactModelMatch(searchTerm);
+    const { model, refreshError } = await this.findExactModelMatch(searchTerm);
     if (model) {
       try {
         await this.session.setModel(model);
-        this.footer.invalidate();
         this.updateEditorBorderColor();
         this.showStatus(`Model: ${model.id}`);
         void this.maybeWarnAboutAnthropicSubscriptionAuth(model);
@@ -4912,20 +4903,28 @@ export class InteractiveMode {
       return;
     }
 
+    // A refresh failure and a genuine no-match both leave `model` undefined —
+    // surface the failure before the picker opens on what looks like an empty catalog.
+    if (refreshError !== undefined) this.showError(refreshError);
     this.showModelSelector(searchTerm);
   }
 
-  private async findExactModelMatch(searchTerm: string): Promise<Model<Api> | undefined> {
-    const models = await this.getModelCandidates();
-    return findExactModelReferenceMatch(searchTerm, models);
+  private async findExactModelMatch(
+    searchTerm: string,
+  ): Promise<{ model: Model<Api> | undefined; refreshError?: string }> {
+    const { models, refreshError } = await this.getModelCandidates();
+    return { model: findExactModelReferenceMatch(searchTerm, models), refreshError };
   }
 
-  private async getModelCandidates(): Promise<Model<Api>[]> {
+  private async getModelCandidates(): Promise<{ models: Model<Api>[]; refreshError?: string }> {
     try {
       await this.session.modelRuntime.refresh();
-      return [...(await this.session.modelRuntime.getAvailable())];
-    } catch {
-      return [];
+      return { models: [...(await this.session.modelRuntime.getAvailable())] };
+    } catch (error) {
+      return {
+        models: [],
+        refreshError: error instanceof Error ? error.message : String(error),
+      };
     }
   }
 
@@ -5044,7 +5043,6 @@ export class InteractiveMode {
           async (model) => {
             try {
               await this.session.setModel(model);
-              this.footer.invalidate();
               this.updateEditorBorderColor();
               done(undefined);
               this.showStatus(`Model: ${model.id}`);
@@ -5467,7 +5465,6 @@ export class InteractiveMode {
     this.clearStatusIndicator();
     this.themeController.disableAutoSync();
     this.clearExtensionTerminalInputListeners();
-    this.footer.dispose();
     this.footerDataProvider.dispose();
     if (this.unsubscribe) {
       this.unsubscribe();

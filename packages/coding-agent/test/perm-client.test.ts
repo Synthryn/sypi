@@ -1,6 +1,6 @@
 import { mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   evaluate,
   globToRegExp,
@@ -115,13 +115,13 @@ describe("core/perm-client rules", () => {
 });
 
 describe("core/perm-client mtime-cache", () => {
-  it("serves an unchanged ruleset from cache but re-reads when its file identity changes", () => {
+  it("re-reads a rewritten ruleset whose mtime and size are restored", () => {
     createHarness();
     const s = store();
     const path = s.path("personal");
     mkdirSync(dirname(path), { recursive: true });
-    // `aaa` and `bbb` are equal byte length. Restoring mtime after the swap
-    // must still invalidate: ctime identifies the rewrite.
+    // `aaa` and `bbb` are equal byte length, so only the timestamps could tell
+    // the rewrite apart — and the file is young enough that they cannot.
     const a = JSON.stringify({ action: "allow", tool: "aaa" });
     const b = JSON.stringify({ action: "allow", tool: "bbb" });
     // A fixed, ms-precision mtime so the frozen key reproduces exactly (APFS keeps
@@ -130,10 +130,8 @@ describe("core/perm-client mtime-cache", () => {
     writeFileSync(path, `${a}\n`);
     utimesSync(path, frozen, frozen);
     expect(s.load("personal")[0]?.tool).toBe("aaa"); // reads + caches at `frozen`
-    expect(s.load("personal")[0]?.tool).toBe("aaa"); // unchanged cache hit
+    expect(s.load("personal")[0]?.tool).toBe("aaa");
 
-    // Content changes but mtime and size are restored. ctime changes with the
-    // write, so the authorization path re-reads instead of retaining stale policy.
     writeFileSync(path, `${b}\n`);
     utimesSync(path, frozen, frozen);
     expect(s.load("personal")[0]?.tool).toBe("bbb");
@@ -142,6 +140,46 @@ describe("core/perm-client mtime-cache", () => {
     const later = new Date(frozen.getTime() + 2000);
     utimesSync(path, later, later);
     expect(s.load("personal")[0]?.tool).toBe("bbb");
+  });
+
+  it("never serves a cache entry read inside its file's timestamp granule", () => {
+    // A frozen clock stands in for a filesystem whose stamps are too coarse to
+    // record the rewrite: identical mtime and ctime on either side of it. A
+    // cache keyed on the stamps alone hands back the withdrawn rule.
+    vi.useFakeTimers();
+    try {
+      let raw = `${JSON.stringify({ action: "allow", tool: "aaa" })}\n`;
+      const stamp = Date.now();
+      const s = new PermissionRulesetStore({
+        directory: () => "/state/permissions",
+        readText: () => raw,
+        mtimeMs: () => stamp,
+      });
+
+      expect(s.load("personal")[0]?.tool).toBe("aaa");
+      raw = `${JSON.stringify({ action: "allow", tool: "bbb" })}\n`;
+      expect(s.load("personal")[0]?.tool).toBe("bbb");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("serves a settled ruleset from cache without re-reading it", () => {
+    // The mirror image: stamps older than any write granule are a sound key, so
+    // the hot authorization path keeps its cache.
+    let reads = 0;
+    const s = new PermissionRulesetStore({
+      directory: () => "/state/permissions",
+      readText: () => {
+        reads += 1;
+        return `${JSON.stringify({ action: "allow", tool: "aaa" })}\n`;
+      },
+      mtimeMs: () => 1,
+    });
+
+    expect(s.load("personal")[0]?.tool).toBe("aaa");
+    expect(s.load("personal")[0]?.tool).toBe("aaa");
+    expect(reads).toBe(1);
   });
 
   it("missing rulesets yield []; corrupt rulesets fail closed and heal on edit", () => {

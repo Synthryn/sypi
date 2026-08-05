@@ -21,7 +21,7 @@ const SHELL_METACHARACTER = /[&|;<>^`$"'!\r\n]/u;
 
 /** Terminal notice shown while the editor owns the session input. */
 export function externalEditorLaunchNotice(command: string): string {
-  return `Launching external editor: ${command}\nSyPi will resume when the editor exits.\n`;
+  return `launching external editor: ${command}\nSyPi will resume when the editor exits\n`;
 }
 
 /**
@@ -43,7 +43,7 @@ export async function editInExternalEditor(
 ): Promise<ExternalEditorResult> {
   if (!isSpawnableEditorCommand(options.command)) {
     process.stdout.write(
-      `Refusing to launch external editor: ${options.command} contains shell syntax\n`,
+      `refusing to launch external editor: ${options.command} contains shell syntax\n`,
     );
     return { status: "failed" };
   }

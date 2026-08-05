@@ -43,7 +43,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
     cli: {
       path: ["run"],
       usage:
-        "run --prompt <text> [--cwd <path>] [--file <path>...] [--model <model>] [--tool <name>...] [--session <id>] [--output text|json]",
+        "run --prompt <text> [--cwd <path>] [--file <path>...] [--model <model>] [--tool <name>...] [--session-id <id>] [--mode text|json]",
       outputModes: ["text", "json"],
       dispatch: { kind: "legacy", prefix: [] },
     },

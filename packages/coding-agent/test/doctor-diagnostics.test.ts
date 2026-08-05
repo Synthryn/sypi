@@ -124,8 +124,8 @@ describe("package-owned doctor diagnostics", () => {
       () => {},
     );
     const narrow = empty.render(24).join("\n");
-    expect(narrow).toContain("No checks reported");
-    expect(narrow).toContain("Recheck diagnostics");
+    expect(narrow).toContain("no checks reported");
+    expect(narrow).toContain("recheck diagnostics");
   });
 
   const longDetail: readonly DiagnosticsItem[] = [
@@ -185,6 +185,6 @@ describe("package-owned doctor diagnostics", () => {
     expect(board.render(80).join("\n")).toContain("detail line 7");
 
     region?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
-    expect(board.render(80).join("\n")).toContain("Recheck diagnostics");
+    expect(board.render(80).join("\n")).toContain("recheck diagnostics");
   });
 });

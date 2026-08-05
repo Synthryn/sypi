@@ -19,9 +19,9 @@ describe("sypi run contract", () => {
         "read",
         "--tool",
         "grep",
-        "--session",
+        "--session-id",
         "daily.1",
-        "--output",
+        "--mode",
         "json",
       ]),
     ).toEqual({
@@ -58,10 +58,13 @@ describe("sypi run contract", () => {
     [["run"], "run requires --prompt <text>"],
     [["run", "hello"], 'run only accepts named options; received "hello"'],
     [
-      ["run", "--prompt", "hello", "--output", "rpc"],
-      '--output must be text or json; received "rpc"',
+      ["run", "--prompt", "hello", "--mode", "rpc"],
+      '--mode must be one of text, json; received "rpc"',
     ],
-    [["run", "--prompt", "hello", "--session", "bad/id"], "--session must be a stable session id"],
+    [
+      ["run", "--prompt", "hello", "--session-id", "bad/id"],
+      '--session-id must be a stable session id; received "bad/id"',
+    ],
     [["run", "--prompt", "one", "--prompt", "two"], "--prompt may only be provided once"],
   ] as const)("rejects %j", (args, message) => {
     expect(resolveRunCommand(args)).toEqual({ kind: "error", message });

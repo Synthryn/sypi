@@ -42,7 +42,7 @@ describe("tabs chip strip", () => {
     const tabs = new Tabs(panes(), { theme });
     const body = tabs.render(80).join("\n");
     expect(body).toContain("switch");
-    expect(body).toContain("esc cancel");
+    expect(body).toContain("esc close");
   });
 
   it("advertises no key the handler does not bind (legend-vs-handler agreement)", () => {

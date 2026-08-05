@@ -22,10 +22,10 @@ const VALUE_OPTIONS = new Set([
   "--file",
   "--model",
   "--tool",
-  "--session",
-  "--output",
+  "--session-id",
+  "--mode",
 ]);
-const SINGLE_VALUE_OPTIONS = new Set(["--prompt", "--cwd", "--model", "--session", "--output"]);
+const SINGLE_VALUE_OPTIONS = new Set(["--prompt", "--cwd", "--model", "--session-id", "--mode"]);
 
 function optionValue(
   args: readonly string[],
@@ -81,16 +81,19 @@ export function resolveRunCommand(args: readonly string[]): RunCommandResolution
 
   const prompt = values.get("--prompt")?.[0];
   if (prompt === undefined) return { kind: "error", message: "run requires --prompt <text>" };
-  const output = values.get("--output")?.[0] ?? "text";
-  if (output !== "text" && output !== "json") {
-    return { kind: "error", message: `--output must be text or json; received "${output}"` };
+  const mode = values.get("--mode")?.[0] ?? "text";
+  if (mode !== "text" && mode !== "json") {
+    return { kind: "error", message: `--mode must be one of text, json; received "${mode}"` };
   }
-  const session = values.get("--session")?.[0];
+  const session = values.get("--session-id")?.[0];
   if (session !== undefined && !isValidSessionId(session)) {
-    return { kind: "error", message: "--session must be a stable session id" };
+    return {
+      kind: "error",
+      message: `--session-id must be a stable session id; received "${session}"`,
+    };
   }
 
-  const normalized = ["--print", "--mode", output];
+  const normalized = ["--print", "--mode", mode];
   if (session === undefined) {
     normalized.push("--no-session");
   } else {

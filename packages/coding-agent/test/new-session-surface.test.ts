@@ -16,7 +16,7 @@ describe("NewSessionComponent (the /new slate surface)", () => {
     expect(text).toContain("sypi");
     expect(text).toContain("✓ new session started");
     expect(text).toContain("type a request to start");
-    expect(text).toContain("Use /settings to configure");
+    expect(text).toContain("use /settings to configure");
   });
 
   it("centers every line's content in the surface width", () => {

@@ -153,13 +153,17 @@ it("routes approval callbacks and rejects malformed callback results", async () 
 it("keeps normal-session auto approval local and persists remembered rules", () => {
   mkdirSync(cwd, { recursive: true });
   const config = { posture: "autopilot" as const, autoApprove: [] };
-  expect(canAutoApprovePermission(config, { tool: "write", path: "note.txt" }, [], cwd)).toBe(true);
+  const clean = { tainted: false } as const;
+  expect(
+    canAutoApprovePermission(config, { tool: "write", path: "note.txt" }, [], cwd, clean),
+  ).toBe(true);
   expect(
     canAutoApprovePermission(
       config,
       { tool: "bash", command: "curl https://example.test" },
       normalize("curl https://example.test"),
       cwd,
+      clean,
     ),
   ).toBe(false);
   const directory = join(agentDir, "permissions");

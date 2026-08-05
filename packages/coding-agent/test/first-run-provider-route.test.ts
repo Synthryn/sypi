@@ -355,7 +355,7 @@ describe("first-run provider route", () => {
     noUrl.handleInput(CONFIRM);
     await settle();
     const withoutUrl = plain(noUrl.render(60).join("\n"));
-    expect(withoutUrl).toContain("enter submit  esc cancel");
+    expect(withoutUrl).toContain("enter submit  esc close");
     expect(withoutUrl).not.toContain("copy URL");
 
     const withUrl = component(
@@ -371,7 +371,7 @@ describe("first-run provider route", () => {
     withUrl.handleInput(CONFIRM);
     await settle();
     expect(plain(withUrl.render(60).join("\n"))).toContain(
-      "ctrl+c copy URL  enter submit  esc cancel",
+      "ctrl+c copy URL  enter submit  esc close",
     );
   });
 

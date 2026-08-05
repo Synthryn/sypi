@@ -41,7 +41,6 @@ export interface LoginFlowHost {
   mountEditorSurface(component: Component): void;
   /** Restore the composer editor into its slot and focus it. */
   restoreEditor(): void;
-  invalidateFooter(): void;
   updateEditorBorderColor(): void;
   updateAvailableProviderCount(): Promise<void>;
   warnAboutAnthropicSubscriptionAuth(model?: Model<Api>): Promise<void>;
@@ -159,8 +158,8 @@ export class LoginFlow {
       oauthProvider?.method && "loginLabel" in oauthProvider.method
         ? oauthProvider.method.loginLabel
         : undefined;
-    const subscriptionLabel = oauthLoginLabel ?? "Sign in with an account";
-    const apiKeyLabel = "Sign in with an API key";
+    const subscriptionLabel = oauthLoginLabel ?? "sign in with an account";
+    const apiKeyLabel = "sign in with an API key";
     const availableAuthTypes = providerOptions
       ? new Set(providerOptions.map((provider) => provider.authType))
       : new Set<AuthSelectorProvider["authType"]>(["oauth", "api_key"]);
@@ -173,7 +172,7 @@ export class LoginFlow {
     }
 
     if (options.length === 0) {
-      this.host.showStatus("No login methods available.");
+      this.host.showStatus("no login methods available");
       return;
     }
 
@@ -186,8 +185,8 @@ export class LoginFlow {
     }
 
     const title = providerOptions?.[0]
-      ? `Select authentication method for ${providerOptions[0].name}:`
-      : "Select authentication method:";
+      ? `select authentication method for ${providerOptions[0].name}:`
+      : "select authentication method:";
     const controller = mountFramedOverlay<undefined>(
       this.host.overlay(),
       (_tui, _theme, _keybindings, done) =>
@@ -231,10 +230,10 @@ export class LoginFlow {
     if (providerOptions.length === 0) {
       const message =
         authType === "oauth"
-          ? "No subscription providers available."
+          ? "no subscription providers available"
           : authType === "api_key"
-            ? "No API key providers available."
-            : "No login providers available.";
+            ? "no API key providers available"
+            : "no login providers available";
       this.host.showStatus(message);
       return;
     }
@@ -293,7 +292,7 @@ export class LoginFlow {
     const providerOptions = await this.getLogoutProviderOptions();
     if (providerOptions.length === 0) {
       this.host.showStatus(
-        "No stored credentials to remove. /logout only removes credentials saved by /login; environment variables and models.json config are unchanged.",
+        "no stored credentials to remove; /logout only removes credentials saved by /login; environment variables and models.json config are unchanged",
       );
       return;
     }
@@ -318,12 +317,12 @@ export class LoginFlow {
               await this.host.updateAvailableProviderCount();
               const message =
                 providerOption.authType === "oauth"
-                  ? `Logged out of ${providerOption.name}`
-                  : `Removed stored API key for ${providerOption.name}. Environment variables and models.json config are unchanged.`;
+                  ? `logged out of ${providerOption.name}`
+                  : `removed stored API key for ${providerOption.name}; environment variables and models.json config are unchanged`;
               this.host.showStatus(message);
             } catch (error: unknown) {
               this.host.showError(
-                `Logout failed: ${error instanceof Error ? error.message : String(error)}`,
+                `logout failed: ${error instanceof Error ? error.message : String(error)}`,
               );
             }
           },
@@ -350,7 +349,7 @@ export class LoginFlow {
     await this.host.modelRuntime().getAvailable();
 
     const actionLabel =
-      authType === "oauth" ? `Logged in to ${providerName}` : `Saved API key for ${providerName}`;
+      authType === "oauth" ? `logged in to ${providerName}` : `saved API key for ${providerName}`;
 
     let selectedModel: Model<Api> | undefined;
     let selectionError: string | undefined;
@@ -358,37 +357,36 @@ export class LoginFlow {
       const availableModels = await this.host.modelRuntime().getAvailable();
       const providerModels = availableModels.filter((model) => model.provider === providerId);
       if (!hasDefaultModelProvider(providerId)) {
-        selectionError = `${actionLabel}, but no default model is configured for provider "${providerId}". Use /model to select a model.`;
+        selectionError = `${actionLabel}, but no default model is configured for provider "${providerId}"; use /model to select a model`;
       } else if (providerModels.length === 0) {
-        selectionError = `${actionLabel}, but no models are available for that provider. Use /model to select a model.`;
+        selectionError = `${actionLabel}, but no models are available for that provider; use /model to select a model`;
       } else {
         const defaultModelId = defaultModelPerProvider[providerId];
         selectedModel = providerModels.find((model) => model.id === defaultModelId);
         if (!selectedModel) {
-          selectionError = `${actionLabel}, but its default model "${defaultModelId}" is not available. Use /model to select a model.`;
+          selectionError = `${actionLabel}, but its default model "${defaultModelId}" is not available; use /model to select a model`;
         } else {
           try {
             await this.host.setModel(selectedModel);
           } catch (error: unknown) {
             selectedModel = undefined;
             const errorMessage = error instanceof Error ? error.message : String(error);
-            selectionError = `${actionLabel}, but selecting its default model failed: ${errorMessage}. Use /model to select a model.`;
+            selectionError = `${actionLabel}, but selecting its default model failed: ${errorMessage}; use /model to select a model`;
           }
         }
       }
     }
 
     await this.host.updateAvailableProviderCount();
-    this.host.invalidateFooter();
     this.host.updateEditorBorderColor();
     if (selectedModel) {
       this.host.showStatus(
-        `${actionLabel}. Selected ${selectedModel.id}. Credentials saved to ${getAuthPath()}`,
+        `${actionLabel}; selected ${selectedModel.id}; credentials saved to ${getAuthPath()}`,
       );
       void this.host.warnAboutAnthropicSubscriptionAuth(selectedModel);
       this.host.checkDaxnutsEasterEgg(selectedModel);
     } else {
-      this.host.showStatus(`${actionLabel}. Credentials saved to ${getAuthPath()}`);
+      this.host.showStatus(`${actionLabel}; credentials saved to ${getAuthPath()}`);
       if (selectionError) {
         this.host.showError(selectionError);
       } else {
@@ -406,7 +404,7 @@ export class LoginFlow {
       `${providerOption.name} setup`,
     );
     dialog.showInfo(
-      `${providerOption.method?.name ?? "Authentication"} is configured outside SyPi.`,
+      `${providerOption.method?.name ?? "authentication"} is configured outside SyPi`,
       [],
       true,
     );
@@ -428,8 +426,8 @@ export class LoginFlow {
 
     if (providerId === "amazon-bedrock") {
       dialog.showDetails([
-        theme.fg("text", "You can also use an AWS profile, IAM keys, or role-based credentials."),
-        theme.fg("muted", "Use /login to configure credentials."),
+        theme.fg("text", "you can also use an AWS profile, IAM keys, or role-based credentials"),
+        theme.fg("muted", "use /login to configure credentials"),
       ]);
     }
 
@@ -443,7 +441,7 @@ export class LoginFlow {
       this.host.restoreEditor();
       const errorMsg = error instanceof Error ? error.message : String(error);
       if (errorMsg !== "Login cancelled") {
-        this.host.showError(`Failed to save API key for ${providerName}: ${errorMsg}`);
+        this.host.showError(`failed to save API key for ${providerName}: ${errorMsg}`);
       }
     }
   }
@@ -504,7 +502,7 @@ export class LoginFlow {
       dialog.showAuth(event.url, event.instructions);
     } else if (event.type === "device_code") {
       dialog.showDeviceCode(event);
-      dialog.showWaiting("Waiting for authentication...");
+      dialog.showWaiting("waiting for authentication …");
     } else if (event.type === "info") {
       dialog.showInfo(event.message, event.links);
     } else {
@@ -542,7 +540,7 @@ export class LoginFlow {
       this.host.restoreEditor();
       const errorMsg = error instanceof Error ? error.message : String(error);
       if (errorMsg !== "Login cancelled") {
-        this.host.showError(`Failed to login to ${providerName}: ${errorMsg}`);
+        this.host.showError(`failed to login to ${providerName}: ${errorMsg}`);
       }
     }
   }

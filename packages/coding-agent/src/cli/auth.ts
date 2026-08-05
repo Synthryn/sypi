@@ -1,5 +1,6 @@
 import type { AuthEvent, AuthInteraction, CredentialInfo } from "@synthryn/sypi-ai";
 import chalk from "chalk";
+import { formatCommandHelp } from "../core/command-manifest.ts";
 import { ModelRuntime } from "../core/model-runtime.ts";
 
 type OutputFormat = "text" | "json";
@@ -62,14 +63,12 @@ export function isAuthHelp(args: readonly string[]): boolean {
   );
 }
 
+// Shares the manifest-driven Usage: block with `sypi auth --help` so the bare
+// `sypi auth` invocation, caught here before the flag-triggered help path, reads
+// the same as every other help surface in the CLI.
 export function printAuthHelp(): void {
-  process.stdout.write(`sypi auth login <provider> --api-key <key> [--mode text|json]\n`);
-  process.stdout.write(`sypi auth list [--mode text|json]\n`);
-  process.stdout.write(`sypi auth logout <provider> [--mode text|json]\n`);
-  process.stdout.write(`sypi auth print-api-key --model <model> [--provider <provider>]\n`);
-  process.stdout.write(
-    `sypi auth print-bearer-token --model <model> [--provider <provider>] [--min-expiry <duration>]\n`,
-  );
+  const help = formatCommandHelp(["auth"]);
+  if (help !== undefined) process.stdout.write(`${help}\n`);
 }
 
 export function parseAuthCommand(args: readonly string[]): AuthCommand | undefined {

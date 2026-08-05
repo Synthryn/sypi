@@ -52,7 +52,11 @@ describe("responsive TUI real artifact parity: repair and streaming", { timeout:
           await waitForText(terminal, "input active", `${artifact.kind} streaming composer`);
           terminal.run("stream proof");
           await waitForText(terminal, "working", `${artifact.kind} active footer`);
-          await waitForText(terminal, "esc cancel", `${artifact.kind} safe stream cancel`);
+          // The composer legend is the running-turn legend now that the
+          // inherited second statusline is gone (T-1122): it swaps to the
+          // steer/follow-up keys for the whole turn and survives truncation at
+          // every viewport, so it is what proves the UI tracks the active turn.
+          await waitForText(terminal, "enter steer", `${artifact.kind} running-turn legend`);
           assertViewport(terminal, viewport.columns);
           await waitForText(terminal, "trace-42", `${artifact.kind} streamed transcript`);
           assertViewport(terminal, viewport.columns);

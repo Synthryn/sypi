@@ -121,7 +121,10 @@ describe("product identity surfaces", () => {
       path,
       source: readFileSync(join(PROJECT_ROOT, path), "utf8"),
     }));
-    expect(sources[0]?.source).toContain("/path/to/repository/test.sh");
+    // Upstream's `/path/to/pi-mono/pi-test.sh`: the repository placeholder is
+    // still documented and still pinned, but the script it named never existed
+    // here, so only the placeholder is a real surface to guard.
+    expect(sources[0]?.source).toContain("/path/to/repository/");
     expect(sources[1]?.source).toContain("SyPi-controlled thinking values");
     expect(sources[2]?.source).toContain("#creating-a-sypi-package");
     expect(sources[3]?.source).toContain("/tmp/sypi-bash-abc123.log");

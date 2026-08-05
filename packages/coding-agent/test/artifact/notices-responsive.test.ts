@@ -3,9 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { visibleWidth } from "@synthryn/sypi-tui";
 import { beforeAll, describe, expect, it } from "vitest";
-import type { AgentSession } from "../../src/core/agent-session.ts";
 import type { ReadonlyFooterDataProvider } from "../../src/core/footer-data-provider.ts";
-import { FooterComponent } from "../../src/modes/interactive/components/footer.ts";
+import { NoticesComponent } from "../../src/modes/interactive/components/notices.ts";
 import { initTheme } from "../../src/modes/interactive/theme/theme.ts";
 import {
   UI_ARTIFACT_KINDS,
@@ -19,50 +18,35 @@ import {
   type UiViewport,
 } from "./ui-harness.ts";
 
-const footerFixture = {
+const noticesFixture = {
   id: "configured-idle" as const,
   legend: ["esc cancel"],
 };
 
-function session(cwd: string): AgentSession {
-  return {
-    state: {
-      model: { id: "mock-model", provider: "mock", contextWindow: 200_000, reasoning: true },
-      thinkingLevel: "high",
-    },
-    isStreaming: true,
-    isBashRunning: false,
-    isCompacting: false,
-    sessionManager: {
-      getEntries: () => [],
-      getCwd: () => cwd,
-      getSessionName: () => "",
-    },
-    getContextUsage: () => ({ contextWindow: 200_000, percent: 0 }),
-    getActiveProfileName: () => "personal",
-    modelRuntime: { isUsingOAuth: () => false },
-  } as unknown as AgentSession;
-}
-
 function footerData(): ReadonlyFooterDataProvider {
   return {
     getGitBranch: () => "main",
-    getCoreStatuses: () => new Map<string, string>(),
-    getExtensionStatuses: () => new Map<string, string>(),
+    getCoreStatuses: () =>
+      new Map([
+        ["native", "sqlite-vec: fallback pure-js"],
+        ["search", "rg: fallback pure-js"],
+      ]),
+    // the HUD statusline paints the subagents pill; the notices row must not.
+    getExtensionStatuses: () => new Map([["subagents", "2 agents"]]),
     getAvailableProviderCount: () => 1,
     onBranchChange: () => () => {},
   };
 }
 
-class FooterArtifactSession implements UiArtifactSession {
-  private readonly footer: FooterComponent;
+class NoticesArtifactSession implements UiArtifactSession {
+  private readonly notices: NoticesComponent;
   private viewport: UiViewport;
   private writes = "";
   private cancelled = false;
 
   constructor(context: UiLaunchContext) {
     this.viewport = context.viewport;
-    this.footer = new FooterComponent(session(context.workspace.cwd), footerData());
+    this.notices = new NoticesComponent(footerData());
   }
 
   key(key: string): void {
@@ -85,11 +69,11 @@ class FooterArtifactSession implements UiArtifactSession {
 
   observe(): UiArtifactObservation {
     return {
-      viewport: this.footer.render(this.viewport.columns),
+      viewport: this.notices.render(this.viewport.columns),
       terminalWrites: this.writes,
       cursor: { column: 0, row: 0, visible: true },
       focus: "composer",
-      legend: footerFixture.legend,
+      legend: noticesFixture.legend,
       cancelled: this.cancelled,
     };
   }
@@ -102,12 +86,12 @@ class FooterArtifactSession implements UiArtifactSession {
 function launcher(artifact: (typeof UI_ARTIFACT_KINDS)[number]): UiArtifactLauncher {
   return {
     artifact,
-    launch: async (context): Promise<UiArtifactSession> => new FooterArtifactSession(context),
+    launch: async (context): Promise<UiArtifactSession> => new NoticesArtifactSession(context),
   };
 }
 
 async function workspace(): Promise<UiArtifactWorkspace> {
-  const cwd = await mkdtemp(join(tmpdir(), "sypi-footer-artifact-"));
+  const cwd = await mkdtemp(join(tmpdir(), "sypi-notices-artifact-"));
   return {
     cwd,
     home: join(cwd, "home"),
@@ -116,35 +100,38 @@ async function workspace(): Promise<UiArtifactWorkspace> {
   };
 }
 
-describe("responsive footer artifact parity", () => {
+describe("responsive notices artifact parity", () => {
   beforeAll(() => {
     initTheme(undefined, false);
   });
 
-  it("keeps the 20-column active footer identical across shipped artifacts", async () => {
+  it("keeps the notices row identical and single-line across shipped artifacts", async () => {
     const harness = new UiArtifactHarness({
       launchers: UI_ARTIFACT_KINDS.map(launcher),
       createWorkspace: workspace,
       mockModel: { baseUrl: "http://127.0.0.1:9999", model: "mock/mock-model" },
     });
-    const proofs = await Promise.all(
-      UI_ARTIFACT_KINDS.map((artifact) =>
-        harness.run(artifact, footerFixture, { columns: 20, rows: 4 }, "none"),
-      ),
-    );
-    const semantic = proofs.map((proof) => ({
-      viewport: proof.normalizedViewport,
-      focus: proof.focus,
-      legend: proof.legend,
-    }));
+    for (const columns of [20, 80, 160]) {
+      const proofs = await Promise.all(
+        UI_ARTIFACT_KINDS.map((artifact) =>
+          harness.run(artifact, noticesFixture, { columns, rows: 4 }, "none"),
+        ),
+      );
+      const semantic = proofs.map((proof) => ({
+        viewport: proof.normalizedViewport,
+        focus: proof.focus,
+        legend: proof.legend,
+      }));
 
-    expect(semantic[0]).toEqual(semantic[1]);
-    expect(semantic[1]).toEqual(semantic[2]);
-    for (const proof of proofs) {
-      expect(proof.normalizedViewport).toEqual(["working · esc cancel"]);
-      expect(proof.focus).toBe("composer");
-      for (const line of proof.normalizedViewport)
-        expect(visibleWidth(line)).toBeLessThanOrEqual(20);
+      expect(semantic[0]).toEqual(semantic[1]);
+      expect(semantic[1]).toEqual(semantic[2]);
+      for (const proof of proofs) {
+        expect(proof.normalizedViewport).toHaveLength(1);
+        expect(proof.normalizedViewport[0]).not.toContain("2 agents");
+        expect(proof.focus).toBe("composer");
+        for (const line of proof.normalizedViewport)
+          expect(visibleWidth(line)).toBeLessThanOrEqual(columns);
+      }
     }
   });
 });

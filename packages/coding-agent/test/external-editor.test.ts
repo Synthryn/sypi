@@ -42,7 +42,7 @@ async function runExternalEditor(fixtureFlag?: "--fail" | "--empty"): Promise<{
 describe("external editor launch notice", () => {
   it("uses SyPi identity while the editor owns terminal input", () => {
     expect(externalEditorLaunchNotice("vim")).toBe(
-      "Launching external editor: vim\nSyPi will resume when the editor exits.\n",
+      "launching external editor: vim\nSyPi will resume when the editor exits\n",
     );
   });
 });

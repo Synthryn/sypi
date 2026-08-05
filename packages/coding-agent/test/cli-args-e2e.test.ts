@@ -62,8 +62,8 @@ describe("strict CLI argument exits", () => {
     ["JSON", ["--mode", "json", "-z"], "Error: Unknown option: -z\n"],
     [
       "run",
-      ["run", "--prompt", "hello", "--output", "rpc"],
-      'Error: --output must be text or json; received "rpc"\n',
+      ["run", "--prompt", "hello", "--mode", "rpc"],
+      'Error: --mode must be one of text, json; received "rpc"\n',
     ],
   ] as const)("returns a usage exit before %s startup", async (_name, args, expectedError) => {
     const result = await runCli(args);

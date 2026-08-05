@@ -108,6 +108,7 @@ export interface RegisteredTool {
 
 export interface RegisteredCommand {
   description?: string;
+  hidden?: boolean;
   handler: (args: string, ctx: ExtensionContext) => Promise<void> | void;
 }
 
@@ -193,7 +194,11 @@ export class Harness {
   /** Session entries requested for host-owned conversation rewinds. */
   readonly conversationRewinds: string[] = [];
   /** Board frame requests made through the host-owned shared workspace seam. */
-  readonly boardFrames: Array<{ readonly size: string | undefined }> = [];
+  readonly boardFrames: Array<{
+    readonly size: string | undefined;
+    readonly title?: string;
+    readonly legend?: readonly string[];
+  }> = [];
   /** Theme names passed to `ctx.ui.setTheme`, in order. */
   readonly themesSet: string[] = [];
   readonly bypassLog: string[] = [];
@@ -560,9 +565,17 @@ export class Harness {
           Promise.resolve(this.inputQueue.shift() ?? ""),
         custom: (): Promise<unknown> => Promise.resolve(this.customQueue.shift()),
         runBoard: async (options: {
-          readonly frame: { readonly size?: string };
+          readonly frame: {
+            readonly size?: string;
+            readonly title?: string;
+            readonly legend?: (width: number) => readonly string[];
+          };
         }): Promise<unknown> => {
-          this.boardFrames.push({ size: options.frame.size });
+          this.boardFrames.push({
+            size: options.frame.size,
+            ...(options.frame.title === undefined ? {} : { title: options.frame.title }),
+            ...(options.frame.legend === undefined ? {} : { legend: options.frame.legend(80) }),
+          });
           return { route: "overlay", value: this.customQueue.shift() };
         },
       },

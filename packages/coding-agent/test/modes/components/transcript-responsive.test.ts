@@ -116,7 +116,9 @@ describe("responsive transcript", () => {
     const transcript = new TranscriptComponent();
     const lines = transcript.render(20);
     expect(lines.join("\n")).toContain("no messages yet");
-    expect(transcript.legend()).toEqual(["enter send", "esc cancel"]);
+    // The idle surface is where a user goes looking for how to copy, so the
+    // legend must carry the selection-mode key alongside the basics.
+    expect(transcript.legend()).toEqual(["enter send", "esc cancel", "f2 select text"]);
     expect("inputLayer" in transcript).toBe(false);
     expectWidthBound(lines, 20);
   });

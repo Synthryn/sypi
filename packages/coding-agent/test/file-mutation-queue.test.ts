@@ -76,23 +76,27 @@ describe("withFileMutationQueue", () => {
 
   it("allows different files to proceed in parallel", async () => {
     const order: string[] = [];
+    const secondStarted = createDeferred();
+    let startedWhileFirstHeld = false;
 
     await Promise.all([
       withFileMutationQueue("/tmp/file-mutation-queue-a", async () => {
         order.push("a:start");
-        await delay(30);
+        // Hold a's queue open until b enters its callback. A shared queue can
+        // only fail this by timing out, so the proof does not race a fixed
+        // delay against however long registration takes under load.
+        startedWhileFirstHeld = await resolvesWithin(secondStarted.promise, 5000);
         order.push("a:end");
       }),
       withFileMutationQueue("/tmp/file-mutation-queue-b", async () => {
         order.push("b:start");
-        await delay(30);
+        secondStarted.resolve();
         order.push("b:end");
       }),
     ]);
 
-    expect(order.indexOf("a:start")).toBeLessThan(order.indexOf("a:end"));
-    expect(order.indexOf("b:start")).toBeLessThan(order.indexOf("b:end"));
-    expect(order.indexOf("b:start")).toBeLessThan(order.indexOf("a:end"));
+    expect(startedWhileFirstHeld).toBe(true);
+    expect(order).toEqual(["a:start", "b:start", "b:end", "a:end"]);
   });
 
   it("uses the same queue for symlink aliases", async () => {

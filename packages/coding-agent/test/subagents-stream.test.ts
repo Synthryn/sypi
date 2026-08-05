@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PERM_REQUEST, type PermDecision } from "../src/core/subagent-channel.ts";
 import type { SubagentAgentDef } from "../src/core/subagent-facade.ts";
 import { AgentManager, type ManagerDeps } from "../src/core/subagent-manager.ts";
 import { extractTailLines } from "../src/core/subagent-stream.ts";
@@ -173,6 +174,47 @@ describe("AgentManager — abort + tail", () => {
     expect(mgr.status(r.id)?.status).toBe("running");
     mgr.cancel(r.id);
     expect(killed).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mgr.status(r.id)?.status).toBe("failed");
+  });
+
+  it("does not resurrect a record that settled while its permission dialog was open", async () => {
+    let receive: ((message: { type: string; id: string; query: unknown }) => void) | undefined;
+    let settleChild: ((v: { ok: boolean }) => void) | undefined;
+    let resolveDialog: ((decision: PermDecision) => void) | undefined;
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: (_r, _d, _onTail, onControl) => {
+          receive = onControl as typeof receive;
+          return {
+            wait: new Promise<{ ok: boolean }>((res) => {
+              settleChild = res;
+            }),
+            cancel: () => {},
+          };
+        },
+        onPermissionRequest: () =>
+          new Promise((res) => {
+            resolveDialog = res;
+          }),
+      }),
+    );
+    const r = await mgr.spawn(DEF, "t");
+    receive?.({ type: PERM_REQUEST, id: "p1", query: { tool: "bash" } });
+    await Promise.resolve();
+    expect(mgr.status(r.id)?.status).toBe("needs-approval");
+
+    // The child is killed (or exits on its own) while the owner's permission
+    // dialog is still open.
+    settleChild?.({ ok: false });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mgr.status(r.id)?.status).toBe("failed");
+
+    // The dialog now resolves — this must not flip the settled record back
+    // to "running".
+    resolveDialog?.("deny");
     await Promise.resolve();
     await Promise.resolve();
     expect(mgr.status(r.id)?.status).toBe("failed");

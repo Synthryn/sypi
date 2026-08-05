@@ -56,6 +56,7 @@ type ProviderBuildContext = {
   settingsManager: { getEnableSkillCommands: () => boolean };
   sessionManager: { getCwd: () => string };
   fdPath: null;
+  getAutocompleteSourceTag?: (sourceInfo?: unknown) => string | undefined;
 };
 
 type ProfileCommandContext = {
@@ -290,5 +291,52 @@ describe("InteractiveMode canonical command aliases", () => {
     expect(canonical).toBeDefined();
     expect(canonical?.label).toBe("exit");
     expect(canonical?.description).toContain("via /quit");
+  });
+
+  it("does not give a hidden extension-registered alias its own palette row", async () => {
+    const sourceInfo = {
+      path: "packages/extensions/core/sypi-ext",
+      source: "local",
+      scope: "user",
+      origin: "package",
+    };
+    const context: ProviderBuildContext = {
+      skillCommands: new Map(),
+      session: {
+        promptTemplates: [],
+        extensionRunner: {
+          getRegisteredCommands: () => [
+            {
+              name: "extensions",
+              invocationName: "extensions",
+              description: "Install or remove optional extensions, by name or by source",
+              sourceInfo,
+            },
+            {
+              name: "ext",
+              invocationName: "ext",
+              description: "Install or remove optional extensions, by name or by source",
+              hidden: true,
+              sourceInfo,
+            },
+          ],
+        },
+        resourceLoader: { getSkills: () => ({ skills: [] }) },
+      },
+      settingsManager: { getEnableSkillCommands: () => false },
+      sessionManager: { getCwd: () => "/tmp" },
+      fdPath: null,
+      getAutocompleteSourceTag: () => "u",
+    };
+
+    const provider = interactiveModePrototype.createBaseAutocompleteProvider.call(context);
+    const suggestions = await provider.getSuggestions(["/"], 0, 1, {
+      signal: new AbortController().signal,
+      force: false,
+    });
+
+    const names = suggestions?.items.map((item) => item.value) ?? [];
+    expect(names).toContain("extensions");
+    expect(names).not.toContain("ext");
   });
 });

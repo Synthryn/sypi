@@ -7,7 +7,6 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
-  rmdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -239,14 +238,28 @@ describe("core/state writeJsonState / updateJsonState", () => {
   it("does not remove a replacement lock during owner cleanup", () => {
     const path = join(home, "replaced-lock.json");
     const lock = `${path}.lock`;
+    const stamp = join(lock, "owner");
 
+    // External recovery removes this writer's lock and a second writer takes
+    // its own. Inode numbers and timestamps cannot tell the replacement apart
+    // (ext4 recycles both), so cleanup must go by the stamp inside the lock.
     updateJsonState(path, V_SCHEMA, { v: 0 }, () => {
-      rmdirSync(lock);
+      rmSync(lock, { recursive: true });
       mkdirSync(lock);
+      writeFileSync(stamp, "another-writer");
       return { v: 1 };
     });
 
     expect(existsSync(lock)).toBe(true);
+    expect(readFileSync(stamp, "utf8")).toBe("another-writer");
+  });
+
+  it("removes its own lock and stamp when the write completes", () => {
+    const path = join(home, "released-lock.json");
+
+    writeJsonState(path, { v: 1 });
+
+    expect(existsSync(`${path}.lock`)).toBe(false);
   });
 
   it("refuses a state-parent swap before staging without touching external state", () => {
