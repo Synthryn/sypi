@@ -993,6 +993,12 @@ export interface OpenAICodexWebSocketDebugStats {
 }
 
 const websocketSessionCache = new Map<string, CachedWebSocketConnection>();
+/** Connects in flight for a sessionId that has no cache entry yet. Lets a
+ *  concurrent second acquire recognize "someone is already connecting this
+ *  session" instead of also dialing and racing to populate the cache slot,
+ *  which orphaned the loser's socket and let its later release evict the
+ *  winner's live entry. */
+const websocketConnectingSessions = new Map<string, Promise<CachedWebSocketConnection>>();
 const websocketDebugStats = new Map<string, OpenAICodexWebSocketDebugStats>();
 const websocketSseFallbackSessions = new Set<string>();
 
@@ -1157,7 +1163,12 @@ function scheduleSessionWebSocketExpiry(sessionId: string, entry: CachedWebSocke
   entry.idleTimer = setTimeout(() => {
     if (entry.busy) return;
     closeWebSocketSilently(entry.socket, 1000, "idle_timeout");
-    websocketSessionCache.delete(sessionId);
+    // Only evict the cache slot if it still holds THIS entry — a superseded
+    // entry's own delayed expiry must never delete a newer live one keyed to
+    // the same sessionId.
+    if (websocketSessionCache.get(sessionId) === entry) {
+      websocketSessionCache.delete(sessionId);
+    }
   }, SESSION_WEBSOCKET_CACHE_TTL_MS);
 }
 
@@ -1239,7 +1250,9 @@ async function connectWebSocket(
   });
 }
 
-async function acquireWebSocket(
+/** Exported as a test seam (alongside the debug-stats helpers above) so the
+ *  session websocket cache's concurrency behavior can be driven directly. */
+export async function acquireWebSocket(
   url: string,
   headers: Headers,
   sessionId: string | undefined,
@@ -1303,11 +1316,36 @@ async function acquireWebSocket(
     }
   }
 
-  const socket = await connectWebSocket(url, headers, signal, connectTimeoutMs, env);
-  const entry: CachedWebSocketConnection = { socket, busy: true, createdAt: Date.now() };
+  // Someone else is already connecting this (currently cache-empty) session —
+  // treat it like a busy cached entry: dial a private, uncached connection
+  // rather than racing that connect to also populate the cache slot.
+  if (websocketConnectingSessions.has(sessionId)) {
+    const socket = await connectWebSocket(url, headers, signal, connectTimeoutMs, env);
+    return {
+      socket,
+      reused: false,
+      release: () => {
+        closeWebSocketSilently(socket);
+      },
+    };
+  }
+
+  const connecting = (async (): Promise<CachedWebSocketConnection> => {
+    const socket = await connectWebSocket(url, headers, signal, connectTimeoutMs, env);
+    return { socket, busy: true, createdAt: Date.now() };
+  })();
+  websocketConnectingSessions.set(sessionId, connecting);
+  let entry: CachedWebSocketConnection;
+  try {
+    entry = await connecting;
+  } finally {
+    if (websocketConnectingSessions.get(sessionId) === connecting) {
+      websocketConnectingSessions.delete(sessionId);
+    }
+  }
   websocketSessionCache.set(sessionId, entry);
   return {
-    socket,
+    socket: entry.socket,
     entry,
     reused: false,
     release: ({ keep } = {}) => {

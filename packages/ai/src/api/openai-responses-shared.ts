@@ -1,4 +1,6 @@
 import type OpenAI from "openai";
+import { Type } from "typebox";
+import { Check } from "typebox/value";
 import type {
   Tool as OpenAITool,
   ResponseCreateParamsStreaming,
@@ -49,6 +51,28 @@ function encodeTextSignatureV1(id: string, phase?: TextSignatureV1["phase"]): st
   const payload: TextSignatureV1 = { v: 1, id };
   if (phase) payload.phase = phase;
   return JSON.stringify(payload);
+}
+
+const REASONING_ITEM_SCHEMA = Type.Object({
+  type: Type.Literal("reasoning"),
+  id: Type.String(),
+  summary: Type.Array(Type.Unknown()),
+});
+
+/**
+ * A thinking signature is a reasoning item persisted in a session file, so a
+ * truncated or hand-edited file can hold bytes that are not one. Replaying those
+ * would fail every later request for that session; dropping the block only costs
+ * the provider-side reasoning it carried.
+ */
+function parseReasoningSignature(signature: string): ResponseReasoningItem | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(signature);
+  } catch {
+    return undefined;
+  }
+  return Check(REASONING_ITEM_SCHEMA, parsed) ? (parsed as ResponseReasoningItem) : undefined;
 }
 
 function parseTextSignature(
@@ -228,8 +252,8 @@ export function convertResponsesMessages<TApi extends Api>(
       for (const block of msg.content) {
         if (block.type === "thinking") {
           if (block.thinkingSignature) {
-            const reasoningItem = JSON.parse(block.thinkingSignature) as ResponseReasoningItem;
-            output.push(reasoningItem);
+            const reasoningItem = parseReasoningSignature(block.thinkingSignature);
+            if (reasoningItem) output.push(reasoningItem);
           }
         } else if (block.type === "text") {
           const textBlock = block as TextContent;
@@ -557,8 +581,8 @@ export async function processResponsesStream<TApi extends Api>(
       const block = reasoningBlocksById.get(item.id);
       if (!block?.thinkingSignature) continue;
 
-      const storedItem = JSON.parse(block.thinkingSignature) as ResponseReasoningItem;
-      if (storedItem.encrypted_content) continue;
+      const storedItem = parseReasoningSignature(block.thinkingSignature);
+      if (!storedItem || storedItem.encrypted_content) continue;
       block.thinkingSignature = JSON.stringify({
         ...storedItem,
         encrypted_content: item.encrypted_content,

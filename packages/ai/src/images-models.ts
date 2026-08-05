@@ -59,9 +59,18 @@ export interface ImagesModels {
 
   /**
    * Sync read of last-known models from one provider or all providers.
-   * Best-effort: a provider whose `getModels()` throws yields no models.
+   * Best-effort: a provider whose `getModels()` throws yields no models for
+   * that provider — the throw itself is kept, see `getModelsError`.
    */
   getModels(provider?: string): readonly ImagesModel<ImagesApi>[];
+
+  /**
+   * The error from that provider's most recent `getModels()` call, if it
+   * threw. Undefined means either the provider is unknown or its last call
+   * succeeded — use this to tell a failing provider apart from one with a
+   * genuinely empty catalog.
+   */
+  getModelsError(provider: string): unknown | undefined;
 
   /** Sync runtime model lookup against last-known lists. */
   getModel(provider: string, id: string): ImagesModel<ImagesApi> | undefined;
@@ -106,6 +115,10 @@ export interface MutableImagesModels extends ImagesModels {
 
 class ImagesModelsImpl implements MutableImagesModels {
   private providers = new Map<string, ImagesProvider>();
+  /** Last `getModels()` throw per provider id; cleared on that provider's
+   *  next successful call. Lets `getModelsError` distinguish a failing
+   *  provider from one with a genuinely empty catalog. */
+  private modelErrors = new Map<string, unknown>();
   private credentials: CredentialStore;
   private authContext: AuthContext;
 
@@ -116,14 +129,17 @@ class ImagesModelsImpl implements MutableImagesModels {
 
   setProvider(provider: ImagesProvider): void {
     this.providers.set(provider.id, provider);
+    this.modelErrors.delete(provider.id);
   }
 
   deleteProvider(id: string): void {
     this.providers.delete(id);
+    this.modelErrors.delete(id);
   }
 
   clearProviders(): void {
     this.providers.clear();
+    this.modelErrors.clear();
   }
 
   getProviders(): readonly ImagesProvider[] {
@@ -139,21 +155,31 @@ class ImagesModelsImpl implements MutableImagesModels {
       const entry = this.providers.get(provider);
       if (!entry) return [];
       try {
-        return entry.getModels();
-      } catch {
+        const models = entry.getModels();
+        this.modelErrors.delete(provider);
+        return models;
+      } catch (error) {
+        this.modelErrors.set(provider, error);
         return [];
       }
     }
 
     const models: ImagesModel<ImagesApi>[] = [];
-    for (const entry of this.providers.values()) {
+    for (const [id, entry] of this.providers) {
       try {
         models.push(...entry.getModels());
-      } catch {
-        // Best-effort: ill-behaved providers yield no models.
+        this.modelErrors.delete(id);
+      } catch (error) {
+        // Best-effort: an ill-behaved provider yields no models here, but the
+        // failure itself is kept — see `getModelsError` — instead of hidden.
+        this.modelErrors.set(id, error);
       }
     }
     return models;
+  }
+
+  getModelsError(provider: string): unknown | undefined {
+    return this.modelErrors.get(provider);
   }
 
   getModel(provider: string, id: string): ImagesModel<ImagesApi> | undefined {
