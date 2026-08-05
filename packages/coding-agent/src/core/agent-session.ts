@@ -864,6 +864,8 @@ export class AgentSession {
         toolCall.name,
         isError === true,
         authorityContext.isProjectTrusted(),
+        // Which MCP server produced this content lives in the call arguments.
+        args as Record<string, unknown>,
       );
       if (armedQuarantine) {
         const state = this.permissionAuthorityService?.quarantineState();

@@ -406,6 +406,50 @@ describe("TreeSelectorComponent", () => {
     });
   });
 
+  describe("empty state messaging", () => {
+    test("explains a filter-mode empty result and offers to reset it", () => {
+      const entries = [
+        userMessage("user-1", null, "hello"),
+        assistantMessage("asst-1", "user-1", "hi"),
+      ];
+      const tree = buildTree(entries);
+      const selector = new TreeSelectorComponent(
+        tree,
+        "asst-1",
+        24,
+        () => {},
+        () => {},
+      );
+      const list = selector.getTreeList();
+
+      selector.handleInput("\x0c"); // Ctrl+L -> labeled-only (no labels exist)
+      const rendered = list.render(80).join("\n");
+      expect(rendered).toContain(
+        "no entries for the labeled-only filter — reset the filter to see all",
+      );
+    });
+
+    test("explains a query that matched nothing and offers to clear it", () => {
+      const entries = [
+        userMessage("user-1", null, "hello"),
+        assistantMessage("asst-1", "user-1", "hi"),
+      ];
+      const tree = buildTree(entries);
+      const selector = new TreeSelectorComponent(
+        tree,
+        "asst-1",
+        24,
+        () => {},
+        () => {},
+      );
+      const list = selector.getTreeList();
+
+      for (const char of "zzz") selector.handleInput(char);
+      const rendered = list.render(80).join("\n");
+      expect(rendered).toContain('no entries matching "zzz" — esc clears the search');
+    });
+  });
+
   describe("branch navigation and folding with ctrl+arrow keys", () => {
     // Key escape sequences
     const UP = "\x1b[A";

@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   activeCatalogSources,
   catalogMode,
@@ -411,6 +411,10 @@ describe("models.dev index", () => {
     createHarness();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("fetches the declared endpoint unless the caller redirects it", async () => {
     const asked: string[] = [];
     const fetchIndex = async (endpoint: string): Promise<unknown> => {
@@ -420,6 +424,19 @@ describe("models.dev index", () => {
     await refreshModelsDevIndex({ fetchIndex });
     await refreshModelsDevIndex({ fetchIndex, endpoint: "https://example.test/api.json" });
     expect(asked).toEqual([MODELS_DEV_ENDPOINT, "https://example.test/api.json"]);
+  });
+
+  it("identifies sypi to the real network step with a descriptive User-Agent", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));
+    await refreshModelsDevIndex();
+    expect(fetchSpy).toHaveBeenCalledWith(
+      MODELS_DEV_ENDPOINT,
+      expect.objectContaining({
+        headers: { "User-Agent": expect.stringMatching(/^sypi\/\S+ \(.+\)$/u) },
+      }),
+    );
   });
 
   it("maps providers to entries and skips one without a models record", () => {

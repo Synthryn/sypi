@@ -6,6 +6,7 @@ import { Compile } from "typebox/compile";
 import type { TLocalizedValidationError } from "typebox/error";
 import { stripJsonComments } from "../utils/json.ts";
 import { normalizePath } from "../utils/paths.ts";
+import { RADIUS_PROVIDER_ID } from "./radius.ts";
 
 const PercentileCutoffsSchema = Type.Object({
   p50: Type.Optional(Type.Number()),
@@ -209,7 +210,7 @@ const ProviderConfigSchema = Type.Object({
   baseUrl: Type.Optional(Type.String({ minLength: 1 })),
   apiKey: Type.Optional(Type.String({ minLength: 1 })),
   api: Type.Optional(Type.String({ minLength: 1 })),
-  oauth: Type.Optional(Type.Literal("radius")),
+  oauth: Type.Optional(Type.Literal(RADIUS_PROVIDER_ID)),
   headers: Type.Optional(Type.Record(Type.String(), Type.String())),
   compat: Type.Optional(ProviderCompatSchema),
   authHeader: Type.Optional(Type.Boolean()),

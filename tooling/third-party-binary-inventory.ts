@@ -1,6 +1,9 @@
 /**
  * P8's executable surface, limited to product binaries that are not supplied
  * by the platform. System utilities such as git remain outside this inventory.
+ * Unrelated to the THIRD-PARTY-NOTICES license file at the repo root: that
+ * file credits inherited source code (see test/attribution.test.ts), while
+ * this inventory tracks how third-party executables reach the machine.
  */
 export type BinaryDelivery = "embedded" | "fallback" | "path-remedy" | "owner-decision";
 

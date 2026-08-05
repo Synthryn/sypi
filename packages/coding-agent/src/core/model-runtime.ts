@@ -39,6 +39,7 @@ import type {
 } from "../extension-api.ts";
 import { ModelConfig } from "./model-config.ts";
 import { FileModelsStore, InMemoryCodingAgentModelsStore } from "./models-store.ts";
+import { RADIUS_PROVIDER_ID } from "./radius.ts";
 import {
   type AuthStatus,
   type CompatibilityRequestConfig,
@@ -377,7 +378,7 @@ export class ModelRuntime implements Models {
       this.builtins.set(providerId, provider);
     for (const providerId of this.config.getProviderIds()) {
       const config = this.config.getProvider(providerId);
-      if (config?.oauth !== "radius" || !config.baseUrl) continue;
+      if (config?.oauth !== RADIUS_PROVIDER_ID || !config.baseUrl) continue;
       this.builtins.set(
         providerId,
         builtinProviderCatalog.radiusProvider({

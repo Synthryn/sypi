@@ -26,6 +26,7 @@ import type {
   ModelsJsonModelOverride,
   ModelsJsonProvider,
 } from "./model-config.ts";
+import { RADIUS_PROVIDER_ID } from "./radius.ts";
 import {
   clearConfigValueCache,
   getConfigValueEnvVarNames,
@@ -219,7 +220,8 @@ function applyModelsJson(
   const models: Model<Api>[] = baseModels.map((model) => {
     const updated: Model<Api> = {
       ...model,
-      baseUrl: config.oauth === "radius" ? model.baseUrl : (config.baseUrl ?? model.baseUrl),
+      baseUrl:
+        config.oauth === RADIUS_PROVIDER_ID ? model.baseUrl : (config.baseUrl ?? model.baseUrl),
     };
     const compat = mergeCompat(model.compat, config.compat);
     if (compat !== undefined) updated.compat = compat;

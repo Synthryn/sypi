@@ -149,4 +149,48 @@ describe("config selector", () => {
     selector.getResourceList().handleInput(CTRL_C);
     expect(closed).toBe(1);
   });
+
+  it("toggles on enter as well as space", () => {
+    const { selector, settingsManager } = createSelector({
+      resolvedPaths: userThemePaths(["ember.json"]),
+    });
+    selector.getResourceList().handleInput("\r");
+    expect(settingsManager.getGlobalSettings().themes).toEqual(["-ember.json"]);
+  });
+
+  it("advertises the keys the handler already binds (legend-vs-handler agreement)", () => {
+    const { selector } = createSelector({
+      resolvedPaths: packageExtensionPaths(join(projectDir, "pkg"), ["alpha.ts", "beta.ts"]),
+    });
+    // Rendered wide enough that the header hint isn't clipped by width.
+    const header = stripAnsi(selector.render(120).join("\n"));
+    // Arrows/pgup/pgdn navigate and enter toggles alongside space, but the
+    // header hint used to mention only space, tab, and esc.
+    expect(header).toContain("move");
+    expect(header).toContain("pgup/pgdn");
+    expect(header).toContain("toggle");
+    expect(header).toMatch(/enter/);
+
+    const list = selector.getResourceList();
+    const selectedLine = (): string | undefined =>
+      selector
+        .render(80)
+        .map((line) => stripAnsi(line))
+        .find((line) => line.startsWith("> ") && line.includes("["));
+    expect(selectedLine()).toContain("alpha.ts");
+    list.handleInput(DOWN);
+    expect(selectedLine()).toContain("beta.ts");
+    list.handleInput("\x1b[A"); // up
+    expect(selectedLine()).toContain("alpha.ts");
+  });
+
+  it("tells the user how to clear a query that filtered every resource out", () => {
+    const { selector } = createSelector({
+      resolvedPaths: packageExtensionPaths(join(projectDir, "pkg"), ["alpha.ts", "beta.ts"]),
+    });
+    const list = selector.getResourceList();
+    for (const character of "zzz") list.handleInput(character);
+    const body = stripAnsi(selector.render(80).join("\n"));
+    expect(body).toContain('no resources matching "zzz" — backspace to clear');
+  });
 });

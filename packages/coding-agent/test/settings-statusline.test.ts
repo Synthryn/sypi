@@ -251,6 +251,25 @@ describe("statusline segment order editor", () => {
     ]);
   });
 
+  it("advertises the keys the handler already binds (legend-vs-handler agreement)", () => {
+    const { seam } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    const text = strip(selector.render(80).join("\n"));
+    // The legend used to say "enter or click toggles", omitting space even
+    // though the handler has always bound it too.
+    expect(text).toContain("space/enter or click toggles");
+  });
+
+  it("toggles on enter as well as space", () => {
+    const { seam, writes } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selectSegment(selector, 10); // cost
+    selector.handleInput("\r");
+    expect(writes).toEqual([STATUSLINE_ORDER_IDS.filter((id) => id !== "cost")]);
+  });
+
   it("gives keyboard and pointer toggles the same write", () => {
     const keyboardFake = fakeStatusline([]);
     const keyboard = openEditor(keyboardFake.seam);

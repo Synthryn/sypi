@@ -96,6 +96,41 @@ describe("review workspace component", () => {
     expect(view).toContain("esc cancel");
   });
 
+  it("tells the user how to clear a query that filtered every branch out", () => {
+    const component = new ReviewWorkspaceComponent({
+      branches,
+      overview: { files: [], capped: false },
+      theme,
+      onDone: () => {},
+    });
+    for (const character of "zzz") component.handleInput(character);
+    const view = component.render(80).join("\n");
+    expect(view).toContain('no matching branches — backspace to clear "zzz"');
+  });
+
+  it("advertises no key the selector handler does not bind (legend-vs-handler agreement)", () => {
+    const component = new ReviewWorkspaceComponent({
+      branches,
+      overview: { files: [], capped: false },
+      theme,
+      onDone: () => {},
+    });
+    component.handleInput("?");
+    const help = component.render(80).join("\n");
+    // "j"/"k" used to sit beside "wheel" in the help text, but
+    // handleSelectorInput never bound them as movement — only the keybound
+    // arrows and the pointer's wheel do.
+    expect(help).not.toContain("j, k");
+    expect(help).toContain("arrows, wheel move");
+    component.handleInput("?"); // back to the selector
+
+    // "j" is treated as filter text, not a move-down key: none of the three
+    // branch names contain "j", so the destination list goes empty instead of
+    // the cursor stepping to the next branch.
+    component.handleInput("j");
+    expect(component.render(80).join("\n")).toContain("no matching branches");
+  });
+
   it.each([20, 80, 160])(
     "keeps picker mouse regions aligned with keyboard choices at %i columns",
     (width) => {

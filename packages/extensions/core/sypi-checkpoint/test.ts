@@ -3,11 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import extension from "./index.ts";
-import type { BranchBoardResult } from "./board.ts";
-import { branchCountLine, buildBranchRows, createBranchBoard } from "./board.ts";
 import {
   cleanupCheckpointHarnesses,
   createCheckpointHarness,
@@ -540,80 +537,5 @@ describe("sypi-checkpoint /review", () => {
     await h.runCommand("review", "ticket:PROJ-123");
     expect(lastReview()).toContain("addresses ticket PROJ-123");
     expect(lastNote().message).toContain("reviewing main...feature");
-  });
-});
-
-/** Identity theme — the board renders plain strings under test. */
-const BRANCH_THEME: SelectListTheme = {
-  selectedPrefix: (text) => text,
-  selectedText: (text) => text,
-  description: (text) => text,
-  scrollInfo: (text) => text,
-  noMatch: (text) => text,
-};
-
-describe("branch picker board", () => {
-  const BRANCHES = ["feature", "feat-x", "main"];
-
-  function mount(): {
-    board: ReturnType<typeof createBranchBoard>;
-    outcome: () => { called: boolean; value: BranchBoardResult };
-  } {
-    let called = false;
-    let value: BranchBoardResult;
-    const board = createBranchBoard(BRANCHES, "feature", BRANCH_THEME, (result) => {
-      called = true;
-      value = result;
-    });
-    return { board, outcome: () => ({ called, value }) };
-  }
-
-  it("builds rows valued by branch name and marks the current branch", () => {
-    const rows = buildBranchRows(BRANCHES, "feature");
-    expect(rows.map((row) => row.value)).toEqual(["feature", "feat-x", "main"]);
-    expect(rows[0]?.label).toContain("(current)");
-    expect(rows[2]?.label).toBe("main");
-  });
-
-  it("lists every branch and shows the branch count before typing", () => {
-    const { board } = mount();
-    const view = board.render(80).join("\n");
-    expect(view).toContain(branchCountLine(BRANCHES.length));
-    for (const branch of BRANCHES) expect(view).toContain(branch);
-  });
-
-  it("type-to-filter narrows the list by branch-name prefix", () => {
-    const { board } = mount();
-    board.handleInput("f");
-    board.handleInput("e");
-    board.handleInput("a");
-    const view = board.render(80).join("\n");
-    expect(view).toContain("filter: fea");
-    expect(view).toContain("feature");
-    expect(view).toContain("feat-x");
-    expect(view).not.toContain("main");
-  });
-
-  it("Backspace trims the filter query back toward the full list", () => {
-    const { board } = mount();
-    board.handleInput("m");
-    expect(board.render(80).join("\n")).not.toContain("feature");
-    board.handleInput("\x7f");
-    const view = board.render(80).join("\n");
-    expect(view).toContain(branchCountLine(BRANCHES.length));
-    expect(view).toContain("feature");
-  });
-
-  it("Enter reviews the highlighted (filtered) branch", () => {
-    const { board, outcome } = mount();
-    board.handleInput("m");
-    board.handleInput("\r");
-    expect(outcome()).toEqual({ called: true, value: "main" });
-  });
-
-  it("Esc dismisses with no selection", () => {
-    const { board, outcome } = mount();
-    board.handleInput("\x1b");
-    expect(outcome()).toEqual({ called: true, value: undefined });
   });
 });
