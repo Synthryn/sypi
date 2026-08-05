@@ -768,6 +768,15 @@ export async function generateSummaryWithUsage(
     throw new Error(`Summarization failed: ${response.errorMessage || "Unknown error"}`);
   }
 
+  // A "length" stop means the summary hit maxTokens and is cut off mid-thought.
+  // Persisting it would silently corrupt every later session resume, so fail
+  // loudly and leave the previous summary in place.
+  if (response.stopReason === "length") {
+    throw new Error(
+      `Summarization failed: summary was truncated at the ${maxTokens}-token output cap; not persisting a partial summary`,
+    );
+  }
+
   const textContent = contentText(response.content);
 
   return { text: textContent, usage: response.usage };
@@ -1066,6 +1075,14 @@ async function generateTurnPrefixSummary(
   if (response.stopReason === "error") {
     throw new Error(
       `Turn prefix summarization failed: ${response.errorMessage || "Unknown error"}`,
+    );
+  }
+
+  // Same truncation guard as generateSummaryWithUsage: never persist a
+  // summary cut off at the token cap.
+  if (response.stopReason === "length") {
+    throw new Error(
+      `Turn prefix summarization failed: summary was truncated at the ${maxTokens}-token output cap; not persisting a partial summary`,
     );
   }
 
