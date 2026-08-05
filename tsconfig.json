@@ -22,6 +22,11 @@
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
+    // Resolved from the built declarations on purpose: the root project
+    // consumes coding-agent's dist types without loading its src graph
+    // (asserted by test/root-typecheck-topology.test.ts). A standalone
+    // `npm run typecheck` on a clean clone therefore needs
+    // `npm run build:packages` first — the order `npm run check` already runs.
     "paths": {
       "#sypi/credential-store": ["./packages/coding-agent/dist/core/credentials.d.ts"]
     }

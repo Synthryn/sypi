@@ -62,6 +62,17 @@ opencode.jsonc
 test/bench/*
 !test/bench/harness/
 !test/bench/parity.ts
+# The tracked edit-benchmark gate (test/edit-benchmark.test.ts) imports this
+# deterministic six-module chain, so it ships; the corpus fixtures, recorded
+# results, and live-run drivers beside it stay internal per the policy above.
+!test/bench/edit/
+test/bench/edit/*
+!test/bench/edit/candidates.ts
+!test/bench/edit/schema.ts
+!test/bench/edit/caps.ts
+!test/bench/edit/corpus.ts
+!test/bench/edit/failures.ts
+!test/bench/edit/score.ts
 vitest.bench.config.ts
 Dockerfile.bench
 

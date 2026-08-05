@@ -35,13 +35,32 @@ if (args.length === 0) {
 
 function runChild(name) {
   return new Promise((resolve) => {
-    const child = spawn("npm", ["run", name], { stdio: ["inherit", "pipe", "pipe"] });
+    const started = performance.now();
+    // Windows resolves `npm` to npm.cmd, which Node refuses to spawn without a
+    // shell (CVE-2024-27980 hardening); elsewhere the direct spawn stays.
+    const child = spawn("npm", ["run", name], {
+      stdio: ["inherit", "pipe", "pipe"],
+      shell: process.platform === "win32",
+    });
     const prefix = `[${name}]`;
+    let settled = false;
+    const settle = (code) => {
+      if (settled) return;
+      settled = true;
+      resolve({ name, code, seconds: (performance.now() - started) / 1000 });
+    };
     for (const stream of [child.stdout, child.stderr]) {
       const lines = createInterface({ input: stream });
       lines.on("line", (line) => console.log(`${prefix} ${line}`));
     }
-    child.on("close", (code) => resolve({ name, code }));
+    // A failed spawn (npm missing from PATH, fd exhaustion) emits `error` and
+    // never `close`; without settling here the phase would hang the gate.
+    child.on("error", (error) => {
+      console.error(`${prefix} spawn failed: ${error.message}`);
+      settle(1);
+    });
+    // `code` is null for a signal-killed child; that is still a failure.
+    child.on("close", (code) => settle(code ?? 1));
   });
 }
 
@@ -65,7 +84,8 @@ await Promise.all(workers);
 
 const failed = results.filter((r) => r.code !== 0);
 for (const r of results) {
-  console.log(`run-parallel: ${r.name} ${r.code === 0 ? "ok" : `failed (exit ${r.code})`}`);
+  const outcome = r.code === 0 ? "ok" : `failed (exit ${r.code})`;
+  console.log(`run-parallel: ${r.name} ${outcome} in ${r.seconds.toFixed(1)}s`);
 }
 if (failed.length > 0) {
   console.error(

@@ -21,7 +21,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EXTENSION_API_VERSION } from "../packages/coding-agent/src/extension-api.ts";
 
@@ -31,6 +31,21 @@ const TARGET_DIR = join(ROOT, "packages", "coding-agent", "dist", "bundled-exten
 
 function fail(message: string): never {
   throw new Error(`bundle-extensions: ${message}`);
+}
+
+/**
+ * The kit-root manifest's extension-api range: the same both-ends family the
+ * staged per-package manifests declare, with `<` at the next minor after the
+ * current version. Computed rather than written down so the range always
+ * admits the build that staged the kit — the earlier
+ * `>=0.2 <${EXTENSION_API_VERSION}` bound excluded its own current version.
+ */
+export function kitRootExtensionApiRange(version: string = EXTENSION_API_VERSION): string {
+  const [major, minor] = version.split(".");
+  if (major === undefined || minor === undefined || !/^\d+$/u.test(minor)) {
+    fail(`extension api version ${version} is not major.minor`);
+  }
+  return `>=${version} <${major}.${Number(minor) + 1}`;
 }
 
 /** Files not needed at runtime; keep them out of the shipped kit. */
@@ -113,7 +128,7 @@ function main(): void {
         license: "MIT",
         type: "module",
         sypi: {
-          extensionApi: `>=0.2 <${EXTENSION_API_VERSION}`,
+          extensionApi: kitRootExtensionApiRange(),
           extensions: entries,
         },
       },
@@ -128,4 +143,7 @@ function main(): void {
   );
 }
 
-main();
+// Import-safe for the boundary test that asserts the kit-root range; the
+// package build still executes this file directly (via tsx in copy-assets).
+const invoked = process.argv[1];
+if (invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url)) main();

@@ -64,7 +64,12 @@ function isFresh({ inputs, outputs }) {
 const PACKAGES = [
   {
     dir: "packages/tui",
-    inputs: ["packages/tui/src", "packages/tui/package.json", "packages/tui/tsconfig.build.json"],
+    inputs: [
+      "packages/tui/src",
+      "packages/tui/package.json",
+      "packages/tui/tsconfig.build.json",
+      "tsconfig.base.json",
+    ],
     outputs: ["packages/tui/dist/index.js", "packages/tui/dist/index.d.ts"],
   },
   {
@@ -79,6 +84,7 @@ const PACKAGES = [
       "packages/ai/tsconfig.build.json",
       "packages/ai/scripts/generate-models.ts",
       "packages/ai/scripts/check-model-data.ts",
+      "tsconfig.base.json",
     ],
     outputs: [
       "packages/ai/dist/index.js",
@@ -93,6 +99,7 @@ const PACKAGES = [
       "packages/agent/package.json",
       "packages/agent/tsconfig.build.json",
       "packages/ai/dist",
+      "tsconfig.base.json",
     ],
     outputs: ["packages/agent/dist/index.js", "packages/agent/dist/index.d.ts"],
   },
@@ -105,6 +112,7 @@ const PACKAGES = [
       "packages/storage/sqlite-node/scripts/prepare-dist.mjs",
       "packages/agent/dist",
       "packages/ai/dist",
+      "tsconfig.base.json",
     ],
     outputs: [
       "packages/storage/sqlite-node/dist/index.js",
@@ -128,6 +136,8 @@ const PACKAGES = [
       "packages/tui/dist",
       "packages/ai/dist",
       "packages/agent/dist",
+      "packages/storage/sqlite-node/dist",
+      "tsconfig.base.json",
     ],
     outputs: [
       "packages/coding-agent/dist/cli.js",
@@ -146,6 +156,7 @@ const PACKAGES = [
       "packages/server/package.json",
       "packages/server/tsconfig.build.json",
       "packages/coding-agent/dist",
+      "tsconfig.base.json",
     ],
     outputs: ["packages/server/dist/cli.js", "packages/server/dist/index.js"],
   },
@@ -173,10 +184,19 @@ for (const pkg of PACKAGES) {
     continue;
   }
   console.log(`build-packages: built: ${pkg.dir}`);
+  // Windows resolves `npm` to npm.cmd, which Node refuses to spawn without a
+  // shell (CVE-2024-27980 hardening); elsewhere the direct spawn stays.
   const result = spawnSync("npm", ["--prefix", pkg.dir, "run", pkg.script ?? "build"], {
     stdio: "inherit",
     cwd: ROOT,
+    shell: process.platform === "win32",
   });
+  // A spawn that never started reports through `error` with a null status.
+  if (result.error !== undefined) {
+    console.error(`build-packages: ${pkg.dir} build failed to start (${result.error.message})`);
+    failures += 1;
+    break;
+  }
   if (result.status !== 0) {
     console.error(`build-packages: ${pkg.dir} build failed (exit ${result.status})`);
     failures += 1;

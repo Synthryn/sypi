@@ -23,6 +23,7 @@ import {
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { afterEach, describe, expect, it } from "vitest";
+import { kitRootExtensionApiRange } from "../scripts/bundle-extensions.ts";
 import { parseArgs } from "../packages/coding-agent/src/cli/args.ts";
 import { getBuiltinSlashCommandNames } from "../packages/coding-agent/src/core/command-manifest.ts";
 import {
@@ -288,6 +289,13 @@ describe("the extension index", () => {
 describe("the extension-api range gate", () => {
   it("exports the active version from the stable package SDK", () => {
     expect(EXTENSION_API_VERSION).toBe("0.3");
+  });
+
+  it("gives the bundled kit root a range that admits the build staging it", () => {
+    const range = kitRootExtensionApiRange();
+    expect(range).toBe(BUNDLED_EXTENSION_API_RANGE);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, range)).toBe(true);
+    expect(satisfiesExtensionApi(NEXT_EXTENSION_API_REVISION, range)).toBe(false);
   });
 
   it("resolves the stable SDK through the extension loader", async () => {

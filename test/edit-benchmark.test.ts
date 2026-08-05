@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyAstEdits, runnerIn } from "./bench/edit/candidates.ts";
+import { applyAstEdits, astParserPresent, runnerIn } from "./bench/edit/candidates.ts";
 import type { AstEditParams } from "./bench/edit/schema.ts";
 import {
   renderEditFormatReport,
@@ -179,6 +179,11 @@ const fixtures = [
   },
 ] as const satisfies readonly Fixture[];
 
+// CI installs no ast-grep (coverage, not a prerequisite — the same stance the
+// workflow takes on fd and rg), so the replay tests that drive the real binary
+// skip where it is absent instead of failing the gate.
+const astGrepPresent = await astParserPresent();
+
 const roots: string[] = [];
 
 function tree(root: string): Record<string, string> {
@@ -255,14 +260,17 @@ describe("deterministic edit benchmark fixtures", () => {
       expect(fixture.prompt).not.toMatch(/\b(op:)?(search|preview|apply)\b/iu);
   });
 
-  it.each(fixtures)("%s replays exactly through the real ast-grep path", async (fixture) => {
-    const root = mkdtempSync(join(tmpdir(), "sypi-edit-benchmark-"));
-    roots.push(root);
-    writeTree(root, fixture.input);
-    const result = await applyAstEdits(fixture.calls, { cwd: root, run: runnerIn(root) });
-    expect(result.ok, result.ok ? "" : result.message).toBe(true);
-    expect(score(fixture.expected, tree(root))).toEqual([]);
-  });
+  it.skipIf(!astGrepPresent).each(fixtures)(
+    "%s replays exactly through the real ast-grep path",
+    async (fixture) => {
+      const root = mkdtempSync(join(tmpdir(), "sypi-edit-benchmark-"));
+      roots.push(root);
+      writeTree(root, fixture.input);
+      const result = await applyAstEdits(fixture.calls, { cwd: root, run: runnerIn(root) });
+      expect(result.ok, result.ok ? "" : result.message).toBe(true);
+      expect(score(fixture.expected, tree(root))).toEqual([]);
+    },
+  );
 
   it("scores missing, extra, and changed files without human judgement", () => {
     expect(score({ "a.ts": "one\n" }, { "a.ts": "one\r\n" })).toEqual([]);
@@ -272,20 +280,23 @@ describe("deterministic edit benchmark fixtures", () => {
     ]);
   });
 
-  it("reports deterministic batch and single-edit baselines across the same corpus", async () => {
-    const runs: EditFormatRun[] = [];
-    for (const fixture of fixtures) {
-      runs.push(await replay(fixture, "batch"));
-      runs.push(await replay(fixture, "single-edit"));
-    }
-    const report = renderEditFormatReport(summarizeEditFormats(runs));
-    expect(report).toBe(
-      [
-        "| format | cases | success | exact | calls/case | edits/case |",
-        "| --- | ---: | ---: | ---: | ---: | ---: |",
-        "| batch | 4 | 100% | 100% | 1.00 | 1.50 |",
-        "| single-edit | 4 | 100% | 100% | 1.50 | 1.50 |",
-      ].join("\n"),
-    );
-  });
+  it.skipIf(!astGrepPresent)(
+    "reports deterministic batch and single-edit baselines across the same corpus",
+    async () => {
+      const runs: EditFormatRun[] = [];
+      for (const fixture of fixtures) {
+        runs.push(await replay(fixture, "batch"));
+        runs.push(await replay(fixture, "single-edit"));
+      }
+      const report = renderEditFormatReport(summarizeEditFormats(runs));
+      expect(report).toBe(
+        [
+          "| format | cases | success | exact | calls/case | edits/case |",
+          "| --- | ---: | ---: | ---: | ---: | ---: |",
+          "| batch | 4 | 100% | 100% | 1.00 | 1.50 |",
+          "| single-edit | 4 | 100% | 100% | 1.50 | 1.50 |",
+        ].join("\n"),
+      );
+    },
+  );
 });
