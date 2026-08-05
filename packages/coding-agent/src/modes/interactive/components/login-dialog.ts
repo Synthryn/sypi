@@ -13,6 +13,26 @@ import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 import { keyHint } from "./keybinding-hints.ts";
 
+/** Control characters (C0 and C1), which a terminal reads as instructions. */
+const CONTROL_CHARACTERS = /\p{Cc}/gu;
+
+/**
+ * An OSC-8 hyperlink around remote text.
+ *
+ * The target and the label are spliced straight into an escape sequence, so a
+ * control character inside either one ends that sequence early and everything
+ * after it is read by the terminal as its own command. The urls here are named by
+ * whatever server the user is signing in to, which makes them untrusted input
+ * until the control characters are gone.
+ */
+function hyperlink(target: string, label: string): string {
+  return `\x1b]8;;${withoutControlCharacters(target)}\x07${withoutControlCharacters(label)}\x1b]8;;\x07`;
+}
+
+function withoutControlCharacters(value: string): string {
+  return value.replace(CONTROL_CHARACTERS, "");
+}
+
 /**
  * Login dialog component - replaces editor during OAuth login flow
  */
@@ -104,12 +124,10 @@ export class LoginDialogComponent extends Container implements Focusable {
   showAuth(url: string, instructions?: string): void {
     this.contentContainer.clear();
     this.contentContainer.addChild(new Spacer(1));
-    const linkedUrl = `\x1b]8;;${url}\x07${url}\x1b]8;;\x07`;
-    this.contentContainer.addChild(new Text(theme.fg("accent", linkedUrl), 1, 0));
+    this.contentContainer.addChild(new Text(theme.fg("accent", hyperlink(url, url)), 1, 0));
 
     const clickHint = process.platform === "darwin" ? "Cmd+click to open" : "Ctrl+click to open";
-    const hyperlink = `\x1b]8;;${url}\x07${clickHint}\x1b]8;;\x07`;
-    this.contentContainer.addChild(new Text(theme.fg("dim", hyperlink), 1, 0));
+    this.contentContainer.addChild(new Text(theme.fg("dim", hyperlink(url, clickHint)), 1, 0));
 
     if (instructions) {
       this.contentContainer.addChild(new Spacer(1));
@@ -126,15 +144,16 @@ export class LoginDialogComponent extends Container implements Focusable {
   showDeviceCode(info: OAuthDeviceCodeInfo): void {
     this.contentContainer.clear();
     this.contentContainer.addChild(new Spacer(1));
-    const linkedUrl = `\x1b]8;;${info.verificationUri}\x07${info.verificationUri}\x1b]8;;\x07`;
-    this.contentContainer.addChild(new Text(theme.fg("accent", linkedUrl), 1, 0));
+    const uri = info.verificationUri;
+    this.contentContainer.addChild(new Text(theme.fg("accent", hyperlink(uri, uri)), 1, 0));
 
     const clickHint = process.platform === "darwin" ? "Cmd+click to open" : "Ctrl+click to open";
-    const hyperlink = `\x1b]8;;${info.verificationUri}\x07${clickHint}\x1b]8;;\x07`;
-    this.contentContainer.addChild(new Text(theme.fg("dim", hyperlink), 1, 0));
+    this.contentContainer.addChild(new Text(theme.fg("dim", hyperlink(uri, clickHint)), 1, 0));
     this.contentContainer.addChild(new Spacer(1));
+    // The code is the provider's text too, so it is rendered without whatever
+    // instructions a control character in it would carry.
     this.contentContainer.addChild(
-      new Text(theme.fg("warning", `enter code: ${info.userCode}`), 1, 0),
+      new Text(theme.fg("warning", `enter code: ${withoutControlCharacters(info.userCode)}`), 1, 0),
     );
 
     this.tui.requestRender();
@@ -201,8 +220,7 @@ export class LoginDialogComponent extends Container implements Focusable {
     this.contentContainer.addChild(new Text(theme.fg("text", message), 1, 0));
     for (const link of links) {
       const text = link.label ? `${link.label}: ${link.url}` : link.url;
-      const hyperlink = `\x1b]8;;${link.url}\x07${text}\x1b]8;;\x07`;
-      this.contentContainer.addChild(new Text(theme.fg("accent", hyperlink), 1, 0));
+      this.contentContainer.addChild(new Text(theme.fg("accent", hyperlink(link.url, text)), 1, 0));
     }
     if (showCloseHint) {
       this.contentContainer.addChild(new Spacer(1));

@@ -5,6 +5,7 @@ import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import {
   FirstTimeSetupComponent,
+  type FirstRunAuthorization,
   type FirstRunProviderCatalog,
   type FirstRunProviderRoute,
   type FirstTimeSetupResult,
@@ -74,6 +75,57 @@ function plain(text: string): string {
 
 function assertNarrow(setup: FirstTimeSetupComponent): void {
   for (const line of setup.render(20)) expect(visibleWidth(line)).toBeLessThanOrEqual(20);
+}
+
+/** Notices wrap across rendered rows; assertions compare whitespace-free text. */
+function compactFrame(setup: FirstTimeSetupComponent): string {
+  return plain(setup.render(80).join("\n")).replace(/\s/gu, "");
+}
+
+/** Never a usable credential: the wizard must not be able to spend it. */
+const UNUSABLE_KEY = "not-a-real-key";
+
+function connectCatalog(
+  authorization: FirstRunAuthorization,
+  configured: boolean,
+): FirstRunProviderCatalog {
+  return {
+    providers: [
+      {
+        id: "connect",
+        name: "Example provider",
+        configured,
+        authorization,
+        models: [{ provider: "connect", model: "example-small" }],
+      },
+    ],
+  };
+}
+
+/**
+ * Walk to the authorization scene for the single connectable provider. The
+ * catalog reports the provider as unconfigured until `configuredAfter` applies
+ * to the reload that follows a completed authorization.
+ */
+async function beginAuthorization(
+  authorization: FirstRunAuthorization,
+  configuredAfter: boolean,
+  authorize: FirstRunProviderRoute["authorize"],
+): Promise<FirstTimeSetupComponent> {
+  let reads = 0;
+  const setup = component(
+    route(authorize, async () => {
+      reads += 1;
+      return connectCatalog(authorization, configuredAfter && reads > 1);
+    }),
+    () => undefined,
+  );
+  await enterProvider(setup);
+  setup.handleInput(DOWN);
+  setup.handleInput(CONFIRM);
+  setup.handleInput(CONFIRM);
+  await settle();
+  return setup;
 }
 
 describe("first-run provider route", () => {
@@ -275,6 +327,61 @@ describe("first-run provider route", () => {
       "providerservicefailed",
     );
     expect(result).toBeUndefined();
+  });
+
+  it("calls a stored api key unverified instead of connected", async () => {
+    const submitted: string[] = [];
+    const setup = await beginAuthorization("api_key", true, async (_provider, interaction) => {
+      submitted.push(await interaction.prompt({ type: "secret", message: "enter api key" }));
+    });
+
+    setup.handleInput(UNUSABLE_KEY);
+    setup.handleInput(CONFIRM);
+    await settle();
+    await settle();
+
+    const rendered = compactFrame(setup);
+    expect(submitted).toEqual([UNUSABLE_KEY]);
+    expect(rendered).toContain("apikeysavedforExampleprovider");
+    expect(rendered).toContain("unverifieduntilthefirstrequest");
+    expect(rendered).not.toContain("connected");
+    expect(rendered).not.toContain(UNUSABLE_KEY);
+  });
+
+  it("calls an oauth exchange signed in because the provider answered it", async () => {
+    const setup = await beginAuthorization("oauth", true, async () => {});
+    await settle();
+
+    const rendered = compactFrame(setup);
+    expect(rendered).toContain("signedintoExampleprovider");
+    expect(rendered).not.toContain("connected");
+  });
+
+  it("reports a login that left no usable credential instead of claiming access", async () => {
+    const setup = await beginAuthorization("api_key", false, async (_provider, interaction) => {
+      await interaction.prompt({ type: "secret", message: "enter api key" });
+    });
+
+    setup.handleInput(UNUSABLE_KEY);
+    setup.handleInput(CONFIRM);
+    await settle();
+    await settle();
+
+    const rendered = compactFrame(setup);
+    expect(rendered).toContain("reportsnousablecredential");
+    expect(rendered).not.toContain("connected");
+    expect(rendered).not.toContain(UNUSABLE_KEY);
+  });
+
+  it("reports the authorization failure it got rather than a guessed cause", async () => {
+    const setup = await beginAuthorization("api_key", true, async () =>
+      Promise.reject(new Error("unauthorized: credential rejected")),
+    );
+
+    const rendered = compactFrame(setup);
+    expect(rendered).toContain("authorizationfailed:unauthorized:credentialrejected");
+    expect(rendered).not.toContain("withoutadefaultmodel");
+    expect(rendered).not.toContain("connected");
   });
 
   it("routes keyboard shortcut and pointer offline choice through one completion", async () => {

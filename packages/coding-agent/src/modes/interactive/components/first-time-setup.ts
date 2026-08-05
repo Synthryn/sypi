@@ -14,6 +14,7 @@ import { APP_NAME } from "../../../config.ts";
 import type { FirstRunModelSelection } from "../../../core/settings-manager.ts";
 import { Intro, type MotionLevel } from "../../../core/tui/index.ts";
 import { type TerminalTheme, theme } from "../theme/theme.ts";
+import { authorizationFailedNotice, authorizedNotice, conciseError } from "./first-run-notices.ts";
 import { SynthrynLogoComponent } from "./synthryn-logo.ts";
 
 // Control characters via their char codes so none appear literally in the
@@ -148,10 +149,6 @@ function unavailableRoute(): FirstRunProviderRoute {
     catalog: async () => ({ providers: [] }),
     authorize: async () => Promise.reject(new Error("provider: authorization is unavailable")),
   };
-}
-
-function conciseError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** Package-owned first-run flow with a credentialless provider and model route. */
@@ -910,7 +907,7 @@ export class FirstTimeSetupComponent implements Component {
       await this.loadCatalog(false);
       const updated =
         this.catalog.providers.find((candidate) => candidate.id === provider.id) ?? provider;
-      this.showModels(updated.models, `provider: ${updated.name} connected; select a model`);
+      this.showModels(updated.models, authorizedNotice(updated));
     } catch (error) {
       this.failAuthorization(error);
     }
@@ -922,7 +919,7 @@ export class FirstTimeSetupComponent implements Component {
     this.authAbort = undefined;
     this.scene = "provider";
     this.selectionIndex = 0;
-    this.notice = `provider: authorization returned without a default model: ${conciseError(error)}; choose another route`;
+    this.notice = authorizationFailedNotice(error);
     this.requestRender();
   }
 
