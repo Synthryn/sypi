@@ -177,3 +177,52 @@ describe("copyToClipboard", () => {
     expect(osc52Writes()).toHaveLength(0);
   });
 });
+
+describe("copyToClipboardVerified", () => {
+  test("does not report a verified success when OSC 52 is the only channel that fired", async () => {
+    const { copyToClipboardVerified } = await import("../src/utils/clipboard.ts");
+    mocks.clipboard.setText.mockRejectedValue(new Error("native failed"));
+    mockedExecSync.mockImplementation(() => {
+      throw new Error("pbcopy failed");
+    });
+
+    await expect(copyToClipboardVerified("hello")).resolves.toBe(false);
+    expect(osc52Writes()).toHaveLength(1);
+  });
+
+  test("reports a verified success for a confirmed native write", async () => {
+    const { copyToClipboardVerified } = await import("../src/utils/clipboard.ts");
+
+    await expect(copyToClipboardVerified("hello")).resolves.toBe(true);
+    expect(osc52Writes()).toHaveLength(0);
+  });
+
+  test("reports a verified success for a confirmed native write even when OSC 52 also fires on a remote session", async () => {
+    const { copyToClipboardVerified } = await import("../src/utils/clipboard.ts");
+    vi.stubEnv("SSH_CONNECTION", "client server");
+
+    await expect(copyToClipboardVerified("hello")).resolves.toBe(true);
+    expect(osc52Writes()).toHaveLength(1);
+  });
+
+  test("reports a verified success for a confirmed shell fallback write", async () => {
+    const { copyToClipboardVerified } = await import("../src/utils/clipboard.ts");
+    mocks.clipboard.setText.mockRejectedValue(new Error("native failed"));
+    mockedExecSync.mockReturnValue(Buffer.alloc(0));
+
+    await expect(copyToClipboardVerified("hello")).resolves.toBe(true);
+    expect(osc52Writes()).toHaveLength(0);
+  });
+
+  test("still rejects when every channel fails", async () => {
+    const { copyToClipboardVerified } = await import("../src/utils/clipboard.ts");
+    mocks.clipboard.setText.mockRejectedValue(new Error("native failed"));
+    mockedExecSync.mockImplementation(() => {
+      throw new Error("pbcopy failed");
+    });
+
+    await expect(copyToClipboardVerified("x".repeat(80_000))).rejects.toThrow(
+      "Failed to copy to clipboard",
+    );
+  });
+});

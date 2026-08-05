@@ -23,6 +23,10 @@ function isRemoteSession(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env["SSH_CONNECTION"] || env["SSH_CLIENT"] || env["MOSH_CONNECTION"]);
 }
 
+// OSC 52 is fire-and-forget: there is no reply, and terminals commonly
+// ignore the sequence outright unless the user has opted in. A `true`
+// return means the sequence was written, not that a clipboard was
+// populated — callers must not treat it as confirmation.
 function emitOsc52(text: string): boolean {
   const encoded = Buffer.from(text).toString("base64");
   if (encoded.length > MAX_OSC52_ENCODED_LENGTH) {
@@ -46,7 +50,23 @@ export async function readClipboardText(): Promise<string | null> {
   }
 }
 
+/**
+ * Copies text to the clipboard. Resolves once some channel accepted the
+ * write; rejects only if every channel failed. Callers that need to know
+ * whether the write is actually confirmed (rather than sent via the
+ * unacknowledged OSC 52 fallback) should use {@link copyToClipboardVerified}.
+ */
 export async function copyToClipboard(text: string): Promise<void> {
+  await copyToClipboardVerified(text);
+}
+
+/**
+ * Same as {@link copyToClipboard}, but resolves to whether the write was
+ * verified: `true` when a native API or platform tool confirmed it, `false`
+ * when the only channel that accepted it was the OSC 52 escape sequence,
+ * which terminals never acknowledge. Still rejects if every channel failed.
+ */
+export async function copyToClipboardVerified(text: string): Promise<boolean> {
   let copied = false;
 
   const p = platform();
@@ -72,7 +92,7 @@ export async function copyToClipboard(text: string): Promise<void> {
 
   const remote = isRemoteSession();
   if (copied && !remote) {
-    return;
+    return true;
   }
 
   const options: NativeClipboardExecOptions = {
@@ -144,6 +164,12 @@ export async function copyToClipboard(text: string): Promise<void> {
     }
   }
 
+  // Capture confirmation status before the OSC 52 fallback: it is the only
+  // channel here that cannot be verified, so a copy that reaches this point
+  // unconfirmed stays unconfirmed even if OSC 52 also fires (e.g. remote
+  // sessions emit it alongside an already-confirmed native write).
+  const verified = copied;
+
   if (remote || !copied) {
     const osc52Copied = emitOsc52(text);
     copied = copied || osc52Copied;
@@ -152,4 +178,6 @@ export async function copyToClipboard(text: string): Promise<void> {
   if (!copied) {
     throw new Error("Failed to copy to clipboard");
   }
+
+  return verified;
 }
