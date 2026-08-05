@@ -6,6 +6,9 @@
     // Mustache-wire template: {{JS}}/{{MARKED_JS}}/{{HIGHLIGHT_JS}} placeholders
     // are load-bearing contract bytes; the formatter mangles them to multiline
     "packages/coding-agent/src/core/export-html/template.html",
+    // Vendored minified libs: bytes must stay identical to the upstream drops
+    // for byte-comparison; pretty-printing bloats every exported HTML
+    "packages/coding-agent/src/core/export-html/vendor",
     // Generated model data: bytes must match the generator output (hash-checked)
     "packages/ai/src/providers/data",
     // Benchmark fixtures are scored input trees, not project source
