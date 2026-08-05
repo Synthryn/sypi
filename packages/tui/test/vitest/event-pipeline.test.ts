@@ -26,7 +26,7 @@ import {
   type FocusLayer,
   FocusStack,
 } from "../../../coding-agent/src/core/tui/list-surface-focus.ts";
-import { parseSgrMouse } from "../../../../core/tui/mouse.ts";
+import { parseMouse } from "../../../coding-agent/src/core/tui/list-surface-mount.ts";
 
 const BOARD: FocusLayer = { id: "board", pointer: "full" };
 
@@ -74,8 +74,8 @@ function pipeline(itemCount: number): Pipeline {
     async feed(data, hit): Promise<void> {
       clock += 1;
       // 1. Mouse bytes decode first, before anything treats them as keys.
-      const mouseEvent = parseSgrMouse(data);
-      if (mouseEvent !== null) {
+      const mouseEvent = parseMouse(data);
+      if (mouseEvent !== undefined) {
         const intent = table.pointer(mouseEvent, hit);
         if (intent !== undefined) await route(intent);
         return;

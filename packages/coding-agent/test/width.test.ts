@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampLines, visibleWidth } from "../../../core/width.ts";
+import { clampLines, visibleWidth } from "@synthryn/sypi-tui";
 
 const RED = "\x1b[31m";
 const RESET = "\x1b[0m";

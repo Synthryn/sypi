@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { visibleWidth } from "@synthryn/sypi-tui";
 import { plainFallback, renderMarkdown, wrapSpans } from "../src/core/markdown.ts";
-import { visibleWidth } from "../../../core/width.ts";
 
 const STYLE = {
   fg: (_color: string, text: string): string => text,

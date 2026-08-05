@@ -15,10 +15,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { type Fg, linesComponent } from "../../../coding-agent/src/core/card.ts";
-import { activityLine } from "../../../../core/tui/activity.ts";
-import { boardWithSeparator } from "../../../../core/tui/board.ts";
-import { card } from "../../../../core/tui/card.ts";
-import { tuiComponent } from "../../../../core/tui/component.ts";
+import { card } from "../../../coding-agent/src/core/tui/card.ts";
+import { tuiComponent } from "../../../coding-agent/src/core/tui/component.ts";
 import { effectiveDensity, FRAME_MIN_COLUMNS } from "../../../coding-agent/src/core/tui/density.ts";
 import {
   genericToolCard,
@@ -33,14 +31,14 @@ import { Intro } from "../../../coding-agent/src/core/tui/intro.ts";
 import { keyValue } from "../../../coding-agent/src/core/tui/key-value.ts";
 import { box, hstack, vstack } from "../../../coding-agent/src/core/tui/layout.ts";
 import { legendLine, legendText } from "../../../coding-agent/src/core/tui/list-surface-legend.ts";
-import { fillMeter } from "../../../../core/tui/index.ts";
+import { fillMeter } from "../../../coding-agent/src/core/tui/index.ts";
 import { progressList } from "../../../coding-agent/src/core/tui/progress.ts";
 import { createSegmentBar } from "../../../coding-agent/src/core/tui/segment.ts";
-import { ListSurface } from "../../../../core/tui/shell/surface.ts";
+import { ListSurface } from "../../../coding-agent/src/core/tui/list-surface.ts";
 import { legacySpan as span } from "../../../coding-agent/src/core/tui/span.ts";
 import { dottedLeaders, table } from "../../../coding-agent/src/core/tui/table.ts";
 import { Tabs } from "../../../coding-agent/src/core/tui/tabs.ts";
-import { visibleWidth } from "../../../../core/width.ts";
+import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 
 /** The declared floor. Everything here has to survive it. */
 const FLOOR = 20;
@@ -57,6 +55,7 @@ const HOSTILE_WIDTHS = [1, 2, 8, FLOOR - 1] as const;
 
 /** Identity colouring — exact-width assertions need unpainted lines. */
 const fg: Fg = (_role, text) => text;
+const cardTheme = { fg, bg: (_role: string, text: string): string => text };
 const toolCardTheme: BoundTheme = {
   fg,
   bg: (_role, text) => text,
@@ -111,7 +110,16 @@ const DIFF = ["--- a/x.ts", "+++ b/x.ts", "@@ -1,2 +1,2 @@", "-const a = 1;", "+
 
 /** Every mountable surface, one row each. */
 const SURFACES: readonly Surface[] = [
-  ["card", card({ title: LONG, status: "live", body: [LONG], hint: "ctrl+o for full output", fg })],
+  [
+    "card",
+    card({
+      title: LONG,
+      status: "live",
+      body: [LONG],
+      hint: "ctrl+o for full output",
+      theme: cardTheme,
+    }),
+  ],
   ["plainFrame", plainFrame({ body: [LONG], fg })],
   ["rule", rule()],
   [
@@ -152,20 +160,26 @@ const SURFACES: readonly Surface[] = [
     ),
   ],
   // vstack composes; each child renders at the full width and owns its own fit.
-  ["vstack", vstack([card({ title: LONG, fg }), rule()])],
+  ["vstack", vstack([card({ title: LONG, theme: cardTheme }), rule()])],
   ["box", box(() => [LONG], { padding: { left: 2, right: 2 }, align: "center" })],
   ["diffBody", (width) => diffBody(DIFF, "x.ts", width, fg)],
   ["segmentBar", segmentBar()],
   ["tabs", (width) => tabs().render(width)],
   ["listSurface", (width) => listSurface(false).render(width)],
   ["listSurface (empty)", (width) => listSurface(true).render(width)],
+  // The product board frame (selection.ts): a card carrying the legend hint on
+  // its bottom rule — the mounted chrome a centered board actually draws.
   [
     "board",
-    (width) =>
-      boardWithSeparator(
-        { render: (w) => card({ title: LONG, body: [LONG], fg })(w), invalidate: () => {} },
-        { title: LONG, legend: legendLine([...STANDARD_BINDINGS], fg) },
-      ).render(width),
+    (width) => {
+      const hint = legendLine([...STANDARD_BINDINGS], fg)(width)[0] ?? "";
+      return card({
+        title: LONG,
+        body: [LONG],
+        theme: cardTheme,
+        ...(hint === "" ? {} : { hint }),
+      })(width);
+    },
   ],
   [
     "toolCard",
@@ -211,16 +225,6 @@ const SURFACES: readonly Surface[] = [
         width,
       ),
   ],
-  [
-    "activityLine",
-    activityLine({
-      activity: { id: "1", tool: "read", verb: "reading", subject: "transcript.ts", startedAt: 0 },
-      fg,
-      level: "full",
-      now: 12_000,
-    }),
-  ],
-  ["activityLine (plain)", activityLine({ activity: undefined, fg, level: "none", now: 0 })],
   ["intro", (width) => new Intro({ level: "none", foreground: fg, now: () => 0 }).render(width)],
   ["fillMeter", (width) => [fillMeter(0.5, Math.max(0, width))]],
 ];
@@ -246,7 +250,7 @@ describe("every surface at 20 columns", () => {
     }
     // Below the contract the builder only has to survive; its mount is what
     // guarantees the renderer never sees an over-wide line.
-    const mounted = tuiComponent({ build: (width) => [...build(width)] });
+    const mounted = tuiComponent({ render: (width) => [...build(width)] });
     // A zero-column viewport is not a size anything renders into; the mount
     // floors it at one column, so only survival is checked.
     expect(() => build(0), `${name} threw at 0`).not.toThrow();
@@ -306,7 +310,7 @@ describe("narrow degradation is chosen, not incidental", () => {
   });
 
   it("drops a card's hint before it drops the frame", () => {
-    const spec = { title: "t", hint: "ctrl+o for full output", fg };
+    const spec = { title: "t", hint: "ctrl+o for full output", theme: cardTheme };
     expect(card(spec)(60).at(-1)).toContain("ctrl+o");
     const narrow = card(spec)(FLOOR);
     expect(narrow.at(-1)).not.toContain("ctrl+o");

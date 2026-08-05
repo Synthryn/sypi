@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Fg } from "../../../coding-agent/src/core/card.ts";
-import { visibleWidth } from "../../../../core/width.ts";
+import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 import { Intro } from "../../../coding-agent/src/core/tui/intro.ts";
 import { ONBOARDING_MOTION } from "../../../coding-agent/src/core/tui/motion.ts";
 

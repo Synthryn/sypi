@@ -14,9 +14,26 @@ import {
   resetExtConfigWarnings,
   type ConfigCoercers,
 } from "../src/core/profile-config.ts";
-import { profilePath, readProfile, writeProfile } from "../../../core/profile.ts";
-import { PROFILE_DOC_SCHEMA, PROFILE_SCHEMA_URL } from "../src/core/profile-schema.ts";
+import { readProfileDocument, writeProfileDocument } from "../src/core/profile.ts";
+import { getAgentDir } from "../src/config.ts";
+import { PROFILE_DOC_SCHEMA } from "../src/core/profile-schema.ts";
 import { createHarness } from "../../../test/harness.ts";
+
+/** The stored profile document path (what the root `profilePath` facade mapped to). */
+function profilePath(name: string): string {
+  return join(getAgentDir(), "profiles", `${name}.json`);
+}
+
+/** Read a stored profile body (what the root `readProfile` facade mapped to). */
+function readProfile(name: string): Readonly<Record<string, unknown>> | undefined {
+  return readProfileDocument(getAgentDir(), name);
+}
+
+/** Write a stored profile body (what the root `writeProfile` facade mapped to). */
+function writeProfile(body: Readonly<Record<string, unknown>>): void {
+  const name = typeof body["name"] === "string" ? body["name"] : "personal";
+  writeProfileDocument(getAgentDir(), name, body);
+}
 
 interface SampleConfig {
   receipt: boolean;
@@ -252,23 +269,24 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
   });
 });
 
-describe("core/profile writeProfile $schema seed", () => {
-  it("seeds the $schema pointer at the top and round-trips through readProfile", () => {
+describe("core/profile writeProfile round-trip", () => {
+  it("writes the document and round-trips it through readProfile", () => {
     createHarness();
     writeProfile({ name: "work", permissions: "strict", verify: { receipt: false } });
+    // The writer persists the body verbatim — no injected editor pointer.
     const raw = JSON.parse(readFileSync(profilePath("work"), "utf8"));
-    expect(raw["$schema"]).toBe(PROFILE_SCHEMA_URL);
-    // The pointer does not disturb reads — the profile still validates + resolves.
+    expect(raw["$schema"]).toBeUndefined();
     const profile = readProfile("work");
     expect(profile?.name).toBe("work");
     expect(profile?.permissions).toBe("strict");
+    expect(profile?.verify).toEqual({ receipt: false });
   });
 
   it("a mistyped statusline value never invalidates the whole profile (fault isolation)", () => {
     createHarness();
     writeProfile({ name: "work", theme: "maple" });
-    // hand-corrupt one statusline value — …but at runtime the strict gate must
-    // NOT reject the profile for it (the extension reads the block per-key).
+    // hand-corrupt one statusline value — the document reader passes the block
+    // through untouched (value-type enforcement lives in the diagnostics layer).
     const raw = JSON.parse(readFileSync(profilePath("work"), "utf8")) as Record<string, unknown>;
     raw["statusline"] = { tempo: "yes", latency: true };
     writeFileSync(profilePath("work"), `${JSON.stringify(raw, null, 2)}\n`);
@@ -277,13 +295,14 @@ describe("core/profile writeProfile $schema seed", () => {
     expect(profile?.statusline).toEqual({ tempo: "yes", latency: true }); // passed through
   });
 
-  it("does not duplicate the pointer on a round-trip re-write", () => {
+  it("does not duplicate or drop fields on a round-trip re-write", () => {
     createHarness();
     writeProfile({ name: "work", model: "anthropic/claude" });
     const first = readProfile("work");
     expect(first).toBeDefined();
     if (first !== undefined) writeProfile(first);
     const text = readFileSync(profilePath("work"), "utf8");
-    expect(text.match(/\$schema/g)).toHaveLength(1);
+    expect(text.match(/\$schema/g)).toBeNull();
+    expect(JSON.parse(text)).toEqual(first);
   });
 });

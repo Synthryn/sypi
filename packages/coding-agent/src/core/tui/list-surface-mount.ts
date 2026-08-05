@@ -54,7 +54,8 @@ function asError(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
 }
 
-function parseMouse(data: string): PositionedMouse | undefined {
+/** Decode raw terminal bytes to a normalized SGR-1006 mouse report, or undefined. */
+export function parseMouse(data: string): PositionedMouse | undefined {
   if (!data.startsWith(MOUSE_PREFIX)) return undefined;
   const match = MOUSE_BODY.exec(data.slice(MOUSE_PREFIX.length));
   if (match === null) return undefined;

@@ -1085,15 +1085,6 @@
     "providers": {
       "type": "object",
       "properties": {
-        "minimax": {
-          "type": "object",
-          "properties": {
-            "host": {
-              "type": "string",
-              "description": "API host"
-            }
-          }
-        },
         "kimi": {
           "type": "object",
           "properties": {

@@ -7,23 +7,16 @@ import {
   gateAllows,
   parseToggleGate,
   readProfileDocument,
+  resolveActiveProfileName,
   setGateEntry,
   writeProfileDocument,
+  type ToggleGate,
 } from "../src/core/profile.ts";
 import {
   gateAllows as namedGateAllows,
   setGateEntry as namedSetGateEntry,
   type GateAction,
 } from "../src/core/extension-gate-edit.ts";
-import {
-  activeProfile as rootActiveProfile,
-  gateAllows as rootGateAllows,
-  isEnabled as rootIsEnabled,
-  readProfile as rootReadProfile,
-  resetProfileStore as rootResetProfileStore,
-  setGateEntry as rootSetGateEntry,
-  writeProfile as rootWriteProfile,
-} from "../../../core/profile.ts";
 
 let agentDir: string;
 let cwd: string;
@@ -35,12 +28,10 @@ beforeEach(() => {
   mkdirSync(join(agentDir, "profiles"), { recursive: true });
   mkdirSync(cwd, { recursive: true });
   vi.stubEnv(ENV_AGENT_DIR, agentDir);
-  rootResetProfileStore();
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  rootResetProfileStore();
   rmSync(dirname(agentDir), { recursive: true, force: true });
 });
 
@@ -77,46 +68,74 @@ describe("parseToggleGate", () => {
   });
 });
 
-describe("pure gate functions mirror the root profile.ts", () => {
-  type RootGate = Parameters<typeof rootSetGateEntry>[0];
-  const entries: Array<{ gate: RootGate; name: string; enabled: boolean }> = [
-    { gate: undefined, name: "sypi-web", enabled: true },
-    { gate: undefined, name: "sypi-web", enabled: false },
-    { gate: {}, name: "sypi-web", enabled: true },
-    { gate: {}, name: "sypi-web", enabled: false },
-    { gate: { enabled: ["b", "a"] }, name: "c", enabled: true },
-    { gate: { enabled: ["b", "a"] }, name: "a", enabled: true },
-    { gate: { enabled: ["b", "a"] }, name: "b", enabled: false },
-    { gate: { enabled: ["a"] }, name: "x", enabled: false },
-    { gate: { disabled: ["x"] }, name: "y", enabled: false },
-    { gate: { disabled: ["x", "y"] }, name: "y", enabled: true },
-    { gate: { disabled: ["x", "y"] }, name: "z", enabled: true },
-    { gate: { enabled: ["a"], disabled: ["b"] }, name: "b", enabled: false },
-    { gate: { enabled: ["a"], disabled: ["b"] }, name: "c", enabled: true },
-  ];
-
-  it("produces the exact gate the root setGateEntry would", () => {
-    for (const entry of entries) {
-      expect(setGateEntry(entry.gate, entry.name, entry.enabled)).toEqual(
-        rootSetGateEntry(entry.gate, entry.name, entry.enabled),
-      );
+describe("pure gate functions match the canonical gate semantics", () => {
+  it("turns a name on or off through setGateEntry, preserving the gate's mode", () => {
+    const cases: Array<{
+      gate: ToggleGate | undefined;
+      name: string;
+      enabled: boolean;
+      expected: ToggleGate;
+    }> = [
+      { gate: undefined, name: "sypi-web", enabled: true, expected: { disabled: [] } },
+      { gate: undefined, name: "sypi-web", enabled: false, expected: { disabled: ["sypi-web"] } },
+      { gate: {}, name: "sypi-web", enabled: true, expected: { disabled: [] } },
+      { gate: {}, name: "sypi-web", enabled: false, expected: { disabled: ["sypi-web"] } },
+      {
+        gate: { enabled: ["b", "a"] },
+        name: "c",
+        enabled: true,
+        expected: { enabled: ["a", "b", "c"] },
+      },
+      {
+        gate: { enabled: ["b", "a"] },
+        name: "a",
+        enabled: true,
+        expected: { enabled: ["a", "b"] },
+      },
+      { gate: { enabled: ["b", "a"] }, name: "b", enabled: false, expected: { enabled: ["a"] } },
+      { gate: { enabled: ["a"] }, name: "x", enabled: false, expected: { enabled: ["a"] } },
+      { gate: { disabled: ["x"] }, name: "y", enabled: false, expected: { disabled: ["x", "y"] } },
+      { gate: { disabled: ["x", "y"] }, name: "y", enabled: true, expected: { disabled: ["x"] } },
+      {
+        gate: { disabled: ["x", "y"] },
+        name: "z",
+        enabled: true,
+        expected: { disabled: ["x", "y"] },
+      },
+      {
+        gate: { enabled: ["a"], disabled: ["b"] },
+        name: "b",
+        enabled: false,
+        expected: { enabled: ["a"], disabled: ["b"] },
+      },
+      {
+        gate: { enabled: ["a"], disabled: ["b"] },
+        name: "c",
+        enabled: true,
+        expected: { enabled: ["a", "c"], disabled: ["b"] },
+      },
+    ];
+    for (const entry of cases) {
+      expect(setGateEntry(entry.gate, entry.name, entry.enabled)).toEqual(entry.expected);
     }
   });
 
-  it("answers gateAllows exactly as the root gateAllows would", () => {
+  it("answers gateAllows with whitelist-first, blacklist, and open defaults", () => {
     const names = ["a", "b", "c", "x", "y", "z", "sypi-web", "sypi-mcp"];
-    const gates: RootGate[] = [
-      undefined,
-      {},
-      { enabled: ["a"] },
-      { enabled: [] },
-      { disabled: ["a"] },
-      { disabled: [] },
-      { enabled: ["a"], disabled: ["b"] },
+    const gates: Array<{ gate: ToggleGate | undefined; allowed: string[] }> = [
+      { gate: undefined, allowed: names },
+      { gate: {}, allowed: names },
+      { gate: { enabled: ["a"] }, allowed: ["a"] },
+      { gate: { enabled: [] }, allowed: [] },
+      { gate: { disabled: ["a"] }, allowed: names.filter((name) => name !== "a") },
+      { gate: { disabled: [] }, allowed: names },
+      { gate: { enabled: ["a"], disabled: ["b"] }, allowed: ["a"] },
     ];
-    for (const gate of gates) {
+    for (const entry of gates) {
       for (const name of names) {
-        expect(gateAllows(gate, name)).toBe(rootGateAllows(gate, name));
+        expect(gateAllows(entry.gate, name), JSON.stringify([entry.gate, name])).toBe(
+          entry.allowed.includes(name),
+        );
       }
     }
   });
@@ -234,13 +253,15 @@ describe("named gateAllows reads the effective gate", () => {
     expect(namedGateAllows("sypi-web", { cwd })).toBe(false);
   });
 
-  it("agrees with the root isEnabled resolution", () => {
+  it("agrees with the persisted gate resolution", () => {
     setActive("personal");
     writeProfileDocument(agentDir, "personal", { extensions: { disabled: ["sypi-web"] } });
+    const document = readProfileDocument(agentDir, "personal");
+    const gate = document === undefined ? undefined : parseToggleGate(document["extensions"]);
     for (const name of ["sypi-web", "sypi-mcp"]) {
-      expect(namedGateAllows(name, { cwd })).toBe(rootIsEnabled(name, cwd, false));
+      expect(namedGateAllows(name, { cwd })).toBe(gateAllows(gate, name));
     }
-    expect(rootActiveProfile(cwd, false)).toBe("personal");
+    expect(resolveActiveProfileName(cwd, false)).toBe("personal");
   });
 
   it("applies a trusted project override only after trust is granted", () => {
@@ -259,8 +280,8 @@ describe("named gateAllows reads the effective gate", () => {
   });
 });
 
-describe("persistence parity with the root gate behavior", () => {
-  it("persists every action byte-identical to the root write path", () => {
+describe("persistence parity with the pure gate behavior", () => {
+  it("persists every action byte-identical to the pure gate path", () => {
     setActive("personal");
     writeProfileDocument(agentDir, "personal", {});
     writeProfileDocument(agentDir, "rooted", {});
@@ -274,7 +295,7 @@ describe("persistence parity with the root gate behavior", () => {
       { name: "sypi-extra", action: "allow" },
       { name: "sypi-extra", action: "clear" },
     ];
-    let mirror: Parameters<typeof rootSetGateEntry>[0];
+    let mirror: ToggleGate | undefined;
     for (const step of steps) {
       namedSetGateEntry(step.name, step.action, { cwd });
       const enabled =
@@ -283,19 +304,19 @@ describe("persistence parity with the root gate behavior", () => {
           : step.action === "deny"
             ? false
             : mirror?.enabled === undefined;
-      mirror = rootSetGateEntry(mirror, step.name, enabled);
-      // The persisted extensions block equals the root pure-gate result at every step.
+      mirror = setGateEntry(mirror, step.name, enabled);
+      // The persisted extensions block equals the pure gate result at every step.
       expect(readProfileFile("personal")["extensions"]).toEqual(mirror);
     }
 
-    // The root write path produces the same persisted extensions block bytes.
-    rootWriteProfile({ name: "rooted", extensions: mirror });
+    // The document write path produces the same persisted extensions block bytes.
+    writeProfileDocument(agentDir, "rooted", { name: "rooted", extensions: mirror });
     expect(JSON.stringify(readProfileFile("rooted")["extensions"])).toBe(
       JSON.stringify(readProfileFile("personal")["extensions"]),
     );
 
-    // The product-written profile reads back identically through the root stack.
-    expect(rootReadProfile("personal")?.extensions).toEqual(mirror);
+    // The product-written profile reads back identically through the document reader.
+    expect(readProfileDocument(agentDir, "personal")?.["extensions"]).toEqual(mirror);
   });
 });
 

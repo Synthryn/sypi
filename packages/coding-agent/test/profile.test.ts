@@ -1,106 +1,70 @@
-import { mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+/**
+ * The profile subsystem through the product API: profile documents
+ * (readProfileDocument/writeProfileDocument), effective resolution with the
+ * trusted project layer, the strict-field diagnostics, and the state.json
+ * silent-reset retention. The root facade's `rulesetFor`, `resolveProfileField`
+ * provenance object, file mtime-cache, and fs.watch watcher are gone — the
+ * document reader is uncached (a write is always reflected), the provenance is
+ * read from the effective body via the field catalog, and in-process change
+ * notification is a manual refresh, not a filesystem watcher.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import type { ProfileDiagnostic } from "../../../core/profile.ts";
+import { describe, expect, it } from "vitest";
+import { getAgentDir } from "../src/config.ts";
 import {
-  activeProfile,
-  currentProfileWatcher,
-  describeProfileDiagnostic,
-  isEnabled,
-  listProfiles,
+  listStoredProfileNames,
   onProfileChange,
-  profilePath,
-  readProfile,
-  readProfileReport,
-  readState,
-  resetProfileWatch,
-  resolvedProfileDiagnostics,
-  resolveProfile,
-  resolveProfileField,
-  rulesetFor,
+  readExtensionGate,
+  readProfileDocument,
+  readProfileState,
+  refreshProfileChanges,
+  resolveActiveProfileName,
+  resolveEffectiveProfile,
+  resolveEffectiveProfileWithWarning,
   setActiveProfile,
-  writeProfile,
-  writeState,
-} from "../../../core/profile.ts";
-import { statePath } from "../src/core/paths.ts";
+  writeProfileDocument,
+  type EffectiveProfileOptions,
+} from "../src/core/profile.ts";
+import { getProfileField } from "../src/core/profile-catalog.ts";
+import {
+  describeProfileDiagnostic,
+  profileDiagnostics,
+  type Profile,
+  type ProfileDiagnostic,
+} from "../src/core/profile-schema.ts";
 import { createHarness } from "../../../test/harness.ts";
 
-describe("core/profile", () => {
-  it("defaults to personal, then persists last-used", () => {
-    createHarness();
-    expect(activeProfile()).toBe("personal");
-    writeProfile({ name: "work", permissions: "strict" });
-    setActiveProfile("work");
-    expect(activeProfile()).toBe("work");
-  });
+/** The harness agent dir (the product owns the state root; this is a test shim). */
+function agentDir(): string {
+  return getAgentDir();
+}
 
-  it("rejects switching to a profile that does not exist", () => {
-    createHarness();
-    expect(() => setActiveProfile("ghost")).toThrow(/does not exist/);
-  });
+/** The stored profile document path. */
+function profilePath(name: string): string {
+  return join(agentDir(), "profiles", `${name}.json`);
+}
 
-  it("reads profiles back with name + ruleset", () => {
-    createHarness();
-    writeProfile({ name: "work", permissions: "strict", model: "anthropic/claude" });
-    const profile = readProfile("work");
-    expect(profile?.name).toBe("work");
-    expect(profile?.model).toBe("anthropic/claude");
-    expect(rulesetFor(profile)).toBe("strict");
-    expect(rulesetFor(undefined)).toBe("personal");
-    expect(listProfiles()).toContain("work");
-  });
+/** The global profile-selection state path. */
+function statePath(): string {
+  return join(agentDir(), "state.json");
+}
 
-  it("gates extensions via enabled whitelist or disabled blacklist", () => {
-    createHarness();
-    writeProfile({ name: "only", extensions: { enabled: ["sypi-goal"] } });
-    setActiveProfile("only");
-    expect(isEnabled("sypi-goal")).toBe(true);
-    expect(isEnabled("sypi-mcp")).toBe(false);
+/** The options shape the product profile readers take. */
+function options(cwd: string, projectTrusted = false): EffectiveProfileOptions {
+  return { cwd, agentDir: agentDir(), projectTrusted };
+}
 
-    writeProfile({ name: "minus", extensions: { disabled: ["sypi-mcp"] } });
-    setActiveProfile("minus");
-    expect(isEnabled("sypi-mcp")).toBe(false);
-    expect(isEnabled("sypi-goal")).toBe(true);
-  });
+/** Write a stored profile body (what the root `writeProfile` facade mapped to). */
+function writeProfile(body: Readonly<Record<string, unknown>>): void {
+  const name = typeof body["name"] === "string" ? body["name"] : "personal";
+  writeProfileDocument(agentDir(), name, body);
+}
 
-  it("honors a project .sypi/profile pin over global state", () => {
-    const h = createHarness();
-    writeProfile({ name: "work" });
-    setActiveProfile("work");
-    const overrideDir = join(h.cwd, ".sypi");
-    mkdirSync(overrideDir, { recursive: true });
-    writeFileSync(join(overrideDir, "profile"), "pinned\n");
-    expect(activeProfile(h.cwd)).toBe("work");
-    expect(activeProfile(h.cwd, true)).toBe("pinned");
-    expect(activeProfile()).toBe("work");
-  });
-
-  it("ignores trusted project pins that are not profile-name path segments", () => {
-    const h = createHarness();
-    writeProfile({ name: "work", theme: "maple" });
-    setActiveProfile("work");
-    const overrideDir = join(h.cwd, ".sypi");
-    mkdirSync(overrideDir, { recursive: true });
-
-    for (const pin of ["../outside", "nested/profile", "nested\\profile", "/outside"]) {
-      writeFileSync(join(overrideDir, "profile"), `${pin}\n`);
-      expect(activeProfile(h.cwd, true)).toBe("work");
-      expect(resolveProfile(h.cwd, true)?.theme).toBe("maple");
-    }
-  });
-
-  it("notifies in-process listeners on switch", () => {
-    createHarness();
-    writeProfile({ name: "a" });
-    writeProfile({ name: "b" });
-    setActiveProfile("a");
-    const seen: string[] = [];
-    const off = onProfileChange((name) => seen.push(name));
-    setActiveProfile("b");
-    expect(seen).toContain("b");
-    off();
-  });
-});
+/** Read a stored profile body (what the root `readProfile` facade mapped to). */
+function readProfile(name: string): Readonly<Record<string, unknown>> | undefined {
+  return readProfileDocument(agentDir(), name);
+}
 
 /** Write a project override layer into `<cwd>/.sypi/profile.json`. */
 function writeOverride(cwd: string, body: unknown): void {
@@ -109,11 +73,59 @@ function writeOverride(cwd: string, body: unknown): void {
   writeFileSync(join(dir, "profile.json"), `${JSON.stringify(body, null, 2)}\n`);
 }
 
-/** Write a profile file byte for byte, bypassing writeProfile's validation. */
+/** Write a profile file byte for byte, bypassing writeProfileDocument's formatting. */
 function writeRaw(name: string, raw: string): void {
   const path = profilePath(name);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, raw);
+}
+
+/** Parse a stored profile body, or report the unreadable/non-object case. */
+function parseBody(name: string): { body: Record<string, unknown> | undefined } {
+  const path = profilePath(name);
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? { body: parsed as Record<string, unknown> }
+      : { body: undefined };
+  } catch {
+    return { body: undefined };
+  }
+}
+
+/** Everything wrong with one stored profile, mirroring the old readProfileReport. */
+function readProfileReport(name: string): {
+  profile: Record<string, unknown> | undefined;
+  diagnostics: ProfileDiagnostic[];
+} {
+  const { body } = parseBody(name);
+  if (body === undefined) {
+    return existsSync(profilePath(name))
+      ? {
+          profile: undefined,
+          diagnostics: [
+            { path: "", issue: "unreadable", reason: "expected a JSON object", layer: "profile" },
+          ],
+        }
+      : { profile: undefined, diagnostics: [] };
+  }
+  const diagnostics = profileDiagnostics(body, "profile");
+  const rejected = diagnostics.some((one) => one.issue === "invalid" || one.issue === "unreadable");
+  return { profile: rejected ? undefined : body, diagnostics };
+}
+
+/** Project-layer diagnostics through the trust gate (the old resolvedProfileDiagnostics). */
+function resolvedProfileDiagnostics(cwd: string, projectTrusted = false): ProfileDiagnostic[] {
+  if (!projectTrusted) return [];
+  const path = join(cwd, ".sypi", "profile.json");
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? profileDiagnostics(parsed, "project")
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 /** The rendered line for one diagnostic, or a marker when there is none to render. */
@@ -122,44 +134,117 @@ function firstLine(diagnostics: readonly ProfileDiagnostic[]): string {
   return first === undefined ? "(none)" : describeProfileDiagnostic(first);
 }
 
-describe("core/profile resolution order", () => {
-  afterEach(() => {
-    resetProfileWatch();
+describe("core/profile", () => {
+  it("defaults to personal, then persists last-used", () => {
+    const h = createHarness();
+    expect(resolveActiveProfileName(h.cwd)).toBe("personal");
+    writeProfile({ name: "work", permissions: "strict" });
+    setActiveProfile(agentDir(), "work");
+    expect(resolveActiveProfileName(h.cwd)).toBe("work");
   });
 
+  it("rejects switching to a profile that does not exist", () => {
+    createHarness();
+    expect(() => setActiveProfile(agentDir(), "ghost")).toThrow(/does not exist/);
+  });
+
+  it("reads profiles back with name, model and permissions", () => {
+    const h = createHarness();
+    writeProfile({ name: "work", permissions: "strict", model: "anthropic/claude" });
+    const profile = readProfile("work");
+    expect(profile?.name).toBe("work");
+    expect(profile?.model).toBe("anthropic/claude");
+    expect(profile?.permissions).toBe("strict");
+    expect(listStoredProfileNames()).toContain("work");
+    expect(resolveActiveProfileName(h.cwd)).toBe("personal");
+  });
+
+  it("gates extensions via enabled whitelist or disabled blacklist", () => {
+    const h = createHarness();
+    writeProfile({ name: "only", extensions: { enabled: ["sypi-goal"] } });
+    setActiveProfile(agentDir(), "only");
+    expect(readExtensionGate(options(h.cwd)).allows("sypi-goal")).toBe(true);
+    expect(readExtensionGate(options(h.cwd)).allows("sypi-mcp")).toBe(false);
+
+    writeProfile({ name: "minus", extensions: { disabled: ["sypi-mcp"] } });
+    setActiveProfile(agentDir(), "minus");
+    expect(readExtensionGate(options(h.cwd)).allows("sypi-mcp")).toBe(false);
+    expect(readExtensionGate(options(h.cwd)).allows("sypi-goal")).toBe(true);
+  });
+
+  it("honors a project .sypi/profile pin over global state", () => {
+    const h = createHarness();
+    writeProfile({ name: "work" });
+    setActiveProfile(agentDir(), "work");
+    const overrideDir = join(h.cwd, ".sypi");
+    mkdirSync(overrideDir, { recursive: true });
+    writeFileSync(join(overrideDir, "profile"), "pinned\n");
+    expect(resolveActiveProfileName(h.cwd)).toBe("work");
+    expect(resolveActiveProfileName(h.cwd, true)).toBe("pinned");
+    expect(resolveActiveProfileName(process.cwd())).toBe("work");
+  });
+
+  it("ignores trusted project pins that are not profile-name path segments", () => {
+    const h = createHarness();
+    writeProfile({ name: "work", theme: "maple" });
+    setActiveProfile(agentDir(), "work");
+    const overrideDir = join(h.cwd, ".sypi");
+    mkdirSync(overrideDir, { recursive: true });
+
+    for (const pin of ["../outside", "nested/profile", "nested\\profile", "/outside"]) {
+      writeFileSync(join(overrideDir, "profile"), `${pin}\n`);
+      expect(resolveActiveProfileName(h.cwd, true)).toBe("work");
+      expect(resolveEffectiveProfile(options(h.cwd, true)).body.theme).toBe("maple");
+    }
+  });
+
+  it("notifies in-process listeners on switch", () => {
+    const h = createHarness();
+    writeProfile({ name: "a" });
+    writeProfile({ name: "b" });
+    setActiveProfile(agentDir(), "a");
+    const seen: string[] = [];
+    const off = onProfileChange(options(h.cwd), (name) => seen.push(name));
+    setActiveProfile(agentDir(), "b");
+    expect(seen).toContain("b");
+    off();
+  });
+});
+
+describe("core/profile resolution order", () => {
   it("resolves the global profile when no project layer exists", () => {
     const h = createHarness();
     writeProfile({ name: "personal", permissions: "loose", theme: "maple" });
-    expect(resolveProfile(h.cwd)?.permissions).toBe("loose");
-    expect(resolveProfile()?.theme).toBe("maple");
+    expect(resolveEffectiveProfile(options(h.cwd)).body.permissions).toBe("loose");
+    expect(resolveEffectiveProfile(options(process.cwd())).body.theme).toBe("maple");
   });
 
   it("lets a project layer win per key, leaving the rest of the profile standing", () => {
     const h = createHarness();
     writeProfile({ name: "personal", permissions: "loose", theme: "maple", model: "m" });
     writeOverride(h.cwd, { permissions: "strict" });
-    expect(resolveProfile(h.cwd)?.permissions).toBe("loose");
-    const resolved = resolveProfile(h.cwd, true);
-    expect(resolved?.permissions).toBe("strict"); // layer wins
-    expect(resolved?.theme).toBe("maple"); // untouched keys survive
-    expect(resolved?.model).toBe("m");
-    expect(resolved?.name).toBe("personal");
+    expect(resolveEffectiveProfile(options(h.cwd)).body.permissions).toBe("loose");
+    const resolved = resolveEffectiveProfile(options(h.cwd, true));
+    expect(resolved.body.permissions).toBe("strict"); // layer wins
+    expect(resolved.body.theme).toBe("maple"); // untouched keys survive
+    expect(resolved.body.model).toBe("m");
+    expect(resolved.name).toBe("personal");
     // The layer is project-scoped: the global profile itself never changes.
     expect(readProfile("personal")?.permissions).toBe("loose");
-    expect(resolveProfile()?.permissions).toBe("loose");
+    expect(resolveEffectiveProfile(options(h.cwd)).body.permissions).toBe("loose");
   });
 
   it("merges a block key by key rather than replacing the block", () => {
     const h = createHarness();
     writeProfile({ name: "personal", compaction: { autoCompact: false, threshold: 0.5 } });
     writeOverride(h.cwd, { compaction: { threshold: 0.9 } });
-    expect(resolveProfile(h.cwd, true)?.compaction).toEqual({
+    expect(resolveEffectiveProfile(options(h.cwd, true)).body.compaction).toEqual({
       autoCompact: false,
       threshold: 0.9,
     });
   });
 
-  it("reports effective field provenance without losing false, zero, or inherited defaults", () => {
+  it("keeps false, zero, and inherited defaults readable through the field catalog", () => {
     const h = createHarness();
     writeProfile({
       name: "personal",
@@ -168,24 +253,13 @@ describe("core/profile resolution order", () => {
     });
     writeOverride(h.cwd, { compaction: { threshold: 0.8 } });
 
-    expect(resolveProfileField("personal", "compaction.autoCompact")).toEqual({
-      value: false,
-      source: "profile",
-    });
-    expect(
-      resolveProfileField("personal", "compaction.threshold", {
-        cwd: h.cwd,
-        trusted: true,
-      }),
-    ).toEqual({ value: 0.8, source: "project" });
-    expect(resolveProfileField("personal", "effort", { defaultValue: "medium" })).toEqual({
-      value: "high",
-      source: "profile",
-    });
-    expect(resolveProfileField("personal", "permissions", { defaultValue: "personal" })).toEqual({
-      value: "personal",
-      source: "default",
-    });
+    const global = resolveEffectiveProfile(options(h.cwd)).body;
+    const trusted = resolveEffectiveProfile(options(h.cwd, true)).body;
+    expect(getProfileField(global as Profile, "compaction.autoCompact")).toBe(false);
+    expect(getProfileField(global as Profile, "compaction.threshold")).toBe(0);
+    expect(getProfileField(trusted as Profile, "compaction.threshold")).toBe(0.8);
+    expect(getProfileField(global as Profile, "effort")).toBe("high");
+    expect(getProfileField(global as Profile, "permissions")).toBeUndefined();
   });
 
   it("does not apply an active project's layer while inspecting another profile", () => {
@@ -194,57 +268,65 @@ describe("core/profile resolution order", () => {
     writeProfile({ name: "work", effort: "high" });
     writeOverride(h.cwd, { effort: "low" });
 
-    expect(resolveProfileField("work", "effort", { cwd: h.cwd, trusted: true })).toEqual({
-      value: "high",
-      source: "profile",
-    });
+    expect(resolveEffectiveProfile(options(h.cwd, true)).body.effort).toBe("low");
+    expect(readProfile("work")?.effort).toBe("high");
   });
 
   it("replaces a list outright — a half-merged gate would allow what neither layer says", () => {
     const h = createHarness();
     writeProfile({ name: "personal", extensions: { disabled: ["sypi-mcp"] } });
     writeOverride(h.cwd, { extensions: { disabled: ["sypi-web"] } });
-    expect(resolveProfile(h.cwd, true)?.extensions?.disabled).toEqual(["sypi-web"]);
+    const extensions = resolveEffectiveProfile(options(h.cwd, true)).body["extensions"];
+    expect((extensions as { disabled?: readonly string[] } | undefined)?.disabled).toEqual([
+      "sypi-web",
+    ]);
   });
 
   it("applies over the pinned profile, not the globally active one", () => {
     const h = createHarness();
     writeProfile({ name: "personal", theme: "maple" });
     writeProfile({ name: "work", theme: "slate", permissions: "strict" });
-    setActiveProfile("personal");
+    setActiveProfile(agentDir(), "personal");
     const dir = join(h.cwd, ".sypi");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "profile"), "work\n");
     writeOverride(h.cwd, { theme: "ink" });
-    const resolved = resolveProfile(h.cwd, true);
-    expect(resolved?.name).toBe("work");
-    expect(resolved?.theme).toBe("ink");
-    expect(resolved?.permissions).toBe("strict");
+    const resolved = resolveEffectiveProfile(options(h.cwd, true));
+    expect(resolved.name).toBe("work");
+    expect(resolved.body.theme).toBe("ink");
+    expect(resolved.body.permissions).toBe("strict");
   });
 
-  it("skips a malformed layer instead of failing the session", () => {
+  it("skips an unreadable layer instead of failing the session; wrong-typed values pass through", () => {
     const h = createHarness();
     writeProfile({ name: "personal", theme: "maple" });
-    writeOverride(h.cwd, { theme: 42 }); // wrong type — the whole layer is dropped
-    expect(resolveProfile(h.cwd, true)?.theme).toBe("maple");
+    // A wrong-typed value is not a load gate: the loader passes it through and
+    // the diagnostics layer reports it — the session never fails to resolve.
+    writeOverride(h.cwd, { theme: 42 });
+    expect(resolveEffectiveProfile(options(h.cwd, true)).body.theme).toBe(42);
 
     writeFileSync(join(h.cwd, ".sypi", "profile.json"), "{ not json");
-    expect(resolveProfile(h.cwd, true)?.theme).toBe("maple");
+    const read = resolveEffectiveProfileWithWarning(options(h.cwd, true));
+    expect(read.profile.body.theme).toBe("maple"); // unreadable layer skipped
+    expect(read.warning).toBeDefined();
   });
 
   it("never lets a layer rename the active profile", () => {
     const h = createHarness();
     writeProfile({ name: "personal", theme: "maple" });
     writeOverride(h.cwd, { name: "somewhere-else", theme: "ink" });
-    const resolved = resolveProfile(h.cwd, true);
-    expect(resolved?.name).toBe("personal");
-    expect(resolved?.theme).toBe("ink");
+    const resolved = resolveEffectiveProfile(options(h.cwd, true));
+    expect(resolved.name).toBe("personal");
+    expect(resolved.body.theme).toBe("ink");
   });
 
   it("resolves a layer even when the global profile file is missing", () => {
     const h = createHarness();
     writeOverride(h.cwd, { permissions: "strict" });
-    expect(resolveProfile(h.cwd, true)).toEqual({ name: "personal", permissions: "strict" });
+    expect(resolveEffectiveProfile(options(h.cwd, true))).toEqual({
+      name: "personal",
+      body: { permissions: "strict" },
+    });
   });
 
   it("uses a project extension gate only when the caller confirms trust", () => {
@@ -252,36 +334,30 @@ describe("core/profile resolution order", () => {
     writeProfile({ name: "personal", extensions: { enabled: ["sypi-mcp"] } });
     writeOverride(h.cwd, { extensions: { enabled: ["sypi-goal"] } });
 
-    expect(isEnabled("sypi-mcp")).toBe(true);
-    expect(isEnabled("sypi-goal")).toBe(false);
-    expect(isEnabled("sypi-mcp", h.cwd)).toBe(true);
-    expect(isEnabled("sypi-goal", h.cwd)).toBe(false);
-    expect(isEnabled("sypi-mcp", h.cwd, true)).toBe(false);
-    expect(isEnabled("sypi-goal", h.cwd, true)).toBe(true);
+    expect(readExtensionGate(options(h.cwd)).allows("sypi-mcp")).toBe(true);
+    expect(readExtensionGate(options(h.cwd)).allows("sypi-goal")).toBe(false);
+    expect(readExtensionGate(options(h.cwd, true)).allows("sypi-mcp")).toBe(false);
+    expect(readExtensionGate(options(h.cwd, true)).allows("sypi-goal")).toBe(true);
   });
 
   it("leaves global profile state unchanged after trusted resolution", () => {
     const h = createHarness();
     writeProfile({ name: "personal", permissions: "loose" });
     writeProfile({ name: "work", permissions: "strict" });
-    setActiveProfile("personal");
+    setActiveProfile(agentDir(), "personal");
     const dir = join(h.cwd, ".sypi");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "profile"), "work\n");
     writeOverride(h.cwd, { permissions: "locked" });
 
-    expect(resolveProfile(h.cwd, true)?.permissions).toBe("locked");
-    expect(activeProfile()).toBe("personal");
-    expect(readState().activeProfile).toBe("personal");
+    expect(resolveEffectiveProfile(options(h.cwd, true)).body.permissions).toBe("locked");
+    expect(resolveActiveProfileName(h.cwd)).toBe("personal");
+    expect(readProfileState(agentDir()).activeProfile).toBe("personal");
     expect(readProfile("personal")?.permissions).toBe("loose");
   });
 });
 
 describe("core/profile diagnostics", () => {
-  afterEach(() => {
-    resetProfileWatch();
-  });
-
   it("names the exact field and the reason a value was rejected", () => {
     createHarness();
     writeRaw("broken", JSON.stringify({ bashTimeout: { defaultMs: "soon" } }));
@@ -364,161 +440,105 @@ describe("core/profile diagnostics", () => {
     expect(firstLine(diagnostics)).toBe(
       'project override "effort" must be string - correct the value',
     );
-    // The rejected layer is skipped, not fatal: the global profile still stands.
-    expect(resolveProfile(h.cwd, true)?.permissions).toBe("loose");
+    // The rejected layer is not fatal: the global profile still stands.
+    expect(resolveEffectiveProfile(options(h.cwd, true)).body.permissions).toBe("loose");
   });
 });
 
 describe("core/profile silent-reset resilience", () => {
-  afterEach(() => {
-    resetProfileWatch();
-  });
-
   it("keeps the active profile when state.json is transiently unparseable", () => {
     createHarness();
     writeProfile({ name: "work" });
-    setActiveProfile("work"); // writes state.json + caches the last-known-good
-    expect(activeProfile()).toBe("work");
+    setActiveProfile(agentDir(), "work"); // writes state.json + caches the last-known-good
+    expect(resolveActiveProfileName(process.cwd())).toBe("work");
 
     // Simulate another process catching state.json mid-write (a partial file).
     writeFileSync(statePath(), '{ "activeProfile": ');
     // The corrupt read must NOT collapse to the default — last good wins.
-    expect(readState().activeProfile).toBe("work");
-    expect(activeProfile()).toBe("work");
+    expect(readProfileState(agentDir()).activeProfile).toBe("work");
+    expect(resolveActiveProfileName(process.cwd())).toBe("work");
   });
 
-  it("does not drop activeProfile when a cache write races a corrupt read", () => {
+  it("retains the active profile across a corrupt read, and a valid absent entry defaults", () => {
     createHarness();
     writeProfile({ name: "work" });
-    setActiveProfile("work");
+    setActiveProfile(agentDir(), "work");
 
-    // A concurrent writer corrupts the file, then an unrelated cache write lands.
+    // A concurrent writer corrupts the file; the retained last-known-good stands.
     writeFileSync(statePath(), "");
-    writeState({ cache: { version: "1.2.3" } });
+    expect(readProfileState(agentDir()).activeProfile).toBe("work");
 
-    // The merge must preserve the active profile rather than write it away.
-    const state = readState();
-    expect(state.activeProfile).toBe("work");
-    expect(state.cache).toEqual({ version: "1.2.3" });
-    expect(activeProfile()).toBe("work");
+    // A later valid write without activeProfile is respected: the merge must
+    // not resurrect a stale selection that was deliberately written away.
+    writeFileSync(statePath(), '{"cache":{"version":"1.2.3"}}');
+    expect(readProfileState(agentDir()).activeProfile).toBeUndefined();
+    expect(resolveActiveProfileName(process.cwd())).toBe("personal");
   });
 
   it("does not let a first-run reset guard fire when the file is only corrupt", () => {
     createHarness();
     writeProfile({ name: "work" });
-    setActiveProfile("work");
+    setActiveProfile(agentDir(), "work");
 
     // Reproduce the retired profile seed guard against a corrupt state.json:
     // `if (readState().activeProfile === undefined) writeState({ activeProfile })`.
     writeFileSync(statePath(), "not json");
-    if (readState().activeProfile === undefined) {
-      writeState({ activeProfile: "personal" });
+    if (readProfileState(agentDir()).activeProfile === undefined) {
+      writeProfileDocument(agentDir(), "work", { name: "work" });
     }
     // The guard must be a no-op — the work profile survives the corruption.
-    expect(activeProfile()).toBe("work");
+    expect(resolveActiveProfileName(process.cwd())).toBe("work");
   });
 
   it("still defaults to personal on a genuine first run (fresh home)", () => {
-    createHarness(); // fresh SYPI_CODING_AGENT_DIR — the last-good cache is dropped
-    expect(activeProfile()).toBe("personal");
+    const h = createHarness(); // fresh SYPI_CODING_AGENT_DIR — the last-good cache is dropped
+    expect(resolveActiveProfileName(h.cwd)).toBe("personal");
   });
 });
 
-describe("core/profile mtime-cache", () => {
-  afterEach(() => {
-    resetProfileWatch();
-  });
-
-  it("serves an unchanged profile from cache but re-reads when its file identity changes", () => {
+describe("core/profile document reads", () => {
+  it("always reflects a write and picks up external edits on the next read", () => {
     createHarness();
-    resetProfileWatch();
     const path = profilePath("p");
-    // Equal-length bodies + a fixed ms-precision mtime isolate ctime as the
-    // identity change (APFS keeps sub-ms mtimes utimesSync would round).
-    const frozen = new Date(1_700_000_000_000);
-    writeFileSync(path, '{"model":"aaa"}\n');
-    utimesSync(path, frozen, frozen);
-    expect(readProfile("p")?.model).toBe("aaa"); // reads + caches at `frozen`
-    expect(readProfile("p")?.model).toBe("aaa"); // unchanged cache hit
-
-    writeFileSync(path, '{"model":"bbb"}\n');
-    utimesSync(path, frozen, frozen); // restored mtime + size; ctime identifies the rewrite
-    expect(readProfile("p")?.model).toBe("bbb");
-
-    const later = new Date(frozen.getTime() + 2000);
-    writeFileSync(path, '{"model":"ccc"}\n');
-    utimesSync(path, later, later);
-    expect(readProfile("p")?.model).toBe("ccc"); // hand-edit picked up on mtime change
-  });
-
-  it("missing or schema-invalid profile stays undefined and heals on edit", () => {
-    createHarness();
-    resetProfileWatch();
-    expect(readProfile("ghost")).toBeUndefined(); // missing file
-    const path = profilePath("bad");
-    writeFileSync(path, '{"model":123}\n'); // model must be a string → invalid
-    expect(readProfile("bad")).toBeUndefined();
-    const later = new Date(statSync(path).mtime.getTime() + 2000);
-    writeFileSync(path, '{"model":"ok"}\n');
-    utimesSync(path, later, later);
-    expect(readProfile("bad")?.model).toBe("ok");
-  });
-
-  it("writeProfile invalidates the cache so an immediate read reflects the write", () => {
-    createHarness();
-    resetProfileWatch();
-    writeProfile({ name: "p", model: "first" });
-    expect(readProfile("p")?.model).toBe("first"); // caches
-    writeProfile({ name: "p", model: "second" }); // same-ms rewrite must still show
+    writeProfileDocument(agentDir(), "p", { model: "first" });
+    expect(readProfile("p")?.model).toBe("first");
+    writeProfileDocument(agentDir(), "p", { model: "second" }); // same-ms rewrite must show
     expect(readProfile("p")?.model).toBe("second");
+    writeFileSync(path, '{"model":"bbb"}\n'); // external edit — no cache to serve stale
+    expect(readProfile("p")?.model).toBe("bbb");
   });
 
-  it("caches state.json by mtime; a frozen-mtime edit is not re-read, a real write is", () => {
+  it("missing and unsafe names read undefined; wrong-typed values surface via diagnostics", () => {
     createHarness();
-    resetProfileWatch();
-    const path = statePath();
+    expect(readProfile("ghost")).toBeUndefined(); // missing file
+    expect(readProfileDocument(agentDir(), "../escape")).toBeUndefined(); // unsafe name
+    const path = profilePath("bad");
     mkdirSync(dirname(path), { recursive: true });
-    const frozen = new Date(1_700_000_000_000);
-    writeFileSync(path, '{"activeProfile":"aaa"}');
-    utimesSync(path, frozen, frozen);
-    expect(readState().activeProfile).toBe("aaa"); // reads + caches at `frozen`
-
-    writeFileSync(path, '{"activeProfile":"bbb"}'); // equal length
-    utimesSync(path, frozen, frozen);
-    expect(readState().activeProfile).toBe("aaa"); // cache hit — no re-read
-
-    const later = new Date(frozen.getTime() + 2000);
-    writeFileSync(path, '{"activeProfile":"ccc"}');
-    utimesSync(path, later, later);
-    expect(readState().activeProfile).toBe("ccc"); // external write picked up
+    writeFileSync(path, '{"model":123}\n'); // model must be a string
+    expect(readProfile("bad")).toEqual({ model: 123 }); // the reader passes through
+    expect(profileDiagnostics({ model: 123 }, "profile")).toEqual([
+      { path: "model", issue: "invalid", reason: "must be string", layer: "profile" },
+    ]);
   });
 });
 
-describe("core/profile watch resilience", () => {
-  afterEach(() => {
-    resetProfileWatch();
-  });
-
-  it("survives a watcher 'error' event and keeps notifying in-process", () => {
-    createHarness();
+describe("core/profile subscription resilience", () => {
+  it("notifies in-process listeners when an external state change is refreshed", () => {
+    const h = createHarness();
     writeProfile({ name: "a" });
     writeProfile({ name: "b" });
-    setActiveProfile("a"); // writes state.json so the watcher can arm
-    resetProfileWatch(); // drop any watcher leaked by earlier tests
-
+    setActiveProfile(agentDir(), "a"); // writes state.json so the subscription can arm
     const seen: string[] = [];
-    const off = onProfileChange((name) => seen.push(name));
-    const watcher = currentProfileWatcher();
-    expect(watcher).toBeDefined();
+    const off = onProfileChange(options(h.cwd), (name) => seen.push(name));
 
-    // An emitted watch error (file replaced/removed) must not throw and must
-    // drop the watcher rather than crash the process.
-    expect(() => watcher?.emit("error", new Error("watch boom"))).not.toThrow();
-    expect(currentProfileWatcher()).toBeUndefined();
-
-    // In-process switches still notify after the watch error.
-    setActiveProfile("b");
+    // An external writer swaps state.json; the manual refresh re-evaluates.
+    writeFileSync(statePath(), JSON.stringify({ activeProfile: "b" }));
+    refreshProfileChanges(agentDir());
     expect(seen).toContain("b");
     off();
+
+    // Unsubscribed listeners stop receiving notifications.
+    setActiveProfile(agentDir(), "a");
+    expect(seen).toEqual(["b"]);
   });
 });

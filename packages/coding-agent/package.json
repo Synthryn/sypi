@@ -22,6 +22,8 @@
   },
   "files": [
     "dist/**/*.js",
+    "dist/**/*.cjs",
+    "dist/**/*.mjs",
     "dist/**/*.d.ts",
     "dist/**/*.map",
     "dist/**/*.json",

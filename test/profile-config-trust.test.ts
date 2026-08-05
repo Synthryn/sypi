@@ -1,8 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { writeProfile } from "../core/profile.ts";
-import { createScopedSettingsReader } from "../packages/coding-agent/src/core/profile.ts";
+import {
+  createScopedSettingsReader,
+  writeProfileDocument,
+} from "../packages/coding-agent/src/core/profile.ts";
 import { readBudgetConfig } from "../packages/extensions/core/sypi-budget/config.ts";
 import { maxFiles } from "../packages/extensions/optional/sypi-view/src/index.ts";
 import { createHarness } from "./harness.ts";
@@ -10,7 +12,7 @@ import { createHarness } from "./harness.ts";
 describe("profile config trust", () => {
   it("uses a project profile layer only after project trust", () => {
     const harness = createHarness();
-    writeProfile({
+    writeProfileDocument(harness.home, "personal", {
       name: "personal",
       budget: { prefixTokens: 10 },
       view: { maxMdFiles: 5 },

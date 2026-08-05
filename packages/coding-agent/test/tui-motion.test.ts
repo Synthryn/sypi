@@ -3,11 +3,7 @@
  * surface is being operated rather than read.
  */
 import { describe, expect, it } from "vitest";
-import { abortReachSetting, motionSetting, type Profile } from "@synthryn/sypi-coding-agent";
-import {
-  abortReachSetting as rootAbortReachSetting,
-  motionSetting as rootMotionSetting,
-} from "../../../core/profile.ts";
+import { abortReachSetting, motionSetting } from "@synthryn/sypi-coding-agent";
 import {
   ACTIVITY_MOTION,
   INTRO_MOTION,
@@ -46,12 +42,6 @@ describe("motionLevel", () => {
 });
 
 describe("profile fields", () => {
-  it("keeps the root compatibility facade on the package-owned readers", () => {
-    const profile: Profile = { name: "p", ui: { motion: "reduced", abortReach: "foreground" } };
-    expect(rootMotionSetting(profile)).toBe(motionSetting(profile));
-    expect(rootAbortReachSetting(profile)).toBe(abortReachSetting(profile));
-  });
-
   it("reads the animation level straight through for motionLevel to coerce", () => {
     expect(motionSetting(undefined)).toBeUndefined();
     expect(motionSetting({ name: "p", ui: { motion: "reduced" } })).toBe("reduced");

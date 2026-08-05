@@ -1,8 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { ExtensionContext, Theme } from "@synthryn/sypi-coding-agent";
 import type { Component, SelectListTheme } from "@synthryn/sypi-tui";
-import { resetOpenBoards } from "../../../../core/tui/board.ts";
-import { type FormStep, runForm } from "../../../../core/tui/form.ts";
+import { type FormStep, runForm } from "../../../coding-agent/src/core/tui/selection.ts";
 
 /** Identity SelectListTheme so the anchored pick builds without a live theme. */
 const FAKE_LIST_THEME: SelectListTheme = {
@@ -12,6 +11,13 @@ const FAKE_LIST_THEME: SelectListTheme = {
   scrollInfo: (t) => t,
   noMatch: (t) => t,
 };
+
+/** Identity host Theme so an anchored pick's mount binds without a live theme. */
+const IDENTITY_HOST_THEME = {
+  fg: (_color: string, text: string): string => text,
+  bg: (_color: string, text: string): string => text,
+  bold: (text: string): string => text,
+} as unknown as Theme;
 
 /** Identity Theme so a centered form's frame paints its glyphs verbatim. */
 const IDENTITY_THEME = {
@@ -80,14 +86,14 @@ function formCtx(opts: FakeOpts): Pick<ExtensionContext, "ui"> {
   const custom = (
     factory: (
       tui: undefined,
-      theme: undefined,
+      theme: Theme,
       keybindings: undefined,
       done: (result: string | undefined) => void,
     ) => Component,
     _options: { overlay?: boolean },
   ): Promise<string | undefined> =>
     new Promise((resolve) => {
-      const component = factory(undefined, undefined, undefined, resolve);
+      const component = factory(undefined, IDENTITY_HOST_THEME, undefined, resolve);
       const drive = drives.shift();
       drive?.(component);
     });
@@ -98,10 +104,6 @@ const enter = (c: Component): void => c.handleInput?.("\r");
 const escape = (c: Component): void => c.handleInput?.("\x1b");
 
 describe("core/tui/form runForm", () => {
-  afterEach(() => {
-    resetOpenBoards();
-  });
-
   it("collects each step's value under its key, in order", async () => {
     const steps: FormStep[] = [
       { kind: "input", key: "name", title: "name" },
@@ -145,7 +147,7 @@ describe("core/tui/form runForm", () => {
     const ctx = formCtx({ inputs: ["abc", "8080"], titles });
     const result = await runForm(ctx, steps);
     expect(result).toEqual({ aborted: false, values: { port: "8080" } });
-    expect(titles).toEqual(["port", "port — digits only"]);
+    expect(titles).toEqual(["port", "port - digits only"]);
   });
 
   it("resolves a pick step to the hovered item's value on enter", async () => {
@@ -184,10 +186,6 @@ describe("core/tui/form runForm", () => {
 });
 
 describe("core/tui/form runForm centered", () => {
-  afterEach(() => {
-    resetOpenBoards();
-  });
-
   it("renders a text input framed with the step title and submits a valid value", async () => {
     const steps: FormStep[] = [
       {

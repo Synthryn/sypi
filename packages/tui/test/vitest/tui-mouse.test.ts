@@ -1,42 +1,69 @@
+/**
+ * Mouse input: the product decoder (parseMouse) and the mount bridge
+ * (mountSurface), which owns terminal tracking writes and the consume
+ * decision. The root-only MouseRegion router (routeMouse) is dead — the
+ * product routes through BindingTable.pointer + FocusStack (tui-event /
+ * tui-focus) — and the root `selectListHitTest` helper has no twin either:
+ * the product ListSurface.hitTest reads the renderer's row map (shell-surface).
+ * Both are pruned here with those homes named.
+ */
 import { describe, expect, it } from "vitest";
+import type { Fg } from "../../../coding-agent/src/core/card.ts";
 import {
-  installBoardMouse,
-  MOUSE_TRACKING_OFF,
-  MOUSE_TRACKING_OFF_CLICK,
-  MOUSE_TRACKING_ON,
-  MOUSE_TRACKING_ON_CLICK,
-  type MouseRegionTarget,
-  parseSgrMouse,
-  routeMouse,
-  type SgrMouseEvent,
+  LIST_SURFACE_MOUSE_OFF,
+  LIST_SURFACE_MOUSE_OFF_CLICK,
+  LIST_SURFACE_MOUSE_ON,
+  LIST_SURFACE_MOUSE_ON_CLICK,
+  type ListSurfaceInputRegistrar,
+  type ListSurfaceMount,
+  mountSurface,
+  parseMouse,
   type TerminalInputDecision,
-} from "../../../../core/tui/mouse.ts";
-import { selectListHitTest } from "../../../../core/tui/board.ts";
+} from "../../../coding-agent/src/core/tui/list-surface-mount.ts";
+import { ListSurface, type SurfaceItem } from "../../../coding-agent/src/core/tui/list-surface.ts";
 
-describe("parseSgrMouse", () => {
-  it("returns null for non-mouse data", () => {
-    expect(parseSgrMouse("\x1b[A")).toBeNull(); // up arrow
-    expect(parseSgrMouse("hello")).toBeNull();
-    expect(parseSgrMouse("\r")).toBeNull();
+const fg: Fg = (_role, text) => text;
+
+function surface(pointer: "none" | "click" | "full"): ListSurface {
+  return new ListSurface({
+    id: "board",
+    pointer,
+    fg,
+    density: "dense",
+    emptyState: "board: nothing here yet - q/esc close",
+  });
+}
+
+/** A surface with two dense entries, rendered so its row map is hit-testable. */
+function populated(pointer: "none" | "click" | "full" = "full"): ListSurface {
+  const s = surface(pointer);
+  s.setItems([{ header: "one" }, { header: "two" }] satisfies readonly SurfaceItem[]);
+  s.render(60);
+  return s;
+}
+
+describe("parseMouse", () => {
+  it("returns undefined for non-mouse data", () => {
+    expect(parseMouse("\x1b[A")).toBeUndefined(); // up arrow
+    expect(parseMouse("hello")).toBeUndefined();
+    expect(parseMouse("\r")).toBeUndefined();
   });
 
-  it("returns null for a malformed report", () => {
-    expect(parseSgrMouse("\x1b[<0;5M")).toBeNull(); // missing row
-    expect(parseSgrMouse("\x1b[<0;5;3X")).toBeNull(); // bad suffix
-    expect(parseSgrMouse("\x1b[<a;5;3M")).toBeNull(); // non-numeric button
+  it("returns undefined for a malformed report", () => {
+    expect(parseMouse("\x1b[<0;5M")).toBeUndefined(); // missing row
+    expect(parseMouse("\x1b[<0;5;3X")).toBeUndefined(); // bad suffix
+    expect(parseMouse("\x1b[<a;5;3M")).toBeUndefined(); // non-numeric button
   });
 
   it("rejects non-positive or unsafe wire coordinates", () => {
-    expect(parseSgrMouse("\x1b[<0;0;1M")).toBeNull();
-    expect(parseSgrMouse("\x1b[<0;1;0M")).toBeNull();
-    expect(parseSgrMouse("\x1b[<0;9007199254740993;1M")).toBeNull();
+    expect(parseMouse("\x1b[<0;0;1M")).toBeUndefined();
+    expect(parseMouse("\x1b[<0;1;0M")).toBeUndefined();
+    expect(parseMouse("\x1b[<0;9007199254740993;1M")).toBeUndefined();
   });
 
-  it("decodes a left-button press with 0-based coordinates", () => {
-    const event = parseSgrMouse("\x1b[<0;5;3M");
-    expect(event).toEqual<SgrMouseEvent>({
-      button: 0,
-      col: 4,
+  it("decodes a left-button press with a 0-based row", () => {
+    const event = parseMouse("\x1b[<0;5;3M");
+    expect(event).toMatchObject({
       row: 2,
       release: false,
       wheel: null,
@@ -46,72 +73,22 @@ describe("parseSgrMouse", () => {
   });
 
   it("decodes a release report (m suffix) as not a left-click", () => {
-    const event = parseSgrMouse("\x1b[<0;5;3m");
+    const event = parseMouse("\x1b[<0;5;3m");
     expect(event?.release).toBe(true);
     expect(event?.leftClick).toBe(false);
   });
 
   it("decodes wheel up (64) and wheel down (65)", () => {
-    expect(parseSgrMouse("\x1b[<64;1;1M")?.wheel).toBe(-1);
-    expect(parseSgrMouse("\x1b[<65;1;1M")?.wheel).toBe(1);
-    expect(parseSgrMouse("\x1b[<64;1;1M")?.leftClick).toBe(false);
+    expect(parseMouse("\x1b[<64;1;1M")?.wheel).toBe(-1);
+    expect(parseMouse("\x1b[<65;1;1M")?.wheel).toBe(1);
+    expect(parseMouse("\x1b[<64;1;1M")?.leftClick).toBe(false);
   });
 
   it("decodes a motion report (bit 32) as motion, not click", () => {
-    const event = parseSgrMouse("\x1b[<35;2;2M");
+    const event = parseMouse("\x1b[<35;2;2M");
     expect(event?.motion).toBe(true);
     expect(event?.leftClick).toBe(false);
     expect(event?.wheel).toBeNull();
-  });
-});
-
-/** A recording MouseRegionTarget: `hits` maps a row → index for hit-testing. */
-function recordingTarget(hits: Map<number, number>): {
-  target: MouseRegionTarget;
-  log: string[];
-} {
-  const log: string[] = [];
-  const target: MouseRegionTarget = {
-    hitTest: (row) => hits.get(row),
-    scrollBy: (delta) => log.push(`scroll:${delta}`),
-    hover: (index) => log.push(`hover:${index}`),
-    activate: (index) => log.push(`activate:${index}`),
-  };
-  return { target, log };
-}
-
-describe("routeMouse (MouseRegion router)", () => {
-  it("routes a wheel notch to scrollBy and reports handled", () => {
-    const { target, log } = recordingTarget(new Map());
-    const wheel = parseSgrMouse("\x1b[<65;1;1M");
-    expect(wheel).not.toBeNull();
-    if (wheel === null) return;
-    expect(routeMouse(target, wheel)).toBe(true);
-    expect(log).toEqual(["scroll:1"]);
-  });
-
-  it("hit-tests motion to hover on the item under the pointer", () => {
-    const { target, log } = recordingTarget(new Map([[2, 7]]));
-    const motion = parseSgrMouse("\x1b[<35;1;3M"); // row 2 (0-based)
-    if (motion === null) throw new Error("expected motion event");
-    expect(routeMouse(target, motion)).toBe(true);
-    expect(log).toEqual(["hover:7"]);
-  });
-
-  it("hit-tests a left-click to activate the item under the pointer", () => {
-    const { target, log } = recordingTarget(new Map([[1, 4]]));
-    const click = parseSgrMouse("\x1b[<0;1;2M"); // row 1 (0-based)
-    if (click === null) throw new Error("expected click event");
-    expect(routeMouse(target, click)).toBe(true);
-    expect(log).toEqual(["activate:4"]);
-  });
-
-  it("does nothing when a click lands off the list", () => {
-    const { target, log } = recordingTarget(new Map()); // hitTest → undefined
-    const click = parseSgrMouse("\x1b[<0;1;9M");
-    if (click === null) throw new Error("expected click event");
-    expect(routeMouse(target, click)).toBe(false);
-    expect(log).toEqual([]);
   });
 });
 
@@ -121,131 +98,108 @@ function terminalSpy(): { terminal: { write(data: string): void }; writes: strin
   return { terminal: { write: (data) => writes.push(data) }, writes };
 }
 
-const noopTarget: MouseRegionTarget = {
-  hitTest: () => undefined,
-  scrollBy: () => {},
-  hover: () => {},
-  activate: () => {},
-};
-
-/** An onTerminalInput registrar whose unsubscribe throws (dispose-safety test). */
-const throwingUnsubscribeRegistrar = (): (() => void) => (): void => {
+/** A registrar whose unsubscribe throws (dispose-safety test). */
+const throwingUnsubscribe: ListSurfaceInputRegistrar = () => () => {
   throw new Error("unsubscribe failed");
 };
 
-describe("installBoardMouse lifecycle", () => {
-  it("defaults to click-only tracking-on at install and tracking-off at dispose", () => {
+describe("mountSurface tracking lifecycle", () => {
+  it("defaults to click-only tracking-on at mount and tracking-off at dispose", () => {
     const { terminal, writes } = terminalSpy();
-    const handle = installBoardMouse({ terminal, target: noopTarget });
-    expect(writes).toEqual([MOUSE_TRACKING_ON_CLICK]);
+    const mount = mountSurface(populated("click"), { terminal });
+    expect(writes).toEqual([LIST_SURFACE_MOUSE_ON_CLICK]);
     // 1003h any-motion is dropped so a touch terminal keeps native scroll + copy.
-    expect(MOUSE_TRACKING_ON_CLICK).toContain("1000h");
-    expect(MOUSE_TRACKING_ON_CLICK).toContain("1006h");
-    expect(MOUSE_TRACKING_ON_CLICK).not.toContain("1003h");
-    handle.dispose();
-    expect(writes).toEqual([MOUSE_TRACKING_ON_CLICK, MOUSE_TRACKING_OFF_CLICK]);
+    expect(LIST_SURFACE_MOUSE_ON_CLICK).toContain("1000h");
+    expect(LIST_SURFACE_MOUSE_ON_CLICK).toContain("1006h");
+    expect(LIST_SURFACE_MOUSE_ON_CLICK).not.toContain("1003h");
+    mount.dispose();
+    expect(writes).toEqual([LIST_SURFACE_MOUSE_ON_CLICK, LIST_SURFACE_MOUSE_OFF_CLICK]);
   });
 
-  it("opt-in clickOnly:false arms any-motion for surfaces that need hover", () => {
+  it("arms full reporting for a full-pointer surface, which is what enables hover", () => {
     const { terminal, writes } = terminalSpy();
-    const handle = installBoardMouse({ terminal, target: noopTarget, clickOnly: false });
-    expect(writes).toEqual([MOUSE_TRACKING_ON]);
-    expect(MOUSE_TRACKING_ON).toContain("1003h");
-    handle.dispose();
-    expect(writes).toEqual([MOUSE_TRACKING_ON, MOUSE_TRACKING_OFF]);
+    const mount = mountSurface(populated("full"), { terminal });
+    expect(writes).toEqual([LIST_SURFACE_MOUSE_ON]);
+    expect(LIST_SURFACE_MOUSE_ON).toContain("1003h");
+    mount.dispose();
+    expect(writes).toEqual([LIST_SURFACE_MOUSE_ON, LIST_SURFACE_MOUSE_OFF]);
   });
 
+  it("keeps a `none` layer off the mouse path entirely", () => {
+    const { terminal, writes } = terminalSpy();
+    const mount = mountSurface(populated("none"), { terminal });
+    expect(writes).toEqual([]);
+    mount.dispose();
+    expect(writes).toEqual([]);
+  });
+});
+
+describe("mountSurface input bridge", () => {
   it("registers an onTerminalInput handler that consumes mouse and passes keys", () => {
     const { terminal } = terminalSpy();
     let registered: ((data: string) => TerminalInputDecision | undefined) | undefined;
-    const onTerminalInput = (
-      handler: (data: string) => TerminalInputDecision | undefined,
-    ): (() => void) => {
+    const onTerminalInput: ListSurfaceInputRegistrar = (handler) => {
       registered = handler;
-      return () => {};
+      return () => {
+        registered = undefined;
+      };
     };
-    installBoardMouse({ terminal, onTerminalInput, target: noopTarget });
+    const mount = mountSurface(populated(), { terminal, onTerminalInput });
     expect(registered).toBeDefined();
-    expect(registered?.("\x1b[<65;1;1M")).toEqual({ consume: true }); // mouse → consumed
+    // click on entry "two" (screen row 1) → consumed by the surface
+    expect(registered?.("\x1b[<0;1;2M")).toEqual({ consume: true });
     expect(registered?.("\x1b[A")).toBeUndefined(); // arrow key → passed through
+    mount.dispose();
+    expect(registered).toBeUndefined();
   });
 
-  it("handle() reports mouse reports as consumed and keys as not", () => {
+  it("handle() consumes mouse reports and key intents, passing text through", () => {
     const { terminal } = terminalSpy();
-    const handle = installBoardMouse({ terminal, target: noopTarget });
-    expect(handle.handle("\x1b[<0;1;1M")).toBe(true);
-    expect(handle.handle("\x1b[B")).toBe(false);
-    handle.dispose();
+    const mount = mountSurface(populated(), { terminal });
+    expect(mount.handle("\x1b[<0;1;2M")).toBe(true); // click on an entry
+    expect(mount.handle("\x1b[B")).toBe(true); // key intents apply through the same bridge
+    expect(mount.handle("h")).toBe(false); // text passes through
+    mount.dispose();
   });
 
   it("is idempotent: a double dispose unsubscribes and disables once", () => {
     const { terminal, writes } = terminalSpy();
     let unsubscribes = 0;
-    const onTerminalInput = (): (() => void) => () => {
+    const onTerminalInput: ListSurfaceInputRegistrar = () => () => {
       unsubscribes += 1;
     };
-    const handle = installBoardMouse({ terminal, onTerminalInput, target: noopTarget });
-    handle.dispose();
-    handle.dispose();
+    const mount = mountSurface(populated("click"), { terminal, onTerminalInput });
+    mount.dispose();
+    mount.dispose();
     expect(unsubscribes).toBe(1);
-    expect(writes.filter((w) => w === MOUSE_TRACKING_OFF_CLICK)).toHaveLength(1);
+    expect(writes.filter((w) => w === LIST_SURFACE_MOUSE_OFF_CLICK)).toHaveLength(1);
   });
 
   it("rolls tracking back off when subscription throws during mount", () => {
     const { terminal, writes } = terminalSpy();
     const boom = new Error("subscribe failed");
-    const onTerminalInput = (): (() => void) => {
+    const onTerminalInput: ListSurfaceInputRegistrar = () => {
       throw boom;
     };
-    expect(() => installBoardMouse({ terminal, onTerminalInput, target: noopTarget })).toThrow(
-      boom,
-    );
+    expect(() => mountSurface(populated("click"), { terminal, onTerminalInput })).toThrow(boom);
     // ON was written, then rolled back to OFF — never left on.
-    expect(writes).toEqual([MOUSE_TRACKING_ON_CLICK, MOUSE_TRACKING_OFF_CLICK]);
+    expect(writes).toEqual([LIST_SURFACE_MOUSE_ON_CLICK, LIST_SURFACE_MOUSE_OFF_CLICK]);
   });
 
   it("still disables tracking when the unsubscribe throws at dispose", () => {
     const { terminal, writes } = terminalSpy();
-    const handle = installBoardMouse({
+    const mount = mountSurface(populated("click"), {
       terminal,
-      onTerminalInput: throwingUnsubscribeRegistrar,
-      target: noopTarget,
+      onTerminalInput: throwingUnsubscribe,
     });
-    expect(() => handle.dispose()).toThrow("unsubscribe failed");
-    expect(writes).toContain(MOUSE_TRACKING_OFF_CLICK);
+    expect(() => mount.dispose()).toThrow("unsubscribe failed");
+    expect(writes).toContain(LIST_SURFACE_MOUSE_OFF_CLICK);
   });
 
   it("feature-detects a missing terminal and missing onTerminalInput", () => {
-    // No terminal, no onTerminalInput: install must not throw and handle still routes.
-    const handle = installBoardMouse({ target: noopTarget });
-    expect(handle.handle("\x1b[<0;1;1M")).toBe(true);
-    expect(() => handle.dispose()).not.toThrow();
-  });
-});
-
-describe("selectListHitTest", () => {
-  it("maps a row to startIndex + row when the list fits", () => {
-    expect(selectListHitTest(0, 0, 3, 12)).toBe(0);
-    expect(selectListHitTest(2, 0, 3, 12)).toBe(2);
-  });
-
-  it("returns undefined for rows past the visible items", () => {
-    expect(selectListHitTest(3, 0, 3, 12)).toBeUndefined();
-    expect(selectListHitTest(-1, 0, 3, 12)).toBeUndefined();
-    expect(selectListHitTest(0, 0, 0, 12)).toBeUndefined();
-  });
-
-  it("scrolls the window to keep the selection centered", () => {
-    // 20 items, maxVisible 5, selectedIndex 10 → window centered: start = 10 - 2 = 8.
-    expect(selectListHitTest(0, 10, 20, 5)).toBe(8);
-    expect(selectListHitTest(2, 10, 20, 5)).toBe(10);
-    expect(selectListHitTest(4, 10, 20, 5)).toBe(12);
-    expect(selectListHitTest(5, 10, 20, 5)).toBeUndefined();
-  });
-
-  it("clamps the last page so it stays full", () => {
-    // selectedIndex at the end → start clamped to count - maxVisible = 15.
-    expect(selectListHitTest(0, 19, 20, 5)).toBe(15);
-    expect(selectListHitTest(4, 19, 20, 5)).toBe(19);
+    // No terminal, no onTerminalInput: mount must not throw and handle still routes.
+    const mount: ListSurfaceMount = mountSurface(populated());
+    expect(mount.handle("\x1b[<0;1;2M")).toBe(true);
+    expect(() => mount.dispose()).not.toThrow();
   });
 });

@@ -7,7 +7,7 @@ import {
   SPLIT_MIN_WIDTH,
   tokenize,
 } from "../../../coding-agent/src/core/tui/diff.ts";
-import { visibleWidth } from "../../../../core/width.ts";
+import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 
 /** Marker style: «token:text» so assertions see exactly what was painted. */
 const fg: Fg = (color, text) => `«${color}:${text}»`;

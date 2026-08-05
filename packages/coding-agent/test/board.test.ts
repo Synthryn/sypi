@@ -1,59 +1,115 @@
-import { afterEach, describe, expect, it } from "vitest";
-import type { Component } from "@synthryn/sypi-tui";
-import { boardWithSeparator, openBoardCount, resetOpenBoards } from "../../../core/tui/board.ts";
+/**
+ * The board chrome the root facade used to own: the anchored trailing
+ * separator and the open-board lifecycle signal. Both now live in the product
+ * TUI — `mountBoard` (anchored legend + separator) and `runBoard` (the
+ * open-board counter) — with the disposal semantics split between the board
+ * wrapper and the host overlay.
+ */
+import { describe, expect, it } from "vitest";
+import type { Component, KeybindingsManager, OverlayHandle, TUI } from "@synthryn/sypi-tui";
+import type { ExtensionContext } from "../src/core/extensions/types.ts";
+import { mountBoard } from "../src/core/tui/selection.ts";
+import {
+  openBoardCount,
+  runBoard,
+  type OverlayFactory,
+  type OverlayHostOptions,
+} from "../src/core/tui/overlay.ts";
+import type { BoundTheme } from "../src/core/tui/span.ts";
+import type { Theme } from "../src/modes/interactive/theme/theme.ts";
 
-function fakeBoard(overrides?: Partial<Component & { dispose?: () => void }>): Component {
+const identityTheme: BoundTheme = {
+  fg: (_color, text) => text,
+  bg: (_color, text) => text,
+  bold: (text) => text,
+};
+
+const tui: TUI = { requestRender: (): void => {} } as unknown as TUI;
+
+/** Inner board that renders a fixed body and closes on esc, mirroring product pickers. */
+function closableBoard(
+  _tui: TUI,
+  _theme: Theme,
+  _keybindings: KeybindingsManager,
+  done: (value: string | undefined) => void,
+): Component {
   return {
     render: (width: number): string[] => [`row ${width}`],
     invalidate: (): void => {},
-    ...overrides,
+    handleInput: (data: string): void => {
+      if (data === "\x1b") done(undefined);
+    },
   };
 }
 
-describe("core/board boardWithSeparator", () => {
-  afterEach(() => {
-    resetOpenBoards();
+/**
+ * A ctx whose `ui.custom` mounts the factory's component (stub tui/theme/
+ * keybindings) and hands it to `drive`, resolving whatever the component's
+ * `done` reports — the mount seam mountBoard runs through in the TUI.
+ */
+function boardCtx(drive: (component: Component) => void): Pick<ExtensionContext, "ui"> {
+  const custom = (
+    factory: (
+      tui: TUI,
+      theme: BoundTheme,
+      keybindings: KeybindingsManager,
+      done: (result: string | undefined) => void,
+    ) => Component,
+    options: { overlay?: boolean },
+  ): Promise<string | undefined> =>
+    new Promise((resolve) => {
+      void options;
+      const component = factory(tui, identityTheme, {} as KeybindingsManager, resolve);
+      drive(component);
+    });
+  return { ui: { custom } } as unknown as Pick<ExtensionContext, "ui">;
+}
+
+describe("core/tui board chrome", () => {
+  it("appends one trailing blank row after the legend and forwards render width", async () => {
+    const ctx = boardCtx((component) => {
+      expect(component.render(42)).toEqual(["row 42", "↑↓ move", ""]);
+      component.handleInput?.("\x1b");
+    });
+    await mountBoard<string | undefined>(
+      ctx,
+      (done) =>
+        closableBoard(tui, identityTheme as unknown as Theme, {} as KeybindingsManager, done),
+      {
+        height: "anchored",
+        legend: (): string[] => ["↑↓ move"],
+      },
+    );
   });
 
-  it("appends one trailing blank row and forwards render width", () => {
-    const wrapped = boardWithSeparator(fakeBoard());
-    expect(wrapped.render(42)).toEqual(["row 42", ""]);
-  });
-
-  it("marks the board open on wrap and closed on the host's dispose", () => {
+  it("keeps the open-board count balanced across a runBoard overlay lifecycle", async () => {
     expect(openBoardCount()).toBe(0);
-    const wrapped = boardWithSeparator(fakeBoard()) as Component & { dispose?: () => void };
-    expect(openBoardCount()).toBe(1);
-    // a second board stacks
-    const second = boardWithSeparator(fakeBoard()) as Component & { dispose?: () => void };
-    expect(openBoardCount()).toBe(2);
-    wrapped.dispose?.();
-    expect(openBoardCount()).toBe(1);
-    second.dispose?.();
-    expect(openBoardCount()).toBe(0);
-    // dispose is idempotent for the signal — a double dispose never goes negative
-    second.dispose?.();
-    expect(openBoardCount()).toBe(0);
-  });
-
-  it("still forwards the inner dispose when the board has one", () => {
-    let disposed = 0;
-    const wrapped = boardWithSeparator(
-      fakeBoard({
-        dispose: (): void => {
-          disposed += 1;
-        },
-      }),
-    ) as Component & { dispose?: () => void };
-    wrapped.dispose?.();
-    expect(disposed).toBe(1);
-    expect(openBoardCount()).toBe(0);
-  });
-
-  it("resetOpenBoards drops tracking (tests-only escape hatch)", () => {
-    boardWithSeparator(fakeBoard());
-    expect(openBoardCount()).toBe(1);
-    resetOpenBoards();
+    let during: number | undefined;
+    const host = {
+      custom: async <T>(
+        factory: OverlayFactory<T>,
+        options?: OverlayHostOptions & { overlay?: boolean },
+      ): Promise<T> => {
+        options?.onHandle?.({ hide: (): void => {} } as OverlayHandle);
+        return new Promise<T>((resolve) => {
+          void (async () => {
+            const component = await factory(tui, {} as Theme, {} as KeybindingsManager, resolve);
+            during = openBoardCount();
+            component.handleInput?.("\x1b");
+          })();
+        });
+      },
+    };
+    const result = await runBoard<string | undefined>({
+      runtime: { hasUI: true, mode: "tui" },
+      host,
+      factory: closableBoard,
+      frame: { title: "board", cancelValue: (): string | undefined => undefined },
+      dialog: async (): Promise<string | undefined> => undefined,
+      headless: (): string | undefined => undefined,
+    });
+    expect(result).toEqual({ route: "overlay", value: undefined });
+    expect(during).toBe(1);
     expect(openBoardCount()).toBe(0);
   });
 });

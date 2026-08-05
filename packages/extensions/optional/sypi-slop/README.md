@@ -6,6 +6,6 @@ The ruleset is **seeded, hand-editable JSON** under `~/.sypi/slop/` (bundled `ru
 
 ## Requirements
 
-- SyPi extension API `>=0.2 <0.3`
+- SyPi extension API `>=0.3 <0.4`
 - `git` on `PATH`
 - npm for catalog installation

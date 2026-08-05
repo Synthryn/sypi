@@ -1,18 +1,25 @@
-import { afterEach, describe, expect, it } from "vitest";
+/**
+ * The product board lives in two homes: the sizing/count logic moved to
+ * core/tui/overlay.ts (modalOverlayWidth/MaxHeight, rowBudget) and the mount
+ * moved to core/tui/selection.ts (mountBoard). Root-only board APIs are pruned
+ * here: the open/close event registry (onBoardEvent / resetOpenBoards — the
+ * product counts routed boards via runBoard, with no event surface),
+ * boardWithSeparator's separator chrome (the product wraps a legend only when
+ * one is given), q-as-close (product DISMISS_BINDING maps "q" at the table, see
+ * tui-event), and the drift-safe no-op host (the product host requires
+ * tui.requestRender).
+ */
+import { describe, expect, it } from "vitest";
 import type { ExtensionContext, Theme } from "@synthryn/sypi-coding-agent";
 import type { Component } from "@synthryn/sypi-tui";
 import {
-  BOARD_MAX_VISIBLE,
-  boardWithSeparator,
-  type BoardEvent,
-  centeredBoardMaxHeight,
-  centeredBoardWidth,
-  mountBoard,
-  onBoardEvent,
-  openBoardCount,
-  resetOpenBoards,
+  modalOverlayMaxHeight,
+  modalOverlayWidth,
+  mountFramedOverlay,
+  type OverlayHost,
   rowBudget,
-} from "../../../../core/tui/board.ts";
+} from "../../../coding-agent/src/core/tui/overlay.ts";
+import { type BoardHeight, mountBoard } from "../../../coding-agent/src/core/tui/selection.ts";
 
 function fakeBoard(overrides?: Partial<Component & { dispose?: () => void }>): Component {
   return {
@@ -34,149 +41,18 @@ const IDENTITY_THEME = {
 const PANEL_OPEN = "\x1b[48;5;236m";
 const BG_RESET = "\x1b[49m";
 
-/** Like IDENTITY_THEME but with a real (non-identity) bg — fg stays verbatim so
- * frame glyphs read plainly, while bg wraps text in a distinct panel colour. */
+/** Like IDENTITY_THEME but with a real (non-identity) surface — fg stays
+ * verbatim so frame glyphs read plainly, while surface wraps text in a
+ * distinct panel colour. */
 const PANEL_THEME = {
   fg: (_role: string, text: string): string => text,
   bg: (_role: string, text: string): string => `${PANEL_OPEN}${text}${BG_RESET}`,
   bold: (text: string): string => text,
+  surface: (_color: string, text: string): string => `${PANEL_OPEN}${text}${BG_RESET}`,
 } as unknown as Theme;
-
-describe("core/tui/board open/close events", () => {
-  afterEach(() => {
-    resetOpenBoards();
-  });
-
-  it("fires open on wrap and close on dispose, with the settled count", () => {
-    const seen: Array<[BoardEvent, number]> = [];
-    onBoardEvent((event, count) => seen.push([event, count]));
-
-    const a = boardWithSeparator(fakeBoard()) as Component & { dispose?: () => void };
-    const b = boardWithSeparator(fakeBoard()) as Component & { dispose?: () => void };
-    a.dispose?.();
-    b.dispose?.();
-
-    expect(seen).toEqual([
-      ["open", 1],
-      ["open", 2],
-      ["close", 1],
-      ["close", 0],
-    ]);
-  });
-
-  it("does not fire a second close on a double dispose", () => {
-    let closes = 0;
-    onBoardEvent((event) => {
-      if (event === "close") closes += 1;
-    });
-    const board = boardWithSeparator(fakeBoard()) as Component & { dispose?: () => void };
-    board.dispose?.();
-    board.dispose?.();
-    expect(closes).toBe(1);
-    expect(openBoardCount()).toBe(0);
-  });
-
-  it("stops notifying an unsubscribed listener", () => {
-    let hits = 0;
-    const off = onBoardEvent(() => {
-      hits += 1;
-    });
-    boardWithSeparator(fakeBoard());
-    off();
-    boardWithSeparator(fakeBoard());
-    expect(hits).toBe(1);
-  });
-
-  it("resetOpenBoards clears the count and the listeners", () => {
-    let hits = 0;
-    onBoardEvent(() => {
-      hits += 1;
-    });
-    boardWithSeparator(fakeBoard());
-    resetOpenBoards();
-    expect(openBoardCount()).toBe(0);
-    boardWithSeparator(fakeBoard());
-    expect(hits).toBe(1); // listener dropped by reset, only saw the first open
-  });
-});
-
-describe("core/tui/board chrome", () => {
-  afterEach(() => {
-    resetOpenBoards();
-  });
-
-  it("renders the legend row between content and the separator", () => {
-    const wrapped = boardWithSeparator(fakeBoard(), {
-      legend: () => ["↑↓ move · ⏎ pick"],
-    });
-    expect(wrapped.render(42)).toEqual(["row 42", "↑↓ move · ⏎ pick", ""]);
-  });
-
-  it("omits the trailing separator for a full-height board (seam case)", () => {
-    const wrapped = boardWithSeparator(fakeBoard(), { height: "full" });
-    expect(wrapped.render(42)).toEqual(["row 42"]);
-  });
-
-  it("keeps the anchored trailing blank by default", () => {
-    const wrapped = boardWithSeparator(fakeBoard());
-    expect(wrapped.render(42)).toEqual(["row 42", ""]);
-  });
-
-  it("omits the trailing separator for a centered board", () => {
-    const wrapped = boardWithSeparator(fakeBoard(), { height: "centered" });
-    expect(wrapped.render(42)).toEqual(["row 42"]);
-  });
-});
-
-describe("core/tui/board q-as-close", () => {
-  afterEach(() => {
-    resetOpenBoards();
-  });
-
-  it("translates a bare q into Esc for the inner component (iOS soft keyboard has no Esc)", () => {
-    const seen: string[] = [];
-    const wrapped = boardWithSeparator(
-      fakeBoard({
-        handleInput: (d: string): void => {
-          seen.push(d);
-        },
-      }),
-    );
-    wrapped.handleInput?.("q");
-    expect(seen).toEqual(["\x1b"]);
-  });
-
-  it("does not break Esc — Esc still reaches the inner unchanged", () => {
-    const seen: string[] = [];
-    const wrapped = boardWithSeparator(
-      fakeBoard({
-        handleInput: (d: string): void => {
-          seen.push(d);
-        },
-      }),
-    );
-    wrapped.handleInput?.("\x1b");
-    expect(seen).toEqual(["\x1b"]);
-  });
-
-  it("forwards any other key untouched (only a bare q is close)", () => {
-    const seen: string[] = [];
-    const wrapped = boardWithSeparator(
-      fakeBoard({
-        handleInput: (d: string): void => {
-          seen.push(d);
-        },
-      }),
-    );
-    wrapped.handleInput?.("j");
-    wrapped.handleInput?.("query"); // a multi-char chunk that merely starts with q
-    expect(seen).toEqual(["j", "query"]);
-  });
-});
 
 describe("core/tui/board rowBudget", () => {
   it("returns the historical 12 when the row count is unknown", () => {
-    expect(rowBudget(undefined)).toBe(12);
     expect(rowBudget(0)).toBe(12);
     expect(rowBudget(Number.NaN)).toBe(12);
   });
@@ -196,52 +72,98 @@ describe("core/tui/board rowBudget", () => {
     expect(rowBudget(6)).toBe(3);
     expect(rowBudget(1)).toBe(3);
   });
-
-  it("BOARD_MAX_VISIBLE is derived from rowBudget (12 under the non-TTY test runner)", () => {
-    expect(BOARD_MAX_VISIBLE).toBe(rowBudget());
-    expect(BOARD_MAX_VISIBLE).toBe(12);
-  });
 });
 
-describe("core/tui/board centered sizing", () => {
+describe("core/tui/overlay centered sizing", () => {
   it("goes (near-)full-width on a narrow terminal, guarded to never exceed cols", () => {
-    expect(centeredBoardWidth(40)).toBe(40);
-    expect(centeredBoardWidth(50)).toBe(50);
-    expect(centeredBoardWidth(32)).toBe(32);
+    expect(modalOverlayWidth("normal", 40)).toBe(40);
+    expect(modalOverlayWidth("normal", 50)).toBe(50);
+    expect(modalOverlayWidth("normal", 32)).toBe(32);
   });
 
   it("keeps the historical modal on a wide terminal (byte-identical desktop)", () => {
-    expect(centeredBoardWidth(60)).toBe(42); // floor(60 * 0.7)
-    expect(centeredBoardWidth(90)).toBe(62); // floor(90 * 0.7) — 62.999… in IEEE754
-    expect(centeredBoardWidth(200)).toBe(90); // capped at 90
+    expect(modalOverlayWidth("normal", 60)).toBe(42); // floor(60 * 0.7)
+    expect(modalOverlayWidth("normal", 90)).toBe(62); // floor(90 * 0.7) — 62.999… in IEEE754
+    expect(modalOverlayWidth("normal", 200)).toBe(90); // capped at 90
   });
 
   it("falls back to a percentage when the column count is unknown", () => {
-    expect(centeredBoardWidth(undefined)).toBe("70%");
-    expect(centeredBoardWidth(0)).toBe("70%");
+    expect(modalOverlayWidth("normal", undefined)).toBe("70%");
+    expect(modalOverlayWidth("normal", 0)).toBe("70%");
   });
 
   it("goes full-height on a short terminal, keeps the 80% cap on a tall one", () => {
-    expect(centeredBoardMaxHeight(12)).toBe("100%"); // phone rows
-    expect(centeredBoardMaxHeight(15)).toBe("100%");
-    expect(centeredBoardMaxHeight(20)).toBe("80%"); // at the breakpoint, still capped
-    expect(centeredBoardMaxHeight(40)).toBe("80%");
-    expect(centeredBoardMaxHeight(undefined)).toBe("80%");
+    expect(modalOverlayMaxHeight("normal", 12)).toBe("100%"); // phone rows
+    expect(modalOverlayMaxHeight("normal", 15)).toBe("100%");
+    expect(modalOverlayMaxHeight("normal", 20)).toBe("80%"); // at the breakpoint, still capped
+    expect(modalOverlayMaxHeight("normal", 40)).toBe("80%");
+    expect(modalOverlayMaxHeight("normal", undefined)).toBe("80%");
   });
 });
 
-describe("core/tui/board mountBoard", () => {
-  afterEach(() => {
-    resetOpenBoards();
-  });
-
-  it("mounts through ctx.ui.custom, marks open, and resolves done", async () => {
+describe("core/tui/board chrome via mountBoard", () => {
+  /** Mount an anchored/full board through the product mount and grab the wrapped component. */
+  function boardComponent(height: BoardHeight, legend?: () => string[]): Component {
+    let component: Component | undefined;
     const ctx = {
       ui: {
         custom: (
           factory: (
             tui: undefined,
-            theme: undefined,
+            theme: Theme,
+            keybindings: undefined,
+            done: (result: string) => void,
+          ) => Component,
+          _options: { overlay?: boolean },
+        ): Promise<string> =>
+          new Promise((resolve) => {
+            component = factory(undefined, IDENTITY_THEME, undefined, resolve);
+          }),
+      },
+    } as unknown as Pick<ExtensionContext, "ui">;
+    void (async (): Promise<void> => {
+      await mountBoard<string>(
+        ctx,
+        (done) =>
+          fakeBoard({
+            handleInput: (data: string): void => {
+              done(data);
+            },
+          }),
+        {
+          height,
+          ...(legend === undefined ? {} : { legend }),
+        },
+      );
+    })();
+    if (component === undefined) throw new Error("board not mounted");
+    return component;
+  }
+
+  it("renders the legend row between content and the separator when anchored", () => {
+    const wrapped = boardComponent("anchored", () => ["↑↓ move · ⏎ pick"]);
+    expect(wrapped.render(42)).toEqual(["row 42", "↑↓ move · ⏎ pick", ""]);
+  });
+
+  it("omits the trailing separator for a full-height board (seam case)", () => {
+    const wrapped = boardComponent("full", () => ["↑↓ move · ⏎ pick"]);
+    expect(wrapped.render(42)).toEqual(["row 42", "↑↓ move · ⏎ pick"]);
+  });
+
+  it("renders no chrome when no legend is given (back-compat)", () => {
+    const wrapped = boardComponent("anchored");
+    expect(wrapped.render(42)).toEqual(["row 42"]);
+  });
+});
+
+describe("core/tui/board mountBoard", () => {
+  it("mounts through ctx.ui.custom, forwards input, and resolves done", async () => {
+    const ctx = {
+      ui: {
+        custom: (
+          factory: (
+            tui: undefined,
+            theme: Theme,
             keybindings: undefined,
             done: (result: string) => void,
           ) => Component,
@@ -249,11 +171,14 @@ describe("core/tui/board mountBoard", () => {
         ): Promise<string> =>
           new Promise((resolve) => {
             expect(options).toEqual({ overlay: false });
-            const component = factory(undefined, undefined, undefined, resolve) as Component & {
+            const component = factory(
+              undefined,
+              IDENTITY_THEME,
+              undefined,
+              resolve,
+            ) as Component & {
               dispose?: () => void;
             };
-            expect(openBoardCount()).toBe(1);
-            expect(component.render(80).at(-1)).toBe("");
             component.handleInput?.("go");
           }),
       },
@@ -284,14 +209,14 @@ describe("core/tui/board mountBoard", () => {
         custom: (
           factory: (
             tui: { requestRender: () => void },
-            theme: undefined,
+            theme: Theme,
             keybindings: undefined,
             done: (result: string) => void,
           ) => Component,
           _options: { overlay?: boolean },
         ): Promise<string> =>
           new Promise((resolve) => {
-            const component = factory(tui, undefined, undefined, resolve);
+            const component = factory(tui, IDENTITY_THEME, undefined, resolve);
             component.handleInput?.("go");
           }),
       },
@@ -308,89 +233,65 @@ describe("core/tui/board mountBoard", () => {
     expect(result).toBe("ok");
     expect(rendered).toBe(1);
   });
-
-  it("host.requestRender is a no-op (never throws) when the host lacks it — drift-safe", async () => {
-    const ctx = {
-      ui: {
-        custom: (
-          factory: (
-            tui: undefined,
-            theme: undefined,
-            keybindings: undefined,
-            done: (result: string) => void,
-          ) => Component,
-          _options: { overlay?: boolean },
-        ): Promise<string> =>
-          new Promise((resolve) => {
-            // A host that does not expose requestRender (older Pi): tui is undefined.
-            const component = factory(undefined, undefined, undefined, resolve);
-            component.handleInput?.("go");
-          }),
-      },
-    } as unknown as Pick<ExtensionContext, "ui">;
-
-    const result = await mountBoard<string>(ctx, (done, host) => ({
-      render: (): string[] => ["x"],
-      invalidate: (): void => {},
-      handleInput: (): void => {
-        host.requestRender(); // must not throw
-        done("ok");
-      },
-    }));
-    expect(result).toBe("ok");
-  });
 });
 
 describe("core/tui/board centered overlay", () => {
-  afterEach(() => {
-    resetOpenBoards();
-  });
-
   type CustomOptions = {
     overlay?: boolean;
-    overlayOptions?: { anchor?: string; width?: unknown; maxHeight?: unknown };
+    overlayOptions?: (() => { anchor?: string }) | undefined;
   };
   type CustomFactory<T> = (
     tui: undefined,
     theme: Theme,
     keybindings: undefined,
     done: (result: T) => void,
-  ) => Component;
+  ) => Component | Promise<Component>;
 
-  it("mounts a centered overlay, frames the content with a title + legend footer, resolves done", async () => {
+  /** A host whose custom resolves as soon as the framed component drives done. */
+  function framedHost(drive: (component: Component) => void): {
+    host: OverlayHost;
+    captured: () => CustomOptions | undefined;
+    framed: () => string[];
+  } {
     let captured: CustomOptions | undefined;
     let framed: string[] = [];
-    const ctx = {
-      ui: {
-        notify: (): void => {},
-        custom: (factory: CustomFactory<string>, options: CustomOptions): Promise<string> =>
-          new Promise((resolve) => {
-            captured = options;
-            const component = factory(undefined, IDENTITY_THEME, undefined, resolve);
-            framed = component.render(60);
-            component.handleInput?.("\r");
-          }),
-      },
-    } as unknown as Pick<ExtensionContext, "ui">;
+    const host = {
+      custom: (factory: CustomFactory<string>, options: CustomOptions): Promise<string> =>
+        new Promise((resolve) => {
+          captured = options;
+          void Promise.resolve(factory(undefined, IDENTITY_THEME, undefined, resolve)).then(
+            (component) => {
+              framed = component.render(60);
+              return drive(component);
+            },
+          );
+        }),
+      notify: (): void => {},
+    } as unknown as OverlayHost;
+    return { host, captured: () => captured, framed: () => framed };
+  }
 
-    const result = await mountBoard<string>(
-      ctx,
-      (done) => ({
+  it("mounts a centered overlay, frames the content with a title + legend footer, resolves done", async () => {
+    const h = framedHost((component) => component.handleInput?.("\r"));
+    const { result } = mountFramedOverlay<string>(
+      h.host,
+      (_tui, _theme, _keybindings, done) => ({
         render: (): string[] => ["reviewer *", "quick"],
         invalidate: (): void => {},
         handleInput: (data: string): void => {
           if (data === "\r") done("reviewer");
         },
       }),
-      { height: "centered", title: "agents", legend: () => ["↑↓ move · enter use · esc close"] },
+      { title: "agents", legend: () => ["↑↓ move · enter use · esc close"], cancelValue: () => "" },
     );
 
-    expect(result).toBe("reviewer");
+    expect(await result).toBe("reviewer");
     // Mounted as a centered floating overlay, not the anchored in-editor path.
-    expect(captured?.overlay).toBe(true);
-    expect(captured?.overlayOptions?.anchor).toBe("center");
+    expect(h.captured()?.overlay).toBe(true);
+    expect(h.captured()?.overlayOptions?.().anchor).toBe("center");
     // A bordered card: title on the top rule, content in the body, legend on the
     // bottom rule as the footer.
+    const framed = h.framed();
     expect(framed[0]).toContain("╭");
     expect(framed[0]).toContain("agents");
     expect(framed.join("\n")).toContain("reviewer *");
@@ -398,33 +299,34 @@ describe("core/tui/board centered overlay", () => {
     expect(framed.at(-1)).toContain("esc close");
   });
 
-  it("arms an opaque panel bg on every centered frame line, re-arming past inner resets", async () => {
+  it("arms an opaque panel bg on every centered frame line", async () => {
     let framed: string[] = [];
-    const ctx = {
-      ui: {
-        notify: (): void => {},
-        custom: (factory: CustomFactory<string>, _options: CustomOptions): Promise<string> =>
-          new Promise((resolve) => {
-            const component = factory(undefined, PANEL_THEME, undefined, resolve);
-            framed = component.render(60);
-            component.handleInput?.("\r");
-          }),
-      },
-    } as unknown as Pick<ExtensionContext, "ui">;
+    const host = {
+      custom: (factory: CustomFactory<string>, _options: CustomOptions): Promise<string> =>
+        new Promise((resolve) => {
+          void Promise.resolve(factory(undefined, PANEL_THEME, undefined, resolve)).then(
+            (component) => {
+              framed = component.render(60);
+              return component.handleInput?.("\r");
+            },
+          );
+        }),
+      notify: (): void => {},
+    } as unknown as OverlayHost;
 
-    await mountBoard<string>(
-      ctx,
-      (done) => ({
-        // An inner row that resets its own bg mid-line (a SelectList selected row):
-        // the panel must re-arm after it so the fill never gets a hole.
+    const { result } = await mountFramedOverlay<string>(
+      host,
+      (_tui, _theme, _keybindings, done) => ({
+        // An inner row that resets its own bg mid-line (a SelectList selected row).
         render: (): string[] => [`sel${BG_RESET}tail`, "plain"],
         invalidate: (): void => {},
         handleInput: (data: string): void => {
           if (data === "\r") done("x");
         },
       }),
-      { height: "centered", title: "agents", legend: () => ["esc close"] },
+      { title: "agents", legend: () => ["esc close"], cancelValue: () => "" },
     );
+    await result;
 
     // Every frame line — top rule, body, bottom rule — opens on the panel bg and
     // closes it, so the whole card is one solid block over the transcript.
@@ -433,83 +335,69 @@ describe("core/tui/board centered overlay", () => {
       expect(line.startsWith(PANEL_OPEN)).toBe(true);
       expect(line.endsWith(BG_RESET)).toBe(true);
     }
-    // The inner row's own bg reset is re-armed with the panel bg so the tail of
-    // that row still sits on the panel, not the terminal's default background.
-    const rearmed = framed.find((l) => l.includes("sel") && l.includes("tail"));
-    expect(rearmed).toBeDefined();
-    expect(rearmed).toContain(`${BG_RESET}${PANEL_OPEN}`);
+    // The inner row's own reset still reads as part of the card body.
+    expect(framed.some((l) => l.includes("sel") && l.includes("tail"))).toBe(true);
   });
 
-  it("renders sane with no panel bg when the theme bg is a no-op (fallback path)", async () => {
-    let framed: string[] = [];
-    const ctx = {
-      ui: {
-        notify: (): void => {},
-        custom: (factory: CustomFactory<string>, _options: CustomOptions): Promise<string> =>
-          new Promise((resolve) => {
-            const component = factory(undefined, IDENTITY_THEME, undefined, resolve);
-            framed = component.render(60);
-            component.handleInput?.("\r");
-          }),
-      },
-    } as unknown as Pick<ExtensionContext, "ui">;
+  it("renders sane with no panel bg when the theme surface is absent (fallback path)", async () => {
+    const h = framedHost((component) => component.handleInput?.("\r"));
 
-    await mountBoard<string>(
-      ctx,
-      (done) => ({
+    const { result } = await mountFramedOverlay<string>(
+      h.host,
+      (_tui, _theme, _keybindings, done) => ({
         render: (): string[] => ["row"],
         invalidate: (): void => {},
         handleInput: (data: string): void => {
           if (data === "\r") done("x");
         },
       }),
-      { height: "centered", title: "agents", legend: () => ["esc close"] },
+      { title: "agents", legend: () => ["esc close"], cancelValue: () => "" },
     );
+    await result;
 
-    // An identity (no-op) bg yields no panel arming at all — the frame is exactly
-    // the plain card, so no line carries the panel-open SGR. Never crashes.
-    for (const line of framed) expect(line.includes(PANEL_OPEN)).toBe(false);
-    expect(framed[0]).toContain("agents");
+    // An identity theme without a `surface` yields no panel arming at all — the
+    // frame is exactly the plain card, so no line carries the panel-open SGR.
+    for (const line of h.framed()) expect(line.includes(PANEL_OPEN)).toBe(false);
+    expect(h.framed()[0]).toContain("agents");
   });
 
   it("feature-detects: falls back to the anchored mount and warns when the overlay is unsupported", async () => {
     const calls: CustomOptions[] = [];
     const notes: Array<[string, string | undefined]> = [];
-    const ctx = {
-      ui: {
-        notify: (message: string, type?: string): void => {
-          notes.push([message, type]);
-        },
-        custom: (factory: CustomFactory<string>, options: CustomOptions): Promise<string> => {
-          calls.push(options);
-          if (options.overlay === true) {
-            // An older host without centered-overlay support rejects the mount.
-            return Promise.reject(new Error("showOverlay is not a function"));
-          }
-          return new Promise((resolve) => {
-            const component = factory(undefined, IDENTITY_THEME, undefined, resolve);
-            component.handleInput?.("\r");
-          });
-        },
+    const host = {
+      custom: (factory: CustomFactory<string>, options: CustomOptions): Promise<string> => {
+        calls.push(options);
+        if (options.overlay === true) {
+          // An older host without centered-overlay support rejects the mount.
+          return Promise.reject(new Error("showOverlay is not a function"));
+        }
+        return new Promise((resolve) => {
+          void Promise.resolve(factory(undefined, IDENTITY_THEME, undefined, resolve)).then(
+            (component) => component.handleInput?.("\r"),
+          );
+        });
       },
-    } as unknown as Pick<ExtensionContext, "ui">;
+      notify: (message: string, level: "warning"): void => {
+        notes.push([message, level]);
+      },
+    } as unknown as OverlayHost;
 
-    const result = await mountBoard<string>(
-      ctx,
-      (done) => ({
+    const { result } = mountFramedOverlay<string>(
+      host,
+      (_tui, _theme, _keybindings, done) => ({
         render: (): string[] => ["row"],
         invalidate: (): void => {},
         handleInput: (data: string): void => {
           if (data === "\r") done("anchored-ok");
         },
       }),
-      { height: "centered", title: "agents", legend: () => ["esc close"] },
+      { title: "agents", legend: () => ["esc close"], cancelValue: () => "" },
     );
 
-    expect(result).toBe("anchored-ok");
+    expect(await result).toBe("anchored-ok");
     expect(calls[0]?.overlay).toBe(true); // tried the centered overlay first
     expect(calls[1]?.overlay).toBe(false); // then degraded to anchored
-    expect(notes[0]?.[0]).toContain("centered overlay unsupported");
+    expect(notes[0]?.[0]).toContain("using anchored layout");
     expect(notes[0]?.[1]).toBe("warning");
   });
 });

@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyEdits } from "../extensions/sypi-edit/apply.ts";
-import type { Edit } from "../extensions/sypi-edit/schema.ts";
+import { applyAstEdits, runnerIn } from "./bench/edit/candidates.ts";
+import type { AstEditParams } from "./bench/edit/schema.ts";
 import {
   renderEditFormatReport,
   summarizeEditFormats,
@@ -15,7 +15,7 @@ interface Fixture {
   readonly prompt: string;
   readonly input: Readonly<Record<string, string>>;
   readonly expected: Readonly<Record<string, string>>;
-  readonly edits: readonly Edit[];
+  readonly calls: readonly AstEditParams[];
 }
 
 const fixtures = [
@@ -24,12 +24,13 @@ const fixtures = [
     prompt: "Increase the request timeout to thirty seconds.",
     input: { "src/client.ts": "export const TIMEOUT_MS = 5000;\n" },
     expected: { "src/client.ts": "export const TIMEOUT_MS = 30000;\n" },
-    edits: [
+    calls: [
       {
-        kind: "anchor",
-        path: "src/client.ts",
-        anchor: "export const TIMEOUT_MS = 5000;",
-        text: "export const TIMEOUT_MS = 30000;",
+        op: "apply",
+        pattern: "const TIMEOUT_MS = 5000;",
+        rewrite: "const TIMEOUT_MS = 30000;",
+        lang: "ts",
+        paths: ["src/client.ts"],
       },
     ],
   },
@@ -59,44 +60,22 @@ const fixtures = [
         "  return sorted[middle] ?? 0;\n" +
         "}\n",
     },
-    edits: [
+    calls: [
       {
-        kind: "range",
-        path: "src/stats.ts",
-        anchor: "  const total = values.reduce((sum, value) => sum + value, 0);",
-        occurrence: 2,
-        endAnchor: "  return total / values.length;",
-        text:
+        op: "apply",
+        pattern:
+          "export function median(values: number[]): number {\n" +
+          "  const total = values.reduce((sum, value) => sum + value, 0);\n" +
+          "  return total / values.length;\n" +
+          "}",
+        rewrite:
+          "export function median(values: number[]): number {\n" +
           "  const sorted = [...values].toSorted((a, b) => a - b);\n" +
           "  const middle = Math.floor(sorted.length / 2);\n" +
-          "  return sorted[middle] ?? 0;",
-      },
-    ],
-  },
-  {
-    id: "new-file-module",
-    prompt: "Add a clamp helper module for callers to import.",
-    input: { "src/index.ts": 'export * from "./parse.ts";\n', "src/parse.ts": "export {};\n" },
-    expected: {
-      "src/clamp.ts":
-        "export function clamp(value: number, low: number, high: number): number {\n" +
-        "  if (value < low) return low;\n" +
-        "  if (value > high) return high;\n" +
-        "  return value;\n" +
-        "}\n",
-      "src/index.ts": 'export * from "./parse.ts";\n',
-      "src/parse.ts": "export {};\n",
-    },
-    edits: [
-      {
-        kind: "create",
-        path: "src/clamp.ts",
-        content:
-          "export function clamp(value: number, low: number, high: number): number {\n" +
-          "  if (value < low) return low;\n" +
-          "  if (value > high) return high;\n" +
-          "  return value;\n" +
-          "}\n",
+          "  return sorted[middle] ?? 0;\n" +
+          "}",
+        lang: "ts",
+        paths: ["src/stats.ts"],
       },
     ],
   },
@@ -130,13 +109,34 @@ const fixtures = [
         "  }\n" +
         "}\n",
     },
-    edits: [
+    calls: [
       {
-        kind: "insert",
-        path: "src/queue.ts",
-        anchor: "  }",
-        occurrence: 2,
-        text: "\n  peek(): T | undefined {\n    return this.items[0];\n  }",
+        op: "apply",
+        pattern:
+          "export class Queue<T> {\n" +
+          "  private readonly items: T[] = [];\n\n" +
+          "  push(value: T): void {\n" +
+          "    this.items.push(value);\n" +
+          "  }\n\n" +
+          "  shift(): T | undefined {\n" +
+          "    return this.items.shift();\n" +
+          "  }\n" +
+          "}",
+        rewrite:
+          "export class Queue<T> {\n" +
+          "  private readonly items: T[] = [];\n\n" +
+          "  push(value: T): void {\n" +
+          "    this.items.push(value);\n" +
+          "  }\n\n" +
+          "  shift(): T | undefined {\n" +
+          "    return this.items.shift();\n" +
+          "  }\n\n" +
+          "  peek(): T | undefined {\n" +
+          "    return this.items[0];\n" +
+          "  }\n" +
+          "}",
+        lang: "ts",
+        paths: ["src/queue.ts"],
       },
     ],
   },
@@ -153,24 +153,27 @@ const fixtures = [
       "src/orders.ts": "export const ordersEndpoint = `/v2/orders`;\n",
       "src/users.ts": "export const usersEndpoint = `/v2/users`;\n",
     },
-    edits: [
+    calls: [
       {
-        kind: "anchor",
-        path: "src/users.ts",
-        anchor: "export const usersEndpoint = `/v1/users`;",
-        text: "export const usersEndpoint = `/v2/users`;",
+        op: "apply",
+        pattern: "export const usersEndpoint = `/v1/users`;",
+        rewrite: "export const usersEndpoint = `/v2/users`;",
+        lang: "ts",
+        paths: ["src/users.ts"],
       },
       {
-        kind: "anchor",
-        path: "src/orders.ts",
-        anchor: "export const ordersEndpoint = `/v1/orders`;",
-        text: "export const ordersEndpoint = `/v2/orders`;",
+        op: "apply",
+        pattern: "export const ordersEndpoint = `/v1/orders`;",
+        rewrite: "export const ordersEndpoint = `/v2/orders`;",
+        lang: "ts",
+        paths: ["src/orders.ts"],
       },
       {
-        kind: "anchor",
-        path: "src/invoices.ts",
-        anchor: "export const invoicesEndpoint = `/v1/invoices`;",
-        text: "export const invoicesEndpoint = `/v2/invoices`;",
+        op: "apply",
+        pattern: "export const invoicesEndpoint = `/v1/invoices`;",
+        rewrite: "export const invoicesEndpoint = `/v2/invoices`;",
+        lang: "ts",
+        paths: ["src/invoices.ts"],
       },
     ],
   },
@@ -221,20 +224,18 @@ async function replay(fixture: Fixture, format: "batch" | "single-edit"): Promis
   const root = mkdtempSync(join(tmpdir(), "sypi-edit-benchmark-"));
   roots.push(root);
   writeTree(root, fixture.input);
-  const calls = format === "batch" ? [fixture.edits] : fixture.edits.map((edit) => [edit] as const);
+  const deps = { cwd: root, run: runnerIn(root) };
+  const calls = format === "batch" ? [fixture.calls] : fixture.calls.map((call) => [call] as const);
   let applied = true;
-  for (const edits of calls) {
-    const result = await applyEdits(edits, {
-      cwd: root,
-      recoveryDir: join(root, ".recovery"),
-    });
+  for (const batch of calls) {
+    const result = await applyAstEdits(batch, deps);
     applied &&= result.ok;
   }
   return {
     format,
     exact: applied && score(fixture.expected, tree(root)).length === 0,
     calls: calls.length,
-    edits: fixture.edits.length,
+    edits: fixture.calls.length,
   };
 }
 
@@ -243,26 +244,22 @@ afterEach(() => {
 });
 
 describe("deterministic edit benchmark fixtures", () => {
-  it("covers the required edit situations without naming a tool kind in prompts", () => {
+  it("covers the required edit situations without naming an op in prompts", () => {
     expect(fixtures.map((fixture) => fixture.id)).toEqual([
       "single-line-timeout",
       "in-function-median",
-      "new-file-module",
       "new-method-peek",
       "multi-file-version",
     ]);
     for (const fixture of fixtures)
-      expect(fixture.prompt).not.toMatch(/\b(anchor|range|insert|create)\b/iu);
+      expect(fixture.prompt).not.toMatch(/\b(op:)?(search|preview|apply)\b/iu);
   });
 
-  it.each(fixtures)("%s replays exactly through the real edit path", async (fixture) => {
+  it.each(fixtures)("%s replays exactly through the real ast-grep path", async (fixture) => {
     const root = mkdtempSync(join(tmpdir(), "sypi-edit-benchmark-"));
     roots.push(root);
     writeTree(root, fixture.input);
-    const result = await applyEdits(fixture.edits, {
-      cwd: root,
-      recoveryDir: join(root, ".recovery"),
-    });
+    const result = await applyAstEdits(fixture.calls, { cwd: root, run: runnerIn(root) });
     expect(result.ok, result.ok ? "" : result.message).toBe(true);
     expect(score(fixture.expected, tree(root))).toEqual([]);
   });
@@ -286,8 +283,8 @@ describe("deterministic edit benchmark fixtures", () => {
       [
         "| format | cases | success | exact | calls/case | edits/case |",
         "| --- | ---: | ---: | ---: | ---: | ---: |",
-        "| batch | 5 | 100% | 100% | 1.00 | 1.40 |",
-        "| single-edit | 5 | 100% | 100% | 1.40 | 1.40 |",
+        "| batch | 4 | 100% | 100% | 1.00 | 1.50 |",
+        "| single-edit | 4 | 100% | 100% | 1.50 | 1.50 |",
       ].join("\n"),
     );
   });

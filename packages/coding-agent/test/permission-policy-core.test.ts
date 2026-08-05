@@ -1,24 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
-  inspectCommand as inspectCompatibilityCommand,
-  normalize as normalizeCompatibilityCommand,
-} from "../../../extensions/sypi-permissions/guard.ts";
-import {
-  inspectCommand as inspectPublicCommand,
-  normalize as normalizePublicCommand,
+  evaluate as barrelEvaluate,
+  inspectCommand as barrelInspectCommand,
+  normalize as barrelNormalize,
+  ruleMatches as barrelRuleMatches,
 } from "@synthryn/sypi-coding-agent";
-import {
-  evaluate as evaluateCompatibilityRules,
-  ruleMatches as compatibilityRuleMatches,
-} from "../../../core/perm-client.ts";
 import { classifyPermission } from "../src/core/permission-classification.ts";
 import { inspectCommand, normalize } from "../src/core/permission-command-guard.ts";
 import { evaluate, ruleMatches, type PermissionRule } from "../src/core/permission-rules.ts";
 
 describe("core permission policy ownership", () => {
-  it("keeps root ruleset imports as references to the package implementation", () => {
-    expect(evaluateCompatibilityRules).toBe(evaluate);
-    expect(compatibilityRuleMatches).toBe(ruleMatches);
+  it("keeps the public package seam on the core implementation", () => {
+    expect(barrelEvaluate).toBe(evaluate);
+    expect(barrelRuleMatches).toBe(ruleMatches);
 
     const rules: PermissionRule[] = [
       { action: "deny", tool: "bash", command: "git push" },
@@ -30,12 +24,10 @@ describe("core permission policy ownership", () => {
   });
 
   it("exposes the extension guard through the package seam", () => {
-    expect(inspectCompatibilityCommand).toBe(inspectPublicCommand);
-    expect(normalizeCompatibilityCommand).toBe(normalizePublicCommand);
-    expect(inspectPublicCommand("rm -rf /", {}).map((hit) => hit.id)).toContain(
-      "rm-recursive-force",
-    );
-    expect(inspectPublicCommand("rm -rf ./dist", {})).toEqual([]);
+    expect(barrelInspectCommand).toBe(inspectCommand);
+    expect(barrelNormalize).toBe(normalize);
+    expect(inspectCommand("rm -rf /", {}).map((hit) => hit.id)).toContain("rm-recursive-force");
+    expect(inspectCommand("rm -rf ./dist", {})).toEqual([]);
   });
 
   it("evaluates typed rules with first-match semantics", () => {

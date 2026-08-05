@@ -36,10 +36,7 @@ const SHAPES: Readonly<Record<EnforcementShape, RegExp>> = {
 };
 
 /** Trees that ship behaviour. The vendored package is scanned only where the authority lives. */
-const SCANNED_ROOTS: readonly string[] = [
-  "packages/coding-agent/src/core",
-  "packages/extensions",
-];
+const SCANNED_ROOTS: readonly string[] = ["packages/coding-agent/src/core", "packages/extensions"];
 
 /** Test files assert on these shapes; they do not enforce them. */
 function isSource(path: string): boolean {

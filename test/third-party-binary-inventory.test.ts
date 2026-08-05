@@ -24,26 +24,23 @@ describe("third-party binary inventory", () => {
   it("embeds the core search binaries and keeps ast-grep's deferred route visible", () => {
     const build = source("scripts/build-binaries.ts");
     const vendor = source("packages/coding-agent/vendor/manifest.json");
-    const astScope = source("extensions/sypi-edit/ast-scope.ts");
+    const astScope = source("packages/extensions/optional/sypi-ast-edit/optional-tool.js");
     const catalog = source("packages/coding-agent/src/core/catalog/index.json");
 
     expect(build).toContain('const EMBEDDED_TOOLS = ["fd", "rg"] as const');
     expect(vendor).toContain('"ast-grep"');
-    expect(astScope).toContain('AST_PARSER_BINARY = "ast-grep"');
-    expect(astScope).toContain("missingParserMessage");
+    expect(astScope).toContain("OPTIONAL_AST_GREP_TARGETS");
+    expect(astScope).toContain('version: "0.45.0"');
+    expect(astScope).toContain("astGrepInstallRemedy");
     expect(catalog).toContain(
       '"name": "pinned ast-grep optional binary (explicit consent; PATH remains supported)"',
     );
   });
 
   it("requires a remedy or fallback for each remaining PATH route", () => {
-    const debug = source("extensions/sypi-debug/index.ts");
-    const skills = source("extensions/sypi-skills/install.ts");
+    const skills = source("packages/extensions/core/sypi-skills/install.ts");
     const tracker = source("packages/extensions/optional/sypi-tracker/index.js");
 
-    expect(debug).toContain('DEFAULT_ADAPTER_BIN = "js-debug-adapter"');
-    expect(debug).toContain("SYPI_JS_DEBUG");
-    expect(debug).toContain("install vscode-js-debug");
     expect(skills).toContain('exec("gh", ["--version"]');
     expect(skills).toContain("https://api.github.com/search/repositories");
     expect(tracker).toContain(

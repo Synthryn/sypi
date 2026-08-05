@@ -631,7 +631,7 @@ function renderMarkdown(surface: ApiSurface): string {
     lines.push(`## ${module.name}`, "");
     for (const exp of module.exports) {
       const prefix = exp.kind === "type" ? "type " : "";
-      const doc = exp.docFirstLine ?? "*no doc*";
+      const doc = exp.docFirstLine ?? "_no doc_";
       lines.push(`- \`${prefix}${exp.name}\` — ${doc}`);
     }
     lines.push("");

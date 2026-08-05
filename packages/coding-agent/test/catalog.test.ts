@@ -24,10 +24,14 @@ import {
   refreshModelsDevIndex,
 } from "../src/core/models-dev.ts";
 import { agentDir } from "../src/core/paths.ts";
-import { profilePath } from "../../../core/profile.ts";
-import { resetExtConfigWarnings } from "../../../core/profile.ts";
+import { resetExtConfigWarnings } from "../src/core/profile-config.ts";
 import { discoverProviderModels } from "../src/core/provider-discovery.ts";
 import { createHarness } from "../../../test/harness.ts";
+
+/** The personal profile document path the catalog tests write raw bodies to. */
+function profilePath(name: string): string {
+  return join(agentDir(), "profiles", `${name}.json`);
+}
 
 function reader(
   bySource: Partial<Record<CatalogSourceId, readonly CatalogEntry[]>>,

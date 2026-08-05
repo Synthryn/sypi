@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { SqliteBindError, type StorageDatabase, storageSqliteFactory } from "../src/core/sqlite.ts";
-import { InMemoryStore, openStore } from "../../../extensions/sypi-memory/store.ts";
+import { InMemoryStore, openStore } from "../../extensions/optional/sypi-memory/src/store.ts";
 import {
   exerciseSessionStorage,
   type StorageExerciseReport,
@@ -200,7 +200,7 @@ describe("driver roster", () => {
       "package-lock.json",
       ...globSync("packages/*/package.json", { cwd: ROOT }),
       ...globSync("packages/storage/*/package.json", { cwd: ROOT }),
-      ...globSync("extensions/*/package.json", { cwd: ROOT }),
+      ...globSync("packages/extensions/**/package.json", { cwd: ROOT }),
     ];
     for (const manifest of manifests) {
       const text = readFileSync(join(ROOT, manifest), "utf8");

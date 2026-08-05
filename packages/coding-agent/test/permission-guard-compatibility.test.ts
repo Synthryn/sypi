@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { guardConfigPath } from "../../../extensions/sypi-permissions/guard.ts";
+import { guardConfigPath } from "../../extensions/core/sypi-permissions/guard.ts";
 
 describe("permission guard compatibility adapter", () => {
   let root: string | undefined;

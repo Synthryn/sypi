@@ -18,17 +18,6 @@ import {
 } from "./crawl4ai.ts";
 import { capChars, decodeEntities, htmlToMarkdown } from "./markdown.ts";
 import { SafeHttpError } from "@synthryn/sypi-coding-agent/extension-api";
-// Frozen legacy ssrf guard (root core/ssrf.ts, deleted at 3.5) — test oracle
-// only, kept as the reference the SafeHttp-based guard must match. Replace with
-// the public extension-api decision surface when it lands.
-import {
-  assertUrlAllowed as legacyAssertUrlAllowed,
-  assertResolvedAllowed as legacyAssertResolvedAllowed,
-  guardedFetch,
-  MAX_REDIRECTS,
-  SsrfError,
-  type WebIO as LegacyWebIO,
-} from "../../../../core/ssrf.ts";
 // The real SafeHttp guard, exercised with an injected transport/resolver so no
 // network is touched. Not on the extension-api surface yet, hence the reach
 // into the product source from this test only.
@@ -93,8 +82,8 @@ interface RecordedRequest {
 
 /**
  * The fake network's transport accepts the wide init (method + body) so the
- * SAME object drives the legacy guard (root core/ssrf.ts), the real SafeHttp
- * guard, and the package's raw-transport seams without casts.
+ * SAME object drives the real SafeHttp guard and the package's raw-transport
+ * seams without casts.
  */
 interface FakeNetwork {
   transport: WebIoTransport;
@@ -1899,41 +1888,39 @@ describe("sypi-web research/map ops", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Fail-closed parity: the SafeHttp-based guard vs the frozen legacy ssrf guard
+// Fail-closed SSRF policy: the SafeHttp guard's decision matrix
 // ---------------------------------------------------------------------------
 //
-// The decision matrix below is the port's security proof. Every row names the
-// verdict BOTH guards must reach — public http/https, localhost, private IPv4
-// (RFC-1918, link-local/metadata, unspecified, multicast), IPv6 (loopback,
-// link-local, unique-local, v4-mapped), userinfo and port variants, schemes,
-// DNS rebinding, redirect revalidation, and the hop cap. The safe guard is the
-// REAL safeHttpGet from the product source (extension-api does not export the
-// decision function yet); the legacy guard is the frozen root core/ssrf.ts,
-// imported only as the reference oracle until it is deleted at 3.5. The local
+// The matrix below is the shipped guard's security proof, pinned as ABSOLUTE
+// expectations on the REAL safeHttpGet from the product source (extension-api
+// does not export the decision function yet). Every row names the verdict —
+// public http/https, localhost, private IPv4 (RFC-1918, link-local/metadata,
+// unspecified, multicast), IPv6 (loopback, link-local, unique-local, v4-mapped),
+// userinfo and port variants, schemes, DNS rebinding, redirect revalidation,
+// and the hop cap — plus the reason the guard reports for a refusal. The local
 // pre-browser mirror (assertPublicTarget, used before a URL reaches the
-// Crawl4AI tier) is pinned to the same legacy decisions.
+// Crawl4AI tier) is pinned to the same rows.
 
 type ParityVerdict = "allow" | "deny";
 
-async function legacyVerdict(network: LegacyWebIO, rawUrl: string): Promise<ParityVerdict> {
-  try {
-    await guardedFetch(rawUrl, network, {});
-    return "allow";
-  } catch {
-    return "deny";
-  }
-}
+type ParityRow = readonly [url: string, verdict: ParityVerdict, reason?: string];
 
-async function safeVerdict(network: FakeNetwork, rawUrl: string): Promise<ParityVerdict> {
+async function safeVerdict(
+  network: FakeNetwork,
+  rawUrl: string,
+): Promise<{ verdict: ParityVerdict; message?: string }> {
   try {
     await safeHttpGet({ url: rawUrl, headers: {}, maxBytes: 1_000_000 }, network);
-    return "allow";
-  } catch {
-    return "deny";
+    return { verdict: "allow" };
+  } catch (error) {
+    return {
+      verdict: "deny",
+      message: error instanceof Error ? error.message : String(error),
+    };
   }
 }
 
-const PARITY_MATRIX: ReadonlyArray<readonly [string, ParityVerdict]> = [
+const PARITY_MATRIX: readonly ParityRow[] = [
   // public http/https, with ports and userinfo (hostname still public)
   ["https://example.com/page", "allow"],
   ["http://example.com/page", "allow"],
@@ -1943,44 +1930,43 @@ const PARITY_MATRIX: ReadonlyArray<readonly [string, ParityVerdict]> = [
   ["http://172.32.0.1/", "allow"],
   ["http://[2606:4700::1111]/", "allow"],
   // localhost and loopback
-  ["http://localhost:8080/", "deny"],
-  ["http://api.localhost/", "deny"],
-  ["http://127.0.0.1/", "deny"],
-  ["http://127.8.9.1/", "deny"],
-  ["http://[::1]/", "deny"],
+  ["http://localhost:8080/", "deny", "is loopback"],
+  ["http://api.localhost/", "deny", "is loopback"],
+  ["http://127.0.0.1/", "deny", "loopback"],
+  ["http://127.8.9.1/", "deny", "loopback"],
+  ["http://[::1]/", "deny", "loopback"],
   // private / link-local / metadata / multicast / unspecified
-  ["http://10.1.2.3/", "deny"],
-  ["http://172.16.0.1/", "deny"],
-  ["http://172.31.255.255/", "deny"],
-  ["http://192.168.1.1/", "deny"],
-  ["http://169.254.169.254/latest/meta-data/", "deny"],
-  ["http://0.0.0.0/", "deny"],
-  ["http://224.0.0.1/", "deny"],
+  ["http://10.1.2.3/", "deny", "private"],
+  ["http://172.16.0.1/", "deny", "private"],
+  ["http://172.31.255.255/", "deny", "private"],
+  ["http://192.168.1.1/", "deny", "private"],
+  ["http://169.254.169.254/latest/meta-data/", "deny", "link-local / cloud metadata"],
+  ["http://0.0.0.0/", "deny", "unspecified"],
+  ["http://224.0.0.1/", "deny", "multicast"],
   // IPv6 specials incl. mapped
-  ["http://[fe80::1]/", "deny"],
-  ["http://[fc00::1]/", "deny"],
-  ["http://[fd12:3456::1]/", "deny"],
-  ["http://[::ffff:10.0.0.1]/", "deny"],
-  ["http://[::ffff:127.0.0.1]/", "deny"],
+  ["http://[fe80::1]/", "deny", "link-local"],
+  ["http://[fc00::1]/", "deny", "unique-local"],
+  ["http://[fd12:3456::1]/", "deny", "unique-local"],
+  ["http://[::ffff:10.0.0.1]/", "deny", "IPv6-mapped"],
+  ["http://[::ffff:127.0.0.1]/", "deny", "IPv6-mapped"],
   // non-http schemes and garbage
-  ["ftp://example.com/file", "deny"],
-  ["file:///etc/passwd", "deny"],
-  ["gopher://example.com/", "deny"],
-  ["not a url", "deny"],
+  ["ftp://example.com/file", "deny", "scheme"],
+  ["file:///etc/passwd", "deny", "scheme"],
+  ["gopher://example.com/", "deny", "scheme"],
+  ["not a url", "deny", "is not a valid absolute URL"],
 ];
 
-/** One network both guards drive: routes for every allow row, hosts for rebinding rows. */
-function parityNetwork(): { network: FakeNetwork; legacy: FakeNetwork } {
+/** One network for the allow rows, plus hosts for the rebinding rows. */
+function parityNetwork(): FakeNetwork {
   const allowRows = PARITY_MATRIX.filter(([, verdict]) => verdict === "allow").map(([url]) => url);
   const routes = Object.fromEntries(
     [...allowRows, "https://public.example/"].map((url) => [url, { body: "ok" }]),
   );
-  const { network } = fakeNetwork(routes, {
+  return fakeNetwork(routes, {
     "rebind.example": ["10.0.0.5"],
     "rebind-mixed.example": ["93.184.216.34", "192.168.0.1"],
     "public.example": ["93.184.216.34"],
-  });
-  return { network, legacy: network };
+  }).network;
 }
 
 /** Resolver for the mirror-parity rows; rebinding hosts deny, everything else is public. */
@@ -1993,35 +1979,40 @@ const PARITY_RESOLVER: (hostname: string) => Promise<string[]> = (hostname) =>
     }[hostname] ?? ["93.184.216.34"],
   );
 
-describe("sypi-web ssrf parity (SafeHttp vs frozen legacy)", () => {
-  it("makes identical allow/deny decisions across the matrix", async () => {
-    const { network, legacy } = parityNetwork();
+describe("sypi-web ssrf SafeHttp decision matrix", () => {
+  it("pins every row to the guard's allow/deny verdict", async () => {
+    const network = parityNetwork();
     for (const [raw, expected] of PARITY_MATRIX) {
-      const legacyDecision = await legacyVerdict(legacy, raw);
-      const safeDecision = await safeVerdict(network, raw);
-      expect(safeDecision, `safeHttpGet(${raw})`).toBe(expected);
-      expect(legacyDecision, `guardedFetch(${raw})`).toBe(expected);
+      const decision = await safeVerdict(network, raw);
+      expect(decision.verdict, `safeHttpGet(${raw})`).toBe(expected);
     }
   });
 
-  it("denies DNS rebinding identically after resolution", async () => {
-    const { network, legacy } = parityNetwork();
+  it("reports the pinned reason on every refusal", async () => {
+    const network = parityNetwork();
+    for (const [raw, , reason] of PARITY_MATRIX) {
+      if (reason === undefined) continue;
+      const decision = await safeVerdict(network, raw);
+      expect(decision.message, `reason for ${raw}`).toContain(reason);
+    }
+  });
+
+  it("denies DNS rebinding after resolution", async () => {
+    const network = parityNetwork();
     const rebinding = [
       "http://rebind.example/",
       "http://rebind-mixed.example/",
       "https://public.example/", // resolves public: allowed
     ];
     for (const raw of rebinding) {
-      expect(await safeVerdict(network, raw), `safeHttpGet(${raw})`).toBe(
-        raw === "https://public.example/" ? "allow" : "deny",
-      );
-      expect(await legacyVerdict(legacy, raw), `guardedFetch(${raw})`).toBe(
+      const decision = await safeVerdict(network, raw);
+      expect(decision.verdict, `safeHttpGet(${raw})`).toBe(
         raw === "https://public.example/" ? "allow" : "deny",
       );
     }
   });
 
-  it("re-validates redirects identically and caps the hop count", async () => {
+  it("re-validates every redirect hop and caps the hop count", async () => {
     const routes = {
       "https://ok.example/": { status: 302, headers: { location: "https://public.example/" } },
       "https://public.example/": { body: "ok" },
@@ -2036,31 +2027,28 @@ describe("sypi-web ssrf parity (SafeHttp vs frozen legacy)", () => {
     };
     const { network } = fakeNetwork(routes, hosts);
 
-    // both follow a validated redirect to the same final URL
-    const legacyFollow = await guardedFetch("https://ok.example/", network, {});
+    // a validated redirect is followed to its final URL
     const safeFollow = await safeHttpGet(
       { url: "https://ok.example/", headers: {}, maxBytes: 1_000_000 },
       network,
     );
-    expect(legacyFollow.finalUrl).toBe("https://public.example/");
     expect(safeFollow.url).toBe("https://public.example/");
 
-    // both refuse a redirect to a private target
-    await expect(guardedFetch("https://bad.example/", network, {})).rejects.toThrow(SsrfError);
+    // a redirect to a private target is refused with the guard's reason
     await expect(
       safeHttpGet({ url: "https://bad.example/", headers: {}, maxBytes: 1_000_000 }, network),
     ).rejects.toThrow(SafeHttpError);
+    await expect(
+      safeHttpGet({ url: "https://bad.example/", headers: {}, maxBytes: 1_000_000 }, network),
+    ).rejects.toThrow("loopback");
 
-    // both cap the hop count at their (identical) constant
-    await expect(guardedFetch("https://loop.example/", network, {})).rejects.toThrow(
-      `more than ${MAX_REDIRECTS} redirects`,
-    );
+    // the hop cap trips on a self-loop
     await expect(
       safeHttpGet({ url: "https://loop.example/", headers: {}, maxBytes: 1_000_000 }, network),
     ).rejects.toThrow(`more than ${MAX_SAFE_HTTP_REDIRECTS} redirects`);
   });
 
-  it("pins the pre-browser mirror (assertPublicTarget) to the legacy decisions", async () => {
+  it("pins the pre-browser mirror (assertPublicTarget) to the same decisions", async () => {
     const resolve = PARITY_RESOLVER;
     for (const [raw, expected] of PARITY_MATRIX) {
       let url: URL;
@@ -2069,13 +2057,6 @@ describe("sypi-web ssrf parity (SafeHttp vs frozen legacy)", () => {
       } catch {
         continue; // "not a url" cannot be pre-flighted
       }
-      let legacyDenied = false;
-      try {
-        legacyAssertUrlAllowed(url);
-        await legacyAssertResolvedAllowed(url, resolve);
-      } catch {
-        legacyDenied = true;
-      }
       let mirrorDenied = false;
       try {
         await assertPublicTarget(url, resolve);
@@ -2083,7 +2064,6 @@ describe("sypi-web ssrf parity (SafeHttp vs frozen legacy)", () => {
         mirrorDenied = true;
       }
       expect(mirrorDenied, `assertPublicTarget(${raw})`).toBe(expected === "deny");
-      expect(legacyDenied, `legacy preflight(${raw})`).toBe(expected === "deny");
     }
   });
 });

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { NATIVE_DEPENDENCIES, type NativeProbe } from "../packages/coding-agent/src/core/natives.ts";
+import {
+  NATIVE_DEPENDENCIES,
+  type NativeProbe,
+} from "../packages/coding-agent/src/core/natives.ts";
 import {
   assertBunNativeSmokeManifest,
   BUN_NATIVE_SMOKE_MANIFEST,

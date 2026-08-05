@@ -446,7 +446,6 @@ export const PROFILE_FIELDS = {
   providers: Type.Optional(
     Type.Object(
       {
-        minimax: Type.Optional(Type.Object({ host: optStr("API host") })),
         kimi: Type.Optional(Type.Object({ home: optStr("API home") })),
         google: Type.Optional(
           Type.Object({

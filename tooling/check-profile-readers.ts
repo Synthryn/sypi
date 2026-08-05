@@ -16,6 +16,7 @@ function sourceFiles(directory: string): string[] {
 }
 
 const findings = profileReaderFindings(ROOT, [
+  ...sourceFiles(join(ROOT, "packages/coding-agent/src")),
   ...sourceFiles(join(ROOT, "packages/extensions")),
 ]);
 if (findings.length > 0) {

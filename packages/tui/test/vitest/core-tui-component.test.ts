@@ -5,8 +5,8 @@ import {
   renderLegacyStyledText as renderSpans,
 } from "../../../coding-agent/src/core/tui/span.ts";
 import { box, hstack, vstack } from "../../../coding-agent/src/core/tui/layout.ts";
-import { tuiComponent } from "../../../../core/tui/component.ts";
-import { visibleWidth } from "../../../../core/width.ts";
+import { tuiComponent } from "../../../coding-agent/src/core/tui/component.ts";
+import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 
 const RED = "\x1b[31m";
 const RESET = "\x1b[39m";
@@ -15,7 +15,7 @@ const fg: Fg = (_color, text) => `${RED}${text}${RESET}`;
 describe("core/tui tuiComponent width safety", () => {
   it("clamps plain, ANSI, and wide-glyph over-wide lines at the boundary", () => {
     const component = tuiComponent({
-      build: () => ["x".repeat(50), `${RED}${"y".repeat(50)}${RESET}`, "漢".repeat(30)],
+      render: () => ["x".repeat(50), `${RED}${"y".repeat(50)}${RESET}`, "漢".repeat(30)],
     });
     for (const line of component.render(10)) {
       expect(visibleWidth(line)).toBeLessThanOrEqual(10);
@@ -23,7 +23,7 @@ describe("core/tui tuiComponent width safety", () => {
   });
 
   it("stays clamped at pathological widths, one column included", () => {
-    const component = tuiComponent({ build: () => ["abcdef"] });
+    const component = tuiComponent({ render: () => ["abcdef"] });
     for (const width of [1, 2, 20]) {
       component.invalidate();
       for (const line of component.render(width)) {
@@ -38,11 +38,11 @@ describe("core/tui tuiComponent render memo", () => {
     let calls = 0;
     let state = "a";
     const component = tuiComponent({
-      build: (width) => {
+      render: (width) => {
         calls += 1;
         return [`${state}@${width}`];
       },
-      stateHash: () => state,
+      stateKey: () => state,
     });
     expect(component.render(20)).toEqual(["a@20"]);
     component.render(20);
@@ -56,10 +56,10 @@ describe("core/tui tuiComponent render memo", () => {
     expect(calls).toBe(3);
   });
 
-  it("memoizes on width alone when no stateHash is given", () => {
+  it("memoizes on width alone when no stateKey is given", () => {
     let calls = 0;
     const component = tuiComponent({
-      build: () => {
+      render: () => {
         calls += 1;
         return ["x"];
       },
@@ -74,7 +74,7 @@ describe("core/tui tuiComponent render memo", () => {
   it("invalidate() forces a rebuild on the next render", () => {
     let calls = 0;
     const component = tuiComponent({
-      build: () => {
+      render: () => {
         calls += 1;
         return ["x"];
       },
@@ -91,7 +91,7 @@ describe("core/tui tuiComponent forwarding", () => {
     const seen: string[] = [];
     let disposed = false;
     const wired = tuiComponent({
-      build: () => [],
+      render: () => [],
       handleInput: (data) => seen.push(data),
       dispose: () => {
         disposed = true;
@@ -102,7 +102,7 @@ describe("core/tui tuiComponent forwarding", () => {
     expect(seen).toEqual(["q"]);
     expect(disposed).toBe(true);
 
-    const bare = tuiComponent({ build: () => [] });
+    const bare = tuiComponent({ render: () => [] });
     expect(bare.handleInput).toBeUndefined();
     expect(bare.dispose).toBeUndefined();
   });
@@ -122,7 +122,7 @@ describe("core/tui end to end", () => {
         { collapseBelow: 30 },
       ),
     ]);
-    const component = tuiComponent({ build: body });
+    const component = tuiComponent({ render: body });
     for (const width of [20, 40, 60]) {
       component.invalidate();
       for (const line of component.render(width)) {

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { fillMeter } from "../../../../core/tui/index.ts";
+import { fillMeter } from "../../../coding-agent/src/core/tui/index.ts";
 
 const repoRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 

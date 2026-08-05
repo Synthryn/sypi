@@ -14,7 +14,7 @@ import {
   type ToolCardInput as CardInput,
 } from "../../../coding-agent/src/core/tui/tool-card.ts";
 import type { BoundTheme } from "../../../coding-agent/src/core/tui/span.ts";
-import type { AuthCodeCallbackWaiter } from "../../../../core/oauth-code.ts";
+import type { AuthCodeCallbackWaiter } from "../../../coding-agent/src/core/oauth-code.ts";
 import { createExtensionOAuthHost } from "../../../coding-agent/src/core/extension-oauth-host.ts";
 import {
   CredentialStoreUnavailableError,
