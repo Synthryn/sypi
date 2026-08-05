@@ -187,6 +187,14 @@ function format(finding: IntegrityFinding): string {
 
 function main(): void {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  // The board is gitignored, so an absent one reads as "nothing to report"
+  // rather than "no problems"; say so instead of exiting green on no files.
+  const tracker = join(root, "tasks");
+  if (!existsSync(tracker)) {
+    console.error(`task-ids: no tracker at ${tracker} - this checkout carries no board`);
+    process.exitCode = 1;
+    return;
+  }
   const result = scanTaskIntegrity(root);
   for (const finding of result.findings) console.error(format(finding));
   if (result.findings.length > 0) process.exitCode = 1;

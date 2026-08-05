@@ -7,6 +7,13 @@
  * happens here, against the versions and digests recorded in the manifest — a
  * mismatch is a hard failure, not a warning.
  *
+ * The manifest pins the digest of the published archive, which says nothing
+ * about a binary already sitting in the vendor tree, so each fetch leaves a
+ * receipt naming the pin it satisfied and the digest of the file it wrote.
+ * A present binary is kept only when that receipt still matches the pin and
+ * the bytes on disk; anything else — a corrupt file, a hand-placed one, or one
+ * left behind by an earlier pinned version — is re-fetched and re-verified.
+ *
  * `--all` fetches every target a release needs; the default is this host.
  */
 import { execFileSync } from "node:child_process";
@@ -23,7 +30,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { arch, platform, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -37,7 +44,7 @@ interface ToolSource {
   readonly tagPrefix: string;
 }
 
-interface PinnedAsset {
+export interface PinnedAsset {
   readonly version: string;
   readonly asset: string;
   readonly sha256: string;
@@ -70,6 +77,71 @@ async function download(url: string, destination: string): Promise<void> {
 
 function digestOf(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+/** Written beside the binaries; the vendor bin tree is a build artifact, not source. */
+const RECEIPT_FILE = ".fetch-receipt.json";
+
+export interface VendorReceipt {
+  readonly version: string;
+  readonly asset: string;
+  readonly assetSha256: string;
+  readonly binarySha256: string;
+}
+
+function isReceipt(value: unknown): value is VendorReceipt {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record["version"] === "string" &&
+    typeof record["asset"] === "string" &&
+    typeof record["assetSha256"] === "string" &&
+    typeof record["binarySha256"] === "string"
+  );
+}
+
+function readReceipts(directory: string): Record<string, VendorReceipt> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(join(directory, RECEIPT_FILE), "utf-8"));
+  } catch {
+    return {};
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+  const out: Record<string, VendorReceipt> = {};
+  for (const [name, entry] of Object.entries(parsed as Record<string, unknown>)) {
+    if (isReceipt(entry)) out[name] = entry;
+  }
+  return out;
+}
+
+function writeReceipt(directory: string, fileName: string, entry: VendorReceipt): void {
+  const receipts = { ...readReceipts(directory), [fileName]: entry };
+  const ordered: Record<string, VendorReceipt> = {};
+  for (const name of Object.keys(receipts).toSorted()) {
+    const value = receipts[name];
+    if (value !== undefined) ordered[name] = value;
+  }
+  writeFileSync(join(directory, RECEIPT_FILE), `${JSON.stringify(ordered, null, 2)}\n`);
+}
+
+/**
+ * Whether the file already on disk is the one this pin describes. Absent,
+ * unrecorded, superseded, and tampered all answer false — the caller then
+ * fetches, so an unverifiable binary is replaced rather than trusted.
+ */
+export function satisfiesPin(
+  receipt: VendorReceipt | undefined,
+  pinned: PinnedAsset,
+  binaryDigest: string | undefined,
+): boolean {
+  if (receipt === undefined || binaryDigest === undefined) return false;
+  return (
+    receipt.version === pinned.version &&
+    receipt.asset === pinned.asset &&
+    receipt.assetSha256 === pinned.sha256 &&
+    receipt.binarySha256 === binaryDigest
+  );
 }
 
 /**
@@ -112,9 +184,17 @@ async function fetchOne(
   const outputDir = join(VENDOR, "bin", target);
   const fileName = binaryFileName(source.binary, target);
   const output = join(outputDir, fileName);
-  if (existsSync(output) && !force) {
-    console.log(`vendor: ${target}/${fileName} present`);
+  const present = existsSync(output);
+  if (
+    present &&
+    !force &&
+    satisfiesPin(readReceipts(outputDir)[fileName], pinned, digestOf(output))
+  ) {
+    console.log(`vendor: ${target}/${fileName} present at the pinned ${pinned.version}`);
     return;
+  }
+  if (present && !force) {
+    console.log(`vendor: ${target}/${fileName} does not match the pinned ${pinned.version}`);
   }
 
   const url = `https://github.com/${source.repo}/releases/download/${source.tagPrefix}${pinned.version}/${pinned.asset}`;
@@ -142,6 +222,12 @@ async function fetchOne(
     renameSync(extracted, staged);
     if (!target.startsWith("win32-")) chmodSync(staged, 0o755);
     renameSync(staged, output);
+    writeReceipt(outputDir, fileName, {
+      version: pinned.version,
+      asset: pinned.asset,
+      assetSha256: pinned.sha256,
+      binarySha256: digestOf(output),
+    });
     console.log(`vendor: wrote ${target}/${fileName}`);
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -177,4 +263,7 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+// Import-safe for the test that asserts the pin check; the build still runs
+// this file directly.
+const invoked = process.argv[1];
+if (invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url)) await main();

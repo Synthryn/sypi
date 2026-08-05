@@ -51,9 +51,11 @@ function parseArgs(argv: readonly string[]): Args {
     switch (arg) {
       case "--compatible":
       case "--breaking":
+        if (mode !== undefined) fail(`${arg} contradicts --${mode}\n\n${USAGE}`);
         mode = arg === "--breaking" ? "breaking" : "compatible";
         break;
       case "--editorial": {
+        if (mode !== undefined) fail(`${arg} contradicts --${mode}\n\n${USAGE}`);
         mode = "editorial";
         const next = argv[i + 1];
         if (next === undefined || next.startsWith("--")) {
@@ -64,9 +66,11 @@ function parseArgs(argv: readonly string[]): Args {
         break;
       }
       case "--stable":
+        if (status !== undefined) fail(`--stable contradicts --${status}\n\n${USAGE}`);
         status = "stable";
         break;
       case "--provisional":
+        if (status !== undefined) fail(`--provisional contradicts --${status}\n\n${USAGE}`);
         status = "provisional";
         break;
       default:

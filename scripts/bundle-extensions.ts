@@ -53,8 +53,13 @@ const RUNTIME_SKIP = /(?:\.md|\.test\.ts)$/u;
 /** Tier-local test infrastructure and vendored test pins; never shipped. */
 const SKIP_DIRS = new Set(["node_modules"]);
 
+/**
+ * Every caller stages something the kit ships, so an absent source is a broken
+ * kit rather than an optional extra: skipping it would produce a build that
+ * reports success and a kit whose imports dangle wherever it is materialized.
+ */
 function copyDirectory(source: string, target: string): void {
-  if (!existsSync(source)) return;
+  if (!existsSync(source)) fail(`${source} is missing - the staged kit would ship without it`);
   mkdirSync(dirname(target), { recursive: true });
   if (statSync(source).isDirectory()) {
     cpSync(source, target, {
@@ -68,25 +73,45 @@ function copyDirectory(source: string, target: string): void {
 }
 
 /**
- * The first declared extension entry of one package: the package's own
- * manifest picks its entry, so compiled (`index.js`) and nested
- * (`runtime/index.js`) entries resolve, not just `index.ts`.
+ * Every declared extension entry of one package: the package's own manifest
+ * picks its entries, so compiled (`index.js`) and nested (`tasks/index.js`,
+ * `runtime/index.js`) entries all resolve, not just `index.ts`. A package
+ * that declares more than one real entry point needs every one staged, or
+ * the commands and tools the later entries register never reach a
+ * deployment that reads this kit.
+ *
+ * The tier directory is the shipped set, so a member that declares nothing, or
+ * declares an entry that is not on disk, is a staging error: dropping it would
+ * ship a kit missing a package while the build reported success.
  */
-function declaredEntry(packageDir: string): string | undefined {
+export function declaredEntries(packageDir: string): string[] {
+  const manifestPath = join(packageDir, "package.json");
+  let parsed: unknown;
   try {
-    const manifest = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")) as {
-      sypi?: { extensions?: unknown };
-    };
-    const extensions = manifest.sypi?.extensions;
-    if (!Array.isArray(extensions)) return undefined;
-    const entry = extensions.find(
-      (candidate): candidate is string => typeof candidate === "string",
+    parsed = JSON.parse(readFileSync(manifestPath, "utf8"));
+  } catch (error: unknown) {
+    fail(
+      `${manifestPath} is unreadable: ${error instanceof Error ? error.message : String(error)}`,
     );
-    if (entry === undefined) return undefined;
-    return existsSync(join(packageDir, entry)) ? entry : undefined;
-  } catch {
-    return undefined;
   }
+  const extensions =
+    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as { sypi?: { extensions?: unknown } }).sypi?.extensions
+      : undefined;
+  if (!Array.isArray(extensions) || extensions.length === 0) {
+    fail(`${manifestPath} declares no sypi.extensions entry - every tier member ships one`);
+  }
+  const entries = extensions.filter(
+    (candidate): candidate is string => typeof candidate === "string",
+  );
+  if (entries.length !== extensions.length) {
+    fail(`${manifestPath} declares a non-string sypi.extensions entry`);
+  }
+  const missing = entries.filter((entry) => !existsSync(join(packageDir, entry)));
+  if (missing.length > 0) {
+    fail(`${manifestPath} declares ${missing.join(", ")} but the file(s) are not there`);
+  }
+  return entries;
 }
 
 function main(): void {
@@ -99,14 +124,13 @@ function main(): void {
   const staged: string[] = [];
   const entries: string[] = [];
   for (const name of readdirSync(CORE_TIER_DIR, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => entry.isDirectory() && !SKIP_DIRS.has(entry.name))
     .map((entry) => entry.name)
     .toSorted()) {
-    const entry = declaredEntry(join(CORE_TIER_DIR, name));
-    if (entry === undefined) continue;
+    const packageEntries = declaredEntries(join(CORE_TIER_DIR, name));
     copyDirectory(join(CORE_TIER_DIR, name), join(TARGET_DIR, name));
     staged.push(name);
-    entries.push(`${name}/${entry}`);
+    for (const entry of packageEntries) entries.push(`${name}/${entry}`);
   }
 
   // sypi-web's entry imports `unpdf` statically; stage the package (it has no

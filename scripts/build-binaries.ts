@@ -225,10 +225,19 @@ function catalogIndexInput(): string {
  * Stage the bundled core extension kit under flat names Bun can embed. The kit
  * ships in the binary so the CLI loads the core extensions without an npm or
  * path install step; a kit is absent only when the package build has not run.
+ *
+ * Absent is not fatal for a development build, which still produces a working
+ * CLI, but a release binary without the kit ships no core extensions at all —
+ * the same reasoning that makes a missing vendored search binary fatal there.
  */
-function bundledExtensionInputs(): string[] {
+function bundledExtensionInputs(release: boolean): string[] {
   const kitDir = join(PACKAGE, "dist", BUNDLED_EXTENSIONS_DIR);
   if (!existsSync(kitDir) || !statSync(kitDir).isDirectory()) {
+    if (release) {
+      throw new Error(
+        `binaries: release build is missing the bundled extension kit at ${kitDir} - run npm run build:packages`,
+      );
+    }
     console.log("binaries: no bundled extension kit staged - compiling without it");
     return [];
   }
@@ -333,7 +342,7 @@ function main(): void {
   const interactiveImages = interactiveImageInputs();
   const thirdPartyNotices = thirdPartyNoticesInput();
   const catalogIndex = catalogIndexInput();
-  const bundledExtensions = bundledExtensionInputs();
+  const bundledExtensions = bundledExtensionInputs(release);
   // The compiler leaves a scratch file the size of the binary in its working
   // directory on every successful run, so it is given one outside the tree and
   // every path it is handed is absolute. Basenames are unchanged, which is what

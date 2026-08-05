@@ -232,12 +232,33 @@ function verifyLibrary(output: string, target: string, machine: string): void {
   }
 }
 
+/**
+ * Whether a library already in the vendor tree is one this build would accept.
+ * Existence alone says nothing — a library compiled by an older manifest, or a
+ * corrupt one, would otherwise be shipped unread — so the same architecture,
+ * symbol, compile-option, and linkage checks a fresh build passes are re-run
+ * here. They drive macOS binary tools, so on any other host the file cannot be
+ * re-checked; a release is built on macOS, which is where the check counts.
+ */
+function verifiedPresent(target: string, machine: string | undefined): boolean {
+  const output = join(VENDOR, "lib", target, `libsqlite3${librarySuffix(target)}`);
+  if (!existsSync(output)) return false;
+  if (machine === undefined || platform() !== "darwin") return true;
+  try {
+    verifyLibrary(output, target, machine);
+    return true;
+  } catch (error: unknown) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.log(`vendor: ${target}/libsqlite3 fails verification, rebuilding - ${detail}`);
+    return false;
+  }
+}
+
 async function buildSqlite(targets: readonly string[], force: boolean): Promise<void> {
   const source = readSqliteSource();
   const wanted = targets.filter((target) => target in source.targets);
   const pending = wanted.filter(
-    (target) =>
-      force || !existsSync(join(VENDOR, "lib", target, `libsqlite3${librarySuffix(target)}`)),
+    (target) => force || !verifiedPresent(target, source.targets[target]),
   );
   if (pending.length === 0) {
     if (wanted.length > 0) console.log("vendor: libsqlite3 present for every requested target");

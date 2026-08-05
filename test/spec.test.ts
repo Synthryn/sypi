@@ -15,7 +15,11 @@ import {
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { afterEach, describe, expect, it } from "vitest";
-import { reachableReleaseTags, selectPreviousReleaseTag } from "../scripts/check-spec.ts";
+import {
+  checkReleaseBaseline,
+  reachableReleaseTags,
+  selectPreviousReleaseTag,
+} from "../scripts/check-spec.ts";
 import {
   bumpBetween,
   checkPublishedPackageContract,
@@ -344,6 +348,25 @@ describe("previous release selection", () => {
     expect(selectPreviousReleaseTag(tags, "9007199254740994.0.0", "")).toBe(
       "v9007199254740993.0.0",
     );
+  });
+
+  it("fails when a recorded release cannot be compared against", () => {
+    const problems = checkReleaseBaseline({ kind: "absent", reason: "shallow checkout" }, true);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.scope).toBe("release-boundary");
+    expect(problems[0]?.message).toMatch(/fetch the tags/u);
+  });
+
+  it("fails when a release tag exists but the baseline still says none", () => {
+    const problems = checkReleaseBaseline({ kind: "found", tag: "v0.4.0" }, false);
+    expect(problems.map((problem) => problem.message).join()).toMatch(
+      /set RELEASE_TAGGED to true/u,
+    );
+  });
+
+  it("skips the comparison only for a recorded first release", () => {
+    expect(checkReleaseBaseline({ kind: "absent", reason: "no tag" }, false)).toEqual([]);
+    expect(checkReleaseBaseline({ kind: "found", tag: "v0.4.0" }, true)).toEqual([]);
   });
 
   it("discards release tags that are not ancestors of the build", () => {

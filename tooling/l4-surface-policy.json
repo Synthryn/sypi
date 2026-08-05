@@ -18,6 +18,7 @@
       "sypi-osc/index.js",
       "sypi-permissions/index.js",
       "sypi-plan/index.js",
+      "sypi-plan/tasks/index.js",
       "sypi-redact/index.js",
       "sypi-report/index.js",
       "sypi-rtk/index.js",
