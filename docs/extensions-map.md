@@ -4,11 +4,13 @@ One extension system. An extension is optional behavior owned by an
 independently installable package under `packages/extensions/`, declared in the
 `sypi` manifest of its own `package.json`, loaded only through the documented
 public SDK, and either bundled with the product (core) or installed by the user
-(optional). The extension catalog
-(`packages/coding-agent/src/core/catalog/index.json`) is the source of truth
-for the shipped set; the repository-root `extensions/` and `core/` trees are
-frozen transitional shims slated for deletion (see
-[Migration status](#migration-status)).
+(optional). The bundled core tier under `packages/extensions/core/` is staged
+into the product by the build; the extension catalog
+(`packages/coding-agent/src/core/catalog/index.json`) is the discovery index
+for installable entries. The repository-root `extensions/` and `core/` trees
+are gone — deleted in the unified-system landing (see
+[Migration status](#migration-status)) — and the packages tier is the only
+extension system.
 
 ## The one format
 
@@ -225,10 +227,10 @@ no longer enumerates transition exceptions. Extensions use packages only, and
 the boundary gate rejects anything outside the public API surface.
 
 Each legacy directory maps to a package under `packages/extensions/`, split
-into the `core/` and `optional/` subdirectories. The split is in flight: the
-package files have moved, while tooling that names package paths (the release
-roster in `tooling/release/published-packages.ts`, the boundary walk) is being
-re-pointed in the same migration.
+into the `core/` and `optional/` subdirectories. The split is complete: the
+package files moved, and the tooling that names package paths (the release
+roster in `tooling/release/published-packages.ts`, the boundary walk) points
+at `packages/extensions/`.
 
 | Legacy dir         | Package today         | Notes                                                                   |
 | ------------------ | --------------------- | ----------------------------------------------------------------------- |

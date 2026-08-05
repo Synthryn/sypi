@@ -17,7 +17,7 @@ groups, each owning one part of the host surface:
 
 | Group          | What it gives you                                                                                                                                                             |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`      | `EXTENSION_API_VERSION` and the range-grammar checkers (`isValidExtensionApiRange`, `satisfiesExtensionApi`)                                                                  |
+| `version`      | the range-grammar checkers (`isValidExtensionApiRange`, `satisfiesExtensionApi`)                                                                                              |
 | `registration` | the `ExtensionAPI` object, `ExtensionFactory`, `defineTool`, `ToolDefinition` and tool renderers, provider registration, the `pi.exec()` seam, and the loader/runtime records |
 | `hooks`        | `ExtensionContext` and `ExtensionCommandContext`, the payload, result, and guard types for every event you can subscribe to with `pi.on(event, handler)`                      |
 | `ui`           | `ExtensionUIContext` and the package-owned board, overlay, form, segment, span, and layout helpers (`mountBoard`, `runBoard`, `runForm`, `pickValue`, `Tabs`, ...)            |
@@ -31,6 +31,10 @@ groups, each owning one part of the host surface:
 | `skills`       | host-native skill loading (`loadSkillsFromDir`), skill types, and prompt-block rendering                                                                                      |
 | `settings`     | the host `SettingsManager` for global settings toggles                                                                                                                        |
 | `misc`         | the remaining surface: hashline tooling, roster inspection, checkpoint, review, report, doctor, usage, session ledger, theme, and context capture                             |
+| `ask-user`     | the structured `ask_user` tool: question schema and validation, the overlay adapter, and the model-facing tool definition                                                     |
+| `rtk`          | the rtk proxy seam: bypass prefix handling, bash command wrapping, and pluggable bash operations                                                                              |
+| `catalog`      | the extension catalog: index document types, layered reads, the v1 migration, integrity verification, and search                                                              |
+| `barrel`       | `EXTENSION_API_VERSION`, the running extension-API version                                                                                                                    |
 
 The complete machine-generated export reference is
 [docs/extension-api.md](https://github.com/jardo5/sypi/blob/master/docs/extension-api.md);
