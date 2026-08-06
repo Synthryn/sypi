@@ -76,6 +76,18 @@ describe("sendIpcRequest connection cleanup", () => {
     expect(onlyOpenedSocket().destroyed).toBe(true);
   });
 
+  // The 2000ms test timeout is well under REQUEST_TIMEOUT_MS: a blank line
+  // used to wedge the client until that 30s timeout fired instead of failing
+  // as the protocol error it is, so this bounds the regression rather than
+  // merely tolerating it.
+  it("rejects promptly instead of waiting out the timeout when the server sends a blank first line", async () => {
+    await startRawServer(`\n${JSON.stringify({ type: "list_result", ok: true, instances: [] })}\n`);
+
+    await expect(sendIpcRequest({ type: "list" })).rejects.toThrow("ipc: response");
+
+    expect(onlyOpenedSocket().destroyed).toBe(true);
+  }, 2000);
+
   it("closes the connection after a successful response", async () => {
     await startRawServer(`${JSON.stringify({ type: "list_result", ok: true, instances: [] })}\n`);
 

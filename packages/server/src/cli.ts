@@ -166,7 +166,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  process.stderr.write(`Unknown command: \n`);
+  process.stderr.write(`Unknown command: ${args[0]}\n`);
   printHelp();
   process.exit(1);
 }
