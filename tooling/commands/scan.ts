@@ -266,7 +266,15 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
     return out;
   }
   for (const entry of entries) {
-    if (entry.name === "node_modules" || entry.name === "dist" || entry.name.startsWith(".")) {
+    // `skills/` is scaffold material, not shipped surfaces: the bundled
+    // create-extension skill's template registers `{{command}}` placeholders
+    // that only become real commands in the user's copy.
+    if (
+      entry.name === "node_modules" ||
+      entry.name === "dist" ||
+      entry.name === "skills" ||
+      entry.name.startsWith(".")
+    ) {
       continue;
     }
     const path = join(dir, entry.name);

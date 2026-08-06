@@ -53,7 +53,21 @@ export function kitRootExtensionApiRange(version: string = EXTENSION_API_VERSION
  * inside a host artifact that carries its own notice, so the copies would be
  * dead weight and duplicate notices.
  */
-const RUNTIME_SKIP = /(?:\.md|\.test\.ts|LICENSE|THIRD-PARTY-NOTICES)$/u;
+const SKIP_RUNTIME = /(?:\.test\.ts|LICENSE|THIRD-PARTY-NOTICES)$/u;
+
+/**
+ * Runtime markdown: `SKILL.md` files only, plus any `.md` inside a package's
+ * `skills/` tree — a skill's companion files (the create-extension template's
+ * README) are skill payload that install.ts seeds into the user skills root,
+ * so they must ride the embedded kit like the SKILL.md itself. Every other
+ * `.md` (package-root README.md etc.) stays dead weight in a host artifact
+ * that carries its own docs.
+ */
+function isRuntimeMarkdown(src: string): boolean {
+  if (!src.endsWith(".md")) return false;
+  if (src.endsWith("SKILL.md")) return false;
+  return !src.includes(`${sep}skills${sep}`);
+}
 /** Tier-local test infrastructure and vendored test pins; never shipped. */
 const SKIP_DIRS = new Set(["node_modules"]);
 
@@ -69,9 +83,12 @@ function copyDirectory(source: string, target: string): void {
     cpSync(source, target, {
       recursive: true,
       force: true,
-      filter: (src) => !RUNTIME_SKIP.test(src) && !SKIP_DIRS.has(src.split(sep).at(-1) ?? src),
+      filter: (src) =>
+        !SKIP_RUNTIME.test(src) &&
+        !isRuntimeMarkdown(src) &&
+        !SKIP_DIRS.has(src.split(sep).at(-1) ?? src),
     });
-  } else if (!RUNTIME_SKIP.test(source)) {
+  } else if (!SKIP_RUNTIME.test(source) && !isRuntimeMarkdown(source)) {
     cpSync(source, target, { force: true });
   }
 }

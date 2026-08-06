@@ -44,7 +44,7 @@
     "packages/coding-agent/src/package-manager-cli.ts": 784,
     "packages/extensions/core/sypi-ask/index.ts": 642,
     "packages/extensions/core/sypi-permissions/index.ts": 966,
-    "packages/extensions/core/sypi-skills/index.ts": 749,
+    "packages/extensions/core/sypi-skills/index.ts": 752,
     "packages/extensions/core/sypi-subagents/index.ts": 1230,
     "packages/extensions/optional/sypi-mysql/src/index.ts": 1450,
     "packages/extensions/optional/sypi-verify/src/index.ts": 712

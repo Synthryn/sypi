@@ -51,8 +51,12 @@ const BUNDLED_EXTENSIONS_EMBED_PREFIX = "bundled-extensions__";
  * assets instead of code entrypoints. The materializer strips it back off.
  */
 const BUNDLED_EXTENSIONS_EMBED_SUFFIX = ".asset";
-/** Bundled file extensions, longest first so the hash boundary match is exact. */
-const BUNDLED_EXTENSIONS_EMBED_EXTENSIONS = [".json", ".ts", ".js"] as const;
+/**
+ * Bundled file extensions, longest first so the hash boundary match is exact.
+ * `.md` covers the bundled `SKILL.md` files under `skills/`: their embedded
+ * names end `SKILL.md-<hash>`, which the boundary strips back to `SKILL.md`.
+ */
+const BUNDLED_EXTENSIONS_EMBED_EXTENSIONS = [".json", ".ts", ".js", ".md"] as const;
 /** Override for where the bundled extensions live (tests and debugging). */
 const BUNDLED_EXTENSIONS_ENV = "SYPI_BUNDLED_EXTENSIONS_DIR";
 
