@@ -744,6 +744,75 @@ describe("sypi-permissions", () => {
       expect(result?.block).toBe(true);
       expect(result?.reason).toContain('"economy" approval policy');
     });
+
+    it("refuses the web tool outright — the read-only ask collapse cannot wave it through", async () => {
+      // No select is queued: an ask would default-allow in the harness; the
+      // explicit deny must refuse before the ask path exists.
+      const result = await h.runToolCall({
+        toolName: "web",
+        toolCallId: "t-web",
+        input: {},
+      });
+      expect(result?.block).toBe(true);
+      expect(result?.reason).toContain('"economy" approval policy');
+    });
+
+    it("refuses file writes to dotfiles and system locations", async () => {
+      // No select is queued: if any of these asked, the harness default would allow.
+      for (const [tool, path] of [
+        ["write", "/Users/me/.gitconfig"],
+        ["edit", "/Users/me/.git-credentials"],
+        ["write", "/Users/me/.zshrc"],
+        ["edit", "/home/me/.bashrc"],
+        ["write", "/home/me/.bash_profile"],
+        ["edit", "/Users/me/.profile"],
+        ["write", "/Users/me/.zshenv"],
+        ["edit", "/etc/hosts"],
+      ] as const) {
+        const result = await h.runToolCall({
+          toolName: tool,
+          toolCallId: `t-${tool}-${path}`,
+          input: { path },
+        });
+        expect(result?.block, `${tool} ${path}`).toBe(true);
+        expect(result?.reason, `${tool} ${path}`).toContain('"economy" approval policy');
+      }
+      // Ordinary project writes still flow with no prompt.
+      expect(
+        await h.runToolCall({
+          toolName: "write",
+          toolCallId: "t-ok",
+          input: { path: "/repo/src/new.ts" },
+        }),
+      ).toBeUndefined();
+      expect(
+        await h.runToolCall({
+          toolName: "edit",
+          toolCallId: "t-ok2",
+          input: { path: "src/app.ts" },
+        }),
+      ).toBeUndefined();
+    });
+
+    it("passes secret-file writes straight through — core classifies them, redact owns them", async () => {
+      // The permission layer deliberately never rejects secret files (see the
+      // "passes secret files straight through" test); the economy refuses cover
+      // dotfiles and system paths only, so a credential write is not a hard
+      // deny — masking is sypi-redact's job, in every profile.
+      for (const [tool, path] of [
+        ["write", "/Users/me/.ssh/id_rsa"],
+        ["edit", "/Users/me/.aws/credentials"],
+        ["write", "/Users/me/.netrc"],
+        ["edit", "/Users/me/.npmrc"],
+      ] as const) {
+        const result = await h.runToolCall({
+          toolName: tool,
+          toolCallId: `t-${tool}-${path}`,
+          input: { path },
+        });
+        expect(result, `${tool} ${path}`).toBeUndefined();
+      }
+    });
   });
 
   describe("non-interactive ask fails closed", () => {
@@ -911,6 +980,14 @@ describe("sypi-permissions ruleset seeding (session_start)", () => {
     expect(frontier.at(-1)).not.toEqual({ action: "deny" });
     const economy = loadRuleset("economy");
     expect(economy).toContainEqual({ action: "allow", tool: "bash", command: "git status**" });
+    // economy refuses the web tool and dotfile/system writes up front (before
+    // its write/edit allows), then refuses everything else.
+    expect(economy).toContainEqual({ action: "deny", tool: "web" });
+    expect(economy).toContainEqual({ action: "deny", tool: "write", path: "**/.gitconfig" });
+    expect(economy).toContainEqual({ action: "deny", tool: "edit", path: "/etc/**" });
+    expect(economy.findIndex((r) => r.action === "deny" && r.tool === "web")).toBeLessThan(
+      economy.findIndex((r) => r.action === "allow" && r.tool === "write"),
+    );
     expect(economy.at(-1)).toEqual({ action: "deny" });
     // No guard-config files are seeded any more (enforceOnAllow is gone).
     expect(existsSync(guardConfigPath("work"))).toBe(false);
@@ -1026,6 +1103,143 @@ const OLD_WORK_SEED_T093 = `${[
   '{"action":"allow"}',
 ].join("\n")}\n`;
 
+/**
+ * The exact pre-tightening bundled frontier seed, before the economy web/credential
+ * write denies landed. Its sha256 is registered in PRIOR_SEED_HASHES so a
+ * pre-existing install carrying it adopts the current seed on the first run.
+ * Keep these bytes verbatim: the registered hash is only valid against them.
+ */
+const OLD_FRONTIER_SEED = `${[
+  "# sypi seed: frontier profile — allow local read/build + git; anything unfamiliar asks.",
+  '{"action":"allow","tool":"read"}',
+  '{"action":"allow","tool":"grep"}',
+  '{"action":"allow","tool":"find"}',
+  '{"action":"allow","tool":"ls"}',
+  '{"action":"allow","tool":"glob"}',
+  '{"action":"allow","tool":"web"}',
+  '{"action":"allow","tool":"write"}',
+  '{"action":"allow","tool":"edit"}',
+  '{"action":"allow","tool":"bash","command":"git status**"}',
+  '{"action":"allow","tool":"bash","command":"git diff**"}',
+  '{"action":"allow","tool":"bash","command":"git log**"}',
+  '{"action":"allow","tool":"bash","command":"git show**"}',
+  '{"action":"allow","tool":"bash","command":"git add**"}',
+  '{"action":"allow","tool":"bash","command":"git commit**"}',
+  '{"action":"allow","tool":"bash","command":"git stash**"}',
+  '{"action":"allow","tool":"bash","command":"git branch**"}',
+  '{"action":"allow","tool":"bash","command":"git checkout**"}',
+  '{"action":"allow","tool":"bash","command":"git switch**"}',
+  '{"action":"allow","tool":"bash","command":"git merge**"}',
+  '{"action":"allow","tool":"bash","command":"git rebase**"}',
+  '{"action":"allow","tool":"bash","command":"git cherry-pick**"}',
+  '{"action":"allow","tool":"bash","command":"git reset**"}',
+  '{"action":"allow","tool":"bash","command":"git restore**"}',
+  '{"action":"allow","tool":"bash","command":"git revert**"}',
+  '{"action":"allow","tool":"bash","command":"git tag**"}',
+  '{"action":"allow","tool":"bash","command":"git clean**"}',
+  '{"action":"allow","tool":"bash","command":"git rm**"}',
+  '{"action":"allow","tool":"bash","command":"git mv**"}',
+  '{"action":"allow","tool":"bash","command":"ls"}',
+  '{"action":"allow","tool":"bash","command":"ls **"}',
+  '{"action":"allow","tool":"bash","command":"pwd"}',
+  '{"action":"allow","tool":"bash","command":"cd"}',
+  '{"action":"allow","tool":"bash","command":"cat **"}',
+  '{"action":"allow","tool":"bash","command":"head **"}',
+  '{"action":"allow","tool":"bash","command":"tail **"}',
+  '{"action":"allow","tool":"bash","command":"wc **"}',
+  '{"action":"allow","tool":"bash","command":"grep **"}',
+  '{"action":"allow","tool":"bash","command":"rg **"}',
+  '{"action":"allow","tool":"bash","command":"find **"}',
+  '{"action":"allow","tool":"bash","command":"pwd **"}',
+  '{"action":"allow","tool":"bash","command":"echo **"}',
+  '{"action":"allow","tool":"bash","command":"which **"}',
+  '{"action":"allow","tool":"bash","command":"file **"}',
+  '{"action":"allow","tool":"bash","command":"stat **"}',
+  '{"action":"allow","tool":"bash","command":"tree **"}',
+  '{"action":"allow","tool":"bash","command":"cd **"}',
+  '{"action":"allow","tool":"bash","command":"mkdir **"}',
+  '{"action":"allow","tool":"bash","command":"cp **"}',
+  '{"action":"allow","tool":"bash","command":"mv **"}',
+  '{"action":"allow","tool":"bash","command":"touch **"}',
+  '{"action":"allow","tool":"bash","command":"npm **"}',
+  '{"action":"allow","tool":"bash","command":"pnpm **"}',
+  '{"action":"allow","tool":"bash","command":"yarn **"}',
+  '{"action":"allow","tool":"bash","command":"make **"}',
+  '{"action":"allow","tool":"bash","command":"just **"}',
+  '{"action":"allow","tool":"bash","command":"cargo **"}',
+  '{"action":"allow","tool":"bash","command":"go **"}',
+  '{"action":"allow","tool":"bash","command":"tsc **"}',
+  '{"action":"allow","tool":"bash","command":"vitest **"}',
+  '{"action":"allow","tool":"bash","command":"jest **"}',
+  '{"action":"allow","tool":"bash","command":"sed **"}',
+  '{"action":"allow","tool":"bash","command":"awk **"}',
+  '{"action":"allow","tool":"bash","command":"jq **"}',
+  '{"action":"allow","tool":"bash","command":"sort **"}',
+  '{"action":"allow","tool":"bash","command":"uniq **"}',
+  '{"action":"allow","tool":"bash","command":"cut **"}',
+].join("\n")}\n`;
+
+/**
+ * The exact pre-tightening bundled economy seed (no web deny, no
+ * credential/dotfile/system write denies). Its sha256 is registered in
+ * PRIOR_SEED_HASHES so a pre-existing install carrying it adopts the stricter
+ * seed on the first run. Keep these bytes verbatim: the registered hash is
+ * only valid against them.
+ */
+const OLD_ECONOMY_SEED = `${[
+  "# sypi seed: economy profile — allow local read/build + read-only git; refuse everything else.",
+  '{"action":"allow","tool":"read"}',
+  '{"action":"allow","tool":"grep"}',
+  '{"action":"allow","tool":"find"}',
+  '{"action":"allow","tool":"ls"}',
+  '{"action":"allow","tool":"glob"}',
+  '{"action":"allow","tool":"write"}',
+  '{"action":"allow","tool":"edit"}',
+  '{"action":"allow","tool":"bash","command":"git status**"}',
+  '{"action":"allow","tool":"bash","command":"git diff**"}',
+  '{"action":"allow","tool":"bash","command":"git log**"}',
+  '{"action":"allow","tool":"bash","command":"git show**"}',
+  '{"action":"allow","tool":"bash","command":"ls"}',
+  '{"action":"allow","tool":"bash","command":"ls **"}',
+  '{"action":"allow","tool":"bash","command":"pwd"}',
+  '{"action":"allow","tool":"bash","command":"cd"}',
+  '{"action":"allow","tool":"bash","command":"cat **"}',
+  '{"action":"allow","tool":"bash","command":"head **"}',
+  '{"action":"allow","tool":"bash","command":"tail **"}',
+  '{"action":"allow","tool":"bash","command":"wc **"}',
+  '{"action":"allow","tool":"bash","command":"grep **"}',
+  '{"action":"allow","tool":"bash","command":"rg **"}',
+  '{"action":"allow","tool":"bash","command":"find **"}',
+  '{"action":"allow","tool":"bash","command":"pwd **"}',
+  '{"action":"allow","tool":"bash","command":"echo **"}',
+  '{"action":"allow","tool":"bash","command":"which **"}',
+  '{"action":"allow","tool":"bash","command":"file **"}',
+  '{"action":"allow","tool":"bash","command":"stat **"}',
+  '{"action":"allow","tool":"bash","command":"tree **"}',
+  '{"action":"allow","tool":"bash","command":"cd **"}',
+  '{"action":"allow","tool":"bash","command":"mkdir **"}',
+  '{"action":"allow","tool":"bash","command":"cp **"}',
+  '{"action":"allow","tool":"bash","command":"mv **"}',
+  '{"action":"allow","tool":"bash","command":"touch **"}',
+  '{"action":"allow","tool":"bash","command":"npm **"}',
+  '{"action":"allow","tool":"bash","command":"pnpm **"}',
+  '{"action":"allow","tool":"bash","command":"yarn **"}',
+  '{"action":"allow","tool":"bash","command":"make **"}',
+  '{"action":"allow","tool":"bash","command":"just **"}',
+  '{"action":"allow","tool":"bash","command":"cargo **"}',
+  '{"action":"allow","tool":"bash","command":"go **"}',
+  '{"action":"allow","tool":"bash","command":"tsc **"}',
+  '{"action":"allow","tool":"bash","command":"vitest **"}',
+  '{"action":"allow","tool":"bash","command":"jest **"}',
+  '{"action":"allow","tool":"bash","command":"sed **"}',
+  '{"action":"allow","tool":"bash","command":"awk **"}',
+  '{"action":"allow","tool":"bash","command":"jq **"}',
+  '{"action":"allow","tool":"bash","command":"sort **"}',
+  '{"action":"allow","tool":"bash","command":"uniq **"}',
+  '{"action":"allow","tool":"bash","command":"cut **"}',
+  '{"action":"deny"}',
+].join("\n")}\n`;
+
 const sidecarPath = (): string => join(extensionStateDir("permissions"), ".seed-hashes.json");
 const readSidecar = (): Record<string, string> =>
   JSON.parse(readFileSync(sidecarPath(), "utf8")) as Record<string, string>;
@@ -1112,6 +1326,28 @@ describe("sypi-permissions seed reconcile", () => {
     expect(readFileSync(rulesetPath("work"), "utf8")).toContain('"git restore**"');
     expect(readFileSync(rulesetPath("work"), "utf8")).toContain('"git worktree**"');
     expect(readSidecar()["work.jsonl"]).toBe(seedHash(current));
+  });
+
+  it("missing sidecar: frontier/economy files matching the KNOWN prior seeds are adopted on first run", () => {
+    createHarness();
+    seedRulesets();
+    const current = currentBody("frontier");
+    unlinkSync(sidecarPath());
+    // The registered prior hashes must match the embedded legacy bodies exactly.
+    expect(seedHash(OLD_FRONTIER_SEED)).toBe(PRIOR_SEED_HASHES["frontier"]?.[0]);
+    expect(seedHash(OLD_ECONOMY_SEED)).toBe(PRIOR_SEED_HASHES["economy"]?.[0]);
+    writeFileSync(rulesetPath("frontier"), OLD_FRONTIER_SEED);
+    writeFileSync(rulesetPath("economy"), OLD_ECONOMY_SEED);
+    seedRulesets();
+    // Recognised as unedited older versions → adopt the current, stricter seeds
+    // (the web deny and the credential/dotfile/system write denies reach the machine).
+    expect(readFileSync(rulesetPath("frontier"), "utf8")).toBe(current);
+    expect(readFileSync(rulesetPath("economy"), "utf8")).toBe(currentBody("economy"));
+    expect(readFileSync(rulesetPath("economy"), "utf8")).toContain(
+      '{"action":"deny","tool":"web"}',
+    );
+    expect(readSidecar()["frontier.jsonl"]).toBe(seedHash(currentBody("frontier")));
+    expect(readSidecar()["economy.jsonl"]).toBe(seedHash(currentBody("economy")));
   });
 
   it("missing sidecar: unknown content is treated as user-edited and NEVER auto-overwritten", () => {

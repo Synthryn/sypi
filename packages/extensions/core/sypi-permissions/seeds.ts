@@ -9,9 +9,11 @@
  * protects every profile regardless of what a ruleset allows.
  *
  * Stances, one per profile: `personal` trusts (blanket allow, floor only),
- * `work` guards (deny job-danger git + database commands), `frontier`
- * reviews (allowlisted local power; anything unfamiliar asks), and `economy`
- * locks down (allowlisted local work only; everything else refused).
+ * `work` guards (deny job-danger git + database commands, allow the rest),
+ * `frontier` reviews (allowlisted local power + web; anything unfamiliar
+ * asks), and `economy` locks down (allowlisted local work only; the web tool
+ * and writes to dotfiles or system files are refused up front; everything
+ * else refused).
  */
 
 /** The on-disk body of a ruleset that still holds its unedited legacy seed. */
@@ -156,11 +158,34 @@ export const SEED_RULESETS: Record<string, string[]> = {
     '{"action":"allow","tool":"bash","command":"cut **"}',
   ],
   // Economy machine (TIGHTEST): lock down. Reads, project edits, the read-only
-  // git verbs, and the local read/build/test commands run with no prompt;
-  // everything else — network binaries, git history mutation, unrecognized
-  // commands — is REFUSED, never asked about. Fail closed by construction.
+  // git verbs, and the local read/build/test commands run with no prompt. The
+  // web tool and file writes to dotfile or system locations are REFUSED up
+  // front (they would otherwise ride the read-only ask collapse or the
+  // unscoped write allow). Credential files (~/.ssh/**, ~/.aws/credentials,
+  // ~/.netrc, …) are deliberately NOT listed here: core classifies them as
+  // secret files, and sypi-redact owns them — every profile passes them
+  // through, deny rules included. Everything else — network binaries, git
+  // history mutation, unrecognized commands — is REFUSED, never asked about.
+  // Fail closed by construction.
   economy: [
-    "# sypi seed: economy profile — allow local read/build + read-only git; refuse everything else.",
+    "# sypi seed: economy profile — allow local read/build + read-only git; refuse everything else, including the web tool and writes to dotfiles or system files.",
+    '{"action":"deny","tool":"web"}',
+    '{"action":"deny","tool":"write","path":"**/.gitconfig"}',
+    '{"action":"deny","tool":"write","path":"**/.git-credentials"}',
+    '{"action":"deny","tool":"write","path":"**/.zshrc"}',
+    '{"action":"deny","tool":"write","path":"**/.bashrc"}',
+    '{"action":"deny","tool":"write","path":"**/.bash_profile"}',
+    '{"action":"deny","tool":"write","path":"**/.profile"}',
+    '{"action":"deny","tool":"write","path":"**/.zshenv"}',
+    '{"action":"deny","tool":"write","path":"/etc/**"}',
+    '{"action":"deny","tool":"edit","path":"**/.gitconfig"}',
+    '{"action":"deny","tool":"edit","path":"**/.git-credentials"}',
+    '{"action":"deny","tool":"edit","path":"**/.zshrc"}',
+    '{"action":"deny","tool":"edit","path":"**/.bashrc"}',
+    '{"action":"deny","tool":"edit","path":"**/.bash_profile"}',
+    '{"action":"deny","tool":"edit","path":"**/.profile"}',
+    '{"action":"deny","tool":"edit","path":"**/.zshenv"}',
+    '{"action":"deny","tool":"edit","path":"/etc/**"}',
     '{"action":"allow","tool":"read"}',
     '{"action":"allow","tool":"grep"}',
     '{"action":"allow","tool":"find"}',
@@ -288,6 +313,11 @@ export const OLD_WORK_GUARD = `${JSON.stringify({ enforceOnAllow: true }, null, 
  */
 export const PRIOR_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {
   work: ["2efe3354cbb3fd716224e5b56f03c933b0f4af7acc46113ca39ad7c3a3d0292a"],
+  // Pre-web-deny, pre-dotfile-write-deny bundles: an unedited frontier or
+  // economy ruleset from before this tightening adopts the stricter seed on
+  // the first run after upgrade.
+  frontier: ["4883bda9a760fb6e0639a434f61fb4252441165dbd68d01e213c89a6eb037d1a"],
+  economy: ["34a7de426066ac82ce6b8f54e980aca56cf1addc23d16e3c9dd9e57f8b53ce59"],
 };
 
 /**
