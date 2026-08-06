@@ -10,21 +10,16 @@ import {
 import {
   effectiveStatuslineOrder,
   moveStatuslineSegment,
+  statuslineSegmentDisplayName,
   statuslineSegmentGroups,
   STATUSLINE_ORDER_IDS,
   STATUSLINE_ORDER_NONE,
   STATUSLINE_SEGMENT_LABELS,
   toggleStatuslineSegment,
 } from "../../../core/tui/statusline/statusline-order.ts";
-import {
-  ICONS,
-  paint,
-  renderHud,
-  type HudState,
-  type HudStyle,
-  type UsageReading,
-} from "../../../core/tui/statusline/controller.ts";
+import { paint, renderHud, type HudStyle } from "../../../core/tui/statusline/controller.ts";
 import type { StatuslineSettings } from "../../../core/tui/statusline/statusline-state.ts";
+import { previewHudState } from "./statusline-order-preview.ts";
 import { theme } from "../theme/theme.ts";
 
 const MAX_VISIBLE = 12;
@@ -61,6 +56,9 @@ const LEGENDS: readonly (readonly [string, string])[] = [
 
 /** Legend while the order is pinned elsewhere: only the harmless keys. */
 const LOCKED_LEGEND = "v switches category/order view  esc back";
+
+/** Legend while a restore-defaults is armed: only confirm/cancel apply. */
+const RESTORE_CONFIRM_LEGEND = "enter confirms · esc cancels";
 
 export interface StatuslineOrderEditorOptions {
   /** Name of the profile whose statusline.order these edits target. */
@@ -115,6 +113,10 @@ export class StatuslineOrderSubmenu extends Container {
   private view: EditorView = "category";
   private selectedId: string;
   private scrollTop = 0;
+  /** Armed by `c`/"restore defaults" until the user confirms or cancels; every
+   *  other key and pointer action is inert while this is true, since the
+   *  write it guards overwrites the saved order with no way back. */
+  private confirmingRestore = false;
 
   constructor(options: StatuslineOrderEditorOptions) {
     super();
@@ -130,6 +132,19 @@ export class StatuslineOrderSubmenu extends Container {
 
   handleInput(data: string): void {
     const keybindings = getKeybindings();
+    // Armed confirmation intercepts every key: nothing else may run while a
+    // destructive, unrecoverable write is one keystroke away.
+    if (this.confirmingRestore) {
+      if (keybindings.matches(data, "tui.select.confirm") || data === "\n") {
+        this.commitClearOrder();
+        return;
+      }
+      if (keybindings.matches(data, "tui.select.cancel")) {
+        this.cancelClearOrder();
+        return;
+      }
+      return;
+    }
     if (keybindings.matches(data, "tui.select.cancel")) {
       this.close();
       return;
@@ -149,7 +164,7 @@ export class StatuslineOrderSubmenu extends Container {
       return;
     }
     if (data === "c" || data === "C") {
-      this.clearOrder();
+      this.requestClearOrder();
       return;
     }
     if (keybindings.matches(data, "tui.select.up")) {
@@ -192,7 +207,10 @@ export class StatuslineOrderSubmenu extends Container {
       const enabled = position !== "--";
       const cursor = selected ? theme.fg("accent", "→") : theme.fg("dim", " ");
       const positionText = theme.fg(enabled ? "muted" : "dim", position);
-      const nameText = selected ? theme.bold(theme.fg("text", id)) : theme.fg("text", id);
+      const displayName = statuslineSegmentDisplayName(id);
+      const nameText = selected
+        ? theme.bold(theme.fg("text", displayName))
+        : theme.fg("text", displayName);
       const labelText = theme.fg("dim", STATUSLINE_SEGMENT_LABELS[id] ?? "");
       const markerText = theme.fg(enabled ? "success" : "dim", enabled ? "on" : "off");
       lines.push(
@@ -216,9 +234,16 @@ export class StatuslineOrderSubmenu extends Container {
     return lines;
   }
 
-  /** The two lines under the title: the key legend, or — when the order is
-   *  pinned elsewhere — why nothing here can be changed. */
+  /** The two lines under the title: the key legend, a restore-defaults
+   *  confirmation, or — when the order is pinned elsewhere — why nothing here
+   *  can be changed. */
   private headerLines(width: number): readonly string[] {
+    if (this.confirmingRestore) {
+      return [
+        theme.bold(theme.fg("warning", truncateToWidth(this.restoreConfirmNotice(), width, "…"))),
+        theme.fg("muted", truncateToWidth(RESTORE_CONFIRM_LEGEND, width, "")),
+      ];
+    }
     if (this.pinnedBy === undefined) {
       return legendFor(width).map((line) => theme.fg("muted", truncateToWidth(line, width, "")));
     }
@@ -233,6 +258,13 @@ export class StatuslineOrderSubmenu extends Container {
     return `read-only · this project pins statusline.order in ${this.pinnedBy ?? ""}`;
   }
 
+  /** Warns that the write is immediate and has no backup to fall back on —
+   *  every other mutation in this editor persists instantly too, but this one
+   *  discards the whole customized order in a single step. */
+  private restoreConfirmNotice(): string {
+    return "restore the built-in default order? this overwrites your saved order and cannot be undone";
+  }
+
   /** Footer buttons: every mutation the legend names, reachable by pointer.
    *  A pinned order keeps only the view switch — the rest cannot apply. */
   private actionLines(
@@ -245,14 +277,26 @@ export class StatuslineOrderSubmenu extends Container {
       text: this.view === "category" ? "order view" : "category view",
       run: () => this.toggleView(),
     };
-    const candidates: readonly EditorAction[] =
-      this.pinnedBy !== undefined
+    const candidates: readonly EditorAction[] = this.confirmingRestore
+      ? [
+          {
+            id: "statusline-defaults-confirm",
+            text: "confirm restore",
+            run: () => this.commitClearOrder(),
+          },
+          { id: "statusline-defaults-cancel", text: "cancel", run: () => this.cancelClearOrder() },
+        ]
+      : this.pinnedBy !== undefined
         ? [viewAction]
         : [
             { id: "statusline-move-up", text: "↑ move up", run: () => this.move(-1) },
             { id: "statusline-move-down", text: "↓ move down", run: () => this.move(1) },
             viewAction,
-            { id: "statusline-defaults", text: "restore defaults", run: () => this.clearOrder() },
+            {
+              id: "statusline-defaults",
+              text: "restore defaults",
+              run: () => this.requestClearOrder(),
+            },
           ];
     // A half-drawn button is not clickable in the part that got cut, so the
     // row keeps only the buttons that fit whole (move always leads).
@@ -286,9 +330,10 @@ export class StatuslineOrderSubmenu extends Container {
     const place =
       position === -1 ? "hidden" : `position ${position + 1}/${STATUSLINE_ORDER_IDS.length}`;
     const view = `${this.view} view`;
+    const name = statuslineSegmentDisplayName(this.selectedId);
     return this.pinnedBy === undefined
-      ? `${this.selectedId} · ${place} · ${view}`
-      : `${this.selectedId} · ${place} · ${view} · read-only`;
+      ? `${name} · ${place} · ${view}`
+      : `${name} · ${place} · ${view} · read-only`;
   }
 
   /** Rows for the active view; every segment appears exactly once in both. */
@@ -330,17 +375,50 @@ export class StatuslineOrderSubmenu extends Container {
   }
 
   private toggle(): void {
-    if (this.pinnedBy !== undefined) return;
+    if (this.pinnedBy !== undefined || this.confirmingRestore) return;
+    // Capture where the cursor sits before the row list is recomputed: toggling
+    // a segment can move it into a different group (order view splits shown
+    // from hidden), and re-anchoring by row index below keeps the viewport
+    // where the user was looking instead of chasing the toggled id.
+    const anchor = this.rows().findIndex(
+      (row) => row.kind === "segment" && row.id === this.selectedId,
+    );
     const next = toggleStatuslineSegment(this.effective(), this.selectedId);
     // Hiding the last segment must leave the statusline empty. A bare [] reads
     // back as "use the built-in default", which would turn every segment on.
     this.persist(next.length === 0 ? [STATUSLINE_ORDER_NONE] : next);
+    this.reanchorSelection(anchor);
+  }
+
+  /** After a row list is recomputed, put the cursor on whatever now occupies
+   *  the row the selected segment used to sit at — rather than following that
+   *  segment to wherever it landed, which is what yanked the viewport when
+   *  toggling a segment relocated it from the shown group to the hidden one
+   *  (or back). Falls back to the nearest row above when the list shrank past
+   *  the anchor. */
+  private reanchorSelection(anchor: number): void {
+    if (anchor === -1) return;
+    const rows = this.rows();
+    for (let index = anchor; index < rows.length; index += 1) {
+      const row = rows[index];
+      if (row?.kind === "segment") {
+        this.selectedId = row.id;
+        return;
+      }
+    }
+    for (let index = anchor - 1; index >= 0; index -= 1) {
+      const row = rows[index];
+      if (row?.kind === "segment") {
+        this.selectedId = row.id;
+        return;
+      }
+    }
   }
 
   /** Move the selection one slot in the persisted order. A hidden segment has
    *  no slot, and an edge move is a no-op, so neither writes. */
   private move(delta: -1 | 1): void {
-    if (this.pinnedBy !== undefined) return;
+    if (this.pinnedBy !== undefined || this.confirmingRestore) return;
     const current = this.effective();
     if (!current.includes(this.selectedId)) return;
     const next = moveStatuslineSegment(current, this.selectedId, delta);
@@ -352,12 +430,26 @@ export class StatuslineOrderSubmenu extends Container {
     this.persist(next);
   }
 
-  private clearOrder(): void {
+  /** Arm the restore-defaults confirmation. A no-op order (already default)
+   *  or a pinned layer never arms it — there would be nothing to confirm. */
+  private requestClearOrder(): void {
+    if (this.pinnedBy !== undefined || this.order.length === 0) return;
+    this.confirmingRestore = true;
+  }
+
+  /** The actual, unrecoverable write, reached only through the confirm step. */
+  private commitClearOrder(): void {
+    this.confirmingRestore = false;
     if (this.pinnedBy !== undefined || this.order.length === 0) return;
     this.persist([]);
   }
 
+  private cancelClearOrder(): void {
+    this.confirmingRestore = false;
+  }
+
   private toggleView(): void {
+    if (this.confirmingRestore) return;
     this.setView(this.view === "category" ? "order" : "category");
   }
 
@@ -384,7 +476,10 @@ export class StatuslineOrderSubmenu extends Container {
         this.toggle();
         return;
       case "dismiss":
-        this.close();
+        // Mirrors escape: dismissing while a restore is armed cancels the
+        // confirmation rather than closing the whole editor out from under it.
+        if (this.confirmingRestore) this.cancelClearOrder();
+        else this.close();
         return;
       case "scroll":
         this.moveSelection(intent.delta);
@@ -441,66 +536,4 @@ function orderRows(effective: readonly string[]): readonly EditorRow[] {
 function firstSegmentId(rows: readonly EditorRow[]): string {
   for (const row of rows) if (row.kind === "segment") return row.id;
   return STATUSLINE_ORDER_IDS[0] ?? "";
-}
-
-/**
- * Representative HUD state for the preview: every configurable segment carries
- * a plausible value so toggling any one of them changes the rendered lines.
- * The segment-gating flags (tempo/latency/usageLimit/contextMeter/follow/
- * egress + thresholds) come from the LIVE `StatuslineSettings`, matching the
- * real HUD's profile-gated build — the preview shows exactly what the footer
- * would. Elapsed time derives from `now` so the preview stays deterministic
- * per paint.
- */
-function previewHudState(
-  profile: string,
-  modelName: string | undefined,
-  settings: StatuslineSettings,
-  order: readonly string[],
-  now: number,
-): HudState {
-  const usage: UsageReading[] = [
-    {
-      label: "Anthropic",
-      icon: ICONS.claude,
-      windows: [
-        { label: "5h", utilization: 42, resetsAt: now + 45 * 60_000 },
-        { label: "7d", utilization: 18 },
-      ],
-      observedAt: now - 4 * 60_000,
-      wasStale: false,
-    },
-  ];
-  return {
-    modelName: modelName ?? "no model selected",
-    modelIcon: ICONS.claude,
-    effort: "medium",
-    contextPercent: 42,
-    contextWindow: 200_000,
-    tokensUp: 12_400,
-    tokensDown: 48_100,
-    cacheHitPercent: 87,
-    costUsd: 1.24,
-    tps: 38,
-    subagentTps: 12,
-    ...(settings.tempo ? { tempo: { ttftMs: 420, tps: 38 } } : {}),
-    profile,
-    dir: "~/work/sypi",
-    branch: "settings-preview",
-    unpushed: 2,
-    diff: { files: 3, insertions: 24, deletions: 6 },
-    sessionStartMs: now - 42 * 60_000,
-    ...(settings.latency ? { lastTurnMs: 1_850 } : {}),
-    activeAgent: "frontier",
-    agentsPill: "2 live",
-    usage,
-    ...(settings.usageLimit ? { usageLimit: true } : {}),
-    ...(settings.follow ? { follow: "src/settings.ts:214" } : {}),
-    ...(settings.egress ? { egress: { count: 3, newHost: "api.openai.com" } } : {}),
-    ...(settings.contextMeter
-      ? { contextMeter: true, contextThresholds: settings.contextThresholds }
-      : {}),
-    ...(settings.usageThresholdsSet ? { usageThresholds: settings.usageThresholds } : {}),
-    order,
-  };
 }

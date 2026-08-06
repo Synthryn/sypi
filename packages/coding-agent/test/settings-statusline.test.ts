@@ -9,6 +9,7 @@ import {
   effectiveStatuslineOrder,
   moveStatuslineSegment,
   sanitizeStatuslineOrder,
+  statuslineSegmentDisplayName,
   statuslineSegmentGroups,
   STATUSLINE_ORDER_IDS,
   STATUSLINE_ORDER_NONE,
@@ -162,17 +163,33 @@ const KEY_SHIFT_UP = `${ESC}[1;2A`;
 const KEY_SHIFT_DOWN = `${ESC}[1;2B`;
 
 /** Rendered submenu rows, ANSI stripped and lifted out of the settings pane's
- *  sidebar gutter, so assertions read the editor's own columns. */
+ *  sidebar gutter, so assertions read the editor's own columns. The gutter
+ *  thickens toward whichever pane is focused (`││ ` vs. ` ││`, no trailing
+ *  space in the latter), so the cut point is the last gutter pipe itself
+ *  rather than a "pipe followed by a space" delimiter that only one variant
+ *  has. */
 function editorLines(selector: SettingsSelectorComponent, width = 80): readonly string[] {
   return strip(selector.render(width).join(NEWLINE))
     .split(NEWLINE)
-    .map((line) => line.split("│ ").at(-1) ?? line);
+    .map((line) => {
+      const gutterEnd = line.lastIndexOf("│");
+      return gutterEnd === -1 ? line : line.slice(gutterEnd + 1);
+    });
 }
+
+/** Reverses the editor's display-name substitution (`usageLimit` renders as
+ *  "usage-limit", etc.) so helpers below can keep working in terms of the
+ *  stable persisted id, same as every other segment where display === id. */
+const DISPLAY_NAME_TO_ID = new Map(
+  STATUSLINE_ORDER_IDS.map((id) => [statuslineSegmentDisplayName(id), id]),
+);
+const toSegmentId = (token: string): string => DISPLAY_NAME_TO_ID.get(token) ?? token;
 
 /** Segment id on the editor's cursor row, as the user sees it. */
 function selectedSegment(selector: SettingsSelectorComponent): string | undefined {
   const row = editorLines(selector).find((line) => line.startsWith("→ "));
-  return row === undefined ? undefined : row.split(" ").filter((part) => part !== "")[2];
+  const token = row === undefined ? undefined : row.split(" ").filter((part) => part !== "")[2];
+  return token === undefined ? undefined : toSegmentId(token);
 }
 
 /** Move the submenu selection onto `id`, whatever grouping is on screen. */
@@ -207,7 +224,7 @@ function positionedRows(selector: SettingsSelectorComponent): readonly string[] 
   const ids: string[] = [];
   for (const line of editorLines(selector)) {
     const match = SEGMENT_ROW.exec(line);
-    if (match?.[2] !== undefined && match[1] !== "--") ids.push(match[2]);
+    if (match?.[2] !== undefined && match[1] !== "--") ids.push(toSegmentId(match[2]));
   }
   return ids;
 }
@@ -421,6 +438,58 @@ describe("statusline segment order editor", () => {
     ]);
   });
 
+  it("keeps the cursor at the vacated slot instead of following a toggled segment into hidden", () => {
+    const { seam } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selector.handleInput("v"); // order view: shown/hidden split, where the yank happened
+    selectSegment(selector, "model");
+    const cursorRowBefore = editorLines(selector).findIndex((line) => line.startsWith("→ "));
+
+    selector.handleInput(" "); // hide model: it moves to the bottom of the hidden group
+
+    // The cursor lands on whichever segment now fills the row model vacated,
+    // not on model itself down in the hidden group — so the viewport never
+    // has to jump to keep the cursor in view.
+    expect(selectedSegment(selector)).toBe("context");
+    const cursorRowAfter = editorLines(selector).findIndex((line) => line.startsWith("→ "));
+    expect(Math.abs(cursorRowAfter - cursorRowBefore)).toBeLessThanOrEqual(1);
+  });
+
+  it("does not yank the viewport when hiding the last row in the list either", () => {
+    const { seam } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selector.handleInput("v");
+    selectSegment(selector, "plan"); // last id in canonical order: no row below it
+    const cursorRowBefore = editorLines(selector).findIndex((line) => line.startsWith("→ "));
+
+    selector.handleInput(" ");
+
+    // Nothing slides into plan's old slot (it was the last row), so the cursor
+    // falls back to the nearest row above rather than tracking plan down to
+    // wherever the now-created "hidden" bucket happens to place it.
+    const cursorRowAfter = editorLines(selector).findIndex((line) => line.startsWith("→ "));
+    expect(Math.abs(cursorRowAfter - cursorRowBefore)).toBeLessThanOrEqual(1);
+  });
+
+  it("renders the two camelCase segment ids with a display name, ids unchanged on disk", () => {
+    const { seam, writes } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selector.handleInput("v"); // order view lists every id, including both renamed ones
+    const text = editorLines(selector, 120).join(NEWLINE);
+    expect(text).toContain("usage-limit");
+    expect(text).toContain("agents-pill");
+    expect(text).not.toContain("usageLimit");
+    expect(text).not.toContain("agentsPill");
+
+    // The persisted id is untouched by the display substitution.
+    selectSegment(selector, "usageLimit");
+    selector.handleInput(" ");
+    expect(writes.at(-1)).toEqual(STATUSLINE_ORDER_IDS.filter((id) => id !== "usageLimit"));
+  });
+
   it("advertises exactly the keys the handler binds, with no checkbox-shaped move", () => {
     const { seam } = fakeStatusline([]);
     const selector = openEditor(seam);
@@ -544,15 +613,49 @@ describe("statusline segment order editor", () => {
     expect(writes.at(-1)?.join(" ")).toContain(after.join(" "));
   });
 
-  it("clears back to defaults with an empty whitelist", () => {
+  it("clears back to defaults with an empty whitelist, after confirming", () => {
     const { seam, writes } = fakeStatusline(["model", "context"]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
     selector.handleInput("c");
+    // Armed, not yet written: a careful reorder should survive a stray `c`.
+    expect(writes).toEqual([]);
+    expect(editorLines(selector).join(NEWLINE)).toContain("restore the built-in default order?");
+    selector.handleInput("\r");
     expect(writes).toEqual([[]]);
   });
 
-  it("restores defaults from the pointer button too", () => {
+  it("leaves the saved order untouched when the restore-defaults confirm is cancelled", () => {
+    const { seam, writes } = fakeStatusline(["model", "context"]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selectSegment(selector, "model");
+    selector.handleInput("c");
+    selector.handleInput(ESC);
+    expect(writes).toEqual([]);
+    // The confirm prompt is gone and the editor works normally again: the
+    // customised order is still what it was, untouched by the cancelled run.
+    expect(editorLines(selector).join(NEWLINE)).not.toContain(
+      "restore the built-in default order?",
+    );
+    expect(positionedRows(selector)).toEqual(["model", "context"]);
+    selector.handleInput(" ");
+    expect(writes).toEqual([["context"]]);
+  });
+
+  it("ignores other keys while a restore-defaults confirm is armed", () => {
+    const { seam, writes } = fakeStatusline(["model", "context"]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selector.handleInput("c");
+    selector.handleInput(" "); // would toggle, if it were not swallowed
+    selector.handleInput("v"); // would switch view
+    selector.handleInput(KEY_SHIFT_DOWN); // would move
+    expect(writes).toEqual([]);
+    expect(editorLines(selector).join(NEWLINE)).toContain("restore the built-in default order?");
+  });
+
+  it("restores defaults from the pointer button too, after a second confirming click", () => {
     const { seam, writes } = fakeStatusline(["model", "context"]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
@@ -561,7 +664,32 @@ describe("statusline segment order editor", () => {
     regions
       .find((region) => region.id === "statusline-defaults")
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(writes).toEqual([]);
+
+    const confirmRegions: RenderedRegion[] = [];
+    selector.render(200, context(confirmRegions));
+    const ids = confirmRegions.map((region) => region.id);
+    expect(ids).toContain("statusline-defaults-confirm");
+    expect(ids).toContain("statusline-defaults-cancel");
+    expect(ids).not.toContain("statusline-defaults");
+    confirmRegions
+      .find((region) => region.id === "statusline-defaults-confirm")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(writes).toEqual([[]]);
+  });
+
+  it("cancels the restore-defaults confirm from the pointer button without writing", () => {
+    const { seam, writes } = fakeStatusline(["model", "context"]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selector.handleInput("c");
+    const regions: RenderedRegion[] = [];
+    selector.render(200, context(regions));
+    regions
+      .find((region) => region.id === "statusline-defaults-cancel")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(writes).toEqual([]);
+    expect(positionedRows(selector)).toEqual(["model", "context"]);
   });
 
   it("keeps the move buttons when the pane is too narrow for every button", () => {
@@ -621,6 +749,7 @@ describe("statusline segment order editor", () => {
     const selector = openEditor(seam);
     selector.handleInput("\r");
     selector.handleInput("c");
+    selector.handleInput("\r"); // confirm
     expect(writes).toEqual([[]]);
     // An empty whitelist stays the "use the built-in default" spelling.
     const rendered = hudLines(writes[0] ?? []).join(NEWLINE);

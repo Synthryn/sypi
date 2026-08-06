@@ -33,6 +33,25 @@ export const STATUSLINE_SEGMENT_LABELS: Readonly<Record<string, string>> = {
   plan: "plan (read-only) mode",
 };
 
+/** Display spelling for the editor's name column, for the two ids whose
+ *  persisted camelCase form (`usageLimit`, `agentsPill`) would otherwise be
+ *  the only camelCase entries beside single-word ids like `blocked` and
+ *  `model`. The id itself is the stable persisted key — used for storage,
+ *  lookups, and every non-display comparison — and is untouched by this map;
+ *  renaming the ids would mean migrating every profile's saved `order` array,
+ *  so display-only substitution is the safer fix. Ids without an entry here
+ *  render as themselves. */
+const STATUSLINE_SEGMENT_DISPLAY_NAMES: Readonly<Record<string, string>> = {
+  usageLimit: "usage-limit",
+  agentsPill: "agents-pill",
+};
+
+/** The name shown in the order editor's name column; falls back to the id
+ *  itself for the segments that need no rewrite. */
+export function statuslineSegmentDisplayName(id: string): string {
+  return STATUSLINE_SEGMENT_DISPLAY_NAMES[id] ?? id;
+}
+
 /** One editor category: segments bucketed by what they report. */
 export interface StatuslineSegmentGroup {
   /** Stable key, used by pointer region ids and tests. */
@@ -74,7 +93,7 @@ export function statuslineSegmentGroups(): readonly StatuslineSegmentGroup[] {
 }
 
 /** The order the HUD actually renders: the profile whitelist when it lists any
- *  known segment, else the built-in default (T-887: empty/absent = default).
+ *  known segment, else the built-in default (an empty or absent order is the default).
  *  Unknown ids and duplicates are dropped (first occurrence wins), so an editor
  *  session never carries them forward — including {@link STATUSLINE_ORDER_NONE},
  *  which is why an order of just the marker renders no segments at all. */
