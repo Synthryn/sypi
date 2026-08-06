@@ -77,6 +77,21 @@ function writeRules(rules: object[]): void {
   writeFileSync(rulesetPath("default"), rules.map((r) => JSON.stringify(r)).join("\n"));
 }
 
+/**
+ * Mark this process a subagent the way a real spawn does: the marker and the
+ * ceiling are published together, so a test that wants the child's decider path
+ * has to grant the tools it calls. Marker-only would be an undeclared child, and
+ * the authority refuses every tool for one before any decider runs.
+ */
+function markSubagent(...tools: readonly string[]): void {
+  process.env["SYPI_SUBAGENT"] = "1";
+  process.env["SYPI_AUTHORITY_CEILING"] = JSON.stringify({
+    bypassAllowed: false,
+    posture: "suggest",
+    tools,
+  });
+}
+
 /** Guard-hit pattern ids for a command under a given (default) guard config. */
 function ids(command: string, config: GuardConfig = {}): string[] {
   return inspectCommand(command, config).map((hit) => hit.id);
@@ -599,6 +614,7 @@ describe("sypi-permissions", () => {
     // it so a leaked value can never bleed into the plain-headless regression.
     afterEach(() => {
       delete process.env["SYPI_SUBAGENT"];
+      delete process.env["SYPI_AUTHORITY_CEILING"];
     });
 
     it("denies an unmatched subagent ask with a reason naming the missing channel", async () => {
@@ -606,7 +622,7 @@ describe("sypi-permissions", () => {
       // owner reply channel there is no human to answer, so it must fail closed.
       writeRules([]);
       h.hasUI = false;
-      process.env["SYPI_SUBAGENT"] = "1";
+      markSubagent("bash");
       const blocked = await h.runToolCall({
         toolName: "bash",
         toolCallId: "t1",
@@ -644,7 +660,7 @@ describe("sypi-permissions", () => {
     it("still hard-blocks a guard-flagged command for a subagent (no free pass)", async () => {
       writeRules([]);
       h.hasUI = false;
-      process.env["SYPI_SUBAGENT"] = "1";
+      markSubagent("bash");
       const blocked = await h.runToolCall({
         toolName: "bash",
         toolCallId: "t1",
@@ -658,7 +674,7 @@ describe("sypi-permissions", () => {
     it("still hard-blocks an explicit deny rule for a subagent", async () => {
       writeRules([{ action: "deny", tool: "bash", command: "git checkout*" }]);
       h.hasUI = false;
-      process.env["SYPI_SUBAGENT"] = "1";
+      markSubagent("bash");
       const blocked = await h.runToolCall({
         toolName: "bash",
         toolCallId: "t1",
@@ -671,7 +687,7 @@ describe("sypi-permissions", () => {
     it("still enforces the catastrophic floor on the allow path for a subagent", async () => {
       writeRules([{ action: "allow" }]);
       h.hasUI = false;
-      process.env["SYPI_SUBAGENT"] = "1";
+      markSubagent("bash");
       const blocked = await h.runToolCall({
         toolName: "bash",
         toolCallId: "t1",
@@ -1125,6 +1141,7 @@ describe("sypi-permissions subagent escalation", () => {
 
   afterEach(() => {
     delete process.env["SYPI_SUBAGENT"];
+    delete process.env["SYPI_AUTHORITY_CEILING"];
     delete process.env["SYPI_SUBAGENT_CHANNEL"];
     delete process.env["SYPI_SUBAGENT_REPLY_DIR"];
   });
@@ -1145,7 +1162,7 @@ describe("sypi-permissions subagent escalation", () => {
     const { requests } = load("allow");
     writeFileSync(rulesetPath("default"), "");
     h.hasUI = false;
-    process.env["SYPI_SUBAGENT"] = "1";
+    markSubagent("bash");
     const result = await h.runToolCall({
       toolName: "bash",
       toolCallId: "t1",
@@ -1159,7 +1176,7 @@ describe("sypi-permissions subagent escalation", () => {
     load("deny");
     writeFileSync(rulesetPath("default"), "");
     h.hasUI = false;
-    process.env["SYPI_SUBAGENT"] = "1";
+    markSubagent("write");
     const result = await h.runToolCall({
       toolName: "write",
       toolCallId: "t1",
@@ -1173,7 +1190,7 @@ describe("sypi-permissions subagent escalation", () => {
     const { requests } = load("deny"); // would deny if it escalated
     writeFileSync(rulesetPath("default"), "");
     h.hasUI = false;
-    process.env["SYPI_SUBAGENT"] = "1";
+    markSubagent("read");
     const result = await h.runToolCall({
       toolName: "read",
       toolCallId: "t1",
@@ -1188,7 +1205,7 @@ describe("sypi-permissions subagent escalation", () => {
     registerPermissions(h.pi);
     writeFileSync(rulesetPath("default"), "");
     h.hasUI = false;
-    process.env["SYPI_SUBAGENT"] = "1";
+    markSubagent("bash");
     const result = await h.runToolCall({
       toolName: "bash",
       toolCallId: "t1",

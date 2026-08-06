@@ -229,7 +229,7 @@ function installReceipt(source, requirements) {
 async function confirmInstall(ctx, source, requirements) {
   return ctx.ui.confirm(
     "install optional extension",
-    `Add ${source} to your extension settings? Remote sources may download and run third-party code. ${requirementDisclosure(source, requirements)}`,
+    `add ${source} to your extension settings? remote sources may download and run third-party code. ${requirementDisclosure(source, requirements)}`,
   );
 }
 async function runArgument(ctx, notify, args) {
@@ -322,7 +322,7 @@ export function registerExt(pi) {
   const getTools = pi.getAllTools;
   const getAllTools = () => (getTools === undefined ? [] : getTools());
   const command = {
-    description: "Install or remove optional extensions, by name or by source",
+    description: "install or remove optional extensions, by name or by source",
     handler: async (args, ctx) => {
       const notify = (message, level) => ctx.ui.notify(message, level);
       if (args.trim() === "") await runBoard(ctx, notify, getAllTools);

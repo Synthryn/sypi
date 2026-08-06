@@ -31,7 +31,7 @@ function liveToolNames(pi) {
 export function registerDoctor(pi, seamsFor = realSeams) {
   pi.registerCommand("doctor", {
     description:
-      "Open Settings Diagnostics: read-only health facts for auth, runtime, workspace, and optional features",
+      "open settings diagnostics: read-only health facts for auth, runtime, workspace, and optional features",
     handler: (_args, ctx) => {
       const toolNames = liveToolNames(pi);
       const readReport = () => buildReport(seamsFor(ctx.cwd, toolNames));

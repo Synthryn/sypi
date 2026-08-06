@@ -8,7 +8,7 @@
  * that only ever reproduces somewhere else.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extensionStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import libraryData from "./library.json" with { type: "json" };
@@ -17,7 +17,12 @@ import { ThemeError, readTheme } from "./theme-file.js";
 /** Where the bundled library lives inside this domain. */
 const BUNDLE = fileURLToPath(new URL(".", import.meta.url));
 const GALLERY_FILE = "gallery.json";
-/** The collection every theme - bundled, user-authored, or mirrored - lives in. */
+/**
+ * The collection every theme - bundled or user-authored - lives in. It resolves
+ * to the agent directory's own `themes/`, which is exactly where the host's
+ * loader and picker read from, so seeding lands in place and nothing is copied
+ * onward afterwards.
+ */
 export const THEME_STATE_SUBDIR = "themes";
 export const DEFAULT_THEME = libraryData.default;
 /** Built-ins are authored SyPi work; this records provenance without borrowing palette identity. */
@@ -196,13 +201,9 @@ export function themesStateDir() {
 function galleryDestination(themesDir) {
   return join(themesDir, "..", GALLERY_FILE);
 }
-function copyIfDifferent(source, destination, overwrite) {
-  const content = readFileSync(source, "utf8");
-  if (existsSync(destination) && (!overwrite || readFileSync(destination, "utf8") === content)) {
-    return false;
-  }
-  writeFileSync(destination, content);
-  return true;
+function copyIfAbsent(source, destination) {
+  if (existsSync(destination)) return;
+  writeFileSync(destination, readFileSync(source, "utf8"));
 }
 /**
  * Copy any bundled theme the user does not already have. Write-if-absent, so a
@@ -224,45 +225,11 @@ export function seedThemes(target = themesStateDir()) {
     }
   }
   try {
-    copyIfDifferent(join(BUNDLE, GALLERY_FILE), galleryDestination(target), false);
+    copyIfAbsent(join(BUNDLE, GALLERY_FILE), galleryDestination(target));
   } catch {
     failed.push("gallery metadata");
   }
   return { written, failed };
-}
-/**
- * Mirror the themes collection into the host's own themes directory, which is
- * where its loader and its picker look. A derived copy: an edit to the sypi
- * copy propagates, an edit to the mirror is overwritten.
- */
-export function mirrorThemes(hostThemesDir, source = themesStateDir()) {
-  mkdirSync(hostThemesDir, { recursive: true });
-  const mirrored = [];
-  let names;
-  try {
-    names = readdirSync(source).filter((file) => file.endsWith(".json"));
-  } catch {
-    return mirrored;
-  }
-  for (const file of names) {
-    try {
-      const content = readFileSync(join(source, file), "utf8");
-      const destination = join(hostThemesDir, file);
-      if (!existsSync(destination) || readFileSync(destination, "utf8") !== content) {
-        writeFileSync(destination, content);
-      }
-      mirrored.push(file.replace(/\.json$/u, ""));
-    } catch {
-      // A theme that cannot be mirrored is reported by the load check, not here.
-    }
-  }
-  try {
-    const catalog = join(dirname(source), GALLERY_FILE);
-    if (existsSync(catalog)) copyIfDifferent(catalog, galleryDestination(hostThemesDir), true);
-  } catch {
-    // Themes remain usable when optional gallery metadata cannot be mirrored.
-  }
-  return mirrored;
 }
 /**
  * Load every theme in the collection, separating the ones that load from the

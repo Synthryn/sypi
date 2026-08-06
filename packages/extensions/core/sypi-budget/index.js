@@ -406,7 +406,7 @@ export function registerBudget(pi, deps = {}) {
     );
   });
   pi.registerCommand("budget", {
-    description: "Prefix budget, cumulative conversation window, and prompt-cache state",
+    description: "prefix budget, cumulative conversation window, and prompt-cache state",
     handler: async (_args, ctx) => {
       const live = snapshot();
       if (ctx.mode !== "tui" || !ctx.hasUI || typeof ctx.ui.runBoard !== "function") {

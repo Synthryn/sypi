@@ -346,7 +346,7 @@ async function confirmInstall(
 ): Promise<boolean> {
   return ctx.ui.confirm(
     "install optional extension",
-    `Add ${source} to your extension settings? Remote sources may download and run third-party code. ${requirementDisclosure(source, requirements)}`,
+    `add ${source} to your extension settings? remote sources may download and run third-party code. ${requirementDisclosure(source, requirements)}`,
   );
 }
 
@@ -445,7 +445,7 @@ export function registerExt(pi: ExtensionAPI): void {
   const getTools = (pi as { getAllTools?: () => ToolInfo[] }).getAllTools;
   const getAllTools = (): readonly ToolInfo[] => (getTools === undefined ? [] : getTools());
   const command = {
-    description: "Install or remove optional extensions, by name or by source",
+    description: "install or remove optional extensions, by name or by source",
     handler: async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
       const notify: Notify = (message, level) => ctx.ui.notify(message, level);
       if (args.trim() === "") await runBoard(ctx, notify, getAllTools);

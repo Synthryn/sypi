@@ -53,7 +53,7 @@ export function registerSandbox(pi, options) {
     if (decision.kind === "bypass") {
       logSandboxBypass(decision.command);
       c.ui.notify(
-        "sypi-sandbox: YOLO bypass — this command runs UNSANDBOXED (logged, this invocation only).",
+        "sypi-sandbox: YOLO bypass — this command runs UNSANDBOXED (logged, this invocation only)",
         "warning",
       );
       record["command"] = decision.command;
@@ -63,7 +63,7 @@ export function registerSandbox(pi, options) {
       if (decision.intents.length > 0) reportShadow(pi, c, decision.intents);
       if (decision.prompt) {
         const choice = await c.ui.select(
-          `Sandbox (shadow): allow write outside boundary (${targetList(decision.intents)})?`,
+          `sandbox (shadow): allow write outside boundary (${targetList(decision.intents)})?`,
           ["allow once", "block once"],
         );
         if (choice === "block once") {
@@ -74,13 +74,13 @@ export function registerSandbox(pi, options) {
     }
     if (decision.kind === "escalate") {
       const choice = await c.ui.select(
-        `Sandbox (enforce): command writes outside boundary (${targetList(decision.intents)}).`,
+        `sandbox (enforce): command writes outside boundary (${targetList(decision.intents)})`,
         ["run outside sandbox once", "block"],
       );
       if (choice === "run outside sandbox once") {
         logSandboxBypass(command);
         c.ui.notify(
-          "sypi-sandbox: escalated — this command runs UNSANDBOXED once (logged).",
+          "sypi-sandbox: escalated — this command runs UNSANDBOXED once (logged)",
           "warning",
         );
         return undefined;

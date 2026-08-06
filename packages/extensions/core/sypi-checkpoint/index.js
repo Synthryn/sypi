@@ -108,7 +108,7 @@ async function mountReviewWorkspace(ctx, run, cwd, branches, overview, ticketAva
     const result = await ctx.ui.runBoard({
       factory: (tui, _theme, _keybindings, done) => build(done, () => tui.requestRender()),
       frame: {
-        title: "Review branches",
+        title: "review branches",
         size: "fullscreen",
         legend: () => ["tab focus · type filter · enter review · q/esc close"],
         cancelValue: () => undefined,
@@ -312,7 +312,7 @@ export function registerReviewCommands(pi) {
   };
   pi.registerCommand("review", {
     description:
-      "Read-only diff of what a branch adds over another: /review <base> against <compare> " +
+      "read-only diff of what a branch adds over another: /review <base> against <compare> " +
       "[ticket:<KEY>] — with Jira connected, ticket:<KEY> also checks the diff against that issue",
     handler: (args, ctx) => runReview("review", args, ctx),
   });
@@ -438,7 +438,7 @@ export default function sypiCheckpoint(pi) {
   // the conversation, and the notification says so plainly.
   pi.registerCommand("undo", {
     description:
-      "Revert files to the pre-turn snapshot (files only — does NOT rewind the conversation)",
+      "revert files to the pre-turn snapshot (files only — does NOT rewind the conversation)",
     handler: async (_args, ctx) => {
       let preTurnCommit;
       for (const entry of ctx.sessionManager.getEntries().toReversed()) {

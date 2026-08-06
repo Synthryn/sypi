@@ -461,7 +461,7 @@ export function registerSubagents(pi, wiring) {
         // Reuse sypi-permissions' 4-choice prompt; "always" collapses to a
         // one-shot decision.
         const choice = await ctx.ui.select(
-          `Subagent ${record.name} — allow ${describeQuery(query)}?`,
+          `subagent ${record.name} — allow ${describeQuery(query)}?`,
           ["allow once", "deny once", "always allow", "always deny"],
         );
         return choice === "allow once" || choice === "always allow" ? "allow" : "deny";
@@ -478,9 +478,9 @@ export function registerSubagents(pi, wiring) {
       if (ctx === undefined) return "";
       try {
         if (message.kind === "confirm") {
-          return (await ctx.ui.confirm(`Subagent ${record.name}`, message.text)) ? "yes" : "no";
+          return (await ctx.ui.confirm(`subagent ${record.name}`, message.text)) ? "yes" : "no";
         }
-        return (await ctx.ui.input(`Subagent ${record.name}: ${message.text}`)) ?? "";
+        return (await ctx.ui.input(`subagent ${record.name}: ${message.text}`)) ?? "";
       } catch {
         return "";
       }
@@ -594,8 +594,8 @@ export function registerSubagents(pi, wiring) {
       const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name;
       if (!isSubagentModelCostConfirmed(profile, spawnDef.model)) {
         const confirmed = await ctx.ui.confirm(
-          "Confirm paid model",
-          `${spawnDef.model} is API-only (~$10 in / $50 out per 1M tokens). Spawn anyway?`,
+          "confirm paid model",
+          `${spawnDef.model} is API-only (~$10 in / $50 out per 1M tokens); spawn anyway?`,
         );
         if (!confirmed) return `spawn cancelled: ${spawnDef.model} not confirmed by user`;
         confirmSubagentModelCost(profile, spawnDef.model);
@@ -927,7 +927,7 @@ export function registerSubagents(pi, wiring) {
   // of the picker.
   pi.registerCommand("agents", {
     description:
-      "Agent roster picker (enter=use · b=bg task · e=edit · esc); /agents ultra [on|off] toggles orchestration mode",
+      "agent roster picker (enter=use · b=bg task · e=edit · esc); /agents ultra [on|off] toggles orchestration mode",
     handler: async (args, ctx) => {
       const sub = args.trim().toLowerCase();
       if (sub === "ultra" || sub.startsWith("ultra ")) {
@@ -1052,7 +1052,7 @@ export function registerSubagents(pi, wiring) {
           rename: async (id) => {
             const record = manager.status(id);
             if (record === undefined) return { ok: false, reason: "no such agent" };
-            const name = await ctx.ui.input("Rename subagent", record.name);
+            const name = await ctx.ui.input("rename subagent", record.name);
             return name === undefined
               ? { ok: false, reason: "rename cancelled" }
               : manager.rename(id, name);

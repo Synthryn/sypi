@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,12 +31,12 @@ import {
   detectFamily,
   libraryThemes,
   loadCollection,
-  mirrorThemes,
   migrateThemePreference,
   resolveThemePreference,
   seedThemes,
   selectTheme,
   themeGalleryCatalog,
+  themesStateDir,
 } from "./library.ts";
 import { colorLiteralFindings, scanSource } from "./literals.ts";
 import { buildLibrary, solveSuccessHueShift } from "./recipes.ts";
@@ -438,25 +438,31 @@ describe("seeding and the on-disk collection", () => {
     expect(readFileSync(edited, "utf8")).toBe('{"name":"synthryn","colors":{}}');
   });
 
-  it("seeds gallery metadata beside themes and mirrors it beside host themes", () => {
+  it("seeds gallery metadata beside themes, and leaves an existing catalog alone", () => {
     const source = tempThemesDir();
-    const mirror = tempThemesDir();
     seedThemes(source);
-    expect(readFileSync(join(source, "..", "gallery.json"), "utf8")).toContain("sypi-axis");
-    mirrorThemes(mirror, source);
-    expect(readFileSync(join(mirror, "..", "gallery.json"), "utf8")).toContain("sypi-axis");
+    const catalog = join(source, "..", "gallery.json");
+    expect(readFileSync(catalog, "utf8")).toContain("sypi-axis");
+    writeFileSync(catalog, "{}");
+    seedThemes(source);
+    expect(readFileSync(catalog, "utf8")).toBe("{}");
   });
 
-  it("mirrors into the host directory and overwrites a direct edit to the mirror", () => {
-    const source = tempThemesDir();
-    const mirror = tempThemesDir();
-    seedThemes(source);
-    mirrorThemes(mirror, source);
-    const mirrored = join(mirror, "slate.json");
-    expect(existsSync(mirrored)).toBe(true);
-    writeFileSync(mirrored, "not a theme");
-    mirrorThemes(mirror, source);
-    expect(readFileSync(mirrored, "utf8")).toBe(readFileSync(join(source, "slate.json"), "utf8"));
+  it("seeds into the directory the host's own loader reads, with no copy step after", () => {
+    // extensionStateDir("themes") is <agent dir>/themes — the same path the host
+    // loader and the picker scan, so there is no second location to mirror into.
+    const home = mkdtempSync(join(tmpdir(), "sypi-theme-home-"));
+    const previous = process.env["SYPI_CODING_AGENT_DIR"];
+    process.env["SYPI_CODING_AGENT_DIR"] = home;
+    try {
+      expect(themesStateDir()).toBe(join(home, "themes"));
+      seedThemes();
+      expect(existsSync(join(home, "themes", `${DEFAULT_THEME}.json`))).toBe(true);
+    } finally {
+      if (previous === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+      else process.env["SYPI_CODING_AGENT_DIR"] = previous;
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it("names a broken theme with its reason rather than skipping it", () => {
@@ -513,7 +519,7 @@ describe("extension wiring", () => {
     await harness.commands.get("theme")?.handler("", harness.ctx);
     expect(harness.notifications.at(-1)).toMatchObject({
       level: "info",
-      message: "theme: open /settings then choose Appearance",
+      message: "theme: open /settings then choose appearance",
     });
   });
 });

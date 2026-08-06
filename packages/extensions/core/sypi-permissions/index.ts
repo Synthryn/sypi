@@ -822,8 +822,8 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     if (hits.length === 0 && isReadOnlyTool(query.tool)) return ALLOW;
     const title =
       hits.length > 0
-        ? ` DANGEROUS — ${hits.map((h) => h.reason).join("; ")}. Allow ${describeQuery(query)}?`
-        : `Allow ${describeQuery(query)}?`;
+        ? ` DANGEROUS — ${hits.map((h) => h.reason).join("; ")}; allow ${describeQuery(query)}?`
+        : `allow ${describeQuery(query)}?`;
     const choice = await request.prompt(title, [
       "allow once",
       "deny once",

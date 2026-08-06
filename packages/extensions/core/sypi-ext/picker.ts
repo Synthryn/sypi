@@ -374,11 +374,16 @@ export class ExtensionPicker implements Component {
     const bodyRows = Math.max(1, boardBodyRows() - header.length - 1 - footer.length);
     const listLines = this.renderList(sidebarWidth, context?.offset(HEADER_ROWS));
     const paneLines = this.renderPane(contentWidth);
+    // The gutter thickens against whichever pane is focused: a colour swap
+    // alone leans on SGR faint (`faintPaneLine`), which some terminals render
+    // identically to normal text, leaving tab with no visible effect.
+    const bar = this.fg("borderAccent", SQ.v);
+    const gutter = inList ? `${bar}${SQ.v} ` : ` ${SQ.v}${bar}`;
     const body: string[] = [];
     for (let index = 0; index < bodyRows; index += 1) {
       const left = inList ? (listLines[index] ?? "") : this.faintPaneLine(listLines[index] ?? "");
       const right = inList ? this.faintPaneLine(paneLines[index] ?? "") : (paneLines[index] ?? "");
-      body.push(`${padTo(left, sidebarWidth)} ${SQ.v} ${right}`);
+      body.push(`${padTo(left, sidebarWidth)}${gutter}${right}`);
     }
     return [...header, ...body, "", ...footer];
   }

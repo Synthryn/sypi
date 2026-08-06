@@ -55,12 +55,12 @@ export default function (pi: ExtensionAPI): void {
   let available: string[] = [];
 
   pi.registerCommand("theme", {
-    description: "Open Settings Appearance, or apply one identity by name: /theme [<name>]",
+    description: "open settings appearance, or apply one identity by name: /theme [<name>]",
     handler: async (args, ctx): Promise<void> => {
       if (available.length === 0) available = installLibrary(ctx);
       const wanted = args.trim();
       if (wanted === "") {
-        ctx.ui.notify("theme: open /settings then choose Appearance", "info");
+        ctx.ui.notify("theme: open /settings then choose appearance", "info");
         return;
       }
       applyTheme(ctx, wanted, true);

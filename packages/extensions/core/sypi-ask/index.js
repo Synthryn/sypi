@@ -329,7 +329,7 @@ function renderReviewBody(questions, state, width, style) {
   const hint = allOk
     ? "enter: submit · q/esc: cancel"
     : "answer every question, then submit · q/esc: cancel";
-  return frameCard(style.bold("Review"), body, hint, w, style.fg);
+  return frameCard(style.bold("review"), body, hint, w, style.fg);
 }
 function renderQuestionBody(questions, state, index, width, style) {
   const w = Math.max(24, width);

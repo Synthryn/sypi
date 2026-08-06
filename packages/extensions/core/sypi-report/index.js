@@ -5,7 +5,7 @@
  * (repo, branch, cwd, model, time). Bare `/report` opens a board over the
  * open reports: Enter views one, `y`/`c` copies ALL open reports to the
  * clipboard as paste-ready markdown and archives them, `n` files a new one,
- * `d` deletes, `a` flips to the archived view. State lives at
+ * `d` deletes once confirmed, `a` flips to the archived view. State lives at
  * `sypi/reports/reports.jsonl`, never in a repo. No tool: the model is
  * not in this loop; reports flush by pasting them wherever they get triaged.
  */
@@ -230,20 +230,27 @@ export function registerReport(pi, deps) {
           );
           return;
         }
+        let board;
         const action = await mountBoard(
           ctx,
-          (done) =>
-            createReportBoard(
+          (done) => {
+            board = createReportBoard(
               buildReportBoardRows(rows, Date.now()),
               getSelectListTheme(),
               archivedView,
               done,
               true,
-            ),
+            );
+            return board;
+          },
           {
             height: "centered",
             title: archivedView ? "reports (archived)" : "reports",
-            legend: () => [archivedView ? ARCHIVED_REPORTS_HINT : OPEN_REPORTS_HINT],
+            // The board owns its legend because the delete step replaces the
+            // list keys while it is armed.
+            legend: () => [
+              board?.legend() ?? (archivedView ? ARCHIVED_REPORTS_HINT : OPEN_REPORTS_HINT),
+            ],
           },
         );
         if (action === undefined) return;
