@@ -5,32 +5,21 @@
  * disclosure text, the layout constants the board renders with, and the
  * small TUI helpers the picker draws with. These live apart from the
  * component so no module exceeds the package boundary's 600-line oversize
- * gate; `keyValue`, `padTo`, `spinnerFrame`, and the square frame glyphs
- * come from the extension API.
+ * gate; `keyValue`, `spinnerFrame`, and the square frame glyphs come from
+ * the extension API.
  */
 import { estimateTokens } from "@synthryn/sypi-ai/compat";
 import {
   FRAME_GLYPHS,
-  modalBodyRows,
-  padTo,
-  rowBudget,
   spinnerFrame,
   type ThemeColor,
   type ToolInfo,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { RenderContext } from "@synthryn/sypi-tui";
-import { visibleWidth } from "@synthryn/sypi-tui";
+import { visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import { resolve } from "node:path";
 import type { ExtensionRequirement, IndexEntry } from "./catalog.ts";
 import { isRemoteSource } from "./catalog.ts";
 
-/** Standard column layout for anchored boards and pickers (board.ts BOARD_LAYOUT). */
-export const BOARD_LAYOUT = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 48 };
-export const BOARD_MAX_VISIBLE = rowBudget();
-export const WIDE_MIN_COLUMNS = 56;
-export const SIDEBAR_FRACTION = 0.3;
-export const SIDEBAR_MIN = 18;
-export const SIDEBAR_MAX = 30;
 export const HEADER_ROWS = 2;
 export const TOOL_NAMES_SHOWN = 6;
 export const INSTALL_TICK_MS = 120;
@@ -97,6 +86,34 @@ export interface PickerRow {
   readonly installed: boolean;
 }
 
+/** The result the board resolves with; undefined means dismissed. */
+export interface PickerResult {
+  readonly source: string;
+  readonly message: string;
+  readonly ok: boolean;
+}
+
+/** Install runs with staged progress reported through this seam. */
+export type PerformInstall = (
+  row: PickerRow,
+  onStage: (stage: InstallStage) => void,
+) => Promise<{ readonly message: string; readonly ok: boolean }>;
+
+/** Removal is synchronous; the message becomes the board's receipt. */
+export type PerformRemove = (row: PickerRow) => { readonly message: string; readonly ok: boolean };
+
+export interface ExtensionPickerOptions {
+  readonly rows: readonly PickerRow[];
+  readonly tokenFacts: ReadonlyMap<string, TokenFact>;
+  readonly fg: Fg;
+  readonly requestRender: () => void;
+  readonly done: (result: PickerResult | undefined) => void;
+  readonly performInstall: PerformInstall;
+  readonly performRemove: PerformRemove;
+  /** Injectable clock so tests render a stable spinner frame. */
+  readonly now?: () => number;
+}
+
 /**
  * Does this row's code ship in the product? The catalog's own `core` flag
  * annotates the bundled tier, so the board reads the same fact the bundler
@@ -113,6 +130,42 @@ export function isCoreRow(row: PickerRow): boolean {
  */
 export function isPresentRow(row: PickerRow): boolean {
   return row.installed || isCoreRow(row);
+}
+
+/** The visible group a row lists under; doubles as the group header text. */
+export type PresentGroup = "installed" | "available";
+
+/** Which group a row lists under: present code first, everything else after. */
+export function presentGroup(row: PickerRow): PresentGroup {
+  return isPresentRow(row) ? "installed" : "available";
+}
+
+/**
+ * Stable scan order: installed rows first, core rows before optional within
+ * a group, then alphabetical by name — byte order, so a row never moves
+ * between sessions on the same install state.
+ */
+export function comparePickerRows(a: PickerRow, b: PickerRow): number {
+  const aGroup = presentGroup(a) === "installed" ? 0 : 1;
+  const bGroup = presentGroup(b) === "installed" ? 0 : 1;
+  if (aGroup !== bGroup) return aGroup - bGroup;
+  const aCore = a.entry.core === true ? 0 : 1;
+  const bCore = b.entry.core === true ? 0 : 1;
+  if (aCore !== bCore) return aCore - bCore;
+  if (a.entry.name < b.entry.name) return -1;
+  if (a.entry.name > b.entry.name) return 1;
+  return 0;
+}
+
+/**
+ * Rows the fullscreen board may draw: the whole terminal viewport, floored,
+ * with a sane fallback for hosts that never report one.
+ */
+export function pickerViewportRows(): number {
+  const rows = process.stdout.rows;
+  return typeof rows === "number" && Number.isFinite(rows) && rows > 0
+    ? Math.max(8, Math.floor(rows))
+    : 40;
 }
 
 /** What enter does on a row. Core code is already here: there is nothing to fetch. */
@@ -291,28 +344,19 @@ export function requirementsText(
 }
 
 /**
- * Rows the picker may fill inside the centered card. The overlay caps the
- * card below the viewport and the frame adds chrome rows, so sizing to the
- * raw viewport pushes the bottom border and legend off screen.
+ * The row's summary wrapped at the surface width, indented under the name.
+ * Wrapping keeps the whole description readable at any terminal width —
+ * the line is the payload, so it is never cut mid-word into a capped column.
  */
-export function boardBodyRows(): number {
-  return Math.max(8, modalBodyRows());
-}
-
-/** Pass regions through only for rows below `limit` (context-local rows). */
-export function clipRows(context: RenderContext, limit: number): RenderContext {
-  return {
-    publish: (region): void => {
-      if (region.row + region.height <= limit) context.publish(region);
-    },
-    offset: (rows, columns) => clipRows(context.offset(rows, columns), limit - rows),
-  };
+export function descriptionLines(row: PickerRow, width: number): string[] {
+  const summary = row.entry.summary.trim();
+  if (summary === "") return [];
+  return wrapTextWithAnsi(summary, Math.max(1, width - 2)).map((line) => `  ${line}`);
 }
 
 /** The board state one legend describes. */
 export interface LegendState {
   readonly mode: "browse" | "confirm" | "installing";
-  readonly focus: "list" | "pane";
   readonly searching: boolean;
   /** What enter does on the selected row; "none" leaves enter unadvertised. */
   readonly action: RowAction;
@@ -341,13 +385,6 @@ export function legendSegments(state: LegendState, keys: LegendKeys): string[] {
   if (state.mode === "confirm") {
     return [`${keys.move} choose`, `${keys.confirm} confirms`, `${keys.cancel} back`];
   }
-  if (state.focus === "pane") {
-    return [
-      ...actionSegment(keys, state.action),
-      "tab or left returns to the list",
-      `q/${keys.cancel} back to the list`,
-    ];
-  }
   if (state.searching) {
     return ["type to refine", "backspace edits", `${keys.cancel} clears search`];
   }
@@ -355,7 +392,6 @@ export function legendSegments(state: LegendState, keys: LegendKeys): string[] {
     `${keys.move} move`,
     "type to search",
     ...actionSegment(keys, state.action),
-    "tab opens the pane",
     `q/${keys.cancel} close`,
   ];
 }
@@ -386,5 +422,5 @@ export function wrapLegend(segments: readonly string[], width: number): string[]
   return lines;
 }
 
-/** The barrel's `padTo` and `spinnerFrame`, re-exported for the picker. */
-export { padTo, spinnerFrame };
+/** The barrel's `spinnerFrame`, re-exported for the picker. */
+export { spinnerFrame };

@@ -19,7 +19,6 @@ import {
   EXTENSION_API_VERSION,
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { mountBoard } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   declarationRefusal,
   editInstallList,
@@ -42,6 +41,7 @@ import {
   ExtensionPicker,
   measureTokenFacts,
   requirementDisclosure,
+  type Fg,
   type InstallStage,
   type PickerResult,
   type PickerRow,
@@ -272,24 +272,42 @@ async function runBoard(
   }
 
   const tokenFacts = measureTokenFacts(all, getAllTools());
-  const chosen = await mountBoard<PickerResult | undefined>(
-    ctx,
-    (done, host) =>
-      new ExtensionPicker({
-        rows: all,
-        tokenFacts,
-        fg: host.fg,
-        requestRender: host.requestRender,
-        done,
-        performInstall: (row, onStage) => installRow(ctx, row, onStage),
-        performRemove: (row) => removeRow(ctx, row),
-      }),
-    // The picker draws its own legend inside the card, where it can wrap
-    // instead of being truncated to the modal's capped width. An empty
-    // builder suppresses the frame's default hint so the surface advertises
-    // its keys exactly once.
-    { height: "centered", title: "extensions", legend: () => [""] },
-  );
+  const build = (
+    done: (value: PickerResult | undefined) => void,
+    requestRender: () => void,
+    fg: Fg,
+  ): ExtensionPicker =>
+    new ExtensionPicker({
+      rows: all,
+      tokenFacts,
+      fg,
+      requestRender,
+      done,
+      performInstall: (row, onStage) => installRow(ctx, row, onStage),
+      performRemove: (row) => removeRow(ctx, row),
+    });
+  // The fullscreen frame sizes the board to the terminal, so descriptions
+  // wrap at the surface width instead of a centered card's capped column.
+  // The picker draws its own legend inside the board, where it can wrap
+  // instead of being truncated; the frame's default hint is never shown.
+  const chosen = await (typeof ctx.ui.runBoard === "function"
+    ? ctx.ui
+        .runBoard<PickerResult | undefined>({
+          factory: (tui, theme, _keybindings, done) =>
+            build(done, (): void => tui.requestRender(), theme.fg),
+          frame: {
+            title: "extensions",
+            size: "fullscreen",
+            cancelValue: (): undefined => undefined,
+          },
+          dialog: async (): Promise<undefined> => undefined,
+          headless: (): undefined => undefined,
+        })
+        .then((run) => run.value)
+    : ctx.ui.custom<PickerResult | undefined>(
+        (tui, theme, _keybindings, done) => build(done, (): void => tui.requestRender(), theme.fg),
+        { overlay: true },
+      ));
 
   if (chosen === undefined) return;
   notify(chosen.message, chosen.ok ? "info" : "warning");

@@ -6,11 +6,7 @@ import type {
   ToolInfo,
 } from "@synthryn/sypi-coding-agent";
 import { initTheme } from "@synthryn/sypi-coding-agent";
-import {
-  modalBodyRows,
-  mountBoard,
-  readSeedCatalog,
-} from "@synthryn/sypi-coding-agent/extension-api";
+import { mountBoard, readSeedCatalog } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Component, RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
 import {
   getKeybindings,
@@ -87,9 +83,10 @@ async function runExt(
 }
 
 /**
- * Run `/extensions` with the board mounted for real: `ui.custom` invokes the
- * factory instead of resolving a queued receipt, so the picker's own install
- * and remove seams run and `drive` can script the keys the user would press.
+ * Run `/extensions` with the board mounted for real: `ui.runBoard` invokes
+ * the factory instead of resolving a queued receipt, so the picker's own
+ * install and remove seams run and `drive` can script the keys the user
+ * would press.
  */
 async function runExtBoard(
   h: Harness,
@@ -105,21 +102,23 @@ async function runExtBoard(
     ...base,
     ui: {
       ...ui,
-      custom: (
-        factory: (
+      runBoard: ({
+        factory,
+      }: {
+        readonly factory: (
           tui: { requestRender(): void },
           theme: { fg: typeof identity; bg: typeof identity; bold(text: string): string },
           keybindings: KeybindingsManager,
-          done: (result: unknown) => void,
-        ) => Component,
-      ): Promise<unknown> =>
+          done: (result: PickerResult | undefined) => void,
+        ) => Component;
+      }): Promise<unknown> =>
         new Promise((resolve) => {
           drive(
             factory(
               { requestRender: (): void => {} },
               { fg: identity, bg: identity, bold: (text) => text },
               new KeybindingsManager(TUI_KEYBINDINGS),
-              resolve,
+              (result) => resolve({ route: "overlay", value: result }),
             ),
           );
         }),
@@ -1340,8 +1339,7 @@ describe("sypi-ext picker", () => {
     initTheme();
   });
 
-  it("fits the centered card in the viewport at 35 and 45 rows, legend and border included", () => {
-    const CARD_CHROME_ROWS = 4; // title border + two padding rows + bottom border/legend
+  it("sizes to the terminal viewport, legend included, at 35 and 45 rows", () => {
     const descriptor = Object.getOwnPropertyDescriptor(process.stdout, "rows");
     try {
       for (const rows of [35, 45]) {
@@ -1349,10 +1347,7 @@ describe("sypi-ext picker", () => {
         for (const width of [100, 40]) {
           const { picker } = makePicker({ rows: [installedRow(), availableRow()] });
           const rendered = picker.render(width);
-          expect(rendered.length, `body at ${rows} rows, width ${width}`).toBeLessThanOrEqual(
-            modalBodyRows(),
-          );
-          expect(rendered.length + CARD_CHROME_ROWS).toBeLessThanOrEqual(rows);
+          expect(rendered.length, `body at ${rows} rows, width ${width}`).toBeLessThanOrEqual(rows);
           expect(rendered.at(-1)).toContain("q/esc close");
         }
       }
@@ -1362,7 +1357,7 @@ describe("sypi-ext picker", () => {
     }
   });
 
-  it("renders the two-pane layout with the selected extension's details", () => {
+  it("renders the grouped list over the details pane for the selected row", () => {
     const { render } = makePicker({
       rows: [installedRow(), availableRow()],
       tokenFacts: new Map([
@@ -1370,8 +1365,8 @@ describe("sypi-ext picker", () => {
       ]),
     });
     const text = render().join("\n");
-    expect(text).toContain("installed  sample");
-    expect(text).toContain("│");
+    expect(text).toContain("  installed");
+    expect(text).toContain("→ sample");
     expect(text).toContain("~152 tok/request");
     expect(text).toContain("always-on tool cost per request; cacheable");
     expect(text).toContain("sample_read, sample_write");
@@ -1381,9 +1376,62 @@ describe("sypi-ext picker", () => {
   it("shows an em dash for an available entry with no installed code", () => {
     const { render } = makePicker({ rows: [availableRow()] });
     const text = render().join("\n");
-    expect(text).toContain("available  sample");
+    expect(text).toContain("  available");
+    expect(text).toContain("→ sample");
     expect(text).toContain("—");
     expect(text).toContain("not installed - no code to measure");
+  });
+
+  it("groups installed first with a visible header, core before optional, then alphabetical", () => {
+    const { render } = makePicker({
+      rows: [
+        availableRow(pickerEntry({ name: "zeta" })),
+        installedRow(pickerEntry({ name: "alpha" })),
+        installedRow(pickerEntry({ name: "beta", core: true })),
+        availableRow(pickerEntry({ name: "gamma" })),
+      ],
+    });
+    const text = render().join("\n");
+    const at = (needle: string): number => text.indexOf(needle);
+    expect(at("  installed")).toBeGreaterThanOrEqual(0);
+    // Installed group: the core row before the optional row, both alphabetical.
+    expect(at("→ beta")).toBeGreaterThan(at("  installed"));
+    expect(at("  alpha")).toBeGreaterThan(at("→ beta"));
+    // Available group after the installed one, alphabetical within.
+    expect(at("  available")).toBeGreaterThan(at("  alpha"));
+    expect(at("  gamma")).toBeGreaterThan(at("  available"));
+    expect(at("  zeta")).toBeGreaterThan(at("  gamma"));
+    // A search keeps the group order stable within the matches.
+    const second = makePicker({
+      rows: [
+        installedRow(pickerEntry({ name: "alpha" })),
+        availableRow(pickerEntry({ name: "gamma" })),
+      ],
+    });
+    for (const char of "alp") second.picker.handleInput(char);
+    const filtered = second.render().join("\n");
+    expect(filtered.indexOf("→ alpha")).toBeGreaterThanOrEqual(0);
+    expect(filtered).not.toContain("  gamma");
+  });
+
+  it("wraps the description at the surface width instead of a capped column", () => {
+    const summary = "a very long description ".repeat(30).trim();
+    const { render } = makePicker({ rows: [availableRow(pickerEntry({ summary }))] });
+    for (const width of [200, 40]) {
+      const lines = render(width);
+      const desc = lines.filter((line) => line.includes("description"));
+      expect(desc.length, `wrapped at ${width}`).toBeGreaterThan(1);
+      for (const line of desc) {
+        // Wrapped at word boundaries to the given width, never elided.
+        expect(line.length).toBeLessThanOrEqual(width);
+        expect(line).not.toContain("…");
+      }
+      // Wrapping is lossless at full width; a short viewport elides only at
+      // a line boundary. The shown text is always a verbatim prefix.
+      const joined = desc.map((line) => line.trim()).join(" ");
+      expect(summary.startsWith(joined)).toBe(true);
+      expect(joined.length).toBeGreaterThanOrEqual(200);
+    }
   });
 
   it("enters the inline confirm step with disclosure and integrity on enter", () => {
@@ -1515,16 +1563,16 @@ describe("sypi-ext picker", () => {
     picker.handleInput("w");
     let text = render().join("\n");
     expect(text).toContain("search: w");
-    expect(text).not.toContain("available  sample");
-    expect(text).toContain("available  other");
+    expect(text).not.toContain("  sample");
+    expect(text).toContain("→ other");
     picker.handleInput("z");
     text = render().join("\n");
     expect(text).toContain("search: wz");
-    expect(text).not.toContain("available  other");
+    expect(text).not.toContain("  other");
     picker.handleInput("\u007f");
     text = render().join("\n");
     expect(text).toContain("search: w");
-    expect(text).toContain("available  other");
+    expect(text).toContain("→ other");
   });
 
   it("shows a picker-owned empty state when a search matches nothing", () => {
@@ -1536,7 +1584,7 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("esc clears");
     expect(text).not.toContain("no matching commands");
     picker.handleInput("\u001b");
-    expect(render().join("\n")).toContain("available  sample");
+    expect(render().join("\n")).toContain("→ sample");
   });
 
   it("derives the footer legend from the binding table and advertises q", () => {
@@ -1564,16 +1612,16 @@ describe("sypi-ext picker", () => {
     expect(installed).not.toContain("installs");
   });
 
-  it("wraps the legend instead of truncating it at the modal's capped width", () => {
-    // 60 columns is inside the normal modal cap, where one line cannot hold the
-    // browse legend; every advertised key still has to survive.
-    const lines = makePicker({ rows: [availableRow()] }).render(60);
+  it("wraps the legend instead of truncating it at a capped width", () => {
+    // 40 columns cannot hold the browse legend on one line; every advertised
+    // key still has to survive, wrapped rather than cut mid-word.
+    const lines = makePicker({ rows: [availableRow()] }).render(40);
     const legend = lines.slice(lines.findIndex((line) => line.includes("↑↓ move")));
     expect(legend.length).toBeGreaterThan(1);
     expect(legend.join(" ")).toContain("q/esc close");
     for (const line of legend) {
       expect(line).not.toContain("…");
-      expect(line.length).toBeLessThanOrEqual(60);
+      expect(line.length).toBeLessThanOrEqual(40);
     }
   });
 
@@ -1622,8 +1670,9 @@ describe("sypi-ext picker", () => {
       rows: [availableRow(pickerEntry({ core: true }))],
     });
     const text = render().join("\n");
-    expect(text).toContain("installed  sample");
-    expect(text).not.toContain("available  sample");
+    expect(text).toContain("  installed");
+    expect(text).toContain("→ sample");
+    expect(text).not.toContain("  available");
     expect(text).toContain("core - ships in product");
     expect(text).toContain("ships in product - nothing to install");
     // Enter offers nothing to confirm, so the legend never advertises it.
@@ -1651,11 +1700,13 @@ describe("sypi-ext picker", () => {
     const browsing: RenderedRegion[] = [];
     picker.render(80, regionsAt(browsing, 0));
     expect(browsing.map((region) => region.id)).toEqual(["select-item-0", "select-item-1"]);
-    expect(browsing.map((region) => region.row)).toEqual([HEADER_ROWS, HEADER_ROWS + 1]);
+    // Each row sits under the group header and spans its name and summary.
+    expect(browsing.map((region) => region.row)).toEqual([HEADER_ROWS + 1, HEADER_ROWS + 3]);
+    expect(browsing.map((region) => region.height)).toEqual([2, 2]);
 
-    // A click on the second row selects and activates it: the confirm step
+    // A click on the first row selects and activates it: the confirm step
     // opens for that row, and the regions stop publishing.
-    browsing[1]?.handlePointer({ kind: "activate", row: 0, column: 0 });
+    browsing[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
     expect(picker.render(80).join("\n")).toContain("install other");
     const confirming: RenderedRegion[] = [];
     picker.render(80, regionsAt(confirming, 0));
@@ -1680,8 +1731,8 @@ describe("sypi-ext picker", () => {
           resolve,
         );
         component.render(80, regionsAt(regions, 0));
-        // A click on the second row opens its confirm step through the frame.
-        regions[1]?.handlePointer({ kind: "activate", row: 0, column: 0 });
+        // A click on the first row opens its confirm step through the frame.
+        regions[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
         expect(component.render(80).join("\n")).toContain("install other");
         component.handleInput?.("\u001b");
         component.handleInput?.("\u001b");
@@ -1703,10 +1754,10 @@ describe("sypi-ext picker", () => {
     );
     expect(chosen).toBeUndefined();
     // Frame chrome shifts rows by 1 (title border) and columns by 2 (`│ `);
-    // the picker's header shifts its list rows by HEADER_ROWS below that.
+    // the picker's header and the group header shift each row's name below.
     expect(regions.map((region) => [region.id, region.row, region.column])).toEqual([
-      ["select-item-0", 1 + HEADER_ROWS, 2],
-      ["select-item-1", 1 + HEADER_ROWS + 1, 2],
+      ["select-item-0", 1 + HEADER_ROWS + 1, 2],
+      ["select-item-1", 1 + HEADER_ROWS + 3, 2],
     ]);
   });
 
