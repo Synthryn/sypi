@@ -38,6 +38,8 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
 export const OPEN_REPORTS_HINT =
   "enter view · y/c copy all + archive · n new · d delete · a archived · q/esc close";
 export const ARCHIVED_REPORTS_HINT = "enter view · d delete · a open · q/esc close";
+/** Legend while a delete is armed: only `y` destroys, so every other key is safe. */
+export const DELETE_REPORT_HINT = "y delete for good · n/esc keep";
 const MAX_LABEL = 60;
 
 function collapse(text: string): string {
@@ -73,6 +75,11 @@ export function buildReportBoardRows(
   }));
 }
 
+export interface ReportBoard extends Component {
+  /** Legend for the step the board is on; a framed host draws it as the footer. */
+  legend(): string;
+}
+
 /** Report-list board shared by the open and archived views. */
 export function createReportBoard(
   items: SelectItem[],
@@ -80,22 +87,41 @@ export function createReportBoard(
   archivedView: boolean,
   done: (result: ReportBoardAction | undefined) => void,
   framed = false,
-): Component {
+): ReportBoard {
   const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
+  // A report has no undo and no backup, so `d` only arms the delete; nothing
+  // leaves the store until `y` is pressed against this row.
+  let armed: SelectItem | undefined;
   list.onSelect = (item): void => {
     done({ kind: "view", id: item.value });
   };
   list.onCancel = (): void => {
     done(undefined);
   };
+  const legend = (): string => {
+    if (armed !== undefined) return DELETE_REPORT_HINT;
+    return archivedView ? ARCHIVED_REPORTS_HINT : OPEN_REPORTS_HINT;
+  };
   return {
+    legend,
     render(width: number): string[] {
+      const prompt = armed === undefined ? [] : [`delete "${armed.label}"?`];
       const lines = framed
-        ? [...list.render(width)]
-        : [...list.render(width), archivedView ? ARCHIVED_REPORTS_HINT : OPEN_REPORTS_HINT];
+        ? [...list.render(width), ...prompt]
+        : [...list.render(width), ...prompt, legend()];
       return clampLines(lines, width);
     },
     handleInput(data: string): void {
+      if (armed !== undefined) {
+        const target = armed;
+        if (data === "y") {
+          armed = undefined;
+          done({ kind: "delete", id: target.value });
+          return;
+        }
+        if (data === "n" || data === "q" || data === "\u001b") armed = undefined;
+        return;
+      }
       if (!archivedView && (data === "y" || data === "c")) {
         done({ kind: "copy" });
         return;
@@ -105,8 +131,7 @@ export function createReportBoard(
         return;
       }
       if (data === "d") {
-        const item = list.getSelectedItem();
-        if (item !== null) done({ kind: "delete", id: item.value });
+        armed = list.getSelectedItem() ?? undefined;
         return;
       }
       if (data === "a") {

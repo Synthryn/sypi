@@ -5,6 +5,7 @@ import {
   ARCHIVED_REPORTS_HINT,
   buildReportBoardRows,
   createReportBoard,
+  DELETE_REPORT_HINT,
   OPEN_REPORTS_HINT,
   reportAge,
   type ReportBoardAction,
@@ -38,6 +39,7 @@ describe("report board", () => {
     board.handleInput?.("c");
     board.handleInput?.("n");
     board.handleInput?.("d");
+    board.handleInput?.("y");
     board.handleInput?.("a");
     board.handleInput?.("\r");
     board.handleInput?.("\u001b");
@@ -60,8 +62,35 @@ describe("report board", () => {
     board.handleInput?.("c");
     board.handleInput?.("n");
     board.handleInput?.("d");
+    board.handleInput?.("y");
     board.handleInput?.("a");
     expect(results).toEqual([{ kind: "delete", id: "id-1" }, { kind: "toggle" }]);
+  });
+
+  it("arms delete behind a confirm and keeps the report on every other key", () => {
+    for (const cancelKey of ["n", "q", "\u001b"]) {
+      const results: Array<ReportBoardAction | undefined> = [];
+      const board = createReportBoard(items, theme, false, (result) => results.push(result));
+      board.handleInput?.("d");
+      expect(board.legend()).toBe(DELETE_REPORT_HINT);
+      expect(board.render(160)).toContain('delete "first"?');
+      board.handleInput?.(cancelKey);
+      expect(results).toEqual([]);
+      expect(board.legend()).toBe(OPEN_REPORTS_HINT);
+      expect(board.render(160).at(-1)).toBe(OPEN_REPORTS_HINT);
+    }
+  });
+
+  it("deletes only after the armed row is confirmed with y", () => {
+    const results: Array<ReportBoardAction | undefined> = [];
+    const board = createReportBoard(items, theme, false, (result) => results.push(result));
+    board.handleInput?.("d");
+    board.handleInput?.("j");
+    board.handleInput?.("a");
+    expect(results).toEqual([]);
+    board.handleInput?.("y");
+    expect(results).toEqual([{ kind: "delete", id: "id-1" }]);
+    expect(board.legend()).toBe(OPEN_REPORTS_HINT);
   });
 
   it("builds bounded rows for legacy and structured reports", () => {
