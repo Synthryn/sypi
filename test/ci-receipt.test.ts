@@ -4,13 +4,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-  assertProtectedCiReceipt,
-  assertProtectedCiRun,
-  parseProtectedCiReceipt,
-  protectedCiRunId,
-  PROTECTED_CI_COMMAND,
-  PROTECTED_CI_GATE,
-} from "../tooling/release/protected-ci-receipt.ts";
+  assertCiReceipt,
+  assertCiRun,
+  ciRunId,
+  parseCiReceipt,
+} from "../tooling/release/ci-receipt.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -20,10 +18,7 @@ function receipt(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
     schema: 1,
     commit: SHA,
-    ref: "master",
     workflow: "CI",
-    gate: PROTECTED_CI_GATE,
-    command: PROTECTED_CI_COMMAND,
     url: `https://github.com/${REPO}/actions/runs/123456789`,
     result: "success",
     ...overrides,
@@ -43,42 +38,35 @@ function run(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   };
 }
 
-describe("protected CI receipt", () => {
-  it("accepts exact green-gate receipt bound to release commit", () => {
-    expect(assertProtectedCiReceipt(receipt(), SHA)).toMatchObject({
+describe("CI receipt", () => {
+  it("accepts exact success receipt bound to release commit", () => {
+    expect(assertCiReceipt(receipt(), SHA)).toMatchObject({
       commit: SHA,
-      command: "npm run check",
-      gate: "green gate",
       result: "success",
+      workflow: "CI",
     });
   });
 
   it("refuses mutable, local, failed, or mismatched evidence", () => {
-    expect(() => parseProtectedCiReceipt(receipt({ commit: SHA.toUpperCase() }))).toThrow(
-      "lowercase",
+    expect(() => parseCiReceipt(receipt({ commit: SHA.toUpperCase() }))).toThrow("lowercase");
+    expect(() => parseCiReceipt(receipt({ url: "file:///tmp/green" }))).toThrow("GitHub Actions");
+    expect(() => parseCiReceipt(receipt({ result: "failure" }))).toThrow("result must be success");
+    expect(() => assertCiReceipt(receipt(), "abcdefabcdefabcdefabcdefabcdefabcdefabcd")).toThrow(
+      "does not match release commit",
     );
-    expect(() => parseProtectedCiReceipt(receipt({ url: "file:///tmp/green" }))).toThrow(
-      "GitHub Actions",
-    );
-    expect(() => parseProtectedCiReceipt(receipt({ result: "failure" }))).toThrow(
-      "result must be success",
-    );
-    expect(() =>
-      assertProtectedCiReceipt(receipt(), "abcdefabcdefabcdefabcdefabcdefabcdefabcd"),
-    ).toThrow("does not match release commit");
   });
 
   it("binds the run url to the releasing repository", () => {
-    expect(() => parseProtectedCiReceipt(receipt(), "someone-else/sypi")).toThrow(
+    expect(() => parseCiReceipt(receipt(), "someone-else/sypi")).toThrow(
       "not the releasing repository",
     );
-    expect(parseProtectedCiReceipt(receipt(), REPO).url).toContain(REPO);
-    expect(protectedCiRunId(parseProtectedCiReceipt(receipt()))).toBe("123456789");
+    expect(parseCiReceipt(receipt(), REPO).url).toContain(REPO);
+    expect(ciRunId(parseCiReceipt(receipt()))).toBe("123456789");
   });
 
   it("accepts a run that is this repository's completed success at the release commit", () => {
-    const parsed = assertProtectedCiReceipt(receipt(), SHA, REPO);
-    expect(() => assertProtectedCiRun(run(), parsed, REPO)).not.toThrow();
+    const parsed = assertCiReceipt(receipt(), SHA, REPO);
+    expect(() => assertCiRun(run(), parsed, REPO)).not.toThrow();
   });
 
   it.each([
@@ -90,18 +78,18 @@ describe("protected CI receipt", () => {
     ["another workflow", run({ name: "Release" }), "workflow Release"],
     ["no run object at all", null, "returned no run object"],
   ])("refuses %s", (_name, response, message) => {
-    const parsed = assertProtectedCiReceipt(receipt(), SHA, REPO);
-    expect(() => assertProtectedCiRun(response, parsed, REPO)).toThrow(message);
+    const parsed = assertCiReceipt(receipt(), SHA, REPO);
+    expect(() => assertCiRun(response, parsed, REPO)).toThrow(message);
   });
 
   it("refuses to run without a repository to check the run against", () => {
     const attempt = (): string =>
-      execFileSync("npx", ["tsx", "tooling/release/protected-ci-receipt.ts", SHA], {
+      execFileSync("npx", ["tsx", "tooling/release/ci-receipt.ts", SHA], {
         cwd: ROOT,
         env: {
           ...process.env,
           GITHUB_REPOSITORY: "",
-          SYPI_PROTECTED_CI_RECEIPT: receipt(),
+          SYPI_CI_RECEIPT: receipt(),
         },
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
@@ -111,9 +99,9 @@ describe("protected CI receipt", () => {
 
   it("makes release dispatch require receipt separate from local gate", () => {
     const workflow = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
-    expect(workflow).toContain("protected_ci_receipt:");
-    expect(workflow).toContain('tooling/release/protected-ci-receipt.ts "$GITHUB_SHA"');
-    expect(workflow).toContain("inputs.protected_ci_receipt");
-    expect(workflow).toContain("SYPI_PROTECTED_CI_RECEIPT:");
+    expect(workflow).toContain("ci_receipt:");
+    expect(workflow).toContain('tooling/release/ci-receipt.ts "$GITHUB_SHA"');
+    expect(workflow).toContain("inputs.ci_receipt");
+    expect(workflow).toContain("SYPI_CI_RECEIPT:");
   });
 });

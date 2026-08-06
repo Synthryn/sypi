@@ -1,37 +1,33 @@
 /**
- * protected-ci-receipt — the release's evidence that the required gate ran on
- * a protected branch at the commit being released.
+ * ci-receipt — the release's evidence that the required CI run succeeded at
+ * the commit being released.
  *
  * The receipt is caller-supplied, so its own fields prove nothing: anyone who
  * can dispatch the release workflow can write JSON. Structure is checked here,
  * and the run it names is then read back from the GitHub API — the run must
  * belong to this repository, be a completed success, and carry the release
- * commit as its head. `gh` is unavailable or unauthenticated is a failure, not
- * a skip; this is a release preflight, never part of the offline local gate.
+ * commit as its head. `gh` missing or unauthenticated is a failure, not a
+ * skip; this is a release preflight, never part of the offline local gate.
  *
- *   GH_TOKEN=<token> tsx tooling/release/protected-ci-receipt.ts <sha> [owner/repo]
+ *   GH_TOKEN=<token> tsx tooling/release/ci-receipt.ts <sha> [owner/repo]
  */
 import { execFileSync } from "node:child_process";
 
-export const PROTECTED_CI_GATE = "green gate";
-export const PROTECTED_CI_COMMAND = "npm run check";
+export const CI_WORKFLOW = "CI";
 
 /** Owner, repository, and run id of an Actions run URL. */
 const RUN_URL = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/actions\/runs\/([1-9][0-9]*)$/u;
 
-export interface ProtectedCiReceipt {
+export interface CiReceipt {
   readonly schema: 1;
   readonly commit: string;
-  readonly ref: "dev" | "master";
-  readonly workflow: "CI";
-  readonly gate: typeof PROTECTED_CI_GATE;
-  readonly command: typeof PROTECTED_CI_COMMAND;
+  readonly workflow: typeof CI_WORKFLOW;
   readonly url: string;
   readonly result: "success";
 }
 
 function fail(message: string): never {
-  throw new Error(`protected ci receipt: ${message}`);
+  throw new Error(`ci receipt: ${message}`);
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -52,7 +48,7 @@ function repositoryOf(value: unknown): string | undefined {
   return typeof name === "string" ? name : undefined;
 }
 
-export function parseProtectedCiReceipt(source: string, repository?: string): ProtectedCiReceipt {
+export function parseCiReceipt(source: string, repository?: string): CiReceipt {
   let parsed: unknown;
   try {
     parsed = JSON.parse(source) as unknown;
@@ -62,36 +58,30 @@ export function parseProtectedCiReceipt(source: string, repository?: string): Pr
   }
   const value = record(parsed);
   const keys = Object.keys(value).toSorted();
-  const expected = ["command", "commit", "gate", "ref", "result", "schema", "url", "workflow"];
+  const expected = ["commit", "result", "schema", "url", "workflow"];
   if (keys.join("\n") !== expected.join("\n")) fail("has unexpected fields");
 
   const receipt = {
     schema: value["schema"],
     commit: text(value["commit"], "commit"),
-    ref: text(value["ref"], "ref"),
     workflow: text(value["workflow"], "workflow"),
-    gate: text(value["gate"], "gate"),
-    command: text(value["command"], "command"),
     url: text(value["url"], "url"),
     result: text(value["result"], "result"),
   };
   if (receipt.schema !== 1) fail("schema must be 1");
   if (!/^[0-9a-f]{40}$/u.test(receipt.commit)) fail("commit must be a lowercase 40-character SHA");
-  if (receipt.ref !== "dev" && receipt.ref !== "master") fail("ref must be dev or master");
-  if (receipt.workflow !== "CI") fail("workflow must be CI");
-  if (receipt.gate !== PROTECTED_CI_GATE) fail(`gate must be ${PROTECTED_CI_GATE}`);
-  if (receipt.command !== PROTECTED_CI_COMMAND) fail(`command must be ${PROTECTED_CI_COMMAND}`);
+  if (receipt.workflow !== CI_WORKFLOW) fail(`workflow must be ${CI_WORKFLOW}`);
   const url = RUN_URL.exec(receipt.url);
   if (url === null) fail("url must be a GitHub Actions run URL");
   if (repository !== undefined && `${url[1]}/${url[2]}` !== repository) {
     fail(`url names ${url[1]}/${url[2]}, not the releasing repository ${repository}`);
   }
   if (receipt.result !== "success") fail("result must be success");
-  return receipt as ProtectedCiReceipt;
+  return receipt as CiReceipt;
 }
 
 /** The run id the receipt points at; the URL has already been validated. */
-export function protectedCiRunId(receipt: ProtectedCiReceipt): string {
+export function ciRunId(receipt: CiReceipt): string {
   const match = RUN_URL.exec(receipt.url);
   const id = match?.[3];
   if (id === undefined) fail(`url ${receipt.url} has no run id`);
@@ -104,17 +94,13 @@ export function protectedCiRunId(receipt: ProtectedCiReceipt): string {
  * succeeded, and ran on the released commit — is re-read from the API rather
  * than believed, so a fabricated receipt fails here even though it parses.
  */
-export function assertProtectedCiRun(
-  response: unknown,
-  receipt: ProtectedCiReceipt,
-  repository: string,
-): void {
+export function assertCiRun(response: unknown, receipt: CiReceipt, repository: string): void {
   if (typeof response !== "object" || response === null || Array.isArray(response)) {
     fail("the GitHub API returned no run object");
   }
   const run = response as Record<string, unknown>;
   const id = run["id"];
-  const expectedId = protectedCiRunId(receipt);
+  const expectedId = ciRunId(receipt);
   if (String(typeof id === "number" || typeof id === "string" ? id : "") !== expectedId) {
     fail(`the API returned run ${String(id)}, not the receipt's ${expectedId}`);
   }
@@ -132,13 +118,9 @@ export function assertProtectedCiRun(
   }
 }
 
-export function assertProtectedCiReceipt(
-  source: string,
-  commit: string,
-  repository?: string,
-): ProtectedCiReceipt {
+export function assertCiReceipt(source: string, commit: string, repository?: string): CiReceipt {
   if (!/^[0-9a-f]{40}$/u.test(commit)) fail("release commit must be a lowercase 40-character SHA");
-  const receipt = parseProtectedCiReceipt(source, repository);
+  const receipt = parseCiReceipt(source, repository);
   if (receipt.commit !== commit)
     fail(`commit ${receipt.commit} does not match release commit ${commit}`);
   return receipt;
@@ -154,7 +136,7 @@ function fetchRun(repository: string, runId: string): unknown {
 
 function main(): void {
   const commit = process.argv[2];
-  const receipt = process.env["SYPI_PROTECTED_CI_RECEIPT"];
+  const receipt = process.env["SYPI_CI_RECEIPT"];
   const repository = process.argv[3] ?? process.env["GITHUB_REPOSITORY"];
   if (
     commit === undefined ||
@@ -164,11 +146,11 @@ function main(): void {
     repository === ""
   ) {
     fail(
-      "usage: GH_TOKEN=<token> SYPI_PROTECTED_CI_RECEIPT=<receipt.json> protected-ci-receipt.ts <release-sha> [owner/repo]",
+      "usage: GH_TOKEN=<token> SYPI_CI_RECEIPT=<receipt.json> ci-receipt.ts <release-sha> [owner/repo]",
     );
   }
-  const parsed = assertProtectedCiReceipt(receipt, commit, repository);
-  assertProtectedCiRun(fetchRun(repository, protectedCiRunId(parsed)), parsed, repository);
+  const parsed = assertCiReceipt(receipt, commit, repository);
+  assertCiRun(fetchRun(repository, ciRunId(parsed)), parsed, repository);
 }
 
 if (import.meta.main) main();

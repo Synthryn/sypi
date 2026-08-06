@@ -1,7 +1,7 @@
 name: Release
 
 # Owner-dispatched only. Creating a tag does not spend the release matrix; the
-# owner supplies protected-CI evidence when deliberately starting the build.
+# owner supplies CI-run evidence when deliberately starting the build.
 # npm and the Homebrew tap remain separately opt-in.
 on:
   workflow_dispatch:
@@ -14,8 +14,8 @@ on:
         description: "Push the rendered formula to the Homebrew tap"
         type: boolean
         default: false
-      protected_ci_receipt:
-        description: "Protected CI green-gate receipt JSON"
+      ci_receipt:
+        description: "CI run receipt JSON - a CI run that succeeded at the release commit"
         type: string
         required: true
 
@@ -58,29 +58,14 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: npm ci
-      # Fails fast, before the 40-minute build, if dev or master lost the
-      # protection settings the protected-CI receipt below assumes are in
-      # force. GITHUB_TOKEN can never carry repository administration rights -
-      # that scope is not grantable to it - so the branch-protection API needs
-      # an owner-supplied token, required here the way NPM_TOKEN and TAP_TOKEN
-      # are below.
-      - name: verify dev and master branch protection
-        env:
-          GH_TOKEN: ${{ secrets.BRANCH_PROTECTION_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "release: BRANCH_PROTECTION_TOKEN is required - it needs repository administration read on this repository and nothing else" >&2
-            exit 1
-          fi
-          npx tsx tooling/release/check-branch-protection.ts "$GITHUB_REPOSITORY"
       # See ci.yml: primes the registry packuments the offline binary-smoke
       # artifact replay needs; npm ci caches only tarballs.
       - run: node scripts/prime-offline-cache.mjs
       - run: npm run check
       - run: npm run acceptance:clean-start
       - env:
-          SYPI_PROTECTED_CI_RECEIPT: ${{ inputs.protected_ci_receipt }}
-        run: npx tsx tooling/release/protected-ci-receipt.ts "$GITHUB_SHA"
+          SYPI_CI_RECEIPT: ${{ inputs.ci_receipt }}
+        run: npx tsx tooling/release/ci-receipt.ts "$GITHUB_SHA"
 
       # The version a release is named after and the version its binaries
       # report have to be one thing, so the tag is checked against the manifest

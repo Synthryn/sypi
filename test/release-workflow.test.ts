@@ -30,7 +30,7 @@ describe("release workflow", () => {
     expect(workflow).not.toMatch(/^  push:/mu);
     expect(workflow).toContain("group: release-${{ github.ref }}");
     expect(workflow).toContain("cancel-in-progress: false");
-    expect(workflow).toContain("protected_ci_receipt:");
+    expect(workflow).toContain("ci_receipt:");
     expect(workflow).toContain("required: true");
   });
 
