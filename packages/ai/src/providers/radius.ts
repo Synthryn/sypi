@@ -2,6 +2,7 @@ import { piMessagesApi } from "../api/pi-messages.lazy.ts";
 import { envApiKeyAuth, lazyOAuth } from "../auth/helpers.ts";
 import { loadRadiusOAuth } from "../auth/oauth/load.ts";
 import type { Provider } from "../models.ts";
+import type { SafeFetchIO } from "../utils/safe-fetch.ts";
 import {
   DEFAULT_RADIUS_GATEWAY,
   getRadiusModels,
@@ -15,6 +16,15 @@ export interface RadiusProviderOptions {
   id?: string;
   name?: string;
   gateway?: string;
+  /**
+   * Overrides the catalog fetch's network boundary; undefined keeps the guarded
+   * default (DNS-pinned, address-checked). This is a constructor parameter, not
+   * something models.json or a registered extension can set, so nothing reachable
+   * over the network or from stored configuration can supply one - only code
+   * already running in this process can, which is what lets a test substitute the
+   * transport without opening a production path around the pin.
+   */
+  io?: SafeFetchIO;
 }
 
 /** Radius gateway provider with a persisted, dynamically refreshed catalog. */
@@ -22,6 +32,7 @@ export function radiusProvider(options: RadiusProviderOptions = {}): Provider<"p
   const id = options.id ?? "radius";
   const name = options.name ?? "Radius";
   const gateway = normalizeRadiusGatewayUrl(options.gateway ?? DEFAULT_RADIUS_GATEWAY);
+  const io = options.io;
   let models = getRadiusModels(id, undefined, gateway);
   let inflightRefresh: Promise<void> | undefined;
   const streams = piMessagesApi();
@@ -61,7 +72,7 @@ export function radiusProvider(options: RadiusProviderOptions = {}): Provider<"p
             context.credential?.type === "oauth"
               ? context.credential.access
               : context.credential?.key;
-          const config = await loadRadiusGatewayConfig(gateway, apiKey, context.signal);
+          const config = await loadRadiusGatewayConfig(gateway, apiKey, context.signal, io);
           if (context.signal?.aborted) return;
           models = getRadiusModelsFromConfig(id, config);
           await context.store.write({ models, checkedAt: Date.now() });
