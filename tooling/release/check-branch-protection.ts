@@ -37,4 +37,4 @@ function main(): void {
   console.log("check-branch-protection: ok");
 }
 
-if (process.argv[1]?.endsWith("check-branch-protection.ts")) main();
+if (import.meta.main) main();

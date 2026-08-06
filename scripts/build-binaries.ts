@@ -405,5 +405,4 @@ function main(): void {
   );
 }
 
-const invoked = process.argv[1];
-if (invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url)) await main();
+if (import.meta.main) await main();

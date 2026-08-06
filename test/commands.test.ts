@@ -118,8 +118,8 @@ describe("commands registry", () => {
   });
 
   it("counts the palette the same way the count was measured by hand", () => {
-    // 24 built-in routes including compatibility aliases. The number is the
-    // deliverable, so a silent drift in discovery is a failure.
+    // The route count including compatibility aliases is the deliverable, so a
+    // silent drift in discovery is a failure.
     expect(found.commands.size).toBeGreaterThan(0);
     expect([...found.commands.values()].filter((owner) => owner === "builtin").length).toBe(25);
   });

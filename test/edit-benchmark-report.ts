@@ -1,5 +1,7 @@
 export interface EditFormatRun {
   readonly format: string;
+  /** Every edit call reported ok — a weaker bar than landing the expected tree. */
+  readonly succeeded: boolean;
   readonly exact: boolean;
   readonly calls: number;
   readonly edits: number;
@@ -30,7 +32,7 @@ export function summarizeEditFormats(runs: readonly EditFormatRun[]): EditFormat
     .map(([format, group]) => ({
       format,
       cases: group.length,
-      succeeded: group.filter((run) => run.exact).length,
+      succeeded: group.filter((run) => run.succeeded).length,
       exact: group.filter((run) => run.exact).length,
       meanCalls: mean(group.map((run) => run.calls)),
       meanEdits: mean(group.map((run) => run.edits)),

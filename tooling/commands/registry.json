@@ -1,7 +1,7 @@
 {
   "budget": {
     "max": 28,
-    "maxUnused": 2,
+    "maxUnused": 0,
     "raises": [
       {
         "date": "2026-07-29",

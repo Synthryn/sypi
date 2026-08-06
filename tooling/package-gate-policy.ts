@@ -46,7 +46,6 @@ function readWorkspaceGlobs(root: string): string[] {
 }
 
 export interface PackageGatePolicy {
-  readonly excluded: readonly string[];
   readonly covered: readonly string[];
 }
 
@@ -85,5 +84,5 @@ export function readPackageGatePolicy(root: string): PackageGatePolicy {
   if (formatIgnores.length !== 0) {
     throw new Error(".oxfmtrc.json names a package root as an ignore pattern");
   }
-  return { excluded, covered };
+  return { covered };
 }

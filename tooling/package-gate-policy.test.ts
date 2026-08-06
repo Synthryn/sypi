@@ -46,7 +46,6 @@ function policyRoot(lintIgnores: readonly string[], formatIgnores: readonly stri
 describe("package gate policy", () => {
   it("keeps every package gate-covered with no lint or format exclusions", () => {
     expect(readPackageGatePolicy(ROOT)).toEqual({
-      excluded: [],
       covered: [
         "packages/agent",
         "packages/ai",
@@ -58,6 +57,15 @@ describe("package gate policy", () => {
         "packages/tui",
       ],
     });
+  });
+
+  it("refuses a package the policy table still marks permanently excluded", () => {
+    const root = policyRoot([], []);
+    writeFileSync(
+      join(root, "packages", "UPSTREAM.md"),
+      "| `packages/ai` | gate-covered | test |\n| `packages/agent` | permanently excluded | test |\n",
+    );
+    expect(() => readPackageGatePolicy(root)).toThrow("permanently excluded");
   });
 
   it("allows commented sub-path exceptions below a package root", () => {

@@ -171,4 +171,4 @@ function main(): void {
   assertProtectedCiRun(fetchRun(repository, protectedCiRunId(parsed)), parsed, repository);
 }
 
-if (process.argv[1]?.endsWith("protected-ci-receipt.ts")) main();
+if (import.meta.main) main();

@@ -40,18 +40,15 @@ jobs:
     name: build release artifacts
     runs-on: macos-latest
     timeout-minutes: 40
-    # administration:read is scoped to this job only, and only for the
-    # branch-protection preflight below — every other step needs no more
-    # than the top-level contents:read.
-    permissions:
-      contents: read
-      administration: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       commit: ${{ steps.version.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
+          # See ci.yml: this job runs the whole suite and the binary build, so
+          # the token does not stay in local Git config for any of it to reuse.
+          persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -63,11 +60,19 @@ jobs:
       - run: npm ci
       # Fails fast, before the 40-minute build, if dev or master lost the
       # protection settings the protected-CI receipt below assumes are in
-      # force.
+      # force. GITHUB_TOKEN can never carry repository administration rights -
+      # that scope is not grantable to it - so the branch-protection API needs
+      # an owner-supplied token, required here the way NPM_TOKEN and TAP_TOKEN
+      # are below.
       - name: verify dev and master branch protection
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: npx tsx tooling/release/check-branch-protection.ts ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.BRANCH_PROTECTION_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "release: BRANCH_PROTECTION_TOKEN is required - it needs repository administration read on this repository and nothing else" >&2
+            exit 1
+          fi
+          npx tsx tooling/release/check-branch-protection.ts "$GITHUB_REPOSITORY"
       # See ci.yml: primes the registry packuments the offline binary-smoke
       # artifact replay needs; npm ci caches only tarballs.
       - run: node scripts/prime-offline-cache.mjs
@@ -181,6 +186,8 @@ jobs:
           git config --global core.autocrlf false
           git config --global core.eol lf
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -204,6 +211,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # `gh` below authenticates through GH_TOKEN, not Git config.
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: release-artifacts
@@ -248,6 +258,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}

@@ -13,7 +13,7 @@
  */
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import ts from "typescript-compiler";
 
 const ROOT = process.env["SYPI_API_SURFACE_ROOT"]
@@ -501,7 +501,7 @@ function moduleNameOf(specifier: string): string {
   return base.endsWith(".ts") ? base.slice(0, -3) : base;
 }
 
-function toApiExports(moduleName: string, info: Map<string, DeclInfo>): ApiExport[] {
+function toApiExports(info: Map<string, DeclInfo>): ApiExport[] {
   const out: ApiExport[] = [];
   for (const [name, decl] of info) {
     out.push({
@@ -543,12 +543,12 @@ export function walkApiSurface(): ApiSurface {
     }
     modules.push({
       name: moduleNameOf(spec),
-      exports: toApiExports(moduleNameOf(spec), moduleExports(target)),
+      exports: toApiExports(moduleExports(target)),
     });
   }
 
   if (extras.size > 0) {
-    modules.push({ name: "barrel", exports: toApiExports("barrel", extras) });
+    modules.push({ name: "barrel", exports: toApiExports(extras) });
   }
 
   const warnings: string[] = [];
@@ -695,7 +695,6 @@ function main(): void {
 }
 
 // The drift test imports the walker; only run the CLI when executed directly.
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+if (import.meta.main) {
   main();
 }

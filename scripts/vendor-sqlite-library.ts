@@ -330,6 +330,19 @@ const ALL_TARGETS = [
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
+  // Before the target parse: `--verify`'s archive path is a bare argument, so
+  // leaving it in the list makes it an unknown build target instead.
+  const verify = argv.indexOf("--verify");
+  if (verify !== -1) {
+    const archive = argv[verify + 1];
+    if (archive === undefined || archive.startsWith("--")) {
+      throw new Error("--verify requires a local SQLite amalgamation archive path");
+    }
+    verifySqliteArchive(readSqliteSource(), resolve(archive));
+    console.log("vendor: sqlite manifest and archive verified");
+    return;
+  }
+
   const force = argv.includes("--force");
   const named = argv.filter((value) => !value.startsWith("--"));
   const targets = argv.includes("--all")
@@ -344,19 +357,8 @@ async function main(): Promise<void> {
       `unknown target(s) ${unknown.join(", ")} - known targets are ${ALL_TARGETS.join(", ")}`,
     );
   }
-  const verify = argv.indexOf("--verify");
-  if (verify !== -1) {
-    const archive = argv[verify + 1];
-    if (archive === undefined || archive.startsWith("--")) {
-      throw new Error("--verify requires a local SQLite amalgamation archive path");
-    }
-    verifySqliteArchive(readSqliteSource(), resolve(archive));
-    console.log("vendor: sqlite manifest and archive verified");
-    return;
-  }
   copyVec(targets, force);
   await buildSqlite(targets, force);
 }
 
-const invoked = process.argv[1];
-if (invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url)) await main();
+if (import.meta.main) await main();

@@ -9,68 +9,58 @@ body:
       description: Which extension (or core) is affected? See docs/extensions-map.md.
       options:
         - core
-        - anthropic-billing
-        - applypatch
         - ask
         - ast-edit
         - atlassian
-        - authnote
-        - bash-timeout
-        - cacheaudit
-        - cc-seed
+        - budget
         - checkpoint
         - code-intel
         - codegraph
         - compaction
         - context
-        - debug
         - digest
         - doctor
         - drift
-        - effort
+        - editor
+        - ext
         - goal
+        - google-oauth
         - hashline
-        - inclean
-        - jsonheal
         - kimi-oauth
         - loopguard
         - mcp
         - memory
-        - minimax-oauth
+        - minimax-provider
         - mysql
         - netpeek
         - notify
         - openrouter
         - osc
-        - outclean
         - permissions
         - plan
         - playbook
         - plumber
-        - profile
-        - prompt
-        - queue
         - redact
         - report
         - rtk
+        - sandbox
+        - scheduler
         - scope
         - scratch
         - sessions
         - skills
         - slashguard
         - slop
-        - statusline
         - stdin
         - subagents
+        - survey
         - swagger
-        - tasks
-        - tool-pair-guard
-        - toolresult
-        - tools
+        - telemetry
+        - theme
+        - tracker
         - verify
         - view
         - web
-        - sandbox
         - other / not sure
     validations:
       required: true

@@ -6,7 +6,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   parseYamlBlock,
   type YamlValue,
@@ -145,7 +144,7 @@ export function buildBoardStatusReport(tasksDir: string): BoardStatusReport {
 }
 
 function usage(): string {
-  return "usage: tsx tooling/tasks/board-report.ts --tasks-dir <dir> [--output <report.json>]";
+  return "usage: tsx tooling/board-report.ts --tasks-dir <dir> [--output <report.json>]";
 }
 
 function argument(argv: readonly string[], name: string): string | undefined {
@@ -165,10 +164,7 @@ export function run(argv: readonly string[]): void {
   else writeFileSync(resolve(output), rendered);
 }
 
-const isEntrypoint =
-  process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isEntrypoint) {
+if (import.meta.main) {
   try {
     run(process.argv.slice(2));
   } catch (error: unknown) {

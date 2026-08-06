@@ -219,16 +219,19 @@ function diffStats(chunks: readonly DiffChunk[]): DiffStats {
 const DIFF_CONTEXT = 2;
 const DIFF_MAX_ROWS = 40;
 
+function isChange(chunk: DiffChunk | undefined): boolean {
+  return chunk !== undefined && chunk.kind !== "same";
+}
+
 /** A compact diff for the failure report; a full dump helps nobody read a table. */
 export function compactDiff(expected: string, actual: string): string {
   const chunks = lineDiff(splitLines(expected), splitLines(actual));
   const rows: string[] = [];
   chunks.forEach((chunk, index) => {
     if (chunk.kind === "same") {
-      const neighbours =
-        chunks[index - 1]?.kind !== undefined && chunks[index - 1]?.kind !== "same";
-      const following = chunks[index + 1] !== undefined && chunks[index + 1]?.kind !== "same";
-      if (neighbours) rows.push(...chunk.lines.slice(0, DIFF_CONTEXT).map((line) => ` ${line}`));
+      const preceding = isChange(chunks[index - 1]);
+      const following = isChange(chunks[index + 1]);
+      if (preceding) rows.push(...chunk.lines.slice(0, DIFF_CONTEXT).map((line) => ` ${line}`));
       if (following) rows.push(...chunk.lines.slice(-DIFF_CONTEXT).map((line) => ` ${line}`));
       return;
     }

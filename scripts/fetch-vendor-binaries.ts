@@ -30,7 +30,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { arch, platform, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -265,5 +265,4 @@ async function main(): Promise<void> {
 
 // Import-safe for the test that asserts the pin check; the build still runs
 // this file directly.
-const invoked = process.argv[1];
-if (invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url)) await main();
+if (import.meta.main) await main();

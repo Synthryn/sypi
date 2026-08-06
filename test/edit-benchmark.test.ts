@@ -238,6 +238,7 @@ async function replay(fixture: Fixture, format: "batch" | "single-edit"): Promis
   }
   return {
     format,
+    succeeded: applied,
     exact: applied && score(fixture.expected, tree(root)).length === 0,
     calls: calls.length,
     edits: fixture.calls.length,

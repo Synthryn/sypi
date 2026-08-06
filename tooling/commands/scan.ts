@@ -9,7 +9,7 @@
  * boot the product to count its commands is a gate nobody runs.
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { measureCoreToolSchemas, type ToolSchemaMeasurement } from "./schema-budget.ts";
 
@@ -78,7 +78,10 @@ export interface ToolEntry {
 
 export interface Budget {
   readonly max: number;
-  /** Unused command capacity grandfathered while scheduled cuts land. */
+  /**
+   * Unused command capacity tolerated without failing. Only a scheduled cut
+   * that has not landed yet justifies raising it above zero.
+   */
   readonly maxUnused: number;
   readonly raises: ReadonlyArray<{
     readonly date: string;
@@ -589,7 +592,6 @@ function main(): void {
   );
 }
 
-const invoked = process.argv[1];
-if (invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   main();
 }

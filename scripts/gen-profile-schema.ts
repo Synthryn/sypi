@@ -1,6 +1,7 @@
 /**
  * Regenerate the committed `profile.schema.json` from `PROFILE_DOC_SCHEMA`
- * (core/profile.ts). A vitest drift guard fails if it falls out of sync.
+ * (packages/coding-agent/src/core/profile-schema.ts). A vitest drift guard
+ * fails if it falls out of sync.
  */
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

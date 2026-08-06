@@ -47,17 +47,13 @@ function newestMtime(path) {
   return stat.mtimeMs;
 }
 
-function oldestMtimeOf(paths) {
-  return Math.min(...paths.map(newestMtime));
-}
-
 /** True when a package's dist can be trusted without rebuilding. */
 function isFresh({ inputs, outputs }) {
   for (const output of outputs) {
     if (!existsSync(output)) return false;
   }
   const newestInput = Math.max(...inputs.map(newestMtime));
-  const oldestOutput = oldestMtimeOf(outputs);
+  const oldestOutput = Math.min(...outputs.map(newestMtime));
   return newestInput <= oldestOutput;
 }
 

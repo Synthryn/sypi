@@ -1,15 +1,9 @@
 import { defineConfig } from "vitest/config";
-import { gateWorkerBudget, workspaceSourceAliases, workspaceSourcePaths } from "./vitest.base.ts";
+import { gateWorkerBudget, workspaceSourceAliases } from "./vitest.base.ts";
 
 export default defineConfig({
   resolve: {
-    alias: [
-      ...workspaceSourceAliases(),
-      {
-        find: /^@synthryn\/sypi-coding-agent$/,
-        replacement: workspaceSourcePaths.codingAgentIndex,
-      },
-    ],
+    alias: workspaceSourceAliases(),
   },
   test: {
     setupFiles: ["./test/harness.setup.ts"],
@@ -28,17 +22,17 @@ export default defineConfig({
     // suites get the same 30s budget the package suites already use.
     testTimeout: 30000,
     // Setup/beforeAll hooks spawn the same heavy children (native loads, git,
-    // package packing); give them headroom above the 20s test budget rather
-    // than the 10s hook floor.
+    // package packing), so they share the test budget above rather than the
+    // 10s hook floor.
     hookTimeout: 30000,
-    // Hermetic suite: Pi's ModelRuntime.create() defaults to a remote catalog
+    // Hermetic suite: ModelRuntime.create() defaults to a remote catalog
     // refresh with a 15s abort window; Offline keeps the builtin catalog and
     // kills the network nondeterminism.
     // Auth storage prefers the OS credential store, which can raise a modal
     // prompt no test runner can answer, against the developer's real
     // credentials. Every run stays on the file backend.
     env: { SYPI_OFFLINE: "1", SYPI_CREDENTIAL_STORE: "file" },
-    // Several suites spawn real child processes (pi children, git); an
+    // Several suites spawn real child processes (agent children, git); an
     // unbounded fork pool oversubscribes the scheduler and starves those
     // children into timeouts. The cap is this suite's equal share of the
     // gate's machine-wide budget rather than a constant tuned to one machine.

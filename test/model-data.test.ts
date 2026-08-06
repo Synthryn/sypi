@@ -104,8 +104,8 @@ afterEach(() => {
 
 describe("model data refresh", () => {
   it("keeps every network path out of the gate", () => {
-    // check:model-data is offline validation and belongs in the gate. The refresh
-    // script is the network path, so nothing the gate runs may reach for it.
+    // The refresh script is the one network path in model-data tooling, so
+    // nothing the gate runs may reach for it.
     const check = scripts["check"] ?? "";
     expect(check).not.toContain("scripts/model-data");
     expect(check).toContain("build:packages");

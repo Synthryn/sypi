@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ENFORCEMENT_GATES } from "../tooling/enforcement-gates.ts";
+import { GATE_STAGES, reachableStages } from "../tooling/gate-stages.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -41,6 +42,10 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
   "hashline.project-trust": {
     test: "packages/coding-agent/test/extensions-runner.test.ts",
     title: "registers from an external package and keeps writes behind host project trust",
+  },
+  "runner.tool-call-handler-failure": {
+    test: "packages/coding-agent/test/extensions-runner.test.ts",
+    title: "blocks and records the culprit when a tool_call handler throws",
   },
   "permission-authority.policy-failure": {
     test: "packages/coding-agent/test/permission-authority-service.test.ts",
@@ -98,51 +103,8 @@ const ADVISORY_DEBT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
   },
 };
 
-const CHECK_STAGES = [
-  "build:packages",
-  "typecheck",
-  "typecheck:packages",
-  "lint",
-  "format:check",
-  "boundaries",
-  "commands",
-  "spec:check",
-  "profile:readers",
-  "package-gate-policy",
-  "color-literals",
-  "test",
-  "test:optional-packages",
-  "test:packages",
-] as const;
-
 function testText(path: string): string {
   return readFileSync(join(ROOT, path), "utf8");
-}
-
-/** Script names `npm run <x>` invokes (transitively), including run-parallel.mjs arg lists. */
-function reachableStages(
-  scripts: Readonly<Record<string, string>>,
-  name: string,
-  seen: ReadonlySet<string> = new Set(),
-): Set<string> {
-  if (seen.has(name)) return new Set();
-  const body = scripts[name] ?? "";
-  const stages = new Set<string>();
-  for (const match of body.matchAll(/\bnpm run (\S+)/gu)) {
-    const invoked = match[1];
-    if (invoked === undefined) continue;
-    stages.add(invoked);
-    for (const next of reachableStages(scripts, invoked, new Set([...seen, name]))) {
-      stages.add(next);
-    }
-  }
-  // run-parallel.mjs takes bare script names after `--limit N` (or at the end).
-  const parallel = /run-parallel\.mjs(?: --limit \d+)? ([\w:-]+(?: [\w:-]+)*)/u.exec(body);
-  const parallelStages = parallel?.[1];
-  if (parallelStages !== undefined) {
-    for (const stage of parallelStages.split(" ")) stages.add(stage);
-  }
-  return stages;
 }
 
 describe("gate red-path meta-roster", () => {
@@ -153,7 +115,7 @@ describe("gate red-path meta-roster", () => {
     const check = packageJson.scripts?.["check"];
     expect(check).toBeTypeOf("string");
     const stages = reachableStages(packageJson.scripts ?? {}, "check");
-    for (const stage of CHECK_STAGES) {
+    for (const stage of GATE_STAGES) {
       expect(stages.has(stage), `stage ${stage} not reachable from npm run check`).toBe(true);
     }
   });

@@ -266,7 +266,6 @@ describe("the extension index", () => {
   it("keeps every materialized bundled manifest aligned with its index range", () => {
     for (const entry of index.extensions) {
       if (entry.source.kind !== "bundled") continue;
-      expect(entry.source.kind).toBe("bundled");
       const path = entry.source.path;
       expect(path).toBeDefined();
       const manifest = readSypi(join(ROOT, path ?? "", "package.json"));
@@ -513,145 +512,23 @@ const EXPECTED_COMMAND_COUNT = 16;
 const EXPECTED_TOOL_COUNT = 11;
 
 describe("absorbed core ownership", () => {
-  it("keeps context-fill policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/context-fill.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/context-fill.ts"))).toBe(true);
+  // Absorption moved every module out of the root `core/` and `extensions/`
+  // trees into a package. Either tree reappearing means a second copy of code
+  // a package already owns, and the root build would prefer it.
+  it("keeps no root core or extensions tree beside the packages", () => {
+    expect(existsSync(join(ROOT, "core"))).toBe(false);
+    expect(existsSync(join(ROOT, "extensions"))).toBe(false);
+  });
+
+  it("resolves context-fill policy through the package", () => {
     expect(contextFillPercent({ tokens: 50, contextWindow: 100, percent: null })).toBe(50);
   });
 
-  it("keeps gate discovery only in package core", () => {
-    expect(existsSync(join(ROOT, "core/gate.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/gate.ts"))).toBe(true);
+  it("resolves gate discovery through the package", () => {
     expect(discoverGate(ROOT).commands[0]?.label).toBe("npm run check");
   });
 
-  it("keeps session usage only in package core", () => {
-    expect(existsSync(join(ROOT, "core/session-usage.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/session-usage.ts"))).toBe(true);
-  });
-
-  it("keeps tool-card rendering only in package core", () => {
-    expect(existsSync(join(ROOT, "core/toolcard.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/tool-card.ts"))).toBe(true);
-    expect(existsSync(join(ROOT, "packages/tui/test/vitest/toolcard.test.ts"))).toBe(false);
-  });
-
-  it("keeps subagent authentication policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/subagents/auth.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/subagent-auth-policy.ts"))).toBe(
-      true,
-    );
-  });
-
-  it("keeps motion policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/motion.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/motion.ts"))).toBe(true);
-  });
-
-  it("keeps tabs only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/tabs.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/tabs.ts"))).toBe(true);
-  });
-
-  it("keeps transcript density policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/density.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/density.ts"))).toBe(true);
-  });
-
-  it("keeps legend policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/legend.ts"))).toBe(false);
-    expect(
-      existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-legend.ts")),
-    ).toBe(true);
-  });
-
-  it("keeps list-surface input binding only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/event.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-event.ts"))).toBe(
-      true,
-    );
-  });
-
-  it("keeps list-surface focus ownership only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/focus.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-focus.ts"))).toBe(
-      true,
-    );
-  });
-
-  it("keeps rtk command policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/rtk.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/rtk.ts"))).toBe(true);
-  });
-
-  it("keeps the key-value pane only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/keyvalue.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/key-value.ts"))).toBe(true);
-  });
-
-  it("keeps the models.dev index only in package core", () => {
-    expect(existsSync(join(ROOT, "core/models-dev.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/models-dev.ts"))).toBe(true);
-  });
-
-  it("keeps provider model discovery only in package core", () => {
-    expect(existsSync(join(ROOT, "core/provider-discovery.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/provider-discovery.ts"))).toBe(
-      true,
-    );
-  });
-
-  it("keeps model catalog resolution only in package core", () => {
-    expect(existsSync(join(ROOT, "core/catalog.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/catalog.ts"))).toBe(true);
-  });
-
-  it("keeps SQLite runtime ownership only in package core", () => {
-    expect(existsSync(join(ROOT, "core/sqlite.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/sqlite.ts"))).toBe(true);
-  });
-
-  it("keeps OS credential storage only in package core", () => {
-    expect(existsSync(join(ROOT, "core/credentials.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/credentials.ts"))).toBe(true);
-  });
-
-  it("keeps profile config coercion only in package core", () => {
-    expect(existsSync(join(ROOT, "core/profile-config.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-config.ts"))).toBe(true);
-  });
-
-  it("keeps profile registry tail fields only in package core", () => {
-    expect(existsSync(join(ROOT, "core/profile-registry-tail.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-registry-tail.ts"))).toBe(
-      true,
-    );
-  });
-
-  it("keeps the profile field registry only in package core", () => {
-    expect(existsSync(join(ROOT, "core/profile-registry.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-registry.ts"))).toBe(true);
-  });
-
-  it("keeps the profile document schema only in package core", () => {
-    expect(existsSync(join(ROOT, "core/profile-schema.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-schema.ts"))).toBe(true);
-  });
-
-  it("keeps the profile field catalog only in package core", () => {
-    expect(existsSync(join(ROOT, "core/profile-catalog.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-catalog.ts"))).toBe(true);
-  });
-
-  it("keeps structured report state and workspace only in the product package", () => {
-    expect(existsSync(join(ROOT, "extensions/sypi-report/model.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "extensions/sypi-report/workspace.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/report-model.ts"))).toBe(true);
-    expect(
-      existsSync(
-        join(ROOT, "packages/coding-agent/src/modes/interactive/components/report-workspace.ts"),
-      ),
-    ).toBe(true);
+  it("resolves structured report state through the package", () => {
     expect(
       isStructuredReportRecord({
         version: 2,
@@ -665,13 +542,6 @@ describe("absorbed core ownership", () => {
         impact: "blocked",
       }),
     ).toBe(true);
-  });
-
-  it("refuses retired board compatibility facades", () => {
-    expect(existsSync(join(ROOT, "core/board.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "core/picker.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "core/tui/board.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/overlay.ts"))).toBe(true);
   });
 });
 
@@ -688,15 +558,7 @@ describe("the bundled core tier", () => {
     ["sypi-plumber", "optional"],
     ["sypi-survey", "optional"],
   ] as const)("routes %s only through its package owner", (domain, tier) => {
-    expect(existsSync(join(ROOT, "extensions", domain))).toBe(false);
     expect(existsSync(join(ROOT, "packages/extensions", tier, domain))).toBe(true);
-  });
-
-  it("refuses the retired built-in card override carrier", () => {
-    expect(existsSync(join(ROOT, "extensions/sypi-tools"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/built-in-tool-card.ts"))).toBe(
-      true,
-    );
   });
 
   it("loads the declared feature surface with its live command and tool totals", async () => {

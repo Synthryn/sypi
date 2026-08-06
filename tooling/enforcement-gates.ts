@@ -21,8 +21,6 @@
  * runtime. A gate that consulted it to decide how to behave would have inverted
  * the dependency the first paragraph describes.
  */
-import type { GateClass } from "@synthryn/sypi-coding-agent";
-
 /**
  * Where a gate sits. The seam decides what a refusal can even mean — a
  * `tool_call` block stops one call, an `input` refusal cancels a user turn, and
@@ -36,7 +34,7 @@ export type EnforcementShape = "block" | "handled" | "reject" | "triggerTurn";
 interface GateFacts {
   /** `<domain>.<what it refuses>`. Stable; the audit log and tests name it. */
   readonly id: string;
-  /** Directory under `extensions/`, or `core` for the authority itself. */
+  /** Package directory name under `packages/extensions/`, or `core` for the authority itself. */
   readonly domain: string;
   /** Repo-relative file holding the refusal. Verified to exist and to contain {@link shape}. */
   readonly source: string;
@@ -170,6 +168,17 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     remedy: ["ask the user to approve it when prompted, or add an allow rule"],
   },
   {
+    id: "runner.tool-call-handler-failure",
+    domain: "core",
+    source: "packages/coding-agent/src/core/extensions/runner.ts",
+    seam: "tool_call",
+    shape: "block",
+    gateClass: "correctness",
+    rationale:
+      "a tool_call handler exists to veto a call, so one that threw has not said yes or no, and the remedy is to fix the extension rather than retry an unknown verdict",
+    remedy: ["Repair or disable the failing extension, then retry the call."],
+  },
+  {
     id: "permissions.port-decider",
     domain: "sypi-permissions",
     source: "packages/extensions/core/sypi-permissions/index.ts",
@@ -296,19 +305,6 @@ export const DECLARED_NON_GATES: readonly NonGate[] = [
       "the host's declaration of what a verdict may say - the shape's definition; the gates that write one live in tool-authority.ts",
   },
 ];
-
-/**
- * Extensions the extension triage marked kill or merge. Their gates are left
- * UNCLASSIFIED on purpose: classifying a gate inside something scheduled for
- * deletion records a decision about code nobody will run, and quietly makes the
- * deletion look like a regression later. The entry is the decision.
- */
-export const UNCLASSIFIED_PENDING_REMOVAL: readonly NonGate[] = [];
-
-/** The declared class for a gate id, or `undefined` when it is not registered. */
-export function gateClassOf(id: string): GateClass | undefined {
-  return ENFORCEMENT_GATES.find((gate) => gate.id === id)?.gateClass;
-}
 
 /** Every gate declared against one source file. */
 export function gatesInSource(source: string): readonly EnforcementGate[] {

@@ -90,4 +90,4 @@ function main(): void {
 }
 
 // Importable for its tests; only the direct invocation reads stdin.
-if (process.argv[1]?.endsWith("render-formula.ts") === true) main();
+if (import.meta.main) main();

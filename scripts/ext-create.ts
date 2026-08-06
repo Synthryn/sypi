@@ -149,6 +149,6 @@ function main(): void {
   console.log("  publish guide: https://jardo5.github.io/sypi/reference/authoring-extensions/");
 }
 
-if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   main();
 }

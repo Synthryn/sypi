@@ -29,6 +29,7 @@ export const workspaceSourcePaths = {
   aiOAuth: fileURLToPath(new URL("./packages/ai/src/oauth.ts", import.meta.url)),
   aiProviders: fileURLToPath(new URL("./packages/ai/src/providers", import.meta.url)),
   agentIndex: fileURLToPath(new URL("./packages/agent/src/index.ts", import.meta.url)),
+  agentNode: fileURLToPath(new URL("./packages/agent/src/node.ts", import.meta.url)),
   codingAgentIndex: fileURLToPath(new URL("./packages/coding-agent/src/index.ts", import.meta.url)),
   codingAgentExtensionApi: fileURLToPath(
     new URL("./packages/coding-agent/src/extension-api.ts", import.meta.url),
@@ -49,6 +50,7 @@ export function workspaceSourceAliases(): Array<{ find: RegExp; replacement: str
       replacement: `${workspaceSourcePaths.aiProviders}/$1.ts`,
     },
     { find: /^@synthryn\/sypi-agent-core$/, replacement: workspaceSourcePaths.agentIndex },
+    { find: /^@synthryn\/sypi-agent-core\/node$/, replacement: workspaceSourcePaths.agentNode },
     {
       find: /^@synthryn\/sypi-coding-agent$/,
       replacement: workspaceSourcePaths.codingAgentIndex,

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   assertProtectedCiReceipt,
@@ -10,6 +11,8 @@ import {
   PROTECTED_CI_COMMAND,
   PROTECTED_CI_GATE,
 } from "../tooling/release/protected-ci-receipt.ts";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const REPO = "synthryn/sypi";
@@ -94,7 +97,7 @@ describe("protected CI receipt", () => {
   it("refuses to run without a repository to check the run against", () => {
     const attempt = (): string =>
       execFileSync("npx", ["tsx", "tooling/release/protected-ci-receipt.ts", SHA], {
-        cwd: process.cwd(),
+        cwd: ROOT,
         env: {
           ...process.env,
           GITHUB_REPOSITORY: "",
@@ -107,7 +110,7 @@ describe("protected CI receipt", () => {
   });
 
   it("makes release dispatch require receipt separate from local gate", () => {
-    const workflow = readFileSync(join(process.cwd(), ".github/workflows/release.yml"), "utf8");
+    const workflow = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
     expect(workflow).toContain("protected_ci_receipt:");
     expect(workflow).toContain('tooling/release/protected-ci-receipt.ts "$GITHUB_SHA"');
     expect(workflow).toContain("inputs.protected_ci_receipt");

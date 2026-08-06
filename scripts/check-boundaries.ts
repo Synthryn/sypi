@@ -93,8 +93,10 @@ function asDocumentedImports(v: unknown): Record<string, string> {
   return imports;
 }
 
+const ALLOWLIST_FILE = "scripts/check-boundaries-allowlist.json";
+
 function loadAllowlist(): Allowlist {
-  const raw = readFileSync(join(ROOT, "scripts/check-boundaries-allowlist.json"), "utf8");
+  const raw = readFileSync(join(ROOT, ALLOWLIST_FILE), "utf8");
   const parsed = JSON.parse(raw) as {
     oversizeLineCeilings?: unknown;
     documentedImports?: unknown;
@@ -114,6 +116,11 @@ function ruleGroup(v: Violation): string {
   }
   if (v.message.startsWith("optional")) {
     return "optional-package ownership";
+  }
+  // A complaint about the allowlist's own shape is a schema failure, not a
+  // finding about the file the entry names.
+  if (v.file === ALLOWLIST_FILE) {
+    return "allowlist format";
   }
   return "oversize advisory";
 }
@@ -370,7 +377,7 @@ function main(): void {
     const [relFile, specifier] = site.split("::", 2);
     if (relFile === undefined || specifier === undefined) {
       failures.push({
-        file: "scripts/check-boundaries-allowlist.json",
+        file: ALLOWLIST_FILE,
         line: 0,
         message: `invalid documented import allowlist key "${site}" — expected <path>::<specifier>`,
       });

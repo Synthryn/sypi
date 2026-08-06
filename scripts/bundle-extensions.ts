@@ -1,9 +1,8 @@
 /**
  * Stage the bundled core extension kit into the coding-agent package build.
  *
- * The bundled core set IS the `packages/extensions/core/` tier: 28
- * self-contained, npm-shaped extension packages (the 11 legacy ports plus
- * web/mcp/skills and the 14 modern packages). The tier directory is the
+ * The bundled core set IS the `packages/extensions/core/` tier of
+ * self-contained, npm-shaped extension packages. The tier directory is the
  * taxonomy — there is no name list to keep in sync, so the shipped set and
  * the tier cannot drift. Each staged package carries its own package.json,
  * entry module, and declared dependencies, and its imports resolve through
@@ -21,7 +20,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EXTENSION_API_VERSION } from "../packages/coding-agent/src/extension-api.ts";
 
@@ -169,5 +168,4 @@ function main(): void {
 
 // Import-safe for the boundary test that asserts the kit-root range; the
 // package build still executes this file directly (via tsx in copy-assets).
-const invoked = process.argv[1];
-if (invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url)) main();
+if (import.meta.main) main();

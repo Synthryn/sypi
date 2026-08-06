@@ -47,6 +47,10 @@ jobs:
           git config --global core.autocrlf false
           git config --global core.eol lf
       - uses: actions/checkout@v4
+        with:
+          # See ci.yml: this job runs repository and dependency code, so the
+          # token does not stay in local Git config where any of it can reuse it.
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}

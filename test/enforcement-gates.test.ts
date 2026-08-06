@@ -4,8 +4,7 @@
  * A registry nobody verifies is a comment. These tests scan every shipped source
  * file for the shapes that refuse something — a `tool_call` block, an `input`
  * cancellation, an authority rejection, a forced turn — and require each one to
- * be classified, explicitly excused, or recorded as belonging to code the
- * extension triage marked for removal. A gate that classifies itself by habit
+ * be classified or explicitly excused. A gate that classifies itself by habit
  * rather than by declaration fails here.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -16,7 +15,6 @@ import { GATE_CLASS_CONTRACT, type GateClass } from "@synthryn/sypi-coding-agent
 import {
   DECLARED_NON_GATES,
   ENFORCEMENT_GATES,
-  UNCLASSIFIED_PENDING_REMOVAL,
   gatesInSource,
   type EnforcementShape,
 } from "../tooling/enforcement-gates.ts";
@@ -73,7 +71,7 @@ for (const source of sources) {
 }
 
 function excused(source: string, shape: EnforcementShape): boolean {
-  return [...DECLARED_NON_GATES, ...UNCLASSIFIED_PENDING_REMOVAL].some(
+  return DECLARED_NON_GATES.some(
     (entry) => entry.source === source && entry.shapes.includes(shape),
   );
 }
@@ -181,16 +179,15 @@ describe("the roster describes code that exists", () => {
     },
   );
 
-  it.each(
-    [...DECLARED_NON_GATES, ...UNCLASSIFIED_PENDING_REMOVAL].map(
-      (entry) => [entry.source, entry.reason] as const,
-    ),
-  )("%s is excused against a file that exists", (source) => {
-    expect(sources).toContain(source);
-  });
+  it.each(DECLARED_NON_GATES.map((entry) => [entry.source, entry.reason] as const))(
+    "%s is excused against a file that exists",
+    (source) => {
+      expect(sources).toContain(source);
+    },
+  );
 
   it("states a reason for every excused source", () => {
-    for (const entry of [...DECLARED_NON_GATES, ...UNCLASSIFIED_PENDING_REMOVAL]) {
+    for (const entry of DECLARED_NON_GATES) {
       expect(entry.reason.length, entry.source).toBeGreaterThan(20);
     }
   });
@@ -278,24 +275,6 @@ describe("the permissions decider", () => {
       expect(returned, `${gate.id} declares a class its source never returns`).toContain(
         gate.gateClass,
       );
-    }
-  });
-});
-
-describe("gates awaiting the extension triage", () => {
-  it("refuses to classify a gate inside an extension marked for removal", () => {
-    const pending = UNCLASSIFIED_PENDING_REMOVAL.map((entry) => entry.source);
-    for (const source of pending) {
-      expect(
-        gatesInSource(source),
-        `${source} is pending removal and must not be classified`,
-      ).toEqual([]);
-    }
-  });
-
-  it("names the triage verdict rather than leaving the omission unexplained", () => {
-    for (const entry of UNCLASSIFIED_PENDING_REMOVAL) {
-      expect(entry.reason, entry.source).toMatch(/triage verdict (kill|merge)/);
     }
   });
 });

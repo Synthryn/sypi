@@ -1,12 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const workflow = readFileSync(join(process.cwd(), ".github/workflows/release.yml"), "utf8");
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+const workflow = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
 
 describe("release workflow", () => {
   it("rechecks the clean-start and migration contract before building artifacts", () => {
-    const manifest = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as {
+    const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
       readonly scripts: Readonly<Record<string, string>>;
     };
     const command = manifest.scripts["acceptance:clean-start"];
