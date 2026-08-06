@@ -4,9 +4,10 @@
  * Usage: sypi --extension ./examples/extensions/rainbow-editor.ts
  */
 
-import { CustomEditor, type ExtensionAPI } from "@synthryn/sypi-coding-agent";
+import { CustomEditor, type ExtensionAPI, truecolorFg } from "@synthryn/sypi-coding-agent";
 
-// Base colors (coral → yellow → green → teal → blue → purple → pink)
+// A gradient is this extension's own data - no theme role spans a spectrum -
+// but the escape that carries it still comes from sypi rather than by hand.
 const COLORS: [number, number, number][] = [
   [233, 137, 115], // coral
   [228, 186, 103], // yellow
@@ -18,9 +19,9 @@ const COLORS: [number, number, number][] = [
 ];
 const RESET = "\x1b[0m";
 
-function brighten(rgb: [number, number, number], factor: number): string {
-  const [r, g, b] = rgb.map((c) => Math.round(c + (255 - c) * factor));
-  return `\x1b[38;2;${r};${g};${b}m`;
+function brighten([r, g, b]: [number, number, number], factor: number): string {
+  const lift = (c: number) => Math.round(c + (255 - c) * factor);
+  return truecolorFg(lift(r), lift(g), lift(b));
 }
 
 function colorize(text: string, shinePos: number): string {

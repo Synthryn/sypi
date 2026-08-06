@@ -37,7 +37,6 @@ Profiles live at `~/.sypi/profiles/<name>.json`. See
 | `hooks`            | object  | commands SyPi runs on session lifecycle events                                   |
 | `verify`           | object  | deterministic done-claim guards                                                  |
 | `scratch`          | object  | scratch workspace retention                                                      |
-| `notepad`          | object  | low-usage session work note                                                      |
 | `ext`              | object  | optional-extension transpile cache                                               |
 | `outclean`         | object  | output cleaning; code and tool arguments are never touched                       |
 | `loopguard`        | object  | loop and spend guards                                                            |
@@ -115,8 +114,6 @@ takes its default from the component that reads it.
 | `netpeek.listLimit`             | `50`                                                                  |
 | `netpeek.maxEntries`            | `500`                                                                 |
 | `netpeek.timeoutMs`             | `10000`                                                               |
-| `notepad.enabled`               | on                                                                    |
-| `notepad.threshold`             | `0.1` of the remaining-token fraction                                 |
 | `outclean.prose`                | off                                                                   |
 | `plan.minSteps`                 | `3`                                                                   |
 | `scratch.ttlDays`               | `7`                                                                   |

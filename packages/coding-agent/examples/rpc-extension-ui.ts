@@ -27,18 +27,24 @@ import {
   SelectList,
   TUI,
 } from "@synthryn/sypi-tui";
+import { initTheme, theme } from "@synthryn/sypi-coding-agent";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 
 // ============================================================================
-// ANSI helpers
+// Theme and ANSI helpers
 // ============================================================================
 
-const GREEN = "\x1b[32m";
-const YELLOW = "\x1b[33m";
-const BLUE = "\x1b[34m";
-const MAGENTA = "\x1b[35m";
-const RED = "\x1b[31m";
+// A custom UI names roles and lets sypi's theme answer, so a host built on the
+// RPC protocol follows whichever theme the user picked. Bold and dim are
+// attributes rather than colours, so they stay literal.
+initTheme();
+
+const SUCCESS = theme.getFgAnsi("success");
+const WARNING = theme.getFgAnsi("warning");
+const LINK = theme.getFgAnsi("mdLink");
+const ACCENT = theme.getFgAnsi("accent");
+const ERROR = theme.getFgAnsi("error");
 const DIM = "\x1b[2m";
 const BOLD = "\x1b[1m";
 const RESET = "\x1b[0m";
@@ -129,7 +135,7 @@ class LoadingIndicator implements Component {
   invalidate(): void {}
 
   render(_width: number): string[] {
-    return [`${BLUE}${BOLD}Agent:${RESET} ${DIM}Working${".".repeat(this.dots)}${RESET}`];
+    return [`${LINK}${BOLD}Agent:${RESET} ${DIM}Working${".".repeat(this.dots)}${RESET}`];
   }
 }
 
@@ -158,7 +164,7 @@ class PromptInput implements Component {
   }
 
   render(width: number): string[] {
-    return [`${GREEN}${BOLD}You:${RESET}`, ...this.input.render(width)];
+    return [`${SUCCESS}${BOLD}You:${RESET}`, ...this.input.render(width)];
   }
 }
 
@@ -176,11 +182,11 @@ class SelectDialog implements Component {
     this.title = title;
     const items = options.map((o) => ({ value: o, label: o }));
     this.list = new SelectList(items, Math.min(items.length, 8), {
-      selectedPrefix: (t) => `${MAGENTA}${t}${RESET}`,
-      selectedText: (t) => `${MAGENTA}${t}${RESET}`,
+      selectedPrefix: (t) => `${ACCENT}${t}${RESET}`,
+      selectedText: (t) => `${ACCENT}${t}${RESET}`,
       description: (t) => `${DIM}${t}${RESET}`,
       scrollInfo: (t) => `${DIM}${t}${RESET}`,
-      noMatch: (t) => `${YELLOW}${t}${RESET}`,
+      noMatch: (t) => `${WARNING}${t}${RESET}`,
     });
     this.list.onSelect = (item) => this.onSelect?.(item.value);
     this.list.onCancel = () => this.onCancel?.();
@@ -196,7 +202,7 @@ class SelectDialog implements Component {
 
   render(width: number): string[] {
     return [
-      `${MAGENTA}${BOLD}${this.title}${RESET}`,
+      `${ACCENT}${BOLD}${this.title}${RESET}`,
       ...this.list.render(width),
       `${DIM}Up/Down, Enter to select, Esc to cancel${RESET}`,
     ];
@@ -240,7 +246,7 @@ class InputDialog implements Component {
 
   render(width: number): string[] {
     return [
-      `${MAGENTA}${BOLD}${this.title}${RESET}`,
+      `${ACCENT}${BOLD}${this.title}${RESET}`,
       ...this.dialogInput.render(width),
       `${DIM}Enter to submit, Esc to cancel${RESET}`,
     ];
@@ -444,7 +450,7 @@ async function main() {
       // Fire-and-forget methods: display as notification
       case "notify": {
         const notifyType = (req.notifyType as string) ?? "info";
-        const color = notifyType === "error" ? RED : notifyType === "warning" ? YELLOW : MAGENTA;
+        const color = notifyType === "error" ? ERROR : notifyType === "warning" ? WARNING : ACCENT;
         outputLog.append(`${color}${BOLD}Notification:${RESET} ${req.message}`);
         tui.requestRender();
         break;
@@ -452,7 +458,7 @@ async function main() {
 
       case "setStatus":
         outputLog.append(
-          `${MAGENTA}${BOLD}Notification:${RESET} ${DIM}[status: ${req.statusKey}]${RESET} ${req.statusText ?? "(cleared)"}`,
+          `${ACCENT}${BOLD}Notification:${RESET} ${DIM}[status: ${req.statusKey}]${RESET} ${req.statusText ?? "(cleared)"}`,
         );
         tui.requestRender();
         break;
@@ -461,7 +467,7 @@ async function main() {
         const lines = req.widgetLines;
         if (lines && lines.length > 0) {
           outputLog.append(
-            `${MAGENTA}${BOLD}Notification:${RESET} ${DIM}[widget: ${req.widgetKey}]${RESET}`,
+            `${ACCENT}${BOLD}Notification:${RESET} ${DIM}[widget: ${req.widgetKey}]${RESET}`,
           );
           for (const wl of lines) {
             outputLog.append(`  ${DIM}${wl}${RESET}`);
@@ -485,9 +491,9 @@ async function main() {
       case "/select":
         showSelectDialog("Pick a color", ["Red", "Green", "Blue", "Yellow"], (value) => {
           if (value) {
-            outputLog.append(`${MAGENTA}${BOLD}Notification:${RESET} You picked: ${value}`);
+            outputLog.append(`${ACCENT}${BOLD}Notification:${RESET} You picked: ${value}`);
           } else {
-            outputLog.append(`${MAGENTA}${BOLD}Notification:${RESET} Selection cancelled`);
+            outputLog.append(`${ACCENT}${BOLD}Notification:${RESET} Selection cancelled`);
           }
           tui.requestRender();
         });
@@ -496,7 +502,7 @@ async function main() {
       case "/confirm":
         showSelectDialog("Are you sure?", ["Yes", "No"], (value) => {
           const confirmed = value === "Yes";
-          outputLog.append(`${MAGENTA}${BOLD}Notification:${RESET} Confirmed: ${confirmed}`);
+          outputLog.append(`${ACCENT}${BOLD}Notification:${RESET} Confirmed: ${confirmed}`);
           tui.requestRender();
         });
         return true;
@@ -504,9 +510,9 @@ async function main() {
       case "/input":
         showInputDialog("Enter your name", undefined, (value) => {
           if (value) {
-            outputLog.append(`${MAGENTA}${BOLD}Notification:${RESET} You entered: ${value}`);
+            outputLog.append(`${ACCENT}${BOLD}Notification:${RESET} You entered: ${value}`);
           } else {
-            outputLog.append(`${MAGENTA}${BOLD}Notification:${RESET} Input cancelled`);
+            outputLog.append(`${ACCENT}${BOLD}Notification:${RESET} Input cancelled`);
           }
           tui.requestRender();
         });
@@ -515,9 +521,9 @@ async function main() {
       case "/editor":
         showInputDialog("Edit text", "Hello, world!", (value) => {
           if (value) {
-            outputLog.append(`${MAGENTA}${BOLD}Notification:${RESET} Submitted: ${value}`);
+            outputLog.append(`${ACCENT}${BOLD}Notification:${RESET} Submitted: ${value}`);
           } else {
-            outputLog.append(`${MAGENTA}${BOLD}Notification:${RESET} Editor cancelled`);
+            outputLog.append(`${ACCENT}${BOLD}Notification:${RESET} Editor cancelled`);
           }
           tui.requestRender();
         });
@@ -545,7 +551,7 @@ async function main() {
     }
 
     if (data.type === "response" && !data.success) {
-      outputLog.append(`${RED}[error]${RESET} ${String(data.command)}: ${String(data.error)}`);
+      outputLog.append(`${ERROR}[error]${RESET} ${String(data.command)}: ${String(data.error)}`);
       tui.requestRender();
       return;
     }
@@ -566,7 +572,7 @@ async function main() {
         if (!hasTextOutput) {
           hasTextOutput = true;
           outputLog.append("");
-          outputLog.append(`${BLUE}${BOLD}Agent:${RESET}`);
+          outputLog.append(`${LINK}${BOLD}Agent:${RESET}`);
         }
         const delta = evt.delta as string;
         const parts = delta.split("\n");
@@ -610,12 +616,12 @@ async function main() {
     promptInput.input.setValue("");
 
     if (handleSlashCommand(trimmed)) {
-      outputLog.append(`${GREEN}${BOLD}You:${RESET} ${trimmed}`);
+      outputLog.append(`${SUCCESS}${BOLD}You:${RESET} ${trimmed}`);
       tui.requestRender();
       return;
     }
 
-    outputLog.append(`${GREEN}${BOLD}You:${RESET} ${trimmed}`);
+    outputLog.append(`${SUCCESS}${BOLD}You:${RESET} ${trimmed}`);
     send({ type: "prompt", message: trimmed });
     tui.requestRender();
   };
@@ -625,7 +631,7 @@ async function main() {
   promptInput.input.onEscape = () => {
     if (isStreaming) {
       send({ type: "abort" });
-      outputLog.append(`${YELLOW}[aborted]${RESET}`);
+      outputLog.append(`${WARNING}[aborted]${RESET}`);
       tui.requestRender();
     } else {
       exit();

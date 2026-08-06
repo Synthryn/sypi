@@ -33,8 +33,57 @@
 - Removed `measureText` from `@synthryn/sypi-ai` (recorded here because that
   package ships no changelog of its own). Use `countTokens`, whose result
   carries both `tokens` and `worstCase`.
+- Removed the `notepad` profile block (`notepad.enabled`, `notepad.threshold`)
+  and the low-usage work note behind it. Nothing read or wrote the note, so the
+  block never changed a session. The profile schema allows additional
+  properties, so an existing `notepad` block still loads and no migration is
+  needed; it is now an unknown key and can be deleted.
+- Collapsed the subagent subsystem's duplicate names onto one each. Every
+  removed export has a surviving equivalent with the same shape, so migration
+  is a rename:
+  - `AgentRecord` → `SubagentAgentRecord`, `AgentStatus` → `SubagentStatus`,
+    `MergeResult` → `SubagentMergeResult`,
+    `SubagentMonitorActionResult` → `SubagentMergeResult`.
+  - `SubagentChildMessage` → `ChildMessage`, `SubagentPermQuery` → `PermQuery`,
+    `SubagentPermDecision` → `PermDecision`,
+    `SubagentChildOutcome` → `ChildOutcome`,
+    `SubagentQuestionChannel` → `QuestionChannel`.
+  - `UsageAccountant` → `SubagentUsageAccountant`,
+    `USAGE_ENTRY` → `SUBAGENT_USAGE_ENTRY`,
+    `COMPLETION_ENTRY` → `SUBAGENT_COMPLETION_ENTRY`,
+    `ChildUsage` → `SubagentChildUsage`, `ChildAccount` → `SubagentUsageAccount`,
+    `UsageReporter` → `SubagentUsageReporter`,
+    `CompletionEntry` → `SubagentCompletionEntry`,
+    `UsageHeartbeat` → `SubagentUsageHeartbeat`,
+    `AccountantDeps` → `SubagentUsageAccountantOptions`. Both accountants wrote
+    the same two session-entry types; the surviving one is the type the product
+    already read.
+  - `resolveRoleOverrides` → `resolveSubagentRoleOverrides`, which now also
+    warns on a structurally malformed override value.
+  - `seedRoster` → `seedSubagentRoster`, whose options gained `agentDir`;
+    `seedSubagentRoster(dir)` becomes `seedSubagentRoster({ agentDir: dir })`.
+  - Removed `RENAMED_ROLE_SEEDS` and its migration pass — the table was empty,
+    so the pass never ran.
+  - Removed `createSubagentRuntime`, the `SubagentRuntime` alias, and the empty
+    `SubagentAdapterRoster` marker. Use `createSubagentAdapterHost` with a
+    `resolveRoster` seam; the roster generic is now unconstrained.
+  - Removed `createSubagentMockLoop`, `SubagentMockLoop`,
+    `SubagentMockLoopOptions`, `SubagentMockRecord`, and `SubagentMockStatus`
+    from the package entry. The mock is an in-repo test double, not a supported
+    testing utility.
+  - `parseSubagentModelKey` now returns `SubagentModelRef` (always both parts)
+    rather than a `SubagentFallbackStep` whose `effort` was always absent.
 
 ### Fixed
+
+- Fixed a roster file write reporting failure after it had already succeeded:
+  an unreadable or non-object `.seed-hashes.json` sidecar turned a completed
+  save into `false`, so a caller retrying on failure wrote twice and the user
+  was told an applied edit had not been saved.
+- Fixed the roster tools editor writing roster files without the seed lock that
+  every other writer of that directory takes. Two concurrent edits could
+  silently lose each other; the write now runs under the same lock and reports
+  failure when it cannot take it.
 
 - Added a status line when the tool output expansion is toggled ([#7180](https://github.com/earendil-works/pi/issues/7180)).
 

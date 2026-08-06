@@ -19,53 +19,59 @@
 import type {
   ExtensionAPI,
   ExtensionContext,
+  Theme,
+  ThemeColor,
   WorkingIndicatorOptions,
 } from "@synthryn/sypi-coding-agent";
 
 type WorkingIndicatorMode = "dot" | "none" | "pulse" | "spinner" | "default";
 
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-const PASTEL_RAINBOW = [
-  "\x1b[38;2;255;179;186m",
-  "\x1b[38;2;255;223;186m",
-  "\x1b[38;2;255;255;186m",
-  "\x1b[38;2;186;255;201m",
-  "\x1b[38;2;186;225;255m",
-  "\x1b[38;2;218;186;255m",
+
+/**
+ * Name a role and let the theme answer, rather than naming a colour: an
+ * indicator written this way follows whichever theme the user picked.
+ */
+const CYCLE: readonly ThemeColor[] = [
+  "accent",
+  "mdLink",
+  "success",
+  "warning",
+  "mdHeading",
+  "borderAccent",
 ];
-const RESET_FG = "\x1b[39m";
 const HIDDEN_INDICATOR: WorkingIndicatorOptions = {
   frames: [],
 };
 
-function colorize(text: string, color: string): string {
-  return `${color}${text}${RESET_FG}`;
+function role(index: number): ThemeColor {
+  return CYCLE[index % CYCLE.length] ?? "accent";
 }
 
-function getIndicator(mode: WorkingIndicatorMode): WorkingIndicatorOptions | undefined {
+function getIndicator(
+  mode: WorkingIndicatorMode,
+  theme: Theme,
+): WorkingIndicatorOptions | undefined {
   switch (mode) {
     case "dot":
       return {
-        frames: [colorize("●", PASTEL_RAINBOW[0])],
+        frames: [theme.fg(role(0), "●")],
       };
     case "none":
       return HIDDEN_INDICATOR;
     case "pulse":
       return {
         frames: [
-          colorize("·", PASTEL_RAINBOW[0]),
-          colorize("•", PASTEL_RAINBOW[2]),
-          colorize("●", PASTEL_RAINBOW[4]),
-          colorize("•", PASTEL_RAINBOW[5]),
+          theme.fg(role(0), "·"),
+          theme.fg(role(2), "•"),
+          theme.fg(role(4), "●"),
+          theme.fg(role(5), "•"),
         ],
         intervalMs: 120,
       };
     case "spinner":
       return {
-        frames: SPINNER_FRAMES.map((frame, index) => {
-          const color = PASTEL_RAINBOW[index % PASTEL_RAINBOW.length] ?? "";
-          return colorize(frame, color);
-        }),
+        frames: SPINNER_FRAMES.map((frame, index) => theme.fg(role(index), frame)),
         intervalMs: 80,
       };
     case "default":
@@ -92,7 +98,7 @@ export default function (pi: ExtensionAPI) {
   let mode: WorkingIndicatorMode = "spinner";
 
   const applyIndicator = (ctx: ExtensionContext) => {
-    ctx.ui.setWorkingIndicator(getIndicator(mode));
+    ctx.ui.setWorkingIndicator(getIndicator(mode, ctx.ui.theme));
     ctx.ui.setStatus(
       "working-indicator",
       ctx.ui.theme.fg("dim", `Indicator: ${describeMode(mode)}`),

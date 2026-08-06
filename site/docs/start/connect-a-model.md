@@ -175,7 +175,7 @@ SyPi ships 38 providers. `id` is the name you pass to `sypi auth login` and `/lo
 | MiniMax CN            | `minimax-cn`             | `MINIMAX_CN_API_KEY`                        | —                         |
 | Mistral               | `mistral`                | `MISTRAL_API_KEY`                           | —                         |
 | Moonshot AI           | `moonshotai`             | `MOONSHOT_API_KEY`                          | —                         |
-| Moonshot AI CN        | `moonshotai-cn`          | `MOONSHOT_API_KEY`                          | —                         |
+| Moonshot AI CN        | `moonshotai-cn`          | `MOONSHOT_CN_API_KEY`                       | —                         |
 | NVIDIA                | `nvidia`                 | `NVIDIA_API_KEY`                            | —                         |
 | OpenAI                | `openai`                 | `OPENAI_API_KEY`                            | —                         |
 | OpenAI Codex          | `openai-codex`           | no API key                                  | OpenAI (ChatGPT Plus/Pro) |

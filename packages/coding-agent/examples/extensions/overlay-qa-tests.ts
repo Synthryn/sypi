@@ -19,7 +19,12 @@
  *   /overlay-streaming  - Multiple input panels with simulated streaming (Tab to cycle focus)
  */
 
-import type { ExtensionAPI, ExtensionCommandContext, Theme } from "@synthryn/sypi-coding-agent";
+import {
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  type Theme,
+  truecolorBg,
+} from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   OverlayAnchor,
@@ -899,7 +904,9 @@ class AnimationDemoComponent extends BaseOverlay {
     // Color cycling
     const hue = (this.frame * 3) % 360;
     const rgb = hslToRgb(hue / 360, 0.8, 0.5);
-    const colorBlock = `\x1b[48;2;${rgb[0]};${rgb[1]};${rgb[2]}m${"  ".repeat(10)}\x1b[0m`;
+    // A hue sweep is the point of this demo, so the colour is its own; the
+    // escape still comes from sypi rather than being written by hand.
+    const colorBlock = `${truecolorBg(rgb[0], rgb[1], rgb[2])}${"  ".repeat(10)}\x1b[0m`;
     lines.push(border("│") + padLine(` Color: ${colorBlock}`) + border("│"));
 
     lines.push(border("│") + padLine(``) + border("│"));
