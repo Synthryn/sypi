@@ -12,7 +12,24 @@
  * the link-local range that carries cloud instance-metadata credentials, none of
  * which an endpoint can legitimately be. Credentials are dropped the moment a
  * hop leaves the origin they belong to, and the response body is capped.
+ *
+ * The address a name is checked at is the address the request connects to: the
+ * checked set is pinned onto the connection, so a record that answers one thing
+ * to the check and another to the connection cannot walk the request into a
+ * blocked range. What that costs and how far it reaches is on `pinnedFetch`;
+ * the arrangements it does not cover, and does not pretend to:
+ *
+ * - A configured HTTP proxy resolves the name at its own end. There is no
+ *   client-side resolution left to pin, and the address checks stand as a
+ *   statement about what the client's resolver answered, not about where the
+ *   proxy connected.
+ * - A runtime with no `node:http` (a browser) has neither a resolver nor a
+ *   transport to pin with, and is left with the literal-address checks.
+ * - An injected `SafeFetchIO` connects however it likes. The checked addresses
+ *   are handed to it, but honouring them is the injected boundary's business.
  */
+import { resolveHttpProxyUrlForTarget } from "./node-http-proxy.ts";
+import type { PinnedFetchRequest } from "./safe-fetch-transport.ts";
 
 export class SafeFetchError extends Error {}
 
@@ -21,6 +38,11 @@ export interface SafeFetchInit {
   readonly headers: Record<string, string>;
   readonly redirect: "manual";
   readonly signal?: AbortSignal;
+  /**
+   * Addresses this hostname was checked at, empty when none were looked up. The
+   * default boundary connects to these instead of resolving the name again.
+   */
+  readonly pinnedAddresses?: readonly string[];
 }
 
 /**
@@ -123,9 +145,38 @@ async function loadNodeResolve(): Promise<SafeFetchIO["resolve"]> {
   }
 }
 
+let cachedFetch: SafeFetchIO["fetch"] | undefined;
+
+const unpinnedFetch: SafeFetchIO["fetch"] = (url, init) => fetch(url, init);
+
+async function loadPinnedFetch(): Promise<SafeFetchIO["fetch"]> {
+  if (typeof process === "undefined" || !(process.versions?.node ?? process.versions?.bun)) {
+    return unpinnedFetch;
+  }
+  let pinnedFetch: (request: PinnedFetchRequest) => Promise<Response>;
+  try {
+    ({ pinnedFetch } = await import("./safe-fetch-transport.ts"));
+  } catch {
+    return unpinnedFetch;
+  }
+  return async (url, init) => {
+    const addresses = init.pinnedAddresses;
+    if (addresses === undefined || addresses.length === 0) return await unpinnedFetch(url, init);
+    const target = new URL(url);
+    if (resolveHttpProxyUrlForTarget(target) !== undefined) return await unpinnedFetch(url, init);
+    return await pinnedFetch({
+      url: target,
+      headers: init.headers,
+      addresses,
+      ...(init.signal === undefined ? {} : { signal: init.signal }),
+    });
+  };
+}
+
 export async function defaultSafeFetchIO(): Promise<SafeFetchIO> {
   cachedResolve ??= await loadNodeResolve();
-  return { fetch: (url, init) => fetch(url, init), resolve: cachedResolve };
+  cachedFetch ??= await loadPinnedFetch();
+  return { fetch: cachedFetch, resolve: cachedResolve };
 }
 
 function assertUrlAllowed(url: URL, strict: boolean): void {
@@ -141,13 +192,18 @@ function assertUrlAllowed(url: URL, strict: boolean): void {
   if (reason !== undefined) throw new SafeFetchError(`blocked: ${url.hostname} is ${reason}`);
 }
 
-async function assertResolvedAllowed(
+/**
+ * The addresses this url was checked at, for the connection to be pinned to.
+ * Empty where none were looked up: a literal address is already the address, and
+ * a runtime with no resolver has nothing to hand over.
+ */
+async function checkedAddresses(
   url: URL,
   resolve: SafeFetchIO["resolve"],
   strict: boolean,
-): Promise<void> {
+): Promise<readonly string[]> {
   const hostname = url.hostname.replace(/^\[|\]$/gu, "");
-  if (IPV4_PATTERN.test(hostname) || hostname.includes(":")) return;
+  if (IPV4_PATTERN.test(hostname) || hostname.includes(":")) return [];
   let addresses: string[] | undefined;
   try {
     addresses = await resolve(hostname);
@@ -156,7 +212,7 @@ async function assertResolvedAllowed(
       `blocked: could not resolve ${hostname} (${error instanceof Error ? error.message : String(error)})`,
     );
   }
-  if (addresses === undefined) return;
+  if (addresses === undefined) return [];
   if (addresses.length === 0)
     throw new SafeFetchError(`blocked: ${hostname} resolved to no addresses`);
   for (const address of addresses) {
@@ -164,6 +220,7 @@ async function assertResolvedAllowed(
     if (reason !== undefined)
       throw new SafeFetchError(`blocked: ${hostname} resolves to ${address} (${reason})`);
   }
+  return addresses;
 }
 
 /** Credentials never follow a redirect to another origin (matching the fetch spec). */
@@ -224,11 +281,11 @@ export async function safeFetchText(
     // chosen by whatever answered, so it never is.
     const strict = hop > 0 || request.allowPrivateDestination !== true;
     assertUrlAllowed(url, strict);
-    await assertResolvedAllowed(url, network.resolve, strict);
     const init: SafeFetchInit = {
       method: "GET",
       headers,
       redirect: "manual",
+      pinnedAddresses: await checkedAddresses(url, network.resolve, strict),
       ...(request.signal === undefined ? {} : { signal: request.signal }),
     };
     const response = await network.fetch(url.toString(), init);
