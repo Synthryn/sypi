@@ -38,7 +38,7 @@ import {
   themeGalleryCatalog,
   themesStateDir,
 } from "./library.ts";
-import { colorLiteralFindings, scanSource } from "./literals.ts";
+import { colorLiteralFindings, isScannedSource, scanSource } from "./literals.ts";
 import { buildLibrary, solveSuccessHueShift } from "./recipes.ts";
 import { CRITICAL_PAIRS, ROLES } from "./roles.ts";
 import { themeSchema } from "./schema.ts";
@@ -415,6 +415,49 @@ describe("colour literals stay out of components", () => {
     expect(scanSource("a.ts", 'const c = "\\x1b[31m";')).toHaveLength(1);
     // A reset is not a colour: a component turning bold on has chosen no palette.
     expect(scanSource("a.ts", 'const c = "\\x1b[0m" + "\\x1b[39m";')).toHaveLength(0);
+  });
+
+  it("reads a colour in code and ignores one that only wears the shape", () => {
+    // A comment reaches no terminal, and an issue reference is not a grey.
+    expect(scanSource("a.ts", "// see #4144 and #6957")).toHaveLength(0);
+    expect(scanSource("a.ts", "/* the palette was #ff0000 */")).toHaveLength(0);
+    // Nor is an escaped apostrophe, which carries a digit run of its own.
+    expect(scanSource("a.ts", `const c = "&#039;";`)).toHaveLength(0);
+    // A `//` inside a string opens no comment, so what follows still counts.
+    expect(scanSource("a.ts", 'const u = "http://x";\nconst c = "#ff0000";')).toHaveLength(1);
+    // Neither a regex holding a quote nor a nested template may leave the walk
+    // out of step: everything after would stop being read as code.
+    expect(scanSource("a.ts", "s.replace(/'/g, x);\nconst c = '#00ff00';")).toEqual([
+      expect.objectContaining({ line: 2, text: "#00ff00" }),
+    ]);
+    expect(scanSource("a.ts", "const s = `a${`b`}c`;\nconst c = `#00ff00`;")).toEqual([
+      expect.objectContaining({ line: 2, text: "#00ff00" }),
+    ]);
+  });
+
+  it("reports every colour on a line, so none hides behind the one being fixed", () => {
+    expect(scanSource("a.ts", 'const c = light ? "#000000" : "#ffffff";')).toHaveLength(2);
+  });
+
+  it("scans the package tree, and leaves suites and vendored code alone", () => {
+    // Every component the product ships lives under packages/; a scope that
+    // skipped it would leave the gate scanning configuration files only.
+    expect(
+      isScannedSource("packages/coding-agent/src/modes/interactive/components/tree-selector.ts"),
+    ).toBe(true);
+    expect(isScannedSource("packages/extensions/core/sypi-report/index.js")).toBe(true);
+    // The encoder that turns a role into an escape sequence carries the ANSI
+    // palette as literal data by design; THEME_DOMAIN exempts it on purpose.
+    expect(isScannedSource("packages/coding-agent/src/modes/interactive/theme/theme.ts")).toBe(
+      false,
+    );
+    expect(isScannedSource("packages/coding-agent/test/test-theme-colors.ts")).toBe(false);
+    expect(isScannedSource("packages/theme-pack-ember/test/gallery.test.js")).toBe(false);
+    expect(
+      isScannedSource("packages/coding-agent/src/core/export-html/vendor/highlight.min.js"),
+    ).toBe(false);
+    expect(isScannedSource("packages/extensions/core/sypi-report/test.ts")).toBe(false);
+    expect(isScannedSource("tooling/check-color-literals.ts")).toBe(false);
   });
 
   it("no shipped component names a colour anywhere in the repository", () => {

@@ -17,8 +17,12 @@ export interface LiteralFinding {
   readonly reason: string;
 }
 
-/** A hex colour anywhere in source. */
-const HEX = /#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b/giu;
+/**
+ * A hex colour anywhere in source. An HTML numeric character reference wears
+ * the same shape - `&#039;` is an apostrophe, not a grey - so a preceding `&`
+ * disqualifies the match.
+ */
+const HEX = /(?<!&)#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b/giu;
 
 /**
  * CSS-style colour functions, which reach a terminal through HTML export. The
@@ -37,17 +41,194 @@ const SGR_COLOR = /\\x1b\[[0-9;]*?(?:3[0-7]|38|4[0-7]|48|9[0-7]|10[0-7])(?:[;m])
 /** Source that ships. Data files, the vendored tree, and tests are not it. */
 const SOURCE_SUFFIX = [".ts", ".tsx", ".mts", ".mjs", ".js"];
 
-const EXCLUDED_PREFIX = ["packages/", "test/", "tooling/", "scripts/"];
+/** The gate's own machinery and the root suite reach no terminal. */
+const EXCLUDED_PREFIX = ["test/", "tooling/", "scripts/"];
 
-/** This domain derives palettes, so its own numbers are the exception it owns. */
-const DOMAIN_PREFIX = "extensions/sypi-theme/";
+/** A package's own suite, and third-party code this repository does not author. */
+const EXCLUDED_SEGMENT = /(?:^|\/)(?:test|vendor)\//u;
 
-const TEST_FILE = /(?:^|\/|\.)test\.ts$/u;
+/**
+ * The theme layer, where a colour is the product's answer to a role rather than
+ * a component's private decision. Each entry is a directory whose whole purpose
+ * is the palette, or one named file. Nothing is exempted by shape: a rule like
+ * "any file ending -theme.ts" is one rename away from being no rule at all.
+ */
+const THEME_DOMAIN = [
+  // Derives palettes, so its own numbers are the data it owns.
+  "packages/extensions/core/sypi-theme/",
+  // Theme definitions, the ANSI palette a terminal fixes rather than a theme,
+  // and the single encoder that turns a role into an escape sequence.
+  "packages/coding-agent/src/modes/interactive/theme/",
+  // The palette for the browser page the OAuth callback serves. No terminal
+  // theme reaches a browser, so this page carries its own.
+  "packages/ai/src/auth/oauth/oauth-page-theme.ts",
+];
+
+const TEST_FILE = /(?:^|\/|\.)test\.[jt]s$/u;
 
 export function isScannedSource(file: string): boolean {
+  if (THEME_DOMAIN.some((entry) => file === entry || file.startsWith(entry))) return false;
   if (EXCLUDED_PREFIX.some((prefix) => file.startsWith(prefix))) return false;
+  if (EXCLUDED_SEGMENT.test(file)) return false;
   if (TEST_FILE.test(file)) return false;
   return SOURCE_SUFFIX.some((suffix) => file.endsWith(suffix));
+}
+
+type CodeMode = "code" | "template" | "quote" | "regex" | "line" | "block";
+
+/** An open template literal, or an open `${` inside one and its brace depth. */
+type TemplateFrame = { readonly kind: "template" } | { kind: "interpolation"; braces: number };
+
+/**
+ * A `/` opens a regular expression rather than dividing when the token before it
+ * cannot end an expression. Without this, `/'/g` reads as an opening quote and
+ * every comment after it in the file goes unrecognised.
+ */
+const REGEX_PRECEDER = new Set("(,=:[!&|?{};+-*%~^<>");
+const REGEX_KEYWORD = new Set([
+  "await",
+  "case",
+  "delete",
+  "do",
+  "else",
+  "in",
+  "instanceof",
+  "new",
+  "of",
+  "return",
+  "throw",
+  "typeof",
+  "void",
+  "yield",
+]);
+
+/**
+ * The same text with comment bodies blanked, positions and line breaks intact.
+ *
+ * A comment reaches no terminal, and text there wears colour shapes it does not
+ * mean: `#4144` is an issue reference and `#039` an escaped apostrophe. Strings
+ * are walked rather than skipped so a `//` inside a URL cannot blank the rest of
+ * a line and hide a real colour behind it, and nested `${}` is tracked because a
+ * template inside a template otherwise leaves the walk one quote out of step for
+ * the rest of the file.
+ */
+function codeOnly(text: string): string {
+  let out = "";
+  const frames: TemplateFrame[] = [];
+  let mode: CodeMode = "code";
+  let quote = "";
+  let inCharClass = false;
+  let lastToken = "";
+  let lastWord = "";
+  let index = 0;
+  const closeToCode = (token: string): void => {
+    mode = "code";
+    lastToken = token;
+    lastWord = "";
+  };
+  while (index < text.length) {
+    const char = text[index] ?? "";
+    const next = text[index + 1];
+
+    if (mode === "line" || mode === "block") {
+      if (mode === "block" && char === "*" && next === "/") {
+        mode = "code";
+        out += "  ";
+        index += 2;
+        continue;
+      }
+      if (char === "\n") {
+        if (mode === "line") mode = "code";
+        out += "\n";
+        index += 1;
+        continue;
+      }
+      out += " ";
+      index += 1;
+      continue;
+    }
+
+    if (char === "\\" && mode !== "code") {
+      out += char + (next ?? "");
+      index += next === undefined ? 1 : 2;
+      continue;
+    }
+
+    if (mode === "quote") {
+      // An unterminated quote ends at the newline rather than swallowing the file.
+      if (char === quote || char === "\n") closeToCode(char);
+      out += char;
+      index += 1;
+      continue;
+    }
+
+    if (mode === "regex") {
+      // A regular expression cannot span lines, so a newline ends it either way.
+      if (char === "[") inCharClass = true;
+      else if (char === "]") inCharClass = false;
+      else if ((char === "/" && !inCharClass) || char === "\n") closeToCode(char);
+      out += char;
+      index += 1;
+      continue;
+    }
+
+    if (mode === "template") {
+      if (char === "$" && next === "{") {
+        frames.push({ kind: "interpolation", braces: 0 });
+        closeToCode("{");
+        out += "${";
+        index += 2;
+        continue;
+      }
+      if (char === "`") {
+        frames.pop();
+        closeToCode("`");
+      }
+      out += char;
+      index += 1;
+      continue;
+    }
+
+    if (char === "/" && (next === "/" || next === "*")) {
+      mode = next === "/" ? "line" : "block";
+      out += "  ";
+      index += 2;
+      continue;
+    }
+    if (
+      char === "/" &&
+      (lastToken === "" || REGEX_PRECEDER.has(lastToken) || REGEX_KEYWORD.has(lastWord))
+    ) {
+      mode = "regex";
+      inCharClass = false;
+      out += char;
+      index += 1;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      mode = "quote";
+      quote = char;
+    } else if (char === "`") {
+      frames.push({ kind: "template" });
+      mode = "template";
+    } else {
+      const top = frames.at(-1);
+      if (top !== undefined && top.kind === "interpolation") {
+        if (char === "{") top.braces += 1;
+        else if (char === "}") {
+          if (top.braces === 0) {
+            frames.pop();
+            mode = "template";
+          } else top.braces -= 1;
+        }
+      }
+      if (char.trim() !== "") lastToken = char;
+      lastWord = /[A-Za-z0-9_$]/u.test(char) ? lastWord + char : "";
+    }
+    out += char;
+    index += 1;
+  }
+  return out;
 }
 
 /**
@@ -61,13 +242,15 @@ export function scanSource(file: string, text: string): LiteralFinding[] {
     [CSS_FUNCTION, "a colour function belongs in a theme file, not in a component"],
     [SGR_COLOR, "an SGR colour escape bypasses the theme entirely"],
   ];
-  const lines = text.split("\n");
+  const lines = codeOnly(text).split("\n");
   for (const [pattern, reason] of patterns) {
     lines.forEach((line, index) => {
       pattern.lastIndex = 0;
-      const match = pattern.exec(line);
-      if (match === null) return;
-      findings.push({ file, line: index + 1, text: match[0], reason });
+      // Every match, not the first: one colour per line would let a second hide
+      // behind the one being fixed.
+      for (const match of line.matchAll(pattern)) {
+        findings.push({ file, line: index + 1, text: match[0], reason });
+      }
     });
   }
   return findings;
@@ -87,7 +270,7 @@ function trackedFiles(root: string): string[] {
 export function colorLiteralFindings(root: string): LiteralFinding[] {
   const findings: LiteralFinding[] = [];
   for (const file of trackedFiles(root)) {
-    if (file.startsWith(DOMAIN_PREFIX) || !isScannedSource(file)) continue;
+    if (!isScannedSource(file)) continue;
     let text: string;
     try {
       text = readFileSync(join(root, file), "utf8");
