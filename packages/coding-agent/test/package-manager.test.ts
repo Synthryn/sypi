@@ -1825,6 +1825,22 @@ Content`,
           "ssh://git@github.com/user/repo@v1",
         ).type,
       ).toBe("git");
+      // git:// protocol URLs are a documented source scheme; the hosted-git-info
+      // fallbacks must not swallow or mangle them (regression: unknown hosts
+      // ended the parse in a refusal, known hosts gained a doubled-scheme repo).
+      expect(
+        (packageManager as unknown as PackageManagerInternals).parseSource(
+          "git://github.com/user/repo@v1",
+        ).type,
+      ).toBe("git");
+      const gitProtocol = (packageManager as unknown as PackageManagerInternals).parseSource(
+        "git://localhost/user/repo@master",
+      );
+      expect(gitProtocol).toMatchObject({
+        type: "git",
+        repo: "git://localhost/user/repo",
+        pinned: true,
+      });
 
       expect(
         (packageManager as unknown as PackageManagerInternals).parseSource(

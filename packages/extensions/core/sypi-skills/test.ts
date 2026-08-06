@@ -1204,6 +1204,7 @@ describe("sypi-skills bundled seed", () => {
       "template/package.json",
       "template/test.ts",
       "template/README.md",
+      "template/install.sh",
     ]) {
       const seeded = join(h.home, "skills", "create-extension", relative);
       const bundled = fileURLToPath(

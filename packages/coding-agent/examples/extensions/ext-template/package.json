@@ -2,6 +2,10 @@
   "name": "{{name}}",
   "version": "0.0.0",
   "description": "A sypi extension scaffolded from the official template",
+  "keywords": [
+    "sypi-extension",
+    "{{name}}"
+  ],
   "license": "MIT",
   "files": [
     "index.ts",
@@ -17,6 +21,10 @@
   },
   "sypi": {
     "extensionApi": ">=0.3 <0.4",
+    "tags": [
+      "{{name}}",
+      "sypi-extension"
+    ],
     "extensions": [
       "index.ts"
     ]

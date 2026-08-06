@@ -203,12 +203,14 @@ function parseGenericGitUrl(url: string): GitSource | null {
  * Parse git source into a GitSource.
  *
  * Rules:
- * - With git: prefix, accept all historical shorthand forms.
+ * - With git: prefix, accept all historical shorthand forms. The prefix is
+ *   `git:` followed by a non-slash so a `git://` protocol URL is not treated
+ *   as shorthand (its scheme would be stripped and the URL mangled).
  * - Without git: prefix, only accept explicit protocol URLs.
  */
 export function parseGitUrl(source: string): GitSource | null {
   const trimmed = source.trim();
-  const hasGitPrefix = trimmed.startsWith("git:");
+  const hasGitPrefix = /^git:[^/]/u.test(trimmed);
   const url = hasGitPrefix ? trimmed.slice(4).trim() : trimmed;
 
   if (!hasGitPrefix && !/^(https?|ssh|git):\/\//i.test(url)) {
@@ -235,12 +237,17 @@ export function parseGitUrl(source: string): GitSource | null {
         !split.repo.startsWith("ssh://") &&
         !split.repo.startsWith("git://") &&
         !split.repo.startsWith("git@");
-      return buildGitSource({
+      const built = buildGitSource({
         repo: useHttpsPrefix ? `https://${split.repo}` : split.repo,
         host: info.domain || "",
         path: `${info.user}/${info.project}`,
         ref: info.committish || split.ref || undefined,
       });
+      // hosted-git-info matches more loosely than this parser's safety rules;
+      // a host it half-recognizes (for example a git:// URL to an unknown
+      // host) must fall through to the generic protocol path, not end the
+      // parse in a refusal.
+      if (built !== null) return built;
     }
   }
 
@@ -254,12 +261,13 @@ export function parseGitUrl(source: string): GitSource | null {
       if (split.ref && info.project?.includes("@")) {
         continue;
       }
-      return buildGitSource({
+      const built = buildGitSource({
         repo: `https://${split.repo}`,
         host: info.domain || "",
         path: `${info.user}/${info.project}`,
         ref: info.committish || split.ref || undefined,
       });
+      if (built !== null) return built;
     }
   }
 

@@ -42,6 +42,30 @@ sypi --extension ./index.ts
 2. Install the published package through the sypi extension-management
    surface; a direct source spec is the simplest path.
 
+## Install without npm
+
+You do not need npm or a registry to ship this extension. Host the package
+directory in any git repository. A user installs it directly:
+
+```bash
+sypi resource install git:github.com/you/{{name}}@v1 --accept-requirements
+```
+
+or from inside a session:
+
+```
+/extensions install git:github.com/you/{{name}}@v1
+```
+
+The git source form takes an optional ref after `@`; `@v1` pins the checkout.
+A user can also clone the repository and run `./install.sh` from the package
+directory. The script installs that copy; `./install.sh <source>` overrides
+the source. It needs the `sypi` command on PATH; set `SYPI` to a different
+command name if yours differs.
+
+An install from a remote source downloads and runs third-party code. Review
+the package before you install it.
+
 See the [authoring guide](https://jardo5.github.io/sypi/reference/authoring-extensions/)
 and the [extension API specification](https://github.com/jardo5/sypi/blob/master/spec/extension-api.md)
 for the normative contract.

@@ -18,6 +18,16 @@ The host resolves the peer dependencies at install time. Never bundle them into 
 }
 ```
 
+## Publish without npm
+
+npm is not the only channel, and no npm account is needed. Host the package directory in any git repository, and a user installs it directly from the source:
+
+```
+/extensions install git:github.com/you/sypi-tally@v0.1.0
+```
+
+The git source is taken as written; a ref after `@` pins the checkout. A user can also clone the repository and run the package's `install.sh` from the package directory to install that copy through the host (`./install.sh <source>` overrides the source).
+
 ## Choose the files
 
 The `files` array decides what ships. The template ships the source:

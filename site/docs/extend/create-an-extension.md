@@ -15,6 +15,7 @@ ext:   /tmp/sypi-tally/LICENSE
 ext:   /tmp/sypi-tally/README.md
 ext:   /tmp/sypi-tally/THIRD-PARTY-NOTICES
 ext:   /tmp/sypi-tally/index.ts
+ext:   /tmp/sypi-tally/install.sh
 ext:   /tmp/sypi-tally/package.json
 ext:   /tmp/sypi-tally/test.ts
 ext: next steps
@@ -51,15 +52,16 @@ Every other byte stays the same.
 
 ## What the scaffold contains
 
-| File                  | Purpose                                                       |
-| --------------------- | ------------------------------------------------------------- |
-| `index.ts`            | the entry module; default-exports the factory function        |
-| `test.ts`             | a hermetic harness test for the command and the tool          |
-| `package.json`        | the npm manifest, the `sypi` block, and the peer dependencies |
-| `README.md`           | what the package adds and how a person checks it works        |
-| `LICENSE`             | the MIT license for the package                               |
-| `THIRD-PARTY-NOTICES` | the upstream notices the template carries, kept separate      |
-| `.gitignore`          | ignores `node_modules/`                                       |
+| File                  | Purpose                                                                       |
+| --------------------- | ----------------------------------------------------------------------------- |
+| `index.ts`            | the entry module; default-exports the factory function                        |
+| `test.ts`             | a hermetic harness test for the command and the tool                          |
+| `package.json`        | the npm manifest, the `sypi` block, and the peer dependencies                 |
+| `README.md`           | what the package adds and how a person checks it works                        |
+| `install.sh`          | a POSIX shell script that installs this package through the host, without npm |
+| `LICENSE`             | the MIT license for the package                                               |
+| `THIRD-PARTY-NOTICES` | the upstream notices the template carries, kept separate                      |
+| `.gitignore`          | ignores `node_modules/`                                                       |
 
 The entry module registers one slash command and one tool. The template's `test.ts` verifies both.
 
@@ -84,6 +86,22 @@ Install the working package from inside a session:
 ```
 
 The installer records the source, enables the name in the active profile, and reloads for you. The full install surface is in [Install an extension](install-an-extension.md).
+
+### Install without npm
+
+You do not need npm or a registry to install the package. The scaffold ships `install.sh`, a POSIX shell script that installs this package through the host. From the package directory run:
+
+```bash
+./install.sh
+```
+
+It needs the `sypi` command on PATH; set `SYPI` to a different command name if yours differs. A source argument overrides the directory: `./install.sh <source>`. The git source form works directly too, and takes an optional ref after `@`:
+
+```
+/extensions install git:github.com/you/sypi-tally@v1
+```
+
+Host the package directory in any git repository and a user installs it that way; see [Publish an extension](publish-an-extension.md) for self-hosting.
 
 ## Test it
 

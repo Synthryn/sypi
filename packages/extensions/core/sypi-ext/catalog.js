@@ -132,6 +132,12 @@ function installedPackageDir(source, agentDir) {
     return undefined;
   }
 }
+/** A string array field is honored only when every entry is a string. */
+function stringArray(value) {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string")
+    ? value
+    : undefined;
+}
 /** Best-effort read of an installed package's manifest; undefined on any failure. */
 export function installedManifest(source, agentDir) {
   const dir = installedPackageDir(source, agentDir);
@@ -142,11 +148,15 @@ export function installedManifest(source, agentDir) {
     const record = parsed;
     const sypi =
       typeof record["sypi"] === "object" && record["sypi"] !== null ? record["sypi"] : undefined;
+    const keywords = stringArray(record["keywords"]);
+    const tags = sypi === undefined ? undefined : stringArray(sypi["tags"]);
     return {
       ...(typeof record["name"] === "string" ? { name: record["name"] } : {}),
       ...(typeof record["description"] === "string" ? { description: record["description"] } : {}),
       ...(typeof record["author"] === "string" ? { author: record["author"] } : {}),
       ...(typeof record["license"] === "string" ? { license: record["license"] } : {}),
+      ...(keywords === undefined ? {} : { keywords }),
+      ...(tags === undefined ? {} : { tags }),
       ...(sypi !== undefined && typeof sypi["extensionApi"] === "string"
         ? { extensionApi: sypi["extensionApi"] }
         : {}),
@@ -155,10 +165,28 @@ export function installedManifest(source, agentDir) {
     return undefined;
   }
 }
+/**
+ * The tags an entry row derives for a package: declared sypi tags first, then
+ * npm keywords, each lowercased and trimmed, empties and duplicates dropped.
+ */
+export function deriveEntryTags(declared, keywords) {
+  const seen = new Set();
+  const tags = [];
+  for (const source of [declared ?? [], keywords ?? []]) {
+    for (const raw of source) {
+      const tag = raw.toLowerCase().trim();
+      if (tag === "" || seen.has(tag)) continue;
+      seen.add(tag);
+      tags.push(tag);
+    }
+  }
+  return tags;
+}
 /** A catalog row synthesized for an installed source the index does not cover. */
 export function synthesizeEntry(source, agentDir) {
   const manifest = installedManifest(source, agentDir);
   const name = sourceName(source);
+  const tags = deriveEntryTags(manifest?.tags, manifest?.keywords);
   // The v2 schema makes requirements optional but the Static type keeps the
   // property required; a synthesized row has no catalog metadata, so the value
   // stays absent and the pane reads it as "unknown".
@@ -171,6 +199,7 @@ export function synthesizeEntry(source, agentDir) {
     requirements: undefined,
     author: manifest?.author ?? "unknown",
     ...(manifest?.license === undefined ? {} : { license: manifest.license }),
+    ...(tags.length === 0 ? {} : { tags }),
   };
   return entry;
 }

@@ -31,6 +31,7 @@ const ExtensionManifestSchema = Type.Object(
     skills: Type.Optional(EntryListSchema),
     prompts: Type.Optional(EntryListSchema),
     themes: Type.Optional(EntryListSchema),
+    tags: Type.Optional(Type.Array(Type.String({ minLength: 1, pattern: "\\S" }))),
     /**
      * Core membership is a catalog property, not a manifest property the
      * product enforces; the grammar is validated fail-closed so a malformed
@@ -103,6 +104,7 @@ const OPTIONAL_KEYS = [
   "skills",
   "prompts",
   "themes",
+  "tags",
   "core",
 ] as const;
 const RESOURCE_KEYS = ["skills", "prompts", "themes"] as const;

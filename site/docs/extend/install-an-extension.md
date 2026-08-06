@@ -8,6 +8,12 @@ Add a capability SyPi does not ship with, and see what the package can reach on 
 
 The board opens with the catalog on the left and a description pane on the right. Move with `↑↓`, type to search, press `tab` to open the pane, press `q` or `esc` to close.
 
+## Search the board
+
+Typing filters the rows over `name`, `summary`, `category`, and `tags`. The filter runs fully offline against the local catalog — the bundled seed, the global state copy, and any trusted project override, layered in order. No network is involved. `esc` clears the query and returns to the full list.
+
+When nothing matches, the board says `no extensions match <query>`. An empty result is a search miss, never a missing catalog — the catalog always ships with the product.
+
 ## Core extensions need no install
 
 SyPi ships 28 extension packages inside the product. They run from your first session. The board marks each one `core - ships in product`, its status reads `installed`, and its action line reads `ships in product - nothing to install`. Pressing `enter` on a core row does nothing.
@@ -140,6 +146,10 @@ You cannot remove a core extension this way. The source is not in your install l
 Read the `requirements` field in the pane. It lists the accounts, API keys, tokens, passwords, and outside programs the package declares. `unknown - disclosed at install` means the catalog carries no declaration for that source.
 
 An extension is imported into the SyPi process and runs with your user privileges. The filesystem sandbox wraps `bash` commands, not extension code. Install sources you trust.
+
+## Usage statistics and privacy
+
+The board makes no network calls. Download counts and stars are never fetched from the board — not per row, not per display. When a hosted extension registry exists, statistics arrive with the refreshed catalog document, fetched only on an explicit refresh action, into the global catalog copy ahead of any display. The board shows them only when the profile setting `catalog.showStats` is on (default off), and offline mode blocks the refresh. Today no registry is hosted, so the document carries no statistics and the board shows none.
 
 ## If the install fails
 

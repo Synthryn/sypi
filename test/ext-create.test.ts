@@ -10,6 +10,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -98,9 +99,12 @@ describe("scaffoldExtension", () => {
       "README.md",
       "THIRD-PARTY-NOTICES",
       "index.ts",
+      "install.sh",
       "package.json",
       "test.ts",
     ]);
+    const mode = statSync(join(target, "install.sh")).mode;
+    expect(mode & 0o111).toBe(0o111);
 
     const pkg = JSON.parse(readFileSync(join(target, "package.json"), "utf8")) as {
       name: string;
@@ -151,6 +155,7 @@ describe("scaffoldExtension", () => {
       "README.md",
       "THIRD-PARTY-NOTICES",
       "index.ts",
+      "install.sh",
       "package.json",
       "test.ts",
     ]);

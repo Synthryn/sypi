@@ -10,7 +10,14 @@
  * ./<name>/ (or <target>), replaces the {{name}} and {{command}} placeholders,
  * validates the package name, and prints next steps.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -97,6 +104,9 @@ export function scaffoldExtension(name: string, target: string): ScaffoldReport 
       .replaceAll("{{name}}", name)
       .replaceAll("{{command}}", command);
     writeFileSync(destination, content);
+    // The install script ships executable so a scaffolded package can be
+    // installed straight from a clone with ./install.sh.
+    if (relPath === "install.sh") chmodSync(destination, 0o755);
     files.push(relPath);
   }
   return { name, command, target, files };

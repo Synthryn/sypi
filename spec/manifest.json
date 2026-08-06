@@ -4,7 +4,7 @@
   "files": {
     "extension-api.md": {
       "revision": 32,
-      "hash": "sha256:0f98ffee62a46563f70f7da9ec785e3b4bd23c796e1eb20f3145694ef89dfd98",
+      "hash": "sha256:3ccd6160924face41ac320635346508f177f081b919275d34fb402df89ba3d37",
       "compat": "breaking",
       "status": "provisional",
       "editorial": [
@@ -37,12 +37,18 @@
           "from": "sha256:fad3f91906a5d43cd5d5ceff7fa33adc80dc41ba5414bfa2dbb03573e2e83b3a",
           "to": "sha256:0f98ffee62a46563f70f7da9ec785e3b4bd23c796e1eb20f3145694ef89dfd98",
           "reason": "rename the entry-module sample parameter from the pre-fork pi to api and drop the deleted root core/ tree from the import rule; no normative change"
+        },
+        {
+          "revision": 32,
+          "from": "sha256:0f98ffee62a46563f70f7da9ec785e3b4bd23c796e1eb20f3145694ef89dfd98",
+          "to": "sha256:3ccd6160924face41ac320635346508f177f081b919275d34fb402df89ba3d37",
+          "reason": "document the optional sypi.tags manifest field and its derivation into entry tags; additive grammar description, no change to existing declarations"
         }
       ]
     },
     "extension-index.md": {
       "revision": 8,
-      "hash": "sha256:240857b3472aafd07973e1c8af935198388896a372a643b6f686984b3fadffe0",
+      "hash": "sha256:27496c91f58126a9cfe5e3f5f004663d717d251910fe42150cca5c3a8e4ae8b7",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -51,6 +57,12 @@
           "from": "sha256:64973b851c344b97f43ca3e47dd2eb531641cca97f9d361253a9c580dc72a6e5",
           "to": "sha256:feab9c074628a010be246581bffd9cc4a8dbb110e74075a5c00fc70ef6203159",
           "reason": "oxfmt normalization of the v2 format rewrite"
+        },
+        {
+          "revision": 8,
+          "from": "sha256:240857b3472aafd07973e1c8af935198388896a372a643b6f686984b3fadffe0",
+          "to": "sha256:27496c91f58126a9cfe5e3f5f004663d717d251910fe42150cca5c3a8e4ae8b7",
+          "reason": "document tag derivation for synthesized rows and the usage-statistics design; no format change"
         }
       ]
     },

@@ -294,6 +294,11 @@ built against, in the `extensionApi` field of its `sypi` manifest:
 { "sypi": { "extensionApi": ">=0.3 <0.4", "extensions": ["index.ts"] } }
 ```
 
+The manifest may also declare `tags`, a list of author-chosen search
+keywords. The product lowercases and trims each tag when it reads the
+manifest. A package listed outside the index derives its entry tags from the
+declared tags first, then the npm `keywords` field.
+
 A range is one or more space-separated comparators over a `major.minor`
 version, all of which must hold. The comparators are `=`, `>=`, `>`, `<=`,
 `<`; a bare `major.minor` means `=`.

@@ -25,9 +25,11 @@ import {
 } from "../../../../test/harness.ts";
 import {
   declarationRefusal,
+  deriveEntryTags,
   editInstallList,
   entrySource,
   gateNamesFor,
+  installedManifest,
   isInstalled,
   isRemoteSource,
   looksLikeSource,
@@ -35,6 +37,7 @@ import {
   readInstallList,
   recordChoice,
   seedIndex,
+  synthesizeEntry,
   undoInstallListAdd,
   type IndexEntry,
 } from "./catalog.ts";
@@ -2018,6 +2021,89 @@ describe("sypi-ext board", () => {
     expect(text).toContain("npm:third-party-ext@1.2.3");
     expect(text).toContain("A. Third Party");
     expect(text).toContain("third-party - not reviewed or verified by sypi");
+  });
+});
+
+describe("sypi-ext synthesized rows", () => {
+  it("derives entry tags from declared sypi tags first, then npm keywords, deduped and normalized", () => {
+    createHarness();
+    const pkgDir = testStatePath("npm", "node_modules", "tagged-ext");
+    mkdirSync(pkgDir, { recursive: true });
+    writeFileSync(
+      join(pkgDir, "package.json"),
+      JSON.stringify({
+        name: "tagged-ext",
+        keywords: ["Docs", " docs ", "API", "docs"],
+        sypi: {
+          tags: ["WORKFLOW", "workflow", "Search"],
+          extensionApi: ">=0.1",
+          extensions: ["index.js"],
+        },
+      }),
+    );
+
+    const entry = synthesizeEntry("npm:tagged-ext@1.0.0", testStatePath(""));
+
+    expect(entry.tags).toEqual(["workflow", "search", "docs", "api"]);
+  });
+
+  it("omits tags when a package declares none and keywords derive none", () => {
+    createHarness();
+    const pkgDir = testStatePath("npm", "node_modules", "untagged-ext");
+    mkdirSync(pkgDir, { recursive: true });
+    writeFileSync(
+      join(pkgDir, "package.json"),
+      JSON.stringify({
+        name: "untagged-ext",
+        sypi: { extensionApi: ">=0.1", extensions: ["index.js"] },
+      }),
+    );
+
+    const entry = synthesizeEntry("npm:untagged-ext@1.0.0", testStatePath(""));
+
+    expect(entry.tags).toBeUndefined();
+  });
+
+  it("reads npm keywords and declared sypi tags from an installed package", () => {
+    createHarness();
+    const pkgDir = testStatePath("npm", "node_modules", "readable-ext");
+    mkdirSync(pkgDir, { recursive: true });
+    writeFileSync(
+      join(pkgDir, "package.json"),
+      JSON.stringify({
+        name: "readable-ext",
+        keywords: ["alpha"],
+        sypi: { tags: ["beta"], extensionApi: ">=0.1", extensions: ["index.js"] },
+      }),
+    );
+
+    const manifest = installedManifest("npm:readable-ext@1.0.0", testStatePath(""));
+
+    expect(manifest).toMatchObject({ name: "readable-ext", keywords: ["alpha"], tags: ["beta"] });
+  });
+
+  it("ignores keywords and sypi tags fields that are not string arrays", () => {
+    createHarness();
+    const pkgDir = testStatePath("npm", "node_modules", "malformed-ext");
+    mkdirSync(pkgDir, { recursive: true });
+    writeFileSync(
+      join(pkgDir, "package.json"),
+      JSON.stringify({
+        name: "malformed-ext",
+        keywords: [1, "ok"],
+        sypi: { tags: "beta", extensionApi: ">=0.1", extensions: ["index.js"] },
+      }),
+    );
+
+    const manifest = installedManifest("npm:malformed-ext@1.0.0", testStatePath(""));
+
+    expect(manifest?.keywords).toBeUndefined();
+    expect(manifest?.tags).toBeUndefined();
+  });
+
+  it("normalizes and dedupes across declared tags and keywords", () => {
+    expect(deriveEntryTags([" Foo ", "foo"], ["FOO", "bar", ""])).toEqual(["foo", "bar"]);
+    expect(deriveEntryTags(undefined, undefined)).toEqual([]);
   });
 });
 

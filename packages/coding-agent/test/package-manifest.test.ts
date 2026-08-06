@@ -69,6 +69,40 @@ describe("sypi package manifest", () => {
     expect(parse({ sypi: { skills: ["skills"], core: true } }).status).toBe("invalid");
   });
 
+  it("accepts declared sypi tags on an extension manifest", () => {
+    const result = parse({
+      sypi: {
+        extensionApi: ">=0.1",
+        extensions: ["index.ts"],
+        tags: ["search", "workflow"],
+      },
+    });
+
+    expect(result.status).toBe("valid");
+    if (result.status !== "valid") return;
+    expect(result.manifest).toMatchObject({ tags: ["search", "workflow"] });
+  });
+
+  it.each([
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], tags: [""] } },
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], tags: [" "] } },
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], tags: ["ok", ""] } },
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], tags: ["ok", " "] } },
+  ])("refuses empty or whitespace-only sypi tags fail-closed: $sypi", (value) => {
+    expect(parse(value).status).toBe("invalid");
+  });
+
+  it("refuses sypi tags alongside a product stateDir as mixed kinds", () => {
+    expect(parse({ sypi: { stateDir: ".sypi", tags: ["search"] } })).toEqual({
+      status: "invalid",
+      issue: "mixed-kinds",
+    });
+  });
+
+  it("does not honor sypi tags on a resources manifest", () => {
+    expect(parse({ sypi: { skills: ["skills"], tags: ["search"] } }).status).toBe("invalid");
+  });
+
   it("parses an auth-only package declaration without importing its entry", () => {
     const result = parse({
       sypi: {

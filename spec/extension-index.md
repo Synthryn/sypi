@@ -75,6 +75,10 @@ product survives the bump with its edits intact.
 | `author`       | package author disclosure                                                                  | no       |
 | `license`      | package license disclosure                                                                 | no       |
 
+An entry listed outside the index — a source installed directly — derives
+its tags from the package's declared `sypi.tags` and npm keywords when the
+board synthesizes its row.
+
 Constraints:
 
 - **`name`** is unique within a document; a reader resolving a duplicate
@@ -187,3 +191,11 @@ when it lands, it writes the global copy of §2 and adds no new layer.
 Which entries the index carries is curation, not contract. The document
 format (§1), the layering (§2), the fail-open rule (§3), and the
 resolution rules (§4, §5) are the contract and are not expected to move.
+
+**Usage statistics.** Statistics (download counts, stars) are a document
+property, never a per-display fetch. A hosted registry's refresh, when it
+exists, writes the global copy including statistics, ahead of any display;
+the board never phones out. Whether the picker shows statistics is gated by
+the profile setting `catalog.showStats` (default off), and offline mode
+blocks refresh. Adding statistics fields to an entry changes the document's
+shape and bumps the version integer per §1.
