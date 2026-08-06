@@ -143,6 +143,13 @@ function writeTrustFile(path: string, data: TrustFile): void {
   writeFileSync(path, `${JSON.stringify(sorted, null, 2)}\n`, "utf-8");
 }
 
+// A shared buffer backs a synchronous, dependency-free sleep between lock tries.
+const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepSync(ms: number): void {
+  Atomics.wait(sleepBuffer, 0, 0, ms);
+}
+
 function acquireTrustLockSync(path: string): () => void {
   const trustDir = dirname(path);
   mkdirSync(trustDir, { recursive: true });
@@ -162,10 +169,7 @@ function acquireTrustLockSync(path: string): () => void {
         throw error;
       }
       lastError = error;
-      const start = Date.now();
-      while (Date.now() - start < delayMs) {
-        // Sleep synchronously to avoid changing trust store callers to async.
-      }
+      sleepSync(delayMs);
     }
   }
 
