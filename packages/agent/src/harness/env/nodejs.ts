@@ -369,6 +369,12 @@ function waitForChildProcess(child: ChildProcess): Promise<number | null> {
   });
 }
 
+/**
+ * External-consumer API: `NodeExecutionEnv` is exported through the package's
+ * `./node` subpath for hosts that want a real filesystem/shell ExecutionEnv
+ * (the in-package harness and its tests are its primary consumers, but the
+ * subpath is public and kept stable for host use).
+ */
 export class NodeExecutionEnv implements ExecutionEnv {
   cwd: string;
   private shellPath?: string;

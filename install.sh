@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install the sypi CLI from a published release.
 #
-#   curl -fsSL https://raw.githubusercontent.com/jardo5/sypi/master/install.sh | sh
+#   curl -fsSL https://synthryn.com/sypi/install | sh
 #
 # Writes exactly one file, named sypi, into the install directory - nothing
 # else on the machine is touched, no shell profile is edited, and no privilege

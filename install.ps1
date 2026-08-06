@@ -3,7 +3,7 @@
 Install the sypi CLI from a published release.
 
 .DESCRIPTION
-irm https://raw.githubusercontent.com/jardo5/sypi/master/install.ps1 | iex
+irm https://synthryn.com/sypi/install.ps1 | iex
 
 Writes exactly one file, named sypi.exe, into the install directory - nothing
 else on the machine is touched and no elevation is asked for. Uninstalling is

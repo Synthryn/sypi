@@ -8,7 +8,7 @@ import {
   type Model,
   type Models,
   type Usage,
-} from "@synthryn/sypi-ai";
+} from "@synthryn/sypi-ai/compat";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   calculateContextTokens,

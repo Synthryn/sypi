@@ -25,8 +25,8 @@ void test("gallery metadata describes every packaged theme", () => {
     assert.equal(theme.depth, "truecolor");
     assert.equal(theme.pair, null);
     assert.deepEqual(theme.accessibility.backgrounds, ["#000000", "#303030"]);
-    assert.equal(theme.accessibility.contrast, "pending-profile-audit");
-    assert.equal(theme.accessibility.colorVision, "pending-profile-audit");
+    assert.match(theme.accessibility.contrast, /4\.5:1/u);
+    assert.match(theme.accessibility.colorVision, /tritan/u);
     assert.deepEqual(theme.accessibility.nonColorCues, ["fixture-label", "fixture-position"]);
     assert.equal(readJson(theme.file).name, theme.name);
   }

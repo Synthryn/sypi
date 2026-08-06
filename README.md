@@ -9,8 +9,26 @@ policy is a file you can read and edit. Credentials, sessions, profiles, and
 installed extensions live under `~/.sypi`. SyPi writes nothing into your
 repository.
 
-There is no documented npm, Homebrew, or installer path yet. Until a release is
-tagged, install from a source checkout.
+## Releasing
+
+`master` is production and releases come from master; `dev` is the nightly
+branch where work lands first. A release is one bump and one dispatch:
+
+1. `npm run bump:version -- 0.5.0` — bumps the root manifest, every published
+   package, the spec set and the lockfile, and tags `v0.5.0` at HEAD.
+2. `git push origin master --follow-tags`, wait for the green `CI` run on
+   master, and copy its run URL.
+3. Dispatch the `Release` workflow from master with that run URL as
+   `ci_receipt`. It rebuilds and re-checks the release commit, drafts the
+   GitHub release with the five binaries, publishes every package to npm,
+   verifies the registry, and updates the Homebrew tap — as one unit, none
+   of it optional. Publish the draft once the notes and asset list look right.
+
+Every push to `dev` builds a dated prerelease
+(`v0.6.0-dev.YYYYMMDD.<sha8>`, next minor off the dev manifest). Prereleases
+are excluded from the stable installer and the update check, so a nightly can
+never be picked up as a release; run one deliberately with
+`SYPI_VERSION=<tag> ./install.sh`.
 
 ## Install from source
 

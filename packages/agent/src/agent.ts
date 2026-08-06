@@ -32,6 +32,11 @@ import type {
 
 export type { QueueMode } from "./types.ts";
 
+// Default converter contract: the Agent's native LLM vocabulary is the three
+// roles below. Harness-orchestrated roles (bashExecution, custom,
+// branchSummary, compactionSummary) are rendered by the harness's own
+// convertToLlm (harness/messages.ts) and passed in runtimeOptions; the default
+// intentionally does not invent user turns from them.
 function defaultConvertToLlm(messages: AgentMessage[]): Message[] {
   return messages.filter(
     (message) =>

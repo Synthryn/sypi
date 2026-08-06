@@ -55,6 +55,8 @@
     "boundaries": "tsx scripts/check-boundaries.ts",
     "commands": "tsx tooling/commands/scan.ts",
     "spec:check": "tsx scripts/check-spec.ts",
+    "bump:version": "tsx scripts/bump-version.ts",
+    "verify:published": "tsx scripts/verify-published.ts",
     "profile:readers": "tsx tooling/check-profile-readers.ts",
     "package-gate-policy": "tsx tooling/check-package-gate-policy.ts",
     "color-literals": "tsx tooling/check-color-literals.ts",
