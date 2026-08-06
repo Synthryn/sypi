@@ -574,16 +574,17 @@ describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () 
         await terminal.waitForText("mock-model", { timeoutMs: 25_000 });
         const reportStart = terminal.bytes().length;
         terminal.run("/report");
-        await terminal.waitForText("report draft", { timeoutMs: 25_000 });
-        expect(terminal.screen()).toContain("fields");
+        await terminal.waitForText("report / what happened", { timeoutMs: 25_000 });
+        expect(terminal.screen()).toContain("describe what happened");
+        expect(terminal.screen()).toContain("attached:");
         expect(hasAnsiForeground(terminal.bytes().slice(reportStart))).toBe(true);
 
         terminal.resize(80, 30);
-        await terminal.waitForText("preview", { timeoutMs: 25_000 });
-        expect(terminal.screen()).toContain("editor");
+        await terminal.waitForText("attached:", { timeoutMs: 25_000 });
+        expect(terminal.hasExited).toBe(false);
 
         terminal.resize(20, 30);
-        await terminal.waitForText("report / kind", { timeoutMs: 25_000 });
+        await terminal.waitForText("new report", { timeoutMs: 25_000 });
         expect(terminal.hasExited).toBe(false);
       } finally {
         await terminal?.dispose();
@@ -615,7 +616,7 @@ describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () 
           await colorTerminal.waitForText("mock-model", { timeoutMs: 25_000 });
           const reportStart = colorTerminal.bytes().length;
           colorTerminal.run("/report");
-          await colorTerminal.waitForText("report draft", { timeoutMs: 25_000 });
+          await colorTerminal.waitForText("report / what happened", { timeoutMs: 25_000 });
           const reportBytes = colorTerminal.bytes().slice(reportStart);
           expect(colorTerminal.hasExited, name).toBe(false);
           expect(valid(reportBytes), name).toBe(true);
@@ -1019,11 +1020,27 @@ describe.skipIf(NO_RELEASE_BINARY)("embedded search binaries", { timeout: 180_00
   let emptyPath: string;
 
   beforeAll(async () => {
-    // Keyed off transcript length, not a call counter: a token-count probe
-    // would consume a counter and the tool call would never be asked for.
+    // Keyed off the tool result in the transcript, not a call counter (a
+    // token-count probe consumes a counter) and not a message-count threshold
+    // (the first request already carries system + user messages, so a
+    // `length > 1` key answers on the first call and the find tool is never
+    // asked for). Only an actually executed find tool produces a
+    // `tool_result` part, so the key is the transcript itself.
     mock = await startMockModel((body) => {
       const messages = (body as { messages?: unknown[] }).messages ?? [];
-      return messages.length > 1
+      const toolResultSeen = messages.some((message) => {
+        if (typeof message !== "object" || message === null) return false;
+        const record = message as { role?: unknown; content?: unknown };
+        if (record.role !== "user" || typeof record.content === "string") return false;
+        return (
+          Array.isArray(record.content) &&
+          record.content.some((part) => {
+            if (typeof part !== "object" || part === null) return false;
+            return (part as { type?: unknown }).type === "tool_result";
+          })
+        );
+      });
+      return toolResultSeen
         ? { text: "search-ok", stopReason: "end_turn" }
         : {
             stopReason: "tool_use",

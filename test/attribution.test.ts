@@ -172,9 +172,17 @@ describe("attribution files", () => {
     const markdown = files.filter((path) => path.endsWith(".md"));
 
     expect(markdown).toContain("README.md");
+    // Bundled skill payload rides the kit: every markdown file under a
+    // bundled extension's `skills/` tree (SKILL.md files and a skill's
+    // companion template docs) is runtime content seeded into the user skills
+    // root on load, not documentation dead weight — that is the one other
+    // markdown class that may ship. Everything else still must not.
     expect(
       markdown.every(
-        (path) => path === "README.md" || /^dist\/(?:core\/)?agents\/[^/]+\.md$/u.test(path),
+        (path) =>
+          path === "README.md" ||
+          /^dist\/(?:core\/)?agents\/[^/]+\.md$/u.test(path) ||
+          /^dist\/bundled-extensions\/[^/]+\/skills\/.*\.md$/u.test(path),
       ),
     ).toBe(true);
     expect(files.some((path) => /^(?:docs|examples)(?:\/|$)|^CHANGELOG\.md$/u.test(path))).toBe(
