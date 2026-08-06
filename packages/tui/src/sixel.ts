@@ -284,8 +284,7 @@ export function encodePngAsSixel(base64Data: string, size: SixelSize): string | 
     }
   }
 
-  // toSorted needs lib ES2023, but this package builds against ES2022; sort the fresh copy
-  const colors = Array.prototype.sort.call([...palette], (left, right) => left - right);
+  const colors = [...palette].toSorted((left, right) => left - right);
   const output = new BoundedOutput();
   if (!output.append(`\x1bPq"1;1;${width};${height}`)) return null;
   for (const color of colors) {

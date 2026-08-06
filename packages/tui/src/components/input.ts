@@ -377,9 +377,7 @@ export class Input implements Component, Focusable {
     this.cursor += cleanText.length;
   }
 
-  invalidate(): void {
-    // No cached state to invalidate currently
-  }
+  invalidate(): void {}
 
   render(width: number): string[] {
     // Calculate visible window

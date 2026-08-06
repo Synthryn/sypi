@@ -37,14 +37,14 @@ export class Loader extends Text {
   private renderIndicatorVerbatim = false;
   private spinnerColorFn: (str: string) => string;
   private messageColorFn: (str: string) => string;
-  private message: string = "Loading...";
+  private message: string = "loading...";
   private readonly motion: LoaderMotion | undefined;
 
   constructor(
     ui: TUI,
     spinnerColorFn: (str: string) => string,
     messageColorFn: (str: string) => string,
-    message: string = "Loading...",
+    message: string = "loading...",
     indicator?: LoaderIndicatorOptions,
     motion?: LoaderMotion,
   ) {
@@ -76,6 +76,10 @@ export class Loader extends Text {
       (this.motion?.scheduler ?? globalThis).clearInterval(this.intervalId);
       this.intervalId = null;
     }
+  }
+
+  dispose(): void {
+    this.stop();
   }
 
   setMessage(message: string): void {

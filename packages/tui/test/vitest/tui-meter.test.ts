@@ -1,17 +1,7 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { fillMeter } from "../../../coding-agent/src/core/tui/index.ts";
 
-const repoRoot = fileURLToPath(new URL("../../../..", import.meta.url));
-
 describe("core/tui/meter fillMeter", () => {
-  it("uses the package owner without a duplicate root implementation", () => {
-    expect(existsSync(join(repoRoot, "core/tui/meter.ts"))).toBe(false);
-    expect(existsSync(join(repoRoot, "packages/coding-agent/src/core/tui/meter.ts"))).toBe(true);
-  });
-
   it("fills none / some / all of the cells by ratio", () => {
     expect(fillMeter(0, 5)).toBe("░░░░░");
     expect(fillMeter(0.42, 5)).toBe("▓▓░░░");

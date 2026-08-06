@@ -337,28 +337,7 @@ export class Markdown implements Component {
       return this.defaultStylePrefix;
     }
 
-    const sentinel = "\u0000";
-    let styled = sentinel;
-
-    if (this.defaultTextStyle.color) {
-      styled = this.defaultTextStyle.color(styled);
-    }
-
-    if (this.defaultTextStyle.bold) {
-      styled = this.theme.bold(styled);
-    }
-    if (this.defaultTextStyle.italic) {
-      styled = this.theme.italic(styled);
-    }
-    if (this.defaultTextStyle.strikethrough) {
-      styled = this.theme.strikethrough(styled);
-    }
-    if (this.defaultTextStyle.underline) {
-      styled = this.theme.underline(styled);
-    }
-
-    const sentinelIndex = styled.indexOf(sentinel);
-    this.defaultStylePrefix = sentinelIndex >= 0 ? styled.slice(0, sentinelIndex) : "";
+    this.defaultStylePrefix = this.getStylePrefix((text) => this.applyDefaultStyle(text));
     return this.defaultStylePrefix;
   }
 
@@ -892,9 +871,8 @@ export class Markdown implements Component {
       }
     }
 
-    // Render top border
-    const topBorderCells = columnWidths.map((w) => "─".repeat(w));
-    lines.push(border(`┌─${topBorderCells.join("─┬─")}─┐`));
+    const borderCells = columnWidths.map((w) => "─".repeat(w));
+    lines.push(border(`┌─${borderCells.join("─┬─")}─┐`));
 
     // Render header with wrapping
     const headerCellLines: string[][] = token.header.map((cell, i) => {
@@ -912,9 +890,7 @@ export class Markdown implements Component {
       lines.push(border("│ ") + rowParts.join(border(" │ ")) + border(" │"));
     }
 
-    // Render separator
-    const separatorCells = columnWidths.map((w) => "─".repeat(w));
-    const separatorLine = border(`├─${separatorCells.join("─┼─")}─┤`);
+    const separatorLine = border(`├─${borderCells.join("─┼─")}─┤`);
     lines.push(separatorLine);
 
     // Render rows with wrapping
@@ -939,9 +915,7 @@ export class Markdown implements Component {
       }
     }
 
-    // Render bottom border
-    const bottomBorderCells = columnWidths.map((w) => "─".repeat(w));
-    lines.push(border(`└─${bottomBorderCells.join("─┴─")}─┘`));
+    lines.push(border(`└─${borderCells.join("─┴─")}─┘`));
 
     if (nextTokenType && nextTokenType !== "space") {
       lines.push(""); // Add spacing after table

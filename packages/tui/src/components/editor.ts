@@ -243,7 +243,6 @@ export function wordWrapLine(
   return chunks;
 }
 
-// Kitty CSI-u sequences for printable keys, including optional shifted/base codepoints.
 interface EditorState {
   lines: string[];
   cursorLine: number;
@@ -558,9 +557,7 @@ export class Editor implements Component, Focusable {
     }
   }
 
-  invalidate(): void {
-    // No cached state to invalidate currently
-  }
+  invalidate(): void {}
 
   render(width: number, context?: RenderContext): string[] {
     if (this.isDisposed) return [];
@@ -1232,21 +1229,17 @@ export class Editor implements Component, Focusable {
     }
   }
 
-  // All the editor methods from before...
-  private insertCharacter(char: string, skipUndoCoalescing?: boolean): void {
+  private insertCharacter(char: string): void {
     this.exitHistoryBrowsing();
 
     // Undo coalescing (fish-style):
     // - Consecutive word chars coalesce into one undo unit
     // - Space captures state before itself (so undo removes space+following word together)
     // - Each space is separately undoable
-    // Skip coalescing when called from atomic operations (e.g., handlePaste)
-    if (!skipUndoCoalescing) {
-      if (isWhitespaceChar(char) || this.lastAction !== "type-word") {
-        this.pushUndoSnapshot();
-      }
-      this.lastAction = "type-word";
+    if (isWhitespaceChar(char) || this.lastAction !== "type-word") {
+      this.pushUndoSnapshot();
     }
+    this.lastAction = "type-word";
 
     const line = this.state.lines[this.state.cursorLine] || "";
 
@@ -1454,10 +1447,9 @@ export class Editor implements Component, Focusable {
         // Shift registry entries down in ascending id order, independent
         // of marker order in the text ([paste #3] becomes [paste #2] when
         // [paste #1] is removed).
-        const higherIds = Array.prototype.sort.call(
-          [...this.pastes.keys()].filter((id) => id > targetId),
-          (a, b) => a - b,
-        );
+        const higherIds = [...this.pastes.keys()]
+          .filter((id) => id > targetId)
+          .toSorted((a, b) => a - b);
         for (const id of higherIds) {
           const paste = this.pastes.get(id);
           if (paste === undefined) continue;
@@ -2333,8 +2325,8 @@ export class Editor implements Component, Focusable {
     return new SelectList(items, this.autocompleteMaxVisible, this.theme.selectList, layout);
   }
 
-  private tryTriggerAutocomplete(explicitTab: boolean = false): void {
-    this.requestAutocomplete({ force: false, explicitTab });
+  private tryTriggerAutocomplete(): void {
+    this.requestAutocomplete({ force: false, explicitTab: false });
   }
 
   private handleTabCompletion(): void {
@@ -2346,7 +2338,7 @@ export class Editor implements Component, Focusable {
     if (this.isInSlashCommandContext(beforeCursor) && !beforeCursor.trimStart().includes(" ")) {
       this.handleSlashCommandCompletion();
     } else {
-      this.forceFileAutocomplete(true);
+      this.forceFileAutocomplete();
     }
   }
 
@@ -2354,8 +2346,8 @@ export class Editor implements Component, Focusable {
     this.requestAutocomplete({ force: false, explicitTab: true });
   }
 
-  private forceFileAutocomplete(explicitTab: boolean = false): void {
-    this.requestAutocomplete({ force: true, explicitTab });
+  private forceFileAutocomplete(): void {
+    this.requestAutocomplete({ force: true, explicitTab: true });
   }
 
   private requestAutocomplete(options: { force: boolean; explicitTab: boolean }): void {

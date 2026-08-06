@@ -91,16 +91,14 @@ export class SelectList implements Component {
     this.selectedIndex = Math.max(0, Math.min(index, this.filteredItems.length - 1));
   }
 
-  invalidate(): void {
-    // No cached state to invalidate currently
-  }
+  invalidate(): void {}
 
   render(width: number, context?: RenderContext): string[] {
     const lines: string[] = [];
 
     // If no items match filter, show message
     if (this.filteredItems.length === 0) {
-      lines.push(this.theme.noMatch("  No matching commands"));
+      lines.push(this.theme.noMatch("  no matching commands"));
       return lines;
     }
 

@@ -9,7 +9,7 @@ const fg: Fg = (_color, text) => text;
 const theme = { fg, bg: (_color: string, text: string): string => text };
 
 describe("core/tui/card frameCard", () => {
-  it("still frames to exactly the given width (moved, re-exported unchanged)", () => {
+  it("frames to exactly the given width", () => {
     const lines = frameCard("header", ["body"], "hint", 40, fg);
     expect(lines).toHaveLength(3);
     for (const line of lines) expect(visibleWidth(line)).toBe(40);

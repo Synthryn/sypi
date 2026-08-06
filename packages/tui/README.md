@@ -403,11 +403,11 @@ const loader = new Loader(
   tui, // TUI instance for render updates
   (s) => chalk.cyan(s), // spinner color function
   (s) => chalk.gray(s), // message color function
-  "Loading...", // message (default: "Loading...")
+  "loading...", // message (default: "loading...")
 );
 loader.start();
-loader.setMessage("Still loading...");
-loader.stop();
+loader.setMessage("still loading...");
+loader.dispose();
 ```
 
 ### CancellableLoader

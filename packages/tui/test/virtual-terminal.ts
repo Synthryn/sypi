@@ -138,18 +138,7 @@ export class VirtualTerminal implements Terminal {
     });
   }
 
-  /**
-   * Flush and get viewport - convenience method for tests
-   */
-  async flushAndGetViewport(): Promise<string[]> {
-    await this.flush();
-    return this.getViewport();
-  }
-
-  /**
-   * Get the visible viewport (what's currently on screen)
-   * Note: You should use getViewportAfterWrite() for testing after writing data
-   */
+  /** Get the visible viewport. Call flush() first if writes are still pending. */
   getViewport(): string[] {
     const lines: string[] = [];
     const buffer = this.xterm.buffer.active;
@@ -157,26 +146,6 @@ export class VirtualTerminal implements Terminal {
     // Get only the visible lines (viewport)
     for (let i = 0; i < this.xterm.rows; i++) {
       const line = buffer.getLine(buffer.viewportY + i);
-      if (line) {
-        lines.push(line.translateToString(true));
-      } else {
-        lines.push("");
-      }
-    }
-
-    return lines;
-  }
-
-  /**
-   * Get the entire scroll buffer
-   */
-  getScrollBuffer(): string[] {
-    const lines: string[] = [];
-    const buffer = this.xterm.buffer.active;
-
-    // Get all lines in the buffer (including scrollback)
-    for (let i = 0; i < buffer.length; i++) {
-      const line = buffer.getLine(i);
       if (line) {
         lines.push(line.translateToString(true));
       } else {
@@ -199,17 +168,6 @@ export class VirtualTerminal implements Terminal {
    */
   reset(): void {
     this.xterm.reset();
-  }
-
-  /**
-   * Get cursor position
-   */
-  getCursorPosition(): { x: number; y: number } {
-    const buffer = this.xterm.buffer.active;
-    return {
-      x: buffer.cursorX,
-      y: buffer.cursorY,
-    };
   }
 
   /** Wait for TUI's throttled render pipeline to settle. */

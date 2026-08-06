@@ -125,7 +125,7 @@ export class SettingsList implements Component {
     }
 
     if (this.items.length === 0) {
-      lines.push(this.theme.hint("  No settings available"));
+      lines.push(this.theme.hint("  no settings available"));
       if (this.searchEnabled) {
         this.addHintLine(lines, width);
       }
@@ -134,7 +134,7 @@ export class SettingsList implements Component {
 
     const displayItems = this.searchEnabled ? this.filteredItems : this.items;
     if (displayItems.length === 0) {
-      lines.push(truncateToWidth(this.theme.hint("  No matching settings"), width));
+      lines.push(truncateToWidth(this.theme.hint("  no matching settings"), width));
       this.addHintLine(lines, width);
       return lines;
     }

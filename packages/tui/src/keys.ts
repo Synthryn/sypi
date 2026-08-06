@@ -18,10 +18,6 @@
  * - isKittyProtocolActive() - Query global Kitty protocol state
  */
 
-// =============================================================================
-// Global Kitty Protocol State
-// =============================================================================
-
 let kittyProtocolActive = false;
 
 /**
@@ -38,10 +34,6 @@ export function setKittyProtocolActive(active: boolean): void {
 export function isKittyProtocolActive(): boolean {
   return kittyProtocolActive;
 }
-
-// =============================================================================
-// Type-Safe Key Identifiers
-// =============================================================================
 
 type Letter =
   | "a"
@@ -252,10 +244,6 @@ export const Key = {
   ctrlShiftAlt: <K extends BaseKey>(key: K): `ctrl+shift+alt+${K}` => `ctrl+shift+alt+${key}`,
   ctrlShiftSuper: <K extends BaseKey>(key: K): `ctrl+shift+super+${K}` => `ctrl+shift+super+${key}`,
 } as const;
-
-// =============================================================================
-// Constants
-// =============================================================================
 
 const SYMBOL_KEYS = new Set([
   "`",
@@ -501,10 +489,6 @@ const matchesLegacyModifierSequence = (
   return false;
 };
 
-// =============================================================================
-// Kitty Protocol Parsing
-// =============================================================================
-
 /**
  * Event types from Kitty keyboard protocol (flag 2)
  * 1 = key press, 2 = key repeat, 3 = key release
@@ -630,7 +614,12 @@ function parseKittySequence(data: string): ParsedKittySequence | null {
     if (modValueString === undefined) return null;
     const modValue = parseInt(modValueString, 10);
     const eventType = parseEventType(arrowMatch[2]);
-    const arrowCodes: Record<string, number> = { A: -1, B: -2, C: -3, D: -4 };
+    const arrowCodes: Record<string, number> = {
+      A: ARROW_CODEPOINTS.up,
+      B: ARROW_CODEPOINTS.down,
+      C: ARROW_CODEPOINTS.right,
+      D: ARROW_CODEPOINTS.left,
+    };
     const arrowKey = arrowMatch[3];
     const codepoint = arrowKey !== undefined ? arrowCodes[arrowKey] : undefined;
     if (codepoint === undefined) return null;
@@ -770,10 +759,6 @@ function matchesRawBackspace(data: string, expectedModifier: number): boolean {
   if (data !== "\x08") return false;
   return isWindowsTerminalSession() ? expectedModifier === MODIFIERS.ctrl : expectedModifier === 0;
 }
-
-// =============================================================================
-// Generic Key Matching
-// =============================================================================
 
 /**
  * Get the control character for a key.
@@ -1388,13 +1373,6 @@ export function parseKey(data: string): string | undefined {
   return undefined;
 }
 
-// =============================================================================
-// Kitty CSI-u Printable Decoding
-// =============================================================================
-
-const KITTY_CSI_U_REGEX = new RegExp(
-  `^${ESC}\\[(\\d+)(?::(\\d*))?(?::(\\d+))?(?:;(\\d+))?(?::(\\d+))?u$`,
-);
 const KITTY_PRINTABLE_ALLOWED_MODIFIERS = MODIFIERS.shift | LOCK_MASK;
 
 /**
@@ -1412,7 +1390,7 @@ const KITTY_PRINTABLE_ALLOWED_MODIFIERS = MODIFIERS.shift | LOCK_MASK;
  * @returns The printable character, or undefined if not a printable CSI-u sequence
  */
 export function decodeKittyPrintable(data: string): string | undefined {
-  const match = data.match(KITTY_CSI_U_REGEX);
+  const match = data.match(CSI_U_SEQUENCE_PATTERN);
   if (!match) return undefined;
 
   // CSI-u groups: <codepoint>[:<shifted>[:<base>]];<mod>[:<event>]u

@@ -89,4 +89,13 @@ void describe("Loader motion", () => {
     assert.strictEqual(scheduler.count, 0);
     assert.strictEqual(renders.length, beforeStop);
   });
+
+  void it("releases its repaint timer when the host disposes the component tree", () => {
+    const scheduler = new FakeScheduler();
+    const { loader } = createLoader(scheduler, 320);
+
+    assert.strictEqual(scheduler.count, 1);
+    loader.dispose();
+    assert.strictEqual(scheduler.count, 0);
+  });
 });

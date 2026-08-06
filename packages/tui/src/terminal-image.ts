@@ -524,5 +524,5 @@ export function imageFallback(
   if (filename) parts.push(filename);
   parts.push(`[${mimeType}]`);
   if (dimensions) parts.push(`${dimensions.widthPx}x${dimensions.heightPx}`);
-  return `[Image: ${parts.join(" ")}]`;
+  return `[image: ${parts.join(" ")}]`;
 }

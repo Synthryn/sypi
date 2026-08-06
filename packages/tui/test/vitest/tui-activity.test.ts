@@ -1,11 +1,7 @@
 /**
  * The live indicator says what a tool declared it is doing, never what a
- * renderer guessed, and never nothing-shaped-like-something.
- *
- * The product owner is ActivityService (core/tui/activity.ts): declare →
- * phrase → begin/update/end over an injected clock. The root-only
- * `activityLine` renderer is dead (the statusline owns that surface now), so
- * its spinner/still-mark tests are pruned here.
+ * renderer guessed, and never nothing-shaped-like-something. ActivityService
+ * owns it: declare -> phrase -> begin/update/end over an injected clock.
  */
 import { describe, expect, it } from "vitest";
 import {

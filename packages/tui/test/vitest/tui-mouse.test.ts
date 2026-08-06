@@ -1,11 +1,6 @@
 /**
- * Mouse input: the product decoder (parseMouse) and the mount bridge
- * (mountSurface), which owns terminal tracking writes and the consume
- * decision. The root-only MouseRegion router (routeMouse) is dead — the
- * product routes through BindingTable.pointer + FocusStack (tui-event /
- * tui-focus) — and the root `selectListHitTest` helper has no twin either:
- * the product ListSurface.hitTest reads the renderer's row map (shell-surface).
- * Both are pruned here with those homes named.
+ * Mouse input: the decoder (parseMouse) and the mount bridge (mountSurface),
+ * which owns terminal tracking writes and the consume decision.
  */
 import { describe, expect, it } from "vitest";
 import type { Fg } from "../../../coding-agent/src/core/card.ts";

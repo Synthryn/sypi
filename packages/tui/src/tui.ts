@@ -239,13 +239,13 @@ class RegionCollector {
   }
 }
 
-const POINTER_TRACKING_OFF = "\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l";
-const POINTER_TRACKING_CLICK = "\x1b[?1003l\x1b[?1002l\x1b[?1000h\x1b[?1006h";
-const POINTER_TRACKING_FULL = "\x1b[?1000l\x1b[?1002l\x1b[?1003h\x1b[?1006h";
+export const POINTER_TRACKING_OFF = "\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l";
+export const POINTER_TRACKING_CLICK = "\x1b[?1003l\x1b[?1002l\x1b[?1000h\x1b[?1006h";
+export const POINTER_TRACKING_FULL = "\x1b[?1000l\x1b[?1002l\x1b[?1003h\x1b[?1006h";
 // Button-event tracking (1002h): press, release, and motion only while a
 // button is held. This is the minimal lease a drag-to-select surface needs;
 // full any-motion (1003h) would also report unbuttoned hover.
-const POINTER_TRACKING_DRAG = "\x1b[?1003l\x1b[?1002h\x1b[?1000h\x1b[?1006h";
+export const POINTER_TRACKING_DRAG = "\x1b[?1003l\x1b[?1002h\x1b[?1000h\x1b[?1006h";
 
 /** Reverse video, so the selection-mode banner reads as chrome on any theme. */
 const SELECTION_BANNER_STYLE = "\x1b[7m";
@@ -1766,6 +1766,9 @@ export class TUI extends Container {
       return;
     }
 
+    // Resolved a second time because a listener above may have rewritten data
+    // into a cancel key, and because a listener may have hidden the overlay
+    // that held focus when the first attempt ran.
     if (this.resolveKeyboardCancel(data)) {
       this.syncPointerTracking();
       this.requestRender();
@@ -2821,12 +2824,12 @@ export class TUI extends Container {
         this.stop();
 
         const errorMsg = [
-          `Rendered line ${i} exceeds terminal width (${visibleWidth(line)} > ${width}).`,
+          `rendered line ${i} exceeds terminal width (${visibleWidth(line)} > ${width}).`,
           "",
-          "This is likely caused by a custom TUI component not truncating its output.",
-          "Use visibleWidth() to measure and truncateToWidth() to truncate lines.",
+          "this is likely caused by a custom TUI component not truncating its output.",
+          "use visibleWidth() to measure and truncateToWidth() to truncate lines.",
           "",
-          `Debug log written to: ${crashLogPath}`,
+          `debug log written to: ${crashLogPath}`,
         ].join("\n");
         throw new Error(errorMsg);
       }
@@ -2845,9 +2848,7 @@ export class TUI extends Container {
         finalCursorRow = newLines.length - 1;
       }
       const extraLines = this.previousLines.length - newLines.length;
-      for (let i = newLines.length; i < this.previousLines.length; i++) {
-        buffer += "\r\n\x1b[2K";
-      }
+      buffer += "\r\n\x1b[2K".repeat(extraLines);
       // Move cursor back to end of new content
       buffer += `\x1b[${extraLines}A`;
     }

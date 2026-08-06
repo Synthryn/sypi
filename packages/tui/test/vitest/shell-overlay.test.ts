@@ -1,10 +1,4 @@
-/**
- * The mount bridge and its surface component. The root ShellHost (layer
- * tracking mode per stacked overlay) is dead — the product answers "who owns
- * input" with FocusStack + ListSurface.layer (tui-focus / shell-surface) and
- * arms tracking per mounted surface (mountSurface) — so that host describe and
- * the root-only `inertSurface` stand-in are pruned here.
- */
+/** The list-surface mount bridge and the component it mounts. */
 import { describe, expect, it } from "vitest";
 import type { Fg } from "../../../coding-agent/src/core/card.ts";
 import type { PointerPolicy } from "../../../coding-agent/src/core/tui/list-surface-focus.ts";

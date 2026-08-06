@@ -147,10 +147,6 @@ export class ProcessTerminal implements Terminal {
     return this.kittyProtocolActiveState;
   }
 
-  get modifyOtherKeysActive(): boolean {
-    return this.modifyOtherKeysActiveState;
-  }
-
   start(onInput: (data: string) => void, onResize: () => void): void {
     this.inputHandler = onInput;
     this.resizeHandler = onResize;

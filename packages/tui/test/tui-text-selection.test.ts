@@ -2,66 +2,14 @@ import assert from "node:assert";
 import { describe, it } from "node:test";
 import { Editor } from "../src/components/editor.ts";
 import type { PointerIntent, RenderContext } from "../src/pointer-regions.ts";
-import type { Terminal } from "../src/terminal.ts";
-import { TUI, type Component } from "../src/tui.ts";
+import { POINTER_TRACKING_CLICK, POINTER_TRACKING_OFF, TUI, type Component } from "../src/tui.ts";
+import { RecordingTerminal } from "./recording-terminal.ts";
 import { defaultEditorTheme } from "./test-themes.ts";
-
-const POINTER_TRACKING_OFF = "\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l";
-const POINTER_TRACKING_CLICK = "\x1b[?1003l\x1b[?1002l\x1b[?1000h\x1b[?1006h";
 
 /** Default first binding for tui.pointer.textSelection. */
 const TOGGLE_F2 = "\x1bOQ";
 /** Second binding, for terminals whose function row is captured by the OS. */
 const TOGGLE_SHIFT_CTRL_S = "\x1b[115;6u";
-
-class RecordingTerminal implements Terminal {
-  columns: number;
-  rows: number;
-  readonly kittyProtocolActive = false;
-  readonly writes: string[] = [];
-  private input: ((data: string) => void) | undefined;
-  private resizeHandler: (() => void) | undefined;
-
-  constructor(columns = 60, rows = 8) {
-    this.columns = columns;
-    this.rows = rows;
-  }
-
-  start(input: (data: string) => void, onResize: () => void): void {
-    this.input = input;
-    this.resizeHandler = onResize;
-  }
-
-  stop(): void {
-    this.input = undefined;
-    this.resizeHandler = undefined;
-  }
-
-  async drainInput(): Promise<void> {}
-
-  write(data: string): void {
-    this.writes.push(data);
-  }
-
-  moveBy(_lines: number): void {}
-  hideCursor(): void {}
-  showCursor(): void {}
-  clearLine(): void {}
-  clearFromCursor(): void {}
-  clearScreen(): void {}
-  setTitle(_title: string): void {}
-  setProgress(_active: boolean): void {}
-
-  sendInput(data: string): void {
-    this.input?.(data);
-  }
-
-  resize(columns: number, rows: number): void {
-    this.columns = columns;
-    this.rows = rows;
-    this.resizeHandler?.();
-  }
-}
 
 class SelectableSurface implements Component {
   readonly intents: PointerIntent[] = [];
@@ -118,7 +66,7 @@ function painted(terminal: RecordingTerminal): string {
 
 void describe("TUI text selection mode", () => {
   void it("releases mouse tracking to the terminal and re-arms it on exit", async () => {
-    const terminal = new RecordingTerminal();
+    const terminal = new RecordingTerminal(60, 8);
     const tui = new TUI(terminal);
     const surface = new SelectableSurface();
     const editor = new Editor(tui, defaultEditorTheme);
@@ -154,7 +102,7 @@ void describe("TUI text selection mode", () => {
   });
 
   void it("toggles from the alternate binding too", async () => {
-    const terminal = new RecordingTerminal();
+    const terminal = new RecordingTerminal(60, 8);
     const tui = new TUI(terminal);
     const editor = new Editor(tui, defaultEditorTheme);
     tui.addChild(new SelectableSurface());
@@ -171,7 +119,7 @@ void describe("TUI text selection mode", () => {
   });
 
   void it("ends the mode on typed text and still delivers the keystroke", async () => {
-    const terminal = new RecordingTerminal();
+    const terminal = new RecordingTerminal(60, 8);
     const tui = new TUI(terminal);
     const editor = new Editor(tui, defaultEditorTheme);
     tui.addChild(new SelectableSurface());
@@ -191,7 +139,7 @@ void describe("TUI text selection mode", () => {
   });
 
   void it("survives escape-sequence chatter that is not a keystroke", async () => {
-    const terminal = new RecordingTerminal();
+    const terminal = new RecordingTerminal(60, 8);
     const tui = new TUI(terminal);
     const editor = new Editor(tui, defaultEditorTheme);
     tui.addChild(new SelectableSurface());
@@ -212,7 +160,7 @@ void describe("TUI text selection mode", () => {
   });
 
   void it("leaves the mode on escape without spending the cancel binding", async () => {
-    const terminal = new RecordingTerminal();
+    const terminal = new RecordingTerminal(60, 8);
     const tui = new TUI(terminal);
     const editor = new Editor(tui, defaultEditorTheme);
     let cancels = 0;
@@ -271,7 +219,7 @@ void describe("TUI text selection mode", () => {
   });
 
   void it("advertises the way out over a fullscreen board too", async () => {
-    const terminal = new RecordingTerminal();
+    const terminal = new RecordingTerminal(60, 8);
     const tui = new TUI(terminal);
     const editor = new Editor(tui, defaultEditorTheme);
     tui.addChild(editor);
@@ -464,7 +412,7 @@ void describe("TUI text selection mode", () => {
   });
 
   void it("notifies the host so its own chrome can follow the mode", async () => {
-    const terminal = new RecordingTerminal();
+    const terminal = new RecordingTerminal(60, 8);
     const tui = new TUI(terminal);
     const changes: boolean[] = [];
     tui.onTextSelectionModeChange = (active) => changes.push(active);

@@ -483,7 +483,7 @@ void describe("Kitty image cursor movement", () => {
         { widthPx: 20, heightPx: 20 },
       );
       const lines = image.render(4);
-      assert.deepStrictEqual(lines, ["[Image: [image/png] 20x20]", ""]);
+      assert.deepStrictEqual(lines, ["[image: [image/png] 20x20]", ""]);
     } finally {
       resetCapabilitiesCache();
       setCellDimensions({ widthPx: 9, heightPx: 18 });

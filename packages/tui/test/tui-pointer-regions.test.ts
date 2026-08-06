@@ -5,63 +5,17 @@ import { Editor } from "../src/components/editor.ts";
 import { SelectList, type SelectItem } from "../src/components/select-list.ts";
 import { Text } from "../src/components/text.ts";
 import type { PointerIntent, RenderContext } from "../src/pointer-regions.ts";
-import type { Terminal } from "../src/terminal.ts";
-import { Container, type Component, TUI } from "../src/tui.ts";
+import {
+  Container,
+  POINTER_TRACKING_CLICK,
+  POINTER_TRACKING_DRAG,
+  POINTER_TRACKING_FULL,
+  POINTER_TRACKING_OFF,
+  type Component,
+  TUI,
+} from "../src/tui.ts";
+import { RecordingTerminal } from "./recording-terminal.ts";
 import { defaultEditorTheme, defaultSelectListTheme } from "./test-themes.ts";
-
-const POINTER_TRACKING_OFF = "\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l";
-const POINTER_TRACKING_CLICK = "\x1b[?1003l\x1b[?1002l\x1b[?1000h\x1b[?1006h";
-const POINTER_TRACKING_FULL = "\x1b[?1000l\x1b[?1002l\x1b[?1003h\x1b[?1006h";
-const POINTER_TRACKING_DRAG = "\x1b[?1003l\x1b[?1002h\x1b[?1000h\x1b[?1006h";
-
-class RecordingTerminal implements Terminal {
-  columns: number;
-  rows: number;
-  readonly kittyProtocolActive = false;
-  readonly writes: string[] = [];
-  private input: ((data: string) => void) | undefined;
-  private resizeHandler: (() => void) | undefined;
-
-  constructor(columns = 20, rows = 12) {
-    this.columns = columns;
-    this.rows = rows;
-  }
-
-  start(input: (data: string) => void, onResize: () => void): void {
-    this.input = input;
-    this.resizeHandler = onResize;
-  }
-
-  stop(): void {
-    this.input = undefined;
-    this.resizeHandler = undefined;
-  }
-
-  async drainInput(): Promise<void> {}
-
-  write(data: string): void {
-    this.writes.push(data);
-  }
-
-  moveBy(_lines: number): void {}
-  hideCursor(): void {}
-  showCursor(): void {}
-  clearLine(): void {}
-  clearFromCursor(): void {}
-  clearScreen(): void {}
-  setTitle(_title: string): void {}
-  setProgress(_active: boolean): void {}
-
-  sendInput(data: string): void {
-    this.input?.(data);
-  }
-
-  resize(columns: number, rows: number): void {
-    this.columns = columns;
-    this.rows = rows;
-    this.resizeHandler?.();
-  }
-}
 
 class CenteredPicker extends Container {
   readonly list: SelectList;

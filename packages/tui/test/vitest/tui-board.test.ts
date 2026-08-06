@@ -1,13 +1,7 @@
 /**
- * The product board lives in two homes: the sizing/count logic moved to
+ * The product board lives in two homes: the sizing/count logic in
  * core/tui/overlay.ts (modalOverlayWidth/MaxHeight, rowBudget) and the mount
- * moved to core/tui/selection.ts (mountBoard). Root-only board APIs are pruned
- * here: the open/close event registry (onBoardEvent / resetOpenBoards — the
- * product counts routed boards via runBoard, with no event surface),
- * boardWithSeparator's separator chrome (the product wraps a legend only when
- * one is given), q-as-close (product DISMISS_BINDING maps "q" at the table, see
- * tui-event), and the drift-safe no-op host (the product host requires
- * tui.requestRender).
+ * in core/tui/selection.ts (mountBoard).
  */
 import { describe, expect, it } from "vitest";
 import type { ExtensionContext, Theme } from "@synthryn/sypi-coding-agent";

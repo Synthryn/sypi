@@ -2,48 +2,8 @@ import assert from "node:assert";
 import { describe, it } from "node:test";
 import { Text } from "../src/components/text.ts";
 import type { PointerIntent, RenderContext } from "../src/pointer-regions.ts";
-import type { Terminal } from "../src/terminal.ts";
 import { TUI, type Component } from "../src/tui.ts";
-
-class RecordingTerminal implements Terminal {
-  columns: number;
-  rows: number;
-  readonly kittyProtocolActive = false;
-  readonly writes: string[] = [];
-  private input: ((data: string) => void) | undefined;
-
-  constructor(columns = 20, rows = 12) {
-    this.columns = columns;
-    this.rows = rows;
-  }
-
-  start(input: (data: string) => void, _onResize: () => void): void {
-    this.input = input;
-  }
-
-  stop(): void {
-    this.input = undefined;
-  }
-
-  async drainInput(): Promise<void> {}
-
-  write(data: string): void {
-    this.writes.push(data);
-  }
-
-  moveBy(_lines: number): void {}
-  hideCursor(): void {}
-  showCursor(): void {}
-  clearLine(): void {}
-  clearFromCursor(): void {}
-  clearScreen(): void {}
-  setTitle(_title: string): void {}
-  setProgress(_active: boolean): void {}
-
-  sendInput(data: string): void {
-    this.input?.(data);
-  }
-}
+import { RecordingTerminal } from "./recording-terminal.ts";
 
 class ClickAction implements Component {
   readonly activations: PointerIntent[] = [];

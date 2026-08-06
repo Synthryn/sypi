@@ -6,6 +6,11 @@ import { defaultMarkdownTheme } from "./test-themes.ts";
 
 const WIDTH = 88;
 const SAMPLES = 25;
+// A warm redraw of this transcript costs single-digit milliseconds on a
+// developer machine and under 40ms on the slowest CI runner, so the budget
+// only fires on an order-of-magnitude regression. The median, not the p95, is
+// the guarded statistic: a shared runner's GC and JIT spikes land in the tail.
+const MEDIAN_BUDGET_MS = 150;
 const FIXED_TRANSCRIPT = Array.from(
   { length: 80 },
   (_, index) =>
@@ -19,7 +24,7 @@ function percentile(samples: readonly number[], fraction: number): number {
   return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)] ?? 0;
 }
 
-void test("reports bounded long-transcript markdown redraw median and p95", () => {
+void test("redraws a long streaming transcript within the median budget", () => {
   const markdown = new Markdown(FIXED_TRANSCRIPT, 0, 0, defaultMarkdownTheme);
   for (let index = 0; index < 5; index++) markdown.render(WIDTH);
 
@@ -33,10 +38,8 @@ void test("reports bounded long-transcript markdown redraw median and p95", () =
   }
 
   const median = percentile(samples, 0.5);
-  const p95 = percentile(samples, 0.95);
-  assert.strictEqual(samples.length, SAMPLES);
-  assert.ok(Number.isFinite(median) && Number.isFinite(p95) && p95 >= median);
-  process.stdout.write(
-    `markdown redraw benchmark median=${median.toFixed(3)}ms p95=${p95.toFixed(3)}ms samples=${SAMPLES}\n`,
+  assert.ok(
+    median < MEDIAN_BUDGET_MS,
+    `median redraw ${median.toFixed(3)}ms exceeds the ${MEDIAN_BUDGET_MS}ms budget`,
   );
 });

@@ -659,7 +659,7 @@ void describe("Editor component", () => {
       assert.deepStrictEqual(editor.getCursor(), { line: 0, col: 7 });
     });
 
-    void it("stops at fullwidth Chinese punctuation (issue #4972)", () => {
+    void it("stops at fullwidth Chinese punctuation", () => {
       const editor = new Editor(createTestTUI(), defaultEditorTheme);
 
       // 你好，世界 = 你好(0-2) ，(2-3) 世界(3-5)
@@ -737,7 +737,7 @@ void describe("Editor component", () => {
   });
 
   void describe("Scroll indicators", () => {
-    void it("keeps truncated scroll indicators within width and preserves their color (issue #6962)", () => {
+    void it("keeps truncated scroll indicators within width and preserves their color", () => {
       const width = 10;
       const editor = new Editor(createTestTUI(width), { ...defaultEditorTheme, borderColor });
       editor.setText(Array.from({ length: 20 }, (_, index) => `line ${index}`).join("\n"));
@@ -1889,7 +1889,7 @@ void describe("Editor component", () => {
 
       // tmux popups with extended-keys-format=csi-u re-encode \n in pastes as
       // \x1b[106;5u (Ctrl+J). Without decoding, the per-char filter strips ESC
-      // and leaks "[106;5u" between lines. See issue #3599.
+      // and leaks "[106;5u" between lines.
       editor.handleInput("\x1b[200~line1\x1b[106;5uline2\x1b[106;5uline3\x1b[201~");
       assert.strictEqual(editor.getText(), "line1\nline2\nline3");
     });
@@ -2382,12 +2382,11 @@ void describe("Editor component", () => {
     });
 
     void it("re-queries the autocomplete picker when the cursor moves back into the command name", async () => {
-      // Regression for earendil-works/pi#5496: arrowing left out of a slash
-      // command's argument region must re-query the picker, not leave the
-      // stale argument list showing. Before the fix, moveCursor() never
-      // called updateAutocomplete(), so `/cmd ` (argument menu) + Left kept
-      // displaying the arguments against a `/cmd` prefix — and a Tab there
-      // would concatenate the stale suggestion onto the partial command name.
+      // Arrowing left out of a slash command's argument region must re-query
+      // the picker, not leave the stale argument list showing: a moveCursor()
+      // that skips updateAutocomplete() leaves `/cmd ` (argument menu) + Left
+      // displaying arguments against a `/cmd` prefix, and a Tab there
+      // concatenates the stale suggestion onto the partial command name.
       const editor = new Editor(createTestTUI(), defaultEditorTheme);
 
       const mockProvider: AutocompleteProvider = {

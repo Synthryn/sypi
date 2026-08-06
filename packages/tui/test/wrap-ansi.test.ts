@@ -216,16 +216,12 @@ void describe("wrapTextWithAnsi with OSC 8 hyperlinks", () => {
     const input = `\x1b]8;;${url}\x1b\\0123456789\x1b]8;;\x1b\\`;
     const lines = wrapTextWithAnsi(input, 6);
 
-    // Every line that contains visible text from inside the hyperlink
-    // should start with the OSC 8 open sequence (or be preceded by it).
     for (const line of lines) {
-      // If the line has visible content it must begin with the OSC 8 re-open
-      // OR it is the line where the close appeared with no following content.
       const stripped = line.replace(OSC8_STRIP, "").replace(ANSI_SGR, "");
       if (stripped.trim().length > 0) {
         assert.ok(
-          line.startsWith(`\x1b]8;;${url}\x1b\\`) || line.includes(`\x1b]8;;${url}\x1b\\`),
-          `Line "${line}" has visible text but no OSC 8 re-open`,
+          line.startsWith(`\x1b]8;;${url}\x1b\\`),
+          `Line "${line}" has visible text but does not open with OSC 8`,
         );
       }
     }

@@ -1,11 +1,8 @@
 /**
  * The seam the app shell sits on, exercised end to end: raw bytes in, one
  * pipeline, and a global abort that reaches every running scope from whatever
- * surface happens to own focus.
- *
- * This is the contract the shell rewrite has to honour. It is deliberately
- * built from the same pieces a host would wire, not from a shell — the shell
- * itself is separately ticketed.
+ * surface happens to own focus. Deliberately built from the same pieces a host
+ * would wire, not from a shell.
  */
 import { describe, expect, it } from "vitest";
 import {
