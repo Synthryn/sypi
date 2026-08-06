@@ -5,12 +5,18 @@ import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn
 import { beforeEach, describe, expect, it } from "vitest";
 import { getBuiltinSlashCommands } from "../src/core/command-manifest.ts";
 import { resolveBuiltinSlashCommandAlias } from "../src/core/slash-commands.ts";
+import type { SettingsContribution } from "../src/core/tui/settings-contributions.ts";
 import {
   SettingsSelectorComponent,
   type SettingsCallbacks,
   type SettingsConfig,
 } from "../src/modes/interactive/components/settings-selector.ts";
-import { settingsCategories } from "../src/modes/interactive/components/settings-catalog.ts";
+import {
+  categorizeSetting,
+  settingsCategories,
+} from "../src/modes/interactive/components/settings-catalog.ts";
+import { applySettingChange } from "../src/modes/interactive/components/settings-apply.ts";
+import { buildSettingsRowCatalog } from "../src/modes/interactive/components/settings-rows.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 const widths = [20, 80, 160] as const;
@@ -56,6 +62,20 @@ function config(): SettingsConfig {
     clearOnShrink: false,
     showTerminalProgress: true,
     warnings: {},
+    doubleEscapeAction: "tree",
+    enableAnalytics: false,
+    retry: {
+      enabled: true,
+      maxRetries: 3,
+      baseDelayMs: 2000,
+      providerMaxRetryDelayMs: 60000,
+    },
+    externalEditorCommand: "nano",
+    shell: {},
+    codeBlockIndent: "  ",
+    thinkingBudgets: {},
+    branchSummary: { reserveTokens: 16384, skipPrompt: false },
+    compactionTokens: { reserveTokens: 16384, keepRecentTokens: 20000 },
   };
 }
 
@@ -90,6 +110,18 @@ function callbacks(): SettingsCallbacks {
     onClearOnShrinkChange: noop,
     onShowTerminalProgressChange: noop,
     onWarningsChange: noop,
+    onDoubleEscapeActionChange: noop,
+    onEnableAnalyticsChange: noop,
+    onRetryChange: noop,
+    onHttpProxyChange: noop,
+    onWebSocketConnectTimeoutMsChange: noop,
+    onExternalEditorChange: noop,
+    onShellChange: noop,
+    onSessionDirChange: noop,
+    onCodeBlockIndentChange: noop,
+    onThinkingBudgetsChange: noop,
+    onBranchSummaryChange: noop,
+    onCompactionTokensChange: noop,
     onCancel: noop,
   };
 }
@@ -110,6 +142,65 @@ function modelConfig(): Pick<SettingsConfig, "models"> {
 
 describe("Settings consolidation", () => {
   beforeEach(() => initTheme("dark"));
+
+  it("surfaces previously hand-edit-only settings rows in their categories", () => {
+    const catalog = buildSettingsRowCatalog(config(), callbacks());
+    const rows = catalog.build(noop);
+    const expected: ReadonlyArray<readonly [string, string]> = [
+      ["double-escape-action", "interaction"],
+      ["external-editor", "interaction"],
+      ["branch-summary", "interaction"],
+      ["retry", "diagnostics"],
+      ["analytics", "diagnostics"],
+      ["http-proxy", "integrations"],
+      ["websocket-timeout", "integrations"],
+      ["shell", "advanced"],
+      ["session-dir", "advanced"],
+      ["code-block-indent", "appearance"],
+      ["thinking-budgets", "models"],
+    ];
+    for (const [id, category] of expected) {
+      const row = rows.find((item) => item.id === id);
+      expect(row, `row ${id}`).toBeDefined();
+      expect(categorizeSetting(id), `category of ${id}`).toBe(category);
+      expect(row?.description, `description of ${id}`).not.toBe("");
+    }
+    // compaction token rows live inside the auto-compact submenu
+    expect(rows.find((item) => item.id === "autocompact")?.submenu).toBeDefined();
+  });
+
+  it("routes newly surfaced row values to their callbacks", () => {
+    const routes: string[] = [];
+    const callbacksWithRoutes: SettingsCallbacks = {
+      ...callbacks(),
+      onDoubleEscapeActionChange: (action) => routes.push(`double-escape:${action}`),
+      onEnableAnalyticsChange: (enabled) => routes.push(`analytics:${enabled}`),
+      onWebSocketConnectTimeoutMsChange: (timeoutMs) => routes.push(`websocket:${timeoutMs}`),
+      onHttpProxyChange: (proxy) => routes.push(`proxy:${String(proxy)}`),
+      onSessionDirChange: (dir) => routes.push(`session:${String(dir)}`),
+      onExternalEditorChange: (command) => routes.push(`editor:${String(command)}`),
+      onCodeBlockIndentChange: (indent) => routes.push(`indent:${indent}`),
+    };
+    const contributions: ReadonlyMap<string, SettingsContribution> = new Map();
+    applySettingChange("double-escape-action", "fork", callbacksWithRoutes, contributions);
+    applySettingChange("analytics", "true", callbacksWithRoutes, contributions);
+    applySettingChange("websocket-timeout", "0", callbacksWithRoutes, contributions);
+    applySettingChange("http-proxy", "unset", callbacksWithRoutes, contributions);
+    applySettingChange("http-proxy", "http://127.0.0.1:8080", callbacksWithRoutes, contributions);
+    applySettingChange("session-dir", "unset", callbacksWithRoutes, contributions);
+    applySettingChange("external-editor", "default", callbacksWithRoutes, contributions);
+    applySettingChange("code-block-indent", "    ", callbacksWithRoutes, contributions);
+    expect(routes).toEqual([
+      "double-escape:fork",
+      "analytics:true",
+      "websocket:0",
+      "proxy:undefined",
+      "proxy:http://127.0.0.1:8080",
+      "session:undefined",
+      "editor:undefined",
+      "indent:    ",
+    ]);
+  });
 
   it("keeps customization aliases out of autocomplete and routes their bare forms into Settings", () => {
     const commands = getBuiltinSlashCommands().map((command) => command.name);

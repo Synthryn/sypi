@@ -3,7 +3,7 @@ import type { Transport } from "@synthryn/sypi-ai";
 import { getAgentDir } from "../config.ts";
 import { normalizePath } from "../utils/paths.ts";
 import { isAppearanceMode, type AppearanceMode } from "./appearance.ts";
-import { DEFAULT_HTTP_IDLE_TIMEOUT_MS, parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
+import { DEFAULT_HTTP_IDLE_TIMEOUT_MS } from "./http-dispatcher.ts";
 import type { ScopedSettingsReader } from "./profile.ts";
 import {
   FileSettingsStorage,
@@ -12,6 +12,22 @@ import {
   type SettingsStorage,
 } from "./settings-storage.ts";
 import { motionLevel, type MotionLevel } from "./tui/motion.ts";
+import {
+  createCompletedFirstRunReceipt,
+  createFirstRunAnswers,
+  createSkippedFirstRunReceipt,
+  firstRunModelSelectionFromSettings,
+  isFirstRunCompletion,
+  isFirstRunModelSelection,
+  isNonBlankString,
+} from "./first-run.ts";
+import { deepMergeSettings, migrateSettings, parseTimeoutSetting } from "./settings-migrations.ts";
+import type {
+  FirstRunCompletion,
+  FirstRunDefaults,
+  FirstRunModelSelection,
+  FirstRunState,
+} from "./first-run.ts";
 
 export interface CompactionSettings {
   enabled?: boolean; // default: true
@@ -91,120 +107,15 @@ export type PackageSource =
       themes?: string[];
     };
 
-export type FirstRunOutcome = "completed" | "skipped";
-
-/** SyPi-owned first-run scene revision persisted with each new receipt. */
-export const FIRST_RUN_SCENE_REVISION = 1;
-
-/** Answers confirmed by the user in a completed first-run scene. */
-export interface FirstRunAnswers {
-  readonly theme: string;
-  readonly shareAnalytics: boolean;
-  readonly modelSelection?: FirstRunModelSelection;
-}
-
-/** The durable receipt from the core first-run setup. */
-export interface FirstRunCompletion {
-  readonly completedAt: number;
-  readonly sceneRevision?: typeof FIRST_RUN_SCENE_REVISION;
-  readonly outcome?: FirstRunOutcome;
-  readonly answers?: FirstRunAnswers;
-}
-
-export interface FirstRunDefaults {
-  readonly theme?: string;
-  readonly shareAnalytics: boolean;
-}
-
-/** A verified provider/model pair selected during first-run setup. */
-export interface FirstRunModelSelection {
-  readonly provider: string;
-  readonly model: string;
-}
-
-export type FirstRunState =
-  | { readonly status: "pending"; readonly defaults: FirstRunDefaults }
-  | { readonly status: "complete"; readonly completion: FirstRunCompletion }
-  | { readonly status: "repair"; readonly error: Error };
-
-function isNonBlankString(value: unknown): value is string {
-  return typeof value === "string" && value.trim() !== "";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isFirstRunModelSelection(value: unknown): value is FirstRunModelSelection {
-  if (!isRecord(value)) return false;
-  return isNonBlankString(value["provider"]) && isNonBlankString(value["model"]);
-}
-
-function isFirstRunAnswers(value: unknown): value is FirstRunAnswers {
-  if (!isRecord(value)) return false;
-  if (!isNonBlankString(value["theme"]) || typeof value["shareAnalytics"] !== "boolean")
-    return false;
-  return !("modelSelection" in value) || isFirstRunModelSelection(value["modelSelection"]);
-}
-
-function isFirstRunCompletion(value: unknown): value is FirstRunCompletion {
-  if (!isRecord(value) || !("completedAt" in value)) return false;
-  if (
-    typeof value["completedAt"] !== "number" ||
-    !Number.isSafeInteger(value["completedAt"]) ||
-    value["completedAt"] < 0
-  ) {
-    return false;
-  }
-  if ("sceneRevision" in value && value["sceneRevision"] !== FIRST_RUN_SCENE_REVISION) return false;
-  if ("revision" in value && value["revision"] !== FIRST_RUN_SCENE_REVISION) return false;
-  if ("outcome" in value && value["outcome"] !== "completed" && value["outcome"] !== "skipped") {
-    return false;
-  }
-  if ("answers" in value && !isFirstRunAnswers(value["answers"])) return false;
-  return !(value["outcome"] === "skipped" && "answers" in value);
-}
-
-function firstRunModelSelectionFromSettings(
-  settings: Settings,
-): FirstRunModelSelection | undefined {
-  if (!isNonBlankString(settings.defaultProvider) || !isNonBlankString(settings.defaultModel)) {
-    return undefined;
-  }
-  return { provider: settings.defaultProvider, model: settings.defaultModel };
-}
-
-function createFirstRunAnswers(
-  theme: string,
-  shareAnalytics: boolean,
-  modelSelection?: FirstRunModelSelection,
-): FirstRunAnswers {
-  return {
-    theme,
-    shareAnalytics,
-    ...(modelSelection === undefined ? {} : { modelSelection }),
-  };
-}
-
-function createCompletedFirstRunReceipt(
-  completedAt: number,
-  answers: FirstRunAnswers,
-): FirstRunCompletion {
-  return {
-    completedAt,
-    sceneRevision: FIRST_RUN_SCENE_REVISION,
-    outcome: "completed",
-    answers,
-  };
-}
-
-function createSkippedFirstRunReceipt(completedAt: number): FirstRunCompletion {
-  return {
-    completedAt,
-    sceneRevision: FIRST_RUN_SCENE_REVISION,
-    outcome: "skipped",
-  };
-}
+export { FIRST_RUN_SCENE_REVISION } from "./first-run.ts";
+export type {
+  FirstRunAnswers,
+  FirstRunCompletion,
+  FirstRunDefaults,
+  FirstRunModelSelection,
+  FirstRunOutcome,
+  FirstRunState,
+} from "./first-run.ts";
 
 export interface Settings {
   lastChangelogVersion?: string;
@@ -251,48 +162,6 @@ export interface Settings {
   httpProxy?: string; // Proxy URL applied as HTTP_PROXY and HTTPS_PROXY for SyPi-managed HTTP clients
   httpIdleTimeoutMs?: number; // HTTP header/body idle timeout in milliseconds; 0 disables it
   websocketConnectTimeoutMs?: number; // WebSocket connect/open handshake timeout in milliseconds; 0 disables it
-}
-
-/** Deep merge settings: project/overrides take precedence, nested objects merge recursively */
-function deepMergeSettings(base: Settings, overrides: Settings): Settings {
-  const result: Settings = { ...base };
-
-  for (const key of Object.keys(overrides) as (keyof Settings)[]) {
-    const overrideValue = overrides[key];
-    const baseValue = base[key];
-
-    if (overrideValue === undefined) {
-      continue;
-    }
-
-    // For nested objects, merge recursively
-    if (
-      typeof overrideValue === "object" &&
-      overrideValue !== null &&
-      !Array.isArray(overrideValue) &&
-      typeof baseValue === "object" &&
-      baseValue !== null &&
-      !Array.isArray(baseValue)
-    ) {
-      (result as Record<string, unknown>)[key] = { ...baseValue, ...overrideValue };
-    } else {
-      // For primitives and arrays, override value wins
-      (result as Record<string, unknown>)[key] = overrideValue;
-    }
-  }
-
-  return result;
-}
-
-function parseTimeoutSetting(value: unknown, settingName: string): number | undefined {
-  const timeoutMs = parseHttpIdleTimeoutMs(value);
-  if (timeoutMs !== undefined) {
-    return timeoutMs;
-  }
-  if (value !== undefined) {
-    throw new Error(`settings: invalid ${settingName} - ${String(value)}`);
-  }
-  return undefined;
 }
 
 export interface SettingsManagerCreateOptions {
@@ -396,9 +265,7 @@ export class SettingsManager {
     options: SettingsManagerCreateOptions = {},
   ): SettingsManager {
     const storage = new InMemorySettingsStorage();
-    const initialSettings = SettingsManager.migrateSettings(
-      structuredClone(settings) as Record<string, unknown>,
-    );
+    const initialSettings = migrateSettings(structuredClone(settings) as Record<string, unknown>);
     storage.withLock("global", () => JSON.stringify(initialSettings, null, 2));
     return SettingsManager.fromStorage(storage, options);
   }
@@ -430,144 +297,13 @@ export class SettingsManager {
     try {
       snapshot = SettingsManager.readStorageSnapshot(storage, scope, projectTrusted);
       return {
-        settings: snapshot
-          ? SettingsManager.migrateSettings(JSON.parse(snapshot) as Record<string, unknown>)
-          : {},
+        settings: snapshot ? migrateSettings(JSON.parse(snapshot) as Record<string, unknown>) : {},
         error: null,
         snapshot,
       };
     } catch (error) {
       return { settings: {}, error: error as Error, snapshot };
     }
-  }
-
-  /** Migrate old settings format to new format */
-  private static migrateSettings(settings: Record<string, unknown>): Settings {
-    delete settings["enabledModels"];
-    delete settings["trackingId"];
-
-    if (Object.hasOwn(settings, "extensions")) {
-      const legacyExtensions = settings["extensions"];
-      if (!Array.isArray(legacyExtensions)) {
-        throw new Error("settings: extensions must migrate to package sources in packages");
-      }
-
-      const packages = Array.isArray(settings["packages"]) ? [...settings["packages"]] : [];
-      for (const entry of legacyExtensions) {
-        if (
-          typeof entry !== "string" ||
-          entry.length === 0 ||
-          entry.startsWith("+") ||
-          entry.startsWith("-") ||
-          entry.startsWith("!")
-        ) {
-          throw new Error(
-            "settings: extensions contain an unsupported path or pattern - install the extension package and use its profile gate",
-          );
-        }
-        const alreadyConfigured = packages.some(
-          (candidate) =>
-            candidate === entry ||
-            (isRecord(candidate) &&
-              typeof candidate["source"] === "string" &&
-              candidate["source"] === entry),
-        );
-        if (!alreadyConfigured) packages.push(entry);
-      }
-      settings["packages"] = packages;
-      delete settings["extensions"];
-    }
-
-    // Migrate queueMode -> steeringMode
-    if ("queueMode" in settings && !("steeringMode" in settings)) {
-      settings["steeringMode"] = settings["queueMode"];
-      delete settings["queueMode"];
-    }
-
-    // Migrate legacy websockets boolean -> transport enum
-    if (!("transport" in settings) && typeof settings["websockets"] === "boolean") {
-      settings["transport"] = settings["websockets"] ? "websocket" : "sse";
-      delete settings["websockets"];
-    }
-
-    // Migrate old skills object format to new array format
-    if (
-      "skills" in settings &&
-      typeof settings["skills"] === "object" &&
-      settings["skills"] !== null &&
-      !Array.isArray(settings["skills"])
-    ) {
-      const skillsSettings = settings["skills"] as {
-        enableSkillCommands?: boolean;
-        customDirectories?: unknown;
-      };
-      if (
-        skillsSettings.enableSkillCommands !== undefined &&
-        settings["enableSkillCommands"] === undefined
-      ) {
-        settings["enableSkillCommands"] = skillsSettings.enableSkillCommands;
-      }
-      if (
-        Array.isArray(skillsSettings.customDirectories) &&
-        skillsSettings.customDirectories.length > 0
-      ) {
-        settings["skills"] = skillsSettings.customDirectories;
-      } else {
-        delete settings["skills"];
-      }
-    }
-
-    // Migrate retry.maxDelayMs -> retry.provider.maxRetryDelayMs
-    if (
-      "retry" in settings &&
-      typeof settings["retry"] === "object" &&
-      settings["retry"] !== null &&
-      !Array.isArray(settings["retry"])
-    ) {
-      const retrySettings = settings["retry"] as Record<string, unknown>;
-      const providerSettings =
-        typeof retrySettings["provider"] === "object" && retrySettings["provider"] !== null
-          ? (retrySettings["provider"] as Record<string, unknown>)
-          : undefined;
-      if (
-        typeof retrySettings["maxDelayMs"] === "number" &&
-        (providerSettings?.["maxRetryDelayMs"] === undefined ||
-          providerSettings?.["maxRetryDelayMs"] === null)
-      ) {
-        retrySettings["provider"] = {
-          ...providerSettings,
-          maxRetryDelayMs: retrySettings["maxDelayMs"],
-        };
-      }
-      delete retrySettings["maxDelayMs"];
-    }
-
-    const firstRun = settings["firstRun"];
-    if (isFirstRunCompletion(firstRun) && isRecord(firstRun)) {
-      const receipt: Record<string, unknown> = { ...firstRun };
-      if (
-        receipt["sceneRevision"] === undefined &&
-        receipt["revision"] === FIRST_RUN_SCENE_REVISION
-      ) {
-        receipt["sceneRevision"] = FIRST_RUN_SCENE_REVISION;
-        delete receipt["revision"];
-      }
-      const outcome = receipt["outcome"] ?? "completed";
-      if (
-        outcome === "completed" &&
-        receipt["answers"] === undefined &&
-        isNonBlankString(settings["theme"])
-      ) {
-        receipt["answers"] = createFirstRunAnswers(
-          settings["theme"],
-          settings["enableAnalytics"] === true,
-          firstRunModelSelectionFromSettings(settings as Settings),
-        );
-      }
-      settings["firstRun"] = receipt;
-    }
-
-    return settings as Settings;
   }
 
   getGlobalSettings(): Settings {
@@ -721,7 +457,7 @@ export class SettingsManager {
   ): void {
     this.storage.withLock(scope, (current) => {
       const currentFileSettings = current
-        ? SettingsManager.migrateSettings(JSON.parse(current) as Record<string, unknown>)
+        ? migrateSettings(JSON.parse(current) as Record<string, unknown>)
         : {};
       const mergedSettings: Settings = { ...currentFileSettings };
       for (const field of modifiedFields) {
@@ -818,6 +554,16 @@ export class SettingsManager {
   getSessionDir(): string | undefined {
     const sessionDir = this.settings.sessionDir;
     return sessionDir ? normalizePath(sessionDir) : sessionDir;
+  }
+
+  setSessionDir(dir: string | undefined): void {
+    if (dir === undefined || dir.trim() === "") {
+      delete this.globalSettings.sessionDir;
+    } else {
+      this.globalSettings.sessionDir = dir.trim();
+    }
+    this.markModified("sessionDir");
+    this.save();
   }
 
   getDefaultProvider(): string | undefined {
@@ -952,6 +698,24 @@ export class SettingsManager {
     };
   }
 
+  setCompactionReserveTokens(reserveTokens: number): void {
+    if (!this.globalSettings.compaction) {
+      this.globalSettings.compaction = {};
+    }
+    this.globalSettings.compaction.reserveTokens = Math.max(0, Math.floor(reserveTokens));
+    this.markModified("compaction", "reserveTokens");
+    this.save();
+  }
+
+  setCompactionKeepRecentTokens(keepRecentTokens: number): void {
+    if (!this.globalSettings.compaction) {
+      this.globalSettings.compaction = {};
+    }
+    this.globalSettings.compaction.keepRecentTokens = Math.max(0, Math.floor(keepRecentTokens));
+    this.markModified("compaction", "keepRecentTokens");
+    this.save();
+  }
+
   getBranchSummarySettings(): { reserveTokens: number; skipPrompt: boolean } {
     return {
       reserveTokens: this.settings.branchSummary?.reserveTokens ?? 16384,
@@ -961,6 +725,24 @@ export class SettingsManager {
 
   getBranchSummarySkipPrompt(): boolean {
     return this.settings.branchSummary?.skipPrompt ?? false;
+  }
+
+  setBranchSummarySkipPrompt(skip: boolean): void {
+    if (!this.globalSettings.branchSummary) {
+      this.globalSettings.branchSummary = {};
+    }
+    this.globalSettings.branchSummary.skipPrompt = skip;
+    this.markModified("branchSummary", "skipPrompt");
+    this.save();
+  }
+
+  setBranchSummaryReserveTokens(reserveTokens: number): void {
+    if (!this.globalSettings.branchSummary) {
+      this.globalSettings.branchSummary = {};
+    }
+    this.globalSettings.branchSummary.reserveTokens = Math.max(0, Math.floor(reserveTokens));
+    this.markModified("branchSummary", "reserveTokens");
+    this.save();
   }
 
   getRetryEnabled(): boolean {
@@ -973,6 +755,62 @@ export class SettingsManager {
     }
     this.globalSettings.retry.enabled = enabled;
     this.markModified("retry", "enabled");
+    this.save();
+  }
+
+  setRetryMaxRetries(maxRetries: number): void {
+    if (!this.globalSettings.retry) {
+      this.globalSettings.retry = {};
+    }
+    this.globalSettings.retry.maxRetries = Math.max(0, Math.floor(maxRetries));
+    this.markModified("retry", "maxRetries");
+    this.save();
+  }
+
+  setRetryBaseDelayMs(baseDelayMs: number): void {
+    if (!this.globalSettings.retry) {
+      this.globalSettings.retry = {};
+    }
+    this.globalSettings.retry.baseDelayMs = Math.max(0, Math.floor(baseDelayMs));
+    this.markModified("retry", "baseDelayMs");
+    this.save();
+  }
+
+  setProviderRetryTimeoutMs(timeoutMs: number | undefined): void {
+    this.updateProviderRetry((provider) => {
+      if (timeoutMs === undefined) {
+        delete provider.timeoutMs;
+      } else {
+        provider.timeoutMs = Math.max(0, Math.floor(timeoutMs));
+      }
+    });
+  }
+
+  setProviderRetryMaxRetries(maxRetries: number | undefined): void {
+    this.updateProviderRetry((provider) => {
+      if (maxRetries === undefined) {
+        delete provider.maxRetries;
+      } else {
+        provider.maxRetries = Math.max(0, Math.floor(maxRetries));
+      }
+    });
+  }
+
+  setProviderRetryMaxRetryDelayMs(maxRetryDelayMs: number): void {
+    this.updateProviderRetry((provider) => {
+      provider.maxRetryDelayMs = Math.max(0, Math.floor(maxRetryDelayMs));
+    });
+  }
+
+  private updateProviderRetry(update: (provider: ProviderRetrySettings) => void): void {
+    if (!this.globalSettings.retry) {
+      this.globalSettings.retry = {};
+    }
+    if (!this.globalSettings.retry.provider) {
+      this.globalSettings.retry.provider = {};
+    }
+    update(this.globalSettings.retry.provider);
+    this.markModified("retry", "provider");
     this.save();
   }
 
@@ -1016,6 +854,29 @@ export class SettingsManager {
     );
   }
 
+  setWebSocketConnectTimeoutMs(timeoutMs: number): void {
+    if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
+      throw new Error(`settings: invalid websocketConnectTimeoutMs - ${String(timeoutMs)}`);
+    }
+    this.globalSettings.websocketConnectTimeoutMs = Math.floor(timeoutMs);
+    this.markModified("websocketConnectTimeoutMs");
+    this.save();
+  }
+
+  getHttpProxy(): string | undefined {
+    return this.settings.httpProxy;
+  }
+
+  setHttpProxy(proxy: string | undefined): void {
+    if (proxy === undefined || proxy.trim() === "") {
+      delete this.globalSettings.httpProxy;
+    } else {
+      this.globalSettings.httpProxy = proxy.trim();
+    }
+    this.markModified("httpProxy");
+    this.save();
+  }
+
   getHideThinkingBlock(): boolean {
     return this.settings.hideThinkingBlock ?? false;
   }
@@ -1034,6 +895,20 @@ export class SettingsManager {
       return environmentEditor;
     }
     return process.platform === "win32" ? "notepad" : "nano";
+  }
+
+  getExternalEditorCommandSetting(): string | undefined {
+    return this.settings.externalEditor;
+  }
+
+  setExternalEditorCommand(command: string | undefined): void {
+    if (command === undefined || command.trim() === "") {
+      delete this.globalSettings.externalEditor;
+    } else {
+      this.globalSettings.externalEditor = command.trim();
+    }
+    this.markModified("externalEditor");
+    this.save();
   }
 
   setHideThinkingBlock(hide: boolean): void {
@@ -1258,9 +1133,7 @@ export class SettingsManager {
       }
       let currentSettings: Settings | undefined;
       try {
-        currentSettings = SettingsManager.migrateSettings(
-          JSON.parse(current) as Record<string, unknown>,
-        );
+        currentSettings = migrateSettings(JSON.parse(current) as Record<string, unknown>);
       } catch {
         currentSettings = undefined;
       }
@@ -1367,6 +1240,12 @@ export class SettingsManager {
 
   getThinkingBudgets(): ThinkingBudgetsSettings | undefined {
     return this.settings.thinkingBudgets;
+  }
+
+  setThinkingBudgets(budgets: ThinkingBudgetsSettings): void {
+    this.globalSettings.thinkingBudgets = budgets;
+    this.markModified("thinkingBudgets");
+    this.save();
   }
 
   getShowImages(): boolean {
@@ -1519,6 +1398,15 @@ export class SettingsManager {
 
   getCodeBlockIndent(): string {
     return this.settings.markdown?.codeBlockIndent ?? "  ";
+  }
+
+  setCodeBlockIndent(indent: string): void {
+    if (!this.globalSettings.markdown) {
+      this.globalSettings.markdown = {};
+    }
+    this.globalSettings.markdown.codeBlockIndent = indent;
+    this.markModified("markdown", "codeBlockIndent");
+    this.save();
   }
 
   getWarnings(): WarningSettings {

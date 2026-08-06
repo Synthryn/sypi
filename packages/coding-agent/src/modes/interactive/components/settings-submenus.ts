@@ -1,5 +1,6 @@
 import {
   Container,
+  Input,
   type SelectItem,
   SelectList,
   type SelectListLayoutOptions,
@@ -21,6 +22,7 @@ import {
   theme,
 } from "../theme/theme.ts";
 import { ThemeGalleryComponent } from "./theme-gallery.ts";
+import { keyHint } from "./keybinding-hints.ts";
 import type { SettingsCallbacks } from "./settings-config.ts";
 
 export const SETTINGS_SUBMENU_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
@@ -70,6 +72,94 @@ export class WarningSettingsSubmenu extends Container {
     );
 
     this.addChild(this.settingsList);
+  }
+
+  handleInput(data: string): void {
+    this.settingsList.handleInput(data);
+  }
+}
+
+/**
+ * A single-line text input submenu for free-form settings values. Submitting
+ * hands the raw value to `onSubmit`; escape cancels without a change.
+ */
+export class TextSettingSubmenu extends Container {
+  private readonly input: Input;
+
+  constructor(
+    title: string,
+    description: string,
+    initialValue: string,
+    onSubmit: (value: string) => void,
+    onCancel: () => void,
+  ) {
+    super();
+
+    this.addChild(new Text(theme.bold(theme.fg("accent", title)), 0, 0));
+    if (description !== "") {
+      this.addChild(new Spacer(1));
+      this.addChild(new Text(theme.fg("muted", description), 0, 0));
+    }
+
+    this.addChild(new Spacer(1));
+
+    this.input = new Input();
+    this.input.setValue(initialValue);
+    this.input.onSubmit = onSubmit;
+    this.input.onEscape = onCancel;
+    this.addChild(this.input);
+
+    this.addChild(new Spacer(1));
+    this.addChild(
+      new Text(
+        `${keyHint("tui.input.submit", "submit")}  ${keyHint("tui.select.cancel", "cancel")}`,
+        0,
+        0,
+      ),
+    );
+  }
+
+  handleInput(data: string): void {
+    this.input.handleInput(data);
+  }
+}
+
+/**
+ * A submenu holding a short list of related settings rows (e.g. the retry
+ * budget). Rows cycle values or open their own text-input submenu.
+ */
+export class SettingsGroupSubmenu extends Container {
+  private readonly settingsList: SettingsList;
+
+  constructor(
+    title: string,
+    description: string,
+    items: SettingItem[],
+    onChange: (id: string, newValue: string) => void,
+    onCancel: () => void,
+  ) {
+    super();
+
+    this.addChild(new Text(theme.bold(theme.fg("accent", title)), 0, 0));
+    if (description !== "") {
+      this.addChild(new Spacer(1));
+      this.addChild(new Text(theme.fg("muted", description), 0, 0));
+    }
+
+    this.addChild(new Spacer(1));
+
+    this.settingsList = new SettingsList(
+      items,
+      Math.min(items.length, 10),
+      getSettingsListTheme(),
+      onChange,
+      onCancel,
+      { enableSearch: true },
+    );
+    this.addChild(this.settingsList);
+
+    this.addChild(new Spacer(1));
+    this.addChild(new Text(theme.fg("dim", "  enter/space change  esc back"), 0, 0));
   }
 
   handleInput(data: string): void {

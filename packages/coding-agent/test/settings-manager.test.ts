@@ -593,4 +593,78 @@ describe("SettingsManager", () => {
       expect(manager.getShellPath()).toBe(homedir());
     });
   });
+
+  describe("surfaced settings setters", () => {
+    it("persists proxy, editor, shell, session, network, and budget settings", async () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+      manager.setHttpProxy("http://127.0.0.1:8080");
+      manager.setExternalEditorCommand("code --wait");
+      manager.setShellPath("/bin/zsh");
+      manager.setShellCommandPrefix("shopt -s expand_aliases");
+      manager.setNpmCommand(["mise", "exec", "node@20", "--", "npm"]);
+      manager.setSessionDir("/tmp/sessions");
+      manager.setCodeBlockIndent("    ");
+      manager.setWebSocketConnectTimeoutMs(30_000);
+      manager.setThinkingBudgets({ low: 2048, high: 32768 });
+      manager.setCompactionReserveTokens(8192);
+      manager.setCompactionKeepRecentTokens(10_000);
+      manager.setBranchSummarySkipPrompt(true);
+      manager.setBranchSummaryReserveTokens(4096);
+      await manager.flush();
+
+      const reloaded = SettingsManager.create(projectDir, agentDir);
+      expect(reloaded.getHttpProxy()).toBe("http://127.0.0.1:8080");
+      expect(reloaded.getExternalEditorCommandSetting()).toBe("code --wait");
+      expect(reloaded.getShellPath()).toBe("/bin/zsh");
+      expect(reloaded.getShellCommandPrefix()).toBe("shopt -s expand_aliases");
+      expect(reloaded.getNpmCommand()).toEqual(["mise", "exec", "node@20", "--", "npm"]);
+      expect(reloaded.getSessionDir()).toBe("/tmp/sessions");
+      expect(reloaded.getCodeBlockIndent()).toBe("    ");
+      expect(reloaded.getWebSocketConnectTimeoutMs()).toBe(30_000);
+      expect(reloaded.getThinkingBudgets()).toEqual({ low: 2048, high: 32768 });
+      expect(reloaded.getCompactionReserveTokens()).toBe(8192);
+      expect(reloaded.getCompactionKeepRecentTokens()).toBe(10_000);
+      expect(reloaded.getBranchSummarySkipPrompt()).toBe(true);
+      expect(reloaded.getBranchSummarySettings().reserveTokens).toBe(4096);
+    });
+
+    it("clears optional values when set to undefined", async () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+      manager.setHttpProxy("http://127.0.0.1:8080");
+      manager.setProviderRetryTimeoutMs(60_000);
+      manager.setProviderRetryMaxRetries(2);
+      manager.setExternalEditorCommand("code --wait");
+      manager.setSessionDir("/tmp/sessions");
+      await manager.flush();
+
+      manager.setHttpProxy(undefined);
+      manager.setProviderRetryTimeoutMs(undefined);
+      manager.setProviderRetryMaxRetries(undefined);
+      manager.setExternalEditorCommand(undefined);
+      manager.setSessionDir(undefined);
+      await manager.flush();
+
+      const reloaded = SettingsManager.create(projectDir, agentDir);
+      expect(reloaded.getHttpProxy()).toBeUndefined();
+      expect(reloaded.getProviderRetrySettings().timeoutMs).toBeUndefined();
+      expect(reloaded.getProviderRetrySettings().maxRetries).toBeUndefined();
+      expect(reloaded.getExternalEditorCommandSetting()).toBeUndefined();
+      expect(reloaded.getSessionDir()).toBeUndefined();
+    });
+
+    it("writes retry and compaction budgets through the group setters", async () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+      manager.setRetryMaxRetries(5);
+      manager.setRetryBaseDelayMs(1000);
+      manager.setProviderRetryMaxRetryDelayMs(0);
+      manager.setCompactionReserveTokens(65_536);
+      await manager.flush();
+
+      const reloaded = SettingsManager.create(projectDir, agentDir);
+      expect(reloaded.getRetrySettings().maxRetries).toBe(5);
+      expect(reloaded.getRetrySettings().baseDelayMs).toBe(1000);
+      expect(reloaded.getProviderRetrySettings().maxRetryDelayMs).toBe(0);
+      expect(reloaded.getCompactionReserveTokens()).toBe(65_536);
+    });
+  });
 });

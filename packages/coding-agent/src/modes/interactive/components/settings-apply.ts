@@ -98,6 +98,27 @@ export function applySettingChange(
     case "terminal-progress":
       callbacks.onShowTerminalProgressChange(newValue === "true");
       break;
+    case "double-escape-action":
+      callbacks.onDoubleEscapeActionChange(newValue as "fork" | "tree" | "none");
+      break;
+    case "analytics":
+      callbacks.onEnableAnalyticsChange(newValue === "true");
+      break;
+    case "websocket-timeout":
+      callbacks.onWebSocketConnectTimeoutMsChange(parseInt(newValue, 10));
+      break;
+    case "http-proxy":
+      callbacks.onHttpProxyChange(newValue === "unset" ? undefined : newValue);
+      break;
+    case "external-editor":
+      callbacks.onExternalEditorChange(newValue === "default" ? undefined : newValue);
+      break;
+    case "session-dir":
+      callbacks.onSessionDirChange(newValue === "unset" ? undefined : newValue);
+      break;
+    case "code-block-indent":
+      callbacks.onCodeBlockIndentChange(newValue);
+      break;
     case "theme":
       callbacks.onThemeChange(newValue);
       break;

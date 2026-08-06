@@ -73,6 +73,20 @@ function config(): SettingsConfig {
     clearOnShrink: false,
     showTerminalProgress: true,
     warnings: {},
+    doubleEscapeAction: "tree",
+    enableAnalytics: false,
+    retry: {
+      enabled: true,
+      maxRetries: 3,
+      baseDelayMs: 2000,
+      providerMaxRetryDelayMs: 60000,
+    },
+    externalEditorCommand: "nano",
+    shell: {},
+    codeBlockIndent: "  ",
+    thinkingBudgets: {},
+    branchSummary: { reserveTokens: 16384, skipPrompt: false },
+    compactionTokens: { reserveTokens: 16384, keepRecentTokens: 20000 },
   };
 }
 
@@ -107,6 +121,18 @@ function callbacks(): SettingsCallbacks {
     onClearOnShrinkChange: noop,
     onShowTerminalProgressChange: noop,
     onWarningsChange: noop,
+    onDoubleEscapeActionChange: noop,
+    onEnableAnalyticsChange: noop,
+    onRetryChange: noop,
+    onHttpProxyChange: noop,
+    onWebSocketConnectTimeoutMsChange: noop,
+    onExternalEditorChange: noop,
+    onShellChange: noop,
+    onSessionDirChange: noop,
+    onCodeBlockIndentChange: noop,
+    onThinkingBudgetsChange: noop,
+    onBranchSummaryChange: noop,
+    onCompactionTokensChange: noop,
     onCancel: noop,
   };
 }

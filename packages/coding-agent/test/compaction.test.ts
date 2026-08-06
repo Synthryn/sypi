@@ -345,6 +345,80 @@ describe("findCutPoint", () => {
     expect(preparation?.firstKeptEntryId).toBe(entries[2]?.id);
   });
 
+  it("keeps fresh bash execution output inside the protected context zone", () => {
+    const freshOutput = "fresh bash output ".repeat(10_000);
+    const entries: SessionEntry[] = [
+      createMessageEntry(createUserMessage("old request ".repeat(20_000))),
+      createMessageEntry(createAssistantMessage("old response ".repeat(20_000))),
+      createMessageEntry(createUserMessage("current request")),
+      createMessageEntry({
+        role: "bashExecution",
+        command: "npm test",
+        output: freshOutput,
+        exitCode: 0,
+        cancelled: false,
+        truncated: false,
+        timestamp: Date.now(),
+      }),
+      createMessageEntry(createAssistantMessage("current response ".repeat(20_000))),
+    ];
+
+    const preparation = prepareCompaction(entries, {
+      enabled: true,
+      reserveTokens: 1,
+      keepRecentTokens: 1,
+    });
+
+    // A bash execution is its own turn opener, so the protected zone keeps
+    // from the execution entry itself.
+    expect(preparation?.firstKeptEntryId).toBe(entries[3]?.id);
+    expect(preparation?.messagesToSummarize).toEqual([
+      (entries[0] as SessionMessageEntry).message,
+      (entries[1] as SessionMessageEntry).message,
+      (entries[2] as SessionMessageEntry).message,
+    ]);
+  });
+
+  it("compacts away stale tool output outside the protected zone", () => {
+    const entries: SessionEntry[] = [
+      createMessageEntry(createUserMessage("old request ".repeat(20_000))),
+      createMessageEntry(createAssistantMessage("old response ".repeat(20_000))),
+      createMessageEntry(createUserMessage("stale request")),
+      createMessageEntry({
+        role: "toolResult",
+        toolCallId: "stale-tool-call",
+        toolName: "bash",
+        content: [{ type: "text", text: "stale tool output ".repeat(10_000) }],
+        isError: false,
+        timestamp: Date.now(),
+      }),
+      createMessageEntry(createUserMessage("fresh request")),
+      createMessageEntry({
+        role: "toolResult",
+        toolCallId: "fresh-tool-call",
+        toolName: "bash",
+        content: [{ type: "text", text: "fresh tool output" }],
+        isError: false,
+        timestamp: Date.now(),
+      }),
+      createMessageEntry(createAssistantMessage("current response ".repeat(20_000))),
+    ];
+
+    const preparation = prepareCompaction(entries, {
+      enabled: true,
+      reserveTokens: 1,
+      keepRecentTokens: 1,
+      protectedRecentTokens: 1,
+    });
+
+    // Only the newest protected output survives; the stale one is summarized away.
+    expect(preparation?.firstKeptEntryId).toBe(entries[4]?.id);
+    expect(preparation?.messagesToSummarize).toContain((entries[3] as SessionMessageEntry).message);
+    expect(preparation?.messagesToSummarize).not.toContain(
+      (entries[5] as SessionMessageEntry).message,
+    );
+  });
+
   it("should find cut point based on actual token differences", () => {
     // Create entries with cumulative token counts
     const entries: SessionEntry[] = [];

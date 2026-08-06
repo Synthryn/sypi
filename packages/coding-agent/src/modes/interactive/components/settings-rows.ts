@@ -1,4 +1,3 @@
-import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
 import { getCapabilities, type SettingItem } from "@synthryn/sypi-tui";
 import {
   type SettingsContribution,
@@ -9,27 +8,29 @@ import {
   HTTP_IDLE_TIMEOUT_CHOICES,
 } from "../../../core/http-dispatcher.ts";
 import type { DefaultProjectTrust } from "../../../core/settings-manager.ts";
-import { parseAutoThemeSetting, themeIdentityName } from "../theme/theme.ts";
 import { SettingsModelsComponent } from "./settings-models.ts";
 import { SettingsUsageComponent } from "./settings-usage.ts";
 import { keyDisplayText } from "./keybinding-hints.ts";
-import { StatuslineOrderSubmenu, statuslineOrderSummary } from "./statusline-order.ts";
 import { orderSettingsWithCategories } from "./settings-catalog.ts";
 import type { SettingsCategory } from "./settings-catalog.ts";
 import type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
-import { SelectSubmenu, ThemeSubmenu, WarningSettingsSubmenu } from "./settings-submenus.ts";
+import { SelectSubmenu, TextSettingSubmenu } from "./settings-submenus.ts";
 import { permissionSettingRows } from "./settings-permission-rows.ts";
 import { extensionSettingRows } from "./settings-extension-rows.ts";
-
-const THINKING_DESCRIPTIONS: Record<ThinkingLevel, string> = {
-  off: "no reasoning",
-  minimal: "very brief reasoning (~1k tokens)",
-  low: "light reasoning (~2k tokens)",
-  medium: "moderate reasoning (~8k tokens)",
-  high: "deep reasoning (~16k tokens)",
-  xhigh: "extra-high reasoning (~32k tokens)",
-  max: "maximum reasoning",
-};
+import {
+  autocompactSettingRow,
+  branchSummarySettingRow,
+  externalEditorSettingRow,
+  presentationSettingRow,
+  retrySettingRow,
+  shellSettingRow,
+  statuslineOrderSettingRow,
+  themeSettingRow,
+  thinkingBudgetsSettingRow,
+  thinkingSettingRow,
+  warningsSettingRow,
+  type SettingsRowSnapshots,
+} from "./settings-rows-submenus.ts";
 
 export const DEFAULT_PROJECT_TRUST_LABELS: Record<DefaultProjectTrust, string> = {
   ask: "ask",
@@ -57,7 +58,8 @@ export interface SettingsRowCatalog {
 
 /**
  * The whole /settings row vocabulary. Row ids are matched by
- * `applySettingChange`, so the two stay in step.
+ * `applySettingChange`, so the two stay in step. Submenu rows live in
+ * `settings-rows-submenus.ts`; simple rows stay here.
  */
 export function buildSettingsRowCatalog(
   config: SettingsConfig,
@@ -65,19 +67,19 @@ export function buildSettingsRowCatalog(
 ): SettingsRowCatalog {
   const supportsImages = getCapabilities().images;
   const followUpKey = keyDisplayText("app.message.followUp");
-  let currentWarnings = { ...config.warnings };
-  const pairedTheme = parseAutoThemeSetting(config.currentTheme);
   const models = config.models;
   const usage = config.usage;
-  const statusline = config.statusline;
-  const presentation = config.presentation;
-  const currentThemeIdentity = themeIdentityName(
-    pairedTheme
-      ? config.terminalTheme === "light"
-        ? pairedTheme.lightTheme
-        : pairedTheme.darkTheme
-      : config.currentTheme,
-  );
+
+  // Mutable snapshots for group submenus: rows inside a submenu commit through
+  // these so reopening the submenu shows the values chosen this session.
+  const snapshots: SettingsRowSnapshots = {
+    warnings: { ...config.warnings },
+    retry: { ...config.retry },
+    shell: { ...config.shell },
+    budgets: { ...config.thinkingBudgets },
+    branchSummary: { ...config.branchSummary },
+    compactionTokens: { ...config.compactionTokens },
+  };
 
   const items: SettingItem[] = [
     ...(usage === undefined
@@ -201,13 +203,7 @@ export function buildSettingsRowCatalog(
           },
         ]
       : []),
-    {
-      id: "autocompact",
-      label: "auto-compact",
-      description: "automatically compact context when it gets too large",
-      currentValue: config.autoCompact ? "true" : "false",
-      values: ["true", "false"],
-    },
+    autocompactSettingRow(config, callbacks, snapshots),
     {
       id: "steering-mode",
       label: "steering mode",
@@ -310,96 +306,94 @@ export function buildSettingsRowCatalog(
       currentValue: config.treeFilterMode,
       values: ["default", "no-tools", "user-only", "labeled-only", "all"],
     },
+    warningsSettingRow(config, callbacks, snapshots),
+    thinkingSettingRow(config, callbacks),
+    themeSettingRow(config, callbacks),
+    ...(config.statusline === undefined
+      ? []
+      : [statuslineOrderSettingRow(config.statusline, config.models)]),
+    ...(config.presentation === undefined ? [] : [presentationSettingRow(config.presentation)]),
     {
-      id: "warnings",
-      label: "warnings",
-      description: "enable or disable individual warnings",
-      currentValue: "configure",
-      submenu: (_currentValue, done) =>
-        new WarningSettingsSubmenu(
-          currentWarnings,
-          (warnings) => {
-            currentWarnings = warnings;
-            callbacks.onWarningsChange(warnings);
-          },
+      id: "double-escape-action",
+      label: "double escape",
+      description:
+        "press escape twice with an empty editor: open the file tree, fork the session, or do nothing",
+      searchTerms: "esc escape tree fork",
+      currentValue: config.doubleEscapeAction,
+      values: ["tree", "fork", "none"],
+    },
+    externalEditorSettingRow(config),
+    branchSummarySettingRow(config, callbacks, snapshots),
+    retrySettingRow(config, callbacks, snapshots),
+    {
+      id: "analytics",
+      label: "usage analytics",
+      description: "send anonymous usage analytics to the SyPi project; off by default",
+      searchTerms: "telemetry analytics privacy tracking",
+      currentValue: config.enableAnalytics ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "http-proxy",
+      label: "http proxy",
+      description:
+        "route model and tool requests through a proxy such as http://127.0.0.1:8080; takes effect on the next launch",
+      searchTerms: "proxy corporate network firewall http",
+      currentValue: config.httpProxy ?? "unset",
+      submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+        new TextSettingSubmenu(
+          "http proxy",
+          "proxy url for model and tool requests; empty clears it",
+          config.httpProxy ?? "",
+          (value) => done(value === "" ? "unset" : value),
           () => done(),
         ),
     },
     {
-      id: "thinking",
-      label: "thinking level",
-      description: "reasoning depth for thinking-capable models",
-      currentValue: config.thinkingLevel,
-      submenu: (currentValue, done) =>
-        new SelectSubmenu(
-          "thinking level",
-          "select reasoning depth for thinking-capable models",
-          config.availableThinkingLevels.map((level) => ({
-            value: level,
-            label: level,
-            description: THINKING_DESCRIPTIONS[level],
-          })),
-          currentValue,
-          (value) => {
-            callbacks.onThinkingLevelChange(value as ThinkingLevel);
-            done(value);
-          },
+      id: "websocket-timeout",
+      label: "websocket timeout",
+      description:
+        "how long a websocket connection may take to open before giving up; 0 disables the timeout",
+      searchTerms: "websocket ws connect timeout",
+      currentValue:
+        config.websocketConnectTimeoutMs === undefined
+          ? "default"
+          : String(config.websocketConnectTimeoutMs),
+      values: ["5000", "10000", "30000", "60000", "0"],
+    },
+    shellSettingRow(config, callbacks, snapshots),
+    {
+      id: "session-dir",
+      label: "session directory",
+      description:
+        "folder where session history files are stored; empty uses the default per-project location",
+      searchTerms: "session directory storage history",
+      currentValue: config.sessionDir ?? "unset",
+      submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+        new TextSettingSubmenu(
+          "session directory",
+          "folder for session history files; empty uses the default per-project location",
+          config.sessionDir ?? "",
+          (value) => done(value === "" ? "unset" : value),
           () => done(),
         ),
     },
     {
-      id: "theme",
-      label: "appearance",
-      description: "theme identity and whole-interface system, dark, or light mode",
-      currentValue: currentThemeIdentity,
-      submenu: (currentValue, done) =>
-        new ThemeSubmenu(
-          currentValue,
-          config.appearance,
-          config.terminalTheme,
-          config.availableThemes,
-          callbacks,
-          done,
+      id: "code-block-indent",
+      label: "code block indent",
+      description: "indentation used inside rendered code blocks",
+      searchTerms: "markdown indent code block",
+      currentValue: config.codeBlockIndent,
+      submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+        new TextSettingSubmenu(
+          "code block indent",
+          "indentation used inside rendered code blocks",
+          config.codeBlockIndent,
+          (value) => done(value),
+          () => done(),
         ),
     },
-    ...(statusline === undefined
-      ? []
-      : [
-          {
-            id: "statusline-order",
-            label: "statusline segments",
-            description: "which HUD segments show and in what order, for the active profile",
-            searchTerms: "hud footer statusline segments order model context cost git session",
-            currentValue: statuslineOrderSummary(statusline.order()),
-            submenu: (_currentValue: string, done: (selectedValue?: string) => void) => {
-              const pinnedBy = statusline.orderPinnedBy?.();
-              return new StatuslineOrderSubmenu({
-                profile: statusline.profile(),
-                order: statusline.order(),
-                setOrder: statusline.setOrder,
-                settings: statusline.statuslineSettings,
-                ...(pinnedBy === undefined ? {} : { pinnedBy }),
-                modelName:
-                  models?.active === undefined
-                    ? undefined
-                    : `${models.active.provider}/${models.active.id}`,
-                done: (value?: string) => done(value),
-              });
-            },
-          },
-        ]),
-    ...(presentation === undefined
-      ? []
-      : [
-          {
-            id: "presentation",
-            label: "terminal presentation",
-            description: "glyphs, color depth, motion, contrast, and color-vision cues",
-            currentValue: presentation.currentValue,
-            submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-              presentation.open(() => done()),
-          },
-        ]),
+    thinkingBudgetsSettingRow(config, callbacks, snapshots),
   ];
 
   const contributions = validateSettingsContributions(

@@ -6,6 +6,7 @@ import type { SettingsContribution } from "../../../core/tui/settings-contributi
 import type {
   DefaultProjectTrust,
   PackageSource,
+  ThinkingBudgetsSettings,
   WarningSettings,
 } from "../../../core/settings-manager.ts";
 import type { PermissionRule } from "../../../core/permission-rules.ts";
@@ -16,6 +17,21 @@ import type { SettingsUsageSource } from "./settings-usage.ts";
 import type { ProfileWorkspaceOptions } from "./profile-workspace.ts";
 import type { StatuslineSettings } from "../../../core/tui/statusline/statusline-state.ts";
 import type { PresentationProfileSelectorComponent } from "./presentation-profile-selector.ts";
+
+export interface RetryConfig {
+  enabled: boolean;
+  maxRetries: number;
+  baseDelayMs: number;
+  providerTimeoutMs?: number;
+  providerMaxRetries?: number;
+  providerMaxRetryDelayMs: number;
+}
+
+export interface ShellConfig {
+  shellPath?: string;
+  shellCommandPrefix?: string;
+  npmCommand?: string;
+}
 
 export interface SettingsConfig {
   /** Optional command route, such as `appearance/theme` or `models`. */
@@ -50,6 +66,18 @@ export interface SettingsConfig {
   clearOnShrink: boolean;
   showTerminalProgress: boolean;
   warnings: WarningSettings;
+  doubleEscapeAction: "fork" | "tree" | "none";
+  enableAnalytics: boolean;
+  retry: RetryConfig;
+  httpProxy?: string;
+  websocketConnectTimeoutMs?: number;
+  externalEditorCommand: string;
+  shell: ShellConfig;
+  sessionDir?: string;
+  codeBlockIndent: string;
+  thinkingBudgets: ThinkingBudgetsSettings;
+  branchSummary: { reserveTokens: number; skipPrompt: boolean };
+  compactionTokens: { reserveTokens: number; keepRecentTokens: number };
   models?: {
     readonly source: SettingsModelsSource;
     readonly active?: { readonly provider: string; readonly id: string };
@@ -135,5 +163,17 @@ export interface SettingsCallbacks {
   onClearOnShrinkChange: (enabled: boolean) => void;
   onShowTerminalProgressChange: (enabled: boolean) => void;
   onWarningsChange: (warnings: WarningSettings) => void;
+  onDoubleEscapeActionChange: (action: "fork" | "tree" | "none") => void;
+  onEnableAnalyticsChange: (enabled: boolean) => void;
+  onRetryChange: (next: RetryConfig) => void;
+  onHttpProxyChange: (proxy: string | undefined) => void;
+  onWebSocketConnectTimeoutMsChange: (timeoutMs: number) => void;
+  onExternalEditorChange: (command: string | undefined) => void;
+  onShellChange: (next: ShellConfig) => void;
+  onSessionDirChange: (dir: string | undefined) => void;
+  onCodeBlockIndentChange: (indent: string) => void;
+  onThinkingBudgetsChange: (next: ThinkingBudgetsSettings) => void;
+  onBranchSummaryChange: (next: { reserveTokens: number; skipPrompt: boolean }) => void;
+  onCompactionTokensChange: (next: { reserveTokens: number; keepRecentTokens: number }) => void;
   onCancel: () => void;
 }

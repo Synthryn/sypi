@@ -25,7 +25,6 @@ import {
   adaptTuiEventAuthority,
   type Component,
   Container,
-  fuzzyFilter,
   Loader,
   matchesKey,
   ProcessTerminal,
@@ -159,10 +158,6 @@ import { ModelSelectorComponent } from "./components/model-selector.ts";
 import { NewSessionComponent } from "./components/new-session-surface.ts";
 import { pickSessionHint } from "./components/session-hints.ts";
 import { NoticesComponent } from "./components/notices.ts";
-import {
-  type AuthSelectorProvider,
-  formatAuthSelectorProviderType,
-} from "./components/oauth-selector.ts";
 import { PendingQueueHintsComponent } from "./components/pending-queue-hints.ts";
 import { SessionSelectorComponent } from "./components/session-selector.ts";
 import { SettingsSelectorComponent, type SettingsConfig } from "./components/settings-selector.ts";
@@ -188,6 +183,20 @@ import { UserMessageComponent } from "./components/user-message.ts";
 import { UserMessageSelectorComponent } from "./components/user-message-selector.ts";
 import { editInExternalEditor } from "./external-editor.ts";
 import { isUnknownModel, LoginFlow } from "./login-flow.ts";
+import {
+  appendTranscriptLateResult,
+  appendTranscriptLive,
+  completeTranscriptLateResult,
+  finalizeTranscript,
+  interruptTranscriptLive,
+  isExpandable,
+} from "./interactive-transcript.ts";
+import {
+  createFuzzyAutocompleteItems,
+  formatLoginProviderCompletionDescription,
+  getLoginProviderCompletionOptions,
+  getLoginProviderSearchText,
+} from "./login-provider-completions.ts";
 import { getModelSearchText } from "./model-search.ts";
 import {
   getAvailableThemes,
@@ -238,67 +247,6 @@ const PRESENTATION_PALETTE: PresentationPalette = {
     background: { red: 0, green: 0, blue: 0 },
   },
 };
-
-/** Interface for components that can be expanded/collapsed */
-interface Expandable {
-  setExpanded(expanded: boolean): void;
-}
-
-function isExpandable(obj: unknown): obj is Expandable {
-  return (
-    typeof obj === "object" &&
-    obj !== null &&
-    "setExpanded" in obj &&
-    typeof obj.setExpanded === "function"
-  );
-}
-
-function appendTranscriptLive(container: Container, component: Component): void {
-  if (container instanceof TranscriptComponent) {
-    container.appendLive(component);
-    return;
-  }
-  container.addChild(component);
-}
-
-function finalizeTranscript(
-  container: Container,
-  component: Component,
-  outcome: TranscriptOutcome,
-): void {
-  if (container instanceof TranscriptComponent) container.finalize(component, outcome);
-}
-
-function completeTranscriptLateResult(
-  container: Container,
-  component: Component,
-  outcome: TranscriptOutcome,
-): void {
-  if (container instanceof TranscriptComponent) container.completeLateResult(component, outcome);
-}
-
-function interruptTranscriptLive(container: Container): void {
-  if (container instanceof TranscriptComponent) container.interruptLive();
-}
-
-function appendTranscriptLateResult(
-  container: Container,
-  streaming: Component | undefined,
-  component: Component,
-): void {
-  if (container instanceof TranscriptComponent) {
-    container.appendLateResult(component);
-    return;
-  }
-  if (streaming) {
-    const streamingIndex = container.children.indexOf(streaming);
-    if (streamingIndex >= 0) {
-      container.children.splice(streamingIndex, 0, component);
-      return;
-    }
-  }
-  container.addChild(component);
-}
 
 type CompactionQueuedMessage = {
   /** Pinned text sent to the session; @file mentions already expanded. */
@@ -399,62 +347,6 @@ export function formatResumeCommand(sessionManager: SessionManager): string | un
   }
   args.push("--session", sessionManager.getSessionId());
   return args.join(" ");
-}
-
-type LoginProviderCompletionOption = {
-  id: string;
-  name: string;
-  authTypes: AuthSelectorProvider["authType"][];
-};
-
-const AUTH_TYPE_ORDER = { oauth: 0, api_key: 1 } satisfies Record<
-  AuthSelectorProvider["authType"],
-  number
->;
-
-function createFuzzyAutocompleteItems<T>(
-  items: T[],
-  prefix: string,
-  getSearchText: (item: T) => string,
-  toAutocompleteItem: (item: T) => AutocompleteItem,
-): AutocompleteItem[] | null {
-  const filtered = fuzzyFilter(items, prefix, getSearchText);
-  if (filtered.length === 0) return null;
-  return filtered.map(toAutocompleteItem);
-}
-
-function getLoginProviderCompletionOptions(
-  providerOptions: readonly AuthSelectorProvider[],
-): LoginProviderCompletionOption[] {
-  const byId = new Map<string, LoginProviderCompletionOption>();
-  for (const provider of providerOptions) {
-    const existing = byId.get(provider.id);
-    if (existing) {
-      if (!existing.authTypes.includes(provider.authType)) {
-        existing.authTypes.push(provider.authType);
-        existing.authTypes.sort((a, b) => AUTH_TYPE_ORDER[a] - AUTH_TYPE_ORDER[b]);
-      }
-      continue;
-    }
-    byId.set(provider.id, {
-      id: provider.id,
-      name: provider.name,
-      authTypes: [provider.authType],
-    });
-  }
-  return Array.from(byId.values()).toSorted((a, b) => a.name.localeCompare(b.name));
-}
-
-function getLoginProviderSearchText(provider: LoginProviderCompletionOption): string {
-  const authTypes = provider.authTypes
-    .map((authType) => `${authType} ${formatAuthSelectorProviderType(authType)}`)
-    .join(" ");
-  return `${provider.id} ${provider.name} ${authTypes}`;
-}
-
-function formatLoginProviderCompletionDescription(provider: LoginProviderCompletionOption): string {
-  const authTypes = provider.authTypes.map(formatAuthSelectorProviderType).join("/");
-  return provider.name === provider.id ? authTypes : `${provider.name} · ${authTypes}`;
 }
 
 /**
@@ -4514,6 +4406,13 @@ export class InteractiveMode {
           modelRuntime: this.runtimeHost.services.modelRuntime,
           profile: this.profileOptions(),
         });
+        const settingsHttpProxy = this.settingsManager.getHttpProxy();
+        const settingsWebSocketConnectTimeoutMs =
+          this.settingsManager.getWebSocketConnectTimeoutMs();
+        const settingsShellPath = this.settingsManager.getShellPath();
+        const settingsShellCommandPrefix = this.settingsManager.getShellCommandPrefix();
+        const settingsNpmCommand = this.settingsManager.getNpmCommand();
+        const settingsSessionDir = this.settingsManager.getSessionDir();
         const selector = new SettingsSelectorComponent(
           {
             ...(settingsDeepLink === undefined ? {} : { settingsDeepLink }),
@@ -4593,6 +4492,39 @@ export class InteractiveMode {
             clearOnShrink: this.settingsManager.getClearOnShrink(),
             showTerminalProgress: this.settingsManager.getShowTerminalProgress(),
             warnings: this.settingsManager.getWarnings(),
+            doubleEscapeAction: this.settingsManager.getDoubleEscapeAction(),
+            enableAnalytics: this.settingsManager.getEnableAnalytics(),
+            retry: {
+              enabled: this.settingsManager.getRetryEnabled(),
+              maxRetries: this.settingsManager.getRetrySettings().maxRetries,
+              baseDelayMs: this.settingsManager.getRetrySettings().baseDelayMs,
+              providerTimeoutMs: this.settingsManager.getProviderRetrySettings().timeoutMs,
+              providerMaxRetries: this.settingsManager.getProviderRetrySettings().maxRetries,
+              providerMaxRetryDelayMs:
+                this.settingsManager.getProviderRetrySettings().maxRetryDelayMs,
+            },
+            ...(settingsHttpProxy === undefined ? {} : { httpProxy: settingsHttpProxy }),
+            ...(settingsWebSocketConnectTimeoutMs === undefined
+              ? {}
+              : { websocketConnectTimeoutMs: settingsWebSocketConnectTimeoutMs }),
+            externalEditorCommand: this.settingsManager.getExternalEditorCommand(),
+            shell: {
+              ...(settingsShellPath === undefined ? {} : { shellPath: settingsShellPath }),
+              ...(settingsShellCommandPrefix === undefined
+                ? {}
+                : { shellCommandPrefix: settingsShellCommandPrefix }),
+              ...(settingsNpmCommand === undefined
+                ? {}
+                : { npmCommand: settingsNpmCommand.join(" ") }),
+            },
+            ...(settingsSessionDir === undefined ? {} : { sessionDir: settingsSessionDir }),
+            codeBlockIndent: this.settingsManager.getCodeBlockIndent(),
+            thinkingBudgets: this.settingsManager.getThinkingBudgets() ?? {},
+            branchSummary: this.settingsManager.getBranchSummarySettings(),
+            compactionTokens: {
+              reserveTokens: this.settingsManager.getCompactionReserveTokens(),
+              keepRecentTokens: this.settingsManager.getCompactionKeepRecentTokens(),
+            },
             profiles: {
               agentDir: this.runtimeHost.services.agentDir,
               activeProfile: () => this.session.getActiveProfileName(),
@@ -4773,6 +4705,55 @@ export class InteractiveMode {
             },
             onWarningsChange: (warnings) => {
               this.settingsManager.setWarnings(warnings);
+            },
+            onDoubleEscapeActionChange: (action) => {
+              this.settingsManager.setDoubleEscapeAction(action);
+            },
+            onEnableAnalyticsChange: (enabled) => {
+              this.settingsManager.setEnableAnalytics(enabled);
+            },
+            onRetryChange: (next) => {
+              this.settingsManager.setRetryEnabled(next.enabled);
+              this.settingsManager.setRetryMaxRetries(next.maxRetries);
+              this.settingsManager.setRetryBaseDelayMs(next.baseDelayMs);
+              this.settingsManager.setProviderRetryTimeoutMs(next.providerTimeoutMs);
+              this.settingsManager.setProviderRetryMaxRetries(next.providerMaxRetries);
+              this.settingsManager.setProviderRetryMaxRetryDelayMs(next.providerMaxRetryDelayMs);
+            },
+            onHttpProxyChange: (proxy) => {
+              this.settingsManager.setHttpProxy(proxy);
+            },
+            onWebSocketConnectTimeoutMsChange: (timeoutMs) => {
+              this.settingsManager.setWebSocketConnectTimeoutMs(timeoutMs);
+            },
+            onExternalEditorChange: (command) => {
+              this.settingsManager.setExternalEditorCommand(command);
+            },
+            onShellChange: (next) => {
+              this.settingsManager.setShellPath(next.shellPath);
+              this.settingsManager.setShellCommandPrefix(next.shellCommandPrefix);
+              this.settingsManager.setNpmCommand(
+                next.npmCommand === undefined
+                  ? undefined
+                  : next.npmCommand.split(/\s+/u).filter(Boolean),
+              );
+            },
+            onSessionDirChange: (dir) => {
+              this.settingsManager.setSessionDir(dir);
+            },
+            onCodeBlockIndentChange: (indent) => {
+              this.settingsManager.setCodeBlockIndent(indent);
+            },
+            onThinkingBudgetsChange: (budgets) => {
+              this.settingsManager.setThinkingBudgets(budgets);
+            },
+            onBranchSummaryChange: (next) => {
+              this.settingsManager.setBranchSummarySkipPrompt(next.skipPrompt);
+              this.settingsManager.setBranchSummaryReserveTokens(next.reserveTokens);
+            },
+            onCompactionTokensChange: (next) => {
+              this.settingsManager.setCompactionReserveTokens(next.reserveTokens);
+              this.settingsManager.setCompactionKeepRecentTokens(next.keepRecentTokens);
             },
             onCancel: () => {
               done();
