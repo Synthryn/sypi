@@ -40,7 +40,6 @@ import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
 import { loadTempoCache, saveTempoCache } from "./tempo-cache.ts";
 
 export * from "./hud-render.ts";
-export * from "./startup-header.ts";
 export * from "./statusline-state.ts";
 export * from "./statusline-order.ts";
 export { loadTempoCache } from "./tempo-cache.ts";

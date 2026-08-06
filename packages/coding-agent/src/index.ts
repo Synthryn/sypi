@@ -221,33 +221,25 @@ export {
   type InteractiveToolSession,
 } from "./core/interactive-tool-host.ts";
 export {
-  createSubagentMockLoop,
-  SubagentMockLoop,
-  type SubagentMockLoopOptions,
-  type SubagentMockRecord,
-  type SubagentMockStatus,
-} from "./core/subagent-mock-loop.ts";
-export {
   createSubagentAdapterBinding,
   createSubagentAdapterRegistration,
   createSubagentAdapterHost,
   SubagentAdapterBinding,
   SubagentAdapterRegistration,
-  createSubagentRuntime,
   SubagentAdapterHost,
   type SubagentAdapterBindingOptions,
   type SubagentAdapterRegistrationOptions,
   type SubagentAdapterHostOptions,
-  type SubagentAdapterRoster,
   type SubagentRuntimeChild,
   type SubagentRuntimeOptions,
   type SubagentRuntimeProfile,
-  type SubagentRuntime,
   type SubagentRuntimeSession,
   type SubagentRuntimeSurface,
 } from "./core/subagent-runtime.ts";
 export {
   describeSubagentCatalogMiss,
+  isSubagentEffortLevel,
+  parseSubagentModelKey,
   resolveSubagentProfile,
   toSubagentProfile,
   SUBAGENT_FINISHED_TTL_MS,
@@ -257,22 +249,17 @@ export {
   type SubagentAgentSource,
   type SubagentAuthMap,
   type SubagentEffortLevel,
-  type SubagentChildMessage,
-  type SubagentChildOutcome,
   type SubagentFallbackStep,
   type SubagentMergeResult,
-  type SubagentPermDecision,
-  type SubagentPermQuery,
+  type SubagentModelRef,
   type SubagentProfile,
   type SubagentStyle,
-  type SubagentQuestionChannel,
   type SubagentRoleConfig,
   type SubagentRoleId,
   type SubagentUsageReporter,
 } from "./core/subagent-facade.ts";
 export {
   createSubagentMonitor,
-  type SubagentMonitorActionResult,
   type SubagentMonitorComponent,
   type SubagentMonitorDeps,
   type SubagentMonitorForeground,
@@ -350,7 +337,6 @@ export {
   createToolsToggle,
   describeSubagentStep,
   offeredSubagentModelKeys,
-  parseSubagentModelKey,
   PICKER_HINT,
   SubagentRosterEditor,
   toolsToggleChrome,
@@ -405,10 +391,7 @@ export {
   renderPill,
   type AgentActivitySnapshot,
   type AgentHandle,
-  type AgentRecord,
-  type AgentStatus,
   type ManagerDeps,
-  type MergeResult,
 } from "./core/subagent-manager.ts";
 export {
   SUBAGENT_ASK_NO_PARENT,
@@ -463,11 +446,6 @@ export {
 export { TAIL_BULLET, extractAssistantText, extractTailLines } from "./core/subagent-stream.ts";
 export {
   parseUsageLine,
-  type ChildAccount,
-  type ChildUsage,
-  type UsageReporter,
-} from "./core/subagent-stream-usage.ts";
-export {
   SUBAGENT_COMPLETION_ENTRY,
   SUBAGENT_USAGE_ENTRY,
   SubagentUsageAccountant,
@@ -1426,6 +1404,7 @@ export {
   type VisualTruncateResult,
 } from "./modes/interactive/components/index.ts";
 // Theme utilities for custom tools and extensions
+export { truecolorBg, truecolorFg } from "./modes/interactive/theme/ansi-palette.ts";
 export {
   getLanguageFromPath,
   getMarkdownTheme,
@@ -1433,6 +1412,7 @@ export {
   getSettingsListTheme,
   highlightCode,
   initTheme,
+  theme,
   Theme,
   type ThemeColor,
 } from "./modes/interactive/theme/theme.ts";
@@ -1444,14 +1424,10 @@ export { formatDimensionNote, type ResizedImage, resizeImage } from "./utils/ima
 // Shell utilities
 export { getShellConfig } from "./utils/shell.ts";
 
-// ===== P2A-laneC exports =====
+// Sandbox and cheap-query readers
 export * from "./core/sandbox/index.ts";
 export * from "./core/cheap-query-readers.ts";
-// ===== P2A-laneB exports =====
-// Root-core absorption (wave A lane B): identity witness, provider identity,
-// stale-context guard, oauth device/code flows, and provider auth moved into
-// this package; the root core files re-export through these names. Appended at
-// the end; do not merge into sections above.
+// Identity, provider, and oauth
 export * from "./core/identity-witness.ts";
 export * from "./core/provider-identity.ts";
 export * from "./core/stale.ts";
@@ -1459,27 +1435,19 @@ export * from "./core/oauth-device.ts";
 export * from "./core/oauth-code.ts";
 export * from "./core/provider-auth.ts";
 
-// ===== P2A-laneD exports =====
-// Root-core absorption (wave A lane D): the subagent roster seeding lifecycle,
-// the reviewer rule + spawn resolution, and the agentdefs helpers moved into
-// this package; the root core/subagents files re-export through these names.
-// Appended at the end; do not merge into sections above.
+// Subagent roster seeding, reviewer rule, and agentdefs helpers
 export {
   PRIOR_ROSTER_FILE_HASHES,
-  RENAMED_ROLE_SEEDS,
   SEED_EDITED,
   markRosterFileEdited,
   rewriteRosterFileEdited,
-  seedRoster,
   type SeedRosterOptions,
 } from "./core/subagent-roster-seed.ts";
 export {
   CLAUDE_COLLAPSE,
   enforceReviewerRule,
-  isSubagentEffortLevel,
   openrouterBackstop,
   pickReviewer,
-  resolveRoleOverrides,
   resolveSpawnDef,
   subagentRosterDefs,
   vendorOf,
