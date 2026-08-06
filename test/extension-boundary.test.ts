@@ -28,7 +28,7 @@ import { parseArgs } from "../packages/coding-agent/src/cli/args.ts";
 import { getBuiltinSlashCommandNames } from "../packages/coding-agent/src/core/command-manifest.ts";
 import {
   BUILTIN_SLASH_COMMAND_ALIASES,
-  BUILTIN_SLASH_COMMANDS,
+  findUnknownSlashCommand,
 } from "../packages/coding-agent/src/core/slash-commands.ts";
 import { loadRegistry } from "../tooling/commands/scan.ts";
 
@@ -101,14 +101,28 @@ const index = JSON.parse(
 const BUNDLED_EXTENSION_API_RANGE = ">=0.3 <0.4";
 const NEXT_EXTENSION_API_REVISION = "0.4";
 
+/**
+ * Optional commands the documentation may name. Each pair is a proof
+ * obligation: the suite below loads the owning package and fails unless the
+ * command registers, so a name reaches the docs only with a working route.
+ */
 const PUBLIC_OPTIONAL_COMMANDS = [
+  ["ast-edit", "ast-edit"],
   ["atlassian", "atlassian"],
   ["budget", "budget"],
+  ["context", "context"],
+  ["goal", "goal"],
   ["mcp", "mcp"],
+  ["md", "view"],
   ["memory", "memory"],
+  ["minimax", "minimax-provider"],
+  ["mysql", "mysql"],
   ["plan", "plan"],
   ["skills", "skills"],
+  ["slop", "slop"],
   ["tasks", "tasks"],
+  ["tokens", "context"],
+  ["undo", "checkpoint"],
 ] as const;
 
 function markdownFiles(dir: string): string[] {
@@ -129,11 +143,13 @@ function documentedSlashCommands(): string[] {
         fenced = !fenced;
         continue;
       }
+      // A command name carries no `/`, so a token that keeps going into one is
+      // an absolute path (`/etc/passwd`), not an advertised command.
       if (fenced) {
-        const command = /^\s*\/([a-z][a-z0-9-]*)\b/u.exec(line)?.[1];
+        const command = /^\s*\/([a-z][a-z0-9-]*)\b(?!\/)/u.exec(line)?.[1];
         if (command !== undefined) commands.add(command);
       }
-      for (const match of line.matchAll(/`\/([a-z][a-z0-9-]*)\b/gu)) {
+      for (const match of line.matchAll(/`\/([a-z][a-z0-9-]*)\b(?!\/)/gu)) {
         const command = match[1];
         if (command !== undefined) commands.add(command);
       }
@@ -205,8 +221,13 @@ describe("advertised command contracts", () => {
   });
 
   it("does not advertise a slash command without a shipped or optional route", () => {
+    // `/skill:<name>` is registered per discovered skill, so the route is the
+    // prefix rather than a fixed name; the unknown-command guard proves it.
+    expect(findUnknownSlashCommand("/skill:release-notes", [])).toBeUndefined();
     const available = new Set([
-      ...BUILTIN_SLASH_COMMANDS.map((command) => command.name),
+      "skill",
+      // Hidden builtins dispatch, so the guard's name list is the route set.
+      ...getBuiltinSlashCommandNames(),
       ...BUILTIN_SLASH_COMMAND_ALIASES.map((alias) => alias.name),
       ...registry.commands
         .filter(

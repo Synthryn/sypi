@@ -4,7 +4,7 @@ import { PROFILE_FIELDS } from "@synthryn/sypi-coding-agent";
 import { describe, expect, it } from "vitest";
 
 const REFERENCE = fileURLToPath(
-  new URL("../site/docs/reference/profile-config.md", import.meta.url),
+  new URL("../site/docs/reference/profile-fields.md", import.meta.url),
 );
 
 function documentedFields(markdown: string): string[] {

@@ -19,9 +19,11 @@ function configuredPages(config: string): string[] {
 }
 
 describe("public documentation surface", () => {
-  it("offers the authentication reference from the site navigation", () => {
-    expect(CONFIG).toContain('{ "Authentication" = "reference/authentication.md" }');
-    expect(existsSync(resolve(SITE, "reference/authentication.md"))).toBe(true);
+  it("offers the provider sign-in reference from the site navigation", () => {
+    expect(CONFIG).toContain('{ "Connect a model provider" = "start/connect-a-model.md" }');
+    const page = readFileSync(resolve(SITE, "start/connect-a-model.md"), "utf8");
+    expect(page).toContain("/login");
+    expect(page).toContain("~/.sypi/credentials.sqlite");
   });
 
   it("keeps every configured page and local documentation link resolvable", () => {

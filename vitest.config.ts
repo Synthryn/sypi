@@ -13,13 +13,14 @@ export default defineConfig({
   },
   test: {
     setupFiles: ["./test/harness.setup.ts"],
-    // default pattern + each extension's own `test.ts`
-    include: ["**/*.test.ts", "extensions/**/test.ts"],
+    include: ["**/*.test.ts"],
     // Peer-agent worktrees carry stale test copies that read the main tree's
     // files (schema-sync etc.) — never part of this checkout's suite.
     // packages/** is the vendored upstream tree: its suites run under
-    // their own per-package configs via `npm run test:packages`, which the gate
-    // runs after this one. They are excluded here only to avoid running twice.
+    // their own per-package configs via `npm run test:packages`, and
+    // packages/extensions/** under `npm run test:optional-packages`, both of
+    // which the gate runs beside this one. They are excluded here only to
+    // avoid running twice.
     exclude: ["**/node_modules/**", "**/.claude/**", "packages/**", "test/natives-smoke.test.ts"],
     // Native embedding (fastembed/sqlite-vec) and real child-process spawn
     // tests exceed the 5s default under full-suite parallel contention. The
