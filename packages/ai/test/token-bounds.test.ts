@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   countTokens,
-  measureText,
   resolveTokenizer,
   TOKEN_ERROR_BOUND,
   tokenErrorBound,
@@ -21,7 +20,6 @@ describe("worst-case token bounds", () => {
     const count = countTokens(TEXT, { model: UNCALIBRATED_MODEL });
     expect(count.bound).toBe(UNKNOWN_MODEL_BOUND);
     expect(worstCaseTokens(count.tokens, choice)).toBe(count.worstCase);
-    expect(measureText(TEXT, choice).worstCase).toBe(count.worstCase);
   });
 
   it("spends the measured bound when the model was matched to a family", () => {

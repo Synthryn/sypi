@@ -415,15 +415,6 @@ export function worstCaseTokens(
   return Math.ceil(estimate * (1 + tokenErrorBound(family)));
 }
 
-/** Estimate and worst case for one string in a single call. */
-export function measureText(
-  text: string,
-  family: TokenizerFamily | TokenizerChoice = DEFAULT_FAMILY,
-): { estimate: number; worstCase: number } {
-  const estimate = estimateTokens(text, typeof family === "string" ? family : family.family);
-  return { estimate, worstCase: worstCaseTokens(estimate, family) };
-}
-
 /** Which tier of the chain produced a count. */
 export type CountSource = "provider" | "tokenizer" | "estimate";
 
