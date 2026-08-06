@@ -202,7 +202,7 @@ await showMenu(); // First show
 await showMenu(); // "Back" = just call again
 ```
 
-See [overlay-qa-tests.ts](../examples/extensions/overlay-qa-tests.ts) for comprehensive examples covering anchors, margins, stacking, responsive visibility, and animation.
+See [overlay-qa-tests.ts](../examples/extensions/overlay-qa-tests.ts) for worked examples of anchors, margins, stacking, responsive visibility, and animation.
 
 ## Built-in Components
 

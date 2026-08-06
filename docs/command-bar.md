@@ -1,19 +1,20 @@
 # The command bar
 
+A top-level user command must clear four criteria: a person starts it, no
+shipped surface already reaches it, it opens something or does something, and
+its name is the word a user would type. Everything else is an agent tool, a
+profile field, or nothing.
+
 Most harnesses accumulate sixty-odd commands whose descriptions make it
-impossible to know where to start. This file is the rule that stops that
-happening here. It says what earns a top-level user command, what belongs on the
-model's tool schema instead, what is a profile field, and what is nothing at
-all.
+impossible to know where to start. The bar is what stops that here. It is a
+routing decision, not a quality judgement: a capability that fails it is not
+cut, it is put somewhere cheaper.
 
-`tooling/commands/registry.json` is the enumeration of every command and tool
-this repository registers, each with its verdict against the bar.
+`tooling/commands/registry.json` enumerates every command and tool this
+repository registers, each with its verdict against the bar.
 `tooling/commands/scan.ts` is the gate that reads both. Adding a command without
-a registry entry fails the gate; so does adding one whose recorded verdict does
+a registry entry fails the gate. So does adding one whose recorded verdict does
 not clear the bar.
-
-The bar is a routing decision, not a quality judgement. A capability that fails
-it is not cut - it is put somewhere cheaper.
 
 ## The four destinations
 
@@ -169,3 +170,9 @@ Not mechanical: whether a `true` is honest. B4 in particular is a judgement
 about a word, and the gate can only check that somebody wrote the judgement
 down beside their name for it. Recording a verdict is what makes it arguable in
 review; the alternative is that nothing was ever decided.
+
+## Next
+
+- [extensions-map.md](extensions-map.md) - which tier a new capability belongs
+  in.
+- [motion.md](motion.md) - the same kind of registry, for animation.

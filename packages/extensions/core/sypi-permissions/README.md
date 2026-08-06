@@ -1,6 +1,33 @@
 # sypi-permissions
 
-The approval policy source, and the user surface it drives. It does **not** hold the gate: it registers a decider with the host's tool-call authority, which the agent loop consults after the whole `tool_call` chain has run, on the arguments that will execute. The authority owns enforcement — gate classes, retry stability, the subagent ceiling, the audit record — and this extension owns what the answer should be and how it is asked. The policy consults the active profile's JSONL ruleset: `allow` passes, `deny` rejects with a reason, `ask` opens an interactive prompt (allow once / deny once / always allow / always deny) whose "always" choices persist a rule to the ruleset file. A plain headless run (`sypi -p`) fails closed (no UI to confirm); a **subagent** child instead **escalates** a would-reject ask (write / exec / guard hit) UP to its spawning session over the reply-file channel and awaits the owner's decision; pure reads with no guard hit stay cheap, and every failure path (timeout, malformed reply, no channel) fails closed to deny. Bash commands are evaluated **semantically** (`guard.ts`): the command line is tokenized and normalized (`&&`/`;`/`|` chains split, quoting tricks removed, `sudo`/`env`/`xargs`/`timeout`/`eval`/`bash -c "…"` wrappers unwrapped, `$(…)` command and `<(…)`/`>(…)` process substitutions extracted), so every segment is checked against the ruleset (an explicit deny like `git checkout *` rejects even wrapped or chained, never prompting; a chain is only auto-allowed when _every_ segment matches an allow rule).
+The approval policy source, and the user surface it drives.
+
+It does **not** hold the gate. It registers a decider with the host's tool-call
+authority, which the agent loop consults after the whole `tool_call` chain has
+run, on the arguments that will execute. The authority owns enforcement — gate
+classes, retry stability, the subagent ceiling, the audit record. This
+extension owns what the answer should be, and how it is asked.
+
+**The three answers.** The policy consults the active profile's JSONL ruleset.
+`allow` passes. `deny` rejects with a reason. `ask` opens an interactive prompt
+— allow once, deny once, always allow, always deny — and either "always" choice
+persists a rule to the ruleset file.
+
+**Where there is nobody to ask.** A plain headless run (`sypi -p`) fails closed,
+because there is no UI to confirm on. A **subagent** child instead escalates a
+would-reject ask (write, exec, or guard hit) UP to its spawning session over the
+reply-file channel, and waits for the owner's decision. Pure reads with no guard
+hit stay cheap. Every failure path — timeout, malformed reply, no channel —
+fails closed to deny.
+
+**Bash is read semantically** (`guard.ts`), not matched as a string. The command
+line is tokenized and normalized: `&&`, `;`, and `|` chains are split, quoting
+tricks are removed, `sudo`/`env`/`xargs`/`timeout`/`eval`/`bash -c "…"` wrappers
+are unwrapped, and `$(…)` command substitutions plus `<(…)`/`>(…)` process
+substitutions are extracted. Every segment is then checked against the ruleset.
+An explicit deny such as `git checkout *` rejects even when wrapped or chained,
+and never prompts. A chain is auto-allowed only when _every_ segment matches an
+allow rule.
 
 **Global catastrophic floor.** On top of the ruleset there is a single, non-negotiable floor: on **every** bash command a ruleset would allow, regardless of profile, and even under a blanket `{"action":"allow"}`, the semantic guard runs and a hit becomes a **hard deny** (`blocked by sypi safety floor: …`). The floor covers `rm -rf` on risky paths, `git push --force`, `git push --delete`/`--mirror`/`:ref` (destructive to a remote), `git reset --hard`, `git clean -f`, history rewrite, recursive chmod/chown, disk wipes, and `curl … | sh`. It is deliberately **not** disableable per-ruleset: it always runs the full built-in pattern set. (This replaced the old per-ruleset `enforceOnAllow` opt-in and its `*.guard.json` files, which are gone.) When a command reaches the **ask** flow instead (no rule matched it), a guard hit still escalates that prompt with a clear danger reason (deny with that reason when headless); the per-ruleset `<ruleset>.guard.json` (`disabled` ids, `custom` command-glob patterns) can still tune that ask-flow escalation, but it cannot lower the floor.
 

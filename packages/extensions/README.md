@@ -1,15 +1,23 @@
 # Official extension packages
 
-Official SyPi extensions live in one owning package per child directory under
-two tiers:
+One owning package per extension, in one of two tiers:
 
-- `core/` — the user-approved core set: the 11 ported legacy extensions plus
-  the modern core workspace (budget, checkpoint, compaction, context,
-  loopguard, redact, slashguard, plan, goal, hashline, notify, osc, scratch,
-  stdin) and web, mcp, skills. These ship with the product.
-- `optional/` — everything else: installable on demand through the catalog.
+- `core/` — 28 packages that ship with the product. The build stages them into
+  the product, so a user installs nothing to get them.
+- `optional/` — 24 packages a user installs on demand through the catalog.
 
-Each package uses the public extension API, owns its dependencies and tests,
-and stays outside core runtime behavior. The root boundary gate rejects
-undeclared package directories, imports that escape package ownership, and
-direct access to root core modules.
+Each package uses the public extension API, owns its own dependencies and
+tests, and stays out of core runtime behavior.
+
+`npm run boundaries` fails the build when a package directory has no owning
+`package.json`, when an import escapes its owning directory, when an optional
+package deep-imports root core instead of
+`@synthryn/sypi-coding-agent/extension-api`, or when an optional package
+reaches for the OS keyring or a raw credential-store binding.
+
+## Next
+
+- [`../../docs/extensions-map.md`](../../docs/extensions-map.md) — the tiers,
+  the catalog, and the chain that installs and loads an extension.
+- [`../../spec/extension-api.md`](../../spec/extension-api.md) — how an
+  extension is declared, loaded, and activated.

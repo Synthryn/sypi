@@ -122,7 +122,7 @@ const tools: Tool[] = [
   },
 ];
 
-// Build a conversation context (easily serializable and transferable between models)
+// Build a conversation context (serializable, and transferable between models)
 const context: Context = {
   systemPrompt: "You are a helpful assistant.",
   messages: [{ role: "user", content: "What time is it?", timestamp: Date.now() }],
@@ -1335,7 +1335,7 @@ Notes:
 
 ## Cross-Provider Handoffs
 
-The library supports seamless handoffs between different LLM providers within the same conversation. This allows you to switch models mid-conversation while preserving context, including thinking blocks, tool calls, and tool results.
+The library hands a conversation off between LLM providers. Switch models mid-conversation and the context is preserved, including thinking blocks, tool calls, and tool results.
 
 When messages from one provider are sent to a different provider, the library automatically transforms them for compatibility:
 
@@ -1385,7 +1385,7 @@ All providers can handle messages from other providers — text, tool calls and 
 
 ## Context Serialization
 
-The `Context` object can be easily serialized and deserialized using standard JSON methods, making it simple to persist conversations, implement chat history, or transfer contexts between services:
+Standard JSON methods serialize and deserialize the `Context` object. Use that to persist a conversation, implement chat history, or transfer a context between services:
 
 ```typescript
 const context: Context = {

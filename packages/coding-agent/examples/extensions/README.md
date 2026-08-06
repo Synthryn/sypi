@@ -70,7 +70,7 @@ cp permission-gate.ts ~/.sypi/extensions/
 | `custom-footer.ts`             | Custom footer with git branch and token stats via `ctx.ui.setFooter()`                                                   |
 | `custom-header.ts`             | Custom header via `ctx.ui.setHeader()`                                                                                   |
 | `overlay-test.ts`              | Test overlay compositing with inline text inputs and edge cases                                                          |
-| `overlay-qa-tests.ts`          | Comprehensive overlay QA tests: anchors, margins, stacking, overflow, animation                                          |
+| `overlay-qa-tests.ts`          | Overlay QA tests: anchors, margins, stacking, overflow, animation                                                        |
 | `reload-runtime.ts`            | Adds `/reload-runtime` and `reload_runtime` tool showing safe reload flow                                                |
 | `interactive-shell.ts`         | Run interactive commands (vim, htop) with full terminal via `user_bash` hook                                             |
 | `inline-bash.ts`               | Expands `!{command}` patterns in prompts via `input` event transformation                                                |

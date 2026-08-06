@@ -13,10 +13,10 @@ Every animation the product runs is a row in `MOTION_SPECS`. There is no other
 way to animate: a surface that reaches for a timer without a row has no frame
 budget, no stated reason, and no way for a user to switch it off.
 
-| id         | intensity | period | duration  | why                                                |
-| ---------- | --------- | ------ | --------- | -------------------------------------------------- |
-| `activity` | essential | 120ms  | sustained | a stopped mark and a live one look identical still |
-| `intro`    | signature | 60ms   | 1200ms    | first run introduces the product once              |
+| id                 | intensity | period | duration  | why                                                     |
+| ------------------ | --------- | ------ | --------- | ------------------------------------------------------- |
+| `activity`         | essential | 120ms  | sustained | a stopped mark and a live one look identical without it |
+| `onboarding.intro` | signature | 80ms   | 800ms     | first run introduces sypi once without delaying input   |
 
 Three intensities, and they are a ladder rather than a taste:
 
@@ -48,11 +48,11 @@ A period is milliseconds between repaints, not a target frame rate. Every
 terminal frame is a full redraw over a stream, so the cost is real and a slow
 link turns a generous budget into visible tearing.
 
-`reduced` stretches every period fourfold as well as dropping the decorative
-rows, which is why it is the right default over a multiplexer or an ssh session,
-not only an accessibility preference. `none` returns a period of zero, and a
-zero period means a caller schedules nothing at all rather than polling and
-discarding.
+`reduced` admits the essential rows and nothing else, and it stretches their
+period fourfold. That is why it is the right default over a multiplexer or an
+ssh session, and not only an accessibility preference. `none` admits nothing
+and returns a period of zero. A zero period means the caller schedules no timer
+at all, rather than polling and discarding.
 
 A finite animation holds its last frame once its duration is spent. That is
 deliberate: the last frame and the still frame are the same lines, so a user at
@@ -85,5 +85,10 @@ level directly.
 3. Gate it on `motionAllowed(level, intensity, surface)` and schedule it on
    `motionPeriodMs(...)`. A zero period means do not start a timer.
 
-If the row wants `signature`, the answer is no - there is one, it is spent, and
-the suite says so.
+If the row wants `signature`, the answer is no. There is one, it is spent, and
+`admits exactly one signature moment` in the suite fails on a second.
+
+## Next
+
+- [command-bar.md](command-bar.md) - the bar a new command or tool must clear.
+- [philosophy.md](philosophy.md) - the design values behind these rules.

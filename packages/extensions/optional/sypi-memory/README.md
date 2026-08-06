@@ -1,6 +1,185 @@
 # sypi-memory
 
-Local vector memory. One `memory` tool: `op:add` saves a note (`scope` project-local by default, or `global` across every project), `op:search` recalls notes by meaning, `op:forget` deletes a note by id, `op:why` shows where a recalled note came from (session, timestamp, capture trigger), plus a `context` hook that auto-retrieves the top-k relevant notes each turn and prepends them to the conversation (bounded to top-k, never the whole store). A human-facing `/memory` command lets you inspect and prune your own memory: bare `/memory` lists the most recent notes (compact, newest first), `/memory <query>` runs the same semantic search as the tool, and `/memory forget <id>` deletes one; command and tool share the one store closure, so they never diverge. Notes are embedded with **bge-small-en-v1.5** (384-dim) via [`fastembed`](https://github.com/Anush008/fastembed-js) and stored in a single [`sqlite-vec`](https://github.com/asg017/sqlite-vec) file at `~/.sypi/memory/memory.db` (opened through Node's built-in `node:sqlite`), keyed by a per-project namespace plus a shared `global` bucket. Nothing is ever written into the user's repo. Retrieval doesn't stop at raw cosine: a vector candidate pool is reranked by a fully local **hybrid score**: `0.7·vector + 0.3·BM25` (an in-memory BM25 over the candidate set, no new dependency) times a per-source weight (project notes edge out the shared `global` bucket) and a session-scoped recency **decay** (7-day half-life on project notes; `global` facts are long-lived and undecayed), plus a **write-time importance** nudge: `+ IMPORTANCE_BONUS·(importance − 0.5)`, an additive term centered on the neutral default so a fact rated above neutral is lifted and one below is demoted, while an unrated fact contributes exactly zero and keeps its prior order. Importance is rated **once, at write time, inside the same cheap-LLM capture pass** (no new call) and stored on the fact; retrieval is still fully local. Injection keeps only notes above a `0.35` floor, so a growing store yields fewer, more-relevant memories per turn at zero per-turn token cost. An opt-in **MMR** diversity rerank (λ=0.7, off by default) can drop near-duplicates when requested. **Post-compaction re-search (opt-in `memory.reSearch`).** A lossy compaction summary can drop facts that are still in the durable store. When enabled, a `session_compact` handler re-runs the same local `retrieve()` against the fresh summary (the new leading context) and injects the recovered notes via `pi.sendMessage` so they are back in context next turn. It fires only at compaction time (not per-turn), reuses the existing retrieve machinery, and adds nothing to the default per-turn path. This half lives entirely in `sypi-memory` (it never imports `sypi-compaction`, which owns the separate segments half). **Boundary auto-capture (opt-in `memory.autoCapture`).** The store only grew before when the model chose to call `op:add`, which it rarely did; this is the missing write path. A rolling buffer records the transcript the `context` hook already assembles each turn (zero extra token cost), and at a session boundary (`session_shutdown` or `session_before_compact`, extract BEFORE context is discarded), it runs ONE cheap-LLM pass via the host's bounded query seam (`ctx.cheapQuery`, cheapest currently-authed provider) to distil a **bounded** list of durable facts (project conventions, commands, decisions, stable preferences), skipping ephemeral chatter. The model's output is UNTRUSTED: fence-stripped, JSON-parsed, Typebox-validated, and hard-capped (≤12 facts, ≤240 chars each) before anything is stored. Each survivor is embedded once and **semantically de-duplicated** against the target namespace (cosine ≥ 0.92 ⇒ already-known ⇒ skip, which also catches intra-batch repeats) before being written through the same bge-small + sqlite-vec store with the right project/`global` scope. Every failure path (no authed provider, timeout, malformed output, empty transcript) is a safe no-op: capture never breaks a shutdown or a compaction. **Dream consolidation (opt-in `memory.dream`).** Capture makes the store _grow_; dream _curates_ it, so search quality holds as volume climbs. A gated `session_shutdown` pass clusters near-duplicate facts, merges each cluster into one consolidated fact (with an optional topic heading), re-embeds the merged text through the same bge-small store, and prunes the originals. Two gates keep it cheap and rare: at least `minHours` of wall-clock (default 4) **and** at least `minSessions` sessions (default 3) since the last run, both required, and a lock file under `~/.sypi/memory/` with a stale-takeover TTL (30 min, so a crashed run self-heals) means two passes never overlap. The ONE clustering call is the host's bounded query seam (`ctx.cheapQuery`), and its output is UNTRUSTED: fence-stripped, JSON-parsed, Typebox-validated, and hard-bounded (cluster/member caps, in-range fact indices, each fact merged at most once, merged length ≤ 240) before anything is written. **No data loss is invariant:** a merged fact is written FORWARD before its originals are forgotten (a crash mid-merge leaves a harmless duplicate, never a hole), a "cluster" of fewer than two known facts is dropped so a lone fact is never deleted, and cross-namespace clusters (project↔global) are skipped. **Provenance (`op:why`).** Every write stamps a `source` on the fact: a `trigger` (`manual` for a tool add, `capture:shutdown` / `capture:before_compact` for the boundary capture pass) and the `sessionId` (the session file's basename), alongside the write timestamp. `op:why <id>` reports that origin so a recalled fact can be trusted before it's acted on (serving ask-never-assume, and feeding `/doctor` introspection). Both the importance and `source` columns are **back-compatible**: an older DB is migrated with `ALTER TABLE ADD COLUMN` on open, older rows read back with no importance (treated neutral) and unknown provenance, and nothing in the prior schema breaks. **Failure memory (always on).** Alongside durable _facts_, the extension remembers durable _mistakes_: a `tool_result` hook logs each tool call's normalized command and whether it errored (`isError`), and at the same session boundary the capture pass already owns, it deterministically pairs each failed command with the fix that followed (the next successful call of the same tool) and stores a terse lesson keyed by a **hash of the failing command** in a distinct JSON store (`failures.json`, project-namespaced), leaving the vector facts untouched. When that exact command **recurs** in a later session, a `tool_call` hook injects one short Reflexion-style hint via `pi.sendMessage` (_"you're re-running `X`, which failed before; last time `Y` worked"_), deduped to once per command per session, and it never blocks the call. A novel command injects nothing. Standing cost is ~0: detection is fully deterministic (no LLM; the per-call work is a normalize + sha256 + Map hit), and every path is best-effort, treating a corrupt store as empty rather than throwing. **Injection-time prompt-injection scan (always on).** Recalled text enters model context, so a poisoned memory is a prompt-injection vector: every recalled entry (the per-turn `context` hook, the post-compaction re-search, and `op:search` results) is scanned (`scan.ts`) against a small, deliberately tight pattern list (instruction-override, role-impersonation, exfil/C2 shapes like curl-pipe-sh and secret-carrying URLs, unicode obfuscation: bidi controls, zero-width smuggling, Latin/Cyrillic homoglyph mixing) just before rendering; a hit is replaced by a `[BLOCKED: <class>]` placeholder and the event is appended to `~/.sypi/memory/blocked.log`, while the on-disk store is never modified; the human-facing `/memory` surface still shows the raw note so it can be inspected and forgotten. The bias is conservative by design: patterns prefer to MISS an exotic attack over blocking a legitimate memory, so code snippets, URLs, doc placeholders, and non-Latin prose pass. The store and embedder are dependency-injected, so the whole surface (tool, hook, capture pipeline, dream consolidation, gate/lock lifecycle, real cosine KNN, provenance + migration, failure pairing + recurrence hints) is tested without a model download using a pure lexical `hashEmbedder` and a fake `cheapQuery`; the real model downloads once on first use at runtime. Seams: the package imports only `@synthryn/sypi-coding-agent/extension-api` and `@synthryn/sypi-tui` — the host's `ctx.cheapQuery` bounded-query host, `ctx.readScopedSettings` effective-profile reader, `extensionStateDir`/`projectStateKey` state paths, `mountBoard`/`clampLines`/`getSelectListTheme` UI helpers, and the tool-card helpers; sqlite/vec0/onnxruntime probing is owned by the package (`natives.ts`). Runtime deps: `fastembed`, `sqlite-vec`.
+Local vector memory. Notes survive across sessions, and retrieval never leaves
+the machine after the embedding model is on disk.
+
+## Surface
+
+One `memory` tool with four ops:
+
+- `op:add` saves a note. `scope` is project-local by default, or `global`
+  across every project.
+- `op:search` recalls notes by meaning.
+- `op:forget` deletes a note by id.
+- `op:why` shows where a recalled note came from: session, timestamp, capture
+  trigger.
+
+A `context` hook auto-retrieves the top-k relevant notes each turn and prepends
+them to the conversation. It is bounded to top-k, never the whole store.
+
+A human-facing `/memory` command inspects and prunes your own memory. Bare
+`/memory` lists the most recent notes, compact and newest first.
+`/memory <query>` runs the same semantic search as the tool. `/memory forget
+<id>` deletes one. The command and the tool share one store closure, so they
+never diverge.
+
+## Where notes live
+
+Notes are embedded with **bge-small-en-v1.5** (384-dim) via
+[`fastembed`](https://github.com/Anush008/fastembed-js) and stored in a single
+[`sqlite-vec`](https://github.com/asg017/sqlite-vec) file at
+`~/.sypi/memory/memory.db`, opened through Node's built-in `node:sqlite` and
+keyed by a per-project namespace plus a shared `global` bucket. Nothing is ever
+written into the user's repo.
+
+## How a note is ranked
+
+Retrieval does not stop at raw cosine. A vector candidate pool is reranked by a
+fully local **hybrid score**: `0.7·vector + 0.3·BM25`, where the BM25 runs
+in-memory over the candidate set and adds no dependency. That product is
+multiplied by a per-source weight, so project notes edge out the shared
+`global` bucket, and by a session-scoped recency **decay** with a 7-day
+half-life on project notes. `global` facts are long-lived and undecayed.
+
+On top of that sits a **write-time importance** nudge,
+`+ IMPORTANCE_BONUS·(importance − 0.5)`. The term is additive and centered on
+the neutral default, so a fact rated above neutral is lifted, one below is
+demoted, and an unrated fact contributes exactly zero and keeps its prior
+order. Importance is rated once, at write time, inside the same cheap-LLM
+capture pass, so it costs no extra call and retrieval stays fully local.
+
+Injection keeps only notes above a `0.35` floor. A growing store therefore
+yields fewer, more-relevant memories per turn, at zero per-turn token cost. An
+opt-in **MMR** diversity rerank (λ=0.7, off by default) drops near-duplicates
+when requested.
+
+## Post-compaction re-search (opt-in `memory.reSearch`)
+
+A lossy compaction summary can drop facts that are still in the durable store.
+When enabled, a `session_compact` handler re-runs the same local `retrieve()`
+against the fresh summary, which is the new leading context, and injects the
+recovered notes through `pi.sendMessage` so they are back in context next turn.
+
+It fires only at compaction time, never per turn, reuses the existing retrieve
+machinery, and adds nothing to the default per-turn path. This half lives
+entirely in `sypi-memory`. It never imports `sypi-compaction`, which owns the
+separate segments half.
+
+## Boundary auto-capture (opt-in `memory.autoCapture`)
+
+Before this existed, the store grew only when the model chose to call `op:add`,
+which it rarely did. This is the missing write path.
+
+A rolling buffer records the transcript the `context` hook already assembles
+each turn, at zero extra token cost. At a session boundary — `session_shutdown`
+or `session_before_compact`, extracted BEFORE context is discarded — it runs one
+cheap-LLM pass through the host's bounded query seam (`ctx.cheapQuery`, the
+cheapest currently-authed provider) to distil a bounded list of durable facts:
+project conventions, commands, decisions, stable preferences. It skips
+ephemeral chatter.
+
+The model's output is UNTRUSTED. It is fence-stripped, JSON-parsed,
+Typebox-validated, and hard-capped at 12 facts of at most 240 characters each
+before anything is stored. Each survivor is embedded once and semantically
+de-duplicated against the target namespace: cosine at or above 0.92 means
+already-known, so it is skipped, which also catches intra-batch repeats. What
+remains is written through the same bge-small and sqlite-vec store with the
+right project or `global` scope.
+
+Every failure path — no authed provider, a timeout, malformed output, an empty
+transcript — is a safe no-op. Capture never breaks a shutdown or a compaction.
+
+## Dream consolidation (opt-in `memory.dream`)
+
+Capture makes the store _grow_. Dream _curates_ it, so search quality holds as
+volume climbs. A gated `session_shutdown` pass clusters near-duplicate facts,
+merges each cluster into one consolidated fact with an optional topic heading,
+re-embeds the merged text through the same bge-small store, and prunes the
+originals.
+
+Two gates keep it cheap and rare, and both are required: at least `minHours` of
+wall-clock (default 4) since the last run, and at least `minSessions` sessions
+(default 3). A lock file under `~/.sypi/memory/` with a 30-minute
+stale-takeover TTL means two passes never overlap, and a crashed run self-heals.
+
+The one clustering call goes through the host's bounded query seam
+(`ctx.cheapQuery`). Its output is UNTRUSTED: fence-stripped, JSON-parsed,
+Typebox-validated, and hard-bounded — cluster and member caps, in-range fact
+indices, each fact merged at most once, merged length at most 240 — before
+anything is written.
+
+**No data loss is invariant.** A merged fact is written FORWARD before its
+originals are forgotten, so a crash mid-merge leaves a harmless duplicate and
+never a hole. A "cluster" of fewer than two known facts is dropped, so a lone
+fact is never deleted. Cross-namespace clusters (project to global) are skipped.
+
+## Provenance (`op:why`)
+
+Every write stamps a `source` on the fact: a `trigger` (`manual` for a tool add,
+`capture:shutdown` or `capture:before_compact` for the boundary capture pass)
+and the `sessionId`, which is the session file's basename, alongside the write
+timestamp. `op:why <id>` reports that origin, so a recalled fact can be trusted
+before it is acted on. It serves ask-never-assume, and it feeds `/doctor`
+introspection.
+
+The importance and `source` columns are back-compatible. An older DB is
+migrated with `ALTER TABLE ADD COLUMN` on open. Older rows read back with no
+importance, treated as neutral, and unknown provenance. Nothing in the prior
+schema breaks.
+
+## Failure memory (always on)
+
+Alongside durable _facts_, the extension remembers durable _mistakes_. A
+`tool_result` hook logs each tool call's normalized command and whether it
+errored (`isError`). At the same session boundary the capture pass already
+owns, it deterministically pairs each failed command with the fix that followed
+— the next successful call of the same tool — and stores a terse lesson keyed by
+a hash of the failing command in a distinct JSON store (`failures.json`,
+project-namespaced). The vector facts are untouched.
+
+When that exact command recurs in a later session, a `tool_call` hook injects
+one short Reflexion-style hint through `pi.sendMessage`: _"you're re-running
+`X`, which failed before; last time `Y` worked"_. It is deduped to once per
+command per session and never blocks the call. A novel command injects nothing.
+
+Standing cost is about zero. Detection is fully deterministic with no LLM: the
+per-call work is a normalize, a sha256, and a Map hit. Every path is
+best-effort and treats a corrupt store as empty rather than throwing.
+
+## Injection-time prompt-injection scan (always on)
+
+Recalled text enters model context, so a poisoned memory is a prompt-injection
+vector. Every recalled entry — the per-turn `context` hook, the post-compaction
+re-search, and `op:search` results — is scanned by `scan.ts` just before
+rendering, against a small and deliberately tight pattern list:
+instruction-override, role-impersonation, exfil and C2 shapes such as
+curl-pipe-sh and secret-carrying URLs, and unicode obfuscation (bidi controls,
+zero-width smuggling, Latin/Cyrillic homoglyph mixing).
+
+A hit is replaced by a `[BLOCKED: <class>]` placeholder and the event is
+appended to `~/.sypi/memory/blocked.log`. The on-disk store is never modified,
+and the human-facing `/memory` surface still shows the raw note so it can be
+inspected and forgotten.
+
+The bias is conservative by design: the patterns prefer to MISS an exotic attack
+over blocking a legitimate memory, so code snippets, URLs, doc placeholders, and
+non-Latin prose pass.
+
+## Testing and seams
+
+The store and the embedder are dependency-injected, so the whole surface — tool,
+hook, capture pipeline, dream consolidation, gate and lock lifecycle, real
+cosine KNN, provenance and migration, failure pairing and recurrence hints — is
+tested without a model download, using a pure lexical `hashEmbedder` and a fake
+`cheapQuery`. The real model downloads once on first use at runtime.
+
+The package imports only `@synthryn/sypi-coding-agent/extension-api` and
+`@synthryn/sypi-tui`: the host's `ctx.cheapQuery` bounded-query host, the
+`ctx.readScopedSettings` effective-profile reader, the
+`extensionStateDir`/`projectStateKey` state paths, the
+`mountBoard`/`clampLines`/`getSelectListTheme` UI helpers, and the tool-card
+helpers. sqlite, vec0, and onnxruntime probing is owned by the package
+(`natives.ts`). Runtime deps: `fastembed`, `sqlite-vec`.
 
 ## Optional local embedder + reranker (research + gated scaffold)
 
