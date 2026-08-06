@@ -220,6 +220,13 @@ export function pickValue(
   });
 }
 
+/**
+ * Legend for a centered text step. A wrapped `Input` binds only enter and esc;
+ * every other key types, so the list legend's `q` would insert a character
+ * instead of closing.
+ */
+export const INPUT_STEP_HINT = "enter submit · esc close";
+
 function centeredInput(
   ctx: Pick<ExtensionContext, "ui">,
   step: InputStep,
@@ -247,7 +254,7 @@ function centeredInput(
         handleInput: (data: string): void => input.handleInput(data),
       };
     },
-    { height: "centered", title: step.title },
+    { height: "centered", title: step.title, legend: () => [INPUT_STEP_HINT] },
   );
 }
 

@@ -220,6 +220,11 @@ export class SettingsSelectorComponent extends Container {
       contentWidth,
       context?.offset(header.length, sidebarWidth + 3),
     );
+    // The gutter thickens against whichever pane is focused: a colour swap
+    // alone leans on SGR faint (`faintPaneLine`), which some terminals render
+    // identically to normal text, leaving tab with no visible effect.
+    const bar = theme.fg("borderAccent", "│");
+    const gutter = inCategories ? `${bar}│ ` : ` │${bar}`;
     const body: string[] = [];
     for (let index = 0; index < bodyRows; index += 1) {
       const left = inCategories
@@ -228,7 +233,7 @@ export class SettingsSelectorComponent extends Container {
       const right = inCategories
         ? this.faintPaneLine(settings[index] ?? "")
         : (settings[index] ?? "");
-      body.push(`${padVisible(left, sidebarWidth)} │ ${right}`);
+      body.push(`${padVisible(left, sidebarWidth)}${gutter}${right}`);
     }
     return [
       ...header,

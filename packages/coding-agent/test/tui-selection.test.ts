@@ -7,7 +7,7 @@ import type {
 } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
 import type { ExtensionContext } from "../src/core/extensions/types.ts";
-import { mountBoard, type BoardHost } from "../src/core/tui/selection.ts";
+import { INPUT_STEP_HINT, mountBoard, runForm, type BoardHost } from "../src/core/tui/selection.ts";
 import type { BoundTheme } from "../src/core/tui/span.ts";
 
 const identityTheme: BoundTheme = {
@@ -120,6 +120,31 @@ describe("core/tui selection mountBoard", () => {
       title: "reports",
       legend: () => ["enter view · a archive · esc close"],
     });
+  });
+
+  it("gives a centered text step its own legend instead of the list hint", async () => {
+    const ctx = boardCtx((component) => {
+      const lines = component.render(60).join("\n");
+      expect(lines).toContain(INPUT_STEP_HINT);
+      expect(lines).not.toContain("enter select · q/esc close");
+      component.handleInput?.("\x1b");
+    });
+    await runForm(ctx, [{ kind: "input", key: "name", title: "name" }], undefined, "centered");
+  });
+
+  it("types q into a centered text step rather than closing it", async () => {
+    const ctx = boardCtx((component) => {
+      component.handleInput?.("q");
+      expect(component.render(60).join("\n")).toContain("q");
+      component.handleInput?.("\r");
+    });
+    const result = await runForm(
+      ctx,
+      [{ kind: "input", key: "name", title: "name" }],
+      undefined,
+      "centered",
+    );
+    expect(result).toEqual({ aborted: false, values: { name: "q" } });
   });
 
   it("keeps the default centered hint when no legend is passed (back-compat)", async () => {

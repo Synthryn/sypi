@@ -11,9 +11,7 @@ import {
   PIN_BINDING,
   STANDARD_BINDINGS,
 } from "../src/core/tui/list-surface-event.ts";
-import { legendCells, legendLine, legendText } from "../src/core/tui/list-surface-legend.ts";
-
-const plainFg = (_role: string, text: string): string => text;
+import { legendCells, legendText } from "../src/core/tui/list-surface-legend.ts";
 
 describe("legendCells", () => {
   it("reads the surface's own table, keys and pointer forms together", () => {
@@ -73,18 +71,5 @@ describe("legendText", () => {
     expect(legendText([], 80)).toBe("");
     expect(legendText(STANDARD_BINDINGS, 0)).toBe("");
     expect(legendText(STANDARD_BINDINGS, -5)).toBe("");
-  });
-});
-
-describe("legendLine", () => {
-  it("emits one painted row, or no row at all for an empty table", () => {
-    expect(legendLine(STANDARD_BINDINGS, plainFg)(60)).toHaveLength(1);
-    expect(legendLine([], plainFg)(60)).toEqual([]);
-  });
-
-  it("stays one row and inside the width at 20 columns", () => {
-    const lines = legendLine(STANDARD_BINDINGS, plainFg)(20);
-    expect(lines).toHaveLength(1);
-    expect(visibleWidth(lines[0] ?? "")).toBeLessThanOrEqual(20);
   });
 });

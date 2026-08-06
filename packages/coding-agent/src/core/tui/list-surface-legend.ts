@@ -39,10 +39,8 @@
  * converted: "up/down" in first-time-setup.ts and theme-gallery.ts, and "esc
  * cancel" in setup-appearance.ts, setup-connection.ts and builtin-review.ts.
  */
-import type { Foreground } from "./span.ts";
 import { truncateToWidth, visibleWidth } from "./width.ts";
 import type { Binding } from "./list-surface-event.ts";
-import type { LineBuilder } from "./component.ts";
 
 const SEPARATOR = " · ";
 
@@ -124,12 +122,4 @@ export function legendText(bindings: readonly Binding[], width: number): string 
     if (visibleWidth(candidate) <= room) return candidate;
   }
   return last === "" ? "" : truncateToWidth(last, room, "…");
-}
-
-/** The legend as a one-line `LineBuilder`, painted dim. Empty table → no row. */
-export function legendLine(bindings: readonly Binding[], fg: Foreground): LineBuilder {
-  return (width) => {
-    const text = legendText(bindings, width);
-    return text === "" ? [] : [fg("dim", text)];
-  };
 }
