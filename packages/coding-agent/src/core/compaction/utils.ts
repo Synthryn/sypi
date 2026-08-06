@@ -3,7 +3,7 @@
  */
 
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
-import { contentText, type Message } from "@synthryn/sypi-ai";
+import { contentText, type Message, type Usage } from "@synthryn/sypi-ai";
 
 export interface FileOperations {
   read: Set<string>;
@@ -80,6 +80,33 @@ export function formatFileOperations(readFiles: string[], modifiedFiles: string[
   return `\n\n${sections.join("\n\n")}`;
 }
 
+/**
+ * Combine usage from two summarization calls into one total.
+ * Used when a split turn produces two summaries that merge into one entry.
+ */
+export function combineUsage(first: Usage, second: Usage): Usage {
+  return {
+    input: first.input + second.input,
+    output: first.output + second.output,
+    cacheRead: first.cacheRead + second.cacheRead,
+    cacheWrite: first.cacheWrite + second.cacheWrite,
+    ...(first.cacheWrite1h !== undefined || second.cacheWrite1h !== undefined
+      ? { cacheWrite1h: (first.cacheWrite1h ?? 0) + (second.cacheWrite1h ?? 0) }
+      : {}),
+    ...(first.reasoning !== undefined || second.reasoning !== undefined
+      ? { reasoning: (first.reasoning ?? 0) + (second.reasoning ?? 0) }
+      : {}),
+    totalTokens: first.totalTokens + second.totalTokens,
+    cost: {
+      input: first.cost.input + second.cost.input,
+      output: first.cost.output + second.cost.output,
+      cacheRead: first.cost.cacheRead + second.cost.cacheRead,
+      cacheWrite: first.cost.cacheWrite + second.cost.cacheWrite,
+      total: first.cost.total + second.cost.total,
+    },
+  };
+}
+
 /** Maximum characters for a tool result in serialized summaries. */
 const TOOL_RESULT_MAX_CHARS = 2000;
 
@@ -87,7 +114,7 @@ const TOOL_RESULT_MAX_CHARS = 2000;
  * Truncate text to a maximum character length for summarization.
  * Keeps the beginning and appends a truncation marker.
  */
-function truncateForSummary(text: string, maxChars: number): string {
+export function truncateForSummary(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   const truncatedChars = text.length - maxChars;
   return `${text.slice(0, maxChars)}\n\n[... ${truncatedChars} more characters truncated]`;

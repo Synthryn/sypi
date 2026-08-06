@@ -30,7 +30,9 @@ import {
   type SessionEntry,
   sessionEntryToContextMessages,
 } from "../session-manager.ts";
+import { buildPromotedRequests } from "./promote.ts";
 import {
+  combineUsage,
   computeFileLists,
   createFileOps,
   extractFileOpsFromMessage,
@@ -100,29 +102,6 @@ export interface CompactionResult<T = unknown> {
   usage?: Usage;
   /** Extension-specific data (e.g., ArtifactIndex, version markers for structured compaction) */
   details?: T;
-}
-
-function combineUsage(first: Usage, second: Usage): Usage {
-  return {
-    input: first.input + second.input,
-    output: first.output + second.output,
-    cacheRead: first.cacheRead + second.cacheRead,
-    cacheWrite: first.cacheWrite + second.cacheWrite,
-    ...(first.cacheWrite1h !== undefined || second.cacheWrite1h !== undefined
-      ? { cacheWrite1h: (first.cacheWrite1h ?? 0) + (second.cacheWrite1h ?? 0) }
-      : {}),
-    ...(first.reasoning !== undefined || second.reasoning !== undefined
-      ? { reasoning: (first.reasoning ?? 0) + (second.reasoning ?? 0) }
-      : {}),
-    totalTokens: first.totalTokens + second.totalTokens,
-    cost: {
-      input: first.cost.input + second.cost.input,
-      output: first.cost.output + second.cost.output,
-      cacheRead: first.cost.cacheRead + second.cost.cacheRead,
-      cacheWrite: first.cost.cacheWrite + second.cost.cacheWrite,
-      total: first.cost.total + second.cost.total,
-    },
-  };
 }
 
 export interface CompactionSettings {
@@ -399,7 +378,8 @@ function protectedContextStartIndex(
       (message) => message.role === "custom" && message.customType === "sypi.plan",
     );
     const protectedMessage =
-      protectedPlan || messages.some((message) => message.role === "toolResult");
+      protectedPlan ||
+      messages.some((message) => message.role === "toolResult" || message.role === "bashExecution");
     if (!protectedMessage) continue;
     protectedTokens += messages.reduce((sum, message) => sum + estimateTokens(message), 0);
     // A plan is a custom-message cut point, but its protected turn starts at
@@ -986,6 +966,14 @@ export async function compact(
   // Compute file lists and append to summary
   const { readFiles, modifiedFiles } = computeFileLists(fileOps);
   summary += formatFileOperations(readFiles, modifiedFiles);
+
+  // Verbatim asks survive regardless of summarizer fidelity; capped to a
+  // quarter of the reserve budget so promotion cannot defeat compaction.
+  const promoted = buildPromotedRequests(
+    [...messagesToSummarize, ...turnPrefixMessages],
+    Math.max(1, Math.floor(settings.reserveTokens / 4)),
+  );
+  if (promoted) summary += promoted;
 
   if (!firstKeptEntryId) {
     throw new Error("First kept entry has no UUID - session may need migration");
