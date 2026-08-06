@@ -9,9 +9,9 @@
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
 import { Type } from "typebox";
 
-export default function (pi: ExtensionAPI): void {
+export default function (sypi: ExtensionAPI): void {
   // Slash command: /{{command}} <name>
-  pi.registerCommand("{{command}}", {
+  sypi.registerCommand("{{command}}", {
     description: "Greet a person",
     handler: async (_args, ctx) => {
       ctx.ui.notify("Hello from {{command}}!", "info");
@@ -19,7 +19,7 @@ export default function (pi: ExtensionAPI): void {
   });
 
   // Model-facing tool: {{command}}_greet
-  pi.registerTool({
+  sypi.registerTool({
     name: "{{command}}_greet",
     label: "Greet",
     description: "Generate a greeting for a person",

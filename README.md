@@ -1,7 +1,7 @@
 # SyPi
 
-SyPi is a coding agent that runs in your terminal. It reads and edits files in
-the directory you start it from, runs shell commands you approve, and sends the
+SyPi is a standalone terminal coding agent. It reads and edits files in the
+directory you start it from, runs shell commands you approve, and sends the
 work to a model provider you sign in to.
 
 SyPi is for developers who want to see what the agent may do. The approval
@@ -9,8 +9,8 @@ policy is a file you can read and edit. Credentials, sessions, profiles, and
 installed extensions live under `~/.sypi`. SyPi writes nothing into your
 repository.
 
-There is no tagged release yet, so there is no npm, Homebrew, or `curl` install
-path. Install from a source checkout.
+There is no documented npm, Homebrew, or installer path yet. Until a release is
+tagged, install from a source checkout.
 
 ## Install from source
 

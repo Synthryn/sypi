@@ -7,6 +7,32 @@
 - Renamed product-owned `PI_*` environment variables to `SYPI_*`. This is a
   compatibility break for scripts using the inherited names; no legacy mirror
   is exported.
+- Changed `canAutoApprovePermission` to take a required fifth `quarantine`
+  argument, `QuarantineState`, after `cwd`. A tainted session is never
+  auto-approved, so the answer cannot be computed without it. Callers that
+  track taint pass their session's state; callers that do not must pass
+  `{ tainted: true }` and take the permission prompt.
+- Removed `FooterComponent` from the package barrel. Its bottom row split in
+  two: the HUD statusline draws the model, path, and usage segments, and
+  `NoticesComponent` draws the notices row. `NoticesComponent` takes the same
+  `ReadonlyFooterDataProvider` and is the closest drop-in, but it renders only
+  notices — the segment half is no longer a mountable component.
+- Removed `ThinkingSelectorComponent` from the package barrel and deleted it.
+  Thinking level is chosen through `/effort`, the `app.thinking.cycle` binding,
+  and Settings; extensions that mounted the selector should route users there.
+- Removed the `renderMarkdown` renderer and its `core/markdown.ts` module
+  (`MdBlock`, `MdSpan`, `MdStyle`, `plainText`, `plainFallback`, `wrapSpans`)
+  from the package barrel. Chat markdown renders through the `Markdown`
+  component in `@synthryn/sypi-tui`, which is what consumers should mount.
+- Removed the `core/tui/diff.ts` view (`diffBody`, `parseDiffLine`, `tokenize`,
+  `langFromPath`, `SPLIT_MIN_WIDTH`) from the package barrel. Tool diffs render
+  through `renderDiff`, which stays exported.
+- Removed `legendLine` from the tui legend surface. Build the row from
+  `legendText(bindings, width)` and paint it at the call site; the collapse
+  ladder is unchanged.
+- Removed `measureText` from `@synthryn/sypi-ai` (recorded here because that
+  package ships no changelog of its own). Use `countTokens`, whose result
+  carries both `tokens` and `worstCase`.
 
 ### Fixed
 

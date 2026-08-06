@@ -33,7 +33,7 @@ describe("scanForIdCollisions", () => {
     expect(result.filesScanned).toBe(2);
   });
 
-  it("classifies T-156 and T-157 - the pair that surfaced this check - as known", () => {
+  it("classifies ids colliding inside the restart band as known", () => {
     writeFileSync(join(live, "T-156.md"), "live: benchmark reproducibility");
     writeFileSync(join(archive, "T-156.md"), "archived: subagent heartbeat");
     writeFileSync(join(live, "T-157.md"), "live: benchmark confidence bounds");
