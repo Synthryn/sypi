@@ -32,13 +32,7 @@ function itemDetail(item: UsageSnapshotItem): string {
     : item.stale
       ? "reading is stale; refresh before relying on it"
       : "current cached reading";
-  if (item.kind === "window") {
-    const history =
-      item.rollovers === 0
-        ? "no rollover recorded"
-        : `${item.rollovers} rollover${item.rollovers === 1 ? "" : "s"} recorded`;
-    return `${state}; peak ${percentage(item.peakUtilization)}; ${history}`;
-  }
+  if (item.kind === "window") return state;
   return item.status === undefined ? state : `${state}; provider status: ${item.status}`;
 }
 

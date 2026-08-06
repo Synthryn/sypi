@@ -12,9 +12,6 @@ export interface ShellConfig {
   notice?: string;
 }
 
-/**
- * Find bash executable on PATH (cross-platform)
- */
 function isLegacyWslBashPath(path: string): boolean {
   const normalized = path.replace(/\//g, "\\").toLowerCase();
   return /^[a-z]:\\windows\\(?:system32|sysnative)\\bash\.exe$/.test(normalized);

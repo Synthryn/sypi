@@ -25,7 +25,6 @@ import { copyToClipboardVerified } from "../../utils/clipboard.ts";
 import { runBuiltinReview } from "./builtin-review.ts";
 import { ArminComponent } from "./components/armin.ts";
 import { BashExecutionComponent } from "./components/bash-execution.ts";
-import { DaxnutsComponent } from "./components/daxnuts.ts";
 import { getSelectListTheme, theme } from "./theme/theme.ts";
 
 /** Parse the (optionally quoted) path argument of /export or /import. */
@@ -403,23 +402,10 @@ export class CommandHandlers {
     this.host.ui.requestRender();
   }
 
-  handleDaxnuts(): void {
-    this.host.chat().addChild(new Spacer(1));
-    this.host.chat().addChild(new DaxnutsComponent(this.host.ui));
-    this.host.ui.requestRender();
-  }
-
-  checkDaxnutsEasterEgg(model: { provider: string; id: string }): void {
-    if (model.provider === "opencode" && model.id.toLowerCase().includes("kimi-k2.5")) {
-      this.handleDaxnuts();
-    }
-  }
-
   async handleBashCommand(command: string, excludeFromContext = false): Promise<void> {
     const session = this.host.session();
     const extensionRunner = session.extensionRunner;
 
-    // Emit user_bash event to let extensions intercept
     const eventResult = await extensionRunner.emitUserBash({
       type: "user_bash",
       command,
@@ -427,11 +413,11 @@ export class CommandHandlers {
       cwd: this.host.sessionManager().getCwd(),
     });
 
-    // If extension returned a full result, use it directly
+    // An extension that supplies a result has already run the command; this
+    // path only renders and records it, never reaching session.executeBash.
     if (eventResult?.result) {
       const result = eventResult.result;
 
-      // Create UI component for display
       this.bashComponent = new BashExecutionComponent(command, this.host.ui, excludeFromContext);
       if (session.isStreaming) {
         this.host.mountPendingBash(this.bashComponent);
@@ -439,7 +425,6 @@ export class CommandHandlers {
         this.host.chat().addChild(this.bashComponent);
       }
 
-      // Show output and complete
       if (result.output) {
         this.bashComponent.appendOutput(result.output);
       }
@@ -452,22 +437,18 @@ export class CommandHandlers {
         result.fullOutputPath,
       );
 
-      // Record the result in session
       session.recordBashResult(command, result, { excludeFromContext });
       this.bashComponent = undefined;
       this.host.ui.requestRender();
       return;
     }
 
-    // Normal execution path (possibly with custom operations)
     const isDeferred = session.isStreaming;
     this.bashComponent = new BashExecutionComponent(command, this.host.ui, excludeFromContext);
 
     if (isDeferred) {
-      // Show in pending area when agent is streaming
       this.host.mountPendingBash(this.bashComponent);
     } else {
-      // Show in chat immediately when agent is idle
       this.host.chat().addChild(this.bashComponent);
     }
     this.host.ui.requestRender();

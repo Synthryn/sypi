@@ -30,10 +30,6 @@ export async function handleRpcCommand(
   const id = command.id;
 
   switch (command.type) {
-    // =================================================================
-    // Prompting
-    // =================================================================
-
     case "prompt": {
       // Start prompt handling immediately, but emit the authoritative response only after
       // prompt preflight succeeds. Queued and immediately handled prompts also count as success.
@@ -84,10 +80,6 @@ export async function handleRpcCommand(
       return success(id, "new_session", result);
     }
 
-    // =================================================================
-    // State
-    // =================================================================
-
     case "get_state": {
       const state: RpcSessionState = {
         ...(session.model === undefined ? {} : { model: session.model }),
@@ -105,10 +97,6 @@ export async function handleRpcCommand(
       };
       return success(id, "get_state", state);
     }
-
-    // =================================================================
-    // Model
-    // =================================================================
 
     case "set_model": {
       const models = await session.modelRuntime.getAvailable();
@@ -130,12 +118,8 @@ export async function handleRpcCommand(
 
     case "get_available_models": {
       const models = await session.modelRuntime.getAvailable();
-      return success(id, "get_available_models", { models });
+      return success(id, "get_available_models", { models: [...models] });
     }
-
-    // =================================================================
-    // Thinking
-    // =================================================================
 
     case "set_thinking_level": {
       session.setThinkingLevel(command.level);
@@ -155,10 +139,6 @@ export async function handleRpcCommand(
       return success(id, "get_available_thinking_levels", { levels });
     }
 
-    // =================================================================
-    // Queue Modes
-    // =================================================================
-
     case "set_steering_mode": {
       session.setSteeringMode(command.mode);
       return success(id, "set_steering_mode");
@@ -168,10 +148,6 @@ export async function handleRpcCommand(
       session.setFollowUpMode(command.mode);
       return success(id, "set_follow_up_mode");
     }
-
-    // =================================================================
-    // Compaction
-    // =================================================================
 
     case "compact": {
       const result = await session.compact(command.customInstructions);
@@ -183,10 +159,6 @@ export async function handleRpcCommand(
       return success(id, "set_auto_compaction");
     }
 
-    // =================================================================
-    // Retry
-    // =================================================================
-
     case "set_auto_retry": {
       session.setAutoRetryEnabled(command.enabled);
       return success(id, "set_auto_retry");
@@ -196,10 +168,6 @@ export async function handleRpcCommand(
       session.abortRetry();
       return success(id, "abort_retry");
     }
-
-    // =================================================================
-    // Bash
-    // =================================================================
 
     case "bash": {
       const eventResult = await session.extensionRunner.emitUserBash({
@@ -235,10 +203,6 @@ export async function handleRpcCommand(
       return success(id, "abort_bash");
     }
 
-    // =================================================================
-    // Session
-    // =================================================================
-
     case "get_session_stats": {
       const stats = session.getSessionStats();
       return success(id, "get_session_stats", stats);
@@ -262,7 +226,10 @@ export async function handleRpcCommand(
       if (!result.cancelled) {
         await rebindSession();
       }
-      return success(id, "fork", { text: result.selectedText, cancelled: result.cancelled });
+      return success(id, "fork", {
+        ...(result.selectedText === undefined ? {} : { text: result.selectedText }),
+        cancelled: result.cancelled,
+      });
     }
 
     case "clone": {
@@ -305,7 +272,9 @@ export async function handleRpcCommand(
 
     case "get_last_assistant_text": {
       const text = session.getLastAssistantText();
-      return success(id, "get_last_assistant_text", { text });
+      // The declared payload is `string | null`; an omitted key would leave a
+      // client unable to tell "no assistant text" from a dropped field.
+      return success(id, "get_last_assistant_text", { text: text ?? null });
     }
 
     case "set_session_name": {
@@ -317,17 +286,9 @@ export async function handleRpcCommand(
       return success(id, "set_session_name");
     }
 
-    // =================================================================
-    // Messages
-    // =================================================================
-
     case "get_messages": {
       return success(id, "get_messages", { messages: session.messages });
     }
-
-    // =================================================================
-    // Commands (available for invocation via prompt)
-    // =================================================================
 
     case "get_commands": {
       const commands: RpcSlashCommand[] = [];

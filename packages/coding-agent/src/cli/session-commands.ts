@@ -6,6 +6,7 @@ import { ENV_SESSION_DIR, expandTildePath } from "../config.ts";
 import { exportFromFile } from "../core/export-html/index.ts";
 import {
   getDefaultSessionDir,
+  type SessionEntry,
   type SessionHeader,
   type SessionInfo,
   SessionManager,
@@ -169,6 +170,30 @@ async function assertNonEmptySessionFile(path: string): Promise<void> {
   }
 }
 
+/**
+ * The `firstMessage` field for a session resolved by path. `session list` gets
+ * the same value from SessionManager while streaming the file; this path has
+ * already loaded the entries, so it reads them directly rather than reporting
+ * a field the caller cannot distinguish from an empty prompt.
+ */
+function firstUserMessageText(entries: readonly SessionEntry[]): string {
+  for (const entry of entries) {
+    if (entry.type !== "message") continue;
+    const { message } = entry;
+    if (!("role" in message) || message.role !== "user" || !("content" in message)) continue;
+    const { content } = message;
+    const text =
+      typeof content === "string"
+        ? content
+        : content
+            .filter((block) => block.type === "text")
+            .map((block) => ("text" in block ? block.text : ""))
+            .join(" ");
+    if (text) return text;
+  }
+  return "(no messages)";
+}
+
 async function detailsFromPath(path: string): Promise<SessionDetails> {
   await assertNonEmptySessionFile(path);
   const manager = SessionManager.open(path);
@@ -188,7 +213,7 @@ async function detailsFromPath(path: string): Promise<SessionDetails> {
     created: header.timestamp,
     modified: fileStat.mtime.toISOString(),
     messageCount: entries.filter((entry) => entry.type === "message").length,
-    firstMessage: "",
+    firstMessage: firstUserMessageText(entries),
     header,
     entryCount: entries.length,
   };

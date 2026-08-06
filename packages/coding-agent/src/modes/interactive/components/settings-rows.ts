@@ -108,6 +108,87 @@ export function buildSettingsRowCatalog(
               new SettingsModelsComponent({ ...models, close: () => done() }),
           },
         ]),
+    ...(supportsImages
+      ? [
+          {
+            id: "show-images",
+            label: "show images",
+            description: "render images inline in terminal",
+            currentValue: config.showImages ? "true" : "false",
+            values: ["true", "false"],
+          },
+          {
+            id: "image-width-cells",
+            label: "image width",
+            description: "preferred inline image width in terminal cells",
+            currentValue: String(config.imageWidthCells),
+            values: ["60", "80", "120"],
+          },
+        ]
+      : []),
+    {
+      id: "auto-resize-images",
+      label: "auto-resize images",
+      description: "resize large images to 2000x2000 max for better model compatibility",
+      currentValue: config.autoResizeImages ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "block-images",
+      label: "block images",
+      description: "prevent images from being sent to LLM providers",
+      currentValue: config.blockImages ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "skill-commands",
+      label: "skill commands",
+      description: "register skills as /skill:name commands",
+      currentValue: config.enableSkillCommands ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "show-hardware-cursor",
+      label: "show hardware cursor",
+      description: "show the terminal cursor while still positioning it for IME support",
+      currentValue: config.showHardwareCursor ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "editor-padding",
+      label: "editor padding",
+      description: "horizontal padding for input editor (0-3)",
+      currentValue: String(config.editorPaddingX),
+      values: ["0", "1", "2", "3"],
+    },
+    {
+      id: "output-padding",
+      label: "output padding",
+      description: "horizontal padding for user messages, assistant messages, and thinking",
+      currentValue: String(config.outputPad),
+      values: ["0", "1"],
+    },
+    {
+      id: "autocomplete-max-visible",
+      label: "autocomplete max items",
+      description: "max visible items in autocomplete dropdown (3-20)",
+      currentValue: String(config.autocompleteMaxVisible),
+      values: ["3", "5", "7", "10", "15", "20"],
+    },
+    {
+      id: "clear-on-shrink",
+      label: "clear on shrink",
+      description: "clear empty rows when content shrinks (may cause flicker)",
+      currentValue: config.clearOnShrink ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "terminal-progress",
+      label: "terminal progress",
+      description: "show OSC 9;4 progress indicators in the terminal tab bar",
+      currentValue: config.showTerminalProgress ? "true" : "false",
+      values: ["true", "false"],
+    },
     ...(config.profiles === undefined
       ? [
           {
@@ -320,114 +401,6 @@ export function buildSettingsRowCatalog(
           },
         ]),
   ];
-
-  // Only show image toggle if terminal supports it
-  if (supportsImages) {
-    // Insert after autocompact
-    items.splice(1, 0, {
-      id: "show-images",
-      label: "show images",
-      description: "render images inline in terminal",
-      currentValue: config.showImages ? "true" : "false",
-      values: ["true", "false"],
-    });
-    items.splice(2, 0, {
-      id: "image-width-cells",
-      label: "image width",
-      description: "preferred inline image width in terminal cells",
-      currentValue: String(config.imageWidthCells),
-      values: ["60", "80", "120"],
-    });
-  }
-
-  // Image auto-resize toggle (always available, affects both attached and read images)
-  items.splice(supportsImages ? 3 : 1, 0, {
-    id: "auto-resize-images",
-    label: "auto-resize images",
-    description: "resize large images to 2000x2000 max for better model compatibility",
-    currentValue: config.autoResizeImages ? "true" : "false",
-    values: ["true", "false"],
-  });
-
-  // Block images toggle (always available, insert after auto-resize-images)
-  const autoResizeIndex = items.findIndex((item) => item.id === "auto-resize-images");
-  items.splice(autoResizeIndex + 1, 0, {
-    id: "block-images",
-    label: "block images",
-    description: "prevent images from being sent to LLM providers",
-    currentValue: config.blockImages ? "true" : "false",
-    values: ["true", "false"],
-  });
-
-  // Skill commands toggle (insert after block-images)
-  const blockImagesIndex = items.findIndex((item) => item.id === "block-images");
-  items.splice(blockImagesIndex + 1, 0, {
-    id: "skill-commands",
-    label: "skill commands",
-    description: "register skills as /skill:name commands",
-    currentValue: config.enableSkillCommands ? "true" : "false",
-    values: ["true", "false"],
-  });
-
-  // Hardware cursor toggle (insert after skill-commands)
-  const skillCommandsIndex = items.findIndex((item) => item.id === "skill-commands");
-  items.splice(skillCommandsIndex + 1, 0, {
-    id: "show-hardware-cursor",
-    label: "show hardware cursor",
-    description: "show the terminal cursor while still positioning it for IME support",
-    currentValue: config.showHardwareCursor ? "true" : "false",
-    values: ["true", "false"],
-  });
-
-  // Editor padding toggle (insert after show-hardware-cursor)
-  const hardwareCursorIndex = items.findIndex((item) => item.id === "show-hardware-cursor");
-  items.splice(hardwareCursorIndex + 1, 0, {
-    id: "editor-padding",
-    label: "editor padding",
-    description: "horizontal padding for input editor (0-3)",
-    currentValue: String(config.editorPaddingX),
-    values: ["0", "1", "2", "3"],
-  });
-
-  // Output padding toggle (insert after editor-padding)
-  const editorPaddingIndex = items.findIndex((item) => item.id === "editor-padding");
-  items.splice(editorPaddingIndex + 1, 0, {
-    id: "output-padding",
-    label: "output padding",
-    description: "horizontal padding for user messages, assistant messages, and thinking",
-    currentValue: String(config.outputPad),
-    values: ["0", "1"],
-  });
-
-  // Autocomplete max visible toggle (insert after output-padding)
-  const outputPaddingIndex = items.findIndex((item) => item.id === "output-padding");
-  items.splice(outputPaddingIndex + 1, 0, {
-    id: "autocomplete-max-visible",
-    label: "autocomplete max items",
-    description: "max visible items in autocomplete dropdown (3-20)",
-    currentValue: String(config.autocompleteMaxVisible),
-    values: ["3", "5", "7", "10", "15", "20"],
-  });
-
-  // Clear on shrink toggle (insert after autocomplete-max-visible)
-  const autocompleteIndex = items.findIndex((item) => item.id === "autocomplete-max-visible");
-  items.splice(autocompleteIndex + 1, 0, {
-    id: "clear-on-shrink",
-    label: "clear on shrink",
-    description: "clear empty rows when content shrinks (may cause flicker)",
-    currentValue: config.clearOnShrink ? "true" : "false",
-    values: ["true", "false"],
-  });
-
-  // Terminal progress toggle (insert after clear-on-shrink)
-  const clearOnShrinkIndex = items.findIndex((item) => item.id === "clear-on-shrink");
-  items.splice(clearOnShrinkIndex + 1, 0, {
-    id: "terminal-progress",
-    label: "terminal progress",
-    description: "show OSC 9;4 progress indicators in the terminal tab bar",
-    currentValue: config.showTerminalProgress ? "true" : "false",
-    values: ["true", "false"],
-  });
 
   const contributions = validateSettingsContributions(
     config.contributions ?? [],

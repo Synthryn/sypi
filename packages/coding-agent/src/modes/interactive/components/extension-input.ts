@@ -42,7 +42,7 @@ export class ExtensionInputComponent extends Container implements Focusable {
 
   constructor(
     title: string,
-    _placeholder: string | undefined,
+    placeholder: string | undefined,
     onSubmit: (value: string) => void,
     onCancel: () => void,
     opts?: ExtensionInputOptions,
@@ -58,6 +58,11 @@ export class ExtensionInputComponent extends Container implements Focusable {
 
     this.titleText = new Text(theme.fg("accent", title), 1, 0);
     this.addChild(this.titleText);
+    // Input carries no ghost text, so the caller's placeholder is drawn as its
+    // own hint row rather than being dropped.
+    if (placeholder !== undefined && placeholder !== "") {
+      this.addChild(new Text(theme.fg("muted", placeholder), 1, 0));
+    }
     this.addChild(new Spacer(1));
 
     if (opts?.timeout && opts.timeout > 0 && opts.tui) {

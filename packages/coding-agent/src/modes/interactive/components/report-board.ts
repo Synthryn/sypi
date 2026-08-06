@@ -138,6 +138,10 @@ export function createReportBoard(
         done({ kind: "toggle" });
         return;
       }
+      if (data === "q") {
+        done(undefined);
+        return;
+      }
       list.handleInput(data);
     },
     invalidate(): void {

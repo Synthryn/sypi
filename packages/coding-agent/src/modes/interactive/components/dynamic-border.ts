@@ -15,9 +15,7 @@ export class DynamicBorder implements Component {
     this.color = color;
   }
 
-  invalidate(): void {
-    // No cached state to invalidate currently
-  }
+  invalidate(): void {}
 
   render(width: number): string[] {
     return [this.color("─".repeat(Math.max(1, width)))];

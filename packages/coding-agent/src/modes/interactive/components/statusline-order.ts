@@ -12,7 +12,7 @@ import {
   moveStatuslineSegment,
   statuslineSegmentDisplayName,
   statuslineSegmentGroups,
-  STATUSLINE_ORDER_IDS,
+  STATUSLINE_SEGMENT_IDS,
   STATUSLINE_ORDER_NONE,
   STATUSLINE_SEGMENT_LABELS,
   toggleStatuslineSegment,
@@ -90,7 +90,7 @@ const PREVIEW_HUD_STYLE: HudStyle = {
 /** Row label for the settings list: `default` when every segment shows. */
 export function statuslineOrderSummary(order: readonly string[]): string {
   const count = effectiveStatuslineOrder(order).length;
-  return count === STATUSLINE_ORDER_IDS.length ? "default" : `${count} shown`;
+  return count === STATUSLINE_SEGMENT_IDS.length ? "default" : `${count} shown`;
 }
 
 /**
@@ -328,7 +328,7 @@ export class StatuslineOrderSubmenu extends Container {
   private statusText(effective: readonly string[]): string {
     const position = effective.indexOf(this.selectedId);
     const place =
-      position === -1 ? "hidden" : `position ${position + 1}/${STATUSLINE_ORDER_IDS.length}`;
+      position === -1 ? "hidden" : `position ${position + 1}/${STATUSLINE_SEGMENT_IDS.length}`;
     const view = `${this.view} view`;
     const name = statuslineSegmentDisplayName(this.selectedId);
     return this.pinnedBy === undefined
@@ -364,7 +364,7 @@ export class StatuslineOrderSubmenu extends Container {
     const rendered = paint(renderHud(state, now, width), PREVIEW_HUD_STYLE).slice(0, 3);
     const count = this.effective().length;
     return [
-      theme.fg("dim", `preview · ${count}/${STATUSLINE_ORDER_IDS.length} shown · sample values`),
+      theme.fg("dim", `preview · ${count}/${STATUSLINE_SEGMENT_IDS.length} shown · sample values`),
       ...rendered,
     ];
   }
@@ -520,7 +520,7 @@ function categoryRows(): readonly EditorRow[] {
 
 /** Order view: the shown segments in display order, then the hidden ones. */
 function orderRows(effective: readonly string[]): readonly EditorRow[] {
-  const hidden = STATUSLINE_ORDER_IDS.filter((id) => !effective.includes(id));
+  const hidden = STATUSLINE_SEGMENT_IDS.filter((id) => !effective.includes(id));
   return [
     { kind: "header", label: `shown · ${effective.length}` } as const,
     ...effective.map((id) => ({ kind: "segment", id }) as const),
@@ -535,5 +535,5 @@ function orderRows(effective: readonly string[]): readonly EditorRow[] {
 
 function firstSegmentId(rows: readonly EditorRow[]): string {
   for (const row of rows) if (row.kind === "segment") return row.id;
-  return STATUSLINE_ORDER_IDS[0] ?? "";
+  return STATUSLINE_SEGMENT_IDS[0] ?? "";
 }

@@ -35,9 +35,7 @@ class UserMessageList implements Component {
     this.selectedIndex = initialIndex >= 0 ? initialIndex : Math.max(0, messages.length - 1);
   }
 
-  invalidate(): void {
-    // No cached state to invalidate currently
-  }
+  invalidate(): void {}
 
   render(width: number): string[] {
     const lines: string[] = [];
@@ -161,7 +159,6 @@ export class UserMessageSelectorComponent extends Container {
     this.addChild(new Spacer(1));
     this.addChild(new DynamicBorder());
 
-    // Auto-cancel if no messages
     if (messages.length === 0) {
       setTimeout(() => onCancel(), 100);
     }

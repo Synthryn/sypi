@@ -64,14 +64,6 @@ function isSupportedImageMimeType(mimeType: string): boolean {
   return SUPPORTED_IMAGE_MIME_TYPES.some((t) => t === base);
 }
 
-/**
- * Convert unsupported image formats to PNG using Photon.
- * Returns null if conversion is unavailable or fails.
- */
-async function convertToPng(bytes: Uint8Array): Promise<Uint8Array | null> {
-  return convertImageBytesToPng(bytes);
-}
-
 function runCommand(
   command: string,
   args: string[],
@@ -279,7 +271,7 @@ export async function readClipboardImage(options?: {
 
   // Convert unsupported formats (e.g., BMP from WSLg) to PNG
   if (!isSupportedImageMimeType(image.mimeType)) {
-    const pngBytes = await convertToPng(image.bytes);
+    const pngBytes = await convertImageBytesToPng(image.bytes);
     if (!pngBytes) {
       return null;
     }

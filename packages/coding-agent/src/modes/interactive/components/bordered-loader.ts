@@ -7,7 +7,8 @@ import { keyHint } from "./keybinding-hints.ts";
 export class BorderedLoader extends Container {
   private loader: CancellableLoader | Loader;
   private cancellable: boolean;
-  private signalController?: AbortController;
+  /** A non-cancellable loader has no cancel path, so this signal never fires. */
+  private readonly neverAborts = new AbortController().signal;
 
   constructor(tui: TUI, theme: Theme, message: string, options?: { cancellable?: boolean }) {
     super();
@@ -22,7 +23,6 @@ export class BorderedLoader extends Container {
         message,
       );
     } else {
-      this.signalController = new AbortController();
       this.loader = new Loader(
         tui,
         (s) => theme.fg("accent", s),
@@ -43,7 +43,7 @@ export class BorderedLoader extends Container {
     if (this.cancellable) {
       return (this.loader as CancellableLoader).signal;
     }
-    return this.signalController?.signal ?? new AbortController().signal;
+    return this.neverAborts;
   }
 
   set onAbort(fn: (() => void) | undefined) {
@@ -64,10 +64,6 @@ export class BorderedLoader extends Container {
   }
 
   dispose(): void {
-    if ("dispose" in this.loader && typeof this.loader.dispose === "function") {
-      this.loader.dispose();
-    } else if ("stop" in this.loader && typeof this.loader.stop === "function") {
-      this.loader.stop();
-    }
+    this.loader.dispose();
   }
 }

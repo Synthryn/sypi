@@ -7,9 +7,9 @@ import {
   type TuiInputEvent,
   type TuiInputLayer,
   truncateToWidth,
-  visibleWidth,
 } from "@synthryn/sypi-tui";
 import { getSelectListTheme, getSettingsListTheme, theme } from "../theme/theme.ts";
+import { padVisible } from "./profile-inspector.ts";
 import { ProfileWorkspaceComponent } from "./profile-workspace.ts";
 import {
   categorizeSetting,
@@ -319,8 +319,4 @@ function settingsViewportRows(): number {
   if (typeof rows === "number" && Number.isFinite(rows) && rows > 0)
     return Math.max(8, Math.floor(rows));
   return 40;
-}
-
-function padVisible(value: string, width: number): string {
-  return value + " ".repeat(Math.max(0, width - visibleWidth(value)));
 }

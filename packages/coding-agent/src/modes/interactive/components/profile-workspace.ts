@@ -47,12 +47,17 @@ const PROFILE_LIST_LAYOUT: SelectListLayoutOptions = {
 };
 
 /**
- * TUI subset the JSON Editor needs when the host seam has not supplied a real
- * TUI yet: repaint requests and the terminal height for scroll math. Safe
- * because no autocomplete provider is ever attached to the profile editor.
+ * TUI subset the JSON editor touches when the host seam has not supplied a
+ * real TUI: repaint requests, the terminal height for scroll math, and the
+ * stop/start pair the ctrl+G external-editor handoff wraps its spawn in.
+ * Suspending is a no-op here precisely because no TUI is running to suspend.
+ * Safe to omit the rest because no autocomplete provider is ever attached to
+ * the profile editor.
  */
 const EDITOR_TUI_STUB: TUI = {
   requestRender: () => {},
+  start: () => {},
+  stop: () => {},
   terminal: { rows: process.stdout.rows ?? 40 },
 } as unknown as TUI;
 

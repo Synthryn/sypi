@@ -8,22 +8,19 @@
 import { existsSync, openSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { ReadStream as TtyReadStream } from "node:tty";
-import type { ImageContent } from "@synthryn/sypi-ai";
 import chalk from "chalk";
 import { type Args, type Mode, parseArgs, restoreBooleanExtensionFlagTokens } from "./cli/args.ts";
 import { runAuthCommand } from "./cli/auth.ts";
 import {
   type CredentialPrintCommand,
   CredentialPrintError,
-  isCredentialPrintHelp,
   parseCredentialPrintCommand,
-  printCredentialPrintHelp,
   resolveCredentialForPrint,
   validateCredentialPrintArgs,
 } from "./cli/credential-print.ts";
 import { processFileArguments } from "./cli/file-processor.ts";
 import { printHelp } from "./cli/help-text.ts";
-import { buildInitialMessage } from "./cli/initial-message.ts";
+import { buildInitialMessage, type InitialMessageResult } from "./cli/initial-message.ts";
 import { listModels } from "./cli/list-models.ts";
 import { runMcpServeCommand } from "./cli/mcp-serve.ts";
 import { formatInteractivePipedStdin, readInteractivePipedStdin } from "./cli/piped-stdin.ts";
@@ -115,19 +112,6 @@ async function readPipedStdin(): Promise<string | undefined> {
 }
 
 /**
- * Point `process.stdin` at the controlling terminal after piped content has
- * been consumed, so a piped-in message can hand off to a real interactive
- * session instead of forcing print mode. The TUI reads `process.stdin`
- * directly, so replacing the property is what makes the handoff reach it.
- *
- * Returns false when there is no controlling terminal to reopen — a cron job,
- * a CI step, a daemon — which is exactly when staying in print mode is right.
- *
- * Windows is deliberately excluded: it has no `/dev/tty`, and while `CONIN$`
- * is the analog, Node cannot open it as a `tty.ReadStream`. Piped stdin there
- * keeps the existing print-mode behaviour rather than pretending to hand off.
- */
-/**
  * Whether a non-TTY stdin should be treated as "seed an interactive session"
  * rather than "this invocation is not interactive". Only the implicit
  * downgrade is in scope: an explicit --print, an explicit --mode, and the
@@ -144,6 +128,19 @@ export function shouldHandOffPipedStdin(
   return stdoutIsTTY && !stdinIsTTY;
 }
 
+/**
+ * Point `process.stdin` at the controlling terminal after piped content has
+ * been consumed, so a piped-in message can hand off to a real interactive
+ * session instead of forcing print mode. The TUI reads `process.stdin`
+ * directly, so replacing the property is what makes the handoff reach it.
+ *
+ * Returns false when there is no controlling terminal to reopen — a cron job,
+ * a CI step, a daemon — which is exactly when staying in print mode is right.
+ *
+ * Windows is deliberately excluded: it has no `/dev/tty`, and while `CONIN$`
+ * is the analog, Node cannot open it as a `tty.ReadStream`. Piped stdin there
+ * keeps the existing print-mode behaviour rather than pretending to hand off.
+ */
 function reopenControllingTerminalAsStdin(): boolean {
   if (process.platform === "win32") {
     return false;
@@ -240,11 +237,6 @@ function isStandaloneMetadataCommand(parsed: Args): boolean {
 }
 
 async function runCredentialPrintCommand(args: string[]): Promise<boolean> {
-  if (isCredentialPrintHelp(args)) {
-    printCredentialPrintHelp();
-    return true;
-  }
-
   let command: CredentialPrintCommand | undefined;
   try {
     command = parseCredentialPrintCommand(args);
@@ -289,10 +281,7 @@ async function prepareInitialMessage(
   parsed: Args,
   autoResizeImages: boolean,
   stdinContent?: string,
-): Promise<{
-  initialMessage?: string;
-  initialImages?: ImageContent[];
-}> {
+): Promise<InitialMessageResult> {
   if (parsed.fileArgs.length === 0) {
     return buildInitialMessage({
       parsed,
@@ -1149,7 +1138,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
   }
   time("readPipedStdin");
 
-  const { initialMessage, initialImages } = await prepareInitialMessage(
+  const { initialMessage, initialImages, remainingMessages } = await prepareInitialMessage(
     parsed,
     settingsManager.getImageAutoResize(),
     stdinContent,
@@ -1202,7 +1191,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
       migratedProviders,
       getNativeSelectionStatuses: options?.getNativeSelectionStatuses ?? nativeSelectionStatuses,
       getToolResolutionStatuses: options?.getToolResolutionStatuses ?? toolResolutionReports,
-      initialMessages: parsed.messages,
+      initialMessages: remainingMessages,
       ...(modelFallbackMessage === undefined ? {} : { modelFallbackMessage }),
       ...(autoTrustOnReloadCwd === undefined ? {} : { autoTrustOnReloadCwd }),
       ...(initialMessage === undefined ? {} : { initialMessage }),
@@ -1233,7 +1222,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
     printTimings();
     const exitCode = await runPrintMode(runtime, {
       mode: toPrintOutputMode(appMode),
-      messages: parsed.messages,
+      messages: remainingMessages,
       ...(initialMessage === undefined ? {} : { initialMessage }),
       ...(initialImages === undefined ? {} : { initialImages }),
     });

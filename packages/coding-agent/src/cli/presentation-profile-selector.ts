@@ -9,6 +9,16 @@ import {
 import { PresentationProfileSelectorComponent } from "../modes/interactive/components/presentation-profile-selector.ts";
 import { initTheme, stopThemeWatcher } from "../modes/interactive/theme/theme.ts";
 
+/**
+ * Every role is deliberately the same white-on-black pair, which is what makes
+ * this selector's accessibility check meaningful: identical role colours give
+ * every role pair a colour-vision distance of zero, so the profile can only
+ * pass on distinct non-colour cues (text, border, glyph). The profile being
+ * chosen here is a font and cue selection, not a colour scheme.
+ *
+ * Each role is spelled out rather than mapped over the role list so a role
+ * added later has to be given a value here instead of silently inheriting one.
+ */
 const ACCESSIBLE_PALETTE: PresentationPalette = {
   focus: {
     foreground: { red: 255, green: 255, blue: 255 },

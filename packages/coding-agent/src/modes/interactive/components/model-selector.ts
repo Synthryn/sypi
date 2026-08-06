@@ -335,8 +335,4 @@ export class ModelSelectorComponent extends Container implements Focusable {
     this.settingsManager.setDefaultModelAndProvider(model.provider, model.id);
     this.onSelectCallback(model);
   }
-
-  getSearchInput(): Input {
-    return this.searchInput;
-  }
 }

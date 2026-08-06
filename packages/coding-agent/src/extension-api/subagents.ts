@@ -33,7 +33,12 @@ export { CLAUDE_COLLAPSE } from "../core/subagent-host-policy.ts";
 export { openrouterBackstop } from "../core/subagent-host-policy.ts";
 /** Options for resolveSpawnDef. */
 export type { SubagentResolveSpawnOptions } from "../core/subagent-host-policy.ts";
-/** Resolve a def's model at spawn time: aliases, reviewer rule, fallback walk. */
+/**
+ * Resolve a def's model at spawn time, applying the reviewer cross-vendor rule
+ * and walking primary → fallback. Use this to launch a roster def; the plain
+ * `resolveSubagentDefinition` below is the same walk without the reviewer rule,
+ * for a def the caller has already routed.
+ */
 export { resolveSpawnDef } from "../core/subagent-host-policy.ts";
 // ── def loading and validation ──
 
@@ -227,7 +232,11 @@ export { loadSubagentDefinitions } from "../core/subagent-host-policy.ts";
 export { loadAllSubagentDefinitions } from "../core/subagent-host-policy.ts";
 /** Load the seeded roster defs for one cwd without following linked state. */
 export { subagentRosterDefs } from "../core/subagent-host-policy.ts";
-/** Resolve a def's model at spawn time: aliases, reviewer rule, fallback walk. */
+/**
+ * Resolve aliases and the authenticated fallback chain for a def whose routing
+ * is already settled. `resolveSpawnDef` is the launch-time entry point; this
+ * one skips the reviewer cross-vendor rule.
+ */
 export { resolveSubagentDefinition } from "../core/subagent-host-policy.ts";
 /** Routing policy of the active preset for this cwd's profile. */
 export { activeSubagentRouting } from "../core/subagent-host-policy.ts";

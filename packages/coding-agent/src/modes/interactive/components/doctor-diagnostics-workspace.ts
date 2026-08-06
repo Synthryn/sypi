@@ -22,7 +22,7 @@ import { getSelectListTheme } from "../theme/theme.ts";
 const BOARD_LEGEND = "↑↓/wheel move  enter/click inspect  esc close";
 // In detail view enter/esc unwind to the list rather than closing the board,
 // so the legend has to say "back" — "close" would advertise the wrong outcome.
-const DETAIL_LEGEND = "↑↓ pgup/pgdn or wheel scroll  enter or esc back";
+const DETAIL_LEGEND = "↑↓ pgup/pgdn or wheel scroll  enter/q/esc back";
 const RECHECK_ID = "recheck";
 const EMPTY_ITEM_ID = "empty";
 const MAX_VISIBLE = 8;
@@ -218,11 +218,16 @@ export function createDiagnosticsBoard(
       list.handleInput(data);
       return;
     }
-    if (data === "\r" || data === "\n" || data === "q" || data === "\x1b") {
+    const kb = getKeybindings();
+    if (
+      kb.matches(data, "tui.select.confirm") ||
+      kb.matches(data, "tui.select.cancel") ||
+      data === "\n" ||
+      data === "q"
+    ) {
       backOrClose();
       return;
     }
-    const kb = getKeybindings();
     if (kb.matches(data, "tui.select.up")) {
       scrollDetail(-1);
       return;

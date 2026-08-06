@@ -24,11 +24,6 @@ import { BRAND } from "../theme/fixed-palette.ts";
 /** Widest the mark is drawn on a startup surface, in cells. */
 const MAX_WIDTH_CELLS = 28;
 
-/** Render the mark as text only; no terminal image protocol sequences. */
-export interface GemMarkOptions {
-  readonly textOnly?: boolean;
-}
-
 // ---------------------------------------------------------------------------
 // ASCII gem
 //
@@ -140,10 +135,6 @@ function renderAsciiGem(columns: number): string[] {
   });
 }
 
-// ---------------------------------------------------------------------------
-// PNG mark (terminal image protocol)
-// ---------------------------------------------------------------------------
-
 function cellSize(
   image: SynthrynLogoImage,
   maxWidthCells: number,
@@ -206,16 +197,12 @@ function renderImageMark(width: number): string[] | undefined {
 /**
  * Render the Synthryn gem mark: PNG through the image protocol when the
  * terminal supports it, otherwise the ASCII gem. Empty only when the surface
- * is narrower than the mark. `textOnly` forces the ASCII path for surfaces
- * that should never emit image protocol sequences (for example an inline
- * transcript row).
+ * is narrower than the mark.
  */
-export function renderGemMark(width: number, options: GemMarkOptions = {}): string[] {
+export function renderGemMark(width: number): string[] {
   const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-  if (options.textOnly !== true) {
-    const imageLines = renderImageMark(columns);
-    if (imageLines !== undefined) return imageLines;
-  }
+  const imageLines = renderImageMark(columns);
+  if (imageLines !== undefined) return imageLines;
   return renderAsciiGem(columns);
 }
 

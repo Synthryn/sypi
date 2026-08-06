@@ -185,7 +185,11 @@ export function createExtensionUIContext(
     },
 
     async custom() {
-      // Custom UI not supported in RPC mode
+      // RPC mode has no TUI to mount a component in. Extensions already read an
+      // undefined resolution from `custom` as "dismissed without a result", so
+      // that is what an unmountable component reports. The assertion is what
+      // `Promise<T>` costs for an unconstrained T; widening the signature to
+      // `Promise<T | undefined>` would state this in the type instead.
       return undefined as never;
     },
 
@@ -196,6 +200,11 @@ export function createExtensionUIContext(
     readUsageSnapshot: createRuntimeUsageSnapshotReader({
       agentDir: runtimeHost.services.agentDir,
       modelRuntime: runtimeHost.services.modelRuntime,
+      profile: {
+        cwd: runtimeHost.services.cwd,
+        agentDir: runtimeHost.services.agentDir,
+        projectTrusted: runtimeHost.services.settingsManager.isProjectTrusted(),
+      },
     }),
 
     pasteToEditor(text: string): void {

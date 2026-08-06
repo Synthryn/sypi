@@ -107,24 +107,13 @@ export class ToolExecutionComponent extends Container {
     this.updateDisplay();
   }
 
+  // An extension's renderer wins over the built-in one for the same tool.
   private getCallRenderer(): AnyErasedToolDefinition["renderCall"] | undefined {
-    if (!this.builtInToolDefinition) {
-      return this.toolDefinition?.renderCall;
-    }
-    if (!this.toolDefinition) {
-      return this.builtInToolDefinition.renderCall;
-    }
-    return this.toolDefinition.renderCall ?? this.builtInToolDefinition.renderCall;
+    return this.toolDefinition?.renderCall ?? this.builtInToolDefinition?.renderCall;
   }
 
   private getResultRenderer(): AnyErasedToolDefinition["renderResult"] | undefined {
-    if (!this.builtInToolDefinition) {
-      return this.toolDefinition?.renderResult;
-    }
-    if (!this.toolDefinition) {
-      return this.builtInToolDefinition.renderResult;
-    }
-    return this.toolDefinition.renderResult ?? this.builtInToolDefinition.renderResult;
+    return this.toolDefinition?.renderResult ?? this.builtInToolDefinition?.renderResult;
   }
 
   private hasRendererDefinition(): boolean {
@@ -132,19 +121,11 @@ export class ToolExecutionComponent extends Container {
   }
 
   private getRenderShell(): "default" | "self" {
-    if (!this.builtInToolDefinition) {
-      return this.toolDefinition?.renderShell ?? "default";
-    }
-    if (!this.toolDefinition) {
-      return this.builtInToolDefinition.renderShell ?? "default";
-    }
-    return this.toolDefinition.renderShell ?? this.builtInToolDefinition.renderShell ?? "default";
+    return this.toolDefinition?.renderShell ?? this.builtInToolDefinition?.renderShell ?? "default";
   }
 
   private getActivity(): ActivityDeclaration | undefined {
-    if (!this.builtInToolDefinition) return this.toolDefinition?.activity;
-    if (!this.toolDefinition) return this.builtInToolDefinition.activity;
-    return this.toolDefinition.activity ?? this.builtInToolDefinition.activity;
+    return this.toolDefinition?.activity ?? this.builtInToolDefinition?.activity;
   }
 
   private beginActivity(): void {

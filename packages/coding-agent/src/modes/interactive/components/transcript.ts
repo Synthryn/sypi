@@ -290,10 +290,6 @@ export class TranscriptComponent extends Container {
     this.append(component, "settled", outcome);
   }
 
-  beginLive(component: Component): void {
-    this.append(component, "live");
-  }
-
   appendLive(component: Component): void {
     this.append(component, "live");
   }

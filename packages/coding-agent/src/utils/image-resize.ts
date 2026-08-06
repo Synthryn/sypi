@@ -18,12 +18,28 @@ function toTransferableBytes(input: Uint8Array): Uint8Array<ArrayBuffer> {
   return new Uint8Array(input);
 }
 
+/**
+ * The worker is a separate thread whose message is structured-cloned in, so its
+ * shape is checked here rather than trusted: the caller reads `error` as a
+ * string and hands `result` straight to the image pipeline, and an unexpected
+ * shape must reach the in-process fallback instead of either of those.
+ */
 function isResizeImageWorkerResponse(value: unknown): value is ResizeImageWorkerResponse {
-  return value !== null && typeof value === "object";
-}
-
-function createResizeWorker(workerSpecifier: string | URL): Worker {
-  return new Worker(workerSpecifier);
+  if (value === null || typeof value !== "object") return false;
+  const { error, result } = value as { error?: unknown; result?: unknown };
+  if (error !== undefined && typeof error !== "string") return false;
+  if (result === undefined || result === null) return true;
+  if (typeof result !== "object") return false;
+  const resized = result as Partial<ResizedImage>;
+  return (
+    typeof resized.data === "string" &&
+    typeof resized.mimeType === "string" &&
+    typeof resized.originalWidth === "number" &&
+    typeof resized.originalHeight === "number" &&
+    typeof resized.width === "number" &&
+    typeof resized.height === "number" &&
+    typeof resized.wasResized === "boolean"
+  );
 }
 
 async function resizeImageInWorker(
@@ -32,7 +48,7 @@ async function resizeImageInWorker(
   mimeType: string,
   options?: ImageResizeOptions,
 ): Promise<ResizedImage | null> {
-  const worker = createResizeWorker(workerSpecifier);
+  const worker = new Worker(workerSpecifier);
   try {
     const inputBytesForWorker = toTransferableBytes(inputBytes);
     return await new Promise<ResizedImage | null>((resolve, reject) => {
@@ -108,7 +124,11 @@ export async function resizeImage(
         mimeType,
         options,
       );
-    } catch {}
+    } catch {
+      // Under Node and under a Bun build without the embedded worker this path
+      // cannot resolve an entrypoint at all, so its failure is not evidence
+      // about the image: the URL worker below is the real attempt.
+    }
   }
 
   try {

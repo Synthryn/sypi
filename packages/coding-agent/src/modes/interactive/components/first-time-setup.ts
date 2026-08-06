@@ -690,7 +690,7 @@ export class FirstTimeSetupComponent implements Component {
     }
     if (indicator !== "") entries.push({ text: theme.fg("dim", indicator), footer: true });
     entries.push({
-      text: theme.fg("dim", "b open browser  c copy URL  m manual code  esc close"),
+      text: theme.fg("dim", "b open browser  c copy URL  esc close"),
       footer: true,
     });
     return entries;
@@ -1024,11 +1024,6 @@ export class FirstTimeSetupComponent implements Component {
     }
     if (keyData.toLowerCase() === "c") {
       void this.copyAuthorizationUrl();
-      return;
-    }
-    if (keyData.toLowerCase() === "m") {
-      this.notice = "provider: manual code becomes available when this provider requests it";
-      this.requestRender();
     }
   }
 

@@ -297,9 +297,7 @@ function familyGroupRank(family: ThemeGalleryEntry["family"]): number {
 }
 
 /** Grouped by appearance, then deterministic label order within each group. */
-export function sortThemeGalleryEntries(
-  entries: readonly ThemeGalleryEntry[],
-): ThemeGalleryEntry[] {
+function sortThemeGalleryEntries(entries: readonly ThemeGalleryEntry[]): ThemeGalleryEntry[] {
   return [...entries].toSorted(
     (first, second) =>
       familyGroupRank(first.family) - familyGroupRank(second.family) ||

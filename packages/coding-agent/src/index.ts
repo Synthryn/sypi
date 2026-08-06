@@ -476,6 +476,7 @@ export {
   refreshProfileChanges,
   setActiveProfile,
   type ProfileChangeListener,
+  type ToggleGate,
 } from "./core/profile.ts";
 export {
   ProfileScopedState,
@@ -491,7 +492,7 @@ export {
   type ReadExtConfigOptions,
 } from "./core/profile-config.ts";
 export { PROFILE_TAIL_FIELDS } from "./core/profile-registry-tail.ts";
-export { PROFILE_FIELDS, STRICT_FIELDS, type ToggleGate } from "./core/profile-registry.ts";
+export { PROFILE_FIELDS, STRICT_FIELDS } from "./core/profile-registry.ts";
 export {
   asNode,
   blockProperties,
@@ -535,7 +536,6 @@ export {
 } from "./core/effort-command.ts";
 export type { ThinkingLevel } from "@synthryn/sypi-agent-core";
 export {
-  BUILTIN_PATTERN_IDS,
   canonicalCommandText,
   type Connector,
   type GuardConfig,
@@ -771,7 +771,6 @@ export {
   boundToolResultDetails,
   boundToolResultText,
   condenseMcpToolResult,
-  CORE_TOOL_RESULT_POLICY_ACTIVE,
   createToolResultSessionLedger,
   DEFAULT_TOOL_RESULT_LIMITS,
   estimateToolResultTokens,
@@ -810,7 +809,6 @@ export {
   densityLevel,
   densityMetrics,
   effectiveDensity,
-  entryRows,
   formatDuration,
   FRAME_MIN_COLUMNS,
   type Foreground,
@@ -824,7 +822,6 @@ export {
   ACTIVITY_MOTION,
   DEFAULT_MOTION_LEVEL,
   motionFrame,
-  INTRO_MOTION,
   MOTION_SPECS,
   motionAllowed,
   motionLevel,
@@ -840,11 +837,7 @@ export {
   ONBOARDING_MOTION,
   parseDensity,
   parseMotionLevel,
-  resolveMotionLevel,
   signatureMotion,
-  centeredOverlayMaxHeight,
-  centeredOverlayOptions,
-  centeredOverlayWidth,
   createSegmentBar,
   type FillMeterOptions,
   fillMeter,
@@ -912,7 +905,7 @@ export {
   type ProgressRowInput,
   stampToolCardStart,
   strArg,
-  TOOL_CARD_EXPAND_HINT,
+  toolCardExpandHint,
   toolCardRenderers,
   type ToolCardInput,
   type ToolCardRenderContext,
@@ -1248,7 +1241,6 @@ export {
   createBashToolRenderer,
   canonicalizeMutationPath,
   createEditToolDefinition,
-  registerStrictEditRuntime,
   createEditToolRenderer,
   createFindToolDefinition,
   createFindToolRenderer,
@@ -1381,7 +1373,6 @@ export {
   ModelSelectorComponent,
   NoticesComponent,
   OAuthSelectorComponent,
-  type RenderDiffOptions,
   rawKeyHint,
   renderDiff,
   SessionSelectorComponent,

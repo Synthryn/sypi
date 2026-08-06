@@ -31,8 +31,8 @@ function columnsFor(value: number): number {
 export class PendingQueueHintsComponent implements Component {
   private readonly editLabel: string;
   private readonly removeLabel: string;
-  private readonly onEdit: (() => void) | undefined;
-  private readonly onRemove: (() => void) | undefined;
+  private readonly onEdit: () => void;
+  private readonly onRemove: () => void;
 
   constructor(options: PendingQueueHintsOptions) {
     this.editLabel = options.editLabel;
@@ -80,10 +80,10 @@ export class PendingQueueHintsComponent implements Component {
   }
 
   private handleEditPointer(intent: PointerIntent): void {
-    if (intent.kind === "activate") this.onEdit?.();
+    if (intent.kind === "activate") this.onEdit();
   }
 
   private handleRemovePointer(intent: PointerIntent): void {
-    if (intent.kind === "activate") this.onRemove?.();
+    if (intent.kind === "activate") this.onRemove();
   }
 }

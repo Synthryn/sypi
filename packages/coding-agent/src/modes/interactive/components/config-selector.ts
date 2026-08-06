@@ -53,8 +53,6 @@ interface ResourceItem {
   metadata: PathMetadata;
   resourceType: ResourceType;
   displayName: string;
-  groupKey: string;
-  subgroupKey: string;
 }
 
 interface ResourceSubgroup {
@@ -128,8 +126,6 @@ function buildGroups(resolved: ResolvedPaths, agentDir: string): ResourceGroup[]
         groupMap.set(groupKey, group);
       }
 
-      const subgroupKey = `${groupKey}:${resourceType}`;
-
       let subgroup = group.subgroups.find((sg) => sg.type === resourceType);
       if (!subgroup) {
         subgroup = {
@@ -156,8 +152,6 @@ function buildGroups(resolved: ResolvedPaths, agentDir: string): ResourceGroup[]
         metadata,
         resourceType,
         displayName,
-        groupKey,
-        subgroupKey,
       });
     }
   };
@@ -580,7 +574,7 @@ class ResourceList implements Component, Focusable {
 
   private toggleTopLevelResource(item: ResourceItem, enabled: boolean): void {
     if (item.resourceType === "extensions") return;
-    const scope = item.metadata.scope as "user" | "project";
+    const scope = this.getItemScope(item);
     const settings =
       scope === "project"
         ? this.settingsManager.getProjectSettings()
@@ -626,7 +620,7 @@ class ResourceList implements Component, Focusable {
   }
 
   private togglePackageResource(item: ResourceItem, enabled: boolean): void {
-    const scope = item.metadata.scope as "user" | "project";
+    const scope = this.getItemScope(item);
     const settings =
       scope === "project"
         ? this.settingsManager.getProjectSettings()
@@ -926,7 +920,7 @@ class ResourceList implements Component, Focusable {
   }
 
   private getResourcePattern(item: ResourceItem): string {
-    const scope = item.metadata.scope as "user" | "project";
+    const scope = this.getItemScope(item);
     const baseDir = item.metadata.baseDir ?? this.getTopLevelBaseDir(scope);
     return relative(baseDir, item.path);
   }

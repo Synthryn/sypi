@@ -77,7 +77,7 @@ import {
   type ToolResolutionStatusProvider,
 } from "../../core/footer-data-provider.ts";
 import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../core/http-dispatcher.ts";
-import { type AppKeybinding, KeybindingsManager } from "../../core/keybindings.ts";
+import { KeybindingsManager } from "../../core/keybindings.ts";
 import { expandFileMentions } from "../../cli/file-processor.ts";
 import { createCompactionSummaryMessage } from "../../core/messages.ts";
 import { execCommand } from "../../core/exec.ts";
@@ -248,14 +248,6 @@ function isExpandable(obj: unknown): obj is Expandable {
     "setExpanded" in obj &&
     typeof obj.setExpanded === "function"
   );
-}
-
-function beginTranscriptLive(container: Container, component: Component): void {
-  if (container instanceof TranscriptComponent) {
-    container.beginLive(component);
-    return;
-  }
-  container.addChild(component);
 }
 
 function appendTranscriptLive(container: Container, component: Component): void {
@@ -673,6 +665,13 @@ function borderColor(s: string): string {
 }
 
 export class InteractiveMode {
+  /**
+   * The custom-surface transaction resolves each step through the prototype
+   * rather than through `this`, so the whole chain runs when a caller invokes
+   * `InteractiveMode.prototype.showExtensionCustom.call(host)` with a
+   * duck-typed host instead of a constructed mode. Calling `this.step()`
+   * directly binds the lookup to the receiver and breaks that entry point.
+   */
   private static customSurfaceTransactions(): CustomSurfaceTransactionMethods {
     const prototype = InteractiveMode.prototype;
     return {
@@ -963,10 +962,9 @@ export class InteractiveMode {
         this.ui.requestRender();
       },
       updateEditorBorderColor: () => this.updateEditorBorderColor(),
-      updateAvailableProviderCount: async () => this.updateAvailableProviderCount(),
+      updateAvailableProviderCount: () => this.updateAvailableProviderCount(),
       warnAboutAnthropicSubscriptionAuth: (model) =>
         this.maybeWarnAboutAnthropicSubscriptionAuth(model),
-      checkDaxnutsEasterEgg: (model) => this.commandHandlers.checkDaxnutsEasterEgg(model),
     });
     this.commandHandlers = new CommandHandlers({
       ui: this.ui,
@@ -1314,7 +1312,7 @@ export class InteractiveMode {
     });
 
     // Initialize available provider count for footer display
-    await this.updateAvailableProviderCount();
+    this.updateAvailableProviderCount();
   }
 
   /**
@@ -1468,10 +1466,6 @@ export class InteractiveMode {
     };
   }
 
-  // =========================================================================
-  // Extension System
-  // =========================================================================
-
   private formatDisplayPath(p: string): string {
     const home = os.homedir();
     let result = p;
@@ -1533,7 +1527,6 @@ export class InteractiveMode {
         message: error.error,
         path: error.path,
       })),
-      ...this.session.extensionRunner.getCommandDiagnostics(),
       ...this.getBuiltInCommandConflictDiagnostics(this.session.extensionRunner),
       ...this.session.extensionRunner.getShortcutDiagnostics(),
     ];
@@ -1574,12 +1567,7 @@ export class InteractiveMode {
     this.editor.handleInput("/");
   }
 
-  private showLoadedResources(options?: {
-    extensions?: Array<{ path: string; sourceInfo?: SourceInfo }>;
-    force?: boolean;
-    showDiagnosticsWhenQuiet?: boolean;
-  }): void {
-    void options;
+  private showLoadedResources(): void {
     this.replaceResourceDiagnostics(this.collectResourceDiagnostics());
     this.renderStartupSurface();
   }
@@ -1672,7 +1660,7 @@ export class InteractiveMode {
 
     const extensionRunner = this.session.extensionRunner;
     this.setupExtensionShortcuts(extensionRunner);
-    this.showLoadedResources({ force: false, showDiagnosticsWhenQuiet: true });
+    this.showLoadedResources();
   }
 
   private applyRuntimeSettings(): void {
@@ -1719,7 +1707,7 @@ export class InteractiveMode {
       this.subscribeToAgent();
     }
 
-    await this.updateAvailableProviderCount();
+    this.updateAvailableProviderCount();
     this.updateEditorBorderColor();
     this.updateTerminalTitle();
   }
@@ -1757,13 +1745,6 @@ export class InteractiveMode {
     this.pendingTools.clear();
     this.chatContainer.addChild(new NewSessionComponent());
     this.ui.requestRender();
-  }
-
-  /**
-   * Get a registered tool definition by name (for custom rendering).
-   */
-  private getRegisteredToolDefinition(toolName: string) {
-    return this.session.getToolDefinition(toolName);
   }
 
   /**
@@ -2100,10 +2081,19 @@ export class InteractiveMode {
     };
   }
 
+  private profileOptions(): EffectiveProfileOptions {
+    return {
+      cwd: this.runtimeHost.services.cwd,
+      agentDir: this.runtimeHost.services.agentDir,
+      projectTrusted: this.settingsManager.isProjectTrusted(),
+    };
+  }
+
   private createExtensionUIContext(): ExtensionUIContext {
     const readUsageSnapshot = createRuntimeUsageSnapshotReader({
       agentDir: this.runtimeHost.services.agentDir,
       modelRuntime: this.runtimeHost.services.modelRuntime,
+      profile: this.profileOptions(),
     });
     const boardHost: OverlayHost = {
       custom: <T>(
@@ -2457,6 +2447,7 @@ export class InteractiveMode {
     }
   }
 
+  /** Lazily attached, not declared, so a duck-typed `this` also gets the set. */
   private getCustomSurfaceMounts(): Set<CustomSurfaceMount> {
     const state = this as unknown as { customSurfaceMounts?: Set<CustomSurfaceMount> };
     state.customSurfaceMounts ??= new Set<CustomSurfaceMount>();
@@ -2714,10 +2705,6 @@ export class InteractiveMode {
     }
     this.ui.requestRender();
   }
-
-  // =========================================================================
-  // Key Handlers
-  // =========================================================================
 
   private setupKeyHandlers(): void {
     // Set up handlers on defaultEditor - they use this.editor for text access
@@ -3125,7 +3112,7 @@ export class InteractiveMode {
             this.outputPad,
           );
           this.streamingMessage = event.message;
-          beginTranscriptLive(this.chatContainer, this.streamingComponent);
+          appendTranscriptLive(this.chatContainer, this.streamingComponent);
           this.streamingComponent.updateContent(this.streamingMessage);
           this.ui.requestRender();
         }
@@ -3147,7 +3134,7 @@ export class InteractiveMode {
                     showImages: this.settingsManager.getShowImages(),
                     imageWidthCells: this.settingsManager.getImageWidthCells(),
                   },
-                  this.getRegisteredToolDefinition(content.name),
+                  this.session.getToolDefinition(content.name),
                   this.ui,
                   this.sessionManager.getCwd(),
                 );
@@ -3230,7 +3217,7 @@ export class InteractiveMode {
               showImages: this.settingsManager.getShowImages(),
               imageWidthCells: this.settingsManager.getImageWidthCells(),
             },
-            this.getRegisteredToolDefinition(event.toolName),
+            this.session.getToolDefinition(event.toolName),
             this.ui,
             this.sessionManager.getCwd(),
           );
@@ -3633,7 +3620,7 @@ export class InteractiveMode {
                 showImages: this.settingsManager.getShowImages(),
                 imageWidthCells: this.settingsManager.getImageWidthCells(),
               },
-              this.getRegisteredToolDefinition(content.name),
+              this.session.getToolDefinition(content.name),
               this.ui,
               this.sessionManager.getCwd(),
             );
@@ -3793,10 +3780,6 @@ export class InteractiveMode {
     this.chatContainer.clear();
     this.renderSessionEntries(this.sessionManager.buildContextEntries());
   }
-
-  // =========================================================================
-  // Key handlers
-  // =========================================================================
 
   private handleCtrlC(): void {
     const now = this.now();
@@ -4196,10 +4179,6 @@ export class InteractiveMode {
     }
   }
 
-  // =========================================================================
-  // UI helpers
-  // =========================================================================
-
   clearEditor(): void {
     this.editor.setText("");
     this.ui.requestRender();
@@ -4291,8 +4270,8 @@ export class InteractiveMode {
         const text = theme.fg("dim", `Follow-up: ${message}`);
         this.pendingMessagesContainer.addChild(new TruncatedText(text, 1, 0));
       }
-      const dequeueHint = this.getAppKeyDisplay("app.message.dequeue");
-      const discardHint = this.getAppKeyDisplay("app.message.discardQueued");
+      const dequeueHint = keyDisplayText("app.message.dequeue");
+      const discardHint = keyDisplayText("app.message.discardQueued");
       this.pendingMessagesContainer.addChild(
         new PendingQueueHintsComponent({
           editLabel: `${dequeueHint} edit newest`,
@@ -4494,10 +4473,6 @@ export class InteractiveMode {
     this.pendingBashComponents = [];
   }
 
-  // =========================================================================
-  // Selectors
-  // =========================================================================
-
   /**
    * A host adapter for the shared framed-overlay machinery. Builtin modal
    * commands (model, login) mount through the same custom-surface lifecycle as
@@ -4545,6 +4520,7 @@ export class InteractiveMode {
         const usageReader = createRuntimeUsageSnapshotReader({
           agentDir: this.runtimeHost.services.agentDir,
           modelRuntime: this.runtimeHost.services.modelRuntime,
+          profile: this.profileOptions(),
         });
         const selector = new SettingsSelectorComponent(
           {
@@ -4815,7 +4791,7 @@ export class InteractiveMode {
       },
       frame: {
         title: "Settings",
-        legend: () => ["up/down navigate  enter change  esc close"],
+        legend: () => ["↑↓ move · enter select · esc close"],
         cancelValue: () => undefined,
         viewport: () => ({ columns: process.stdout.columns, rows: process.stdout.rows }),
       },
@@ -4856,7 +4832,7 @@ export class InteractiveMode {
     const providerId = providerRef.toLowerCase();
     if (!CORE_USAGE_PROVIDER_IDS.includes(providerId as (typeof CORE_USAGE_PROVIDER_IDS)[number])) {
       this.showWarning(
-        `usage: unknown provider "${providerRef}" - try one of ${CORE_USAGE_PROVIDER_IDS.join(", ")}`,
+        `usage: unknown provider "${providerRef}" - known providers: ${CORE_USAGE_PROVIDER_IDS.join(", ")}`,
       );
       return;
     }
@@ -4864,13 +4840,14 @@ export class InteractiveMode {
       const usageReader = createRuntimeUsageSnapshotReader({
         agentDir: this.runtimeHost.services.agentDir,
         modelRuntime: this.runtimeHost.services.modelRuntime,
+        profile: this.profileOptions(),
       });
       const snapshot = await usageReader({ refresh: true });
       const summary = usageProviderSummary(snapshot, providerId);
       this.showExtensionNotify(summary ?? `usage: no usage recorded for "${providerId}"`);
     } catch (error) {
       this.showWarning(
-        `usage: could not read the ledger - ${error instanceof Error ? error.message : String(error)}`,
+        `usage: could not refresh - ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
@@ -4936,7 +4913,6 @@ export class InteractiveMode {
         this.updateEditorBorderColor();
         this.showStatus(`Model: ${model.id}`);
         void this.maybeWarnAboutAnthropicSubscriptionAuth(model);
-        this.commandHandlers.checkDaxnutsEasterEgg(model);
       } catch (error) {
         this.showError(error instanceof Error ? error.message : String(error));
       }
@@ -5087,7 +5063,6 @@ export class InteractiveMode {
               done(undefined);
               this.showStatus(`Model: ${model.id}`);
               void this.maybeWarnAboutAnthropicSubscriptionAuth(model);
-              this.commandHandlers.checkDaxnutsEasterEgg(model);
             } catch (error) {
               done(undefined);
               this.showError(error instanceof Error ? error.message : String(error));
@@ -5100,7 +5075,7 @@ export class InteractiveMode {
       {
         title: "model",
         size: "normal",
-        legend: () => ["↑↓ move · enter pick · type to filter · esc close"],
+        legend: () => ["↑↓ move · enter select · type to filter · esc close"],
         cancelValue: () => undefined,
       },
     );
@@ -5374,10 +5349,6 @@ export class InteractiveMode {
     }
   }
 
-  // =========================================================================
-  // Command handlers
-  // =========================================================================
-
   private async handleReloadCommand(): Promise<void> {
     if (this.session.isStreaming) {
       this.showWarning("Wait for the current response to finish before reloading.");
@@ -5460,10 +5431,7 @@ export class InteractiveMode {
       this.setupAutocompleteProvider();
       const runner = this.session.extensionRunner;
       this.setupExtensionShortcuts(runner);
-      this.showLoadedResources({
-        force: false,
-        showDiagnosticsWhenQuiet: true,
-      });
+      this.showLoadedResources();
       const savedImplicitProjectTrust = this.maybeSaveImplicitProjectTrustAfterReload();
       const modelsJsonError = this.session.modelRuntime.getError();
       if (modelsJsonError) {
@@ -5490,13 +5458,6 @@ export class InteractiveMode {
       }
       this.showError(`Reload failed: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }
-
-  /**
-   * Get capitalized display string for an app keybinding action.
-   */
-  private getAppKeyDisplay(action: AppKeybinding): string {
-    return keyDisplayText(action);
   }
 
   stop(): void {

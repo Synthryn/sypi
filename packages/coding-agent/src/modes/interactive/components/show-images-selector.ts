@@ -24,8 +24,8 @@ export class ShowImagesSelectorComponent extends Container {
     super();
 
     const items: SelectItem[] = [
-      { value: "yes", label: "Yes", description: "show images inline in terminal" },
-      { value: "no", label: "No", description: "show text placeholder instead" },
+      { value: "yes", label: "yes", description: "show images inline in terminal" },
+      { value: "no", label: "no", description: "show text placeholder instead" },
     ];
 
     // Add top border

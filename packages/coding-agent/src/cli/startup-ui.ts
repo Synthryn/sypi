@@ -18,6 +18,7 @@ import {
   type FirstTimeSetupResult,
 } from "../modes/interactive/components/first-time-setup.ts";
 import { copyToClipboard } from "../utils/clipboard.ts";
+import { browserLaunchCommand } from "../utils/open-browser.ts";
 import {
   detectTerminalBackgroundFromEnv,
   detectTerminalThemeForAuto,
@@ -89,12 +90,11 @@ async function createFirstRunProviderRoute(): Promise<FirstRunProviderRoute> {
 }
 
 function launchBrowser(url: string): Promise<void> {
-  const [command, args]: readonly [string, readonly string[]] =
-    process.platform === "darwin"
-      ? ["open", [url]]
-      : process.platform === "win32"
-        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
-        : ["xdg-open", [url]];
+  const launch = browserLaunchCommand(url);
+  if (launch === undefined) {
+    return Promise.reject(new Error("only http and https targets are opened"));
+  }
+  const [command, args] = launch;
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: "ignore", detached: true });
     child.once("error", reject);

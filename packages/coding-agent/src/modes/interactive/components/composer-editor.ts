@@ -7,6 +7,7 @@ import {
   type TUI,
 } from "@synthryn/sypi-tui";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
+import { stripAnsi } from "../../../utils/ansi.ts";
 import { FRAME_GLYPHS } from "../../../core/tui/frame.ts";
 import { theme } from "../theme/theme.ts";
 import { CustomEditor } from "./custom-editor.ts";
@@ -27,30 +28,13 @@ const RAIL_PAD = 2;
  */
 const FRAME_MIN_COLUMNS = RAIL_COLUMNS + 1;
 
-function stripEscapeSequences(value: string): string {
-  let result = "";
-  let inEscape = false;
-  for (const character of value) {
-    if (inEscape) {
-      if (character === "m") inEscape = false;
-      continue;
-    }
-    if (character === "\x1b") {
-      inEscape = true;
-      continue;
-    }
-    result += character;
-  }
-  return result;
-}
-
 function padToWidth(value: string, width: number): string {
   const clipped = truncateToWidth(value, width, "");
   return clipped + " ".repeat(Math.max(0, width - visibleWidth(clipped)));
 }
 
 function isEditorRule(value: string): boolean {
-  const bare = stripEscapeSequences(value).trim();
+  const bare = stripAnsi(value).trim();
   return bare.length > 0 && bare.split("").every((character) => character === "─");
 }
 

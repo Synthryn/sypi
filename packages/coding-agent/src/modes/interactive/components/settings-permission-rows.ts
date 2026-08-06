@@ -49,7 +49,8 @@ function formatPermissionRule(rule: PermissionRule): string {
  * and asks the outer list to refresh when this submenu closes.
  */
 class PermissionRulesetSubmenu extends Container {
-  private scene: "list" | "action" | "path" | "confirm" = "list";
+  /** The path glob is typed by this component; every other step is a child submenu. */
+  private editingPath = false;
   private action: PermissionDecision | undefined;
   private pathInput = "";
   private current: Component;
@@ -131,7 +132,6 @@ class PermissionRulesetSubmenu extends Container {
   }
 
   private showConfirmRemove(index: number, rule: PermissionRule): void {
-    this.scene = "confirm";
     this.swap(
       new SelectSubmenu(
         `remove rule · ${permissionRuleScope(rule)}`,
@@ -161,7 +161,6 @@ class PermissionRulesetSubmenu extends Container {
   }
 
   private showAction(): void {
-    this.scene = "action";
     this.swap(
       new SelectSubmenu(
         `add rule · ${this.name}`,
@@ -174,7 +173,7 @@ class PermissionRulesetSubmenu extends Container {
         "ask",
         (action) => {
           this.action = action as PermissionDecision;
-          this.scene = "path";
+          this.editingPath = true;
           this.pathInput = "";
         },
         () => this.showList(),
@@ -183,7 +182,7 @@ class PermissionRulesetSubmenu extends Container {
   }
 
   private showList(selectId?: string): void {
-    this.scene = "list";
+    this.editingPath = false;
     this.swap(this.makeList(selectId));
   }
 
@@ -194,7 +193,7 @@ class PermissionRulesetSubmenu extends Container {
   }
 
   override render(width: number, context?: RenderContext): string[] {
-    if (this.scene !== "path") return super.render(width, context);
+    if (!this.editingPath) return super.render(width, context);
     return [
       theme.bold(theme.fg("accent", truncateToWidth(`add rule · ${this.name}`, width, ""))),
       theme.fg("muted", truncateToWidth("type a path glob; enter saves; esc back", width, "")),
@@ -203,7 +202,7 @@ class PermissionRulesetSubmenu extends Container {
   }
 
   handleInput(data: string): void {
-    if (this.scene === "path") {
+    if (this.editingPath) {
       this.handlePathInput(data);
       return;
     }
@@ -212,7 +211,7 @@ class PermissionRulesetSubmenu extends Container {
 
   private handlePathInput(data: string): void {
     if (data === "\u001b") {
-      this.scene = "action";
+      this.editingPath = false;
       this.pathInput = "";
       return;
     }

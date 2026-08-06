@@ -211,18 +211,4 @@ export class BashExecutionComponent extends Container {
       }
     }
   }
-
-  /**
-   * Get the raw output for creating BashExecutionMessage.
-   */
-  getOutput(): string {
-    return this.outputLines.join("\n");
-  }
-
-  /**
-   * Get the command that was executed.
-   */
-  getCommand(): string {
-    return this.command;
-  }
 }

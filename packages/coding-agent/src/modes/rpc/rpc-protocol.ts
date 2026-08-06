@@ -11,10 +11,22 @@ export function output(obj: RpcResponse | RpcExtensionUIRequest | object): void 
   writeRawStdout(serializeJsonLine(obj));
 }
 
-export function success(
+type SuccessResponse = Extract<RpcResponse, { success: true }>;
+type SuccessCommand = SuccessResponse["command"];
+/** The `data` payload rpc-types pairs with one command, or never for the bare ones. */
+type SuccessData<C extends SuccessCommand> =
+  Extract<SuccessResponse, { command: C }> extends { data: infer D } ? D : never;
+
+/**
+ * Generic over the command literal so the compiler holds each response to the
+ * exact payload rpc-types pairs with that command. The envelope is still
+ * assembled by spread, which no conditional return type can track, so the
+ * assertion covers only the object's own construction — never the payload.
+ */
+export function success<C extends SuccessCommand>(
   id: string | undefined,
-  command: string,
-  data?: object | null,
+  command: C,
+  data?: SuccessData<C>,
 ): RpcResponse {
   if (data === undefined) {
     return {

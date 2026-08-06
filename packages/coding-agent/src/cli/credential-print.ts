@@ -15,23 +15,13 @@ export interface CredentialPrintCommand {
 
 export class CredentialPrintError extends Error {}
 
-export function isCredentialPrintHelp(args: string[]): boolean {
-  return (
-    args[0] === "auth" &&
-    (args[1] === undefined || args[1] === "help" || args[1] === "--help" || args[1] === "-h")
-  );
-}
-
-export function printCredentialPrintHelp(): void {
-  process.stdout.write(`Usage:
-	sypi auth print-api-key --model <model> [--provider <provider>]
-	sypi auth print-bearer-token --model <model> [--provider <provider>] [--min-expiry <duration>]
-
-Prints the configured credential alone on stdout. Provider inference uses configured credentials; specify --provider to select explicitly. Bearer tokens have a 30-minute minimum expiry by default. --min-expiry accepts ms, s, m, or h (for example, 30m).
-`);
-}
-
-/** Parse the small, extensible `sypi auth` command surface before normal startup. */
+/**
+ * Parse the small, extensible `sypi auth` command surface before normal startup.
+ *
+ * Every `auth` help form is answered upstream by `runAuthCommand`, which runs
+ * first and returns before this dispatcher sees the frame; the manifest owns
+ * that text. Only `print-api-key` and `print-bearer-token` reach here.
+ */
 export function parseCredentialPrintCommand(args: string[]): CredentialPrintCommand | undefined {
   if (args[0] !== "auth") return undefined;
 

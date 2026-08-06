@@ -118,6 +118,10 @@ export class InteractiveThemeController {
         ) ?? this.activeThemeName);
     if (!themeName) return;
     if (setTheme(themeName, true).success) {
+      // activeThemeName tracks what is painted, not what is saved: without this
+      // a terminal-scheme round trip that resolves back to the pre-preview name
+      // would see no change and leave the preview on screen.
+      this.activeThemeName = themeName;
       this.ui.invalidate();
       this.ui.requestRender();
     }

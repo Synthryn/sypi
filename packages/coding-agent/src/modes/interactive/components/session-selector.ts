@@ -209,10 +209,10 @@ class SessionSelectorHeader implements Component {
   }
 }
 
-/** A session tree node for hierarchical display */
-export interface SessionTreeNode {
+/** Resume-list threading; core/session-manager.ts owns a different SessionTreeNode. */
+export interface SessionListTreeNode {
   session: SessionInfo;
-  children: SessionTreeNode[];
+  children: SessionListTreeNode[];
   latestActivity: number;
 }
 
@@ -225,7 +225,7 @@ interface FlatSessionNode {
   ancestorContinues: boolean[];
 }
 
-function updateLatestActivity(node: SessionTreeNode): number {
+function updateLatestActivity(node: SessionListTreeNode): number {
   let latestActivity = node.session.modified.getTime();
   for (const child of node.children) {
     latestActivity = Math.max(latestActivity, updateLatestActivity(child));
@@ -234,7 +234,7 @@ function updateLatestActivity(node: SessionTreeNode): number {
   return latestActivity;
 }
 
-function sortNodes(nodes: SessionTreeNode[]): void {
+function sortNodes(nodes: SessionListTreeNode[]): void {
   nodes.sort((a, b) => b.latestActivity - a.latestActivity);
   for (const node of nodes) {
     sortNodes(node.children);
@@ -247,23 +247,23 @@ function sortNodes(nodes: SessionTreeNode[]): void {
  * own subtree (descending), so a thread stays where its most recent work is: a
  * root whose child was just used outranks a root modified longer ago.
  */
-export function buildSessionTree(sessions: SessionInfo[]): SessionTreeNode[] {
-  const byPath = new Map<string, SessionTreeNode>();
+export function buildSessionTree(sessions: SessionInfo[]): SessionListTreeNode[] {
+  const byPath = new Map<string, SessionListTreeNode>();
 
   for (const session of sessions) {
     const sessionPath = canonicalizePath(session.path) ?? session.path;
     byPath.set(sessionPath, { session, children: [], latestActivity: session.modified.getTime() });
   }
 
-  const roots: SessionTreeNode[] = [];
+  const roots: SessionListTreeNode[] = [];
 
   // Attaching a node under an ancestor of itself (self-parent or a parent
   // cycle) would leave the whole cycle unreachable from any root and hide it
   // from the threaded view; break the cycle by rooting the node instead.
-  const parentOf = new Map<SessionTreeNode, SessionTreeNode>();
-  const wouldCycle = (node: SessionTreeNode, parent: SessionTreeNode): boolean => {
+  const parentOf = new Map<SessionListTreeNode, SessionListTreeNode>();
+  const wouldCycle = (node: SessionListTreeNode, parent: SessionListTreeNode): boolean => {
     for (
-      let current: SessionTreeNode | undefined = parent;
+      let current: SessionListTreeNode | undefined = parent;
       current;
       current = parentOf.get(current)
     ) {
@@ -298,11 +298,11 @@ export function buildSessionTree(sessions: SessionInfo[]): SessionTreeNode[] {
 /**
  * Flatten tree into display list with tree structure metadata.
  */
-function flattenSessionTree(roots: SessionTreeNode[]): FlatSessionNode[] {
+function flattenSessionTree(roots: SessionListTreeNode[]): FlatSessionNode[] {
   const result: FlatSessionNode[] = [];
 
   const walk = (
-    node: SessionTreeNode,
+    node: SessionListTreeNode,
     depth: number,
     ancestorContinues: boolean[],
     isLast: boolean,

@@ -19,6 +19,3 @@ export const BRAND = {
   violetLift: "#8783C9",
   terracotta: "#E8623D",
 } as const;
-
-/** The sweep of the reveal effect in the daxnuts tribute. */
-export const SCANLINE_RGB: readonly [number, number, number] = [100, 200, 255];

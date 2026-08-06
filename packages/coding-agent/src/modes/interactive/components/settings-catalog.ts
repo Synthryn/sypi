@@ -56,7 +56,7 @@ const CATEGORY_BY_SETTING: Readonly<Record<string, SettingsCategory>> = {
   "steering-mode": "interaction",
   "follow-up-mode": "interaction",
   "hide-thinking": "interaction",
-  "show-cache-miss-notices": "interaction",
+  "cache-miss-notices": "interaction",
   autocompact: "interaction",
   thinking: "models",
   models: "models",
@@ -109,12 +109,8 @@ export function categorizeSetting(id: string): SettingsCategory {
   return CATEGORY_BY_SETTING[id] ?? "advanced";
 }
 
-/** Apply the stable category order without changing individual setting order. */
-export function orderSettings(items: readonly SettingItem[]): SettingItem[] {
-  return orderSettingsWithCategories(items);
-}
-
-/** Apply stable category order, including narrow host-owned extension routes. */
+/** Apply the stable category order, including narrow host-owned extension routes.
+ * Order inside a category is the caller's array order. */
 export function orderSettingsWithCategories(
   items: readonly SettingItem[],
   categoryById: ReadonlyMap<string, SettingsCategory> = new Map(),

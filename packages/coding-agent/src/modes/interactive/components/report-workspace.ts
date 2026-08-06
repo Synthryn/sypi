@@ -179,8 +179,11 @@ export class ReportWorkspaceComponent implements Component {
       if (data === "\u001b[A" || data === "k")
         this.contextCursor = Math.max(0, this.contextCursor - 1);
       if (data === "\u001b[B" || data === "j")
-        this.contextCursor = Math.min(SAFE_CONTEXT_KEYS.length - 1, this.contextCursor + 1);
-      if (data === " ") this.toggleContext(SAFE_CONTEXT_KEYS[this.contextCursor] ?? "platform");
+        this.contextCursor = Math.min(
+          Math.max(0, this.availableContextKeys().length - 1),
+          this.contextCursor + 1,
+        );
+      if (data === " ") this.toggleContext(this.availableContextKeys()[this.contextCursor]);
       return;
     }
     this.edit(field, data);
@@ -411,7 +414,10 @@ export class ReportWorkspaceComponent implements Component {
       else if (field === "context")
         this.contextCursor = Math.max(
           0,
-          Math.min(SAFE_CONTEXT_KEYS.length - 1, this.contextCursor + intent.delta),
+          Math.min(
+            Math.max(0, this.availableContextKeys().length - 1),
+            this.contextCursor + intent.delta,
+          ),
         );
     }
     if (intent.kind === "dismiss") this.options.onDone(undefined);
@@ -419,7 +425,7 @@ export class ReportWorkspaceComponent implements Component {
       if (field === "kind") this.setKind(1);
       else if (field === "impact") this.setImpact(1);
       else if (field === "context")
-        this.toggleContext(SAFE_CONTEXT_KEYS[this.contextCursor] ?? "platform");
+        this.toggleContext(this.availableContextKeys()[this.contextCursor]);
     }
   }
 
@@ -457,15 +463,16 @@ export class ReportWorkspaceComponent implements Component {
     this.draft = { ...this.draft, impact: cycle(REPORT_IMPACTS, this.draft.impact, direction) };
   }
 
-  private toggleContext(key: SafeContextKey): void {
-    const available =
-      this.options.context[key] === undefined
-        ? (SAFE_CONTEXT_KEYS.find((candidate) => this.options.context[candidate] !== undefined) ??
-          key)
-        : key;
+  /** The cursor walks only these, so a toggle always hits the row it is on. */
+  private availableContextKeys(): SafeContextKey[] {
+    return SAFE_CONTEXT_KEYS.filter((key) => this.options.context[key] !== undefined);
+  }
+
+  private toggleContext(key: SafeContextKey | undefined): void {
+    if (key === undefined) return;
     const selected = new Set(Object.keys(this.draft.context ?? {}) as SafeContextKey[]);
-    if (selected.has(available)) selected.delete(available);
-    else selected.add(available);
+    if (selected.has(key)) selected.delete(key);
+    else selected.add(key);
     const context = selectSafeContext([...selected], this.options.context);
     this.draft = context === undefined ? omitContext(this.draft) : { ...this.draft, context };
   }
@@ -507,7 +514,7 @@ export class ReportWorkspaceComponent implements Component {
       this.message = `${fieldLabel(secrets[0]?.field === "context" ? "context" : (secrets[0]?.field ?? "title"))}: remove likely credential`;
       return;
     }
-    this.message = "preview is ready · enter submit saves locally";
+    this.message = "preview is ready · ctrl-s saves locally";
   }
 }
 

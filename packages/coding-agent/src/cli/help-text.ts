@@ -68,7 +68,7 @@ ${chalk.bold("Options:")}
   --approve, -a                  Trust project-local files for this run
   --no-approve, -na              Ignore project-local files for this run
   --offline                      Disable startup network operations (same as SYPI_OFFLINE=1)
-  --third-party-notices           Print third-party notices carried by this distribution
+  --third-party-notices          Print third-party notices carried by this distribution
   --help, -h                     Show this help
   --version, -v                  Show version number
   --                             Treat every remaining argument as a literal message

@@ -214,7 +214,8 @@ export type RpcResponse =
       type: "response";
       command: "fork";
       success: true;
-      data: { text: string; cancelled: boolean };
+      /** `text` is absent for a cancelled fork and for an entry with no user text. */
+      data: { text?: string; cancelled: boolean };
     }
   | { id?: string; type: "response"; command: "clone"; success: true; data: { cancelled: boolean } }
   | {
@@ -349,10 +350,6 @@ export type RpcCompactionEvent = Extract<
   AgentSessionEvent,
   { type: "compaction_start" | "compaction_end" }
 >;
-
-// ============================================================================
-// Helper type for extracting command types
-// ============================================================================
 
 export type RpcCommandType = RpcCommand["type"];
 

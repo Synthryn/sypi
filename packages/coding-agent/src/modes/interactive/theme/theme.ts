@@ -21,10 +21,6 @@ import { closeWatcher, watchWithErrorHandler } from "../../../utils/fs-watch.ts"
 import { highlight, supportsLanguage } from "../../../utils/syntax-highlight.ts";
 import { ansi256ToHex, truecolorBg, truecolorFg } from "./ansi-palette.ts";
 
-// ============================================================================
-// Types & Schema
-// ============================================================================
-
 const ColorValueSchema = Type.Union([
   Type.String(), // hex "#ff0000", var ref "primary", or empty ""
   Type.Integer({ minimum: 0, maximum: 255 }), // 256-color index
@@ -211,10 +207,6 @@ export type ThemeSurface = keyof typeof THEME_SURFACE_ROLES;
 
 type ColorMode = "truecolor" | "256color" | "16color" | "none";
 const DEFAULT_THEME = "synthryn";
-
-// ============================================================================
-// Color Utilities
-// ============================================================================
 
 function hexToRgb(hex: string): { r: number; g: number; b: number } {
   const cleaned = hex.replace("#", "");
@@ -442,10 +434,6 @@ function withThemeColorFallbacks(
   return { ...colors, thinkingMax: colors.thinkingMax ?? colors.thinkingXhigh };
 }
 
-// ============================================================================
-// Theme Class
-// ============================================================================
-
 export class Theme {
   readonly name: string | undefined;
   readonly sourcePath: string | undefined;
@@ -577,10 +565,6 @@ export class Theme {
     return (str: string) => this.fg("bashMode", str);
   }
 }
-
-// ============================================================================
-// Theme Loading
-// ============================================================================
 
 let BUILTIN_THEMES: Record<string, ThemeJson> | undefined;
 let BUILTIN_THEMES_ARE_EMBEDDED = false;
@@ -1162,10 +1146,6 @@ export function getDefaultTheme(): string {
   return selectBuiltinTheme(process.env, getCapabilities().trueColor);
 }
 
-// ============================================================================
-// Global Theme Instance
-// ============================================================================
-
 // Use globalThis to share theme across module loaders (tsx + jiti in dev mode)
 const THEME_KEY = Symbol.for("@synthryn/sypi-coding-agent:theme");
 
@@ -1343,10 +1323,6 @@ export function stopThemeWatcher(): void {
   themeWatcher = undefined;
 }
 
-// ============================================================================
-// HTML Export Helpers
-// ============================================================================
-
 /**
  * Get resolved theme colors as CSS-compatible hex strings.
  * Used by HTML export to generate CSS custom properties.
@@ -1418,10 +1394,6 @@ export function getThemeExportColors(themeName?: string): {
   }
 }
 
-// ============================================================================
-// TUI Helpers
-// ============================================================================
-
 type CliHighlightTheme = Record<string, (s: string) => string>;
 
 let cachedHighlightThemeFor: Theme | undefined;
@@ -1486,7 +1458,7 @@ export function highlightCode(code: string, lang?: string): string[] {
   try {
     return highlight(code, opts).split("\n");
   } catch {
-    return code.split("\n");
+    return code.split("\n").map((line) => theme.fg("mdCodeBlock", line));
   }
 }
 
@@ -1577,26 +1549,7 @@ export function getMarkdownTheme(): MarkdownTheme {
     italic: (text: string) => theme.italic(text),
     underline: (text: string) => theme.underline(text),
     strikethrough: (text: string) => chalk.strikethrough(text),
-    highlightCode: (code: string, lang?: string): string[] => {
-      // Validate language before highlighting to avoid stderr spam from cli-highlight
-      const validLang = lang && supportsLanguage(lang) ? lang : undefined;
-      // Skip highlighting when no valid language is specified. cli-highlight's
-      // auto-detection is unreliable and can misidentify prose as AppleScript,
-      // LiveCodeServer, etc., coloring random English words as keywords.
-      if (!validLang) {
-        return code.split("\n").map((line) => theme.fg("mdCodeBlock", line));
-      }
-      const opts = {
-        language: validLang,
-        ignoreIllegals: true,
-        theme: getCliHighlightTheme(theme),
-      };
-      try {
-        return highlight(code, opts).split("\n");
-      } catch {
-        return code.split("\n").map((line) => theme.fg("mdCodeBlock", line));
-      }
-    },
+    highlightCode,
   };
 }
 

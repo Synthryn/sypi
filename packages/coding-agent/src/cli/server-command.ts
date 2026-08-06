@@ -36,9 +36,8 @@ export function resolveServerCommandArgs(args: readonly string[]): readonly stri
   return [SERVER_COMMAND_ALIASES[command], ...args.slice(1)];
 }
 
-function missingServerMessage(): string {
-  return "server commands require the optional @synthryn/sypi-server package; install it, then retry";
-}
+const MISSING_SERVER_MESSAGE =
+  "server commands require the optional @synthryn/sypi-server package; install it, then retry";
 
 export async function runServerCommand(
   args: readonly string[],
@@ -52,7 +51,7 @@ export async function runServerCommand(
     const child = spawnCommand(SERVER_EXECUTABLE, childArgs, { stdio: "inherit" });
     child.once("error", (error) => {
       const cause = error as NodeJS.ErrnoException;
-      reject(cause.code === "ENOENT" ? new Error(missingServerMessage(), { cause: error }) : error);
+      reject(cause.code === "ENOENT" ? new Error(MISSING_SERVER_MESSAGE, { cause: error }) : error);
     });
     child.once("exit", (code, signal) => {
       if (code !== null) {

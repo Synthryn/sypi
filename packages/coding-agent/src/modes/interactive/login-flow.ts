@@ -10,6 +10,7 @@ import type { Component, TUI } from "@synthryn/sypi-tui";
 import { getAuthPath } from "../../config.ts";
 import type { ModelRuntime } from "../../core/model-runtime.ts";
 import { defaultModelPerProvider } from "../../core/model-resolver.ts";
+import type { AuthStatus } from "../../core/provider-composer.ts";
 import { mountFramedOverlay, type OverlayHost } from "../../core/tui/overlay.ts";
 import { ExtensionSelectorComponent } from "./components/extension-selector.ts";
 import { LoginDialogComponent } from "./components/login-dialog.ts";
@@ -21,6 +22,19 @@ export function isUnknownModel(model: Model<Api> | undefined): boolean {
     !!model && model.provider === "unknown" && model.id === "unknown" && model.api === "unknown"
   );
 }
+
+/**
+ * `AuthStatus.source` is an internal enum; the picker shows whatever it is given,
+ * so the snake_case members have to become prose before they reach a row.
+ */
+const AUTH_SOURCE_LABELS: Readonly<Record<NonNullable<AuthStatus["source"]>, string>> = {
+  stored: "stored credential",
+  runtime: "session key",
+  environment: "environment",
+  fallback: "extension key",
+  models_json_key: "models.json key",
+  models_json_command: "models.json command",
+};
 
 function hasDefaultModelProvider(
   providerId: string,
@@ -42,9 +56,8 @@ export interface LoginFlowHost {
   /** Restore the composer editor into its slot and focus it. */
   restoreEditor(): void;
   updateEditorBorderColor(): void;
-  updateAvailableProviderCount(): Promise<void>;
+  updateAvailableProviderCount(): void;
   warnAboutAnthropicSubscriptionAuth(model?: Model<Api>): Promise<void>;
-  checkDaxnutsEasterEgg(model: { provider: string; id: string }): void;
 }
 
 export class LoginFlow {
@@ -59,7 +72,9 @@ export class LoginFlow {
     const modelRuntime = this.host.modelRuntime();
     for (const provider of modelRuntime.getProviders()) {
       const authStatus = modelRuntime.getProviderAuthStatus(provider.id);
-      const statusSource = authStatus.label ?? authStatus.source;
+      const statusSource =
+        authStatus.label ??
+        (authStatus.source === undefined ? undefined : AUTH_SOURCE_LABELS[authStatus.source]);
       const status = authStatus.configured
         ? {
             type: modelRuntime.isUsingOAuth(provider.id)
@@ -314,7 +329,7 @@ export class LoginFlow {
 
             try {
               await this.host.modelRuntime().logout(providerOption.id);
-              await this.host.updateAvailableProviderCount();
+              this.host.updateAvailableProviderCount();
               const message =
                 providerOption.authType === "oauth"
                   ? `logged out of ${providerOption.name}`
@@ -377,14 +392,13 @@ export class LoginFlow {
       }
     }
 
-    await this.host.updateAvailableProviderCount();
+    this.host.updateAvailableProviderCount();
     this.host.updateEditorBorderColor();
     if (selectedModel) {
       this.host.showStatus(
         `${actionLabel}; selected ${selectedModel.id}; credentials saved to ${getAuthPath()}`,
       );
       void this.host.warnAboutAnthropicSubscriptionAuth(selectedModel);
-      this.host.checkDaxnutsEasterEgg(selectedModel);
     } else {
       this.host.showStatus(`${actionLabel}; credentials saved to ${getAuthPath()}`);
       if (selectionError) {
