@@ -217,7 +217,9 @@ function checkOptionalPackage(
       out.push({
         file: relPath,
         line: index + 1,
-        message: `optional package imports OS keyring access: "${specifier}"`,
+        message:
+          `optional package imports OS keyring access: "${specifier}"` +
+          " — use the opaque host capability from @synthryn/sypi-coding-agent/extension-api",
       });
       return;
     }
@@ -247,7 +249,9 @@ function checkOptionalPackage(
       out.push({
         file: relPath,
         line: index + 1,
-        message: `optional package escapes its owning directory: "${specifier}"`,
+        message:
+          `optional package escapes its owning directory: "${specifier}"` +
+          " — move the import target inside the package directory",
       });
     }
   });

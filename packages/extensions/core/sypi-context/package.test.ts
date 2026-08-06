@@ -31,7 +31,9 @@ const RUNTIME_MODULES = [
 ] as const;
 
 const PACKED_FILES = [
+  "LICENSE",
   "README.md",
+  "THIRD-PARTY-NOTICES",
   "package.json",
   ...RUNTIME_MODULES.flatMap((module) => [`${module}.ts`, `${module}.js`]),
 ].toSorted();

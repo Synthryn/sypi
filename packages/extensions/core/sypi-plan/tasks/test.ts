@@ -929,16 +929,23 @@ describe("board / Kanban", () => {
     expect(cardLabel(parseTask(taskMd({ id: "J-3", title: "plain" })))).toBe("J-3 plain");
   });
 
-  it("createTaskKanban renders the board and any key dismisses it", () => {
+  it("createTaskKanban renders the board and closes only on q/esc", () => {
     const store = openStore(makeProject());
     createTask(store, { title: "card one", status: "doing" });
-    let closed = false;
+    let closed = 0;
     const component = createTaskKanban(buildBoard(store), PLAIN_STYLE, () => {
-      closed = true;
+      closed += 1;
     });
     expect(component.render(80).join("\n")).toContain("card one");
+    // The legend advertises q/esc close — a stray key must not close it.
+    expect(KANBAN_HINT).toContain("q/esc close");
     component.handleInput?.("\r");
-    expect(closed).toBe(true);
+    component.handleInput?.("x");
+    component.handleInput?.("\x1b[A"); // arrow-up escape sequence
+    expect(closed).toBe(0);
+    component.handleInput?.("q");
+    component.handleInput?.("\x1b"); // esc byte
+    expect(closed).toBe(2);
   });
 });
 

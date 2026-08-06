@@ -166,7 +166,10 @@ for (const pkg of PACKAGES) {
   };
   const buildable = absolute.inputs.every((p) => {
     if (!existsSync(p)) {
-      console.error(`build-packages: input missing for ${pkg.dir}: ${p}`);
+      console.error(
+        `build-packages: input missing for ${pkg.dir}: ${p}` +
+          ` — restore the missing input (reinstall dependencies or rebuild the package that produces it)`,
+      );
       return false;
     }
     return true;
@@ -189,12 +192,18 @@ for (const pkg of PACKAGES) {
   });
   // A spawn that never started reports through `error` with a null status.
   if (result.error !== undefined) {
-    console.error(`build-packages: ${pkg.dir} build failed to start (${result.error.message})`);
+    console.error(
+      `build-packages: ${pkg.dir} build failed to start (${result.error.message})` +
+        " — fix the environment error, then rerun npm run build:packages",
+    );
     failures += 1;
     break;
   }
   if (result.status !== 0) {
-    console.error(`build-packages: ${pkg.dir} build failed (exit ${result.status})`);
+    console.error(
+      `build-packages: ${pkg.dir} build failed (exit ${result.status})` +
+        ` — fix the build error in ${pkg.dir}, then rerun npm run build:packages`,
+    );
     failures += 1;
     break;
   }

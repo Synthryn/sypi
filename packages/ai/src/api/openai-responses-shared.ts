@@ -34,6 +34,7 @@ import type { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { shortHash } from "../utils/hash.ts";
 import { parseStreamingJson } from "../utils/json-parse.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
+import { normalizeToolParameters } from "../utils/tool-parameters.ts";
 import {
   appendGrammarToolInputJsonDelta,
   type GrammarToolInputJsonBuffer,
@@ -397,7 +398,7 @@ export function convertResponsesTools(
       type: "function",
       name: tool.name,
       description: tool.description,
-      parameters: tool.parameters as Record<string, unknown>, // TypeBox already generates JSON Schema
+      parameters: normalizeToolParameters(tool.parameters) as Record<string, unknown>,
       ...(options?.deferLoading ? { defer_loading: true } : {}),
     };
     if (supportsStrictMode) {

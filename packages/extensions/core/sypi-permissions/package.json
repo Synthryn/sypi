@@ -12,7 +12,10 @@
     "guard.ts",
     "guard.js",
     "index.ts",
-    "index.js"
+    "index.js",
+    "seeds.ts",
+    "seeds.js",
+    "THIRD-PARTY-NOTICES"
   ],
   "type": "module",
   "main": "./index.js",

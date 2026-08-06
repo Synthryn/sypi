@@ -29,11 +29,15 @@ const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const PACKAGE_RUNTIME_MODULES = ["config", "index"] as const;
 const PACKED_FILES = [
+  "LICENSE",
   "README.md",
+  "THIRD-PARTY-NOTICES",
   "package.json",
   ...PACKAGE_RUNTIME_MODULES.flatMap((module) => [`${module}.ts`, `${module}.js`]),
 ].toSorted();
-const MANIFEST_FILES = PACKED_FILES.filter((file) => file !== "package.json");
+// npm adds LICENSE to the tarball unconditionally, but the manifest's `files`
+// list only names the files it must not miss; the notice file is that entry.
+const MANIFEST_FILES = PACKED_FILES.filter((file) => file !== "package.json" && file !== "LICENSE");
 const ENTRYPOINT_IMPORTS = ["@synthryn/sypi-coding-agent/extension-api"] as const;
 const IMPORT_SPECIFIER = /\bfrom\s*["']([^"']+)["']/gu;
 const temporaryRoots: string[] = [];

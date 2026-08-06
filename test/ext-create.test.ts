@@ -94,7 +94,9 @@ describe("scaffoldExtension", () => {
     expect(report.command).toBe("my_ext");
     expect(report.files.toSorted()).toEqual([
       ".gitignore",
+      "LICENSE",
       "README.md",
+      "THIRD-PARTY-NOTICES",
       "index.ts",
       "package.json",
       "test.ts",
@@ -145,7 +147,9 @@ describe("scaffoldExtension", () => {
     scaffoldExtension("empty-ok", target);
     expect(readdirSync(target).toSorted()).toEqual([
       ".gitignore",
+      "LICENSE",
       "README.md",
+      "THIRD-PARTY-NOTICES",
       "index.ts",
       "package.json",
       "test.ts",

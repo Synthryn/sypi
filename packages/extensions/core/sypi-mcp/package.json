@@ -5,6 +5,7 @@
   "license": "MIT",
   "files": [
     "README.md",
+    "THIRD-PARTY-NOTICES",
     "audience.ts",
     "audience.js",
     "board.ts",

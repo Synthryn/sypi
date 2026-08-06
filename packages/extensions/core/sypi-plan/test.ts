@@ -219,6 +219,7 @@ describe("sypi-plan", () => {
     h.queueCustom("c"); // new step text (centered form)
     h.queueCustom("delete"); // review board action
     h.queueCustom("1"); // step number (centered form)
+    h.queueConfirm(true); // accept the delete
     h.queueCustom("approve"); // review board action
     await h.runCommand("plan");
 
@@ -226,6 +227,27 @@ describe("sypi-plan", () => {
     expect(taskFiles(h.cwd)).toEqual(["T-001.md", "T-002.md"]);
     expect(readTaskFile(h.cwd, "T-001.md")).toContain("title: b");
     expect(readTaskFile(h.cwd, "T-002.md")).toContain("title: c");
+  });
+
+  it("/plan delete step asks for confirmation, and a no leaves every step untouched", async () => {
+    await h.callTool("plan", { op: "draft", steps: ["a", "b", "c"] });
+    h.queueCustom("delete"); // review board action
+    h.queueCustom("2"); // step number (centered form)
+    h.queueConfirm(false); // refuse the delete
+    h.queueCustom(undefined); // dismiss the next review board
+    await h.runCommand("plan");
+
+    expect(h.confirmations.at(-1)).toEqual({
+      title: "delete step",
+      message: "delete step 2: b",
+    });
+    // The draft survived the refused delete, gate and all.
+    expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("1. a\n2. b\n3. c");
+    expect(h.statuses.get("sypi-plan")).toBe("plan: 3 steps (draft)");
+    // Approving now seeds the ORIGINAL list — nothing was removed.
+    await h.runCommand("plan", "approve");
+    expect(taskFiles(h.cwd)).toEqual(["T-001.md", "T-002.md", "T-003.md"]);
+    expect(readTaskFile(h.cwd, "T-002.md")).toContain("title: b");
   });
 
   it("/plan cancel writes nothing", async () => {
@@ -293,10 +315,31 @@ describe("sypi-plan", () => {
 
   it("/plan clear discards the draft with nothing written", async () => {
     await h.callTool("plan", { op: "draft", steps: ["a"] });
+    h.queueConfirm(true);
     await h.runCommand("plan", "clear");
     expect(h.statuses.has("sypi-plan")).toBe(false);
     expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("no active plan");
     expect(taskFiles(h.cwd)).toEqual([]);
+  });
+
+  it("/plan clear asks for confirmation, and a no keeps the draft and its gate", async () => {
+    await h.callTool("plan", { op: "draft", steps: ["a", "b"] });
+    h.queueConfirm(false);
+    await h.runCommand("plan", "clear");
+    expect(h.confirmations.at(-1)).toEqual({
+      title: "clear plan",
+      message: "discard the 2-step plan?",
+    });
+    // The draft survived the refused clear, status and all.
+    expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("1. a\n2. b");
+    expect(h.statuses.get("sypi-plan")).toBe("plan: 2 steps (draft)");
+    // The draft gate is still live — nothing was cleared.
+    const blocked = await h.emitToolCall({
+      toolName: "edit",
+      toolCallId: "call-clear-refused",
+      input: { path: "x.ts" },
+    });
+    expect(blocked?.block).toBe(true);
   });
 
   it("bare /plan with no active plan shows usage", async () => {

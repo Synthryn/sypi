@@ -35,7 +35,9 @@ const TASK_MODULES = [
 ] as const;
 
 const PACKED_FILES = [
+  "LICENSE",
   "README.md",
+  "THIRD-PARTY-NOTICES",
   "package.json",
   ...RUNTIME_MODULES.flatMap((module) => [`${module}.ts`, `${module}.js`]),
   ...TASK_MODULES.flatMap((module) => [`tasks/${module}.ts`, `tasks/${module}.js`]),

@@ -49,7 +49,9 @@ describe("sypi-compaction package", () => {
         (entry as { extension?: unknown }).extension === "@synthryn/sypi-compaction",
     );
     expect(archive.files.map((file) => file.path).toSorted()).toEqual([
+      "LICENSE",
       "README.md",
+      "THIRD-PARTY-NOTICES",
       "index.d.ts",
       "index.js",
       "package.json",

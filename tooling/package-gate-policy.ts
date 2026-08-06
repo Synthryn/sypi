@@ -75,14 +75,28 @@ export function readPackageGatePolicy(root: string): PackageGatePolicy {
   const lintIgnores = sortedUnique(packageIgnores(lint, workspaceGlobs));
   const formatIgnores = sortedUnique(packageIgnores(format, workspaceGlobs));
   if (excluded.length !== 0) {
-    throw new Error("package gate policy still lists permanently excluded packages");
+    throw new Error(
+      "package gate policy still lists permanently excluded packages" +
+        " — remove the exclusions from packages/UPSTREAM.md once every package is gate-covered",
+    );
   }
-  if (covered.length === 0) throw new Error("package gate policy lists no gate-covered packages");
+  if (covered.length === 0) {
+    throw new Error(
+      "package gate policy lists no gate-covered packages" +
+        " — record every package as gate-covered in packages/UPSTREAM.md",
+    );
+  }
   if (lintIgnores.length !== 0) {
-    throw new Error(".oxlintrc.json names a package root as an ignore pattern");
+    throw new Error(
+      ".oxlintrc.json names a package root as an ignore pattern" +
+        " — remove the package-root ignore so the lint gate covers the package",
+    );
   }
   if (formatIgnores.length !== 0) {
-    throw new Error(".oxfmtrc.json names a package root as an ignore pattern");
+    throw new Error(
+      ".oxfmtrc.json names a package root as an ignore pattern" +
+        " — remove the package-root ignore so the format gate covers the package",
+    );
   }
   return { covered };
 }

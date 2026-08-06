@@ -5,6 +5,7 @@
   "license": "MIT",
   "files": [
     "README.md",
+    "THIRD-PARTY-NOTICES",
     "cards.ts",
     "cards.js",
     "index.ts",

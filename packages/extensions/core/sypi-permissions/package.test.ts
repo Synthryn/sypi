@@ -29,7 +29,9 @@ describe("sypi-permissions package", () => {
       throw new Error("permissions package did not pack once");
     const archive = packed[0] as { files: Array<{ path: string }> };
     expect(archive.files.map((file) => file.path).toSorted()).toEqual([
+      "LICENSE",
       "README.md",
+      "THIRD-PARTY-NOTICES",
       "channel.js",
       "channel.ts",
       "config.js",
@@ -39,6 +41,8 @@ describe("sypi-permissions package", () => {
       "index.js",
       "index.ts",
       "package.json",
+      "seeds.js",
+      "seeds.ts",
     ]);
   });
 
@@ -46,8 +50,16 @@ describe("sypi-permissions package", () => {
     for (const source of SHIPPED_SOURCES) {
       const text = readFileSync(join(PACKAGE_DIR, source), "utf8");
       expect(text, source).not.toMatch(/(?:\.\.\/)+core\//u);
-      expect(text, source).not.toMatch(/from "(?:\.\.\/|\.\/)(?!guard|channel|config|index)/u);
+      expect(text, source).not.toMatch(
+        /from "(?:\.\.\/|\.\/)(?!guard|channel|config|index|seeds)/u,
+      );
       expect(text, source).toMatch(/from "@synthryn\/sypi-coding-agent"/u);
     }
+  });
+
+  it("ships the seeds module as pure data with no runtime imports", () => {
+    const text = readFileSync(join(PACKAGE_DIR, "seeds.ts"), "utf8");
+    expect(text).not.toMatch(/\bimport\b/u);
+    expect(text).not.toMatch(/\bexport\s+default\b/u);
   });
 });

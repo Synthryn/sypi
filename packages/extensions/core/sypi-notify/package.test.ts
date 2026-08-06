@@ -79,7 +79,11 @@ describe("sypi-notify package", () => {
     const catalog = catalogNotify();
 
     expect(archive.files.map((file) => file.path).toSorted()).toEqual([
+      "LICENSE",
+
       "README.md",
+
+      "THIRD-PARTY-NOTICES",
       "config.d.ts",
       "config.js",
       "index.d.ts",

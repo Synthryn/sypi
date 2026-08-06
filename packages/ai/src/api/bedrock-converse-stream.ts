@@ -51,6 +51,7 @@ import { formatProviderError, normalizeProviderError } from "../utils/error-body
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { providerHeadersToRecord } from "../utils/headers.ts";
 import { parseStreamingJson } from "../utils/json-parse.ts";
+import { normalizeToolParameters } from "../utils/tool-parameters.ts";
 import { resolveHttpProxyUrlForTarget } from "../utils/node-http-proxy.ts";
 import { getProviderEnvValue } from "../utils/provider-env.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
@@ -979,7 +980,7 @@ function convertToolConfig(
       toolSpec: {
         name: tool.name,
         description: tool.description,
-        inputSchema: { json: tool.parameters as unknown as DocumentType },
+        inputSchema: { json: normalizeToolParameters(tool.parameters) as unknown as DocumentType },
         ...(strict === true ? { strict: true } : {}),
       },
     };

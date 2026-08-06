@@ -47,8 +47,13 @@ export function kitRootExtensionApiRange(version: string = EXTENSION_API_VERSION
   return `>=${version} <${major}.${Number(minor) + 1}`;
 }
 
-/** Files not needed at runtime; keep them out of the shipped kit. */
-const RUNTIME_SKIP = /(?:\.md|\.test\.ts)$/u;
+/**
+ * Files not needed at runtime; keep them out of the shipped kit. Package-root
+ * LICENSE/THIRD-PARTY-NOTICES travel in the npm tarball, and the kit rides
+ * inside a host artifact that carries its own notice, so the copies would be
+ * dead weight and duplicate notices.
+ */
+const RUNTIME_SKIP = /(?:\.md|\.test\.ts|LICENSE|THIRD-PARTY-NOTICES)$/u;
 /** Tier-local test infrastructure and vendored test pins; never shipped. */
 const SKIP_DIRS = new Set(["node_modules"]);
 

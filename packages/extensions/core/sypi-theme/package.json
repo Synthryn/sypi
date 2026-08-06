@@ -5,6 +5,7 @@
   "license": "MIT",
   "files": [
     "README.md",
+    "THIRD-PARTY-NOTICES",
     "audit.ts",
     "audit.js",
     "brand.json",

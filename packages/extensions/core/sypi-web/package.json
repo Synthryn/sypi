@@ -5,6 +5,7 @@
   "license": "MIT",
   "files": [
     "README.md",
+    "THIRD-PARTY-NOTICES",
     "chain.ts",
     "chain.js",
     "content.ts",

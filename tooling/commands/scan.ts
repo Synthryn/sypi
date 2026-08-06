@@ -369,7 +369,11 @@ export function reconcile(
   const byName = new Map<string, CommandEntry>();
 
   for (const entry of registry.commands) {
-    if (byName.has(entry.name)) failures.push(`/${entry.name}: listed twice in the registry`);
+    if (byName.has(entry.name)) {
+      failures.push(
+        `/${entry.name}: listed twice in the registry - keep one entry and delete the duplicate`,
+      );
+    }
     byName.set(entry.name, entry);
   }
 
@@ -390,15 +394,23 @@ export function reconcile(
     }
     if (entry.kind === "alias") {
       const target = entry.aliasOf === undefined ? undefined : byName.get(entry.aliasOf);
-      if (entry.aliasOf === undefined)
-        failures.push(`/${entry.name}: an alias must name its aliasOf`);
-      else if (target === undefined || target.kind === "rejected" || target.kind === "alias") {
-        failures.push(`/${entry.name}: aliasOf "${entry.aliasOf}" is not a live command`);
+      if (entry.aliasOf === undefined) {
+        failures.push(
+          `/${entry.name}: an alias must name its aliasOf - set aliasOf to the name of the command it points at`,
+        );
+      } else if (target === undefined || target.kind === "rejected" || target.kind === "alias") {
+        failures.push(
+          `/${entry.name}: aliasOf "${entry.aliasOf}" is not a live command` +
+            " - point aliasOf at a live command in the registry",
+        );
       }
       continue;
     }
     if (entry.bar === undefined) {
-      failures.push(`/${entry.name}: a ${entry.kind} entry must record all four bar verdicts`);
+      failures.push(
+        `/${entry.name}: a ${entry.kind} entry must record all four bar verdicts` +
+          " - record b1, b2, b3, and b4 per docs/command-bar.md",
+      );
       continue;
     }
     const failed = BAR_KEYS.filter((key) => entry.bar?.[key] === false);
@@ -413,7 +425,10 @@ export function reconcile(
         failures.push(`/${entry.name}: scheduled but clears the bar - it is a command`);
       }
       if (entry.expires === undefined || entry.instead === undefined) {
-        failures.push(`/${entry.name}: a scheduled entry needs both "instead" and "expires"`);
+        failures.push(
+          `/${entry.name}: a scheduled entry needs both "instead" and "expires"` +
+            " - set both fields so the retirement stays scheduled",
+        );
       }
     }
   }
@@ -435,19 +450,25 @@ export function reconcile(
     domains.set(tool.domain, owners);
     if (tool.dynamic) continue;
     if (!found.tools.has(tool.name)) {
-      failures.push(`tool ${tool.name}: in the registry but nothing registers it`);
+      failures.push(
+        `tool ${tool.name}: in the registry but nothing registers it - register the tool or delete the registry entry`,
+      );
     }
   }
   for (const [domain, names] of domains) {
     if (names.length > 1) {
       failures.push(
-        `domain "${domain}" registers ${names.length} model-facing tools (${names.join(", ")}) - only one is allowed`,
+        `domain "${domain}" registers ${names.length} model-facing tools (${names.join(", ")})` +
+          " - only one is allowed - merge them into one tool with a discriminated op, or move the extras to another domain",
       );
     }
   }
   for (const [name, owner] of found.tools) {
     if (!toolByName.has(name)) {
-      failures.push(`tool ${name}: registered in ${owner} with no entry in ${REGISTRY}`);
+      failures.push(
+        `tool ${name}: registered in ${owner} with no entry in ${REGISTRY}` +
+          " - record the tool in the registry with its surface and domain",
+      );
     }
   }
   const foundDynamicSurfaces = new Set(found.dynamicTools);
@@ -457,14 +478,16 @@ export function reconcile(
   for (const surface of foundDynamicSurfaces) {
     if (!declaredDynamicSurfaces.has(surface)) {
       failures.push(
-        `${surface}: registerTool names a computed tool but that surface has no dynamic registry entry`,
+        `${surface}: registerTool names a computed tool but that surface has no dynamic registry entry` +
+          " - add a dynamic entry for that surface in the registry",
       );
     }
   }
   for (const tool of registry.tools.filter((entry) => entry.dynamic)) {
     if (!foundDynamicSurfaces.has(tool.surface)) {
       failures.push(
-        `tool ${tool.name}: declared dynamic in ${tool.surface} but that surface has no computed registerTool site`,
+        `tool ${tool.name}: declared dynamic in ${tool.surface} but that surface has no computed registerTool site` +
+          " - add the computed registerTool site or drop the dynamic declaration",
       );
     }
   }

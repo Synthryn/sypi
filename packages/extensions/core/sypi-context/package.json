@@ -5,6 +5,7 @@
   "license": "MIT",
   "files": [
     "README.md",
+    "THIRD-PARTY-NOTICES",
     "composition.js",
     "composition.ts",
     "index.js",

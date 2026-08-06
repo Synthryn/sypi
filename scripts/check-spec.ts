@@ -277,20 +277,26 @@ function checkAgreement(manifest: SpecManifest, productVersion: string): Problem
   if (manifest.specSet !== expected) {
     problems.push({
       scope: "agreement",
-      message: `manifest specSet is ${manifest.specSet} but the product is at ${productVersion} — the spec set is major.minor of the product version`,
+      message:
+        `manifest specSet is ${manifest.specSet} but the product is at ${productVersion}` +
+        ` — the spec set is major.minor of the product version; set specSet to ${expected} in spec/manifest.json, or bump the product version`,
     });
   }
   if (EXTENSION_API_VERSION !== manifest.extensionApi) {
     problems.push({
       scope: "agreement",
-      message: `the public extension SDK version is ${EXTENSION_API_VERSION} but the manifest says ${manifest.extensionApi}`,
+      message:
+        `the public extension SDK version is ${EXTENSION_API_VERSION} but the manifest says ${manifest.extensionApi}` +
+        ` — set extensionApi to ${EXTENSION_API_VERSION} in spec/manifest.json`,
     });
   }
   const loaderMirror = loaderExtensionApiVersion();
   if (loaderMirror !== manifest.extensionApi) {
     problems.push({
       scope: "agreement",
-      message: `${LOADER_GATE_PATH} declares ${loaderMirror ?? "no version"} but the manifest says ${manifest.extensionApi} — the load path cannot import the shared core, so it mirrors the manifest and this check is the mirror`,
+      message:
+        `${LOADER_GATE_PATH} declares ${loaderMirror ?? "no version"} but the manifest says ${manifest.extensionApi}` +
+        ` — the load path cannot import the shared core, so it mirrors the manifest and this check is the mirror; update the mirror in ${LOADER_GATE_PATH} to ${manifest.extensionApi}`,
     });
   }
   return problems;

@@ -106,9 +106,14 @@ describe("sypi-slop package", () => {
         .toSorted(),
     );
     expect(archive.files.map((file) => file.path).toSorted()).toEqual(
-      ["README.md", "package.json", ...runtimeFiles, ...rulesFiles].toSorted((a, b) =>
-        a < b ? -1 : a > b ? 1 : 0,
-      ),
+      [
+        "LICENSE",
+        "README.md",
+        "THIRD-PARTY-NOTICES",
+        "package.json",
+        ...runtimeFiles,
+        ...rulesFiles,
+      ].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     );
     const catalog = JSON.parse(
       readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),

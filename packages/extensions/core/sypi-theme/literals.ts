@@ -238,9 +238,18 @@ function codeOnly(text: string): string {
 export function scanSource(file: string, text: string): LiteralFinding[] {
   const findings: LiteralFinding[] = [];
   const patterns: ReadonlyArray<readonly [RegExp, string]> = [
-    [HEX, "a hex colour belongs in a theme file, not in a component"],
-    [CSS_FUNCTION, "a colour function belongs in a theme file, not in a component"],
-    [SGR_COLOR, "an SGR colour escape bypasses the theme entirely"],
+    [
+      HEX,
+      "a hex colour belongs in a theme file, not in a component — move it into a theme file or this domain's own data",
+    ],
+    [
+      CSS_FUNCTION,
+      "a colour function belongs in a theme file, not in a component — move it into a theme file or this domain's own data",
+    ],
+    [
+      SGR_COLOR,
+      "an SGR colour escape bypasses the theme entirely — replace it with a theme colour from sypi-theme",
+    ],
   ];
   const lines = codeOnly(text).split("\n");
   for (const [pattern, reason] of patterns) {

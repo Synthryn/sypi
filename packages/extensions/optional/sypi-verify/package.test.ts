@@ -72,7 +72,11 @@ describe("sypi-verify package", () => {
         .toSorted(),
     );
     expect(archive.files.map((file) => file.path).toSorted()).toEqual([
+      "LICENSE",
+
       "README.md",
+
+      "THIRD-PARTY-NOTICES",
       "package.json",
       ...runtimeFiles,
     ]);

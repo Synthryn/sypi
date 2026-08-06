@@ -4,6 +4,7 @@
   "description": "Optional Ember terminal theme pack for SyPi",
   "license": "MIT",
   "files": [
+    "THIRD-PARTY-NOTICES",
     "gallery.json",
     "index.js",
     "themes/*.json"

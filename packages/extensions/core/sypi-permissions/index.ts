@@ -58,6 +58,18 @@ import {
 import { guardConfigPath, loadGuardConfig } from "./guard.ts";
 import { createReplyChannel, type ReplyChannel } from "./channel.ts";
 import { readApprovalConfig, type ApprovalConfig } from "./config.ts";
+import {
+  EDITED_SENTINEL,
+  OLD_WORK_GUARD,
+  oldSeedBody,
+  PRIOR_SEED_HASHES,
+  SEED_RULESETS,
+  seedBody,
+} from "./seeds.ts";
+
+// The seed-hash sidecar machinery reads these; tests reach them through the
+// package barrel. Keep them on the barrel so the seeds module stays data-only.
+export { EDITED_SENTINEL, PRIOR_SEED_HASHES } from "./seeds.ts";
 
 /**
  * How long a subagent child waits on an escalated ask before failing closed
@@ -412,136 +424,6 @@ function corePermissionPolicy(): boolean {
 }
 
 /**
- * The two profile rulesets, seeded on session start. JSONL, first match
- * wins, unmatched → ask. Comment lines are kept verbatim, so these are
- * written raw rather than through `permissionState.write`. The global catastrophic
- * floor (see the `tool_call` handler) protects both profiles regardless of
- * what a ruleset allows.
- */
-const SEED_RULESETS: Record<string, string[]> = {
-  // Personal machine (DEFAULT): loose — a blanket allow. There are no
-  // footgun-deny lines; the global catastrophic floor is what stops disasters.
-  personal: [
-    "# sypi seed: personal profile — loose blanket allow (the global catastrophic floor still blocks disasters).",
-    '{"action":"allow"}',
-  ],
-  // Work machine (STRICTEST): deny the job-danger commands as first-match-wins
-  // deny globs — every history/tree-mutating git verb and every database CLI —
-  // then allow everything else (reads, edits, other shell) with no prompt.
-  work: [
-    "# sypi seed: work profile — deny job-danger git + database commands; allow everything else.",
-    '{"action":"deny","tool":"bash","command":"git commit**"}',
-    '{"action":"deny","tool":"bash","command":"git push**"}',
-    '{"action":"deny","tool":"bash","command":"git pull**"}',
-    '{"action":"deny","tool":"bash","command":"git merge**"}',
-    '{"action":"deny","tool":"bash","command":"git rebase**"}',
-    '{"action":"deny","tool":"bash","command":"git reset**"}',
-    '{"action":"deny","tool":"bash","command":"git checkout**"}',
-    '{"action":"deny","tool":"bash","command":"git switch**"}',
-    '{"action":"deny","tool":"bash","command":"git cherry-pick**"}',
-    '{"action":"deny","tool":"bash","command":"git stash**"}',
-    '{"action":"deny","tool":"bash","command":"git tag**"}',
-    '{"action":"deny","tool":"bash","command":"git clean**"}',
-    '{"action":"deny","tool":"bash","command":"git fetch**"}',
-    '{"action":"deny","tool":"bash","command":"git add**"}',
-    '{"action":"deny","tool":"bash","command":"git rm**"}',
-    '{"action":"deny","tool":"bash","command":"git restore**"}',
-    '{"action":"deny","tool":"bash","command":"git branch**"}',
-    '{"action":"deny","tool":"bash","command":"git revert**"}',
-    '{"action":"deny","tool":"bash","command":"git worktree**"}',
-    '{"action":"deny","tool":"bash","command":"mysql**"}',
-    '{"action":"deny","tool":"bash","command":"mysqladmin**"}',
-    '{"action":"deny","tool":"bash","command":"mysqldump**"}',
-    '{"action":"deny","tool":"bash","command":"mysqlimport**"}',
-    '{"action":"deny","tool":"bash","command":"mysqlcheck**"}',
-    '{"action":"deny","tool":"bash","command":"mysql_upgrade**"}',
-    '{"action":"deny","tool":"bash","command":"psql**"}',
-    '{"action":"deny","tool":"bash","command":"pg_dump**"}',
-    '{"action":"deny","tool":"bash","command":"pg_restore**"}',
-    '{"action":"deny","tool":"bash","command":"dropdb**"}',
-    '{"action":"deny","tool":"bash","command":"createdb**"}',
-    '{"action":"deny","tool":"bash","command":"sqlite3**"}',
-    '{"action":"deny","tool":"bash","command":"mongosh**"}',
-    '{"action":"deny","tool":"bash","command":"mongo**"}',
-    '{"action":"deny","tool":"bash","command":"redis-cli**"}',
-    '{"action":"deny","tool":"bash","command":"cqlsh**"}',
-    '{"action":"deny","tool":"bash","command":"clickhouse**"}',
-    '{"action":"allow"}',
-  ],
-};
-
-/**
- * Legacy seed layout, kept verbatim so the one-time migration only ever
- * rewrites or removes a file whose content is byte-identical to what an
- * older sypi wrote. A user-edited file never matches, so it is always
- * left untouched.
- */
-const OLD_SEED_RULESETS: Record<string, string[]> = {
-  readonly: [
-    "# sypi seed: read-only roles (search / analyst / planner). First match wins.",
-    '{"action":"deny","tool":"write"}',
-    '{"action":"deny","tool":"edit"}',
-    '{"action":"allow","tool":"read"}',
-    '{"action":"allow","tool":"grep"}',
-    '{"action":"allow","tool":"find"}',
-    '{"action":"allow","tool":"ls"}',
-    '{"action":"allow","tool":"bash","command":"git status**"}',
-    '{"action":"allow","tool":"bash","command":"git log**"}',
-    '{"action":"allow","tool":"bash","command":"git diff**"}',
-    '{"action":"allow","tool":"bash","command":"git show**"}',
-    '{"action":"allow","tool":"bash","command":"ls**"}',
-    '{"action":"allow","tool":"bash","command":"cat **"}',
-    '{"action":"allow","tool":"bash","command":"rg **"}',
-    '{"action":"allow","tool":"bash","command":"grep **"}',
-    '{"action":"deny"}',
-  ],
-  default: [
-    "# sypi seed: default ruleset — deny catastrophic, ask for the rest",
-    "# (the sypi-permissions semantic guard layers on top).",
-    '{"action":"deny","tool":"bash","command":"git push**--force**"}',
-    '{"action":"deny","tool":"bash","command":"rm -rf /**"}',
-  ],
-  git: [
-    "# sypi seed: git-glue role — read + commit + plain push only. First match wins.",
-    '{"action":"deny","tool":"bash","command":"git push**--force**"}',
-    '{"action":"deny","tool":"bash","command":"git push**--delete**"}',
-    '{"action":"allow","tool":"read"}',
-    '{"action":"allow","tool":"grep"}',
-    '{"action":"allow","tool":"bash","command":"git status**"}',
-    '{"action":"allow","tool":"bash","command":"git log**"}',
-    '{"action":"allow","tool":"bash","command":"git diff**"}',
-    '{"action":"allow","tool":"bash","command":"git show**"}',
-    '{"action":"allow","tool":"bash","command":"git add **"}',
-    '{"action":"allow","tool":"bash","command":"git commit**"}',
-    '{"action":"allow","tool":"bash","command":"git push"}',
-    '{"action":"allow","tool":"bash","command":"git push origin **"}',
-    '{"action":"deny"}',
-  ],
-  personal: [
-    "# sypi seed: personal profile — deny destructive footguns; ask for the rest.",
-    '{"action":"deny","tool":"bash","command":"git push**--force**"}',
-    '{"action":"deny","tool":"bash","command":"git push**--delete**"}',
-    '{"action":"deny","tool":"bash","command":"git reset --hard**"}',
-    '{"action":"deny","tool":"bash","command":"git clean -**f**"}',
-    '{"action":"deny","tool":"bash","command":"rm -rf /**"}',
-    '{"action":"deny","tool":"bash","command":"rm -rf ~**"}',
-  ],
-  work: [
-    "# sypi seed: work profile — trusted, no prompts; guard blocks destructive-to-remote git.",
-    '{"action":"allow"}',
-  ],
-};
-
-/** Content the old `work.guard.json` held (the removed `enforceOnAllow` opt-in). */
-const OLD_WORK_GUARD = `${JSON.stringify({ enforceOnAllow: true }, null, 2)}\n`;
-
-/** The on-disk body of a ruleset that still holds its unedited legacy seed. */
-function oldSeedBody(name: string): string | undefined {
-  const lines = OLD_SEED_RULESETS[name];
-  return lines === undefined ? undefined : `${lines.join("\n")}\n`;
-}
-
-/**
  * Rewrites an untouched old ruleset to its new seed, but ONLY when the file
  * is still byte-identical to a known old seed.
  */
@@ -570,11 +452,6 @@ function reconcileOldSeeds(): string[] {
   const guard = guardConfigPath("work");
   if (existsSync(guard) && readFileSync(guard, "utf8") === OLD_WORK_GUARD) unlinkSync(guard);
   return notices;
-}
-
-/** The on-disk body a bundled seed writes: its lines joined + a trailing newline. */
-function seedBody(lines: readonly string[]): string {
-  return `${lines.join("\n")}\n`;
 }
 
 /** sha256 hex of UTF-8 text (seed reconcile). */
@@ -606,27 +483,6 @@ function readSeedHashes(): Record<string, string> {
   }
   return out;
 }
-
-/**
- * Known prior bundled seed-body hashes per ruleset name. A pre-existing
- * install with no sidecar whose file hashes to one of these is provably an
- * old bundled seed the user never edited, so `seedRulesets()` adopts the
- * current bundle on first run — this is how newly added `work` denies reach
- * machines seeded under an earlier version.
- */
-export const PRIOR_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {
-  work: ["2efe3354cbb3fd716224e5b56f03c933b0f4af7acc46113ca39ad7c3a3d0292a"],
-};
-
-/**
- * Sidecar sentinel marking a ruleset as USER-EDITED: a bundle update must never
- * auto-overwrite it. Not a valid sha256 (64 hex chars), so it can never
- * collide with a real recorded hash. Recorded when a pre-sidecar install carries
- * content we cannot prove is a bundled seed — we assume the owner's custom rules
- * and freeze the file. The escape hatch is an explicit /profile reset or
- * deleting the file (which re-seeds fresh).
- */
-export const EDITED_SENTINEL = "edited";
 
 /**
  * A per-file `.seed-hashes.json` sidecar tracks whether each ruleset is

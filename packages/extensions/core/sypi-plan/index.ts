@@ -417,6 +417,11 @@ export default function (api: ExtensionAPI): void {
       const idx = await promptIndex(ctx, "step number to delete", current.steps.length);
       if (idx === undefined) continue;
       if (supersededBy(current)) continue;
+      const confirmed = await ctx.ui.confirm(
+        "delete step",
+        `delete step ${idx + 1}: ${current.steps[idx]}`,
+      );
+      if (!confirmed) continue;
       current.steps.splice(idx, 1);
       persist();
       render(ctx);
@@ -451,11 +456,19 @@ export default function (api: ExtensionAPI): void {
       const keyword = trimmed.toLowerCase();
 
       if (keyword === "clear" || keyword === "done") {
-        const had = plan !== null;
+        if (plan === null) {
+          ctx.ui.notify("no plan was active", "info");
+          return;
+        }
+        const confirmed = await ctx.ui.confirm(
+          "clear plan",
+          `discard the ${plan.steps.length}-step plan?`,
+        );
+        if (!confirmed) return;
         plan = null;
         persist();
         render(ctx);
-        ctx.ui.notify(had ? "plan cleared" : "no plan was active", "info");
+        ctx.ui.notify("plan cleared", "info");
         return;
       }
       if (keyword === "show") {

@@ -32,7 +32,9 @@ describe("sypi-sessions package", () => {
       readonly files: readonly { readonly path: string }[];
     };
     expect(archive.files.map((file) => file.path).toSorted()).toEqual([
+      "LICENSE",
       "README.md",
+      "THIRD-PARTY-NOTICES",
       "config.js",
       "config.ts",
       "index.js",

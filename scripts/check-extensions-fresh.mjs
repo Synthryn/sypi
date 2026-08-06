@@ -126,13 +126,19 @@ function structuralFailures(dir) {
     } catch (error) {
       const reason =
         error.code === "ENOENT" ? "missing" : `unreadable (${error.code ?? error.message})`;
-      failures.push(`tracked runtime file ${reason} in ${name}: ${file}`);
+      failures.push(
+        `tracked runtime file ${reason} in ${name}: ${file}` +
+          ` — restore it from git (git restore ${file}) or rebuild the runtime (npm --prefix ${name} run build)`,
+      );
       continue;
     }
     for (const match of source.matchAll(RELATIVE_IMPORT_RE)) {
       const specifier = match[1] ?? match[2];
       if (!existsSync(join(dir, dirname(file), specifier))) {
-        failures.push(`dangling relative import in ${name}/${file}: "${specifier}"`);
+        failures.push(
+          `dangling relative import in ${name}/${file}: "${specifier}"` +
+            ` — fix the import to name an existing file, or rebuild the runtime (npm --prefix ${name} run build)`,
+        );
       }
     }
   }
@@ -148,7 +154,10 @@ function structuralFailures(dir) {
     for (const entry of entries) {
       if (typeof entry !== "string" || /[*?[\]{}!]/.test(entry)) continue;
       if (!existsSync(join(dir, entry))) {
-        failures.push(`package.json files entry missing in ${name}: ${entry}`);
+        failures.push(
+          `package.json files entry missing in ${name}: ${entry}` +
+            " — remove the entry from files or create the file",
+        );
       }
     }
   }
@@ -250,7 +259,10 @@ async function main() {
   const args = process.argv.slice(2);
   const targets = extensionPackages(args);
   if (targets.length === 0) {
-    console.error("extensions-fresh: no extension packages found");
+    console.error(
+      "extensions-fresh: no extension packages found" +
+        " — restore the extension tiers (packages/extensions/core and optional)",
+    );
     process.exit(2);
   }
 
@@ -266,7 +278,10 @@ async function main() {
     try {
       failures = structuralFailures(dir);
     } catch (error) {
-      failures = [`structural check failed in ${relative(ROOT, dir)}: ${error.message}`];
+      failures = [
+        `structural check failed in ${relative(ROOT, dir)}: ${error.message}` +
+          " — fix the reported problem and rerun npm run check:extensions",
+      ];
     }
     for (const failure of failures) {
       console.error(`extensions-fresh: ${failure}`);
@@ -283,7 +298,10 @@ async function main() {
   const packages = targets.filter(hasBuildScript);
   if (packages.length === 0) {
     if (args.length === 0) {
-      console.error("extensions-fresh: no buildable extension packages found");
+      console.error(
+        "extensions-fresh: no buildable extension packages found" +
+          " — restore the packages' build scripts and rerun npm run check:extensions",
+      );
       process.exit(2);
     }
     console.log(
@@ -317,7 +335,10 @@ async function main() {
   for (const result of results) {
     const name = relative(ROOT, result.dir);
     if (result.code !== 0) {
-      console.error(`extensions-fresh: ${name} build failed (exit ${result.code})`);
+      console.error(
+        `extensions-fresh: ${name} build failed (exit ${result.code})` +
+          ` — fix the build error in ${name}, then rerun npm run check:extensions`,
+      );
       process.stderr.write(result.output);
       failures += 1;
       continue;

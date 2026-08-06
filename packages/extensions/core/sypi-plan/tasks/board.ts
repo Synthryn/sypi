@@ -156,7 +156,8 @@ export function renderKanban(
 
 /**
  * The `/tasks board` component: a static Kanban snapshot floated in a
- * centered frame. No row selection — any key dismisses it. The hint is
+ * centered frame. No row selection — only `q`/esc dismisses it, matching
+ * the legend; a stray keystroke must not close the board. The hint is
  * suppressed since the frame draws its own legend.
  */
 export function createTaskKanban(data: BoardData, style: BoardStyle, done: () => void): Component {
@@ -164,8 +165,13 @@ export function createTaskKanban(data: BoardData, style: BoardStyle, done: () =>
     render(width: number): string[] {
       return renderKanban(data, width, style, { hint: false });
     },
-    handleInput(_data: string): void {
-      done();
+    handleInput(key: string): void {
+      // `q` dismisses alongside Esc, matching the host's DISMISS_BINDING: a
+      // soft keyboard has no Esc. The board is read-only, so every other key
+      // is ignored rather than closing it.
+      if (key === "q" || key === "\x1b") {
+        done();
+      }
     },
     invalidate(): void {},
   };

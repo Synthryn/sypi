@@ -50,7 +50,11 @@ describe("sypi-hashline package", () => {
     );
 
     expect(archive.files.map((file) => file.path).toSorted()).toEqual([
+      "LICENSE",
+
       "README.md",
+
+      "THIRD-PARTY-NOTICES",
       "index.d.ts",
       "index.js",
       "package.json",

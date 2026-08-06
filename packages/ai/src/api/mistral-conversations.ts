@@ -25,6 +25,7 @@ import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { shortHash } from "../utils/hash.ts";
 import { parseStreamingJson } from "../utils/json-parse.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
+import { normalizeToolParameters } from "../utils/tool-parameters.ts";
 import { resolveJsonSchemaStrictSampling } from "./constrained-sampling.ts";
 import { buildBaseOptions } from "./simple-options.ts";
 import { transformMessages } from "./transform-messages.ts";
@@ -521,7 +522,10 @@ function toFunctionTools(tools: Tool[]): Array<FunctionTool & { type: "function"
       function: {
         name: tool.name,
         description: tool.description,
-        parameters: stripSymbolKeys(tool.parameters) as Record<string, unknown>,
+        parameters: stripSymbolKeys(normalizeToolParameters(tool.parameters)) as Record<
+          string,
+          unknown
+        >,
         strict: strict ?? false,
       },
     };

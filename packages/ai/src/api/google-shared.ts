@@ -13,6 +13,7 @@ import type {
   Tool,
 } from "../types.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
+import { normalizeToolParameters } from "../utils/tool-parameters.ts";
 import { resolveJsonSchemaStrictSampling } from "./constrained-sampling.ts";
 import { transformMessages } from "./transform-messages.ts";
 
@@ -340,8 +341,8 @@ export function convertTools(
         name: tool.name,
         description: tool.description,
         ...(useParameters
-          ? { parameters: sanitizeForOpenApi(tool.parameters as unknown) }
-          : { parametersJsonSchema: tool.parameters }),
+          ? { parameters: sanitizeForOpenApi(normalizeToolParameters(tool.parameters)) }
+          : { parametersJsonSchema: normalizeToolParameters(tool.parameters) }),
       })),
     },
   ];

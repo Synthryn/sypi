@@ -116,7 +116,7 @@ function bypassEntries(h: Harness): unknown[] {
 }
 
 /** Seed the profile rulesets, point a profile at its same-named ruleset, and activate it. */
-async function activate(profile: "personal" | "work"): Promise<void> {
+async function activate(profile: "personal" | "work" | "frontier" | "economy"): Promise<void> {
   seedRulesets();
   writeProfile({ name: profile, permissions: profile });
   setActiveProfile(getAgentDir(), profile);
@@ -612,6 +612,140 @@ describe("sypi-permissions", () => {
     });
   });
 
+  describe("frontier profile (review: local flows, unknown asks)", () => {
+    beforeEach(async () => {
+      await activate("frontier");
+    });
+
+    it("allows local read/build commands and git history mutation with no prompt", async () => {
+      // No select queued: if any of these asked, the harness default would allow.
+      for (const command of [
+        "git commit -m wip",
+        "git rebase main",
+        "git status",
+        "npm test",
+        "cat README.md",
+        "ls -la",
+        "make build",
+      ]) {
+        expect(
+          await h.runToolCall({ toolName: "bash", toolCallId: command, input: { command } }),
+        ).toBeUndefined();
+      }
+      // Reads and edits flow (tool-level allows, no prompt).
+      expect(
+        await h.runToolCall({ toolName: "read", toolCallId: "r1", input: { path: "x.ts" } }),
+      ).toBeUndefined();
+      expect(
+        await h.runToolCall({ toolName: "edit", toolCallId: "e1", input: { path: "src/app.ts" } }),
+      ).toBeUndefined();
+    });
+
+    it("asks (never silently allows) on egress and unknown binaries", async () => {
+      // Headless → an ask fails closed with the unanswerable reason, proving
+      // the call was NOT hard-allowed by a rule.
+      h.hasUI = false;
+      for (const command of [
+        "curl https://example.com",
+        "git push origin main",
+        "frobnicate --now",
+        "ssh host",
+      ]) {
+        const result = await h.runToolCall({
+          toolName: "bash",
+          toolCallId: `t-${command}`,
+          input: { command },
+        });
+        expect(result?.block, command).toBe(true);
+        expect(result?.reason, command).toContain("no interactive UI");
+      }
+    });
+
+    it("interactively prompts on an unknown command and honors allow once", async () => {
+      h.queueSelect("allow once");
+      const allowed = await h.runToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "frobnicate --now" },
+      });
+      expect(allowed).toBeUndefined();
+    });
+
+    it("keeps the catastrophic floor above the frontier allowlist", async () => {
+      // `git reset --hard` is allowlisted but floor-blocked.
+      const blocked = await h.runToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "git reset --hard HEAD~2" },
+      });
+      expect(blocked?.block).toBe(true);
+      expect(blocked?.reason).toContain("safety floor");
+      // `rm -rf /` is NOT allowlisted under frontier, so it is a dangerous
+      // ASK (escalated by the guard), not a silent allow — headless fails
+      // closed with the danger reason, proving no rule waved it through.
+      h.hasUI = false;
+      const headless = await h.runToolCall({
+        toolName: "bash",
+        toolCallId: "t2",
+        input: { command: "rm -rf /" },
+      });
+      expect(headless?.block).toBe(true);
+      expect(headless?.reason).toContain("no interactive UI");
+    });
+  });
+
+  describe("economy profile (lock down: local flows, everything else refuses)", () => {
+    beforeEach(async () => {
+      await activate("economy");
+    });
+
+    it("allows reads, edits, local commands, and read-only git with no prompt", async () => {
+      for (const command of ["git status", "git diff HEAD", "git log -n 3", "npm test", "ls -la"]) {
+        expect(
+          await h.runToolCall({ toolName: "bash", toolCallId: command, input: { command } }),
+        ).toBeUndefined();
+      }
+      expect(
+        await h.runToolCall({ toolName: "read", toolCallId: "r1", input: { path: "x.ts" } }),
+      ).toBeUndefined();
+      expect(
+        await h.runToolCall({ toolName: "edit", toolCallId: "e1", input: { path: "src/app.ts" } }),
+      ).toBeUndefined();
+    });
+
+    it("refuses git history mutation, egress, and unknown binaries — no prompt, ever", async () => {
+      // No select is queued: if any of these prompted, the harness default
+      // would allow. The trailing deny must hard-refuse them first.
+      for (const command of [
+        "git commit -m wip",
+        "git push origin main",
+        "git rebase main",
+        "git checkout feature",
+        "curl https://example.com",
+        "frobnicate --now",
+        "ssh host",
+      ]) {
+        const result = await h.runToolCall({
+          toolName: "bash",
+          toolCallId: `t-${command}`,
+          input: { command },
+        });
+        expect(result?.block, command).toBe(true);
+        expect(result?.reason, command).toContain('"economy" approval policy');
+      }
+    });
+
+    it("refuses a chain whose every segment is not explicitly allowed", async () => {
+      const result = await h.runToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "cd /tmp && git commit -m x" },
+      });
+      expect(result?.block).toBe(true);
+      expect(result?.reason).toContain('"economy" approval policy');
+    });
+  });
+
   describe("non-interactive ask fails closed", () => {
     // The marker is process-global; each test sets it explicitly and this clears
     // it so a leaked value can never bleed into the plain-headless regression.
@@ -751,13 +885,14 @@ describe("sypi-permissions", () => {
 });
 
 describe("sypi-permissions ruleset seeding (session_start)", () => {
-  it("seeds exactly personal + work on first session (roles are retired)", async () => {
+  it("seeds all four profile rulesets on first session (roles are retired)", async () => {
     const h = createHarness();
     await h.load(extension);
     await h.emit("session_start", {});
 
-    expect(existsSync(rulesetPath("personal"))).toBe(true);
-    expect(existsSync(rulesetPath("work"))).toBe(true);
+    for (const name of ["personal", "work", "frontier", "economy"]) {
+      expect(existsSync(rulesetPath(name)), name).toBe(true);
+    }
     // Retired role rulesets are no longer seeded.
     for (const name of ["readonly", "default", "git"]) {
       expect(existsSync(rulesetPath(name)), name).toBe(false);
@@ -768,6 +903,15 @@ describe("sypi-permissions ruleset seeding (session_start)", () => {
     expect(work).toContainEqual({ action: "deny", tool: "bash", command: "git push**" });
     expect(work).toContainEqual({ action: "deny", tool: "bash", command: "psql**" });
     expect(work.at(-1)).toEqual({ action: "allow" });
+    // frontier allows local git verbs and asks (no trailing rule); economy
+    // allows only read-only git + local commands, then refuses everything else.
+    const frontier = loadRuleset("frontier");
+    expect(frontier).toContainEqual({ action: "allow", tool: "bash", command: "git commit**" });
+    expect(frontier.at(-1)).not.toEqual({ action: "allow" });
+    expect(frontier.at(-1)).not.toEqual({ action: "deny" });
+    const economy = loadRuleset("economy");
+    expect(economy).toContainEqual({ action: "allow", tool: "bash", command: "git status**" });
+    expect(economy.at(-1)).toEqual({ action: "deny" });
     // No guard-config files are seeded any more (enforceOnAllow is gone).
     expect(existsSync(guardConfigPath("work"))).toBe(false);
   });
@@ -892,11 +1036,11 @@ const seedHash = (text: string): string => createHash("sha256").update(text).dig
 const currentBody = (name: string): string => readFileSync(rulesetPath(name), "utf8");
 
 describe("sypi-permissions seed reconcile", () => {
-  it("records the bundled seed hash for personal + work on first seed", () => {
+  it("records the bundled seed hash for all four profiles on first seed", () => {
     createHarness();
     seedRulesets();
     const sidecar = readSidecar();
-    for (const name of ["personal", "work"]) {
+    for (const name of ["personal", "work", "frontier", "economy"]) {
       expect(sidecar[`${name}.jsonl`]).toBe(seedHash(currentBody(name)));
     }
   });

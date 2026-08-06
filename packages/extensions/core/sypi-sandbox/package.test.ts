@@ -61,7 +61,14 @@ function packedRuntimeFiles(): readonly string[] {
 
 describe("sypi-sandbox package artifact", () => {
   it("packs the complete runtime surface without a root absorption shim", () => {
-    expect(packedRuntimeFiles()).toEqual(["README.md", "index.js", "index.ts", "package.json"]);
+    expect(packedRuntimeFiles()).toEqual([
+      "LICENSE",
+      "README.md",
+      "THIRD-PARTY-NOTICES",
+      "index.js",
+      "index.ts",
+      "package.json",
+    ]);
   });
 
   it("ships a self-contained optional entrypoint on declared public package seams", () => {
@@ -69,7 +76,11 @@ describe("sypi-sandbox package artifact", () => {
     const entrypoint = readFileSync(new URL("index.ts", import.meta.url), "utf8");
     const imports = [...entrypoint.matchAll(IMPORT_SPECIFIER)].map((match) => match[1]);
 
-    expect(packageManifest.files).toEqual(["README.md", ...PACKAGE_RUNTIME_FILES]);
+    expect(packageManifest.files).toEqual([
+      "README.md",
+      "THIRD-PARTY-NOTICES",
+      ...PACKAGE_RUNTIME_FILES,
+    ]);
     expect(packageManifest.sypi?.extensions).toEqual(["index.js"]);
     expect(imports).toContain("@synthryn/sypi-coding-agent/extension-api");
     for (const specifier of imports.filter((value) => value?.startsWith("@synthryn/") === true)) {

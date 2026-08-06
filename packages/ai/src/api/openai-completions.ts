@@ -42,6 +42,7 @@ import { parseStreamingJson } from "../utils/json-parse.ts";
 import { getProviderEnvValue } from "../utils/provider-env.ts";
 import { retryProviderRequest } from "../utils/provider-retry.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
+import { normalizeToolParameters } from "../utils/tool-parameters.ts";
 import {
   appendGrammarToolInputJsonDelta,
   createGrammarToolInputProperties,
@@ -1400,7 +1401,7 @@ function convertTools(
       function: {
         name: tool.name,
         description: tool.description,
-        parameters: tool.parameters as Record<string, unknown>, // TypeBox already generates JSON Schema
+        parameters: normalizeToolParameters(tool.parameters) as Record<string, unknown>,
         // Only include strict if provider supports it. Some reject unknown fields.
         ...(compat.supportsStrictMode !== false && { strict: strict ?? false }),
       },
