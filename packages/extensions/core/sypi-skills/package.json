@@ -9,7 +9,8 @@
     "index.ts",
     "index.js",
     "install.ts",
-    "install.js"
+    "install.js",
+    "skills"
   ],
   "type": "module",
   "main": "./index.js",

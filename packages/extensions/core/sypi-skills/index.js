@@ -54,7 +54,9 @@ import {
   recordOrigin,
   sanitizeSkillName,
   searchGitHub,
+  seedBundledSkills,
 } from "./install.js";
+seedBundledSkills(getAgentDir()); // seed bundled skills into the user root (absent-only, never overwrites)
 // ── pure gate helpers (host `skills` blocks share the ToggleGate shape) ──
 // These stay local: the barrel's same-named exports are name-based and read
 // the gate themselves, while these take an explicit gate value.

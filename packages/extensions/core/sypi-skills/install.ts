@@ -23,6 +23,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ExecOptions, ExecResult } from "@synthryn/sypi-coding-agent/extension-api";
 import { getAgentDir, loadSkillsFromDir } from "@synthryn/sypi-coding-agent/extension-api";
 
@@ -198,6 +199,31 @@ export function installPreview(discovered: readonly DiscoveredSkill[], skillsRoo
 }
 
 // ── GitHub source resolution ─────────────────────────────────────────
+
+/**
+ * Seed this package's bundled `skills/` tree into the user skills root,
+ * absent-only: an existing target is a user-owned skill and is never
+ * overwritten. A skill dir is seeded whole — SKILL.md plus any companion
+ * files (the create-extension skill's template/) — through the same bounded
+ * copy the installer uses. Returns the names seeded by this call.
+ */
+export function seedBundledSkills(agentDir: string): { seeded: string[] } {
+  const bundledRoot = join(fileURLToPath(new URL(".", import.meta.url)), "skills");
+  if (!existsSync(bundledRoot)) return { seeded: [] };
+  const seeded: string[] = [];
+  for (const entry of readdirSync(bundledRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const skillDir = join(bundledRoot, entry.name);
+    if (!existsSync(join(skillDir, "SKILL.md"))) continue;
+    const safe = sanitizeSkillName(entry.name);
+    if (safe === undefined) continue;
+    const target = join(agentDir, "skills", safe);
+    if (existsSync(join(target, "SKILL.md"))) continue;
+    copySkillDir(skillDir, target);
+    seeded.push(safe);
+  }
+  return { seeded };
+}
 
 /** A parsed GitHub source: enough to clone the repo (and narrow to a subpath). */
 export interface GitHubSpec {

@@ -9,11 +9,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type {
   ExtensionCommandContext,
   ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { formatSkillsForPrompt, type Skill } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  formatSkillsForPrompt,
+  loadSkillsFromDir,
+  type Skill,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanupActiveHarnesses, createHarness, Harness } from "../../../../test/harness.ts";
@@ -35,6 +40,7 @@ import {
   recordOrigin,
   sanitizeSkillName,
   searchGitHub,
+  seedBundledSkills,
 } from "./install.ts";
 
 afterEach(() => {
@@ -1175,5 +1181,54 @@ describe("sypi-skills install flows", () => {
     // Toggle it off via the same board — persists to the skills gate.
     await runSkillsPicker(h, [{ kind: "toggle", name: "demo" }, undefined]);
     expect(h.scopedSettings.get("skills")).toEqual({ disabled: ["demo"] });
+  });
+});
+
+// ── bundled skill seed ───────────────────────────────────────────────
+
+describe("sypi-skills bundled seed", () => {
+  it("seedBundledSkills copies the bundled create-extension skill into the user root", () => {
+    const h = createHarness();
+    const result = seedBundledSkills(h.home);
+    expect(result.seeded).toEqual(["create-extension"]);
+    const target = join(h.home, "skills", "create-extension", "SKILL.md");
+    const bundled = fileURLToPath(new URL("./skills/create-extension/SKILL.md", import.meta.url));
+    expect(readFileSync(target, "utf8")).toBe(readFileSync(bundled, "utf8"));
+  });
+
+  it("seedBundledSkills copies the skill's template beside its SKILL.md", () => {
+    const h = createHarness();
+    seedBundledSkills(h.home);
+    for (const relative of [
+      "template/index.ts",
+      "template/package.json",
+      "template/test.ts",
+      "template/README.md",
+    ]) {
+      const seeded = join(h.home, "skills", "create-extension", relative);
+      const bundled = fileURLToPath(
+        new URL(`./skills/create-extension/${relative}`, import.meta.url),
+      );
+      expect(readFileSync(seeded, "utf8"), relative).toBe(readFileSync(bundled, "utf8"));
+    }
+  });
+
+  it("seedBundledSkills never overwrites an existing user skill", () => {
+    const h = createHarness();
+    const target = join(h.home, "skills", "create-extension", "SKILL.md");
+    writeSkill(dirname(target), "user edited content\n");
+    const result = seedBundledSkills(h.home);
+    expect(result.seeded).toEqual([]);
+    expect(readFileSync(target, "utf8")).toBe("user edited content\n");
+  });
+
+  it("the seeded skill loads as create-extension with a description", () => {
+    const h = createHarness();
+    seedBundledSkills(h.home);
+    const { skills } = loadSkillsFromDir({ dir: join(h.home, "skills"), source: "user" });
+    const skill = skills.find((candidate) => candidate.name === "create-extension");
+    expect(skill).toBeDefined();
+    expect(skill?.description.length ?? 0).toBeGreaterThan(0);
+    expect(skill?.filePath).toBe(join(h.home, "skills", "create-extension", "SKILL.md"));
   });
 });

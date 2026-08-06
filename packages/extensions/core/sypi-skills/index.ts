@@ -67,7 +67,10 @@ import {
   recordOrigin,
   sanitizeSkillName,
   searchGitHub,
+  seedBundledSkills,
 } from "./install.ts";
+
+seedBundledSkills(getAgentDir()); // seed bundled skills into the user root (absent-only, never overwrites)
 
 interface SypiSkill {
   skill: Skill;
