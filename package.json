@@ -95,12 +95,6 @@
     "vitest": "^4.1.10",
     "yaml": "2.9.0"
   },
-  "peerDependencies": {
-    "@synthryn/sypi-ai": "*",
-    "@synthryn/sypi-coding-agent": "*",
-    "@synthryn/sypi-tui": "*",
-    "typebox": "*"
-  },
   "overrides": {
     "brace-expansion": "^5.0.9",
     "fastembed": {
