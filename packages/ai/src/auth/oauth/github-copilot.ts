@@ -8,10 +8,7 @@ import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
 import { oauthError } from "./error.ts";
 import { SYPI_PROVIDER_USER_AGENT } from "../../provider-identity.ts";
 
-// Base64-encoded GitHub OAuth app client id ("Iv1.b507a08c87ecfe98"),
-// decoded once at module load. Plain base64 with padding: `atob` is sufficient.
-const decode = (s: string) => atob(s);
-const CLIENT_ID = decode("SXYxLmI1MDdhMDhjODdlY2ZlOTg=");
+const CLIENT_ID = "Iv1.b507a08c87ecfe98";
 
 const COPILOT_HEADERS = {
   "User-Agent": SYPI_PROVIDER_USER_AGENT,
@@ -369,19 +366,23 @@ async function enableGitHubCopilotModel(
 }
 
 /**
- * Enable all known GitHub Copilot models that may require policy acceptance.
- * Called after successful login to ensure all models are available.
+ * Enable all known GitHub Copilot models that may require policy acceptance,
+ * returning the ids still awaiting it. Login succeeds either way — the account
+ * is valid — but a model whose policy was not accepted stays unusable, so the
+ * caller has to be able to say which ones.
  */
 async function enableAllGitHubCopilotModels(
   token: string,
   enterpriseDomain?: string,
-): Promise<void> {
+): Promise<string[]> {
   const models = Object.values(GITHUB_COPILOT_MODELS);
-  await Promise.all(
-    models.map(async (model) => {
-      await enableGitHubCopilotModel(token, model.id, enterpriseDomain);
-    }),
+  const results = await Promise.all(
+    models.map(async (model) => ({
+      id: model.id,
+      enabled: await enableGitHubCopilotModel(token, model.id, enterpriseDomain),
+    })),
   );
+  return results.filter((result) => !result.enabled).map((result) => result.id);
 }
 
 async function loginGitHubCopilot(interaction: AuthInteraction): Promise<OAuthCredential> {
@@ -411,8 +412,17 @@ async function loginGitHubCopilot(interaction: AuthInteraction): Promise<OAuthCr
     githubAccessToken,
     enterpriseDomain ?? undefined,
   );
-  interaction.notify({ type: "progress", message: "Enabling models..." });
-  await enableAllGitHubCopilotModels(credentials.access, enterpriseDomain ?? undefined);
+  interaction.notify({ type: "progress", message: "enabling models..." });
+  const notEnabled = await enableAllGitHubCopilotModels(
+    credentials.access,
+    enterpriseDomain ?? undefined,
+  );
+  if (notEnabled.length > 0) {
+    interaction.notify({
+      type: "progress",
+      message: `could not enable ${notEnabled.join(", ")}; accept the model policy in GitHub Copilot settings to use them`,
+    });
+  }
   return withAvailableModelIds(credentials, enterpriseDomain ?? undefined, undefined);
 }
 

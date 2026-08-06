@@ -8,7 +8,7 @@ import { OPENCODE_GO_MODELS } from "./opencode-go.models.ts";
 export function opencodeGoProvider(): Provider<
   "anthropic-messages" | "openai-completions" | "openai-responses"
 > {
-  return createProvider<"anthropic-messages" | "openai-completions" | "openai-responses">({
+  return createProvider({
     id: "opencode-go",
     name: "OpenCode Zen Go",
     auth: { apiKey: envApiKeyAuth("OpenCode API key", ["OPENCODE_API_KEY"]) },

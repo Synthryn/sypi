@@ -18,6 +18,11 @@ export function getCallbackHost(): string {
   return host;
 }
 
+/** Bracket an IPv6 callback host so it can be embedded in a URL authority. */
+export function formatCallbackHost(host: string): string {
+  return host.includes(":") ? `[${host}]` : host;
+}
+
 /** True when an incoming request's Host header names a loopback host. */
 export function isLoopbackRequestHost(requestHost: string | undefined): boolean {
   if (!requestHost) return false;

@@ -18,15 +18,15 @@ import type {
   TextContent,
   ThinkingBudgets,
   ThinkingContent,
-  ThinkingLevel as PiThinkingLevel,
   ToolCall,
 } from "../types.ts";
 import { formatProviderError, normalizeProviderError } from "../utils/error-body.ts";
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { providerHeadersToRecord } from "../utils/headers.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
-import type { GoogleThinkingLevel } from "./google-shared.ts";
+import type { GoogleThinkingEffort, GoogleThinkingLevel } from "./google-shared.ts";
 import {
+  clampGoogleThinkingEffort,
   convertMessages,
   convertTools,
   isThinkingPart,
@@ -46,6 +46,10 @@ export interface GoogleOptions extends StreamOptions {
   };
 }
 
+// Synthesised tool call ids must stay unique across every response in a conversation,
+// not just within one, so the counter outlives the request that reads it.
+let toolCallCounter = 0;
+
 export const stream: StreamFunction<"google-generative-ai", GoogleOptions> = (
   model: Model<"google-generative-ai">,
   context: Context,
@@ -54,9 +58,6 @@ export const stream: StreamFunction<"google-generative-ai", GoogleOptions> = (
   const eventStream = new AssistantMessageEventStream();
 
   void (async () => {
-    // Per-request counter for unique tool call IDs; a module-level counter
-    // would race across concurrent requests.
-    let toolCallCounter = 0;
     const output: AssistantMessage = {
       role: "assistant",
       content: [],
@@ -287,18 +288,12 @@ export const stream: StreamFunction<"google-generative-ai", GoogleOptions> = (
         throw new Error("Google stream ended without a finish reason");
       }
       if (output.stopReason === "aborted" || output.stopReason === "error") {
-        throw new Error("An unknown error occurred");
+        throw new Error(`provider stop reason: ${output.stopReason}`);
       }
 
       eventStream.push({ type: "done", reason: output.stopReason, message: output });
       eventStream.end();
     } catch (error) {
-      // Remove internal index property used during streaming
-      for (const block of output.content) {
-        if ("index" in block) {
-          delete (block as { index?: number }).index;
-        }
-      }
       output.stopReason = options?.signal?.aborted ? "aborted" : "error";
       output.errorMessage = formatProviderError(normalizeProviderError(error));
       eventStream.push({ type: "error", reason: output.stopReason, error: output });
@@ -327,8 +322,13 @@ export const streamSimple: StreamFunction<"google-generative-ai", SimpleStreamOp
     } satisfies GoogleOptions);
   }
 
-  const clampedReasoning = clampThinkingLevel(model, options.reasoning);
-  const effort = (clampedReasoning === "off" ? "high" : clampedReasoning) as ClampedThinkingLevel;
+  const effort = clampGoogleThinkingEffort(clampThinkingLevel(model, options.reasoning));
+  if (effort === undefined) {
+    return stream(model, context, {
+      ...base,
+      thinking: { enabled: false },
+    } satisfies GoogleOptions);
+  }
   const googleModel = model as Model<"google-generative-ai">;
 
   if (
@@ -435,8 +435,6 @@ function buildParams(
   return params;
 }
 
-type ClampedThinkingLevel = Exclude<PiThinkingLevel, "xhigh" | "max">;
-
 /**
  * Map a supported thinking level to the API's ThinkingLevel enum. The literal
  * values match GoogleThinkingLevel, but string literals are not assignable to
@@ -477,7 +475,7 @@ function isGemini3FlashModel(model: Model<"google-generative-ai">): boolean {
 function getDisabledThinkingConfig(model: Model<"google-generative-ai">): ThinkingConfig {
   // Google docs: Gemini 3.1 Pro cannot disable thinking, and Gemini 3 Flash / Flash-Lite
   // do not support full thinking-off either. For Gemini 3 models, use the lowest supported
-  // thinkingLevel without includeThoughts so hidden thinking remains invisible to pi.
+  // thinkingLevel without includeThoughts so hidden thinking stays out of the response.
   if (isGemini3ProModel(model)) {
     return { thinkingLevel: mapThinkingLevel("LOW") };
   }
@@ -493,7 +491,7 @@ function getDisabledThinkingConfig(model: Model<"google-generative-ai">): Thinki
 }
 
 function getThinkingLevel(
-  effort: ClampedThinkingLevel,
+  effort: GoogleThinkingEffort,
   model: Model<"google-generative-ai">,
 ): GoogleThinkingLevel {
   if (isGemini3ProModel(model)) {
@@ -530,7 +528,7 @@ function getThinkingLevel(
 
 function getGoogleBudget(
   model: Model<"google-generative-ai">,
-  effort: ClampedThinkingLevel,
+  effort: GoogleThinkingEffort,
   customBudgets?: ThinkingBudgets,
 ): number {
   const customBudget = customBudgets?.[effort];
@@ -539,7 +537,7 @@ function getGoogleBudget(
   }
 
   if (model.id.includes("2.5-pro")) {
-    const budgets: Record<ClampedThinkingLevel, number> = {
+    const budgets: Record<GoogleThinkingEffort, number> = {
       minimal: 128,
       low: 2048,
       medium: 8192,
@@ -549,7 +547,7 @@ function getGoogleBudget(
   }
 
   if (model.id.includes("2.5-flash-lite")) {
-    const budgets: Record<ClampedThinkingLevel, number> = {
+    const budgets: Record<GoogleThinkingEffort, number> = {
       minimal: 512,
       low: 2048,
       medium: 8192,
@@ -559,7 +557,7 @@ function getGoogleBudget(
   }
 
   if (model.id.includes("2.5-flash")) {
-    const budgets: Record<ClampedThinkingLevel, number> = {
+    const budgets: Record<GoogleThinkingEffort, number> = {
       minimal: 128,
       low: 2048,
       medium: 8192,

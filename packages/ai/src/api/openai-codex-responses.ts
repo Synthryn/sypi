@@ -57,10 +57,6 @@ import {
 } from "./openai-responses-shared.ts";
 import { buildBaseOptions } from "./simple-options.ts";
 
-// ============================================================================
-// Configuration
-// ============================================================================
-
 const DEFAULT_CODEX_BASE_URL = "https://chatgpt.com/backend-api";
 const JWT_CLAIM_PATH = "https://api.openai.com/auth" as const;
 const DEFAULT_MAX_RETRIES = 0;
@@ -83,10 +79,6 @@ const CODEX_RESPONSE_STATUSES = new Set<CodexResponseStatus>([
   "queued",
   "in_progress",
 ]);
-
-// ============================================================================
-// Types
-// ============================================================================
 
 export interface OpenAICodexResponsesOptions extends StreamOptions {
   reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
@@ -135,10 +127,6 @@ function assertSuccessfulOutput(
     throw new Error(output.errorMessage || "An unknown error occurred");
   }
 }
-
-// ============================================================================
-// Retry Helpers
-// ============================================================================
 
 function isTerminalRateLimitError(errorText: string): boolean {
   return /GoUsageLimitError|FreeUsageLimitError|Monthly usage limit reached|available balance|insufficient_quota|out of budget|quota exceeded|billing/i.test(
@@ -225,10 +213,6 @@ function normalizeTimeoutMs(value: number | undefined): number | undefined {
   return Math.floor(value);
 }
 
-// ============================================================================
-// Request Compression
-// ============================================================================
-
 type ProcessWithBuiltinModule = typeof process & {
   getBuiltinModule?: (id: "node:zlib") => typeof NodeZlib;
 };
@@ -257,10 +241,6 @@ function compressRequestBodyZstd(bodyJson: string): Uint8Array | null {
     return null;
   }
 }
-
-// ============================================================================
-// Main Stream Function
-// ============================================================================
 
 export const stream: StreamFunction<"openai-codex-responses", OpenAICodexResponsesOptions> = (
   model: Model<"openai-codex-responses">,
@@ -587,10 +567,6 @@ export const streamSimple: StreamFunction<"openai-codex-responses", SimpleStream
   } satisfies OpenAICodexResponsesOptions);
 };
 
-// ============================================================================
-// Request Building
-// ============================================================================
-
 function buildRequestBody(
   model: Model<"openai-codex-responses">,
   context: Context,
@@ -717,10 +693,6 @@ function resolveCodexWebSocketUrl(baseUrl?: string): string {
   if (url.protocol === "http:") url.protocol = "ws:";
   return url.toString();
 }
-
-// ============================================================================
-// Response Processing
-// ============================================================================
 
 async function processStream(
   response: Response,
@@ -877,10 +849,6 @@ function normalizeCodexStatus(status: unknown): CodexResponseStatus | undefined 
     : undefined;
 }
 
-// ============================================================================
-// SSE Parsing
-// ============================================================================
-
 async function* parseSSE(
   response: Response,
   signal?: AbortSignal,
@@ -942,10 +910,6 @@ async function* parseSSE(
     } catch {}
   }
 }
-
-// ============================================================================
-// WebSocket Parsing
-// ============================================================================
 
 const OPENAI_BETA_RESPONSES_WEBSOCKETS = "responses_websockets=2026-02-06";
 const SESSION_WEBSOCKET_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -1719,10 +1683,6 @@ async function processWebSocketStream(
   }
 }
 
-// ============================================================================
-// Error Handling
-// ============================================================================
-
 interface ParsedCodexErrorResponse {
   message: string;
   friendlyMessage?: string;
@@ -1779,10 +1739,6 @@ function parseJsonRecord(value: string): Record<string, unknown> | undefined {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-
-// ============================================================================
-// Auth & Headers
-// ============================================================================
 
 function extractAccountId(token: string): string {
   try {
@@ -1852,7 +1808,6 @@ function buildWebSocketHeaders(
   headers.delete("accept");
   headers.delete("content-type");
   headers.delete("OpenAI-Beta");
-  headers.delete("openai-beta");
   headers.set("OpenAI-Beta", OPENAI_BETA_RESPONSES_WEBSOCKETS);
   headers.set("x-client-request-id", requestId);
   headers.set("session-id", requestId);

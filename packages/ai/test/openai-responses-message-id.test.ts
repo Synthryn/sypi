@@ -46,7 +46,7 @@ describe("OpenAI Responses message ID conversion", () => {
       )
       .map((item) => item.id);
 
-    expect(messageIds).toEqual(["msg_pi_1", "msg_pi_1_1"]);
+    expect(messageIds).toEqual(["msg_sypi_1", "msg_sypi_1_1"]);
     expect(new Set(messageIds).size).toBe(messageIds.length);
   });
 });

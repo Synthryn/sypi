@@ -1,7 +1,10 @@
 /**
  * pi-messages API implementation.
  *
- * Streams pi's own message protocol directly to a backend: the request is a
+ * `pi-messages` is the name of the wire protocol itself, not of this project;
+ * renaming the api id would break every models.json that already selects it.
+ *
+ * Streams the agent's own message protocol directly to a backend: the request is a
  * single POST of `{ model, context, options }` to `<baseUrl>/messages`, the
  * response is an SSE stream of serialized assistant-message events plus a
  * terminal `done`/`error` event. This is the wire protocol spoken by the
@@ -227,9 +230,16 @@ function createEventConverter(model: Model<"pi-messages">) {
       case "text_start":
         partial.content[event.contentIndex] = { type: "text", text: "" };
         break;
-      case "text_delta":
-        (partial.content[event.contentIndex] as { text: string }).text += event.delta;
+      case "text_delta": {
+        const block = partial.content[event.contentIndex];
+        if (block?.type !== "text") {
+          throw new Error(
+            `${model.provider} sent text_delta for content index ${event.contentIndex} before text_start`,
+          );
+        }
+        block.text += event.delta;
         break;
+      }
       case "text_end": {
         const textBlock = partial.content[event.contentIndex];
         if (textBlock === undefined) {
@@ -244,9 +254,16 @@ function createEventConverter(model: Model<"pi-messages">) {
       case "thinking_start":
         partial.content[event.contentIndex] = { type: "thinking", thinking: "" };
         break;
-      case "thinking_delta":
-        (partial.content[event.contentIndex] as { thinking: string }).thinking += event.delta;
+      case "thinking_delta": {
+        const block = partial.content[event.contentIndex];
+        if (block?.type !== "thinking") {
+          throw new Error(
+            `${model.provider} sent thinking_delta for content index ${event.contentIndex} before thinking_start`,
+          );
+        }
+        block.thinking += event.delta;
         break;
+      }
       case "thinking_end": {
         const thinkingBlock = partial.content[event.contentIndex];
         if (thinkingBlock === undefined) {
@@ -269,10 +286,15 @@ function createEventConverter(model: Model<"pi-messages">) {
         toolJson.set(event.contentIndex, "");
         break;
       case "toolcall_delta": {
+        const block = partial.content[event.contentIndex];
+        if (block?.type !== "toolCall") {
+          throw new Error(
+            `${model.provider} sent toolcall_delta for content index ${event.contentIndex} before toolcall_start`,
+          );
+        }
         const json = `${toolJson.get(event.contentIndex) ?? ""}${event.delta}`;
         toolJson.set(event.contentIndex, json);
-        (partial.content[event.contentIndex] as ToolCall).arguments =
-          parseStreamingJson<ToolCall["arguments"]>(json);
+        block.arguments = parseStreamingJson<ToolCall["arguments"]>(json);
         break;
       }
       case "toolcall_end": {

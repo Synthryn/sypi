@@ -8,7 +8,9 @@ export function moonshotaiCnProvider(): Provider<"openai-completions"> {
     id: "moonshotai-cn",
     name: "Moonshot AI CN",
     baseUrl: "https://api.moonshot.cn/v1",
-    auth: { apiKey: envApiKeyAuth("Moonshot AI API key", ["MOONSHOT_API_KEY"]) },
+    // A key issued by api.moonshot.ai is not valid here, so the China endpoint
+    // reads its own variable and never falls back to the global one.
+    auth: { apiKey: envApiKeyAuth("Moonshot AI CN API key", ["MOONSHOT_CN_API_KEY"]) },
     models: Object.values(MOONSHOTAI_CN_MODELS),
     api: openAICompletionsApi(),
   });

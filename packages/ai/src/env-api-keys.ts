@@ -79,12 +79,10 @@ function hasVertexAdcCredentials(env?: ProviderEnv): boolean {
       return false;
     }
 
-    // Check GOOGLE_APPLICATION_CREDENTIALS env var first (standard way)
     const gacPath = getProviderEnvValue("GOOGLE_APPLICATION_CREDENTIALS", env);
     if (gacPath) {
       cachedVertexAdcCredentialsExists = existsSyncFn(gacPath);
     } else {
-      // Fall back to default ADC path (lazy evaluation)
       cachedVertexAdcCredentialsExists = existsSyncFn(
         joinFn(homedirFn(), ".config", "gcloud", "application_default_credentials.json"),
       );

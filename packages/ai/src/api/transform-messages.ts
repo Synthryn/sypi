@@ -63,9 +63,18 @@ function downgradeUnsupportedImages<TApi extends Api>(
 }
 
 /**
- * Normalize tool call ID for cross-provider compatibility.
- * OpenAI Responses API generates IDs that are 450+ chars with special characters like `|`.
- * Anthropic APIs require IDs matching ^[a-zA-Z0-9_-]+$ (max 64 chars).
+ * Rewrites a history so a model other than the one that produced it can replay it:
+ *
+ * - tool call ids are normalized through `normalizeToolCallId`, because the OpenAI
+ *   Responses API issues ids of 450+ characters containing `|` while Anthropic
+ *   requires `^[a-zA-Z0-9_-]+$` at 64 characters or fewer;
+ * - images are replaced with a text placeholder for models without vision input;
+ * - thinking blocks from a different model are dropped or downgraded to text,
+ *   since their signatures are only valid at the model that issued them;
+ * - errored and aborted assistant turns are dropped entirely — they carry no
+ *   result the next turn can build on, and a partial tool call would orphan;
+ * - a tool call left without its result gains a synthesised failure result, which
+ *   every provider requires before the next user turn.
  */
 export function transformMessages<TApi extends Api>(
   messages: Message[],

@@ -1,21 +1,32 @@
 import type { AssistantMessage, AssistantMessageEvent } from "../types.ts";
 
-// Generic event stream class for async iteration
 export class EventStream<T, R = T> implements AsyncIterable<T> {
   private queue: T[] = [];
   private waiting: ((value: IteratorResult<T>) => void)[] = [];
   private done = false;
+  private settled = false;
   private finalResultPromise: Promise<R>;
   private resolveFinalResult!: (result: R) => void;
+  private rejectFinalResult!: (error: Error) => void;
   private isComplete: (event: T) => boolean;
   private extractResult: (event: T) => R;
 
   constructor(isComplete: (event: T) => boolean, extractResult: (event: T) => R) {
     this.isComplete = isComplete;
     this.extractResult = extractResult;
-    this.finalResultPromise = new Promise((resolve) => {
+    this.finalResultPromise = new Promise((resolve, reject) => {
       this.resolveFinalResult = resolve;
+      this.rejectFinalResult = reject;
     });
+    // A consumer may only iterate and never call result(). Attaching a handler
+    // now keeps the rejection below from surfacing as an unhandled rejection.
+    void this.finalResultPromise.catch(() => {});
+  }
+
+  private settle(result: R): void {
+    if (this.settled) return;
+    this.settled = true;
+    this.resolveFinalResult(result);
   }
 
   push(event: T): void {
@@ -23,10 +34,9 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
 
     if (this.isComplete(event)) {
       this.done = true;
-      this.resolveFinalResult(this.extractResult(event));
+      this.settle(this.extractResult(event));
     }
 
-    // Deliver to waiting consumer or queue it
     const waiter = this.waiting.shift();
     if (waiter) {
       waiter({ value: event, done: false });
@@ -38,9 +48,14 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
   end(result?: R): void {
     this.done = true;
     if (result !== undefined) {
-      this.resolveFinalResult(result);
+      this.settle(result);
     }
-    // Notify all waiting consumers that we're done
+    // Fail closed: a stream that ended without a terminal event has no outcome
+    // to report, and leaving the promise pending would hang every awaiter.
+    if (!this.settled) {
+      this.settled = true;
+      this.rejectFinalResult(new Error("Stream ended without a final result"));
+    }
     while (this.waiting.length > 0) {
       const waiter = this.waiting.shift();
       if (waiter) {
@@ -93,7 +108,7 @@ export class AssistantMessageEventStream extends EventStream<
   }
 }
 
-/** Factory function for AssistantMessageEventStream (for use in extensions) */
+/** Extensions construct their streams through this rather than the class. */
 export function createAssistantMessageEventStream(): AssistantMessageEventStream {
   return new AssistantMessageEventStream();
 }

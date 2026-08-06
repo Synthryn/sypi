@@ -110,9 +110,6 @@ export interface OpenAIResponsesOptions extends StreamOptions {
   toolChoice?: ResponseCreateParamsStreaming["tool_choice"];
 }
 
-/**
- * Generate function for OpenAI Responses API
- */
 export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> = (
   model: Model<"openai-responses">,
   context: Context,
@@ -120,7 +117,6 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 ): AssistantMessageEventStream => {
   const eventStream = new AssistantMessageEventStream();
 
-  // Start async processing
   void (async () => {
     const output: AssistantMessage = {
       role: "assistant",
@@ -141,7 +137,6 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
     };
 
     try {
-      // Create OpenAI client
       const apiKey = getClientApiKey(model.provider, options?.apiKey, options?.headers);
       const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
       const cacheSessionId = cacheRetention === "none" ? undefined : options?.sessionId;
@@ -197,7 +192,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
         throw new Error("OpenAI Responses stream ended without a stop reason");
       }
       if (output.stopReason === "aborted" || output.stopReason === "error") {
-        throw new Error("An unknown error occurred");
+        throw new Error(`provider stop reason: ${output.stopReason}`);
       }
 
       eventStream.push({ type: "done", reason: output.stopReason, message: output });

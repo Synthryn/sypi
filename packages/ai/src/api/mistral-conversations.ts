@@ -96,7 +96,7 @@ export const stream: StreamFunction<"mistral-conversations", MistralOptions> = (
         throw new Error("Mistral stream ended without a finish reason");
       }
       if (output.stopReason === "aborted" || output.stopReason === "error") {
-        throw new Error("An unknown error occurred");
+        throw new Error(`provider stop reason: ${output.stopReason}`);
       }
 
       eventStream.push({ type: "done", reason: output.stopReason, message: output });

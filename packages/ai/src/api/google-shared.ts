@@ -3,7 +3,15 @@
  */
 
 import { type Content, FinishReason, FunctionCallingConfigMode, type Part } from "@google/genai";
-import type { Context, ImageContent, Model, StopReason, TextContent, Tool } from "../types.ts";
+import type {
+  Context,
+  ImageContent,
+  Model,
+  ModelThinkingLevel,
+  StopReason,
+  TextContent,
+  Tool,
+} from "../types.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
 import { resolveJsonSchemaStrictSampling } from "./constrained-sampling.ts";
 import { transformMessages } from "./transform-messages.ts";
@@ -20,6 +28,30 @@ export type GoogleThinkingLevel =
   | "LOW"
   | "MEDIUM"
   | "HIGH";
+
+/**
+ * Google's thinking controls stop at HIGH: neither the thinkingLevel enum nor the
+ * published budget tables distinguish anything above it.
+ */
+export type GoogleThinkingEffort = "minimal" | "low" | "medium" | "high";
+
+/**
+ * Returns undefined when the model supports no thinking level at all, which is the
+ * signal to send a thinking-disabled request rather than guess an effort.
+ */
+export function clampGoogleThinkingEffort(
+  level: ModelThinkingLevel,
+): GoogleThinkingEffort | undefined {
+  switch (level) {
+    case "off":
+      return undefined;
+    case "xhigh":
+    case "max":
+      return "high";
+    default:
+      return level;
+  }
+}
 
 /**
  * Determines whether a streamed Gemini `Part` should be treated as "thinking".

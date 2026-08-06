@@ -98,9 +98,6 @@ export function parseJsonWithRepair<T>(json: string): T {
 /**
  * Attempts to parse potentially incomplete JSON during streaming.
  * Always returns a valid object, even if the JSON is incomplete.
- *
- * @param partialJson The partial JSON string from streaming
- * @returns Parsed object or empty object if parsing fails
  */
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- callers pass explicit type args; T only appears in the return type
 export function parseStreamingJson<T = Record<string, unknown>>(

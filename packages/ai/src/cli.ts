@@ -60,7 +60,7 @@ async function answerPrompt(
       process.stdout.write(`  ${index + 1}. ${authPrompt.options[index].label}\n`);
     }
     const choice =
-      Number.parseInt(await prompt(rl, `Enter number (1-${authPrompt.options.length}): `), 10) - 1;
+      Number.parseInt(await prompt(rl, `enter number (1-${authPrompt.options.length}): `), 10) - 1;
     const selected = authPrompt.options[choice];
     if (!selected) throw new Error("Invalid selection");
     return selected.id;
@@ -81,12 +81,12 @@ async function login(providerId: string): Promise<void> {
       notify: (event) => {
         switch (event.type) {
           case "auth_url":
-            process.stdout.write(`\nOpen this URL in your browser:\n${event.url}\n`);
+            process.stdout.write(`\nopen this URL in your browser:\n${event.url}\n`);
             if (event.instructions) process.stdout.write(`${event.instructions}\n`);
             break;
           case "device_code":
-            process.stdout.write(`\nOpen this URL in your browser:\n${event.verificationUri}\n`);
-            process.stdout.write(`Enter code: ${event.userCode}\n`);
+            process.stdout.write(`\nopen this URL in your browser:\n${event.verificationUri}\n`);
+            process.stdout.write(`enter code: ${event.userCode}\n`);
             break;
           case "info":
           case "progress":
@@ -98,7 +98,7 @@ async function login(providerId: string): Promise<void> {
     const auth = loadAuth();
     auth[providerId] = credential;
     saveAuth(auth);
-    process.stdout.write(`\nCredentials saved to ${authFilePath()}\n`);
+    process.stdout.write(`\ncredentials saved to ${authFilePath()}\n`);
   } finally {
     rl.close();
   }
@@ -112,7 +112,7 @@ async function main(): Promise<void> {
       (provider) => `  ${provider.id.padEnd(20)} ${provider.name}`,
     ).join("\n");
     process.stdout.write(
-      `Usage: npx @synthryn/sypi-ai <command> [provider]\n\nCommands:\n  login [provider]  Login to an OAuth provider\n  list              List available providers\n\nProviders:\n${providerList}\n`,
+      `usage: npx @synthryn/sypi-ai <command> [provider]\n\ncommands:\n  login [provider]  log in to an OAuth provider\n  list              list available providers\n\nproviders:\n${providerList}\n`,
     );
     return;
   }
@@ -130,7 +130,7 @@ async function main(): Promise<void> {
           process.stdout.write(`  ${index + 1}. ${PROVIDERS[index].name}\n`);
         }
         const index =
-          Number.parseInt(await prompt(rl, `Enter number (1-${PROVIDERS.length}): `), 10) - 1;
+          Number.parseInt(await prompt(rl, `enter number (1-${PROVIDERS.length}): `), 10) - 1;
         providerId = PROVIDERS[index]?.id;
       } finally {
         rl.close();

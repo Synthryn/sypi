@@ -131,11 +131,11 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
 
     const blocks = output.content as Block[];
 
-    // A profile explicitly configured through pi's auth flow (the `profile`
+    // A profile explicitly configured through sypi's auth flow (the `profile`
     // option or scoped `AWS_PROFILE` on the stored credential's env) must win
     // over ambient AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY. The SDK default
     // chain already prefers a configured profile over env keys, but only when
-    // `credentials` is not set on the client config. See #6957.
+    // `credentials` is not set on the client config.
     const optionsProfile = options.profile || options.env?.AWS_PROFILE;
     const config: BedrockRuntimeClientConfig = {
       profile: optionsProfile || getProviderEnvValue("AWS_PROFILE", options.env),
@@ -150,7 +150,7 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
     );
 
     // Only pin standard AWS Bedrock runtime endpoints when no region or ambient AWS_PROFILE is configured.
-    // This preserves custom endpoints (VPC/proxy) from #3402 without forcing built-in
+    // This preserves custom VPC/proxy endpoints without forcing built-in
     // catalog defaults such as us-east-1 to override AWS_REGION/AWS_PROFILE.
     if (useExplicitEndpoint) {
       config.endpoint = model.baseUrl;
@@ -401,7 +401,7 @@ function addCustomHeadersMiddleware(
   };
   client.middlewareStack.add(middleware, {
     step: "build",
-    name: "pi-ai-custom-headers",
+    name: "sypi-custom-headers",
     priority: "low",
   });
 }
@@ -617,11 +617,6 @@ function handleContentBlockStop(
   }
 }
 
-/**
- * Check if the model supports adaptive thinking (Opus 4.6+, Sonnet 4.6).
- * Checks both model ID and model name to support application inference profiles
- * whose ARNs don't contain the model name.
- */
 function getModelMatchCandidates(modelId: string, modelName?: string): string[] {
   const values = modelName ? [modelId, modelName] : [modelId];
   return values.flatMap((value) => {
@@ -630,6 +625,10 @@ function getModelMatchCandidates(modelId: string, modelName?: string): string[] 
   });
 }
 
+/**
+ * Both the model id and the model name are matched because an application
+ * inference profile ARN does not contain the model name.
+ */
 function supportsAdaptiveThinking(modelId: string, modelName?: string): boolean {
   const candidates = getModelMatchCandidates(modelId, modelName);
   return candidates.some(
@@ -746,18 +745,6 @@ function supportsPromptCaching(
   // Claude 3.5 Haiku
   if (candidates.some((s) => s.includes("claude-3-5-haiku"))) return true;
   return false;
-}
-
-/**
- * Check if the model supports thinking signatures in reasoningContent.
- * Only Anthropic Claude models support the signature field.
- * Other models (OpenAI, Qwen, Minimax, Moonshot, etc.) reject it with:
- * "This model doesn't support the reasoningContent.reasoningText.signature field"
- *
- * Checks both model ID and model name to support application inference profiles.
- */
-function supportsThinkingSignature(model: Model<"bedrock-converse-stream">): boolean {
-  return isAnthropicClaudeModel(model);
 }
 
 function buildSystemPrompt(
@@ -881,7 +868,7 @@ function convertMessages(
               // Only Anthropic models support the signature field in reasoningText.
               // For other models, we omit the signature to avoid errors like:
               // "This model doesn't support the reasoningContent.reasoningText.signature field"
-              if (supportsThinkingSignature(model)) {
+              if (isAnthropicClaudeModel(model)) {
                 // Signatures arrive after thinking deltas. If a partial or externally
                 // persisted message lacks a signature, Bedrock rejects the replayed
                 // reasoning block. Fall back to plain text, matching Anthropic.

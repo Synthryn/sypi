@@ -43,10 +43,6 @@ import {
 } from "./constrained-sampling.ts";
 import { transformMessages } from "./transform-messages.ts";
 
-// =============================================================================
-// Utilities
-// =============================================================================
-
 function encodeTextSignatureV1(id: string, phase?: TextSignatureV1["phase"]): string {
   const payload: TextSignatureV1 = { v: 1, id };
   if (phase) payload.phase = phase;
@@ -155,10 +151,6 @@ export interface ConvertResponsesToolsOptions {
   deferLoading?: boolean;
 }
 
-// =============================================================================
-// Message conversion
-// =============================================================================
-
 function normalizeIdPart(part: string): string {
   const sanitized = part.replace(/[^a-zA-Z0-9_-]/g, "_");
   const normalized = sanitized.length > 64 ? sanitized.slice(0, 64) : sanitized;
@@ -259,7 +251,9 @@ export function convertResponsesMessages<TApi extends Api>(
           const textBlock = block as TextContent;
           const parsedSignature = parseTextSignature(textBlock.textSignature);
           const fallbackMessageId =
-            textBlockIndex === 0 ? `msg_pi_${msgIndex}` : `msg_pi_${msgIndex}_${textBlockIndex}`;
+            textBlockIndex === 0
+              ? `msg_sypi_${msgIndex}`
+              : `msg_sypi_${msgIndex}_${textBlockIndex}`;
           textBlockIndex++;
           // OpenAI requires id to be max 64 characters
           let msgId = parsedSignature?.id;
@@ -346,7 +340,7 @@ export function convertResponsesMessages<TApi extends Api>(
       }
       if (deferredTools.length > 0) {
         const names = deferredTools.map((tool) => tool.name);
-        const searchCallId = `pi_tool_load_${shortHash(`${msg.toolCallId}:${names.join(",")}`)}`;
+        const searchCallId = `sypi_tool_load_${shortHash(`${msg.toolCallId}:${names.join(",")}`)}`;
         messages.push({
           type: "tool_search_call",
           call_id: searchCallId,
@@ -371,10 +365,6 @@ export function convertResponsesMessages<TApi extends Api>(
 
   return messages;
 }
-
-// =============================================================================
-// Tool conversion
-// =============================================================================
 
 export function convertResponsesTools(
   tools: readonly Tool[],
@@ -416,10 +406,6 @@ export function convertResponsesTools(
     return functionTool as OpenAITool;
   });
 }
-
-// =============================================================================
-// Stream processing
-// =============================================================================
 
 type StreamingToolCall = ToolCall & {
   partialJson?: string;
@@ -825,7 +811,9 @@ function mapStopReason(status: OpenAI.Responses.ResponseStatus | undefined): Sto
     case "failed":
     case "cancelled":
       return "error";
-    // These two are wonky ...
+    // Only a terminal response event reaches this mapping, so a status that still
+    // claims to be running describes the response object, not the stream: the stream
+    // has ended and everything it produced was delivered.
     case "in_progress":
     case "queued":
       return "stop";

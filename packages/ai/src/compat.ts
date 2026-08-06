@@ -1,6 +1,6 @@
 /**
- * Temporary compatibility entrypoint preserving the old global pi-ai API
- * surface: api-dispatch `stream()`/`complete()` with env API key injection,
+ * Temporary compatibility entrypoint preserving the pre-`createModels()` global
+ * API surface: api-dispatch `stream()`/`complete()` with env API key injection,
  * the api-registry, generated catalog reads (`getModel`/`getModels`/
  * `getProviders`), per-API lazy stream wrappers, and image generation.
  *
@@ -165,10 +165,6 @@ export function unregisterApiProviders(sourceId: string): void {
   }
 }
 
-function clearApiProviders(): void {
-  apiProviderRegistry.clear();
-}
-
 export function registerFauxProvider(
   options: RegisterFauxProviderOptions = {},
 ): FauxProviderRegistration {
@@ -222,7 +218,7 @@ export function registerBuiltInApiProviders(): void {
 }
 
 export function resetApiProviders(): void {
-  clearApiProviders();
+  apiProviderRegistry.clear();
   builtinApiProviderInstances.clear();
   registerBuiltInApiProviders();
 }

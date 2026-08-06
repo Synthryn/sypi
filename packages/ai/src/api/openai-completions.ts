@@ -55,11 +55,6 @@ import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.ts";
 import { buildBaseOptions } from "./simple-options.ts";
 import { transformMessages } from "./transform-messages.ts";
 
-/**
- * Check if conversation messages contain tool calls or tool results.
- * This is needed because Anthropic (via proxy) requires the tools param
- * to be present when messages include tool_calls or tool role messages.
- */
 function hasHeader(headers: ProviderHeaders | undefined, name: string): boolean {
   if (!headers) return false;
   const expected = name.toLowerCase();
@@ -91,6 +86,11 @@ function isOpenAIHostedBaseUrl(baseUrl: string): boolean {
   }
 }
 
+/**
+ * Anthropic behind a proxy requires the tools param to be present whenever the
+ * messages include tool_calls or tool role messages, so the history has to be
+ * scanned even when the caller declared no tools for this turn.
+ */
 function hasToolHistory(messages: Message[]): boolean {
   for (const msg of messages) {
     if (msg.role === "toolResult") {
@@ -458,8 +458,9 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
           block = toolCallBlocksById.get(toolCall.id);
         }
         if (!block) {
-          // Note: the "input" fallback here should/must not be taken.  in case the LLM makes up
-          // a tool we don't knwo about, we at least have a place to stash our stuff.
+          // A model can emit a custom tool call for a tool that was never declared, so no
+          // grammar property is known for it; "input" parks the arguments instead of
+          // dropping them.
           const customInputProperty = toolCall.custom
             ? (grammarToolInputProperties.get(name) ?? "input")
             : undefined;
@@ -990,7 +991,7 @@ function addCacheControlToSystemPrompt(
 ): void {
   for (const message of messages) {
     if (message.role === "system" || message.role === "developer") {
-      addCacheControlToInstructionMessage(message, cacheControl);
+      addCacheControlToTextContent(message, cacheControl);
       return;
     }
   }
@@ -1003,7 +1004,7 @@ function addCacheControlToLastConversationMessage(
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
     if (message.role === "user" || message.role === "assistant" || message.role === "tool") {
-      if (addCacheControlToMessage(message, cacheControl)) {
+      if (addCacheControlToTextContent(message, cacheControl)) {
         return;
       }
     }
@@ -1020,23 +1021,6 @@ function addCacheControlToLastTool(
 
   const lastTool = tools[tools.length - 1] as ChatCompletionToolWithCacheControl;
   lastTool.cache_control = cacheControl;
-}
-
-function addCacheControlToInstructionMessage(
-  message: ChatCompletionInstructionMessageParam,
-  cacheControl: OpenAICompatCacheControl,
-): boolean {
-  return addCacheControlToTextContent(message, cacheControl);
-}
-
-function addCacheControlToMessage(
-  message: ChatCompletionMessageParam,
-  cacheControl: OpenAICompatCacheControl,
-): boolean {
-  if (message.role === "user" || message.role === "assistant" || message.role === "tool") {
-    return addCacheControlToTextContent(message, cacheControl);
-  }
-  return false;
 }
 
 function addCacheControlToTextContent(
@@ -1542,7 +1526,7 @@ function detectCompat(model: Model<"openai-completions">): ResolvedOpenAIComplet
   const isOpenRouterDeveloperRoleModel =
     isOpenRouter && (model.id.startsWith("anthropic/") || model.id.startsWith("openai/"));
   const cacheControlFormat =
-    provider === "openrouter" && model.id.startsWith("anthropic/") ? "anthropic" : undefined;
+    isOpenRouter && model.id.startsWith("anthropic/") ? "anthropic" : undefined;
 
   return {
     supportsStore: !isNonStandard,

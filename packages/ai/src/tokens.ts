@@ -23,7 +23,8 @@
  * into a couple of whitespace tokens, and non-Latin scripts cost by UTF-8 byte.
  *
  * Bounds live in `TOKEN_ERROR_BOUND` and are measured on the holdout half of
- * `fixtures.ts`, never on the half the rates were fitted to.
+ * `packages/extensions/core/sypi-budget/fixtures.ts`, never on the half the
+ * rates were fitted to.
  */
 
 /** Tokenizer families this estimator is calibrated against. */
@@ -105,7 +106,8 @@ export const FAMILY_RATES: Readonly<Record<TokenizerFamily, FamilyRates>> = {
 /**
  * Worst per-sample relative error measured on the holdout corpus, rounded up.
  * This is the number admission control inflates by; widening it is safe and
- * narrowing it is a claim that has to be re-measured against `fixtures.ts`.
+ * narrowing it is a claim that has to be re-measured against
+ * `packages/extensions/core/sypi-budget/fixtures.ts`.
  */
 export const TOKEN_ERROR_BOUND: Readonly<Record<TokenizerFamily, number>> = {
   claude: 0.35,

@@ -27,11 +27,10 @@ import { normalizeRadiusGatewayUrl } from "../../providers/radius-config.ts";
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
 import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
 import { oauthError, OAuthError } from "./error.ts";
-import { isLoopbackRequestHost } from "./loopback.ts";
+import { formatCallbackHost, getCallbackHost, isLoopbackRequestHost } from "./loopback.ts";
 import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
 import { generatePKCE } from "./pkce.ts";
 
-const CALLBACK_HOST = "127.0.0.1";
 const CALLBACK_PATH = "/oauth/callback";
 const TOKEN_EXPIRY_SKEW_MS = 60_000;
 const LOGIN_METHOD_BROWSER = "browser";
@@ -207,6 +206,7 @@ function startOAuthCallbackServer(
     throw new Error("Radius OAuth is only available in Node.js environments");
   }
 
+  const callbackHost = getCallbackHost();
   let resolveWait: ((code: string | null) => void) | undefined;
   let settled = false;
   const wait = new Promise<string | null>((resolve) => {
@@ -224,7 +224,7 @@ function startOAuthCallbackServer(
   signal?.addEventListener("abort", onAbort, { once: true });
 
   const server = httpModule.createServer((request, response) => {
-    const url = new URL(request.url ?? "/", `http://${CALLBACK_HOST}`);
+    const url = new URL(request.url ?? "/", `http://${formatCallbackHost(callbackHost)}`);
     if (url.pathname !== CALLBACK_PATH) {
       sendPage(response, 404, oauthErrorHtml("Callback route not found."));
       return;
@@ -257,7 +257,7 @@ function startOAuthCallbackServer(
 
   return new Promise((resolve) => {
     server
-      .listen(0, CALLBACK_HOST, () => {
+      .listen(0, callbackHost, () => {
         const address = server.address();
         if (!address || typeof address === "string") {
           finish(null);
@@ -265,7 +265,7 @@ function startOAuthCallbackServer(
           return;
         }
         resolve({
-          callbackUrl: `http://${CALLBACK_HOST}:${address.port}${CALLBACK_PATH}`,
+          callbackUrl: `http://${formatCallbackHost(callbackHost)}:${address.port}${CALLBACK_PATH}`,
           waitForCode: () => wait,
           close: () => {
             finish(null);

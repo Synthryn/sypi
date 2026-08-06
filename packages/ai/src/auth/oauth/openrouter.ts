@@ -14,7 +14,7 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
 import { oauthError, OAuthError } from "./error.ts";
-import { getCallbackHost, isLoopbackRequestHost } from "./loopback.ts";
+import { formatCallbackHost, getCallbackHost, isLoopbackRequestHost } from "./loopback.ts";
 import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
 import { generatePKCE } from "./pkce.ts";
 
@@ -24,10 +24,6 @@ const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const TOKEN_EXCHANGE_TIMEOUT_MS = 30_000;
 
 /** Wrap IPv6 hosts in brackets so host:port embeds cleanly in a URL. */
-function formatCallbackHost(host: string): string {
-  return host.includes(":") ? `[${host}]` : host;
-}
-
 type JsonObject = Record<string, unknown>;
 
 type OpenRouterCallbackServer = {

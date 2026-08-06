@@ -15,6 +15,7 @@ import type {
   ToolResultMessage,
   Usage,
 } from "../types.ts";
+import { estimateTextTokens } from "../utils/estimate.ts";
 import { createAssistantMessageEventStream } from "../utils/event-stream.ts";
 
 const DEFAULT_API = "faux";
@@ -119,7 +120,7 @@ export interface RegisterFauxProviderOptions {
   };
 }
 
-export interface FauxProviderRegistration {
+export interface FauxProviderControls {
   api: string;
   models: [Model<string>, ...Model<string>[]];
   getModel(): Model<string>;
@@ -128,23 +129,14 @@ export interface FauxProviderRegistration {
   setResponses: (responses: FauxResponseStep[]) => void;
   appendResponses: (responses: FauxResponseStep[]) => void;
   getPendingResponseCount: () => number;
+}
+
+export interface FauxProviderRegistration extends FauxProviderControls {
   unregister: () => void;
 }
 
-export interface FauxProviderHandle {
+export interface FauxProviderHandle extends FauxProviderControls {
   provider: Provider;
-  api: string;
-  models: [Model<string>, ...Model<string>[]];
-  getModel(): Model<string>;
-  getModel(modelId: string): Model<string> | undefined;
-  state: { callCount: number };
-  setResponses: (responses: FauxResponseStep[]) => void;
-  appendResponses: (responses: FauxResponseStep[]) => void;
-  getPendingResponseCount: () => number;
-}
-
-function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4);
 }
 
 function randomId(prefix: string): string {
@@ -223,8 +215,8 @@ function withUsageEstimate(
   promptCache: Map<string, string>,
 ): AssistantMessage {
   const promptText = serializeContext(context);
-  const promptTokens = estimateTokens(promptText);
-  const outputTokens = estimateTokens(assistantContentToText(message.content));
+  const promptTokens = estimateTextTokens(promptText);
+  const outputTokens = estimateTextTokens(assistantContentToText(message.content));
   let input = promptTokens;
   let cacheRead = 0;
   let cacheWrite = 0;
@@ -234,8 +226,8 @@ function withUsageEstimate(
     const previousPrompt = promptCache.get(sessionId);
     if (previousPrompt) {
       const cachedChars = commonPrefixLength(previousPrompt, promptText);
-      cacheRead = estimateTokens(previousPrompt.slice(0, cachedChars));
-      cacheWrite = estimateTokens(promptText.slice(cachedChars));
+      cacheRead = estimateTextTokens(previousPrompt.slice(0, cachedChars));
+      cacheWrite = estimateTextTokens(promptText.slice(cachedChars));
       input = Math.max(0, promptTokens - cacheRead);
     } else {
       cacheWrite = promptTokens;
@@ -321,7 +313,7 @@ function scheduleChunk(chunk: string, tokensPerSecond: number | undefined): Prom
   if (!tokensPerSecond || tokensPerSecond <= 0) {
     return new Promise((resolve) => queueMicrotask(resolve));
   }
-  const delayMs = (estimateTokens(chunk) / tokensPerSecond) * 1000;
+  const delayMs = (estimateTextTokens(chunk) / tokensPerSecond) * 1000;
   return new Promise((resolve) => setTimeout(resolve, delayMs));
 }
 

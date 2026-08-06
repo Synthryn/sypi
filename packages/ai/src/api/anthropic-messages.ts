@@ -114,7 +114,7 @@ const toCanonicalToolName = (name: string): string =>
 
 /** Anthropic subscription OAuth tokens use the `sk-ant-oat` prefix. */
 const isSubscriptionOAuthToken = (apiKey: string | undefined): boolean =>
-  typeof apiKey === "string" && apiKey.includes("sk-ant-oat");
+  typeof apiKey === "string" && apiKey.startsWith("sk-ant-oat");
 
 /**
  * Convert content blocks to Anthropic API format
@@ -1311,8 +1311,6 @@ function convertTools(
   cacheControl?: CacheControlEphemeral,
   deferLoading = false,
 ): Anthropic.Messages.Tool[] {
-  if (!tools) return [];
-
   return tools.map((tool, index) => {
     const strict = resolveJsonSchemaStrictSampling(tool, supportsStrictTools);
     const schema = tool.parameters as { properties?: unknown; required?: string[] };
@@ -1364,7 +1362,9 @@ function mapStopReason(
     case "sensitive": // Content flagged by safety filters (not yet in SDK types)
       return { stopReason: "error" };
     default:
-      // Handle unknown stop reasons gracefully (API may add new values)
+      // A stop reason this adapter does not recognise means the turn ended for a
+      // reason the caller cannot act on; guessing "stop" would present a truncated
+      // or filtered response as a complete one.
       throw new Error(`Unhandled stop reason: ${reason}`);
   }
 }

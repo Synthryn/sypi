@@ -74,9 +74,6 @@ export interface AzureOpenAIResponsesOptions extends StreamOptions {
   azureDeploymentName?: string;
 }
 
-/**
- * Generate function for Azure OpenAI Responses API
- */
 export const stream: StreamFunction<"azure-openai-responses", AzureOpenAIResponsesOptions> = (
   model: Model<"azure-openai-responses">,
   context: Context,
@@ -84,7 +81,6 @@ export const stream: StreamFunction<"azure-openai-responses", AzureOpenAIRespons
 ): AssistantMessageEventStream => {
   const eventStream = new AssistantMessageEventStream();
 
-  // Start async processing
   void (async () => {
     const deploymentName = resolveDeploymentName(model, options);
 
@@ -107,7 +103,6 @@ export const stream: StreamFunction<"azure-openai-responses", AzureOpenAIRespons
     };
 
     try {
-      // Create Azure OpenAI client
       const apiKey = options?.apiKey;
       if (!apiKey) {
         throw new Error(`No API key for provider: ${model.provider}`);
@@ -153,7 +148,7 @@ export const stream: StreamFunction<"azure-openai-responses", AzureOpenAIRespons
         throw new Error("Azure OpenAI Responses stream ended without a stop reason");
       }
       if (output.stopReason === "aborted" || output.stopReason === "error") {
-        throw new Error("An unknown error occurred");
+        throw new Error(`provider stop reason: ${output.stopReason}`);
       }
 
       eventStream.push({ type: "done", reason: output.stopReason, message: output });

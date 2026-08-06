@@ -14,7 +14,8 @@ interface OpenRouterImagesProviderModule {
 
 let openRouterImagesProviderModulePromise: Promise<OpenRouterImagesProviderModule> | undefined;
 
-function createLazyLoadErrorImages(
+/** Both a failed module load and a failed generation land here. */
+function createImagesErrorResult(
   model: ImagesModel<"openrouter-images">,
   error: unknown,
 ): AssistantImages {
@@ -45,7 +46,7 @@ export const generateImagesOpenRouter: ImagesFunction<"openrouter-images", Image
     const module = await loadOpenRouterImagesProviderModule();
     return await module.generateImages(model, context, options);
   } catch (error) {
-    return createLazyLoadErrorImages(model, error);
+    return createImagesErrorResult(model, error);
   }
 };
 
