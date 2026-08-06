@@ -42,6 +42,12 @@ nav = [
   ] },
   { "Extend" = [
     { "Install an extension" = "extend/install-an-extension.md" },
+    { "Create an extension" = "extend/create-an-extension.md" },
+    { "Extension API" = "extend/extension-api.md" },
+    { "Extension lifecycle" = "extend/extension-lifecycle.md" },
+    { "Extension permissions" = "extend/extension-permissions.md" },
+    { "Test an extension" = "extend/test-an-extension.md" },
+    { "Publish an extension" = "extend/publish-an-extension.md" },
     { "Add a skill" = "extend/add-a-skill.md" },
     { "Run work in subagents" = "extend/run-work-in-subagents.md" },
     { "Connect an MCP server" = "extend/connect-an-mcp-server.md" },

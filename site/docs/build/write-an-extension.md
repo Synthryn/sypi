@@ -1,5 +1,7 @@
 # Write an extension
 
+Start with the guided path: [Create an extension](../extend/create-an-extension.md).
+
 An extension is an npm package that adds tools, slash commands, keybindings, screens, and event handlers to a session.
 
 Scaffold a working package from the official template. Run this from a checkout of the SyPi repository:

@@ -176,6 +176,7 @@ Add `"sypi": { "extensionApi": "<range>", "extensions": ["index.js"] }` to the p
 
 ## Next
 
+- [Create an extension](create-an-extension.md) — scaffold a package and load it while you work.
 - [Extension catalog](../reference/extension-catalog.md) — every extension, what it does, and whether it is core.
 - [A command or extension is missing](../fix/an-extension-or-command-is-missing.md) — why an installed extension does not run.
 - [Check what is broken](../fix/run-the-health-check.md) — the read-only check that names a dangling gate entry.
