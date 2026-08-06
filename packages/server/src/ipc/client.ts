@@ -52,9 +52,9 @@ export async function sendIpcRequest(request: ServerRequest): Promise<ServerResp
 
       // A blank line is never legitimate: encodeMessage always writes a JSON
       // object followed by one newline. Route it through parseResponseLine
-      // like any other line rather than waiting for a non-blank one that a
-      // one-shot request/response socket will never send — that wait used to
-      // wedge the caller until the timeout fired.
+      // like any other line rather than waiting for a non-blank one, which a
+      // one-shot request/response socket will never send: that wait holds the
+      // caller until REQUEST_TIMEOUT_MS instead of failing on the bad line.
       const line = buffer.slice(0, newlineIndex).trim();
 
       const parsed = parseResponseLine(line);
@@ -70,7 +70,7 @@ export async function sendIpcRequest(request: ServerRequest): Promise<ServerResp
     socket.on("error", fail);
 
     socket.on("end", () => {
-      fail(new Error(`Server socket closed before a response was received: ${socketPath}`));
+      fail(new Error(`server socket closed before a response was received: ${socketPath}`));
     });
   });
 }

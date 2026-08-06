@@ -151,7 +151,7 @@ describe("parseRequestLine", () => {
 });
 
 describe("parseResponseLine", () => {
-  it("reports the literal an unhandled request used to leave on the socket", () => {
+  it("rejects a bare undefined on the socket", () => {
     expect(responseError("undefined")).toContain("ipc: response is not valid JSON");
   });
 

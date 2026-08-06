@@ -30,9 +30,9 @@ describe("createServerLifecycle", () => {
     expect(recorder.reported).toEqual([]);
   });
 
-  // A rejected shutdown used to leave the process pinned alive: the rejection
-  // reached the unhandledRejection handler, which awaited that same rejected
-  // promise and produced another rejection, so no path ever reached the exit.
+  // A rejected shutdown must not pin the process alive: the rejection reaches
+  // the unhandledRejection handler, which awaits that same rejected promise
+  // and produces another rejection, so nothing else would reach the exit.
   it("still exits when a shutdown step rejects, and reports the failure", async () => {
     const failure = new Error("radius unreachable");
     const { lifecycle, recorder } = lifecycleWith(async () => {

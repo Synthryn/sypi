@@ -42,8 +42,8 @@ describe("terminateChildProcess", () => {
     expect(child.signals).toEqual(["SIGTERM"]);
   });
 
-  // A child that traps SIGTERM used to hang `dispose`, and through it
-  // `stopInstance` and the whole server shutdown, with no bound at all.
+  // Without the escalation a child that traps SIGTERM hangs `dispose`, and
+  // through it `stopInstance` and the whole server shutdown, with no bound.
   it("escalates to SIGKILL when the child ignores SIGTERM", async () => {
     vi.useFakeTimers();
     const child = new FakeChild();

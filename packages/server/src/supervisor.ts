@@ -122,13 +122,18 @@ export class ServerSupervisor {
     });
   }
 
-  private async handleUnexpectedRpcExit(live: LiveInstance, _error?: Error): Promise<void> {
+  private async handleUnexpectedRpcExit(live: LiveInstance, error?: Error): Promise<void> {
     if (this.liveInstances.get(live.record.id) !== live) {
       return;
     }
     if (live.record.status === "stopping" || live.record.status === "stopped") {
       return;
     }
+    // The record only carries a status, so the exit cause — which carries the
+    // child's captured stderr tail — is reported here or it is lost.
+    process.stderr.write(
+      `instance ${live.record.id} rpc process exited unexpectedly: ${error ? error.message : "no error reported"}\n`,
+    );
     this.setStatus(live, "error");
     this.clearBindings(live);
     live.resources.rpcProcess = undefined;
@@ -136,9 +141,9 @@ export class ServerSupervisor {
       try {
         await radiusPresence.disconnectPi(live.record);
         this.updateRecord(live, { radiusPiId: undefined });
-      } catch (error) {
+      } catch (disconnectError) {
         process.stderr.write(
-          `Failed to disconnect Radius SyPi ${live.record.id}: ${String(error)}\n`,
+          `failed to disconnect Radius SyPi ${live.record.id}: ${String(disconnectError)}\n`,
         );
       }
     }
@@ -272,7 +277,7 @@ export class ServerSupervisor {
         // boot before the recovered records are written, so the server would
         // stay down for as long as the outage lasts.
         process.stderr.write(
-          `Failed to disconnect Radius SyPi ${instance.id} during recovery: ${String(error)}\n`,
+          `failed to disconnect Radius SyPi ${instance.id} during recovery: ${String(error)}\n`,
         );
       }
     }
@@ -375,14 +380,17 @@ export class ServerSupervisor {
 
 export const supervisor = new ServerSupervisor();
 
-radiusPresence.setCoordinator({
-  getLiveInstance(instanceId) {
-    return supervisor.getLiveInstance(instanceId);
-  },
-  listLiveInstances() {
-    return supervisor.listLiveInstances();
-  },
-  updateInstance(instance) {
-    supervisor.updateInstance(instance);
-  },
-});
+/** Called by `serve`: importing this module must not mutate the Radius singleton. */
+export function wireRadiusPresence(): void {
+  radiusPresence.setCoordinator({
+    getLiveInstance(instanceId) {
+      return supervisor.getLiveInstance(instanceId);
+    },
+    listLiveInstances() {
+      return supervisor.listLiveInstances();
+    },
+    updateInstance(instance) {
+      supervisor.updateInstance(instance);
+    },
+  });
+}

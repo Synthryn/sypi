@@ -114,9 +114,9 @@ describe("ServerSupervisor.openRpcStream ui request fan-out", () => {
     };
     fake.emitUiRequest(request);
 
-    // Before the fix a second `openRpcStream` overwrote the single
-    // `onUiRequest` slot, so only the most recently attached stream ever saw
-    // this event — the first stream silently stopped receiving them.
+    // A single `onUiRequest` slot would let a second `openRpcStream` overwrite
+    // the first, so only the most recently attached stream would see this
+    // event and the first would silently stop receiving them.
     expect(firstReceived).toEqual([request]);
     expect(secondReceived).toEqual([request]);
   });

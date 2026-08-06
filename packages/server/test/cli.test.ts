@@ -35,6 +35,6 @@ describe("server cli", () => {
     const { code, stderr } = await runCli(["frobnicate"]);
 
     expect(code).toBe(1);
-    expect(stderr).toContain("Unknown command: frobnicate");
+    expect(stderr).toContain("unknown command: frobnicate");
   });
 });

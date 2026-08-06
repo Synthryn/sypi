@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -82,12 +83,20 @@ function ensureServerDir(): void {
 }
 
 function writeFileAtomic(path: string, data: string): void {
-  const tmpPath = `${path}.tmp`;
-  writeFileSync(tmpPath, data, { mode: STATE_FILE_MODE });
-  // umask can clear bits the create mode asked for, and the rename carries the
-  // temporary file's mode onto the destination, so it is set before the swap.
-  chmodSync(tmpPath, STATE_FILE_MODE);
-  renameSync(tmpPath, path);
+  // A fixed `.tmp` name is not atomic against a second writer: both would write
+  // the same scratch file and the later rename would publish a mix. The unique
+  // name is also what makes the cleanup below safe to unlink unconditionally.
+  const tmpPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmpPath, data, { mode: STATE_FILE_MODE });
+    // umask can clear bits the create mode asked for, and the rename carries the
+    // temporary file's mode onto the destination, so it is set before the swap.
+    chmodSync(tmpPath, STATE_FILE_MODE);
+    renameSync(tmpPath, path);
+  } catch (error) {
+    rmSync(tmpPath, { force: true });
+    throw error;
+  }
 }
 
 export function loadMachine(): MachineRecord | undefined {
@@ -97,14 +106,6 @@ export function loadMachine(): MachineRecord | undefined {
 export function saveMachine(machine: MachineRecord): void {
   ensureServerDir();
   writeFileAtomic(getMachinePath(), JSON.stringify(machine, null, 2));
-}
-
-export function deleteMachine(): void {
-  const machinePath = getMachinePath();
-  if (!existsSync(machinePath)) {
-    return;
-  }
-  rmSync(machinePath);
 }
 
 export function loadInstances(): InstanceRecord[] {

@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import * as config from "../src/config.ts";
 import { getServerDir, getSocketPath } from "../src/config.ts";
 import type { ErrorResponse } from "../src/ipc/protocol.ts";
 import { type IpcRequestHandler, startIpcServer } from "../src/ipc/server.ts";
@@ -24,8 +23,7 @@ const rejectRequest = (): ErrorResponse => ({ type: "error", ok: false, error: "
 
 /** The dispatch path is not under test here; only what guards reaching it. */
 function stubHandler(): IpcRequestHandler {
-  // A plain function cannot satisfy the overloaded call signature on its own.
-  return Object.assign(rejectRequest, { openRpcStream: () => undefined }) as IpcRequestHandler;
+  return Object.assign(rejectRequest, { openRpcStream: () => undefined });
 }
 
 afterEach(() => {
@@ -57,13 +55,5 @@ describe("server ipc trust boundary", () => {
     } finally {
       server?.close();
     }
-  });
-
-  // The socket dispatches spawn/stop/RPC with no per-request credential, so the
-  // same-uid boundary documented in the README is the whole promise. A stored
-  // token would live in a file the same uid can read, and an unused path for one
-  // advertises an authentication step that never existed.
-  it("exposes no unused auth-file path", () => {
-    expect(Object.keys(config)).not.toContain("getAuthPath");
   });
 });

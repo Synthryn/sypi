@@ -8,20 +8,8 @@ import type {
 import type {
   ErrorResponse,
   InstanceSummary,
-  ListRequest,
-  ListResponse,
-  RpcBridgeResponse,
-  RpcReadyResponse,
-  RpcRequest,
-  RpcStreamRequest,
   ServerRequest,
   ServerResponse,
-  SpawnRequest,
-  SpawnResponse,
-  StatusRequest,
-  StatusResponse,
-  StopRequest,
-  StopResponse,
 } from "./ipc/protocol.ts";
 import { supervisor } from "./supervisor.ts";
 import type { InstanceRecord } from "./types.ts";
@@ -42,26 +30,10 @@ function unknownInstanceError(instanceId: string): ErrorResponse {
   return {
     type: "error",
     ok: false,
-    error: `Unknown instance: ${instanceId}`,
+    error: `unknown instance: ${instanceId}`,
   };
 }
 
-// Overhead types
-export async function handleIpcRequest(
-  request: SpawnRequest,
-): Promise<SpawnResponse | ErrorResponse>;
-export async function handleIpcRequest(request: ListRequest): Promise<ListResponse | ErrorResponse>;
-export async function handleIpcRequest(request: StopRequest): Promise<StopResponse | ErrorResponse>;
-export async function handleIpcRequest(
-  request: StatusRequest,
-): Promise<StatusResponse | ErrorResponse>;
-export async function handleIpcRequest(
-  request: RpcRequest,
-): Promise<RpcBridgeResponse | ErrorResponse>;
-export async function handleIpcRequest(
-  request: RpcStreamRequest,
-): Promise<RpcReadyResponse | ErrorResponse>;
-export async function handleIpcRequest(request: ServerRequest): Promise<ServerResponse>;
 export async function handleIpcRequest(request: ServerRequest): Promise<ServerResponse> {
   switch (request.type) {
     case "spawn": {
@@ -136,8 +108,8 @@ export async function handleIpcRequest(request: ServerRequest): Promise<ServerRe
     }
   }
 
-  // Unreachable for a validated request; a switch that fell through used to
-  // return undefined and put the literal "undefined" on the socket.
+  // Unreachable for a validated request, but every request must still produce a
+  // well-formed response line: `undefined` on the socket is not one.
   return { type: "error", ok: false, error: "ipc: unhandled request" };
 }
 

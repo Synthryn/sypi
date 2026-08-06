@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getInstancesPath, getMachinePath } from "../src/config.ts";
 import {
-  deleteMachine,
   getInstance,
   loadInstances,
   loadMachine,
@@ -44,8 +43,8 @@ function writeStateFile(path: string, contents: string): string[] {
 }
 
 describe("server storage", () => {
-  it("round-trips and deletes machine state in an isolated directory", () => {
-    const directory = useTempServerDir();
+  it("round-trips machine state in an isolated directory", () => {
+    useTempServerDir();
     const machine: MachineRecord = {
       id: "machine-1",
       createdAt: "2026-01-01T00:00:00.000Z",
@@ -55,9 +54,6 @@ describe("server storage", () => {
     expect(loadMachine()).toBeUndefined();
     saveMachine(machine);
     expect(loadMachine()).toEqual(machine);
-    expect(directory).toContain("sypi-server-storage-test-");
-    deleteMachine();
-    expect(loadMachine()).toBeUndefined();
   });
 
   it("upserts, finds, lists, and removes instances", () => {

@@ -95,7 +95,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return await radiusRequest(path, body, async (response) => (await response.json()) as T);
 }
 
-async function maybePost(path: string, body: unknown): Promise<void> {
+async function postWithoutBody(path: string, body: unknown): Promise<void> {
   await radiusRequest(path, body, async () => undefined);
 }
 
@@ -220,7 +220,7 @@ export class RadiusPresence {
       return;
     }
     try {
-      await maybePost(`machines/${this.machine.id}/disconnect`, {});
+      await postWithoutBody(`machines/${this.machine.id}/disconnect`, {});
     } catch (error) {
       if (!isNotFoundError(error)) {
         throw error;
@@ -234,7 +234,7 @@ export class RadiusPresence {
     }
     const machine = this.machine ?? loadMachine();
     if (!machine) {
-      throw new Error("No registered machine available for SyPi registration");
+      throw new Error("no registered machine available for SyPi registration");
     }
     const registered = await post<RegisterPiResponse>("pis/register", {
       machineId: machine.id,
@@ -267,7 +267,7 @@ export class RadiusPresence {
       return;
     }
     try {
-      await maybePost(`pis/${instance.radiusPiId}/disconnect`, {});
+      await postWithoutBody(`pis/${instance.radiusPiId}/disconnect`, {});
     } catch (error) {
       if (!isNotFoundError(error)) {
         throw error;
@@ -352,7 +352,7 @@ export class RadiusPresence {
     }
 
     try {
-      await maybePost(`machines/${this.machine.id}/heartbeat`, {
+      await postWithoutBody(`machines/${this.machine.id}/heartbeat`, {
         cwd: getServerDir(),
         socketPath: getSocketPath(),
       });
@@ -409,7 +409,7 @@ export class RadiusPresence {
     }
 
     try {
-      await maybePost(`pis/${state.radiusPiId}/heartbeat`, {});
+      await postWithoutBody(`pis/${state.radiusPiId}/heartbeat`, {});
       state.consecutiveNotFoundCount = 0;
       state.transientFailureCount = 0;
       this.schedulePiHeartbeat(instanceId, state.intervalMs);

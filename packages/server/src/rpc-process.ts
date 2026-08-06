@@ -106,7 +106,7 @@ export class RpcProcessInstance {
       stdio: ["pipe", "pipe", "pipe"],
     });
     if (!this.process.stdin || !this.process.stdout) {
-      throw new Error("Failed to create RPC process stdio");
+      throw new Error("failed to create RPC process stdio");
     }
     this.attachListeners();
   }
@@ -173,12 +173,9 @@ export class RpcProcessInstance {
     let parsed: { type?: string; id?: string };
     try {
       parsed = JSON.parse(line) as { type?: string; id?: string };
-    } catch (error) {
-      if (error instanceof SyntaxError) {
-        process.stderr.write(`Skipping malformed RPC output line: ${line}\n`);
-        return;
-      }
-      throw error;
+    } catch {
+      process.stderr.write(`skipping malformed RPC output line: ${line}\n`);
+      return;
     }
     switch (parsed.type) {
       case "response": {

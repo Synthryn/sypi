@@ -56,8 +56,8 @@ afterEach(() => {
 });
 
 describe("radius request deadline", () => {
-  // `fetch` applies no deadline of its own, so a blackholed endpoint used to
-  // hang boot (serve awaits start) with no bound at all.
+  // `fetch` applies no deadline of its own, so without this one a blackholed
+  // endpoint hangs boot (serve awaits start) with no bound at all.
   it("fails registration instead of hanging boot forever", async () => {
     vi.stubGlobal("fetch", stallingFetch());
     const presence = new RadiusPresence();

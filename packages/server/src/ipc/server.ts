@@ -9,37 +9,14 @@ import { getSocketPath } from "../config.ts";
 import {
   type ErrorResponse,
   encodeMessage,
-  type ListRequest,
-  type ListResponse,
   parseRequestLine,
   parseRpcStreamLine,
-  type RpcBridgeResponse,
-  type RpcReadyResponse,
   type RpcRequest,
-  type RpcStreamRequest,
   type ServerRequest,
   type ServerResponse,
-  type SpawnRequest,
-  type SpawnResponse,
-  type StatusRequest,
-  type StatusResponse,
-  type StopRequest,
-  type StopResponse,
 } from "./protocol.ts";
 
 export interface IpcRequestHandler {
-  (request: SpawnRequest): Promise<SpawnResponse | ErrorResponse> | SpawnResponse | ErrorResponse;
-  (request: ListRequest): Promise<ListResponse | ErrorResponse> | ListResponse | ErrorResponse;
-  (request: StopRequest): Promise<StopResponse | ErrorResponse> | StopResponse | ErrorResponse;
-  (
-    request: StatusRequest,
-  ): Promise<StatusResponse | ErrorResponse> | StatusResponse | ErrorResponse;
-  (
-    request: RpcRequest,
-  ): Promise<RpcBridgeResponse | ErrorResponse> | RpcBridgeResponse | ErrorResponse;
-  (
-    request: RpcStreamRequest,
-  ): Promise<RpcReadyResponse | ErrorResponse> | RpcReadyResponse | ErrorResponse;
   (request: ServerRequest): Promise<ServerResponse> | ServerResponse;
   openRpcStream(
     instanceId: string,
@@ -117,7 +94,7 @@ export async function startIpcServer(handler: IpcRequestHandler): Promise<Server
               encodeMessage({
                 type: "error",
                 ok: false,
-                error: `Unknown instance: ${request.instanceId}`,
+                error: `unknown instance: ${request.instanceId}`,
               }),
             );
             return;

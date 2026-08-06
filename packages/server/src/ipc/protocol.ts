@@ -127,10 +127,6 @@ export function encodeMessage(message: ProtocolMessage): string {
   return `${JSON.stringify(message)}\n`;
 }
 
-// ============================================================================
-// Wire validation
-// ============================================================================
-
 /**
  * Every line off the socket is shape-checked here, in both directions, before
  * anything dispatches on it. Schemas stay open to unknown properties so a

@@ -7,7 +7,7 @@ Server package for sypi.
 ## CLI
 
 ```bash
-server --help
+sypi-server --help
 ```
 
 ## Trust boundary

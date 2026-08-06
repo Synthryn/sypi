@@ -48,9 +48,8 @@ class UndecidedSocket extends EventEmitter {
 
 const rejectRequest = (): ErrorResponse => ({ type: "error", ok: false, error: "test stub" });
 
-/** A plain function cannot satisfy the overloaded call signature on its own. */
 function stubHandler(): IpcRequestHandler {
-  return Object.assign(rejectRequest, { openRpcStream: () => undefined }) as IpcRequestHandler;
+  return Object.assign(rejectRequest, { openRpcStream: () => undefined });
 }
 
 const previousServerDir = process.env.SYPI_SERVER_DIR;

@@ -1,10 +1,9 @@
-import { existsSync, mkdirSync, unlinkSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, unlinkSync } from "node:fs";
 import { getSocketPath } from "./config.ts";
 import { handleIpcRequest, openRpcStream } from "./handler.ts";
 import { startIpcServer } from "./ipc/server.ts";
 import { getRadiusServerBaseUrl, isRadiusEnabled, radiusPresence } from "./radius.ts";
-import { supervisor } from "./supervisor.ts";
+import { supervisor, wireRadiusPresence } from "./supervisor.ts";
 
 export interface ServerLifecycleOptions {
   /** Release everything `serve` acquired. Runs at most once. */
@@ -62,8 +61,10 @@ function describeError(error: unknown): string {
 }
 
 export async function serve(): Promise<void> {
+  wireRadiusPresence();
+  // getSocketPath() goes through getServerDir(), which creates the directory
+  // 0700; creating it here as well would only ever weaken that mode.
   const socketPath = getSocketPath();
-  mkdirSync(dirname(socketPath), { recursive: true });
   const server = await startIpcServer(
     Object.assign(handleIpcRequest, {
       openRpcStream,

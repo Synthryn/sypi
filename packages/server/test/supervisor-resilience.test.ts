@@ -93,9 +93,9 @@ function storedInstance(id: string, status: InstanceRecord["status"]): InstanceR
 }
 
 describe("ServerSupervisor.recoverAfterRestart", () => {
-  // Radius is an optional integration. Letting its outage escape aborted boot
-  // before the recovered records were written, so the server stayed down for
-  // as long as the outage lasted.
+  // Radius is an optional integration. Letting its outage escape aborts boot
+  // before the recovered records are written, so the server stays down for as
+  // long as the outage lasts.
   it("boots and persists the recovered records when Radius is unreachable", async () => {
     saveInstances([storedInstance("a", "online"), storedInstance("b", "starting")]);
     radiusControl.disconnectError = new Error("connect ECONNREFUSED radius.pi.dev");

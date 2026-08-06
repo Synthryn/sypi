@@ -11,6 +11,7 @@ import {
   type RpcClientMessage,
   type RpcReadyResponse,
   type ServerRequest,
+  type ServerResponse,
 } from "../src/ipc/protocol.ts";
 import { type IpcRequestHandler, startIpcServer } from "../src/ipc/server.ts";
 
@@ -34,12 +35,11 @@ afterEach(() => {
 
 const instanceSummary: InstanceSummary = { id: "i1", status: "online", cwd: "/tmp/work" };
 
-/** A plain function cannot satisfy the overloaded call signature on its own. */
 function asHandler(
-  respond: (request: ServerRequest) => unknown,
+  respond: (request: ServerRequest) => ServerResponse,
   openRpcStream: IpcRequestHandler["openRpcStream"] = () => undefined,
 ): IpcRequestHandler {
-  return Object.assign(respond, { openRpcStream }) as unknown as IpcRequestHandler;
+  return Object.assign(respond, { openRpcStream });
 }
 
 function delay(ms: number): Promise<void> {

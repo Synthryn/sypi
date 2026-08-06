@@ -17,7 +17,7 @@ const packageJson = JSON.parse(
 
 function printHelp(): void {
   process.stdout.write(
-    `server v${packageJson.version}\n\nUsage:\n  server serve\n  server list\n  server spawn [--cwd <path>] [--label <label>]\n  server status <instance-id>\n  server stop <instance-id>\n  server rpc <instance-id> <json-command>\n  server rpc-stream <instance-id>\n  server --help\n  server --version\n\nRPC stream stdin expects JSONL RpcCommand or extension_ui_response messages.\n`,
+    `sypi-server v${packageJson.version}\n\nusage:\n  sypi-server serve\n  sypi-server list\n  sypi-server spawn [--cwd <path>] [--label <label>]\n  sypi-server status <instance-id>\n  sypi-server stop <instance-id>\n  sypi-server rpc <instance-id> <json-command>\n  sypi-server rpc-stream <instance-id>\n  sypi-server --help\n  sypi-server --version\n\nRPC stream stdin expects JSONL RpcCommand or extension_ui_response messages.\n`,
   );
 }
 
@@ -114,7 +114,7 @@ async function main(): Promise<void> {
   if (args[0] === "status") {
     const instanceId = args[1];
     if (!instanceId) {
-      process.stderr.write("Usage: server status <instance-id>\n");
+      process.stderr.write("usage: sypi-server status <instance-id>\n");
       process.exit(1);
     }
     printResponse(await sendIpcRequest({ type: "status", instanceId }));
@@ -124,7 +124,7 @@ async function main(): Promise<void> {
   if (args[0] === "stop") {
     const instanceId = args[1];
     if (!instanceId) {
-      process.stderr.write("Usage: server stop <instance-id>\n");
+      process.stderr.write("usage: sypi-server stop <instance-id>\n");
       process.exit(1);
     }
     printResponse(await sendIpcRequest({ type: "stop", instanceId }));
@@ -135,7 +135,7 @@ async function main(): Promise<void> {
     const instanceId = args[1];
     const commandJson = args[2];
     if (!instanceId || !commandJson) {
-      process.stderr.write("Usage: server rpc <instance-id> <json-command>\n");
+      process.stderr.write("usage: sypi-server rpc <instance-id> <json-command>\n");
       process.exit(1);
     }
     let commandValue: unknown;
@@ -159,14 +159,14 @@ async function main(): Promise<void> {
   if (args[0] === "rpc-stream") {
     const instanceId = args[1];
     if (!instanceId) {
-      process.stderr.write("Usage: server rpc-stream <instance-id>\n");
+      process.stderr.write("usage: sypi-server rpc-stream <instance-id>\n");
       process.exit(1);
     }
     await rpcStream(instanceId);
     return;
   }
 
-  process.stderr.write(`Unknown command: ${args[0]}\n`);
+  process.stderr.write(`unknown command: ${args[0]}\n`);
   printHelp();
   process.exit(1);
 }
