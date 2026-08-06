@@ -232,6 +232,24 @@ an install, removal, or edit takes effect on the next load (or `/reload`).
    entry is in the release roster, and the product package never depends on an
    optional package or imports the optional workspace.
 
+### Third-party entries
+
+An extension that is not one of ours can still reach users through the same
+index: add a v2 entry to `catalog/index.json` by pull request. The required
+fields are `name`, `extension` (the npm package name or git leaf), `summary`
+(one line), `extensionApi`, `source` (`kind: "remote"` with an `npm:` spec or
+a `git:` spec), `requirements`, and `author`. A third-party entry omits
+`official`; `source.integrity` and the curated metadata are optional for it.
+
+What the `official` flag means is a trust contract, and the picker states it:
+an **official** entry is pinned to an exact published version and its recorded
+integrity (npm tarball sha512 or git commit sha) is verified against the actual
+fetch at install time. A **third-party** entry carries no such pin — nothing
+about it is reviewed, verified, or vouched for by this project, and the picker
+says exactly that ("third-party - not reviewed or verified by sypi") instead of
+implying otherwise. The index validator does not demand pins from third-party
+entries; it does demand an `author`, so a contributor states who they are.
+
 ## Migration status
 
 The repository-root `extensions/` and `core/` trees are **gone** (deleted in the

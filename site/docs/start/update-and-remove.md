@@ -78,7 +78,7 @@ cp -R ~/.sypi ~/.sypi.backup
 There is no published release, so this path does not work yet. When a release exists, running the installer again replaces the single file it wrote. `install.sh` documents its own invocation as:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/jardo5/sypi/master/install.sh | sh
+curl -fsSL https://synthryn.com/sypi/install | sh
 ```
 
 The installer downloads the binary and `checksums.txt`, verifies the SHA-256 digest, runs the staged binary, and compares its reported version against the release tag. It replaces the previous install only after all four checks pass. A failure at any step leaves the previous install in place.
