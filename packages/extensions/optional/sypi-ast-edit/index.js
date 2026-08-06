@@ -79,13 +79,13 @@ export function parseSgMatches(stdout) {
   return values.map(toMatch).filter((match) => match !== undefined);
 }
 
+// Only the launch-failure signals: a bare "not found" also matches ast-grep's
+// own "rule not found" and "language not found", which would answer an ordinary
+// tool error with "ast-grep is not installed - run /ast-edit install".
 function missingBinary(result) {
   if (result.code === 127) return true;
   const text = result.stderr.toLowerCase();
-  return (
-    result.code !== 0 &&
-    (text.includes("command not found") || text.includes("not found") || text.includes("enoent"))
-  );
+  return result.code !== 0 && (text.includes("command not found") || text.includes("enoent"));
 }
 
 function ok(text, details) {

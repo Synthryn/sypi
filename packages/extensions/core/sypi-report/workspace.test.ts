@@ -128,6 +128,25 @@ describe("report workspace", () => {
     ]);
   });
 
+  it("toggles the context row the cursor is on, skipping keys the host omitted", () => {
+    const results: unknown[] = [];
+    const component = new ReportWorkspaceComponent({
+      context: { platform: "darwin", model: "local/test" },
+      theme,
+      onDone: (draft) => results.push(draft),
+    });
+    ready(component);
+    component.handleInput("\t");
+    component.handleInput("\t");
+    component.handleInput(" ");
+    component.handleInput("j");
+    component.handleInput(" ");
+    component.handleInput("\u0013");
+    expect(results).toEqual([
+      expect.objectContaining({ context: { platform: "darwin", model: "local/test" } }),
+    ]);
+  });
+
   it("enter advances to the next field instead of saving", () => {
     const results: unknown[] = [];
     const component = new ReportWorkspaceComponent({

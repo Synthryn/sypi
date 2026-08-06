@@ -413,23 +413,29 @@ export function registerBudget(pi, deps = {}) {
         ctx.ui.notify(reportText(live), "info");
         return;
       }
-      const result = await ctx.ui.runBoard({
-        factory: (_tui, theme, _keybindings, done) =>
-          buildBudgetBoard(
+      // The frame draws the legend on its bottom rule, but only the board's
+      // binding table knows which keys it accepts, so the surface's generated
+      // legend is handed up through this ref instead of restated here.
+      let boardLegend;
+      await ctx.ui.runBoard({
+        factory: (_tui, theme, _keybindings, done) => {
+          const board = buildBudgetBoard(
             live,
             (color, text) => theme.fg(color, text),
             () => done(undefined),
             BOARD_ROWS,
-          ).component,
+          );
+          boardLegend = board.legend;
+          return board.component;
+        },
         frame: {
           title: "budget",
-          legend: () => ["up/down select · enter expand · q/esc close"],
+          legend: (width) => boardLegend?.(width) ?? [],
           cancelValue: () => undefined,
         },
         dialog: async () => undefined,
         headless: () => undefined,
       });
-      void result;
     },
   });
 }

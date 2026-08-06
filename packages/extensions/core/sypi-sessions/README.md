@@ -12,6 +12,3 @@ reachable. The package reads only; it creates no on-disk state.
 The title ceiling comes from the `sessions.nameMax` profile setting
 (`ctx.readScopedSettings("sessions")`), defaulting to 60; a present but invalid
 value falls back to the default.
-
-The legacy `/history` board remains in `extensions/sypi-sessions` (frozen) so
-the bundled kit keeps it working until 3.5.

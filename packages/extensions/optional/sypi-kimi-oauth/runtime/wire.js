@@ -37,10 +37,14 @@ export function buildStreamSimpleKimi(deps) {
         ...options?.headers,
       },
       onPayload: async (payload, payloadModel) => {
+        // A copy: the payload belongs to the caller, and the next handler in
+        // the chain is entitled to see what it was given.
         let next = payload;
         if (isRecord(next)) {
-          delete next["reasoning_effort"];
-          next["thinking"] = kimiThinking(options?.reasoning, model.thinkingLevelMap);
+          const copy = { ...next };
+          delete copy["reasoning_effort"];
+          copy["thinking"] = kimiThinking(options?.reasoning, model.thinkingLevelMap);
+          next = copy;
         }
         if (innerOnPayload !== undefined) {
           const replaced = await innerOnPayload(next, payloadModel);

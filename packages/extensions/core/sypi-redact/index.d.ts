@@ -1,6 +1,5 @@
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
 export declare function entropy(value: string): number;
-export declare function isSecretFile(path: string): boolean;
 export declare function maskValue(real: string): string;
 export declare function maskContent(text: string): { masked: string; map: Map<string, string> };
 export declare class SecretMemory {

@@ -65,7 +65,8 @@ leaving the layer off.
 Prefix a single command with `YOLO ` (e.g. `YOLO rm -rf /tmp/x`) to run that ONE
 command unsandboxed. The prefix is re-typed per invocation, never persisted as a
 setting, and every use is appended to `~/.sypi/logs/sandbox-bypass.log`
-(extending `/fuckit` accountability). The next command is sandboxed again.
+(extending the session-bypass accountability trail). The next command is
+sandboxed again.
 
 ## Notes
 

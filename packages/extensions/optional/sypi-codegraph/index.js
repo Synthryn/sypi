@@ -427,8 +427,8 @@ function listFiles(index) {
     .toSorted((left, right) => right.defs - left.defs || left.file.localeCompare(right.file));
 }
 
-function estimateTokens(text) {
-  return Math.ceil(text.length / 4);
+function estimateTokens(characters) {
+  return Math.ceil(characters / 4);
 }
 
 export function repoMap(index, focus, budget) {
@@ -451,14 +451,18 @@ export function repoMap(index, focus, budget) {
     );
   });
   const lines = [];
-  let count = 0;
+  // Running length rather than re-joining the accumulated lines per candidate:
+  // the join is what the estimate reads, and redoing it each round is
+  // quadratic in the output size on an index with tens of thousands of defs.
+  let length = 0;
   for (const definition of ranked) {
     const line = `${definition.file}:${definition.line}  ${definition.signature}`;
-    if (estimateTokens([...lines, line].join("\n")) > budget) break;
+    const next = lines.length === 0 ? line.length : length + 1 + line.length;
+    if (estimateTokens(next) > budget) break;
     lines.push(line);
-    count += 1;
+    length = next;
   }
-  return { text: lines.join("\n"), count };
+  return { text: lines.join("\n"), count: lines.length };
 }
 
 export function autoIndexEnabled(ctx) {

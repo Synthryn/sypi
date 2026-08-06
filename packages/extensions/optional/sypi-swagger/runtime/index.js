@@ -16,6 +16,14 @@ import {
 function result(text, isError = false) {
   return { content: [{ type: "text", text }], details: undefined, ...(isError ? { isError } : {}) };
 }
+const MAX_LOAD_WARNINGS = 10;
+/** A spec that fails validation still loads; the result has to say so, bounded. */
+function loadWarnings(warnings) {
+  const shown = warnings.slice(0, MAX_LOAD_WARNINGS);
+  return warnings.length > shown.length
+    ? [...shown, `+${warnings.length - shown.length} more`]
+    : shown;
+}
 async function load(ctx, params, signal) {
   const config = readSwaggerConfig(ctx.readScopedSettings("swagger"));
   let url = params.url?.trim();
@@ -113,6 +121,7 @@ export default function swagger(pi) {
                 sourceVersion: entry.sourceVersion,
                 endpoints: listEndpoints(entry.doc).length,
                 schemas: listSchemas(entry.doc).length,
+                ...(entry.warnings.length === 0 ? {} : { warnings: loadWarnings(entry.warnings) }),
               },
               null,
               2,

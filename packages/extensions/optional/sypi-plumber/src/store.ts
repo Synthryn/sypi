@@ -53,7 +53,7 @@ export function writeCurrent(table: Table): void {
 export function readCurrent(): Table | undefined {
   try {
     const value = readAtomicStateObject(currentPath());
-    return value !== undefined && Check(TABLE_SCHEMA, value) ? (value as Table) : undefined;
+    return value !== undefined && Check(TABLE_SCHEMA, value) ? value : undefined;
   } catch {
     return undefined;
   }

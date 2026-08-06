@@ -12,7 +12,7 @@ export interface PlaybookOptions {
   readonly loadPlaybooks?: () => readonly Playbook[];
 }
 
-export function loadPlaybooks(): Playbook[];
+export function loadPlaybooks(problems?: string[]): Playbook[];
 export function matchPlaybooks(playbooks: readonly Playbook[], input: unknown): Playbook[];
 export function registerPlaybook(
   pi: { on(event: string, handler: unknown): void },

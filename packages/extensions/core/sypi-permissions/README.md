@@ -61,7 +61,7 @@ The subagent/role rulesets (`readonly`, `git`, `default`) are retired; subagents
 
 Secret files are deliberately **not** blocked here; they are `sypi-redact`'s domain, so permissions passes them through to be masked rather than creating deny/override friction.
 
-**Session bypass mirror.** The session-wide bypass belongs to the authority, which starts every session with it off and refuses it outright where the subagent ceiling withholds it. This extension only mirrors that state to a `sypi.fuckit` session entry (`{bypass}`) so the statusline can surface it.
+**Session bypass mirror.** The session-wide bypass belongs to the authority, which starts every session with it off and refuses it outright where the subagent ceiling withholds it. This extension only mirrors that state to a `sypi.bypass` session entry (`{bypass}`) so the statusline can surface it.
 
 **Untrusted-content quarantine.** Once a session ingests content nobody vouched for, high-risk **egress** is gated until the human re-arms (a fresh `session_start` does); reads, edits and recognized local commands stay untouched. Two things arm it: a `web`/MCP tool result, and the first read of a file in a project the user has not trusted. Everything else fails **closed**: an unrecognized binary is treated as egress rather than assumed local. The taint state is mirrored to a `sypi.taint` session entry (`{tainted, source?}`).
 

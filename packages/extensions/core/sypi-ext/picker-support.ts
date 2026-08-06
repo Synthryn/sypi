@@ -123,9 +123,9 @@ export function rowAction(row: PickerRow): RowAction {
   return isCoreRow(row) ? "none" : "install";
 }
 
-/** Measured model-context cost of one installed source; undefined when unmeasurable. */
+/** Measured model-context cost of one installed source. A source with no attributable tools measures zero — an absent fact, not a zero one, is the unmeasurable case. */
 export interface TokenFact {
-  readonly tokens: number | undefined;
+  readonly tokens: number;
   readonly tools: readonly string[];
 }
 
@@ -139,13 +139,13 @@ export function requirementDisclosure(
   requirements: readonly ExtensionRequirement[] | undefined,
 ): string {
   if (requirements === undefined) {
-    return `No catalog metadata is available for ${source}, so its external requirements are unknown. It will run with your user privileges.`;
+    return `no catalog metadata is available for ${source}, so its external requirements are unknown. it will run with your user privileges.`;
   }
   const declared =
     requirements.length === 0
       ? "none declared"
       : requirements.map(({ kind, name }) => `${kind}: ${name}`).join(", ");
-  return `Declared external requirements: ${declared}. It will run with your user privileges.`;
+  return `declared external requirements: ${declared}. it will run with your user privileges.`;
 }
 
 /**
@@ -154,7 +154,7 @@ export function requirementDisclosure(
  * disclosure promises only what the operation performs.
  */
 export function removalDisclosure(source: string): string {
-  return `Drops ${source} from your extension settings and forgets it in this profile. Its tools and commands stop loading after the reload.`;
+  return `drops ${source} from your extension settings and forgets it in this profile. its tools and commands stop loading after the reload.`;
 }
 
 /**
@@ -254,7 +254,7 @@ export function measureTokenFacts(
 
 /** The info pane's context-cost field: a live measurement, else a catalog listing. */
 export function costText(fact: TokenFact | undefined, entry: IndexEntry): string {
-  if (fact !== undefined && fact.tokens !== undefined) return `~${fact.tokens} tok/request`;
+  if (fact !== undefined) return `~${fact.tokens} tok/request`;
   if (fact === undefined && entry.tokenCost !== undefined) {
     return `~${entry.tokenCost} tok/request (listing)`;
   }
@@ -268,7 +268,6 @@ export function costNote(fact: TokenFact | undefined, entry: IndexEntry): string
       ? "not installed - no code to measure"
       : "catalog estimate from registered tool schemas; live cost measured when installed";
   }
-  if (fact.tokens === undefined) return "installed but unmeasurable - no attributable tools";
   if (fact.tools.length === 0) return "no tools registered - commands cost nothing";
   return "always-on tool cost per request; cacheable";
 }

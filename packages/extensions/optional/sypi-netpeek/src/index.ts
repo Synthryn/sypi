@@ -20,9 +20,9 @@
  *
  * SECURITY: every captured request/response is scrubbed by `./redact.ts` before
  * it enters model context: cookies, auth headers, and embedded tokens never
- * reach the model raw (see that module). netpeek imports only sypi-core;
- * it shares the redaction primitives with the sypi-redact extension rather
- * than importing it.
+ * reach the model raw (see that module). netpeek imports only the public
+ * extension API; it shares the redaction primitives with the sypi-redact
+ * extension rather than importing it.
  */
 import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -35,11 +35,11 @@ import {
   type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type { ListFilter } from "./capture.ts";
-import { formatCurl, formatEntry, formatList, NetworkBuffer } from "./capture.ts";
+import { formatEntry, formatList, NetworkBuffer } from "./capture.ts";
 import { type NetpeekConfig, readNetpeekConfig } from "./config.ts";
 import type { CdpTransport } from "./cdp.ts";
 import { CdpClient, createWebSocketTransport, fetchTargets } from "./cdp.ts";
-import { redactBody, redactUrl } from "./redact.ts";
+import { curlFor, redactBody, redactUrl } from "./redact.ts";
 import type { BrowserInfo } from "./browsers.ts";
 import { DEFAULT_PORT, defaultDetectDeps, detectBrowsers, launchHelp } from "./browsers.ts";
 import { parseHar } from "./har.ts";
@@ -260,7 +260,7 @@ async function dispatch(
         return text('netpeek curl: pass the request "id" from op:"list".', true);
       const entry = buffer.get(id);
       if (entry === undefined) return text(`netpeek curl: no request with id "${id}".`, true);
-      return text(formatCurl(entry));
+      return text(curlFor(entry));
     }
     case "har":
       return opHar(deps, buffer, ctx, readString(params, "file"));

@@ -31,39 +31,33 @@ import { join } from "node:path";
 import type { AuthorityRequest, AuthorityVerdict, ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import {
   authorityBypassed,
+  canonicalCommandText,
   clearAuthorityLedger,
   corePermissionQuarantineState,
+  evaluate,
   hasCorePermissionAuthorityService,
   highRiskEgress,
   isFileReadTool,
   isPermissionSecretFile,
   loadLearnedDenies,
+  normalize,
+  permissionPathMatchesAutoApprove as pathMatchesAutoApprove,
+  permissionPathWithinCwd as pathWithinCwd,
   recordDenial,
   registerCompatibilityAuthorityDecider,
+  runGuard,
   SessionQuarantine,
   setSessionPosture,
+  type GuardHit,
   type PermissionDecision,
   type PermissionQuery,
   type PermissionRule,
+  type SimpleCommand,
   PermissionState,
 } from "@synthryn/sypi-coding-agent";
-import { evaluate } from "@synthryn/sypi-coding-agent";
-import {
-  canonicalCommandText,
-  guardConfigPath,
-  loadGuardConfig,
-  normalize,
-  runGuard,
-  type GuardHit,
-  type SimpleCommand,
-} from "./guard.ts";
+import { guardConfigPath, loadGuardConfig } from "./guard.ts";
 import { createReplyChannel, type ReplyChannel } from "./channel.ts";
-import {
-  pathMatchesAutoApprove,
-  pathWithinCwd,
-  readApprovalConfig,
-  type ApprovalConfig,
-} from "./config.ts";
+import { readApprovalConfig, type ApprovalConfig } from "./config.ts";
 
 /**
  * How long a subagent child waits on an escalated ask before failing closed
@@ -396,10 +390,11 @@ interface ToolResultEvent {
 }
 
 /** Session-entry channel other extensions (e.g. the statusline) read to
- * learn the `/permissions off|on` bypass state. */
-const FUCKIT_ENTRY = "sypi.fuckit";
+ * learn the session bypass state. Sessions written before the rename still
+ * carry `sypi.fuckit`; the host reader accepts both. */
+const BYPASS_ENTRY = "sypi.bypass";
 
-interface FuckitEntry {
+interface BypassEntry {
   bypass: boolean;
 }
 
@@ -689,7 +684,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   // with it off and refuses it outright where the ceiling withholds it. This
   // entry only mirrors that state out for observers (the statusline reads it).
   const persistBypass = (): void => {
-    pi.appendEntry(FUCKIT_ENTRY, { bypass: authorityBypassed() } satisfies FuckitEntry);
+    pi.appendEntry(BYPASS_ENTRY, { bypass: authorityBypassed() } satisfies BypassEntry);
   };
 
   const quarantine = new SessionQuarantine();
@@ -822,8 +817,8 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     if (hits.length === 0 && isReadOnlyTool(query.tool)) return ALLOW;
     const title =
       hits.length > 0
-        ? ` DANGEROUS — ${hits.map((h) => h.reason).join("; ")}; allow ${describeQuery(query)}?`
-        : `allow ${describeQuery(query)}?`;
+        ? `sypi approvals: dangerous — ${hits.map((h) => h.reason).join("; ")} — allow ${describeQuery(query)}?`
+        : `sypi approvals: allow ${describeQuery(query)}?`;
     const choice = await request.prompt(title, [
       "allow once",
       "deny once",
@@ -968,6 +963,3 @@ function describeQuery(query: PermissionQuery): string {
 export default function (pi: ExtensionAPI): void {
   registerPermissions(pi);
 }
-
-// Re-export the pure evaluator so tests can exercise it without a harness.
-export { evaluate };

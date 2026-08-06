@@ -1,17 +1,14 @@
 /**
  * sypi-permissions/config — approval ergonomics off the active profile.
  *
- * Reads an approval posture, autoApprove path globs, and the project auto-trust
- * opt-in from the profile's `approval` key, validated defensively so a broken
- * profile falls back to the safe default (`suggest`, no globs, no auto-trust).
- * Never auto-approves alone — the caller still runs the catastrophic floor,
- * learned-deny, and quarantine.
+ * Reads an approval posture and autoApprove path globs from the profile's
+ * `approval` key, validated defensively so a broken profile falls back to the
+ * safe default (`suggest`, no globs). Never auto-approves alone — the caller
+ * still runs the catastrophic floor, learned-deny, and quarantine.
  */
 import {
   DEFAULT_PERMISSION_APPROVAL,
   getAgentDir,
-  permissionPathMatchesAutoApprove,
-  permissionPathWithinCwd,
   readPermissionApprovalConfig,
   type PermissionApprovalConfig,
 } from "@synthryn/sypi-coding-agent";
@@ -35,7 +32,7 @@ export interface ApprovalConfig {
   readonly autoApprove: readonly string[];
 }
 
-/** The safe default: conservative posture, no auto-approved paths, no auto-trust. */
+/** The safe default: conservative posture, no auto-approved paths. */
 export const DEFAULT_APPROVAL: ApprovalConfig = DEFAULT_PERMISSION_APPROVAL;
 
 /**
@@ -45,30 +42,4 @@ export const DEFAULT_APPROVAL: ApprovalConfig = DEFAULT_PERMISSION_APPROVAL;
  */
 export function readApprovalConfig(cwd: string, projectTrusted = false): ApprovalConfig {
   return readPermissionApprovalConfig({ cwd, agentDir: getAgentDir(), projectTrusted });
-}
-
-/**
- * A fresh write target usually does not exist, so this walks up to the
- * closest real ancestor and re-appends the remaining segments, defeating an
- * in-cwd symlink escape (`cwd/link -> /etc`, target `cwd/link/x` ⇒ `/etc/x`).
- */
-/**
- * A lexical check alone lets an in-cwd symlink smuggle a write out of the
- * tree, so package core resolves both sides through their nearest real
- * ancestor first. Degrades SAFE: any fs/realpath failure returns `false`.
- */
-export function pathWithinCwd(path: string, cwd: string): boolean {
-  return permissionPathWithinCwd(path, cwd);
-}
-
-/**
- * Globs are matched against the cwd-relative, forward-slash form and, as a
- * fallback, the raw path as given.
- */
-export function pathMatchesAutoApprove(
-  globs: readonly string[],
-  path: string,
-  cwd: string,
-): boolean {
-  return permissionPathMatchesAutoApprove(globs, path, cwd);
 }

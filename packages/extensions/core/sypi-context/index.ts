@@ -82,6 +82,13 @@ const VIEW_CYCLE: readonly ContextView[] = [
   "history",
 ];
 
+/**
+ * The argument list `/tokens` advertises, generated from the cycle so a view
+ * added there cannot go unadvertised. `composition` is omitted: it is what a
+ * bare `/tokens` opens, not something you name.
+ */
+const VIEW_ARGS = VIEW_CYCLE.filter((view) => view !== "composition").join("|");
+
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 16,
@@ -202,8 +209,8 @@ function viewRows(view: Exclude<ContextView, "composition">, report: ContextRepo
 
 /**
  * The /tokens board (anchored — never a fullscreen overlay). `v` cycles
- * composition → spend → audit → savings → metered → routing in place; composition is
- * the interactive map/legend/preview, the rest are read-only `SelectList`s.
+ * through `VIEW_CYCLE` in place; composition is the interactive
+ * map/legend/preview, the rest are read-only `SelectList`s.
  */
 export function createContextBoard(
   initialView: ContextView,
@@ -542,13 +549,12 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
   };
 
   pi.registerCommand("tokens", {
-    description:
-      "what's eating context now + what's saving it: /tokens [spend|audit|savings|metered|routing]",
+    description: `what's eating context now + what's saving it: /tokens [${VIEW_ARGS}]`,
     handler,
   });
   pi.registerCommand("context", {
     description:
-      "alias of /tokens — context composition, spend, MCP audit, savings, metered, routing",
+      "alias of /tokens — context composition, spend, MCP audit, savings, metered, routing, history",
     handler,
   });
 }

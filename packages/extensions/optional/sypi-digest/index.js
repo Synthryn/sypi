@@ -2,7 +2,11 @@ import { closeSync, fsyncSync, openSync, readFileSync, renameSync, writeFileSync
 import { join } from "node:path";
 import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 
-const DEFAULT_CONFIG = Object.freeze({ gitTimeoutMs: 2000, maxShown: 10, subjectMax: 72 });
+export const DEFAULT_CONFIG = Object.freeze({
+  gitTimeoutMs: 2000,
+  maxShown: 10,
+  subjectMax: 72,
+});
 const COMMIT_HASH = /^[0-9a-f]{40,64}$/iu;
 const DISPLAY_COMMIT_HASH = /^[0-9a-f]{4,64}$/iu;
 let writeSequence = 0;

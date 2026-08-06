@@ -31,8 +31,6 @@ export interface DriftReport {
   readonly ratio: number;
   /** Worst per-sample relative error observed. */
   readonly observedBound: number;
-  /** Mean absolute relative error. */
-  readonly meanError: number;
   /** The bound the estimator publishes for this family. */
   readonly publishedBound: number;
   /** True when observed error has outgrown the published bound. */
@@ -83,12 +81,10 @@ export class EstimatorDrift {
     let estimated = 0;
     let reported = 0;
     let worst = 0;
-    let errorSum = 0;
     for (const sample of bucket) {
       estimated += sample.estimated;
       reported += sample.reported;
       const error = Math.abs(sample.estimated - sample.reported) / sample.reported;
-      errorSum += error;
       if (error > worst) worst = error;
     }
 
@@ -98,19 +94,9 @@ export class EstimatorDrift {
       samples: bucket.length,
       ratio: estimated === 0 ? 1 : reported / estimated,
       observedBound: worst,
-      meanError: errorSum / bucket.length,
       publishedBound,
       boundBreached: worst > publishedBound,
     };
-  }
-
-  reports(): readonly DriftReport[] {
-    const out: DriftReport[] = [];
-    for (const family of this.samples.keys()) {
-      const report = this.report(family);
-      if (report !== undefined) out.push(report);
-    }
-    return out;
   }
 
   reset(): void {

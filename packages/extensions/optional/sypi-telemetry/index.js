@@ -135,8 +135,12 @@ export default function telemetry(pi) {
     providerStarts.push(Date.now());
   });
 
+  // The provider events carry no correlation id, so an overlapping pair can
+  // only be matched by arrival order: oldest outstanding start to the first
+  // response. Popping the newest instead would report the shortest call's
+  // duration for the longest one whenever two requests are in flight.
   pi.on("after_provider_response", async (event, ctx) => {
-    const startedAt = providerStarts.pop();
+    const startedAt = providerStarts.shift();
     if (startedAt === undefined) return;
     const endedAt = Date.now();
     await insertProviderRequest({

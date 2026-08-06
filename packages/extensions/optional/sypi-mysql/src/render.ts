@@ -9,12 +9,8 @@
  * connections for op:connections), never the rows themselves.
  */
 import { genericToolCard } from "@synthryn/sypi-coding-agent/extension-api";
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
-} from "@synthryn/sypi-tui";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
+import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 
 // Built via fromCodePoint so this file carries no raw glyph literal (glyph gate scans characters).
@@ -130,28 +126,10 @@ export const ENV_DEV = "dev — agent reads freely";
 export const ENV_TEST = "test — agent reads freely";
 export const ENV_PROD = "prod — locked; allowlisted tables only";
 
-export interface CommandCtx {
-  cwd: string;
-  isProjectTrusted(): boolean;
-  hasUI: boolean;
-  /** Host-projected profile settings block for a scope (see ExtensionContext). */
-  readScopedSettings(name: string): Readonly<Record<string, unknown>> | undefined;
-  ui: {
-    select: (title: string, options: string[]) => Promise<string | undefined>;
-    input: (title: string, placeholder?: string) => Promise<string | undefined>;
-    confirm: (title: string, message: string) => Promise<boolean>;
-    notify: (message: string, level?: "info" | "warning" | "error") => void;
-    custom: <T>(
-      factory: (
-        tui: unknown,
-        theme: unknown,
-        keybindings: unknown,
-        done: (result: T) => void,
-      ) => Component,
-      options: { overlay: boolean },
-    ) => Promise<T>;
-  };
-}
+export type CommandCtx = Pick<
+  ExtensionContext,
+  "cwd" | "hasUI" | "isProjectTrusted" | "readScopedSettings" | "ui"
+>;
 
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT: SelectListLayoutOptions = {

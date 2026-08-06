@@ -73,11 +73,20 @@ export async function discoverSpecUrl(
   auth: string | undefined,
   looksLikeSpec: (text: string) => Promise<boolean>,
 ): Promise<string> {
+  // A probe failing is the normal case — most candidates do not exist — but the
+  // reason still has to reach the user: a refused cross-host redirect and a 404
+  // are the same "not here" to this loop and very different to whoever asked.
+  const rejected: string[] = [];
+  const note = (candidate: string, error: unknown): void => {
+    rejected.push(`${candidate}: ${error instanceof Error ? error.message : String(error)}`);
+  };
   let first: FetchedSpec | undefined;
   try {
     const fetched = await fetchSpec(ctx, base, maxBytes, auth, undefined, signal);
     if (fetched !== "not-modified") first = fetched;
-  } catch {}
+  } catch (error) {
+    note(base, error);
+  }
   if (first !== undefined && (await looksLikeSpec(first.text))) return base;
   const probes = [
     ...linkCandidates(first?.link, base),
@@ -87,7 +96,13 @@ export async function discoverSpecUrl(
     try {
       const fetched = await fetchSpec(ctx, candidate, maxBytes, auth, undefined, signal);
       if (fetched !== "not-modified" && (await looksLikeSpec(fetched.text))) return candidate;
-    } catch {}
+    } catch (error) {
+      note(candidate, error);
+    }
   }
-  throw new SwaggerError(`could not discover an OpenAPI spec from ${base}`);
+  throw new SwaggerError(
+    rejected.length === 0
+      ? `could not discover an OpenAPI spec from ${base}`
+      : `could not discover an OpenAPI spec from ${base} — ${rejected.join("; ")}`,
+  );
 }

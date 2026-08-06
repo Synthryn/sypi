@@ -19,8 +19,6 @@
     "config.ts",
     "drift.js",
     "drift.ts",
-    "fixtures.js",
-    "fixtures.ts",
     "index.js",
     "index.ts",
     "invalidation.js",

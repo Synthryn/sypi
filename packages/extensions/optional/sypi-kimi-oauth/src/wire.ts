@@ -62,6 +62,7 @@ export interface KimiStreamDeps {
 }
 
 type ProviderConfig = Parameters<ExtensionAPI["registerProvider"]>[1];
+type ProviderModel = NonNullable<ProviderConfig["models"]>[number];
 
 export function buildStreamSimpleKimi(deps: KimiStreamDeps): StreamSimpleFn {
   return (model, context, options) => {
@@ -74,10 +75,14 @@ export function buildStreamSimpleKimi(deps: KimiStreamDeps): StreamSimpleFn {
         ...options?.headers,
       } as NonNullable<SimpleStreamOptions["headers"]>,
       onPayload: async (payload, payloadModel) => {
+        // A copy: the payload belongs to the caller, and the next handler in
+        // the chain is entitled to see what it was given.
         let next: unknown = payload;
         if (isRecord(next)) {
-          delete next["reasoning_effort"];
-          next["thinking"] = kimiThinking(options?.reasoning, model.thinkingLevelMap);
+          const copy = { ...next };
+          delete copy["reasoning_effort"];
+          copy["thinking"] = kimiThinking(options?.reasoning, model.thinkingLevelMap);
+          next = copy;
         }
         if (innerOnPayload !== undefined) {
           const replaced = await innerOnPayload(next, payloadModel);
@@ -92,7 +97,7 @@ export function buildStreamSimpleKimi(deps: KimiStreamDeps): StreamSimpleFn {
 const COST_STANDARD = { input: 0.897, output: 3.724, cacheRead: 0.179, cacheWrite: 0.897 };
 const COST_HIGH_SPEED = { input: 1.793, output: 7.448, cacheRead: 0.359, cacheWrite: 1.793 };
 
-export const KIMI_MODELS = [
+export const KIMI_MODELS: ProviderModel[] = [
   {
     id: "kimi-for-coding",
     name: "Kimi For Coding",
@@ -133,5 +138,5 @@ export function kimiWireConfig(): Omit<ProviderConfig, "oauth"> {
     api: KIMI_API,
     streamSimple: buildStreamSimpleKimi({ delegate: openAICompletionsApi().streamSimple }),
     models: KIMI_MODELS,
-  } as unknown as Omit<ProviderConfig, "oauth">;
+  };
 }

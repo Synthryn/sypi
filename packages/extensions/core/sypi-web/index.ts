@@ -71,40 +71,36 @@ export interface WebConfig {
   searchChain: readonly SearchBackendName[];
   /** Base URL of a self-hosted SearXNG instance (chain leg "searxng"). */
   searxngUrl?: string;
-  /** Opt-in placeholder: browser-cookie reuse is NOT implemented yet. */
-  cookieReuse: boolean;
 }
 
 /**
- * `searchChain` states the whole order. `searchBackend` names ONE backend and
- * pins the chain to it alone — a user who selected a specific engine chose it,
- * so silently falling through to a public endpoint they declined would be the
- * wrong reading of that setting.
+ * Decode the host-resolved `web` settings block without exposing raw profiles.
+ *
+ * `searchChain` states the whole order and `searchBackend` names ONE backend,
+ * so a profile carrying both is read chain-first. Either way an explicit
+ * selection outranks the default: a user who named engines chose them, and
+ * falling through to a public endpoint they declined would be the wrong
+ * reading — so an unrecognised chain drops to `searchBackend` before it drops
+ * to the default.
  */
-/** Decode the host-resolved `web` settings block without exposing raw profiles. */
 export function webConfig(settings: unknown): WebConfig {
   const config: WebConfig = {
     fetchBackend: "plain",
     searchChain: DEFAULT_SEARCH_CHAIN,
-    cookieReuse: false,
   };
   if (typeof settings !== "object" || settings === null) return config;
   const web = settings as Record<string, unknown>;
   if (web["fetchBackend"] === "crawl4ai") config.fetchBackend = "crawl4ai";
   const chain = web["searchChain"];
   const pinned = asSearchBackendName(web["searchBackend"]);
-  if (Array.isArray(chain)) {
-    const names = chain
-      .map(asSearchBackendName)
-      .filter((name): name is SearchBackendName => name !== undefined);
-    if (names.length > 0) config.searchChain = names;
-  } else if (pinned !== undefined) {
-    config.searchChain = [pinned];
-  }
+  const names = Array.isArray(chain)
+    ? chain.map(asSearchBackendName).filter((name): name is SearchBackendName => name !== undefined)
+    : [];
+  if (names.length > 0) config.searchChain = names;
+  else if (pinned !== undefined) config.searchChain = [pinned];
   if (typeof web["searxngUrl"] === "string" && web["searxngUrl"] !== "") {
     config.searxngUrl = web["searxngUrl"];
   }
-  if (web["cookieReuse"] === true) config.cookieReuse = true;
   return config;
 }
 
@@ -297,13 +293,6 @@ function fail(message: string): {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
 
-const COOKIE_NOTE =
-  "\n\n[note: web.cookieReuse is configured but not implemented — fetched without cookies]";
-
-function withCookieNote(text: string, config: WebConfig): string {
-  return config.cookieReuse ? text + COOKIE_NOTE : text;
-}
-
 type ProvisionFn = (backendName: string) => Promise<void>;
 
 interface ResolvedFetch {
@@ -491,7 +480,7 @@ export function registerWeb(
           if (config.fetchBackend === "plain" && params.llmsTxt !== false && isRootUrl(url)) {
             const manifest = await fetchLlmsTxt(url, maxChars, activeIo, signal);
             if (manifest !== undefined) {
-              return ok(withCookieNote(manifest.markdown + ceilingNote, config), {
+              return ok(manifest.markdown + ceilingNote, {
                 op: "fetch",
                 backend: "plain",
                 source: "llms.txt",
@@ -515,7 +504,7 @@ export function registerWeb(
             resolved.note === undefined
               ? resolved.page.markdown
               : resolved.page.markdown + resolved.note;
-          return ok(withCookieNote(text + ceilingNote, config), {
+          return ok(text + ceilingNote, {
             op: "fetch",
             backend: resolved.backend,
             url: resolved.page.url,

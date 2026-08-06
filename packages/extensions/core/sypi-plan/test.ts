@@ -182,6 +182,20 @@ describe("sypi-plan", () => {
     expect(picked).toBeUndefined();
   });
 
+  it("the review board's advertised `q` actually cancels", () => {
+    let picked: string | undefined = "unset";
+    const board = buildReviewBoard(
+      { steps: ["only"], approved: false },
+      IDENTITY_LIST_THEME,
+      (action) => {
+        picked = action;
+      },
+    );
+    board.render(80);
+    board.handleInput?.("q");
+    expect(picked).toBeUndefined();
+  });
+
   // ── /plan command: inline review + edit before approval ──────────────────────
 
   it("/plan edits a step inline before approval, then approve seeds the edited task", async () => {

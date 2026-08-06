@@ -491,6 +491,12 @@ describe("source carving", () => {
     expect(mcpServerOf("atlassian__search")).toBe("atlassian");
     expect(mcpServerOf("mcp__atlassian__search")).toBe("atlassian");
     expect(mcpServerOf("read")).toBeUndefined();
+    // Two segments are always `<server>__<tool>`, even when the server is
+    // literally "mcp" — the same answer sypi-context's /tokens audit gives, so
+    // the two reports cannot attribute one tool to two different servers.
+    expect(mcpServerOf("mcp__foo")).toBe("mcp");
+    expect(mcpServerOf("mcp__")).toBe("mcp");
+    expect(mcpServerOf("__search")).toBeUndefined();
   });
 });
 

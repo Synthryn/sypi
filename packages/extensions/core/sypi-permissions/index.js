@@ -30,29 +30,28 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   authorityBypassed,
+  canonicalCommandText,
   clearAuthorityLedger,
   corePermissionQuarantineState,
+  evaluate,
   hasCorePermissionAuthorityService,
   highRiskEgress,
   isFileReadTool,
   isPermissionSecretFile,
   loadLearnedDenies,
+  normalize,
+  permissionPathMatchesAutoApprove as pathMatchesAutoApprove,
+  permissionPathWithinCwd as pathWithinCwd,
   recordDenial,
   registerCompatibilityAuthorityDecider,
+  runGuard,
   SessionQuarantine,
   setSessionPosture,
   PermissionState,
 } from "@synthryn/sypi-coding-agent";
-import { evaluate } from "@synthryn/sypi-coding-agent";
-import {
-  canonicalCommandText,
-  guardConfigPath,
-  loadGuardConfig,
-  normalize,
-  runGuard,
-} from "./guard.js";
+import { guardConfigPath, loadGuardConfig } from "./guard.js";
 import { createReplyChannel } from "./channel.js";
-import { pathMatchesAutoApprove, pathWithinCwd, readApprovalConfig } from "./config.js";
+import { readApprovalConfig } from "./config.js";
 /**
  * How long a subagent child waits on an escalated ask before failing closed
  * (deny). Short enough to not strand the child's tool loop, long enough for the
@@ -333,8 +332,9 @@ function unanswerable(isSubagent, hits) {
   };
 }
 /** Session-entry channel other extensions (e.g. the statusline) read to
- * learn the `/permissions off|on` bypass state. */
-const FUCKIT_ENTRY = "sypi.fuckit";
+ * learn the session bypass state. Sessions written before the rename still
+ * carry `sypi.fuckit`; the host reader accepts both. */
+const BYPASS_ENTRY = "sypi.bypass";
 /** Session-entry channel exposing the quarantine state to observers (the
  * statusline can surface "TAINTED"). */
 const TAINT_ENTRY = "sypi.taint";
@@ -601,7 +601,7 @@ export function registerPermissions(pi, options) {
   // with it off and refuses it outright where the ceiling withholds it. This
   // entry only mirrors that state out for observers (the statusline reads it).
   const persistBypass = () => {
-    pi.appendEntry(FUCKIT_ENTRY, { bypass: authorityBypassed() });
+    pi.appendEntry(BYPASS_ENTRY, { bypass: authorityBypassed() });
   };
   const quarantine = new SessionQuarantine();
   const persistTaint = () => {
@@ -720,8 +720,8 @@ export function registerPermissions(pi, options) {
     if (hits.length === 0 && isReadOnlyTool(query.tool)) return ALLOW;
     const title =
       hits.length > 0
-        ? ` DANGEROUS — ${hits.map((h) => h.reason).join("; ")}; allow ${describeQuery(query)}?`
-        : `allow ${describeQuery(query)}?`;
+        ? `sypi approvals: dangerous — ${hits.map((h) => h.reason).join("; ")} — allow ${describeQuery(query)}?`
+        : `sypi approvals: allow ${describeQuery(query)}?`;
     const choice = await request.prompt(title, [
       "allow once",
       "deny once",
@@ -855,5 +855,3 @@ function describeQuery(query) {
 export default function (pi) {
   registerPermissions(pi);
 }
-// Re-export the pure evaluator so tests can exercise it without a harness.
-export { evaluate };

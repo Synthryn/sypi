@@ -12,13 +12,14 @@ const PART_CELL = "▓"; // dark shade
 const COMPACTED_CELL = "▒"; // medium shade
 const FREE_CELL = "░"; // light shade
 /**
- * Legend rows visible at once (the map is the same height), and preview body
- * lines visible at once. Both size from the terminal height via core's
- * `rowBudget()` — 12 on a desktop/unknown terminal, fewer on a short phone
- * viewport where a fixed 12/16 window would overrun the few rows there are.
+ * Rows visible at once in the legend (the map is the same height) and in the
+ * preview body. Sized from the terminal height via core's `rowBudget()` — 12
+ * on a desktop/unknown terminal, fewer on a short phone viewport where a fixed
+ * window would overrun the few rows there are. Read per use rather than
+ * captured at load: a terminal resized mid-session has to re-window, which is
+ * the case this sizing exists for.
  */
-const LEGEND_VISIBLE = rowBudget();
-const PREVIEW_VISIBLE = rowBudget();
+const visibleRows = rowBudget;
 /** Content lines kept per preview entry before eliding. */
 const PREVIEW_ENTRY_MAX_LINES = 14;
 /** Minimum width for the side-by-side map + legend layout. */
@@ -29,7 +30,7 @@ const WIDE_MAP_MIN = 68;
 const WIDE_MAP_COLUMNS = 16;
 const MAP_GAP = 2;
 export const USAGE_HINT = "↑↓ move · enter preview · v cycle view · esc close";
-const PREVIEW_HINT = "↑↓ scroll · q/esc back";
+const PREVIEW_HINT = "↑↓ scroll · esc back";
 /** Stable theme colour for one top-level category across map and legend. */
 function categoryColor(categoryId) {
   switch (categoryId) {
@@ -157,7 +158,7 @@ export function createUsageView(deps) {
     if (selected < offset) offset = selected;
     // Scroll through to the trailing free-space row once the cursor bottoms out.
     const lastVisible = selected === selectableCount - 1 ? rows.length - 1 : selected;
-    if (lastVisible >= offset + LEGEND_VISIBLE) offset = lastVisible - LEGEND_VISIBLE + 1;
+    if (lastVisible >= offset + visibleRows()) offset = lastVisible - visibleRows() + 1;
   };
   const openPreview = () => {
     const row = rows[selected];
@@ -208,10 +209,10 @@ export function createUsageView(deps) {
   // hands it - the map's leftover under hstack, or the full frame when the map
   // is gone.
   const legendColumn = (legendWidth) => {
-    const visible = rows.slice(offset, offset + LEGEND_VISIBLE);
+    const visible = rows.slice(offset, offset + visibleRows());
     const lines = visible.map((row, i) => renderLegendRow(row, offset + i, legendWidth));
-    if (rows.length > LEGEND_VISIBLE) {
-      lines.push(fg("dim", `  (${Math.min(offset + LEGEND_VISIBLE, rows.length)}/${rows.length})`));
+    if (rows.length > visibleRows()) {
+      lines.push(fg("dim", `  (${Math.min(offset + visibleRows(), rows.length)}/${rows.length})`));
     }
     return lines;
   };
@@ -258,7 +259,7 @@ export function createUsageView(deps) {
       preview = { ...preview, lines: previewBody(preview.category, width), width };
     }
     const total = preview.lines.length;
-    const maxOffset = Math.max(0, total - PREVIEW_VISIBLE);
+    const maxOffset = Math.max(0, total - visibleRows());
     previewOffset = Math.min(previewOffset, maxOffset);
     const window = snapshot.reported?.contextWindow;
     const pct =
@@ -268,10 +269,10 @@ export function createUsageView(deps) {
     const header =
       fg("accent", preview.category.label) +
       fg("muted", ` — ${fmtTokens(preview.category.tokens)}${pct}`);
-    const body = preview.lines.slice(previewOffset, previewOffset + PREVIEW_VISIBLE);
+    const body = preview.lines.slice(previewOffset, previewOffset + visibleRows());
     const scroll =
-      total > PREVIEW_VISIBLE
-        ? [fg("dim", `  (${Math.min(previewOffset + PREVIEW_VISIBLE, total)}/${total})`)]
+      total > visibleRows()
+        ? [fg("dim", `  (${Math.min(previewOffset + visibleRows(), total)}/${total})`)]
         : [];
     return [header, ...body, ...scroll, ...hintTail(PREVIEW_HINT)];
   };
@@ -287,16 +288,16 @@ export function createUsageView(deps) {
         } else if (matchesKey(data, Key.up)) previewOffset = Math.max(0, previewOffset - 1);
         else if (matchesKey(data, Key.down)) previewOffset += 1;
         else if (matchesKey(data, Key.pageUp)) {
-          previewOffset = Math.max(0, previewOffset - PREVIEW_VISIBLE);
-        } else if (matchesKey(data, Key.pageDown)) previewOffset += PREVIEW_VISIBLE;
+          previewOffset = Math.max(0, previewOffset - visibleRows());
+        } else if (matchesKey(data, Key.pageDown)) previewOffset += visibleRows();
         return;
       }
       if (matchesKey(data, Key.escape)) deps.done();
       else if (matchesKey(data, Key.enter)) openPreview();
       else if (matchesKey(data, Key.up)) moveBy(-1);
       else if (matchesKey(data, Key.down)) moveBy(1);
-      else if (matchesKey(data, Key.pageUp)) moveBy(-LEGEND_VISIBLE);
-      else if (matchesKey(data, Key.pageDown)) moveBy(LEGEND_VISIBLE);
+      else if (matchesKey(data, Key.pageUp)) moveBy(-visibleRows());
+      else if (matchesKey(data, Key.pageDown)) moveBy(visibleRows());
     },
     invalidate() {
       preview = preview === undefined ? undefined : { ...preview, width: -1 };

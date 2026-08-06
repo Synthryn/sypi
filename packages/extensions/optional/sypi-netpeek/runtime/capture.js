@@ -10,7 +10,7 @@
  * cookie/auth header/token reaches model context unmasked.
  */
 import { DEFAULT_NETPEEK_CONFIG } from "./config.js";
-import { curlFor, redactBody, redactEntry, redactUrl } from "./redact.js";
+import { redactBody, redactEntry, redactUrl } from "./redact.js";
 function isRecord(value) {
   return typeof value === "object" && value !== null;
 }
@@ -216,8 +216,4 @@ export function formatEntry(entry, body) {
     lines.push("", "response body:", resolved);
   }
   return lines.join("\n");
-}
-/** A reproducible (credential-redacted) cURL for one entry. */
-export function formatCurl(entry) {
-  return curlFor(entry);
 }

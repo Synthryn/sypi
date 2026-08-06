@@ -434,13 +434,10 @@ async function runArgument(
   if (result.ok) await ctx.reload();
 }
 
-/**
- * The safety net for installs this extension did not perform — a hand-edited
- * settings file, the host's own installer, a project settings entry. Those miss
- * the bookkeeping above, and under a whitelist gate an install that lands
- * disabled with no message reads as a broken install.
- */
 export function registerExt(pi: ExtensionAPI): void {
+  // On load, not at install time: an index written by an older build has to be
+  // migrated before the first command reads it, and a user who has never
+  // installed anything still needs a catalog to browse.
   seedIndex();
   const getTools = (pi as { getAllTools?: () => ToolInfo[] }).getAllTools;
   const getAllTools = (): readonly ToolInfo[] => (getTools === undefined ? [] : getTools());

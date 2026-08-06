@@ -13,7 +13,12 @@ import {
 import { reconnectOne } from "./connect.js";
 /** A server name is a filesystem-safe, tool-prefix-safe token. */
 const MCP_NAME_RE = /^[a-zA-Z0-9._-]+$/;
-/** Split a shell-style command line into `command` + `args` (whitespace-delimited). */
+/**
+ * Split a command line into `command` + `args` on whitespace. Quoting is not
+ * interpreted: a quoted argument containing a space would be split, so the form
+ * says so and an argument that needs one has to be written into the profile's
+ * `mcp` block by hand.
+ */
 function stdioConfig(line) {
   const parts = line
     .trim()
@@ -92,7 +97,7 @@ export async function runAddFlow(ctx, deps, state, ensureTool, onPrompts) {
           kind: "input",
           key: "command",
           title: "command",
-          placeholder: "e.g. npx -y @scope/mcp-server",
+          placeholder: "e.g. npx -y @scope/mcp-server (split on spaces, no quoting)",
           validate: (value) => (value.trim() === "" ? "command required" : undefined),
         };
   const second = await runForm(ctx, [detailStep], theme, "centered");

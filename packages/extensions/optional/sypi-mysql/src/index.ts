@@ -871,7 +871,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
       if (name === undefined || name === "") return fail("'conn' is required");
 
-      await maybePromptDefaultSchema(ctx as unknown as CommandCtx, name);
+      await maybePromptDefaultSchema(ctx, name);
 
       if (op === "schema") {
         if (table === undefined || table === "") {
@@ -934,7 +934,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   pi.registerCommand("mysql", {
     description: "Manage MySQL connections — add, test, inspect, unlock prod",
     async handler(_args: string, ctx): Promise<void> {
-      const c = ctx as unknown as CommandCtx;
+      const c: CommandCtx = ctx;
       warnProfile = (message): void => c.ui.notify(message, "warning");
       // No interactive UI: show state, change nothing. Every mutation needs a human at a dialog.
       if (!c.hasUI) {

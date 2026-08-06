@@ -301,11 +301,11 @@ function createPicker(
   return new FilterableList(list, requestRender, styleFilter);
 }
 
-const CLEAR_PIN = "\u0000clear"; // sentinel value for the "(auto)" row
+const CLEAR_PIN = "\u0000clear"; // sentinel value for the "automatic" row
 const REFRESH_PROVIDERS = "\u0000refresh";
 
 /** Key legend for both picker steps — the frame draws it on its bottom rule. */
-const PICKER_HINT = "type filter · ↑↓ move · enter pick · q/esc close";
+const PICKER_HINT = "type filter · ↑↓ move · enter pick · esc close";
 
 async function pick(
   ctx: ExtensionCommandContext,
@@ -357,7 +357,7 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
     return {
       value: id,
       label: id,
-      description: pinned !== undefined && pinned !== "" ? `→ ${pinned}` : "(auto)",
+      description: pinned !== undefined && pinned !== "" ? `→ ${pinned}` : "automatic",
     };
   });
   const modelId = await pick(ctx, modelItems, 0, "settings: provider routing");
@@ -445,7 +445,9 @@ export default function (pi: ExtensionAPI): void {
         ctx.ui.notify(message, "warning");
       });
       ctx.ui.notify(
-        slug !== undefined ? `openrouter: ${modelId} → ${slug}` : `openrouter: ${modelId} → (auto)`,
+        slug !== undefined
+          ? `openrouter: ${modelId} → ${slug}`
+          : `openrouter: ${modelId} → automatic`,
         "info",
       );
     },

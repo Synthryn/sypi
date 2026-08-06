@@ -2,10 +2,12 @@
  * sypi-plumber — query a huge JSON/CSV/tool-response as SQL, get back only
  * the rows you asked for.
  *
- * Ingests a blob once into an in-memory relational view cached under
+ * Ingests a blob once into a normalized relational view persisted under
  * `~/.sypi` (never the repo, never context), then runs a small deterministic
  * SQL subset over it and returns the compact result set — the source never
- * enters context, only the queried rows do. One tool, behaviors behind `op:`.
+ * enters context, only the queried rows do. Each op re-reads and revalidates
+ * that file, so the saving is context, not I/O. One tool, behaviors behind
+ * `op:`.
  * Dependency-free: the parser and engine are hand-rolled, bounded (see
  * LIMITS) for an 8GB-RAM ceiling.
  */
@@ -30,8 +32,7 @@ function fail(message) {
 }
 function readSource(params) {
   const path = params.path?.trim();
-  const hasData = params.data !== undefined;
-  if (path !== undefined && path !== "" && hasData) {
+  if (path !== undefined && path !== "" && params.data !== undefined) {
     throw new PlumberError("pass either `path` or `data`, not both");
   }
   if (path !== undefined && path !== "") {
@@ -51,7 +52,7 @@ function readSource(params) {
     }
     return { text: readFileSync(path, "utf8"), source: path };
   }
-  if (hasData && params.data !== undefined) {
+  if (params.data !== undefined) {
     const bytes = Buffer.byteLength(params.data, "utf8");
     if (bytes > LIMITS.maxInputBytes) {
       throw new PlumberError(

@@ -1,20 +1,22 @@
 # sypi-theme
 
 Owns the shipped theme library, where it lands on disk, and which member of it a
-terminal gets. Twelve themes ship — the Synthryn-branded default plus its light,
-high-contrast, 256-colour and 16-colour siblings, two non-brand palettes, and the
-warm `maple` pair carried over unchanged. `/theme` opens a centred board that
-previews live as the cursor moves and restores the starting theme on cancel;
-`/theme <name>` applies one directly.
+terminal gets. 28 visual identities ship (`BUILTIN_THEME_IDENTITY_COUNT` in
+`library.ts`), each with light/dark and reduced-colour siblings on disk, led by
+the Synthryn-branded default. `/theme` opens a centred board that previews live
+as the cursor moves and restores the starting theme on cancel; `/theme <name>`
+applies one directly.
 
 **Components name a role, never a colour.** The vocabulary is the host's own —
 `accent`, `error`, `toolDiffAdded`, `syntaxKeyword`, the six `*Bg` surfaces, and
 the rest, 50 roles in all — and a theme answers every one of them. There is no
 generic `surface` role: the interface only ever paints a _named_ surface
 (`userMessageBg`, `toolErrorBg`, …), so a generic one would be a second home for
-the same pixels. `literals.ts` scans every tracked `.ts` outside the vendored
-tree for a hex, a colour function, or an SGR colour escape, and the suite fails
-on any hit. That check is the reason a theme can be a data file.
+the same pixels. `literals.ts` scans every tracked source file that ships — all
+of it except tests, the vendored tree, the repo's own tooling, and the theme
+domain itself — for a hex, a colour function, or an SGR colour escape, and both
+the suite and `check:static` fail on any hit. That check is the reason a theme
+can be a data file.
 
 **A theme that cannot express a role does not load.** `theme-file.ts` refuses a
 missing role, an unknown role, a dangling or circular variable, and a malformed

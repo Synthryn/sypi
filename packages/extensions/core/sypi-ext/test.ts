@@ -1392,7 +1392,7 @@ describe("sypi-ext picker", () => {
     const text = render().join("\n");
     expect(text).toContain("install sample");
     // The disclosure wraps across pane lines; the first chunk is contiguous.
-    expect(text).toContain("Declared external requirements: none");
+    expect(text).toContain("declared external requirements: none");
     expect(text).toContain("integrity: sha512-AAAA");
     expect(text).toContain("› install now");
     expect(text).toContain("cancel");
@@ -1435,7 +1435,7 @@ describe("sypi-ext picker", () => {
     picker.handleInput("\u001b");
     const text = render().join("\n");
     expect(text).not.toContain("install now");
-    expect(text).not.toContain("Declared external requirements");
+    expect(text).not.toContain("declared external requirements");
     expect(text).toContain("context cost");
   });
 
@@ -1456,7 +1456,7 @@ describe("sypi-ext picker", () => {
     const text = render().join("\n");
     expect(text).toContain("remove sample");
     // The disclosure wraps across pane lines; the first chunk is contiguous.
-    expect(text).toContain(`Drops ${SAMPLE_SOURCE} from`);
+    expect(text).toContain(`drops ${SAMPLE_SOURCE} from`);
     expect(text).toContain("› remove now");
     expect(text).toContain("cancel");
     picker.handleInput("\r");
@@ -1534,7 +1534,7 @@ describe("sypi-ext picker", () => {
     const text = render().join("\n");
     expect(text).toContain("no extensions match zz");
     expect(text).toContain("esc clears");
-    expect(text).not.toContain("No matching commands");
+    expect(text).not.toContain("no matching commands");
     picker.handleInput("\u001b");
     expect(render().join("\n")).toContain("available  sample");
   });

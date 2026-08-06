@@ -382,30 +382,6 @@ export function recordChoice(name: string, installed: boolean, cwd: string): Gat
   return "forgotten";
 }
 
-/**
- * Installed extensions the active profile's gate is hiding, and whether the
- * gate is a whitelist — the case worth explaining.
- */
-export function gatedOffInstalls(
-  cwd: string,
-  projectTrusted = false,
-): { names: string[]; whitelist: boolean } {
-  const list = readInstallList();
-  if (list === undefined) return { names: [], whitelist: false };
-  const names = new Set<string>();
-  for (const source of list.sources) {
-    for (const name of gateNamesFor(source, cwd, projectTrusted)) {
-      if (!gateAllows(name, { cwd, projectTrusted })) names.add(name);
-    }
-  }
-  const profile = readProfileDocument(getAgentDir(), resolveActiveProfileName(cwd, projectTrusted));
-  const gate = profile?.["extensions"];
-  return {
-    names: [...names].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
-    whitelist: typeof gate === "object" && gate !== null && "enabled" in gate,
-  };
-}
-
 /** The name a profile gate uses for an entry module: its directory, or its stem. */
 function gateName(entryPath: string, source: string): string {
   const file = basename(entryPath);

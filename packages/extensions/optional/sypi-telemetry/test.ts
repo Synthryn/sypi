@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHarness, type Harness } from "../../../../test/harness.ts";
 import telemetry from "./index.js";
 import { formatDuration, isRunSummary, renderSummary } from "./summary-card.js";
@@ -71,6 +71,35 @@ describe("sypi-telemetry", () => {
     expect(harness.entries).toHaveLength(1);
     expect(harness.entries[0]?.customType).toBe("sypi.telemetry.run-summary");
     expect(isRunSummary(harness.entries[0]?.data)).toBe(true);
+  });
+
+  it("pairs overlapping provider requests with their own start times", async () => {
+    const clock = vi.spyOn(Date, "now");
+    try {
+      await harness.load(telemetry);
+      await harness.emit("agent_start", { type: "agent_start" });
+      clock.mockReturnValue(1_000);
+      await harness.emit("before_provider_request", { type: "before_provider_request" });
+      clock.mockReturnValue(1_100);
+      await harness.emit("before_provider_request", { type: "before_provider_request" });
+      clock.mockReturnValue(1_150);
+      await harness.emit("after_provider_response", {
+        type: "after_provider_response",
+        status: 200,
+      });
+      clock.mockReturnValue(1_200);
+      await harness.emit("after_provider_response", {
+        type: "after_provider_response",
+        status: 200,
+      });
+    } finally {
+      clock.mockRestore();
+    }
+
+    const db = database();
+    const rows = db.prepare("select latency_ms from provider_requests order by id").all();
+    db.close();
+    expect(rows).toEqual([{ latency_ms: 150 }, { latency_ms: 100 }]);
   });
 
   it("fails open when state directory cannot be created", async () => {

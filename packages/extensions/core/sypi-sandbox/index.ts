@@ -95,7 +95,8 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
     if (decision.kind === "bypass") {
       logSandboxBypass(decision.command);
       c.ui.notify(
-        "sypi-sandbox: YOLO bypass — this command runs UNSANDBOXED (logged, this invocation only)",
+        // `YOLO ` keeps its case: it is the literal prefix the user typed.
+        "sypi-sandbox: YOLO bypass — this command runs unsandboxed (logged, this invocation only)",
         "warning",
       );
       record["command"] = decision.command;
@@ -124,7 +125,7 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
       if (choice === "run outside sandbox once") {
         logSandboxBypass(command);
         c.ui.notify(
-          "sypi-sandbox: escalated — this command runs UNSANDBOXED once (logged)",
+          "sypi-sandbox: escalated — this command runs unsandboxed once (logged)",
           "warning",
         );
         return undefined;

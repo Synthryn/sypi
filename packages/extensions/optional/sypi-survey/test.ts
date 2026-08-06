@@ -9,9 +9,10 @@ import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { estimateTokens } from "@synthryn/sypi-ai";
 import { createHarness, type Harness } from "../../../../test/harness.ts";
 import surveyExtension, { ensureSurvey, readSurveyConfig, surveyBlock } from "./src/index.ts";
-import { estimateTokens, renderSurvey, SURVEY_MARKER } from "./src/render.ts";
+import { renderSurvey, SURVEY_MARKER } from "./src/render.ts";
 import { readSurvey, surveyPath, writeSurvey } from "./src/store.ts";
 import { computeSurvey, gitHead, stampRepos, surveyKey } from "./src/survey.ts";
 

@@ -14,8 +14,6 @@ import type { RepoSurvey, SurveyData, Toolchain, TreeEntry } from "./survey.ts";
 export const SURVEY_MARKER = "<repo-survey";
 const CLOSE_TAG = "</repo-survey>";
 
-export { estimateTokens };
-
 /** Every slot stated, so "no formatter" reads as a fact rather than an omission. */
 function toolchainText(toolchain: Toolchain): string {
   return [

@@ -56,5 +56,7 @@ all, or `survey.enabled` set to false.
 ## Seams
 
 `readSurvey(cwd)` from `store.ts` is the whole reader API for anything that
-wants the computed toolchain data. The only dependency is `sypi-core`. Register
-the package in the `pi.extensions` manifest to ship it.
+wants the computed toolchain data. The only imports are the public extension
+surface — `@synthryn/sypi-coding-agent/extension-api`, `@synthryn/sypi-ai`, and
+typebox. Register the package under the `sypi.extensions` manifest key to ship
+it.

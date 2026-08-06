@@ -54,12 +54,10 @@ export class EstimatorDrift {
     let estimated = 0;
     let reported = 0;
     let worst = 0;
-    let errorSum = 0;
     for (const sample of bucket) {
       estimated += sample.estimated;
       reported += sample.reported;
       const error = Math.abs(sample.estimated - sample.reported) / sample.reported;
-      errorSum += error;
       if (error > worst) worst = error;
     }
     const publishedBound = TOKEN_ERROR_BOUND[family];
@@ -68,18 +66,9 @@ export class EstimatorDrift {
       samples: bucket.length,
       ratio: estimated === 0 ? 1 : reported / estimated,
       observedBound: worst,
-      meanError: errorSum / bucket.length,
       publishedBound,
       boundBreached: worst > publishedBound,
     };
-  }
-  reports() {
-    const out = [];
-    for (const family of this.samples.keys()) {
-      const report = this.report(family);
-      if (report !== undefined) out.push(report);
-    }
-    return out;
   }
   reset() {
     this.samples.clear();

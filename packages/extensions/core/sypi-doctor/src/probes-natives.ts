@@ -73,7 +73,7 @@ export function probeSandbox(support: SandboxSupport, config: SandboxResolution)
       summary: "off — bash writes run with no kernel boundary (no `sandbox` block, or mode off)",
       detail: [
         ...sandboxCoverage(support),
-        "next: repair profile sandbox.mode (off, shadow, or enforce)",
+        "opt in with profile sandbox.mode shadow (report-only) or enforce",
       ],
     };
   }

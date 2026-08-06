@@ -1011,7 +1011,9 @@ export function registerSubagents(pi, wiring) {
         frame: {
           title: `background task for ${action.name}`,
           size: "normal",
-          legend: () => ["type the task · enter spawn · q/esc close"],
+          // No `q` here: the surface is a text field, so `q` types a literal
+          // character rather than closing anything.
+          legend: () => ["type the task · enter spawn · esc close"],
           cancelValue: () => undefined,
         },
         dialog: async () => undefined,

@@ -5,7 +5,7 @@ const BEL = String.fromCharCode(0x07);
 const OSC = `${ESC}]`;
 const ST = `${ESC}${String.fromCharCode(0x5c)}`;
 const NONE = Object.freeze({ hyperlinks: false, marks: false, progress: false });
-const MAX_TEXT_BYTES = 262_144;
+const MAX_TEXT_CHARS = 262_144;
 const CITATION_RE =
   /(?<![\w./:@-])((?:[\w.-]+\/)*[\w.-]+\.(?:tsx?|mts|cts|jsx?|mjs|cjs|json|mdx?|py|go|rs|java|rb|c|h|cc|cpp|hpp|cs|txt|toml|ya?ml|sh|bash|css|scss|less|html?|sql)):(\d{1,6})(?::\d{1,6})?/gi;
 
@@ -83,7 +83,7 @@ function resolveInProject(path, cwd) {
 }
 
 export function linkifyCitations(text, cwd) {
-  if (text.length > MAX_TEXT_BYTES || text.includes(ESC)) return text;
+  if (text.length > MAX_TEXT_CHARS || text.includes(ESC)) return text;
   return text.replace(CITATION_RE, (match, path) => {
     const absolute = resolveInProject(path, cwd);
     return absolute === undefined ? match : hyperlink(encodeURI(`file://${absolute}`), match);

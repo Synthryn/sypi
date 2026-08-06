@@ -1,9 +1,10 @@
 /**
  * sypi-checkpoint — the surface half of the core checkpoint and review
  * subsystems. Package core owns the shadow repo (the project repo is never
- * touched) and the branch diff; this file owns the
- * tool, the hooks that auto-snapshot, `/undo`, `/review`, and the session
- * entries that map a snapshot back to a point in the conversation.
+ * touched), the branch diff, and the automatic snapshots the agent session
+ * takes around each turn and successful tool result; this file owns the
+ * tool, `/undo`, `/review`, and the session entries that map a snapshot back
+ * to a point in the conversation. Every snapshot taken here is `manual`.
  *
  * Conversation restore rewinds to the session entry the checkpoint was taken at.
  */
@@ -386,13 +387,9 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
 
 export default function sypiCheckpoint(pi: ExtensionAPI): void {
   const run: CheckpointCommandRunner = (command, args) => pi.exec(command, args);
-  const projectTrustByCwd = new Map<string, boolean>();
   const configByCwd = new Map<string, CheckpointConfig>();
-  const rememberContext = (ctx: ExtensionContext): CheckpointConfig => {
-    const config = readCheckpointConfig(ctx);
-    configByCwd.set(ctx.cwd, config);
-    projectTrustByCwd.set(ctx.cwd, ctx.isProjectTrusted());
-    return config;
+  const rememberContext = (ctx: ExtensionContext): void => {
+    configByCwd.set(ctx.cwd, readCheckpointConfig(ctx));
   };
   const lifecycle = new CheckpointLifecycle({
     run,

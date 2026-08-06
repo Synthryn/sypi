@@ -1,17 +1,11 @@
-import { assistantUsageMessage } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  assistantUsageMessage,
+  SUBAGENT_COMPLETION_ENTRY,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import type { BuildSystemPromptOptions, ToolInfo } from "@synthryn/sypi-coding-agent/extension-api";
 import { carvePrompt, type PromptOptionsSlice, type ToolSlice } from "./measure.ts";
 import type { ContextDeps } from "./report.ts";
 import { classifyUsage, mcpServerOf, type UsageSnapshot } from "./usage.ts";
-
-// ── cross-extension coupling (re-declared, never imported) ───────────────────
-
-/**
- * Session-entry customType owned by sypi-subagents (`usage.ts`
- * COMPLETION_ENTRY), re-declared and narrowed structurally since extensions
- * can't import each other. Keep byte-identical with core/subagents/usage.ts.
- */
-const SUBAGENT_COMPLETION_ENTRY = "sypi.subagents.complete";
 
 const CHARS_PER_TOKEN = 4;
 

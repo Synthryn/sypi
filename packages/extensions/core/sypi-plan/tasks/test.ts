@@ -1121,7 +1121,8 @@ describe("/tasks board (kanban)", () => {
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain("DOING 1");
     expect(message).toContain("Do the thing");
-    expect(message).toContain(KANBAN_HINT);
+    // Transcript text, not a board: no key is live, so none is advertised.
+    expect(message).not.toContain(KANBAN_HINT);
   });
 
   it("opens the anchored Kanban in TUI mode without warning", async () => {
@@ -1200,6 +1201,15 @@ describe("/tasks board", () => {
       { kind: "show", id: "T-001" },
       undefined,
     ]);
+  });
+
+  it("the board's advertised `q` actually closes", () => {
+    const items = [{ value: "T-001", label: "T-001 todo First" }];
+    const results: Array<BoardAction | undefined> = [];
+    const board = createTaskBoard(items, FAKE_LIST_THEME, (r) => results.push(r));
+    expect(BOARD_HINT).toContain("q/esc close");
+    board.handleInput?.("q");
+    expect(results).toEqual([undefined]);
   });
 
   it("bare /tasks with a 'show' board action notifies that task's full detail", async () => {

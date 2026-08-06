@@ -153,6 +153,13 @@ export function createTaskBoard(items, listTheme, done, details, framed = false)
       return clampLines(lines, width);
     },
     handleInput(data) {
+      // `q` dismisses alongside Esc, matching the host's DISMISS_BINDING: a
+      // soft keyboard has no Esc. Safe here because the surface is a list,
+      // not a text field.
+      if (data === "q") {
+        done(undefined);
+        return;
+      }
       if (data === "c") {
         done({ kind: "create" });
         return;
@@ -222,7 +229,9 @@ async function askInput(ctx, title, placeholder) {
     },
     {
       title,
-      legend: () => ["enter submit · q/esc cancel"],
+      // No `q` here: the surface is a text field, so `q` types a literal
+      // character rather than closing anything.
+      legend: () => ["enter submit · esc cancel"],
       cancelValue: () => undefined,
       dialog: async () => ctx.ui.input(title, placeholder),
     },
@@ -368,9 +377,12 @@ async function runBoard(store, ctx) {
     }
   }
 }
-/** Render the Kanban to a plain-text block (non-TUI `/tasks board` and headless dumps). */
+/**
+ * Render the Kanban to a plain-text block (non-TUI `/tasks board` and headless
+ * dumps). No hint row: this text lands in a transcript, where no key is live.
+ */
 function boardText(store) {
-  return renderKanban(buildBoard(store), 80, PLAIN_STYLE).join("\n");
+  return renderKanban(buildBoard(store), 80, PLAIN_STYLE, { hint: false }).join("\n");
 }
 /**
  * Bind the host seams a task op may need. Git runs through `pi.exec`, so the

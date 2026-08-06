@@ -360,7 +360,7 @@ describe("extension wiring", () => {
 
     await h.runCommand("provider", "deepseek/v3");
     expect(loadPins(h.blocks.get("openrouter"))).toEqual({});
-    expect(h.notifications.at(-1)).toContain("(auto)");
+    expect(h.notifications.at(-1)).toContain("automatic");
   });
 });
 
@@ -419,7 +419,7 @@ describe("FilterableList type-to-filter", () => {
     const { list, filter } = make();
     filter.handleInput("z");
     expect(list.getSelectedItem()).toBeNull();
-    expect(filter.render(80).some((line) => line.includes("No matching"))).toBe(true);
+    expect(filter.render(80).some((line) => line.includes("no matching"))).toBe(true);
   });
 
   it("backspace trims the filter one char at a time, restoring the list when empty", () => {

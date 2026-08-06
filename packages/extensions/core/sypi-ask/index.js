@@ -141,7 +141,11 @@ function commitOther(state, q, qs, otherIndex, questionCount) {
   refreshAnswered(qs);
   return advanceOrSubmit(state, questionCount);
 }
-export function handleKey(questions, state, key) {
+export function handleKey(questions, state, input) {
+  // Browsing discards printable text, so `q` — which every legend advertises as
+  // cancel — is free there. Inside the "Other" editor it stays a literal.
+  const key =
+    !state.editing && input.kind === "text" && input.text === "q" ? { kind: "escape" } : input;
   // A review/submit tab trails the questions only when there is more than one.
   const reviewIndex = questions.length;
   const tabCount = questions.length > 1 ? questions.length + 1 : questions.length;
@@ -414,13 +418,8 @@ export function renderAsk(questions, state, width, style, framed = false) {
   tabs.setActive(state.active);
   const lines = tabs.render(w);
   if (!framed) {
-    const onReview = showReview && state.active === questions.length;
-    if (!onReview) {
-      const hint = state.editing
-        ? "enter save · q/esc discard"
-        : "↑↓ move · ←→/tab question · space toggle · enter select · q/esc cancel";
-      lines.push("", style.fg("dim", hint));
-    }
+    const hint = askLegend(state, questions.length);
+    if (hint !== "") lines.push("", style.fg("dim", hint));
   }
   return lines;
 }

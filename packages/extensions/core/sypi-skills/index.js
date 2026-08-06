@@ -56,11 +56,8 @@ import {
   searchGitHub,
 } from "./install.js";
 // ── pure gate helpers (host `skills` blocks share the ToggleGate shape) ──
-/**
- * The gate-based `gateAllows`/`setGateEntry` stay local: the barrel exports
- * the name-based gate-edit API under these names, and this port's helpers
- * operate on an explicit gate value instead.
- */
+// These stay local: the barrel's same-named exports are name-based and read
+// the gate themselves, while these take an explicit gate value.
 /** Does a gate allow a name? Default (no gate / empty gate): yes. */
 function gateAllows(gate, name) {
   if (gate === undefined) return true;
@@ -81,7 +78,6 @@ function setGateEntry(gate, name, enabled) {
   else disabled.add(name);
   return { ...gate, disabled: [...disabled].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
 }
-/** The trust-gated `.sypi` project dir, resolved by the host (barrel `projectOverrideDir`). */
 /** LEGACY per-skill disable list, persisted in sypi global state. */
 function togglePath() {
   return join(getAgentDir(), "skills.json");
@@ -301,6 +297,12 @@ export function createSkillsPicker(items, activeIndex, listTheme, done, framed =
       return clampLines(lines, width);
     },
     handleInput(data) {
+      // `q` dismisses alongside Esc (host DISMISS_BINDING: a soft keyboard has
+      // no Esc). Safe on a list, never on a text field where it would type.
+      if (data === "q") {
+        done(undefined);
+        return;
+      }
       // `u` re-fetches the hovered skill from its origin; inert on an action row.
       if (data === "u") {
         const value = list.getSelectedItem()?.value;

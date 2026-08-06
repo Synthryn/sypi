@@ -4,8 +4,6 @@ import {
   type GuardConfig,
 } from "@synthryn/sypi-coding-agent";
 
-export * from "@synthryn/sypi-coding-agent";
-
 /** Guard config file for a ruleset: `sypi/permissions/<ruleset>.guard.json`. */
 const guardStore = new PermissionGuardStore({ directory: () => extensionStateDir("permissions") });
 

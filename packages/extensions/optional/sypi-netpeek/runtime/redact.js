@@ -10,7 +10,7 @@
  *      cookie is often low-entropy and not a `key=value` assignment, so a
  *      generic secret scanner misses it.
  *   2. Value-based masking: every remaining body / header value / URL runs
- *      through sypi-core's `maskContent`, which catches provider-prefixed
+ *      through the extension API's `maskContent`, which catches provider-prefixed
  *      tokens and JWTs embedded anywhere.
  *
  * A third, host-level layer exists when `sypi-redact` is also installed

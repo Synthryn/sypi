@@ -752,6 +752,20 @@ describe("sypi-skills /skills toggle picker", () => {
     expect(resolved).toBeUndefined();
   });
 
+  it("the picker's advertised `q` actually closes", () => {
+    const items: SelectItem[] = [{ value: "demo", label: "demo" }];
+    let calls = 0;
+    let resolved: SkillsAction | undefined = { kind: "toggle", name: "unset" };
+    const picker = createSkillsPicker(items, 0, FAKE_LIST_THEME, (action) => {
+      calls += 1;
+      resolved = action;
+    });
+    expect(PICKER_HINT).toContain("q/esc close");
+    picker.handleInput?.("q");
+    expect(calls).toBe(1);
+    expect(resolved).toBeUndefined();
+  });
+
   it("toggles the ACTIVE profile per Enter, stays open across toggles, reloads once on Esc", async () => {
     const h = createHarness();
     h.hasUI = true;

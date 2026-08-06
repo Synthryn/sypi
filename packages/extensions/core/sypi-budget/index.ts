@@ -26,7 +26,7 @@ import {
   type TokenizerFamily,
   worstCaseTokens,
 } from "@synthryn/sypi-ai";
-import { type BudgetState, buildBudgetBoard, reportText } from "./board.ts";
+import { type BudgetBoard, type BudgetState, buildBudgetBoard, reportText } from "./board.ts";
 import { type BreakpointPlan, planBreakpoints, type RequestShape } from "./breakpoints.ts";
 import { ConversationLedger, planPrefix, type PrefixPlan, type ResidentItem } from "./budget.ts";
 import { CacheHistory, classifyCache, formatCacheVerdict, isNotable } from "./cachestate.ts";
@@ -510,23 +510,29 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
         ctx.ui.notify(reportText(live), "info");
         return;
       }
-      const result = await ctx.ui.runBoard({
-        factory: (_tui, theme, _keybindings, done): Component =>
-          buildBudgetBoard(
+      // The frame draws the legend on its bottom rule, but only the board's
+      // binding table knows which keys it accepts, so the surface's generated
+      // legend is handed up through this ref instead of restated here.
+      let boardLegend: BudgetBoard["legend"] | undefined;
+      await ctx.ui.runBoard({
+        factory: (_tui, theme, _keybindings, done): Component => {
+          const board = buildBudgetBoard(
             live,
             (color, text): string => theme.fg(color, text),
             (): void => done(undefined),
             BOARD_ROWS,
-          ).component,
+          );
+          boardLegend = board.legend;
+          return board.component;
+        },
         frame: {
           title: "budget",
-          legend: (): string[] => ["up/down select · enter expand · q/esc close"],
+          legend: (width: number): string[] => boardLegend?.(width) ?? [],
           cancelValue: (): undefined => undefined,
         },
         dialog: async (): Promise<undefined> => undefined,
         headless: (): undefined => undefined,
       });
-      void result;
     },
   });
 }

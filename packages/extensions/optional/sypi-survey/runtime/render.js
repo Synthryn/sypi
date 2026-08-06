@@ -11,7 +11,6 @@ import { estimateTokens } from "@synthryn/sypi-ai";
 /** Opening tag; also the dedup marker the context hook looks for. */
 export const SURVEY_MARKER = "<repo-survey";
 const CLOSE_TAG = "</repo-survey>";
-export { estimateTokens };
 /** Every slot stated, so "no formatter" reads as a fact rather than an omission. */
 function toolchainText(toolchain) {
   return [

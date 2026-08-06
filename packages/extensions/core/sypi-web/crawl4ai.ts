@@ -232,8 +232,11 @@ export type Crawl4aiSpawner = () => Crawl4aiProc;
 /** Spawn the real crawler: write the server script, run it with the venv python. */
 export function defaultSpawner(): Crawl4aiProc {
   const paths = crawl4aiPaths();
-  mkdirSync(paths.root, { recursive: true });
-  writeFileSync(paths.server, SERVER_PY);
+  // 0700 to match the host's extensionStateDir, which creates the sibling
+  // `web` tree the tiered backend uses: whichever call runs first, the same
+  // directory must not end up world-readable.
+  mkdirSync(paths.root, { recursive: true, mode: 0o700 });
+  writeFileSync(paths.server, SERVER_PY, { mode: 0o600 });
   const child = spawn(paths.python, [paths.server], { stdio: ["pipe", "pipe", "pipe"] });
   const lineHandlers: Array<(line: string) => void> = [];
   let errorHandler: ((error: Error) => void) | undefined;

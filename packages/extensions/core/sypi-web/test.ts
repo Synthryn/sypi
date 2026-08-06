@@ -395,7 +395,9 @@ describe("sypi-web fetch pipeline", () => {
     expect(page.markdown).not.toContain("footer-boilerplate");
     // honest identity: truthfully sypi-web, impersonating nobody
     expect(requests[0]?.headers["user-agent"]).toBe(USER_AGENT);
-    expect(USER_AGENT.startsWith("sypi-web/")).toBe(true);
+    expect(USER_AGENT.startsWith("sypi-web")).toBe(true);
+    // No version segment to go stale against package.json.
+    expect(USER_AGENT).not.toMatch(/\d+\.\d+/u);
     expect(USER_AGENT).not.toContain("personal Pi");
     expect(USER_AGENT).not.toContain("Mozilla");
     expect(baseHeaders()["user-agent"]).toBe(USER_AGENT);
@@ -915,7 +917,6 @@ describe("sypi-web config", () => {
     expect(webConfig(undefined)).toEqual({
       fetchBackend: "plain",
       searchChain: DEFAULT_SEARCH_CHAIN,
-      cookieReuse: false,
     });
     // Nothing self-hosted is assumed, and nothing in the default chain has a key slot.
     expect(DEFAULT_SEARCH_CHAIN).not.toContain("searxng");
@@ -956,11 +957,16 @@ describe("sypi-web config", () => {
     const config = webConfig({
       searchBackend: "searxng",
       searxngUrl: "http://127.0.0.1:8888",
-      cookieReuse: true,
     });
     expect(config.searxngUrl).toBe("http://127.0.0.1:8888");
-    expect(config.cookieReuse).toBe(true);
+    expect(config.searchChain).toEqual(["searxng"]);
     expect(config.fetchBackend).toBe("plain");
+  });
+
+  it("falls back to the pinned backend when every searchChain name is unrecognised", () => {
+    const config = webConfig({ searchChain: ["bing"], searchBackend: "searxng" });
+    // Never the public default: the user declined it by naming engines.
+    expect(config.searchChain).toEqual(["searxng"]);
   });
 
   it("pins the chain to one backend when the profile names one", () => {

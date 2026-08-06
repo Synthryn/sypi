@@ -30,6 +30,16 @@ function result(
   return { content: [{ type: "text", text }], details: undefined, ...(isError ? { isError } : {}) };
 }
 
+const MAX_LOAD_WARNINGS = 10;
+
+/** A spec that fails validation still loads; the result has to say so, bounded. */
+function loadWarnings(warnings: readonly string[]): string[] {
+  const shown = warnings.slice(0, MAX_LOAD_WARNINGS);
+  return warnings.length > shown.length
+    ? [...shown, `+${warnings.length - shown.length} more`]
+    : shown;
+}
+
 async function load(
   ctx: ExtensionContext,
   params: {
@@ -139,6 +149,7 @@ export default function swagger(pi: ExtensionAPI): void {
                 sourceVersion: entry.sourceVersion,
                 endpoints: listEndpoints(entry.doc).length,
                 schemas: listSchemas(entry.doc).length,
+                ...(entry.warnings.length === 0 ? {} : { warnings: loadWarnings(entry.warnings) }),
               },
               null,
               2,

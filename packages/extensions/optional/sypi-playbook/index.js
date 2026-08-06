@@ -137,7 +137,17 @@ function validPlaybook(value) {
   );
 }
 
-export function loadPlaybooks() {
+function reason(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Read the user's playbooks. Every file that is dropped appends a reason to
+ * `problems`: a hand-authored playbook that vanishes on a typo is
+ * indistinguishable from one that was never picked up, so the caller has to
+ * be able to say what it ignored.
+ */
+export function loadPlaybooks(problems = []) {
   const directory = extensionStateDir("playbooks");
   const user = [];
   try {
@@ -146,9 +156,15 @@ export function loadPlaybooks() {
       try {
         const parsed = JSON.parse(readFileSync(join(directory, file), "utf8"));
         if (validPlaybook(parsed)) user.push(parsed);
-      } catch {}
+        else problems.push(`${file}: missing id, title, body, or trigger`);
+      } catch (error) {
+        problems.push(`${file}: ${reason(error)}`);
+      }
     }
-  } catch {}
+  } catch (error) {
+    // No state directory yet is the ordinary first-run case, not a problem.
+    if (error?.code !== "ENOENT") problems.push(`playbooks directory: ${reason(error)}`);
+  }
   const overridden = new Set(user.map((playbook) => playbook.id));
   return [...SEED_PLAYBOOKS.filter((playbook) => !overridden.has(playbook.id)), ...user];
 }
@@ -188,8 +204,15 @@ export function matchPlaybooks(playbooks, input) {
 }
 
 export function registerPlaybook(pi, options = {}) {
-  const playbooks = (options.loadPlaybooks ?? loadPlaybooks)();
+  const problems = [];
+  const playbooks =
+    options.loadPlaybooks === undefined ? loadPlaybooks(problems) : options.loadPlaybooks();
   const injected = new Set();
+  if (problems.length > 0)
+    pi.on("session_start", (_event, ctx) => {
+      ctx.ui.notify(`playbook: ignored ${problems.join(", ")}`, "warning");
+      return undefined;
+    });
   pi.on("tool_result", async (event, ctx) => {
     if (!config(ctx).enabled || !Array.isArray(event.content)) return undefined;
     const matches = matchPlaybooks(playbooks, event.input ?? {}).filter(

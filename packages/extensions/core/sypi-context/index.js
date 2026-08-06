@@ -38,6 +38,12 @@ export * from "./routing.js";
 export * from "./savings.js";
 /** Order the board's `v` key cycles through. */
 const VIEW_CYCLE = ["composition", "spend", "audit", "savings", "metered", "routing", "history"];
+/**
+ * The argument list `/tokens` advertises, generated from the cycle so a view
+ * added there cannot go unadvertised. `composition` is omitted: it is what a
+ * bare `/tokens` opens, not something you name.
+ */
+const VIEW_ARGS = VIEW_CYCLE.filter((view) => view !== "composition").join("|");
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT = {
   minPrimaryColumnWidth: 16,
@@ -148,8 +154,8 @@ function viewRows(view, report) {
 }
 /**
  * The /tokens board (anchored — never a fullscreen overlay). `v` cycles
- * composition → spend → audit → savings → metered → routing in place; composition is
- * the interactive map/legend/preview, the rest are read-only `SelectList`s.
+ * through `VIEW_CYCLE` in place; composition is the interactive
+ * map/legend/preview, the rest are read-only `SelectList`s.
  */
 export function createContextBoard(initialView, report, listTheme, fg, done, hint) {
   let view = initialView;
@@ -446,13 +452,12 @@ export function register(pi, getDeps) {
     });
   };
   pi.registerCommand("tokens", {
-    description:
-      "what's eating context now + what's saving it: /tokens [spend|audit|savings|metered|routing]",
+    description: `what's eating context now + what's saving it: /tokens [${VIEW_ARGS}]`,
     handler,
   });
   pi.registerCommand("context", {
     description:
-      "alias of /tokens — context composition, spend, MCP audit, savings, metered, routing",
+      "alias of /tokens — context composition, spend, MCP audit, savings, metered, routing, history",
     handler,
   });
 }

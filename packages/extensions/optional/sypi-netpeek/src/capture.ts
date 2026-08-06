@@ -10,7 +10,7 @@
  * cookie/auth header/token reaches model context unmasked.
  */
 import { DEFAULT_NETPEEK_CONFIG } from "./config.ts";
-import { curlFor, redactBody, redactEntry, redactUrl } from "./redact.ts";
+import { redactBody, redactEntry, redactUrl } from "./redact.ts";
 
 /** One captured request/response pair. Optional fields are simply omitted until
  *  the corresponding CDP event arrives (exactOptionalPropertyTypes). */
@@ -280,9 +280,4 @@ export function formatEntry(entry: NetworkEntry, body: string | undefined): stri
     lines.push("", "response body:", resolved);
   }
   return lines.join("\n");
-}
-
-/** A reproducible (credential-redacted) cURL for one entry. */
-export function formatCurl(entry: NetworkEntry): string {
-  return curlFor(entry);
 }

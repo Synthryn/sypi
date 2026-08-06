@@ -165,11 +165,6 @@ export class SpawnBackend implements CodeIntelBackend {
     this.servers = servers;
   }
 
-  /** Launch commands from host-resolved `codeIntel.servers` settings. */
-  private configuredServers(): Record<string, string> {
-    return this.servers;
-  }
-
   private ensureClient(server: LanguageServer): Promise<LspClient> {
     const existing = this.clients.get(server.key);
     if (existing !== undefined) return existing;
@@ -206,20 +201,19 @@ export class SpawnBackend implements CodeIntelBackend {
     this.live.delete(key);
     // Forget documents opened on the dead server so the fresh one re-opens them
     // (deleting the current entry during Set iteration is safe — no skips).
-    const servers = this.configuredServers();
     for (const uri of this.opened) {
-      if (serverFor(uriToPath(uri), servers)?.key === key) this.opened.delete(uri);
+      if (serverFor(uriToPath(uri), this.servers)?.key === key) this.opened.delete(uri);
     }
   }
 
   private clientFor(path: string): Promise<LspClient> {
-    const server = serverFor(path, this.configuredServers());
+    const server = serverFor(path, this.servers);
     if (server === undefined) throw new Error(`no language server for ${path}`);
     return this.ensureClient(server);
   }
 
   private async open(path: string): Promise<{ client: LspClient; uri: string }> {
-    const server = serverFor(path, this.configuredServers());
+    const server = serverFor(path, this.servers);
     if (server === undefined) throw new Error(`no language server for ${path}`);
     const client = await this.ensureClient(server);
     const uri = pathToUri(path);

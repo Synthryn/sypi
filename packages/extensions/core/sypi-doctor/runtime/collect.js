@@ -293,13 +293,6 @@ export function readCodegraphSnapshot(cwd) {
   }
   return EMPTY_CODEGRAPH_SNAPSHOT;
 }
-export function collectConfigResources() {
-  return {
-    rulesets: listRulesetsReadOnly(),
-    themes: listThemes(),
-    extensions: listInstalledExtensions(),
-  };
-}
 /**
  * Read-only roster/tool inspection. This reuses roster lint without seeding,
  * writing, or changing agent routing, so `/doctor` only reports bad names.
@@ -337,7 +330,8 @@ export function realSeams(cwd, toolNames) {
     gate: discoverGate(cwd),
     scratch: measureScratch(),
     configResources: {
-      ...collectConfigResources(),
+      rulesets: listRulesetsReadOnly(),
+      themes: listThemes(),
       extensions,
     },
     codegraph: readCodegraphSnapshot(cwd),

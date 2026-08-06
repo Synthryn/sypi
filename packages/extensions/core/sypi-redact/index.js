@@ -1,21 +1,5 @@
 import { createHash } from "node:crypto";
-import { basename } from "node:path";
 
-const SECRET_FILE_PATTERNS = [
-  /^\.env$/,
-  /^\.env\..+/,
-  /\.pem$/,
-  /\.key$/,
-  /^id_rsa/,
-  /^id_ed25519/,
-  /^credentials$/,
-  /^\.npmrc$/,
-  /^\.netrc$/,
-  /service-account.*\.json$/,
-  /^secrets\./,
-  /^\.htpasswd$/,
-];
-const SECRET_PATH_PATTERNS = [/\.aws\/credentials$/, /\.ssh\/[^/]+$/];
 const SECRET_VALUE_PATTERNS = [
   /\bsk-ant-[A-Za-z0-9_-]{20,}\b/g,
   /\bsk-[A-Za-z0-9_-]{20,}\b/g,
@@ -68,14 +52,6 @@ export function entropy(value) {
     bits -= probability * Math.log2(probability);
   }
   return bits;
-}
-
-export function isSecretFile(path) {
-  const name = basename(path);
-  return (
-    SECRET_FILE_PATTERNS.some((pattern) => pattern.test(name)) ||
-    SECRET_PATH_PATTERNS.some((pattern) => pattern.test(path))
-  );
 }
 
 function secretKey(key) {

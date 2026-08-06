@@ -37,7 +37,10 @@ function nightWindow(value) {
   const record = asRecord(value);
   const start = record?.start;
   const end = record?.end;
-  return typeof start === "number" && typeof end === "number" ? { start, end } : undefined;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return undefined;
+  // Out-of-range hours would leave `isNight` permanently false, silently
+  // disabling quiet hours instead of falling back to the default window.
+  return start >= 0 && start <= 23 && end >= 0 && end <= 23 ? { start, end } : undefined;
 }
 
 export function readScopeConfig(ctx) {
@@ -89,7 +92,7 @@ function changedLines(input) {
     return input.patch.split("\n").filter((line) => line.startsWith("+") && !line.startsWith("+++"))
       .length;
   }
-  for (const key of ["content", "newText", "patch", "diff"]) {
+  for (const key of ["content", "newText", "diff"]) {
     const value = input[key];
     if (typeof value === "string") return value.split("\n").length;
   }
@@ -183,8 +186,9 @@ export function readAllowedPaths(cwd, entries) {
       for (const token of extractPathTokens(text)) allowed.add(token);
     }
   } catch (error) {
-    if (error instanceof Error) return { root: tasks.root, allowed };
-    throw error;
+    // The guard is advisory: an unreadable tasks directory degrades to the
+    // goal paths already gathered rather than blocking every edit.
+    if (!(error instanceof Error)) throw error;
   }
   return { root: tasks.root, allowed };
 }

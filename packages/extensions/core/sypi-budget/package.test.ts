@@ -18,7 +18,11 @@ const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const temporaryRoots: string[] = [];
 
-/** Runtime modules: source plus adjacent compiled .js/.d.ts, no tests. */
+/**
+ * Runtime modules: source plus adjacent compiled .js/.d.ts, no tests. `fixtures`
+ * is deliberately absent — the calibration corpus is imported only by this
+ * package's tests and the calibration tool, so it stays out of the tarball.
+ */
 const RUNTIME_MODULES = [
   "attribution",
   "board",
@@ -27,7 +31,6 @@ const RUNTIME_MODULES = [
   "cachestate",
   "config",
   "drift",
-  "fixtures",
   "index",
   "invalidation",
   "sources",

@@ -27,7 +27,6 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type {
   CodegraphSnapshot,
-  ConfigResources,
   DoctorSeams,
   RosterSnapshot,
   ScratchUsage,
@@ -331,14 +330,6 @@ export function readCodegraphSnapshot(cwd: string): CodegraphSnapshot {
   return EMPTY_CODEGRAPH_SNAPSHOT;
 }
 
-export function collectConfigResources(): ConfigResources {
-  return {
-    rulesets: listRulesetsReadOnly(),
-    themes: listThemes(),
-    extensions: listInstalledExtensions(),
-  };
-}
-
 /**
  * Read-only roster/tool inspection. This reuses roster lint without seeding,
  * writing, or changing agent routing, so `/doctor` only reports bad names.
@@ -381,7 +372,8 @@ export function realSeams(cwd: string, toolNames?: readonly string[]): DoctorSea
     gate: discoverGate(cwd),
     scratch: measureScratch(),
     configResources: {
-      ...collectConfigResources(),
+      rulesets: listRulesetsReadOnly(),
+      themes: listThemes(),
       extensions,
     },
     codegraph: readCodegraphSnapshot(cwd),

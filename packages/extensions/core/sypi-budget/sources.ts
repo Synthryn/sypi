@@ -32,12 +32,15 @@ const DEFAULT_VALUES = {
 
 /**
  * Server name from an MCP tool name. Both `<server>__<tool>` and the
- * `mcp__<server>__<tool>` variant are in the wild.
+ * `mcp__<server>__<tool>` variant are in the wild, so the `mcp` prefix is only
+ * stripped when a third segment proves it was a prefix and not the server
+ * itself. Must agree with sypi-context's copy — the /budget and /tokens reports
+ * attribute the same tool, and a disagreement puts one tool under two servers.
  */
 export function mcpServerOf(toolName: string): string | undefined {
   const parts = toolName.split("__");
   if (parts.length < 2) return undefined;
-  const server = parts[0] === "mcp" ? parts[1] : parts[0];
+  const server = parts[0] === "mcp" && parts.length >= 3 ? parts[1] : parts[0];
   return server === undefined || server.length === 0 ? undefined : server;
 }
 

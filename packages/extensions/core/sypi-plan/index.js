@@ -1,7 +1,8 @@
 /**
  * sypi-plan: the consolidated plan + task-board package.
  *
- * SyPi has no /plan feature. For a multi-step task the agent drafts a numbered
+ * SyPi's baseline ships no /plan, so this package adds one. For a multi-step
+ * task the agent drafts a numbered
  * plan (`plan op:draft`) that the human reviews and edits inline before any
  * file is touched; on approval the steps are materialized into the task
  * store, so an approved plan becomes the task board. Deterministic — no
@@ -78,7 +79,9 @@ async function promptInput(ctx, title, placeholder, validate) {
     },
     {
       title,
-      legend: () => ["enter submit · q/esc cancel"],
+      // No `q` here: the surface is a text field, so `q` types a literal
+      // character rather than closing anything.
+      legend: () => ["enter submit · esc cancel"],
       cancelValue: () => undefined,
       dialog: async () => {
         for (;;) {
@@ -167,6 +170,13 @@ export function buildReviewBoard(current, listTheme, done) {
       list.invalidate();
     },
     handleInput: (data) => {
+      // `q` dismisses alongside Esc, matching the host's DISMISS_BINDING: a
+      // soft keyboard has no Esc. Safe here because the surface is a list,
+      // not a text field.
+      if (data === "q") {
+        done(undefined);
+        return;
+      }
       list.handleInput(data);
     },
   };

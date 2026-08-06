@@ -10,9 +10,11 @@ import type { WebIo } from "./guard.ts";
 
 /**
  * Honest identity: this string truthfully names the tool. It never
- * impersonates a browser or any first-party client.
+ * impersonates a browser or any first-party client. No version segment —
+ * this is the one string every site operator sees, and a hardcoded number
+ * here went stale across three minor releases before anyone noticed.
  */
-export const USER_AGENT = "sypi-web/0.1 (sypi coding-agent extension; automated fetch)";
+export const USER_AGENT = "sypi-web (sypi coding-agent extension; automated fetch)";
 
 /** Default output cap in characters (~4k tokens). */
 export const DEFAULT_MAX_CHARS = 15_000;

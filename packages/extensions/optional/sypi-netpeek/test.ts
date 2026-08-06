@@ -7,14 +7,14 @@
  */
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness, type ToolResultLike } from "../../../../test/harness.ts";
-import { formatCurl, formatEntry, formatList, NetworkBuffer } from "./src/capture.ts";
+import { formatEntry, formatList, NetworkBuffer } from "./src/capture.ts";
 import type { NetworkEntry } from "./src/capture.ts";
 import { CdpClient } from "./src/cdp.ts";
 import type { CdpEvent, CdpTransport, ResponseBody } from "./src/cdp.ts";
 import { detectBrowsers, launchHelp } from "./src/browsers.ts";
 import type { DetectDeps } from "./src/browsers.ts";
 import { parseHar } from "./src/har.ts";
-import { REDACTED, redactEntry } from "./src/redact.ts";
+import { curlFor, REDACTED, redactEntry } from "./src/redact.ts";
 import { activate } from "./src/index.ts";
 import type { NetpeekDeps } from "./src/index.ts";
 
@@ -324,7 +324,7 @@ describe("sypi-netpeek redaction", () => {
       responseHeaders: {},
       requestBody: '{"note":"hi"}',
     };
-    const curl = formatCurl(entry);
+    const curl = curlFor(entry);
     expect(curl.startsWith("curl")).toBe(true);
     expect(curl).toContain("-X POST");
     expect(curl).toContain("https://api.example.com/login");

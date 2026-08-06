@@ -7,8 +7,8 @@
  * bash tool calls (`tool_call`, mutated in place) and manual `!`/`!!`
  * commands (`user_bash`, wrapped via custom BashOperations).
  *
- * rtk is installed per machine, not chezmoi-synced, so a synced-but-
- * unprovisioned box has no rtk. The binary is probed once and cached; when it
+ * rtk is a separate binary installed per machine, so a box that has this
+ * extension need not have rtk. The binary is probed once and cached; when it
  * is absent, commands run raw (unproxied) and a one-time notice is shown,
  * rather than every bash call being rewritten to a missing binary and failing.
  * The probe is the fast path, but it only runs once: if rtk is deleted mid-

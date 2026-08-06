@@ -13,7 +13,7 @@ async function databaseConstructor() {
   if (attempted) return DatabaseSync;
   attempted = true;
   try {
-    const module = await import(["node", "sqlite"].join(":"));
+    const module = await import("node:sqlite");
     if (typeof module.DatabaseSync === "function") DatabaseSync = module.DatabaseSync;
   } catch {
     DatabaseSync = undefined;
@@ -26,10 +26,4 @@ export async function openSqlite(path) {
   const Database = await databaseConstructor();
   if (Database === undefined) return undefined;
   return new Database(path);
-}
-
-/** Reset dynamic-runtime decision for isolated tests. */
-export function resetSqliteAdapter() {
-  attempted = false;
-  DatabaseSync = undefined;
 }

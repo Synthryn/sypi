@@ -491,6 +491,25 @@ describe("sypi-ask", () => {
       expect(result.content[0]?.text).toContain("dismissed");
     });
 
+    it("q cancels like escape while browsing, as every legend advertises", async () => {
+      const { result } = await callAsk(h, { questions: [AUTH] }, ["q"]);
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("dismissed");
+    });
+
+    it("q stays a literal character inside the Other editor", () => {
+      const questions = [authSpec];
+      const state = createState(questions);
+      // "down" clamps at the synthetic "Other" row, so overshooting lands there.
+      for (let i = 0; i <= authSpec.options.length; i += 1) {
+        handleKey(questions, state, { kind: "down" });
+      }
+      handleKey(questions, state, { kind: "enter" });
+      expect(state.editing).toBe(true);
+      handleKey(questions, state, { kind: "text", text: "q" });
+      expect(state.buffer).toBe("q");
+    });
+
     it("renders header chips, descriptions, and key hints", async () => {
       const { frames } = await callAsk(h, { questions: [AUTH, DB] }, [ENTER, ENTER, ENTER]);
       const first = frames[0]?.join("\n") ?? "";

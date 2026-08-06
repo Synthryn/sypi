@@ -23,6 +23,9 @@ import {
   learnedStorePath,
   loadLearnedDenies,
   PermissionRulesetStore,
+  inspectCommand,
+  normalize,
+  type GuardConfig,
   type LoadExtensionsResult,
   type PermissionQuery,
   type PermissionRule,
@@ -47,7 +50,7 @@ import extension, {
   seedRulesets,
 } from "./index.ts";
 import { createReplyChannel, type PermDecision, type ReplyChannel } from "./channel.ts";
-import { guardConfigPath, inspectCommand, normalize, type GuardConfig } from "./guard.ts";
+import { guardConfigPath } from "./guard.ts";
 
 // Test-side ruleset + profile access through the product API. The extension's
 // own PermissionState reads the same files the extension API's
@@ -107,9 +110,9 @@ function egressOf(command: string): string | undefined {
   return highRiskEgress({ tool: "bash", command }, normalize(command));
 }
 
-/** The `data` payloads of every `sypi.fuckit` session entry, in write order. */
-function fuckitEntries(h: Harness): unknown[] {
-  return h.entries.filter((e) => e.customType === "sypi.fuckit").map((e) => e.data);
+/** The `data` payloads of every `sypi.bypass` session entry, in write order. */
+function bypassEntries(h: Harness): unknown[] {
+  return h.entries.filter((e) => e.customType === "sypi.bypass").map((e) => e.data);
 }
 
 /** Seed the profile rulesets, point a profile at its same-named ruleset, and activate it. */
@@ -731,7 +734,7 @@ describe("sypi-permissions", () => {
     it("writes a {bypass:false} session entry on session_start (statusline mirror)", async () => {
       writeRules([{ action: "deny", tool: "bash", command: "*" }]);
       await h.emit("session_start", { type: "session_start" });
-      expect(fuckitEntries(h).at(-1)).toEqual({ bypass: false });
+      expect(bypassEntries(h).at(-1)).toEqual({ bypass: false });
     });
 
     it("the /fuckit and /permissions commands are retired", () => {
@@ -2254,7 +2257,7 @@ describe("sypi-permissions project trust (against the host resolver)", () => {
   });
 
   it("prompts, and honours a refusal", async () => {
-    expect(await resolve(true, "Do not trust")).toBe(false);
+    expect(await resolve(true, "do not trust")).toBe(false);
     expect(existsSync(marker)).toBe(false);
   });
 

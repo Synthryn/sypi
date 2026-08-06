@@ -66,11 +66,23 @@ describe("sypi-playbook", () => {
       }),
     );
     writeFileSync(join(directory, "broken.json"), "{");
-    const loaded = loadPlaybooks();
+    const problems: string[] = [];
+    const loaded = loadPlaybooks(problems);
     expect(loaded.find((item) => item.id === "dockerfile")?.title).toBe("Team Docker");
     expect(matchPlaybooks(loaded, { command: "build image" }).map((item) => item.id)).toContain(
       "dockerfile",
     );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("broken.json");
+  });
+
+  it("reports the playbook files it had to ignore", async () => {
+    const directory = join(harness.home, "playbooks");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "broken.json"), "{");
+    await harness.load(playbook);
+    await harness.emit("session_start", { type: "session_start" });
+    expect(harness.notifications.map((entry) => entry.message).join("\n")).toContain("broken.json");
   });
 
   it("contains no checkout or core import", () => {
