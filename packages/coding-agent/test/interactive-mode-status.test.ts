@@ -13,6 +13,7 @@ import type { ResourceDiagnostic } from "../src/core/resource-loader.ts";
 import type { AutocompleteProviderFactory } from "../src/core/extensions/types.ts";
 import type { AuthSelectorProvider } from "../src/modes/interactive/components/oauth-selector.ts";
 import { HomeSurfaceComponent } from "../src/modes/interactive/components/home-surface.ts";
+import { SESSION_HINTS } from "../src/modes/interactive/components/session-hints.ts";
 import {
   StartupDiagnosticsInboxComponent,
   type StartupDiagnostic,
@@ -92,6 +93,7 @@ type StartupSurfaceThis = {
   startupDiagnosticsInbox: StartupDiagnosticsInboxComponent;
   startupDiagnostics: Map<string, StartupDiagnostic>;
   ui: { requestRender(): void };
+  sessionManager: { getSessionId(): string };
   session: {
     model: { id: string } | undefined;
     getActiveProfileName(): string;
@@ -247,10 +249,12 @@ describe("InteractiveMode startup surface", () => {
         profile: "personal",
         model: "choose model",
         skillCount: 0,
+        hint: SESSION_HINTS[0],
       }),
       startupDiagnosticsInbox: new StartupDiagnosticsInboxComponent([]),
       startupDiagnostics: new Map(),
       ui: { requestRender: vi.fn<() => void>() },
+      sessionManager: { getSessionId: () => "startup-test-session" },
       session: {
         model: { id: "test-model" },
         getActiveProfileName: () => "personal",

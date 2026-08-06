@@ -148,6 +148,7 @@ import { ComposerEditor } from "./components/composer-editor.ts";
 import { CustomEntryComponent } from "./components/custom-entry.ts";
 import { CustomMessageComponent } from "./components/custom-message.ts";
 import { LOADER_MOTION, MotionRuntime } from "./motion-runtime.ts";
+import { isDeadTerminalError } from "./terminal-error.ts";
 import { DynamicBorder } from "./components/dynamic-border.ts";
 import { ExtensionEditorComponent } from "./components/extension-editor.ts";
 import { ExtensionInputComponent } from "./components/extension-input.ts";
@@ -156,6 +157,7 @@ import { HomeSurfaceComponent, type HomeSurfaceAction } from "./components/home-
 import { keyDisplayText, keyText } from "./components/keybinding-hints.ts";
 import { ModelSelectorComponent } from "./components/model-selector.ts";
 import { NewSessionComponent } from "./components/new-session-surface.ts";
+import { pickSessionHint } from "./components/session-hints.ts";
 import { NoticesComponent } from "./components/notices.ts";
 import {
   type AuthSelectorProvider,
@@ -368,16 +370,6 @@ function isCustomSessionEntry(
   item: RenderSessionItem,
 ): item is Extract<SessionEntry, { type: "custom" }> {
   return "type" in item && item.type === "custom";
-}
-
-const DEAD_TERMINAL_ERROR_CODES = new Set(["EIO", "EPIPE", "ENOTCONN"]);
-
-function isDeadTerminalError(error: unknown): boolean {
-  if (!error || typeof error !== "object" || !("code" in error)) {
-    return false;
-  }
-  const code = (error as NodeJS.ErrnoException).code;
-  return code !== undefined && DEAD_TERMINAL_ERROR_CODES.has(code);
 }
 
 const ANTHROPIC_SUBSCRIPTION_AUTH_WARNING =
@@ -878,6 +870,7 @@ export class InteractiveMode {
         profile: this.session.getActiveProfileName(),
         model: "choose model",
         skillCount: 0,
+        hint: pickSessionHint(this.sessionManager.getSessionId()),
       },
       (action) => this.openHomeAction(action),
     );
@@ -1507,6 +1500,7 @@ export class InteractiveMode {
       profile: this.session.getActiveProfileName(),
       model: model && !isUnknownModel(model) ? model.id : "choose model",
       skillCount: skills.length,
+      hint: pickSessionHint(this.sessionManager.getSessionId()),
       diagnosticCount: this.startupDiagnostics.size,
     });
     this.startupDiagnosticsInbox.setDiagnostics(Array.from(this.startupDiagnostics.values()));
@@ -1745,7 +1739,9 @@ export class InteractiveMode {
     this.streamingComponent = undefined;
     this.streamingMessage = undefined;
     this.pendingTools.clear();
-    this.chatContainer.addChild(new NewSessionComponent());
+    this.chatContainer.addChild(
+      new NewSessionComponent(pickSessionHint(this.sessionManager.getSessionId())),
+    );
     this.ui.requestRender();
   }
 

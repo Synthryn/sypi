@@ -4,6 +4,22 @@
 
 ### Changed
 
+- The `economy` seeded ruleset now refuses the `web` tool outright and refuses
+  `write`/`edit` calls on dotfile or system paths (`**/.gitconfig`,
+  `**/.git-credentials`, shell rc files, `/etc/**`). Previously the `web` tool
+  rode the read-only ask collapse to an interactive auto-allow and every write
+  path was allowed, so this is a real tightening; the `frontier` ruleset is
+  unchanged. Credential files (`~/.ssh/**`, `~/.aws/credentials`, `~/.netrc`,
+  `~/.npmrc`, …) are deliberately not covered: core classifies them as secret
+  files and every profile passes them through to sypi-redact. The
+  `frontier`/`economy` profile descriptions no longer describe a model tier —
+  they state the permission stance in plain words. Unedited installs adopt the
+  new rulesets automatically through the seed-hash sidecar (the prior bundle
+  hashes are registered); edited rulesets are never overwritten. `personal`
+  and `work` are unchanged. Model-cost preferences (effort, budget,
+  compaction, token caps) still live in the profile files; they are profile
+  personality, not permission stances.
+
 - The four seeded profiles now carry distinct permission stances, each
   answering "what may the agent do to my machine" differently. `personal`
   stays a blanket allow (trust; the safety floor is the only refusal) and

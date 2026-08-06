@@ -165,6 +165,8 @@ export { selectSafeContext } from "../core/report-model.ts";
 export { validateDraft } from "../core/report-model.ts";
 /** Returns classifications only; secret values never enter a finding or log. */
 export { screenDraftSecrets } from "../core/report-model.ts";
+/** Classify one free-text value; the secret itself never enters a finding. */
+export { screenTextSecrets } from "../core/report-model.ts";
 /** Narrow unknown data to a structured report record. */
 export { isStructuredReportRecord } from "../core/report-model.ts";
 /** Exact user-authored report, with only explicit safe context included. */

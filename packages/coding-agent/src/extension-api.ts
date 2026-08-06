@@ -24,6 +24,7 @@ export * from "./extension-api/misc.ts";
 export * from "./extension-api/ask-user.ts";
 export * from "./extension-api/rtk.ts";
 export * from "./extension-api/catalog.ts";
+export { VERSION } from "./config.ts";
 
 // Declared here (not in the module dir) because check-spec mirrors the manifest
 // against this file's literal; version.ts holds the range-grammar checkers.

@@ -265,7 +265,8 @@ describe("ProfileWorkspaceComponent", () => {
       onNotice: () => {},
       onClose: () => {},
     });
-    expect(keyboard.render(120).join("\n")).toContain("small or cheap model");
+    // the picker truncates long descriptions to the column width
+    expect(keyboard.render(120).join("\n")).toContain("locked-down minimal");
     keyboard.handleInput("\u001b[A");
     keyboard.handleInput("\u001b[A");
     keyboard.handleInput("\r");
