@@ -6,7 +6,10 @@
  * Named `sypi-<platform>-<arch>` so a release can carry all five side by side,
  * with `process.platform`/`process.arch` as the naming vocabulary an installer
  * already speaks. Pass target names to build a subset; pass `--release` to
- * make a missing vendored tool fatal instead of a warning.
+ * make a missing vendored tool fatal instead of a warning. Set
+ * `SYPI_BUILD_VERSION` to build under a version other than the manifest's —
+ * the nightly workflow uses it, so dev binaries can never report a stable
+ * version.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -328,9 +331,16 @@ function main(): void {
   run(npm, ["--prefix", join(ROOT, "packages", "agent"), "run", "build"], ROOT);
   run(npm, ["--prefix", PACKAGE, "run", "build"], ROOT);
 
-  const packageMetadata = requireSypiProductPackageMetadata(
+  let packageMetadata = requireSypiProductPackageMetadata(
     readFileSync(join(PACKAGE, "package.json"), "utf8"),
   );
+  const versionOverride = process.env["SYPI_BUILD_VERSION"];
+  if (versionOverride !== undefined) {
+    if (!/^\d+\.\d+\.\d+[0-9A-Za-z.-]*$/u.test(versionOverride)) {
+      throw new Error(`binaries: SYPI_BUILD_VERSION ${versionOverride} is not a semver version`);
+    }
+    packageMetadata = { ...packageMetadata, version: versionOverride };
+  }
   const buildEnv: NodeJS.ProcessEnv = {
     ...process.env,
     SYPI_BUILD_PACKAGE_METADATA: JSON.stringify(packageMetadata),

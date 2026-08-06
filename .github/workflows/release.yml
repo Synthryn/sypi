@@ -1,19 +1,13 @@
 name: Release
 
-# Owner-dispatched only. Creating a tag does not spend the release matrix; the
-# owner supplies CI-run evidence when deliberately starting the build.
-# npm and the Homebrew tap remain separately opt-in.
+# Owner-dispatched only, from master. The four channels — npm, the Homebrew
+# tap, the binaries and the install-script target — ship as one unit: every
+# publish job runs, none can be opted out of, and each fails loudly when its
+# token or registry is missing. The GitHub release stays a draft so the owner
+# reads the notes and the asset list before anything goes live.
 on:
   workflow_dispatch:
     inputs:
-      publish_npm:
-        description: "Publish the packages to npm"
-        type: boolean
-        default: false
-      update_tap:
-        description: "Push the rendered formula to the Homebrew tap"
-        type: boolean
-        default: false
       ci_receipt:
         description: "CI run receipt JSON - a CI run that succeeded at the release commit"
         type: string
@@ -44,6 +38,20 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       commit: ${{ steps.version.outputs.commit }}
     steps:
+      # The branch model: master is production and releases come from master.
+      # Failing here is cheaper than failing after a 40-minute build.
+      - name: releases come from master
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/master" ]; then
+            echo "release: dispatch this workflow from master, not ${GITHUB_REF}" >&2
+            exit 1
+          fi
+      # All four channels must be publishable before a run spends its build:
+      # without either token, the run would fail after the binaries exist.
+      - if: ${{ secrets.NPM_TOKEN == '' || secrets.TAP_TOKEN == '' }}
+        run: |
+          echo "release: NPM_TOKEN and TAP_TOKEN are both required - npm, the Homebrew tap, the binaries and the installer ship as one unit" >&2
+          exit 1
       - uses: actions/checkout@v4
         with:
           # See ci.yml: this job runs the whole suite and the binary build, so
@@ -79,7 +87,7 @@ jobs:
           fi
           declared="v$(node -p "require('./packages/coding-agent/package.json').version")"
           if [ "$tag" != "$declared" ]; then
-            echo "release: tag $tag does not match the declared $declared - align them and tag again" >&2
+            echo "release: tag $tag does not match the declared $declared - run npm run bump:version -- $declared, then push the commit and the tag together" >&2
             exit 1
           fi
           commit="$(git rev-parse HEAD)"
@@ -128,15 +136,56 @@ jobs:
             packages/coding-agent/dist/sypi.rb \
             < packages/coding-agent/dist/checksums.txt
 
-      - uses: actions/upload-artifact@v4
+      # One artifact per binary, plus one for the release metadata: the smoke
+      # legs and the installer replay download only what their own platform
+      # needs, so a release run moves each artifact once instead of five times.
+      - name: upload the linux-x64 binary
+        uses: actions/upload-artifact@v4
         with:
-          name: release-artifacts
+          name: sypi-linux-x64
+          if-no-files-found: error
+          path: packages/coding-agent/dist/sypi-linux-x64
+      - name: upload the linux-arm64 binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: sypi-linux-arm64
+          if-no-files-found: error
+          path: packages/coding-agent/dist/sypi-linux-arm64
+      - name: upload the darwin-x64 binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: sypi-darwin-x64
+          if-no-files-found: error
+          path: packages/coding-agent/dist/sypi-darwin-x64
+      - name: upload the darwin-arm64 binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: sypi-darwin-arm64
+          if-no-files-found: error
+          path: packages/coding-agent/dist/sypi-darwin-arm64
+      - name: upload the win32-x64 binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: sypi-win32-x64.exe
+          if-no-files-found: error
+          path: packages/coding-agent/dist/sypi-win32-x64.exe
+      - name: upload the release metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-meta
           if-no-files-found: error
           path: |
-            packages/coding-agent/dist/sypi-*-*
             packages/coding-agent/dist/checksums.txt
             packages/coding-agent/dist/sypi.rb
 
+  # Release-only evidence: each publishable binary is downloaded as its own
+  # artifact, started from an empty directory, and that platform's native
+  # acceptance is run on a runner of that platform. The acceptance is the same
+  # one the gate runs - it compiles the probe from this checkout, so the
+  # per-platform .node packages resolve where the artifact will run, and its
+  # COMPILED_BINARY_GAPS are the single recorded list of compiled-binary
+  # shortfalls: every other probe must load. It does not add platform cost to
+  # pull requests or ordinary branch pushes.
   smoke:
     name: smoke ${{ matrix.asset }}
     needs: build
@@ -144,32 +193,77 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      # This is release-only evidence: every publishable target
-      # binary is downloaded as an artifact, served by its platform installer,
-      # and executed from the installer's isolated destination. It does not add
-      # platform cost to pull requests or ordinary branch pushes.
       matrix:
         include:
           - os: ubuntu-latest
             asset: sypi-linux-x64
-            test: test/install-script.test.ts
           - os: ubuntu-24.04-arm
             asset: sypi-linux-arm64
-            test: test/install-script.test.ts
           - os: macos-13
             asset: sypi-darwin-x64
-            test: test/install-script.test.ts
           - os: macos-latest
             asset: sypi-darwin-arm64
-            test: test/install-script.test.ts
           - os: windows-latest
             asset: sypi-win32-x64.exe
-            test: test/install-powershell.test.ts
     steps:
       - if: runner.os == 'Windows'
         run: |
           git config --global core.autocrlf false
           git config --global core.eol lf
+      - uses: actions/checkout@v4
+        with:
+          # See ci.yml: this job runs repository and dependency code, so the
+          # token does not stay in local Git config for any of it to reuse.
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      # The compiled-binary native leg needs Bun; without it the acceptance
+      # skips its Bun legs and reports nothing about the platform.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # The acceptance compiles the probe from this checkout's node_modules,
+      # which is where per-platform .node packages resolve - the same evidence
+      # the gate and natives.yml use. This npm ci exists for that, not for an
+      # installer replay.
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: artifacts
+      - name: the downloaded binary starts from an empty directory
+        env:
+          EXPECTED: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then EXT=".exe"; else EXT=""; fi
+          install="$RUNNER_TEMP/sypi-smoke"
+          mkdir -p "$install"
+          cp "artifacts/${{ matrix.asset }}" "$install/sypi$EXT"
+          expected="${EXPECTED#v}"
+          actual="$(cd "$install" && "./sypi$EXT" --version)"
+          if [ "$actual" != "$expected" ]; then
+            echo "smoke: ${{ matrix.asset }} reports $actual, release declares $expected" >&2
+            exit 1
+          fi
+          echo "smoke: ${{ matrix.asset }} reported $actual"
+      # The same verdict the gate runs on Linux, now on every platform the
+      # release ships, before the release can be published.
+      - run: npm run acceptance:natives
+
+  # The POSIX installer is the one artifact whose bugs land on a user's machine
+  # rather than in the gate, so exactly one leg serves the real release asset
+  # through it and replays install, onboarding, and a session. The gate already
+  # runs the installer's failure-path unit tests on every push; this is the
+  # release-only end-to-end replay, kept to the cheapest runner on purpose.
+  install:
+    name: install the release end to end
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -180,16 +274,16 @@ jobs:
       - run: npm ci
       - uses: actions/download-artifact@v4
         with:
-          name: release-artifacts
+          name: sypi-linux-x64
           path: artifacts
-      - run: npx vitest run ${{ matrix.test }}
+      - run: npx vitest run test/install-script.test.ts
         env:
           SYPI_RELEASE_SMOKE: "1"
-          SYPI_RELEASE_BINARY: artifacts/${{ matrix.asset }}
+          SYPI_RELEASE_BINARY: artifacts/sypi-linux-x64
 
   publish:
     name: publish the release
-    needs: [build, smoke]
+    needs: [build, smoke, install]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -199,10 +293,13 @@ jobs:
         with:
           # `gh` below authenticates through GH_TOKEN, not Git config.
           persist-credentials: false
+      # Every artifact is downloaded flat (merge-multiple), so the globs below
+      # name files, not per-artifact directories.
       - uses: actions/download-artifact@v4
         with:
-          name: release-artifacts
           path: artifacts
+          pattern: "*"
+          merge-multiple: true
       # Draft on purpose: the owner reads the notes and the asset list, then
       # presses publish. A workflow that goes live on its own cannot be stopped.
       - env:
@@ -238,12 +335,14 @@ jobs:
   npm:
     name: publish to npm
     needs: [build, publish]
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_npm
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
+          # The manifests published are the released ones, even if master moved
+          # since the build job ran: the tag names the exact commit.
+          ref: ${{ needs.build.outputs.version }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -257,7 +356,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "release: NPM_TOKEN is required when publish_npm is enabled" >&2
+            echo "release: NPM_TOKEN is required - npm ships with every release" >&2
             exit 1
           fi
       # Release inventory owns exact dependency order and is checked against
@@ -265,17 +364,20 @@ jobs:
       - env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npx tsx scripts/publish-packages.ts
+      # npm publish is sequential, so a mid-flight failure can leave part of
+      # the channel published. Verify the whole roster landed before the
+      # binaries go live; a rerun heals by publishing only what is missing.
+      - run: npx tsx scripts/verify-published.ts "${{ needs.build.outputs.version }}"
 
   tap:
     name: update the Homebrew tap
     needs: [build, publish]
-    if: github.event_name == 'workflow_dispatch' && inputs.update_tap
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: release-artifacts
+          name: release-meta
           path: artifacts
       # The tap repository has to exist and hold a Formula/ directory before
       # this can run; TAP_TOKEN needs write access to it and nothing else.
@@ -283,7 +385,7 @@ jobs:
           GH_TOKEN: ${{ secrets.TAP_TOKEN }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "release: TAP_TOKEN is required when update_tap is enabled" >&2
+            echo "release: TAP_TOKEN is required - the Homebrew tap ships with every release" >&2
             exit 1
           fi
           git clone "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository_owner }}/homebrew-sypi.git" tap

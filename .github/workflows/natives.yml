@@ -14,8 +14,10 @@ permissions:
   contents: read
 
 concurrency:
+  # Dispatch-only workflow: a rerun supersedes nothing mid-flight, so a fresh
+  # dispatch queues behind the current one instead of killing it.
   group: natives-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 defaults:
   run:

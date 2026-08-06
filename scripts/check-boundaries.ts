@@ -8,7 +8,9 @@
  * Pure line/regex scan, no TS compile.
  *
  * SCOPE — the legacy kit (root core/ + extensions/) is deleted; residual
- * root trees in a stale checkout stay out of scope and are never flagged.
+ * root trees in a stale checkout get no special casing. Imports resolving
+ * into them escape the owning package directory and are judged by that rule
+ * like any other out-of-package import.
  * The import rule covers packages/extensions runtime files only; extension
  * test suites (`.test.ts` and `test.ts` files) are exempt so they can drive
  * the shared test harness (test/harness.ts -> packages/coding-agent/test/harness.ts)
@@ -21,7 +23,6 @@ import { fileURLToPath } from "node:url";
 const ROOT = process.env["SYPI_BOUNDARIES_ROOT"]
   ? resolve(process.env["SYPI_BOUNDARIES_ROOT"])
   : join(dirname(fileURLToPath(import.meta.url)), "..");
-const CORE_DIR = join(ROOT, "core");
 const OPTIONAL_DIR = join(ROOT, "packages/extensions");
 /** Product core sources ratcheted for size only; import rules never apply. */
 const PRODUCT_OVERSIZE_DIR = join(ROOT, "packages/coding-agent/src");
@@ -240,18 +241,6 @@ function checkOptionalPackage(
     }
     if (!specifier.startsWith(".")) return;
     const target = resolve(dirname(file), specifier);
-    const fromCore = relative(CORE_DIR, target);
-    if (
-      fromCore === "" ||
-      (fromCore !== ".." && !fromCore.startsWith("../") && !fromCore.startsWith("..\\"))
-    ) {
-      out.push({
-        file: relPath,
-        line: index + 1,
-        message: `optional package deep-imports root core: "${specifier}" — use @synthryn/sypi-coding-agent/extension-api`,
-      });
-      return;
-    }
     const fromPackage = relative(packageDir, target);
     if (fromPackage === ".." || fromPackage.startsWith("../") || fromPackage.startsWith("..\\")) {
       out.push({

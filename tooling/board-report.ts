@@ -144,7 +144,7 @@ export function buildBoardStatusReport(tasksDir: string): BoardStatusReport {
 }
 
 function usage(): string {
-  return "usage: tsx tooling/board-report.ts --tasks-dir <dir> [--output <report.json>]";
+  return "usage: tsx tooling/board-report.ts [--tasks-dir <dir>] [--output <report.json>] (default tasks dir: .ordna/tasks)";
 }
 
 function argument(argv: readonly string[], name: string): string | undefined {
@@ -153,9 +153,9 @@ function argument(argv: readonly string[], name: string): string | undefined {
 }
 
 export function run(argv: readonly string[]): void {
-  const tasksDir = argument(argv, "--tasks-dir");
+  const tasksDir = argument(argv, "--tasks-dir") ?? ".ordna/tasks";
   const output = argument(argv, "--output");
-  if (tasksDir === undefined || tasksDir === "" || (output !== undefined && output === "")) {
+  if (output !== undefined && output === "") {
     throw new Error(usage());
   }
   const report = buildBoardStatusReport(tasksDir);
