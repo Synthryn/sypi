@@ -13,16 +13,19 @@ import { CustomEditor } from "./custom-editor.ts";
 
 const { tl: TL, tr: TR, bl: BL, br: BR, h: H, v: V } = FRAME_GLYPHS.rounded;
 
-/**
- * Narrowest width that still carries side rails. Below it the box keeps its
- * top and bottom edges but drops the verticals, so a 20-column terminal spends
- * none of its columns on chrome and the status and legend stay readable.
- */
-const RAIL_MIN_COLUMNS = 40;
 /** Columns a railed row spends on `"│ "` and `" │"`. */
 const RAIL_COLUMNS = 4;
 /** Columns between the rail and the text — also the indent for trailing rows. */
 const RAIL_PAD = 2;
+/**
+ * Narrowest width where the frame's own sides still fit: RAIL_COLUMNS of
+ * chrome plus one column left for content. Below it, drawing the frame would
+ * mean truncating its own verticals away — top and bottom edges with corners
+ * but no side walls, a three-sided box rather than a deliberate choice. So
+ * the composer renders unframed instead: the frame is either whole or
+ * absent, never half-drawn.
+ */
+const FRAME_MIN_COLUMNS = RAIL_COLUMNS + 1;
 
 function stripEscapeSequences(value: string): string {
   let result = "";
@@ -85,9 +88,15 @@ export class ComposerEditor extends CustomEditor {
   }
 
   override render(width: number, context?: RenderContext): string[] {
-    const railed = width >= RAIL_MIN_COLUMNS;
-    const inner = railed ? Math.max(1, width - RAIL_COLUMNS) : width;
-    const lines = super.render(inner, railed ? context?.offset(0, RAIL_PAD) : context);
+    if (width < FRAME_MIN_COLUMNS) {
+      // No room for the frame's own sides: fall back to the base editor's
+      // plain top/bottom rules (no corners, no verticals, no status/legend)
+      // rather than draw a box that would truncate its own walls away.
+      return super.render(width, context).map((line) => this.paint(line, width));
+    }
+
+    const inner = Math.max(1, width - RAIL_COLUMNS);
+    const lines = super.render(inner, context?.offset(0, RAIL_PAD));
     if (lines.length === 0) return [];
 
     // The base editor's own rules become the box edges, which carry the status
@@ -102,9 +111,9 @@ export class ComposerEditor extends CustomEditor {
     const state = this.focused ? "active" : "inactive";
     return [
       this.renderTopEdge(width, state),
-      ...body.map((line) => (railed ? this.rail(line, inner) : line)),
+      ...body.map((line) => this.rail(line, inner)),
       this.renderBottomEdge(width),
-      ...trailing.map((line) => (railed ? " ".repeat(RAIL_PAD) + line : line)),
+      ...trailing.map((line) => " ".repeat(RAIL_PAD) + line),
     ].map((line) => this.paint(line, width));
   }
 

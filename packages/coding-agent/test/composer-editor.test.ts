@@ -123,7 +123,7 @@ describe("package composer", () => {
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 
-  it("draws a bordered field at every width without spending narrow columns on rails", () => {
+  it("draws a fully bordered field, sides included, at every realistic width", () => {
     initTheme("dark");
     const composer = new ComposerEditor(
       new TUI(new VirtualTerminal(160, 24)),
@@ -146,9 +146,59 @@ describe("package composer", () => {
       expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
     }
 
-    // 20 columns keeps every column for typing; 80 pays 4 for the side rails.
-    expect(stripSgr(composer.render(20)[1] ?? "").startsWith("│")).toBe(false);
+    // The rail columns are reserved before the text gets any width, so the
+    // side walls survive at 20 columns exactly as they do at 80.
+    expect(stripSgr(composer.render(20)[1] ?? "").startsWith("│")).toBe(true);
     expect(stripSgr(composer.render(80)[1] ?? "").startsWith("│")).toBe(true);
+  });
+
+  it("never draws a three-sided box: the frame is complete or deliberately absent", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(160, 24)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.focused = true;
+
+    for (const width of [20, 24, 32, 38, 39, 40, 80]) {
+      const lines = composer.render(width).map(stripSgr);
+      const top = lines[0] ?? "";
+      const bottom = lines[lines.length - 1] ?? "";
+      const middle = lines.slice(1, -1);
+
+      const hasCorners =
+        top.startsWith("╭") && top.endsWith("╮") && bottom.startsWith("╰") && bottom.endsWith("╯");
+      const hasSideWalls = middle.every((line) => line.startsWith("│") && line.endsWith("│"));
+
+      // Every width in this sweep is well above the point where the frame's
+      // own sides stop fitting, so it must always come back complete here —
+      // this sweep is the regression guard for that. A width narrow enough
+      // to drop the frame would still have to satisfy the same rule: corners
+      // and side walls agree, never corners with no walls between them.
+      expect(hasCorners, `top/bottom corners at ${width}`).toBe(true);
+      expect(hasSideWalls, `side walls at ${width}`).toBe(true);
+      expect(
+        lines.every((line) => visibleWidth(line) <= width),
+        `overflow at ${width}`,
+      ).toBe(true);
+    }
+  });
+
+  it("drops the frame outright rather than draw sides that don't fit", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(4, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.focused = true;
+
+    // Below the frame's own minimum, the box is dropped entirely rather than
+    // drawn with truncated sides.
+    const lines = composer.render(4).map(stripSgr);
+    expect(lines.some((line) => line.includes("╭") || line.includes("│"))).toBe(false);
+    expect(lines.every((line) => visibleWidth(line) <= 4)).toBe(true);
   });
 
   it("shows explicit steer and follow-up actions while work owns the composer", () => {
