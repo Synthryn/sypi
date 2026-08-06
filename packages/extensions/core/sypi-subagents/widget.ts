@@ -167,11 +167,6 @@ export function statusGlyph(status: AgentStatus): string {
 export function statusColor(status: AgentStatus): ThemeColor {
   return STATUS_COLOR[status];
 }
-/** Short human label for one agent status (shared with the drill-in). */
-export function statusLabel(status: AgentStatus): string {
-  return STATUS_LABEL[status];
-}
-
 function isActive(status: AgentStatus): boolean {
   return status === "running" || status === "needs-approval";
 }

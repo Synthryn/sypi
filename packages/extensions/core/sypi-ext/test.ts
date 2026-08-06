@@ -39,7 +39,7 @@ import {
   type IndexEntry,
 } from "./catalog.ts";
 import { registerExt, requirementDisclosure } from "./index.ts";
-import { HEADER_ROWS } from "./picker-support.ts";
+import { HEADER_ROWS, requirementsText } from "./picker-support.ts";
 import {
   ExtensionPicker,
   measureTokenFacts,
@@ -154,6 +154,7 @@ function writeRemoteIndex(): void {
           extensionApi: ">=0.3 <0.4",
           source: { kind: "remote", spec: "npm:sypi-extra@0.2.0" },
           requirements: [],
+          author: "A. Third Party",
         },
       ],
     }),
@@ -407,6 +408,7 @@ describe("sypi-ext index", () => {
         extension: "sypi-published",
         summary: "published optional",
         extensionApi: ">=0.1",
+        author: "unknown",
         source: { kind: "remote", spec: "npm:sypi-published@0.2.0" },
         requirements: [],
       }),
@@ -455,6 +457,7 @@ describe("sypi-ext index", () => {
             extensionApi: ">=0.1",
             source: { kind: "remote", spec: "git:example.invalid/user/repo" },
             requirements: [],
+            author: "A. Third Party",
           },
         ],
       }),
@@ -544,6 +547,7 @@ describe("sypi-ext index", () => {
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
+      author: "Official Author",
     };
     const invalid = [
       { ...valid, source: { ...valid.source, spec: "npm:@synthryn/official@^0.1" } },
@@ -584,6 +588,7 @@ describe("sypi-ext index", () => {
               { kind: "system-tool", name: "git" },
               { kind: "runtime", name: "node >=22" },
             ],
+            author: "A. Third Party",
           },
         ],
       }),
@@ -616,6 +621,11 @@ describe("sypi-ext source parsing", () => {
       requirementDisclosure("npm:example@1", [{ kind: "runtime", name: "node >=22" }]),
     ).toContain("runtime: node >=22");
     expect(requirementDisclosure("./local", undefined)).toContain("requirements are unknown");
+  });
+
+  it("shows the unknown wording for requirements with no catalog metadata", () => {
+    expect(requirementsText(undefined)).toBe("unknown - disclosed at install");
+    expect(requirementsText([])).toBe("none declared");
   });
 });
 
@@ -904,6 +914,7 @@ describe("sypi-ext command", () => {
             extensionApi: ">=0.3 <0.4",
             source: { kind: "remote", spec: "npm:sypi-runtime-extra@0.2.0" },
             requirements: [{ kind: "runtime", name: "node >=22" }],
+            author: "A. Third Party",
           },
         ],
       }),
@@ -966,6 +977,7 @@ describe("sypi-ext command", () => {
             extensionApi: ">=99.0",
             source: { kind: "remote", spec: "git:example.invalid/future-npm" },
             requirements: [],
+            author: "A. Third Party",
           },
           {
             name: urlSource,
@@ -974,6 +986,7 @@ describe("sypi-ext command", () => {
             extensionApi: ">=99.0",
             source: { kind: "remote", spec: "git:example.invalid/future-url" },
             requirements: [],
+            author: "A. Third Party",
           },
         ],
       }),
@@ -1007,6 +1020,7 @@ describe("sypi-ext command", () => {
             extensionApi: ">=99.0",
             source: { kind: "remote", spec: "git:example.invalid/future-local" },
             requirements: [],
+            author: "A. Third Party",
           },
         ],
       }),
@@ -1033,6 +1047,7 @@ describe("sypi-ext command", () => {
             extensionApi: ">=99.0",
             source: { kind: "remote", spec: "git:example.invalid/future" },
             requirements: [],
+            author: "A. Third Party",
           },
         ],
       }),
@@ -1098,6 +1113,7 @@ describe("sypi-ext command", () => {
               { kind: "system-tool", name: "git" },
               { kind: "runtime", name: "node >=22" },
             ],
+            author: "A. Third Party",
           },
         ],
       }),
@@ -1257,6 +1273,7 @@ function pickerEntry(overrides: Partial<IndexEntry> = {}): IndexEntry {
     extension: "@synthryn/sypi-sample",
     summary: "a sample extension",
     extensionApi: ">=0.3 <0.4",
+    author: "unknown",
     source: { kind: "remote", spec: SAMPLE_SOURCE, integrity: "sha512-AAAA" },
     requirements: [],
     ...overrides,
@@ -1811,6 +1828,48 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("https://example.test/thing/README.md");
   });
 
+  it("shows author, license, and the trust line in the info pane", () => {
+    const { render } = makePicker({
+      rows: [availableRow(pickerEntry({ author: "A. Third Party", license: "MIT" }))],
+    });
+    const text = render().join("\n");
+    expect(text).toContain("author");
+    expect(text).toContain("A. Third Party");
+    expect(text).toContain("license");
+    expect(text).toContain("MIT");
+    expect(text).toContain("third-party - not reviewed or verified by sypi");
+    expect(text).not.toContain("official entry");
+    const official = makePicker({ rows: [availableRow(pickerEntry({ official: true }))] })
+      .render()
+      .join("\n");
+    expect(official).toContain("official entry - source pinned and integrity-checked at install");
+    expect(official).not.toContain("third-party - not reviewed or verified by sypi");
+  });
+
+  it("hides the extension api field when the entry records none", () => {
+    const { render } = makePicker({
+      rows: [availableRow(pickerEntry({ extensionApi: "" }))],
+    });
+    const text = render().join("\n");
+    expect(text).not.toContain("extension api");
+  });
+
+  it("discloses the trust statement in the install confirm", () => {
+    const { picker, render } = makePicker({ rows: [availableRow()] });
+    picker.handleInput("\r");
+    const text = render().join("\n");
+    expect(text).toContain(
+      "third-party code not reviewed or verified by sypi. it will run with your user privileges.",
+    );
+    expect(text).toContain("author");
+    expect(text).toContain("unknown");
+    const official = makePicker({ rows: [availableRow(pickerEntry({ official: true }))] });
+    official.picker.handleInput("\r");
+    expect(official.render().join("\n")).toContain(
+      "indexed and pinned by sypi - the recorded integrity is verified at install. it will run with your user privileges.",
+    );
+  });
+
   it("discloses runtime requirements in the confirm step", () => {
     const { picker, render } = makePicker({
       rows: [availableRow(pickerEntry({ requirements: [{ kind: "runtime", name: "node >=22" }] }))],
@@ -1921,6 +1980,45 @@ describe("sypi-ext board", () => {
     expect(reloads).toBe(0);
     expect(installedSources()).toEqual(["npm:sypi-extra@0.2.0"]);
   });
+
+  it("lists an installed third-party source the catalog does not index", async () => {
+    const h = createHarness();
+    const pkgDir = testStatePath("npm", "node_modules", "third-party-ext");
+    mkdirSync(pkgDir, { recursive: true });
+    writeFileSync(
+      join(pkgDir, "package.json"),
+      JSON.stringify({
+        name: "third-party-ext",
+        description: "a third-party extension nobody cataloged",
+        author: "A. Third Party",
+        license: "MIT",
+        sypi: { extensionApi: ">=0.1", extensions: ["index.js"] },
+      }),
+    );
+    writeFileSync(
+      testStatePath("settings.json"),
+      JSON.stringify({ packages: ["npm:third-party-ext@1.2.3"] }),
+    );
+    await h.load(registerExt);
+    let rendered: string[] = [];
+    await runExtBoard(
+      h,
+      (component) => {
+        // Search narrows the list to the synthesized row and selects it.
+        for (const char of "third") component.handleInput?.(char);
+        rendered = component.render(80);
+        component.handleInput?.("\u001b"); // clears the search
+        component.handleInput?.("\u001b"); // dismisses the board
+      },
+      () => Promise.reject(new Error("no fetch expected")),
+    );
+    const text = rendered.join("\n");
+    expect(text).toContain("  installed");
+    expect(text).toContain("third-party-ext");
+    expect(text).toContain("npm:third-party-ext@1.2.3");
+    expect(text).toContain("A. Third Party");
+    expect(text).toContain("third-party - not reviewed or verified by sypi");
+  });
 });
 
 /** Give the active profile an extension gate, then read back what it holds. */
@@ -1957,11 +2055,29 @@ describe("sypi-ext gate bookkeeping", () => {
             extensionApi: ">=0.3 <0.4",
             source: { kind: "remote", spec: gitSource },
             requirements: [],
+            author: "A. Third Party",
           },
         ],
       }),
     );
     expect(gateNamesFor(gitSource, h.cwd)).toEqual(["sypi-gitthing"]);
+  });
+
+  it("reads the gate names of a fetched git source from the managed install", () => {
+    const h = createHarness();
+    const gitSource = "git:example.invalid/user/repo@v1";
+    const dir = testStatePath("git", "example.invalid", "user", "repo");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "sypi-remote",
+        sypi: { extensionApi: ">=0.1", extensions: ["index.js", "lib/helper.js"] },
+      }),
+    );
+    expect(gateNamesFor(gitSource, h.cwd)).toEqual(["repo", "helper"]);
+    // Nothing fetched yet: no managed install, no gate names.
+    expect(gateNamesFor("git:example.invalid/other/repo", h.cwd)).toEqual([]);
   });
 
   it("adds an installed extension to a whitelist that predates it", () => {

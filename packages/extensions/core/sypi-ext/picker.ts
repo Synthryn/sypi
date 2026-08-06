@@ -17,6 +17,7 @@ import type { Component, PointerIntent, RenderContext, TuiInputLayer } from "@sy
 import { getKeybindings, truncateToWidth } from "@synthryn/sypi-tui";
 import { searchIndex } from "./catalog.ts";
 import {
+  authorText,
   comparePickerRows,
   costNote,
   costText,
@@ -26,8 +27,12 @@ import {
   installStatusLine,
   type InstallStage,
   isPresentRow,
+  isSearchCharacter,
   keyHint,
   legendSegments,
+  licenseText,
+  pickerActionLine,
+  pickerHeader,
   pickerViewportRows,
   presentGroup,
   removalDisclosure,
@@ -36,6 +41,8 @@ import {
   rowAction,
   SQ,
   toolsText,
+  trustDisclosure,
+  trustLine,
   type ExtensionPickerOptions,
   type Fg,
   type PerformInstall,
@@ -47,9 +54,13 @@ import {
 } from "./picker-support.ts";
 
 export {
+  authorText,
+  licenseText,
   measureTokenFacts,
   requirementDisclosure,
   toolWireTokens,
+  trustDisclosure,
+  trustLine,
   type ExtensionPickerOptions,
   type Fg,
   type InstallStage,
@@ -249,7 +260,7 @@ export class ExtensionPicker implements Component {
       }
       return;
     }
-    if (this.isSearchCharacter(key)) {
+    if (isSearchCharacter(key)) {
       this.searchQuery += key;
       this.rebuildList();
       this.requestRender();
@@ -266,13 +277,6 @@ export class ExtensionPicker implements Component {
       return;
     }
     if (kb.matches(key, "tui.select.confirm")) this.activateSelected();
-  }
-
-  /** A printable character appends to the search; control sequences pass on. */
-  private isSearchCharacter(key: string): boolean {
-    if (key.length !== 1) return false;
-    const code = key.charCodeAt(0);
-    return code > 31 && code !== 127;
   }
 
   invalidate(): void {}
@@ -299,25 +303,13 @@ export class ExtensionPicker implements Component {
       this.mode === "browse" ? context?.offset(HEADER_ROWS) : undefined,
     );
     return [
-      ...this.header(width),
+      ...pickerHeader(this.fg, this.searchQuery, this.selectedName, width),
       ...list,
       this.fg("dim", SQ.h.repeat(width)),
       "",
       ...paneShown,
       "",
       ...footer,
-    ];
-  }
-
-  /** The board's headline: the surface name and the current selection. */
-  private header(width: number): string[] {
-    const headline = this.searchQuery === "" ? this.selectedName : `search: ${this.searchQuery}`;
-    return [
-      `${this.fg("accent", "extensions")}${this.fg(
-        "muted",
-        truncateToWidth(` · ${headline}`, Math.max(1, width - 10), ""),
-      )}`,
-      "",
     ];
   }
 
@@ -457,6 +449,8 @@ export class ExtensionPicker implements Component {
 
   private renderInfo(row: PickerRow, width: number): string[] {
     const fact = this.tokenFacts.get(row.source);
+    const author = authorText(row.entry);
+    const license = licenseText(row.entry);
     const fields: Array<{ readonly label: string; readonly value: string }> = [
       { label: "status", value: isPresentRow(row) ? "installed" : "available" },
       { label: "core", value: row.entry.core === true ? "core - ships in product" : "optional" },
@@ -465,9 +459,13 @@ export class ExtensionPicker implements Component {
         ? []
         : [{ label: "category", value: row.entry.category }]),
       { label: "context cost", value: costText(fact, row.entry) },
-      { label: "extension api", value: row.entry.extensionApi },
+      ...(row.entry.extensionApi === ""
+        ? []
+        : [{ label: "extension api", value: row.entry.extensionApi }]),
       { label: "tools", value: toolsText(fact) },
       { label: "requirements", value: requirementsText(row.entry.requirements) },
+      ...(author === undefined ? [] : [{ label: "author", value: author }]),
+      ...(license === undefined ? [] : [{ label: "license", value: license }]),
       ...(row.entry.homepage === undefined
         ? []
         : [{ label: "homepage", value: row.entry.homepage }]),
@@ -489,17 +487,11 @@ export class ExtensionPicker implements Component {
         { gap: 2 },
       )(width),
     );
+    lines.push(this.fg("dim", trustLine(row.entry)));
     lines.push(this.fg("dim", costNote(fact, row.entry)));
     lines.push("");
-    lines.push(this.actionLine(row));
+    lines.push(pickerActionLine(this.fg, row));
     return lines;
-  }
-
-  /** The pane's action row: the affordance, or why a shipped row has none. */
-  private actionLine(row: PickerRow): string {
-    const action = rowAction(row);
-    if (action === "none") return this.fg("dim", "  ships in product - nothing to install");
-    return this.fg("dim", `  ${action}`);
   }
 
   private renderConfirm(row: PickerRow, width: number): string[] {
@@ -524,11 +516,20 @@ export class ExtensionPicker implements Component {
   }
 
   private renderInstallConfirm(row: PickerRow, width: number): string[] {
+    const author = authorText(row.entry);
+    const license = licenseText(row.entry);
     const lines = [this.fg("accent", truncateToWidth(`install ${row.entry.name}`, width, ""))];
     lines.push("");
+    lines.push(this.fg("dim", trustDisclosure(row.entry)));
     lines.push(
       ...keyValue(
         [
+          ...(author === undefined
+            ? []
+            : [{ label: span("dim", "author"), value: span("dim", author) }]),
+          ...(license === undefined
+            ? []
+            : [{ label: span("dim", "license"), value: span("dim", license) }]),
           {
             label: span("dim", "requirements"),
             value: span("dim", requirementDisclosure(row.source, row.entry.requirements)),

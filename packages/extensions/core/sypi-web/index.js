@@ -7,7 +7,7 @@
 import { Type } from "typebox";
 import { genericToolCard, toolCardRenderers } from "@synthryn/sypi-coding-agent/extension-api";
 import { runSearchChain } from "./chain.js";
-import { DEFAULT_MAX_CHARS, fetchPage } from "./content.js";
+import { DEFAULT_MAX_CHARS } from "./content.js";
 import { clampMaxChars as clampChars, MAX_MAX_CHARS, maxCharsCeilingNote } from "./content.js";
 import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.js";
 import { hostWebIo } from "./guard.js";
@@ -62,17 +62,6 @@ function strArg(args, key) {
   const value = args[key];
   return typeof value === "string" ? value : undefined;
 }
-export const FETCH_BACKENDS = {
-  plain: {
-    name: "plain",
-    fetch: (url, maxChars, io, _crawler, signal) => fetchPage(url, maxChars, io, signal),
-  },
-  crawl4ai: {
-    name: "crawl4ai",
-    fetch: (url, maxChars, io, crawler, signal) =>
-      crawl4aiFetchPage(url, maxChars, io, crawler, signal),
-  },
-};
 export const SEARCH_BACKENDS = {
   native: {
     name: "native",

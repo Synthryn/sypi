@@ -15,7 +15,7 @@ import {
   type ThemeColor,
   type ToolInfo,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
+import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import { resolve } from "node:path";
 import type { ExtensionRequirement, IndexEntry } from "./catalog.ts";
 import { isRemoteSource } from "./catalog.ts";
@@ -168,12 +168,43 @@ export function pickerViewportRows(): number {
     : 40;
 }
 
+/** The board's headline: the surface name and the current selection. */
+export function pickerHeader(
+  fg: Fg,
+  searchQuery: string,
+  selectedName: string,
+  width: number,
+): string[] {
+  const headline = searchQuery === "" ? selectedName : `search: ${searchQuery}`;
+  return [
+    `${fg("accent", "extensions")}${fg(
+      "muted",
+      truncateToWidth(` · ${headline}`, Math.max(1, width - 10), ""),
+    )}`,
+    "",
+  ];
+}
+
 /** What enter does on a row. Core code is already here: there is nothing to fetch. */
 export type RowAction = "install" | "remove" | "none";
 
 export function rowAction(row: PickerRow): RowAction {
   if (row.installed) return "remove";
   return isCoreRow(row) ? "none" : "install";
+}
+
+/** The pane's action row: the affordance, or why a shipped row has none. */
+export function pickerActionLine(fg: Fg, row: PickerRow): string {
+  const action = rowAction(row);
+  if (action === "none") return fg("dim", "  ships in product - nothing to install");
+  return fg("dim", `  ${action}`);
+}
+
+/** A printable character appends to the search; control sequences pass on. */
+export function isSearchCharacter(key: string): boolean {
+  if (key.length !== 1) return false;
+  const code = key.charCodeAt(0);
+  return code > 31 && code !== 127;
 }
 
 /** Measured model-context cost of one installed source. A source with no attributable tools measures zero — an absent fact, not a zero one, is the unmeasurable case. */
@@ -208,6 +239,30 @@ export function requirementDisclosure(
  */
 export function removalDisclosure(source: string): string {
   return `drops ${source} from your extension settings and forgets it in this profile. its tools and commands stop loading after the reload.`;
+}
+
+/** The one-line trust statement the info pane shows under the key-value fields. */
+export function trustLine(entry: IndexEntry): string {
+  return entry.official === true
+    ? "official entry - source pinned and integrity-checked at install"
+    : "third-party - not reviewed or verified by sypi";
+}
+
+/** The full trust disclosure the install confirm carries. */
+export function trustDisclosure(entry: IndexEntry): string {
+  return entry.official === true
+    ? "indexed and pinned by sypi - the recorded integrity is verified at install. it will run with your user privileges."
+    : "third-party code not reviewed or verified by sypi. it will run with your user privileges.";
+}
+
+/** The entry's author, when the catalog recorded one. */
+export function authorText(entry: IndexEntry): string | undefined {
+  return entry.author;
+}
+
+/** The entry's license, when the catalog recorded one. */
+export function licenseText(entry: IndexEntry): string | undefined {
+  return entry.license;
 }
 
 /**
@@ -257,6 +312,17 @@ function npmPackageName(source: string): string | undefined {
   return at > 0 ? name.slice(0, at) : name;
 }
 
+/** The `host/path` of a `git:` source spec, or undefined for a non-git source. */
+function gitSourcePath(source: string): string | undefined {
+  if (!source.startsWith("git:")) return undefined;
+  const spec = source.slice("git:".length);
+  const at = spec.lastIndexOf("@");
+  const path = at > 0 && !spec.slice(at + 1).includes("/") ? spec.slice(0, at) : spec;
+  const slash = path.indexOf("/");
+  if (slash <= 0) return undefined;
+  return `${path.slice(0, slash)}/${path.slice(slash + 1)}`;
+}
+
 /**
  * Path predicates that attribute a registered tool to a present source: the
  * indexed package name (and the npm source's own name, when different) via
@@ -273,6 +339,11 @@ function toolPathPredicates(row: PickerRow): Array<(path: string) => boolean> {
   const npm = npmPackageName(row.source);
   if (npm !== undefined && npm !== row.entry.extension) {
     const fragment = packagePathFragment(npm);
+    predicates.push((path) => normalizeSlashes(path).includes(fragment));
+  }
+  const git = gitSourcePath(row.source);
+  if (git !== undefined) {
+    const fragment = normalizeSlashes(`/git/${git}`);
     predicates.push((path) => normalizeSlashes(path).includes(fragment));
   }
   if (!isRemoteSource(row.source)) {

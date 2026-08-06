@@ -86,6 +86,94 @@ export function isRemoteSource(source) {
 export function looksLikeSource(argument) {
   return isRemoteSource(argument) || argument.startsWith(".") || isAbsolute(argument);
 }
+/** The bare display name of a source spec: package name, git leaf, or path base. */
+export function sourceName(source) {
+  if (source.startsWith("npm:")) {
+    const name = source.slice("npm:".length);
+    const at = name.lastIndexOf("@");
+    return at > 0 ? name.slice(0, at) : name;
+  }
+  if (source.startsWith("git:")) {
+    const spec = source.slice("git:".length);
+    const at = spec.lastIndexOf("@");
+    const path = at > 0 && !spec.slice(at + 1).includes("/") ? spec.slice(0, at) : spec;
+    const leaf = path.split("/").at(-1) ?? path;
+    return leaf.endsWith(".git") ? leaf.slice(0, -4) : leaf;
+  }
+  try {
+    return basename(resolve(source));
+  } catch {
+    return source;
+  }
+}
+/**
+ * The managed install directory of a source under `<agentDir>`, mirroring the
+ * package manager's user-scope layout (package-install-npm getNpmInstallRoot
+ * and package-install-git getGitInstallPath with scope "user").
+ */
+function installedPackageDir(source, agentDir) {
+  if (source.startsWith("npm:")) {
+    const name = source.slice("npm:".length);
+    const at = name.lastIndexOf("@");
+    const packageName = at > 0 ? name.slice(0, at) : name;
+    return join(agentDir, "npm", "node_modules", packageName);
+  }
+  if (source.startsWith("git:")) {
+    const spec = source.slice("git:".length);
+    const at = spec.lastIndexOf("@");
+    const path = at > 0 && !spec.slice(at + 1).includes("/") ? spec.slice(0, at) : spec;
+    const slash = path.indexOf("/");
+    if (slash <= 0) return undefined;
+    return join(agentDir, "git", path.slice(0, slash), path.slice(slash + 1));
+  }
+  try {
+    return resolve(source);
+  } catch {
+    return undefined;
+  }
+}
+/** Best-effort read of an installed package's manifest; undefined on any failure. */
+export function installedManifest(source, agentDir) {
+  const dir = installedPackageDir(source, agentDir);
+  if (dir === undefined) return undefined;
+  try {
+    const parsed = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    const record = parsed;
+    const sypi =
+      typeof record["sypi"] === "object" && record["sypi"] !== null ? record["sypi"] : undefined;
+    return {
+      ...(typeof record["name"] === "string" ? { name: record["name"] } : {}),
+      ...(typeof record["description"] === "string" ? { description: record["description"] } : {}),
+      ...(typeof record["author"] === "string" ? { author: record["author"] } : {}),
+      ...(typeof record["license"] === "string" ? { license: record["license"] } : {}),
+      ...(sypi !== undefined && typeof sypi["extensionApi"] === "string"
+        ? { extensionApi: sypi["extensionApi"] }
+        : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+/** A catalog row synthesized for an installed source the index does not cover. */
+export function synthesizeEntry(source, agentDir) {
+  const manifest = installedManifest(source, agentDir);
+  const name = sourceName(source);
+  // The v2 schema makes requirements optional but the Static type keeps the
+  // property required; a synthesized row has no catalog metadata, so the value
+  // stays absent and the pane reads it as "unknown".
+  const entry = {
+    name,
+    extension: name,
+    summary: manifest?.description ?? "",
+    extensionApi: manifest?.extensionApi ?? "",
+    source: { kind: "remote", spec: source },
+    requirements: undefined,
+    author: manifest?.author ?? "unknown",
+    ...(manifest?.license === undefined ? {} : { license: manifest.license }),
+  };
+  return entry;
+}
 function readSettings(path) {
   if (!existsSync(path)) return {};
   try {
@@ -324,20 +412,29 @@ function gateName(entryPath, source) {
   const parent = dirname(entryPath);
   return parent === "." ? basename(source) : basename(parent);
 }
+/** The gate names a declared package on disk contributes, by its directory. */
+function gateNamesFromDir(dir) {
+  const declaration = readSypiExtensionManifest(dir);
+  if (declaration.status !== "declared") return [];
+  const declared = declaration.manifest.extensions;
+  if (declared === undefined) return [];
+  return [...new Set(declared.map((entryPath) => gateName(entryPath, dir)))];
+}
 /**
  * The gate names a source contributes. An index entry names its own; a local
- * package is read from disk; a fetched source is not on disk yet.
+ * package is read from disk; a fetched remote source is read from the managed
+ * install layout once the fetch has run.
  */
 export function gateNamesFor(source, cwd, projectTrusted = false) {
   const entry = readIndex(cwd, projectTrusted).extensions.find(
     (candidate) => entrySource(candidate) === source,
   );
   if (entry !== undefined) return [entry.extension];
-  if (isRemoteSource(source) || !existsSync(source)) return [];
-  const declaration = readSypiExtensionManifest(source);
-  if (declaration.status !== "declared") return [];
-  const declared = declaration.manifest.extensions;
-  if (declared === undefined) return [];
-  return [...new Set(declared.map((entryPath) => gateName(entryPath, source)))];
+  if (isRemoteSource(source)) {
+    const dir = installedPackageDir(source, getAgentDir());
+    return dir === undefined || !existsSync(dir) ? [] : gateNamesFromDir(dir);
+  }
+  if (!existsSync(source)) return [];
+  return gateNamesFromDir(source);
 }
 export { searchIndex };

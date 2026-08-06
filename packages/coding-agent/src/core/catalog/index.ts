@@ -62,7 +62,7 @@ const EntrySchema = Type.Object({
   summary: Type.String(),
   extensionApi: Type.String(),
   source: SourceSchema,
-  requirements: Type.Array(RequirementSchema),
+  requirements: Type.Optional(Type.Array(RequirementSchema)),
   official: Type.Optional(Type.Literal(true)),
   core: Type.Optional(Type.Boolean()),
   tokenCost: Type.Optional(Type.Number({ minimum: 0 })),
@@ -71,7 +71,7 @@ const EntrySchema = Type.Object({
   homepage: Type.Optional(Type.String()),
   docs: Type.Optional(Type.String()),
   repository: Type.Optional(Type.String()),
-  author: Type.Optional(Type.String()),
+  author: Type.String({ minLength: 1 }),
   license: Type.Optional(Type.String()),
 });
 
@@ -201,6 +201,7 @@ export function hasValidOfficialMetadata(index: ExtensionIndex): boolean {
     ) {
       return false;
     }
+    if (entry.requirements === undefined) return false;
     return entry.requirements.some((requirement) => {
       if (requirement.kind !== "system-tool") return false;
       if (npmPin) return requirement.name === "npm";
@@ -263,6 +264,8 @@ export function migrateIndex(legacy: unknown): ExtensionIndex | undefined {
       requirements: entry.requirements,
       ...(entry.official === undefined ? {} : { official: entry.official }),
       core: false,
+      // v1 predates the author field; "unknown" is the honest default.
+      author: "unknown",
     })),
   };
 }

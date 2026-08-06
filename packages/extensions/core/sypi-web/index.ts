@@ -11,7 +11,7 @@ import {
   type ExtensionAPI,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { runSearchChain, type ChainEntry } from "./chain.ts";
-import { DEFAULT_MAX_CHARS, fetchPage, type PageResult } from "./content.ts";
+import { DEFAULT_MAX_CHARS, type PageResult } from "./content.ts";
 import { clampMaxChars as clampChars, MAX_MAX_CHARS, maxCharsCeilingNote } from "./content.ts";
 import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.ts";
 import { hostWebIo, type WebIo } from "./guard.ts";
@@ -110,17 +110,6 @@ function strArg(args: unknown, key: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-export interface FetchBackend {
-  readonly name: FetchBackendName;
-  fetch(
-    url: string,
-    maxChars: number,
-    io: WebIo,
-    crawler: Crawl4aiManager,
-    signal?: AbortSignal,
-  ): Promise<PageResult>;
-}
-
 /** Everything one chain leg may need; legs ignore what does not apply to them. */
 export interface SearchRequest {
   readonly query: string;
@@ -137,18 +126,6 @@ export interface SearchBackend {
   readonly name: SearchBackendName;
   search(request: SearchRequest): Promise<SearchItem[]>;
 }
-
-export const FETCH_BACKENDS: Record<FetchBackendName, FetchBackend> = {
-  plain: {
-    name: "plain",
-    fetch: (url, maxChars, io, _crawler, signal) => fetchPage(url, maxChars, io, signal),
-  },
-  crawl4ai: {
-    name: "crawl4ai",
-    fetch: (url, maxChars, io, crawler, signal) =>
-      crawl4aiFetchPage(url, maxChars, io, crawler, signal),
-  },
-};
 
 export const SEARCH_BACKENDS: Record<SearchBackendName, SearchBackend> = {
   native: {

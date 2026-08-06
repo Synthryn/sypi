@@ -36,7 +36,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-theme-pack-ember@0.4.0",
-        "integrity": "sha512-8sgvDd07uiNn7L3C8vVlJdUxM25dibGX87FNzX3+yUhP8TaccpKgglEvg5oVwWvGJFQD4qZYRS1/MLpzYFVXfQ=="
+        "integrity": "sha512-VutJJYNFANNEYF3FyCdwGyRa63Bb46TeuNtJJosHOcjGoTJSIq/Ucmk3K9UvBGRIixbHBuCcbNPj7qCog+Pr5g=="
       },
       "requirements": [
         {
@@ -570,7 +570,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-loopguard@0.4.0",
-        "integrity": "sha512-0py/9VvecR4pdbXmXd9Rl2LqmFxOw++9u+XS6JTQV+CSoRewYVjvXEdLauIOsxNIKwFnI9MBnUG5i9cn7xFf7w=="
+        "integrity": "sha512-79Nj80FBVkQX9tRfsWv5PL2nFSRBL5ThqDpQeTUIScG+pZXo0pVm9CAgbUKuee1as00tGoGSkIVBI8knmFvwyw=="
       },
       "requirements": [
         {
@@ -875,7 +875,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-digest@0.4.0",
-        "integrity": "sha512-4ELPTExSbh2zFg7/I8I+tw/r8T/rI0Drn2JhjdDrytpemxyiRnObZHR2NP+nUyDDD9YCBYHFlOCtTfHW/ID8SQ=="
+        "integrity": "sha512-AsJZ7TsBhYf3BcQERbTSMaTaq6RMbBOSxb35Cy6peojcuEU4eM0Dmuruo6y5Cq3frq5ZRbCdhCFGL0PxRhlSyQ=="
       },
       "requirements": [
         {

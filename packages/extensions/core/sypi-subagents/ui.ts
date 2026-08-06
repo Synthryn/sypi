@@ -2,7 +2,6 @@
 import {
   createAgentPicker,
   createToolsToggle,
-  describeSubagentStep,
   FRAME_GLYPHS,
   gateSubagentOfferedModels,
   keyValue,
@@ -52,7 +51,6 @@ export {
   type ToolsPickResult,
   type ToolsPickScope,
 };
-export const describeStep = describeSubagentStep;
 export const parseModelKey = parseSubagentModelKey;
 const host: SubagentRosterUiHost = {
   roleIds: SUBAGENT_ROLE_IDS,

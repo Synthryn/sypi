@@ -10,7 +10,7 @@
  */
 import { estimateTokens } from "@synthryn/sypi-ai/compat";
 import { FRAME_GLYPHS, spinnerFrame } from "@synthryn/sypi-coding-agent/extension-api";
-import { visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
+import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import { resolve } from "node:path";
 import { isRemoteSource } from "./catalog.js";
 export const HEADER_ROWS = 2;
@@ -100,9 +100,29 @@ export function pickerViewportRows() {
     ? Math.max(8, Math.floor(rows))
     : 40;
 }
+/** The board's headline: the surface name and the current selection. */
+export function pickerHeader(fg, searchQuery, selectedName, width) {
+  const headline = searchQuery === "" ? selectedName : `search: ${searchQuery}`;
+  return [
+    `${fg("accent", "extensions")}${fg("muted", truncateToWidth(` · ${headline}`, Math.max(1, width - 10), ""))}`,
+    "",
+  ];
+}
 export function rowAction(row) {
   if (row.installed) return "remove";
   return isCoreRow(row) ? "none" : "install";
+}
+/** The pane's action row: the affordance, or why a shipped row has none. */
+export function pickerActionLine(fg, row) {
+  const action = rowAction(row);
+  if (action === "none") return fg("dim", "  ships in product - nothing to install");
+  return fg("dim", `  ${action}`);
+}
+/** A printable character appends to the search; control sequences pass on. */
+export function isSearchCharacter(key) {
+  if (key.length !== 1) return false;
+  const code = key.charCodeAt(0);
+  return code > 31 && code !== 127;
 }
 /**
  * The requirement disclosure shown at install time. Kept here, not as a
@@ -126,6 +146,26 @@ export function requirementDisclosure(source, requirements) {
  */
 export function removalDisclosure(source) {
   return `drops ${source} from your extension settings and forgets it in this profile. its tools and commands stop loading after the reload.`;
+}
+/** The one-line trust statement the info pane shows under the key-value fields. */
+export function trustLine(entry) {
+  return entry.official === true
+    ? "official entry - source pinned and integrity-checked at install"
+    : "third-party - not reviewed or verified by sypi";
+}
+/** The full trust disclosure the install confirm carries. */
+export function trustDisclosure(entry) {
+  return entry.official === true
+    ? "indexed and pinned by sypi - the recorded integrity is verified at install. it will run with your user privileges."
+    : "third-party code not reviewed or verified by sypi. it will run with your user privileges.";
+}
+/** The entry's author, when the catalog recorded one. */
+export function authorText(entry) {
+  return entry.author;
+}
+/** The entry's license, when the catalog recorded one. */
+export function licenseText(entry) {
+  return entry.license;
 }
 /**
  * The provider-wire shape one extension tool rides in the tools block:
@@ -167,6 +207,16 @@ function npmPackageName(source) {
   const at = name.lastIndexOf("@");
   return at > 0 ? name.slice(0, at) : name;
 }
+/** The `host/path` of a `git:` source spec, or undefined for a non-git source. */
+function gitSourcePath(source) {
+  if (!source.startsWith("git:")) return undefined;
+  const spec = source.slice("git:".length);
+  const at = spec.lastIndexOf("@");
+  const path = at > 0 && !spec.slice(at + 1).includes("/") ? spec.slice(0, at) : spec;
+  const slash = path.indexOf("/");
+  if (slash <= 0) return undefined;
+  return `${path.slice(0, slash)}/${path.slice(slash + 1)}`;
+}
 /**
  * Path predicates that attribute a registered tool to a present source: the
  * indexed package name (and the npm source's own name, when different) via
@@ -183,6 +233,11 @@ function toolPathPredicates(row) {
   const npm = npmPackageName(row.source);
   if (npm !== undefined && npm !== row.entry.extension) {
     const fragment = packagePathFragment(npm);
+    predicates.push((path) => normalizeSlashes(path).includes(fragment));
+  }
+  const git = gitSourcePath(row.source);
+  if (git !== undefined) {
+    const fragment = normalizeSlashes(`/git/${git}`);
     predicates.push((path) => normalizeSlashes(path).includes(fragment));
   }
   if (!isRemoteSource(row.source)) {

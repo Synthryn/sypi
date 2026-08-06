@@ -1,5 +1,6 @@
 import {
   EXTENSION_API_VERSION,
+  getAgentDir,
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
@@ -14,6 +15,7 @@ import {
   readInstallList,
   recordChoice,
   seedIndex,
+  synthesizeEntry,
   undoInstallListAdd,
   unshippedSourceRefusal,
 } from "./catalog.js";
@@ -40,10 +42,20 @@ function installFailure(source, error, edit, indexedExtensionApi) {
 function rows(cwd, projectTrusted) {
   const list = readInstallList();
   if (list === undefined) return undefined;
-  return readIndex(cwd, projectTrusted).extensions.map((entry) => {
+  const all = readIndex(cwd, projectTrusted).extensions.map((entry) => {
     const source = entrySource(entry);
     return { entry, source, installed: isInstalled(list, source) };
   });
+  // A source installed straight through the package layer is not in the index;
+  // without a synthesized row it would be invisible in the board and could not
+  // be removed from it. Refused identities stay out entirely.
+  const covered = new Set(all.map((row) => row.source));
+  for (const source of list.sources) {
+    if (covered.has(source)) continue;
+    if (unshippedSourceRefusal(source) !== undefined) continue;
+    all.push({ entry: synthesizeEntry(source, getAgentDir()), source, installed: true });
+  }
+  return all;
 }
 /**
  * Apply one install or removal. Returns the receipt to show; a refusal comes
@@ -238,11 +250,17 @@ function installReceipt(source, requirements) {
     acceptance: { type: "accepted", request, requirements: declared },
   };
 }
+/** The trust statement the argument-path confirm carries for an indexed source. */
+function trustDisclosureForConfirm(entry) {
+  return entry?.official === true
+    ? "indexed and pinned by sypi - the recorded integrity is verified at install."
+    : "this is third-party code not reviewed or verified by sypi.";
+}
 /** The argument path's overlay confirm; the picker keeps its own inline one. */
-async function confirmInstall(ctx, source, requirements) {
+async function confirmInstall(ctx, source, indexed) {
   return ctx.ui.confirm(
     "install optional extension",
-    `add ${source} to your extension settings? remote sources may download and run third-party code. ${requirementDisclosure(source, requirements)}`,
+    `add ${source} to your extension settings? ${trustDisclosureForConfirm(indexed)} remote sources may download and run third-party code. ${requirementDisclosure(source, indexed?.requirements)}`,
   );
 }
 async function runArgument(ctx, notify, args) {
@@ -263,10 +281,7 @@ async function runArgument(ctx, notify, args) {
   }
   const projectTrusted = ctx.isProjectTrusted();
   const resolved = resolveTarget(ctx.cwd, projectTrusted, target);
-  if (
-    verb === "install" &&
-    !(await confirmInstall(ctx, resolved.source, resolved.indexed?.requirements))
-  ) {
+  if (verb === "install" && !(await confirmInstall(ctx, resolved.source, resolved.indexed))) {
     notify("ext optional install cancelled", "info");
     return;
   }

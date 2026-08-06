@@ -59,14 +59,34 @@ build is refused later, in the loader, before the module is imported — see
 **Surface:** one command, `/extensions` (with `/ext` kept as a legacy alias), no
 model-facing tool. Bare `/extensions` opens a centered two-pane board: the
 extension list on the left, and a description pane on the right with the
-selected entry's status, source, extension-api range, requirements, tools, and
-its model-context token delta (the always-on provider-tools cost, measured from
-the live tool registry and cacheable; not-installed entries show "—" because
-there is no code to measure). Enter on an available entry switches the pane to
-an inline install confirmation — requirement disclosure and integrity stay
+selected entry's status, source, extension-api range, requirements, author,
+license, tools, and its model-context token delta (the always-on provider-tools
+cost, measured from the live tool registry and cacheable; not-installed entries
+show "—" because there is no code to measure). Every row carries a trust line
+that names the entry's standing: "official entry - source pinned and
+integrity-checked at install" for catalog entries this project publishes, and
+"third-party - not reviewed or verified by sypi" for everything else. Enter on
+an available entry switches the pane to an inline install confirmation — the
+trust statement, author, license, requirement disclosure, and integrity stay
 visible — and accepting runs the install with a staged progress bar in the
-pane. Enter on an installed entry removes it. `/extensions install <name|source>`
-and `/extensions remove <name|source>` are the fast paths.
+pane. Enter on an installed entry removes it. `/extensions install
+<name|source>` and `/extensions remove <name|source>` are the fast paths.
+Sources installed straight through the package layer that the index does not
+cover (a third-party npm or git source) appear in the board as installed rows
+synthesized from the fetched package, so they can be inspected and removed like
+any other extension.
+
+**What is and is not checked at install time.** For an official catalog entry
+the recorded integrity is verified against the actual fetch — the sha512 of the
+decompressed npm tarball, or the git commit sha of the checked-out ref — and a
+mismatch or an unpinned official entry refuses the install. For a third-party
+source nothing about the code is verified: the fetched package is preflighted
+(declared `sypi.extensionApi` range, manifest-owned entries) and a git
+checkout the catalog does not pin installs its dependencies with
+`--ignore-scripts`, but there is no code review, no sandbox, and no safety
+claim. The install confirmation says so. Whether an extension's tools then act
+with your permissions is governed by the profile's permission stance, like
+every other extension.
 
 **Not yet.** The index is bundled and user-editable but is not refreshed over
 the network, and an extension that lives outside this repository still cannot

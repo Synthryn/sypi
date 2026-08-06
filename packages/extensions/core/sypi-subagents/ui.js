@@ -2,7 +2,6 @@
 import {
   createAgentPicker,
   createToolsToggle,
-  describeSubagentStep,
   FRAME_GLYPHS,
   gateSubagentOfferedModels,
   keyValue,
@@ -26,7 +25,6 @@ import {
 import { span } from "@synthryn/sypi-coding-agent/extension-ui";
 import { SelectList, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 export { createAgentPicker, createToolsToggle, PICKER_HINT, toolsToggleChrome };
-export const describeStep = describeSubagentStep;
 export const parseModelKey = parseSubagentModelKey;
 const host = {
   roleIds: SUBAGENT_ROLE_IDS,
