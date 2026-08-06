@@ -80,8 +80,8 @@
     },
     {
       "formerRoot": "sypi-debug",
-      "outcome": "optional-package",
-      "survivors": ["packages/extensions/optional/sypi-debug"]
+      "outcome": "deletion",
+      "survivors": []
     },
     {
       "formerRoot": "sypi-diagnostics",
@@ -177,7 +177,7 @@
     {
       "formerRoot": "sypi-minimax-oauth",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/optional/sypi-minimax-oauth"]
+      "survivors": ["packages/extensions/optional/sypi-minimax-provider"]
     },
     {
       "formerRoot": "sypi-mysql",
@@ -352,8 +352,8 @@
     },
     {
       "formerRoot": "sypi-tasks",
-      "outcome": "optional-package",
-      "survivors": ["packages/extensions/optional/sypi-tasks"]
+      "outcome": "merge-survivor",
+      "survivors": ["packages/extensions/core/sypi-plan/tasks"]
     },
     {
       "formerRoot": "sypi-telemetry",

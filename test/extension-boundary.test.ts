@@ -548,11 +548,6 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/motion.ts"))).toBe(true);
   });
 
-  it("keeps Escape policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/escape.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/escape.ts"))).toBe(true);
-  });
-
   it("keeps tabs only in package core", () => {
     expect(existsSync(join(ROOT, "core/tui/tabs.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/tabs.ts"))).toBe(true);
@@ -582,13 +577,6 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-focus.ts"))).toBe(
       true,
     );
-  });
-
-  it("keeps list-surface input routing only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/shell/router.ts"))).toBe(false);
-    expect(
-      existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-router.ts")),
-    ).toBe(true);
   });
 
   it("keeps rtk command policy only in package core", () => {

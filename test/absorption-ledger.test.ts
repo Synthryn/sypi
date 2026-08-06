@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -7,6 +7,9 @@ import { describe, expect, it } from "vitest";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUTCOMES = ["target-core-seam", "optional-package", "merge-survivor", "deletion"] as const;
 type Outcome = (typeof OUTCOMES)[number];
+
+/** The one absorbed root whose package took a different name; the rest kept theirs. */
+const RENAMED = new Map([["sypi-minimax-oauth", "sypi-minimax-provider"]]);
 
 interface LedgerEntry {
   readonly formerRoot: string;
@@ -92,16 +95,31 @@ describe("root runtime absorption ledger", () => {
     for (const entry of entries) counts[entry.outcome] += 1;
     expect(counts).toEqual({
       "target-core-seam": 24,
-      "optional-package": 36,
-      "merge-survivor": 11,
-      deletion: 2,
+      "optional-package": 34,
+      "merge-survivor": 12,
+      deletion: 3,
     });
+  });
+
+  // A path that no longer resolves records nothing: the ledger's whole claim is
+  // that the behaviour of each former root is still somewhere on disk.
+  it("names survivors that exist", () => {
+    for (const entry of entries) {
+      for (const survivor of entry.survivors) {
+        expect(existsSync(join(ROOT, survivor)), `${entry.formerRoot} -> ${survivor}`).toBe(true);
+      }
+    }
   });
 
   it("routes every survivor out of the workspace runtime roots", () => {
     expect(entries.filter((entry) => entry.outcome === "deletion")).toEqual([
       {
         formerRoot: "sypi-anthropic-billing",
+        outcome: "deletion",
+        survivors: [],
+      },
+      {
+        formerRoot: "sypi-debug",
         outcome: "deletion",
         survivors: [],
       },
@@ -128,7 +146,9 @@ describe("root runtime absorption ledger", () => {
           (entry) =>
             entry.survivors.length === 1 &&
             /^packages\/extensions\/(?:core|optional)\//u.test(entry.survivors[0] ?? "") &&
-            (entry.survivors[0] ?? "").endsWith(`/${entry.formerRoot}`),
+            (entry.survivors[0] ?? "").endsWith(
+              `/${RENAMED.get(entry.formerRoot) ?? entry.formerRoot}`,
+            ),
         ),
     ).toBe(true);
     expect(

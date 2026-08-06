@@ -20,10 +20,11 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, sep } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assertCompiledBinaryManifest } from "../tooling/release/compiled-binary-manifest.ts";
@@ -49,11 +50,11 @@ const HOST_RELEASE_BINARY = join(
   `sypi-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`,
 );
 
+/** What `build:binary` emits for a developer, named without a platform triple. */
+const HOST_BUILD_BINARY = join(DIST, process.platform === "win32" ? "sypi.exe" : "sypi");
+
 /** The host build's binary, and the release binary for this same platform. */
-const CANDIDATES = [
-  join(DIST, process.platform === "win32" ? "sypi.exe" : "sypi"),
-  HOST_RELEASE_BINARY,
-];
+const CANDIDATES = [HOST_BUILD_BINARY, HOST_RELEASE_BINARY];
 
 const BINARIES = RELEASE_SMOKE
   ? [HOST_RELEASE_BINARY]
@@ -259,24 +260,62 @@ async function waitForSettings(path: string, timeoutMs = 25_000): Promise<Record
   }
 }
 
+/**
+ * The session under test is still running while its state is read, so an entry
+ * listed a moment ago may already be gone: `updateAtomicStateObject` holds a
+ * lock directory beside each state file for the length of one write, and an
+ * atomic write renames a temporary away. A vanished entry carries no path, so
+ * ENOENT alone is skipped; every other error still fails the walk.
+ */
+function ifPresent<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 /** First-run state must never retain a path back to the source checkout. */
 function expectNoCheckoutPath(stateRoot: string): void {
   const texts: string[] = [];
   const visit = (directory: string): void => {
-    for (const name of readdirSync(directory)) {
+    for (const name of ifPresent(() => readdirSync(directory)) ?? []) {
       const path = join(directory, name);
-      if (statSync(path).isDirectory()) visit(path);
-      else texts.push(readFileSync(path, "utf8"));
+      const entry = ifPresent(() => statSync(path));
+      if (entry === undefined) continue;
+      if (entry.isDirectory()) visit(path);
+      else {
+        const text = ifPresent(() => readFileSync(path, "utf8"));
+        if (text !== undefined) texts.push(text);
+      }
     }
   };
   if (existsSync(stateRoot)) visit(stateRoot);
   expect(texts.join("\n")).not.toContain(ROOT);
-  expect(texts.join("\n")).not.toContain(join(ROOT, "extensions"));
 }
 
-const HAS_COMPILED_BINARY = !RELEASE_SMOKE && BINARIES.length === 0;
+describe("first-run state inspection", () => {
+  it("survives a vanished entry and still catches a retained checkout path", () => {
+    const stateRoot = mkdtempSync(join(tmpdir(), "sypi-state-walk-"));
+    try {
+      // A dangling link fails statSync with the ENOENT a released lock gives,
+      // without racing a live session to produce it.
+      symlinkSync(join(stateRoot, "released"), join(stateRoot, "state.json.lock"));
+      writeFileSync(join(stateRoot, "settings.json"), "{}\n", "utf8");
+      expect(() => expectNoCheckoutPath(stateRoot)).not.toThrow();
 
-describe.skipIf(HAS_COMPILED_BINARY)("compiled binary", { timeout: 180_000 }, () => {
+      writeFileSync(join(stateRoot, "settings.json"), JSON.stringify({ cwd: ROOT }), "utf8");
+      expect(() => expectNoCheckoutPath(stateRoot)).toThrow(ROOT);
+    } finally {
+      rmSync(stateRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+const NO_BINARY_TO_SMOKE = !RELEASE_SMOKE && BINARIES.length === 0;
+
+describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () => {
   it.skipIf(!RELEASE_SMOKE)("matches the release artifact manifest before functional smoke", () => {
     expect(() => assertCompiledBinaryManifest(DIST, PACKAGE_VERSION)).not.toThrow();
   });
@@ -968,11 +1007,11 @@ describe("PTY test harness", { timeout: 180_000 }, () => {
  * embeds nothing — it is compiled straight from the bundle, and on a
  * development machine the tools are on PATH anyway.
  */
-const RELEASE_BINARIES = BINARIES.filter((path) => !path.endsWith(`${sep}sypi`));
+const RELEASE_BINARIES = BINARIES.filter((path) => path !== HOST_BUILD_BINARY);
 
-const HAS_EMBEDDED_SEARCH = RELEASE_BINARIES.length === 0;
+const NO_RELEASE_BINARY = RELEASE_BINARIES.length === 0;
 
-describe.skipIf(HAS_EMBEDDED_SEARCH)("embedded search binaries", { timeout: 180_000 }, () => {
+describe.skipIf(NO_RELEASE_BINARY)("embedded search binaries", { timeout: 180_000 }, () => {
   let mock: MockModel;
   let env: AgentEnv;
   let emptyPath: string;

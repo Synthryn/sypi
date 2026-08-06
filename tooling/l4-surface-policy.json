@@ -90,6 +90,5 @@
     "model-provider": ["google-oauth", "kimi-oauth", "minimax-provider", "openrouter"],
     "optional-account": ["atlassian", "tracker"],
     "product-owned": []
-  },
-  "source-only": []
+  }
 }
