@@ -135,23 +135,51 @@ export interface InstallResult {
 /**
  * Install one discovered skill into `skillsRoot`, overwriting a same-named skill
  * (this is also the update path). Throws when the name cannot be made safe.
+ *
+ * The replacement is recoverable at every step: the new copy is built beside
+ * the target, an existing install is moved aside rather than deleted (deleting
+ * first would leave nothing behind when the rename then fails cross-device or
+ * on EPERM), and the old copy is dropped only once the new one is in place.
+ * If it cannot be put back, its location is named in the error rather than
+ * silently lost.
  */
 export function installSkill(skill: DiscoveredSkill, skillsRoot: string): InstallResult {
   const safe = sanitizeSkillName(skill.name);
   if (safe === undefined) throw new Error(`unsafe skill name "${skill.name}"`);
   const target = join(skillsRoot, safe);
   mkdirSync(skillsRoot, { recursive: true });
-  // Stage beside target so a failed copy cannot destroy an existing install.
   const stage = mkdtempSync(join(resolve(skillsRoot), `.sypi-${safe}-`));
+  let files: number;
   try {
-    const files = copySkillDir(skill.dir, stage);
-    rmSync(target, { recursive: true, force: true });
-    renameSync(stage, target);
-    return { name: safe, target, files };
+    files = copySkillDir(skill.dir, stage);
   } catch (error) {
     rmSync(stage, { recursive: true, force: true });
     throw error;
   }
+  // The previous install moves into a fresh holder dir, so its destination
+  // path cannot already exist and the move cannot merge into anything.
+  const holder = existsSync(target)
+    ? mkdtempSync(join(resolve(skillsRoot), `.sypi-prev-${safe}-`))
+    : undefined;
+  const backup = holder === undefined ? undefined : join(holder, "previous");
+  try {
+    if (backup !== undefined) renameSync(target, backup);
+    renameSync(stage, target);
+  } catch (error) {
+    rmSync(stage, { recursive: true, force: true });
+    if (backup !== undefined && !existsSync(target)) {
+      try {
+        renameSync(backup, target);
+      } catch {
+        const detail = error instanceof Error ? error.message : "install failed";
+        throw new Error(`${detail}; previous "${safe}" preserved at ${backup}`);
+      }
+    }
+    if (holder !== undefined) rmSync(holder, { recursive: true, force: true });
+    throw error;
+  }
+  if (holder !== undefined) rmSync(holder, { recursive: true, force: true });
+  return { name: safe, target, files };
 }
 
 /**

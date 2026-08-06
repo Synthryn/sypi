@@ -41,7 +41,7 @@ export function normalizeSteps(raw: readonly string[]): string[] {
 
 export function renderPlan(plan: PlanState): string {
   const lines: string[] = [];
-  if (plan.title !== undefined && plan.title !== "") lines.push(`Plan: ${plan.title}`);
+  if (plan.title !== undefined && plan.title !== "") lines.push(`plan: ${plan.title}`);
   plan.steps.forEach((step, index) => {
     lines.push(`${index + 1}. ${step}`);
   });
@@ -435,7 +435,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.registerCommand("plan", {
     description:
-      "Draft, edit, and approve a plan that becomes the task board: /plan [<task> | show | approve | clear]",
+      "draft, edit, and approve a plan that becomes the task board: /plan [<task> | show | approve | clear]",
     handler: async (args, ctx): Promise<void> => {
       const trimmed = args.trim();
       const keyword = trimmed.toLowerCase();

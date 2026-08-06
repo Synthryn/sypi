@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { initTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
-import { createHarness } from "../../../../test/harness.ts";
+import { createHarness, type ExecResult, type Harness } from "../../../../test/harness.ts";
 import contextExtension, {
   BOARD_HINT,
   buildReport,
@@ -15,6 +15,8 @@ import contextExtension, {
   mcpServerOf,
   meteredSpend,
   register,
+  renderSavingsLines,
+  type RtkGain,
   subagentSpends,
   tokenHistory,
   tokenRouting,
@@ -40,6 +42,9 @@ const FAKE_LIST_THEME: SelectListTheme = {
 
 /** Identity Fg so views render headless without an initialized theme. */
 const FAKE_FG = (_color: unknown, text: string): string => text;
+
+/** No rtk tally, for the fixtures that are not about the tally. */
+const RTK_UNAVAILABLE: RtkGain = { measured: false, reason: "unavailable" };
 
 function assistant(
   provider: string,
@@ -547,13 +552,13 @@ describe("sypi-context buildReport", () => {
       getContextMessages: () => undefined,
       isOAuth: isAnthropicOAuth,
       costOf: () => 0,
-      readRtkGain: () => undefined,
+      readRtkGain: () => Promise.resolve(RTK_UNAVAILABLE),
       ...overrides,
     };
   }
 
-  it("carves memory files honestly and keeps the host total verbatim", () => {
-    const report = buildReport(deps({}));
+  it("carves memory files honestly and keeps the host total verbatim", async () => {
+    const report = await buildReport(deps({}));
     const files = report.usage.categories.find((c) => c.id === "context-files");
     expect(files?.tokens).toBe(Math.ceil(CLAUDE_MD.length / 4));
     const system = report.usage.categories.find((c) => c.id === "system-prompt");
@@ -570,25 +575,27 @@ describe("sypi-context buildReport", () => {
   });
 });
 
-describe("sypi-context board (Convention A)", () => {
-  const report = buildReport({
-    cwd: CWD,
-    getContextUsage: () => ({ tokens: 5000, contextWindow: 50_000, percent: 10 }),
-    getSystemPrompt: () => fakePrompt(),
-    getSystemPromptOptions: undefined,
-    getAllTools: () => [],
-    getActiveTools: () => [],
-    getEntries: () => [
-      user("hi"),
-      assistant("openrouter", "m", { input: 100, output: 50, cacheRead: 0, cost: { total: 0.4 } }),
-    ],
-    getFrozenItems: () => undefined,
-    getContextMessages: () => undefined,
-    isOAuth: isAnthropicOAuth,
-    costOf: () => 0,
-    readRtkGain: () => undefined,
-  });
+// Top-level await: the report build crosses the host's async exec seam, and
+// every board case below renders the same one.
+const report = await buildReport({
+  cwd: CWD,
+  getContextUsage: () => ({ tokens: 5000, contextWindow: 50_000, percent: 10 }),
+  getSystemPrompt: () => fakePrompt(),
+  getSystemPromptOptions: undefined,
+  getAllTools: () => [],
+  getActiveTools: () => [],
+  getEntries: () => [
+    user("hi"),
+    assistant("openrouter", "m", { input: 100, output: 50, cacheRead: 0, cost: { total: 0.4 } }),
+  ],
+  getFrozenItems: () => undefined,
+  getContextMessages: () => undefined,
+  isOAuth: isAnthropicOAuth,
+  costOf: () => 0,
+  readRtkGain: () => Promise.resolve(RTK_UNAVAILABLE),
+});
 
+describe("sypi-context board (Convention A)", () => {
   it("mounts the map/legend composition view and cycles to the list views on 'v'", () => {
     let closed = 0;
     const board = createContextBoard("composition", report, FAKE_LIST_THEME, FAKE_FG, () => {
@@ -680,7 +687,7 @@ describe("sypi-context extension wiring", () => {
       getContextMessages: () => undefined,
       isOAuth: isAnthropicOAuth,
       costOf: () => 0,
-      readRtkGain: () => undefined,
+      readRtkGain: () => Promise.resolve(RTK_UNAVAILABLE),
     };
   }
 
@@ -815,6 +822,101 @@ describe("sypi-context extension wiring", () => {
   });
 });
 
+interface ExecCall {
+  command: string;
+  args: readonly string[];
+  timeout: number | undefined;
+}
+
+type FakeExec = (
+  command: string,
+  args: readonly string[],
+  options?: { timeout?: number },
+) => Promise<ExecResult>;
+
+/** Load the real extension with the host's exec seam replaced, recording every call. */
+async function loadWithExec(exec: FakeExec): Promise<{ harness: Harness; calls: ExecCall[] }> {
+  const calls: ExecCall[] = [];
+  const recording: FakeExec = (command, args, options) => {
+    calls.push({ command, args, timeout: options?.timeout });
+    return exec(command, args, options);
+  };
+  const harness = createHarness();
+  await harness.load((pi) => {
+    // The extension only ever reaches the OS through `pi.exec`; swapping it
+    // out is enough to keep the suite hermetic, which is the whole point.
+    contextExtension({ ...pi, exec: recording } as unknown as ExtensionAPI);
+  });
+  return { harness, calls };
+}
+
+/** An exec seam that ran the command and returned this output and exit code. */
+function ran(stdout: string, code = 0): FakeExec {
+  return () => Promise.resolve({ stdout, stderr: "", code, killed: false });
+}
+
+const GAIN_JSON = JSON.stringify({
+  summary: { total_saved: 25_000_000, total_commands: 27_000 },
+});
+
+/** The rtk row out of an `op:savings` report. */
+async function rtkLine(exec: FakeExec): Promise<{ line: string; calls: ExecCall[] }> {
+  const { harness, calls } = await loadWithExec(exec);
+  const result = await harness.callTool("context_report", { op: "savings" });
+  expect(result.isError).toBeUndefined();
+  const line = (result.content[0]?.text ?? "").split("\n").find((l) => l.includes("rtk")) ?? "";
+  return { line, calls };
+}
+
+describe("sypi-context rtk tally via the host exec seam", () => {
+  it("reads the tally through pi.exec rather than spawning rtk itself", async () => {
+    const { line, calls } = await rtkLine(ran(GAIN_JSON));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.command).toBe("rtk");
+    expect(calls[0]?.args).toEqual(["gain", "-f", "json"]);
+    // bounded, so a wedged CLI cannot hold the report open
+    expect(calls[0]?.timeout).toBeGreaterThan(0);
+    expect(line).toContain("25.0M");
+  });
+
+  it("a refused exec leaves the row unmeasured and the rest of the report standing", async () => {
+    const { harness, calls } = await loadWithExec(() =>
+      Promise.reject(new Error("command execution is not permitted")),
+    );
+    const result = await harness.callTool("context_report", { op: "savings" });
+    expect(calls).toHaveLength(1);
+    expect(result.isError).toBeUndefined();
+    const text = result.content[0]?.text ?? "";
+    const line = text.split("\n").find((l) => l.includes("rtk")) ?? "";
+    expect(line).toContain("exec refused");
+    // the saved column is a dash and an empty meter — never a 0 that reads as measured
+    expect(line).toMatch(/^\s+rtk\s+—\s+░+/u);
+    // and the denial does not take the rest of the report with it
+    expect(text).toContain("savings leaderboard");
+    expect(text).toContain("compaction");
+  });
+
+  it("a non-zero exit reads as no tally, not as a refusal", async () => {
+    const { line } = await rtkLine(ran("", 127));
+    expect(line).toContain("run `rtk gain`");
+  });
+
+  it("output without the tally never becomes a savings number", async () => {
+    const { line } = await rtkLine(ran("not json at all"));
+    expect(line).toContain("run `rtk gain`");
+    const { line: noSummary } = await rtkLine(ran(JSON.stringify({ summary: { other: 1 } })));
+    expect(noSummary).toContain("run `rtk gain`");
+  });
+
+  it("caches the reading, so repeated reports do not re-run the CLI", async () => {
+    const { harness, calls } = await loadWithExec(ran(GAIN_JSON));
+    await harness.callTool("context_report", { op: "savings" });
+    await harness.callTool("context_report", { op: "composition" });
+    await harness.runCommand("tokens", "savings");
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe("sypi-context MCP standing-surface audit (view c)", () => {
   it("groups tools by server and ranks per-server token cost", () => {
     const tools = [
@@ -858,7 +960,7 @@ describe("sypi-context savings leaderboard (view d)", () => {
     ];
     const ledger = buildSavings({
       entries,
-      rtk: { tokensSaved: 25_000_000, events: 27_000 },
+      rtk: { measured: true, tokensSaved: 25_000_000, events: 27_000 },
     });
     const rtk = ledger.sources.find((s) => s.plugin === "rtk");
     const compaction = ledger.sources.find((s) => s.plugin === "compaction");
@@ -882,10 +984,21 @@ describe("sypi-context savings leaderboard (view d)", () => {
   });
 
   it("shows rtk unmeasured when `rtk gain` is unavailable", () => {
-    const ledger = buildSavings({ entries: [], rtk: undefined });
+    const ledger = buildSavings({ entries: [], rtk: RTK_UNAVAILABLE });
     const rtk = ledger.sources.find((s) => s.plugin === "rtk");
     expect(rtk?.measured).toBe(false);
     expect(rtk?.tokensSaved).toBe(0);
+    expect(rtk?.note).toContain("unavailable");
+  });
+
+  it("names a refused exec rather than reporting rtk as having saved nothing", () => {
+    const ledger = buildSavings({ entries: [], rtk: { measured: false, reason: "refused" } });
+    const rtk = ledger.sources.find((s) => s.plugin === "rtk");
+    expect(rtk?.measured).toBe(false);
+    expect(rtk?.tokensSaved).toBe(0);
+    expect(rtk?.note).toBe("exec refused — tally unavailable");
+    // an unmeasured row renders as a dash, never as a 0 that reads like a measurement
+    expect(renderSavingsLines(ledger).find((line) => line.includes("rtk"))).toContain("—");
   });
 });
 

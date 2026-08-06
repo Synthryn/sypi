@@ -588,7 +588,7 @@ export default function (pi) {
     return { action: "transform", text: args === "" ? block : `${block}\n\n${args}` };
   });
   pi.registerCommand("skills", {
-    description: `List or toggle sypi skills: ${USAGE}`,
+    description: `list or toggle sypi skills: ${USAGE}`,
     handler: async (args, ctx) => {
       const trimmed = args.trim();
       if (trimmed === "") {

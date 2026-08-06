@@ -70,7 +70,7 @@ function timestampDay(value: unknown): string | undefined {
   return value.slice(0, 10);
 }
 
-/** Bounded daily timeline from T-008's content-free session ledger. */
+/** Bounded daily timeline from the content-free session ledger. */
 export function tokenHistory(entries: readonly unknown[]): HistoryLedger {
   const byDay = new Map<string, HistoryRow>();
   for (const entry of entries) {

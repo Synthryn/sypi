@@ -11,6 +11,7 @@ import {
   mountBoard,
   type ExtensionAPI,
   type ExtensionCommandContext,
+  type ExtensionContext,
   type ThemeColor,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type {
@@ -29,7 +30,7 @@ import {
 } from "./board.ts";
 import { parseTaskArgs, taskCommandParams, taskParameters, TASKS_USAGE } from "./command.ts";
 import type { TaskDoc } from "./frontmatter.ts";
-import { runTaskOperation, showTask, taskLine } from "./task-operations.ts";
+import { runTaskOperation, showTask, taskLine, type TaskOperationHost } from "./task-operations.ts";
 import {
   assignTask,
   blockingDeps,
@@ -439,6 +440,22 @@ function boardText(store: TaskStore): string {
   return renderKanban(buildBoard(store), 80, PLAIN_STYLE).join("\n");
 }
 
+/**
+ * Bind the host seams a task op may need. Git runs through `pi.exec`, so the
+ * host owns and records the process; the confirm answers false when there is
+ * no dialog-capable UI, because the tool is model-reachable and an
+ * unattended run must not be read as a yes.
+ */
+function taskHost(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext | ExtensionCommandContext,
+): TaskOperationHost {
+  return {
+    exec: (command, args, options) => pi.exec(command, args, options),
+    confirm: async (title, message) => (ctx.hasUI ? ctx.ui.confirm(title, message) : false),
+  };
+}
+
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
     name: "tasks",
@@ -453,7 +470,7 @@ export default function (pi: ExtensionAPI): void {
     async execute(_id, params, _signal, _onUpdate, ctx) {
       try {
         const store = openStore(ctx.cwd);
-        const text = runTaskOperation(store, params);
+        const text = await runTaskOperation(store, params, taskHost(pi, ctx));
         return { content: [{ type: "text", text }], details: { op: params.op } };
       } catch (error) {
         return {
@@ -521,7 +538,7 @@ export default function (pi: ExtensionAPI): void {
       try {
         const params = taskCommandParams(sub, parseTaskArgs(rest));
         const store = openStore(ctx.cwd);
-        ctx.ui.notify(runTaskOperation(store, params), "info");
+        ctx.ui.notify(await runTaskOperation(store, params, taskHost(pi, ctx)), "info");
       } catch (error) {
         ctx.ui.notify((error as Error).message, "warning");
       }

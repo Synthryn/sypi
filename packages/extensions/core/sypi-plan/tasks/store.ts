@@ -6,7 +6,6 @@
  * are prefix-agnostic (`T-`, `MEM-`, `J-`, …); new tasks use the config's
  * `idPrefix`, every existing prefix is still listed and looked up.
  */
-import { execFileSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -18,6 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import type { ExecOptions, ExecResult } from "@synthryn/sypi-coding-agent/extension-api";
 import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   DEFAULT_CONFIG,
@@ -518,15 +518,45 @@ export function buildBoard(store: TaskStore): BoardData {
   return { statuses: [...columns.keys()], columns, blocked, skipped };
 }
 
-/** Stage `tasksDir` and git commit. No-op for a native store (lives outside the repo). */
-export function commitTasks(store: TaskStore, message?: string): string {
+/**
+ * The host command seam (`pi.exec`). Git is never spawned from this package:
+ * the host owns the process, its audit record, and its cwd.
+ */
+export type ExecFn = (
+  command: string,
+  args: string[],
+  options?: ExecOptions,
+) => Promise<ExecResult>;
+
+/** Subject used when the caller supplies none. */
+export const DEFAULT_COMMIT_MESSAGE = "chore(tasks): update";
+
+/** A single git invocation is bounded; a hung index lock must not wedge the turn. */
+const GIT_TIMEOUT_MS = 30_000;
+
+/**
+ * Stage `tasksDir` and git commit through `exec`. No-op for a native store
+ * (lives outside the repo). A non-zero git throws, so a half-staged index is
+ * reported rather than read as success.
+ */
+export async function commitTasks(
+  store: TaskStore,
+  exec: ExecFn,
+  message?: string,
+): Promise<string> {
   if (store.mode === "native") return "native store (outside the repo) — nothing to commit";
-  const git = (args: string[]): string =>
-    execFileSync("git", ["-C", store.root, ...args], { encoding: "utf8" });
-  git(["add", "--", store.config.tasksDir]);
-  const staged = git(["diff", "--cached", "--name-only"]).trim();
+  const git = async (args: string[]): Promise<string> => {
+    const result = await exec("git", ["-C", store.root, ...args], { timeout: GIT_TIMEOUT_MS });
+    if (result.code !== 0) {
+      const detail = result.stderr.trim() === "" ? `exit ${result.code}` : result.stderr.trim();
+      throw new Error(`git ${args[0] ?? ""} failed: ${detail}`);
+    }
+    return result.stdout;
+  };
+  await git(["add", "--", store.config.tasksDir]);
+  const staged = (await git(["diff", "--cached", "--name-only"])).trim();
   if (staged === "") return "nothing to commit";
-  git(["commit", "-m", message ?? "chore(tasks): update"]);
+  await git(["commit", "-m", message ?? DEFAULT_COMMIT_MESSAGE]);
   return `committed ${staged.split("\n").length} file(s)`;
 }
 

@@ -19,7 +19,7 @@ import {
   type TurnSpend,
 } from "./composition.ts";
 import type { PromptItem } from "./measure.ts";
-import { buildSavings, type SavingsLedger } from "./savings.ts";
+import { buildSavings, type RtkGain, type SavingsLedger } from "./savings.ts";
 import {
   bar,
   fmtCost,
@@ -73,15 +73,18 @@ export interface ContextDeps {
   getContextMessages: () => readonly unknown[] | undefined;
   isOAuth: (provider: string, modelId: string) => boolean;
   costOf: (modelId: string, tokens: TokenCounts) => number | undefined;
-  /** rtk's lifetime savings (`rtk gain -f json`), or undefined when unavailable. */
-  readRtkGain: () => { tokensSaved: number; events: number } | undefined;
+  /** rtk's lifetime savings (`rtk gain -f json`) through the host's exec seam, or why not. */
+  readRtkGain: () => Promise<RtkGain>;
   /** Content-free ledger entries from recently saved sibling sessions. */
   getHistoryEntries?: () => Promise<readonly unknown[]>;
 }
 
-export function buildReport(deps: ContextDeps): ContextReport {
+export async function buildReport(deps: ContextDeps): Promise<ContextReport> {
   const tools = deps.getAllTools();
   const entries = deps.getEntries();
+  // The rtk tally crosses the host's guarded exec seam, so the whole build
+  // waits on it rather than the report carrying a figure that arrives later.
+  const rtk = await deps.readRtkGain();
   return {
     usage: buildUsageSnapshot(deps),
     turns: turnSpends(entries, deps.isOAuth),
@@ -89,7 +92,7 @@ export function buildReport(deps: ContextDeps): ContextReport {
     sessionTokens: sessionTotals(entries),
     sessionCost: sessionCost(entries, deps.isOAuth),
     audit: mcpServerCosts(tools),
-    savings: buildSavings({ entries, rtk: deps.readRtkGain() }),
+    savings: buildSavings({ entries, rtk }),
     metered: meteredSpend(entries, deps.isOAuth),
     routing: tokenRouting(entries),
     history: tokenHistory(entries),
@@ -98,7 +101,7 @@ export function buildReport(deps: ContextDeps): ContextReport {
 
 /** Add bounded sibling-session ledger records to the live-session report. */
 export async function buildReportWithHistory(deps: ContextDeps): Promise<ContextReport> {
-  const report = buildReport(deps);
+  const report = await buildReport(deps);
   if (deps.getHistoryEntries === undefined) return report;
   const historyEntries = await deps.getHistoryEntries();
   return { ...report, history: tokenHistory([...historyEntries, ...deps.getEntries()]) };

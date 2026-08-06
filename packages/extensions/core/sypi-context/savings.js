@@ -71,6 +71,11 @@ export function toolresultSavings(strings) {
   }
   return { tokensSaved: Math.round(chars / CHARS_PER_TOKEN), events };
 }
+/** What each unmeasured reason tells the reader, in place of a fabricated number. */
+const RTK_UNMEASURED_NOTES = {
+  refused: "exec refused — tally unavailable",
+  unavailable: "run `rtk gain` — tally unavailable",
+};
 /**
  * The unified savings receipt: one row per plugin, folded into a single
  * total. rtk/compaction/toolresult are measured; inclean/slop show as honest
@@ -83,11 +88,11 @@ export function buildSavings(input) {
   const sources = [
     {
       plugin: "rtk",
-      tokensSaved: input.rtk?.tokensSaved ?? 0,
-      events: input.rtk?.events ?? 0,
-      measured: input.rtk !== undefined,
+      tokensSaved: input.rtk.measured ? input.rtk.tokensSaved : 0,
+      events: input.rtk.measured ? input.rtk.events : 0,
+      measured: input.rtk.measured,
       scope: "lifetime",
-      note: input.rtk === undefined ? "run `rtk gain` — tally unavailable" : "lifetime (rtk gain)",
+      note: input.rtk.measured ? "lifetime (rtk gain)" : RTK_UNMEASURED_NOTES[input.rtk.reason],
     },
     {
       plugin: "compaction",

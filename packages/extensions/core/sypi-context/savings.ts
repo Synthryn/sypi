@@ -106,10 +106,28 @@ export function toolresultSavings(strings: readonly string[]): {
   return { tokensSaved: Math.round(chars / CHARS_PER_TOKEN), events };
 }
 
+/** Why there is no rtk tally to show: the host never ran it, or it ran and gave nothing. */
+export type RtkUnmeasured = "refused" | "unavailable";
+
+/**
+ * rtk's own lifetime tally, or the reason it is missing. A reading that never
+ * happened is a distinct state from a zero tally, so the row can say so
+ * instead of reporting nothing saved.
+ */
+export type RtkGain =
+  | { readonly measured: true; readonly tokensSaved: number; readonly events: number }
+  | { readonly measured: false; readonly reason: RtkUnmeasured };
+
+/** What each unmeasured reason tells the reader, in place of a fabricated number. */
+const RTK_UNMEASURED_NOTES: Readonly<Record<RtkUnmeasured, string>> = {
+  refused: "exec refused — tally unavailable",
+  unavailable: "run `rtk gain` — tally unavailable",
+};
+
 export interface SavingsInput {
   entries: readonly unknown[];
-  /** rtk's own lifetime tally (`rtk gain`), or undefined when rtk/gain is unavailable. */
-  rtk: { tokensSaved: number; events: number } | undefined;
+  /** rtk's own lifetime tally (`rtk gain`), or why there is none. */
+  rtk: RtkGain;
 }
 
 /**
@@ -124,11 +142,11 @@ export function buildSavings(input: SavingsInput): SavingsLedger {
   const sources: SavingsSource[] = [
     {
       plugin: "rtk",
-      tokensSaved: input.rtk?.tokensSaved ?? 0,
-      events: input.rtk?.events ?? 0,
-      measured: input.rtk !== undefined,
+      tokensSaved: input.rtk.measured ? input.rtk.tokensSaved : 0,
+      events: input.rtk.measured ? input.rtk.events : 0,
+      measured: input.rtk.measured,
       scope: "lifetime",
-      note: input.rtk === undefined ? "run `rtk gain` — tally unavailable" : "lifetime (rtk gain)",
+      note: input.rtk.measured ? "lifetime (rtk gain)" : RTK_UNMEASURED_NOTES[input.rtk.reason],
     },
     {
       plugin: "compaction",

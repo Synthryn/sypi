@@ -7,7 +7,7 @@ function timestampDay(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return undefined;
   return value.slice(0, 10);
 }
-/** Bounded daily timeline from T-008's content-free session ledger. */
+/** Bounded daily timeline from the content-free session ledger. */
 export function tokenHistory(entries) {
   const byDay = new Map();
   for (const entry of entries) {

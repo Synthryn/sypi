@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import type * as NodeFs from "node:fs";
+import type { PathLike } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import type {
   ExtensionCommandContext,
@@ -6,7 +15,7 @@ import type {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { formatSkillsForPrompt, type Skill } from "@synthryn/sypi-coding-agent/extension-api";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanupActiveHarnesses, createHarness, Harness } from "../../../../test/harness.ts";
 import extension, {
   buildSkillsMenu,
@@ -14,6 +23,7 @@ import extension, {
   PICKER_HINT,
   type SkillsAction,
 } from "./index.ts";
+import type * as InstallModule from "./install.ts";
 import type { ExecFn } from "./install.ts";
 import {
   cloneRepo,
@@ -30,6 +40,32 @@ import {
 afterEach(() => {
   cleanupActiveHarnesses();
 });
+
+/**
+ * Load `install.ts` with `renameSync` rewired to fail for moves INTO `target`
+ * — the cross-device/EPERM case the real filesystem will not reproduce on
+ * demand. `failures` bounds how many of those moves throw, so a test can fail
+ * only the swap (leaving the restore to work) or fail both.
+ */
+async function withFailingRename(target: string, failures: number): Promise<typeof InstallModule> {
+  let thrown = 0;
+  vi.resetModules();
+  vi.doMock("node:fs", async (importOriginal) => {
+    const real = await importOriginal<typeof NodeFs>();
+    return {
+      ...real,
+      default: real,
+      renameSync: (from: PathLike, to: PathLike): void => {
+        if (String(to) === target && thrown < failures) {
+          thrown += 1;
+          throw new Error("EXDEV: cross-device link not permitted");
+        }
+        real.renameSync(from, to);
+      },
+    };
+  });
+  return import("./install.ts");
+}
 
 /** Harness whose ctx reports a switchable project-trust state (default trusted). */
 class TrustHarness extends Harness {
@@ -871,6 +907,62 @@ describe("sypi-skills importer", () => {
       "skill exceeds the size limit",
     );
     expect(readFileSync(join(root, "demo", "SKILL.md"), "utf8")).toBe(DEMO_SKILL);
+  });
+
+  it("restores the previous install when the swap rename fails", async () => {
+    const h = createHarness();
+    const root = join(h.home, "root");
+    const existing = join(h.home, "existing", "demo");
+    writeSkill(existing, DEMO_SKILL);
+    installSkill({ name: "demo", description: "d", dir: existing }, root);
+
+    const replacement = join(h.home, "replacement", "demo");
+    writeSkill(replacement, "---\nname: demo\ndescription: replacement\n---\nNEW\n");
+
+    try {
+      const mocked = await withFailingRename(join(root, "demo"), 1);
+      expect(() =>
+        mocked.installSkill({ name: "demo", description: "d", dir: replacement }, root),
+      ).toThrow(/EXDEV/);
+    } finally {
+      vi.doUnmock("node:fs");
+      vi.resetModules();
+    }
+
+    expect(readFileSync(join(root, "demo", "SKILL.md"), "utf8")).toBe(DEMO_SKILL);
+    // No stage or hold-aside dir survives the failure.
+    expect(readdirSync(root)).toEqual(["demo"]);
+  });
+
+  it("names where the previous install is kept when the restore also fails", async () => {
+    const h = createHarness();
+    const root = join(h.home, "root");
+    const existing = join(h.home, "existing", "demo");
+    writeSkill(existing, DEMO_SKILL);
+    installSkill({ name: "demo", description: "d", dir: existing }, root);
+
+    const replacement = join(h.home, "replacement", "demo");
+    writeSkill(replacement, "---\nname: demo\ndescription: replacement\n---\nNEW\n");
+
+    let message = "";
+    try {
+      const mocked = await withFailingRename(join(root, "demo"), 2);
+      try {
+        mocked.installSkill({ name: "demo", description: "d", dir: replacement }, root);
+      } catch (error) {
+        message = error instanceof Error ? error.message : "";
+      }
+    } finally {
+      vi.doUnmock("node:fs");
+      vi.resetModules();
+    }
+
+    expect(message).toContain('previous "demo" preserved at');
+    const preserved = message.slice(message.indexOf(join(root, ".sypi-prev-")));
+    expect(readFileSync(join(preserved, "SKILL.md"), "utf8")).toBe(DEMO_SKILL);
+    // The staged replacement is gone; only the named copy is left behind.
+    expect(readdirSync(root).filter((name) => name.startsWith(".sypi-prev-"))).toHaveLength(1);
+    expect(readdirSync(root).filter((name) => name.startsWith(".sypi-demo-"))).toEqual([]);
   });
 
   it("installPreview names each skill, its target, and that nothing runs", () => {

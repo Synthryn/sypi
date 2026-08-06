@@ -4,6 +4,8 @@ import {
   blockingDeps,
   commitTasks,
   createTask,
+  DEFAULT_COMMIT_MESSAGE,
+  type ExecFn,
   listTasks,
   moveTask,
   readTask,
@@ -13,6 +15,18 @@ import {
   visibleTasks,
 } from "./store.ts";
 import type { TaskParams } from "./command.ts";
+
+/**
+ * The host seams an operation runs through. `commit` writes to the repo, and
+ * the model can reach it by calling the tool — so it needs a human yes and a
+ * host-owned process, neither of which this module may supply itself.
+ */
+export interface TaskOperationHost {
+  /** Runs git via the host (`pi.exec`). */
+  exec: ExecFn;
+  /** Consent for a repo-mutating op. Must answer false when nothing can ask. */
+  confirm: (title: string, message: string) => Promise<boolean>;
+}
 
 export function taskLine(doc: TaskDoc): string {
   const meta = doc.meta;
@@ -75,7 +89,11 @@ function reconcileLines(store: TaskStore): string {
   return lines.join("\n");
 }
 
-export function runTaskOperation(store: TaskStore, params: TaskParams): string {
+export async function runTaskOperation(
+  store: TaskStore,
+  params: TaskParams,
+  host: TaskOperationHost,
+): Promise<string> {
   switch (params.op) {
     case "list":
       return listLines(store, {
@@ -110,8 +128,17 @@ export function runTaskOperation(store: TaskStore, params: TaskParams): string {
         ? `${doc.meta.id} unassigned`
         : `${doc.meta.id} → @${params.name}`;
     }
-    case "commit":
-      return commitTasks(store, params.message);
+    case "commit": {
+      // A native store commits nothing, so there is nothing to consent to.
+      if (store.mode === "native") return commitTasks(store, host.exec, params.message);
+      const subject = params.message ?? DEFAULT_COMMIT_MESSAGE;
+      const approved = await host.confirm(
+        "commit tasks",
+        `git add + commit ${store.config.tasksDir} in ${store.root}\n\nmessage: ${subject}`,
+      );
+      if (!approved) throw new Error("commit refused — not confirmed");
+      return commitTasks(store, host.exec, params.message);
+    }
     case "reconcile":
       return reconcileLines(store);
   }

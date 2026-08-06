@@ -25,7 +25,6 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { execFileSync } from "node:child_process";
 import { carvePrompt, type PromptItem } from "./measure.ts";
 import { computeCost, toPromptSlice, toToolSlices, type TokenCounts } from "./composition.ts";
 import {
@@ -50,7 +49,7 @@ import {
   type MeteredLedger,
   type RoutingLedger,
 } from "./routing.ts";
-import type { SavingsLedger } from "./savings.ts";
+import type { RtkGain, SavingsLedger } from "./savings.ts";
 import type { McpAudit, SubagentSpend, TurnSpend } from "./composition.ts";
 import { fmtTokens } from "./usage.ts";
 import { createUsageView, type Fg, type HintRef, renderUsageLines } from "./view.ts";
@@ -380,7 +379,7 @@ function realDeps(pi: ExtensionAPI, ctx: ExtensionContext): ContextDeps {
     getContextMessages: () => snapshot?.messages,
     isOAuth,
     costOf,
-    readRtkGain,
+    readRtkGain: () => readRtkGain(pi),
     getHistoryEntries: () => {
       const manager = ctx.sessionManager as Partial<{
         getSessionDir: () => string;
@@ -396,42 +395,65 @@ function realDeps(pi: ExtensionAPI, ctx: ExtensionContext): ContextDeps {
   };
 }
 
+const RTK_GAIN_TTL_MS = 60_000;
+const RTK_GAIN_TIMEOUT_MS = 4000;
+
+/**
+ * The tally, keyed by the host API object so it dies with the session instead
+ * of outliving it in module scope. Cached ~60s including the unmeasured
+ * outcomes: the CLI blocks up to 4s, and a profile that refuses the exec must
+ * not be asked again on every report build.
+ */
+const rtkGainCache = new WeakMap<ExtensionAPI, { value: RtkGain; timestamp: number }>();
+
+/** rtk ran (or could have) but produced no tally to report. */
+const RTK_UNAVAILABLE: RtkGain = { measured: false, reason: "unavailable" };
+
+/** `rtk gain -f json` output → the lifetime tally, or unavailable if it is not in there. */
+function parseRtkGain(stdout: string): RtkGain {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return RTK_UNAVAILABLE;
+  }
+  if (typeof parsed !== "object" || parsed === null) return RTK_UNAVAILABLE;
+  const summary = (parsed as Record<string, unknown>)["summary"];
+  if (typeof summary !== "object" || summary === null) return RTK_UNAVAILABLE;
+  const s = summary as Record<string, unknown>;
+  const saved = s["total_saved"];
+  if (typeof saved !== "number") return RTK_UNAVAILABLE;
+  const commands = s["total_commands"];
+  return {
+    measured: true,
+    tokensSaved: saved,
+    events: typeof commands === "number" ? commands : 0,
+  };
+}
+
 /**
  * rtk's own lifetime savings tally via `rtk gain -f json` (invoked as a CLI,
- * never imported). Any failure degrades to undefined so the row shows unmeasured.
- * Cached ~60s: the CLI blocks the main thread up to 4s, so re-running it on
- * every report build would stall interactive use.
+ * never imported). It goes through `pi.exec` — the host's guarded seam — so a
+ * profile that denies command execution denies this too; spawning it directly
+ * would run a binary the user never got the chance to refuse. A refusal, a
+ * failed run, or output without the tally all degrade to an unmeasured row,
+ * never to a zero-savings figure.
  */
-let rtkGainCache:
-  | { value: { tokensSaved: number; events: number } | undefined; timestamp: number }
-  | undefined;
-const RTK_GAIN_TTL_MS = 60_000;
-
-function readRtkGain(): { tokensSaved: number; events: number } | undefined {
+async function readRtkGain(pi: ExtensionAPI): Promise<RtkGain> {
   const now = Date.now();
-  if (rtkGainCache !== undefined && now - rtkGainCache.timestamp < RTK_GAIN_TTL_MS) {
-    return rtkGainCache.value;
-  }
-  let value: { tokensSaved: number; events: number } | undefined;
+  const cached = rtkGainCache.get(pi);
+  if (cached !== undefined && now - cached.timestamp < RTK_GAIN_TTL_MS) return cached.value;
+  let value: RtkGain;
   try {
-    const out = execFileSync("rtk", ["gain", "-f", "json"], {
-      encoding: "utf8",
-      timeout: 4000,
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    const parsed: unknown = JSON.parse(out);
-    if (typeof parsed !== "object" || parsed === null) return undefined;
-    const summary = (parsed as Record<string, unknown>)["summary"];
-    if (typeof summary !== "object" || summary === null) return undefined;
-    const s = summary as Record<string, unknown>;
-    const saved = s["total_saved"];
-    if (typeof saved !== "number") return undefined;
-    const commands = s["total_commands"];
-    value = { tokensSaved: saved, events: typeof commands === "number" ? commands : 0 };
+    const result = await pi.exec("rtk", ["gain", "-f", "json"], { timeout: RTK_GAIN_TIMEOUT_MS });
+    // An exit code means rtk itself ran and failed. A seam that withholds the
+    // command rejects instead, and that rejection is the only signal an
+    // extension can tell apart from the tool's own failure.
+    value = result.code === 0 ? parseRtkGain(result.stdout) : RTK_UNAVAILABLE;
   } catch {
-    value = undefined;
+    value = { measured: false, reason: "refused" };
   }
-  rtkGainCache = { value, timestamp: now };
+  rtkGainCache.set(pi, { value, timestamp: now });
   return value;
 }
 
@@ -521,12 +543,12 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
 
   pi.registerCommand("tokens", {
     description:
-      "What's eating context now + what's saving it: /tokens [spend|audit|savings|metered|routing]",
+      "what's eating context now + what's saving it: /tokens [spend|audit|savings|metered|routing]",
     handler,
   });
   pi.registerCommand("context", {
     description:
-      "Alias of /tokens — context composition, spend, MCP audit, savings, metered, routing",
+      "alias of /tokens — context composition, spend, MCP audit, savings, metered, routing",
     handler,
   });
 }

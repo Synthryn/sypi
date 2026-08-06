@@ -684,7 +684,7 @@ export default function (pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("skills", {
-    description: `List or toggle sypi skills: ${USAGE}`,
+    description: `list or toggle sypi skills: ${USAGE}`,
     handler: async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
       const trimmed = args.trim();
       if (trimmed === "") {

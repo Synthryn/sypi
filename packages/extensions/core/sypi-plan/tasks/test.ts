@@ -34,6 +34,7 @@ import {
   buildBoard,
   commitTasks,
   createTask,
+  type ExecFn,
   isBlocked,
   listTasks,
   listTasksWithDiagnostics,
@@ -207,6 +208,30 @@ function initGit(root: string): (args: string[]) => string {
   git(["config", "commit.gpgsign", "false"]);
   return git;
 }
+
+/** A host exec seam whose every call reports failure. */
+const failingGitExec: ExecFn = async () => ({
+  stdout: "",
+  stderr: "fatal: not a git repository",
+  code: 128,
+  killed: false,
+});
+
+/** Stands in for the host exec seam, running the command for real. */
+const realGitExec: ExecFn = async (command, args) => {
+  try {
+    const { stdout, stderr } = await execFileAsync(command, args, { encoding: "utf8" });
+    return { stdout, stderr, code: 0, killed: false };
+  } catch (error) {
+    const failure = error as { stdout?: string; stderr?: string; code?: number };
+    return {
+      stdout: failure.stdout ?? "",
+      stderr: failure.stderr ?? "",
+      code: failure.code ?? 1,
+      killed: false,
+    };
+  }
+};
 
 describe("yaml subset", () => {
   it("parses scalars, flow seqs, block seqs, comments", () => {
@@ -635,23 +660,44 @@ updated_at: ${today}
     }
   });
 
-  it("commit stages tasksDir and commits; no-op when clean; native store is a no-op", () => {
+  it("commit stages tasksDir and commits; no-op when clean; native store is a no-op", async () => {
     const root = makeProject();
-    const git = (args: string[]): string =>
-      execFileSync("git", ["-C", root, ...args], { encoding: "utf8" });
-    git(["init", "-q"]);
-    git(["config", "user.email", "test@example.com"]);
-    git(["config", "user.name", "test"]);
-    git(["config", "commit.gpgsign", "false"]);
+    initGit(root);
     const store = openStore(root);
     createTask(store, { title: "One" });
-    expect(commitTasks(store)).toBe("committed 1 file(s)");
-    expect(commitTasks(store, "custom")).toBe("nothing to commit");
+    expect(await commitTasks(store, realGitExec)).toBe("committed 1 file(s)");
+    expect(await commitTasks(store, realGitExec, "custom")).toBe("nothing to commit");
 
     const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "sypi-native-commit-")) });
     const native = openStore(h.cwd);
     expect(native.mode).toBe("native");
-    expect(commitTasks(native)).toMatch(/native store/);
+    expect(await commitTasks(native, realGitExec)).toMatch(/native store/);
+  });
+
+  it("commit runs every git call through the host exec seam, never a child process", async () => {
+    const store = openStore(makeProject());
+    createTask(store, { title: "One" });
+    const calls: string[][] = [];
+    const exec: ExecFn = async (command, args) => {
+      calls.push([command, ...args]);
+      // The staged-file probe is the only call whose stdout is read.
+      const stdout = args.includes("--cached") ? "tasks/T-001.md\n" : "";
+      return { stdout, stderr: "", code: 0, killed: false };
+    };
+    expect(await commitTasks(store, exec, "subject")).toBe("committed 1 file(s)");
+    expect(calls).toEqual([
+      ["git", "-C", store.root, "add", "--", "tasks"],
+      ["git", "-C", store.root, "diff", "--cached", "--name-only"],
+      ["git", "-C", store.root, "commit", "-m", "subject"],
+    ]);
+  });
+
+  it("commit fails closed when git exits non-zero", async () => {
+    const store = openStore(makeProject());
+    createTask(store, { title: "One" });
+    await expect(commitTasks(store, failingGitExec)).rejects.toThrow(
+      "git add failed: fatal: not a git",
+    );
   });
 });
 
@@ -958,6 +1004,55 @@ describe("tasks tool + /tasks command", () => {
     const res = await h.callTool("tasks", { op: "show", id: "999" });
     expect(res.isError).toBe(true);
     expect(res.content[0]?.text).toMatch(/not found/);
+  });
+
+  it("tool op:commit refuses without a confirmed yes, leaving the repo untouched", async () => {
+    const root = makeProject();
+    const git = initGit(root);
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    await h.callTool("tasks", { op: "create", title: "First task" });
+
+    h.queueConfirm(false);
+    const res = await h.callTool("tasks", { op: "commit" });
+    expect(res.isError).toBe(true);
+    expect(res.content[0]?.text).toBe("commit refused — not confirmed");
+    expect(h.confirmations.at(-1)?.title).toBe("commit tasks");
+    // Nothing reached the index, so there is no commit to count.
+    expect(git(["status", "--porcelain"])).toContain("?? tasks/");
+    expect(git(["rev-list", "--all", "--count"]).trim()).toBe("0");
+  });
+
+  it("tool op:commit refuses when no UI can ask, without prompting", async () => {
+    const root = makeProject();
+    const git = initGit(root);
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    await h.callTool("tasks", { op: "create", title: "First task" });
+
+    h.hasUI = false;
+    const res = await h.callTool("tasks", { op: "commit" });
+    expect(res.isError).toBe(true);
+    expect(res.content[0]?.text).toBe("commit refused — not confirmed");
+    expect(h.confirmations).toEqual([]);
+    expect(git(["rev-list", "--all", "--count"]).trim()).toBe("0");
+  });
+
+  it("/tasks commit gates on the same confirm and warns when refused", async () => {
+    const root = makeProject();
+    const git = initGit(root);
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    await h.runCommand("tasks", "create A first task");
+
+    h.queueConfirm(false);
+    await h.runCommand("tasks", "commit -m subject");
+    expect(h.confirmations.at(-1)?.message).toContain("message: subject");
+    expect(h.notifications.at(-1)).toEqual({
+      message: "commit refused — not confirmed",
+      level: "warning",
+    });
+    expect(git(["rev-list", "--all", "--count"]).trim()).toBe("0");
   });
 
   it("/tasks command creates and lists, notifying compact output", async () => {

@@ -3,6 +3,7 @@ import {
   blockingDeps,
   commitTasks,
   createTask,
+  DEFAULT_COMMIT_MESSAGE,
   listTasks,
   moveTask,
   readTask,
@@ -64,7 +65,7 @@ function reconcileLines(store) {
   }
   return lines.join("\n");
 }
-export function runTaskOperation(store, params) {
+export async function runTaskOperation(store, params, host) {
   switch (params.op) {
     case "list":
       return listLines(store, {
@@ -99,8 +100,17 @@ export function runTaskOperation(store, params) {
         ? `${doc.meta.id} unassigned`
         : `${doc.meta.id} → @${params.name}`;
     }
-    case "commit":
-      return commitTasks(store, params.message);
+    case "commit": {
+      // A native store commits nothing, so there is nothing to consent to.
+      if (store.mode === "native") return commitTasks(store, host.exec, params.message);
+      const subject = params.message ?? DEFAULT_COMMIT_MESSAGE;
+      const approved = await host.confirm(
+        "commit tasks",
+        `git add + commit ${store.config.tasksDir} in ${store.root}\n\nmessage: ${subject}`,
+      );
+      if (!approved) throw new Error("commit refused — not confirmed");
+      return commitTasks(store, host.exec, params.message);
+    }
     case "reconcile":
       return reconcileLines(store);
   }

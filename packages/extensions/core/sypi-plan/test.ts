@@ -45,7 +45,7 @@ describe("sypi-plan", () => {
       "a",
       "Refactor parser and add tests",
     ]);
-    expect(renderPlan({ title: "ship", steps: ["a"], approved: false })).toBe("Plan: ship\n1. a");
+    expect(renderPlan({ title: "ship", steps: ["a"], approved: false })).toBe("plan: ship\n1. a");
     expect(renderPlan({ steps: ["a"], approved: true, taskIds: ["T-001"] })).toContain(
       "approved -> T-001",
     );
@@ -98,7 +98,7 @@ describe("sypi-plan", () => {
   it("op:show reflects the current draft, else reports none", async () => {
     expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("no active plan");
     await h.callTool("plan", { op: "draft", steps: ["a", "b"], title: "T" });
-    expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("Plan: T\n1. a\n2. b");
+    expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("plan: T\n1. a\n2. b");
   });
 
   // ── the model cannot approve its own plan ────────────────────────────────────
@@ -153,7 +153,7 @@ describe("sypi-plan", () => {
     );
     const text = board.render(80).join("\n");
     // The plan is shown (no notify-dump) — title + numbered steps.
-    expect(text).toContain("Plan: ship v1");
+    expect(text).toContain("plan: ship v1");
     expect(text).toContain("1. do x");
     expect(text).toContain("2. do y");
     // The footer tells the reviewer that approve seeds the steps as tasks.

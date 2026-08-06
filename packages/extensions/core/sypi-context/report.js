@@ -4,9 +4,12 @@ import { buildSavings } from "./savings.js";
 import { bar, fmtCost, fmtDuration, meteredSpend, tokenHistory, tokenRouting } from "./routing.js";
 import { fmtTokens } from "./usage.js";
 import { renderUsageLines } from "./view.js";
-export function buildReport(deps) {
+export async function buildReport(deps) {
   const tools = deps.getAllTools();
   const entries = deps.getEntries();
+  // The rtk tally crosses the host's guarded exec seam, so the whole build
+  // waits on it rather than the report carrying a figure that arrives later.
+  const rtk = await deps.readRtkGain();
   return {
     usage: buildUsageSnapshot(deps),
     turns: turnSpends(entries, deps.isOAuth),
@@ -14,7 +17,7 @@ export function buildReport(deps) {
     sessionTokens: sessionTotals(entries),
     sessionCost: sessionCost(entries, deps.isOAuth),
     audit: mcpServerCosts(tools),
-    savings: buildSavings({ entries, rtk: deps.readRtkGain() }),
+    savings: buildSavings({ entries, rtk }),
     metered: meteredSpend(entries, deps.isOAuth),
     routing: tokenRouting(entries),
     history: tokenHistory(entries),
@@ -22,7 +25,7 @@ export function buildReport(deps) {
 }
 /** Add bounded sibling-session ledger records to the live-session report. */
 export async function buildReportWithHistory(deps) {
-  const report = buildReport(deps);
+  const report = await buildReport(deps);
   if (deps.getHistoryEntries === undefined) return report;
   const historyEntries = await deps.getHistoryEntries();
   return { ...report, history: tokenHistory([...historyEntries, ...deps.getEntries()]) };
