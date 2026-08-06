@@ -1,11 +1,16 @@
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getEnvApiKey, resolveEnvAuth } from "../src/env-api-keys.ts";
+import { findEnvKeys, getEnvApiKey, resolveEnvAuth } from "../src/env-api-keys.ts";
 
 /** Any existing file stands in for an Application Default Credentials file. */
 const EXISTING_FILE = fileURLToPath(import.meta.url);
 
-const MASKED_VARS = ["GOOGLE_CLOUD_API_KEY", "OPENAI_API_KEY"] as const;
+const MASKED_VARS = [
+  "GOOGLE_CLOUD_API_KEY",
+  "OPENAI_API_KEY",
+  "MOONSHOT_API_KEY",
+  "MOONSHOT_CN_API_KEY",
+] as const;
 const originalValues = new Map<string, string | undefined>();
 
 beforeEach(() => {
@@ -65,6 +70,22 @@ describe("environment auth resolution", () => {
 
     expect(resolveEnvAuth("openai", env)).toEqual({ kind: "api-key", apiKey: "openai-key" });
     expect(getEnvApiKey("openai", env)).toBe("openai-key");
+  });
+
+  it("keeps the global Moonshot key away from the China endpoint", () => {
+    const env = { MOONSHOT_API_KEY: "moonshot-global-not-a-real-key" };
+
+    expect(findEnvKeys("moonshotai", env)).toEqual(["MOONSHOT_API_KEY"]);
+    expect(resolveEnvAuth("moonshotai-cn", env)).toEqual({ kind: "none" });
+    expect(getEnvApiKey("moonshotai-cn", env)).toBeUndefined();
+  });
+
+  it("reads the China Moonshot key from its own variable", () => {
+    const env = { MOONSHOT_CN_API_KEY: "moonshot-cn-not-a-real-key" };
+
+    expect(findEnvKeys("moonshotai-cn", env)).toEqual(["MOONSHOT_CN_API_KEY"]);
+    expect(getEnvApiKey("moonshotai-cn", env)).toBe("moonshot-cn-not-a-real-key");
+    expect(getEnvApiKey("moonshotai", env)).toBeUndefined();
   });
 
   it("reports nothing when neither a key nor ambient credentials exist", () => {

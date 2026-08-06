@@ -128,7 +128,42 @@ describe("GitHub Copilot OAuth device flow", () => {
     ]);
   });
 
-  it("sanitizes failed model catalog responses", async () => {
+  it("keeps a refreshed credential when model discovery times out", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<(input: unknown) => Promise<Response>>(async (input: unknown): Promise<Response> => {
+        const url = getUrl(input);
+        if (url.includes("/copilot_internal/v2/token")) {
+          return jsonResponse({
+            token: "tid=test;exp=9999999999;proxy-ep=proxy.individual.githubcopilot.com;",
+            expires_at: 9999999999,
+          });
+        }
+        if (url.endsWith("/models")) {
+          throw new DOMException("The operation timed out.", "TimeoutError");
+        }
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      }),
+    );
+
+    const credentials = await githubCopilotOAuth.refresh({
+      type: "oauth",
+      access: "old-access-token",
+      refresh: "ghu_refresh_token",
+      expires: 0,
+      availableModelIds: ["gpt-4.1"],
+    });
+
+    expect(credentials.access).toBe(
+      "tid=test;exp=9999999999;proxy-ep=proxy.individual.githubcopilot.com;",
+    );
+    expect(credentials.refresh).toBe("ghu_refresh_token");
+    // The catalog the credential already carried survives; a lost follow-up
+    // call must not widen the model list either.
+    expect(credentials.availableModelIds).toEqual(["gpt-4.1"]);
+  });
+
+  it("keeps the credential and leaks nothing when model discovery errors", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<(input: unknown) => Promise<Response>>(async (input: unknown): Promise<Response> => {
@@ -140,6 +175,32 @@ describe("GitHub Copilot OAuth device flow", () => {
           });
         }
         if (url.endsWith("/models")) return new Response("credential-sentinel", { status: 500 });
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      }),
+    );
+
+    const credentials = await githubCopilotOAuth.refresh({
+      type: "oauth",
+      access: "old-access-token",
+      refresh: "ghu_refresh_token",
+      expires: 0,
+    });
+
+    expect(credentials.refresh).toBe("ghu_refresh_token");
+    // No prior catalog to keep, so the credential carries none and every model
+    // stays selectable rather than the account being logged out.
+    expect(credentials.availableModelIds).toBeUndefined();
+    expect(JSON.stringify(credentials)).not.toContain("credential-sentinel");
+  });
+
+  it("sanitizes a failed token exchange, which is a real refresh failure", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<(input: unknown) => Promise<Response>>(async (input: unknown): Promise<Response> => {
+        const url = getUrl(input);
+        if (url.includes("/copilot_internal/v2/token")) {
+          return new Response("credential-sentinel", { status: 500 });
+        }
         throw new Error(`Unexpected fetch URL: ${url}`);
       }),
     );

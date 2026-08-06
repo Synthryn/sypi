@@ -126,7 +126,10 @@ function getApiKeyEnvVars(provider: string): readonly string[] | undefined {
     minimax: "MINIMAX_API_KEY",
     "minimax-cn": "MINIMAX_CN_API_KEY",
     moonshotai: "MOONSHOT_API_KEY",
-    "moonshotai-cn": "MOONSHOT_API_KEY",
+    // A key is issued by one endpoint and is not valid at the other, so the
+    // China provider reads its own variable and never falls back to the
+    // global one. Sharing a variable would send a global key to api.moonshot.cn.
+    "moonshotai-cn": "MOONSHOT_CN_API_KEY",
     huggingface: "HF_TOKEN",
     fireworks: "FIREWORKS_API_KEY",
     together: "TOGETHER_API_KEY",

@@ -298,20 +298,44 @@ async function refreshGitHubCopilotAccessToken(
 }
 
 /**
+ * Attach the account's model catalog to a credential that is already valid.
+ *
+ * Discovery is a follow-up call, not part of the token exchange: it carries a
+ * short timeout, so a slow network fails it while the credential itself is
+ * sound. Losing the catalog must therefore never lose the credential. A failed
+ * discovery keeps whatever catalog the credential already carried, so a
+ * refresh cannot silently widen the model list either.
+ */
+async function withAvailableModelIds(
+  credentials: OAuthCredential,
+  enterpriseDomain: string | undefined,
+  previousModelIds: unknown,
+): Promise<OAuthCredential> {
+  try {
+    return {
+      ...credentials,
+      availableModelIds: await fetchAvailableGitHubCopilotModelIds(
+        credentials.access,
+        enterpriseDomain,
+      ),
+    };
+  } catch {
+    return previousModelIds === undefined
+      ? credentials
+      : { ...credentials, availableModelIds: previousModelIds };
+  }
+}
+
+/**
  * Refresh GitHub Copilot token
  */
 async function refreshGitHubCopilotToken(
   refreshToken: string,
-  enterpriseDomain?: string,
+  enterpriseDomain: string | undefined,
+  previousModelIds: unknown,
 ): Promise<OAuthCredential> {
   const credentials = await refreshGitHubCopilotAccessToken(refreshToken, enterpriseDomain);
-  return {
-    ...credentials,
-    availableModelIds: await fetchAvailableGitHubCopilotModelIds(
-      credentials.access,
-      enterpriseDomain,
-    ),
-  };
+  return withAvailableModelIds(credentials, enterpriseDomain, previousModelIds);
 }
 
 /**
@@ -389,13 +413,7 @@ async function loginGitHubCopilot(interaction: AuthInteraction): Promise<OAuthCr
   );
   interaction.notify({ type: "progress", message: "Enabling models..." });
   await enableAllGitHubCopilotModels(credentials.access, enterpriseDomain ?? undefined);
-  return {
-    ...credentials,
-    availableModelIds: await fetchAvailableGitHubCopilotModelIds(
-      credentials.access,
-      enterpriseDomain ?? undefined,
-    ),
-  };
+  return withAvailableModelIds(credentials, enterpriseDomain ?? undefined, undefined);
 }
 
 function copilotEnterpriseDomain(credential: OAuthCredential): string | undefined {
@@ -408,7 +426,11 @@ export const githubCopilotOAuth: OAuthAuth = {
   name: "GitHub Copilot",
   login: loginGitHubCopilot,
   refresh: (credential) =>
-    refreshGitHubCopilotToken(credential.refresh, copilotEnterpriseDomain(credential)),
+    refreshGitHubCopilotToken(
+      credential.refresh,
+      copilotEnterpriseDomain(credential),
+      credential.availableModelIds,
+    ),
 
   /** Derive the credential-specific proxy endpoint for each request. */
   async toAuth(credential) {
