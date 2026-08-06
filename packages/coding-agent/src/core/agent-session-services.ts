@@ -75,6 +75,8 @@ export interface CreateAgentSessionFromServicesOptions {
   checkpointHost?: CheckpointLifecycleHost;
   /** Package-owned `agent` executor, including the extension-free CLI path. */
   subagentToolAdapter?: SubagentToolAdapter;
+  /** Host-owned telemetry capture, gated by the live analytics consent setting. */
+  telemetry?: CreateAgentSessionOptions["telemetry"];
 }
 
 /**
@@ -237,5 +239,6 @@ export async function createAgentSessionFromServices(
     ...(options.sessionStartEvent === undefined
       ? {}
       : { sessionStartEvent: options.sessionStartEvent }),
+    ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
   });
 }

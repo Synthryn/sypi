@@ -22,10 +22,14 @@ A tool call the model makes is a different path. Extension hooks that rewrite a 
 
 ## What asks before it runs
 
-Before a tool call runs, SyPi evaluates the active permission ruleset. Read the two seeded rulesets before you read the prompt, because both end with a blanket allow:
+Before a tool call runs, SyPi evaluates the active permission ruleset. SyPi seeds four, and they differ in what they allow, what they refuse, and what they ask about:
 
 - `personal` is the default, and it is one allow rule. Every tool call it sees runs.
 - `work` denies the git verbs that move a tree or a history, denies the database CLIs, then allows everything else.
+- `frontier` allows local read/build commands, edits, and the local git verbs, then asks about everything else — network commands and unrecognized binaries are a prompt, never a silent pass.
+- `economy` allows reads, edits, local read/build/test commands, and read-only git, then refuses everything else — network commands, git history changes, and unrecognized commands never even prompt.
+
+Only `personal` and `work` end in a blanket allow. `frontier` ends in a question, `economy` ends in a refusal.
 
 So on a fresh install the prompt below is not what stops a tool call. What stops one is the safety floor, a learned deny, or the quarantine. To be asked, use a ruleset that does not end in a blanket allow.
 
@@ -222,6 +226,7 @@ Profiles hold configuration, not secrets. Keep tokens out of profiles, prompts, 
 | MCP traffic                                                      | The servers you declared                                                       | When the agent calls the tool                  |
 | Package downloads                                                | npm or git, from the source you named                                          | When you install an extension                  |
 | Service traffic                                                  | Jira, Confluence, GitHub, and any other service an optional extension talks to | When that extension is installed and signed in |
+| Product telemetry events                                         | `https://us.i.posthog.com/batch/`                                              | Only when you set a project key and opt in     |
 
 Stop the startup network work with `--offline` or `SYPI_OFFLINE=1`.
 
@@ -231,7 +236,40 @@ Two headers are not covered by that setting. When you use an opencode-hosted end
 
 The published model index and the models.dev index are consulted only when the active profile's `catalog.source` asks for them. The default is `bundled`, which is the shipped snapshot and your own definitions, offline.
 
-SyPi has no analytics endpoint of its own. `/report` writes to `~/.sypi/reports/reports.jsonl` and sends nothing anywhere. The optional telemetry extension writes to `~/.sypi/telemetry/telemetry.db` and sends nothing anywhere. Sessions, checkpoints, and caches stay under the state directory.
+## Product telemetry
+
+"SyPi sends nothing unless you configure it and turn it on" is enforced in code, not by policy. Product telemetry is inert without a project key: no queue, no timer, and no network object is created. With a key but no opt-in, the same is true. And when `SYPI_OFFLINE` is set, telemetry does nothing regardless of configuration.
+
+To configure it, set the `SYPI_TELEMETRY_KEY` environment variable to a PostHog project key. To turn it on, set `enableAnalytics` to `true` in `~/.sypi/settings.json` (the first-run setup asks the same question). Both are required: a key alone sends nothing, and the opt-in alone sends nothing. This is separate from the provider attribution headers above, which `enableInstallTelemetry` and `SYPI_TELEMETRY` control.
+
+Events are held in memory only, never written to disk. They are fire-and-forget into a bounded queue of 512 events; the oldest event is dropped when the queue overflows. The queue is sent in batches to the PostHog batch endpoint at `https://us.i.posthog.com/batch/`, every 10 seconds while events are queued, and once more before the process dies on an uncaught exception. A telemetry failure — network error, refusal, timeout — is silent: it never surfaces to the user and never fails a command.
+
+Every event carries exactly these fields:
+
+| Field         | Value                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `event`       | `sypi.command`, `sypi.tool`, `sypi.feature`, or `sypi.error`                                                       |
+| `timestamp`   | ISO 8601 UTC time of the event                                                                                     |
+| `version`     | the product version                                                                                                |
+| `platform`    | the platform (`darwin`, `linux`, `win32`, ...)                                                                     |
+| `arch`        | the architecture (`arm64`, `x64`, ...)                                                                             |
+| `count`       | 1, for command, tool, and feature events                                                                           |
+| `name`        | the allowlisted command, tool, or extension name, for usage events                                                 |
+| `distinct_id` | a random UUID generated fresh in each process; derived from nothing about the machine or user, and never persisted |
+| `code`        | the allowlisted error code, for error events                                                                       |
+| `message`     | the error type and the error's own message, scrubbed, for error events                                             |
+| `stack`       | up to 8 frames projected to the product's own source files, for error events                                       |
+
+Never included, in any event: source code, file contents, file paths, prompts, model output, command text, environment variables, credentials, or anything derived from a credential. The payload is built from a fixed allowlist of names shipped in the product; anything not on the list is dropped before it reaches the transport. Error messages are scrubbed of path-like and credential-like text, and a message that is nothing but such text is dropped entirely.
+
+The events:
+
+- **command invoked** — the command name only, never arguments. Built-in slash commands and extension commands are reported.
+- **extension activated** — the extension package name, only for the product's known bundled and optional packages.
+- **tool invoked** — the tool name only, never arguments. Built-in tools and the well-known extension tools are reported.
+- **unhandled error and crash** — when the interactive session's last-resort handler catches an uncaught exception: the error type and the error's own message (scrubbed), plus the projected stack above. Caught and surfaced errors are never reported.
+
+`/report` writes to `~/.sypi/reports/reports.jsonl` and sends nothing anywhere. The optional telemetry extension writes to `~/.sypi/telemetry/telemetry.db` and sends nothing anywhere. Sessions, checkpoints, and caches stay under the state directory.
 
 ## Supply chain
 

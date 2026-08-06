@@ -173,6 +173,60 @@ describe("telemetry projection", () => {
     expect(projectTelemetryStack(`Error: ${HOSTILE.prompt}`)).toEqual([]);
   });
 
+  it("sanitizes error messages and keeps the projection clean", () => {
+    const projection = projector().project({
+      kind: "error",
+      code: "process.uncaught",
+      type: "TypeError",
+      message:
+        "failed to read /Users/jane/tax-2026/payroll-final.csv with sk-live-9f2b7c1d4e6a8b0c",
+    });
+
+    expect(projection).toEqual({
+      event: "sypi.error",
+      properties: {
+        code: "process.uncaught",
+        type: "TypeError",
+        message: "failed to read with",
+        stack: [],
+      },
+    });
+    const serialized = JSON.stringify(projection);
+    for (const value of Object.values(HOSTILE)) expect(serialized).not.toContain(value);
+  });
+
+  it("drops a non-identifier error type instead of losing the crash event", () => {
+    expect(
+      projector().project({
+        kind: "error",
+        code: "process.uncaught",
+        type: "my thing",
+      }),
+    ).toEqual({ event: "sypi.error", properties: { code: "process.uncaught", stack: [] } });
+  });
+
+  it("rejects a message that sanitizes to nothing but paths or credentials", () => {
+    expect(
+      projector().project({
+        kind: "error",
+        code: "process.uncaught",
+        message: `${HOSTILE.file} ${HOSTILE.secret}`,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("admits error messages up to the schema cap", () => {
+    const projection = projector().project({
+      kind: "error",
+      code: "process.uncaught",
+      message: "y".repeat(512),
+    });
+
+    expect(projection?.event).toBe("sypi.error");
+    if (projection?.event !== "sypi.error") throw new Error("expected error projection");
+    expect(projection.properties.message).toHaveLength(512);
+  });
+
   it("checks live consent before projection and reports capture failure", () => {
     let consent = false;
     const capture = vi.fn<(projection: TelemetryProjection) => void>();

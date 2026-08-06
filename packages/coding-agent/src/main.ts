@@ -60,6 +60,7 @@ import { resolveCliModel } from "./core/model-resolver.ts";
 import { ModelRuntime } from "./core/model-runtime.ts";
 import { restoreStdout, takeOverStdout } from "./core/output-guard.ts";
 import { EffortPreferences } from "./core/effort.ts";
+import { extensionGateName } from "./core/profile.ts";
 import { readThirdPartyNotices } from "./core/third-party-notices.ts";
 import { type AppMode, resolveProjectTrusted } from "./core/project-trust.ts";
 import type { CreateAgentSessionOptions } from "./core/sdk.ts";
@@ -73,6 +74,7 @@ import { assertValidSessionId, SessionManager } from "./core/session-manager.ts"
 import { resolveBundledCorePackageSources } from "./core/package-manager.ts";
 import { SettingsManager, type PackageSource } from "./core/settings-manager.ts";
 import { bootstrapStartupSettings, seedStartupProfiles } from "./core/startup-bootstrap.ts";
+import { createTelemetryWiring, type TelemetryWiring } from "./core/telemetry-wiring.ts";
 import { printTimings, resetTimings, time } from "./core/timings.ts";
 import { hasTrustRequiringProjectResources, ProjectTrustStore } from "./core/trust-manager.ts";
 import { runMigrations, showDeprecationWarnings } from "./migrations.ts";
@@ -939,6 +941,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
   const resolvedSkillPaths = resolveCliPaths(cwd, parsed.skills);
   const resolvedPromptTemplatePaths = resolveCliPaths(cwd, parsed.promptTemplates);
   const resolvedThemePaths = resolveCliPaths(cwd, parsed.themes);
+  let telemetryWiring: TelemetryWiring | undefined;
   const createRuntime: CreateAgentSessionRuntimeFactory = async ({
     cwd: runtimeCwd,
     agentDir: runtimeAgentDir,
@@ -1024,6 +1027,10 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
       },
     });
     const { settingsManager, modelRuntime, resourceLoader } = services;
+    telemetryWiring ??= createTelemetryWiring({
+      consent: () => settingsManager.getEnableAnalytics(),
+      version: VERSION,
+    });
     const diagnostics: AgentSessionRuntimeDiagnostic[] = [
       ...projectTrustDiagnostics,
       ...services.diagnostics,
@@ -1083,6 +1090,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
         ? {}
         : { customTools: sessionOptions.customTools }),
       ...(parsed.noExtensions ? { subagentToolAdapter: createDefaultSubagentToolAdapter() } : {}),
+      ...(telemetryWiring === undefined ? {} : { telemetry: telemetryWiring.sdk }),
     });
     const cliThinkingOverride = parsed.thinking !== undefined || cliThinkingFromModel;
     if (created.session.model && cliThinkingOverride) {
@@ -1104,6 +1112,12 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
   time("createAgentSessionRuntime");
   const { services, session, modelFallbackMessage } = runtime;
   const { settingsManager, modelRuntime, resourceLoader } = services;
+  for (const extension of resourceLoader.getExtensions().extensions)
+    telemetryWiring?.recorder.record({
+      kind: "feature",
+      name: extensionGateName(extension.path),
+      count: 1,
+    });
   applyHttpProxySettings(settingsManager.getGlobalSettings().httpProxy);
   configureHttpDispatcher(settingsManager.getHttpIdleTimeoutMs());
   restoreBooleanExtensionFlagTokens(
@@ -1197,6 +1211,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
       ...(initialMessage === undefined ? {} : { initialMessage }),
       ...(initialImages === undefined ? {} : { initialImages }),
       ...(parsed.verbose === undefined ? {} : { verbose: parsed.verbose }),
+      ...(telemetryWiring === undefined ? {} : { telemetry: telemetryWiring.interactive }),
     });
     if (startupBenchmark) {
       await interactiveMode.init();

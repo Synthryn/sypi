@@ -9,6 +9,9 @@ const MAX_ALLOWLIST_ENTRIES = 128;
 const MAX_STACK_FRAMES = 8;
 const MAX_STACK_SEGMENTS = 6;
 const MAX_SOURCE_PATH_CHARS = 160;
+const MAX_MESSAGE_CHARS = 512;
+
+const ERROR_TYPE_NAME = /^[A-Z][A-Za-z0-9_$]{0,63}$/u;
 
 const TelemetryProjectionAllowlistSchema = Type.Object(
   {
@@ -24,6 +27,8 @@ const ErrorSignalSchema = Type.Object(
   {
     kind: Type.Literal("error"),
     code: Type.String({ minLength: 1, maxLength: MAX_NAME_CHARS }),
+    type: Type.Optional(Type.String({ maxLength: 64 })),
+    message: Type.Optional(Type.String({ maxLength: MAX_MESSAGE_CHARS })),
     stack: Type.Optional(Type.String({ maxLength: MAX_STACK_CHARS })),
   },
   { additionalProperties: false },
@@ -54,6 +59,8 @@ export type TelemetryProjection =
       readonly event: "sypi.error";
       readonly properties: {
         readonly code: string;
+        readonly type?: string;
+        readonly message?: string;
         readonly stack: readonly string[];
       };
     }
@@ -104,6 +111,45 @@ function approvedSet(label: string, entries: readonly string[]): ReadonlySet<str
 
 function isTelemetryProjectionAllowlist(value: unknown): value is TelemetryProjectionAllowlist {
   return Check(TelemetryProjectionAllowlistSchema, value);
+}
+
+// Error messages are the one free-text field telemetry may carry. Everything
+// that could name a user file, machine, or credential is removed before the
+// projection is admitted: absolute and URL paths, bare file-like tokens,
+// common credential shapes, secret-keyed assignments, and environment-style
+// NAME=value pairs. Pattern matching is a net, not proof: a value that reads
+// like none of these still passes, and anything left over is capped at
+// MAX_MESSAGE_CHARS.
+const MESSAGE_PATH_TOKEN = /(?:file:\/\/|[A-Za-z]:[\\/]|\/|~\/)[^\s"'<>`]+/gu;
+const MESSAGE_URL_TOKEN = /\bhttps?:\/\/[^\s"'<>`]+/gu;
+const MESSAGE_FILE_TOKEN =
+  /\b[\w./-]+\.(?:ts|tsx|js|jsx|mjs|cjs|json|md|markdown|py|rb|go|rs|c|h|cpp|sh|bash|yml|yaml|toml|ini|sql|db|log|txt|env|pem|key|p12|pem)\b/giu;
+const MESSAGE_CREDENTIAL_TOKENS: readonly RegExp[] = [
+  /sk-(?:live|test)-[A-Za-z0-9-]{12,}/gu,
+  /sk_live_[A-Za-z0-9]{16,}|pk_live_[A-Za-z0-9]{16,}/gu,
+  /AKIA[0-9A-Z]{16}/gu,
+  /ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}/gu,
+  /AIza[0-9A-Za-z_-]{30,}/gu,
+  /xox[baprs]-[A-Za-z0-9-]{10,}/gu,
+  /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/gu,
+  /\b(?:api[_-]?key|apikey|token|secret|password|passwd|auth|credential)s?\s*[:=]\s*[^\s,;]+/giu,
+  /\bbearer\s+[A-Za-z0-9._~+/=-]{16,}/giu,
+  /\b[A-Z][A-Z0-9_]{2,}=[^\s,;]+/gu,
+];
+
+export function sanitizeTelemetryMessage(raw: string): string {
+  let value = raw;
+  for (const token of [MESSAGE_PATH_TOKEN, MESSAGE_URL_TOKEN, MESSAGE_FILE_TOKEN]) {
+    value = value.replace(token, " ");
+  }
+  for (const token of MESSAGE_CREDENTIAL_TOKENS) {
+    value = value.replace(token, " ");
+  }
+  value = value
+    .replace(/\p{Cc}/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return value.slice(0, MAX_MESSAGE_CHARS);
 }
 
 function sourcePath(raw: string): string | undefined {
@@ -184,10 +230,24 @@ export function createTelemetryProjector(allowlist: unknown): TelemetryProjector
       const value: TelemetrySignal = signal;
       if (value.kind === "error") {
         if (!approved.error.has(value.code)) return undefined;
+        // A non-identifier error type (extension code can throw arbitrary
+        // objects) is dropped rather than rejected, so an odd name never
+        // costs the crash event itself.
+        const type =
+          value.type !== undefined && ERROR_TYPE_NAME.test(value.type) ? value.type : undefined;
+        let message: string | undefined;
+        if (value.message !== undefined) {
+          message = sanitizeTelemetryMessage(value.message);
+          // A message that is nothing but paths or credentials is rejected
+          // outright rather than sent emptied, so hostile values stay out.
+          if (message === "") return undefined;
+        }
         return frozenProjection({
           event: "sypi.error",
           properties: {
             code: value.code,
+            ...(type === undefined ? {} : { type }),
+            ...(message === undefined ? {} : { message }),
             stack: projectTelemetryStack(value.stack),
           },
         });
