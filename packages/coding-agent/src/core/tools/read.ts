@@ -460,7 +460,7 @@ export function createReadToolDefinition(
                       type: "text",
                       text:
                         text ??
-                        '[Virtual read resolver returned an invalid response. Expected { kind: \\"text\\", text: string } or { kind: \\"schema-correction\\", message: string }.]',
+                        '[Virtual read resolver returned an invalid response. Expected { kind: "text", text: string } or { kind: "schema-correction", message: string }.]',
                     },
                   ],
                   details: undefined,

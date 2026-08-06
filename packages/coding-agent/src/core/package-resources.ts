@@ -3,7 +3,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   realpathSync,
   statSync,
@@ -12,6 +11,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import ignore from "ignore";
 import { minimatch } from "minimatch";
+import { readDirEntriesOrWarn } from "./dir-read.ts";
 import { parseSypiPackageManifest, type SypiPackageManifest } from "./package-manifest.ts";
 
 export interface PackageFilter {
@@ -208,8 +208,8 @@ function collectFiles(
   const ig = ignoreMatcher ?? ignore();
   addIgnoreRules(ig, dir, root, onWarning);
 
-  try {
-    const entries = readdirSync(dir, { withFileTypes: true });
+  const entries = readDirEntriesOrWarn(dir, onWarning);
+  if (entries) {
     for (const entry of entries) {
       if (entry.name.startsWith(".")) continue;
       if (skipNodeModules && entry.name === "node_modules") continue;
@@ -238,8 +238,6 @@ function collectFiles(
         files.push(fullPath);
       }
     }
-  } catch {
-    // Ignore errors
   }
 
   return files;
@@ -261,9 +259,8 @@ function collectSkillEntries(
   const ig = ignoreMatcher ?? ignore();
   addIgnoreRules(ig, dir, root, onWarning);
 
-  try {
-    const dirEntries = readdirSync(dir, { withFileTypes: true });
-
+  const dirEntries = readDirEntriesOrWarn(dir, onWarning);
+  if (dirEntries) {
     for (const entry of dirEntries) {
       if (entry.name !== "SKILL.md") {
         continue;
@@ -321,8 +318,6 @@ function collectSkillEntries(
 
       entries.push(...collectSkillEntries(fullPath, mode, ig, root, onWarning));
     }
-  } catch {
-    // Ignore errors
   }
 
   return entries;
@@ -378,8 +373,8 @@ export function collectAutoPromptEntries(dir: string, onWarning?: IgnoreFileWarn
   const ig = ignore();
   addIgnoreRules(ig, dir, dir, onWarning);
 
-  try {
-    const dirEntries = readdirSync(dir, { withFileTypes: true });
+  const dirEntries = readDirEntriesOrWarn(dir, onWarning);
+  if (dirEntries) {
     for (const entry of dirEntries) {
       if (entry.name.startsWith(".")) continue;
       if (entry.name === "node_modules") continue;
@@ -401,8 +396,6 @@ export function collectAutoPromptEntries(dir: string, onWarning?: IgnoreFileWarn
         entries.push(fullPath);
       }
     }
-  } catch {
-    // Ignore errors
   }
 
   return entries;
@@ -415,8 +408,8 @@ export function collectAutoThemeEntries(dir: string, onWarning?: IgnoreFileWarni
   const ig = ignore();
   addIgnoreRules(ig, dir, dir, onWarning);
 
-  try {
-    const dirEntries = readdirSync(dir, { withFileTypes: true });
+  const dirEntries = readDirEntriesOrWarn(dir, onWarning);
+  if (dirEntries) {
     for (const entry of dirEntries) {
       if (entry.name.startsWith(".")) continue;
       if (entry.name === "node_modules") continue;
@@ -438,8 +431,6 @@ export function collectAutoThemeEntries(dir: string, onWarning?: IgnoreFileWarni
         entries.push(fullPath);
       }
     }
-  } catch {
-    // Ignore errors
   }
 
   return entries;
@@ -528,8 +519,8 @@ function collectAutoExtensionEntries(dir: string, onWarning?: IgnoreFileWarning)
   const ig = ignore();
   addIgnoreRules(ig, dir, dir, onWarning);
 
-  try {
-    const dirEntries = readdirSync(dir, { withFileTypes: true });
+  const dirEntries = readDirEntriesOrWarn(dir, onWarning);
+  if (dirEntries) {
     for (const entry of dirEntries) {
       if (entry.name.startsWith(".")) continue;
       if (entry.name === "node_modules") continue;
@@ -561,8 +552,6 @@ function collectAutoExtensionEntries(dir: string, onWarning?: IgnoreFileWarning)
         }
       }
     }
-  } catch {
-    // Ignore errors
   }
 
   return entries;
