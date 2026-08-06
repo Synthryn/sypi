@@ -4,7 +4,7 @@
   "files": {
     "extension-api.md": {
       "revision": 32,
-      "hash": "sha256:c75e8e1645a1133a806051714df357da305f2f052ed2e7cd22219a4a2397bf87",
+      "hash": "sha256:fad3f91906a5d43cd5d5ceff7fa33adc80dc41ba5414bfa2dbb03573e2e83b3a",
       "compat": "breaking",
       "status": "provisional",
       "editorial": [
@@ -25,6 +25,12 @@
           "from": "sha256:b8e115d6b96cd49b4fd7f120feb80b86a4b541d91e52b57a28d0c064cdf4ebfa",
           "to": "sha256:68df4484b7a26f5282f9ae887c5aa48208989e1f252ca0542bdb8c3fc03c4d06",
           "reason": "replace inherited state-directory spelling with product-neutral legacy wording; no normative change"
+        },
+        {
+          "revision": 32,
+          "from": "sha256:c75e8e1645a1133a806051714df357da305f2f052ed2e7cd22219a4a2397bf87",
+          "to": "sha256:fad3f91906a5d43cd5d5ceff7fa33adc80dc41ba5414bfa2dbb03573e2e83b3a",
+          "reason": "seedRoster folded into seedSubagentRoster; name updated in prose only"
         }
       ]
     },

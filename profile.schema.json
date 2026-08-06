@@ -783,22 +783,6 @@
       },
       "description": "scratch workspace (sypi-scratch)"
     },
-    "notepad": {
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "description": "persist a session-local work note near the usage threshold (default on)"
-        },
-        "threshold": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "remaining-token fraction that triggers the work note (default 0.1)"
-        }
-      },
-      "description": "low-usage session work note (sypi core)"
-    },
     "ext": {
       "type": "object",
       "properties": {

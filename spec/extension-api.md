@@ -253,7 +253,7 @@ extensions consumes this machinery instead of reading catalog files directly,
 so official-entry rules and the layered load stay in one place.
 
 The SDK exposes the subagent roster facade: the seed lifecycle with hash-sidecar
-edit protection (`seedRoster`, `markRosterFileEdited`,
+edit protection (`seedSubagentRoster`, `markRosterFileEdited`,
 `rewriteRosterFileEdited`), the reviewer cross-vendor rule and spawn resolution
 (`enforceReviewerRule`, `pickReviewer`, `resolveSpawnDef`), and definition
 loading, validation, and preference resolution for the roster. An optional
