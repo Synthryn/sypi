@@ -92,6 +92,8 @@ run-parallel: 1 of 10 phase(s) failed: format:check
 | `test:packages`          | Each workspace package's own suite.                       |
 | `test:optional-packages` | The optional extension suites.                            |
 
+The lane is shorter than a monorepo gate usually is. `npm run check:tests` took 4m49s on an Apple Silicon laptop with the packages already built. The three suites run two at a time, so the root suite (131.5s) and the optional-extension suite (103.4s) finish inside the packages lane (288.8s), and `test:pkg:coding-agent` is the whole critical path. Run it before you push.
+
 ## Run one test file
 
 Root suites run through the root vitest config:
@@ -120,7 +122,7 @@ npm --prefix packages/coding-agent test -- test/credentials.test.ts
       Tests  4 passed (4)
 ```
 
-The root config sets `SYPI_OFFLINE=1` and `SYPI_CREDENTIAL_STORE=file` for every run. A test never reaches the network and never reads the OS credential store, so it cannot raise a password prompt against your real credentials.
+The root config sets `SYPI_OFFLINE=1` and `SYPI_CREDENTIAL_STORE=file` for every run. `SYPI_OFFLINE` keeps startup network work switched off. `SYPI_CREDENTIAL_STORE=file` keeps the health check's keyring probe off the platform store, so a suite cannot raise a password prompt through it. Nothing else reads that variable: code that calls `keyringStore()` directly still reaches the real store, so inject a store in a test instead of calling it.
 
 Write new tests against `test/harness.ts` and a temporary state directory. Never point a test at real user state.
 

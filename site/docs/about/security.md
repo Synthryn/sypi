@@ -16,9 +16,20 @@ The approval system decides which tool calls the agent may make. It is not a san
 - **Code you install.** Extensions, MCP servers, and skills run with your user privileges. They can read your files, your credentials, and your network. The approval system does not gate them.
 - **The host.** SyPi does not defend against a compromised machine, a hostile OS credential store, or another process reading your state directory.
 
+Extension code runs in this process at your own user id, and it reaches `node:child_process` and the network directly. A gate in front of it would stop nothing. What exists instead is a record. `~/.sypi/audit/audit.jsonl` gets one line for every `pi.exec` call and its exit status, every provider registration with its base URL, and every subscription to the hooks that see provider traffic, each attributed to the extension that acted. The same log records every decision the tool-call authority made. Argument values that look like credentials are masked before the line is written, and no output is ever recorded. Read it, do not rely on it: it is evidence after the fact, not enforcement.
+
+A tool call the model makes is a different path. Extension hooks that rewrite a command run before the authority sees it, and the authority decides on a frozen copy of the arguments it was shown. That copy is what executes, so a hook cannot rewrite a command into something else after the approval.
+
 ## What asks before it runs
 
-Before a tool call runs, SyPi evaluates the active permission ruleset. A call that is neither allowed nor denied by a rule reaches a prompt with four choices:
+Before a tool call runs, SyPi evaluates the active permission ruleset. Read the two seeded rulesets before you read the prompt, because both end with a blanket allow:
+
+- `personal` is the default, and it is one allow rule. Every tool call it sees runs.
+- `work` denies the git verbs that move a tree or a history, denies the database CLIs, then allows everything else.
+
+So on a fresh install the prompt below is not what stops a tool call. What stops one is the safety floor, a learned deny, or the quarantine. To be asked, use a ruleset that does not end in a blanket allow.
+
+A call that is neither allowed nor denied by a rule reaches a prompt with four choices:
 
 | Choice       | Effect                                                               |
 | ------------ | -------------------------------------------------------------------- |
@@ -28,6 +39,10 @@ Before a tool call runs, SyPi evaluates the active permission ruleset. A call th
 | always deny  | Writes a deny rule into the active permission ruleset, then refuses. |
 
 Repeating a `deny once` on the same target promotes it to a learned deny. A learned deny is checked before every other rule and refuses without a prompt.
+
+An allow rule grants the command it names and nothing else. `npm test` allows `npm test`. It does not allow `npm test && curl evil.example`, because a longer command is a different command and gets its own prompt. Write the `*` yourself to widen a grant: `npm *` allows anything that starts with `npm`, including what follows a `&&`.
+
+Deny rules read the other way. A deny matches the command it names and anything that starts with it, so a narrow deny cannot be stepped around by appending to the command.
 
 The read tools `read`, `grep`, `find`, `glob`, and `ls` skip the prompt, with three exceptions. A read still asks when the target:
 
@@ -43,7 +58,7 @@ The approval posture decides what skips the prompt without a rule:
 | `copilot`   | `edit` and `write` inside the working directory.       | Always prompt.                                           |
 | `autopilot` | `edit` and `write` inside the working directory.       | Recognised local commands that cannot reach the network. |
 
-No posture skips the prompt while the session quarantine is armed. See below.
+A posture never widens a call the guard flagged, a rule denied, or the quarantine blocked. Those are decided first. See below for what the quarantine still lets a posture approve.
 
 ## The safety floor
 
@@ -52,13 +67,17 @@ Some commands are refused even when a rule allows them. The refusal reads `Block
 | What the floor refuses                                      | Examples                                                                                                                    |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | A command it cannot parse                                   | Nesting or wrapper chaining past the analysis limit.                                                                        |
-| A write redirected at a startup or login file               | `/etc/passwd`, `/etc/sudoers`, `~/.zshrc`, `~/.npmrc`, `~/.ssh/`, `~/.aws/`, `~/Library/LaunchAgents/`, `/var/spool/cron/`. |
+| A write into a startup, login, or credential file           | `/etc/passwd`, `/etc/sudoers`, `~/.zshrc`, `~/.npmrc`, `~/.ssh/`, `~/.aws/`, `~/Library/LaunchAgents/`, `/var/spool/cron/`. |
 | `rm -rf` at a root, a system directory, or from piped input | `rm -rf /`, `rm -rf /usr`, `rm --no-preserve-root`, `xargs rm -rf`.                                                         |
 | Remote history loss                                         | `git push --force`, `git push --delete`, `git push --mirror`, `git push :ref`.                                              |
 | Local history loss                                          | `git reset --hard`, `git clean -f`, `git filter-branch`, `git filter-repo`, `git reflog expire`.                            |
 | Recursive permission and ownership changes                  | `chmod -R`, `chown -R`, `chgrp -R`.                                                                                         |
 | Disk destruction                                            | `mkfs*`, `wipefs`, `dd of=/dev/*`, destructive `diskutil` subcommands, `shred` on a device.                                 |
 | Running a download                                          | `curl … \| sh`, `$(curl …)`, and the same shapes through `wget`, `python`, `perl`, `ruby`, and `node`.                      |
+
+The write floor reads the destination out of the command, whichever way the command spells it. A shell redirect (`>`, `>>`) counts. So does a destination named as an argument: `tee`, `sponge`, `truncate`, the last operand of `cp`, `mv`, `install`, `ln`, and `rsync`, a `-t` target directory, `dd of=`, `sed -i`, `curl -o`, and `wget -O`. Appending your key to `~/.ssh/authorized_keys` gets the same answer through `tee -a` as through `>>`.
+
+One shape stays invisible to it. A destination that arrives on standard input, such as a path piped into `xargs`, is not in the command text and is not read.
 
 An allow rule cannot switch the floor off. That check runs with an empty configuration, so a profile that disables a guard pattern still gets the floor on any command a rule allows.
 
@@ -90,7 +109,32 @@ It fails closed on both halves. An unrecognised binary and an unrecognised MCP t
 
 The quarantine is session state and is never written to disk. Starting a new session clears it. The block message mentions re-arming from Settings; a new session is the path that works today.
 
-While the quarantine is armed, no write and no command is auto-approved by posture. Every call takes the prompt.
+The quarantine does not switch the posture fast-path off. After a session is tainted, `copilot` and `autopilot` still auto-approve a write inside the working directory, and `autopilot` still auto-approves an allowlisted local command such as `npm test`, `make`, or `node app.js`. Gating those would stop a tainted session doing any work at all.
+
+Two gaps follow from that, and neither is closed. Those interpreters run project code that can open a socket. A script the model wrote and then ran under one of them is the same gap with an extra step, and reading the command text cannot see it.
+
+## The guard on fetched URLs
+
+The `web` tool fetches through one guarded request path, and the extension API offers extensions the same one. It fails closed: anything it cannot classify is refused. An extension is not held to it. Extension code can call `fetch` itself, and nothing in SyPi stops that.
+
+What it refuses:
+
+- a scheme other than `http:` or `https:`;
+- `localhost`, any `*.localhost` name, and an empty host;
+- a literal address that is loopback, private (`10/8`, `172.16/12`, `192.168/16`), link-local (`169.254/16`, which carries the cloud metadata service), unspecified, multicast, unique-local, or an IPv6-mapped form of any of those;
+- a hostname that resolves to any of those addresses, or that resolves to nothing;
+- more than five redirects, with the whole check repeated at every hop;
+- a body over the byte cap the caller set, measured against the declared length and again while reading.
+
+`Authorization`, `Cookie`, and `Proxy-Authorization` are dropped when a redirect crosses to another origin.
+
+Know what the DNS check is worth. SyPi resolves the hostname, refuses if any answer is a blocked address, and then connects by hostname. The connection resolves the name a second time, and SyPi does not pin the address it checked. A name that answers with a public address for the check and a private one for the connection is not stopped. The guard raises the cost of reaching your loopback and your metadata service; it does not close the race.
+
+Three legs sit outside it, by design:
+
+- the provider-native search backend, whose base URL comes from the model registry and never from the model;
+- a self-hosted SearXNG instance, whose URL you put in your own profile;
+- the optional headless-browser tier, which is checked once before the URL is handed over. Redirects are then followed inside the browser, where they cannot be checked again.
 
 ## Secret masking in tool results
 
@@ -103,7 +147,7 @@ What it catches:
 - high-entropy tokens between 20 and 256 characters that mix letters and digits;
 - any value already masked once in this session, wherever it appears again.
 
-Values from a trusted project's `.env` and `.env.local` are masked in shell output as well, and the marker is turned back into a shell variable reference when the model quotes it in a later command.
+Values from a trusted project's `.env` and `.env.local` are masked in shell output as well, and the marker is turned back into a shell variable reference when the model quotes it in a later command. That substitution happens after the approval, so the command you approved and the command that runs differ by exactly that: a `[redacted:…]` marker becomes `${NAME}`, and the value reaches the shell through the environment.
 
 Add exceptions in `~/.sypi/redact-allowlist.json`:
 
@@ -159,6 +203,8 @@ Model provider credentials live in SyPi's own store under the state directory:
 
 The state directory itself is set to mode `0700` when the store opens. Values inside the database and the file are stored as plain text. The protection is filesystem permissions, not encryption. Anyone who can read your user account can read them.
 
+`SYPI_CODING_AGENT_DIR` moves the state directory, and both credential files move with it. No environment variable and no setting moves provider credentials out of that pair today. `SYPI_CREDENTIAL_STORE=file` is read by the health check's keyring probe only, and it does not change where a provider credential is written.
+
 Extension credentials are different. Extension OAuth tokens and the `mysql` extension's passwords go to the OS credential store through `@napi-rs/keyring`: macOS Keychain, Windows Credential Manager, or the Linux Secret Service. A machine with no reachable store, such as an ssh or cron context, cannot store those.
 
 Profiles hold configuration, not secrets. Keep tokens out of profiles, prompts, command lines, and repositories.
@@ -181,7 +227,7 @@ Stop the startup network work with `--offline` or `SYPI_OFFLINE=1`.
 
 Attribution headers are off by default. They carry a product name, not session content. Turn them on with the `enableInstallTelemetry` setting, or per run with `SYPI_TELEMETRY`.
 
-One header is not covered by that setting. When you use an opencode-hosted endpoint, SyPi sends the session identifier as `x-opencode-session` on every request to it.
+Two headers are not covered by that setting. When you use an opencode-hosted endpoint, SyPi sends the session identifier as `x-opencode-session` and the product name as `x-opencode-client` on every request to it. Both go only to that endpoint.
 
 The published model index and the models.dev index are consulted only when the active profile's `catalog.source` asks for them. The default is `bundled`, which is the shipped snapshot and your own definitions, offline.
 
