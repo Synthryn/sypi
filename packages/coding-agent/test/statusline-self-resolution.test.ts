@@ -15,7 +15,6 @@ const STATUSLINE_MODULES = [
   "hud-segments.ts",
   "hud-types.ts",
   "session-entries.ts",
-  "startup-header.ts",
   "statusline-settings.ts",
   "statusline-state.ts",
   "tempo-cache.ts",

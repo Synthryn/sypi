@@ -172,7 +172,6 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
       verify: { receipt: true, night: { start: 22, end: 7 } },
       drift: { classifier: false },
       hooks: { session_start: [{ command: "audit", args: ["--event"], gate: "blocking" }] },
-      notepad: { enabled: false, threshold: 0.2 },
       somethingFutureNobodyDeclared: 123,
     };
     expect(Check(PROFILE_DOC_SCHEMA, sample)).toBe(true);
@@ -224,7 +223,6 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
       "hooks",
       "inclean",
       "loopguard",
-      "notepad",
       "outclean",
       "read",
       "toolresult",

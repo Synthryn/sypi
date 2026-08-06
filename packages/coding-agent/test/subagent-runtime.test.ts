@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  createSubagentAdapterHost,
   createSubagentAdapterRegistration,
-  createSubagentRuntime,
 } from "../src/core/subagent-runtime.ts";
 
 function runtime() {
-  return createSubagentRuntime({
+  return createSubagentAdapterHost({
     resolveProfile: (cwd: string, trusted: boolean) => ({ name: `${cwd}:${trusted}` }),
+    resolveRoster: () => ({}),
     projectPath: (domain: string, cwd: string) => `${cwd}/.sypi/${domain}`,
     surface: {
       board: { mount: "board" },
@@ -18,7 +19,7 @@ function runtime() {
   });
 }
 
-describe("SubagentRuntime", () => {
+describe("SubagentAdapterHost boundary", () => {
   it("keeps trusted profile, path, and host surfaces behind one typed boundary", () => {
     const subject = runtime();
     expect(subject.profile("/repo", true)).toEqual({ name: "/repo:true" });

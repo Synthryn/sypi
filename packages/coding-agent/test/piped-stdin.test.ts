@@ -68,8 +68,21 @@ describe("interactive piped stdin", () => {
     if (piped === undefined) {
       throw new Error("expected piped input");
     }
-    expect(piped).toEqual({ text: "abc", truncated: true });
+    expect(piped).toEqual({ text: "abc", truncated: true, truncatedReason: "cap" });
     expect(formatInteractivePipedStdin(piped, 3)).toContain("first 3 bytes");
+  });
+
+  it("does not report truncation for a pipe that exactly fills the cap", async () => {
+    // A chunk landing exactly on the byte budget drops nothing; only a chunk
+    // that overflows it — or the stream ending too late to tell — should.
+    const piped = await readInteractivePipedStdin(stream(new FakeStdin(["abc"])), {
+      maxBytes: 3,
+    });
+    if (piped === undefined) {
+      throw new Error("expected piped input");
+    }
+    expect(piped).toEqual({ text: "abc", truncated: false });
+    expect(formatInteractivePipedStdin(piped, 3)).not.toContain("truncated");
   });
 
   it("does not read a terminal or an empty pipe", async () => {
@@ -79,10 +92,16 @@ describe("interactive piped stdin", () => {
     await expect(readInteractivePipedStdin(stream(new FakeStdin()))).resolves.toBeUndefined();
   });
 
-  it("returns received data when an open pipe reaches its timeout", async () => {
+  it("reports a timeout cutoff as a timeout, not a lie about the byte cap", async () => {
     const piped = await readInteractivePipedStdin(stream(new FakeStdin(["partial"], false)), {
       timeoutMs: 5,
     });
-    expect(piped).toEqual({ text: "partial", truncated: true });
+    expect(piped).toEqual({ text: "partial", truncated: true, truncatedReason: "timeout" });
+    if (piped === undefined) {
+      throw new Error("expected piped input");
+    }
+    const message = formatInteractivePipedStdin(piped);
+    expect(message).toContain("read timeout");
+    expect(message).not.toContain("128 KB");
   });
 });

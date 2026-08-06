@@ -92,4 +92,50 @@ describe("package-resources ignore file failures", () => {
 
     chmodSync(nestedIgnore, 0o644);
   });
+
+  it("fails closed and reports a directory that cannot be read, distinct from an empty one", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-package-resources-unreadable-"));
+    roots.push(dir);
+    const locked = join(dir, "locked");
+    mkdirSync(locked, { recursive: true });
+    writeFileSync(join(locked, "hidden.md"), "unreachable");
+    chmodSync(locked, 0o000);
+
+    try {
+      const warnings: string[] = [];
+      const files = collectAutoPromptEntries(locked, (message) => warnings.push(message));
+
+      // An unreadable directory must not resolve to the same empty result as
+      // one that genuinely holds nothing: the caller could not look, and the
+      // warning says so.
+      expect(files).toEqual([]);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(locked);
+      expect(warnings[0]).toContain("could not read directory");
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+  });
+
+  it("fails closed and reports a nested unreadable directory while still collecting its readable sibling", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-package-resources-nested-unreadable-"));
+    roots.push(dir);
+    writeFileSync(join(dir, "top.json"), "{}");
+    const locked = join(dir, "locked");
+    mkdirSync(locked, { recursive: true });
+    writeFileSync(join(locked, "hidden.json"), "{}");
+    chmodSync(locked, 0o000);
+
+    try {
+      const warnings: string[] = [];
+      const files = collectResourceFiles(dir, "themes", (message) => warnings.push(message));
+
+      expect(files).toEqual([join(dir, "top.json")]);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(locked);
+      expect(warnings[0]).toContain("could not read directory");
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+  });
 });

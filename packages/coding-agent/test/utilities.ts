@@ -3,13 +3,11 @@ import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils
  * Shared test utilities for coding-agent tests.
  */
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { Agent } from "@synthryn/sypi-agent-core";
-import type { OAuthCredentials } from "@synthryn/sypi-ai";
 import { getModel, streamSimple } from "@synthryn/sypi-ai/compat";
-import { builtinProviders } from "@synthryn/sypi-ai/providers/all";
 import { AgentSession } from "../src/core/agent-session.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import { createEventBus } from "../src/core/event-bus.ts";
@@ -30,114 +28,6 @@ import { createCodingTools } from "../src/index.ts";
  * describe.skipIf(!API_KEY)
  */
 export const API_KEY = process.env.ANTHROPIC_OAUTH_TOKEN || process.env.ANTHROPIC_API_KEY;
-
-// ============================================================================
-// OAuth API key resolution from a configured agent home
-// ============================================================================
-
-/**
- * Honours the product's agent-home override, and otherwise names a per-process
- * path under the system temp directory — never the user's home. An expired
- * token is refreshed and written back to whatever this resolves to, so pointing
- * a run at real credentials has to be a deliberate act. The fallback is not
- * created here: a missing file reads as no credentials.
- */
-function agentDir(): string {
-  const override = process.env.SYPI_CODING_AGENT_DIR;
-  if (override !== undefined && override !== "") return override;
-  return join(tmpdir(), `sypi-live-auth-${process.pid}`);
-}
-
-function authPath(): string {
-  return join(agentDir(), "auth.json");
-}
-
-type ApiKeyCredential = {
-  type: "api_key";
-  key: string;
-};
-
-type OAuthCredentialEntry = {
-  type: "oauth";
-} & OAuthCredentials;
-
-type AuthCredential = ApiKeyCredential | OAuthCredentialEntry;
-
-type AuthStorageData = Record<string, AuthCredential>;
-
-function loadAuthStorage(): AuthStorageData {
-  const path = authPath();
-  if (!existsSync(path)) {
-    return {};
-  }
-  try {
-    const content = readFileSync(path, "utf-8");
-    return JSON.parse(content);
-  } catch {
-    return {};
-  }
-}
-
-function saveAuthStorage(storage: AuthStorageData): void {
-  const path = authPath();
-  const configDir = dirname(path);
-  if (!existsSync(configDir)) {
-    mkdirSync(configDir, { recursive: true, mode: 0o700 });
-  }
-  writeFileSync(path, JSON.stringify(storage, null, 2), "utf-8");
-  chmodSync(path, 0o600);
-}
-
-/**
- * Resolve API key for a provider from the configured agent home.
- *
- * For API key credentials, returns the key directly.
- * For OAuth credentials, returns the access token (refreshing if expired and saving back).
- *
- */
-export async function resolveApiKey(provider: string): Promise<string | undefined> {
-  const storage = loadAuthStorage();
-  const entry = storage[provider];
-
-  if (!entry) return undefined;
-
-  if (entry.type === "api_key") {
-    return entry.key;
-  }
-
-  if (entry.type === "oauth") {
-    const oauth = builtinProviders().find((candidate) => candidate.id === provider)?.auth.oauth;
-    if (!oauth) return undefined;
-    let credential = entry;
-    if (Date.now() >= credential.expires) {
-      credential = await oauth.refresh(credential);
-      storage[provider] = credential;
-      saveAuthStorage(storage);
-    }
-    return (await oauth.toAuth(credential)).apiKey;
-  }
-
-  return undefined;
-}
-
-/**
- * Check if a provider has credentials in the configured agent home
- */
-export function hasAuthForProvider(provider: string): boolean {
-  const storage = loadAuthStorage();
-  return provider in storage;
-}
-
-/** Agent config directory these helpers read, real only when one is configured. */
-export const PI_AGENT_DIR = agentDir();
-
-/**
- * Get an AuthStorage instance backed by the configured agent home.
- * Use this for tests that need real OAuth credentials.
- */
-export function getRealAuthStorage(): AuthStorage {
-  return AuthStorage.create(authPath());
-}
 
 /**
  * Create a minimal user message for testing.

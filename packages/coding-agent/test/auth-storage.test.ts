@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,6 +6,56 @@ import { createModels, type Provider } from "@synthryn/sypi-ai";
 import lockfile from "proper-lockfile";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AuthStorage, writeStoredCredentialIfAbsent } from "../src/core/auth-storage.ts";
+
+function noop(): void {
+  return undefined;
+}
+
+/**
+ * Holds the auth-storage lock in a separate OS process for `holdMs`, so a
+ * sync `withLock` retry in this process contends against a real other
+ * holder rather than racing itself on one thread.
+ */
+function runLockHolder(
+  authPath: string,
+  holdMs: number,
+): { ready: Promise<void>; done: Promise<void> } {
+  const source = `
+		import lockfile from "proper-lockfile";
+		const release = lockfile.lockSync(${JSON.stringify(authPath)}, { realpath: false });
+		process.stdout.write("ready\\n");
+		const wait = new Int32Array(new SharedArrayBuffer(4));
+		Atomics.wait(wait, 0, 0, ${holdMs});
+		release();
+	`;
+  let markReady: () => void = noop;
+  const ready = new Promise<void>((resolve) => {
+    markReady = resolve;
+  });
+  const done = new Promise<void>((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx", "--input-type=module", "--eval", source],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+      if (stdout.includes("ready\n")) markReady();
+    });
+    child.stderr.on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on("exit", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`lock holder exited ${String(code)}: ${stderr}`));
+    });
+  });
+  return { ready, done };
+}
 
 describe("AuthStorage", () => {
   let tempDir: string;
@@ -111,6 +162,19 @@ describe("AuthStorage", () => {
       anthropic: { type: "api_key", key: "anthropic-key" },
       openai: { type: "api_key", key: "openai-key" },
     });
+  });
+
+  test("reload retries past a lock held by another process instead of reporting corrupt", async () => {
+    writeAuthJson({ anthropic: { type: "api_key", key: "held-during-retry" } });
+    const holder = runLockHolder(authJsonPath, 60);
+    await holder.ready;
+
+    const onCorrupt = vi.fn<(message: string) => void>();
+    const storage = AuthStorage.create(authJsonPath, { onCorrupt });
+    await holder.done;
+
+    expect(onCorrupt).not.toHaveBeenCalled();
+    expect(await storage.read("anthropic")).toEqual({ type: "api_key", key: "held-during-retry" });
   });
 
   test("write-if-absent uses the auth lock and preserves the first credential", async () => {

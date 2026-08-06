@@ -136,8 +136,10 @@ describe("Coding Agent Tools", () => {
       expect(getTextOutput(await correction.execute("correct", { path: "sypi://bad" }))).toBe(
         "[Virtual read request needs correction: use sypi://device/name]",
       );
-      expect(getTextOutput(await malformed.execute("malformed", { path: "sypi://bad" }))).toContain(
-        "Virtual read resolver returned an invalid response",
+      // Exact match, not just .toContain: a stray backslash before the quotes
+      // here previously leaked into model-visible text.
+      expect(getTextOutput(await malformed.execute("malformed", { path: "sypi://bad" }))).toBe(
+        '[Virtual read resolver returned an invalid response. Expected { kind: "text", text: string } or { kind: "schema-correction", message: string }.]',
       );
     });
 

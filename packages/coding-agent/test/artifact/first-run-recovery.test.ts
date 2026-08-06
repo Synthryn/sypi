@@ -13,12 +13,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { firstRunStartupAction, showFirstTimeSetup } from "../../src/cli/startup-ui.ts";
-import {
-  FIRST_RUN_SCENE_REVISION,
-  type SettingsScope,
-  type SettingsStorage,
-  SettingsManager,
-} from "../../src/core/settings-manager.ts";
+import { FIRST_RUN_SCENE_REVISION, SettingsManager } from "../../src/core/settings-manager.ts";
+import type { SettingsScope, SettingsStorage } from "../../src/core/settings-storage.ts";
 import {
   UI_ARTIFACT_KINDS,
   UiArtifactHarness,

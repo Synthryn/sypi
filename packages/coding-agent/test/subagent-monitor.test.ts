@@ -53,6 +53,28 @@ describe("package subagent monitor", () => {
     empty.component.dispose();
   });
 
+  it('resolves `q` as close — the hint advertises "q/esc close"', () => {
+    let closed = false;
+    const records = [record()];
+    const state = new Map(records.map((item) => [item.id, item]));
+    const component = createSubagentMonitor({
+      records,
+      status: (id) => state.get(id),
+      now: () => 2_000,
+      cancel: () => {},
+      fg,
+      listTheme: theme,
+      requestRender: () => {},
+      done: () => {
+        closed = true;
+      },
+    });
+    expect(component.render(80).join("\n")).toContain("q/esc close");
+    component.handleInput?.("q");
+    expect(closed).toBe(true);
+    component.dispose();
+  });
+
   it("uses equal keyboard and pointer drill-in paths", () => {
     const records = [
       record({ id: "a", name: "alpha", result: "alpha output" }),

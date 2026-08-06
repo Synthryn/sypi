@@ -22,7 +22,8 @@ import {
 import { ENV_AGENT_DIR } from "../src/config.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { createScopedSettingsReader } from "../src/core/profile.ts";
-import { InMemorySettingsStorage, SettingsManager } from "../src/core/settings-manager.ts";
+import { SettingsManager } from "../src/core/settings-manager.ts";
+import { InMemorySettingsStorage } from "../src/core/settings-storage.ts";
 
 const ESC = "\u{1b}";
 const ANSI_SGR = new RegExp(`${ESC}\\[[0-9;]*m`, "gu");

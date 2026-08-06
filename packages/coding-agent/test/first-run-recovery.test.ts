@@ -6,12 +6,8 @@ import {
   shouldRunFirstTimeSetup,
   showFirstTimeSetup,
 } from "../src/cli/startup-ui.ts";
-import {
-  FIRST_RUN_SCENE_REVISION,
-  type SettingsScope,
-  type SettingsStorage,
-  SettingsManager,
-} from "../src/core/settings-manager.ts";
+import { FIRST_RUN_SCENE_REVISION, SettingsManager } from "../src/core/settings-manager.ts";
+import type { SettingsScope, SettingsStorage } from "../src/core/settings-storage.ts";
 
 class MemorySettingsStorage implements SettingsStorage {
   global: string | undefined;
