@@ -92,8 +92,8 @@ function schemaView(table: Table): unknown {
   };
 }
 
-export function registerPlumber(pi: ExtensionAPI): void {
-  pi.registerTool({
+export function registerPlumber(api: ExtensionAPI): void {
+  api.registerTool({
     ...toolCardRenderers("plumber", genericToolCard({ target: (a) => strArg(a, "op") ?? "" })),
     name: "plumber",
     label: "data plumber",
@@ -187,6 +187,6 @@ export function registerPlumber(pi: ExtensionAPI): void {
   });
 }
 
-export default function (pi: ExtensionAPI): void {
-  registerPlumber(pi);
+export default function (api: ExtensionAPI): void {
+  registerPlumber(api);
 }

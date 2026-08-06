@@ -40,7 +40,7 @@ export type AgentCard =
   | { kind: "blocked"; id: string; name: string; query: string }
   | { kind: "merged"; id: string; name: string; noop: boolean };
 
-/** The card sink handed to emission points (real: `pi.appendEntry(CARD_ENTRY)`). */
+/** The card sink handed to emission points (real: `api.appendEntry(CARD_ENTRY)`). */
 export type CardEmitter = (card: AgentCard) => void;
 
 const CardSchema = Type.Union([

@@ -392,7 +392,7 @@ async function prodTablesFlow(c, config) {
     }
   }
 }
-export default function sypiMysql(pi, deps = {}) {
+export default function sypiMysql(api, deps = {}) {
   const store = deps.store ?? keyringStore();
   const runner = deps.runner ?? dispatchingRunner;
   const now = deps.now ?? (() => Date.now());
@@ -659,7 +659,7 @@ export default function sypiMysql(pi, deps = {}) {
     if (env === undefined || env === "prod") return;
     await schemaPickerFlow(c, name);
   }
-  pi.registerTool({
+  api.registerTool({
     ...toolCardRenderers("mysql", mysqlCardSpec),
     name: "mysql",
     label: "MySQL (read-only)",
@@ -784,7 +784,7 @@ export default function sypiMysql(pi, deps = {}) {
       );
     },
   });
-  pi.registerCommand("mysql", {
+  api.registerCommand("mysql", {
     description: "Manage MySQL connections — add, test, inspect, unlock prod",
     async handler(_args, ctx) {
       const c = ctx;

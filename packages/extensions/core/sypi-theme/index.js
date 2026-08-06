@@ -38,9 +38,9 @@ function applyTheme(ctx, name, announce) {
   if (announce) ctx.ui.notify(`theme: applied ${name}`, "info");
   return true;
 }
-export default function (pi) {
+export default function (api) {
   let available = [];
-  pi.registerCommand("theme", {
+  api.registerCommand("theme", {
     description: "open settings appearance, or apply one identity by name: /theme [<name>]",
     handler: async (args, ctx) => {
       if (available.length === 0) available = installLibrary(ctx);

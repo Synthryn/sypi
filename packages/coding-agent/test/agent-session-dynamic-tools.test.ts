@@ -49,8 +49,8 @@ describe("AgentSession dynamic tool registration", () => {
       agentDir,
       settingsManager,
       extensionFactories: [
-        (pi) => {
-          pi.registerTool(
+        (api) => {
+          api.registerTool(
             createBashTool(tempDir, {
               spawnHook: (ctx) => {
                 sessionEnv = ctx.env;
@@ -58,7 +58,7 @@ describe("AgentSession dynamic tool registration", () => {
               },
             }),
           );
-          pi.registerTool({
+          api.registerTool({
             ...createBashTool(tempDir, {
               exposeSessionEnvironment: false,
               spawnHook: (ctx) => {
@@ -126,9 +126,9 @@ describe("AgentSession dynamic tool registration", () => {
       agentDir,
       settingsManager,
       extensionFactories: [
-        (pi) => {
-          pi.on("session_start", () => {
-            pi.registerTool({
+        (api) => {
+          api.on("session_start", () => {
+            api.registerTool({
               name: "dynamic_tool",
               label: "Dynamic Tool",
               description: "Tool registered from session_start",
@@ -240,9 +240,9 @@ describe("AgentSession dynamic tool registration", () => {
       agentDir,
       settingsManager,
       extensionFactories: [
-        (pi) => {
-          pi.on("session_start", () => {
-            pi.registerTool({
+        (api) => {
+          api.on("session_start", () => {
+            api.registerTool({
               name: "hidden_tool",
               label: "Hidden Tool",
               description: "Description should not appear in available tools",

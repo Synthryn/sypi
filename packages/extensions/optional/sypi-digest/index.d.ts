@@ -40,6 +40,6 @@ export function formatDigest(
   count: number,
   config: DigestConfig,
 ): string;
-export function runDigest(pi: DigestApi, ctx: DigestContext): Promise<void>;
-export function registerDigest(pi: DigestApi): void;
-export default function digest(pi: DigestApi): void;
+export function runDigest(api: DigestApi, ctx: DigestContext): Promise<void>;
+export function registerDigest(api: DigestApi): void;
+export default function digest(api: DigestApi): void;

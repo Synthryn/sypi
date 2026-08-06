@@ -412,14 +412,14 @@ async function runResearch(
  * optional Crawl4AI tier (reaped on `session_shutdown`).
  */
 export function registerWeb(
-  pi: ExtensionAPI,
+  api: ExtensionAPI,
   io?: WebIo,
   crawler: Crawl4aiManager = new Crawl4aiManager(),
 ): void {
-  pi.on("session_shutdown", () => {
+  api.on("session_shutdown", () => {
     crawler.shutdown();
   });
-  pi.registerTool({
+  api.registerTool({
     ...toolCardRenderers(
       "web",
       genericToolCard({
@@ -450,7 +450,7 @@ export function registerWeb(
       const provisionIfCrawl4ai = async (backendName: string): Promise<void> => {
         if (backendName !== "crawl4ai") return;
         await crawler.ensureProvisioned(
-          (command, args, options) => pi.exec(command, args, options),
+          (command, args, options) => api.exec(command, args, options),
           (message) => {
             ctx.ui.notify(message, "info");
           },
@@ -580,6 +580,6 @@ export function registerWeb(
   });
 }
 
-export default function (pi: ExtensionAPI): void {
-  registerWeb(pi);
+export default function (api: ExtensionAPI): void {
+  registerWeb(api);
 }

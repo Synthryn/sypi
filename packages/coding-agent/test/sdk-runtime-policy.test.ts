@@ -36,8 +36,8 @@ describe("SDK runtime policy", () => {
   it("binds append admission and live telemetry consent", async () => {
     const extensionsResult = await createTestExtensionsResult(
       [
-        (pi) => {
-          pi.on("context", () => ({
+        (api) => {
+          api.on("context", () => ({
             contextAppends: [
               {
                 id: "memory:runtime",
@@ -125,8 +125,8 @@ describe("SDK runtime policy", () => {
     );
     const extensionsResult = await createTestExtensionsResult(
       [
-        (pi) => {
-          pi.on("context", () => ({
+        (api) => {
+          api.on("context", () => ({
             contextAppends: [
               {
                 id: "memory:profile-budget",
@@ -262,8 +262,8 @@ describe("SDK runtime policy", () => {
 
     const transitionResult = await createTestExtensionsResult(
       [
-        (pi) => {
-          pi.registerTool({
+        (api) => {
+          api.registerTool({
             name: "agent",
             label: "Extension agent",
             description: "legacy agent owner",

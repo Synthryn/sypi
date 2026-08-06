@@ -70,7 +70,7 @@ export function crawl4aiInstalled(): boolean {
 // Human-approved provisioner (venv + browser, run inline on first use, NO keys)
 // ---------------------------------------------------------------------------
 
-/** Exec seam: `pi.exec` in production, a recording fake in tests. */
+/** Exec seam: `api.exec` in production, a recording fake in tests. */
 export type ExecLike = (
   command: string,
   args: string[],

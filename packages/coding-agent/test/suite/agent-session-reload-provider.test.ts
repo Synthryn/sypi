@@ -4,8 +4,8 @@ import type { InlineExtension, ResourceLoader } from "../../src/index.ts";
 import { createTestExtensionsResult, createTestResourceLoader } from "../utilities.ts";
 import { createHarness, getMessageText, type Harness } from "./harness.ts";
 
-const orphanProviderExtension: InlineExtension = (pi) => {
-  pi.registerProvider("orphan-ext", {
+const orphanProviderExtension: InlineExtension = (api) => {
+  api.registerProvider("orphan-ext", {
     baseUrl: "https://orphan.test/v1",
     apiKey: "orphan-key",
     api: "openai-completions",

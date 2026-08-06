@@ -19,5 +19,5 @@ export declare function readGoalConfig(
 export declare function formatGoal(goal: GoalState): string;
 export declare function isGoalEntry(entry: unknown): boolean;
 export declare function goalFromEntry(entry: unknown): GoalState | null | undefined;
-export declare function setup(pi: ExtensionAPI): void;
-export default function goal(pi: ExtensionAPI): void;
+export declare function setup(api: ExtensionAPI): void;
+export default function goal(api: ExtensionAPI): void;

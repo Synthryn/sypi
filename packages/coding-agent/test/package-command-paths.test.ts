@@ -253,8 +253,8 @@ describe("package commands", () => {
       await expect(
         main(["list"], {
           extensionFactories: [
-            (pi) => {
-              pi.on("project_trust", () => ({ trusted: "yes" }));
+            (api) => {
+              api.on("project_trust", () => ({ trusted: "yes" }));
             },
           ],
         }),
@@ -296,8 +296,8 @@ describe("package commands", () => {
       await expect(
         main(["update", "--extensions"], {
           extensionFactories: [
-            (pi) => {
-              pi.on("project_trust", () => {
+            (api) => {
+              api.on("project_trust", () => {
                 projectTrustCalled = true;
                 return { trusted: "yes" };
               });

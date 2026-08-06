@@ -243,10 +243,10 @@ export function redactContent(content, memory, allow) {
   return { content: redacted, hadText, changed };
 }
 
-export default function redact(pi) {
+export default function redact(api) {
   const memory = new SecretMemory();
   let allow;
-  pi.on("tool_result", async (event, ctx) => {
+  api.on("tool_result", async (event, ctx) => {
     allow ??= configAllowlist(ctx);
     const result = redactContent(event.content, memory, allow);
     if (!result.hadText || !result.changed) return undefined;

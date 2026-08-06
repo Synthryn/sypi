@@ -76,11 +76,11 @@ function outputTokens(ctx) {
   return sessionTotals(ctx.sessionManager.getEntries())?.output ?? 0;
 }
 
-export function setup(pi) {
+export function setup(api) {
   let activeGoal = null;
 
   const persist = () => {
-    pi.appendEntry(ENTRY_TYPE, { goal: activeGoal });
+    api.appendEntry(ENTRY_TYPE, { goal: activeGoal });
   };
 
   const render = (ctx) => {
@@ -105,7 +105,7 @@ export function setup(pi) {
     render(ctx);
   };
 
-  pi.registerTool({
+  api.registerTool({
     name: "goal",
     label: "Goal",
     description:
@@ -149,7 +149,7 @@ export function setup(pi) {
     },
   });
 
-  pi.registerCommand("goal", {
+  api.registerCommand("goal", {
     description: "Show, set, or clear active goal: /goal [<text> | clear | done]",
     handler: async (args, ctx) => {
       const text = args.trim();
@@ -168,11 +168,11 @@ export function setup(pi) {
       }
       set(text, undefined, ctx);
       ctx.ui.notify(`goal set: ${activeGoal.text}`, "info");
-      pi.sendUserMessage(text, ctx.isIdle() ? undefined : { deliverAs: "steer" });
+      api.sendUserMessage(text, ctx.isIdle() ? undefined : { deliverAs: "steer" });
     },
   });
 
-  pi.on("session_start", async (_event, ctx) => {
+  api.on("session_start", async (_event, ctx) => {
     for (const entry of ctx.sessionManager.getEntries()) {
       const restored = goalFromEntry(entry);
       if (restored !== undefined) activeGoal = restored;
@@ -180,14 +180,14 @@ export function setup(pi) {
     render(ctx);
   });
 
-  pi.on("agent_settled", async (_event, ctx) => {
+  api.on("agent_settled", async (_event, ctx) => {
     if (activeGoal === null) return;
     const config = readGoalConfig(ctx);
     if (activeGoal.continuations >= config.maxContinuations) return;
     if (outputTokens(ctx) - (activeGoal.tokenBaseline ?? 0) >= config.maxOutputTokens) return;
     activeGoal.continuations += 1;
     persist();
-    pi.sendMessage(
+    api.sendMessage(
       {
         customType: "sypi-goal",
         content: `${formatGoal(activeGoal)}\nContinue working toward it, or call goal op:clear once criteria hold.`,
@@ -197,12 +197,12 @@ export function setup(pi) {
     );
   });
 
-  pi.on("session_compact", async () => {
+  api.on("session_compact", async () => {
     if (activeGoal === null) return;
-    pi.sendMessage({ customType: "sypi-goal", content: formatGoal(activeGoal), display: false });
+    api.sendMessage({ customType: "sypi-goal", content: formatGoal(activeGoal), display: false });
   });
 }
 
-export default function goalExtension(pi) {
-  setup(pi);
+export default function goalExtension(api) {
+  setup(api);
 }

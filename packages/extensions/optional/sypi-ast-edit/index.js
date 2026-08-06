@@ -153,8 +153,8 @@ const parameters = Type.Object({
 });
 
 export function buildAstEdit(deps) {
-  return function registerAstEdit(pi) {
-    pi.registerTool({
+  return function registerAstEdit(api) {
+    api.registerTool({
       name: "ast_edit",
       label: "AST Edit",
       description:
@@ -200,7 +200,7 @@ export function buildAstEdit(deps) {
 }
 
 export function sgRunner(
-  pi,
+  api,
   resolve = () => Promise.resolve(installedOptionalAstGrep() ?? "ast-grep"),
 ) {
   let binary;
@@ -209,7 +209,7 @@ export function sgRunner(
     const command = await binary;
     if (command === undefined) return { stdout: "", stderr: "ast-grep missing", code: 127 };
     try {
-      const result = await pi.exec(command, args, {
+      const result = await api.exec(command, args, {
         ...(signal === undefined ? {} : { signal }),
         timeout: readAstEditConfig(ctx).sgTimeoutMs,
       });
@@ -224,9 +224,9 @@ export function sgRunner(
   };
 }
 
-export default function astEdit(pi) {
-  buildAstEdit({ run: sgRunner(pi) })(pi);
-  pi.registerCommand("ast-edit", {
+export default function astEdit(api) {
+  buildAstEdit({ run: sgRunner(api) })(api);
+  api.registerCommand("ast-edit", {
     description: "Install the pinned optional ast-grep tool",
     async handler(args, ctx) {
       if (args.trim() !== "install") {

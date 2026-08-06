@@ -42,8 +42,8 @@ interface SandboxEntry {
   outOfBounds: string[];
 }
 
-function reportShadow(pi: ExtensionAPI, c: SandboxCtx, intents: readonly WriteIntent[]): void {
-  pi.appendEntry(SANDBOX_ENTRY, {
+function reportShadow(api: ExtensionAPI, c: SandboxCtx, intents: readonly WriteIntent[]): void {
+  api.appendEntry(SANDBOX_ENTRY, {
     mode: "shadow",
     outOfBounds: intents.map((intent) => intent.target),
   } satisfies SandboxEntry);
@@ -54,7 +54,7 @@ function reportShadow(pi: ExtensionAPI, c: SandboxCtx, intents: readonly WriteIn
   );
 }
 
-export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): void {
+export function registerSandbox(api: ExtensionAPI, options?: SandboxOptions): void {
   // No kernel boundary on this platform means no hook at all — never a no-op
   // that reports itself as coverage.
   if (!sandboxSupport(options?.platform ?? process.platform).enforced) return;
@@ -62,7 +62,7 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
   // One-time notice for a malformed `sandbox` field falling back to shadow.
   let notifiedInvalid = false;
 
-  pi.on("tool_call", async (event, ctx) => {
+  api.on("tool_call", async (event, ctx) => {
     if (event.toolName !== "bash") return undefined;
     const input: unknown = event.input;
     if (typeof input !== "object" || input === null) return undefined;
@@ -104,7 +104,7 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
     }
 
     if (decision.kind === "observe") {
-      if (decision.intents.length > 0) reportShadow(pi, c, decision.intents);
+      if (decision.intents.length > 0) reportShadow(api, c, decision.intents);
       if (decision.prompt) {
         const choice = await c.ui.select(
           `sandbox (shadow): allow write outside boundary (${targetList(decision.intents)})?`,
@@ -153,6 +153,6 @@ function enforceBlockReason(intents: readonly WriteIntent[]): string {
   );
 }
 
-export default function sypiSandbox(pi: ExtensionAPI): void {
-  registerSandbox(pi);
+export default function sypiSandbox(api: ExtensionAPI): void {
+  registerSandbox(api);
 }

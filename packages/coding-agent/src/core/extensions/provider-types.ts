@@ -1,6 +1,6 @@
 /**
  * The declarative provider and model shapes an extension passes to
- * `pi.registerProvider()`, before the host resolves them into live models.
+ * `api.registerProvider()`, before the host resolves them into live models.
  */
 
 import type {
@@ -14,7 +14,7 @@ import type {
   SimpleStreamOptions,
 } from "@synthryn/sypi-ai";
 
-/** Configuration for registering a provider via pi.registerProvider(). */
+/** Configuration for registering a provider via api.registerProvider(). */
 export interface ProviderConfig {
   /** Display name for the provider in UI. */
   name?: string;
@@ -70,7 +70,7 @@ export interface ProviderModelConfig {
   baseUrl?: string;
   /** Whether the model supports extended thinking. */
   reasoning: boolean;
-  /** Maps pi thinking levels to provider/model-specific values; null marks a level unsupported. */
+  /** Maps api thinking levels to provider/model-specific values; null marks a level unsupported. */
   thinkingLevelMap?: Model<Api>["thinkingLevelMap"];
   /** Supported input types. */
   input: ("text" | "image")[];

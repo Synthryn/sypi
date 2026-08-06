@@ -318,11 +318,11 @@ async function dispatch(config, exec, params, registeredReadOnly, signal) {
   }
 }
 
-export function trackerExec(pi) {
+export function trackerExec(api) {
   return async (command, args, signal) => {
     const options = { timeout: EXEC_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) };
     try {
-      const result = await pi.exec(command, [...args], options);
+      const result = await api.exec(command, [...args], options);
       return { stdout: result.stdout, stderr: result.stderr, code: result.code };
     } catch (error) {
       return {
@@ -334,10 +334,10 @@ export function trackerExec(pi) {
   };
 }
 
-export function setup(pi, options = {}) {
-  const exec = options.exec ?? trackerExec(pi);
-  const registration = normalizeTrackerConfig(pi.readRegistrationScopedSettings("tracker"));
-  pi.registerTool({
+export function setup(api, options = {}) {
+  const exec = options.exec ?? trackerExec(api);
+  const registration = normalizeTrackerConfig(api.readRegistrationScopedSettings("tracker"));
+  api.registerTool({
     name: "tracker",
     label: "Tracker",
     description: registration.readOnly
@@ -366,6 +366,6 @@ export function setup(pi, options = {}) {
   });
 }
 
-export default function tracker(pi) {
-  setup(pi);
+export default function tracker(api) {
+  setup(api);
 }

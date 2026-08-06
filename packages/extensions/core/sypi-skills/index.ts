@@ -403,7 +403,7 @@ function persistSkillToggle(
  * rows are rebuilt — the SelectList itself closes on Enter, so this loop is
  * what keeps the board "open". Returns whether anything changed.
  */
-async function skillsToggleLoop(pi: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
+async function skillsToggleLoop(api: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
   let dirty = false;
   let lastIndex = 0;
   for (;;) {
@@ -439,13 +439,13 @@ async function skillsToggleLoop(pi: ExtensionAPI, ctx: ExtensionContext): Promis
         break;
       }
       case "install":
-        if (await runInstallFlow(pi, ctx)) dirty = true;
+        if (await runInstallFlow(api, ctx)) dirty = true;
         break;
       case "search":
-        if (await runSearchFlow(pi, ctx)) dirty = true;
+        if (await runSearchFlow(api, ctx)) dirty = true;
         break;
       case "update":
-        if (await runUpdateFlow(pi, ctx, action.name)) dirty = true;
+        if (await runUpdateFlow(api, ctx, action.name)) dirty = true;
         break;
     }
   }
@@ -459,7 +459,7 @@ async function skillsToggleLoop(pi: ExtensionAPI, ctx: ExtensionContext): Promis
  * (overwriting a same-named skill for update). Nothing from a skill executes.
  */
 async function installFromSource(
-  pi: ExtensionAPI,
+  api: ExtensionAPI,
   ctx: ExtensionContext,
   source: string,
   only?: string,
@@ -481,7 +481,7 @@ async function installFromSource(
     }
     const tmp = mkdtempSync(join(tmpdir(), "sypi-skill-"));
     cleanup = (): void => rmSync(tmp, { recursive: true, force: true });
-    const cloned = await cloneRepo(spec, tmp, pi.exec);
+    const cloned = await cloneRepo(spec, tmp, api.exec);
     if (!cloned.ok) {
       cleanup();
       ctx.ui.notify(`skills: clone failed — ${cloned.error ?? "unknown error"}`, "warning");
@@ -521,7 +521,7 @@ async function installFromSource(
 }
 
 /** The board's install action: ask for a source, then install from it. */
-async function runInstallFlow(pi: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
+async function runInstallFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
   const sourceStep: FormStep = {
     kind: "input",
     key: "source",
@@ -534,11 +534,11 @@ async function runInstallFlow(pi: ExtensionAPI, ctx: ExtensionContext): Promise<
     ctx.ui.notify("skills: install cancelled", "info");
     return false;
   }
-  return installFromSource(pi, ctx, source.trim());
+  return installFromSource(api, ctx, source.trim());
 }
 
 /** The board's search action: query GitHub, pick a repo, then install from it. */
-async function runSearchFlow(pi: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
+async function runSearchFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
   const queryStep: FormStep = {
     kind: "input",
     key: "query",
@@ -551,7 +551,7 @@ async function runSearchFlow(pi: ExtensionAPI, ctx: ExtensionContext): Promise<b
     ctx.ui.notify("skills: search cancelled", "info");
     return false;
   }
-  const { hits, error } = await searchGitHub(query.trim(), pi.exec);
+  const { hits, error } = await searchGitHub(query.trim(), api.exec);
   if (error !== undefined) {
     ctx.ui.notify(`skills: search failed — ${error}`, "warning");
     return false;
@@ -567,7 +567,7 @@ async function runSearchFlow(pi: ExtensionAPI, ctx: ExtensionContext): Promise<b
   }));
   const chosen = await pickValue(ctx, items, undefined, "centered");
   if (chosen === undefined) return false;
-  return installFromSource(pi, ctx, chosen);
+  return installFromSource(api, ctx, chosen);
 }
 
 /**
@@ -576,12 +576,12 @@ async function runSearchFlow(pi: ExtensionAPI, ctx: ExtensionContext): Promise<b
  * re-install overwrites the existing skill dir.
  */
 async function runUpdateFlow(
-  pi: ExtensionAPI,
+  api: ExtensionAPI,
   ctx: ExtensionContext,
   name: string,
 ): Promise<boolean> {
   const stored = readOrigins()[name];
-  if (stored !== undefined) return installFromSource(pi, ctx, stored, name);
+  if (stored !== undefined) return installFromSource(api, ctx, stored, name);
   const sourceStep: FormStep = {
     kind: "input",
     key: "source",
@@ -594,20 +594,20 @@ async function runUpdateFlow(
     ctx.ui.notify("skills: update cancelled", "info");
     return false;
   }
-  return installFromSource(pi, ctx, source.trim(), name);
+  return installFromSource(api, ctx, source.trim(), name);
 }
 
-export default function (pi: ExtensionAPI): void {
+export default function (api: ExtensionAPI): void {
   emittedDescriptions.clear();
   lastSkillsSignature = undefined;
 
-  pi.on("resources_discover", async (_event, ctx) => {
+  api.on("resources_discover", async (_event, ctx) => {
     return {
       skillPaths: enabledSkills(ctx).map((entry) => entry.skill.filePath),
     };
   });
 
-  pi.on("before_agent_start", async (event, ctx) => {
+  api.on("before_agent_start", async (event, ctx) => {
     const current = typeof event.systemPrompt === "string" ? event.systemPrompt : "";
     const skills = enabledSkills(ctx).map((entry) => entry.skill);
     // Reset the cache when the enabled-skills set changes, so a newly-added
@@ -627,7 +627,7 @@ export default function (pi: ExtensionAPI): void {
     return { systemPrompt: rebuilt };
   });
 
-  pi.on("context", async (event, ctx) => {
+  api.on("context", async (event, ctx) => {
     const allowedRoots = sypiRoots(ctx.cwd, ctx.isProjectTrusted()).map((root) => root.dir);
     let changed = false;
     for (const message of event.messages) {
@@ -652,7 +652,7 @@ export default function (pi: ExtensionAPI): void {
     return changed ? { messages: event.messages } : undefined;
   });
 
-  pi.on("input", async (event, ctx) => {
+  api.on("input", async (event, ctx) => {
     if (!event.text.startsWith("/skill:")) return undefined;
     const spaceIndex = event.text.indexOf(" ");
     const name = spaceIndex === -1 ? event.text.slice(7) : event.text.slice(7, spaceIndex);
@@ -683,7 +683,7 @@ export default function (pi: ExtensionAPI): void {
     return { action: "transform", text: args === "" ? block : `${block}\n\n${args}` };
   });
 
-  pi.registerCommand("skills", {
+  api.registerCommand("skills", {
     description: `list or toggle sypi skills: ${USAGE}`,
     handler: async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
       const trimmed = args.trim();
@@ -707,7 +707,7 @@ export default function (pi: ExtensionAPI): void {
           return;
         }
         ctx.ui.notify(skillsHeader(ctx), "info");
-        if (await skillsToggleLoop(pi, ctx)) await ctx.reload();
+        if (await skillsToggleLoop(api, ctx)) await ctx.reload();
         return;
       }
       const spaceIndex = trimmed.indexOf(" ");

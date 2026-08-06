@@ -85,7 +85,7 @@ function explicitRange(params) {
   };
 }
 /** Wire the `code_intel` tool, resolving a backend per workspace root. */
-export function registerCodeIntel(pi, makeBackend) {
+export function registerCodeIntel(api, makeBackend) {
   const backends = new Map();
   const backendFor = (root, servers) => {
     const entries = Object.entries(servers).toSorted(([left], [right]) =>
@@ -98,7 +98,7 @@ export function registerCodeIntel(pi, makeBackend) {
     backends.set(key, created);
     return created;
   };
-  pi.registerTool({
+  api.registerTool({
     name: "code_intel",
     label: "Code Intel",
     description:

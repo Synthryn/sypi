@@ -32,7 +32,7 @@ export { classifyServers } from "./validate.js";
  * `session_start` (when a ctx exists for notifications and cwd resolution),
  * exposes `/mcp`, and closes clients on shutdown.
  */
-export function activate(pi, deps) {
+export function activate(api, deps) {
   const state = {
     profileName: "",
     connections: [],
@@ -48,13 +48,13 @@ export function activate(pi, deps) {
   const ensureTool = () => {
     if (toolRegistered) return;
     toolRegistered = true;
-    registerMcpTool(pi, state);
+    registerMcpTool(api, state);
   };
   const registeredPromptCommands = new Set();
   const onPrompts = (server, prompts) => {
-    registerPromptCommands(pi, state, registeredPromptCommands, server, prompts);
+    registerPromptCommands(api, state, registeredPromptCommands, server, prompts);
   };
-  pi.on("session_start", async (_event, ctx) => {
+  api.on("session_start", async (_event, ctx) => {
     if (started) return;
     started = true;
     await connectServers(ctx, deps, state, ensureTool, onPrompts);
@@ -62,7 +62,7 @@ export function activate(pi, deps) {
   // `/mcp` is a board: one row per configured server (active/inactive/failed).
   // Enter reconnects, `a` adds, `d` removes. Headless/non-TUI keeps the
   // flat-text status dump since the add/remove forms need an interactive UI.
-  pi.registerCommand("mcp", {
+  api.registerCommand("mcp", {
     description: "MCP server board: enter reconnect · a add · d remove · q/esc close",
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui" || !ctx.hasUI) {
@@ -111,7 +111,7 @@ export function activate(pi, deps) {
       }
     },
   });
-  pi.on("session_shutdown", () => {
+  api.on("session_shutdown", () => {
     for (const conn of state.connections) conn.client.close();
     state.connections = [];
     state.inactive = [];
@@ -121,6 +121,6 @@ export function activate(pi, deps) {
     started = false;
   });
 }
-export default function (pi) {
-  activate(pi, { spawn: spawnStdioTransport, spawnHttp: createHttpTransport });
+export default function (api) {
+  activate(api, { spawn: spawnStdioTransport, spawnHttp: createHttpTransport });
 }

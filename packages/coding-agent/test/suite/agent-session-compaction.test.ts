@@ -164,8 +164,8 @@ describe("AgentSession compaction characterization", () => {
     const harness = await createHarness({
       settings: { compaction: { keepRecentTokens: 1 } },
       extensionFactories: [
-        (pi) => {
-          pi.on("session_before_compact", async (event) => ({
+        (api) => {
+          api.on("session_before_compact", async (event) => ({
             compaction: {
               summary: "summary from extension",
               firstKeptEntryId: event.preparation.firstKeptEntryId,
@@ -313,7 +313,7 @@ describe("AgentSession compaction characterization", () => {
     expect(harness.faux.state.callCount).toBe(1);
   });
 
-  it("persists usage from pi-generated manual compaction", async () => {
+  it("persists usage from api-generated manual compaction", async () => {
     const harness = await createHarness({ withConfiguredAuth: false });
     harnesses.push(harness);
     seedCompactableSession(harness);
@@ -353,8 +353,8 @@ describe("AgentSession compaction characterization", () => {
     const harness = await createHarness({
       settings: { compaction: { keepRecentTokens: 1 } },
       extensionFactories: [
-        (pi) => {
-          pi.on("session_before_compact", async (event) => {
+        (api) => {
+          api.on("session_before_compact", async (event) => {
             return await new Promise<{ cancel: true }>((resolve) => {
               event.signal.addEventListener("abort", () => resolve({ cancel: true }), {
                 once: true,
@@ -381,8 +381,8 @@ describe("AgentSession compaction characterization", () => {
     const harness = await createHarness({
       settings: { compaction: { keepRecentTokens: 1 } },
       extensionFactories: [
-        (pi) => {
-          pi.on("session_before_compact", async (event) => ({
+        (api) => {
+          api.on("session_before_compact", async (event) => ({
             compaction: {
               summary: "auto compacted",
               firstKeptEntryId: event.preparation.firstKeptEntryId,
@@ -444,8 +444,8 @@ describe("AgentSession compaction characterization", () => {
       settings: { compaction: { enabled: true, keepRecentTokens: 1, reserveTokens: 0 } },
       models: [{ id: "faux-1", contextWindow: 1, maxTokens: 100 }],
       extensionFactories: [
-        (pi) => {
-          pi.on("session_before_compact", async (event) => ({
+        (api) => {
+          api.on("session_before_compact", async (event) => ({
             compaction: {
               summary: "successful overflow compacted",
               firstKeptEntryId: event.preparation.firstKeptEntryId,

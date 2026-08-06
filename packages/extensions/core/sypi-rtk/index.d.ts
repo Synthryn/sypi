@@ -33,4 +33,4 @@ export declare function execWithRtkFallback(
   ctx?: RtkContext,
 ): Promise<ExecOutcome>;
 /** sypi-rtk extension factory: hooks only, no tool, no commands. */
-export default function sypiRtk(pi: ExtensionAPI): void;
+export default function sypiRtk(api: ExtensionAPI): void;

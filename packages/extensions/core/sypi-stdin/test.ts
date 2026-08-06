@@ -147,14 +147,14 @@ describe("sypi-stdin", () => {
 
   it("runs once at session start through public sendUserMessage", async () => {
     const harness = createHarness();
-    await harness.load((pi) => {
-      registerStdin(packagedApi(pi), stream(new FakeStdin({ chunks: ["git diff"] })));
+    await harness.load((api) => {
+      registerStdin(packagedApi(api), stream(new FakeStdin({ chunks: ["git diff"] })));
     });
     await harness.emit("session_start", { type: "session_start" });
     await harness.emit("session_start", { type: "session_start" });
     expect(harness.sentMessages).toHaveLength(1);
 
     const unloaded = createHarness();
-    await expect(unloaded.load((pi) => stdinExtension(packagedApi(pi)))).resolves.toBeUndefined();
+    await expect(unloaded.load((api) => stdinExtension(packagedApi(api)))).resolves.toBeUndefined();
   });
 });

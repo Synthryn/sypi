@@ -168,7 +168,7 @@ function failureDetail(run: GateRun): string {
  * command runner, the diagnostics source, config, and the clock) is injectable;
  * the defaults are the real implementations.
  */
-export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
+export function registerVerify(api: ExtensionAPI, deps: VerifyDeps = {}): void {
   const discover = deps.discover ?? discoverGate;
   const findRoot = deps.findRoot ?? findGateRoot;
   let activeConfig = DEFAULT_CONFIG;
@@ -188,7 +188,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     deps.runCommand ??
     (async (command, args, cwd, timeoutMs) => {
       try {
-        const result = await pi.exec(command, args, { cwd, timeout: timeoutMs });
+        const result = await api.exec(command, args, { cwd, timeout: timeoutMs });
         return { exitCode: result.code, output: `${result.stdout}\n${result.stderr}`.trim() };
       } catch (error) {
         // Extension execution rejects when the binary can't be spawned; surface as 127.
@@ -227,7 +227,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       const base = ["-C", cwd, "diff", "--stat", "HEAD"];
       const args = files.length > 0 ? [...base, "--", ...files] : base;
       try {
-        const result = await pi.exec("git", args, { cwd, timeout: GIT_STAT_TIMEOUT_MS });
+        const result = await api.exec("git", args, { cwd, timeout: GIT_STAT_TIMEOUT_MS });
         return result.code === 0 ? result.stdout : "";
       } catch {
         return "";
@@ -241,7 +241,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     deps.dirtySnapshot ??
     (async (root) => {
       try {
-        const result = await pi.exec(
+        const result = await api.exec(
           "git",
           ["-C", root, "status", "--porcelain", "--untracked-files=no"],
           { cwd: root, timeout: GIT_STAT_TIMEOUT_MS },
@@ -278,7 +278,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
 
   /** Emit a session message (proof or correction); `force` triggers a fresh turn. */
   const inject = (customType: string, content: string, force: boolean): void => {
-    pi.sendMessage(
+    api.sendMessage(
       { customType, content, display: true, details: undefined },
       force ? { triggerTurn: true } : undefined,
     );
@@ -411,7 +411,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     }
     const cause = shortCause(detail);
     baseline.record(root, signature, cause);
-    pi.appendEntry(BASELINE_ENTRY, { root, signature, cause });
+    api.appendEntry(BASELINE_ENTRY, { root, signature, cause });
     return redBrief(run, root, sessionCwd);
   };
 
@@ -460,7 +460,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   };
 
   // --- tool_result: feed the ledger + diagnostics-on-edit -----------
-  pi.on("tool_result", async (event, ctx) => {
+  api.on("tool_result", async (event, ctx) => {
     const config = readConfig(ctx);
 
     if (event.toolName === "bash") {
@@ -508,7 +508,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   });
 
   // --- turn_end: green-lie / done-gate / test-on-nonzero / receipt ---
-  pi.on("turn_end", async (event, ctx) => {
+  api.on("turn_end", async (event, ctx) => {
     const config = readConfig(ctx);
     const nowMs = now();
     const night = isNight(new Date(nowMs), config.night);
@@ -706,6 +706,6 @@ async function seedBaseline(
   knownByFile.set(absPath(file, cwd), new Set(findings.map((f) => f.fingerprint)));
 }
 
-export default function (pi: ExtensionAPI): void {
-  registerVerify(pi);
+export default function (api: ExtensionAPI): void {
+  registerVerify(api);
 }

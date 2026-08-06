@@ -292,10 +292,10 @@ const PARAMETERS = Type.Object({
 });
 
 /** Wire the extension against injected deps (tests pass fakes). */
-export function activate(pi: ExtensionAPI, deps: NetpeekDeps): void {
+export function activate(api: ExtensionAPI, deps: NetpeekDeps): void {
   const state: NetpeekState = { buffer: undefined, clients: new Map() };
 
-  pi.registerTool({
+  api.registerTool({
     ...toolCardRenderers(
       "netpeek",
       genericToolCard({ target: (args: unknown) => strArg(args, "op") ?? "" }),
@@ -318,15 +318,15 @@ export function activate(pi: ExtensionAPI, deps: NetpeekDeps): void {
     },
   });
 
-  pi.on("session_shutdown", (): void => {
+  api.on("session_shutdown", (): void => {
     for (const client of state.clients.values()) client.close();
     state.clients.clear();
     state.buffer?.clear();
   });
 }
 
-export default function (pi: ExtensionAPI): void {
-  activate(pi, {
+export default function (api: ExtensionAPI): void {
+  activate(api, {
     connect: createWebSocketTransport,
     fetchImpl: fetch,
     detect: (port) => detectBrowsers(defaultDetectDeps(), port),

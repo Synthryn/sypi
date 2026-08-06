@@ -56,11 +56,11 @@ function hostCheapQuery(ctx) {
  * Grow the store at session boundaries from a rolling transcript buffer.
  * Off unless `enabled(ctx)` returns true.
  */
-export function wireCapture(pi, getDeps, capture) {
+export function wireCapture(api, getDeps, capture) {
   let recent = [];
   // A second `context` handler (registered after retrieval's) only observes:
   // it never patches messages, so it can't disturb injection order.
-  pi.on("context", (event, _ctx) => {
+  api.on("context", (event, _ctx) => {
     recent = event.messages;
     return undefined;
   });
@@ -88,10 +88,10 @@ export function wireCapture(pi, getDeps, capture) {
       // Best-effort: capture must never break a shutdown or a compaction.
     }
   };
-  pi.on("session_before_compact", async (_event, ctx) => {
+  api.on("session_before_compact", async (_event, ctx) => {
     await runCapture(ctx, "capture:before_compact");
   });
-  pi.on("session_shutdown", async (_event, ctx) => {
+  api.on("session_shutdown", async (_event, ctx) => {
     await runCapture(ctx, "capture:shutdown");
   });
 }
@@ -100,12 +100,12 @@ export function wireCapture(pi, getDeps, capture) {
  * stale-aware lock is taken, so two passes never overlap. Off unless
  * `enabled(ctx)`.
  */
-export function wireDream(pi, getDeps, dream) {
+export function wireDream(api, getDeps, dream) {
   const now = dream.now ?? Date.now;
   const minHours = dream.minHours ?? DREAM_MIN_HOURS;
   const minSessions = dream.minSessions ?? DREAM_MIN_SESSIONS;
   const staleLockMs = dream.staleLockMs ?? DREAM_STALE_LOCK_MS;
-  pi.on("session_shutdown", async (_event, ctx) => {
+  api.on("session_shutdown", async (_event, ctx) => {
     const projectTrusted = ctx.isProjectTrusted();
     const active =
       dream.enabled === undefined
@@ -136,7 +136,7 @@ export function wireDream(pi, getDeps, dream) {
     }
   });
 }
-export function wireFailures(pi, failures) {
+export function wireFailures(api, failures) {
   const now = failures.now ?? Date.now;
   const { store } = failures;
   let events = [];
@@ -146,7 +146,7 @@ export function wireFailures(pi, failures) {
   const hinted = new Set();
   // Log every tool result (zero LLM cost: a normalize + sha256 + push). Failures
   // carry a terse error snippet; successes are the fix candidates for pairing.
-  pi.on("tool_result", (event, _ctx) => {
+  api.on("tool_result", (event, _ctx) => {
     try {
       const key = commandKey(event.toolName, event.input);
       const seqNo = seq;
@@ -166,14 +166,14 @@ export function wireFailures(pi, failures) {
     return undefined;
   });
   // Inject a hint ONLY when the proposed command's hash is a known past failure.
-  pi.on("tool_call", (event, ctx) => {
+  api.on("tool_call", (event, ctx) => {
     try {
       const hash = hashCommand(commandKey(event.toolName, event.input));
       if (hinted.has(hash)) return undefined;
       const lesson = store.lookup(projectStateKey(ctx.cwd), hash);
       if (lesson === undefined) return undefined; // novel command, inject nothing
       hinted.add(hash);
-      pi.sendMessage({
+      api.sendMessage({
         customType: FAILURE_HINT_TYPE,
         content: formatFailureHint(lesson),
         display: false,
@@ -195,10 +195,10 @@ export function wireFailures(pi, failures) {
       // Best-effort: failure memory must never break a boundary.
     }
   };
-  pi.on("session_before_compact", (_event, ctx) => {
+  api.on("session_before_compact", (_event, ctx) => {
     flush(ctx.cwd);
   });
-  pi.on("session_shutdown", (_event, ctx) => {
+  api.on("session_shutdown", (_event, ctx) => {
     flush(ctx.cwd);
   });
 }

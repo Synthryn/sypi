@@ -107,8 +107,8 @@ async function load(
   return entry;
 }
 
-export default function swagger(pi: ExtensionAPI): void {
-  pi.registerTool({
+export default function swagger(api: ExtensionAPI): void {
+  api.registerTool({
     name: "swagger",
     label: "OpenAPI query",
     description: "Load and query a bounded OpenAPI document.",

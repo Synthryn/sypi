@@ -9,9 +9,9 @@ import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import ms from "ms";
 import { Type } from "typebox";
 
-export default function (pi: ExtensionAPI) {
+export default function (api: ExtensionAPI) {
   // Register a tool that uses ms
-  pi.registerTool({
+  api.registerTool({
     name: "parse_duration",
     label: "Parse Duration",
     description:

@@ -152,8 +152,8 @@ describe("AgentSession package subagent registration", () => {
         },
       },
       extensionFactories: [
-        (pi) => {
-          pi.registerTool({
+        (api) => {
+          api.registerTool({
             name: "ask_user",
             label: "Legacy Ask",
             description: "legacy ask owner",

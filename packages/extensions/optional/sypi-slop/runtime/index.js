@@ -198,8 +198,8 @@ function seedRules() {
 }
 /** Wire the `slop` tool + `/slop` command against injected deps. */
 export function buildSlop(deps) {
-  return function registerSlop(pi) {
-    pi.on("session_start", (_event, ctx) => {
+  return function registerSlop(api) {
+    api.on("session_start", (_event, ctx) => {
       for (const notice of seedRules()) ctx.ui.notify(notice, "warning");
       for (const diagnostic of loadRules(ctx.cwd, ctx.isProjectTrusted()).diagnostics) {
         ctx.ui.notify(
@@ -208,7 +208,7 @@ export function buildSlop(deps) {
         );
       }
     });
-    pi.registerTool({
+    api.registerTool({
       name: "slop",
       label: "Slop",
       description: DESCRIPTION,
@@ -236,7 +236,7 @@ export function buildSlop(deps) {
         }
       },
     });
-    pi.registerCommand("slop", {
+    api.registerCommand("slop", {
       description: "Slop scan board: flagged AI-slop items (space select · enter fix/detail)",
       handler: async (args, ctx) => {
         let report;
@@ -284,7 +284,7 @@ export function buildSlop(deps) {
           },
         );
         if (result !== undefined && result.items.length > 0) {
-          await dispatchFix(pi, ctx, result.items);
+          await dispatchFix(api, ctx, result.items);
         }
       },
     });
@@ -307,11 +307,11 @@ async function mountSlopBoard(ctx, build, options) {
  * subagent — then hand the agent an actionable task. The board never edits
  * directly; fixing is always dispatched.
  */
-async function dispatchFix(pi, ctx, items) {
+async function dispatchFix(api, ctx, items) {
   const choice = await ctx.ui.select("slop: fix with", ["This session", "Background subagent"]);
   if (choice === undefined) return;
   const viaSubagent = choice === "Background subagent";
-  pi.sendUserMessage(buildFixTask(items, viaSubagent));
+  api.sendUserMessage(buildFixTask(items, viaSubagent));
   ctx.ui.notify(
     `slop: dispatched ${items.length} finding(s) to ${viaSubagent ? "a background subagent" : "this session"}`,
     "info",
@@ -335,9 +335,9 @@ export function buildFixTask(items, viaSubagent) {
   return `${header}\n${findings.join("\n")}`;
 }
 /** Enumerate the git top-level directory for `cwd`, or undefined when not a repo. */
-async function gitTopLevel(pi, cwd, config) {
+async function gitTopLevel(api, cwd, config) {
   try {
-    const result = await pi.exec("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
+    const result = await api.exec("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
       timeout: config.gitTimeoutMs,
     });
     if (result.code !== 0) return undefined;
@@ -348,14 +348,14 @@ async function gitTopLevel(pi, cwd, config) {
   }
 }
 /** Default file enumerator: tracked repo files, or changed files vs HEAD. */
-async function gitListFiles(pi, cwd, diff, config) {
-  const root = await gitTopLevel(pi, cwd, config);
+async function gitListFiles(api, cwd, diff, config) {
+  const root = await gitTopLevel(api, cwd, config);
   if (root === undefined) return [];
   const args = diff
     ? ["-C", cwd, "diff", "--name-only", "--diff-filter=ACMR", "HEAD"]
     : ["-C", cwd, "ls-files", "--full-name"];
   try {
-    const result = await pi.exec("git", args, {
+    const result = await api.exec("git", args, {
       timeout: config.gitTimeoutMs,
     });
     if (result.code !== 0) return [];
@@ -372,11 +372,11 @@ async function gitListFiles(pi, cwd, diff, config) {
  * scoped as a git pathspec, so gitignore/tracking is resolved by git itself
  * rather than by string-matching against a separately-resolved root (`dir`
  * may traverse a symlink `cwd` doesn't, e.g. macOS's `/tmp`). */
-async function gitListDir(pi, cwd, dir, config) {
-  const root = await gitTopLevel(pi, cwd, config);
+async function gitListDir(api, cwd, dir, config) {
+  const root = await gitTopLevel(api, cwd, config);
   if (root === undefined) return [];
   try {
-    const result = await pi.exec("git", ["-C", cwd, "ls-files", "--full-name", "--", dir], {
+    const result = await api.exec("git", ["-C", cwd, "ls-files", "--full-name", "--", dir], {
       timeout: config.gitTimeoutMs,
     });
     if (result.code !== 0) return [];
@@ -390,10 +390,10 @@ async function gitListDir(pi, cwd, dir, config) {
   }
 }
 /** Default export: the real extension, wiring git + fs through the host. */
-export default function sypiSlop(pi) {
+export default function sypiSlop(api) {
   const deps = {
-    listFiles: (cwd, diff, config) => gitListFiles(pi, cwd, diff, config),
-    listDir: (cwd, dir, config) => gitListDir(pi, cwd, dir, config),
+    listFiles: (cwd, diff, config) => gitListFiles(api, cwd, diff, config),
+    listDir: (cwd, dir, config) => gitListDir(api, cwd, dir, config),
     readFile: (path) => {
       try {
         return readFileSync(path, "utf8");
@@ -409,5 +409,5 @@ export default function sypiSlop(pi) {
       }
     },
   };
-  buildSlop(deps)(pi);
+  buildSlop(deps)(api);
 }

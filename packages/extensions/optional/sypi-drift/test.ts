@@ -19,9 +19,9 @@ type DriverContext = {
 type Handler = (event: Record<string, unknown>, ctx: DriverContext) => unknown;
 type DriftExtensionApi = Parameters<typeof registerDrift>[0];
 
-function eventDriverApi(pi: { on: (event: string, handler: Handler) => void }): DriftExtensionApi {
+function eventDriverApi(api: { on: (event: string, handler: Handler) => void }): DriftExtensionApi {
   // Drift only registers event handlers; the fixture provides that narrow host surface.
-  return pi as unknown as DriftExtensionApi;
+  return api as unknown as DriftExtensionApi;
 }
 
 function createDriver(settings: Record<string, unknown> = {}) {

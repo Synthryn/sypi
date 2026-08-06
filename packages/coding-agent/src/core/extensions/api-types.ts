@@ -279,7 +279,7 @@ export interface ExtensionAPI {
    *
    * @example
    * // Register a new provider with custom models
-   * pi.registerProvider("my-proxy", {
+   * api.registerProvider("my-proxy", {
    *   baseUrl: "https://proxy.example.com",
    *   apiKey: "$PROXY_API_KEY",
    *   api: "anthropic-messages",
@@ -298,13 +298,13 @@ export interface ExtensionAPI {
    *
    * @example
    * // Override baseUrl for an existing provider
-   * pi.registerProvider("anthropic", {
+   * api.registerProvider("anthropic", {
    *   baseUrl: "https://proxy.example.com"
    * });
    *
    * @example
    * // Register provider with OAuth support
-   * pi.registerProvider("corporate-ai", {
+   * api.registerProvider("corporate-ai", {
    *   baseUrl: "https://ai.corp.com",
    *   api: "openai-responses",
    *   models: [...],
@@ -330,7 +330,7 @@ export interface ExtensionAPI {
    * the initial load phase.
    *
    * @example
-   * pi.unregisterProvider("my-proxy");
+   * api.unregisterProvider("my-proxy");
    */
   unregisterProvider(name: string): void;
 

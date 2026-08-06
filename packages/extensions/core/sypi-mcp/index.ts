@@ -38,7 +38,7 @@ export type { ClassifiedServers } from "./validate.ts";
  * `session_start` (when a ctx exists for notifications and cwd resolution),
  * exposes `/mcp`, and closes clients on shutdown.
  */
-export function activate(pi: ExtensionAPI, deps: McpDeps): void {
+export function activate(api: ExtensionAPI, deps: McpDeps): void {
   const state: McpState = {
     profileName: "",
     connections: [],
@@ -54,14 +54,14 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
   const ensureTool = (): void => {
     if (toolRegistered) return;
     toolRegistered = true;
-    registerMcpTool(pi, state);
+    registerMcpTool(api, state);
   };
   const registeredPromptCommands = new Set<string>();
   const onPrompts = (server: string, prompts: readonly McpPromptDefinition[]): void => {
-    registerPromptCommands(pi, state, registeredPromptCommands, server, prompts);
+    registerPromptCommands(api, state, registeredPromptCommands, server, prompts);
   };
 
-  pi.on("session_start", async (_event, ctx): Promise<void> => {
+  api.on("session_start", async (_event, ctx): Promise<void> => {
     if (started) return;
     started = true;
     await connectServers(ctx, deps, state, ensureTool, onPrompts);
@@ -70,7 +70,7 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
   // `/mcp` is a board: one row per configured server (active/inactive/failed).
   // Enter reconnects, `a` adds, `d` removes. Headless/non-TUI keeps the
   // flat-text status dump since the add/remove forms need an interactive UI.
-  pi.registerCommand("mcp", {
+  api.registerCommand("mcp", {
     description: "MCP server board: enter reconnect · a add · d remove · q/esc close",
     handler: async (_args, ctx): Promise<void> => {
       if (ctx.mode !== "tui" || !ctx.hasUI) {
@@ -120,7 +120,7 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
     },
   });
 
-  pi.on("session_shutdown", (): void => {
+  api.on("session_shutdown", (): void => {
     for (const conn of state.connections) conn.client.close();
     state.connections = [];
     state.inactive = [];
@@ -131,6 +131,6 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
   });
 }
 
-export default function (pi: ExtensionAPI): void {
-  activate(pi, { spawn: spawnStdioTransport, spawnHttp: createHttpTransport });
+export default function (api: ExtensionAPI): void {
+  activate(api, { spawn: spawnStdioTransport, spawnHttp: createHttpTransport });
 }

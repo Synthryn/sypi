@@ -318,8 +318,8 @@ async function runPicker(ctx) {
     return;
   }
 }
-export default function (pi) {
-  pi.on("before_provider_request", (event, ctx) => {
+export default function (api) {
+  api.on("before_provider_request", (event, ctx) => {
     const pins = loadPins(ctx.readScopedSettings("openrouter"), (message) => {
       ctx.ui.notify(message, "warning");
     });
@@ -327,18 +327,18 @@ export default function (pi) {
     const next = applyRouting(event.payload, pins);
     return next === event.payload ? undefined : next;
   });
-  pi.registerSettingsRoute({
+  api.registerSettingsRoute({
     id: "extension-provider-routing",
     category: "models",
     label: "Provider routing",
     description: "Optional upstream pins for OpenRouter models",
     currentValue: () => {
-      const count = Object.keys(loadPins(pi.readRegistrationScopedSettings("openrouter"))).length;
+      const count = Object.keys(loadPins(api.readRegistrationScopedSettings("openrouter"))).length;
       return count === 0 ? "automatic · profile" : `${count} pinned · profile`;
     },
     open: runPicker,
   });
-  pi.registerCommand("provider", {
+  api.registerCommand("provider", {
     description: "Compatibility fast path for OpenRouter provider pins",
     handler: async (args, ctx) => {
       const parts = args

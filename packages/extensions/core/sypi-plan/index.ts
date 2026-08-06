@@ -251,7 +251,7 @@ const TOOL_DESCRIPTION =
 /** Standing per-session cost of having the mode: the tool description in the roster. */
 const DESCRIPTION_TOKENS = estimateTokens(TOOL_DESCRIPTION);
 
-export default function (pi: ExtensionAPI): void {
+export default function (api: ExtensionAPI): void {
   let plan: PlanState | null = null;
   // Tokens the mode itself has injected into model context this session: draft
   // results, op outputs, gate block reasons, and drafting guidance. The roster
@@ -266,7 +266,7 @@ export default function (pi: ExtensionAPI): void {
     `plan mode cost: ~${modeTokens} tokens injected + ~${DESCRIPTION_TOKENS} standing (tool description)`;
 
   const persist = (): void => {
-    pi.appendEntry(ENTRY_TYPE, { plan, modeTokens } satisfies PlanEntryData);
+    api.appendEntry(ENTRY_TYPE, { plan, modeTokens } satisfies PlanEntryData);
   };
 
   const render = (ctx: ExtensionContext): void => {
@@ -285,7 +285,7 @@ export default function (pi: ExtensionAPI): void {
     return ids;
   };
 
-  pi.registerTool({
+  api.registerTool({
     name: "plan",
     label: "Plan",
     description: TOOL_DESCRIPTION,
@@ -439,11 +439,11 @@ export default function (pi: ExtensionAPI): void {
       `Call plan op:draft with the numbered steps. Do not edit any files until I approve ` +
       `the plan (tasks of ${planMinSteps(ctx)}+ steps should always be planned first).`;
     charge(guidance);
-    if (ctx.isIdle()) pi.sendUserMessage(guidance);
-    else pi.sendUserMessage(guidance, { deliverAs: "steer" });
+    if (ctx.isIdle()) api.sendUserMessage(guidance);
+    else api.sendUserMessage(guidance, { deliverAs: "steer" });
   };
 
-  pi.registerCommand("plan", {
+  api.registerCommand("plan", {
     description:
       "draft, edit, and approve a plan that becomes the task board: /plan [<task> | show | approve | clear]",
     handler: async (args, ctx): Promise<void> => {
@@ -519,7 +519,7 @@ export default function (pi: ExtensionAPI): void {
 
   // The enforcement half of the draft contract: while a plan awaits approval,
   // file mutation is blocked in code, not by the hint text alone.
-  pi.on("tool_call", (event, ctx): DraftBlock | undefined => {
+  api.on("tool_call", (event, ctx): DraftBlock | undefined => {
     if (plan === null || plan.approved) return undefined;
     const typed = event as unknown as { toolName: string; input: Record<string, unknown> };
     const blocked = gateDraftToolCall(typed.toolName, typed.input, ctx.cwd);
@@ -528,7 +528,7 @@ export default function (pi: ExtensionAPI): void {
   });
 
   // Restore the active plan across reload/resume from session entries (last wins).
-  pi.on("session_start", async (_event, ctx) => {
+  api.on("session_start", async (_event, ctx) => {
     for (const entry of ctx.sessionManager.getEntries()) {
       if (isPlanEntry(entry)) {
         plan = entry.data.plan;

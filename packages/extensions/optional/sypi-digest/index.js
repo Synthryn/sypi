@@ -82,30 +82,30 @@ export function formatDigest(commits, count, config) {
   return [header, ...shown, ...(overflow > 0 ? [`  ...and ${overflow} more`] : [])].join("\n");
 }
 
-async function git(pi, cwd, args, timeout) {
+async function git(api, cwd, args, timeout) {
   try {
-    const result = await pi.exec("git", ["-C", cwd, ...args], { timeout });
+    const result = await api.exec("git", ["-C", cwd, ...args], { timeout });
     return { code: result.code, stdout: result.stdout };
   } catch {
     return { code: 1, stdout: "" };
   }
 }
 
-async function gitHead(pi, cwd, timeout) {
-  const result = await git(pi, cwd, ["rev-parse", "--verify", "HEAD"], timeout);
+async function gitHead(api, cwd, timeout) {
+  const result = await git(api, cwd, ["rev-parse", "--verify", "HEAD"], timeout);
   const head = result.stdout.trim();
   return result.code === 0 && COMMIT_HASH.test(head) ? head : undefined;
 }
 
-async function gitCount(pi, cwd, previous, timeout) {
-  const result = await git(pi, cwd, ["rev-list", "--count", `${previous}..HEAD`], timeout);
+async function gitCount(api, cwd, previous, timeout) {
+  const result = await git(api, cwd, ["rev-list", "--count", `${previous}..HEAD`], timeout);
   const count = Number(result.stdout.trim());
   return result.code === 0 && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
 }
 
-async function gitLog(pi, cwd, previous, config) {
+async function gitLog(api, cwd, previous, config) {
   const result = await git(
-    pi,
+    api,
     cwd,
     ["log", `--max-count=${config.maxShown}`, "--pretty=format:%h%x1f%s", `${previous}..HEAD`],
     config.gitTimeoutMs,
@@ -113,9 +113,9 @@ async function gitLog(pi, cwd, previous, config) {
   return result.code === 0 ? parseGitLog(result.stdout) : undefined;
 }
 
-export async function runDigest(pi, ctx) {
+export async function runDigest(api, ctx) {
   const config = readDigestConfig(ctx);
-  const head = await gitHead(pi, ctx.cwd, config.gitTimeoutMs);
+  const head = await gitHead(api, ctx.cwd, config.gitTimeoutMs);
   if (head === undefined) return;
   const path = digestStatePath(ctx.cwd);
   const previous = readDigestState(path);
@@ -123,24 +123,24 @@ export async function runDigest(pi, ctx) {
     writeDigestState(path, { lastCommit: head, lastSeenAt: Date.now() });
     return;
   }
-  const count = await gitCount(pi, ctx.cwd, previous.lastCommit, config.gitTimeoutMs);
+  const count = await gitCount(api, ctx.cwd, previous.lastCommit, config.gitTimeoutMs);
   if (count === undefined || count === 0) {
     writeDigestState(path, { lastCommit: head, lastSeenAt: Date.now() });
     return;
   }
-  const commits = await gitLog(pi, ctx.cwd, previous.lastCommit, config);
+  const commits = await gitLog(api, ctx.cwd, previous.lastCommit, config);
   writeDigestState(path, { lastCommit: head, lastSeenAt: Date.now() });
   if (commits === undefined || commits.length === 0) return;
   ctx.ui.notify(formatDigest(commits, count, config), "info");
 }
 
-export function registerDigest(pi) {
+export function registerDigest(api) {
   let ran = false;
-  pi.on("session_start", async (_event, ctx) => {
+  api.on("session_start", async (_event, ctx) => {
     if (ran) return;
     ran = true;
     try {
-      await runDigest(pi, ctx);
+      await runDigest(api, ctx);
     } catch (error) {
       ctx.ui.notify(
         error instanceof Error ? `digest: ${error.message}` : "digest: unavailable",
@@ -150,6 +150,6 @@ export function registerDigest(pi) {
   });
 }
 
-export default function digest(pi) {
-  registerDigest(pi);
+export default function digest(api) {
+  registerDigest(api);
 }

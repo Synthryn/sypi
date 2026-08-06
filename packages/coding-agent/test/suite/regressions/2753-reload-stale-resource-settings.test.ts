@@ -56,8 +56,8 @@ describe("issue #2753 reload stale resource settings", () => {
         modelRuntime,
         resourceLoaderOptions: {
           extensionFactories: [
-            (pi) => {
-              pi.registerProvider(faux.getModel().provider, {
+            (api) => {
+              api.registerProvider(faux.getModel().provider, {
                 baseUrl: faux.getModel().baseUrl,
                 apiKey: "faux-key",
                 api: faux.api,

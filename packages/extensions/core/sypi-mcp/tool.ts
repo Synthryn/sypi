@@ -222,8 +222,8 @@ async function runOp(
  * Register the single model-facing `mcp` tool. It reads `state` live, so one
  * registration stays correct across reconnects, adds, and removals.
  */
-export function registerMcpTool(pi: ExtensionAPI, state: McpState): void {
-  pi.registerTool({
+export function registerMcpTool(api: ExtensionAPI, state: McpState): void {
+  api.registerTool({
     name: "mcp",
     label: "MCP",
     description:

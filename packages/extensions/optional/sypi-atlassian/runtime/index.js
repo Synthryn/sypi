@@ -289,7 +289,7 @@ function performLogout(ui) {
   clearAuth();
   ui.notify("Atlassian: logged out (tokens cleared)", "info");
 }
-export function setup(pi, deps) {
+export function setup(api, deps) {
   const httpFor = (oauth) => ({
     fetchImpl: deps?.fetchImpl ?? fetch,
     now: deps?.now ?? Date.now,
@@ -304,7 +304,7 @@ export function setup(pi, deps) {
     if (registered) return;
     registered = true;
     registeredReadOnly = readOnly;
-    pi.registerTool({
+    api.registerTool({
       name: "atlassian",
       label: "Atlassian",
       description: readOnly ? READ_ONLY_DESCRIPTION : FULL_DESCRIPTION,
@@ -353,7 +353,7 @@ export function setup(pi, deps) {
   };
   // Gate: only visible once Atlassian is authed.
   if (readAuth() !== undefined) {
-    registerIfEnabled(pi.readRegistrationScopedSettings("atlassian"));
+    registerIfEnabled(api.readRegistrationScopedSettings("atlassian"));
   }
   // A withdrawn login path used to read a user-supplied client id from
   // `config.json` and stash its secret in the keyring. Every `/atlassian` run
@@ -439,7 +439,7 @@ export function setup(pi, deps) {
       ctx.ui.notify(`Atlassian: ${message}`, "error");
     }
   };
-  pi.registerCommand("atlassian", {
+  api.registerCommand("atlassian", {
     description:
       "Atlassian: bare opens a board (auth state, scopes, tools, write step-up); " +
       "/atlassian [--write step-up] | logout | status | tools stay as fast-path args",
@@ -512,6 +512,6 @@ export function setup(pi, deps) {
     },
   });
 }
-export default function (pi) {
-  setup(pi);
+export default function (api) {
+  setup(api);
 }

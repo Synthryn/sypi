@@ -41,5 +41,5 @@ export function buildNotification(
   elapsedMilliseconds: number,
   environment: Readonly<Record<string, string | undefined>>,
 ): Notification;
-export function registerNotify(pi: NotifyExtensionAPI, options?: NotifyOptions): void;
-export default function notifyExtension(pi: NotifyExtensionAPI): void;
+export function registerNotify(api: NotifyExtensionAPI, options?: NotifyOptions): void;
+export default function notifyExtension(api: NotifyExtensionAPI): void;

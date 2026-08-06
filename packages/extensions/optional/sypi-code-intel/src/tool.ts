@@ -119,7 +119,7 @@ function explicitRange(params: {
 
 /** Wire the `code_intel` tool, resolving a backend per workspace root. */
 export function registerCodeIntel(
-  pi: ExtensionAPI,
+  api: ExtensionAPI,
   makeBackend: (root: string, servers: Record<string, string>) => CodeIntelBackend,
 ): void {
   const backends = new Map<string, CodeIntelBackend>();
@@ -135,7 +135,7 @@ export function registerCodeIntel(
     return created;
   };
 
-  pi.registerTool({
+  api.registerTool({
     name: "code_intel",
     label: "Code Intel",
     description:

@@ -513,8 +513,8 @@ function callLines(items) {
     .join("\n");
 }
 
-export default function codegraph(pi) {
-  pi.registerTool({
+export default function codegraph(api) {
+  api.registerTool({
     name: "codegraph",
     label: "Code Graph",
     description:
@@ -644,7 +644,7 @@ export default function codegraph(pi) {
       );
     },
   });
-  pi.on("session_start", (_event, ctx) => {
+  api.on("session_start", (_event, ctx) => {
     if (!autoIndexEnabled(ctx)) return;
     setTimeout(() => {
       try {

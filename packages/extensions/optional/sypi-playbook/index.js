@@ -203,17 +203,17 @@ export function matchPlaybooks(playbooks, input) {
   });
 }
 
-export function registerPlaybook(pi, options = {}) {
+export function registerPlaybook(api, options = {}) {
   const problems = [];
   const playbooks =
     options.loadPlaybooks === undefined ? loadPlaybooks(problems) : options.loadPlaybooks();
   const injected = new Set();
   if (problems.length > 0)
-    pi.on("session_start", (_event, ctx) => {
+    api.on("session_start", (_event, ctx) => {
       ctx.ui.notify(`playbook: ignored ${problems.join(", ")}`, "warning");
       return undefined;
     });
-  pi.on("tool_result", async (event, ctx) => {
+  api.on("tool_result", async (event, ctx) => {
     if (!config(ctx).enabled || !Array.isArray(event.content)) return undefined;
     const matches = matchPlaybooks(playbooks, event.input ?? {}).filter(
       (playbook) => !injected.has(playbook.id),
@@ -230,6 +230,6 @@ export function registerPlaybook(pi, options = {}) {
   });
 }
 
-export default function playbookExtension(pi) {
-  registerPlaybook(pi);
+export default function playbookExtension(api) {
+  registerPlaybook(api);
 }

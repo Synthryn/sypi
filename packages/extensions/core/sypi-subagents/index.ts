@@ -159,7 +159,7 @@ export interface SubagentWiring {
   /** "Become" an agent (the `/agents` Enter action): applies its model +
    *  effort to the live session. Returns a short note of what was applied. */
   applyPersona?: (
-    pi: ExtensionAPI,
+    api: ExtensionAPI,
     def: SubagentAgentDef,
     ctx: ExtensionContext,
   ) => Promise<string>;
@@ -174,10 +174,10 @@ export interface SubagentWiring {
  * SyPi's builtins. Undefined when the live list is unreadable — the caller
  * then skips the tool-existence check rather than false-positive.
  */
-function knownToolSet(pi: ExtensionAPI): ReadonlySet<string> | undefined {
+function knownToolSet(api: ExtensionAPI): ReadonlySet<string> | undefined {
   let names: string[];
   try {
-    const live = pi.getAllTools();
+    const live = api.getAllTools();
     if (!Array.isArray(live)) return undefined;
     names = live.map((tool) => tool.name);
   } catch {
@@ -273,12 +273,12 @@ function effectiveModelFor(ctx: ExtensionContext, def: SubagentAgentDef): string
  * what the model will really run as given auth/quota.
  */
 function settingsInputFor(
-  pi: ExtensionAPI,
+  api: ExtensionAPI,
   ctx: ExtensionContext,
   def: SubagentAgentDef,
 ): AgentSettingsInput {
   const tools = allowedToolsFor(def, resolveActiveProfileName(ctx.cwd));
-  const known = knownToolSet(pi);
+  const known = knownToolSet(api);
   return {
     source: subagentDefinitionSource(ctx.cwd, def.name, ctx.isProjectTrusted()),
     tools,
@@ -344,8 +344,8 @@ function paneFactsFor(def: SubagentAgentDef, input: AgentSettingsInput): AgentPa
  * picker over it, and the seed-sidecar anchor so a rewritten file is never
  * reconciled away.
  */
-export function buildToolsEditor(pi: ExtensionAPI, ctx: ExtensionContext): ToolsEditor {
-  const known = knownToolSet(pi);
+export function buildToolsEditor(api: ExtensionAPI, ctx: ExtensionContext): ToolsEditor {
+  const known = knownToolSet(api);
   return {
     knownTools: known === undefined ? [...BUILTIN_TOOL_NAMES] : [...known].toSorted(),
     writeEdited: rewriteSubagentRosterFile,
@@ -373,7 +373,7 @@ async function describeUnresolvedModel(reference: string): Promise<string> {
  * return false — reported, not thrown; the persona prompt still applies.
  */
 export async function applyPersonaReal(
-  pi: ExtensionAPI,
+  api: ExtensionAPI,
   def: SubagentAgentDef,
   ctx: ExtensionContext,
 ): Promise<string> {
@@ -387,11 +387,11 @@ export async function applyPersonaReal(
     if (model === undefined) notes.push(await describeUnresolvedModel(def.model));
     else
       notes.push(
-        (await pi.setModel(model)) ? `model ${def.model}` : `model ${def.model} unavailable`,
+        (await api.setModel(model)) ? `model ${def.model}` : `model ${def.model} unavailable`,
       );
   }
   if (def.effort !== undefined) {
-    pi.setThinkingLevel(def.effort);
+    api.setThinkingLevel(def.effort);
     notes.push(`effort ${def.effort}`);
   }
   return notes.join(", ");
@@ -505,7 +505,7 @@ function managerKey(ctx: ExtensionContext): string {
 }
 
 /** Wire the `agent` tool + `/agents` command using injected seams. */
-export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): void {
+export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): void {
   const transactions = createInteractiveToolRegistration();
   const managers = new Map<string, AgentManager>();
   const managerStops = new Map<string, () => void>();
@@ -529,14 +529,14 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // Shared across every cwd's manager, so token usage aggregates across
   // concurrent agents and flows back to the parent session via appendEntry.
   const accountant: SubagentUsageReporter = new SubagentUsageAccountant({
-    appendEntry: (type, data) => pi.appendEntry(type, data),
+    appendEntry: (type, data) => api.appendEntry(type, data),
     now: () => Date.now(),
   });
   // Display-only lifecycle cards in the chat transcript; never joins LLM context.
   const emitCard: CardEmitter = (card) => {
-    pi.appendEntry(CARD_ENTRY, card);
+    api.appendEntry(CARD_ENTRY, card);
   };
-  pi.registerEntryRenderer(CARD_ENTRY, (entry, options, theme) => {
+  api.registerEntryRenderer(CARD_ENTRY, (entry, options, theme) => {
     const card = validateCard(entry.data);
     if (card === undefined) return undefined;
     // ctrl+o re-invokes this factory with options.expanded flipped, so a
@@ -747,7 +747,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
    */
   const useAgent = async (name: string, ctx: ExtensionContext): Promise<void> => {
     activeAgent = name;
-    pi.appendEntry(ACTIVE_ENTRY, { name });
+    api.appendEntry(ACTIVE_ENTRY, { name });
     let note = "";
     const def = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(name);
     if (def !== undefined && wiring.applyPersona !== undefined) {
@@ -761,13 +761,13 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
           resolvedDef = resolved;
         }
       }
-      if (resolvedDef !== undefined) note = await wiring.applyPersona(pi, resolvedDef, ctx);
+      if (resolvedDef !== undefined) note = await wiring.applyPersona(api, resolvedDef, ctx);
     }
     // An explicit become adopts the def's tool surface too — the same
     // allowlist a spawned child gets. Only this explicit path restricts.
     if (def !== undefined) {
       const tools = allowedToolsFor(def, runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name);
-      pi.setActiveTools(tools);
+      api.setActiveTools(tools);
       explicitBecome = true;
       ctx.ui.notify(`persona ${name}: tools restricted to ${tools.join(", ")}`, "info");
     }
@@ -781,7 +781,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // instead of last-writer-wins on systemPrompt: 1. persona (while a
   // non-neutral agent is active), 2. parent notes drained from the reply dir
   // (child side), 3. settled-agent notices, drained once (parent side).
-  pi.on("before_agent_start", async (event, ctx) => {
+  api.on("before_agent_start", async (event, ctx) => {
     const blocks: string[] = [];
     if (activeAgent !== DEFAULT_AGENT) {
       const def = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(activeAgent);
@@ -800,7 +800,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
 
   // Refresh live ctx + reset active agent, seed the roster dir, and surface
   // malformed defs as warnings — never fatal.
-  pi.on("session_start", async (_event, ctx): Promise<void> => {
+  api.on("session_start", async (_event, ctx): Promise<void> => {
     await transactions.start("agent");
     const generation = (sessionGeneration += 1);
     const replacing = lifecycle !== undefined;
@@ -815,7 +815,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     }
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
-    pi.appendEntry(ACTIVE_ENTRY, { name: activeAgent });
+    api.appendEntry(ACTIVE_ENTRY, { name: activeAgent });
     explicitBecome = false;
     if (ctx.mode === "tui") mountWidget(ctx);
     // Deferred a tick past first paint — none of this gates the turn.
@@ -832,7 +832,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
           "warning",
         );
       }
-      const knownTools = knownToolSet(pi);
+      const knownTools = knownToolSet(api);
       const knownProfiles = new Set<string>([
         DEFAULT_PROFILE,
         currentProfile,
@@ -855,7 +855,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     }, 0);
   });
 
-  pi.on("session_shutdown", async (_event, _ctx): Promise<void> => {
+  api.on("session_shutdown", async (_event, _ctx): Promise<void> => {
     sessionGeneration += 1;
     liveCtx = undefined;
     if (widgetTimer !== undefined) {
@@ -1054,7 +1054,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     },
   });
   transactions.register("agent", () =>
-    pi.registerTool({
+    api.registerTool({
       ...createSubagentToolDefinition(agentAdapter),
       ...runtime.surface.toolCard.renderers("agent", agentCard),
     }),
@@ -1062,11 +1062,11 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
 
   // Orchestration mode: the directive injection and session reset wire here,
   // and the toggle it returns is the command's `ultra` subcommand.
-  const ultracode = registerUltracode(pi);
+  const ultracode = registerUltracode(api);
 
   // Non-interactive contexts get a text roster + active-agent readout instead
   // of the picker.
-  pi.registerCommand("agents", {
+  api.registerCommand("agents", {
     description:
       "agent roster picker (enter=use · b=bg task · e=edit · esc); /agents ultra [on|off] toggles orchestration mode",
     handler: async (args, ctx) => {
@@ -1095,7 +1095,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       // the live per-agent monitor.
       const facts = new Map<string, AgentPaneFacts>();
       for (const [name, def] of loadAllSubagentDefinitions(ctx.cwd, ctx.isProjectTrusted())) {
-        facts.set(name, paneFactsFor(def, settingsInputFor(pi, ctx, def)));
+        facts.set(name, paneFactsFor(def, settingsInputFor(api, ctx, def)));
       }
       const run = await ctx.ui.runBoard<AgentAction | undefined>({
         factory: (_tui, _theme, _keybindings, done) =>
@@ -1131,7 +1131,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
             ctx,
             runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name,
             action.name,
-            buildToolsEditor(pi, ctx),
+            buildToolsEditor(api, ctx),
           );
         }
         return;
@@ -1183,7 +1183,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     const defs = loadAllSubagentDefinitions(ctx.cwd, ctx.isProjectTrusted());
     const summaries = new Map<string, string>();
     for (const [name, def] of defs) {
-      summaries.set(name, agentSettingsSummary(def, settingsInputFor(pi, ctx, def)));
+      summaries.set(name, agentSettingsSummary(def, settingsInputFor(api, ctx, def)));
     }
     await ctx.ui.runBoard({
       factory: (tui, _theme, _keybindings, done) =>
@@ -1216,13 +1216,13 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       headless: (): undefined => undefined,
     });
   };
-  pi.registerShortcut("alt+a", {
+  api.registerShortcut("alt+a", {
     description:
       "Subagent monitor: read output · merge/prune finished (↑↓ select · enter open · x abort · m merge · p prune)",
     handler: openAgentMonitor,
   });
 }
 
-export default function (pi: ExtensionAPI): void {
-  registerSubagents(pi, realWiring);
+export default function (api: ExtensionAPI): void {
+  registerSubagents(api, realWiring);
 }

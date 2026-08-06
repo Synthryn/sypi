@@ -11,9 +11,9 @@ import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { contentText } from "@synthryn/sypi-ai";
 import { Box, Text } from "@synthryn/sypi-tui";
 
-export default function (pi: ExtensionAPI) {
+export default function (api: ExtensionAPI) {
   // Register custom renderer for "status-update" messages
-  pi.registerMessageRenderer("status-update", (message, { expanded, outputPad }, theme) => {
+  api.registerMessageRenderer("status-update", (message, { expanded, outputPad }, theme) => {
     const details = message.details as { level: string; timestamp: number } | undefined;
     const level = details?.level ?? "info";
 
@@ -36,7 +36,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   // Command to send status messages
-  pi.registerCommand("status", {
+  api.registerCommand("status", {
     description: "Send a status message (usage: /status [warn|error] message)",
     handler: async (args, _ctx) => {
       const parts = args.trim().split(/\s+/);
@@ -49,7 +49,7 @@ export default function (pi: ExtensionAPI) {
         content = parts.slice(1).join(" ") || "Status update";
       }
 
-      pi.sendMessage({
+      api.sendMessage({
         customType: "status-update",
         content,
         display: true,

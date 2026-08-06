@@ -93,8 +93,8 @@ describe("extension runtime authority", () => {
   it("binds post-authorization tool preparation to its extension runtime", async () => {
     const runtime = createExtensionRuntime();
     const extension = await loadExtensionFromFactory(
-      (pi) => {
-        pi.registerTool({
+      (api) => {
+        api.registerTool({
           name: "sealed",
           label: "sealed",
           description: "test tool",

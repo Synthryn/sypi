@@ -16,30 +16,30 @@ const USAGE = "/agents ultra [on|off|status]";
  * Wire the directive injection and the session reset, returning the subcommand
  * handler `/agents` dispatches `ultra` to.
  */
-export function registerUltracode(pi) {
+export function registerUltracode(api) {
   let on = false;
   // The thinking level captured when we bumped to xhigh, restored on OFF.
   let restoreLevel;
   const enterBump = () => {
-    restoreLevel = pi.getThinkingLevel();
-    pi.setThinkingLevel(ULTRACODE_LEVEL);
+    restoreLevel = api.getThinkingLevel();
+    api.setThinkingLevel(ULTRACODE_LEVEL);
   };
   const exitBump = () => {
     if (restoreLevel !== undefined) {
-      pi.setThinkingLevel(restoreLevel);
+      api.setThinkingLevel(restoreLevel);
       restoreLevel = undefined;
     }
   };
-  pi.on("before_agent_start", async (event) => {
+  api.on("before_agent_start", async (event) => {
     if (!on) return undefined;
     return { systemPrompt: `${event.systemPrompt}\n\n${ORCHESTRATION_DIRECTIVE}` };
   });
   // Default off every session — a new session owns its own thinking level,
   // so the remembered one is discarded rather than restored.
-  pi.on("session_start", async () => {
+  api.on("session_start", async () => {
     restoreLevel = undefined;
     on = false;
-    pi.appendEntry(ULTRACODE_ENTRY, { on: false });
+    api.appendEntry(ULTRACODE_ENTRY, { on: false });
   });
   return (arg, ctx) => {
     let next;
@@ -60,7 +60,7 @@ export function registerUltracode(pi) {
     on = next;
     if (on) enterBump();
     else exitBump();
-    pi.appendEntry(ULTRACODE_ENTRY, { on });
+    api.appendEntry(ULTRACODE_ENTRY, { on });
     ctx.ui.notify(
       on
         ? "ultracode: on — orchestration directive active; substantive work fans out to subagents"

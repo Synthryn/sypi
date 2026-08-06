@@ -3,7 +3,7 @@
  * into the live session when it fires.
  *
  * One op-dispatch tool (`schedule`: add | list | remove | run-now). Firing
- * only injects the prompt via `pi.sendUserMessage`; it never auto-executes
+ * only injects the prompt via `api.sendUserMessage`; it never auto-executes
  * anything beyond that, so the agent's normal permission gate still governs
  * whatever the prompt asks for. A single-runner PID lock (`store.ts`) means
  * only one SyPi instance fires at a time; a crashed runner's stale lock is
@@ -133,7 +133,7 @@ function listText(schedules) {
  * now or remove it; loops until dismissed. Falls back to a text notice when
  * there is nothing to show or no UI.
  */
-async function openBoard(pi, ctx) {
+async function openBoard(api, ctx) {
   for (;;) {
     const schedules = listSchedules((m) => ctx.ui.notify(m, "warning"));
     if (schedules.length === 0) {
@@ -160,7 +160,7 @@ async function openBoard(pi, ctx) {
       "centered",
     );
     if (action === "run") {
-      pi.sendUserMessage(schedule.prompt);
+      api.sendUserMessage(schedule.prompt);
       ctx.ui.notify(`scheduler: ran ${id}`, "info");
       return;
     }
@@ -175,11 +175,11 @@ async function openBoard(pi, ctx) {
 /**
  * Wire the extension. `lockDeps` is injected by tests (clock/pid/liveness);
  * production uses the system clock and real process identity. `send` is always
- * the live `pi.sendUserMessage` seam.
+ * the live `api.sendUserMessage` seam.
  */
-export function registerScheduler(pi, lockDeps = liveLockDeps()) {
+export function registerScheduler(api, lockDeps = liveLockDeps()) {
   const send = (prompt) => {
-    pi.sendUserMessage(prompt);
+    api.sendUserMessage(prompt);
   };
   const runnerDeps = (onCorrupt) => ({
     ...lockDeps,
@@ -203,13 +203,13 @@ export function registerScheduler(pi, lockDeps = liveLockDeps()) {
     }
     releaseRunnerLock(lockDeps);
   };
-  pi.on("session_start", (_event, ctx) => {
+  api.on("session_start", (_event, ctx) => {
     startRunner(ctx);
   });
-  pi.on("session_shutdown", () => {
+  api.on("session_shutdown", () => {
     stopRunner();
   });
-  pi.registerTool({
+  api.registerTool({
     ...toolCardRenderers("schedule", genericToolCard({ target: (a) => strArg(a, "op") ?? "" })),
     name: "schedule",
     label: "Schedule a prompt",
@@ -224,7 +224,7 @@ export function registerScheduler(pi, lockDeps = liveLockDeps()) {
       return Promise.resolve(runOp(params, send));
     },
   });
-  pi.registerCommand("schedule", {
+  api.registerCommand("schedule", {
     description: "Review scheduled prompts: /schedule opens the board, /schedule list prints them.",
     handler: async (args, ctx) => {
       const verb = args.trim().toLowerCase();
@@ -232,7 +232,7 @@ export function registerScheduler(pi, lockDeps = liveLockDeps()) {
         ctx.ui.notify(listText(listSchedules((m) => ctx.ui.notify(m, "warning"))), "info");
         return;
       }
-      await openBoard(pi, ctx);
+      await openBoard(api, ctx);
     },
   });
 }
@@ -295,6 +295,6 @@ function runOp(params, send) {
     }
   }
 }
-export default function (pi) {
-  registerScheduler(pi);
+export default function (api) {
+  registerScheduler(api);
 }

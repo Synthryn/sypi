@@ -77,8 +77,8 @@ function schemaView(table) {
     columns: table.columns,
   };
 }
-export function registerPlumber(pi) {
-  pi.registerTool({
+export function registerPlumber(api) {
+  api.registerTool({
     ...toolCardRenderers("plumber", genericToolCard({ target: (a) => strArg(a, "op") ?? "" })),
     name: "plumber",
     label: "data plumber",
@@ -169,6 +169,6 @@ export function registerPlumber(pi) {
     },
   });
 }
-export default function (pi) {
-  registerPlumber(pi);
+export default function (api) {
+  registerPlumber(api);
 }

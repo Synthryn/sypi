@@ -674,7 +674,7 @@ export function seedRulesets(): string[] {
   return notices;
 }
 
-export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptions): void {
+export function registerPermissions(api: ExtensionAPI, options?: PermissionsOptions): void {
   // The subagent reply channel: injected in tests, else auto-detected
   // from the channel env marker + reply dir. Present ⇒ this process is a subagent
   // child that can escalate an ask to its owner instead of self-deciding headless.
@@ -684,7 +684,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   // with it off and refuses it outright where the ceiling withholds it. This
   // entry only mirrors that state out for observers (the statusline reads it).
   const persistBypass = (): void => {
-    pi.appendEntry(BYPASS_ENTRY, { bypass: authorityBypassed() } satisfies BypassEntry);
+    api.appendEntry(BYPASS_ENTRY, { bypass: authorityBypassed() } satisfies BypassEntry);
   };
 
   const quarantine = new SessionQuarantine();
@@ -694,7 +694,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       ? (corePermissionQuarantineState() ?? { tainted: false })
       : quarantine.state;
     const entry: TaintEntry = state.source === undefined ? { tainted: state.tainted } : state;
-    pi.appendEntry(TAINT_ENTRY, entry);
+    api.appendEntry(TAINT_ENTRY, entry);
   };
 
   const decide = async (request: AuthorityRequest): Promise<AuthorityVerdict> => {
@@ -890,7 +890,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   // Fires after the read already passed the gate, so the tainting read is never
   // blocked by itself; it only gates FUTURE high-risk egress. Content-bearing
   // (non-error) results only — a failed fetch adds no untrusted content.
-  pi.on("tool_result", async (event, ctx) => {
+  api.on("tool_result", async (event, ctx) => {
     if (corePermissionPolicy()) return undefined;
     if (quarantine.state.tainted) return undefined; // already armed — nothing to change
     const typed = event as unknown as ToolResultEvent;
@@ -923,7 +923,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   // The authority clears its own session state before this fires, so the entry
   // written here reflects a clean session on the first frame. Seed the roster
   // rulesets too (idempotent self-seeding).
-  pi.on("session_start", (_event, ctx) => {
+  api.on("session_start", (_event, ctx) => {
     // The session-scoped resets stay SYNCHRONOUS: the statusline reads the bypass
     // entry and the very first approval check reads the quarantine state, so
     // both must reflect a clean session on the first frame.
@@ -960,6 +960,6 @@ function describeQuery(query: PermissionQuery): string {
   return query.tool;
 }
 
-export default function (pi: ExtensionAPI): void {
-  registerPermissions(pi);
+export default function (api: ExtensionAPI): void {
+  registerPermissions(api);
 }

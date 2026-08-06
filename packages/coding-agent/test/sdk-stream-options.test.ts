@@ -197,8 +197,8 @@ describe("createAgentSession stream options", () => {
       "openai-completions",
       {},
       { headers: { "x-explicit": "explicit" } },
-      `export default function (pi) {
-				pi.on("before_provider_headers", (event) => {
+      `export default function (api) {
+				api.on("before_provider_headers", (event) => {
 					event.headers["x-hook"] = [
 						event.headers["x-provider"],
 						event.headers["x-model"],
@@ -222,11 +222,11 @@ describe("createAgentSession stream options", () => {
     mkdirSync(extensionsDir, { recursive: true });
     writeFileSync(
       join(extensionsDir, "lifecycle.ts"),
-      `export default function (pi) {
-	pi.registerCommand("host-auth", {
+      `export default function (api) {
+	api.registerCommand("host-auth", {
 		handler: async (_args, ctx) => { await ctx.providerAuth({ op: "catalog" }); },
 	});
-	pi.on("context", () => ({ contextAppends: [{
+	api.on("context", () => ({ contextAppends: [{
 		id: "extension-context", source: "extension", kind: "memory", required: false,
 		value: 1, worstCaseTokens: 1,
 		content: { role: "custom", customType: "extension-context", content: "added", display: false, timestamp: 2 },

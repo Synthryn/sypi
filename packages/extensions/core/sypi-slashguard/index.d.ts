@@ -8,4 +8,4 @@ export declare function suggestCommand(
   name: string,
   candidates: readonly string[],
 ): string | undefined;
-export default function slashguard(pi: ExtensionAPI): void;
+export default function slashguard(api: ExtensionAPI): void;

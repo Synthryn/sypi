@@ -18,8 +18,8 @@ import { complete } from "@synthryn/sypi-ai/compat";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { convertToLlm, serializeConversation } from "@synthryn/sypi-coding-agent";
 
-export default function (pi: ExtensionAPI) {
-  pi.on("session_before_compact", async (event, ctx) => {
+export default function (api: ExtensionAPI) {
+  api.on("session_before_compact", async (event, ctx) => {
     ctx.ui.notify("Custom compaction extension triggered", "info");
 
     const { preparation, branchEntries: _, signal } = event;

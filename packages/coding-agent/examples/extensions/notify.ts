@@ -48,8 +48,8 @@ function notify(title: string, body: string): void {
   }
 }
 
-export default function (pi: ExtensionAPI) {
-  pi.on("agent_end", async () => {
+export default function (api: ExtensionAPI) {
+  api.on("agent_end", async () => {
     notify("SyPi", "Ready for input");
   });
 }

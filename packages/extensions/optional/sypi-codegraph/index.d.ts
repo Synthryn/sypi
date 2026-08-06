@@ -37,4 +37,4 @@ export declare function repoMap(
 export declare function autoIndexEnabled(
   ctx: Pick<ExtensionContext, "readScopedSettings">,
 ): boolean;
-export default function codegraph(pi: ExtensionAPI): void;
+export default function codegraph(api: ExtensionAPI): void;

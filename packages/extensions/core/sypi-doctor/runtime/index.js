@@ -12,9 +12,9 @@ import { realSeams } from "./collect.js";
 import { buildReport } from "./probes.js";
 import { renderReport } from "./render.js";
 /** Host tool registry is read at command time, after every extension registered. */
-function liveToolNames(pi) {
+function liveToolNames(api) {
   try {
-    return pi
+    return api
       .getAllTools()
       .map((tool) => tool.name)
       .filter((name) => name !== "")
@@ -28,12 +28,12 @@ function liveToolNames(pi) {
  * defaults to the real filesystem/core readers and is overridden in tests to
  * drive the report deterministically.
  */
-export function registerDoctor(pi, seamsFor = realSeams) {
-  pi.registerCommand("doctor", {
+export function registerDoctor(api, seamsFor = realSeams) {
+  api.registerCommand("doctor", {
     description:
       "open settings diagnostics: read-only health facts for auth, runtime, workspace, and optional features",
     handler: (_args, ctx) => {
-      const toolNames = liveToolNames(pi);
+      const toolNames = liveToolNames(api);
       const readReport = () => buildReport(seamsFor(ctx.cwd, toolNames));
       return openDiagnosticsWorkspace(ctx, {
         readWorkspace: () => diagnosticsWorkspace(readReport()),
@@ -50,6 +50,6 @@ function notifyLevel(overall) {
   if (overall === "warn") return "warning";
   return "info";
 }
-export default function (pi) {
-  registerDoctor(pi);
+export default function (api) {
+  registerDoctor(api);
 }

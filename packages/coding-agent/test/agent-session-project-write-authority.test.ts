@@ -71,8 +71,8 @@ describe("AgentSession edit authority", () => {
     const harness = await createHarness({
       models: [{ id: "codex-test" }],
       extensionFactories: [
-        (pi) => {
-          pi.on("tool_call", async (event) => {
+        (api) => {
+          api.on("tool_call", async (event) => {
             seenTools.push(event.toolName);
             return event.toolName === "edit"
               ? { block: true, reason: "write denied by profile policy" }
@@ -102,8 +102,8 @@ describe("AgentSession edit authority", () => {
     const harness = await createHarness({
       models: [{ id: "codex-test" }],
       extensionFactories: [
-        (pi) => {
-          pi.on("tool_call", (event) => {
+        (api) => {
+          api.on("tool_call", (event) => {
             seenTools.push(event.toolName);
           });
         },

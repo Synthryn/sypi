@@ -44,12 +44,12 @@ export interface KimiRegistrationOptions {
 }
 
 export function registerKimiProvider(
-  pi: Pick<ExtensionAPI, "registerProvider">,
+  api: Pick<ExtensionAPI, "registerProvider">,
   host: ExtensionOAuthHost,
   options: KimiRegistrationOptions = {},
 ): void {
   const config = options.config ?? kimiConfig();
-  pi.registerProvider(PROVIDER_ID, {
+  api.registerProvider(PROVIDER_ID, {
     ...kimiWireConfig(),
     oauth: buildKimiOAuth(host, {
       home: resolveKimiHome(config),
@@ -58,13 +58,13 @@ export function registerKimiProvider(
   });
 }
 
-export default function kimiOAuth(pi: ExtensionAPI): void {
-  pi.on("session_start", (_event, ctx) => {
+export default function kimiOAuth(api: ExtensionAPI): void {
+  api.on("session_start", (_event, ctx) => {
     const warnings: string[] = [];
     const config = kimiConfig(ctx.readScopedSettings("providers"), (message) => {
       warnings.push(message);
     });
-    registerKimiProvider(pi, ctx.oauth, { config });
+    registerKimiProvider(api, ctx.oauth, { config });
     for (const message of warnings) ctx.ui.notify(message, "warning");
   });
 }

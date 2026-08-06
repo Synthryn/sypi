@@ -12,8 +12,8 @@ import type {
   SessionCompactEvent,
 } from "../src/core/extensions/index.ts";
 
-const exampleExtension = (pi: ExtensionAPI) => {
-  pi.on("session_before_compact", async (event: SessionBeforeCompactEvent, ctx) => {
+const exampleExtension = (api: ExtensionAPI) => {
+  api.on("session_before_compact", async (event: SessionBeforeCompactEvent, ctx) => {
     const { preparation, branchEntries } = event;
     const { sessionManager, modelRegistry } = ctx;
     const { messagesToSummarize, turnPrefixMessages, tokensBefore, firstKeptEntryId, isSplitTurn } =
@@ -44,8 +44,8 @@ const exampleExtension = (pi: ExtensionAPI) => {
   });
 };
 
-const checkCompactEvent = (pi: ExtensionAPI) => {
-  pi.on("session_compact", async (event: SessionCompactEvent) => {
+const checkCompactEvent = (api: ExtensionAPI) => {
+  api.on("session_compact", async (event: SessionCompactEvent) => {
     const entry = event.compactionEntry;
     const fromExtension = event.fromExtension;
 

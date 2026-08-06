@@ -22,7 +22,7 @@ import type { TaskParams } from "./command.ts";
  * host-owned process, neither of which this module may supply itself.
  */
 export interface TaskOperationHost {
-  /** Runs git via the host (`pi.exec`). */
+  /** Runs git via the host (`api.exec`). */
   exec: ExecFn;
   /** Consent for a repo-mutating op. Must answer false when nothing can ask. */
   confirm: (title: string, message: string) => Promise<boolean>;

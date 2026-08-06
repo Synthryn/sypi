@@ -77,8 +77,8 @@ function isInteractive(ctx: ExtensionContext): boolean {
   }
 }
 
-export default function (pi: ExtensionAPI): void {
-  pi.on("session_start", (_event, ctx: ExtensionContext) => {
+export default function (api: ExtensionAPI): void {
+  api.on("session_start", (_event, ctx: ExtensionContext) => {
     if (!isInteractive(ctx)) return;
     const Base = (PiHost as { CustomEditor?: unknown }).CustomEditor;
     installBoxedEditor(ctx.ui as unknown as EditorUi, Base);

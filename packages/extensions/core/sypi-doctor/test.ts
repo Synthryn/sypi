@@ -814,7 +814,7 @@ describe("Settings Diagnostics facts", () => {
 
   it("routes /doctor through the package-owned centered board host", async () => {
     const h = createHarness();
-    await h.load((pi) => registerDoctor(pi, () => makeSeams()));
+    await h.load((api) => registerDoctor(api, () => makeSeams()));
     await h.runCommand("doctor");
     // No size = the host's centered frame; the title and legend prove the
     // frame is described by the package rather than opened bare.

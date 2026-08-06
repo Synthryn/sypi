@@ -385,19 +385,19 @@ function boardText(store) {
   return renderKanban(buildBoard(store), 80, PLAIN_STYLE, { hint: false }).join("\n");
 }
 /**
- * Bind the host seams a task op may need. Git runs through `pi.exec`, so the
+ * Bind the host seams a task op may need. Git runs through `api.exec`, so the
  * host owns and records the process; the confirm answers false when there is
  * no dialog-capable UI, because the tool is model-reachable and an
  * unattended run must not be read as a yes.
  */
-function taskHost(pi, ctx) {
+function taskHost(api, ctx) {
   return {
-    exec: (command, args, options) => pi.exec(command, args, options),
+    exec: (command, args, options) => api.exec(command, args, options),
     confirm: async (title, message) => (ctx.hasUI ? ctx.ui.confirm(title, message) : false),
   };
 }
-export default function (pi) {
-  pi.registerTool({
+export default function (api) {
+  api.registerTool({
     name: "tasks",
     label: "Tasks",
     description:
@@ -410,7 +410,7 @@ export default function (pi) {
     async execute(_id, params, _signal, _onUpdate, ctx) {
       try {
         const store = openStore(ctx.cwd);
-        const text = await runTaskOperation(store, params, taskHost(pi, ctx));
+        const text = await runTaskOperation(store, params, taskHost(api, ctx));
         return { content: [{ type: "text", text }], details: { op: params.op } };
       } catch (error) {
         return {
@@ -421,7 +421,7 @@ export default function (pi) {
       }
     },
   });
-  pi.registerCommand("tasks", {
+  api.registerCommand("tasks", {
     description: "markdown tasks: /tasks board|list|show|create|move|assign|commit",
     handler: async (args, ctx) => {
       const tokens = args
@@ -477,7 +477,7 @@ export default function (pi) {
       try {
         const params = taskCommandParams(sub, parseTaskArgs(rest));
         const store = openStore(ctx.cwd);
-        ctx.ui.notify(await runTaskOperation(store, params, taskHost(pi, ctx)), "info");
+        ctx.ui.notify(await runTaskOperation(store, params, taskHost(api, ctx)), "info");
       } catch (error) {
         ctx.ui.notify(error.message, "warning");
       }

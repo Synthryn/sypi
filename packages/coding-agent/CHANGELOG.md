@@ -4,6 +4,11 @@
 
 ### Changed
 
+- Renamed the extension factory parameter from `pi` to `api`. Out-of-tree
+  extensions whose entry module is `export default function (pi: ExtensionAPI)`
+  must rename the parameter (and any `pi.*` references) to `api`. This is a
+  breaking change for extension sources; the `ExtensionFactory` type and every
+  bundled extension, example, and fixture now use `api`.
 - Renamed product-owned `PI_*` environment variables to `SYPI_*`. This is a
   compatibility break for scripts using the inherited names; no legacy mirror
   is exported.

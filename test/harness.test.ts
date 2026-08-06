@@ -25,8 +25,8 @@ async function runHarnessWorker(seed: string): Promise<{ home: string; restored:
   return JSON.parse(result.stdout) as { home: string; restored: string };
 }
 
-function demoExtension(pi: ExtensionAPI): void {
-  pi.registerTool({
+function demoExtension(api: ExtensionAPI): void {
+  api.registerTool({
     name: "demo",
     label: "Demo",
     description: "echoes text",
@@ -39,22 +39,22 @@ function demoExtension(pi: ExtensionAPI): void {
     },
   });
 
-  pi.registerCommand("demo", {
+  api.registerCommand("demo", {
     description: "notify demo",
     handler: async (args, ctx) => {
       ctx.ui.notify(`demo ${args}`, "info");
     },
   });
 
-  pi.on("tool_call", (event) => {
+  api.on("tool_call", (event) => {
     const input = (event as { input: { command?: string } }).input;
     if (input.command === "rm -rf /") return { block: true, reason: "no" };
     return undefined;
   });
 
-  pi.on("tool_result", () => ({ content: [{ type: "text" as const, text: "patched" }] }));
+  api.on("tool_result", () => ({ content: [{ type: "text" as const, text: "patched" }] }));
 
-  pi.appendEntry("demo.state", { seeded: true });
+  api.appendEntry("demo.state", { seeded: true });
 }
 
 describe("harness", () => {

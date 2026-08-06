@@ -519,7 +519,7 @@ export function buildBoard(store: TaskStore): BoardData {
 }
 
 /**
- * The host command seam (`pi.exec`). Git is never spawned from this package:
+ * The host command seam (`api.exec`). Git is never spawned from this package:
  * the host owns the process, its audit record, and its cwd.
  */
 export type ExecFn = (

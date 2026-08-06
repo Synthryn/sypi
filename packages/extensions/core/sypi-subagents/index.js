@@ -97,10 +97,10 @@ export { createAgentPicker, createToolsToggle, PICKER_HINT, toolsToggleChrome } 
  * SyPi's builtins. Undefined when the live list is unreadable — the caller
  * then skips the tool-existence check rather than false-positive.
  */
-function knownToolSet(pi) {
+function knownToolSet(api) {
   let names;
   try {
-    const live = pi.getAllTools();
+    const live = api.getAllTools();
     if (!Array.isArray(live)) return undefined;
     names = live.map((tool) => tool.name);
   } catch {
@@ -188,9 +188,9 @@ function effectiveModelFor(ctx, def) {
  * allowlist, any tools absent from the live registry, prompt source, and
  * what the model will really run as given auth/quota.
  */
-function settingsInputFor(pi, ctx, def) {
+function settingsInputFor(api, ctx, def) {
   const tools = allowedToolsFor(def, resolveActiveProfileName(ctx.cwd));
-  const known = knownToolSet(pi);
+  const known = knownToolSet(api);
   return {
     source: subagentDefinitionSource(ctx.cwd, def.name, ctx.isProjectTrusted()),
     tools,
@@ -249,8 +249,8 @@ function paneFactsFor(def, input) {
  * picker over it, and the seed-sidecar anchor so a rewritten file is never
  * reconciled away.
  */
-export function buildToolsEditor(pi, ctx) {
-  const known = knownToolSet(pi);
+export function buildToolsEditor(api, ctx) {
+  const known = knownToolSet(api);
   return {
     knownTools: known === undefined ? [...BUILTIN_TOOL_NAMES] : [...known].toSorted(),
     writeEdited: rewriteSubagentRosterFile,
@@ -275,7 +275,7 @@ async function describeUnresolvedModel(reference) {
  * registry and apply it + its effort. Missing API keys make `setModel`
  * return false — reported, not thrown; the persona prompt still applies.
  */
-export async function applyPersonaReal(pi, def, ctx) {
+export async function applyPersonaReal(api, def, ctx) {
   const notes = [];
   if (def.model !== undefined && def.model !== "") {
     const slash = def.model.indexOf("/");
@@ -286,11 +286,11 @@ export async function applyPersonaReal(pi, def, ctx) {
     if (model === undefined) notes.push(await describeUnresolvedModel(def.model));
     else
       notes.push(
-        (await pi.setModel(model)) ? `model ${def.model}` : `model ${def.model} unavailable`,
+        (await api.setModel(model)) ? `model ${def.model}` : `model ${def.model} unavailable`,
       );
   }
   if (def.effort !== undefined) {
-    pi.setThinkingLevel(def.effort);
+    api.setThinkingLevel(def.effort);
     notes.push(`effort ${def.effort}`);
   }
   return notes.join(", ");
@@ -385,7 +385,7 @@ function managerKey(ctx) {
   return `${ctx.cwd}\u0000${ctx.isProjectTrusted() ? "trusted" : "untrusted"}`;
 }
 /** Wire the `agent` tool + `/agents` command using injected seams. */
-export function registerSubagents(pi, wiring) {
+export function registerSubagents(api, wiring) {
   const transactions = createInteractiveToolRegistration();
   const managers = new Map();
   const managerStops = new Map();
@@ -409,14 +409,14 @@ export function registerSubagents(pi, wiring) {
   // Shared across every cwd's manager, so token usage aggregates across
   // concurrent agents and flows back to the parent session via appendEntry.
   const accountant = new SubagentUsageAccountant({
-    appendEntry: (type, data) => pi.appendEntry(type, data),
+    appendEntry: (type, data) => api.appendEntry(type, data),
     now: () => Date.now(),
   });
   // Display-only lifecycle cards in the chat transcript; never joins LLM context.
   const emitCard = (card) => {
-    pi.appendEntry(CARD_ENTRY, card);
+    api.appendEntry(CARD_ENTRY, card);
   };
-  pi.registerEntryRenderer(CARD_ENTRY, (entry, options, theme) => {
+  api.registerEntryRenderer(CARD_ENTRY, (entry, options, theme) => {
     const card = validateCard(entry.data);
     if (card === undefined) return undefined;
     // ctrl+o re-invokes this factory with options.expanded flipped, so a
@@ -616,7 +616,7 @@ export function registerSubagents(pi, wiring) {
    */
   const useAgent = async (name, ctx) => {
     activeAgent = name;
-    pi.appendEntry(ACTIVE_ENTRY, { name });
+    api.appendEntry(ACTIVE_ENTRY, { name });
     let note = "";
     const def = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(name);
     if (def !== undefined && wiring.applyPersona !== undefined) {
@@ -630,13 +630,13 @@ export function registerSubagents(pi, wiring) {
           resolvedDef = resolved;
         }
       }
-      if (resolvedDef !== undefined) note = await wiring.applyPersona(pi, resolvedDef, ctx);
+      if (resolvedDef !== undefined) note = await wiring.applyPersona(api, resolvedDef, ctx);
     }
     // An explicit become adopts the def's tool surface too — the same
     // allowlist a spawned child gets. Only this explicit path restricts.
     if (def !== undefined) {
       const tools = allowedToolsFor(def, runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name);
-      pi.setActiveTools(tools);
+      api.setActiveTools(tools);
       explicitBecome = true;
       ctx.ui.notify(`persona ${name}: tools restricted to ${tools.join(", ")}`, "info");
     }
@@ -649,7 +649,7 @@ export function registerSubagents(pi, wiring) {
   // instead of last-writer-wins on systemPrompt: 1. persona (while a
   // non-neutral agent is active), 2. parent notes drained from the reply dir
   // (child side), 3. settled-agent notices, drained once (parent side).
-  pi.on("before_agent_start", async (event, ctx) => {
+  api.on("before_agent_start", async (event, ctx) => {
     const blocks = [];
     if (activeAgent !== DEFAULT_AGENT) {
       const def = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(activeAgent);
@@ -667,7 +667,7 @@ export function registerSubagents(pi, wiring) {
   });
   // Refresh live ctx + reset active agent, seed the roster dir, and surface
   // malformed defs as warnings — never fatal.
-  pi.on("session_start", async (_event, ctx) => {
+  api.on("session_start", async (_event, ctx) => {
     await transactions.start("agent");
     const generation = (sessionGeneration += 1);
     const replacing = lifecycle !== undefined;
@@ -682,7 +682,7 @@ export function registerSubagents(pi, wiring) {
     }
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
-    pi.appendEntry(ACTIVE_ENTRY, { name: activeAgent });
+    api.appendEntry(ACTIVE_ENTRY, { name: activeAgent });
     explicitBecome = false;
     if (ctx.mode === "tui") mountWidget(ctx);
     // Deferred a tick past first paint — none of this gates the turn.
@@ -699,7 +699,7 @@ export function registerSubagents(pi, wiring) {
           "warning",
         );
       }
-      const knownTools = knownToolSet(pi);
+      const knownTools = knownToolSet(api);
       const knownProfiles = new Set([DEFAULT_PROFILE, currentProfile, ...listStoredProfileNames()]);
       const issues = [];
       for (const [name, def] of wiring.loadDefs(current.cwd, current.isProjectTrusted())) {
@@ -717,7 +717,7 @@ export function registerSubagents(pi, wiring) {
       );
     }, 0);
   });
-  pi.on("session_shutdown", async (_event, _ctx) => {
+  api.on("session_shutdown", async (_event, _ctx) => {
     sessionGeneration += 1;
     liveCtx = undefined;
     if (widgetTimer !== undefined) {
@@ -915,17 +915,17 @@ export function registerSubagents(pi, wiring) {
     },
   });
   transactions.register("agent", () =>
-    pi.registerTool({
+    api.registerTool({
       ...createSubagentToolDefinition(agentAdapter),
       ...runtime.surface.toolCard.renderers("agent", agentCard),
     }),
   );
   // Orchestration mode: the directive injection and session reset wire here,
   // and the toggle it returns is the command's `ultra` subcommand.
-  const ultracode = registerUltracode(pi);
+  const ultracode = registerUltracode(api);
   // Non-interactive contexts get a text roster + active-agent readout instead
   // of the picker.
-  pi.registerCommand("agents", {
+  api.registerCommand("agents", {
     description:
       "agent roster picker (enter=use · b=bg task · e=edit · esc); /agents ultra [on|off] toggles orchestration mode",
     handler: async (args, ctx) => {
@@ -952,7 +952,7 @@ export function registerSubagents(pi, wiring) {
       // the live per-agent monitor.
       const facts = new Map();
       for (const [name, def] of loadAllSubagentDefinitions(ctx.cwd, ctx.isProjectTrusted())) {
-        facts.set(name, paneFactsFor(def, settingsInputFor(pi, ctx, def)));
+        facts.set(name, paneFactsFor(def, settingsInputFor(api, ctx, def)));
       }
       const run = await ctx.ui.runBoard({
         factory: (_tui, _theme, _keybindings, done) =>
@@ -988,7 +988,7 @@ export function registerSubagents(pi, wiring) {
             ctx,
             runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name,
             action.name,
-            buildToolsEditor(pi, ctx),
+            buildToolsEditor(api, ctx),
           );
         }
         return;
@@ -1037,7 +1037,7 @@ export function registerSubagents(pi, wiring) {
     const defs = loadAllSubagentDefinitions(ctx.cwd, ctx.isProjectTrusted());
     const summaries = new Map();
     for (const [name, def] of defs) {
-      summaries.set(name, agentSettingsSummary(def, settingsInputFor(pi, ctx, def)));
+      summaries.set(name, agentSettingsSummary(def, settingsInputFor(api, ctx, def)));
     }
     await ctx.ui.runBoard({
       factory: (tui, _theme, _keybindings, done) =>
@@ -1070,12 +1070,12 @@ export function registerSubagents(pi, wiring) {
       headless: () => undefined,
     });
   };
-  pi.registerShortcut("alt+a", {
+  api.registerShortcut("alt+a", {
     description:
       "Subagent monitor: read output · merge/prune finished (↑↓ select · enter open · x abort · m merge · p prune)",
     handler: openAgentMonitor,
   });
 }
-export default function (pi) {
-  registerSubagents(pi, realWiring);
+export default function (api) {
+  registerSubagents(api, realWiring);
 }

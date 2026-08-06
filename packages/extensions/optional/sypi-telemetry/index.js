@@ -36,18 +36,18 @@ function modelField(ctx, field) {
   return typeof value === "string" ? value : undefined;
 }
 
-export default function telemetry(pi) {
+export default function telemetry(api) {
   let run;
   let currentTurnIndex;
   const turnStarts = new Map();
   const toolStarts = new Map();
   const providerStarts = [];
 
-  pi.on("session_start", async () => {
+  api.on("session_start", async () => {
     await pruneAll();
   });
 
-  pi.on("agent_start", async (_event, ctx) => {
+  api.on("agent_start", async (_event, ctx) => {
     const startedAt = Date.now();
     run = {
       runId: randomUUID(),
@@ -71,12 +71,12 @@ export default function telemetry(pi) {
     });
   });
 
-  pi.on("turn_start", (event) => {
+  api.on("turn_start", (event) => {
     turnStarts.set(event.turnIndex, event.timestamp);
     currentTurnIndex = event.turnIndex;
   });
 
-  pi.on("turn_end", async (event, ctx) => {
+  api.on("turn_end", async (event, ctx) => {
     if (run === undefined) return;
     const startedAt = turnStarts.get(event.turnIndex) ?? Date.now();
     turnStarts.delete(event.turnIndex);
@@ -109,11 +109,11 @@ export default function telemetry(pi) {
     });
   });
 
-  pi.on("tool_execution_start", (event) => {
+  api.on("tool_execution_start", (event) => {
     toolStarts.set(event.toolCallId, Date.now());
   });
 
-  pi.on("tool_execution_end", async (event) => {
+  api.on("tool_execution_end", async (event) => {
     if (run === undefined) return;
     const startedAt = toolStarts.get(event.toolCallId) ?? Date.now();
     toolStarts.delete(event.toolCallId);
@@ -131,7 +131,7 @@ export default function telemetry(pi) {
     });
   });
 
-  pi.on("before_provider_request", () => {
+  api.on("before_provider_request", () => {
     providerStarts.push(Date.now());
   });
 
@@ -139,7 +139,7 @@ export default function telemetry(pi) {
   // only be matched by arrival order: oldest outstanding start to the first
   // response. Popping the newest instead would report the shortest call's
   // duration for the longest one whenever two requests are in flight.
-  pi.on("after_provider_response", async (event, ctx) => {
+  api.on("after_provider_response", async (event, ctx) => {
     const startedAt = providerStarts.shift();
     if (startedAt === undefined) return;
     const endedAt = Date.now();
@@ -154,11 +154,11 @@ export default function telemetry(pi) {
     });
   });
 
-  pi.on("agent_settled", async () => {
+  api.on("agent_settled", async () => {
     if (run === undefined) return;
     const endedAt = Date.now();
     await finishRun({ ...run, endedAt });
-    pi.appendEntry(SUMMARY_ENTRY_TYPE, {
+    api.appendEntry(SUMMARY_ENTRY_TYPE, {
       turnCount: run.turnCount,
       toolCallCount: run.toolCallCount,
       durationMs: Math.max(0, endedAt - run.startedAt),
@@ -173,7 +173,7 @@ export default function telemetry(pi) {
     providerStarts.length = 0;
   });
 
-  pi.registerEntryRenderer(SUMMARY_ENTRY_TYPE, (entry) => {
+  api.registerEntryRenderer(SUMMARY_ENTRY_TYPE, (entry) => {
     if (!isRunSummary(entry.data)) return undefined;
     return { render: () => renderSummary(entry.data), invalidate: () => undefined };
   });

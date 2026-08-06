@@ -207,12 +207,12 @@ export async function execWithRtkFallback(local, command, cwd, options, ctx) {
   return result;
 }
 /** sypi-rtk extension factory: hooks only, no tool, no commands. */
-export default function sypiRtk(pi) {
+export default function sypiRtk(api) {
   // Probe rtk once at load and cache it: on a synced-but-unprovisioned machine
   // rtk is absent, so this decides up front whether commands proxy or run raw
   // instead of rewriting every bash call to a missing binary.
-  rtkAvailable(resolveRtk(pi.readRegistrationScopedSettings("rtk")).binary);
-  pi.on("tool_call", (event, ctx) => {
+  rtkAvailable(resolveRtk(api.readRegistrationScopedSettings("rtk")).binary);
+  api.on("tool_call", (event, ctx) => {
     if (event.toolName !== "bash") return undefined;
     const input = event.input;
     if (typeof input !== "object" || input === null) return undefined;
@@ -223,7 +223,7 @@ export default function sypiRtk(pi) {
     return undefined;
   });
   const local = createLocalBashOperations();
-  pi.on("user_bash", (_event, ctx) => ({
+  api.on("user_bash", (_event, ctx) => ({
     operations: {
       exec: (command, cwd, options) => execWithRtkFallback(local, command, cwd, options, ctx),
     },

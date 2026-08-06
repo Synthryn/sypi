@@ -184,9 +184,9 @@ function fakeOAuthHost(deps: TestDeps, store: CredentialStore): ExtensionOAuthHo
   });
 }
 
-function setupExt(pi: Parameters<typeof setup>[0], deps: TestDeps): void {
+function setupExt(api: Parameters<typeof setup>[0], deps: TestDeps): void {
   const store = deps.store ?? fakeCredentialStore();
-  setup(pi, {
+  setup(api, {
     fetchImpl: deps.fetchImpl,
     now: deps.now,
     oauth: deps.oauth ?? fakeOAuthHost(deps, store),

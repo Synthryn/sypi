@@ -79,8 +79,8 @@ async function load(ctx, params, signal) {
   writeEntry(entry);
   return entry;
 }
-export default function swagger(pi) {
-  pi.registerTool({
+export default function swagger(api) {
+  api.registerTool({
     name: "swagger",
     label: "OpenAPI query",
     description: "Load and query a bounded OpenAPI document.",

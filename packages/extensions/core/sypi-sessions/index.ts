@@ -157,11 +157,11 @@ function isStaleContextError(error: unknown): boolean {
  * before the first await, since a mid-call session replacement invalidates it.
  */
 export async function autoNameSession(
-  pi: ExtensionAPI,
+  api: ExtensionAPI,
   ctx: ExtensionContext,
   runComplete: CompleteFn,
 ): Promise<void> {
-  const existing = pi.getSessionName();
+  const existing = api.getSessionName();
   if (existing !== undefined && existing.trim() !== "") return;
 
   const nameMax = readSessionsConfig(ctx).nameMax;
@@ -193,16 +193,16 @@ export async function autoNameSession(
   if (title === "") return;
 
   // Re-check: the user may have named the session while the call was in
-  // flight (don't clobber it), or replaced it entirely (pi.getSessionName
+  // flight (don't clobber it), or replaced it entirely (api.getSessionName
   // then throws SyPi's stale guard — bail silently; other failures propagate).
   let current: string | undefined;
   try {
-    current = pi.getSessionName();
+    current = api.getSessionName();
   } catch (error) {
     if (isStaleContextError(error)) return;
     throw error;
   }
-  if (current === undefined || current.trim() === "") pi.setSessionName(title);
+  if (current === undefined || current.trim() === "") api.setSessionName(title);
 }
 
 /**
@@ -210,18 +210,18 @@ export async function autoNameSession(
  * one factory call per SyPi session) and never blocks the turn: the async naming
  * work is dispatched fire-and-forget, with any failure swallowed.
  */
-export function registerAutoName(pi: ExtensionAPI, deps: Partial<AutoNameDeps> = {}): void {
+export function registerAutoName(api: ExtensionAPI, deps: Partial<AutoNameDeps> = {}): void {
   const runComplete: CompleteFn = deps.complete ?? complete;
   let attempted = false;
-  pi.on("turn_end", (_event, ctx): void => {
+  api.on("turn_end", (_event, ctx): void => {
     if (attempted) return;
     attempted = true;
-    void autoNameSession(pi, ctx, runComplete).catch(() => {
+    void autoNameSession(api, ctx, runComplete).catch(() => {
       // Best-effort: naming failures never surface or interrupt the session.
     });
   });
 }
 
-export default function (pi: ExtensionAPI): void {
-  registerAutoName(pi);
+export default function (api: ExtensionAPI): void {
+  registerAutoName(api);
 }

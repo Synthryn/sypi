@@ -43,8 +43,8 @@ const QuestionParams = Type.Object({
   options: Type.Array(OptionSchema, { description: "Options for the user to choose from" }),
 });
 
-export default function question(pi: ExtensionAPI) {
-  pi.registerTool({
+export default function question(api: ExtensionAPI) {
+  api.registerTool({
     name: "question",
     label: "Question",
     description:

@@ -42,5 +42,5 @@ export declare class DetourCounter {
   readonly value: number;
 }
 export declare function detourNudge(count: number): string;
-export declare function registerDrift(pi: ExtensionAPI, now?: () => number): void;
-export default function drift(pi: ExtensionAPI): void;
+export declare function registerDrift(api: ExtensionAPI, now?: () => number): void;
+export default function drift(api: ExtensionAPI): void;

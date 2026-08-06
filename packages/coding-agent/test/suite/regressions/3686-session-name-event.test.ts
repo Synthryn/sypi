@@ -23,18 +23,18 @@ describe("regression #3686: session name changes emit an event", () => {
     ]);
   });
 
-  it("emits session_info_changed when an extension calls pi.setSessionName", async () => {
-    let api: ExtensionAPI | undefined;
+  it("emits session_info_changed when an extension calls api.setSessionName", async () => {
+    let capturedApi: ExtensionAPI | undefined;
     const harness = await createHarness({
       extensionFactories: [
-        (pi) => {
-          api = pi;
+        (api) => {
+          capturedApi = api;
         },
       ],
     });
     harnesses.push(harness);
 
-    api?.setSessionName("from extension");
+    capturedApi?.setSessionName("from extension");
 
     expect(harness.sessionManager.getSessionName()).toBe("from extension");
     expect(harness.eventsOfType("session_info_changed").map((event) => event.name)).toEqual([
@@ -43,13 +43,13 @@ describe("regression #3686: session name changes emit an event", () => {
   });
 
   it("emits session_info_changed to extensions", async () => {
-    let api: ExtensionAPI | undefined;
+    let capturedApi: ExtensionAPI | undefined;
     const events: Array<{ name: string | undefined }> = [];
     const harness = await createHarness({
       extensionFactories: [
-        (pi) => {
-          api = pi;
-          pi.on("session_info_changed", (event) => {
+        (api) => {
+          capturedApi = api;
+          api.on("session_info_changed", (event) => {
             events.push({ name: event.name });
           });
         },
@@ -57,7 +57,7 @@ describe("regression #3686: session name changes emit an event", () => {
     });
     harnesses.push(harness);
 
-    api?.setSessionName("first");
+    capturedApi?.setSessionName("first");
     harness.session.setSessionName("second");
 
     // Extension event dispatch runs on microtasks after the synchronous emit.

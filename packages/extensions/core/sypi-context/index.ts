@@ -336,9 +336,9 @@ const contextCard = genericToolCard({
 
 // ── host wiring (injected via getDeps for testability) ───────────────────────
 
-export type GetDeps = (pi: ExtensionAPI, ctx: ExtensionContext) => ContextDeps;
+export type GetDeps = (api: ExtensionAPI, ctx: ExtensionContext) => ContextDeps;
 
-function realDeps(pi: ExtensionAPI, ctx: ExtensionContext): ContextDeps {
+function realDeps(api: ExtensionAPI, ctx: ExtensionContext): ContextDeps {
   const isOAuth = (provider: string, modelId: string): boolean => {
     const model = ctx.modelRegistry.find(provider, modelId);
     return model !== undefined && ctx.modelRegistry.isUsingOAuth(model);
@@ -363,8 +363,8 @@ function realDeps(pi: ExtensionAPI, ctx: ExtensionContext): ContextDeps {
       snapshot.systemPrompt,
       toPromptSlice(snapshot.systemPromptOptions),
       toToolSlices(
-        pi.getAllTools(),
-        pi.getActiveTools(),
+        api.getAllTools(),
+        api.getActiveTools(),
         snapshot.systemPromptOptions.toolSnippets,
       ),
     );
@@ -379,14 +379,14 @@ function realDeps(pi: ExtensionAPI, ctx: ExtensionContext): ContextDeps {
         : snapshot === undefined
           ? undefined
           : () => snapshot.systemPromptOptions,
-    getAllTools: () => pi.getAllTools(),
-    getActiveTools: () => pi.getActiveTools(),
+    getAllTools: () => api.getAllTools(),
+    getActiveTools: () => api.getActiveTools(),
     getEntries: () => ctx.sessionManager.getEntries(),
     getFrozenItems: snapshotItems,
     getContextMessages: () => snapshot?.messages,
     isOAuth,
     costOf,
-    readRtkGain: () => readRtkGain(pi),
+    readRtkGain: () => readRtkGain(api),
     getHistoryEntries: () => {
       const manager = ctx.sessionManager as Partial<{
         getSessionDir: () => string;
@@ -440,19 +440,19 @@ function parseRtkGain(stdout: string): RtkGain {
 
 /**
  * rtk's own lifetime savings tally via `rtk gain -f json` (invoked as a CLI,
- * never imported). It goes through `pi.exec` — the host's guarded seam — so a
+ * never imported). It goes through `api.exec` — the host's guarded seam — so a
  * profile that denies command execution denies this too; spawning it directly
  * would run a binary the user never got the chance to refuse. A refusal, a
  * failed run, or output without the tally all degrade to an unmeasured row,
  * never to a zero-savings figure.
  */
-async function readRtkGain(pi: ExtensionAPI): Promise<RtkGain> {
+async function readRtkGain(api: ExtensionAPI): Promise<RtkGain> {
   const now = Date.now();
-  const cached = rtkGainCache.get(pi);
+  const cached = rtkGainCache.get(api);
   if (cached !== undefined && now - cached.timestamp < RTK_GAIN_TTL_MS) return cached.value;
   let value: RtkGain;
   try {
-    const result = await pi.exec("rtk", ["gain", "-f", "json"], { timeout: RTK_GAIN_TIMEOUT_MS });
+    const result = await api.exec("rtk", ["gain", "-f", "json"], { timeout: RTK_GAIN_TIMEOUT_MS });
     // An exit code means rtk itself ran and failed. A seam that withholds the
     // command rejects instead, and that rejection is the only signal an
     // extension can tell apart from the tool's own failure.
@@ -460,7 +460,7 @@ async function readRtkGain(pi: ExtensionAPI): Promise<RtkGain> {
   } catch {
     value = { measured: false, reason: "refused" };
   }
-  rtkGainCache.set(pi, { value, timestamp: now });
+  rtkGainCache.set(api, { value, timestamp: now });
   return value;
 }
 
@@ -479,8 +479,8 @@ function parseView(arg: string): ContextView {
  * Wire the `context_report` tool and `/tokens` command (with `/context` alias)
  * against the session-owned immutable runtime snapshot.
  */
-export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
-  pi.registerTool<typeof parameters, ToolDetails | undefined>({
+export function register(api: ExtensionAPI, getDeps: GetDeps): void {
+  api.registerTool<typeof parameters, ToolDetails | undefined>({
     ...toolCardRenderers("context_report", contextCard),
     name: "context_report",
     label: "Tokens",
@@ -502,7 +502,7 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
           "context_report: op must be composition|spend|audit|savings|metered|routing|history",
         );
       }
-      const report = await buildReportWithHistory(getDeps(pi, ctx));
+      const report = await buildReportWithHistory(getDeps(api, ctx));
       const details: ToolDetails = { op: params.op, report };
       const text = expandedText(details);
       return { content: [{ type: "text", text }], details };
@@ -512,7 +512,7 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
   // /tokens is the human command; /context is an alias for the same handler.
   const handler = async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
     const view = parseView(args);
-    const report = await buildReportWithHistory(getDeps(pi, ctx));
+    const report = await buildReportWithHistory(getDeps(api, ctx));
 
     if (ctx.mode !== "tui" || !ctx.hasUI) {
       ctx.ui.notify(renderReportText(report), "info");
@@ -548,17 +548,17 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
     });
   };
 
-  pi.registerCommand("tokens", {
+  api.registerCommand("tokens", {
     description: `what's eating context now + what's saving it: /tokens [${VIEW_ARGS}]`,
     handler,
   });
-  pi.registerCommand("context", {
+  api.registerCommand("context", {
     description:
       "alias of /tokens — context composition, spend, MCP audit, savings, metered, routing, history",
     handler,
   });
 }
 
-export default function (pi: ExtensionAPI): void {
-  register(pi, realDeps);
+export default function (api: ExtensionAPI): void {
+  register(api, realDeps);
 }

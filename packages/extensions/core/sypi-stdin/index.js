@@ -91,11 +91,11 @@ export function pipedStdinAllowed(mode) {
   return mode === "tui";
 }
 
-export async function ingestStdin(pi, ctx, stream, options = {}) {
+export async function ingestStdin(api, ctx, stream, options = {}) {
   if (!pipedStdinAllowed(ctx.mode)) return false;
   const piped = await readPipedStdin(stream, options);
   if (piped === undefined) return false;
-  await pi.sendUserMessage(
+  await api.sendUserMessage(
     formatStdinMessage(
       piped,
       options.maxBytes ?? MAX_STDIN_BYTES,
@@ -105,13 +105,13 @@ export async function ingestStdin(pi, ctx, stream, options = {}) {
   return true;
 }
 
-export function registerStdin(pi, stream = process.stdin) {
+export function registerStdin(api, stream = process.stdin) {
   let ran = false;
-  pi.on("session_start", async (_event, ctx) => {
+  api.on("session_start", async (_event, ctx) => {
     if (ran) return;
     ran = true;
     try {
-      await ingestStdin(pi, ctx, stream);
+      await ingestStdin(api, ctx, stream);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       ctx.ui.notify(`stdin: ${message}`, "warning");
@@ -119,6 +119,6 @@ export function registerStdin(pi, stream = process.stdin) {
   });
 }
 
-export default function stdinExtension(pi) {
-  registerStdin(pi);
+export default function stdinExtension(api) {
+  registerStdin(api);
 }

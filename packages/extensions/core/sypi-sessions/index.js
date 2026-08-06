@@ -116,8 +116,8 @@ function isStaleContextError(error) {
  * already named, promptless, or nothing reachable. Every `ctx` read happens
  * before the first await, since a mid-call session replacement invalidates it.
  */
-export async function autoNameSession(pi, ctx, runComplete) {
-  const existing = pi.getSessionName();
+export async function autoNameSession(api, ctx, runComplete) {
+  const existing = api.getSessionName();
   if (existing !== undefined && existing.trim() !== "") return;
   const nameMax = readSessionsConfig(ctx).nameMax;
   const prompt = firstUserText(ctx.sessionManager.getBranch());
@@ -142,33 +142,33 @@ export async function autoNameSession(pi, ctx, runComplete) {
   const title = sanitizeSessionName(assistantText(response), nameMax);
   if (title === "") return;
   // Re-check: the user may have named the session while the call was in
-  // flight (don't clobber it), or replaced it entirely (pi.getSessionName
+  // flight (don't clobber it), or replaced it entirely (api.getSessionName
   // then throws SyPi's stale guard — bail silently; other failures propagate).
   let current;
   try {
-    current = pi.getSessionName();
+    current = api.getSessionName();
   } catch (error) {
     if (isStaleContextError(error)) return;
     throw error;
   }
-  if (current === undefined || current.trim() === "") pi.setSessionName(title);
+  if (current === undefined || current.trim() === "") api.setSessionName(title);
 }
 /**
  * Wire auto-naming to `turn_end`. Fires at most once per session (closure flag —
  * one factory call per SyPi session) and never blocks the turn: the async naming
  * work is dispatched fire-and-forget, with any failure swallowed.
  */
-export function registerAutoName(pi, deps = {}) {
+export function registerAutoName(api, deps = {}) {
   const runComplete = deps.complete ?? complete;
   let attempted = false;
-  pi.on("turn_end", (_event, ctx) => {
+  api.on("turn_end", (_event, ctx) => {
     if (attempted) return;
     attempted = true;
-    void autoNameSession(pi, ctx, runComplete).catch(() => {
+    void autoNameSession(api, ctx, runComplete).catch(() => {
       // Best-effort: naming failures never surface or interrupt the session.
     });
   });
 }
-export default function (pi) {
-  registerAutoName(pi);
+export default function (api) {
+  registerAutoName(api);
 }

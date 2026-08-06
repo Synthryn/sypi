@@ -234,7 +234,7 @@ export class RateLimiter {
   }
 }
 
-export function registerScope(pi, deps = {}) {
+export function registerScope(api, deps = {}) {
   const exists = deps.exists ?? existsSync;
   const now = deps.now ?? (() => Date.now());
   const known = new Set();
@@ -243,7 +243,7 @@ export function registerScope(pi, deps = {}) {
   const dirty = new Set();
   let limiterWindow = DEFAULT_SCOPE_CONFIG.rateLimitMs;
   let limiter = new RateLimiter(limiterWindow);
-  pi.on("tool_call", async (event, ctx) => {
+  api.on("tool_call", async (event, ctx) => {
     const { toolName, input } = event;
     const cwd = ctx.cwd;
     if (toolName === "read") {
@@ -284,7 +284,7 @@ export function registerScope(pi, deps = {}) {
         acknowledged.set(fingerprint, reason);
         return { block: true, reason };
       }
-      pi.sendMessage({
+      api.sendMessage({
         customType: SCOPE_GATE_TYPE,
         content: `scope gate: advisory override after one identical rejection — ${acknowledged.get(fingerprint)}`,
         display: true,
@@ -307,7 +307,7 @@ export function registerScope(pi, deps = {}) {
         }
         const fresh = outOfScope.filter((path) => limiter.allow(`scope:${path}`, now()));
         if (fresh.length > 0)
-          pi.sendMessage({
+          api.sendMessage({
             customType: SCOPE_FLAG_TYPE,
             content: `scope guard: ${fresh.join(", ")} outside the declared task scope; keep the change surgical or carry on if intended`,
             display: true,
@@ -319,6 +319,6 @@ export function registerScope(pi, deps = {}) {
   });
 }
 
-export default function scope(pi) {
-  registerScope(pi);
+export default function scope(api) {
+  registerScope(api);
 }

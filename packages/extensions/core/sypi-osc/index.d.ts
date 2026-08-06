@@ -25,11 +25,11 @@ export function progressClear(): string;
 export function linkifyCitations(text: string, cwd: string): string;
 export function readOscConfig(ctx: { readScopedSettings(name: string): unknown }): OscConfig;
 export function createOscExtension(
-  pi: ExtensionAPI,
+  api: ExtensionAPI,
   options: {
     write(bytes: string): void;
     caps: TerminalCaps;
     readConfig(ctx: { readScopedSettings(name: string): unknown }): OscConfig;
   },
 ): void;
-export default function osc(pi: ExtensionAPI): void;
+export default function osc(api: ExtensionAPI): void;

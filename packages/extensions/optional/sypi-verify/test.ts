@@ -59,8 +59,8 @@ function cfg(overrides: Partial<VerifyConfig> = {}): VerifyConfig {
 /** Load the extension with injected deps and a fixed clock. */
 async function load(deps: VerifyDeps, options?: { cwd?: string }): Promise<Harness> {
   const h = options?.cwd !== undefined ? createHarness({ cwd: options.cwd }) : createHarness();
-  await h.load((pi) => {
-    registerVerify(pi, { now: () => 1000, ...deps });
+  await h.load((api) => {
+    registerVerify(api, { now: () => 1000, ...deps });
   });
   return h;
 }
@@ -512,8 +512,8 @@ describe("diagnostics-on-edit", () => {
       ruleId: "TS2554",
       message: "Expected 1 arguments, but got 2.",
     };
-    await h.load((pi) => {
-      registerVerify(pi, {
+    await h.load((api) => {
+      registerVerify(api, {
         now: () => 1000,
         readConfig: () => cfg({ diagnosticsOnEdit: true }),
         diagnostics: fixedDiagnostics([finding]),
@@ -530,8 +530,8 @@ describe("diagnostics-on-edit", () => {
 
   it("appends nothing when the provider returns undefined (fail-closed, no LSP)", async () => {
     const h = createHarness();
-    await h.load((pi) => {
-      registerVerify(pi, {
+    await h.load((api) => {
+      registerVerify(api, {
         now: () => 1000,
         readConfig: () => cfg({ diagnosticsOnEdit: true }),
         diagnostics: fixedDiagnostics(undefined),
@@ -556,8 +556,8 @@ describe("diagnostics-on-edit", () => {
       ruleId: "TS2322",
       message: "pre-existing error",
     };
-    await h.load((pi) => {
-      registerVerify(pi, {
+    await h.load((api) => {
+      registerVerify(api, {
         now: () => 1000,
         readConfig: () => cfg({ diagnosticsOnEdit: true }),
         // Same finding present at read (baseline) and after the edit.
@@ -603,8 +603,8 @@ describe("diagnostics-on-edit", () => {
       ruleId: "TS2304",
       message: "Cannot find name 'bad'.",
     };
-    await h.load((pi) => {
-      registerVerify(pi, {
+    await h.load((api) => {
+      registerVerify(api, {
         now: () => 1000,
         readConfig: () => cfg({ diagnosticsOnEdit: true }),
         // Baseline holds the pre-existing error; the edit adds a new one.
@@ -637,8 +637,8 @@ describe("diagnostics-on-edit", () => {
       ruleId: "TS2304",
       message: "Cannot find name 'bad'.",
     };
-    await h.load((pi) => {
-      registerVerify(pi, {
+    await h.load((api) => {
+      registerVerify(api, {
         now: () => 1000,
         readConfig: () => cfg({ diagnosticsOnEdit: true }),
         diagnostics: fixedDiagnostics([finding]),
@@ -1120,8 +1120,8 @@ describe("citation-validity", () => {
   it("checks a real file on disk with the default probe", async () => {
     const h = createHarness();
     writeFileSync(join(h.cwd, "small.ts"), ["const x = 1;", "const y = 2;", ""].join("\n"));
-    await h.load((pi) => {
-      registerVerify(pi, {
+    await h.load((api) => {
+      registerVerify(api, {
         now: () => 1000,
         readConfig: () => cfg({ testOnNonzero: false, receipt: false }),
         discover: () => NO_GATE,
@@ -1682,8 +1682,8 @@ describe("citation sub-repo rooting integration", () => {
     mkdirSync(join(subRepo, "acme", "helpers"), { recursive: true });
     writeFileSync(join(subRepo, "package.json"), "{}");
     writeFileSync(join(subRepo, "acme", "helpers", "AuthHelper.tsx"), "line\n".repeat(60));
-    await h.load((pi) => {
-      registerVerify(pi, {
+    await h.load((api) => {
+      registerVerify(api, {
         now: () => 1000,
         readConfig: () => cfg({ testOnNonzero: false, receipt: false }),
         discover: () => NO_GATE,

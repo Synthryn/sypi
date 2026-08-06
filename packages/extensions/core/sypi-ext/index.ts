@@ -434,12 +434,12 @@ async function runArgument(
   if (result.ok) await ctx.reload();
 }
 
-export function registerExt(pi: ExtensionAPI): void {
+export function registerExt(api: ExtensionAPI): void {
   // On load, not at install time: an index written by an older build has to be
   // migrated before the first command reads it, and a user who has never
   // installed anything still needs a catalog to browse.
   seedIndex();
-  const getTools = (pi as { getAllTools?: () => ToolInfo[] }).getAllTools;
+  const getTools = (api as { getAllTools?: () => ToolInfo[] }).getAllTools;
   const getAllTools = (): readonly ToolInfo[] => (getTools === undefined ? [] : getTools());
   const command = {
     description: "install or remove optional extensions, by name or by source",
@@ -452,10 +452,10 @@ export function registerExt(pi: ExtensionAPI): void {
   // `extensions` is the canonical, advertised name. `ext` stays registered so
   // the old muscle memory still dispatches, but hidden so it does not spend a
   // second palette row on the same surface.
-  pi.registerCommand("extensions", command);
-  pi.registerCommand("ext", { ...command, hidden: true });
+  api.registerCommand("extensions", command);
+  api.registerCommand("ext", { ...command, hidden: true });
 }
 
-export default function (pi: ExtensionAPI): void {
-  registerExt(pi);
+export default function (api: ExtensionAPI): void {
+  registerExt(api);
 }

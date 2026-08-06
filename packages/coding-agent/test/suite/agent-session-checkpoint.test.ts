@@ -10,8 +10,8 @@ import type {
 import { isCheckpointSessionEntry } from "../../src/core/checkpoint-session.ts";
 import { createHarness, getMessageText, type Harness } from "./harness.ts";
 
-const rewindExtension: ExtensionFactory = (pi) => {
-  pi.registerTool({
+const rewindExtension: ExtensionFactory = (api) => {
+  api.registerTool({
     name: "rewind",
     label: "Rewind",
     description: "rewind to the saved conversation point",

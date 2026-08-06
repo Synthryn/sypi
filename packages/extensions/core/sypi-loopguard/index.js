@@ -121,7 +121,7 @@ function sessionSpend(ctx, meter) {
   return meter.spend(entries, makeIsOAuth(ctx));
 }
 
-export default function loopguard(pi) {
+export default function loopguard(api) {
   let detector;
   let repeatLimit = DEFAULT_LOOPGUARD_CONFIG.repeatLimit;
   const meter = createSpendMeter();
@@ -129,10 +129,10 @@ export default function loopguard(pi) {
   // otherwise its first calls could be judged a loop against calls the model
   // never made this session. Cleared here; `tool_call` lazily rebuilds it
   // (with fresh config) on the first call of the new session.
-  pi.on("session_start", () => {
+  api.on("session_start", () => {
     detector = undefined;
   });
-  pi.on("tool_call", async (event, ctx) => {
+  api.on("tool_call", async (event, ctx) => {
     const config = readLoopguardConfig(ctx);
     if (config.budgetUsd !== undefined) {
       const spent = sessionSpend(ctx, meter);

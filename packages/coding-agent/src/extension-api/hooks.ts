@@ -1,6 +1,6 @@
 /**
  * Hook payloads, results, and type guards for the event surface an extension
- * subscribes to with `pi.on(event, handler)`, plus the context objects passed
+ * subscribes to with `api.on(event, handler)`, plus the context objects passed
  * to event handlers and command handlers.
  */
 

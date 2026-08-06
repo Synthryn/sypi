@@ -343,7 +343,7 @@ function performLogout(ui: NotifyUI): void {
   ui.notify("Atlassian: logged out (tokens cleared)", "info");
 }
 
-export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
+export function setup(api: ExtensionAPI, deps?: AtlassianDeps): void {
   const httpFor = (oauth: ExtensionOAuthHost): HttpDeps => ({
     fetchImpl: deps?.fetchImpl ?? fetch,
     now: deps?.now ?? Date.now,
@@ -359,7 +359,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
     if (registered) return;
     registered = true;
     registeredReadOnly = readOnly;
-    pi.registerTool({
+    api.registerTool({
       name: "atlassian",
       label: "Atlassian",
       description: readOnly ? READ_ONLY_DESCRIPTION : FULL_DESCRIPTION,
@@ -411,7 +411,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
 
   // Gate: only visible once Atlassian is authed.
   if (readAuth() !== undefined) {
-    registerIfEnabled(pi.readRegistrationScopedSettings("atlassian"));
+    registerIfEnabled(api.readRegistrationScopedSettings("atlassian"));
   }
 
   // A withdrawn login path used to read a user-supplied client id from
@@ -507,7 +507,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
     }
   };
 
-  pi.registerCommand("atlassian", {
+  api.registerCommand("atlassian", {
     description:
       "Atlassian: bare opens a board (auth state, scopes, tools, write step-up); " +
       "/atlassian [--write step-up] | logout | status | tools stay as fast-path args",
@@ -585,6 +585,6 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
   });
 }
 
-export default function (pi: ExtensionAPI): void {
-  setup(pi);
+export default function (api: ExtensionAPI): void {
+  setup(api);
 }

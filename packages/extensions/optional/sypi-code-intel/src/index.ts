@@ -13,6 +13,6 @@ export { resetCodeIntelConfigWarnings, resolveCodeIntelConfig, serverFor } from 
 export type { CodeIntelConfig, LanguageServer } from "./servers.ts";
 export { registerCodeIntel } from "./tool.ts";
 
-export default function (pi: ExtensionAPI): void {
-  registerCodeIntel(pi, (root, servers) => new SpawnBackend(root, undefined, undefined, servers));
+export default function (api: ExtensionAPI): void {
+  registerCodeIntel(api, (root, servers) => new SpawnBackend(root, undefined, undefined, servers));
 }

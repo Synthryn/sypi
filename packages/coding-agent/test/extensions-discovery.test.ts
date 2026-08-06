@@ -9,8 +9,8 @@ const testDir = path.dirname(fileURLToPath(import.meta.url));
 
 const extensionCodeWithTool = (toolName: string) => `
 	import { Type } from "typebox";
-	export default function(pi) {
-		pi.registerTool({
+	export default function(api) {
+		api.registerTool({
 			name: "${toolName}",
 			label: "${toolName}",
 			description: "Test tool",
@@ -41,8 +41,8 @@ describe("extensions discovery", () => {
   });
 
   const extensionCode = `
-		export default function(pi) {
-			pi.registerCommand("test", { handler: async () => {} });
+		export default function(api) {
+			api.registerCommand("test", { handler: async () => {} });
 		}
 	`;
 
@@ -68,8 +68,8 @@ describe("extensions discovery", () => {
     fs.writeFileSync(
       path.join(projectExtensionsDir, "project.ts"),
       `globalThis[${JSON.stringify(loadCountKey)}] = (globalThis[${JSON.stringify(loadCountKey)}] ?? 0) + 1;
-export default function(pi) {
-	pi.registerCommand("project", { handler: async () => {} });
+export default function(api) {
+	api.registerCommand("project", { handler: async () => {} });
 }`,
     );
 
@@ -94,8 +94,8 @@ export default function(pi) {
       `
 				import { getAgentDir } from "@synthryn/sypi-coding-agent";
 				void getAgentDir;
-				export default function(pi) {
-					pi.registerCommand("test", { handler: async () => {} });
+				export default function(api) {
+					api.registerCommand("test", { handler: async () => {} });
 				}
 			`,
     );
@@ -112,8 +112,8 @@ export default function(pi) {
       `
 				import * as oauth from "@synthryn/sypi-ai/oauth";
 				void oauth;
-				export default function(pi) {
-					pi.registerCommand("test", { handler: async () => {} });
+				export default function(api) {
+					api.registerCommand("test", { handler: async () => {} });
 				}
 			`,
     );
@@ -468,11 +468,11 @@ export default function() {}`,
 
   it("registers message and entry renderers", async () => {
     const extCode = `
-			export default function(pi) {
-				pi.registerMessageRenderer("my-custom-type", (message, options, theme) => {
+			export default function(api) {
+				api.registerMessageRenderer("my-custom-type", (message, options, theme) => {
 					return null; // Use default rendering
 				});
-				pi.registerEntryRenderer("my-entry-type", (entry, options, theme) => {
+				api.registerEntryRenderer("my-entry-type", (entry, options, theme) => {
 					return null;
 				});
 			}
@@ -489,7 +489,7 @@ export default function() {}`,
 
   it("reports error when extension throws during initialization", async () => {
     const extCode = `
-			export default function(pi) {
+			export default function(api) {
 				throw new Error("Initialization failed!");
 			}
 		`;
@@ -504,8 +504,8 @@ export default function() {}`,
 
   it("reports error when extension has no default export", async () => {
     const extCode = `
-			export function notDefault(pi) {
-				pi.registerCommand("test", { handler: async () => {} });
+			export function notDefault(api) {
+				api.registerCommand("test", { handler: async () => {} });
 			}
 		`;
     fs.writeFileSync(path.join(extensionsDir, "no-default.ts"), extCode);
@@ -538,10 +538,10 @@ export default function() {}`,
 
   it("loads extension with event handlers", async () => {
     const extCode = `
-			export default function(pi) {
-				pi.on("agent_start", async () => {});
-				pi.on("tool_call", async (event) => undefined);
-				pi.on("agent_end", async () => {});
+			export default function(api) {
+				api.on("agent_start", async () => {});
+				api.on("tool_call", async (event) => undefined);
+				api.on("agent_end", async () => {});
 			}
 		`;
     fs.writeFileSync(path.join(extensionsDir, "with-handlers.ts"), extCode);
@@ -557,8 +557,8 @@ export default function() {}`,
 
   it("loads extension with shortcuts", async () => {
     const extCode = `
-			export default function(pi) {
-				pi.registerShortcut("ctrl+t", {
+			export default function(api) {
+				api.registerShortcut("ctrl+t", {
 					description: "Test shortcut",
 					handler: async (ctx) => {},
 				});
@@ -575,8 +575,8 @@ export default function() {}`,
 
   it("loads extension with flags", async () => {
     const extCode = `
-			export default function(pi) {
-				pi.registerFlag("my-flag", {
+			export default function(api) {
+				api.registerFlag("my-flag", {
 					description: "My custom flag",
 					handler: async (value) => {},
 				});

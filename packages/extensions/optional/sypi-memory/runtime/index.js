@@ -221,8 +221,8 @@ function formatWhy(why) {
   return `origin: ${why.trigger} · session ${why.sessionId ?? "unknown"} · ${when}`;
 }
 /** Wire the `memory` tool + `/memory` command + context hook onto SyPi, using injected deps. */
-export function registerMemory(pi, getDeps, capture, dream, failures) {
-  pi.registerTool({
+export function registerMemory(api, getDeps, capture, dream, failures) {
+  api.registerTool({
     ...toolCardRenderers("memory", genericToolCard({ target: (args) => strArg(args, "op") ?? "" })),
     name: "memory",
     label: "Memory",
@@ -288,7 +288,7 @@ export function registerMemory(pi, getDeps, capture, dream, failures) {
   // so command and tool never diverge. Bare and `<query>` forms open a
   // Convention-A board; `forget <id>` stays a direct fast path. Non-TUI/no-UI
   // falls back to a plain-text notify dump for all three forms.
-  pi.registerCommand("memory", {
+  api.registerCommand("memory", {
     description: "List, search, or forget memories: /memory [<query> | forget <id>]",
     handler: async (args, ctx) => {
       const trimmed = args.trim();
@@ -359,7 +359,7 @@ export function registerMemory(pi, getDeps, capture, dream, failures) {
       ctx.ui.notify(removed ? `forgot ${action.id}` : `no note with id ${action.id}`, "info");
     },
   });
-  pi.on("context", async (event, ctx) => {
+  api.on("context", async (event, ctx) => {
     try {
       const query = lastUserText(event.messages);
       if (query.trim() === "") return undefined;
@@ -381,7 +381,7 @@ export function registerMemory(pi, getDeps, capture, dream, failures) {
   // `retrieve()` against the fresh summary (the new leading context) and inject
   // the recovered notes so they're back next turn. Only fires at compaction
   // time (not per-turn), so the default path pays nothing new.
-  pi.on("session_compact", async (event, ctx) => {
+  api.on("session_compact", async (event, ctx) => {
     if (!resolveMemoryRuntimeSettings(ctx).reSearch) return;
     try {
       const summary = event.compactionEntry.summary;
@@ -389,7 +389,7 @@ export function registerMemory(pi, getDeps, capture, dream, failures) {
       const deps = await getDeps(ctx);
       const hits = await retrieve(deps, ctx.cwd, summary, RETRIEVE_K);
       if (hits.length === 0) return;
-      pi.sendMessage({
+      api.sendMessage({
         customType: RESEARCH_TYPE,
         content: formatInjection(sanitizeForInjection(hits)),
         display: false,
@@ -400,13 +400,13 @@ export function registerMemory(pi, getDeps, capture, dream, failures) {
     }
   });
   // Auto-capture is opt-in; only wire the boundary hooks when configured.
-  if (capture !== undefined) wireCapture(pi, getDeps, capture);
+  if (capture !== undefined) wireCapture(api, getDeps, capture);
   // Dream consolidation is opt-in; only wire the boundary hook when configured.
-  if (dream !== undefined) wireDream(pi, getDeps, dream);
+  if (dream !== undefined) wireDream(api, getDeps, dream);
   // Failure memory is always on: ~0 standing cost, no LLM. Tests inject a
   // temp-path store + clock; production defaults to the shared memory dir.
   wireFailures(
-    pi,
+    api,
     failures ?? { store: new FailureStore(join(extensionStateDir("memory"), "failures.json")) },
   );
 }
@@ -425,9 +425,9 @@ function realDeps(ctx) {
   })();
   return cached;
 }
-export default function (pi) {
+export default function (api) {
   // Auto-capture grows the store; dream curates it. Both default to the
   // production seams: the host's bounded query (`ctx.cheapQuery`) and the live
   // memory profile toggles (`autoCapture` / `dream`, both OFF by default).
-  registerMemory(pi, realDeps, {}, {});
+  registerMemory(api, realDeps, {}, {});
 }

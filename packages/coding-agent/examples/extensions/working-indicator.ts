@@ -94,7 +94,7 @@ function describeMode(mode: WorkingIndicatorMode): string {
   }
 }
 
-export default function (pi: ExtensionAPI) {
+export default function (api: ExtensionAPI) {
   let mode: WorkingIndicatorMode = "spinner";
 
   const applyIndicator = (ctx: ExtensionContext) => {
@@ -105,11 +105,11 @@ export default function (pi: ExtensionAPI) {
     );
   };
 
-  pi.on("session_start", async (_event, ctx) => {
+  api.on("session_start", async (_event, ctx) => {
     applyIndicator(ctx);
   });
 
-  pi.registerCommand("working-indicator", {
+  api.registerCommand("working-indicator", {
     description: "Set the streaming working indicator: dot, pulse, none, spinner, or reset.",
     handler: async (args, ctx) => {
       const nextMode = args.trim().toLowerCase();

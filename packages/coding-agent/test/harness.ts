@@ -266,7 +266,7 @@ export class Harness {
     return this.guardStale(this.buildCtx()) as unknown as ExtensionContext;
   }
 
-  /** Marks pi/ctx stale (as Pi does post-replacement); later access throws. A custom
+  /** Marks api/ctx stale (as Pi does post-replacement); later access throws. A custom
    * message simulates a non-stale failure to assert it isn't swallowed. */
   invalidate(message: string = STALE_CTX_MESSAGE): void {
     this.staleMessage ??= message;
@@ -282,7 +282,7 @@ export class Harness {
     });
   }
 
-  async load(factory: (pi: ExtensionAPI) => void | Promise<void>): Promise<void> {
+  async load(factory: (api: ExtensionAPI) => void | Promise<void>): Promise<void> {
     await factory(this.pi);
   }
 

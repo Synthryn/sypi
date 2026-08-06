@@ -282,7 +282,7 @@ extension API surface; extensions never import them by path.
 First-party composed provider modules describe subscription login with a
 `ProviderAuthSpec`: client id, token endpoint, grant, scopes, and required
 request headers. The shared runtime compiles the spec into login, refresh, and
-provider registration. `installProviderAuth(pi, spec, { config })` registers it
+provider registration. `installProviderAuth(api, spec, { config })` registers it
 and records the spec in a central inventory that `providerAuthSpecs()`
 enumerates. `installProviderAuthCatalog()` validates a declaration set before
 registering any of it, so one extension cannot partly install a duplicate

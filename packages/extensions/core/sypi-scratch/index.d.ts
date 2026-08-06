@@ -18,7 +18,7 @@ export function keepOnExit(): boolean;
 export function sessionKey(ctx: ScratchContext): string;
 export function resolveInDir(baseDir: string, name: string): string | undefined;
 export function scratchContextMessage(directory: string): string;
-export default function scratch(pi: {
+export default function scratch(api: {
   registerTool(definition: unknown): void;
   on(event: string, handler: unknown): void;
 }): void;

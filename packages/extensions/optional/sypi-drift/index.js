@@ -208,7 +208,7 @@ export function detourNudge(count) {
   );
 }
 
-export function registerDrift(pi, now = () => Date.now()) {
+export function registerDrift(api, now = () => Date.now()) {
   const counter = new DetourCounter();
   let limiterWindow = DEFAULT_DRIFT_CONFIG.rateLimitMs;
   let limiter = new RateLimiter(limiterWindow);
@@ -220,7 +220,7 @@ export function registerDrift(pi, now = () => Date.now()) {
     return limiter;
   };
 
-  pi.on("tool_call", async (event, ctx) => {
+  api.on("tool_call", async (event, ctx) => {
     const config = readDriftConfig(ctx);
     if (!config.classifier || !ctx.hasUI || isNight(new Date(now()), config.night))
       return undefined;
@@ -243,7 +243,7 @@ export function registerDrift(pi, now = () => Date.now()) {
     };
   });
 
-  pi.on("tool_result", (event, ctx) => {
+  api.on("tool_result", (event, ctx) => {
     const config = readDriftConfig(ctx);
     if (!config.detour) return undefined;
     const input = event.input ?? {};
@@ -264,6 +264,6 @@ export function registerDrift(pi, now = () => Date.now()) {
   });
 }
 
-export default function drift(pi) {
-  registerDrift(pi);
+export default function drift(api) {
+  registerDrift(api);
 }

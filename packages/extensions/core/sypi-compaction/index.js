@@ -14,8 +14,8 @@ export function summarizeFromHere(ctx, customInstructions) {
   ctx.compact(customInstructions === undefined ? {} : { customInstructions });
 }
 
-export default function compactionExtension(pi) {
-  pi.registerTool({
+export default function compactionExtension(api) {
+  api.registerTool({
     ...toolCardRenderers("compact", genericToolCard()),
     name: "compact",
     label: "Compact",

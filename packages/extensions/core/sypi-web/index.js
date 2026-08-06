@@ -271,11 +271,11 @@ async function runResearch(request, topK, maxChars, provision) {
  * Wire the `web` tool onto SyPi with an injected network surface plus the
  * optional Crawl4AI tier (reaped on `session_shutdown`).
  */
-export function registerWeb(pi, io, crawler = new Crawl4aiManager()) {
-  pi.on("session_shutdown", () => {
+export function registerWeb(api, io, crawler = new Crawl4aiManager()) {
+  api.on("session_shutdown", () => {
     crawler.shutdown();
   });
-  pi.registerTool({
+  api.registerTool({
     ...toolCardRenderers(
       "web",
       genericToolCard({
@@ -306,7 +306,7 @@ export function registerWeb(pi, io, crawler = new Crawl4aiManager()) {
       const provisionIfCrawl4ai = async (backendName) => {
         if (backendName !== "crawl4ai") return;
         await crawler.ensureProvisioned(
-          (command, args, options) => pi.exec(command, args, options),
+          (command, args, options) => api.exec(command, args, options),
           (message) => {
             ctx.ui.notify(message, "info");
           },
@@ -435,6 +435,6 @@ export function registerWeb(pi, io, crawler = new Crawl4aiManager()) {
     },
   });
 }
-export default function (pi) {
-  registerWeb(pi);
+export default function (api) {
+  registerWeb(api);
 }

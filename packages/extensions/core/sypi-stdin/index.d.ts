@@ -42,10 +42,10 @@ export declare function formatStdinMessage(
 ): string;
 export declare function pipedStdinAllowed(mode: string): boolean;
 export declare function ingestStdin(
-  pi: ExtensionAPI,
+  api: ExtensionAPI,
   ctx: ExtensionContext,
   stream: StdinStream,
   options?: ReadOptions,
 ): Promise<boolean>;
-export declare function registerStdin(pi: ExtensionAPI, stream?: StdinStream): void;
-export default function stdinExtension(pi: ExtensionAPI): void;
+export declare function registerStdin(api: ExtensionAPI, stream?: StdinStream): void;
+export default function stdinExtension(api: ExtensionAPI): void;

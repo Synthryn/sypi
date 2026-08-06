@@ -14,8 +14,8 @@
 
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 
-export default function (pi: ExtensionAPI) {
-  pi.on("session_start", async (_event, ctx) => {
+export default function (api: ExtensionAPI) {
+  api.on("session_start", async (_event, ctx) => {
     const theme = ctx.ui.theme;
     ctx.ui.setWorkingMessage(theme.fg("accent", "Working... (custom)"));
     ctx.ui.setWorkingIndicator({ frames: [theme.fg("accent", "●")] });

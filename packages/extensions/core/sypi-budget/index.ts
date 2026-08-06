@@ -138,10 +138,10 @@ function systemPromptOf(ctx: ExtensionContext): string {
   return typeof value === "string" ? value : "";
 }
 
-function allToolsOf(pi: ExtensionAPI): readonly unknown[] {
-  const fn = (pi as { getAllTools?: unknown }).getAllTools;
+function allToolsOf(api: ExtensionAPI): readonly unknown[] {
+  const fn = (api as { getAllTools?: unknown }).getAllTools;
   if (typeof fn !== "function") return [];
-  const value: unknown = fn.call(pi);
+  const value: unknown = fn.call(api);
   return Array.isArray(value) ? (value as unknown[]) : [];
 }
 
@@ -248,7 +248,7 @@ export function announcesCache(setting: CacheAnnounce, notable: boolean): boolea
   return setting === "always" || (setting === "changes" && notable);
 }
 
-export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
+export function registerBudget(api: ExtensionAPI, deps: BudgetDeps = {}): void {
   const readConfig = deps.readConfig ?? readBudgetConfig;
   const drift = new EstimatorDrift();
   const cache = new CacheHistory();
@@ -325,7 +325,7 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
     if (canCompact) (compact as (options?: unknown) => void).call(ctx);
   };
 
-  pi.on("session_start", (_event, ctx) => {
+  api.on("session_start", (_event, ctx) => {
     config = readConfig(ctx);
     fingerprint = undefined;
     state.plan = undefined;
@@ -340,10 +340,10 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
     pendingCause = undefined;
   });
 
-  pi.on("context", (event, ctx) => {
+  api.on("context", (event, ctx) => {
     const model = modelOf(ctx);
     const systemPrompt = systemPromptOf(ctx);
-    const tools = adaptTools(allToolsOf(pi));
+    const tools = adaptTools(allToolsOf(api));
 
     const toolText = tools
       .map((tool) => `${tool.name}\n${tool.description}\n${tool.parametersJson}`)
@@ -436,7 +436,7 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
     return undefined;
   });
 
-  pi.on("turn_end", (_event, ctx) => {
+  api.on("turn_end", (_event, ctx) => {
     const estimated = pendingEstimate;
     const cause = pendingCause;
     pendingEstimate = undefined;
@@ -484,7 +484,7 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
     }
   });
 
-  pi.on("session_compact", (event, ctx) => {
+  api.on("session_compact", (event, ctx) => {
     compactionAsked = false;
     // Reprice the conversation segment to the post-compaction context, so the
     // receipt states what the next request actually re-pays.
@@ -502,7 +502,7 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
     );
   });
 
-  pi.registerCommand("budget", {
+  api.registerCommand("budget", {
     description: "prefix budget, cumulative conversation window, and prompt-cache state",
     handler: async (_args: string, ctx: ExtensionCommandContext): Promise<void> => {
       const live = snapshot();
@@ -537,6 +537,6 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
   });
 }
 
-export default function (pi: ExtensionAPI): void {
-  registerBudget(pi);
+export default function (api: ExtensionAPI): void {
+  registerBudget(api);
 }

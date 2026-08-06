@@ -160,7 +160,7 @@ grep '"verdict":"reject"' ~/.sypi/audit/audit.jsonl | head -1
 
 A `gate` record carries one of five verdicts: `allow`, `reject`, `replay` (a refusal repeated from the session record), `override` (a person lifted a refusal), and `bypass`. The `detail` field holds the command or path, with credential-shaped arguments masked as `<redacted>`.
 
-The same file records what no gate sees: every `pi.exec` call an extension made and how it exited, every model provider an extension registered and its base URL, and every extension that subscribed to the provider-traffic hooks. Each record names the extension that acted. Credential values are never written.
+The same file records what no gate sees: every `api.exec` call an extension made and how it exited, every model provider an extension registered and its base URL, and every extension that subscribed to the provider-traffic hooks. Each record names the extension that acted. Credential values are never written.
 
 ## If the prompt never appears
 

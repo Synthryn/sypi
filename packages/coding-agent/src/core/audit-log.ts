@@ -1,7 +1,7 @@
 /**
  * Append-only record of two things worth reconstructing after the fact.
  *
- * Extension actions no approval gate observes: `pi.exec`, provider registration
+ * Extension actions no approval gate observes: `api.exec`, provider registration
  * (base-URL overrides above all), and registration of the hooks that see
  * provider traffic. Visibility, never enforcement - extension code runs
  * in-process at the user's uid and reaches `node:child_process` and the network
@@ -178,7 +178,7 @@ function stamp(at: Date | undefined): string {
   return (at ?? new Date()).toISOString();
 }
 
-/** Record a `pi.exec` invocation. Returns the call id its result must carry. */
+/** Record a `api.exec` invocation. Returns the call id its result must carry. */
 export function auditExec(
   extension: string,
   command: string,
@@ -199,7 +199,7 @@ export function auditExec(
   return call;
 }
 
-/** Record how a `pi.exec` call ended. Exit status only - never its output. */
+/** Record how a `api.exec` call ended. Exit status only - never its output. */
 export function auditExecResult(
   extension: string,
   call: string,
@@ -218,7 +218,7 @@ export function auditExecResult(
   });
 }
 
-/** Record a `pi.exec` call that rejected rather than exiting. */
+/** Record a `api.exec` call that rejected rather than exiting. */
 export function auditExecError(
   extension: string,
   call: string,

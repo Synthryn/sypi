@@ -16,4 +16,4 @@ export declare function redactContent(
   memory: SecretMemory,
   allow: Allowlist,
 ): { content: unknown[]; hadText: boolean; changed: boolean };
-export default function redact(pi: ExtensionAPI): void;
+export default function redact(api: ExtensionAPI): void;

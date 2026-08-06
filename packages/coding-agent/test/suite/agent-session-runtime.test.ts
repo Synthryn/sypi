@@ -77,8 +77,8 @@ describe("AgentSessionRuntime characterization", () => {
       thinkingLevel: options?.bootstrapThinkingLevel === false ? undefined : undefined,
       resourceLoaderOptions: {
         extensionFactories: [
-          (pi: ExtensionAPI) => {
-            pi.registerProvider(faux.getModel().provider, {
+          (api: ExtensionAPI) => {
+            api.registerProvider(faux.getModel().provider, {
               baseUrl: faux.getModel().baseUrl,
               apiKey: "faux-key",
               api: faux.api,
@@ -93,7 +93,7 @@ describe("AgentSessionRuntime characterization", () => {
                 maxTokens: registeredModel.maxTokens,
               })),
             });
-            void extensionFactory(pi);
+            void extensionFactory(api);
           },
         ],
         noSkills: true,
@@ -148,8 +148,8 @@ describe("AgentSessionRuntime characterization", () => {
       return { op: "catalog" as const, providers: [] };
     };
     const { runtime } = await createRuntimeForTest(
-      (pi: ExtensionAPI) => {
-        pi.registerCommand("host-auth", {
+      (api: ExtensionAPI) => {
+        api.registerCommand("host-auth", {
           handler: async (_args, context) => {
             await context.providerAuth({ op: "catalog" });
           },
@@ -164,8 +164,8 @@ describe("AgentSessionRuntime characterization", () => {
 
   it("provides the runtime-derived auth catalog when no custom host is supplied", async () => {
     let catalog: readonly { readonly provider: string; readonly risk: string }[] | undefined;
-    const { runtime } = await createRuntimeForTest((pi: ExtensionAPI) => {
-      pi.registerCommand("default-auth", {
+    const { runtime } = await createRuntimeForTest((api: ExtensionAPI) => {
+      api.registerCommand("default-auth", {
         handler: async (_args, context) => {
           const result = await context.providerAuth({ op: "catalog" });
           if (result.op !== "catalog") throw new Error("provider auth catalog unavailable");
@@ -183,8 +183,8 @@ describe("AgentSessionRuntime characterization", () => {
   });
 
   it("persists message_end assistant replacements to the session manager", async () => {
-    const { runtime } = await createRuntimeForTest((pi: ExtensionAPI) => {
-      pi.on("message_end", (event) => {
+    const { runtime } = await createRuntimeForTest((api: ExtensionAPI) => {
+      api.on("message_end", (event) => {
         if (event.message.role !== "assistant") return;
 
         return {
@@ -230,8 +230,8 @@ describe("AgentSessionRuntime characterization", () => {
     const toolStartedPromise = new Promise<void>((resolve) => {
       toolStarted = resolve;
     });
-    const { runtime, faux, tempDir } = await createRuntimeForTest((pi: ExtensionAPI) => {
-      pi.registerTool({
+    const { runtime, faux, tempDir } = await createRuntimeForTest((api: ExtensionAPI) => {
+      api.registerTool({
         name: "block",
         label: "Block",
         description: "Blocks until aborted",
@@ -293,14 +293,14 @@ describe("AgentSessionRuntime characterization", () => {
 
   it("emits session_before_switch and session_start for new and resume flows", async () => {
     const events: RecordedSessionEvent[] = [];
-    const { runtime } = await createRuntimeForTest((pi: ExtensionAPI) => {
-      pi.on("session_before_switch", (event) => {
+    const { runtime } = await createRuntimeForTest((api: ExtensionAPI) => {
+      api.on("session_before_switch", (event) => {
         events.push(event);
       });
-      pi.on("session_shutdown", (event) => {
+      api.on("session_shutdown", (event) => {
         events.push(event);
       });
-      pi.on("session_start", (event) => {
+      api.on("session_start", (event) => {
         events.push(event);
       });
     });
@@ -341,8 +341,8 @@ describe("AgentSessionRuntime characterization", () => {
 
   it("starts a fresh unchanged-read cache after a session replacement", async () => {
     const content = "alpha\nbeta\ngamma\n";
-    const { runtime, faux, tempDir } = await createRuntimeForTest((pi: ExtensionAPI) => {
-      pi.registerTool({
+    const { runtime, faux, tempDir } = await createRuntimeForTest((api: ExtensionAPI) => {
+      api.registerTool({
         name: "read",
         label: "Read",
         description: "Read one file",
@@ -402,14 +402,14 @@ describe("AgentSessionRuntime characterization", () => {
   it("honors session_before_switch cancellation for new and resume", async () => {
     const events: RecordedSessionEvent[] = [];
     let cancelReason: "new" | "resume" | undefined;
-    const { runtime } = await createRuntimeForTest((pi: ExtensionAPI) => {
-      pi.on("session_before_switch", (event) => {
+    const { runtime } = await createRuntimeForTest((api: ExtensionAPI) => {
+      api.on("session_before_switch", (event) => {
         events.push(event);
         if (event.reason === cancelReason) {
           return { cancel: true };
         }
       });
-      pi.on("session_start", (event) => {
+      api.on("session_start", (event) => {
         events.push(event);
       });
     });
@@ -447,18 +447,18 @@ describe("AgentSessionRuntime characterization", () => {
   it("emits session_before_fork and session_start and honors cancellation", async () => {
     const events: RecordedSessionEvent[] = [];
     let cancelNextFork = false;
-    const { runtime } = await createRuntimeForTest((pi: ExtensionAPI) => {
-      pi.on("session_before_fork", (event) => {
+    const { runtime } = await createRuntimeForTest((api: ExtensionAPI) => {
+      api.on("session_before_fork", (event) => {
         events.push(event);
         if (cancelNextFork) {
           cancelNextFork = false;
           return { cancel: true };
         }
       });
-      pi.on("session_shutdown", (event) => {
+      api.on("session_shutdown", (event) => {
         events.push(event);
       });
-      pi.on("session_start", (event) => {
+      api.on("session_start", (event) => {
         events.push(event);
       });
     });
@@ -595,8 +595,8 @@ describe("AgentSessionRuntime characterization", () => {
       model: faux.getModel(),
       resourceLoaderOptions: {
         extensionFactories: [
-          (pi: ExtensionAPI) => {
-            pi.registerProvider(faux.getModel().provider, {
+          (api: ExtensionAPI) => {
+            api.registerProvider(faux.getModel().provider, {
               baseUrl: faux.getModel().baseUrl,
               apiKey: "faux-key",
               api: faux.api,
@@ -720,8 +720,8 @@ describe("AgentSessionRuntime characterization", () => {
       authStorage: otherAuthStorage,
       resourceLoaderOptions: {
         extensionFactories: [
-          (pi: ExtensionAPI) => {
-            pi.registerProvider(faux.getModel().provider, {
+          (api: ExtensionAPI) => {
+            api.registerProvider(faux.getModel().provider, {
               baseUrl: faux.getModel().baseUrl,
               apiKey: "faux-key",
               api: faux.api,
@@ -799,8 +799,8 @@ describe("AgentSessionRuntime characterization", () => {
       authStorage: otherAuthStorage,
       resourceLoaderOptions: {
         extensionFactories: [
-          (pi: ExtensionAPI) => {
-            pi.registerProvider(faux.getModel().provider, {
+          (api: ExtensionAPI) => {
+            api.registerProvider(faux.getModel().provider, {
               baseUrl: faux.getModel().baseUrl,
               apiKey: "faux-key",
               api: faux.api,

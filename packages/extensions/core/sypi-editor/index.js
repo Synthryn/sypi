@@ -49,8 +49,8 @@ function isInteractive(ctx) {
     throw error;
   }
 }
-export default function (pi) {
-  pi.on("session_start", (_event, ctx) => {
+export default function (api) {
+  api.on("session_start", (_event, ctx) => {
     if (!isInteractive(ctx)) return;
     const Base = PiHost.CustomEditor;
     installBoxedEditor(ctx.ui, Base);

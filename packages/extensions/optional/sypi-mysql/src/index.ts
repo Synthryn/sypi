@@ -475,7 +475,7 @@ async function prodTablesFlow(c: CommandCtx, config: Config): Promise<void> {
   }
 }
 
-export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
+export default function sypiMysql(api: ExtensionAPI, deps: Deps = {}): void {
   const store = deps.store ?? keyringStore();
   const runner = deps.runner ?? dispatchingRunner;
   const now = deps.now ?? ((): number => Date.now());
@@ -799,7 +799,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     await schemaPickerFlow(c, name);
   }
 
-  pi.registerTool({
+  api.registerTool({
     ...toolCardRenderers("mysql", mysqlCardSpec),
     name: "mysql",
     label: "MySQL (read-only)",
@@ -931,7 +931,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     },
   });
 
-  pi.registerCommand("mysql", {
+  api.registerCommand("mysql", {
     description: "Manage MySQL connections — add, test, inspect, unlock prod",
     async handler(_args: string, ctx): Promise<void> {
       const c: CommandCtx = ctx;

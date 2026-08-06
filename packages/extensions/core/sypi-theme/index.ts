@@ -51,10 +51,10 @@ function applyTheme(ctx: ExtensionContext, name: string, announce: boolean): boo
   return true;
 }
 
-export default function (pi: ExtensionAPI): void {
+export default function (api: ExtensionAPI): void {
   let available: string[] = [];
 
-  pi.registerCommand("theme", {
+  api.registerCommand("theme", {
     description: "open settings appearance, or apply one identity by name: /theme [<name>]",
     handler: async (args, ctx): Promise<void> => {
       if (available.length === 0) available = installLibrary(ctx);

@@ -223,9 +223,9 @@ const PARAMETERS = Type.Object({
   hostname: Type.Optional(Type.String({ description: "attach: CDP host (default 127.0.0.1)" })),
 });
 /** Wire the extension against injected deps (tests pass fakes). */
-export function activate(pi, deps) {
+export function activate(api, deps) {
   const state = { buffer: undefined, clients: new Map() };
-  pi.registerTool({
+  api.registerTool({
     ...toolCardRenderers(
       "netpeek",
       genericToolCard({ target: (args) => strArg(args, "op") ?? "" }),
@@ -247,14 +247,14 @@ export function activate(pi, deps) {
       }
     },
   });
-  pi.on("session_shutdown", () => {
+  api.on("session_shutdown", () => {
     for (const client of state.clients.values()) client.close();
     state.clients.clear();
     state.buffer?.clear();
   });
 }
-export default function (pi) {
-  activate(pi, {
+export default function (api) {
+  activate(api, {
     connect: createWebSocketTransport,
     fetchImpl: fetch,
     detect: (port) => detectBrowsers(defaultDetectDeps(), port),

@@ -517,8 +517,8 @@ function aggregateUsage(results: SingleResult[]): UsageStats {
   return total;
 }
 
-export default function (pi: ExtensionAPI) {
-  pi.registerTool({
+export default function (api: ExtensionAPI) {
+  api.registerTool({
     name: "subagent",
     label: "Subagent",
     description: [

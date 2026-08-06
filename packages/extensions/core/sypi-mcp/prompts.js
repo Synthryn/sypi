@@ -43,12 +43,12 @@ function promptText(result) {
   });
   return text.join("\n\n");
 }
-export function registerPromptCommands(pi, state, registered, server, prompts) {
+export function registerPromptCommands(api, state, registered, server, prompts) {
   for (const prompt of prompts) {
     const name = promptCommandName(server, prompt.name);
     if (name === undefined || registered.has(name)) continue;
     registered.add(name);
-    pi.registerCommand(name, {
+    api.registerCommand(name, {
       description: commandDescription(prompt.description, server),
       handler: async (raw, ctx) => {
         const connection = findConnection(state, server);
@@ -77,7 +77,7 @@ export function registerPromptCommands(pi, state, registered, server, prompts) {
             ctx.ui.notify(`mcp: prompt ${server}/${prompt.name} returned no text`, "warning");
             return;
           }
-          pi.sendUserMessage(text, ctx.isIdle() ? undefined : { deliverAs: "steer" });
+          api.sendUserMessage(text, ctx.isIdle() ? undefined : { deliverAs: "steer" });
         } catch (error) {
           ctx.ui.notify(
             `mcp: prompt ${server}/${prompt.name} failed: ${describeMcpError(error)}`,

@@ -38,6 +38,6 @@ export function ghCommentArgs(id: string, body: string, repo?: string): string[]
 export function describeGhFailure(result: RunResult): string;
 export function renderIssueList(stdout: string): string;
 export function renderIssue(stdout: string): string;
-export function trackerExec(pi: ExtensionAPI): TrackerExec;
-export function setup(pi: ExtensionAPI, options?: { exec?: TrackerExec }): void;
-export default function tracker(pi: ExtensionAPI): void;
+export function trackerExec(api: ExtensionAPI): TrackerExec;
+export function setup(api: ExtensionAPI, options?: { exec?: TrackerExec }): void;
+export default function tracker(api: ExtensionAPI): void;

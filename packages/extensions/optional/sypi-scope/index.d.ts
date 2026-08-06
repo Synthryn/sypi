@@ -30,7 +30,7 @@ export declare class RateLimiter {
   allow(key: string, now: number): boolean;
 }
 export declare function registerScope(
-  pi: ExtensionAPI,
+  api: ExtensionAPI,
   deps?: { exists?(path: string): boolean; now?(): number },
 ): void;
-export default function scope(pi: ExtensionAPI): void;
+export default function scope(api: ExtensionAPI): void;

@@ -70,8 +70,8 @@ describe("host-side tool argument validation", () => {
         "done",
       ],
       extensionFactories: [
-        (pi) => {
-          pi.registerTool({
+        (api) => {
+          api.registerTool({
             name: "custom_tool",
             label: "custom_tool",
             description: "custom",
@@ -114,8 +114,8 @@ describe("host-side tool argument validation", () => {
         "done",
       ],
       extensionFactories: [
-        (pi) => {
-          pi.registerTool({
+        (api) => {
+          api.registerTool({
             name: "custom_tool",
             label: "custom_tool",
             description: "custom",

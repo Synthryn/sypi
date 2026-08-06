@@ -9,8 +9,8 @@
 
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 
-export default function (pi: ExtensionAPI) {
-  pi.on("model_select", async (event, ctx) => {
+export default function (api: ExtensionAPI) {
+  api.on("model_select", async (event, ctx) => {
     const { model, source } = event;
 
     // Format model identifiers

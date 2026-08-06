@@ -181,10 +181,10 @@ async function mountReviewWorkspace(
 }
 
 /** Is sypi-atlassian's `atlassian` tool live? A name check, not an import. */
-export function atlassianActive(pi: ExtensionAPI): boolean {
-  if (typeof pi.getActiveTools !== "function") return false;
+export function atlassianActive(api: ExtensionAPI): boolean {
+  if (typeof api.getActiveTools !== "function") return false;
   try {
-    return pi.getActiveTools().includes(ATLASSIAN_TOOL);
+    return api.getActiveTools().includes(ATLASSIAN_TOOL);
   } catch {
     return false;
   }
@@ -268,8 +268,8 @@ function refusalMessage(invocation: string, refusal: ReviewRefusal): string {
  * view" of what `compare` adds over `base`). Defaults: compare = current
  * branch, base = the repo default branch (origin/HEAD, else main/master).
  */
-export function registerReviewCommands(pi: ExtensionAPI): void {
-  const run: ReviewCommandRunner = (command, args) => pi.exec(command, args);
+export function registerReviewCommands(api: ExtensionAPI): void {
+  const run: ReviewCommandRunner = (command, args) => api.exec(command, args);
 
   const runReview = async (
     invocation: string,
@@ -289,7 +289,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
         ctx.ui.notify(`${invocation}: ${invalid}`, "error");
         return;
       }
-      if (!atlassianActive(pi)) {
+      if (!atlassianActive(api)) {
         ctx.ui.notify(
           `${invocation}: ticket lookup needs Jira connected - run /atlassian to log in first`,
           "error",
@@ -332,7 +332,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
           cwd,
           branches,
           overview,
-          atlassianActive(pi),
+          atlassianActive(api),
         );
         if (picked === undefined) return;
         reviewRefs = { base: picked.destination, compare: picked.source };
@@ -366,7 +366,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
     }
     // Feed the diff to the MODEL invisibly (display:false) and let it write the
     // review. The raw diff never enters the transcript — only the review does.
-    pi.sendMessage(
+    api.sendMessage(
       { customType: REVIEW_MESSAGE_TYPE, content: prepared.request, display: false },
       { triggerTurn: true },
     );
@@ -377,7 +377,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
     );
   };
 
-  pi.registerCommand("review", {
+  api.registerCommand("review", {
     description:
       "read-only diff of what a branch adds over another: /review <base> against <compare> " +
       "[ticket:<KEY>] — with Jira connected, ticket:<KEY> also checks the diff against that issue",
@@ -385,8 +385,8 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
   });
 }
 
-export default function sypiCheckpoint(pi: ExtensionAPI): void {
-  const run: CheckpointCommandRunner = (command, args) => pi.exec(command, args);
+export default function sypiCheckpoint(api: ExtensionAPI): void {
+  const run: CheckpointCommandRunner = (command, args) => api.exec(command, args);
   const configByCwd = new Map<string, CheckpointConfig>();
   const rememberContext = (ctx: ExtensionContext): void => {
     configByCwd.set(ctx.cwd, readCheckpointConfig(ctx));
@@ -397,7 +397,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
       const config = configByCwd.get(cwd) ?? DEFAULT_CHECKPOINT_CONFIG;
       return { listLimit: config.listLimit, execOutputClamp: config.execOutputClamp };
     },
-    record: (data) => pi.appendEntry(ENTRY_TYPE, data),
+    record: (data) => api.appendEntry(ENTRY_TYPE, data),
   });
   const storeFor = (ctx: ExtensionContext) => {
     rememberContext(ctx);
@@ -421,7 +421,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
     return outcome;
   };
 
-  pi.registerTool({
+  api.registerTool({
     ...toolCardRenderers(
       "checkpoint",
       genericToolCard({ target: (a) => stringArg(a, "op") ?? "" }),
@@ -507,7 +507,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
   // `/undo` — HONEST files-only revert to the pre-turn snapshot. It restores the
   // working tree via the same shadow checkout as op:restore; it does NOT rewind
   // the conversation, and the notification says so plainly.
-  pi.registerCommand("undo", {
+  api.registerCommand("undo", {
     description:
       "revert files to the pre-turn snapshot (files only — does NOT rewind the conversation)",
     handler: async (_args: string, ctx: ExtensionContext): Promise<void> => {
@@ -535,5 +535,5 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
     },
   });
 
-  registerReviewCommands(pi);
+  registerReviewCommands(api);
 }

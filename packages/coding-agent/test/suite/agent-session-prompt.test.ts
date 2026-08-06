@@ -270,8 +270,8 @@ describe("AgentSession prompt characterization", () => {
     const commandRuns: string[] = [];
     const harness = await createHarness({
       extensionFactories: [
-        (pi) => {
-          pi.registerCommand("testcmd", {
+        (api) => {
+          api.registerCommand("testcmd", {
             description: "Test command",
             handler: async (args) => {
               commandRuns.push(args);
@@ -310,8 +310,8 @@ describe("AgentSession prompt characterization", () => {
     const inputEvents: InputEvent[] = [];
     const harness = await createHarness({
       extensionFactories: [
-        (pi) => {
-          pi.on("input", (event) => {
+        (api) => {
+          api.on("input", (event) => {
             inputEvents.push(event);
           });
         },
@@ -348,8 +348,8 @@ describe("AgentSession prompt characterization", () => {
     const harness = await createHarness({
       tools: [waitTool],
       extensionFactories: [
-        (pi) => {
-          pi.on("input", (event) => {
+        (api) => {
+          api.on("input", (event) => {
             inputEvents.push(event);
           });
         },

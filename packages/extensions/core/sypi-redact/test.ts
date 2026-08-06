@@ -10,7 +10,7 @@ function packagedApi(value: unknown): PackagedExtensionAPI {
 describe("sypi-redact", () => {
   it("masks key values, token shapes, and recurrence without storing entries", async () => {
     const harness = createHarness();
-    await harness.load((pi) => redact(packagedApi(pi)));
+    await harness.load((api) => redact(packagedApi(api)));
     const first = await harness.emitToolResult({
       toolName: "read",
       toolCallId: "one",

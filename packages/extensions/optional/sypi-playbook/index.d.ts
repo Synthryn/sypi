@@ -15,7 +15,7 @@ export interface PlaybookOptions {
 export function loadPlaybooks(problems?: string[]): Playbook[];
 export function matchPlaybooks(playbooks: readonly Playbook[], input: unknown): Playbook[];
 export function registerPlaybook(
-  pi: { on(event: string, handler: unknown): void },
+  api: { on(event: string, handler: unknown): void },
   options?: PlaybookOptions,
 ): void;
-export default function playbookExtension(pi: { on(event: string, handler: unknown): void }): void;
+export default function playbookExtension(api: { on(event: string, handler: unknown): void }): void;

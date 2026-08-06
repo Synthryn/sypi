@@ -11,8 +11,8 @@
  */
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 
-export default function (pi: ExtensionAPI) {
-  pi.on("input", async (event, ctx) => {
+export default function (api: ExtensionAPI) {
+  api.on("input", async (event, ctx) => {
     // Source-based logic: skip processing for extension-injected messages
     if (event.source === "extension") {
       return { action: "continue" };

@@ -9,8 +9,8 @@ export function formatStatus(status) {
   return `provider:minimax configured${status.method === undefined ? "" : ` with ${status.method}`}`;
 }
 
-export function registerMinimaxProvider(pi) {
-  pi.registerCommand("minimax", {
+export function registerMinimaxProvider(api) {
+  api.registerCommand("minimax", {
     description: "Manage optional MiniMax provider authentication: /minimax [status|login|logout]",
     handler: async (args, ctx) => {
       const operation = args.trim().toLowerCase();
@@ -35,6 +35,6 @@ export function registerMinimaxProvider(pi) {
   });
 }
 
-export default function minimaxProvider(pi) {
-  registerMinimaxProvider(pi);
+export default function minimaxProvider(api) {
+  registerMinimaxProvider(api);
 }

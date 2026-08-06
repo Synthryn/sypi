@@ -474,16 +474,16 @@ function runBoard(ctx, questions, signal) {
   return controller.result.finally(() => signal?.removeEventListener("abort", onAbort));
 }
 // ── extension wiring ─────────────────────────────────────────────────────────
-export default function sypiAsk(pi) {
+export default function sypiAsk(api) {
   const transactions = createInteractiveToolRegistration();
-  pi.on("session_start", async () => {
+  api.on("session_start", async () => {
     await transactions.start("ask_user");
   });
-  pi.on("session_shutdown", async () => {
+  api.on("session_shutdown", async () => {
     await transactions.shutdown();
   });
   transactions.register("ask_user", () =>
-    pi.registerTool({
+    api.registerTool({
       ...createAskUserToolDefinition(
         createAskUserToolAdapter({
           transactions,

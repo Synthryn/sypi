@@ -85,12 +85,12 @@ export function surveyBlock(cwd: string, settings: unknown): string | undefined 
   return text === "" ? undefined : text;
 }
 
-export default function (pi: ExtensionAPI): void {
+export default function (api: ExtensionAPI): void {
   let injected = false;
 
   // Warm the cache while the model is still starting up, so the first
   // context event pays a cache hit rather than the walk.
-  pi.on("session_start", (_event, ctx): void => {
+  api.on("session_start", (_event, ctx): void => {
     try {
       ensureSurvey(ctx.cwd);
     } catch {
@@ -98,7 +98,7 @@ export default function (pi: ExtensionAPI): void {
     }
   });
 
-  pi.on("context", (event, ctx) => {
+  api.on("context", (event, ctx) => {
     if (injected) return undefined;
     try {
       const text = surveyBlock(ctx.cwd, ctx.readScopedSettings("survey"));

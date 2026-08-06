@@ -87,10 +87,10 @@ function systemPromptOf(ctx) {
   const value = fn.call(ctx);
   return typeof value === "string" ? value : "";
 }
-function allToolsOf(pi) {
-  const fn = pi.getAllTools;
+function allToolsOf(api) {
+  const fn = api.getAllTools;
   if (typeof fn !== "function") return [];
-  const value = fn.call(pi);
+  const value = fn.call(api);
   return Array.isArray(value) ? value : [];
 }
 /**
@@ -176,7 +176,7 @@ export function classifyChange(previous, current) {
 export function announcesCache(setting, notable) {
   return setting === "always" || (setting === "changes" && notable);
 }
-export function registerBudget(pi, deps = {}) {
+export function registerBudget(api, deps = {}) {
   const readConfig = deps.readConfig ?? readBudgetConfig;
   const drift = new EstimatorDrift();
   const cache = new CacheHistory();
@@ -242,7 +242,7 @@ export function registerBudget(pi, deps = {}) {
     );
     if (canCompact) compact.call(ctx);
   };
-  pi.on("session_start", (_event, ctx) => {
+  api.on("session_start", (_event, ctx) => {
     config = readConfig(ctx);
     fingerprint = undefined;
     state.plan = undefined;
@@ -256,10 +256,10 @@ export function registerBudget(pi, deps = {}) {
     compactionAsked = false;
     pendingCause = undefined;
   });
-  pi.on("context", (event, ctx) => {
+  api.on("context", (event, ctx) => {
     const model = modelOf(ctx);
     const systemPrompt = systemPromptOf(ctx);
-    const tools = adaptTools(allToolsOf(pi));
+    const tools = adaptTools(allToolsOf(api));
     const toolText = tools
       .map((tool) => `${tool.name}\n${tool.description}\n${tool.parametersJson}`)
       .join("\n");
@@ -343,7 +343,7 @@ export function registerBudget(pi, deps = {}) {
     pendingEstimate = state.sizes.tools + state.sizes.system + state.sizes.messages;
     return undefined;
   });
-  pi.on("turn_end", (_event, ctx) => {
+  api.on("turn_end", (_event, ctx) => {
     const estimated = pendingEstimate;
     const cause = pendingCause;
     pendingEstimate = undefined;
@@ -388,7 +388,7 @@ export function registerBudget(pi, deps = {}) {
       ctx.ui.notify(formatCacheVerdict(verdict), isNotable(verdict.state) ? "warning" : "info");
     }
   });
-  pi.on("session_compact", (event, ctx) => {
+  api.on("session_compact", (event, ctx) => {
     compactionAsked = false;
     // Reprice the conversation segment to the post-compaction context, so the
     // receipt states what the next request actually re-pays.
@@ -405,7 +405,7 @@ export function registerBudget(pi, deps = {}) {
       typeof reason === "string" ? reason : undefined,
     );
   });
-  pi.registerCommand("budget", {
+  api.registerCommand("budget", {
     description: "prefix budget, cumulative conversation window, and prompt-cache state",
     handler: async (_args, ctx) => {
       const live = snapshot();
@@ -439,6 +439,6 @@ export function registerBudget(pi, deps = {}) {
     },
   });
 }
-export default function (pi) {
-  registerBudget(pi);
+export default function (api) {
+  registerBudget(api);
 }

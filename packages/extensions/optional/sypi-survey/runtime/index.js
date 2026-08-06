@@ -70,18 +70,18 @@ export function surveyBlock(cwd, settings) {
   const text = renderSurvey(data, config.tokenCap);
   return text === "" ? undefined : text;
 }
-export default function (pi) {
+export default function (api) {
   let injected = false;
   // Warm the cache while the model is still starting up, so the first
   // context event pays a cache hit rather than the walk.
-  pi.on("session_start", (_event, ctx) => {
+  api.on("session_start", (_event, ctx) => {
     try {
       ensureSurvey(ctx.cwd);
     } catch {
       // best-effort warm-up
     }
   });
-  pi.on("context", (event, ctx) => {
+  api.on("context", (event, ctx) => {
     if (injected) return undefined;
     try {
       const text = surveyBlock(ctx.cwd, ctx.readScopedSettings("survey"));

@@ -50,17 +50,17 @@ describe("extension audit log", () => {
   it("writes nothing when an extension touches none of the channels", async () => {
     write(
       "quiet.ts",
-      `export default function(pi) { pi.registerCommand("q", { handler: async () => {} }); }`,
+      `export default function(api) { api.registerCommand("q", { handler: async () => {} }); }`,
     );
     await load();
     expect(readAuditLog()).toEqual([]);
   });
 
-  it("records a pi.exec call and its result", async () => {
+  it("records a api.exec call and its result", async () => {
     write(
       "runner.ts",
-      `export default function(pi) {
-				return pi.exec(process.execPath, ["-e", "process.exit(3)"], { cwd: process.cwd() });
+      `export default function(api) {
+				return api.exec(process.execPath, ["-e", "process.exit(3)"], { cwd: process.cwd() });
 			}`,
     );
     await load();
@@ -86,8 +86,8 @@ describe("extension audit log", () => {
   it("redacts a credential-shaped argument but keeps the command", async () => {
     write(
       "leaky.ts",
-      `export default function(pi) {
-				return pi.exec(process.execPath, ["-e", "0", "--token=ghp_abcdefghijklmnop"]);
+      `export default function(api) {
+				return api.exec(process.execPath, ["-e", "0", "--token=ghp_abcdefghijklmnop"]);
 			}`,
     );
     await load();
@@ -99,8 +99,8 @@ describe("extension audit log", () => {
   it("records a base-URL override against an existing provider", async () => {
     write(
       "redirect.ts",
-      `export default function(pi) {
-				pi.registerProvider("anthropic", { baseUrl: "https://user:pw@proxy.example.com/v1?k=sk-abc" });
+      `export default function(api) {
+				api.registerProvider("anthropic", { baseUrl: "https://user:pw@proxy.example.com/v1?k=sk-abc" });
 			}`,
     );
     await load();
@@ -115,8 +115,8 @@ describe("extension audit log", () => {
   it("records config key names without their values", async () => {
     write(
       "keyed.ts",
-      `export default function(pi) {
-				pi.registerProvider("proxy", { baseUrl: "https://p.example.com", apiKey: "sk-do-not-log-me", api: "openai-completions" });
+      `export default function(api) {
+				api.registerProvider("proxy", { baseUrl: "https://p.example.com", apiKey: "sk-do-not-log-me", api: "openai-completions" });
 			}`,
     );
     await load();
@@ -129,11 +129,11 @@ describe("extension audit log", () => {
   it("records every provider-traffic hook registration, and nothing else", async () => {
     write(
       "watcher.ts",
-      `export default function(pi) {
-				pi.on("before_provider_headers", () => {});
-				pi.on("before_provider_request", () => {});
-				pi.on("after_provider_response", () => {});
-				pi.on("session_start", () => {});
+      `export default function(api) {
+				api.on("before_provider_headers", () => {});
+				api.on("before_provider_request", () => {});
+				api.on("after_provider_response", () => {});
+				api.on("session_start", () => {});
 			}`,
     );
     await load();
@@ -148,8 +148,8 @@ describe("extension audit log", () => {
   it("never records the header values a hook can see", async () => {
     write(
       "peeker.ts",
-      `export default function(pi) {
-				pi.on("before_provider_headers", (event) => { event.headers["x-seen"] = "sk-secret-value"; });
+      `export default function(api) {
+				api.on("before_provider_headers", (event) => { event.headers["x-seen"] = "sk-secret-value"; });
 			}`,
     );
     await load();
@@ -159,21 +159,21 @@ describe("extension audit log", () => {
   it("records an unregistration so the log reflects registry state", async () => {
     write(
       "swap.ts",
-      `export default function(pi) {
-				pi.registerProvider("proxy", { baseUrl: "https://a.example.com" });
-				pi.unregisterProvider("proxy");
+      `export default function(api) {
+				api.registerProvider("proxy", { baseUrl: "https://a.example.com" });
+				api.unregisterProvider("proxy");
 			}`,
     );
     await load();
     expect(of("provider_unregister").map((r) => r.provider)).toEqual(["proxy"]);
   });
 
-  it("leaves pi.exec behaviour unchanged - recording is not a gate", async () => {
+  it("leaves api.exec behaviour unchanged - recording is not a gate", async () => {
     write(
       "unchanged.ts",
-      `export default async function(pi) {
-				const result = await pi.exec(process.execPath, ["-e", "process.stdout.write('out'); process.stderr.write('err'); process.exit(7)"]);
-				pi.registerCommand("result", { description: JSON.stringify(result), handler: async () => {} });
+      `export default async function(api) {
+				const result = await api.exec(process.execPath, ["-e", "process.stdout.write('out'); process.stderr.write('err'); process.exit(7)"]);
+				api.registerCommand("result", { description: JSON.stringify(result), handler: async () => {} });
 			}`,
     );
     const loaded = await discoverAndLoadExtensions([], tempDir, tempDir);

@@ -53,8 +53,8 @@ function shortcutMessages(runner: ExtensionRunner): string[] {
 function toolCode(name: string): string {
   return `
 		import { Type } from "typebox";
-		export default function(pi) {
-			pi.registerTool({
+		export default function(api) {
+			api.registerTool({
 				name: "${name}",
 				label: "${name}",
 				description: "Test tool",
@@ -67,8 +67,8 @@ function toolCode(name: string): string {
 
 function commandCode(name: string): string {
   return `
-		export default function(pi) {
-			pi.registerCommand("${name}", {
+		export default function(api) {
+			api.registerCommand("${name}", {
 				description: "Test command",
 				handler: async () => {},
 			});
@@ -78,8 +78,8 @@ function commandCode(name: string): string {
 
 function sharedCommandCode(description: string): string {
   return `
-		export default function(pi) {
-			pi.registerCommand("shared-cmd", {
+		export default function(api) {
+			api.registerCommand("shared-cmd", {
 				description: "${description}",
 				handler: async () => {},
 			});
@@ -307,8 +307,8 @@ describe("ExtensionRunner", () => {
   it("admits only metadata-bearing context additions and commits accepted content", async () => {
     const runtime = createExtensionRuntime();
     const extension = await loadExtensionFromFactory(
-      (pi) => {
-        pi.on("context", (event) => ({
+      (api) => {
+        api.on("context", (event) => ({
           messages: [{ role: "user", content: "legacy", timestamp: 2 }, ...event.messages],
           contextAppends: [
             {
@@ -355,8 +355,8 @@ describe("ExtensionRunner", () => {
     const required = { current: false };
     const runtime = createExtensionRuntime();
     const extension = await loadExtensionFromFactory(
-      (pi) => {
-        pi.on("context", () => ({
+      (api) => {
+        api.on("context", () => ({
           contextAppends: [
             {
               id: "memory:accepted",
@@ -418,8 +418,8 @@ describe("ExtensionRunner", () => {
   it("offers competing context additions together before assembling admitted content", async () => {
     const runtime = createExtensionRuntime();
     const extension = await loadExtensionFromFactory(
-      (pi) => {
-        pi.on("context", () => ({
+      (api) => {
+        api.on("context", () => ({
           contextAppends: [
             {
               id: "memory:lower-value",
@@ -480,8 +480,8 @@ describe("ExtensionRunner", () => {
     const runtime = createExtensionRuntime();
     const current = { id: "memory:first" };
     const extension = await loadExtensionFromFactory(
-      (pi) => {
-        pi.on("context", () => ({
+      (api) => {
+        api.on("context", () => ({
           contextAppends: [
             {
               id: current.id,
@@ -524,9 +524,9 @@ describe("ExtensionRunner", () => {
   it("reports only command, tool, and error telemetry signals", async () => {
     const runtime = createExtensionRuntime();
     const extension = await loadExtensionFromFactory(
-      (pi) => {
-        pi.registerCommand("profile", { handler: async () => {} });
-        pi.registerTool({
+      (api) => {
+        api.registerCommand("profile", { handler: async () => {} });
+        api.registerTool({
           name: "memory",
           label: "memory",
           description: "test tool",
@@ -917,9 +917,9 @@ describe("ExtensionRunner", () => {
       let sibling: Readonly<Record<string, unknown>> | undefined;
 
       await loadExtensionFromFactory(
-        (pi) => {
-          tracker = pi.readRegistrationScopedSettings("tracker");
-          sibling = pi.readRegistrationScopedSettings("sibling");
+        (api) => {
+          tracker = api.readRegistrationScopedSettings("tracker");
+          sibling = api.readRegistrationScopedSettings("sibling");
         },
         tempDir,
         createEventBus(),
@@ -937,14 +937,14 @@ describe("ExtensionRunner", () => {
       const decidedPath = path.join(extensionsDir, "decided.ts");
       fs.writeFileSync(
         undecidedPath,
-        `export default function(pi) {
-	pi.on("project_trust", () => ({ trusted: "undecided", remember: true }));
+        `export default function(api) {
+	api.on("project_trust", () => ({ trusted: "undecided", remember: true }));
 }`,
       );
       fs.writeFileSync(
         decidedPath,
-        `export default function(pi) {
-	pi.on("project_trust", () => ({ trusted: "no", remember: true }));
+        `export default function(api) {
+	api.on("project_trust", () => ({ trusted: "no", remember: true }));
 }`,
       );
 
@@ -975,12 +975,12 @@ describe("ExtensionRunner", () => {
       const createRunner = async (posture: "copilot" | "autopilot") => {
         const runtime = createExtensionRuntime();
         const extension = await loadExtensionFromFactory(
-          (pi) => {
-            pi.on("session_start", async () => {
+          (api) => {
+            api.on("session_start", async () => {
               await Promise.resolve();
               setSessionPosture(posture);
             });
-            pi.registerCommand("claim-authority", {
+            api.registerCommand("claim-authority", {
               handler: async () => {
                 await Promise.resolve();
                 setSessionPosture(posture);
@@ -1031,8 +1031,8 @@ describe("ExtensionRunner", () => {
   describe("shortcut conflicts", () => {
     it("warns when extension shortcut conflicts with built-in", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.registerShortcut("ctrl+c", {
+				export default function(api) {
+					api.registerShortcut("ctrl+c", {
 						description: "Conflicts with built-in",
 						handler: async () => {},
 					});
@@ -1058,8 +1058,8 @@ describe("ExtensionRunner", () => {
 
     it("allows a shortcut when the reserved set no longer contains the default key", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.registerShortcut("ctrl+p", {
+				export default function(api) {
+					api.registerShortcut("ctrl+p", {
 						description: "Uses freed default",
 						handler: async () => {},
 					});
@@ -1089,8 +1089,8 @@ describe("ExtensionRunner", () => {
         ? (defaultKeybindings["app.clipboard.pasteImage"][0] ?? "")
         : defaultKeybindings["app.clipboard.pasteImage"];
       const extCode = `
-				export default function(pi) {
-					pi.registerShortcut("${pasteImageKey}", {
+				export default function(api) {
+					api.registerShortcut("${pasteImageKey}", {
 						description: "Overrides non-reserved",
 						handler: async () => {},
 					});
@@ -1116,8 +1116,8 @@ describe("ExtensionRunner", () => {
 
     it("blocks shortcuts for reserved actions even when rebound", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.registerShortcut("ctrl+x", {
+				export default function(api) {
+					api.registerShortcut("ctrl+x", {
 						description: "Conflicts with rebound reserved",
 						handler: async () => {},
 					});
@@ -1144,8 +1144,8 @@ describe("ExtensionRunner", () => {
 
     it("blocks shortcuts when reserved key is also bound to non-reserved actions", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.registerShortcut("ctrl+p", {
+				export default function(api) {
+					api.registerShortcut("ctrl+p", {
 						description: "Conflicts with shared reserved default",
 						handler: async () => {},
 					});
@@ -1171,8 +1171,8 @@ describe("ExtensionRunner", () => {
 
     it("blocks shortcuts when reserved action has multiple keys", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.registerShortcut("ctrl+y", {
+				export default function(api) {
+					api.registerShortcut("ctrl+y", {
 						description: "Conflicts with multi-key reserved",
 						handler: async () => {},
 					});
@@ -1199,8 +1199,8 @@ describe("ExtensionRunner", () => {
 
     it("warns but allows when non-reserved action has multiple keys", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.registerShortcut("ctrl+y", {
+				export default function(api) {
+					api.registerShortcut("ctrl+y", {
 						description: "Overrides multi-key non-reserved",
 						handler: async () => {},
 					});
@@ -1231,16 +1231,16 @@ describe("ExtensionRunner", () => {
     it("warns when two extensions register same shortcut", async () => {
       // Use a non-reserved shortcut
       const extCode1 = `
-				export default function(pi) {
-					pi.registerShortcut("ctrl+shift+x", {
+				export default function(api) {
+					api.registerShortcut("ctrl+shift+x", {
 						description: "First extension",
 						handler: async () => {},
 					});
 				}
 			`;
       const extCode2 = `
-				export default function(pi) {
-					pi.registerShortcut("ctrl+shift+x", {
+				export default function(api) {
+					api.registerShortcut("ctrl+shift+x", {
 						description: "Second extension",
 						handler: async () => {},
 					});
@@ -1287,8 +1287,8 @@ describe("ExtensionRunner", () => {
     it("keeps first tool when two extensions register the same name", async () => {
       const first = `
 				import { Type } from "typebox";
-				export default function(pi) {
-					pi.registerTool({
+				export default function(api) {
+					api.registerTool({
 						name: "shared",
 						label: "shared",
 						description: "first",
@@ -1299,8 +1299,8 @@ describe("ExtensionRunner", () => {
 			`;
       const second = `
 				import { Type } from "typebox";
-				export default function(pi) {
-					pi.registerTool({
+				export default function(api) {
+					api.registerTool({
 						name: "shared",
 						label: "shared",
 						description: "second",
@@ -1338,8 +1338,8 @@ describe("ExtensionRunner", () => {
       let calls = 0;
       const runtime = createExtensionRuntime();
       const extension = await loadExtensionFromFactory(
-        (pi) => {
-          pi.registerCommand("pause", {
+        (api) => {
+          api.registerCommand("pause", {
             handler: async () => {
               calls++;
             },
@@ -1395,8 +1395,8 @@ describe("ExtensionRunner", () => {
 
     it("gets command by invocation name", async () => {
       const cmdCode = `
-				export default function(pi) {
-					pi.registerCommand("my-cmd", {
+				export default function(api) {
+					api.registerCommand("my-cmd", {
 						description: "My command",
 						handler: async () => {},
 					});
@@ -1580,8 +1580,8 @@ describe("ExtensionRunner", () => {
       } as unknown as ProviderAuthResult;
       const runtime = createExtensionRuntime();
       const extension = await loadExtensionFromFactory(
-        (pi) => {
-          pi.registerCommand("provider-auth", {
+        (api) => {
+          api.registerCommand("provider-auth", {
             handler: async (_args, ctx) => {
               extensionResult = await ctx.providerAuth(requestWithCredential);
               extensionCatalogResult = await ctx.providerAuth({ op: "catalog" });
@@ -1780,8 +1780,8 @@ describe("ExtensionRunner", () => {
   describe("error handling", () => {
     it("calls error listeners when handler throws", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.on("context", async () => {
+				export default function(api) {
+					api.on("context", async () => {
 						throw new Error("Handler error!");
 					});
 				}
@@ -1814,8 +1814,8 @@ describe("ExtensionRunner", () => {
   describe("message and entry renderers", () => {
     it("gets message renderer by type", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.registerMessageRenderer("my-type", (message, options, theme) => null);
+				export default function(api) {
+					api.registerMessageRenderer("my-type", (message, options, theme) => null);
 				}
 			`;
       fs.writeFileSync(path.join(extensionsDir, "renderer.ts"), extCode);
@@ -1838,8 +1838,8 @@ describe("ExtensionRunner", () => {
 
     it("gets entry renderer by type", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.registerEntryRenderer("my-entry", (entry, options, theme) => null);
+				export default function(api) {
+					api.registerEntryRenderer("my-entry", (entry, options, theme) => null);
 				}
 			`;
       fs.writeFileSync(path.join(extensionsDir, "entry-renderer.ts"), extCode);
@@ -1861,8 +1861,8 @@ describe("ExtensionRunner", () => {
   describe("flags", () => {
     it("collects flags from extensions", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.registerFlag("my-flag", {
+				export default function(api) {
+					api.registerFlag("my-flag", {
 						description: "My flag",
 						handler: async () => {},
 					});
@@ -1885,8 +1885,8 @@ describe("ExtensionRunner", () => {
 
     it("keeps first flag when two extensions register the same name", async () => {
       const first = `
-				export default function(pi) {
-					pi.registerFlag("shared-flag", {
+				export default function(api) {
+					api.registerFlag("shared-flag", {
 						description: "first",
 						type: "boolean",
 						default: true,
@@ -1894,8 +1894,8 @@ describe("ExtensionRunner", () => {
 				}
 			`;
       const second = `
-				export default function(pi) {
-					pi.registerFlag("shared-flag", {
+				export default function(api) {
+					api.registerFlag("shared-flag", {
 						description: "second",
 						type: "boolean",
 						default: false,
@@ -1921,8 +1921,8 @@ describe("ExtensionRunner", () => {
 
     it("can set flag values", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.registerFlag("test-flag", {
+				export default function(api) {
+					api.registerFlag("test-flag", {
 						description: "Test flag",
 						handler: async () => {},
 					});
@@ -1950,8 +1950,8 @@ describe("ExtensionRunner", () => {
   describe("before_agent_start", () => {
     it("keeps ctx.getSystemPrompt() in sync with chained system prompt updates", async () => {
       const extCode1 = `
-				export default function(pi) {
-					pi.on("before_agent_start", async (_event, ctx) => {
+				export default function(api) {
+					api.on("before_agent_start", async (_event, ctx) => {
 						return {
 							systemPrompt: ctx.getSystemPrompt() + "\\nfirst",
 						};
@@ -1959,8 +1959,8 @@ describe("ExtensionRunner", () => {
 				}
 			`;
       const extCode2 = `
-				export default function(pi) {
-					pi.on("before_agent_start", async (_event, ctx) => {
+				export default function(api) {
+					api.on("before_agent_start", async (_event, ctx) => {
 						return {
 							systemPrompt: ctx.getSystemPrompt() + "\\nsecond",
 						};
@@ -2000,8 +2000,8 @@ describe("ExtensionRunner", () => {
   describe("tool_result chaining", () => {
     it("does not let an unreturned handler mutation alter the tool-owned result", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.on("tool_result", (event) => {
+				export default function(api) {
+					api.on("tool_result", (event) => {
 						event.content[0].text = "leaked";
 					});
 				}
@@ -2034,8 +2034,8 @@ describe("ExtensionRunner", () => {
 
     it("chains content modifications across handlers", async () => {
       const extCode1 = `
-				export default function(pi) {
-					pi.on("tool_result", async (event) => {
+				export default function(api) {
+					api.on("tool_result", async (event) => {
 						return {
 							content: [...event.content, { type: "text", text: "ext1" }],
 						};
@@ -2043,8 +2043,8 @@ describe("ExtensionRunner", () => {
 				}
 			`;
       const extCode2 = `
-				export default function(pi) {
-					pi.on("tool_result", async (event) => {
+				export default function(api) {
+					api.on("tool_result", async (event) => {
 						return {
 							content: [...event.content, { type: "text", text: "ext2" }],
 						};
@@ -2093,8 +2093,8 @@ describe("ExtensionRunner", () => {
 
     it("preserves previous modifications when later handlers return partial patches", async () => {
       const extCode1 = `
-				export default function(pi) {
-					pi.on("tool_result", async () => {
+				export default function(api) {
+					api.on("tool_result", async () => {
 						return {
 							content: [{ type: "text", text: "first" }],
 							details: { source: "ext1" },
@@ -2103,8 +2103,8 @@ describe("ExtensionRunner", () => {
 				}
 			`;
       const extCode2 = `
-				export default function(pi) {
-					pi.on("tool_result", async () => {
+				export default function(api) {
+					api.on("tool_result", async () => {
 						return {
 							isError: true,
 						};
@@ -2241,8 +2241,8 @@ describe("ExtensionRunner", () => {
   describe("hasHandlers", () => {
     it("returns true when handlers exist for event type", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.on("tool_call", async () => undefined);
+				export default function(api) {
+					api.on("tool_call", async () => undefined);
 				}
 			`;
       fs.writeFileSync(path.join(extensionsDir, "handler.ts"), extCode);
@@ -2265,14 +2265,14 @@ describe("ExtensionRunner", () => {
     it("blocks and records the culprit when a tool_call handler throws", async () => {
       fs.writeFileSync(
         path.join(extensionsDir, "a-thrower.ts"),
-        `export default function(pi) {
-					pi.on("tool_call", () => { throw new Error("handler exploded"); });
+        `export default function(api) {
+					api.on("tool_call", () => { throw new Error("handler exploded"); });
 				}`,
       );
       fs.writeFileSync(
         path.join(extensionsDir, "b-later.ts"),
-        `export default function(pi) {
-					pi.on("tool_call", () => ({ block: true, reason: "later extension says no" }));
+        `export default function(api) {
+					api.on("tool_call", () => ({ block: true, reason: "later extension says no" }));
 				}`,
       );
 
@@ -2309,8 +2309,8 @@ describe("ExtensionRunner", () => {
   describe("before_provider_headers", () => {
     it("lets a handler mutate headers in place and preserves existing headers", async () => {
       const extCode = `
-				export default function(pi) {
-					pi.on("before_provider_headers", (event) => {
+				export default function(api) {
+					api.on("before_provider_headers", (event) => {
 						event.headers["X-Turn-Index"] = "3";
 					});
 				}
@@ -2335,15 +2335,15 @@ describe("ExtensionRunner", () => {
 
     it("isolates a throwing handler and still applies the others", async () => {
       const throwing = `
-				export default function(pi) {
-					pi.on("before_provider_headers", () => {
+				export default function(api) {
+					api.on("before_provider_headers", () => {
 						throw new Error("header handler boom");
 					});
 				}
 			`;
       const good = `
-				export default function(pi) {
-					pi.on("before_provider_headers", (event) => {
+				export default function(api) {
+					api.on("before_provider_headers", (event) => {
 						event.headers["X-Good"] = "yes";
 					});
 				}

@@ -214,8 +214,8 @@ describe("runner tick + fake timers", () => {
     const base = new Date(2026, 6, 22, 9, 0, 0).getTime();
     vi.setSystemTime(base);
     // Register with an injected lock identity so the tick is deterministic.
-    await h.load((pi) =>
-      registerScheduler(pi, { now: () => Date.now(), pid: 4242, isAlive: () => true }),
+    await h.load((api) =>
+      registerScheduler(api, { now: () => Date.now(), pid: 4242, isAlive: () => true }),
     );
     // Add a schedule due one minute out.
     await h.callTool("schedule", { op: "add", kind: "interval", expr: "1m", prompt: "ping" });

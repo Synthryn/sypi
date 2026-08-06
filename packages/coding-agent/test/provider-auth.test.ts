@@ -521,13 +521,13 @@ describe("core/provider-auth", () => {
 
   it("installs the provider with its identity headers and login attached", () => {
     const registered: { id: string; config: Record<string, unknown> }[] = [];
-    const pi = {
+    const api = {
       registerProvider: (id: string, config: unknown): void => {
         registered.push({ id, config: config as Record<string, unknown> });
       },
     } as unknown as Parameters<typeof installProviderAuth>[0];
 
-    installProviderAuth(pi, DEVICE_SPEC, {
+    installProviderAuth(api, DEVICE_SPEC, {
       config: { name: "Example", baseUrl: "https://api.example.test" },
     });
 
@@ -541,7 +541,7 @@ describe("core/provider-auth", () => {
 
   it("resolves provider-local configuration from credential-free declared facts", () => {
     const registered: string[] = [];
-    const pi: Pick<ExtensionAPI, "registerProvider"> = {
+    const api: Pick<ExtensionAPI, "registerProvider"> = {
       registerProvider: (...args: unknown[]): void => {
         const [id] = args;
         if (typeof id === "string") registered.push(id);
@@ -549,7 +549,7 @@ describe("core/provider-auth", () => {
     };
     let resolved: { provider: string; modes: readonly string[] } | undefined;
 
-    installResolvedProviderAuth(pi, DEVICE_SPEC, (context) => {
+    installResolvedProviderAuth(api, DEVICE_SPEC, (context) => {
       resolved = context;
       return { alternatives: ["api-key"], config: { name: "Example" } };
     });
@@ -563,7 +563,7 @@ describe("core/provider-auth", () => {
 
   it("installs a validated declarative catalog without partial duplicate registration", () => {
     const registered: string[] = [];
-    const pi: Pick<ExtensionAPI, "registerProvider"> = {
+    const api: Pick<ExtensionAPI, "registerProvider"> = {
       registerProvider: (...args: unknown[]): void => {
         const [id] = args;
         if (typeof id === "string") registered.push(id);
@@ -571,7 +571,7 @@ describe("core/provider-auth", () => {
     };
     const another = { ...DEVICE_SPEC, provider: "another", name: "Another" };
 
-    installProviderAuthCatalog(pi, [{ spec: DEVICE_SPEC }, { spec: another }]);
+    installProviderAuthCatalog(api, [{ spec: DEVICE_SPEC }, { spec: another }]);
 
     expect(registered).toEqual(["example", "another"]);
     expect(providerAuthSpecs().map((spec) => spec.provider)).toEqual(["another", "example"]);
@@ -579,7 +579,7 @@ describe("core/provider-auth", () => {
     resetProviderAuthRegistry();
     registered.length = 0;
     expect(() =>
-      installProviderAuthCatalog(pi, [{ spec: DEVICE_SPEC }, { spec: DEVICE_SPEC }]),
+      installProviderAuthCatalog(api, [{ spec: DEVICE_SPEC }, { spec: DEVICE_SPEC }]),
     ).toThrow("provider auth: duplicate catalog provider example");
     expect(registered).toEqual([]);
     expect(providerAuthSpecs()).toEqual([]);
@@ -587,7 +587,7 @@ describe("core/provider-auth", () => {
 
   it("publishes no catalog discovery entries when host configuration fails", () => {
     const registered: string[] = [];
-    const pi: Pick<ExtensionAPI, "registerProvider"> = {
+    const api: Pick<ExtensionAPI, "registerProvider"> = {
       registerProvider: (...args: unknown[]): void => {
         const [id] = args;
         if (typeof id !== "string") return;
@@ -598,7 +598,7 @@ describe("core/provider-auth", () => {
     const another = { ...DEVICE_SPEC, provider: "another", name: "Another" };
 
     expect(() =>
-      installProviderAuthCatalog(pi, [{ spec: DEVICE_SPEC }, { spec: another }]),
+      installProviderAuthCatalog(api, [{ spec: DEVICE_SPEC }, { spec: another }]),
     ).toThrow("host rejected provider");
     expect(registered).toEqual(["example", "another"]);
     expect(providerAuthSpecs()).toEqual([]);

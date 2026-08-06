@@ -33,18 +33,18 @@ async function deliver(exec, platform, notification) {
   }
 }
 
-export function registerNotify(pi, options = {}) {
+export function registerNotify(api, options = {}) {
   const now = options.now ?? Date.now;
   const platform = options.platform ?? process.platform;
   const environment = options.environment ?? process.env;
-  const exec = options.exec ?? ((command, args, config) => pi.exec(command, args, config));
+  const exec = options.exec ?? ((command, args, config) => api.exec(command, args, config));
   const starts = new Map();
 
-  pi.on("turn_start", (event) => {
+  api.on("turn_start", (event) => {
     starts.set(event.turnIndex, now());
   });
 
-  pi.on("turn_end", async (event, ctx) => {
+  api.on("turn_end", async (event, ctx) => {
     const start = starts.get(event.turnIndex);
     starts.delete(event.turnIndex);
     if (!ctx.hasUI || start === undefined) return;
@@ -58,6 +58,6 @@ export function registerNotify(pi, options = {}) {
   });
 }
 
-export default function notifyExtension(pi) {
-  registerNotify(pi);
+export default function notifyExtension(api) {
+  registerNotify(api);
 }

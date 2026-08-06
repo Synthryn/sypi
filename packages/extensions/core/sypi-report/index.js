@@ -183,7 +183,7 @@ async function viewReport(ctx, text) {
     headless: () => undefined,
   });
 }
-export function registerReport(pi, deps) {
+export function registerReport(api, deps) {
   async function capture(text, ctx) {
     const git = await deps.git(ctx.cwd);
     const record = {
@@ -199,7 +199,7 @@ export function registerReport(pi, deps) {
     const count = openReports(readReports()).length;
     ctx.ui.notify(`report filed (${count} open)`, "info");
   }
-  pi.registerCommand("report", {
+  api.registerCommand("report", {
     description: "File a bug report on the fly, or open the reports board: /report [<text>]",
     handler: async (args, ctx) => {
       const text = args.trim();
@@ -299,6 +299,6 @@ export function registerReport(pi, deps) {
     },
   });
 }
-export default function (pi) {
-  registerReport(pi, { copy: defaultCopy, git: defaultGit });
+export default function (api) {
+  registerReport(api, { copy: defaultCopy, git: defaultGit });
 }

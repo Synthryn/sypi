@@ -36,9 +36,9 @@ describe("regression #2835: tool allowlists filter extension tools", () => {
       agentDir,
       settingsManager,
       extensionFactories: [
-        (pi) => {
-          pi.on("session_start", () => {
-            pi.registerTool({
+        (api) => {
+          api.on("session_start", () => {
+            api.registerTool({
               name: "write",
               label: "Write Extension",
               description: "Extension-owned write definition",
@@ -49,7 +49,7 @@ describe("regression #2835: tool allowlists filter extension tools", () => {
                 details: {},
               }),
             });
-            pi.registerTool({
+            api.registerTool({
               name: "dynamic_tool",
               label: "Dynamic Tool",
               description: "Tool registered from session_start",

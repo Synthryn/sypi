@@ -125,10 +125,10 @@ async function mountReviewWorkspace(ctx, run, cwd, branches, overview, ticketAva
   );
 }
 /** Is sypi-atlassian's `atlassian` tool live? A name check, not an import. */
-export function atlassianActive(pi) {
-  if (typeof pi.getActiveTools !== "function") return false;
+export function atlassianActive(api) {
+  if (typeof api.getActiveTools !== "function") return false;
   try {
-    return pi.getActiveTools().includes(ATLASSIAN_TOOL);
+    return api.getActiveTools().includes(ATLASSIAN_TOOL);
   } catch {
     return false;
   }
@@ -208,8 +208,8 @@ function refusalMessage(invocation, refusal) {
  * view" of what `compare` adds over `base`). Defaults: compare = current
  * branch, base = the repo default branch (origin/HEAD, else main/master).
  */
-export function registerReviewCommands(pi) {
-  const run = (command, args) => pi.exec(command, args);
+export function registerReviewCommands(api) {
+  const run = (command, args) => api.exec(command, args);
   const runReview = async (invocation, raw, ctx) => {
     const { cwd } = ctx;
     if (!(await isGitRepo(run, cwd))) {
@@ -224,7 +224,7 @@ export function registerReviewCommands(pi) {
         ctx.ui.notify(`${invocation}: ${invalid}`, "error");
         return;
       }
-      if (!atlassianActive(pi)) {
+      if (!atlassianActive(api)) {
         ctx.ui.notify(
           `${invocation}: ticket lookup needs Jira connected - run /atlassian to log in first`,
           "error",
@@ -267,7 +267,7 @@ export function registerReviewCommands(pi) {
           cwd,
           branches,
           overview,
-          atlassianActive(pi),
+          atlassianActive(api),
         );
         if (picked === undefined) return;
         reviewRefs = { base: picked.destination, compare: picked.source };
@@ -301,7 +301,7 @@ export function registerReviewCommands(pi) {
     }
     // Feed the diff to the MODEL invisibly (display:false) and let it write the
     // review. The raw diff never enters the transcript — only the review does.
-    pi.sendMessage(
+    api.sendMessage(
       { customType: REVIEW_MESSAGE_TYPE, content: prepared.request, display: false },
       { triggerTurn: true },
     );
@@ -311,15 +311,15 @@ export function registerReviewCommands(pi) {
       "info",
     );
   };
-  pi.registerCommand("review", {
+  api.registerCommand("review", {
     description:
       "read-only diff of what a branch adds over another: /review <base> against <compare> " +
       "[ticket:<KEY>] — with Jira connected, ticket:<KEY> also checks the diff against that issue",
     handler: (args, ctx) => runReview("review", args, ctx),
   });
 }
-export default function sypiCheckpoint(pi) {
-  const run = (command, args) => pi.exec(command, args);
+export default function sypiCheckpoint(api) {
+  const run = (command, args) => api.exec(command, args);
   const configByCwd = new Map();
   const rememberContext = (ctx) => {
     configByCwd.set(ctx.cwd, readCheckpointConfig(ctx));
@@ -330,7 +330,7 @@ export default function sypiCheckpoint(pi) {
       const config = configByCwd.get(cwd) ?? DEFAULT_CHECKPOINT_CONFIG;
       return { listLimit: config.listLimit, execOutputClamp: config.execOutputClamp };
     },
-    record: (data) => pi.appendEntry(ENTRY_TYPE, data),
+    record: (data) => api.appendEntry(ENTRY_TYPE, data),
   });
   const storeFor = (ctx) => {
     rememberContext(ctx);
@@ -348,7 +348,7 @@ export default function sypiCheckpoint(pi) {
     if (outcome === undefined) throw new Error("checkpoint: working tree unavailable");
     return outcome;
   };
-  pi.registerTool({
+  api.registerTool({
     ...toolCardRenderers(
       "checkpoint",
       genericToolCard({ target: (a) => stringArg(a, "op") ?? "" }),
@@ -433,7 +433,7 @@ export default function sypiCheckpoint(pi) {
   // `/undo` — HONEST files-only revert to the pre-turn snapshot. It restores the
   // working tree via the same shadow checkout as op:restore; it does NOT rewind
   // the conversation, and the notification says so plainly.
-  pi.registerCommand("undo", {
+  api.registerCommand("undo", {
     description:
       "revert files to the pre-turn snapshot (files only — does NOT rewind the conversation)",
     handler: async (_args, ctx) => {
@@ -460,5 +460,5 @@ export default function sypiCheckpoint(pi) {
       }
     },
   });
-  registerReviewCommands(pi);
+  registerReviewCommands(api);
 }

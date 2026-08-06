@@ -75,11 +75,11 @@ export function suggestCommand(name, candidates) {
     : undefined;
 }
 
-export default function slashguard(pi) {
-  pi.on("input", (event, ctx) => {
+export default function slashguard(api) {
+  api.on("input", (event, ctx) => {
     const name = parseSlashCommand(event.text);
     if (name === undefined) return { action: "continue" };
-    const commands = pi.getCommands().map((command) => command.name);
+    const commands = api.getCommands().map((command) => command.name);
     if (isKnownCommand(name, commands)) return { action: "continue" };
     const suggestion = suggestCommand(name, [...BUILTIN_COMMANDS, ...commands]);
     const hint =

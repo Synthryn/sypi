@@ -21,9 +21,9 @@ export {
   kimiWireConfig,
 } from "./wire.js";
 export const PROVIDER_ID = "kimi-coding";
-export function registerKimiProvider(pi, host, options = {}) {
+export function registerKimiProvider(api, host, options = {}) {
   const config = options.config ?? kimiConfig();
-  pi.registerProvider(PROVIDER_ID, {
+  api.registerProvider(PROVIDER_ID, {
     ...kimiWireConfig(),
     oauth: buildKimiOAuth(host, {
       home: resolveKimiHome(config),
@@ -31,13 +31,13 @@ export function registerKimiProvider(pi, host, options = {}) {
     }),
   });
 }
-export default function kimiOAuth(pi) {
-  pi.on("session_start", (_event, ctx) => {
+export default function kimiOAuth(api) {
+  api.on("session_start", (_event, ctx) => {
     const warnings = [];
     const config = kimiConfig(ctx.readScopedSettings("providers"), (message) => {
       warnings.push(message);
     });
-    registerKimiProvider(pi, ctx.oauth, { config });
+    registerKimiProvider(api, ctx.oauth, { config });
     for (const message of warnings) ctx.ui.notify(message, "warning");
   });
 }

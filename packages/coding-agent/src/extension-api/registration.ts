@@ -40,7 +40,7 @@ export type { ProviderConfig, ProviderModelConfig } from "../core/extensions/typ
 
 /** Full runtime = shared state + action implementations. */
 export type { ExtensionRuntime, ExtensionRuntimeState } from "../core/extensions/types.ts";
-/** Action implementations for the pi.* API methods. */
+/** Action implementations for the api.* API methods. */
 export type { ExtensionActions } from "../core/extensions/types.ts";
 /** Action implementations for ctx.* on event and command contexts. */
 export type {
@@ -59,9 +59,9 @@ export type { LoadExtensionsResult } from "../core/extensions/types.ts";
 /** Failure record produced when an extension handler throws. */
 export type { ExtensionError } from "../core/extensions/types.ts";
 
-// ── action handler contracts backing the pi.* API ──
+// ── action handler contracts backing the api.* API ──
 
-/** Action-handler contracts backing the pi.* API methods. */
+/** Action-handler contracts backing the api.* API methods. */
 export type {
   SendMessageHandler,
   SendUserMessageHandler,

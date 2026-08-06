@@ -557,26 +557,26 @@ function validateProviderAuthCatalog(entries: readonly ProviderAuthRegistration[
  * repeating it.
  */
 export function installProviderAuth(
-  pi: Pick<ExtensionAPI, "registerProvider">,
+  api: Pick<ExtensionAPI, "registerProvider">,
   spec: ProviderAuthSpec,
   install: ProviderInstall = {},
 ): void {
-  pi.registerProvider(spec.provider, configuredProvider(spec, install));
+  api.registerProvider(spec.provider, configuredProvider(spec, install));
   registerProviderAuth(spec, install.alternatives);
 }
 
 /** Resolve provider-local configuration without letting core own optional-package policy. */
 export function installResolvedProviderAuth(
-  pi: Pick<ExtensionAPI, "registerProvider">,
+  api: Pick<ExtensionAPI, "registerProvider">,
   spec: ProviderAuthSpec,
   resolve: ProviderAuthConfigurationResolver,
 ): void {
-  installProviderAuth(pi, spec, resolve({ provider: spec.provider, modes: providerAuthModes() }));
+  installProviderAuth(api, spec, resolve({ provider: spec.provider, modes: providerAuthModes() }));
 }
 
 /** Install a declarative catalog after validating every entry as one unit. */
 export function installProviderAuthCatalog(
-  pi: Pick<ExtensionAPI, "registerProvider">,
+  api: Pick<ExtensionAPI, "registerProvider">,
   entries: readonly ProviderAuthRegistration[],
 ): void {
   validateProviderAuthCatalog(entries);
@@ -584,7 +584,7 @@ export function installProviderAuthCatalog(
     spec: entry.spec,
     config: configuredProvider(entry.spec, entry.install ?? {}),
   }));
-  for (const entry of configured) pi.registerProvider(entry.spec.provider, entry.config);
+  for (const entry of configured) api.registerProvider(entry.spec.provider, entry.config);
   for (const [index, entry] of configured.entries()) {
     registerProviderAuth(entry.spec, entries[index]?.install?.alternatives);
   }

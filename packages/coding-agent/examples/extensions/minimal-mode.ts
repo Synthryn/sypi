@@ -64,11 +64,11 @@ function getBuiltInTools(cwd: string) {
   return tools;
 }
 
-export default function (pi: ExtensionAPI) {
+export default function (api: ExtensionAPI) {
   // =========================================================================
   // Read Tool
   // =========================================================================
-  pi.registerTool({
+  api.registerTool({
     name: "read",
     label: "read",
     description:
@@ -115,7 +115,7 @@ export default function (pi: ExtensionAPI) {
   // =========================================================================
   // Bash Tool
   // =========================================================================
-  pi.registerTool({
+  api.registerTool({
     name: "bash",
     label: "bash",
     description:
@@ -164,7 +164,7 @@ export default function (pi: ExtensionAPI) {
   // =========================================================================
   // Write Tool
   // =========================================================================
-  pi.registerTool({
+  api.registerTool({
     name: "write",
     label: "write",
     description:
@@ -210,7 +210,7 @@ export default function (pi: ExtensionAPI) {
   // =========================================================================
   // Edit Tool
   // =========================================================================
-  pi.registerTool({
+  api.registerTool({
     name: "edit",
     label: "edit",
     description:
@@ -255,7 +255,7 @@ export default function (pi: ExtensionAPI) {
   // =========================================================================
   // Find Tool
   // =========================================================================
-  pi.registerTool({
+  api.registerTool({
     name: "find",
     label: "find",
     description:
@@ -313,7 +313,7 @@ export default function (pi: ExtensionAPI) {
   // =========================================================================
   // Grep Tool
   // =========================================================================
-  pi.registerTool({
+  api.registerTool({
     name: "grep",
     label: "grep",
     description:
@@ -375,7 +375,7 @@ export default function (pi: ExtensionAPI) {
   // =========================================================================
   // Ls Tool
   // =========================================================================
-  pi.registerTool({
+  api.registerTool({
     name: "ls",
     label: "ls",
     description:

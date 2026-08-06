@@ -389,7 +389,7 @@ function createExtensionAPI(
 
     exec(command: string, args: string[], options?: ExecOptions) {
       runtime.assertActive();
-      // Recorded here because pi.exec is not a tool call: no tool_call event
+      // Recorded here because api.exec is not a tool call: no tool_call event
       // exists to hook, and modelling it as one would misreport it.
       const dir = options?.cwd ?? cwd;
       const call = auditExec(extension.path, command, args, dir);

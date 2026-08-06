@@ -110,9 +110,9 @@ function failed(results) {
   );
 }
 
-export function createOscExtension(pi, { write, caps, readConfig }) {
+export function createOscExtension(api, { write, caps, readConfig }) {
   if (caps.hyperlinks) {
-    pi.on("tool_result", (event, ctx) => {
+    api.on("tool_result", (event, ctx) => {
       if (!interactive(ctx) || !readConfig(ctx).hyperlinks) return undefined;
       let changed = false;
       const content = event.content.map((item) => {
@@ -126,29 +126,29 @@ export function createOscExtension(pi, { write, caps, readConfig }) {
     });
   }
   if (caps.marks) {
-    pi.on("turn_start", (_event, ctx) => {
+    api.on("turn_start", (_event, ctx) => {
       if (interactive(ctx) && readConfig(ctx).marks) write(promptMark() + outputMark());
     });
-    pi.on("turn_end", (event, ctx) => {
+    api.on("turn_end", (event, ctx) => {
       if (interactive(ctx) && readConfig(ctx).marks)
         write(commandFinishedMark(failed(event.toolResults) ? 1 : 0));
     });
   }
   if (caps.progress) {
-    pi.on("agent_start", (_event, ctx) => {
+    api.on("agent_start", (_event, ctx) => {
       if (interactive(ctx) && readConfig(ctx).progress) write(progressIndeterminate());
     });
     const clear = (_event, ctx) => {
       if (interactive(ctx) && readConfig(ctx).progress) write(progressClear());
     };
-    pi.on("agent_end", clear);
-    pi.on("agent_settled", clear);
-    pi.on("session_shutdown", clear);
+    api.on("agent_end", clear);
+    api.on("agent_settled", clear);
+    api.on("session_shutdown", clear);
   }
 }
 
-export default function osc(pi) {
-  createOscExtension(pi, {
+export default function osc(api) {
+  createOscExtension(api, {
     write: (bytes) => process.stdout.write(bytes),
     caps: detectTerminal(process.env, process.stdout.isTTY === true),
     readConfig: readOscConfig,

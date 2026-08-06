@@ -175,7 +175,7 @@ function packageDeclaring(range: unknown, marker: string): string {
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: basename(dir), sypi }));
   writeFileSync(
     join(dir, "index.ts"),
-    `export default function (pi) { pi.registerCommand("${marker}", {}); }\n`,
+    `export default function (api) { api.registerCommand("${marker}", {}); }\n`,
   );
   return dir;
 }
@@ -355,8 +355,8 @@ describe("the extension-api range gate", () => {
     writeFileSync(
       join(dir, "index.ts"),
       `import { EXTENSION_API_VERSION } from "@synthryn/sypi-coding-agent/extension-api";
-export default function (pi) {
-  pi.registerCommand("sdk-version", { description: EXTENSION_API_VERSION, handler: async () => {} });
+export default function (api) {
+  api.registerCommand("sdk-version", { description: EXTENSION_API_VERSION, handler: async () => {} });
 }
 `,
     );
@@ -398,7 +398,7 @@ export default function (pi) {
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: basename(dir) }));
     writeFileSync(
       join(dir, "index.ts"),
-      'export default function (pi) { pi.registerCommand("undeclared", {}); }\n',
+      'export default function (api) { api.registerCommand("undeclared", {}); }\n',
     );
     const result = await discoverAndLoadExtensions([dir], dir, tempDir());
     expect(result.extensions).toEqual([]);
@@ -419,7 +419,7 @@ export default function (pi) {
     writeFileSync(join(dir, "package.json"), "not json");
     writeFileSync(
       join(dir, "index.ts"),
-      'export default function (pi) { pi.registerCommand("bad-manifest", {}); }\n',
+      'export default function (api) { api.registerCommand("bad-manifest", {}); }\n',
     );
     const result = await discoverAndLoadExtensions([dir], dir, tempDir());
     expect(result.extensions).toEqual([]);
@@ -442,7 +442,7 @@ export default function (pi) {
     );
     writeFileSync(
       join(child, "index.ts"),
-      'export default function (pi) { pi.registerCommand("child", {}); }\n',
+      'export default function (api) { api.registerCommand("child", {}); }\n',
     );
     const result = await discoverAndLoadExtensions([child], child, tempDir());
     expect(result.extensions).toEqual([]);

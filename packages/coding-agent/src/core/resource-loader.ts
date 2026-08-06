@@ -784,8 +784,8 @@ export class DefaultResourceLoader implements ResourceLoader {
           importer,
         );
         const extension = await loadExtensionFromFactory(
-          (pi) => {
-            pi.registerProvider(provider);
+          (api) => {
+            api.registerProvider(provider);
           },
           this.cwd,
           this.eventBus,

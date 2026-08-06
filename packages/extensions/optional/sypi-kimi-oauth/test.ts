@@ -201,8 +201,8 @@ describe("sypi-kimi-oauth package", () => {
   });
 
   it("registers the three-model provider", () => {
-    type Pi = Parameters<typeof registerKimiProvider>[0];
-    type Config = Parameters<Pi["registerProvider"]>[1];
+    type Api = Parameters<typeof registerKimiProvider>[0];
+    type Config = Parameters<Api["registerProvider"]>[1];
     const registered = new Map<string, Config>();
     const host: Parameters<typeof registerKimiProvider>[1] = {
       credentials: { get: async () => undefined, set: async () => {}, delete: async () => false },
@@ -215,7 +215,7 @@ describe("sypi-kimi-oauth package", () => {
         registerProvider: (name: string, config: Config) => {
           registered.set(name, config);
         },
-      } as unknown as Pi,
+      } as unknown as Api,
       host,
       { config: { home: emptyKimiHome() } },
     );

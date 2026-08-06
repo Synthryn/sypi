@@ -23,18 +23,18 @@ describe("regression #5996: session names do not contain newlines", () => {
     ]);
   });
 
-  it("filters newlines when an extension calls pi.setSessionName", async () => {
-    let api: ExtensionAPI | undefined;
+  it("filters newlines when an extension calls api.setSessionName", async () => {
+    let capturedApi: ExtensionAPI | undefined;
     const harness = await createHarness({
       extensionFactories: [
-        (pi) => {
-          api = pi;
+        (api) => {
+          capturedApi = api;
         },
       ],
     });
     harnesses.push(harness);
 
-    api?.setSessionName("from\nextension");
+    capturedApi?.setSessionName("from\nextension");
 
     expect(harness.sessionManager.getSessionName()).toBe("from extension");
     expect(harness.eventsOfType("session_info_changed").map((event) => event.name)).toEqual([

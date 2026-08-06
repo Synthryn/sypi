@@ -225,7 +225,7 @@ async function viewReport(ctx: ExtensionContext, text: string): Promise<void> {
   });
 }
 
-export function registerReport(pi: ExtensionAPI, deps: ReportDeps): void {
+export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
   async function capture(text: string, ctx: ExtensionContext): Promise<void> {
     const git = await deps.git(ctx.cwd);
     const record: ReportRecord = {
@@ -242,7 +242,7 @@ export function registerReport(pi: ExtensionAPI, deps: ReportDeps): void {
     ctx.ui.notify(`report filed (${count} open)`, "info");
   }
 
-  pi.registerCommand("report", {
+  api.registerCommand("report", {
     description: "File a bug report on the fly, or open the reports board: /report [<text>]",
     handler: async (args, ctx): Promise<void> => {
       const text = args.trim();
@@ -343,6 +343,6 @@ export function registerReport(pi: ExtensionAPI, deps: ReportDeps): void {
   });
 }
 
-export default function (pi: ExtensionAPI): void {
-  registerReport(pi, { copy: defaultCopy, git: defaultGit });
+export default function (api: ExtensionAPI): void {
+  registerReport(api, { copy: defaultCopy, git: defaultGit });
 }

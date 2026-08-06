@@ -619,16 +619,16 @@ function runBoard(
 
 // ── extension wiring ─────────────────────────────────────────────────────────
 
-export default function sypiAsk(pi: ExtensionAPI): void {
+export default function sypiAsk(api: ExtensionAPI): void {
   const transactions = createInteractiveToolRegistration();
-  pi.on("session_start", async (): Promise<void> => {
+  api.on("session_start", async (): Promise<void> => {
     await transactions.start("ask_user");
   });
-  pi.on("session_shutdown", async (): Promise<void> => {
+  api.on("session_shutdown", async (): Promise<void> => {
     await transactions.shutdown();
   });
   transactions.register("ask_user", () =>
-    pi.registerTool({
+    api.registerTool({
       ...createAskUserToolDefinition(
         createAskUserToolAdapter({
           transactions,

@@ -225,8 +225,8 @@ Project skill`,
       mkdirSync(sharedExtDir, { recursive: true });
       writeFileSync(
         join(sharedExtDir, "shared.ts"),
-        `export default function(pi) {
-	pi.registerCommand("shared", {
+        `export default function(api) {
+	api.registerCommand("shared", {
 		description: "shared command",
 		handler: async () => {},
 	});
@@ -255,17 +255,17 @@ Project skill`,
       );
       writeFileSync(
         join(extensionDir, "index.ts"),
-        `export default function(pi) {
-	const tracker = pi.readRegistrationScopedSettings("tracker");
-	pi.registerFlag("tracker-read-only", {
+        `export default function(api) {
+	const tracker = api.readRegistrationScopedSettings("tracker");
+	api.registerFlag("tracker-read-only", {
 		type: "boolean",
 		default: tracker?.readOnly === true,
 	});
-	pi.registerFlag("tracker-isolated", {
+	api.registerFlag("tracker-isolated", {
 		type: "boolean",
 		default: tracker !== undefined && !("sibling" in tracker),
 	});
-	pi.registerFlag("tracker-frozen", {
+	api.registerFlag("tracker-frozen", {
 		type: "boolean",
 		default: tracker !== undefined && Object.isFrozen(tracker),
 	});
@@ -325,10 +325,10 @@ Project skill`,
       );
       writeFileSync(
         join(extensionDir, "index.ts"),
-        `export default function(pi) {
-	pi.registerFlag("tracker-available", {
+        `export default function(api) {
+	api.registerFlag("tracker-available", {
 		type: "boolean",
-		default: pi.readRegistrationScopedSettings("tracker") !== undefined,
+		default: api.readRegistrationScopedSettings("tracker") !== undefined,
 	});
 }`,
       );
@@ -366,9 +366,9 @@ Project skill`,
       writeFileSync(
         join(userExtDir, "user.ts"),
         `globalThis[${JSON.stringify(loadCountKey)}] = (globalThis[${JSON.stringify(loadCountKey)}] ?? 0) + 1;
-export default function(pi) {
-	pi.on("project_trust", () => ({ trusted: "yes" }));
-	pi.registerCommand("user-trust", {
+export default function(api) {
+	api.on("project_trust", () => ({ trusted: "yes" }));
+	api.registerCommand("user-trust", {
 		description: "user trust",
 		handler: async () => {},
 	});
@@ -377,8 +377,8 @@ export default function(pi) {
       writeFileSync(
         join(projectExtDir, "project.ts"),
         `globalThis[${JSON.stringify(projectLoadCountKey)}] = (globalThis[${JSON.stringify(projectLoadCountKey)}] ?? 0) + 1;
-export default function(pi) {
-	pi.registerCommand("project-trusted", {
+export default function(api) {
+	api.registerCommand("project-trusted", {
 		description: "project trusted",
 		handler: async () => {},
 	});
@@ -452,12 +452,12 @@ export default function() {}`,
 
       writeFileSync(
         join(projectExtDir, "project.ts"),
-        `export default function(pi) {
-	pi.registerCommand("deploy", {
+        `export default function(api) {
+	api.registerCommand("deploy", {
 		description: "project deploy",
 		handler: async () => {},
 	});
-	pi.registerCommand("project-only", {
+	api.registerCommand("project-only", {
 		description: "project only",
 		handler: async () => {},
 	});
@@ -466,12 +466,12 @@ export default function() {}`,
 
       writeFileSync(
         join(userExtDir, "user.ts"),
-        `export default function(pi) {
-	pi.registerCommand("deploy", {
+        `export default function(api) {
+	api.registerCommand("deploy", {
 		description: "user deploy",
 		handler: async () => {},
 	});
-	pi.registerCommand("user-only", {
+	api.registerCommand("user-only", {
 		description: "user only",
 		handler: async () => {},
 	});
@@ -989,8 +989,8 @@ Content`,
         `
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
-export default function(pi: ExtensionAPI) {
-  pi.registerTool({
+export default function(api: ExtensionAPI) {
+  api.registerTool({
     name: "duplicate-tool",
     description: "First",
     parameters: Type.Object({}),
@@ -1004,8 +1004,8 @@ export default function(pi: ExtensionAPI) {
         `
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
-export default function(pi: ExtensionAPI) {
-  pi.registerTool({
+export default function(api: ExtensionAPI) {
+  api.registerTool({
     name: "duplicate-tool",
     description: "Second",
     parameters: Type.Object({}),
@@ -1038,14 +1038,14 @@ export default function(pi: ExtensionAPI) {
         `
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
-export default function(pi: ExtensionAPI) {
-  pi.registerTool({
+export default function(api: ExtensionAPI) {
+  api.registerTool({
     name: "duplicate-tool",
     description: "global tool",
     parameters: Type.Object({}),
     execute: async () => ({ result: "global" }),
   });
-  pi.registerCommand("deploy", {
+  api.registerCommand("deploy", {
     description: "global command",
     handler: async () => {},
   });
@@ -1057,14 +1057,14 @@ export default function(pi: ExtensionAPI) {
         `
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
-export default function(pi: ExtensionAPI) {
-  pi.registerTool({
+export default function(api: ExtensionAPI) {
+  api.registerTool({
     name: "duplicate-tool",
     description: "explicit tool",
     parameters: Type.Object({}),
     execute: async () => ({ result: "explicit" }),
   });
-  pi.registerCommand("deploy", {
+  api.registerCommand("deploy", {
     description: "explicit command",
     handler: async () => {},
   });

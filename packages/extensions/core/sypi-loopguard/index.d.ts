@@ -27,4 +27,4 @@ export declare function readLoopguardConfig(ctx: {
 export declare function loopBlockReason(toolName: string, repeatLimit?: number): string;
 export declare function budgetBlockReason(spentUsd: number, capUsd: number): string;
 export declare function createSpendMeter(): SpendMeter;
-export default function loopguard(pi: ExtensionAPI): void;
+export default function loopguard(api: ExtensionAPI): void;

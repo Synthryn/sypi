@@ -179,8 +179,8 @@ export function scratchContextMessage(directory) {
   );
 }
 
-export default function scratch(pi) {
-  pi.registerTool({
+export default function scratch(api) {
+  api.registerTool({
     name: "scratch",
     label: "Scratch",
     description:
@@ -191,7 +191,7 @@ export default function scratch(pi) {
     },
   });
 
-  pi.on("context", async (event, ctx) => {
+  api.on("context", async (event, ctx) => {
     if (event.messages.some((message) => "content" in message && containsMarker(message.content))) {
       return undefined;
     }
@@ -204,13 +204,13 @@ export default function scratch(pi) {
     };
   });
 
-  pi.on("session_start", async (_event, ctx) => {
+  api.on("session_start", async (_event, ctx) => {
     const current = basename(scratchDir(sessionKey(ctx)));
     sweepScratch(ttlDays(ctx), { exclude: current });
     return undefined;
   });
 
-  pi.on("session_shutdown", async (_event, ctx) => {
+  api.on("session_shutdown", async (_event, ctx) => {
     if (!keepOnExit()) rmSync(scratchDir(sessionKey(ctx)), { recursive: true, force: true });
     return undefined;
   });

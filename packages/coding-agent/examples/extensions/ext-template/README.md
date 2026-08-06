@@ -7,7 +7,7 @@ command (`/{{command}}`) and one model-facing tool (`{{command}}_greet`).
 
 | File           | Purpose                                                          |
 | -------------- | ---------------------------------------------------------------- |
-| `index.ts`     | Entry module — default-exports `(pi: ExtensionAPI) => void`      |
+| `index.ts`     | Entry module — default-exports `(api: ExtensionAPI) => void`     |
 | `test.ts`      | Hermetic harness test for the command and the tool               |
 | `package.json` | Declares the `sypi` manifest: `extensionApi` range + entry list  |
 | `README.md`    | This file — keep it a short description of what the package adds |

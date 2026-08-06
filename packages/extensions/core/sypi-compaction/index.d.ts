@@ -8,4 +8,4 @@ export interface CompactionExtensionApi {
 
 export function summarizeFromHere(ctx: CompactionContext, customInstructions?: string): void;
 
-export default function compactionExtension(pi: CompactionExtensionApi): void;
+export default function compactionExtension(api: CompactionExtensionApi): void;

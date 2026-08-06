@@ -16,10 +16,10 @@ function fmtTokens(n: number): string {
   return n < 1000 ? `${n}` : `${(n / 1000).toFixed(1)}k`;
 }
 
-export default function (pi: ExtensionAPI) {
+export default function (api: ExtensionAPI) {
   let enabled = false;
 
-  pi.registerCommand("footer", {
+  api.registerCommand("footer", {
     description: "Toggle custom footer",
     handler: async (_args, ctx) => {
       enabled = !enabled;

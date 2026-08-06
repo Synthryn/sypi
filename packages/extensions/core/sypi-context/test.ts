@@ -693,8 +693,8 @@ describe("sypi-context extension wiring", () => {
 
   it("registers exactly one tool and the /tokens command with a /context alias", async () => {
     const harness = createHarness();
-    await harness.load((pi) => {
-      register(pi, () => fixtureDeps());
+    await harness.load((api) => {
+      register(api, () => fixtureDeps());
     });
     expect([...harness.tools.keys()]).toEqual(["context_report"]);
     expect(harness.commands.has("tokens")).toBe(true);
@@ -725,7 +725,7 @@ describe("sypi-context extension wiring", () => {
 
   it("op:composition and op:spend return the right details; bad op fails closed", async () => {
     const harness = createHarness();
-    await harness.load((pi) => register(pi, () => fixtureDeps()));
+    await harness.load((api) => register(api, () => fixtureDeps()));
 
     const comp = await harness.callTool("context_report", { op: "composition" });
     expect(comp.isError ?? false).toBe(false);
@@ -760,7 +760,7 @@ describe("sypi-context extension wiring", () => {
   it("bare /context mounts a centered overlay board; /context spend selects view b", async () => {
     initTheme(); // the factory calls getSelectListTheme() internally
     const harness = createHarness();
-    await harness.load((pi) => register(pi, () => fixtureDeps()));
+    await harness.load((api) => register(api, () => fixtureDeps()));
     const command = harness.commands.get("context");
     expect(command).toBeDefined();
 
@@ -807,7 +807,7 @@ describe("sypi-context extension wiring", () => {
     const harness = createHarness();
     harness.hasUI = false;
     harness.mode = "print";
-    await harness.load((pi) => register(pi, () => fixtureDeps()));
+    await harness.load((api) => register(api, () => fixtureDeps()));
     await harness.runCommand("tokens", "");
     expect(harness.notifications).toHaveLength(1);
     const msg = harness.notifications[0]?.message ?? "";
@@ -842,10 +842,10 @@ async function loadWithExec(exec: FakeExec): Promise<{ harness: Harness; calls: 
     return exec(command, args, options);
   };
   const harness = createHarness();
-  await harness.load((pi) => {
-    // The extension only ever reaches the OS through `pi.exec`; swapping it
+  await harness.load((api) => {
+    // The extension only ever reaches the OS through `api.exec`; swapping it
     // out is enough to keep the suite hermetic, which is the whole point.
-    contextExtension({ ...pi, exec: recording } as unknown as ExtensionAPI);
+    contextExtension({ ...api, exec: recording } as unknown as ExtensionAPI);
   });
   return { harness, calls };
 }
@@ -869,7 +869,7 @@ async function rtkLine(exec: FakeExec): Promise<{ line: string; calls: ExecCall[
 }
 
 describe("sypi-context rtk tally via the host exec seam", () => {
-  it("reads the tally through pi.exec rather than spawning rtk itself", async () => {
+  it("reads the tally through api.exec rather than spawning rtk itself", async () => {
     const { line, calls } = await rtkLine(ran(GAIN_JSON));
     expect(calls).toHaveLength(1);
     expect(calls[0]?.command).toBe("rtk");
