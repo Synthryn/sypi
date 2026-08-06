@@ -129,11 +129,16 @@ function detect(value: string): SecretKind | undefined {
   return SECRET_PATTERNS.find(({ pattern }) => pattern.test(value))?.kind;
 }
 
+/** Classify one free-text value; the secret itself never enters a finding. */
+export function screenTextSecrets(text: string): SecretKind | undefined {
+  return detect(text);
+}
+
 /** Returns classifications only; secret values never enter a finding or log. */
 export function screenDraftSecrets(draft: ReportDraft): readonly SecretFinding[] {
   const findings: SecretFinding[] = [];
   for (const field of ["title", "observed", "expected", "steps"] as const) {
-    const kind = detect(draft[field]);
+    const kind = screenTextSecrets(draft[field]);
     if (kind !== undefined) findings.push({ field, kind });
   }
   for (const value of Object.values(draft.context ?? {})) {

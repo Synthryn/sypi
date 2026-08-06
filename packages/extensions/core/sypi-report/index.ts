@@ -1,11 +1,14 @@
 /**
  * sypi-report — on-the-fly bug reports.
  *
- * `/report <text>` files a complaint instantly with session context attached
- * (repo, branch, cwd, model, time). Bare `/report` opens a board over the
- * open reports: Enter views one, `y`/`c` copies ALL open reports to the
- * clipboard as paste-ready markdown and archives them, `n` files a new one,
- * `d` deletes once confirmed, `a` flips to the archived view. State lives at
+ * `/report <text>` files a complaint instantly with product context attached
+ * (app version, platform, model, repo, branch, cwd, time). Bare `/report`
+ * opens a board over the open reports: Enter views one, `y`/`c` copies ALL
+ * open reports to the clipboard as paste-ready markdown and archives them,
+ * `n` files a new one, `d` deletes once confirmed, `a` flips to the archived
+ * view. `n` and the empty-board path open a one-field composer: the user
+ * writes what happened and presses Enter; the composer names exactly what
+ * gets attached and confirms nothing private ships. State lives at
  * `sypi/reports/reports.jsonl`, never in a repo. No tool: the model is
  * not in this loop; reports flush by pasting them wherever they get triaged.
  */
@@ -23,19 +26,18 @@ import {
   mountBoard,
   OPEN_REPORTS_HINT,
   ReportWorkspaceComponent,
-  screenDraftSecrets,
+  screenTextSecrets,
+  VERSION,
   type ExtensionAPI,
   type ExtensionContext,
   type ReportBoard,
   type ReportBoardAction,
-  type ReportDraft,
   type ReportWorkspaceTheme,
   type SafeContextKey,
   type SafeContextSource,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   appendReport,
-  appendStructuredReport,
   archivedReports,
   openReports,
   readReports,
@@ -109,6 +111,8 @@ export function formatReports(records: readonly ReportRecord[]): string {
   const blocks = records.map((record) => {
     const parts = [new Date(record.createdAt).toISOString(), whereOf(record)];
     if (record.model !== undefined) parts.push(record.model);
+    if (record.version !== undefined) parts.push(`sypi ${record.version}`);
+    if (record.platform !== undefined) parts.push(record.platform);
     return `## ${parts.join(" · ")}\n${record.text}`;
   });
   return `# sypi bug reports (${records.length})\n\n${blocks.join("\n\n")}\n`;
@@ -138,7 +142,10 @@ function formatReportLine(record: ReportRecord): string {
 }
 
 function safeContextSource(ctx: ExtensionContext, git: GitInfo): SafeContextSource {
-  const source: Partial<Record<SafeContextKey, string>> = { platform: process.platform };
+  const source: Partial<Record<SafeContextKey, string>> = {
+    app: `sypi ${VERSION}`,
+    platform: process.platform,
+  };
   if (ctx.model?.id !== undefined) source.model = ctx.model.id;
   if (git.repo !== undefined)
     source.repository = git.branch === undefined ? git.repo : `${git.repo}@${git.branch}`;
@@ -156,12 +163,12 @@ function workspaceTheme(
   };
 }
 
-async function captureStructured(ctx: ExtensionContext, deps: ReportDeps): Promise<void> {
+async function captureText(ctx: ExtensionContext, deps: ReportDeps): Promise<void> {
   const git = await deps.git(ctx.cwd);
   const source = safeContextSource(ctx, git);
   // Centered + cancelValue so the host routes this through its framed modal
   // lifecycle (and the centered card when it has no runBoard), never inline.
-  const draft = await mountBoard<ReportDraft | undefined>(
+  const text = await mountBoard<string | undefined>(
     ctx,
     (done, host) =>
       new ReportWorkspaceComponent({
@@ -172,26 +179,19 @@ async function captureStructured(ctx: ExtensionContext, deps: ReportDeps): Promi
     {
       height: "centered",
       title: "new report",
-      // Only esc closes this modal — the workspace's own handleInput has no
-      // "q" binding, so "q" would land in whichever field has focus instead.
-      legend: () => ["tab fields  arrows choose  ctrl-s save  esc close"],
+      // Only esc closes this modal; the workspace's own handleInput has no
+      // "q" binding, so the legend names only the keys it binds.
+      legend: () => ["enter submit · esc close"],
       cancelValue: () => undefined,
     },
   );
-  if (draft === undefined) return;
-  const secrets = screenDraftSecrets(draft);
-  if (secrets.length > 0) {
-    ctx.ui.notify(`report contains likely credential in ${secrets[0]?.field ?? "draft"}`, "error");
+  if (text === undefined) return;
+  if (screenTextSecrets(text) !== undefined) {
+    ctx.ui.notify("report contains likely credential — not saved", "error");
     return;
   }
-  const record = { ...draft, version: 2 as const, id: randomUUID(), createdAt: Date.now() };
-  appendStructuredReport(record);
-  // notify() is a plain toast with no key-handling surface of its own, and
-  // this fires after the workspace modal has already closed — focus is back
-  // wherever the caller left it (the composer, on the no-open-reports path).
-  // Report what happened; don't advertise board keys ("y"/"c"/enter) that
-  // aren't live here, or the caller's focus target eats them as literal text.
-  ctx.ui.notify("report saved", "info");
+  await appendLegacy(ctx, git, text);
+  ctx.ui.notify(`report filed (${openReports(readReports()).length} open)`, "info");
 }
 
 /** Read-only report viewer; closes back to the reports board (never the chat). */
@@ -225,19 +225,26 @@ async function viewReport(ctx: ExtensionContext, text: string): Promise<void> {
   });
 }
 
+/** Auto-context legacy report; never carries prompts, files, or credentials. */
+async function appendLegacy(ctx: ExtensionContext, git: GitInfo, text: string): Promise<void> {
+  const record: ReportRecord = {
+    id: randomUUID(),
+    createdAt: Date.now(),
+    text,
+    cwd: ctx.cwd,
+    version: VERSION,
+    platform: process.platform,
+    ...(git.repo === undefined ? {} : { repo: git.repo }),
+    ...(git.branch === undefined ? {} : { branch: git.branch }),
+    ...(ctx.model?.id === undefined ? {} : { model: ctx.model.id }),
+  };
+  appendReport(record);
+}
+
 export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
   async function capture(text: string, ctx: ExtensionContext): Promise<void> {
     const git = await deps.git(ctx.cwd);
-    const record: ReportRecord = {
-      id: randomUUID(),
-      createdAt: Date.now(),
-      text,
-      cwd: ctx.cwd,
-      ...(git.repo === undefined ? {} : { repo: git.repo }),
-      ...(git.branch === undefined ? {} : { branch: git.branch }),
-      ...(ctx.model?.id === undefined ? {} : { model: ctx.model.id }),
-    };
-    appendReport(record);
+    await appendLegacy(ctx, git, text);
     const count = openReports(readReports()).length;
     ctx.ui.notify(`report filed (${count} open)`, "info");
   }
@@ -263,7 +270,7 @@ export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
         const all = readStoredReports();
         const rows = (archivedView ? archivedReports(all) : openReports(all)).toSorted(byNewest);
         if (rows.length === 0 && !archivedView) {
-          await captureStructured(ctx, deps);
+          await captureText(ctx, deps);
           return;
         }
         if (rows.length === 0) {
@@ -302,7 +309,11 @@ export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
           if (row !== undefined) {
             const preview = isStructuredReportRecord(row)
               ? buildReportMarkdown(row)
-              : `${new Date(row.createdAt).toISOString()} · ${whereOf(row)}\n${row.text}`;
+              : `${new Date(row.createdAt).toISOString()} · ${whereOf(row)}${
+                  row.model === undefined ? "" : ` · ${row.model}`
+                }${row.version === undefined ? "" : ` · sypi ${row.version}`}${
+                  row.platform === undefined ? "" : ` · ${row.platform}`
+                }\n${row.text}`;
             await viewReport(ctx, preview);
           }
           continue;
@@ -312,7 +323,7 @@ export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
           continue;
         }
         if (action.kind === "new") {
-          await captureStructured(ctx, deps);
+          await captureText(ctx, deps);
           continue;
         }
         if (action.kind === "toggle") {

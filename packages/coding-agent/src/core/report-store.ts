@@ -16,6 +16,8 @@ export interface ReportRecord {
   readonly repo?: string;
   readonly branch?: string;
   readonly model?: string;
+  readonly version?: string;
+  readonly platform?: string;
   readonly archivedAt?: number;
 }
 

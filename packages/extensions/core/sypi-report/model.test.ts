@@ -3,6 +3,7 @@ import {
   buildReportMarkdown,
   isStructuredReportRecord,
   screenDraftSecrets,
+  screenTextSecrets,
   selectSafeContext,
   validateDraft,
   type ReportDraft,
@@ -58,6 +59,12 @@ describe("structured report model", () => {
         observed: "authorization: Bearer never-export-this-secret-value",
       }),
     ).toThrow("report draft contains likely credential");
+  });
+
+  it("screens one free-text value without returning the secret", () => {
+    expect(screenTextSecrets("board froze after finish")).toBeUndefined();
+    expect(screenTextSecrets("x-api-key: never-export-this-secret-value")).toBe("api-key");
+    expect(screenTextSecrets("sk_never-export-this-secret-value-123")).toBe("api-key");
   });
 
   it("reads v2 alongside legacy records without inventing migration fields", () => {
