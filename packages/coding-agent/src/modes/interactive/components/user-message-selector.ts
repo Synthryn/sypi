@@ -135,12 +135,12 @@ export class UserMessageSelectorComponent extends Container {
 
     // Add header
     this.addChild(new Spacer(1));
-    this.addChild(new Text(theme.bold("Fork from Message"), 1, 0));
+    this.addChild(new Text(theme.bold("fork from message"), 1, 0));
     this.addChild(
       new Text(
         theme.fg(
           "muted",
-          "Select a user message to copy the active path up to that point into a new session",
+          "select a user message to copy the active path up to that point into a new session",
         ),
         1,
         0,

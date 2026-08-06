@@ -124,9 +124,9 @@ describe("Settings permissions surface", () => {
       callbacks(),
     );
     const text = selector.render(80).join("\n");
-    expect(text).toContain("Permissions");
-    expect(text).toContain("Default project trust");
-    expect(text).toContain("Ruleset personal");
+    expect(text).toContain("permissions");
+    expect(text).toContain("default project trust");
+    expect(text).toContain("ruleset personal");
     expect(text).toContain("1 rule");
   });
 
@@ -235,7 +235,7 @@ describe("Settings permissions surface", () => {
     expect(permissions.rulesets.get("work")).toEqual([{ action: "deny", path: "**/tmp/**" }]);
     // The new ruleset appears without reopening settings.
     const text = selector.render(80).join("\n");
-    expect(text).toContain("Ruleset work");
+    expect(text).toContain("ruleset work");
     expect(text).toContain("1 rule");
   });
 
@@ -285,7 +285,7 @@ describe("Settings permissions surface", () => {
       .find((region) => region.id === "select-item-0")
       ?.handlePointer({ kind: "hover", column: 0, row: 0 });
     expect(selector.getSettingsList().isSubmenuOpen()).toBe(true);
-    expect(selector.render(80).join("\n")).toContain("Add path rule");
+    expect(selector.render(80).join("\n")).toContain("add path rule");
 
     // Closing the submenu restores pane switching.
     selector.handleInput("\u001b");

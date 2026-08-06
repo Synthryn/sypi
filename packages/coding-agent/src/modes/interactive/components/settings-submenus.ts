@@ -48,7 +48,7 @@ export class WarningSettingsSubmenu extends Container {
       {
         id: "anthropic-extra-usage",
         label: "Anthropic extra usage",
-        description: "Warn when Anthropic subscription auth may use paid extra usage",
+        description: "warn when Anthropic subscription auth may use paid extra usage",
         currentValue: (this.state.anthropicExtraUsage ?? true) ? "true" : "false",
         values: ["true", "false"],
       },

@@ -242,7 +242,7 @@ describe("Settings workspace parity", () => {
       keyboard.handleInput("\r");
       expect(keyboard.render(width).join("\n")).toContain("theme gallery");
       keyboard.handleInput("\u001b");
-      expect(keyboard.render(width).join("\n")).toContain("Appearance");
+      expect(keyboard.render(width).join("\n")).toContain("appearance");
 
       const pointer = new SettingsSelectorComponent(config(), callbacks([]));
       const regions: RenderedRegion[] = [];
@@ -258,7 +258,7 @@ describe("Settings workspace parity", () => {
       theme?.handlePointer({ kind: "activate", column: 0, row: 0 });
       expect(pointer.render(width).join("\n")).toContain("theme gallery");
       pointer.handleInput("\u001b");
-      expect(pointer.render(width).join("\n")).toContain("Appearance");
+      expect(pointer.render(width).join("\n")).toContain("appearance");
     },
   );
 
@@ -268,8 +268,8 @@ describe("Settings workspace parity", () => {
       callbacks([]),
     );
     const keyboardText = keyboard.render(80).join("\n");
-    expect(keyboardText).toContain("Permissions");
-    expect(keyboardText).toContain("Default project trust");
+    expect(keyboardText).toContain("permissions");
+    expect(keyboardText).toContain("default project trust");
 
     const pointer = new SettingsSelectorComponent(config(), callbacks([]));
     const regions: RenderedRegion[] = [];
@@ -280,13 +280,13 @@ describe("Settings workspace parity", () => {
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     const settingsRegions: RenderedRegion[] = [];
     const rendered = pointer.render(80, context(settingsRegions));
-    expect(rendered.join("\n")).toContain("Permissions");
+    expect(rendered.join("\n")).toContain("permissions");
     const warning = settingsRegions.find(
       (region) => region.id === "settings-item-default-project-trust",
     );
     expect(warning).toBeDefined();
     warning?.handlePointer({ kind: "hover", column: 0, row: 0 });
-    expect(pointer.render(80).join("\n")).toContain("Fallback behavior");
+    expect(pointer.render(80).join("\n")).toContain("fallback behavior");
   });
 
   it("opens package usage from Settings by the same keyboard and pointer path", async () => {
@@ -339,7 +339,7 @@ describe("Settings workspace parity", () => {
     const resetRow = regions.find((region) => region.id === "settings-item-reset-onboarding");
     expect(resetRow).toBeDefined();
     resetRow?.handlePointer({ kind: "activate", column: 0, row: 0 });
-    expect(selector.render(80).join("\n")).toContain("Reset onboarding");
+    expect(selector.render(80).join("\n")).toContain("reset onboarding");
     selector.handleInput("\u001b[A");
     selector.handleInput("\r");
     expect(resets).toBe(1);
@@ -380,7 +380,7 @@ describe("Settings workspace parity", () => {
         keyboard.handleInput("\u001b");
         const keyboardReturn = keyboard.render(width);
         expect(keyboardReturn.join("\n")).toContain(
-          width < 56 ? "Appearance" : "settings · Profiles",
+          width < 56 ? "appearance" : "settings · profiles",
         );
 
         const pointer = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
@@ -397,7 +397,7 @@ describe("Settings workspace parity", () => {
         pointer.handleInput("\u001b");
         const pointerReturn = pointer.render(width);
         expect(pointerReturn.join("\n")).toContain(
-          width < 56 ? "Appearance" : "settings · Profiles",
+          width < 56 ? "appearance" : "settings · profiles",
         );
       } finally {
         rmSync(agentDir, { recursive: true, force: true });

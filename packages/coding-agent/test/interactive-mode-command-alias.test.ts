@@ -16,6 +16,7 @@ type CommandContext = {
     isStreaming: boolean;
     isBashRunning: boolean;
     prompt: (text: string, options?: unknown) => Promise<void>;
+    extensionRunner: { getCommand: (name: string) => unknown };
   };
   flushPendingBashComponents: () => void;
   handleModelCommand: (searchTerm?: string) => Promise<void>;
@@ -76,7 +77,7 @@ type ThemeCommandContext = {
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrototype;
 
-function createContext(): CommandContext {
+function createContext(ownedCommands: readonly string[] = []): CommandContext {
   return {
     defaultEditor: {},
     editor: {
@@ -88,6 +89,9 @@ function createContext(): CommandContext {
       isStreaming: false,
       isBashRunning: false,
       prompt: vi.fn<(text: string, options?: unknown) => Promise<void>>(async () => {}),
+      extensionRunner: {
+        getCommand: (name: string) => (ownedCommands.includes(name) ? { name } : undefined),
+      },
     },
     flushPendingBashComponents: vi.fn<() => void>(),
     handleModelCommand: vi.fn<(searchTerm?: string) => Promise<void>>(async () => {}),
@@ -187,6 +191,16 @@ describe("InteractiveMode canonical command aliases", () => {
 
     expect(context.handleThemeCommand).toHaveBeenCalledWith("maple");
     expect(context.showSettingsSelector).not.toHaveBeenCalled();
+  });
+
+  it("defers a direct theme selection to the extension that owns /theme", async () => {
+    const context = createContext(["theme"]);
+    interactiveModePrototype.setupEditorSubmitHandler.call(context);
+
+    await context.defaultEditor.onSubmit?.("/theme maple");
+
+    expect(context.handleThemeCommand).not.toHaveBeenCalled();
+    expect(context.pendingUserInputs).toEqual([{ text: "/theme maple", images: [] }]);
   });
 
   it("persists, reloads, and reapplies theme through the package profile route", async () => {

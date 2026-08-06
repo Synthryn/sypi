@@ -86,16 +86,16 @@ export function extensionSettingRows(
   return [
     {
       id: "installed-extensions",
-      label: "Installed extensions",
-      description: "Extension packages loaded in this session",
+      label: "installed extensions",
+      description: "extension packages loaded in this session",
       currentValue: `${extensions.installed.length} installed`,
       submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
         new InstalledExtensionsSubmenu(extensions.installed, () => done()),
     },
     {
       id: "extension-packages",
-      label: "Extension packages",
-      description: "Package sources that install extensions, as a JSON document",
+      label: "extension packages",
+      description: "package sources that install extensions, as a JSON document",
       currentValue: `${extensions.packages().length} package${extensions.packages().length === 1 ? "" : "s"}`,
       submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
         new ExtensionPackagesSubmenu(extensions, () => done()),

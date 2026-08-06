@@ -31,7 +31,7 @@ describe("InteractiveMode /changelog", () => {
   it("advertises owned release notes without restoring local changelog readers", () => {
     expect(BUILTIN_SLASH_COMMANDS).toContainEqual({
       name: "changelog",
-      description: "Show release notes",
+      description: "show release notes",
     });
     expect("handleChangelogCommand" in InteractiveMode.prototype).toBe(false);
     expect("getChangelogForDisplay" in InteractiveMode.prototype).toBe(false);

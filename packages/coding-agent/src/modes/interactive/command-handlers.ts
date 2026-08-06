@@ -99,14 +99,14 @@ export class CommandHandlers {
     try {
       if (outputPath?.endsWith(".jsonl")) {
         const filePath = this.host.session().exportToJsonl(outputPath);
-        this.host.showStatus(`Session exported to: ${filePath}`);
+        this.host.showStatus(`session exported to: ${filePath}`);
       } else {
         const filePath = await this.host.session().exportToHtml(outputPath);
-        this.host.showStatus(`Session exported to: ${filePath}`);
+        this.host.showStatus(`session exported to: ${filePath}`);
       }
     } catch (error: unknown) {
       this.host.showError(
-        `Failed to export session: ${error instanceof Error ? error.message : "Unknown error"}`,
+        `failed to export session: ${error instanceof Error ? error.message : "unknown error"}`,
       );
     }
   }
@@ -119,11 +119,11 @@ export class CommandHandlers {
     }
 
     const confirmed = await this.host.showExtensionConfirm(
-      "Import session",
-      `Replace current session with ${inputPath}?`,
+      "import session",
+      `replace current session with ${inputPath}?`,
     );
     if (!confirmed) {
-      this.host.showStatus("Import cancelled");
+      this.host.showStatus("import cancelled");
       return;
     }
 
@@ -131,30 +131,30 @@ export class CommandHandlers {
       this.host.clearStatusIndicator();
       const result = await this.host.importFromJsonl(inputPath);
       if (result.cancelled) {
-        this.host.showStatus("Import cancelled");
+        this.host.showStatus("import cancelled");
         return;
       }
-      this.host.showStatus(`Session imported from: ${inputPath}`);
+      this.host.showStatus(`session imported from: ${inputPath}`);
     } catch (error: unknown) {
       if (error instanceof MissingSessionCwdError) {
         const selectedCwd = await this.host.promptForMissingSessionCwd(error);
         if (!selectedCwd) {
-          this.host.showStatus("Import cancelled");
+          this.host.showStatus("import cancelled");
           return;
         }
         const result = await this.host.importFromJsonl(inputPath, selectedCwd);
         if (result.cancelled) {
-          this.host.showStatus("Import cancelled");
+          this.host.showStatus("import cancelled");
           return;
         }
-        this.host.showStatus(`Session imported from: ${inputPath}`);
+        this.host.showStatus(`session imported from: ${inputPath}`);
         return;
       }
       if (error instanceof SessionImportFileNotFoundError) {
-        this.host.showError(`Failed to import session: ${error.message}`);
+        this.host.showError(`failed to import session: ${error.message}`);
         return;
       }
-      await this.host.handleFatalRuntimeError("Failed to import session", error);
+      await this.host.handleFatalRuntimeError("failed to import session", error);
     }
   }
 
@@ -169,7 +169,7 @@ export class CommandHandlers {
       const verified = await copyToClipboardVerified(text);
       this.host.showStatus(
         verified
-          ? "Copied last agent message to clipboard"
+          ? "copied last agent message to clipboard"
           : "sent last agent message to the terminal clipboard; your terminal may need OSC 52 enabled",
       );
     } catch (error) {
@@ -187,7 +187,7 @@ export class CommandHandlers {
     const chosen = await this.promptForSessionName(currentName);
     if (chosen === undefined) {
       this.host.showStatus(
-        currentName ? `Session name unchanged: ${currentName}` : "Session name unchanged",
+        currentName ? `session name unchanged: ${currentName}` : "session name unchanged",
       );
       return;
     }
@@ -224,7 +224,7 @@ export class CommandHandlers {
         };
       },
       {
-        title: "Name this session",
+        title: "name this session",
         legend: () => ["enter save · esc close"],
         cancelValue: () => undefined,
       },
@@ -236,13 +236,13 @@ export class CommandHandlers {
     const sessionName = this.host.sessionManager().getSessionName();
     if (sessionName !== name) {
       this.host.showWarning(
-        `Session name was normalized from ${JSON.stringify(name)} to ${JSON.stringify(sessionName)}`,
+        `session name was normalized from ${JSON.stringify(name)} to ${JSON.stringify(sessionName)}`,
       );
     }
     this.host.chat().addChild(new Spacer(1));
     this.host
       .chat()
-      .addChild(new Text(theme.fg("dim", `Session name set: ${sessionName ?? name}`), 1, 0));
+      .addChild(new Text(theme.fg("dim", `session name set: ${sessionName ?? name}`), 1, 0));
     this.host.ui.requestRender();
   }
 
@@ -354,7 +354,7 @@ export class CommandHandlers {
       }
       this.host.resetSessionSlate();
     } catch (error: unknown) {
-      await this.host.handleFatalRuntimeError("Failed to create session", error);
+      await this.host.handleFatalRuntimeError("failed to create session", error);
     }
   }
 
@@ -389,7 +389,7 @@ export class CommandHandlers {
       .chat()
       .addChild(
         new Text(
-          `${theme.fg("accent", "✓ Debug log written")}\n${theme.fg("muted", debugLogPath)}`,
+          `${theme.fg("accent", "✓ debug log written")}\n${theme.fg("muted", debugLogPath)}`,
           1,
           1,
         ),
@@ -502,7 +502,7 @@ export class CommandHandlers {
         this.bashComponent.setComplete(undefined, false);
       }
       this.host.showError(
-        `Bash command failed: ${error instanceof Error ? error.message : "Unknown error"}`,
+        `bash command failed: ${error instanceof Error ? error.message : "unknown error"}`,
       );
     }
 

@@ -118,7 +118,7 @@ describe("strict CLI argument exits", () => {
 
     expect(result.code).toBe(2);
     expect(result.stdout).toBe("");
-    expect(result.stderr).toBe('Error: Unknown command "unknown" for "session"\n');
+    expect(result.stderr).toBe('Error: unknown command "unknown" for "session"\n');
     expect(existsSync(result.agentDir)).toBe(false);
   });
 

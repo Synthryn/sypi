@@ -148,7 +148,7 @@ describe("settings models", () => {
     for (const width of [20, 80, 160]) {
       const lines = component.render(width);
       expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
-      expect(lines.join("\n")).toContain("Role");
+      expect(lines.join("\n")).toContain("role");
     }
     for (const width of [80, 160]) {
       expect(component.render(width).join("\n")).toContain("runtime-managed");

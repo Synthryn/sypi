@@ -88,26 +88,26 @@ export class SettingsModelsComponent extends Container {
     const items = [
       {
         id: "primary",
-        label: "Role · primary",
-        description: "Current session model. Select a discovered model below to change it.",
+        label: "role · primary",
+        description: "current session model. Select a discovered model below to change it.",
         currentValue: activeKey ?? "unset",
       },
       {
         id: "fallback",
-        label: "Role · fallback",
+        label: "role · fallback",
         description:
-          "No separate scoped fallback is stored. Provider runtime decides compatible retry behavior.",
+          "no separate scoped fallback is stored. Provider runtime decides compatible retry behavior.",
         currentValue: "runtime-managed",
       },
       ...Array.from(providerCounts, ([provider, count]) => ({
         id: `provider:${provider}`,
-        label: `Provider · ${provider}`,
-        description: "Readiness comes only from cached or refreshed runtime catalog facts.",
+        label: `provider · ${provider}`,
+        description: "readiness comes only from cached or refreshed runtime catalog facts.",
         currentValue: `${count} model${count === 1 ? "" : "s"}`,
       })),
       {
         id: "refresh",
-        label: "Refresh models",
+        label: "refresh models",
         description: this.#status,
         currentValue: this.#refreshAbort === undefined ? "press enter or r" : "refreshing",
         values: ["refresh"],
@@ -115,7 +115,7 @@ export class SettingsModelsComponent extends Container {
       ...this.#models.map((model) => ({
         id: `model:${modelKey(model)}`,
         label: model.label,
-        description: `Provider ${model.provider}; select as current session model.`,
+        description: `provider ${model.provider}; select as current session model.`,
         currentValue: modelKey(model) === activeKey ? "active" : "select",
         values: ["select"],
       })),

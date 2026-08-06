@@ -46,7 +46,7 @@ export function parseSearchQuery(query: string): ParsedSearchQuery {
   if (trimmed.startsWith("re:")) {
     const pattern = trimmed.slice(3).trim();
     if (!pattern) {
-      return { mode: "regex", tokens: [], regex: null, error: "Empty regex" };
+      return { mode: "regex", tokens: [], regex: null, error: "empty regex" };
     }
     try {
       return { mode: "regex", tokens: [], regex: new RegExp(pattern, "i") };

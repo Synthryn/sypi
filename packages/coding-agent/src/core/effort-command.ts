@@ -24,13 +24,13 @@ import { mountBoard } from "./tui/selection.ts";
 import type { OverlayHost } from "./tui/overlay.ts";
 
 export const LEVEL_DESCRIPTIONS: Record<ThinkingLevel, string> = {
-  off: "No extended thinking (fastest)",
-  minimal: "Minimal reasoning",
-  low: "Light reasoning",
-  medium: "Balanced reasoning",
-  high: "Deep reasoning",
-  xhigh: "Very deep reasoning",
-  max: "Maximum reasoning (slowest)",
+  off: "no extended thinking (fastest)",
+  minimal: "minimal reasoning",
+  low: "light reasoning",
+  medium: "balanced reasoning",
+  high: "deep reasoning",
+  xhigh: "very deep reasoning",
+  max: "maximum reasoning (slowest)",
 };
 
 const PICKER_MAX_VISIBLE = 10;

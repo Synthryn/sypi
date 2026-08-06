@@ -79,7 +79,7 @@ export class SettingsUsageComponent extends Container {
         ? [
             {
               id: "refresh",
-              label: "Usage",
+              label: "usage",
               description: this.#status,
               currentValue: this.#refreshing ? "refreshing" : "loading",
               values: ["refresh"],
@@ -88,7 +88,7 @@ export class SettingsUsageComponent extends Container {
         : [
             {
               id: "refresh",
-              label: "Refresh usage",
+              label: "refresh usage",
               description: this.#status,
               currentValue: this.#refreshing ? "refreshing" : "press enter or r",
               values: ["refresh"],

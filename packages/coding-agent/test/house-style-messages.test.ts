@@ -62,8 +62,31 @@ const SURFACES: ReadonlyArray<{
       "no agent messages to copy yet",
       '`${theme.bold("session info")}',
       '"cache re-billed:"',
+      'title: "name this session"',
+      '"session name unchanged"',
     ],
-    mustNotMatch: /Usage: \/import|No agent messages|Session Info|Cache Re-billed:/u,
+    mustNotMatch:
+      /Usage: \/import|No agent messages|Session Info|Cache Re-billed:|Name this session|Session name unchanged/u,
+  },
+  {
+    // The command palette (autocomplete inline hints) is driven straight off
+    // `description`; a Title-Case regression here is visible on every /command
+    // row, not just one surface.
+    path: "../src/core/command-manifest.ts",
+    mustContain: [
+      'description: "run a coding task"',
+      'description: "change settings"',
+      'description: "name this session"',
+    ],
+    mustNotMatch: /description: ["`][A-Z]/u,
+  },
+  {
+    // showError/showWarning own the literal "error:"/"warning:" prefix on
+    // every notice in the chat transcript; a regression here recapitalizes
+    // the single most-seen notice prefix in the app.
+    path: "../src/modes/interactive/interactive-mode.ts",
+    mustContain: ['theme.fg("error", `error: ${errorMessage}`)', "`warning: ${warningMessage}`"],
+    mustNotMatch: /theme\.fg\("error", `Error: |theme\.fg\("warning", `Warning: /u,
   },
   {
     path: "../src/modes/interactive/components/oauth-selector.ts",
@@ -132,6 +155,44 @@ const SURFACES: ReadonlyArray<{
     path: "../src/modes/interactive/components/show-images-selector.ts",
     mustContain: ["↑↓ move  enter select  esc close"],
     mustNotMatch: /up\/down select {2}enter apply|up\/down move/u,
+  },
+  {
+    // Category labels shown beside the already-lowercase pane titles
+    // ("settings · categories" / "settings · profiles").
+    path: "../src/modes/interactive/components/settings-catalog.ts",
+    mustContain: ['profiles: "profiles",', 'models: "models & providers",'],
+    mustNotMatch: /profiles: "Profiles"|models: "Models & providers"|appearance: "Appearance"/u,
+  },
+  {
+    path: "../src/modes/interactive/components/settings-rows.ts",
+    mustContain: ['label: "profiles",', 'label: "auto-resize images",'],
+    mustNotMatch:
+      /label: "Profiles"|label: "Auto-resize images"|label: "Models"|label: "Appearance"/u,
+  },
+  {
+    path: "../src/modes/interactive/components/settings-extension-rows.ts",
+    mustContain: ['label: "installed extensions",'],
+    mustNotMatch: /label: "Installed extensions"/u,
+  },
+  {
+    path: "../src/modes/interactive/components/settings-permission-rows.ts",
+    mustContain: ['label: "add path rule",', 'label: "add permission rule",'],
+    mustNotMatch: /label: "Add path rule"|label: "Add permission rule"/u,
+  },
+  {
+    path: "../src/modes/interactive/components/settings-models.ts",
+    mustContain: ['label: "refresh models",'],
+    mustNotMatch: /label: "Refresh models"/u,
+  },
+  {
+    path: "../src/modes/interactive/components/settings-usage.ts",
+    mustContain: ['label: "refresh usage",'],
+    mustNotMatch: /label: "Refresh usage"/u,
+  },
+  {
+    path: "../src/modes/interactive/components/settings-submenus.ts",
+    mustContain: ['description: "warn when Anthropic subscription auth may use paid extra usage",'],
+    mustNotMatch: /description: "Warn when Anthropic/u,
   },
 ];
 

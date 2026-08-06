@@ -105,7 +105,7 @@ describe("CommandHandlers /name", () => {
     expect(component).toBeDefined();
     const rendered = component?.render(60).join("\n") ?? "";
 
-    expect(rendered).toContain("Name this session");
+    expect(rendered).toContain("name this session");
     expect(rendered).toContain("this session has no name yet");
     expect(rendered).toContain("enter save · esc close");
     expect(rendered).toContain("╭");
@@ -131,6 +131,6 @@ describe("CommandHandlers /name", () => {
     cancel.overlay.mounted?.handleInput?.("");
     await cancelled;
     expect(cancel.named).toEqual([]);
-    expect(cancel.statuses).toEqual(["Session name unchanged: harbour"]);
+    expect(cancel.statuses).toEqual(["session name unchanged: harbour"]);
   });
 });

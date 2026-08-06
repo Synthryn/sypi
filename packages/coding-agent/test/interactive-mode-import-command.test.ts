@@ -73,12 +73,12 @@ describe("CommandHandlers /import parsing", () => {
     await handlers.handleImportCommand('/import "path/to/session.jsonl"');
 
     expect(showExtensionConfirm).toHaveBeenCalledWith(
-      "Import session",
-      "Replace current session with path/to/session.jsonl?",
+      "import session",
+      "replace current session with path/to/session.jsonl?",
     );
     expect(importFromJsonl).toHaveBeenCalledWith("path/to/session.jsonl");
     expect(showError).not.toHaveBeenCalled();
-    expect(showStatus).toHaveBeenCalledWith("Session imported from: path/to/session.jsonl");
+    expect(showStatus).toHaveBeenCalledWith("session imported from: path/to/session.jsonl");
   });
 
   it("passes unquoted apostrophe path to host.importFromJsonl unchanged", async () => {
@@ -111,7 +111,7 @@ describe("CommandHandlers /import parsing", () => {
 
     expect(importFromJsonl).toHaveBeenCalledWith("john's/session.jsonl");
     expect(showError).not.toHaveBeenCalled();
-    expect(showStatus).toHaveBeenCalledWith("Session imported from: john's/session.jsonl");
+    expect(showStatus).toHaveBeenCalledWith("session imported from: john's/session.jsonl");
   });
 
   it("shows a non-fatal error when /import path does not exist", async () => {
@@ -146,7 +146,7 @@ describe("CommandHandlers /import parsing", () => {
     await handlers.handleImportCommand("/import /tmp/missing-session.jsonl");
 
     expect(showError).toHaveBeenCalledWith(
-      "Failed to import session: File not found: /tmp/missing-session.jsonl",
+      "failed to import session: File not found: /tmp/missing-session.jsonl",
     );
     expect(showStatus).not.toHaveBeenCalled();
     expect(handleFatalRuntimeError).not.toHaveBeenCalled();

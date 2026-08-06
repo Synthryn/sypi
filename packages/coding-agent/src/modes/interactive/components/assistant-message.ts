@@ -22,7 +22,7 @@ export class AssistantMessageComponent extends Container {
     message?: AssistantMessage,
     hideThinkingBlock = false,
     markdownTheme: MarkdownTheme = getMarkdownTheme(),
-    hiddenThinkingLabel = "Thinking...",
+    hiddenThinkingLabel = "thinking …",
     outputPad = 1,
   ) {
     super();
@@ -168,7 +168,7 @@ export class AssistantMessageComponent extends Container {
         new Text(
           theme.fg(
             "error",
-            "Error: Model stopped because it reached the maximum output token limit. The response may be incomplete.",
+            "error: model stopped because it reached the maximum output token limit; the response may be incomplete",
           ),
           this.outputPad,
           0,
@@ -179,16 +179,16 @@ export class AssistantMessageComponent extends Container {
         const abortMessage =
           message.errorMessage && message.errorMessage !== "Request was aborted"
             ? message.errorMessage
-            : "Operation aborted";
+            : "operation aborted";
         this.contentContainer.addChild(new Spacer(1));
         this.contentContainer.addChild(
           new Text(theme.fg("error", abortMessage), this.outputPad, 0),
         );
       } else if (message.stopReason === "error") {
-        const errorMsg = message.errorMessage || "Unknown error";
+        const errorMsg = message.errorMessage || "unknown error";
         this.contentContainer.addChild(new Spacer(1));
         this.contentContainer.addChild(
-          new Text(theme.fg("error", `Error: ${errorMsg}`), this.outputPad, 0),
+          new Text(theme.fg("error", `error: ${errorMsg}`), this.outputPad, 0),
         );
       }
     }

@@ -183,7 +183,7 @@ describe("Settings consolidation", () => {
         keyboard.handleInput("\u001b");
         const keyboardReturn = keyboard.render(width);
         expect(keyboardReturn.join("\n")).toContain(
-          width < 56 ? "Appearance" : "settings · Profiles",
+          width < 56 ? "appearance" : "settings · profiles",
         );
         expect(keyboardReturn.every((line) => visibleWidth(line) <= width)).toBe(true);
 
@@ -201,7 +201,7 @@ describe("Settings consolidation", () => {
         pointer.handleInput("\u001b");
         const pointerReturn = pointer.render(width);
         expect(pointerReturn.join("\n")).toContain(
-          width < 56 ? "Appearance" : "settings · Profiles",
+          width < 56 ? "appearance" : "settings · profiles",
         );
         expect(pointerReturn.every((line) => visibleWidth(line) <= width)).toBe(true);
       } finally {

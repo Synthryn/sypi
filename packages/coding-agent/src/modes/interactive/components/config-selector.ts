@@ -41,10 +41,10 @@ const RESOURCE_TYPES = [
 ] as const satisfies readonly ResourceType[];
 
 const RESOURCE_TYPE_LABELS: Record<ResourceType, string> = {
-  extensions: "Extensions",
-  skills: "Skills",
-  prompts: "Prompts",
-  themes: "Themes",
+  extensions: "extensions",
+  skills: "skills",
+  prompts: "prompts",
+  themes: "themes",
 };
 
 interface ResourceItem {
@@ -97,14 +97,14 @@ function getGroupLabel(metadata: PathMetadata, agentDir: string): string {
   if (metadata.source === "auto") {
     if (metadata.baseDir) {
       return metadata.scope === "user"
-        ? `User (${formatBaseDir(metadata.baseDir)})`
-        : `Project (${formatBaseDir(metadata.baseDir)})`;
+        ? `user (${formatBaseDir(metadata.baseDir)})`
+        : `project (${formatBaseDir(metadata.baseDir)})`;
     }
     return metadata.scope === "user"
-      ? `User (${formatBaseDir(agentDir)})`
-      : `Project (${CONFIG_DIR_NAME}/)`;
+      ? `user (${formatBaseDir(agentDir)})`
+      : `project (${CONFIG_DIR_NAME}/)`;
   }
-  return metadata.scope === "user" ? "User settings" : "Project settings";
+  return metadata.scope === "user" ? "user settings" : "project settings";
 }
 
 function buildGroups(resolved: ResolvedPaths, agentDir: string): ResourceGroup[] {
@@ -218,7 +218,7 @@ class ConfigSelectorHeader implements Component {
 
   render(width: number): string[] {
     const title = theme.bold(
-      this.writeScope === "project" ? "Project Local Resources" : "Global Resources",
+      this.writeScope === "project" ? "project local resources" : "global resources",
     );
     const sep = theme.fg("muted", " · ");
     const switchHint = this.projectModeAvailable ? keyHint("tui.input.tab", "switch") + sep : "";

@@ -36,9 +36,11 @@ export {
   ARCHIVED_REPORTS_HINT,
   buildReportBoardRows,
   createReportBoard,
+  DELETE_REPORT_HINT,
   OPEN_REPORTS_HINT,
   reportAge,
   type LegacyReportBoardRecord,
+  type ReportBoard,
   type ReportBoardAction,
   type ReportBoardRecord,
 } from "./report-board.ts";
@@ -66,7 +68,6 @@ export {
   type ThemeGalleryEntry,
   type ThemeGalleryOptions,
 } from "./theme-gallery.ts";
-export { ThinkingSelectorComponent } from "./thinking-selector.ts";
 export { ToolExecutionComponent, type ToolExecutionOptions } from "./tool-execution.ts";
 export { TreeSelectorComponent } from "./tree-selector.ts";
 export { TrustSelectorComponent } from "./trust-selector.ts";

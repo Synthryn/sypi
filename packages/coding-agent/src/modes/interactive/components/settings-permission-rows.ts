@@ -85,8 +85,8 @@ class PermissionRulesetSubmenu extends Container {
     }));
     items.push({
       id: "add-rule",
-      label: "Add path rule",
-      description: "Allow, deny, or ask for paths matching a glob",
+      label: "add path rule",
+      description: "allow, deny, or ask for paths matching a glob",
       currentValue: "open",
       values: ["open"],
     });
@@ -452,8 +452,8 @@ export function permissionSettingRows(
     const ruleCount = permissions.rules(name).length;
     rows.push({
       id: `permission-ruleset-${name}`,
-      label: `Ruleset ${name}`,
-      description: "Approval policy rules scoped to this profile",
+      label: `ruleset ${name}`,
+      description: "approval policy rules scoped to this profile",
       currentValue: `${ruleCount} rule${ruleCount === 1 ? "" : "s"}`,
       submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
         new PermissionRulesetSubmenu(name, permissions, () => done(), onChanged),
@@ -461,8 +461,8 @@ export function permissionSettingRows(
   }
   rows.push({
     id: "permission-add-rule",
-    label: "Add permission rule",
-    description: "Add an allow, deny, or ask rule for paths matching a glob",
+    label: "add permission rule",
+    description: "add an allow, deny, or ask rule for paths matching a glob",
     currentValue: "open",
     submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
       new AddPermissionRuleSubmenu(permissions, () => done(), onChanged),

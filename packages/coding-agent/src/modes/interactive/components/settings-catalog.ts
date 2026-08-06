@@ -29,15 +29,15 @@ export const SETTINGS_CATEGORY_ORDER: readonly SettingsCategory[] = [
 ];
 
 const CATEGORY_LABELS: Readonly<Record<SettingsCategory, string>> = {
-  profiles: "Profiles",
-  appearance: "Appearance",
-  interaction: "Interaction",
-  models: "Models & providers",
-  integrations: "Integrations",
-  extensions: "Extensions",
-  permissions: "Permissions",
-  diagnostics: "Diagnostics",
-  advanced: "Advanced",
+  profiles: "profiles",
+  appearance: "appearance",
+  interaction: "interaction",
+  models: "models & providers",
+  integrations: "integrations",
+  extensions: "extensions",
+  permissions: "permissions",
+  diagnostics: "diagnostics",
+  advanced: "advanced",
 };
 
 const CATEGORY_BY_SETTING: Readonly<Record<string, SettingsCategory>> = {

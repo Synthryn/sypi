@@ -73,7 +73,7 @@ describe("AssistantMessageComponent", () => {
     );
     const rendered = component.render(80).join("\n");
 
-    expect(rendered).toContain("Thinking...");
+    expect(rendered).toContain("thinking …");
     expect(rendered).toContain("maximum output token limit");
     expect(rendered).toContain("response may be incomplete");
   });
@@ -92,7 +92,7 @@ describe("AssistantMessageComponent", () => {
     );
     const rendered = stripAnsi(component.render(80).join("\n"));
 
-    expect(rendered.match(/Thinking\.\.\./g)).toHaveLength(1);
+    expect(rendered.match(/thinking …/gu)).toHaveLength(1);
     expect(rendered).toContain("answer");
   });
 

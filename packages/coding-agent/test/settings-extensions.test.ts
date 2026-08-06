@@ -124,9 +124,9 @@ describe("Settings extensions surface", () => {
       callbacks(),
     );
     const text = selector.render(80).join("\n");
-    expect(text).toContain("Installed extensions");
+    expect(text).toContain("installed extensions");
     expect(text).toContain("2 installed");
-    expect(text).toContain("Extension packages");
+    expect(text).toContain("extension packages");
     expect(text).toContain("1 package");
   });
 

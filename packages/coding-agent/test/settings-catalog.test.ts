@@ -25,10 +25,10 @@ describe("Settings catalog", () => {
       "quiet-startup",
     ]);
     expect(ordered.map((item) => item.group)).toEqual([
-      "Appearance",
-      "Appearance",
-      "Models & providers",
-      "Advanced",
+      "appearance",
+      "appearance",
+      "models & providers",
+      "advanced",
     ]);
   });
 
@@ -60,7 +60,7 @@ describe("Settings catalog", () => {
       ],
       new Map([...contributions.values()].map((entry) => [entry.id, entry.category])),
     );
-    expect(ordered.map((item) => item.group)).toEqual(["Models & providers", "Advanced"]);
+    expect(ordered.map((item) => item.group)).toEqual(["models & providers", "advanced"]);
   });
 
   it("rejects unsafe and colliding Settings contribution ids", () => {

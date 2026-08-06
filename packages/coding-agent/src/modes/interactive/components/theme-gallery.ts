@@ -479,11 +479,11 @@ export class ThemeGalleryComponent extends Container {
         ? []
         : APPEARANCE_MODES.map((appearance) => ({
             value: appearanceValue(appearance),
-            label: `Appearance: ${appearance}`,
+            label: `appearance: ${appearance}`,
             description:
               appearance === "system"
-                ? "Follow terminal appearance"
-                : `Keep the whole interface ${appearance}`,
+                ? "follow terminal appearance"
+                : `keep the whole interface ${appearance}`,
           }))),
       ...entries.map((entry) => ({
         value: entry.name,

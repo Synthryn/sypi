@@ -2821,12 +2821,17 @@ export class InteractiveMode {
         await this.handleProfileCommand(profileName.trim());
         return;
       }
+      // Builtin /theme runs only when no extension owns the command (the
+      // bundled sypi-theme package registers it). The fallthrough below lets
+      // the extension's handler win.
       const themeMatch = /^\/theme\s+(.+)$/u.exec(text);
       const themeName = themeMatch?.[1];
       if (themeName !== undefined) {
-        this.editor.setText("");
-        await this.handleThemeCommand(themeName.trim());
-        return;
+        if (this.session.extensionRunner.getCommand("theme") === undefined) {
+          this.editor.setText("");
+          await this.handleThemeCommand(themeName.trim());
+          return;
+        }
       }
       if (text === "/usage" || text.startsWith("/usage ")) {
         const providerRef = text.slice(6).trim();
@@ -3852,7 +3857,7 @@ export class InteractiveMode {
 
     const resumeCommand = formatResumeCommand(this.sessionManager);
     if (resumeCommand) {
-      process.stdout.write(`${chalk.dim("To resume this session:")} ${resumeCommand}\n`);
+      process.stdout.write(`${chalk.dim("to resume this session:")} ${resumeCommand}\n`);
     }
 
     process.exit(0);
@@ -3964,7 +3969,7 @@ export class InteractiveMode {
 
   private handleCtrlZ(): void {
     if (process.platform === "win32") {
-      this.showStatus("Suspend to background is not supported on Windows");
+      this.showStatus("suspend to background is not supported on Windows");
       return;
     }
 
@@ -4152,7 +4157,7 @@ export class InteractiveMode {
         }
       }
     }
-    this.showStatus(`Tool output: ${expanded ? "expanded" : "collapsed"}`);
+    this.showStatus(`tool output: ${expanded ? "expanded" : "collapsed"}`);
   }
 
   private toggleThinkingBlockVisibility(): void {
@@ -4202,13 +4207,13 @@ export class InteractiveMode {
 
   showError(errorMessage: string): void {
     this.chatContainer.addChild(new Spacer(1));
-    this.chatContainer.addChild(new Text(theme.fg("error", `Error: ${errorMessage}`), 1, 0));
+    this.chatContainer.addChild(new Text(theme.fg("error", `error: ${errorMessage}`), 1, 0));
     this.ui.requestRender();
   }
 
   showWarning(warningMessage: string): void {
     this.chatContainer.addChild(new Spacer(1));
-    this.chatContainer.addChild(new Text(theme.fg("warning", `Warning: ${warningMessage}`), 1, 0));
+    this.chatContainer.addChild(new Text(theme.fg("warning", `warning: ${warningMessage}`), 1, 0));
     this.ui.requestRender();
   }
 

@@ -22,19 +22,19 @@ import { permissionSettingRows } from "./settings-permission-rows.ts";
 import { extensionSettingRows } from "./settings-extension-rows.ts";
 
 const THINKING_DESCRIPTIONS: Record<ThinkingLevel, string> = {
-  off: "No reasoning",
-  minimal: "Very brief reasoning (~1k tokens)",
-  low: "Light reasoning (~2k tokens)",
-  medium: "Moderate reasoning (~8k tokens)",
-  high: "Deep reasoning (~16k tokens)",
-  xhigh: "Extra-high reasoning (~32k tokens)",
-  max: "Maximum reasoning",
+  off: "no reasoning",
+  minimal: "very brief reasoning (~1k tokens)",
+  low: "light reasoning (~2k tokens)",
+  medium: "moderate reasoning (~8k tokens)",
+  high: "deep reasoning (~16k tokens)",
+  xhigh: "extra-high reasoning (~32k tokens)",
+  max: "maximum reasoning",
 };
 
 export const DEFAULT_PROJECT_TRUST_LABELS: Record<DefaultProjectTrust, string> = {
-  ask: "Ask",
-  always: "Always trust",
-  never: "Never trust",
+  ask: "ask",
+  always: "always trust",
+  never: "never trust",
 };
 
 export const DEFAULT_PROJECT_TRUST_BY_LABEL = new Map(
@@ -85,9 +85,9 @@ export function buildSettingsRowCatalog(
       : [
           {
             id: "usage",
-            label: "Usage",
+            label: "usage",
             description:
-              "Subscription windows and provider limits from the package-owned usage ledger",
+              "subscription windows and provider limits from the package-owned usage ledger",
             currentValue: "open",
             submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
               new SettingsUsageComponent({ source: usage, close: () => done() }),
@@ -98,8 +98,8 @@ export function buildSettingsRowCatalog(
       : [
           {
             id: "models",
-            label: "Models",
-            description: "Current model, provider readiness, and runtime-managed fallbacks",
+            label: "models",
+            description: "current model, provider readiness, and runtime-managed fallbacks",
             currentValue:
               models.active === undefined
                 ? "unset"
@@ -112,9 +112,9 @@ export function buildSettingsRowCatalog(
       ? [
           {
             id: "profiles",
-            label: "Profiles",
+            label: "profiles",
             description:
-              "Switchable context policy; global appearance and interaction stay in Settings",
+              "switchable context policy; global appearance and interaction stay in settings",
             currentValue: "open",
             values: ["open"],
           },
@@ -122,30 +122,30 @@ export function buildSettingsRowCatalog(
       : []),
     {
       id: "autocompact",
-      label: "Auto-compact",
-      description: "Automatically compact context when it gets too large",
+      label: "auto-compact",
+      description: "automatically compact context when it gets too large",
       currentValue: config.autoCompact ? "true" : "false",
       values: ["true", "false"],
     },
     {
       id: "steering-mode",
-      label: "Steering mode",
+      label: "steering mode",
       description:
-        "Enter while streaming queues steering messages. 'one-at-a-time': deliver one, wait for response. 'all': deliver all at once.",
+        "enter while streaming queues steering messages. 'one-at-a-time': deliver one, wait for response. 'all': deliver all at once.",
       currentValue: config.steeringMode,
       values: ["one-at-a-time", "all"],
     },
     {
       id: "follow-up-mode",
-      label: "Follow-up mode",
+      label: "follow-up mode",
       description: `${followUpKey} queues follow-up messages until agent stops. 'one-at-a-time': deliver one, wait for response. 'all': deliver all at once.`,
       currentValue: config.followUpMode,
       values: ["one-at-a-time", "all"],
     },
     {
       id: "transport",
-      label: "Transport",
-      description: "Preferred transport for providers that support multiple transports",
+      label: "transport",
+      description: "preferred transport for providers that support multiple transports",
       currentValue: config.transport,
       values: ["sse", "websocket", "websocket-cached", "auto"],
     },
@@ -153,46 +153,46 @@ export function buildSettingsRowCatalog(
       id: "http-idle-timeout",
       label: "HTTP idle timeout",
       description:
-        "Maximum idle gap while waiting for HTTP headers or body chunks. Disable for local models that pause longer than five minutes.",
+        "maximum idle gap while waiting for HTTP headers or body chunks. Disable for local models that pause longer than five minutes.",
       currentValue: formatHttpIdleTimeoutMs(config.httpIdleTimeoutMs),
       values: HTTP_IDLE_TIMEOUT_CHOICES.map((choice) => choice.label),
     },
     {
       id: "hide-thinking",
-      label: "Hide thinking",
-      description: "Hide thinking blocks in assistant responses",
+      label: "hide thinking",
+      description: "hide thinking blocks in assistant responses",
       currentValue: config.hideThinkingBlock ? "true" : "false",
       values: ["true", "false"],
     },
     {
       id: "cache-miss-notices",
-      label: "Cache miss notices",
-      description: "Show transcript notices for significant prompt-cache misses",
+      label: "cache miss notices",
+      description: "show transcript notices for significant prompt-cache misses",
       currentValue: config.showCacheMissNotices ? "true" : "false",
       values: ["true", "false"],
     },
     {
       id: "collapse-changelog",
-      label: "Collapse changelog",
-      description: "Show condensed changelog after updates",
+      label: "collapse changelog",
+      description: "show condensed changelog after updates",
       currentValue: config.collapseChangelog ? "true" : "false",
       values: ["true", "false"],
     },
     {
       id: "quiet-startup",
-      label: "Quiet startup",
-      description: "Disable verbose printing at startup",
+      label: "quiet startup",
+      description: "disable verbose printing at startup",
       currentValue: config.quietStartup ? "true" : "false",
       values: ["true", "false"],
     },
     {
       id: "reset-onboarding",
-      label: "Reset onboarding",
-      description: "Clear first-run state so setup runs again on the next launch",
+      label: "reset onboarding",
+      description: "clear first-run state so setup runs again on the next launch",
       currentValue: "open",
       submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
         new SelectSubmenu(
-          "Reset onboarding",
+          "reset onboarding",
           "first-run setup will run again on the next launch",
           [
             { value: "reset", label: "reset", description: "clear the first-run state" },
@@ -208,31 +208,31 @@ export function buildSettingsRowCatalog(
     },
     {
       id: "install-telemetry",
-      label: "Provider attribution",
+      label: "provider attribution",
       description:
-        "Add attribution headers identifying this agent to OpenRouter, Cloudflare, and NVIDIA NIM",
+        "add attribution headers identifying this agent to OpenRouter, Cloudflare, and NVIDIA NIM",
       currentValue: config.enableInstallTelemetry ? "true" : "false",
       values: ["true", "false"],
     },
     {
       id: "default-project-trust",
-      label: "Default project trust",
+      label: "default project trust",
       description:
-        "Fallback behavior when no extension or saved trust decision decides project trust",
+        "fallback behavior when no extension or saved trust decision decides project trust",
       currentValue: DEFAULT_PROJECT_TRUST_LABELS[config.defaultProjectTrust],
       values: Object.values(DEFAULT_PROJECT_TRUST_LABELS),
     },
     {
       id: "tree-filter-mode",
-      label: "Tree filter mode",
-      description: "Default filter when opening /tree",
+      label: "tree filter mode",
+      description: "default filter when opening /tree",
       currentValue: config.treeFilterMode,
       values: ["default", "no-tools", "user-only", "labeled-only", "all"],
     },
     {
       id: "warnings",
-      label: "Warnings",
-      description: "Enable or disable individual warnings",
+      label: "warnings",
+      description: "enable or disable individual warnings",
       currentValue: "configure",
       submenu: (_currentValue, done) =>
         new WarningSettingsSubmenu(
@@ -246,13 +246,13 @@ export function buildSettingsRowCatalog(
     },
     {
       id: "thinking",
-      label: "Thinking level",
-      description: "Reasoning depth for thinking-capable models",
+      label: "thinking level",
+      description: "reasoning depth for thinking-capable models",
       currentValue: config.thinkingLevel,
       submenu: (currentValue, done) =>
         new SelectSubmenu(
-          "Thinking Level",
-          "Select reasoning depth for thinking-capable models",
+          "thinking level",
+          "select reasoning depth for thinking-capable models",
           config.availableThinkingLevels.map((level) => ({
             value: level,
             label: level,
@@ -268,8 +268,8 @@ export function buildSettingsRowCatalog(
     },
     {
       id: "theme",
-      label: "Appearance",
-      description: "Theme identity and whole-interface system, dark, or light mode",
+      label: "appearance",
+      description: "theme identity and whole-interface system, dark, or light mode",
       currentValue: currentThemeIdentity,
       submenu: (currentValue, done) =>
         new ThemeSubmenu(
@@ -286,8 +286,8 @@ export function buildSettingsRowCatalog(
       : [
           {
             id: "statusline-order",
-            label: "Statusline segments",
-            description: "Which HUD segments show and in what order, for the active profile",
+            label: "statusline segments",
+            description: "which HUD segments show and in what order, for the active profile",
             searchTerms: "hud footer statusline segments order model context cost git session",
             currentValue: statuslineOrderSummary(statusline.order()),
             submenu: (_currentValue: string, done: (selectedValue?: string) => void) => {
@@ -312,8 +312,8 @@ export function buildSettingsRowCatalog(
       : [
           {
             id: "presentation",
-            label: "Terminal presentation",
-            description: "Glyphs, color depth, motion, contrast, and color-vision cues",
+            label: "terminal presentation",
+            description: "glyphs, color depth, motion, contrast, and color-vision cues",
             currentValue: presentation.currentValue,
             submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
               presentation.open(() => done()),
@@ -326,15 +326,15 @@ export function buildSettingsRowCatalog(
     // Insert after autocompact
     items.splice(1, 0, {
       id: "show-images",
-      label: "Show images",
-      description: "Render images inline in terminal",
+      label: "show images",
+      description: "render images inline in terminal",
       currentValue: config.showImages ? "true" : "false",
       values: ["true", "false"],
     });
     items.splice(2, 0, {
       id: "image-width-cells",
-      label: "Image width",
-      description: "Preferred inline image width in terminal cells",
+      label: "image width",
+      description: "preferred inline image width in terminal cells",
       currentValue: String(config.imageWidthCells),
       values: ["60", "80", "120"],
     });
@@ -343,8 +343,8 @@ export function buildSettingsRowCatalog(
   // Image auto-resize toggle (always available, affects both attached and read images)
   items.splice(supportsImages ? 3 : 1, 0, {
     id: "auto-resize-images",
-    label: "Auto-resize images",
-    description: "Resize large images to 2000x2000 max for better model compatibility",
+    label: "auto-resize images",
+    description: "resize large images to 2000x2000 max for better model compatibility",
     currentValue: config.autoResizeImages ? "true" : "false",
     values: ["true", "false"],
   });
@@ -353,8 +353,8 @@ export function buildSettingsRowCatalog(
   const autoResizeIndex = items.findIndex((item) => item.id === "auto-resize-images");
   items.splice(autoResizeIndex + 1, 0, {
     id: "block-images",
-    label: "Block images",
-    description: "Prevent images from being sent to LLM providers",
+    label: "block images",
+    description: "prevent images from being sent to LLM providers",
     currentValue: config.blockImages ? "true" : "false",
     values: ["true", "false"],
   });
@@ -363,8 +363,8 @@ export function buildSettingsRowCatalog(
   const blockImagesIndex = items.findIndex((item) => item.id === "block-images");
   items.splice(blockImagesIndex + 1, 0, {
     id: "skill-commands",
-    label: "Skill commands",
-    description: "Register skills as /skill:name commands",
+    label: "skill commands",
+    description: "register skills as /skill:name commands",
     currentValue: config.enableSkillCommands ? "true" : "false",
     values: ["true", "false"],
   });
@@ -373,8 +373,8 @@ export function buildSettingsRowCatalog(
   const skillCommandsIndex = items.findIndex((item) => item.id === "skill-commands");
   items.splice(skillCommandsIndex + 1, 0, {
     id: "show-hardware-cursor",
-    label: "Show hardware cursor",
-    description: "Show the terminal cursor while still positioning it for IME support",
+    label: "show hardware cursor",
+    description: "show the terminal cursor while still positioning it for IME support",
     currentValue: config.showHardwareCursor ? "true" : "false",
     values: ["true", "false"],
   });
@@ -383,8 +383,8 @@ export function buildSettingsRowCatalog(
   const hardwareCursorIndex = items.findIndex((item) => item.id === "show-hardware-cursor");
   items.splice(hardwareCursorIndex + 1, 0, {
     id: "editor-padding",
-    label: "Editor padding",
-    description: "Horizontal padding for input editor (0-3)",
+    label: "editor padding",
+    description: "horizontal padding for input editor (0-3)",
     currentValue: String(config.editorPaddingX),
     values: ["0", "1", "2", "3"],
   });
@@ -393,8 +393,8 @@ export function buildSettingsRowCatalog(
   const editorPaddingIndex = items.findIndex((item) => item.id === "editor-padding");
   items.splice(editorPaddingIndex + 1, 0, {
     id: "output-padding",
-    label: "Output padding",
-    description: "Horizontal padding for user messages, assistant messages, and thinking",
+    label: "output padding",
+    description: "horizontal padding for user messages, assistant messages, and thinking",
     currentValue: String(config.outputPad),
     values: ["0", "1"],
   });
@@ -403,8 +403,8 @@ export function buildSettingsRowCatalog(
   const outputPaddingIndex = items.findIndex((item) => item.id === "output-padding");
   items.splice(outputPaddingIndex + 1, 0, {
     id: "autocomplete-max-visible",
-    label: "Autocomplete max items",
-    description: "Max visible items in autocomplete dropdown (3-20)",
+    label: "autocomplete max items",
+    description: "max visible items in autocomplete dropdown (3-20)",
     currentValue: String(config.autocompleteMaxVisible),
     values: ["3", "5", "7", "10", "15", "20"],
   });
@@ -413,8 +413,8 @@ export function buildSettingsRowCatalog(
   const autocompleteIndex = items.findIndex((item) => item.id === "autocomplete-max-visible");
   items.splice(autocompleteIndex + 1, 0, {
     id: "clear-on-shrink",
-    label: "Clear on shrink",
-    description: "Clear empty rows when content shrinks (may cause flicker)",
+    label: "clear on shrink",
+    description: "clear empty rows when content shrinks (may cause flicker)",
     currentValue: config.clearOnShrink ? "true" : "false",
     values: ["true", "false"],
   });
@@ -423,8 +423,8 @@ export function buildSettingsRowCatalog(
   const clearOnShrinkIndex = items.findIndex((item) => item.id === "clear-on-shrink");
   items.splice(clearOnShrinkIndex + 1, 0, {
     id: "terminal-progress",
-    label: "Terminal progress",
-    description: "Show OSC 9;4 progress indicators in the terminal tab bar",
+    label: "terminal progress",
+    description: "show OSC 9;4 progress indicators in the terminal tab bar",
     currentValue: config.showTerminalProgress ? "true" : "false",
     values: ["true", "false"],
   });

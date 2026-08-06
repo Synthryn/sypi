@@ -11,63 +11,63 @@ import {
 describe("command manifest", () => {
   it("generates contextual text help", () => {
     expect(formatCommandHelp(["session"])).toMatchInlineSnapshot(`
-			"sypi session - Manage sessions
+      "sypi session - manage sessions
 
-			Usage:
-			  sypi session <command>
+      Usage:
+        sypi session <command>
 
-			Commands:
-			  continue     Continue last session
-			  resume       Open another session
-			  export       Save a session file
-			  import       Open a session file
-			  list         List sessions
-			  show         Show session details
-			  delete       Delete a session
+      Commands:
+        continue     continue last session
+        resume       open another session
+        export       save a session file
+        import       open a session file
+        list         list sessions
+        show         show session details
+        delete       delete a session
 
-			Output: interactive, text, json"
-		`);
+      Output: interactive, text, json"
+    `);
     expect(formatCommandHelp(["server"])).toMatchInlineSnapshot(`
-			"sypi server - Manage background sessions
+      "sypi server - manage background sessions
 
-			Usage:
-			  sypi server <command>
+      Usage:
+        sypi server <command>
 
-			Commands:
-			  start        Start background session
-			  attach       Connect to background session
-			  status       Show background session
-			  stop         Stop background session
+      Commands:
+        start        start background session
+        attach       connect to background session
+        status       show background session
+        stop         stop background session
 
-			Output: json, rpc"
-		`);
+      Output: json, rpc"
+    `);
   });
 
   it("generates stable JSON output contracts", () => {
     expect(formatCommandHelp(["models"], "json")).toMatchInlineSnapshot(`
-			"{
-			  "schemaVersion": 1,
-			  "command": {
-			    "path": "models",
-			    "description": "Find a model",
-			    "usage": "sypi models [search] [--provider <provider>] [--mode text|json]",
-			    "outputModes": [
-			      "text",
-			      "json"
-			    ],
-			    "subcommands": [
-			      {
-			        "name": "list",
-			        "description": "List models",
-			        "outputModes": [
-			          "text",
-			          "json"
-			        ]
-			      }
-			    ]
-			  }
-			}"
-		`);
+      "{
+        "schemaVersion": 1,
+        "command": {
+          "path": "models",
+          "description": "find a model",
+          "usage": "sypi models [search] [--provider <provider>] [--mode text|json]",
+          "outputModes": [
+            "text",
+            "json"
+          ],
+          "subcommands": [
+            {
+              "name": "list",
+              "description": "list models",
+              "outputModes": [
+                "text",
+                "json"
+              ]
+            }
+          ]
+        }
+      }"
+    `);
     expect(
       COMMAND_MANIFEST.flatMap((command) =>
         command.cli === undefined ? [] : [[command.cli.path.join(" "), command.cli.outputModes]],
@@ -338,7 +338,7 @@ describe("command manifest", () => {
     });
     expect(resolveCommandInvocation(["session", "unknown"])).toEqual({
       kind: "error",
-      message: 'Unknown command "unknown" for "session"',
+      message: 'unknown command "unknown" for "session"',
     });
   });
 
@@ -346,9 +346,9 @@ describe("command manifest", () => {
     const slashCommands = getBuiltinSlashCommands();
     expect(slashCommands).toEqual(
       expect.arrayContaining([
-        { name: "settings", description: "Change settings" },
-        { name: "model", description: "Choose a model", argumentHint: "<provider/model>" },
-        { name: "resume", description: "Open another session" },
+        { name: "settings", description: "change settings" },
+        { name: "model", description: "choose a model", argumentHint: "<provider/model>" },
+        { name: "resume", description: "open another session" },
       ]),
     );
     expect(slashCommands.map((command) => command.name)).toEqual([
@@ -409,11 +409,11 @@ describe("command manifest", () => {
       COMMAND_MANIFEST.map((command) => [command.id, command.description]),
     );
     expect(descriptions).toMatchObject({
-      "session.import": "Open a session file",
-      "session.export": "Save a session file",
-      "server.attach": "Connect to background session",
-      "server.stop": "Stop background session",
-      "interactive.reload": "Reload app additions",
+      "session.import": "open a session file",
+      "session.export": "save a session file",
+      "server.attach": "connect to background session",
+      "server.stop": "stop background session",
+      "interactive.reload": "reload app additions",
     });
     expect(descriptions["session.import"]).not.toBe(descriptions["session.export"]);
     expect(descriptions["server.attach"]).not.toBe(descriptions["server.stop"]);

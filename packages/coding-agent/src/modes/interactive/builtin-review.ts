@@ -140,7 +140,7 @@ async function mountReviewWorkspace(
         onDone: done,
       }),
     {
-      title: "Review branches",
+      title: "review branches",
       size: "fullscreen",
       legend: () => ["tab focus · type filter · enter review · esc cancel"],
       cancelValue: () => undefined,
