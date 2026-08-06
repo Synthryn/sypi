@@ -711,9 +711,11 @@ export {
   ARCHIVED_REPORTS_HINT,
   buildReportBoardRows,
   createReportBoard,
+  DELETE_REPORT_HINT,
   OPEN_REPORTS_HINT,
   reportAge,
   type LegacyReportBoardRecord,
+  type ReportBoard,
   type ReportBoardAction,
   type ReportBoardRecord,
 } from "./modes/interactive/components/report-board.ts";
@@ -1415,7 +1417,6 @@ export {
   type ThemeGalleryEntry,
   type ThemeGalleryOptions,
   ThemeSelectorComponent,
-  ThinkingSelectorComponent,
   ToolExecutionComponent,
   type ToolExecutionOptions,
   TreeSelectorComponent,
@@ -1447,18 +1448,16 @@ export { getShellConfig } from "./utils/shell.ts";
 export * from "./core/sandbox/index.ts";
 export * from "./core/cheap-query-readers.ts";
 // ===== P2A-laneB exports =====
-// Root-core absorption (wave A lane B): markdown, identity witness, provider
-// identity, stale-context guard, oauth device/code flows, provider auth, and
-// the tui diff view moved into this package; the root core files re-export
-// through these names. Appended at the end; do not merge into sections above.
-export * from "./core/markdown.ts";
+// Root-core absorption (wave A lane B): identity witness, provider identity,
+// stale-context guard, oauth device/code flows, and provider auth moved into
+// this package; the root core files re-export through these names. Appended at
+// the end; do not merge into sections above.
 export * from "./core/identity-witness.ts";
 export * from "./core/provider-identity.ts";
 export * from "./core/stale.ts";
 export * from "./core/oauth-device.ts";
 export * from "./core/oauth-code.ts";
 export * from "./core/provider-auth.ts";
-export * from "./core/tui/diff.ts";
 
 // ===== P2A-laneD exports =====
 // Root-core absorption (wave A lane D): the subagent roster seeding lifecycle,

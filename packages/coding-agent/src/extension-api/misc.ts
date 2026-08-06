@@ -179,9 +179,11 @@ export {
 export {
   OPEN_REPORTS_HINT,
   ARCHIVED_REPORTS_HINT,
+  DELETE_REPORT_HINT,
 } from "../modes/interactive/components/report-board.ts";
 export type {
   LegacyReportBoardRecord,
+  ReportBoard,
   ReportBoardRecord,
   ReportBoardAction,
 } from "../modes/interactive/components/report-board.ts";
