@@ -8,6 +8,7 @@ import type {
   SqliteRunResult,
   SqliteStatement,
 } from "./sqlite/types.ts";
+import { SqliteTransactionError } from "./runtime-adapter.ts";
 
 export * from "./runtime-adapter.ts";
 
@@ -84,8 +85,13 @@ class NodeSqliteDatabase implements SqliteDatabase {
     } catch (error) {
       try {
         this.db.exec("ROLLBACK");
-      } catch {
-        // Ignore rollback errors to rethrow original error.
+      } catch (rollbackError) {
+        // A failed ROLLBACK may leave the transaction open, so the caller must
+        // not be told the work merely failed and the connection is reusable.
+        throw new SqliteTransactionError("SQLite transaction rollback failed", {
+          cause: rollbackError,
+          transactionError: error,
+        });
       }
       throw error;
     }
@@ -94,10 +100,6 @@ class NodeSqliteDatabase implements SqliteDatabase {
   async close(): Promise<void> {
     this.db.close();
   }
-}
-
-export function wrapNodeSqliteDatabase(db: DatabaseSync): SqliteDatabase {
-  return new NodeSqliteDatabase(db);
 }
 
 export function createNodeSqliteFactory(): SqliteDatabaseFactory {

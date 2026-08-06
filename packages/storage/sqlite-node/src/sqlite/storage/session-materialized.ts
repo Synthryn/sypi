@@ -189,7 +189,7 @@ function parseSummary(json: string): SessionMaterializedSummary {
       error instanceof Error ? error : undefined,
     );
   }
-  if (!isRecord(parsed) || Array.isArray(parsed)) {
+  if (!isRecord(parsed)) {
     throw invalidSession("materialized session summary is not an object");
   }
   const currentModel = parsed.currentModel;
@@ -275,7 +275,6 @@ export function materializedStateFromRows(
       } else {
         state.labelsById.delete(payload.targetId);
       }
-      continue;
     }
   }
   return state;
@@ -309,17 +308,16 @@ export function entryMaterializedValues(
           payload: JSON.stringify({ targetId: entry.targetId, label: entry.label ?? null }),
         },
       ];
-    case "model_change":
-    case "thinking_level_change":
-    case "message":
-      return [];
     case "active_tools_change":
     case "branch_summary":
     case "compaction":
     case "custom":
     case "custom_message":
     case "leaf":
+    case "message":
+    case "model_change":
     case "session_info":
+    case "thinking_level_change":
       return [];
     default: {
       const exhaustive: never = entry;

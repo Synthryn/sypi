@@ -25,22 +25,16 @@ import { advanceSequence, getNextSequence } from "./session-sequences.ts";
 import { rowToMetadata, type SessionRow } from "./sessions.ts";
 import { generateEntryId, invalidSession, leafIdAfterEntry } from "./shared.ts";
 
-async function decodeEntryRows(entryRows: SessionEntryRow[]): Promise<{
-  entries: SessionTreeEntry[];
-  leafId: string | null;
-}> {
+function decodeEntryRows(entryRows: SessionEntryRow[]): SessionTreeEntry[] {
   const entries: SessionTreeEntry[] = [];
-  let leafId: string | null = null;
   for (const entryRow of entryRows) {
     try {
-      const entry = decodeEntry(entryRow);
-      entries.push(entry);
-      leafId = leafIdAfterEntry(entry);
+      entries.push(decodeEntry(entryRow));
     } catch {
       // Keep JSONL-like permissive resume behavior: skip malformed entries.
     }
   }
-  return { entries, leafId };
+  return entries;
 }
 
 async function loadEntryRowsByIds(
@@ -475,7 +469,7 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
           "SELECT session_id, id, entry_seq, parent_id, type, timestamp, payload FROM session_entries WHERE session_id = ? AND entry_seq > ? ORDER BY entry_seq ASC LIMIT ?",
         )
         .all<SessionEntryRow>(this.metadata.id, afterEntrySeq, limit);
-      const entries = (await decodeEntryRows(rows)).entries;
+      const entries = decodeEntryRows(rows);
       for (const entry of entries) {
         this.byId.set(entry.id, entry);
       }
@@ -486,7 +480,7 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
         "SELECT session_id, id, entry_seq, parent_id, type, timestamp, payload FROM session_entries WHERE session_id = ? ORDER BY entry_seq",
       )
       .all<SessionEntryRow>(this.metadata.id);
-    const entries = (await decodeEntryRows(rows)).entries;
+    const entries = decodeEntryRows(rows);
     for (const entry of entries) {
       this.byId.set(entry.id, entry);
     }

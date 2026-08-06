@@ -1,5 +1,7 @@
+import { SessionError } from "@synthryn/sypi-agent-core";
 import { describe, expect, it } from "vitest";
-import { generateEntryId } from "../src/sqlite/storage/shared.ts";
+import { decodeEntry } from "../src/sqlite/storage/session-entries.ts";
+import { generateEntryId, isRecord } from "../src/sqlite/storage/shared.ts";
 
 describe("generateEntryId", () => {
   // uuidv7's leading ~12 hex characters are timestamp-derived and effectively
@@ -23,5 +25,32 @@ describe("generateEntryId", () => {
     used.add(first);
     const second = generateEntryId(used);
     expect(second).not.toBe(first);
+  });
+});
+
+describe("isRecord", () => {
+  // Callers use it as the "payload is an object" gate before spreading the
+  // parsed value into a decoded entry, and an array spread contributes numeric
+  // keys instead of failing.
+  it("rejects arrays", () => {
+    expect(isRecord([])).toBe(false);
+    expect(isRecord([1, 2])).toBe(false);
+    expect(isRecord({})).toBe(true);
+  });
+});
+
+describe("decodeEntry", () => {
+  it("rejects a stored payload that is an array rather than an object", () => {
+    expect(() =>
+      decodeEntry({
+        session_id: "session-1",
+        id: "entry-1",
+        entry_seq: 1,
+        parent_id: null,
+        type: "session_info",
+        timestamp: "2026-01-01T00:00:00.000Z",
+        payload: JSON.stringify(["surprise"]),
+      }),
+    ).toThrow(SessionError);
   });
 });

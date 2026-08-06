@@ -16,7 +16,7 @@ export function generateEntryId(byId: { has(id: string): boolean }): string {
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function invalidSession(message: string, cause?: Error): SessionError {

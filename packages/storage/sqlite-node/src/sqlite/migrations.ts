@@ -4,7 +4,6 @@ import type { SqliteDatabase } from "./types.ts";
 
 export interface SqliteMigration {
   id: string;
-  order: number;
   sql: string;
 }
 
@@ -37,11 +36,11 @@ async function loadMigrationSql(relativePath: string): Promise<string> {
   }
 }
 
+/** Applied in the order returned; nothing else orders them. */
 export async function loadMigrations(): Promise<SqliteMigration[]> {
   return [
     {
       id: "001_initial.sql",
-      order: 1,
       sql: await loadMigrationSql("./migrations/001_initial.sql"),
     },
   ];

@@ -61,9 +61,9 @@ function withDelayedAppliedCheck(
 }
 
 describe("applyMigrations: concurrent cold starts", () => {
-  // Regression test for finding #5: two connections opening a brand-new
-  // database both find the migrations table empty and both decide
-  // "001_initial.sql" is unapplied. Whichever commits second must not fail -
+  // Two connections opening a brand-new database both find the migrations
+  // table empty and both decide "001_initial.sql" is unapplied. Whichever
+  // commits second must not fail -
   // INSERT OR IGNORE (migrations.ts) makes recording an already-applied
   // migration a no-op instead of a primary-key conflict that fails the
   // second connection's entire open().

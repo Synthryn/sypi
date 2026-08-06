@@ -54,11 +54,11 @@ function runAppendWorker(
 }
 
 describe("SqliteSessionStorage.appendEntry: two independent connections", () => {
-  // Regression test for a deferred-BEGIN race (finding #1): two
-  // SqliteSessionStorage instances backed by two separate connections can
-  // both read session_sequences.next_seq before either commits, then both
-  // try to insert that same entry_seq - one dies with a spurious "Failed to
-  // append" even though nothing about the append was actually invalid.
+  // Under a deferred BEGIN, two SqliteSessionStorage instances backed by two
+  // separate connections can both read session_sequences.next_seq before
+  // either commits, then both try to insert that same entry_seq - one dies
+  // with a spurious "Failed to append" even though nothing about the append
+  // was actually invalid.
   //
   // Both workers open their connection and rendezvous on a shared Atomics
   // barrier before their append loops, so the loops run genuinely

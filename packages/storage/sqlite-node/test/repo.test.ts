@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionStorage, SessionTreeEntry } from "@synthryn/sypi-agent-core";
+import { NodeExecutionEnv } from "@synthryn/sypi-agent-core/node";
 import { afterEach, describe, expect, it } from "vitest";
-import { NodeExecutionEnv } from "../../../agent/src/node.ts";
 import {
   createNodeSqliteFactory,
   type SqliteDatabase,
