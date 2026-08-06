@@ -30,6 +30,9 @@ export function installRequirementsNotice(cwd: string, source: string): string {
   if (entry === undefined) {
     return `No catalog metadata is available for ${source}, so its external requirements are unknown. It will run with your user privileges.`;
   }
+  if (entry.requirements === undefined) {
+    return `${entry.name} does not declare its external requirements in the catalog, so they are unknown. It will run with your user privileges.`;
+  }
   if (entry.requirements.length === 0) {
     return `${entry.name} declares no external requirements in the catalog. It will run with your user privileges.`;
   }

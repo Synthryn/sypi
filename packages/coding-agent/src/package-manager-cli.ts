@@ -11,6 +11,7 @@ import { DefaultPackageManager, type ConfiguredPackage } from "./core/package-ma
 import { type AppMode, resolveProjectTrusted } from "./core/project-trust.ts";
 import { DefaultResourceLoader } from "./core/resource-loader.ts";
 import { SettingsManager } from "./core/settings-manager.ts";
+import { handleSelfUpdateCommand } from "./cli/self-update-command.ts";
 import { hasTrustRequiringProjectResources, ProjectTrustStore } from "./core/trust-manager.ts";
 
 export type PackageCommand = "install" | "remove" | "update" | "list";
@@ -123,6 +124,7 @@ Examples:
   ${getPackageCommandUsage("update")}
 
 Update installed packages or model catalogs.
+With no target, updates the sypi install itself.
 
 Options:
   --extensions            Update installed packages only
@@ -606,11 +608,7 @@ export async function handlePackageCommand(
     return true;
   }
   if (options.command === "update" && options.selfUpdateRequested) {
-    process.stderr.write(
-      `${chalk.red("Self-update is unavailable. Install a new release manually.")}\n`,
-    );
-    process.exitCode = 1;
-    return true;
+    return handleSelfUpdateCommand();
   }
 
   if (options.invalidOption) {
