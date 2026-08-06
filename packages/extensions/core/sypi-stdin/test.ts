@@ -95,19 +95,33 @@ describe("sypi-stdin", () => {
     ).resolves.toEqual({
       text: "abc",
       truncated: true,
+      truncatedReason: "cap",
     });
   });
 
-  it("times out an open stream and keeps received content", async () => {
+  it("does not report truncation for a pipe that exactly fills the cap", async () => {
+    // A chunk landing exactly on the byte budget drops nothing; only a chunk
+    // that overflows it — or the stream ending too late to tell — should.
+    await expect(
+      readPipedStdin(stream(new FakeStdin({ chunks: ["abc"] })), { maxBytes: 3 }),
+    ).resolves.toEqual({ text: "abc", truncated: false });
+  });
+
+  it("times out an open stream and reports the timeout, not the byte cap", async () => {
     await expect(
       readPipedStdin(stream(new FakeStdin({ chunks: ["partial"], emitEnd: false })), {
         timeoutMs: 10,
       }),
-    ).resolves.toEqual({ text: "partial", truncated: true });
+    ).resolves.toEqual({ text: "partial", truncated: true, truncatedReason: "timeout" });
   });
 
   it("formats bounded input and limits ingestion to interactive mode", async () => {
-    expect(formatStdinMessage({ text: "abc", truncated: true }, 5)).toContain("first 5 bytes");
+    expect(
+      formatStdinMessage({ text: "abc", truncated: true, truncatedReason: "cap" }, 5),
+    ).toContain("first 5 bytes");
+    expect(
+      formatStdinMessage({ text: "abc", truncated: true, truncatedReason: "timeout" }, 5, 2_000),
+    ).toContain("read timeout");
     expect(MAX_STDIN_BYTES).toBe(128 * 1024);
     expect(pipedStdinAllowed("tui")).toBe(true);
     expect(pipedStdinAllowed("rpc")).toBe(false);

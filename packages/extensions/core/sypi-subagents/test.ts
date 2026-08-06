@@ -49,7 +49,7 @@ import {
 import {
   type SubagentAgentDef as AgentDef,
   type AgentHandle,
-  type AgentRecord,
+  type SubagentAgentRecord as AgentRecord,
   subagentDefinitionSource as agentSource,
   allowedToolsFor,
   type AskResult,
@@ -64,9 +64,9 @@ import {
   type ChildControl,
   childEnv,
   childFailureReason,
-  type ChildUsage,
-  COMPLETION_ENTRY,
-  type CompletionEntry,
+  type SubagentChildUsage as ChildUsage,
+  SUBAGENT_COMPLETION_ENTRY as COMPLETION_ENTRY,
+  type SubagentCompletionEntry as CompletionEntry,
   createSubagentCooldownRegistry as createCooldownRegistry,
   createQuestionChannel,
   createSubagentQuirkRegistry as createQuirkRegistry,
@@ -84,7 +84,7 @@ import {
   loadAllSubagentDefinitions as loadAllDefs,
   type ManagerDeps,
   markRosterFileEdited,
-  type MergeResult,
+  type SubagentMergeResult as MergeResult,
   mergeSubagentWorktree as mergeWorktreeReal,
   NOTE_FILE_PREFIX,
   noteSubagentExhaustion as noteExhaustion,
@@ -109,7 +109,7 @@ import {
   renderPill,
   getBundledRosterDir as repoAgentsDir,
   requiresSubagentCostConfirmation as requiresCostConfirmation,
-  resolveRoleOverrides,
+  resolveSubagentRoleOverrides as resolveRoleOverrides,
   resolveSpawnDef,
   resolveTools,
   rewriteSubagentRosterTools as rewriteToolsFrontmatter,
@@ -119,15 +119,15 @@ import {
   subagentRosterDir as rosterDir,
   rosterKnownTools,
   SEED_EDITED,
-  seedRoster,
+  seedSubagentRoster as seedRoster,
   subagentSettledNotice as settledNoticeText,
   subagentStepAvailability as stepAvailability,
   TAIL_BULLET,
   type ToolsSpec,
-  UsageAccountant,
-  USAGE_ENTRY,
-  type UsageHeartbeat,
-  type UsageReporter,
+  SubagentUsageAccountant as UsageAccountant,
+  SUBAGENT_USAGE_ENTRY as USAGE_ENTRY,
+  type SubagentUsageHeartbeat as UsageHeartbeat,
+  type SubagentUsageReporter as UsageReporter,
   subagentUserAgentsDir as userAgentsDir,
   validateSubagentFallbackStep as validateFallbackStep,
   waitForSubagentSettle as waitForSettle,
@@ -4022,6 +4022,22 @@ describe("createToolsToggle", () => {
     toggle.handleInput?.("b");
     expect(result).toBeUndefined();
   });
+
+  it('resolves `q` as cancel — the chrome hint advertises "q/esc cancel"', () => {
+    let result: ToolsPickResult | undefined;
+    const toggle = createToolsToggle(
+      ["read", "edit"],
+      new Set(["read"]),
+      workScope,
+      FAKE_LIST_THEME,
+      (r) => {
+        result = r;
+      },
+    );
+    expect(toggle.render(60).join("\n")).toContain("q/esc cancel");
+    toggle.handleInput?.("q");
+    expect(result).toEqual({ kind: "cancel" });
+  });
 });
 
 // ── /agents picker + active-agent "become" ──────────────────────────
@@ -4083,7 +4099,7 @@ describe("subagents /agents picker", () => {
     expect(reviewer?.description).toContain("anthropic/claude-sonnet-5");
   });
 
-  it("maps enter/b/e/esc to use/task/edit/cancel on the hovered row", () => {
+  it("maps enter/b/e/esc/q to use/task/edit/cancel on the hovered row", () => {
     const items: SelectItem[] = [
       { value: "reviewer", label: "reviewer", description: "d" },
       { value: "quick", label: "quick", description: "d" },
@@ -4095,10 +4111,12 @@ describe("subagents /agents picker", () => {
     picker.handleInput?.("e"); // edit on the hovered row
     picker.handleInput?.("\r"); // enter → use (SelectList confirm)
     picker.handleInput?.("\u001b"); // esc → cancel
+    picker.handleInput?.("q"); // q → cancel (PICKER_HINT advertises "q/esc close")
     expect(results).toEqual([
       { kind: "task", name: "reviewer" },
       { kind: "edit", name: "reviewer" },
       { kind: "use", name: "reviewer" },
+      undefined,
       undefined,
     ]);
   });
@@ -4207,7 +4225,7 @@ describe("subagents /agents picker", () => {
       expect(second).toContain("(inherit)");
     });
 
-    it("maps enter/b/e/esc to use/task/edit/cancel on the hovered row", () => {
+    it("maps enter/b/e/esc/q to use/task/edit/cancel on the hovered row", () => {
       const results: Array<AgentAction | undefined> = [];
       const picker = createAgentSplitPicker({
         items,
@@ -4220,10 +4238,12 @@ describe("subagents /agents picker", () => {
       picker.handleInput?.("e");
       picker.handleInput?.("\r");
       picker.handleInput?.("\u001b");
+      picker.handleInput?.("q"); // q → cancel (PICKER_HINT advertises "q/esc close")
       expect(results).toEqual([
         { kind: "task", name: "reviewer" },
         { kind: "edit", name: "reviewer" },
         { kind: "use", name: "reviewer" },
+        undefined,
         undefined,
       ]);
     });

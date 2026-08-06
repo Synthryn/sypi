@@ -35,13 +35,13 @@ import {
   type SubagentAgentDef,
   type SubagentAgentDefDiagnostic,
   type SubagentAgentRecord,
-  type SubagentChildMessage,
-  type SubagentChildOutcome,
+  type ChildMessage,
+  type ChildOutcome,
   type SubagentAdapterBinding,
   type SubagentMergeResult,
-  type SubagentPermDecision,
-  type SubagentPermQuery,
-  type SubagentQuestionChannel,
+  type PermDecision,
+  type PermQuery,
+  type QuestionChannel,
   type SubagentRuntimeSession,
   type SubagentToolDetails,
   type SubagentUsageReporter,
@@ -126,15 +126,12 @@ export {
  *  in lifecycle tests that don't drive the channel. */
 export interface SubagentControlHooks {
   /** Escalate a child's permission ask to the owner; resolves to the decision. */
-  onPermissionRequest: (
-    record: SubagentAgentRecord,
-    query: SubagentPermQuery,
-  ) => Promise<SubagentPermDecision>;
+  onPermissionRequest: (record: SubagentAgentRecord, query: PermQuery) => Promise<PermDecision>;
   /** Deliver a general child→parent message; blocking kinds return the answer. */
-  onMessage: (record: SubagentAgentRecord, message: SubagentChildMessage) => Promise<string | void>;
+  onMessage: (record: SubagentAgentRecord, message: ChildMessage) => Promise<string | void>;
   /** A child finished — its `wait` resolved with the captured outcome. Drives the
    *  done/failed lifecycle card; absent in wirings without cards. */
-  onFinish?: (record: SubagentAgentRecord, outcome: SubagentChildOutcome) => void;
+  onFinish?: (record: SubagentAgentRecord, outcome: ChildOutcome) => void;
 }
 
 export interface SubagentWiring {
@@ -169,7 +166,7 @@ export interface SubagentWiring {
   /** Child-side ambiguity-escalation channel: present only inside a subagent
    *  whose parent set up a reply dir. Absent means no parent to ask, and
    *  `op:ask` fails closed. */
-  askChannel?: SubagentQuestionChannel;
+  askChannel?: QuestionChannel;
 }
 
 /**
@@ -577,7 +574,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // Reads the CURRENT liveCtx at call time (like setPill). Every failure
   // path (no live ctx, stale ctx) FAILS CLOSED: deny.
   const controlHooks: SubagentControlHooks = {
-    onPermissionRequest: async (record, query): Promise<SubagentPermDecision> => {
+    onPermissionRequest: async (record, query): Promise<PermDecision> => {
       emitCard({ kind: "blocked", id: record.id, name: record.name, query: describeQuery(query) });
       const ctx = liveCtx;
       if (ctx === undefined) return "deny";

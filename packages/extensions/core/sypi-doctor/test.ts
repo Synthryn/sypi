@@ -355,9 +355,13 @@ describe("probeConfig", () => {
     expect(result.health).toBe("ok");
   });
 
-  it("flags an unknown top-level key as an advisory that never raises health", () => {
+  it("flags an unknown top-level key as an advisory warn (never a fail, never rolled up as ok)", () => {
     const result = probeConfig({ aproval: { posture: "suggest" } }, NO_RESOURCES);
-    expect(result.health).toBe("ok"); // advisory only — unknown keys are forward-compatible
+    // "warn", not "ok": renderReport folds an "ok" probe into a one-line group
+    // summary and drops its detail — an unknown key must warn so the key it
+    // names actually reaches the text report. Not "fail" either: an unknown
+    // key alone never fails the report (see the README's "advisory" promise).
+    expect(result.health).toBe("warn");
     expect(result.summary).toContain("1 unknown key");
     expect(result.detail.join("\n")).toContain('unknown key "aproval"');
   });
@@ -407,6 +411,19 @@ describe("probeConfig", () => {
     const config = report.probes.find((p) => p.id === "config");
     expect(config?.health).toBe("warn");
     expect(renderReport(report)).toContain("sandbox.mode");
+  });
+
+  it("names the offending key in the rendered text report, not just a count (an unknown key with nothing else wrong)", () => {
+    const report = buildReport(
+      makeSeams({ activeProfileRaw: { aproval: { posture: "suggest" } } }),
+    );
+    const config = report.probes.find((p) => p.id === "config");
+    expect(config?.health).toBe("warn");
+    const text = renderReport(report);
+    // Before this fix an "ok"-health config probe was folded into the
+    // "runtime: ..." group summary, so the report said something was off
+    // without ever naming what — a summary count with no reachable detail.
+    expect(text).toContain('unknown key "aproval"');
   });
 });
 

@@ -120,8 +120,9 @@ describe("sypi-slop package", () => {
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-slop@0.4.0",
-        // The tarball changed with the compiled-runtime layout; the dedicated
-        // catalog lane re-locks this integrity hash after all dist builds land.
+        // The hash is derived from the built tarball, which changes whenever the
+        // dist build output changes, so this checks the sha512 format rather than
+        // an exact value.
         integrity: expect.stringMatching(/^sha512-[A-Za-z0-9+/]+=*$/u) as unknown as string,
       },
       requirements: [

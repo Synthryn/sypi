@@ -18,6 +18,12 @@ export interface StdinStream {
 export interface PipedStdin {
   readonly text: string;
   readonly truncated: boolean;
+  /**
+   * Why the read stopped short of the stream's natural end. Only set when
+   * `truncated` is true: "cap" means the byte cap was actually reached,
+   * "timeout" means the read window elapsed first — the cap was never hit.
+   */
+  readonly truncatedReason?: "cap" | "timeout";
 }
 
 export interface ReadOptions {
@@ -29,7 +35,11 @@ export declare function readPipedStdin(
   stream: StdinStream,
   options?: ReadOptions,
 ): Promise<PipedStdin | undefined>;
-export declare function formatStdinMessage(piped: PipedStdin, maxBytes?: number): string;
+export declare function formatStdinMessage(
+  piped: PipedStdin,
+  maxBytes?: number,
+  timeoutMs?: number,
+): string;
 export declare function pipedStdinAllowed(mode: string): boolean;
 export declare function ingestStdin(
   pi: ExtensionAPI,

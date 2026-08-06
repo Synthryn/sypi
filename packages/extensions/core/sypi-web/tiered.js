@@ -35,13 +35,21 @@ export const CHALLENGE_MARKERS = [
  * it; a real JS shell extracts to (near-)nothing.
  */
 export const SPA_EMPTY_SHELL_CHARS = 64;
+/**
+ * A real challenge/interstitial page (Cloudflare's "just a moment", a
+ * CAPTCHA gate) is itself a near-empty shell — a redirect notice, not an
+ * article — so the marker check only fires on a short page. Without this, a
+ * long real article that merely discusses or quotes CAPTCHAs, or mentions
+ * "attention required" in passing, would trip the same check and pin its
+ * domain to the browser tier for no reason.
+ */
+export const CHALLENGE_MARKER_MAX_CHARS = 800;
 export function looksLikeSpaOrChallenge(page) {
   if (page.contentType !== "html") return false;
+  if (page.totalChars < SPA_EMPTY_SHELL_CHARS) return true;
+  if (page.totalChars > CHALLENGE_MARKER_MAX_CHARS) return false;
   const lowered = page.markdown.toLowerCase();
-  for (const marker of CHALLENGE_MARKERS) {
-    if (lowered.includes(marker)) return true;
-  }
-  return page.totalChars < SPA_EMPTY_SHELL_CHARS;
+  return CHALLENGE_MARKERS.some((marker) => lowered.includes(marker));
 }
 // ---------------------------------------------------------------------------
 // Per-domain "needs browser" memory (global state, never the repo)
@@ -49,10 +57,38 @@ export function looksLikeSpaOrChallenge(page) {
 function spaStorePath() {
   return join(extensionStateDir("web"), "spa-domains.json");
 }
-function parseSpaDomains(state) {
+/**
+ * A domain marking expires after this long, so a site that fixed itself (or a
+ * one-off false trigger — see CHALLENGE_MARKER_MAX_CHARS) is retried plain
+ * again instead of staying pinned to the slow browser tier forever.
+ */
+export const SPA_DOMAIN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+function parseSpaState(state) {
   const domains = state?.["domains"];
-  if (!Array.isArray(domains)) return new Set();
-  return new Set(domains.filter((entry) => typeof entry === "string"));
+  const recordedAtRaw = state?.["recordedAt"];
+  const recordedAt = {};
+  if (
+    typeof recordedAtRaw === "object" &&
+    recordedAtRaw !== null &&
+    !Array.isArray(recordedAtRaw)
+  ) {
+    for (const [name, value] of Object.entries(recordedAtRaw)) {
+      if (typeof value === "number") recordedAt[name] = value;
+    }
+  }
+  return {
+    domains: Array.isArray(domains) ? domains.filter((entry) => typeof entry === "string") : [],
+    recordedAt,
+  };
+}
+/** Domains still inside the TTL — the ones a fetch may still skip straight to the browser for. */
+function liveDomains(state, now) {
+  const live = new Set();
+  for (const domain of state.domains) {
+    const recorded = state.recordedAt[domain];
+    if (recorded === undefined || now - recorded < SPA_DOMAIN_TTL_MS) live.add(domain);
+  }
+  return live;
 }
 export function domainOf(rawUrl) {
   try {
@@ -68,18 +104,27 @@ export function isKnownSpaDomain(domain) {
   } catch {
     return false;
   }
-  return parseSpaDomains(state).has(domain);
+  return liveDomains(parseSpaState(state), Date.now()).has(domain);
 }
 /**
  * Read-modify-write under the shared state lock, so two concurrent SPA
  * discoveries (op:research fetches top-k pages via Promise.all) both persist
- * instead of one clobbering the other's write.
+ * instead of one clobbering the other's write. Also evicts anything past the
+ * TTL, so the store does not grow forever.
  */
 export function rememberSpaDomain(domain) {
   updateAtomicStateObject(spaStorePath(), (current) => {
-    const domains = parseSpaDomains(current);
+    const now = Date.now();
+    const parsed = parseSpaState(current);
+    const domains = liveDomains(parsed, now);
     domains.add(domain);
-    return { domains: [...domains].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
+    const recordedAt = {};
+    for (const name of domains)
+      recordedAt[name] = name === domain ? now : (parsed.recordedAt[name] ?? now);
+    return {
+      domains: [...domains].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+      recordedAt,
+    };
   });
 }
 const NO_BROWSER_NOTE =

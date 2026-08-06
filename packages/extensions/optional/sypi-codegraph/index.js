@@ -55,11 +55,15 @@ function extensionOf(name) {
   return dot < 0 ? "" : name.slice(dot);
 }
 
-/** Read bounded TS/JS source set. Ignore generated, dependency, hidden paths. */
-function readRepoFiles(root) {
-  const files = new Map();
+/**
+ * Walk the same bounded TS/JS source set `readRepoFiles` and `statRepoFiles`
+ * both need, handing each file to `visit` (relative posix path, full path).
+ * `visit` returns `false` to stop early once `MAX_FILES` is reached.
+ */
+function walkRepoFiles(root, visit) {
   const stack = [root];
-  while (stack.length > 0 && files.size < MAX_FILES) {
+  let count = 0;
+  while (stack.length > 0 && count < MAX_FILES) {
     const directory = stack.pop();
     let entries;
     try {
@@ -68,21 +72,52 @@ function readRepoFiles(root) {
       continue;
     }
     for (const entry of entries) {
+      if (count >= MAX_FILES) break;
       const full = join(directory, entry.name);
       if (entry.isDirectory()) {
         if (!entry.name.startsWith(".") && !IGNORED_DIRECTORIES.has(entry.name)) stack.push(full);
         continue;
       }
       if (!entry.isFile() || !SOURCE_EXTENSIONS.has(extensionOf(entry.name))) continue;
-      try {
-        if (statSync(full).size <= MAX_FILE_BYTES) {
-          files.set(relative(root, full).split(sep).join("/"), readFileSync(full, "utf8"));
-        }
-      } catch {
-        // A concurrent change only makes this file absent from this snapshot.
-      }
+      if (visit(relative(root, full).split(sep).join("/"), full)) count += 1;
     }
   }
+}
+
+/** Read bounded TS/JS source set. Ignore generated, dependency, hidden paths. */
+function readRepoFiles(root) {
+  const files = new Map();
+  walkRepoFiles(root, (relativePath, full) => {
+    try {
+      if (statSync(full).size > MAX_FILE_BYTES) return false;
+      files.set(relativePath, readFileSync(full, "utf8"));
+      return true;
+    } catch {
+      // A concurrent change only makes this file absent from this snapshot.
+      return false;
+    }
+  });
+  return files;
+}
+
+/**
+ * Same walk as `readRepoFiles`, but `stat` only — no file content is read.
+ * The staleness check (`stale`, below) only ever needs size/mtime, so this is
+ * what keeps a cache hit a cache hit: reusing the parsed index without paying
+ * to re-read every source file's bytes on every query.
+ */
+function statRepoFiles(root) {
+  const files = new Map();
+  walkRepoFiles(root, (relativePath, full) => {
+    try {
+      const info = statSync(full);
+      if (info.size > MAX_FILE_BYTES) return false;
+      files.set(relativePath, { size: info.size, mtimeMs: info.mtimeMs });
+      return true;
+    } catch {
+      return false;
+    }
+  });
   return files;
 }
 
@@ -236,15 +271,14 @@ function isIndex(value) {
 }
 
 function stale(cwd, index) {
-  const current = readRepoFiles(cwd);
+  // Stat-only: a cache hit must not cost re-reading every source file's
+  // content just to confirm nothing changed — that would make the cache
+  // save the parse but never the I/O.
+  const current = statRepoFiles(cwd);
   if (current.size !== index.files.length) return true;
   return index.files.some((file) => {
-    if (!current.has(file)) return true;
-    try {
-      return statSync(join(cwd, file)).mtimeMs > index.builtAt;
-    } catch {
-      return true;
-    }
+    const info = current.get(file);
+    return info === undefined || info.mtimeMs > index.builtAt;
   });
 }
 
@@ -397,14 +431,22 @@ function estimateTokens(text) {
   return Math.ceil(text.length / 4);
 }
 
-function repoMap(index, focus, budget) {
+export function repoMap(index, focus, budget) {
   const fragments = focus.filter((value) => value.length > 0);
+  // Sort key computed once per definition, not per comparison: `callers` scans
+  // every ref (and, per match, every def) to answer for one name, so calling
+  // it from inside the comparator re-runs that scan on the order of n log n
+  // times instead of n — quadratic-and-a-bit in the defs/refs count, and slow
+  // enough to look hung on a real repository.
+  const callerCounts = new Map(
+    index.defs.map((definition) => [definition, callers(index, definition.name).length]),
+  );
   const ranked = [...index.defs].toSorted((left, right) => {
     const leftFocus = fragments.some((fragment) => left.file.includes(fragment)) ? 1 : 0;
     const rightFocus = fragments.some((fragment) => right.file.includes(fragment)) ? 1 : 0;
     return (
       rightFocus - leftFocus ||
-      callers(index, right.name).length - callers(index, left.name).length ||
+      callerCounts.get(right) - callerCounts.get(left) ||
       left.file.localeCompare(right.file)
     );
   });

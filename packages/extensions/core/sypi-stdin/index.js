@@ -10,6 +10,7 @@ export function readPipedStdin(stream, options = {}) {
     const chunks = [];
     let total = 0;
     let truncated = false;
+    let truncatedReason;
     let settled = false;
     let timer;
 
@@ -25,15 +26,23 @@ export function readPipedStdin(stream, options = {}) {
       settled = true;
       cleanup();
       const text = Buffer.concat(chunks).toString("utf8");
-      resolve(text.trim() === "" ? undefined : { text, truncated });
+      if (text.trim() === "") {
+        resolve(undefined);
+        return;
+      }
+      resolve(truncated ? { text, truncated, truncatedReason } : { text, truncated });
     };
     const onData = (chunk) => {
       const buffer = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
       const remaining = maxBytes - total;
-      if (buffer.length >= remaining) {
+      // Strictly greater: a chunk that exactly fills the remaining budget
+      // leaves nothing dropped, so it is not truncation by itself — a later
+      // chunk (remaining then at 0) or the timeout settles which it was.
+      if (buffer.length > remaining) {
         chunks.push(buffer.subarray(0, remaining));
         total = maxBytes;
         truncated = true;
+        truncatedReason = "cap";
         finish();
         return;
       }
@@ -49,7 +58,13 @@ export function readPipedStdin(stream, options = {}) {
     };
 
     timer = setTimeout(() => {
-      if (total > 0) truncated = true;
+      if (total > 0) {
+        truncated = true;
+        // total can only reach maxBytes without having hit the `>` branch
+        // above when a chunk landed exactly on the cap; that is still a
+        // real cap-hit, just discovered here instead of in onData.
+        truncatedReason = total >= maxBytes ? "cap" : "timeout";
+      }
       finish();
     }, timeoutMs);
     stream.on("data", onData);
@@ -62,10 +77,13 @@ function formatCap(bytes) {
   return bytes % 1024 === 0 ? `${bytes / 1024} KB` : `${bytes} bytes`;
 }
 
-export function formatStdinMessage(piped, maxBytes = MAX_STDIN_BYTES) {
-  const header = piped.truncated
-    ? `Piped stdin (truncated to the first ${formatCap(maxBytes)}):`
-    : "Piped stdin:";
+export function formatStdinMessage(piped, maxBytes = MAX_STDIN_BYTES, timeoutMs = READ_TIMEOUT_MS) {
+  const header =
+    piped.truncatedReason === "cap"
+      ? `Piped stdin (truncated to the first ${formatCap(maxBytes)}):`
+      : piped.truncatedReason === "timeout"
+        ? `Piped stdin (cut off after a ${timeoutMs / 1000}s read timeout):`
+        : "Piped stdin:";
   return `${header}\n\n${piped.text}`;
 }
 
@@ -77,7 +95,13 @@ export async function ingestStdin(pi, ctx, stream, options = {}) {
   if (!pipedStdinAllowed(ctx.mode)) return false;
   const piped = await readPipedStdin(stream, options);
   if (piped === undefined) return false;
-  await pi.sendUserMessage(formatStdinMessage(piped, options.maxBytes ?? MAX_STDIN_BYTES));
+  await pi.sendUserMessage(
+    formatStdinMessage(
+      piped,
+      options.maxBytes ?? MAX_STDIN_BYTES,
+      options.timeoutMs ?? READ_TIMEOUT_MS,
+    ),
+  );
   return true;
 }
 

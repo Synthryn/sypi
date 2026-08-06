@@ -31,7 +31,10 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 // ── seed lifecycle re-export (child-process tests import this module by URL) ──
 /** Re-exported so tsx child-process tests can drive the seed lifecycle from this module. */
-export { seedRoster, markRosterFileEdited } from "@synthryn/sypi-coding-agent/extension-api";
+export {
+  markRosterFileEdited,
+  seedSubagentRoster as seedRoster,
+} from "@synthryn/sypi-coding-agent/extension-api";
 // ── legacy profile facade (product: readProfileDocument/writeProfileDocument) ──
 /** Read one profile's stored body; undefined when absent or unparsable. */
 export function readProfile(name) {

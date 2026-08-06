@@ -20,7 +20,7 @@ import {
   type ExecLike,
 } from "./crawl4ai.ts";
 import { capChars, decodeEntities, htmlToMarkdown } from "./markdown.ts";
-import { SafeHttpError } from "@synthryn/sypi-coding-agent/extension-api";
+import { extensionStateDir, SafeHttpError } from "@synthryn/sypi-coding-agent/extension-api";
 // The real SafeHttp guard, exercised with an injected transport/resolver so no
 // network is touched. Not on the extension-api surface yet, hence the reach
 // into the product source from this test only.
@@ -36,6 +36,7 @@ import {
   DEFAULT_MAX_CHARS,
   fetchPage,
   MAX_FETCH_BYTES,
+  MAX_MAX_CHARS,
   type PageResult,
   USER_AGENT,
 } from "./content.ts";
@@ -59,8 +60,11 @@ import {
 import { fetchLlmsTxt, isRootUrl } from "./llms.ts";
 import { mapSite, parseSitemapLocs } from "./sitemap.ts";
 import {
+  CHALLENGE_MARKER_MAX_CHARS,
   isKnownSpaDomain,
   looksLikeSpaOrChallenge,
+  rememberSpaDomain,
+  SPA_DOMAIN_TTL_MS,
   SPA_EMPTY_SHELL_CHARS,
   tieredFetch,
 } from "./tiered.ts";
@@ -1636,6 +1640,49 @@ describe("sypi-web spa detection", () => {
     expect(looksLikeSpaOrChallenge(mkPage("tiny", 4, "pdf"))).toBe(false);
     expect(looksLikeSpaOrChallenge(mkPage("tiny", 4, "text"))).toBe(false);
   });
+
+  it("does not flag a real, long article that merely discusses CAPTCHAs or quotes 'attention required'", () => {
+    const longArticle =
+      "# What is a CAPTCHA?\nurl\n\n" +
+      "This article explains how a captcha works and why some sites show an ".repeat(30) +
+      "attention required banner during checkout.";
+    expect(CHALLENGE_MARKER_MAX_CHARS).toBeGreaterThan(SPA_EMPTY_SHELL_CHARS);
+    expect(
+      looksLikeSpaOrChallenge(mkPage(longArticle, CHALLENGE_MARKER_MAX_CHARS + 500, "html")),
+    ).toBe(false);
+    // the same markers on a genuinely short page (the real challenge-page shape) still trip it
+    expect(
+      looksLikeSpaOrChallenge(mkPage("captcha check", CHALLENGE_MARKER_MAX_CHARS - 1, "html")),
+    ).toBe(true);
+  });
+});
+
+describe("sypi-web SPA-domain eviction", () => {
+  it("evicts a remembered domain once its TTL has passed, and keeps a fresh one", () => {
+    createHarness();
+    rememberSpaDomain("old.example");
+    rememberSpaDomain("fresh.example");
+    expect(isKnownSpaDomain("old.example")).toBe(true);
+    expect(isKnownSpaDomain("fresh.example")).toBe(true);
+
+    const statePath = join(extensionStateDir("web"), "spa-domains.json");
+    const state = JSON.parse(readFileSync(statePath, "utf8")) as {
+      domains: string[];
+      recordedAt: Record<string, number>;
+    };
+    state.recordedAt["old.example"] = Date.now() - SPA_DOMAIN_TTL_MS - 1;
+    writeFileSync(statePath, JSON.stringify(state));
+
+    expect(isKnownSpaDomain("old.example")).toBe(false); // past its TTL
+    expect(isKnownSpaDomain("fresh.example")).toBe(true); // still within it
+  });
+
+  it("a domain from a state file written before recordedAt existed is treated as fresh, not evicted", () => {
+    createHarness();
+    const statePath = join(extensionStateDir("web"), "spa-domains.json");
+    writeFileSync(statePath, JSON.stringify({ domains: ["legacy.example"] }));
+    expect(isKnownSpaDomain("legacy.example")).toBe(true);
+  });
 });
 
 describe("sypi-web tiered fetch", () => {
@@ -1987,6 +2034,45 @@ describe("sypi-web research/map ops", () => {
     expect(isKnownSpaDomain("spa.example")).toBe(true);
     expect(procs).toHaveLength(1);
     crawler.shutdown();
+  });
+
+  it("op:fetch caps an oversized maxChars at MAX_MAX_CHARS and says so", async () => {
+    const h = createHarness();
+    const hugeArticle = `<!doctype html><html><head><title>Huge</title></head><body><article>${"Body sentence about interesting things. ".repeat(3000)}</article></body></html>`;
+    const { io } = fakeIO({
+      "https://big.example/post": { headers: { "content-type": "text/html" }, body: hugeArticle },
+    });
+    registerWeb(h.pi, io);
+    const result = await h.callTool("web", {
+      op: "fetch",
+      url: "https://big.example/post",
+      maxChars: 5_000_000,
+    });
+    expect(result.isError).toBeFalsy();
+    const text = result.content[0]?.text ?? "";
+    // the ceiling, not the requested 5,000,000, is what actually bounded the body
+    expect(text).toContain(`showing ${MAX_MAX_CHARS} of`);
+    expect(text).toContain(
+      `[note: maxChars is capped at ${MAX_MAX_CHARS} per call — the requested 5000000 was reduced]`,
+    );
+    expect((result.details as { truncated?: boolean }).truncated).toBe(true);
+  });
+
+  it("op:fetch leaves an in-range maxChars alone and adds no ceiling note", async () => {
+    const h = createHarness();
+    const { io } = fakeIO({
+      "https://small.example/post": {
+        headers: { "content-type": "text/html" },
+        body: ARTICLE_HTML,
+      },
+    });
+    registerWeb(h.pi, io);
+    const result = await h.callTool("web", {
+      op: "fetch",
+      url: "https://small.example/post",
+      maxChars: 500,
+    });
+    expect(result.content[0]?.text ?? "").not.toContain("maxChars is capped");
   });
 
   it("op:map returns a URL inventory from the sitemap", async () => {

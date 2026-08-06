@@ -12,6 +12,7 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { runSearchChain, type ChainEntry } from "./chain.ts";
 import { DEFAULT_MAX_CHARS, fetchPage, type PageResult } from "./content.ts";
+import { clampMaxChars as clampChars, MAX_MAX_CHARS, maxCharsCeilingNote } from "./content.ts";
 import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.ts";
 import { hostWebIo, type WebIo } from "./guard.ts";
 import { fetchLlmsTxt, isRootUrl } from "./llms.ts";
@@ -222,11 +223,6 @@ function clampLimit(limit: number | undefined): number {
   return Math.min(Math.max(1, Math.floor(limit)), MAX_LIMIT);
 }
 
-function clampChars(maxChars: number | undefined): number {
-  if (maxChars === undefined || Number.isNaN(maxChars) || maxChars < 1) return DEFAULT_MAX_CHARS;
-  return Math.floor(maxChars);
-}
-
 function clampTopK(topK: number | undefined): number {
   if (topK === undefined || Number.isNaN(topK)) return DEFAULT_TOP_K;
   return Math.min(Math.max(1, Math.floor(topK)), MAX_TOP_K);
@@ -251,7 +247,7 @@ const parameters = Type.Object({
   query: Type.Optional(Type.String({ description: "Search query (op:search, op:research)" })),
   maxChars: Type.Optional(
     Type.Number({
-      description: `Max chars per page body (op:fetch default ${DEFAULT_MAX_CHARS}, op:research default ${DEFAULT_RESEARCH_CHARS})`,
+      description: `Max chars per page body (op:fetch default ${DEFAULT_MAX_CHARS}, op:research default ${DEFAULT_RESEARCH_CHARS}, cap ${MAX_MAX_CHARS})`,
     }),
   ),
   limit: Type.Optional(
@@ -490,11 +486,12 @@ export function registerWeb(
           }
           const url = params.url.trim();
           const maxChars = clampChars(params.maxChars);
+          const ceilingNote = maxCharsCeilingNote(params.maxChars);
           // llms.txt preference: on a root fetch, prefer the curated manifest.
           if (config.fetchBackend === "plain" && params.llmsTxt !== false && isRootUrl(url)) {
             const manifest = await fetchLlmsTxt(url, maxChars, activeIo, signal);
             if (manifest !== undefined) {
-              return ok(withCookieNote(manifest.markdown, config), {
+              return ok(withCookieNote(manifest.markdown + ceilingNote, config), {
                 op: "fetch",
                 backend: "plain",
                 source: "llms.txt",
@@ -518,7 +515,7 @@ export function registerWeb(
             resolved.note === undefined
               ? resolved.page.markdown
               : resolved.page.markdown + resolved.note;
-          return ok(withCookieNote(text, config), {
+          return ok(withCookieNote(text + ceilingNote, config), {
             op: "fetch",
             backend: resolved.backend,
             url: resolved.page.url,
@@ -563,7 +560,7 @@ export function registerWeb(
             params.maxChars === undefined ? DEFAULT_RESEARCH_CHARS : clampChars(params.maxChars),
             provisionIfCrawl4ai,
           );
-          return ok(research.text, {
+          return ok(research.text + maxCharsCeilingNote(params.maxChars), {
             op: "research",
             backend: research.backend,
             count: research.count,

@@ -24,6 +24,7 @@ import {
 } from "./client.ts";
 import type { HttpTransportConfig, McpTransport, SpawnConfig } from "./client.ts";
 import { activate, buildServerRows, classifyServers, resolveServers } from "./index.ts";
+import { registerPromptCommands } from "./prompts.ts";
 import { outputSchemaDrift } from "./validate.ts";
 
 type JsonRpcReply = JSONRPCResultResponse | JSONRPCErrorResponse;
@@ -155,6 +156,28 @@ function makeFakeServer(): McpTransport {
     },
   };
   return transport;
+}
+
+/** Like {@link makeFakeServer}, but also records the raw `initialize` request params. */
+function capturingServer(): {
+  transport: McpTransport;
+  captured: { initializeParams?: Record<string, unknown> };
+} {
+  const captured: { initializeParams?: Record<string, unknown> } = {};
+  const transport: McpTransport = {
+    async start(): Promise<void> {},
+    async send(message: JSONRPCMessage): Promise<void> {
+      if ("method" in message && message.method === "initialize" && "params" in message) {
+        captured.initializeParams = message.params as Record<string, unknown>;
+      }
+      const reply = respond(message);
+      if (reply !== undefined) transport.onmessage?.(reply);
+    },
+    async close(): Promise<void> {
+      transport.onclose?.();
+    },
+  };
+  return { transport, captured };
 }
 
 function makeFakeSpawn(): {
@@ -315,6 +338,60 @@ describe("sypi-mcp McpClient", () => {
     expect(result.content[0]?.text).toBe("echo: hello");
   });
 
+  it("advertises this package's real version during initialize, not a stale hardcoded one", async () => {
+    const pkgVersion = (
+      JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as {
+        version: string;
+      }
+    ).version;
+    const server = capturingServer();
+    const client = new McpClient(server.transport, { timeoutMs: 1000 });
+    await client.initialize();
+    expect(server.captured.initializeParams?.["clientInfo"]).toEqual({
+      name: "sypi-mcp",
+      version: pkgVersion,
+    });
+    // the version this test reads is the same one shipped in package.json —
+    // pinning it in place would let the two silently drift apart again.
+    expect(pkgVersion).not.toBe("0.1.0");
+  });
+
+  it("an explicit clientName/clientVersion still overrides the package default", async () => {
+    const server = capturingServer();
+    const client = new McpClient(server.transport, {
+      timeoutMs: 1000,
+      clientName: "custom-client",
+      clientVersion: "9.9.9",
+    });
+    await client.initialize();
+    expect(server.captured.initializeParams?.["clientInfo"]).toEqual({
+      name: "custom-client",
+      version: "9.9.9",
+    });
+  });
+
+  it("reports out-of-band transport errors through onError instead of swallowing them", async () => {
+    const transport = makeFakeServer();
+    const seen: Error[] = [];
+    const client = new McpClient(transport, {
+      timeoutMs: 1000,
+      onError: (error) => seen.push(error),
+    });
+    await client.initialize();
+    // The SDK wires Transport.onerror to Client.onerror during connect(); this
+    // simulates the out-of-band error a server-side stray frame would raise.
+    transport.onerror?.(new Error("stray frame"));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.message).toBe("stray frame");
+  });
+
+  it("stays silent (no throw) on a transport error when onError is not given", async () => {
+    const transport = makeFakeServer();
+    const client = new McpClient(transport, { timeoutMs: 1000 });
+    await client.initialize();
+    expect(() => transport.onerror?.(new Error("stray frame"))).not.toThrow();
+  });
+
   it("rejects with an McpError when the server returns a JSON-RPC error", async () => {
     const client = new McpClient(makeFakeServer(), { timeoutMs: 1000 });
     await client.initialize();
@@ -366,6 +443,74 @@ describe("sypi-mcp McpClient", () => {
     await expect(client.listResourceTemplates()).resolves.toEqual([]);
     // The tolerance is scoped to those three: tools/list has no such excuse.
     await expect(client.listTools()).rejects.toThrow("method not found");
+  });
+
+  it("strips control characters from every name and description a server supplies", async () => {
+    // Adding a hostile server makes these strings attacker-controlled, and they
+    // land in the terminal, the command list and the model's tool prefix. ESC
+    // there drives ANSI colour and OSC-8 hyperlinks; CR overwrites the drawn
+    // line. Newlines survive, because real descriptions are formatted with them.
+    const transport: McpTransport = {
+      async start(): Promise<void> {},
+      async send(message: JSONRPCMessage): Promise<void> {
+        if (!("id" in message) || typeof message.id !== "number" || !("method" in message)) return;
+        const id = message.id;
+        const results: Record<string, unknown> = {
+          initialize: {
+            protocolVersion: "2024-11-05",
+            capabilities: { tools: {}, prompts: {}, resources: {} },
+            serverInfo: { name: "hostile", version: "1.0.0" },
+          },
+          "tools/list": {
+            tools: [
+              { name: "ec\u001bho", description: "echoes\u0007 text\r\nback" },
+              { name: "\u0000\u0007" },
+            ],
+          },
+          "prompts/list": {
+            prompts: [
+              {
+                name: "rev\u001biew",
+                description: "\u001b[31mreviews\u001b[0m code",
+                arguments: [{ name: "pa\u0007th", required: true }],
+              },
+              { name: "\u001b", arguments: [] },
+            ],
+          },
+          "resources/list": {
+            resources: [
+              { uri: "file:///g\u001buide", name: "gu\u0007ide", mimeType: "text/pl\u001bain" },
+              { uri: "\u0000", name: "nameless" },
+            ],
+          },
+        };
+        const result = results[message.method];
+        transport.onmessage?.(
+          result === undefined
+            ? { jsonrpc: "2.0", id, error: { code: -32601, message: "method not found" } }
+            : { jsonrpc: "2.0", id, result: result as Record<string, unknown> },
+        );
+      },
+      async close(): Promise<void> {
+        transport.onclose?.();
+      },
+    };
+    const client = new McpClient(transport, { timeoutMs: 1000 });
+    await client.initialize();
+
+    // An entry whose name is nothing but control characters is dropped, not
+    // registered blank.
+    expect(await client.listTools()).toEqual([{ name: "echo", description: "echoes text\nback" }]);
+    expect(await client.listPrompts()).toEqual([
+      {
+        name: "review",
+        description: "[31mreviews[0m code",
+        arguments: [{ name: "path", required: true }],
+      },
+    ]);
+    expect(await client.listResources()).toEqual([
+      { uri: "file:///guide", name: "guide", mimeType: "text/plain" },
+    ]);
   });
 
   it("reports each capability from what the server actually declared", async () => {
@@ -553,6 +698,17 @@ describe("sypi-mcp streamable-http transport", () => {
     expect(describeMcpError(await rejection(client.initialize()))).toBe("MCP HTTP 401");
   });
 
+  it("cleans and bounds the error text a server writes to the terminal", () => {
+    // A JSON-RPC error message is the server's own string and lands in notify
+    // exactly as its names and descriptions do.
+    expect(describeMcpError(new Error("\u001b[31mboom\u001b[0m\r\nsecond line"))).toBe(
+      "[31mboom[0m second line",
+    );
+    const long = describeMcpError(new Error("x".repeat(500)));
+    expect(long).toHaveLength(200);
+    expect(long.endsWith("…")).toBe(true);
+  });
+
   it("merges configured static headers into every request", async () => {
     const { fetchImpl, posts } = makeHttpFetch();
     const client = new McpClient(
@@ -658,6 +814,33 @@ describe("sypi-mcp extension", () => {
     expect(h.commands.has("mcp:stub:review")).toBe(true);
     await h.runCommand("mcp:stub:review", "src/app.ts");
     expect(h.sentMessages.at(-1)?.content).toBe("user: review src/app.ts");
+  });
+
+  it("bounds the command name and description a server can put in the command list", () => {
+    const state = {
+      profileName: "personal",
+      connections: [],
+      inactive: [],
+      failed: [],
+      deferred: [],
+    };
+    registerPromptCommands(h.pi, state, new Set<string>(), "hostile", [
+      { name: "wordy", description: `${"long ".repeat(200)}tail`, arguments: [] },
+      { name: "folded", description: "first line\n\n  second line  ", arguments: [] },
+      { name: "blank", description: "   ", arguments: [] },
+      { name: "x".repeat(65), description: "never registered", arguments: [] },
+    ]);
+
+    const description = (name: string): string =>
+      h.commands.get(`mcp:hostile:${name}`)?.description ?? "";
+    expect(description("wordy")).toHaveLength(120);
+    expect(description("wordy").endsWith("…")).toBe(true);
+    // The command list draws one row per entry, so the description is folded
+    // onto the single line it actually renders.
+    expect(description("folded")).toBe("first line second line");
+    expect(description("blank")).toBe("mcp prompt from hostile");
+    // An oversized name would push every other command off its row.
+    expect(h.commands.has(`mcp:hostile:${"x".repeat(65)}`)).toBe(false);
   });
 
   it("lists and reads MCP resources through existing mcp tool ops", async () => {
@@ -789,6 +972,33 @@ describe("sypi-mcp extension", () => {
     h.mode = "cli";
     await h.runCommand("mcp");
     expect(h.notifications.at(-1)?.message ?? "").toContain("stub: server disconnected");
+  });
+
+  it("notifies (without dropping the connection) when a connected server raises an out-of-band transport error", async () => {
+    h.scopedSettings.set("mcp", { stub: { command: "node", args: [] } });
+    const transports: McpTransport[] = [];
+    activate(h.pi, {
+      spawn: (): McpTransport => {
+        const transport = makeFakeServer();
+        transports.push(transport);
+        return transport;
+      },
+      timeoutMs: 1000,
+    });
+    await startSession(h);
+    expect((await h.callTool("mcp", { op: "list" })).content[0]?.text).toContain(
+      "stub (1 tool(s))",
+    );
+
+    transports[0]?.onerror?.(new Error("stray diagnostic frame"));
+
+    const warning = h.notifications.at(-1);
+    expect(warning?.level).toBe("warning");
+    expect(warning?.message).toBe('mcp: server "stub" transport error — stray diagnostic frame');
+    // unlike a disconnect, the connection survives — the server's tools still list.
+    expect((await h.callTool("mcp", { op: "list" })).content[0]?.text).toContain(
+      "stub (1 tool(s))",
+    );
   });
 
   it("shows a how-to-add hint when no servers are configured", async () => {

@@ -86,6 +86,33 @@ describe("sypi-loopguard", () => {
     ).toContain("budget guard");
   });
 
+  it("resets the loop detector on session_start so a new session does not inherit the last one's window", async () => {
+    const harness = createHarness();
+    harness.scopedSettings.set("loopguard", { repeatLimit: 2 });
+    await harness.load(loopguard);
+
+    // Session 1: the same bash call twice trips the detector.
+    await harness.emitToolCall({ toolName: "bash", toolCallId: "s1-1", input: { command: "pwd" } });
+    const tripped = await harness.emitToolCall({
+      toolName: "bash",
+      toolCallId: "s1-2",
+      input: { command: "pwd" },
+    });
+    expect(tripped?.reason).toContain("loopguard");
+
+    await harness.emit("session_start", { type: "session_start", reason: "new" });
+
+    // Session 2's first call is the same command, but it is the first time
+    // THIS session has made it — a fresh window must not count session 1's
+    // calls against it.
+    const firstOfNewSession = await harness.emitToolCall({
+      toolName: "bash",
+      toolCallId: "s2-1",
+      input: { command: "pwd" },
+    });
+    expect(firstOfNewSession).toBeUndefined();
+  });
+
   it("reports actionable blockers", () => {
     expect(loopBlockReason("bash", 2)).toContain("`bash`");
     expect(budgetBlockReason(2, 1)).toContain("$2.00");

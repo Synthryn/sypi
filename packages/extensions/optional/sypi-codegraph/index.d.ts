@@ -25,6 +25,15 @@ export declare function searchSymbols(
 ): readonly CodeDefinition[];
 export declare function getIndex(cwd: string, now: number, refresh: boolean): CodeIndex;
 export declare function clearIndexCache(): void;
+export interface RepoMapResult {
+  readonly text: string;
+  readonly count: number;
+}
+export declare function repoMap(
+  index: CodeIndex,
+  focus: readonly string[],
+  budget: number,
+): RepoMapResult;
 export declare function autoIndexEnabled(
   ctx: Pick<ExtensionContext, "readScopedSettings">,
 ): boolean;

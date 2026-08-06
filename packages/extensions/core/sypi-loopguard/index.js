@@ -125,6 +125,13 @@ export default function loopguard(pi) {
   let detector;
   let repeatLimit = DEFAULT_LOOPGUARD_CONFIG.repeatLimit;
   const meter = createSpendMeter();
+  // A new session must not inherit the prior session's signature window —
+  // otherwise its first calls could be judged a loop against calls the model
+  // never made this session. Cleared here; `tool_call` lazily rebuilds it
+  // (with fresh config) on the first call of the new session.
+  pi.on("session_start", () => {
+    detector = undefined;
+  });
   pi.on("tool_call", async (event, ctx) => {
     const config = readLoopguardConfig(ctx);
     if (config.budgetUsd !== undefined) {

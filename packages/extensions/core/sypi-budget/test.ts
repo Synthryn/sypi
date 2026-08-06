@@ -75,6 +75,25 @@ describe("preflight estimator", () => {
     }
   });
 
+  it("keeps credential-shaped literals out of the corpus, which ships in the tarball", () => {
+    // A sample that merely looks like a key still trips a downstream secret
+    // scanner and still teaches the pattern, and nobody reading the published
+    // package can tell it was never real.
+    const credentialShapes = [
+      /sk-ant-[a-z0-9]+-/i,
+      /sk-[a-z0-9]{20,}/i,
+      /gh[pousr]_[A-Za-z0-9]{20,}/,
+      /GOCSPX-/,
+      /AKIA[0-9A-Z]{16}/,
+      /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+    ];
+    for (const sample of REFERENCE_SAMPLES) {
+      for (const shape of credentialShapes) {
+        expect(shape.test(sample.text), `${sample.id} matches ${String(shape)}`).toBe(false);
+      }
+    }
+  });
+
   it("holds the aggregate bound over the holdout corpus, which fitting never saw", () => {
     const holdout = REFERENCE_SAMPLES.filter((sample) => sample.role === "holdout");
     expect(holdout.length).toBeGreaterThan(15);

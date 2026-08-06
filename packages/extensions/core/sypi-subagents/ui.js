@@ -81,7 +81,7 @@ const DIVIDER = ` ${SQ.v} `;
 const PANE_LABEL = "agents";
 /**
  * Two-pane agent roster picker: enter "becomes" the hovered agent, `b`
- * spawns it as a background task, `e` edits its role. Esc cancels. The
+ * spawns it as a background task, `e` edits its role. Esc or q cancels. The
  * right pane renders the hovered agent's settings — persistent, not hover.
  */
 export function createAgentSplitPicker(options) {
@@ -134,6 +134,10 @@ export function createAgentSplitPicker(options) {
       if (data === "b" || data === "e") {
         const item = list.getSelectedItem();
         if (item !== null) done({ kind: data === "b" ? "task" : "edit", name: item.value });
+        return;
+      }
+      if (data === "q") {
+        done(undefined);
         return;
       }
       list.handleInput(data);

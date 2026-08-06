@@ -629,7 +629,7 @@ export function registerPermissions(pi, options) {
     // Quarantine: gates high-risk egress above the ruleset so a blanket
     // allow can't wave an exfil through; reads/edits/local commands pass
     // straight through (see the section comment above).
-    const quarantined = quarantine?.highRiskReason(query, commands);
+    const quarantined = quarantine.highRiskReason(query, commands); // no `?.`: always constructed above, never undefined
     if (quarantined !== undefined) return decided(quarantined);
     // Learned denies: a repeatedly-denied action becomes a standing deny
     // here, above the ruleset and the approval fast-path — fail-safe, only

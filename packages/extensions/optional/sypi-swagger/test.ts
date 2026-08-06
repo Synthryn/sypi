@@ -4,7 +4,7 @@ import { readSwaggerConfig } from "./src/config.ts";
 import { fetchSpec } from "./src/discovery.ts";
 import { discoverSpecUrl } from "./src/discovery.ts";
 import { ingest } from "./src/parser.ts";
-import { endpoint, listEndpoints, listSchemas } from "./src/query.ts";
+import { endpoint, listEndpoints, listSchemas, schema } from "./src/query.ts";
 
 type SafeHttpContext = Pick<ExtensionContext, "safeHttpGet">;
 
@@ -28,6 +28,27 @@ describe("sypi-swagger package", () => {
       method: "GET",
       path: "/pets",
       summary: "pets",
+    });
+  });
+
+  it("elides at the configured nesting depth rather than the built-in default", async () => {
+    const parsed = await ingest(
+      JSON.stringify({
+        openapi: "3.1.0",
+        paths: { "/pets": { get: { responses: { "200": { description: "ok" } } } } },
+        components: { schemas: { Pet: { properties: { tag: { type: "string" } } } } },
+      }),
+      false,
+    );
+    const { maxDepth } = readSwaggerConfig({ maxDepth: 1 });
+    expect(maxDepth).toBe(1);
+    expect(schema(parsed.doc, "Pet", maxDepth)).toEqual({
+      properties: { tag: "…(depth budget reached)" },
+    });
+    expect(endpoint(parsed.doc, "GET", "/pets", maxDepth)).toEqual({
+      method: "GET",
+      path: "/pets",
+      responses: { "200": "…(depth budget reached)" },
     });
   });
 

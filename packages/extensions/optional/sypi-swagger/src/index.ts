@@ -147,8 +147,8 @@ export default function swagger(pi: ExtensionAPI): void {
         }
         const current = readCurrent();
         if (current === undefined) throw new SwaggerError("no spec loaded — run op:'load' first");
+        const config = readSwaggerConfig(ctx.readScopedSettings("swagger"));
         if (params.op === "list-endpoints") {
-          const config = readSwaggerConfig(ctx.readScopedSettings("swagger"));
           const tag = params.tag?.trim();
           const rows =
             tag === undefined || tag === ""
@@ -195,7 +195,10 @@ export default function swagger(pi: ExtensionAPI): void {
           );
         }
         if (params.op === "get-schema") {
-          const value = params.name === undefined ? undefined : schema(current.doc, params.name);
+          const value =
+            params.name === undefined
+              ? undefined
+              : schema(current.doc, params.name, config.maxDepth);
           return value === undefined
             ? result("schema not found", true)
             : result(JSON.stringify(value, null, 2));
@@ -203,7 +206,7 @@ export default function swagger(pi: ExtensionAPI): void {
         const value =
           params.method === undefined || params.path === undefined
             ? undefined
-            : endpoint(current.doc, params.method, params.path);
+            : endpoint(current.doc, params.method, params.path, config.maxDepth);
         return value === undefined
           ? result("endpoint not found", true)
           : result(JSON.stringify(value, null, 2));

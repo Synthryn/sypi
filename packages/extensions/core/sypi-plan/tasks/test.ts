@@ -892,6 +892,33 @@ describe("board / Kanban", () => {
     expect(text).toContain(KANBAN_HINT);
   });
 
+  it("re-reads the terminal row budget on every render instead of freezing it at module load", () => {
+    const store = openStore(makeProject());
+    for (let index = 1; index <= 20; index += 1) {
+      seed(store.tasksDir, {
+        id: `T-${String(index).padStart(3, "0")}`,
+        title: `task ${index}`,
+        status: "todo",
+      });
+    }
+    const board = buildBoard(store);
+    const originalRows = process.stdout.rows;
+    try {
+      // Tall terminal: the row budget hits its 12-card ceiling, so 8 of the
+      // 20 todo cards overflow into "+N more".
+      process.stdout.rows = 40;
+      expect(renderKanban(board, 80, PLAIN_STYLE).join("\n")).toContain("+8 more");
+
+      // A resize to a short terminal must lower the cap on the very next
+      // render — a cap fixed once at module import would still show "+8
+      // more" here.
+      process.stdout.rows = 10;
+      expect(renderKanban(board, 80, PLAIN_STYLE).join("\n")).toContain("+15 more");
+    } finally {
+      process.stdout.rows = originalRows;
+    }
+  });
+
   it("cardLabel is a compact id + priority + title line", () => {
     expect(cardLabel(parseTask(taskMd({ id: "T-001", title: "Hi", priority: "high" })))).toBe(
       "T-001 !! Hi",

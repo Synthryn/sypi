@@ -108,6 +108,15 @@ async function connectOneServer(
   try {
     const clientOptions: McpClientOptions = {
       onDisconnect: (): void => retireConnection(ctx, state, server),
+      // Non-fatal (the connection survives — see McpClientOptions.onError), but
+      // silent otherwise: without this the only trace of a misbehaving server
+      // is inside the SDK, never reaching the user.
+      onError: (error: Error): void => {
+        ctx.ui.notify(
+          `mcp: server "${server.name}" transport error — ${describeMcpError(error)}`,
+          "warning",
+        );
+      },
     };
     if (deps.timeoutMs !== undefined) clientOptions.timeoutMs = deps.timeoutMs;
     client = new McpClient(openTransport(deps, server), clientOptions);

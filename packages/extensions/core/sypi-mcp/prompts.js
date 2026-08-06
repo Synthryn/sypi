@@ -1,10 +1,30 @@
-import { describeMcpError } from "./client.js";
+import { cleanMcpText, describeMcpError } from "./client.js";
 import { findConnection } from "./state.js";
+/**
+ * A command name and its description are the server's own strings, so both are
+ * bounded here. The command list draws one line per entry: an unbounded name
+ * pushes every other command off the row, and an unbounded description wraps
+ * the list into a wall of server-chosen text. Control characters are already
+ * gone by this point — `client.ts` strips them as it deserializes — so the
+ * remaining job is length, and folding a multi-line description onto the single
+ * line the list actually renders.
+ */
+const MAX_PROMPT_NAME = 64;
+const MAX_COMMAND_DESCRIPTION = 120;
 function isRecord(value) {
   return typeof value === "object" && value !== null;
 }
 function promptCommandName(server, prompt) {
-  return `mcp:${server}:${prompt}`;
+  return prompt.length > MAX_PROMPT_NAME ? undefined : `mcp:${server}:${prompt}`;
+}
+function commandDescription(description, server) {
+  const summary = cleanMcpText(description ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (summary === "") return `mcp prompt from ${server}`;
+  return summary.length > MAX_COMMAND_DESCRIPTION
+    ? `${summary.slice(0, MAX_COMMAND_DESCRIPTION - 1)}…`
+    : summary;
 }
 function promptArguments(definition, raw) {
   const values = raw.trim() === "" ? [] : raw.trim().split(/\s+/);
@@ -26,10 +46,10 @@ function promptText(result) {
 export function registerPromptCommands(pi, state, registered, server, prompts) {
   for (const prompt of prompts) {
     const name = promptCommandName(server, prompt.name);
-    if (registered.has(name)) continue;
+    if (name === undefined || registered.has(name)) continue;
     registered.add(name);
     pi.registerCommand(name, {
-      description: prompt.description ?? `MCP prompt from ${server}`,
+      description: commandDescription(prompt.description, server),
       handler: async (raw, ctx) => {
         const connection = findConnection(state, server);
         const current = connection?.prompts.find((entry) => entry.name === prompt.name);

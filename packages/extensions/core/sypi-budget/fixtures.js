@@ -248,8 +248,8 @@ export const REFERENCE_SAMPLES = [
     id: "h-uuid-ids",
     role: "holdout",
     kind: "opaque",
-    text: "6d5c1f0a-2b7e-4c11-9f3a-0e8a7b21c4d9 c1b2a3d4-e5f6-4718-9a0b-1c2d3e4f5061 toolu_01A9FbT3kQ2xVn7pR4sYwZ6h msg_014ZxQpLmN8rT2vB5cD3eF7g sk-ant-api03-XkQp2mNvT8rB5dC3eF7gH1jK4lM6nP9qR2sT5uV8wX1yZ",
-    counts: { claude: 163, o200k: 161, cl100k: 164 },
+    text: "6d5c1f0a-2b7e-4c11-9f3a-0e8a7b21c4d9 c1b2a3d4-e5f6-4718-9a0b-1c2d3e4f5061 toolu_01A9FbT3kQ2xVn7pR4sYwZ6h msg_014ZxQpLmN8rT2vB5cD3eF7g example-not-a-real-key-XkQp2mNvT8rB5dC3eF7gH1jK4lM6nP9qR2sT5uV8wX1yZ",
+    counts: { claude: 166, o200k: 162, cl100k: 164 },
   },
   {
     id: "h-hex-sha",

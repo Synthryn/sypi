@@ -8,6 +8,7 @@ import { Type } from "typebox";
 import { genericToolCard, toolCardRenderers } from "@synthryn/sypi-coding-agent/extension-api";
 import { runSearchChain } from "./chain.js";
 import { DEFAULT_MAX_CHARS, fetchPage } from "./content.js";
+import { clampMaxChars as clampChars, MAX_MAX_CHARS, maxCharsCeilingNote } from "./content.js";
 import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.js";
 import { hostWebIo } from "./guard.js";
 import { fetchLlmsTxt, isRootUrl } from "./llms.js";
@@ -137,10 +138,6 @@ function clampLimit(limit) {
   if (limit === undefined || Number.isNaN(limit)) return DEFAULT_LIMIT;
   return Math.min(Math.max(1, Math.floor(limit)), MAX_LIMIT);
 }
-function clampChars(maxChars) {
-  if (maxChars === undefined || Number.isNaN(maxChars) || maxChars < 1) return DEFAULT_MAX_CHARS;
-  return Math.floor(maxChars);
-}
 function clampTopK(topK) {
   if (topK === undefined || Number.isNaN(topK)) return DEFAULT_TOP_K;
   return Math.min(Math.max(1, Math.floor(topK)), MAX_TOP_K);
@@ -163,7 +160,7 @@ const parameters = Type.Object({
   query: Type.Optional(Type.String({ description: "Search query (op:search, op:research)" })),
   maxChars: Type.Optional(
     Type.Number({
-      description: `Max chars per page body (op:fetch default ${DEFAULT_MAX_CHARS}, op:research default ${DEFAULT_RESEARCH_CHARS})`,
+      description: `Max chars per page body (op:fetch default ${DEFAULT_MAX_CHARS}, op:research default ${DEFAULT_RESEARCH_CHARS}, cap ${MAX_MAX_CHARS})`,
     }),
   ),
   limit: Type.Optional(
@@ -339,11 +336,12 @@ export function registerWeb(pi, io, crawler = new Crawl4aiManager()) {
           }
           const url = params.url.trim();
           const maxChars = clampChars(params.maxChars);
+          const ceilingNote = maxCharsCeilingNote(params.maxChars);
           // llms.txt preference: on a root fetch, prefer the curated manifest.
           if (config.fetchBackend === "plain" && params.llmsTxt !== false && isRootUrl(url)) {
             const manifest = await fetchLlmsTxt(url, maxChars, activeIo, signal);
             if (manifest !== undefined) {
-              return ok(withCookieNote(manifest.markdown, config), {
+              return ok(withCookieNote(manifest.markdown + ceilingNote, config), {
                 op: "fetch",
                 backend: "plain",
                 source: "llms.txt",
@@ -367,7 +365,7 @@ export function registerWeb(pi, io, crawler = new Crawl4aiManager()) {
             resolved.note === undefined
               ? resolved.page.markdown
               : resolved.page.markdown + resolved.note;
-          return ok(withCookieNote(text, config), {
+          return ok(withCookieNote(text + ceilingNote, config), {
             op: "fetch",
             backend: resolved.backend,
             url: resolved.page.url,
@@ -412,7 +410,7 @@ export function registerWeb(pi, io, crawler = new Crawl4aiManager()) {
             params.maxChars === undefined ? DEFAULT_RESEARCH_CHARS : clampChars(params.maxChars),
             provisionIfCrawl4ai,
           );
-          return ok(research.text, {
+          return ok(research.text + maxCharsCeilingNote(params.maxChars), {
             op: "research",
             backend: research.backend,
             count: research.count,

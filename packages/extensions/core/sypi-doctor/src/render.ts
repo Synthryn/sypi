@@ -209,7 +209,12 @@ export function probeConfig(
       (key) =>
         `unknown key "${key}" — not a known profile setting (typo? ignored, forward-compatible)`,
     );
-  const health: Health = badValues.length + dangling.length > 0 ? "warn" : "ok";
+  // Unknown keys count toward "warn" too (never "fail" — the README's promise
+  // that they never fail the report) so their detail lines actually render:
+  // renderReport skips the detail block entirely for an "ok" probe, folding it
+  // into a one-line summary that names a count but never the offending key.
+  const health: Health =
+    badValues.length + dangling.length + unknownKeys.length > 0 ? "warn" : "ok";
   return {
     id: "config",
     title: "profile config",
