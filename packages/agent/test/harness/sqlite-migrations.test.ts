@@ -1,5 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -14,11 +13,7 @@ import {
   type SqliteStatement,
 } from "../../../storage/sqlite-node/src/index.ts";
 import { NodeExecutionEnv } from "../../src/harness/env/nodejs.ts";
-import { createAssistantMessage, createUserMessage } from "./session-test-utils.ts";
-
-function createTempDir(): string {
-  return mkdtempSync(join(tmpdir(), "pi-agent-sqlite-"));
-}
+import { createAssistantMessage, createTempDir, createUserMessage } from "./session-test-utils.ts";
 
 class ThrowingStatement implements SqliteStatement {
   private readonly onRun: () => Promise<SqliteRunResult>;

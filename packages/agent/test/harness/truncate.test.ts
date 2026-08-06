@@ -62,7 +62,7 @@ function sampledByteLimits(input: string): number[] {
 }
 
 describe("truncate utilities", () => {
-  it("counts UTF-8 bytes without Node Buffer", () => {
+  it("counts UTF-8 bytes for multi-byte and astral characters", () => {
     const content = "aé🙂\nb";
     const result = truncateHead(content, { maxBytes: 100, maxLines: 10 });
 

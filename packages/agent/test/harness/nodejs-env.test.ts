@@ -104,8 +104,8 @@ describe("NodeExecutionEnv", () => {
   it("expands home-relative paths and file URLs", async () => {
     const root = createTempDir();
     const env = new NodeExecutionEnv({ cwd: root });
-    expect(getOrThrow(await env.absolutePath("~/pi-node-env-test"))).toBe(
-      join(homedir(), "pi-node-env-test"),
+    expect(getOrThrow(await env.absolutePath("~/sypi-node-env-test"))).toBe(
+      join(homedir(), "sypi-node-env-test"),
     );
     const filePath = join(root, "file with spaces.txt");
     expect(getOrThrow(await env.absolutePath(pathToFileURL(filePath).href))).toBe(filePath);
@@ -246,6 +246,14 @@ describe("NodeExecutionEnv", () => {
       env.readBinaryFile("file.txt", signal),
       env.writeFile("other.txt", "hello", signal),
       env.listDir(".", signal),
+      env.appendFile("file.txt", "more", signal),
+      env.fileInfo("file.txt", signal),
+      env.canonicalPath("file.txt", signal),
+      env.exists("file.txt", signal),
+      env.createDir("sub", { abortSignal: signal }),
+      env.remove("file.txt", { abortSignal: signal }),
+      env.createTempDir("tmp-", signal),
+      env.createTempFile({ abortSignal: signal }),
     ]);
     for (const result of results) {
       expect(result.ok).toBe(false);
@@ -273,9 +281,9 @@ describe("NodeExecutionEnv", () => {
 
   it("can replace rather than inherit the default shell environment", async () => {
     const root = createTempDir();
-    const inheritedKey = "PI_NODE_ENV_INHERITED_TEST";
-    const configuredKey = "PI_NODE_ENV_CONFIGURED_TEST";
-    const explicitKey = "PI_NODE_ENV_EXPLICIT_TEST";
+    const inheritedKey = "SYPI_NODE_ENV_INHERITED_TEST";
+    const configuredKey = "SYPI_NODE_ENV_CONFIGURED_TEST";
+    const explicitKey = "SYPI_NODE_ENV_EXPLICIT_TEST";
     const previousInherited = process.env[inheritedKey];
     process.env[inheritedKey] = "host";
     try {

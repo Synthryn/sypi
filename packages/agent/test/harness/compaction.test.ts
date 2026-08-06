@@ -11,7 +11,6 @@ import {
 } from "@synthryn/sypi-ai";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  type CompactionPreparation,
   calculateContextTokens,
   compact,
   DEFAULT_COMPACTION_SETTINGS,
@@ -35,6 +34,7 @@ import { buildSessionContext, Session } from "../../src/harness/session/session.
 import type {
   BranchSummaryEntry,
   CompactionEntry,
+  CompactionPreparation,
   CompactionSettings,
   CustomMessageEntry,
   MessageEntry,
@@ -513,7 +513,7 @@ describe("harness compaction", () => {
 
   it("serializes conversation with truncated tool results", () => {
     const longContent = "x".repeat(5000);
-    const messages = convertMessages([
+    const messages: Message[] = [
       {
         role: "toolResult",
         toolCallId: "tc1",
@@ -522,7 +522,7 @@ describe("harness compaction", () => {
         isError: false,
         timestamp: Date.now(),
       },
-    ]);
+    ];
     const result = serializeConversation(messages);
     expect(result).toContain("[Tool result]:");
     expect(result).toContain("[... 3000 more characters truncated]");
@@ -866,10 +866,6 @@ describe("harness compaction", () => {
     expect(result.error.message).toMatch(/truncated at the \d+-token output cap/);
   });
 });
-
-function convertMessages(messages: Message[]): Message[] {
-  return messages;
-}
 
 describe("branch summarization", () => {
   it("rejects a parent cycle above a compaction boundary", async () => {

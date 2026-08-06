@@ -44,39 +44,10 @@ export interface TruncationOptions {
   maxBytes?: number;
 }
 
-interface RuntimeBuffer {
-  byteLength(content: string, encoding: "utf8"): number;
-}
-
-const runtimeBuffer = (globalThis as { Buffer?: RuntimeBuffer }).Buffer;
-const nonAsciiPattern = /[\u0080-\u{10ffff}]/u;
+const textEncoder = new TextEncoder();
 
 function utf8ByteLength(content: string): number {
-  if (runtimeBuffer) return runtimeBuffer.byteLength(content, "utf8");
-
-  const firstNonAscii = content.search(nonAsciiPattern);
-  if (firstNonAscii === -1) return content.length;
-
-  let bytes = firstNonAscii;
-  for (let i = firstNonAscii; i < content.length; i++) {
-    const code = content.charCodeAt(i);
-    if (code <= 0x7f) {
-      bytes += 1;
-    } else if (code <= 0x7ff) {
-      bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < content.length) {
-      const next = content.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        i++;
-      } else {
-        bytes += 3;
-      }
-    } else {
-      bytes += 3;
-    }
-  }
-  return bytes;
+  return textEncoder.encode(content).byteLength;
 }
 
 function splitLinesForCounting(content: string): string[] {
@@ -137,7 +108,6 @@ export function truncateHead(content: string, options: TruncationOptions = {}): 
   const lines = splitLinesForCounting(content);
   const totalLines = lines.length;
 
-  // Check if no truncation needed
   if (totalLines <= maxLines && totalBytes <= maxBytes) {
     return {
       content,
@@ -154,7 +124,6 @@ export function truncateHead(content: string, options: TruncationOptions = {}): 
     };
   }
 
-  // Check if first line alone exceeds byte limit
   const firstLineBytes = utf8ByteLength(lines[0]);
   if (firstLineBytes > maxBytes) {
     return {
@@ -172,7 +141,6 @@ export function truncateHead(content: string, options: TruncationOptions = {}): 
     };
   }
 
-  // Collect complete lines that fit
   const outputLinesArr: string[] = [];
   let outputBytesCount = 0;
   let truncatedBy: "lines" | "bytes" = "lines";
@@ -190,7 +158,6 @@ export function truncateHead(content: string, options: TruncationOptions = {}): 
     outputBytesCount += lineBytes;
   }
 
-  // If we exited due to line limit
   if (outputLinesArr.length >= maxLines && outputBytesCount <= maxBytes) {
     truncatedBy = "lines";
   }
@@ -227,7 +194,6 @@ export function truncateTail(content: string, options: TruncationOptions = {}): 
   const lines = splitLinesForCounting(content);
   const totalLines = lines.length;
 
-  // Check if no truncation needed
   if (totalLines <= maxLines && totalBytes <= maxBytes) {
     return {
       content,
@@ -244,7 +210,6 @@ export function truncateTail(content: string, options: TruncationOptions = {}): 
     };
   }
 
-  // Work backwards from the end
   const outputLinesArr: string[] = [];
   let outputBytesCount = 0;
   let truncatedBy: "lines" | "bytes" = "lines";
@@ -271,7 +236,6 @@ export function truncateTail(content: string, options: TruncationOptions = {}): 
     outputBytesCount += lineBytes;
   }
 
-  // If we exited due to line limit
   if (outputLinesArr.length >= maxLines && outputBytesCount <= maxBytes) {
     truncatedBy = "lines";
   }

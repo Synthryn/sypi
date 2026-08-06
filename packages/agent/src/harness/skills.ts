@@ -1,6 +1,6 @@
 import ignore from "ignore";
-import { parse } from "yaml";
-import { type ExecutionEnv, type FileInfo, type Result, type Skill, toError } from "./types.ts";
+import { basenameEnvPath, parseFrontmatter, resolveKind } from "./resource-loading.ts";
+import { type ExecutionEnv, type FileInfo, type Skill } from "./types.ts";
 
 const MAX_NAME_LENGTH = 64;
 const MAX_DESCRIPTION_LENGTH = 1024;
@@ -59,7 +59,7 @@ export async function loadSkills(
       continue;
     }
     const rootInfo = rootInfoResult.value;
-    if ((await resolveKind(env, rootInfo, diagnostics)) !== "directory") continue;
+    if ((await resolveEntryKind(env, rootInfo, diagnostics)) !== "directory") continue;
     const result = await loadSkillsFromDirInternal(
       env,
       rootInfo.path,
@@ -126,7 +126,7 @@ async function loadSkillsFromDirInternal(
     return { skills, diagnostics };
   }
   const dirInfo = dirInfoResult.value;
-  if ((await resolveKind(env, dirInfo, diagnostics)) !== "directory")
+  if ((await resolveEntryKind(env, dirInfo, diagnostics)) !== "directory")
     return { skills, diagnostics };
 
   await addIgnoreRules(env, ignoreMatcher, dir, rootDir, diagnostics);
@@ -146,7 +146,7 @@ async function loadSkillsFromDirInternal(
   for (const entry of entries) {
     if (entry.name !== "SKILL.md") continue;
     const fullPath = entry.path;
-    const kind = await resolveKind(env, entry, diagnostics);
+    const kind = await resolveEntryKind(env, entry, diagnostics);
     if (kind !== "file") continue;
     const relPath = relativeEnvPath(rootDir, fullPath);
     if (ignoreMatcher.ignores(relPath)) continue;
@@ -161,7 +161,7 @@ async function loadSkillsFromDirInternal(
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
     const fullPath = entry.path;
-    const kind = await resolveKind(env, entry, diagnostics);
+    const kind = await resolveEntryKind(env, entry, diagnostics);
     if (!kind) continue;
 
     const relPath = relativeEnvPath(rootDir, fullPath);
@@ -329,56 +329,16 @@ function validateDescription(description: string | undefined): string[] {
   return errors;
 }
 
-function parseFrontmatter(
-  content: string,
-): Result<{ frontmatter: Record<string, unknown>; body: string }, Error> {
-  try {
-    const normalized = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-    if (!normalized.startsWith("---"))
-      return { ok: true, value: { frontmatter: {}, body: normalized } };
-    const endIndex = normalized.indexOf("\n---", 3);
-    if (endIndex === -1) return { ok: true, value: { frontmatter: {}, body: normalized } };
-    const yamlString = normalized.slice(4, endIndex);
-    const body = normalized.slice(endIndex + 4).trim();
-    return { ok: true, value: { frontmatter: parse(yamlString) ?? {}, body } };
-  } catch (error) {
-    return { ok: false, error: toError(error) };
-  }
-}
-
-async function resolveKind(
+async function resolveEntryKind(
   env: ExecutionEnv,
   info: FileInfo,
   diagnostics: SkillDiagnostic[],
 ): Promise<"file" | "directory" | undefined> {
-  if (info.kind === "file" || info.kind === "directory") return info.kind;
-  const canonicalPath = await env.canonicalPath(info.path);
-  if (!canonicalPath.ok) {
-    if (canonicalPath.error.code !== "not_found") {
-      diagnostics.push({
-        type: "warning",
-        code: "file_info_failed",
-        message: canonicalPath.error.message,
-        path: info.path,
-      });
-    }
-    return undefined;
+  const resolved = await resolveKind(env, info);
+  if (resolved.failure) {
+    diagnostics.push({ type: "warning", code: "file_info_failed", ...resolved.failure });
   }
-  const target = await env.fileInfo(canonicalPath.value);
-  if (!target.ok) {
-    if (target.error.code !== "not_found") {
-      diagnostics.push({
-        type: "warning",
-        code: "file_info_failed",
-        message: target.error.message,
-        path: info.path,
-      });
-    }
-    return undefined;
-  }
-  return target.value.kind === "file" || target.value.kind === "directory"
-    ? target.value.kind
-    : undefined;
+  return resolved.kind;
 }
 
 function joinEnvPath(base: string, child: string): string {
@@ -389,12 +349,6 @@ function dirnameEnvPath(path: string): string {
   const normalized = path.replace(/\/+$/, "");
   const slashIndex = normalized.lastIndexOf("/");
   return slashIndex <= 0 ? "/" : normalized.slice(0, slashIndex);
-}
-
-function basenameEnvPath(path: string): string {
-  const normalized = path.replace(/\/+$/, "");
-  const slashIndex = normalized.lastIndexOf("/");
-  return slashIndex === -1 ? normalized : normalized.slice(slashIndex + 1);
 }
 
 function relativeEnvPath(root: string, path: string): string {

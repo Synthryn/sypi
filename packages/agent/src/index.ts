@@ -10,6 +10,7 @@ export {
   type CollectEntriesResult,
   collectEntriesForBranchSummary,
   generateBranchSummary,
+  type GenerateBranchSummaryOptions,
   prepareBranchEntries,
 } from "./harness/compaction/branch-summarization.ts";
 export {

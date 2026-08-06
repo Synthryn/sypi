@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
 import { AgentHarness } from "../../src/harness/agent-harness.ts";
 import { InMemorySessionStorage } from "../../src/harness/session/memory-storage.ts";
 import { Session } from "../../src/harness/session/session.ts";
-import type { AgentHarnessOptions } from "../../src/harness/types.ts";
 import { calculateTool } from "../utils/calculate.ts";
 
 /** Shared collection; each faux provider gets a unique id so coexisting fakes route correctly. */
@@ -21,10 +20,6 @@ function newFaux(): FauxProviderHandle {
   const faux = fauxProvider({ provider: `faux-${++fauxCount}` });
   models.setProvider(faux.provider);
   return faux;
-}
-
-function createHarness(options: AgentHarnessOptions): AgentHarness {
-  return new AgentHarness(options);
 }
 
 function captureOptions(options: StreamOptions | undefined): StreamOptions {
@@ -49,7 +44,7 @@ describe("AgentHarness stream configuration", () => {
     const session = new Session(
       new InMemorySessionStorage({ metadata: { id: "session-1", createdAt: "now" } }),
     );
-    const harness = createHarness({
+    const harness = new AgentHarness({
       models,
       session,
       model: registration.getModel(),
@@ -97,7 +92,7 @@ describe("AgentHarness stream configuration", () => {
       },
     ]);
 
-    const harness = createHarness({
+    const harness = new AgentHarness({
       models,
       session: new Session(new InMemorySessionStorage()),
       model: registration.getModel(),
@@ -157,7 +152,7 @@ describe("AgentHarness stream configuration", () => {
       },
     ]);
 
-    const harness = createHarness({
+    const harness = new AgentHarness({
       models,
       session: new Session(new InMemorySessionStorage()),
       model: registration.getModel(),
@@ -191,7 +186,7 @@ describe("AgentHarness stream configuration", () => {
       },
     ]);
 
-    const harness = createHarness({
+    const harness = new AgentHarness({
       models,
       session: new Session(new InMemorySessionStorage()),
       model: registration.getModel(),

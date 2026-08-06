@@ -854,13 +854,19 @@ export interface AbortResult {
   clearedFollowUp: AgentMessage[];
 }
 
+/** Generated compaction data ready to be persisted as a compaction entry. */
 export interface CompactResult {
+  /** Summary text that replaces compacted history in future context. */
   summary: string;
+  /** Entry id where retained history starts. */
   firstKeptEntryId?: string;
+  /** Estimated context tokens before compaction. */
   tokensBefore: number;
   /** Usage from the LLM call(s) that generated this summary, if available. */
   usage?: Usage;
+  /** Recent messages retained after compaction and stored on the compaction entry. */
   retainedTail?: AgentMessage[];
+  /** Optional implementation-specific details stored with the compaction entry. */
   details?: unknown;
 }
 
@@ -870,27 +876,45 @@ export interface NavigateTreeResult {
   summaryEntry?: BranchSummaryEntry;
 }
 
+/** Compaction thresholds and retention settings. */
 export interface CompactionSettings {
+  /** Enable automatic compaction decisions. */
   enabled: boolean;
+  /** Tokens reserved for summary prompt and output. */
   reserveTokens: number;
+  /** Approximate recent-context tokens to keep after compaction. */
   keepRecentTokens: number;
 }
 
+/** Prepared inputs for a compaction run. */
 export interface CompactionPreparation {
+  /** Entry id where retained history starts. */
   firstKeptEntryId: string;
+  /** Messages summarized into the history summary. */
   messagesToSummarize: AgentMessage[];
+  /** Prefix messages summarized separately when compaction splits a turn. */
   turnPrefixMessages: AgentMessage[];
+  /** Recent messages retained after compaction and stored on the compaction entry. */
   retainedTail: AgentMessage[];
+  /** Whether compaction splits a turn. */
   isSplitTurn: boolean;
+  /** Estimated context tokens before compaction. */
   tokensBefore: number;
+  /** Previous compaction summary used for iterative updates. */
   previousSummary?: string;
+  /** File operations extracted from summarized history. */
   fileOps: FileOperations;
+  /** Settings used to prepare compaction. */
   settings: CompactionSettings;
 }
 
+/** File paths touched by a session branch or compaction range. */
 export interface FileOperations {
+  /** Files read but not necessarily modified. */
   read: Set<string>;
+  /** Files written by full-file write operations. */
   written: Set<string>;
+  /** Files modified by edit operations. */
   edited: Set<string>;
 }
 
@@ -903,16 +927,6 @@ export interface TreePreparation {
   customInstructions?: string;
   replaceInstructions?: boolean;
   label?: string;
-}
-
-export interface GenerateBranchSummaryOptions {
-  model: Model<Api>;
-  apiKey: string;
-  headers?: Record<string, string>;
-  signal: AbortSignal;
-  customInstructions?: string;
-  replaceInstructions?: boolean;
-  reserveTokens?: number;
 }
 
 export interface BranchSummaryResult {

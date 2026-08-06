@@ -206,7 +206,6 @@ export interface AppliedEditsResult {
  * Unicode quotes/dashes normalized to ASCII).
  */
 export function fuzzyFindText(content: string, oldText: string): FuzzyMatchResult {
-  // Try exact match first
   const exactIndex = content.indexOf(oldText);
   if (exactIndex !== -1) {
     return {
@@ -425,19 +424,16 @@ export function generateDiffString(
     }
 
     if (part.added || part.removed) {
-      // Capture the first changed line (in the new file)
       if (firstChangedLine === undefined) {
         firstChangedLine = newLineNum;
       }
 
-      // Show the change
       for (const line of raw) {
         if (part.added) {
           const lineNum = String(newLineNum).padStart(lineNumWidth, " ");
           output.push(`+${lineNum} ${line}`);
           newLineNum++;
         } else {
-          // removed
           const lineNum = String(oldLineNum).padStart(lineNumWidth, " ");
           output.push(`-${lineNum} ${line}`);
           oldLineNum++;
@@ -512,7 +508,6 @@ export function generateDiffString(
           newLineNum++;
         }
       } else {
-        // Skip these context lines entirely
         oldLineNum += raw.length;
         newLineNum += raw.length;
       }

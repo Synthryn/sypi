@@ -1,15 +1,6 @@
 import { contentText, type Message } from "@synthryn/sypi-ai";
 import type { AgentMessage } from "../../types.ts";
-
-/** File paths touched by a session branch or compaction range. */
-export interface FileOperations {
-  /** Files read but not necessarily modified. */
-  read: Set<string>;
-  /** Files written by full-file write operations. */
-  written: Set<string>;
-  /** Files modified by edit operations. */
-  edited: Set<string>;
-}
+import type { FileOperations } from "../types.ts";
 
 /** Create an empty file-operation accumulator. */
 export function createFileOps(): FileOperations {
@@ -78,7 +69,8 @@ export function formatFileOperations(readFiles: string[], modifiedFiles: string[
 
 const TOOL_RESULT_MAX_CHARS = 2000;
 
-function safeJsonStringify(value: unknown): string {
+/** Stringify a value for prompt text, degrading to a marker instead of throwing on cycles. */
+export function safeJsonStringify(value: unknown): string {
   try {
     return JSON.stringify(value) ?? "undefined";
   } catch {

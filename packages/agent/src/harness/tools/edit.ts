@@ -45,14 +45,23 @@ export interface EditToolDetails {
   firstChangedLine?: number;
 }
 
+function parseEditsArray(text: string): unknown[] | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function prepareEditArguments(input: unknown): EditToolInput {
   if (!input || typeof input !== "object") return input as EditToolInput;
   const args = input as Record<string, unknown>;
+  // some models emit the edits array as a JSON string; anything that does not parse to an array is
+  // left untouched so schema validation reports it rather than this shim swallowing it
   if (typeof args.edits === "string") {
-    try {
-      const parsed: unknown = JSON.parse(args.edits);
-      if (Array.isArray(parsed)) args.edits = parsed;
-    } catch {}
+    const parsedEdits = parseEditsArray(args.edits);
+    if (parsedEdits) args.edits = parsedEdits;
   }
 
   const legacy = args as LegacyEditToolInput;

@@ -23,6 +23,11 @@ export async function resolveReadToolPath(
   signal?: AbortSignal,
 ): Promise<string> {
   const resolved = await resolveToolPath(env, path, signal);
+  // Models retype a path they were shown rather than echoing its bytes, and three substitutions
+  // survive that round trip: macOS screenshot names carry U+202F before AM/PM where a plain space
+  // gets typed, HFS+ and its successors store names decomposed (NFD) while the model emits the
+  // composed form, and editors and chat clients rewrite ' to U+2019. Each variant below is that
+  // same path as it may actually exist on disk.
   const variants = [
     resolved,
     resolved.replace(/ (AM|PM)\./gi, `${NARROW_NO_BREAK_SPACE}$1.`),

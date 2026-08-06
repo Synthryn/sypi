@@ -27,10 +27,9 @@ export function createWriteTool<
         if (signal?.aborted) throw new Error("Operation aborted");
         getOrThrow(await env.writeFile(canonicalPath, content, signal));
         if (signal?.aborted) throw new Error("Operation aborted");
+        const byteLength = new TextEncoder().encode(content).byteLength;
         return {
-          content: [
-            { type: "text", text: `Successfully wrote ${content.length} bytes to ${path}` },
-          ],
+          content: [{ type: "text", text: `Successfully wrote ${byteLength} bytes to ${path}` }],
           details: undefined,
         };
       });

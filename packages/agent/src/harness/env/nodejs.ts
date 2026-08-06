@@ -135,11 +135,8 @@ function toFileError(error: unknown, path?: string): FileError {
   return new FileError("unknown", cause.message, path, cause);
 }
 
-function abortResult(
-  signal: AbortSignal | undefined,
-  path?: string,
-): Result<unknown, FileError> | undefined {
-  return signal?.aborted ? err(new FileError("aborted", "aborted", path)) : undefined;
+function abortError(signal: AbortSignal | undefined, path?: string): FileError | undefined {
+  return signal?.aborted ? new FileError("aborted", "aborted", path) : undefined;
 }
 
 async function pathExists(path: string): Promise<boolean> {
@@ -553,8 +550,8 @@ export class NodeExecutionEnv implements ExecutionEnv {
 
   async readTextFile(path: string, abortSignal?: AbortSignal): Promise<Result<string, FileError>> {
     const resolved = resolvePath(this.cwd, path);
-    const aborted = abortResult(abortSignal, resolved);
-    if (aborted?.ok === false) return err(aborted.error);
+    const aborted = abortError(abortSignal, resolved);
+    if (aborted) return err(aborted);
     try {
       return ok(await readFile(resolved, { encoding: "utf8", signal: abortSignal }));
     } catch (error) {
@@ -567,8 +564,8 @@ export class NodeExecutionEnv implements ExecutionEnv {
     options?: { maxLines?: number; abortSignal?: AbortSignal },
   ): Promise<Result<string[], FileError>> {
     const resolved = resolvePath(this.cwd, path);
-    const aborted = abortResult(options?.abortSignal, resolved);
-    if (aborted?.ok === false) return err(aborted.error);
+    const aborted = abortError(options?.abortSignal, resolved);
+    if (aborted) return err(aborted);
     if (options?.maxLines !== undefined && options.maxLines <= 0) return ok([]);
     let stream: ReturnType<typeof createReadStream> | undefined;
     let lineReader: ReturnType<typeof createInterface> | undefined;
@@ -577,13 +574,13 @@ export class NodeExecutionEnv implements ExecutionEnv {
       lineReader = createInterface({ input: stream, crlfDelay: Infinity });
       const lines: string[] = [];
       for await (const line of lineReader) {
-        const loopAbort = abortResult(options?.abortSignal, resolved);
-        if (loopAbort?.ok === false) return err(loopAbort.error);
+        const loopAbort = abortError(options?.abortSignal, resolved);
+        if (loopAbort) return err(loopAbort);
         lines.push(line);
         if (options?.maxLines !== undefined && lines.length >= options.maxLines) break;
       }
-      const afterReadAbort = abortResult(options?.abortSignal, resolved);
-      if (afterReadAbort?.ok === false) return err(afterReadAbort.error);
+      const afterReadAbort = abortError(options?.abortSignal, resolved);
+      if (afterReadAbort) return err(afterReadAbort);
       return ok(lines);
     } catch (error) {
       return err(toFileError(error, resolved));
@@ -598,8 +595,8 @@ export class NodeExecutionEnv implements ExecutionEnv {
     abortSignal?: AbortSignal,
   ): Promise<Result<Uint8Array, FileError>> {
     const resolved = resolvePath(this.cwd, path);
-    const aborted = abortResult(abortSignal, resolved);
-    if (aborted?.ok === false) return err(aborted.error);
+    const aborted = abortError(abortSignal, resolved);
+    if (aborted) return err(aborted);
     try {
       return ok(await readFile(resolved, { signal: abortSignal }));
     } catch (error) {
@@ -613,12 +610,12 @@ export class NodeExecutionEnv implements ExecutionEnv {
     abortSignal?: AbortSignal,
   ): Promise<Result<void, FileError>> {
     const resolved = resolvePath(this.cwd, path);
-    const aborted = abortResult(abortSignal, resolved);
-    if (aborted?.ok === false) return err(aborted.error);
+    const aborted = abortError(abortSignal, resolved);
+    if (aborted) return err(aborted);
     try {
       await mkdir(resolve(resolved, ".."), { recursive: true });
-      const afterMkdirAbort = abortResult(abortSignal, resolved);
-      if (afterMkdirAbort?.ok === false) return err(afterMkdirAbort.error);
+      const afterMkdirAbort = abortError(abortSignal, resolved);
+      if (afterMkdirAbort) return err(afterMkdirAbort);
       await writeFile(resolved, content, { signal: abortSignal });
       return ok(undefined);
     } catch (error) {
@@ -626,10 +623,18 @@ export class NodeExecutionEnv implements ExecutionEnv {
     }
   }
 
-  async appendFile(path: string, content: string | Uint8Array): Promise<Result<void, FileError>> {
+  async appendFile(
+    path: string,
+    content: string | Uint8Array,
+    abortSignal?: AbortSignal,
+  ): Promise<Result<void, FileError>> {
     const resolved = resolvePath(this.cwd, path);
+    const aborted = abortError(abortSignal, resolved);
+    if (aborted) return err(aborted);
     try {
       await mkdir(resolve(resolved, ".."), { recursive: true });
+      const afterMkdirAbort = abortError(abortSignal, resolved);
+      if (afterMkdirAbort) return err(afterMkdirAbort);
       await appendFile(resolved, content);
       return ok(undefined);
     } catch (error) {
@@ -637,8 +642,10 @@ export class NodeExecutionEnv implements ExecutionEnv {
     }
   }
 
-  async fileInfo(path: string): Promise<Result<FileInfo, FileError>> {
+  async fileInfo(path: string, abortSignal?: AbortSignal): Promise<Result<FileInfo, FileError>> {
     const resolved = resolvePath(this.cwd, path);
+    const aborted = abortError(abortSignal, resolved);
+    if (aborted) return err(aborted);
     try {
       return fileInfoFromStats(resolved, await lstat(resolved));
     } catch (error) {
@@ -648,14 +655,14 @@ export class NodeExecutionEnv implements ExecutionEnv {
 
   async listDir(path: string, abortSignal?: AbortSignal): Promise<Result<FileInfo[], FileError>> {
     const resolved = resolvePath(this.cwd, path);
-    const aborted = abortResult(abortSignal, resolved);
-    if (aborted?.ok === false) return err(aborted.error);
+    const aborted = abortError(abortSignal, resolved);
+    if (aborted) return err(aborted);
     try {
       const entries = await readdir(resolved, { withFileTypes: true });
       const infos: FileInfo[] = [];
       for (const entry of entries) {
-        const loopAbort = abortResult(abortSignal, resolved);
-        if (loopAbort?.ok === false) return err(loopAbort.error);
+        const loopAbort = abortError(abortSignal, resolved);
+        if (loopAbort) return err(loopAbort);
         const entryPath = resolve(resolved, entry.name);
         try {
           const info = fileInfoFromStats(entryPath, await lstat(entryPath));
@@ -670,8 +677,10 @@ export class NodeExecutionEnv implements ExecutionEnv {
     }
   }
 
-  async canonicalPath(path: string): Promise<Result<string, FileError>> {
+  async canonicalPath(path: string, abortSignal?: AbortSignal): Promise<Result<string, FileError>> {
     const resolved = resolvePath(this.cwd, path);
+    const aborted = abortError(abortSignal, resolved);
+    if (aborted) return err(aborted);
     try {
       return ok(await realpath(resolved));
     } catch (error) {
@@ -679,8 +688,8 @@ export class NodeExecutionEnv implements ExecutionEnv {
     }
   }
 
-  async exists(path: string): Promise<Result<boolean, FileError>> {
-    const result = await this.fileInfo(path);
+  async exists(path: string, abortSignal?: AbortSignal): Promise<Result<boolean, FileError>> {
+    const result = await this.fileInfo(path, abortSignal);
     if (result.ok) return ok(true);
     if (result.error.code === "not_found") return ok(false);
     return err(result.error);
@@ -688,9 +697,11 @@ export class NodeExecutionEnv implements ExecutionEnv {
 
   async createDir(
     path: string,
-    options?: { recursive?: boolean },
+    options?: { recursive?: boolean; abortSignal?: AbortSignal },
   ): Promise<Result<void, FileError>> {
     const resolved = resolvePath(this.cwd, path);
+    const aborted = abortError(options?.abortSignal, resolved);
+    if (aborted) return err(aborted);
     try {
       await mkdir(resolved, { recursive: options?.recursive ?? true });
       return ok(undefined);
@@ -701,9 +712,11 @@ export class NodeExecutionEnv implements ExecutionEnv {
 
   async remove(
     path: string,
-    options?: { recursive?: boolean; force?: boolean },
+    options?: { recursive?: boolean; force?: boolean; abortSignal?: AbortSignal },
   ): Promise<Result<void, FileError>> {
     const resolved = resolvePath(this.cwd, path);
+    const aborted = abortError(options?.abortSignal, resolved);
+    if (aborted) return err(aborted);
     try {
       await rm(resolved, {
         recursive: options?.recursive ?? false,
@@ -715,7 +728,12 @@ export class NodeExecutionEnv implements ExecutionEnv {
     }
   }
 
-  async createTempDir(prefix: string = "tmp-"): Promise<Result<string, FileError>> {
+  async createTempDir(
+    prefix: string = "tmp-",
+    abortSignal?: AbortSignal,
+  ): Promise<Result<string, FileError>> {
+    const aborted = abortError(abortSignal);
+    if (aborted) return err(aborted);
     try {
       return ok(await mkdtemp(join(tmpdir(), prefix)));
     } catch (error) {
@@ -726,8 +744,9 @@ export class NodeExecutionEnv implements ExecutionEnv {
   async createTempFile(options?: {
     prefix?: string;
     suffix?: string;
+    abortSignal?: AbortSignal;
   }): Promise<Result<string, FileError>> {
-    const dir = await this.createTempDir("tmp-");
+    const dir = await this.createTempDir("tmp-", options?.abortSignal);
     if (!dir.ok) return dir;
     const filePath = join(
       dir.value,

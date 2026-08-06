@@ -1,11 +1,5 @@
-import { parse } from "yaml";
-import {
-  type ExecutionEnv,
-  type FileInfo,
-  type PromptTemplate,
-  type Result,
-  toError,
-} from "./types.ts";
+import { basenameEnvPath, parseFrontmatter, resolveKind } from "./resource-loading.ts";
+import { type ExecutionEnv, type FileInfo, type PromptTemplate } from "./types.ts";
 
 export type PromptTemplateDiagnosticCode =
   | "file_info_failed"
@@ -51,7 +45,7 @@ export async function loadPromptTemplates(
       continue;
     }
     const info = infoResult.value;
-    const kind = await resolveKind(env, info, diagnostics);
+    const kind = await resolveEntryKind(env, info, diagnostics);
     if (kind === "directory") {
       const result = await loadTemplatesFromDir(env, info.path);
       promptTemplates.push(...result.promptTemplates);
@@ -120,7 +114,7 @@ async function loadTemplatesFromDir(
 
   // oxlint-disable-next-line unicorn/no-array-sort -- toSorted needs ES2023 lib; agent build targets ES2022
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    const kind = await resolveKind(env, entry, diagnostics);
+    const kind = await resolveEntryKind(env, entry, diagnostics);
     if (kind !== "file" || !entry.name.endsWith(".md")) continue;
     const result = await loadTemplateFromFile(env, entry.path);
     if (result.promptTemplate) promptTemplates.push(result.promptTemplate);
@@ -173,62 +167,16 @@ async function loadTemplateFromFile(
   };
 }
 
-async function resolveKind(
+async function resolveEntryKind(
   env: ExecutionEnv,
   info: FileInfo,
   diagnostics: PromptTemplateDiagnostic[],
 ): Promise<"file" | "directory" | undefined> {
-  if (info.kind === "file" || info.kind === "directory") return info.kind;
-  const canonicalPath = await env.canonicalPath(info.path);
-  if (!canonicalPath.ok) {
-    if (canonicalPath.error.code !== "not_found") {
-      diagnostics.push({
-        type: "warning",
-        code: "file_info_failed",
-        message: canonicalPath.error.message,
-        path: info.path,
-      });
-    }
-    return undefined;
+  const resolved = await resolveKind(env, info);
+  if (resolved.failure) {
+    diagnostics.push({ type: "warning", code: "file_info_failed", ...resolved.failure });
   }
-  const target = await env.fileInfo(canonicalPath.value);
-  if (!target.ok) {
-    if (target.error.code !== "not_found") {
-      diagnostics.push({
-        type: "warning",
-        code: "file_info_failed",
-        message: target.error.message,
-        path: info.path,
-      });
-    }
-    return undefined;
-  }
-  return target.value.kind === "file" || target.value.kind === "directory"
-    ? target.value.kind
-    : undefined;
-}
-
-function parseFrontmatter(
-  content: string,
-): Result<{ frontmatter: Record<string, unknown>; body: string }, Error> {
-  try {
-    const normalized = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-    if (!normalized.startsWith("---"))
-      return { ok: true, value: { frontmatter: {}, body: normalized } };
-    const endIndex = normalized.indexOf("\n---", 3);
-    if (endIndex === -1) return { ok: true, value: { frontmatter: {}, body: normalized } };
-    const yamlString = normalized.slice(4, endIndex);
-    const body = normalized.slice(endIndex + 4).trim();
-    return { ok: true, value: { frontmatter: parse(yamlString) ?? {}, body } };
-  } catch (error) {
-    return { ok: false, error: toError(error) };
-  }
-}
-
-function basenameEnvPath(path: string): string {
-  const normalized = path.replace(/\/+$/, "");
-  const slashIndex = normalized.lastIndexOf("/");
-  return slashIndex === -1 ? normalized : normalized.slice(slashIndex + 1);
+  return resolved.kind;
 }
 
 /** Parse an argument string using simple shell-style single and double quotes. */

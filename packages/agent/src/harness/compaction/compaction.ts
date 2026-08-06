@@ -26,7 +26,11 @@ import { buildSessionContext } from "../session/session.ts";
 import {
   type CompactionEntry,
   CompactionError,
+  type CompactionPreparation,
+  type CompactionSettings,
+  type CompactResult,
   err,
+  type FileOperations,
   ok,
   type Result,
   type SessionTreeEntry,
@@ -35,8 +39,8 @@ import {
   computeFileLists,
   createFileOps,
   extractFileOpsFromMessage,
-  type FileOperations,
   formatFileOperations,
+  safeJsonStringify,
   serializeConversation,
 } from "./utils.ts";
 
@@ -47,14 +51,6 @@ export interface CompactionDetails {
   /** Files modified in the compacted history. */
   modifiedFiles: string[];
 }
-function safeJsonStringify(value: unknown): string {
-  try {
-    return JSON.stringify(value) ?? "undefined";
-  } catch {
-    return "[unserializable]";
-  }
-}
-
 function extractFileOperations(
   messages: AgentMessage[],
   entries: SessionTreeEntry[],
@@ -108,22 +104,6 @@ function getMessageFromEntryForCompaction(entry: SessionTreeEntry): AgentMessage
   return getMessageFromEntry(entry);
 }
 
-/** Generated compaction data ready to be persisted as a compaction entry. */
-export interface CompactionResult<T = unknown> {
-  /** Summary text that replaces compacted history in future context. */
-  summary: string;
-  /** Entry id where retained history starts. Optional during SyPi 2.0 transition. */
-  firstKeptEntryId?: string;
-  /** Estimated context tokens before compaction. */
-  tokensBefore: number;
-  /** Usage from the LLM call(s) that generated this summary, if available. */
-  usage?: Usage;
-  /** Retained recent messages stored directly on the compaction entry. Optional during SyPi 2.0 transition. */
-  retainedTail?: AgentMessage[];
-  /** Optional implementation-specific details stored with the compaction entry. */
-  details?: T;
-}
-
 export async function completeSimpleWithRetries(
   models: Models,
   model: Model<Api>,
@@ -167,16 +147,6 @@ function combineUsage(first: Usage, second: Usage): Usage {
       total: first.cost.total + second.cost.total,
     },
   };
-}
-
-/** Compaction thresholds and retention settings. */
-export interface CompactionSettings {
-  /** Enable automatic compaction decisions. */
-  enabled: boolean;
-  /** Tokens reserved for summary prompt and output. */
-  reserveTokens: number;
-  /** Approximate recent-context tokens to keep after compaction. */
-  keepRecentTokens: number;
 }
 
 /** Default compaction settings used by the harness. */
@@ -362,20 +332,19 @@ function findValidCutPoints(
         }
         break;
       }
+      case "branch_summary":
+      case "custom_message":
+        cutPoints.push(i);
+        break;
       case "thinking_level_change":
       case "model_change":
       case "active_tools_change":
       case "compaction":
-      case "branch_summary":
       case "custom":
-      case "custom_message":
       case "label":
       case "session_info":
       case "leaf":
         break;
-    }
-    if (entry.type === "branch_summary" || entry.type === "custom_message") {
-      cutPoints.push(i);
     }
   }
   return cutPoints;
@@ -634,28 +603,6 @@ export async function generateSummaryWithUsage(
   return ok({ text: textContent, usage: response.usage });
 }
 
-/** Prepared inputs for a compaction run. */
-export interface CompactionPreparation {
-  /** Entry id where retained history starts. */
-  firstKeptEntryId: string;
-  /** Messages summarized into the history summary. */
-  messagesToSummarize: AgentMessage[];
-  /** Prefix messages summarized separately when compaction splits a turn. */
-  turnPrefixMessages: AgentMessage[];
-  /** Recent messages retained after compaction and stored on the compaction entry. */
-  retainedTail: AgentMessage[];
-  /** Whether compaction splits a turn. */
-  isSplitTurn: boolean;
-  /** Estimated context tokens before compaction. */
-  tokensBefore: number;
-  /** Previous compaction summary used for iterative updates. */
-  previousSummary?: string;
-  /** File operations extracted from summarized history. */
-  fileOps: FileOperations;
-  /** Settings used to prepare compaction. */
-  settings: CompactionSettings;
-}
-
 /** Prepare session entries for compaction, or return undefined when compaction is not applicable. */
 export function prepareCompaction(
   pathEntries: SessionTreeEntry[],
@@ -764,7 +711,7 @@ export async function compact(
   thinkingLevel?: ThinkingLevel,
   retry?: RetryPolicy,
   callbacks?: RetryCallbacks,
-): Promise<Result<CompactionResult, CompactionError>> {
+): Promise<Result<CompactResult, CompactionError>> {
   const {
     firstKeptEntryId,
     messagesToSummarize,

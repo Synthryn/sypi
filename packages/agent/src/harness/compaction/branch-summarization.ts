@@ -14,7 +14,7 @@ import {
   createCompactionSummaryMessage,
   createCustomMessage,
 } from "../messages.ts";
-import type { BranchSummaryResult, Session, SessionTreeEntry } from "../types.ts";
+import type { BranchSummaryResult, FileOperations, Session, SessionTreeEntry } from "../types.ts";
 import { BranchSummaryError, err, ok, type Result, SessionError } from "../types.ts";
 import {
   completeSimpleWithRetries,
@@ -25,7 +25,6 @@ import {
   computeFileLists,
   createFileOps,
   extractFileOpsFromMessage,
-  type FileOperations,
   formatFileOperations,
   serializeConversation,
 } from "./utils.ts";
@@ -37,8 +36,6 @@ export interface BranchSummaryDetails {
   /** Files modified while exploring the summarized branch. */
   modifiedFiles: string[];
 }
-
-export type { FileOperations } from "./utils.ts";
 
 /** Prepared branch content for summarization. */
 export interface BranchPreparation {

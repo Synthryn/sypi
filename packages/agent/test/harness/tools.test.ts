@@ -306,6 +306,20 @@ describe("AgentHarness tools", () => {
       expect(getOrThrow(await context.env.readTextFile("nested/dir/file.txt"))).toBe("hello");
     });
 
+    it("reports the UTF-8 byte count, not the code-unit count", async () => {
+      const context = createContext();
+      const content = "héllo 🌍";
+      const result = await createWriteTool().execute(
+        "write-utf8",
+        { path: "utf8.txt", content },
+        undefined,
+        undefined,
+        context,
+      );
+
+      expect(textOutput(result)).toBe("Successfully wrote 11 bytes to utf8.txt");
+    });
+
     it("writes through the canonical parent for a missing symlink target", async () => {
       const env = new RecordingWriteExecutionEnv({ cwd: createTempDir() });
       const context = { env };
@@ -639,7 +653,7 @@ describe("AgentHarness tools", () => {
     it("prepares command, cwd, and an explicit environment with the turn context", async () => {
       const env = new NodeExecutionEnv({
         cwd: createTempDir(),
-        shellEnv: { PI_BASH_PREPARE_INHERITED: "inherited" },
+        shellEnv: { SYPI_BASH_PREPARE_INHERITED: "inherited" },
       });
       getOrThrow(await env.createDir("workspace"));
       const context = { env, workspace: `${env.cwd}/workspace` };
@@ -652,9 +666,9 @@ describe("AgentHarness tools", () => {
           receivedContext = turnContext;
           receivedSignal = signal;
           execution.cwd = turnContext.workspace;
-          execution.env = { PI_BASH_PREPARE_EXPLICIT: "explicit" };
+          execution.env = { SYPI_BASH_PREPARE_EXPLICIT: "explicit" };
           execution.inheritEnv = false;
-          execution.command += `\nprintf '%s:%s:%s:%s' "$prefix" "\${PI_BASH_PREPARE_INHERITED-}" "$PI_BASH_PREPARE_EXPLICIT" "$PWD"`;
+          execution.command += `\nprintf '%s:%s:%s:%s' "$prefix" "\${SYPI_BASH_PREPARE_INHERITED-}" "$SYPI_BASH_PREPARE_EXPLICIT" "$PWD"`;
         },
       });
 

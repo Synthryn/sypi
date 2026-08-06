@@ -3,7 +3,6 @@
  * The server manages auth and proxies requests to LLM providers.
  */
 
-// Internal import for JSON parsing utility
 import {
   type Api,
   type AssistantMessage,
@@ -159,6 +158,21 @@ export interface ProxyStreamOptions extends ProxySerializableStreamOptions {
   proxyUrl: string;
 }
 
+function buildProxyRequestOptions(options: ProxyStreamOptions): ProxySerializableStreamOptions {
+  return {
+    temperature: options.temperature,
+    maxTokens: options.maxTokens,
+    reasoning: options.reasoning,
+    cacheRetention: options.cacheRetention,
+    sessionId: options.sessionId,
+    headers: options.headers,
+    metadata: options.metadata,
+    transport: options.transport,
+    thinkingBudgets: options.thinkingBudgets,
+    maxRetryDelayMs: options.maxRetryDelayMs,
+  };
+}
+
 /**
  * Stream function that proxies through a server instead of calling LLM providers directly.
  * The server strips the partial field from delta events to reduce bandwidth.
@@ -178,21 +192,6 @@ export interface ProxyStreamOptions extends ProxySerializableStreamOptions {
  * });
  * ```
  */
-function buildProxyRequestOptions(options: ProxyStreamOptions): ProxySerializableStreamOptions {
-  return {
-    temperature: options.temperature,
-    maxTokens: options.maxTokens,
-    reasoning: options.reasoning,
-    cacheRetention: options.cacheRetention,
-    sessionId: options.sessionId,
-    headers: options.headers,
-    metadata: options.metadata,
-    transport: options.transport,
-    thinkingBudgets: options.thinkingBudgets,
-    maxRetryDelayMs: options.maxRetryDelayMs,
-  };
-}
-
 export function streamProxy(
   model: Model<Api>,
   context: Context,
@@ -201,7 +200,6 @@ export function streamProxy(
   const stream = new ProxyMessageEventStream();
 
   void (async () => {
-    // Initialize the partial message that we'll build up from events
     const partial: AssistantMessage = {
       role: "assistant",
       stopReason: "pending",
