@@ -73,13 +73,12 @@ describe("check-boundaries extension import surface", () => {
     expect(check(root).status).toBe(0);
   });
 
-  it("refuses a deep import from an optional package into root core", () => {
+  it("refuses a deep import from an optional package into residual root core", () => {
     const root = boundaryTree();
     addOptionalPackage(root, 'import "../../../../core/allowed.ts";\n');
     const result = check(root);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("optional package deep-imports root core");
-    expect(result.stderr).toContain("@synthryn/sypi-coding-agent/extension-api");
+    expect(result.stderr).toContain("escapes its owning directory");
   });
 
   it.each([

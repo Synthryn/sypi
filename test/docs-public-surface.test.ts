@@ -40,7 +40,9 @@ describe("public documentation surface", () => {
 
   it("keeps the README's public entry points local and truthful", () => {
     expect(README).toContain("standalone terminal coding agent");
-    expect(README).toMatch(/There is no documented npm, Homebrew, or installer\s+path yet\./u);
+    expect(README).toMatch(/`master` is production and releases come from master;/u);
+    expect(README).toContain("publishes every package to npm");
+    expect(README).toContain("updates the Homebrew tap");
     expect(README).not.toMatch(/\bjardopi\b/iu);
     for (const link of localMarkdownLinks(README))
       expect(existsSync(resolve(dirname(resolve(ROOT, "README.md")), link))).toBe(true);

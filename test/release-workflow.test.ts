@@ -56,11 +56,13 @@ describe("release workflow", () => {
     expect(workflow).toContain('--target "$commit"');
   });
 
-  it("keeps registry and tap mutation optional, credentialed, and rerunnable", () => {
-    expect(workflow).toContain("inputs.publish_npm");
-    expect(workflow).toContain("inputs.update_tap");
-    expect(workflow).toContain("NPM_TOKEN is required when publish_npm is enabled");
-    expect(workflow).toContain("TAP_TOKEN is required when update_tap is enabled");
+  it("ships npm, the tap, the binaries and the installer as one unit", () => {
+    expect(workflow).not.toContain("inputs.publish_npm");
+    expect(workflow).not.toContain("inputs.update_tap");
+    expect(workflow).toContain("releases come from master");
+    expect(workflow).toContain(
+      "NPM_TOKEN and TAP_TOKEN are both required - npm, the Homebrew tap, the binaries and the installer ship as one unit",
+    );
     expect(workflow).toContain("git diff --cached --quiet");
     expect(workflow).toContain("Homebrew formula already matches");
   });
