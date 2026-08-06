@@ -21,6 +21,24 @@ vi.mock("node:dns/promises", () => ({
   lookup: stubDnsLookup,
 }));
 
+// The guard connects to the address it checked rather than re-resolving, which
+// puts the socket below `globalThis.fetch`. Routing the pinned transport back
+// through the global keeps this suite's fetch mock the seam it contacts, with
+// the address checks above it still running against the answers stubbed here.
+vi.mock("../../ai/src/utils/safe-fetch-transport.ts", () => ({
+  pinnedFetch: async (request: {
+    url: URL;
+    headers: Record<string, string>;
+    signal?: AbortSignal;
+  }) =>
+    globalThis.fetch(request.url.toString(), {
+      method: "GET",
+      headers: request.headers,
+      redirect: "manual",
+      ...(request.signal === undefined ? {} : { signal: request.signal }),
+    }),
+}));
+
 /** The default gateway `radiusProvider` uses, and the only origin its catalog may name. */
 const RADIUS_GATEWAY_BASE_URL = "https://radius.pi.dev/v1";
 
