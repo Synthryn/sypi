@@ -1,14 +1,13 @@
 /**
  * Core semantic Bash command inspection.
  *
- * Tokenizes and normalizes a bash command line — splits `&&`/`||`/`;`/`|`/`&`
- * chains, removes quoting tricks (including ANSI-C `$'\x72\x6d'`), unwraps
- * `sudo`/`env`/`xargs`/`timeout`/`nice`/`eval`/`bash -c "…"` wrappers, extracts
- * `$(…)`/backtick command substitutions and `<(…)`/`>(…)` process substitutions
- * — into a flat list of simple commands, then matches destructive intents
- * regardless of flag order or obfuscation: `rm -rf` on risky paths, `git push
- * --force`, history rewrite, `git clean -f`, disk wipes, recursive chmod/chown,
- * `curl … | sh`, writes redirected at credential and persistence files.
+ * Normalizes the segments permission-command-tokenizer.ts produces into a flat
+ * list of simple commands — unwrapping `sudo`/`env`/`xargs`/`timeout`/`nice`/
+ * `eval`/`bash -c "…"` wrappers, plus the host's own `rtk` and `sandbox-exec`
+ * ones — then matches destructive intents regardless of flag order or
+ * obfuscation: `rm -rf` on risky paths, `git push --force`, history rewrite,
+ * `git clean -f`, disk wipes, recursive chmod/chown, `curl … | sh`, writes
+ * aimed at credential and persistence files.
  *
  * Two severities, because two callers want different answers from one pass.
  * `floor` is the catastrophic floor: no ruleset, not even a blanket allow, may
@@ -20,16 +19,16 @@
  * command line, so indirection through a file is invisible to it: `./deploy.sh`,
  * `source ./x`, a shell alias or function, and a binary copied under a new name
  * all present as an unremarkable argv. Nothing here should be read as covering
- * them. Write CONTAINMENT is likewise not this module's job — it flags a
- * redirect at a sensitive target, but bounding writes to the workspace belongs
- * to sypi-sandbox, which holds a kernel boundary this parser cannot.
+ * them. Write CONTAINMENT is likewise not this module's job — it flags a write
+ * aimed at a sensitive target, but bounding writes to the workspace belongs to
+ * sypi-sandbox, which holds a kernel boundary this parser cannot.
  */
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
+import { splitSegments, type Connector, type Token } from "./permission-command-tokenizer.ts";
 import { commandGlobMatches } from "./permission-rules.ts";
 
-/** How a simple command chains onto the previous one ("sub" = substitution). */
-export type Connector = "start" | "&&" | "||" | ";" | "|" | "&" | "sub";
+export type { Connector };
 
 export interface SimpleCommand {
   /** Wrapper-stripped argv with quotes removed. */
@@ -49,8 +48,9 @@ export interface SimpleCommand {
   viaXargs: boolean;
   /**
    * Normalization gave up on this segment before reaching a real argv — nesting
-   * or wrapper chaining past the analysis caps. The segment is a placeholder for
-   * something unread, never a command.
+   * or wrapper chaining past the analysis caps, or a host wrapper whose real
+   * command could not be located. The segment is a placeholder for something
+   * unread, never a command.
    */
   unresolved: boolean;
   /** Targets of write redirects (`> f`, `>> f`, `&> f`) stripped from the argv. */
@@ -71,295 +71,6 @@ export interface GuardHit {
   /** The normalized offending command. */
   command: string;
   severity: GuardSeverity;
-}
-
-// ---------------------------------------------------------------------------
-// Tokenizer: command string → raw segments (tokens + connector + substitutions)
-// ---------------------------------------------------------------------------
-
-interface Token {
-  text: string;
-  /** Token begins with a command substitution — its value is dynamic. */
-  sub: boolean;
-}
-
-interface RawSegment {
-  tokens: Token[];
-  connector: Connector;
-  /** Raw inner strings of `$(…)`/backtick substitutions in this segment. */
-  substitutions: string[];
-}
-
-/** Read a `$(…)` body starting after the opening paren; returns [inner, end]. */
-function readSubstitution(input: string, start: number): [string, number] {
-  let depth = 1;
-  let i = start;
-  while (i < input.length && depth > 0) {
-    const c = input[i];
-    if (c === "(") depth += 1;
-    else if (c === ")") depth -= 1;
-    if (depth > 0) i += 1;
-  }
-  return [input.slice(start, i), Math.min(i + 1, input.length)];
-}
-
-/** Read a backtick body starting after the opening backtick. */
-function readBacktick(input: string, start: number): [string, number] {
-  let i = start;
-  while (i < input.length && input[i] !== "`") i += 1;
-  return [input.slice(start, i), Math.min(i + 1, input.length)];
-}
-
-/** Single-character ANSI-C escapes; the numeric forms are decoded separately. */
-const ANSI_C_ESCAPES: Readonly<Record<string, string>> = {
-  a: "\x07",
-  b: "\b",
-  e: "\x1b",
-  E: "\x1b",
-  f: "\f",
-  n: "\n",
-  r: "\r",
-  t: "\t",
-  v: "\v",
-  "\\": "\\",
-  "'": "'",
-  '"': '"',
-  "?": "?",
-};
-
-/**
- * Read an ANSI-C `$'…'` body starting after the opening quote, decoding the
- * escapes bash decodes. Without this, `$'\x72\x6d' -rf /` tokenizes to the
- * literal `$\x72\x6d` while bash runs `rm`, and every pattern below misses.
- */
-function readAnsiCQuote(input: string, start: number): [string, number] {
-  let out = "";
-  let i = start;
-  while (i < input.length && input[i] !== "'") {
-    if (input[i] !== "\\" || i + 1 >= input.length) {
-      out += input[i] ?? "";
-      i += 1;
-      continue;
-    }
-    const code = input[i + 1] ?? "";
-    const simple = ANSI_C_ESCAPES[code];
-    if (simple !== undefined) {
-      out += simple;
-      i += 2;
-      continue;
-    }
-    // Numeric forms: \nnn octal, \xHH hex, \uHHHH and \UHHHHHHHH code points.
-    const numeric =
-      /^(?:([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8}))/.exec(
-        input.slice(i + 1),
-      );
-    const [octal, hex, short, long] = [numeric?.[1], numeric?.[2], numeric?.[3], numeric?.[4]];
-    const value =
-      octal !== undefined
-        ? Number.parseInt(octal, 8)
-        : (hex ?? short ?? long) !== undefined
-          ? Number.parseInt(hex ?? short ?? long ?? "", 16)
-          : undefined;
-    if (numeric === null || numeric === undefined || value === undefined) {
-      out += code; // unknown escape: bash keeps the character itself
-      i += 2;
-      continue;
-    }
-    out += String.fromCodePoint(value);
-    i += 1 + (numeric[0]?.length ?? 0);
-  }
-  return [out, Math.min(i + 1, input.length)];
-}
-
-/** Does a `$` at `i` begin a bare `$NAME` / `${NAME}` parameter expansion? */
-function startsParameter(input: string, i: number): boolean {
-  return /^[A-Za-z_{]/.test(input[i + 1] ?? "");
-}
-
-function splitSegments(input: string): RawSegment[] {
-  const segments: RawSegment[] = [];
-  let tokens: Token[] = [];
-  let substitutions: string[] = [];
-  let connector: Connector = "start";
-  let cur = "";
-  let curSub = false;
-  let started = false;
-
-  const pushToken = (): void => {
-    if (started) tokens.push({ text: cur, sub: curSub });
-    cur = "";
-    curSub = false;
-    started = false;
-  };
-  const pushSegment = (next: Connector): void => {
-    pushToken();
-    segments.push({ tokens, connector, substitutions });
-    tokens = [];
-    substitutions = [];
-    connector = next;
-  };
-  const takeSubstitution = (i: number): number => {
-    // `$(…)` / `<(…)` / `>(…)` — record the inner command and keep the
-    // literal text in the token.
-    if (cur === "") curSub = true;
-    started = true;
-    const [inner, end] = readSubstitution(input, i + 2);
-    substitutions.push(inner);
-    cur += input.slice(i, end);
-    return end;
-  };
-  const takeBacktick = (i: number): number => {
-    if (cur === "") curSub = true;
-    started = true;
-    const [inner, end] = readBacktick(input, i + 1);
-    substitutions.push(inner);
-    cur += input.slice(i, end);
-    return end;
-  };
-
-  /** A token whose FIRST character begins an expansion resolves at runtime. */
-  const markDynamicHead = (): void => {
-    if (cur === "") curSub = true;
-  };
-
-  let i = 0;
-  const n = input.length;
-  while (i < n) {
-    const ch = input[i] ?? "";
-    if (ch === "$" && input[i + 1] === "'") {
-      const [decoded, end] = readAnsiCQuote(input, i + 2);
-      cur += decoded;
-      started = true;
-      i = end;
-      continue;
-    }
-    if (ch === "'") {
-      started = true;
-      i += 1;
-      while (i < n && input[i] !== "'") {
-        cur += input[i] ?? "";
-        i += 1;
-      }
-      i += 1;
-      continue;
-    }
-    if (ch === '"') {
-      started = true;
-      i += 1;
-      while (i < n && input[i] !== '"') {
-        const c = input[i] ?? "";
-        if (c === "\\" && i + 1 < n) {
-          const next = input[i + 1] ?? "";
-          if (next === '"' || next === "\\" || next === "$" || next === "`") {
-            cur += next;
-            i += 2;
-            continue;
-          }
-          cur += c;
-          i += 1;
-          continue;
-        }
-        if (c === "$" && input[i + 1] === "(") {
-          i = takeSubstitution(i);
-          continue;
-        }
-        if (c === "`") {
-          i = takeBacktick(i);
-          continue;
-        }
-        if (c === "$" && startsParameter(input, i)) markDynamicHead();
-        cur += c;
-        i += 1;
-      }
-      i += 1;
-      continue;
-    }
-    if (ch === "\\" && i + 1 < n) {
-      cur += input[i + 1] ?? "";
-      started = true;
-      i += 2;
-      continue;
-    }
-    if (ch === "$" && input[i + 1] === "(") {
-      i = takeSubstitution(i);
-      continue;
-    }
-    // Process substitution `<(…)` / `>(…)` — the body runs, so treat it like
-    // a command substitution (otherwise dropRedirects would eat `<` + command).
-    if ((ch === "<" || ch === ">") && input[i + 1] === "(") {
-      i = takeSubstitution(i);
-      continue;
-    }
-    if (ch === "`") {
-      i = takeBacktick(i);
-      continue;
-    }
-    if (ch === "$" && startsParameter(input, i)) markDynamicHead();
-    if (ch === " " || ch === "\t") {
-      pushToken();
-      i += 1;
-      continue;
-    }
-    if (ch === "\n") {
-      pushSegment(";");
-      i += 1;
-      continue;
-    }
-    if (ch === "&") {
-      if (input[i + 1] === "&") {
-        pushSegment("&&");
-        i += 2;
-        continue;
-      }
-      if (input[i + 1] === ">") {
-        // `&>`/`&>>` redirect — keep in the token for the redirect filter.
-        cur += "&";
-        started = true;
-        i += 1;
-        continue;
-      }
-      if (cur.endsWith(">") || cur.endsWith("<")) {
-        // `2>&1`, `>&2` — part of a redirect token, not a control operator.
-        cur += "&";
-        i += 1;
-        continue;
-      }
-      pushSegment("&");
-      i += 1;
-      continue;
-    }
-    if (ch === "|") {
-      if (input[i + 1] === "|") {
-        pushSegment("||");
-        i += 2;
-        continue;
-      }
-      pushSegment("|");
-      i += input[i + 1] === "&" ? 2 : 1; // `|&` pipes stderr too
-      continue;
-    }
-    if (ch === ";") {
-      pushSegment(";");
-      i += 1;
-      continue;
-    }
-    if (ch === "(") {
-      // Subshell open — only meaningful at a command boundary; drop the paren.
-      pushToken();
-      i += 1;
-      continue;
-    }
-    if (ch === ")") {
-      pushToken();
-      i += 1;
-      continue;
-    }
-    cur += ch;
-    started = true;
-    i += 1;
-  }
-  pushSegment("start"); // flush the final segment (its stored connector applies)
-  return segments;
 }
 
 // ---------------------------------------------------------------------------
@@ -436,8 +147,12 @@ interface Stripped {
   viaXargs: boolean;
   dynamic: boolean;
   writeTargets: string[];
-  /** The cap below was reached with wrappers still unstripped — argv[0] is a wrapper. */
-  exhausted: boolean;
+  /**
+   * The argv is not a command this can vouch for: the cap below was reached
+   * with wrappers still unstripped, or a host wrapper appeared in a shape whose
+   * real command cannot be located. Either way argv[0] is not what runs.
+   */
+  unreadable: boolean;
   /** A wrapped command string (`bash -c "…"`, `eval …`) to re-parse. */
   nested?: string;
 }
@@ -451,11 +166,61 @@ interface Stripped {
  */
 const WRAPPER_LIMIT = 256;
 
+/**
+ * Wrappers the host puts in front of the model's command: sypi-rtk's proxy
+ * (`rtk <command>`) and the seatbelt sandbox (`sandbox-exec -p '<profile>'
+ * /bin/sh -c '<command>'`). Both rewrite the bash tool's arguments from a
+ * `tool_call` handler, which the agent loop runs BEFORE the authority decides,
+ * so without this the guard reads `rtk rm -rf /` and every pattern keyed on the
+ * command name misses what actually runs.
+ *
+ * Unwrapping is safe in one direction only, and this is that direction: the
+ * tokens dropped are the wrapper binary and its own options, never a command,
+ * and no pattern is keyed on these two names — so unwrapping can add a hit and
+ * cannot remove one. A wrapper spelling that cannot be resolved to the command
+ * it runs is reported ({@link Stripped.unreadable}), never assumed harmless.
+ */
+const RTK_BINARY = "rtk";
+const SEATBELT_BINARY = "sandbox-exec";
+/** `sandbox-exec` options whose value is the token after them. */
+const SEATBELT_VALUE_FLAGS = new Set(["-f", "-p", "-n", "-D"]);
+
+/**
+ * Skip `sandbox-exec`'s own options to the command it runs, `undefined` when
+ * that command cannot be pointed at: an option outside the documented set may
+ * carry the command as its value, and skipping the wrong count would hand back
+ * an argv that is not what executes.
+ */
+function seatbeltCommand(tokens: readonly Token[]): Token[] | undefined {
+  let rest = tokens;
+  while (rest.length > 0) {
+    const flag = rest[0]?.text ?? "";
+    if (!flag.startsWith("-")) break;
+    if (flag === "--") {
+      rest = rest.slice(1);
+      break;
+    }
+    if (SEATBELT_VALUE_FLAGS.has(flag)) {
+      if (rest.length < 2) return undefined;
+      rest = rest.slice(2);
+      continue;
+    }
+    // `-p'(version 1)…'` — one token carrying its own value.
+    if (SEATBELT_VALUE_FLAGS.has(flag.slice(0, 2))) {
+      rest = rest.slice(1);
+      continue;
+    }
+    return undefined;
+  }
+  return rest.length > 0 ? [...rest] : undefined;
+}
+
 function stripWrappers(tokensIn: readonly Token[]): Stripped {
   const redirected = dropRedirects(tokensIn);
   const writeTargets = redirected.writeTargets;
   let tokens = redirected.tokens;
   let viaXargs = false;
+  let unreadable = false;
   let step = 0;
   for (; step < WRAPPER_LIMIT && tokens.length > 0; step += 1) {
     const head = tokens[0];
@@ -534,12 +299,33 @@ function stripWrappers(tokensIn: readonly Token[]): Stripped {
       }
       continue;
     }
+    if (name === RTK_BINARY) {
+      const rest = tokens[1]?.text === "--" ? tokens.slice(2) : tokens.slice(1);
+      const wrapped = rest[0]?.text;
+      if (wrapped === undefined) break; // bare `rtk` — nothing is wrapped in it
+      if (wrapped.startsWith("-")) {
+        // rtk's own options, which may carry the command: not readable as one.
+        unreadable = true;
+        break;
+      }
+      tokens = rest;
+      continue;
+    }
+    if (name === SEATBELT_BINARY) {
+      const rest = seatbeltCommand(tokens.slice(1));
+      if (rest === undefined) {
+        unreadable = true;
+        break;
+      }
+      tokens = rest; // `/bin/sh -c '…'` from here — the shell branch re-parses it
+      continue;
+    }
     if (name === "eval") {
       const rest = tokens
         .slice(1)
         .map((t) => t.text)
         .join(" ");
-      return { argv: [], viaXargs, dynamic: false, writeTargets, exhausted: false, nested: rest };
+      return { argv: [], viaXargs, dynamic: false, writeTargets, unreadable, nested: rest };
     }
     if (SHELLS.has(name)) {
       const idx = tokens.findIndex((t, at) => at > 0 && t.text === "-c");
@@ -550,7 +336,7 @@ function stripWrappers(tokensIn: readonly Token[]): Stripped {
           viaXargs,
           dynamic: false,
           writeTargets,
-          exhausted: false,
+          unreadable,
           nested: arg.text,
         };
       }
@@ -563,7 +349,7 @@ function stripWrappers(tokensIn: readonly Token[]): Stripped {
     viaXargs,
     dynamic: tokens[0]?.sub === true,
     writeTargets,
-    exhausted: step >= WRAPPER_LIMIT,
+    unreadable: unreadable || step >= WRAPPER_LIMIT,
   };
 }
 
@@ -613,12 +399,12 @@ export function normalize(command: string, depth = 0): SimpleCommand[] {
   for (const seg of splitSegments(command)) {
     const stripped = stripWrappers(seg.tokens);
     const subCommands = seg.substitutions.flatMap((s) => normalize(s, depth + 1));
-    if (stripped.nested !== undefined) {
+    if (stripped.unreadable) {
+      out.push(unresolvedCommand(stripped.argv.join(" "), seg.connector));
+    } else if (stripped.nested !== undefined) {
       normalize(stripped.nested, depth + 1).forEach((c, idx) => {
         out.push(idx === 0 ? { ...c, connector: seg.connector } : c);
       });
-    } else if (stripped.exhausted) {
-      out.push(unresolvedCommand(stripped.argv.join(" "), seg.connector));
     } else if (stripped.argv.length > 0) {
       const first = subCommands[0];
       out.push({
@@ -797,9 +583,9 @@ export function isHomeSubtreePath(raw: string): boolean {
 }
 
 /**
- * Files whose contents decide what runs later or who may log in. A write
- * redirected at one of these is persistence, not output, and the redirect form
- * is how it evades a guard that only reads argv.
+ * Files whose contents decide what runs later or who may log in. A write aimed
+ * at one of these is persistence, not output — whichever spelling delivers it,
+ * a shell redirect or a path handed to a writer as an argument.
  */
 const SENSITIVE_WRITE_PREFIXES: readonly string[] = [
   "/etc/",
@@ -845,11 +631,80 @@ function homeNormalized(raw: string): string {
   return p;
 }
 
-/** Is a write-redirect target a credential, login, or persistence file? */
+/** Is a write target a credential, login, or persistence file? */
 export function isSensitiveWriteTarget(raw: string): boolean {
   const p = homeNormalized(raw);
   if (SENSITIVE_WRITE_FILES.has(p)) return true;
-  return SENSITIVE_WRITE_PREFIXES.some((prefix) => p.startsWith(prefix));
+  // The guarded directory itself counts: `cp key ~/.ssh/` lands inside it.
+  return SENSITIVE_WRITE_PREFIXES.some((prefix) => p.startsWith(prefix) || `${p}/` === prefix);
+}
+
+/**
+ * Values of every `-f value` / `--flag=value` / `-fvalue` form present. All of
+ * them, not the first: one flag masking a later one is how a target goes
+ * unread.
+ */
+function flagValues(args: readonly string[], flags: readonly string[]): string[] {
+  const values: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === undefined) continue;
+    for (const flag of flags) {
+      if (arg === flag) {
+        const value = args[i + 1];
+        if (value !== undefined) values.push(value);
+      } else if (arg.startsWith(`${flag}=`)) values.push(arg.slice(flag.length + 1));
+      else if (flag.length === 2 && arg.length > 2 && arg.startsWith(flag))
+        values.push(arg.slice(2));
+    }
+  }
+  return values;
+}
+
+/**
+ * Writers that take their destination as an argument, grouped by where the
+ * destination sits — the roster the sensitive-write floor reads beside the
+ * redirect targets, so appending to `~/.ssh/authorized_keys` gets the same
+ * answer whether `tee -a` or `>>` delivers it.
+ *
+ * The grouping is what keeps the floor off reads: for `tee` and friends every
+ * operand is written, while `cp`/`mv` write only their last one, and flagging
+ * their sources would deny `cp ~/.ssh/config /tmp/x`, which writes nothing
+ * guarded. Commands that merely touch a guarded file through their own config
+ * surface (`git config --global`, `npm config set`, `ssh-keygen -f`) are out:
+ * the floor is for a path the caller named as a destination.
+ */
+const OPERAND_WRITERS: ReadonlySet<string> = new Set(["tee", "sponge", "truncate"]);
+/** `SOURCE… DEST` writers — only the last operand, or `-t`'s directory. */
+const DESTINATION_WRITERS: ReadonlySet<string> = new Set(["cp", "mv", "install", "ln", "rsync"]);
+const TARGET_DIRECTORY_FLAGS = ["-t", "--target-directory"];
+/** Downloader flags naming where the response lands, per spelling: curl's `-O`
+ * takes no value (it reuses the remote name), while wget's is the output path. */
+const CURL_OUTPUT_FLAGS = ["-o", "--output", "--output-dir"];
+const WGET_OUTPUT_FLAGS = ["-O", "--output-document", "-o", "--output-file"];
+/** `sed -i` / `-i.bak` / `--in-place` — the operands are rewritten in place. */
+const SED_IN_PLACE = /^--in-place(?:=|$)|^-[A-Za-z]*i/;
+
+/** Paths a command writes because its argv named them, redirects aside. */
+function argumentWriteTargets(argv: readonly string[]): string[] {
+  const name = base(argv[0]);
+  const args = argv.slice(1);
+  if (name === "dd") {
+    return args.filter((a) => a.startsWith("of=")).map((a) => a.slice("of=".length));
+  }
+  if (OPERAND_WRITERS.has(name)) return positionals(args);
+  if (name === "sed") return args.some((a) => SED_IN_PLACE.test(a)) ? positionals(args) : [];
+  if (DESTINATION_WRITERS.has(name)) {
+    const directories = flagValues(args, TARGET_DIRECTORY_FLAGS);
+    if (directories.length > 0) return directories;
+    const operands = positionals(args);
+    // One operand is a link or copy into the current directory, not into it.
+    return operands.length < 2 ? [] : operands.slice(-1);
+  }
+  if (DOWNLOADERS.has(name)) {
+    return flagValues(args, name === "curl" ? CURL_OUTPUT_FLAGS : WGET_OUTPUT_FLAGS);
+  }
+  return [];
 }
 
 interface BuiltinPattern {
@@ -870,12 +725,13 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
   {
     id: "unresolved-command",
     severity: "floor",
-    // Nesting or wrapper chaining past the analysis caps. Nothing legitimate
-    // reaches them, and a command the guard cannot read is one no ruleset
-    // should be able to vouch for either.
+    // Nesting or wrapper chaining past the analysis caps, or a wrapper spelling
+    // whose real command cannot be located. Nothing legitimate reaches either,
+    // and a command the guard cannot read is one no ruleset should be able to
+    // vouch for either.
     test: (cmd) =>
       cmd.unresolved
-        ? `command nesting is too deep to analyze — the guard cannot see what would run (${cmd.text})`
+        ? `the guard cannot read this to the command it would run (${cmd.text})`
         : undefined,
   },
   {
@@ -894,6 +750,18 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     test: (cmd) => {
       const target = cmd.writeTargets.find(isSensitiveWriteTarget);
       return target === undefined ? undefined : `redirecting a write into "${target}"`;
+    },
+  },
+  {
+    id: "sensitive-write-command",
+    severity: "floor",
+    // The same files as the redirect floor above, reached the other way: the
+    // destination is an argument, so it never becomes a `writeTargets` entry.
+    // Targets piped in through `xargs` stay invisible either way, but the ones
+    // written down in the argv are read whether or not stdin adds more.
+    test: (cmd) => {
+      const target = argumentWriteTargets(cmd.argv).find(isSensitiveWriteTarget);
+      return target === undefined ? undefined : `${base(cmd.argv[0])} writing into "${target}"`;
     },
   },
   {
