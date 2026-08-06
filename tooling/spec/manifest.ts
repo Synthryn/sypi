@@ -233,13 +233,17 @@ export function checkEditorialChains(manifest: SpecManifest): Problem[] {
       if (entry.revision > record.revision) {
         problems.push({
           scope,
-          message: `spec/${name}: re-lock recorded against revision ${entry.revision}, past the current revision ${record.revision}`,
+          message:
+            `spec/${name}: re-lock recorded against revision ${entry.revision}, past the current revision ${record.revision}` +
+            " — move the re-lock into the current revision or bump the revision",
         });
       }
       if (entry.from === entry.to) {
         problems.push({
           scope,
-          message: `spec/${name}: re-lock at revision ${entry.revision} records no byte change`,
+          message:
+            `spec/${name}: re-lock at revision ${entry.revision} records no byte change` +
+            " — remove the entry or record the actual hashes",
         });
       }
     }
@@ -252,7 +256,9 @@ export function checkEditorialChains(manifest: SpecManifest): Problem[] {
       if (here.from !== prev.to) {
         problems.push({
           scope,
-          message: `spec/${name}: re-lock chain broken at entry ${i} — "from" does not continue the previous "to"`,
+          message:
+            `spec/${name}: re-lock chain broken at entry ${i} — "from" does not continue the previous "to"` +
+            ` — set "from" to the previous entry's "to"`,
         });
       }
     }

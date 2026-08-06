@@ -8,7 +8,11 @@
  * This test holds every project-owned gate script in the chain to the same
  * contract — each failure must hand the user a verbatim, actionable
  * instruction — and refuses to let the chain grow a gate that skips the
- * roster.
+ * roster. Completeness is derived two ways: the `check:static` token list,
+ * and every gate stage reachable from `npm run check` — so a gate added
+ * anywhere in the check chain without a roster entry fails here. Standalone
+ * correctness gates outside the chain (api-surface) hold the same contract,
+ * with their npm script declaration standing in for the chain token.
  *
  * Tool-default gates (tsc, oxlint, oxfmt) are exempt: their own output
  * already names the file, the rule, and the fix. The test-suites stage
@@ -19,14 +23,19 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { reachableStages } from "../tooling/gate-stages.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 interface GateRemedy {
   /** The npm script name that runs the gate. */
   readonly id: string;
-  /** The file that prints the failure messages. */
-  readonly source: string;
+  /**
+   * The files that print the failure messages. A gate may emit through
+   * helper modules its CLI drives, so every remedy must live in at least
+   * one of these.
+   */
+  readonly sources: readonly string[];
   /** Remedy fragments that must appear verbatim in the failure output. */
   readonly remedies: readonly string[];
 }
@@ -39,12 +48,12 @@ interface GateRemedy {
 const CHAIN_GATES: readonly GateRemedy[] = [
   {
     id: "build-packages",
-    source: "scripts/build-packages.mjs",
+    sources: ["scripts/build-packages.mjs"],
     remedies: ["restore the missing input", "fix the environment error", "fix the build error in"],
   },
   {
     id: "check-extensions-fresh",
-    source: "scripts/check-extensions-fresh.mjs",
+    sources: ["scripts/check-extensions-fresh.mjs"],
     remedies: [
       "restore it from git",
       "fix the import to name an existing file",
@@ -57,7 +66,7 @@ const CHAIN_GATES: readonly GateRemedy[] = [
   },
   {
     id: "boundaries",
-    source: "scripts/check-boundaries.ts",
+    sources: ["scripts/check-boundaries.ts"],
     remedies: [
       "use @synthryn/sypi-coding-agent/extension-api",
       "split it; do not add a ceiling",
@@ -66,11 +75,18 @@ const CHAIN_GATES: readonly GateRemedy[] = [
       "remove it",
       "use the opaque host capability",
       "move the import target inside the package directory",
+      "fix it to an object of file -> integer ceiling entries",
+      "fix it to an integer above",
+      "fix it to an object of <path>::<specifier> -> reason entries",
+      "fix the key to <path>::<specifier>",
+      "restore the packages/extensions tree",
+      "restore the tier directory",
+      "add a package.json with the package name",
     ],
   },
   {
     id: "commands",
-    source: "tooling/commands/scan.ts",
+    sources: ["tooling/commands/scan.ts"],
     remedies: [
       "make the cut or change the verdict",
       "delete the entry",
@@ -90,23 +106,31 @@ const CHAIN_GATES: readonly GateRemedy[] = [
   },
   {
     id: "spec:check",
-    source: "scripts/check-spec.ts",
+    sources: ["scripts/check-spec.ts", "tooling/spec/manifest.ts", "tooling/spec/compare.ts"],
     remedies: [
       "git fetch --tags --unshallow",
       "set RELEASE_TAGGED to true",
       "set specSet to",
       "set extensionApi to",
       "update the mirror in",
+      "move the re-lock into the current revision or bump the revision",
+      "remove the entry or record the actual hashes",
+      'set "from" to the previous entry\'s "to"',
+      "raise it above r",
+      "record re-locks spanning the released hash to the current one",
+      "align them in tooling/release/published-packages.ts",
+      "remove it from tooling/release/published-packages.ts",
+      "align the names",
     ],
   },
   {
     id: "profile:readers",
-    source: "tooling/profile-reader-gate.ts",
+    sources: ["tooling/profile-reader-gate.ts"],
     remedies: ["remove it from the schema or read it through a typed reader"],
   },
   {
     id: "package-gate-policy",
-    source: "tooling/package-gate-policy.ts",
+    sources: ["tooling/package-gate-policy.ts"],
     remedies: [
       "remove the exclusions from packages/UPSTREAM.md",
       "record every package as gate-covered in packages/UPSTREAM.md",
@@ -115,7 +139,7 @@ const CHAIN_GATES: readonly GateRemedy[] = [
   },
   {
     id: "color-literals",
-    source: "packages/extensions/core/sypi-theme/literals.ts",
+    sources: ["packages/extensions/core/sypi-theme/literals.ts"],
     remedies: [
       "move it into a theme file or this domain's own data",
       "replace it with a theme colour from sypi-theme",
@@ -134,13 +158,62 @@ const TOOL_DEFAULT_GATES: ReadonlySet<string> = new Set([
   "format:check",
 ]);
 
+/**
+ * Standalone correctness gates outside `npm run check` that still exit 1 on
+ * a project defect (the API-surface viewer). Same remedy contract, no chain
+ * position to derive completeness from, so their script declaration stands
+ * in for the chain token.
+ */
+interface StandaloneGateRemedy {
+  /** The npm script that runs the gate; must be declared in package.json. */
+  readonly script: string;
+  /** The files that print the failure messages. */
+  readonly sources: readonly string[];
+  /** Remedy fragments that must appear verbatim in the failure output. */
+  readonly remedies: readonly string[];
+}
+
+const STANDALONE_GATES: readonly StandaloneGateRemedy[] = [
+  {
+    script: "api-surface",
+    sources: ["scripts/api-surface.ts"],
+    remedies: [
+      "correct the dangling specifier to name an existing module",
+      "drop the re-export from the barrel",
+    ],
+  },
+];
+
+/** A gate stage under `npm run check` whose roster id differs from its script name. */
+const STAGE_REGISTRATION: Readonly<Record<string, string>> = {
+  "build:packages": "build-packages",
+  "check:extensions": "check-extensions-fresh",
+};
+
+/** Orchestration runners that spawn the real gates; not gates themselves. */
+const RUNNER_STAGES: ReadonlySet<string> = new Set(["check:static", "check:tests"]);
+
 /** An imperative a remedy must contain to count as an instruction. */
 const REMEDY_VERB =
-  /\b(?:run|restore|fix|remove|split|use|set|update|delete|register|record|merge|move|point|append|lower|fill|create|add|rebuild|reinstall|install|fetch|keep|change|answer|repair|replace|raise|clear|write|rerun|bump|align|make|name|do)\b/iu;
+  /\b(?:run|restore|fix|remove|split|use|set|update|delete|register|record|merge|move|point|append|lower|fill|create|add|rebuild|reinstall|install|fetch|keep|change|answer|repair|replace|raise|clear|write|rerun|bump|align|make|name|do|correct|drop)\b/iu;
 
 function read(file: string): string {
   return readFileSync(join(ROOT, file), "utf8");
 }
+
+/** Every gate under the remedy contract, chain and standalone alike. */
+const ALL_REMEDY_GATES: ReadonlyArray<{
+  readonly id: string;
+  readonly sources: readonly string[];
+  readonly remedies: readonly string[];
+}> = [
+  ...CHAIN_GATES,
+  ...STANDALONE_GATES.map((gate) => ({
+    id: gate.script,
+    sources: gate.sources,
+    remedies: gate.remedies,
+  })),
+];
 
 describe("check-chain remedy law", () => {
   it("keeps one registered gate per project-owned script in the static chain", () => {
@@ -181,27 +254,30 @@ describe("check-chain remedy law", () => {
   });
 
   it("keeps every registered gate's source on disk", () => {
-    for (const gate of CHAIN_GATES) {
-      expect(
-        existsSync(join(ROOT, gate.source)),
-        `${gate.id} points at a missing source: ${gate.source}`,
-      ).toBe(true);
+    for (const gate of ALL_REMEDY_GATES) {
+      for (const source of gate.sources) {
+        expect(
+          existsSync(join(ROOT, source)),
+          `${gate.id} points at a missing source: ${source}`,
+        ).toBe(true);
+      }
     }
   });
 
   it.each(
-    CHAIN_GATES.flatMap((gate) =>
-      gate.remedies.map((remedy) => [gate.id, gate.source, remedy] as const),
+    ALL_REMEDY_GATES.flatMap((gate) =>
+      gate.remedies.map((remedy) => [gate.id, gate.sources, remedy] as const),
     ),
-  )("%s prints the remedy %j verbatim", (id, source, remedy) => {
+  )("%s prints the remedy %j verbatim", (id, sources, remedy) => {
+    const files = sources.filter((source) => read(source).includes(remedy));
     expect(
-      read(source),
+      files.length,
       `${id} no longer says "${remedy}". Restore the remedy text, or drop the fragment from the roster.`,
-    ).toContain(remedy);
+    ).toBeGreaterThan(0);
   });
 
   it("keeps every remedy an instruction, not a restatement of the refusal", () => {
-    for (const gate of CHAIN_GATES) {
+    for (const gate of ALL_REMEDY_GATES) {
       for (const remedy of gate.remedies) {
         expect(
           remedy.trim().length,
@@ -219,5 +295,36 @@ describe("check-chain remedy law", () => {
     expect(TOOL_DEFAULT_GATES).toEqual(
       new Set(["typecheck", "typecheck:packages", "lint", "format:check"]),
     );
+  });
+
+  it("registers every project-owned gate stage reachable from npm run check", () => {
+    const scripts = JSON.parse(read("package.json")) as {
+      scripts?: Record<string, string> | undefined;
+    };
+    const registered = new Set(CHAIN_GATES.map((gate) => gate.id));
+    const reachable = reachableStages(scripts?.scripts ?? {}, "check");
+    for (const stage of reachable) {
+      if (TOOL_DEFAULT_GATES.has(stage)) continue;
+      if (RUNNER_STAGES.has(stage)) continue;
+      if (stage.startsWith("test")) continue; // suites assert their own messages
+      const id = STAGE_REGISTRATION[stage] ?? stage;
+      expect(
+        registered.has(id),
+        `gate stage "${stage}" runs under npm run check but has no remedy registration` +
+          " — add it to CHAIN_GATES with the remedies its failure path prints",
+      ).toBe(true);
+    }
+  });
+
+  it("keeps every standalone gate declared as an npm script", () => {
+    const scripts = JSON.parse(read("package.json")) as {
+      scripts?: Record<string, string> | undefined;
+    };
+    for (const gate of STANDALONE_GATES) {
+      expect(
+        typeof scripts?.scripts?.[gate.script],
+        `${gate.script} dropped from package.json scripts`,
+      ).toBe("string");
+    }
   });
 });

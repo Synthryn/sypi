@@ -610,6 +610,9 @@ function renderSummary(surface: ApiSurface): string {
   if (surface.unresolved.length > 0) {
     lines.push("  unresolved (dangling):");
     for (const entry of surface.unresolved) lines.push(`    ${entry}`);
+    lines.push(
+      "  fix: correct the dangling specifier to name an existing module, or drop the re-export from the barrel",
+    );
   }
   if (surface.warnings.length > 0) {
     lines.push("  warnings:");
@@ -639,6 +642,9 @@ function renderMarkdown(surface: ApiSurface): string {
   if (surface.unresolved.length > 0) {
     lines.push("## Unresolved (dangling)", "");
     for (const entry of surface.unresolved) lines.push(`- \`${entry}\``);
+    lines.push(
+      "- fix: correct the dangling specifier to name an existing module, or drop the re-export from the barrel",
+    );
     lines.push("");
   }
   if (surface.warnings.length > 0) {

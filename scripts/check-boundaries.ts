@@ -65,13 +65,17 @@ function asNonNegativeInteger(v: unknown): number | undefined {
 function asOversizeLineCeilings(v: unknown): Record<string, number> {
   if (v === undefined) return {};
   if (v === null || typeof v !== "object" || Array.isArray(v)) {
-    throw new Error("invalid oversizeLineCeilings");
+    throw new Error(
+      `invalid oversizeLineCeilings in ${ALLOWLIST_FILE} — fix it to an object of file -> integer ceiling entries`,
+    );
   }
   const ceilings: Record<string, number> = {};
   for (const [file, count] of Object.entries(v)) {
     const integer = asNonNegativeInteger(count);
     if (integer === undefined || integer <= OVERSIZE_LINES) {
-      throw new Error(`invalid oversizeLineCeilings entry: ${file}`);
+      throw new Error(
+        `invalid oversizeLineCeilings entry "${file}" in ${ALLOWLIST_FILE} — fix it to an integer above ${OVERSIZE_LINES}`,
+      );
     }
     ceilings[file] = integer;
   }
@@ -81,12 +85,16 @@ function asOversizeLineCeilings(v: unknown): Record<string, number> {
 function asDocumentedImports(v: unknown): Record<string, string> {
   if (v === undefined) return {};
   if (v === null || typeof v !== "object" || Array.isArray(v)) {
-    throw new Error("invalid documentedImports");
+    throw new Error(
+      `invalid documentedImports in ${ALLOWLIST_FILE} — fix it to an object of <path>::<specifier> -> reason entries`,
+    );
   }
   const imports: Record<string, string> = {};
   for (const [site, reason] of Object.entries(v)) {
     if (typeof reason !== "string" || !site.includes("::")) {
-      throw new Error(`invalid documentedImports entry: ${site}`);
+      throw new Error(
+        `invalid documentedImports entry "${site}" in ${ALLOWLIST_FILE} — fix the key to <path>::<specifier>`,
+      );
     }
     imports[site] = reason;
   }
@@ -155,7 +163,7 @@ function checkOptionalWorkspace(out: Violation[]): void {
     out.push({
       file: "packages/extensions",
       line: 0,
-      message: "optional workspace home is missing",
+      message: "optional workspace home is missing — restore the packages/extensions tree",
     });
   }
   for (const tier of OPTIONAL_TIERS) {
@@ -163,7 +171,7 @@ function checkOptionalWorkspace(out: Violation[]): void {
       out.push({
         file: `packages/extensions/${tier}`,
         line: 0,
-        message: `optional workspace tier is missing`,
+        message: `optional workspace tier is missing — restore the tier directory (packages/extensions/${tier})`,
       });
     }
   }
@@ -283,7 +291,8 @@ function optionalPackageFiles(allow: Allowlist, out: Violation[]): string[] {
         out.push({
           file: rel(packageDir),
           line: 0,
-          message: "optional package has no owning package.json",
+          message:
+            "optional package has no owning package.json — add a package.json with the package name and a build script",
         });
       }
       const packageFiles = walk(packageDir).filter(isRuntimeSource);

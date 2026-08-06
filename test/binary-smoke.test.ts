@@ -98,7 +98,9 @@ function packPackageArchive(npm: string, packageDir: string, destination: string
   const packed = spawnSync(npm, ["pack", "--json", "--pack-destination", destination], {
     cwd: packageDir,
     encoding: "utf8",
-    timeout: 60_000,
+    // Generous on purpose: the gate runs the root and coding-agent suites in
+    // parallel, and npm is CPU-starved while those workers pack the same cache.
+    timeout: 180_000,
   });
   if (packed.status !== 0) throw new Error(`npm pack failed: ${packed.stderr.trim()}`);
   const report: unknown = JSON.parse(packed.stdout);
@@ -238,7 +240,7 @@ function packNpmArtifact(): PackedNpmArtifact {
         ...dependencyArchives,
         archive,
       ],
-      { cwd: root, encoding: "utf8", timeout: 60_000 },
+      { cwd: root, encoding: "utf8", timeout: 180_000 },
     );
     if (installed.status !== 0) throw new Error(`npm install failed: ${installed.stderr.trim()}`);
     const cli = join(root, "node_modules", "@synthryn", "sypi-coding-agent", "dist", "cli.js");
@@ -804,7 +806,7 @@ describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () 
   );
 });
 
-describe("packed npm artifact", { timeout: 180_000 }, () => {
+describe("packed npm artifact", { timeout: 300_000 }, () => {
   it("ships an overview with owned web documentation links", () => {
     const artifact = packNpmArtifact();
     const packageRoot = dirname(dirname(artifact.cli));

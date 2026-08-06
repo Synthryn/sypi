@@ -38,7 +38,7 @@
     "packages/coding-agent/src/modes/interactive/components/session-selector.ts": 1177,
     "packages/coding-agent/src/modes/interactive/components/theme-gallery.ts": 682,
     "packages/coding-agent/src/modes/interactive/components/tree-selector.ts": 1549,
-    "packages/coding-agent/src/modes/interactive/interactive-mode.ts": 5482,
+    "packages/coding-agent/src/modes/interactive/interactive-mode.ts": 5474,
     "packages/coding-agent/src/modes/interactive/theme/theme.ts": 1588,
     "packages/coding-agent/src/modes/rpc/rpc-client.ts": 640,
     "packages/coding-agent/src/package-manager-cli.ts": 786,
