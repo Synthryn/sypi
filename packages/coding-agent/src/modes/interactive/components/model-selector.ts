@@ -21,6 +21,10 @@ interface ModelItem {
   model: Model<Api>;
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * Component that renders a model selector with search
  */
@@ -161,6 +165,12 @@ export class ModelSelectorComponent extends Container implements Focusable {
         }
       }
       this.loadModelsFromSnapshot();
+      this.filterModels(this.searchInput.getValue());
+      this.tui.requestRender();
+    } catch (error) {
+      if (this.closed) return;
+      this.refreshStatusMessage = "";
+      this.errorMessage = `model refresh failed: ${errorMessage(error)}; showing cached models`;
       this.filterModels(this.searchInput.getValue());
       this.tui.requestRender();
     } finally {

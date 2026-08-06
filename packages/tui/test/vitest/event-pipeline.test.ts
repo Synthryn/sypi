@@ -20,7 +20,6 @@ import {
   KEY_ESC,
   type PointerHit,
 } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
-import { resolveEscape } from "../../../coding-agent/src/core/tui/escape.ts";
 import {
   FocusCursor,
   type FocusLayer,
@@ -48,8 +47,6 @@ function pipeline(itemCount: number): Pipeline {
   const session = createAbortRoot("session", { now: () => (tick += 1) });
   const delivered: Intent[] = [];
   const dropped: string[] = [];
-  let lastEscapeAt = Number.NEGATIVE_INFINITY;
-  let clock = 0;
 
   const route = async (intent: Intent): Promise<void> => {
     const decision = stack.route(intent);
@@ -72,7 +69,6 @@ function pipeline(itemCount: number): Pipeline {
     delivered,
     dropped,
     async feed(data, hit): Promise<void> {
-      clock += 1;
       // 1. Mouse bytes decode first, before anything treats them as keys.
       const mouseEvent = parseMouse(data);
       if (mouseEvent !== undefined) {
@@ -81,19 +77,11 @@ function pipeline(itemCount: number): Pipeline {
         return;
       }
       // 2. Global gestures resolve before focus, so abort works from anywhere.
-      if (data === KEY_ESC) {
-        const outcome = resolveEscape({
-          cancellableLive: session.liveCount() > 0,
-          bashMode: false,
-          editorEmpty: true,
-          doubleEscapeAction: "tree",
-          sinceLastEscapeMs: clock - lastEscapeAt,
-        });
-        lastEscapeAt = clock;
-        if (outcome.kind === "abort") {
-          await route({ kind: "abort", source: "key", delta: 0, index: undefined, data: "" });
-          return;
-        }
+      //    Escape over running work means stop; with nothing running it is an
+      //    ordinary key and the focused layer decides.
+      if (data === KEY_ESC && session.liveCount() > 0) {
+        await route({ kind: "abort", source: "key", delta: 0, index: undefined, data: "" });
+        return;
       }
       // 3. Whatever is left goes to the focused layer's table.
       await route(table.key(data));
@@ -187,13 +175,13 @@ describe("global abort", () => {
     expect(cancelled).toBe(true);
   });
 
-  it("falls through to the double-Escape gesture once nothing is running", async () => {
+  it("falls through to the focused layer once nothing is running", async () => {
     const p = pipeline(3);
     p.session.child("tool", "bash");
     await p.feed(KEY_ESC, onItem(0));
     expect(p.session.liveCount()).toBe(0);
 
-    // Nothing live now, so the next press arms the shipped gesture instead.
+    // Nothing live now, so the next press is an ordinary key again.
     await p.feed(KEY_ESC, onItem(0));
     expect(p.delivered.map((i) => i.kind)).toEqual(["cancel"]);
   });

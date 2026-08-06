@@ -2179,6 +2179,36 @@ void describe("Editor component", () => {
   });
 
   void describe("Autocomplete", () => {
+    void it("Backspace after a completion that empties the line does not throw (editor.ts:1444)", async () => {
+      const editor = new Editor(createTestTUI(), defaultEditorTheme);
+
+      // A misbehaving provider: the applied completion empties the line but
+      // reports a stale, non-zero cursor column. Nothing else in the editor
+      // clamps applyCompletion's result, so this is how cursorCol > 0 with
+      // an empty current line reaches handleBackspace in practice.
+      const badProvider: AutocompleteProvider = {
+        getSuggestions: async (lines, _cursorLine, cursorCol) => {
+          const text = lines[0] || "";
+          const prefix = text.slice(0, cursorCol);
+          if (prefix === "hi") {
+            return { items: [{ value: "bye", label: "bye" }], prefix: "hi" };
+          }
+          return null;
+        },
+        applyCompletion: () => ({ lines: [""], cursorLine: 0, cursorCol: 5 }),
+      };
+
+      editor.setAutocompleteProvider(badProvider);
+
+      editor.handleInput("h");
+      editor.handleInput("i");
+      editor.handleInput("\t"); // Tab applies the single suggestion
+      await flushAutocomplete();
+
+      assert.doesNotThrow(() => editor.handleInput("\x7f")); // Backspace
+      assert.strictEqual(editor.getText(), "");
+    });
+
     void it("auto-applies single force-file suggestion without showing menu", async () => {
       const editor = new Editor(createTestTUI(), defaultEditorTheme);
 

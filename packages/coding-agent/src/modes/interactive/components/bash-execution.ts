@@ -28,14 +28,17 @@ export class BashExecutionComponent extends Container {
   private fullOutputPath: string | undefined;
   private expanded = false;
   private contentContainer: Container;
+  // !! prefix: excluded from context. Kept for the life of the block so
+  // updateDisplay() can keep dimming the header after output arrives.
+  private readonly colorKey: "dim" | "bashMode";
 
   constructor(command: string, ui: TUI, excludeFromContext = false) {
     super();
     this.command = command;
 
     // Use dim border for excluded-from-context commands (!! prefix)
-    const colorKey = excludeFromContext ? "dim" : "bashMode";
-    const borderColor = (str: string) => theme.fg(colorKey, str);
+    this.colorKey = excludeFromContext ? "dim" : "bashMode";
+    const borderColor = (str: string) => theme.fg(this.colorKey, str);
 
     // Add spacer
     this.addChild(new Spacer(1));
@@ -48,13 +51,13 @@ export class BashExecutionComponent extends Container {
     this.addChild(this.contentContainer);
 
     // Command header
-    const header = new Text(theme.fg(colorKey, theme.bold(`$ ${command}`)), 1, 0);
+    const header = new Text(theme.fg(this.colorKey, theme.bold(`$ ${command}`)), 1, 0);
     this.contentContainer.addChild(header);
 
     // Loader
     this.loader = new Loader(
       ui,
-      (spinner) => theme.fg(colorKey, spinner),
+      (spinner) => theme.fg(this.colorKey, spinner),
       (text) => theme.fg("muted", text),
       `running … (${keyText("tui.select.cancel")} to cancel)`, // Plain text for loader
     );
@@ -138,7 +141,7 @@ export class BashExecutionComponent extends Container {
     this.contentContainer.clear();
 
     // Command header
-    const header = new Text(theme.fg("bashMode", theme.bold(`$ ${this.command}`)), 1, 0);
+    const header = new Text(theme.fg(this.colorKey, theme.bold(`$ ${this.command}`)), 1, 0);
     this.contentContainer.addChild(header);
 
     // Output
