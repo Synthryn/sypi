@@ -4,8 +4,6 @@ export interface UsageWindowSnapshot {
   readonly kind: "window";
   readonly name: string;
   readonly utilization: number;
-  readonly peakUtilization: number;
-  readonly rollovers: number;
   readonly resetsAt?: number;
   readonly stale: boolean;
   readonly expired: boolean;

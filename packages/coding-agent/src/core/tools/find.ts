@@ -86,12 +86,6 @@ export interface FindOperations {
   ) => Promise<string[]> | string[];
 }
 
-const defaultFindOperations: FindOperations = {
-  exists: pathExists,
-  // This is a placeholder. Actual fd execution happens in execute() when no custom glob is provided.
-  glob: () => [],
-};
-
 export interface FindToolOptions {
   /** Custom operations for find. Default: local filesystem plus fd */
   operations?: FindOperations;
@@ -214,11 +208,10 @@ export function createFindToolDefinition(
           try {
             const searchPath = resolveToCwd(searchDir || ".", cwd);
             const effectiveLimit = limit ?? DEFAULT_LIMIT;
-            const ops = customOps ?? defaultFindOperations;
 
             // If custom operations provide glob(), use that instead of fd.
             if (customOps?.glob) {
-              if (!(await ops.exists(searchPath))) {
+              if (!(await customOps.exists(searchPath))) {
                 settle(() => reject(new Error(`Path not found: ${searchPath}`)));
                 return;
               }
@@ -226,21 +219,12 @@ export function createFindToolDefinition(
                 settle(() => reject(new Error("Operation aborted")));
                 return;
               }
-              const results = await ops.glob(pattern, searchPath, {
+              const results = await customOps.glob(pattern, searchPath, {
                 ignore: ["**/node_modules/**", "**/.git/**"],
                 limit: effectiveLimit,
               });
               if (signal?.aborted) {
                 settle(() => reject(new Error("Operation aborted")));
-                return;
-              }
-              if (results.length === 0) {
-                settle(() =>
-                  resolve({
-                    content: [{ type: "text", text: "No files found matching pattern" }],
-                    details: undefined,
-                  }),
-                );
                 return;
               }
 
@@ -249,29 +233,7 @@ export function createFindToolDefinition(
                 if (p.startsWith(searchPath)) return toPosixPath(p.slice(searchPath.length + 1));
                 return toPosixPath(path.relative(searchPath, p));
               });
-              const resultLimitReached = relativized.length >= effectiveLimit;
-              const rawOutput = relativized.join("\n");
-              const truncation = truncateHead(rawOutput, { maxLines: Number.MAX_SAFE_INTEGER });
-              let resultOutput = truncation.content;
-              const details: FindToolDetails = {};
-              const notices: string[] = [];
-              if (resultLimitReached) {
-                notices.push(`${effectiveLimit} results limit reached`);
-                details.resultLimitReached = effectiveLimit;
-              }
-              if (truncation.truncated) {
-                notices.push(`${formatSize(DEFAULT_MAX_BYTES)} limit reached`);
-                details.truncation = truncation;
-              }
-              if (notices.length > 0) {
-                resultOutput += `\n\n[${notices.join(". ")}]`;
-              }
-              settle(() =>
-                resolve({
-                  content: [{ type: "text", text: resultOutput }],
-                  details: Object.keys(details).length > 0 ? details : undefined,
-                }),
-              );
+              settle(() => resolve(summarizeMatches(relativized, effectiveLimit)));
               return;
             }
 

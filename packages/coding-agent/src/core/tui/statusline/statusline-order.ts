@@ -1,7 +1,6 @@
 import { STATUSLINE_SEGMENT_IDS } from "./hud-render.ts";
 
-/** The 21 configurable segment ids in canonical (line-1 then line-2) order. */
-export const STATUSLINE_ORDER_IDS: readonly string[] = STATUSLINE_SEGMENT_IDS;
+export { STATUSLINE_SEGMENT_IDS };
 
 /** Persisted marker for "show nothing". An empty or absent order already means
  *  "use the built-in default", so hiding the last segment needs a value of its
@@ -98,7 +97,14 @@ export function statuslineSegmentGroups(): readonly StatuslineSegmentGroup[] {
  *  session never carries them forward — including {@link STATUSLINE_ORDER_NONE},
  *  which is why an order of just the marker renders no segments at all. */
 export function effectiveStatuslineOrder(order: readonly string[] | undefined): readonly string[] {
-  if (order === undefined || order.length === 0) return STATUSLINE_ORDER_IDS;
+  if (order === undefined || order.length === 0) return STATUSLINE_SEGMENT_IDS;
+  return cleanOrder(order);
+}
+
+/** Known segment ids only, first occurrence wins. The parse side and the
+ *  persist side share this so a whitelist rule can never apply to one of them
+ *  and not the other; they differ only in what an empty result means. */
+function cleanOrder(order: readonly string[]): string[] {
   const seen = new Set<string>();
   const clean: string[] = [];
   for (const id of order) {
@@ -131,17 +137,11 @@ export function moveStatuslineSegment(
   return next;
 }
 
-/** Only known segment ids, first occurrence wins (mirrors the parse-side rule).
- *  A whitelist that asks for nothing keeps {@link STATUSLINE_ORDER_NONE}: writing
- *  the bare `[]` it would otherwise become means "default", i.e. every segment. */
+/** The order as it is persisted. A whitelist that asks for nothing keeps
+ *  {@link STATUSLINE_ORDER_NONE}: writing the bare `[]` it would otherwise
+ *  become means "default", i.e. every segment. */
 export function sanitizeStatuslineOrder(order: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const clean: string[] = [];
-  for (const id of order) {
-    if (!STATUSLINE_SEGMENT_IDS.includes(id) || seen.has(id)) continue;
-    seen.add(id);
-    clean.push(id);
-  }
+  const clean = cleanOrder(order);
   if (clean.length === 0 && order.includes(STATUSLINE_ORDER_NONE)) {
     return [STATUSLINE_ORDER_NONE];
   }

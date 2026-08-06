@@ -13,8 +13,6 @@ import {
 } from "./tool-card.ts";
 import type { BoundTheme } from "./span.ts";
 
-type CardedBuiltIn = "bash" | "find" | "grep" | "ls" | "read" | "write";
-
 const FAMILY = {
   read: { icon: "", color: "mdQuote" },
   grep: { icon: "", color: "mdQuote" },
@@ -23,6 +21,10 @@ const FAMILY = {
   write: { icon: "", color: "syntaxType" },
   bash: { icon: "", color: "syntaxKeyword" },
 } as const;
+
+/** FAMILY is the roster: a built-in earns a card by having a chrome entry there,
+ *  so the type, the activity table and the predicate all follow from it. */
+type CardedBuiltIn = keyof typeof FAMILY;
 
 const ACTIVITY: Record<CardedBuiltIn, ActivityDeclaration> = {
   read: { verb: "reading" },
@@ -203,7 +205,7 @@ function builtInCardSpec(name: CardedBuiltIn, cwd: string): ToolCardSpec {
 }
 
 function isCardedBuiltIn(name: string): name is CardedBuiltIn {
-  return ["bash", "find", "grep", "ls", "read", "write"].includes(name);
+  return name in FAMILY;
 }
 
 /** Add package-owned compact cards while retaining specialized streaming renderers. */

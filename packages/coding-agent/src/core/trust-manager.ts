@@ -69,7 +69,7 @@ export function getProjectTrustOptions(
   const trustPath = normalizeCwd(cwd);
   const trustOptions: ProjectTrustOption[] = [
     {
-      label: "Trust",
+      label: "trust",
       trusted: true,
       updates: [{ path: trustPath, decision: true }],
       savedPath: trustPath,
@@ -78,7 +78,7 @@ export function getProjectTrustOptions(
   const parentPath = getProjectTrustParentPath(cwd);
   if (parentPath !== undefined) {
     trustOptions.push({
-      label: `Trust parent folder (${parentPath})`,
+      label: `trust parent folder (${parentPath})`,
       trusted: true,
       updates: [
         { path: parentPath, decision: true },
@@ -88,16 +88,16 @@ export function getProjectTrustOptions(
     });
   }
   if (options?.includeSessionOnly) {
-    trustOptions.push({ label: "Trust (this session only)", trusted: true, updates: [] });
+    trustOptions.push({ label: "trust (this session only)", trusted: true, updates: [] });
   }
   trustOptions.push({
-    label: "Do not trust",
+    label: "do not trust",
     trusted: false,
     updates: [{ path: trustPath, decision: false }],
     savedPath: trustPath,
   });
   if (options?.includeSessionOnly) {
-    trustOptions.push({ label: "Do not trust (this session only)", trusted: false, updates: [] });
+    trustOptions.push({ label: "do not trust (this session only)", trusted: false, updates: [] });
   }
   return trustOptions;
 }

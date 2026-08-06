@@ -54,14 +54,18 @@ import { getThemeByName, theme } from "../modes/interactive/theme/theme.ts";
 import { stripFrontmatter } from "../utils/frontmatter.ts";
 import { resolvePath } from "../utils/paths.ts";
 import { sleep } from "../utils/sleep.ts";
-import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
+import {
+  AUTH_HEADER_REQUIRES_API_KEY,
+  formatNoApiKeyFoundMessage,
+  formatNoModelSelectedMessage,
+} from "./auth-guidance.ts";
 import { formatAuthExpiryBanner, formatAuthNote, readAuthNote } from "./auth-note.ts";
 import { readCatalog } from "./catalog/index.ts";
 import { createCheapQueryHost } from "./cheap-query.ts";
 import { createLiveSideRequestPrefix, type LiveSideRequestPrefix } from "./side-request.ts";
 import type { PromptCacheAuditSummary } from "./prompt-cache-audit.ts";
 import { runSessionDigest } from "./digest.ts";
-import { EffortPreferences } from "./effort.ts";
+import { EffortPreferences, THINKING_LEVELS } from "./effort.ts";
 import {
   readBashTimeoutProfile,
   readBashOutputMinimizerEnabled,
@@ -127,6 +131,7 @@ import {
   wrapRegisteredTools,
 } from "./extensions/index.ts";
 import { emitSessionShutdownEvent } from "./extensions/runner.ts";
+import { STALE_EXTENSION_CONTEXT_MESSAGE } from "./extensions/runtime-types.ts";
 import type { CheapQueryHost, ProviderAuthHost } from "./extensions/types.ts";
 import { createExtensionOAuthHost } from "./extension-oauth-host.ts";
 import type { ContextAppendAdmission } from "./context-append.ts";
@@ -186,10 +191,6 @@ import {
   type ToolResultLedgerEntry,
   type ToolResultSessionLedger,
 } from "./tool-results.ts";
-
-// ============================================================================
-// Skill Block Parsing
-// ============================================================================
 
 /** Parsed skill block from a user message */
 export interface ParsedSkillBlock {
@@ -259,16 +260,10 @@ export type AgentSessionEvent =
       reason: "manual" | "threshold" | "overflow";
     }
   | { type: "summarization_retry_finished" }
-  | { type: "auto_retry_end"; success: boolean; attempt: number; finalError?: string }
   | { type: "bash_execution_update"; id?: string; delta: string }
   | { type: "checkpoint_snapshot_failed"; diagnostic: CheckpointSnapshotFailureDiagnostic };
 
-/** Listener function for agent session events */
 export type AgentSessionEventListener = (event: AgentSessionEvent) => void;
-
-// ============================================================================
-// Types
-// ============================================================================
 
 function withoutDeletedHeaders(
   headers: ProviderHeaders | undefined,
@@ -401,17 +396,6 @@ interface ToolDefinitionEntry {
   definition: ToolDefinition;
   sourceInfo: SourceInfo;
 }
-
-// ============================================================================
-// Constants
-// ============================================================================
-
-/** Standard thinking levels */
-const THINKING_LEVELS: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high"];
-
-// ============================================================================
-// AgentSession Class
-// ============================================================================
 
 type PendingUserMessage = {
   readonly message: AgentMessage;
@@ -737,7 +721,7 @@ export class AgentSession {
       result = await this.modelRuntimeValue.getAuth(model);
     } catch (error) {
       const cause = error instanceof Error ? error.cause : undefined;
-      if (cause instanceof Error && cause.message === "authHeader requires a resolved API key") {
+      if (cause instanceof Error && cause.message === AUTH_HEADER_REQUIRES_API_KEY) {
         throw new Error(formatNoApiKeyFoundMessage(model.provider), { cause: error });
       }
       throw error;
@@ -1052,10 +1036,6 @@ export class AgentSession {
     };
   }
 
-  // =========================================================================
-  // Event Subscription
-  // =========================================================================
-
   /** Emit an event to all listeners */
   private emit(event: AgentSessionEvent): void {
     for (const l of this.eventListeners) {
@@ -1140,7 +1120,6 @@ export class AgentSession {
         : event,
     );
 
-    // Handle session persistence
     if (event.type === "message_end") {
       // Check if this is a custom message from extensions
       if (event.message.role === "custom") {
@@ -1414,9 +1393,7 @@ export class AgentSession {
       // Dispose must succeed even if an abort hook throws.
     }
 
-    this.extensionRunnerValue.invalidate(
-      "This extension ctx is stale after session replacement or reload. Do not use a captured extension API or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().",
-    );
+    this.extensionRunnerValue.invalidate(STALE_EXTENSION_CONTEXT_MESSAGE);
     this.disconnectFromAgent();
     this.unsubscribeEffortPreferences?.();
     this.unsubscribeEffortPreferences = undefined;
@@ -1424,10 +1401,6 @@ export class AgentSession {
     this.toolResultReadCache.clear();
     cleanupSessionResources(this.sessionId);
   }
-
-  // =========================================================================
-  // Read-only State Access
-  // =========================================================================
 
   /** Full agent state */
   get state(): AgentState {
@@ -1623,10 +1596,6 @@ export class AgentSession {
     return buildSystemPrompt(this.baseSystemPromptOptions);
   }
 
-  // =========================================================================
-  // Prompting
-  // =========================================================================
-
   private async runAgentPrompt(messages: AgentMessage | AgentMessage[]): Promise<void> {
     this.isAgentRunActive = true;
     try {
@@ -1790,7 +1759,6 @@ export class AgentSession {
       // Flush any pending bash messages before the new prompt
       this.flushPendingBashMessages();
 
-      // Validate model
       if (!this.model) {
         throw new Error(formatNoModelSelectedMessage());
       }
@@ -1820,7 +1788,6 @@ export class AgentSession {
       // Build messages array (custom message if any, then user message)
       messages = [];
 
-      // Add user message
       const userContent: (TextContent | ImageContent)[] = [{ type: "text", text: expandedText }];
       if (currentImages) {
         userContent.push(...currentImages);
@@ -1961,7 +1928,6 @@ export class AgentSession {
    * Try to execute an extension command. Returns true if command was found and executed.
    */
   private async tryExecuteExtensionCommand(text: string): Promise<boolean> {
-    // Parse command name and args
     const spaceIndex = text.indexOf(" ");
     const commandName = spaceIndex === -1 ? text.slice(1) : text.slice(1, spaceIndex);
     const args = spaceIndex === -1 ? "" : text.slice(spaceIndex + 1);
@@ -2280,10 +2246,6 @@ export class AgentSession {
     await this.getIdleWaitPromise();
   }
 
-  // =========================================================================
-  // Model Management
-  // =========================================================================
-
   private async emitModelSelect(
     nextModel: Model<Api>,
     previousModel: Model<Api> | undefined,
@@ -2360,10 +2322,6 @@ export class AgentSession {
     return { model: nextModel, thinkingLevel: this.thinkingLevel };
   }
 
-  // =========================================================================
-  // Thinking Level Management
-  // =========================================================================
-
   /**
    * Set thinking level.
    * Clamps to model capabilities based on available thinking levels.
@@ -2373,7 +2331,6 @@ export class AgentSession {
     const availableLevels = this.getAvailableThinkingLevels();
     const effectiveLevel = availableLevels.includes(level) ? level : this.clampThinkingLevel(level);
 
-    // Only persist if actually changing
     const previousLevel = this.agent.state.thinkingLevel;
     const isChanging = effectiveLevel !== previousLevel;
 
@@ -2427,7 +2384,7 @@ export class AgentSession {
    * The provider will clamp to what the specific model supports internally.
    */
   getAvailableThinkingLevels(): ThinkingLevel[] {
-    if (!this.model) return THINKING_LEVELS;
+    if (!this.model) return [...THINKING_LEVELS];
     return getSupportedThinkingLevels(this.model) as ThinkingLevel[];
   }
 
@@ -2438,10 +2395,7 @@ export class AgentSession {
     return !!this.model?.reasoning;
   }
 
-  private getThinkingLevelForModelSwitch(explicitLevel?: ThinkingLevel): ThinkingLevel {
-    if (explicitLevel !== undefined) {
-      return explicitLevel;
-    }
+  private getThinkingLevelForModelSwitch(): ThinkingLevel {
     if (this.preferredThinkingLevel !== undefined) {
       return this.preferredThinkingLevel;
     }
@@ -2460,10 +2414,6 @@ export class AgentSession {
   private clampThinkingLevel(level: ThinkingLevel): ThinkingLevel {
     return this.model ? (clampThinkingLevel(this.model, level) as ThinkingLevel) : "off";
   }
-
-  // =========================================================================
-  // Queue Mode Management
-  // =========================================================================
 
   private syncQueueModesFromSettings(): void {
     this.agent.steeringMode = this.settingsManager.getSteeringMode();
@@ -2487,10 +2437,6 @@ export class AgentSession {
     this.agent.followUpMode = mode;
     this.settingsManager.setFollowUpMode(mode);
   }
-
-  // =========================================================================
-  // Compaction
-  // =========================================================================
 
   /**
    * Manually compact the session context.
@@ -3087,10 +3033,6 @@ export class AgentSession {
     }
   }
 
-  // =========================================================================
-  // Auto-Retry
-  // =========================================================================
-
   /**
    * Check if an error is retryable (overloaded, rate limit, server errors).
    * Context overflow errors are NOT retryable (handled by compaction instead).
@@ -3222,10 +3164,6 @@ export class AgentSession {
     this.settingsManager.setRetryEnabled(enabled);
   }
 
-  // =========================================================================
-  // Bash Execution
-  // =========================================================================
-
   /**
    * Execute a bash command.
    * Adds result to agent context and session.
@@ -3314,7 +3252,6 @@ export class AgentSession {
       // Add to agent state immediately
       this.agent.state.messages.push(bashMessage);
 
-      // Save to session
       this.sessionManager.appendMessage(bashMessage);
     }
   }
@@ -3349,16 +3286,11 @@ export class AgentSession {
       // Add to agent state
       this.agent.state.messages.push(bashMessage);
 
-      // Save to session
       this.sessionManager.appendMessage(bashMessage);
     }
 
     this.pendingBashMessages = [];
   }
-
-  // =========================================================================
-  // Session Management
-  // =========================================================================
 
   /**
    * Set a display name for the current session.
@@ -3372,10 +3304,6 @@ export class AgentSession {
     this.emit(event);
     void this.extensionRunnerValue.emit(event);
   }
-
-  // =========================================================================
-  // Tree Navigation
-  // =========================================================================
 
   /**
    * Navigate to a different node in the session tree.
@@ -3588,8 +3516,6 @@ export class AgentSession {
         ...(summaryText ? { fromExtension } : {}),
       });
 
-      // Emit to custom tools
-
       return {
         cancelled: false,
         ...(editorText === undefined ? {} : { editorText }),
@@ -3788,10 +3714,6 @@ export class AgentSession {
     return filePath;
   }
 
-  // =========================================================================
-  // Utilities
-  // =========================================================================
-
   /**
    * Get text content of last assistant message.
    * Used by the focused message-copy action.
@@ -3817,10 +3739,6 @@ export class AgentSession {
 
     return text.trim() || undefined;
   }
-
-  // =========================================================================
-  // Extension System
-  // =========================================================================
 
   createReplacedSessionContext(): ReplacedSessionContext {
     const context = Object.defineProperties(

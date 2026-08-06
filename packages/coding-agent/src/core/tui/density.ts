@@ -43,11 +43,3 @@ const METRICS: Readonly<Record<Density, DensityMetrics>> = {
 export function densityMetrics(density: Density): DensityMetrics {
   return METRICS[density];
 }
-
-/** Calculate the complete row cost for equally sized transcript entries. */
-export function entryRows(density: Density, bodyRows: number, count: number): number {
-  if (count <= 0) return 0;
-  const metrics = METRICS[density];
-  const perEntry = Math.max(0, bodyRows) + 1 + metrics.chromeRows;
-  return perEntry * count + metrics.gapRows * (count - 1);
-}

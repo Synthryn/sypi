@@ -1,12 +1,11 @@
 import { join } from "node:path";
 import type { EffectiveProfileOptions } from "./profile.ts";
-import { resolveProfileName } from "./profile.ts";
+import { isProfileName, resolveProfileName } from "./profile.ts";
 import { type JsonObject, readAtomicStateObject, updateAtomicStateObject } from "./atomic-state.ts";
 
 const STATE_VERSION = 1;
 const DOMAIN_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/i;
 const MIGRATION_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
-const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
 
 interface ProfileStateDocument {
   readonly version: 1;
@@ -126,7 +125,7 @@ export class ProfileScopedState<T> {
       const profiles = { ...current.profiles };
       let imported = 0;
       for (const [profile, candidate] of Object.entries(loadCandidates())) {
-        if (!PROFILE_NAME_PATTERN.test(profile) || Object.hasOwn(profiles, profile)) continue;
+        if (!isProfileName(profile) || Object.hasOwn(profiles, profile)) continue;
         const decoded = this.#options.decode(candidate);
         if (decoded === undefined) continue;
         profiles[profile] = decoded;

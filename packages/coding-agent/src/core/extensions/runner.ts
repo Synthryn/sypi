@@ -105,8 +105,10 @@ import type {
   UserBashEvent,
   UserBashEventResult,
 } from "./types.ts";
+import { STALE_EXTENSION_CONTEXT_MESSAGE } from "./runtime-types.ts";
 import type { SettingsContribution } from "../tui/settings-contributions.ts";
 import type { StatuslineLiveHooks } from "../statusline-live-hooks.ts";
+import { CoreStatuslineHooks } from "./core-statusline-hooks.ts";
 
 type ExtensionErrorInput = Omit<ExtensionError, "stack"> & { stack?: string | undefined };
 
@@ -175,7 +177,7 @@ interface BeforeAgentStartCombinedResult {
  * Events handled by the generic emit() method.
  * Events with dedicated emitXxx() methods are excluded for stronger type safety.
  */
-type RunnerEmitEvent = Exclude<
+export type RunnerEmitEvent = Exclude<
   ExtensionEvent,
   | ToolCallEvent
   | ProjectTrustEvent
@@ -715,7 +717,11 @@ function retainContextAppends(
 }
 
 export class ExtensionRunner {
-  private coreStatuslineLiveHooks: StatuslineLiveHooks | undefined;
+  private readonly coreStatuslineHooks = new CoreStatuslineHooks((eventType, error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    const stack = error instanceof Error ? error.stack : undefined;
+    this.emitError({ extensionPath: "core-statusline", event: eventType, error: message, stack });
+  });
   private extensions: Extension[];
   private runtime: ExtensionRuntime;
   private uiContext: ExtensionUIContext;
@@ -755,7 +761,6 @@ export class ExtensionRunner {
     async () => {};
   private shutdownHandler: ShutdownHandler = () => {};
   private shortcutDiagnostics: ResourceDiagnostic[] = [];
-  private commandDiagnostics: ResourceDiagnostic[] = [];
   private staleMessage: string | undefined;
   private authorityCallbacks = new WeakMap<object, object>();
   private usageCallbacks = new WeakMap<object, Map<string, object>>();
@@ -1081,10 +1086,6 @@ export class ExtensionRunner {
 
     const addDiagnostic = (message: string, extensionPath: string) => {
       this.shortcutDiagnostics.push({ type: "warning", message, path: extensionPath });
-      if (!this.hasUI()) {
-        // oxlint-disable-next-line eslint/no-console -- CLI diagnostic path asserted by extensions-runner tests; no session logger exists here.
-        console.warn(message);
-      }
     };
 
     for (const ext of this.extensions) {
@@ -1124,9 +1125,7 @@ export class ExtensionRunner {
     return this.shortcutDiagnostics;
   }
 
-  invalidate(
-    message = "This extension ctx is stale after session replacement or reload. Do not use a captured extension API or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().",
-  ): void {
+  invalidate(message = STALE_EXTENSION_CONTEXT_MESSAGE): void {
     if (!this.staleMessage) {
       this.staleMessage = message;
       this.runtime.invalidate(message);
@@ -1154,75 +1153,7 @@ export class ExtensionRunner {
 
   /** Bind the package-owned interactive HUD without registering an extension. */
   setCoreStatuslineLiveHooks(hooks: StatuslineLiveHooks | undefined): void {
-    this.coreStatuslineLiveHooks = hooks;
-  }
-
-  /** Report a core statusline hook's throw/rejection the same way an
-   *  extension handler's is reported, instead of leaving it unhandled. */
-  private reportCoreStatuslineHookFailure(eventType: string, error: unknown): void {
-    const message = error instanceof Error ? error.message : String(error);
-    const stack = error instanceof Error ? error.stack : undefined;
-    this.emitError({ extensionPath: "core-statusline", event: eventType, error: message, stack });
-  }
-
-  /** Fire-and-forget a core statusline hook, catching both a synchronous
-   *  throw and an async rejection so neither is dropped silently. */
-  private fireCoreStatuslineHook(eventType: string, run: () => Promise<void> | void): void {
-    try {
-      const result = run();
-      if (result instanceof Promise) {
-        void result.catch((error: unknown) =>
-          this.reportCoreStatuslineHookFailure(eventType, error),
-        );
-      }
-    } catch (error) {
-      this.reportCoreStatuslineHookFailure(eventType, error);
-    }
-  }
-
-  private async emitCoreStatuslineHook(
-    event: RunnerEmitEvent,
-    context: ExtensionContext,
-  ): Promise<void> {
-    const hooks = this.coreStatuslineLiveHooks;
-    if (hooks === undefined) return;
-    switch (event.type) {
-      case "session_start":
-        await hooks.sessionStart(event, context);
-        return;
-      case "session_shutdown":
-        this.fireCoreStatuslineHook(event.type, () => hooks.sessionShutdown(event, context));
-        return;
-      case "agent_start":
-        this.fireCoreStatuslineHook(event.type, () => hooks.agentStart(event, context));
-        return;
-      case "turn_start":
-        this.fireCoreStatuslineHook(event.type, () => hooks.turnStart(event, context));
-        return;
-      case "message_start":
-        this.fireCoreStatuslineHook(event.type, () => hooks.messageStart(event, context));
-        return;
-      case "message_update":
-        this.fireCoreStatuslineHook(event.type, () => hooks.messageUpdate(event, context));
-        return;
-      case "tool_execution_start":
-        this.fireCoreStatuslineHook(event.type, () => hooks.toolExecutionStart(event, context));
-        return;
-      case "tool_execution_end":
-        this.fireCoreStatuslineHook(event.type, () => hooks.toolExecutionEnd(event, context));
-        return;
-      case "turn_end":
-        await hooks.turnEnd(event, context);
-        return;
-      case "model_select":
-        await hooks.modelSelect(event, context);
-        return;
-      case "thinking_level_select":
-        this.fireCoreStatuslineHook(event.type, () => hooks.thinkingLevelSelect(event, context));
-        return;
-      default:
-        return;
-    }
+    this.coreStatuslineHooks.set(hooks);
   }
 
   emitError(error: ExtensionErrorInput): void {
@@ -1238,7 +1169,7 @@ export class ExtensionRunner {
   }
 
   hasHandlers(eventType: string): boolean {
-    if (eventType === "session_shutdown" && this.coreStatuslineLiveHooks !== undefined) return true;
+    if (eventType === "session_shutdown" && this.coreStatuslineHooks.bound) return true;
     for (const ext of this.extensions) {
       const handlers = ext.handlers.get(eventType);
       if (handlers && handlers.length > 0) {
@@ -1331,7 +1262,6 @@ export class ExtensionRunner {
   }
 
   getRegisteredCommands(): ResolvedCommand[] {
-    this.commandDiagnostics = [];
     return this.resolveRegisteredCommands();
   }
 
@@ -1355,10 +1285,6 @@ export class ExtensionRunner {
         });
       },
     }));
-  }
-
-  getCommandDiagnostics(): ResourceDiagnostic[] {
-    return this.commandDiagnostics;
   }
 
   getCommand(name: string): ResolvedCommand | undefined {
@@ -1565,7 +1491,7 @@ export class ExtensionRunner {
   async emit<TEvent extends RunnerEmitEvent>(event: TEvent): Promise<RunnerEmitResult<TEvent>> {
     if (isUserHookEvent(event.type)) await this.emitUserHooks(event.type);
     const ctx = this.createContext();
-    await this.emitCoreStatuslineHook(event, ctx);
+    await this.coreStatuslineHooks.dispatch(event, ctx);
     let result: SessionBeforeEventResult | undefined;
 
     for (const ext of this.extensions) {
@@ -1602,10 +1528,7 @@ export class ExtensionRunner {
 
   async emitMessageEnd(event: MessageEndEvent): Promise<AgentMessage | undefined> {
     const ctx = this.createContext();
-    const hooks = this.coreStatuslineLiveHooks;
-    if (hooks !== undefined) {
-      this.fireCoreStatuslineHook(event.type, () => hooks.messageEnd(event, ctx));
-    }
+    this.coreStatuslineHooks.messageEnd(event, ctx);
     let currentMessage = event.message;
     let modified = false;
 
@@ -1716,9 +1639,22 @@ export class ExtensionRunner {
       if (!handlers || handlers.length === 0) continue;
 
       for (const handler of handlers) {
-        const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
-          handler(event, ctx),
-        );
+        let handlerResult: unknown;
+        try {
+          handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
+            handler(event, ctx),
+          );
+        } catch (err) {
+          // Unlike the sibling emit* methods this one cannot carry on: a tool_call
+          // handler exists to veto a call, so a handler whose verdict is unknown blocks.
+          const message = err instanceof Error ? err.message : String(err);
+          const stack = err instanceof Error ? err.stack : undefined;
+          this.emitError({ extensionPath: ext.path, event: "tool_call", error: message, stack });
+          return {
+            block: true,
+            reason: `extension ${ext.path} failed: ${message}. Repair or disable the failing extension, then retry the call.`,
+          };
+        }
 
         if (handlerResult) {
           result = handlerResult as ToolCallEventResult;

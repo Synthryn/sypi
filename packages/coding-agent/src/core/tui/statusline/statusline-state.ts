@@ -19,14 +19,10 @@ import type { StatuslineSettings } from "./statusline-settings.ts";
 import { footerReadings, resolveThresholds, type UsageProvider } from "./usage.ts";
 
 export {
-  readActiveAgent,
-  readFuckit,
   readSubagentActive,
   readSubagentTps,
   readSubagentUsage,
   readThinkingLevel,
-  readUltracode,
-  SUBAGENT_STALE_MS,
 } from "./session-entries.ts";
 export {
   clearDiffCache,
@@ -42,15 +38,19 @@ export {
   resetStatuslineSettingsWarnings,
   type StatuslineSettings,
 } from "./statusline-settings.ts";
-export { extractFollow, extractHosts, toolLabel, WORKING_FRAME_TOKENS } from "./tool-signals.ts";
+export {
+  extractFollow,
+  extractHosts,
+  toolLabel,
+  WORKING_FRAME_TOKENS,
+  WORKING_MAX_COLUMNS,
+} from "./tool-signals.ts";
 
 export const PROVIDERS: UsageProvider[] = [
   { id: "anthropic", label: "Claude", icon: ICONS.claude },
   { id: "openai", label: "OpenAI", icon: ICONS.openai },
   { id: "xai", label: "Grok", icon: ICONS.grok },
 ];
-
-// ── live state collection ───────────────────────────────────────────────────
 
 function tildify(cwd: string): string {
   const home = homedir();
@@ -127,7 +127,7 @@ export async function buildState(
     return model !== undefined && ctx.modelRegistry.isUsingOAuth(model);
   };
   // ONE pass over the transcript instead of 7: totals, cost, goal, agent,
-  // subagent tok/s, and the /fuckit + ultracode toggles.
+  // subagent tok/s, and the bypass + ultracode toggles.
   const fold = (sessionFold ??= createSessionFold()).read(entries, live.now, isOAuth);
   const totals = fold.totals;
   const costUsd = fold.cost;
@@ -175,7 +175,7 @@ export async function buildState(
     ...(git.unpushed !== undefined ? { unpushed: git.unpushed } : {}),
     ...(diff !== undefined ? { diff } : {}),
     ...(Number.isNaN(sessionStartMs) ? {} : { sessionStartMs }),
-    ...(fold.fuckit ? { bypass: true } : {}),
+    ...(fold.bypass ? { bypass: true } : {}),
     ...(fold.ultracode ? { ultracode: true } : {}),
     ...(goal !== undefined ? { goal } : {}),
     ...(activeAgent !== undefined ? { activeAgent } : {}),

@@ -219,10 +219,6 @@ export type {
   WorkingIndicatorOptions,
 } from "./ui-types.ts";
 
-// ============================================================================
-// Input Events
-// ============================================================================
-
 // The input seam is declared here rather than beside the other event results:
 // the enforcement-gate roster records this file as the site that *defines* the
 // "handled" shape rather than one that refuses with it
@@ -249,10 +245,6 @@ export type InputEventResult =
   | { action: "continue" }
   | { action: "transform"; text: string; images?: ImageContent[] }
   | { action: "handled" };
-
-// ============================================================================
-// Event Union
-// ============================================================================
 
 /** Union of all event types */
 export type ExtensionEvent =

@@ -1,4 +1,5 @@
-import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import { visibleWidth } from "@synthryn/sypi-tui";
+import { fitLine } from "./layout.ts";
 import type { LineBuilder } from "./component.ts";
 import type { Foreground, StyledText } from "./span.ts";
 import { renderStyledText, styledWidth } from "./span.ts";
@@ -13,11 +14,6 @@ export interface KeyValueOptions {
   readonly labelAlign?: "left" | "center" | "right";
   readonly collapseBelow?: number;
   readonly empty?: StyledText;
-}
-
-function fit(line: string, width: number): string {
-  if (width <= 0) return "";
-  return visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…");
 }
 
 function wrap(text: StyledText, width: number, fg: Foreground): string[] {
@@ -90,7 +86,7 @@ export function keyValue(
   return (width: number): string[] => {
     if (rows.length === 0)
       return [
-        fit(
+        fitLine(
           renderStyledText(options.empty ?? "no fields", { fg, bg: (_role, text) => text }),
           width,
         ),
@@ -99,7 +95,7 @@ export function keyValue(
     const valueColumn = width - labelColumn - gap;
     if (width < collapseBelow || valueColumn < 8) {
       return rows.flatMap((row) => [
-        fit(renderStyledText(row.label, { fg, bg: (_role, text) => text }), width),
+        fitLine(renderStyledText(row.label, { fg, bg: (_role, text) => text }), width),
         ...wrap(row.value, Math.max(1, width - 2), fg).map((line) => `  ${line}`),
       ]);
     }

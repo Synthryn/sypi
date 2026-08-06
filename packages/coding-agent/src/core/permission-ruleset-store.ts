@@ -87,6 +87,9 @@ export class PermissionRulesetStore {
     this.#directory = options.directory ?? defaultDirectory;
     this.#readText = options.readText ?? ((path) => readFileSync(path, "utf8"));
     this.#mtimeMs = options.mtimeMs ?? ((path) => statSync(path).mtimeMs);
+    // Collapsing the pair onto an injected mtime only reaches a caller that stubs the clock
+    // but not the file; nothing in the product injects either, so the two stamps stay
+    // independent wherever the staleness check actually runs.
     this.#ctimeMs = options.ctimeMs ?? options.mtimeMs ?? ((path) => statSync(path).ctimeMs);
     this.#appendText = options.appendText ?? ((path, text) => appendFileSync(path, text));
     this.#listEntries = options.listEntries ?? ((directory) => readdirSync(directory));

@@ -24,7 +24,12 @@ export interface PackageFilter {
 
 export type ResourceType = "extensions" | "skills" | "prompts" | "themes";
 
-export const RESOURCE_TYPES: ResourceType[] = ["extensions", "skills", "prompts", "themes"];
+export const RESOURCE_TYPES: readonly ResourceType[] = [
+  "extensions",
+  "skills",
+  "prompts",
+  "themes",
+];
 
 const FILE_PATTERNS: Record<ResourceType, RegExp> = {
   extensions: /\.(ts|js)$/,
@@ -162,22 +167,16 @@ function addIgnoreRules(
   }
 }
 
-function isPattern(s: string): boolean {
-  return (
-    s.startsWith("!") ||
-    s.startsWith("+") ||
-    s.startsWith("-") ||
-    s.includes("*") ||
-    s.includes("?")
-  );
-}
-
 export function isOverridePattern(s: string): boolean {
   return s.startsWith("!") || s.startsWith("+") || s.startsWith("-");
 }
 
 export function hasGlobPattern(s: string): boolean {
   return s.includes("*") || s.includes("?");
+}
+
+function isPattern(s: string): boolean {
+  return isOverridePattern(s) || hasGlobPattern(s);
 }
 
 export function splitPatterns(entries: string[]): { plain: string[]; patterns: string[] } {
@@ -628,9 +627,7 @@ function matchesAnyExactPattern(filePath: string, patterns: string[], baseDir: s
 }
 
 function getOverridePatterns(entries: string[]): string[] {
-  return entries.filter(
-    (pattern) => pattern.startsWith("!") || pattern.startsWith("+") || pattern.startsWith("-"),
-  );
+  return entries.filter(isOverridePattern);
 }
 
 export function isEnabledByOverrides(

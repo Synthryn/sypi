@@ -160,21 +160,6 @@ export function modalOverlayOptions(
   };
 }
 
-/** @deprecated Use {@link modalOverlayWidth} with a semantic modal size. */
-export function centeredOverlayWidth(columns: number | undefined): SizeValue {
-  return modalOverlayWidth("normal", columns);
-}
-
-/** @deprecated Use {@link modalOverlayMaxHeight} with a semantic modal size. */
-export function centeredOverlayMaxHeight(rows: number | undefined): SizeValue {
-  return modalOverlayMaxHeight("normal", rows);
-}
-
-/** @deprecated Use {@link modalOverlayOptions} with a semantic modal size. */
-export function centeredOverlayOptions(viewport: OverlayViewport = {}): OverlayOptions {
-  return modalOverlayOptions("normal", viewport);
-}
-
 function framedOverlay(
   inner: OverlayComponent,
   theme: Theme,

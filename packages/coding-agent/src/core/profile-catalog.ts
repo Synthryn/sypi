@@ -10,8 +10,6 @@ import {
   isPlainObject,
 } from "./profile-schema.ts";
 
-// ── field catalog ────────────────────────────────────────────────────────────
-
 /** How a field is edited. `opaque` = a record/union/nested shape only the JSON can express. */
 export type ProfileFieldKind = "boolean" | "number" | "string" | "stringList" | "opaque";
 

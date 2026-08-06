@@ -4,21 +4,15 @@ import type { ThemeBg, ThemeColor } from "../../modes/interactive/theme/theme.ts
 export type Foreground = (color: ThemeColor, text: string) => string;
 export type Background = (color: ThemeBg, text: string) => string;
 
+/** Structural theme contract accepted across source, package, and extension boundaries. */
 export interface BoundTheme {
   readonly fg: Foreground;
   readonly bg: Background;
   readonly bold: (text: string) => string;
 }
 
-/** Structural theme contract accepted across source, package, and extension boundaries. */
-export interface ThemeBinding {
-  readonly fg: Foreground;
-  readonly bg: Background;
-  readonly bold: (text: string) => string;
-}
-
 /** Bind theme methods before passing them into render callbacks. */
-export function bindTheme(theme: ThemeBinding): BoundTheme {
+export function bindTheme(theme: BoundTheme): BoundTheme {
   return {
     fg: (color, text) => theme.fg(color, text),
     bg: (color, text) => theme.bg(color, text),

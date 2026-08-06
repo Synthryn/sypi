@@ -57,10 +57,7 @@ export const defaultModelPerProvider: Record<KnownProvider, string> = {
  * Dates are typically in format: -20241022 or -20250929
  */
 function isAlias(id: string): boolean {
-  // Check if ID ends with -latest
   if (id.endsWith("-latest")) return true;
-
-  // Check if ID ends with a date pattern (-YYYYMMDD)
   const datePattern = /-\d{8}$/;
   return !datePattern.test(id);
 }
@@ -129,7 +126,6 @@ function tryMatchModel(
     return exactMatch;
   }
 
-  // No exact match - fall back to partial matching
   const matches = availableModels.filter(
     (m) =>
       m.id.toLowerCase().includes(modelPattern.toLowerCase()) ||
@@ -140,16 +136,15 @@ function tryMatchModel(
     return undefined;
   }
 
-  // Separate into aliases and dated versions
+  // An alias tracks the newest release, so it outranks any dated id; within
+  // either group the highest-sorting id is the most recent.
   const aliases = matches.filter((m) => isAlias(m.id));
   const datedVersions = matches.filter((m) => !isAlias(m.id));
 
   if (aliases.length > 0) {
-    // Prefer alias - if multiple aliases, pick the one that sorts highest
     aliases.sort((a, b) => b.id.localeCompare(a.id));
     return aliases[0];
   } else {
-    // No alias found, pick latest dated version
     datedVersions.sort((a, b) => b.id.localeCompare(a.id));
     return datedVersions[0];
   }
@@ -201,16 +196,13 @@ export function parseModelPattern(
   availableModels: Model<Api>[],
   options?: { allowInvalidThinkingLevelFallback?: boolean },
 ): ParsedModelResult {
-  // Try exact match first
   const exactMatch = tryMatchModel(pattern, availableModels);
   if (exactMatch) {
     return { model: exactMatch, thinkingLevel: undefined, warning: undefined };
   }
 
-  // No match - try splitting on last colon if present
   const lastColonIndex = pattern.lastIndexOf(":");
   if (lastColonIndex === -1) {
-    // No colons, pattern simply doesn't match any model
     return { model: undefined, thinkingLevel: undefined, warning: undefined };
   }
 
@@ -460,7 +452,6 @@ export function resolveCliModel(options: {
 export interface InitialModelResult {
   model: Model<Api> | undefined;
   thinkingLevel: ThinkingLevel;
-  fallbackMessage: string | undefined;
 }
 
 /**
@@ -504,7 +495,6 @@ export async function findInitialModel(options: {
       return {
         model: resolved.model,
         thinkingLevel: DEFAULT_THINKING_LEVEL,
-        fallbackMessage: undefined,
       };
     }
   }
@@ -517,7 +507,7 @@ export async function findInitialModel(options: {
       if (defaultThinkingLevel) {
         thinkingLevel = defaultThinkingLevel;
       }
-      return { model, thinkingLevel, fallbackMessage: undefined };
+      return { model, thinkingLevel };
     }
   }
 
@@ -530,7 +520,7 @@ export async function findInitialModel(options: {
       const defaultId = defaultModelPerProvider[provider];
       const match = availableModels.find((m) => m.provider === provider && m.id === defaultId);
       if (match) {
-        return { model: match, thinkingLevel: DEFAULT_THINKING_LEVEL, fallbackMessage: undefined };
+        return { model: match, thinkingLevel: DEFAULT_THINKING_LEVEL };
       }
     }
 
@@ -538,12 +528,11 @@ export async function findInitialModel(options: {
     return {
       model: availableModels[0],
       thinkingLevel: DEFAULT_THINKING_LEVEL,
-      fallbackMessage: undefined,
     };
   }
 
   // 4. No model found
-  return { model: undefined, thinkingLevel: DEFAULT_THINKING_LEVEL, fallbackMessage: undefined };
+  return { model: undefined, thinkingLevel: DEFAULT_THINKING_LEVEL };
 }
 
 /**

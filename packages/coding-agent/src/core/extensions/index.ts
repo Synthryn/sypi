@@ -24,14 +24,11 @@ export type {
   AgentEndEvent,
   AgentSettledEvent,
   AgentStartEvent,
-  // Re-exports
   AgentToolResult,
   AgentToolUpdateCallback,
   AppendEntryHandler,
-  // App keybindings (for custom editors)
   AppKeybinding,
   AutocompleteProviderFactory,
-  // Events - Tool (ToolCallEvent types)
   BashToolCallEvent,
   BashToolResultEvent,
   BeforeAgentStartEvent,
@@ -40,11 +37,8 @@ export type {
   BeforeProviderRequestEvent,
   BeforeProviderRequestEventResult,
   BuildSystemPromptOptions,
-  // Context
   CompactOptions,
-  // Events - Agent
   ContextEvent,
-  // Event Results
   ContextEventResult,
   ContextUsage,
   CustomToolCallEvent,
@@ -52,28 +46,24 @@ export type {
   EditorFactory,
   EditToolCallEvent,
   EditToolResultEvent,
-  // Message and Entry Rendering
   EntryRenderer,
   EntryRenderOptions,
   ExecOptions,
   ExecResult,
   Extension,
   ExtensionActions,
-  // API
   ExtensionAPI,
   ExtensionBoardOptions,
   ExtensionCommandContext,
   ExtensionCommandContextActions,
   ExtensionContext,
   ExtensionContextActions,
-  // Errors
   ExtensionError,
   ExtensionEvent,
   ExtensionFactory,
   ExtensionFlag,
   ExtensionHandler,
   ExtensionMode,
-  // Runtime
   ExtensionRuntime,
   ExtensionShortcut,
   ExtensionUIContext,
@@ -88,7 +78,6 @@ export type {
   GrepToolCallEvent,
   GrepToolResultEvent,
   InlineExtension,
-  // Events - Input
   InputEvent,
   InputEventResult,
   InputSource,
@@ -96,7 +85,6 @@ export type {
   LoadExtensionsResult,
   LsToolCallEvent,
   LsToolResultEvent,
-  // Events - Message
   MessageEndEvent,
   MessageRenderer,
   MessageRenderOptions,
@@ -109,17 +97,14 @@ export type {
   ProjectTrustEventDecision,
   ProjectTrustEventResult,
   ProjectTrustHandler,
-  // Provider Registration
   ProviderConfig,
   ProviderModelConfig,
   ReadToolCallEvent,
   ReadToolResultEvent,
-  // Commands
   RegisteredCommand,
   RegisteredTool,
   ReplacedSessionContext,
   ResolvedCommand,
-  // Events - Resources
   ResourcesDiscoverEvent,
   ResourcesDiscoverResult,
   SendMessageHandler,
@@ -136,7 +121,6 @@ export type {
   SessionEvent,
   SessionInfoChangedEvent,
   SessionShutdownEvent,
-  // Events - Session
   SessionStartEvent,
   SessionTreeEvent,
   SetActiveToolsHandler,
@@ -144,14 +128,10 @@ export type {
   SetModelHandler,
   SetThinkingLevelHandler,
   TerminalInputHandler,
-  // Events - Tool
   ToolCallEvent,
   ToolCallEventResult,
-  // Tools
   ToolDefinition,
-  // Events - Tool Execution
   ToolExecutionEndEvent,
-  // Tool execution mode
   ToolExecutionMode,
   ToolExecutionStartEvent,
   ToolExecutionUpdateEvent,
@@ -163,7 +143,6 @@ export type {
   TreePreparation,
   TurnEndEvent,
   TurnStartEvent,
-  // Events - User Bash
   UserBashEvent,
   UserBashEventResult,
   WidgetPlacement,

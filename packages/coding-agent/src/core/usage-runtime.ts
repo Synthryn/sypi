@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readAtomicStateObject, updateAtomicStateObject, type JsonObject } from "./atomic-state.ts";
+import { readProfileBlock, type EffectiveProfileOptions } from "./profile.ts";
 import {
   createUsageSnapshotReader,
   type UsageSnapshot,
@@ -11,11 +12,13 @@ import {
   type UsageSnapshotReader,
 } from "./usage-snapshot.ts";
 
-const FRESHNESS_MS = 600_000;
+const DEFAULT_FRESHNESS_MS = 600_000;
+const DEFAULT_WARN_AT = 75;
+const DEFAULT_CRITICAL_AT = 90;
 const USAGE_PATH = "usage-ledger.json";
 
 /** Provider identities understood by the core subscription usage surface. */
-export const CORE_USAGE_PROVIDER_IDS = ["anthropic", "openai", "xai"] as const;
+export const CORE_USAGE_PROVIDER_IDS = ["anthropic"] as const;
 
 interface StoredWindow {
   readonly utilization: number;
@@ -39,6 +42,34 @@ function numberOf(value: unknown): number | undefined {
 
 function stringOf(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
+}
+
+function stringArrayOf(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const names: string[] = [];
+  for (const entry of value as readonly unknown[]) {
+    if (typeof entry !== "string") return undefined;
+    names.push(entry);
+  }
+  return names;
+}
+
+interface LedgerTunables {
+  /** Empty surfaces every window the ledger holds. */
+  readonly windows: readonly string[];
+  readonly warnAt: number;
+  readonly criticalAt: number;
+  readonly freshnessMs: number;
+}
+
+function ledgerTunables(profile: EffectiveProfileOptions | undefined): LedgerTunables {
+  const block = profile === undefined ? undefined : readProfileBlock(profile, "usageLedger");
+  return {
+    windows: stringArrayOf(block?.["windows"]) ?? [],
+    warnAt: numberOf(block?.["warn"]) ?? DEFAULT_WARN_AT,
+    criticalAt: numberOf(block?.["critical"]) ?? DEFAULT_CRITICAL_AT,
+    freshnessMs: numberOf(block?.["freshnessMs"]) ?? DEFAULT_FRESHNESS_MS,
+  };
 }
 
 function parseLedger(value: JsonObject | undefined): Readonly<Record<string, StoredProvider>> {
@@ -72,7 +103,11 @@ function ensureLedger(path: string): void {
   writeFileSync(path, '{\n  "providers": {}\n}\n', { encoding: "utf-8", flag: "wx", mode: 0o600 });
 }
 
-function snapshotFromLedger(agentDir: string, now: () => number): UsageSnapshot {
+function snapshotFromLedger(
+  agentDir: string,
+  now: () => number,
+  tunables: LedgerTunables,
+): UsageSnapshot {
   // A missing ledger (undefined, no throw) is a genuinely fresh install: zero
   // usage, no warning. A throw (corrupt JSON, unreadable file) must not collapse
   // into that same empty shape, else the board can't tell "no usage" from "can't read".
@@ -85,27 +120,27 @@ function snapshotFromLedger(agentDir: string, now: () => number): UsageSnapshot 
   }
   const at = now();
   return {
-    providers: Object.entries(stored).map(([id, provider]) => ({
-      id,
-      label: id === "anthropic" ? "Anthropic" : id,
-      observedAt: Math.max(
-        0,
-        ...Object.values(provider.windows).map((window) => window.observedAt),
-      ),
-      items: Object.entries(provider.windows).map(([name, window]) => ({
-        kind: "window" as const,
-        name,
-        utilization: window.utilization,
-        peakUtilization: window.utilization,
-        rollovers: 0,
-        stale: at - window.observedAt > FRESHNESS_MS,
-        expired: window.resetsAt !== undefined && at >= window.resetsAt,
-        ...(window.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
-      })),
-    })),
-    warnAt: 75,
-    criticalAt: 90,
-    freshnessMs: FRESHNESS_MS,
+    providers: Object.entries(stored).map(([id, provider]) => {
+      const windows = Object.entries(provider.windows).filter(
+        ([name]) => tunables.windows.length === 0 || tunables.windows.includes(name),
+      );
+      return {
+        id,
+        label: id === "anthropic" ? "Anthropic" : id,
+        observedAt: Math.max(0, ...windows.map(([, window]) => window.observedAt)),
+        items: windows.map(([name, window]) => ({
+          kind: "window" as const,
+          name,
+          utilization: window.utilization,
+          stale: at - window.observedAt > tunables.freshnessMs,
+          expired: window.resetsAt !== undefined && at >= window.resetsAt,
+          ...(window.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
+        })),
+      };
+    }),
+    warnAt: tunables.warnAt,
+    criticalAt: tunables.criticalAt,
+    freshnessMs: tunables.freshnessMs,
     ...(warning === undefined ? {} : { warning }),
   };
 }
@@ -143,6 +178,8 @@ function authorizationHeader(headers: Readonly<Record<string, string | null>>): 
 export interface RuntimeUsageSnapshotOptions {
   readonly agentDir: string;
   readonly modelRuntime: UsageAuthRuntime;
+  /** Supplies the `usageLedger` block; omitting it keeps the built-in levels. */
+  readonly profile?: EffectiveProfileOptions;
   readonly fetchImpl?: typeof fetch;
   readonly now?: () => number;
 }
@@ -162,7 +199,8 @@ export function createRuntimeUsageSnapshotReader(
 ): UsageSnapshotReader {
   const now = options.now ?? Date.now;
   const ledger: UsageSnapshotLedger = {
-    readSnapshot: async () => snapshotFromLedger(options.agentDir, now),
+    readSnapshot: async () =>
+      snapshotFromLedger(options.agentDir, now, ledgerTunables(options.profile)),
   };
   const provider: UsageSnapshotProvider = {
     refresh: async (): Promise<void> => {
@@ -178,7 +216,10 @@ export function createRuntimeUsageSnapshotReader(
           signal: AbortSignal.timeout(5_000),
         },
       );
-      if (!response.ok) return;
+      // A rejected or failed request leaves the true numbers unknown, so it must not
+      // resolve like a refresh that landed: the caller would present the stale ledger
+      // as current.
+      if (!response.ok) throw new Error(`anthropic returned HTTP ${response.status}`);
       const windows = readUsageWindows(await response.json(), now());
       if (Object.keys(windows).length === 0) return;
       const path = ledgerPath(options.agentDir);

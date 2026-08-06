@@ -161,17 +161,17 @@ function modelFromJson(
   const api = definition.api ?? providerConfig.api ?? defaults?.api;
   if (!api) {
     throw new Error(
-      `Provider ${providerId}, model ${definition.id}: no "api" specified. Set at provider or model level.`,
+      `provider ${providerId}, model ${definition.id}: no "api" specified; set it at provider or model level`,
     );
   }
   const baseUrl = definition.baseUrl ?? providerConfig.baseUrl ?? defaults?.baseUrl;
   if (!baseUrl)
-    throw new Error(`Provider ${providerId}: "baseUrl" is required when defining custom models.`);
+    throw new Error(`provider ${providerId}: "baseUrl" is required when defining custom models`);
   if (definition.contextWindow !== undefined && definition.contextWindow <= 0) {
-    throw new Error(`Provider ${providerId}, model ${definition.id}: invalid contextWindow`);
+    throw new Error(`provider ${providerId}, model ${definition.id}: invalid contextWindow`);
   }
   if (definition.maxTokens !== undefined && definition.maxTokens <= 0) {
-    throw new Error(`Provider ${providerId}, model ${definition.id}: invalid maxTokens`);
+    throw new Error(`provider ${providerId}, model ${definition.id}: invalid maxTokens`);
   }
   const model: Model<Api> = {
     id: definition.id,
@@ -199,7 +199,7 @@ function applyModelsJson(
 ): Model<Api>[] {
   if (!config) return [...baseModels];
   if (config.oauth && !config.baseUrl) {
-    throw new Error(`Provider ${providerId}: "baseUrl" is required when "oauth" is set.`);
+    throw new Error(`provider ${providerId}: "baseUrl" is required when "oauth" is set`);
   }
   const hasOverrides = config.modelOverrides && Object.keys(config.modelOverrides).length > 0;
   if (
@@ -213,7 +213,7 @@ function applyModelsJson(
     config.authHeader === undefined
   ) {
     throw new Error(
-      `Provider ${providerId}: must specify "baseUrl", "headers", "compat", "modelOverrides", or "models".`,
+      `provider ${providerId}: must specify "baseUrl", "headers", "compat", "modelOverrides", or "models"`,
     );
   }
 
@@ -252,12 +252,12 @@ function applyExtension(
     const api = definition.api ?? config.api ?? defaults?.api;
     if (!api) {
       throw new Error(
-        `Provider ${providerId}, model ${definition.id}: no "api" specified. Set at provider or model level.`,
+        `provider ${providerId}, model ${definition.id}: no "api" specified; set it at provider or model level`,
       );
     }
     const baseUrl = definition.baseUrl ?? config.baseUrl ?? defaults?.baseUrl;
     if (!baseUrl)
-      throw new Error(`Provider ${providerId}: "baseUrl" is required when defining custom models.`);
+      throw new Error(`provider ${providerId}: "baseUrl" is required when defining custom models`);
     const model: Model<Api> = {
       id: definition.id,
       name: definition.name,
@@ -476,7 +476,7 @@ export function validateExtensionProvider(
   extension: ProviderConfigInput,
 ): void {
   if (extension.streamSimple && !extension.api) {
-    throw new Error(`Provider ${providerId}: "api" is required when registering streamSimple.`);
+    throw new Error(`provider ${providerId}: "api" is required when registering streamSimple`);
   }
   applyExtension(
     providerId,
@@ -520,7 +520,7 @@ export function composeModelProvider(
   const apiKey = composeApiKeyAuth(providerId, base, config, extension);
   const oauth = composeOAuthAuth(providerId, base, config, extension);
   if (!apiKey && !oauth)
-    throw new Error(`Provider ${providerId}: no authentication method configured.`);
+    throw new Error(`provider ${providerId}: no authentication method configured`);
 
   const supportsBaseApi = (model: Model<Api>) =>
     base?.getModels().some((entry) => entry.api === model.api) ?? false;
@@ -540,7 +540,7 @@ export function composeModelProvider(
           : base.stream(model, context, options);
       }
       const api = getApiProvider(model.api);
-      if (!api) throw new Error(`No API provider registered for api: ${model.api}`);
+      if (!api) throw new Error(`no API provider registered for api: ${model.api}`);
       return simple
         ? api.streamSimple(model, context, options as SimpleStreamOptions)
         : api.stream(model, context, options);

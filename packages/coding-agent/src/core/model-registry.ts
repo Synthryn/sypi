@@ -1,4 +1,5 @@
 import type { Api, AuthResult, Model, Provider } from "@synthryn/sypi-ai";
+import { AUTH_HEADER_REQUIRES_API_KEY, formatNoApiKeyFoundMessage } from "./auth-guidance.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
 import type { AuthStatus, ProviderConfigInput } from "./provider-composer.ts";
 
@@ -55,7 +56,7 @@ export class ModelRegistry {
       if (!resolution) {
         const compatibility = this.runtime.getCompatibilityRequestConfig(model);
         if (compatibility.authHeader) {
-          return { ok: false, error: `No API key found for "${model.provider}"` };
+          return { ok: false, error: formatNoApiKeyFoundMessage(model.provider) };
         }
         const headers = compatibility.headers
           ? Object.fromEntries(
@@ -90,8 +91,8 @@ export class ModelRegistry {
       return {
         ok: false,
         error:
-          message === "authHeader requires a resolved API key"
-            ? `No API key found for "${model.provider}"`
+          message === AUTH_HEADER_REQUIRES_API_KEY
+            ? formatNoApiKeyFoundMessage(model.provider)
             : message,
       };
     }

@@ -24,6 +24,7 @@ export interface ToolResultLimits {
   readonly hardDetailsBytes: number;
 }
 
+/** AgentSession applies these bounds after every extension tool-result hook, never before. */
 export const DEFAULT_TOOL_RESULT_LIMITS: ToolResultLimits = {
   condenserMinTokens: 400,
   searchMinTokens: 400,
@@ -34,9 +35,6 @@ export const DEFAULT_TOOL_RESULT_LIMITS: ToolResultLimits = {
   hardResultBytes: 131_072,
   hardDetailsBytes: 16_384,
 };
-
-/** AgentSession applies these bounds after every extension tool-result hook. */
-export const CORE_TOOL_RESULT_POLICY_ACTIVE = true;
 
 function positiveInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
@@ -91,7 +89,8 @@ export class ToolResultReadCache {
   /** Return the unchanged-read stub, or leave a first/changed read untouched. */
   apply(input: ToolResultReadCacheInput): string | undefined {
     const path = toolResultReadPath(input.input);
-    if (input.toolName !== "read" || input.isError || path === undefined) return undefined;
+    // The path re-check is what matches() already proved; it is here for the narrowing.
+    if (!this.matches(input) || path === undefined) return undefined;
     const hash = createHash("sha256").update(input.text).digest("hex").slice(0, 16);
     const seen = this.ledger.get(path);
     if (seen === hash) {

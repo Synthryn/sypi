@@ -157,15 +157,10 @@ function roleDefinitions(cwd: string, trusted: boolean): Map<string, SubagentAge
   const selected = prefs.presets[prefs.preset];
   const result = new Map<string, SubagentAgentDef>();
   if (selected === undefined) return result;
+  const repo = repoBundledDefs();
   for (const id of SUBAGENT_ROLE_IDS) {
     const role = selected.roles[id];
-    const file = join(getBundledRosterDir(), `${id}.md`);
-    let bundled: SubagentAgentDef | undefined;
-    try {
-      bundled = parseSubagentDefinition(readFileSync(file, "utf8"), id);
-    } catch {
-      bundled = undefined;
-    }
+    const bundled = repo.get(id);
     result.set(id, {
       name: id,
       description: role.description,

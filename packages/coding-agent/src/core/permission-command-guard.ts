@@ -87,7 +87,7 @@ const XARGS_ARG_FLAGS = new Set(["-n", "-I", "-P", "-d", "-L", "-s", "-E", "--ma
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 /** Basename of a command word (`/bin/rm` → `rm`). */
-function base(word: string | undefined): string {
+export function commandBase(word: string | undefined): string {
   if (word === undefined) return "";
   return word.slice(word.lastIndexOf("/") + 1);
 }
@@ -229,7 +229,7 @@ function stripWrappers(tokensIn: readonly Token[]): Stripped {
       tokens = tokens.slice(1);
       continue;
     }
-    const name = base(head.text);
+    const name = commandBase(head.text);
     if (name === "sudo" || name === "doas") {
       tokens = tokens.slice(1);
       while (tokens[0]?.text.startsWith("-") === true) {
@@ -413,7 +413,7 @@ export function normalize(command: string, depth = 0): SimpleCommand[] {
         connector: seg.connector,
         dynamicCommand: stripped.dynamic,
         downloadExec:
-          stripped.dynamic && first !== undefined && DOWNLOADERS.has(base(first.argv[0])),
+          stripped.dynamic && first !== undefined && DOWNLOADERS.has(commandBase(first.argv[0])),
         viaXargs: stripped.viaXargs,
         unresolved: false,
         writeTargets: stripped.writeTargets,
@@ -687,7 +687,7 @@ const SED_IN_PLACE = /^--in-place(?:=|$)|^-[A-Za-z]*i/;
 
 /** Paths a command writes because its argv named them, redirects aside. */
 function argumentWriteTargets(argv: readonly string[]): string[] {
-  const name = base(argv[0]);
+  const name = commandBase(argv[0]);
   const args = argv.slice(1);
   if (name === "dd") {
     return args.filter((a) => a.startsWith("of=")).map((a) => a.slice("of=".length));
@@ -761,14 +761,16 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     // written down in the argv are read whether or not stdin adds more.
     test: (cmd) => {
       const target = argumentWriteTargets(cmd.argv).find(isSensitiveWriteTarget);
-      return target === undefined ? undefined : `${base(cmd.argv[0])} writing into "${target}"`;
+      return target === undefined
+        ? undefined
+        : `${commandBase(cmd.argv[0])} writing into "${target}"`;
     },
   },
   {
     id: "rm-recursive-home",
     severity: "warn",
     test: (cmd) => {
-      if (base(cmd.argv[0]) !== "rm" || cmd.viaXargs) return undefined;
+      if (commandBase(cmd.argv[0]) !== "rm" || cmd.viaXargs) return undefined;
       const args = cmd.argv.slice(1);
       if (!isRecursiveForce(args)) return undefined;
       const target = positionals(args).find(isHomeSubtreePath);
@@ -779,7 +781,7 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     id: "rm-recursive-force",
     severity: "floor",
     test: (cmd) => {
-      if (base(cmd.argv[0]) !== "rm") return undefined;
+      if (commandBase(cmd.argv[0]) !== "rm") return undefined;
       const args = cmd.argv.slice(1);
       if (longFlags(args).has("--no-preserve-root")) return "rm --no-preserve-root";
       if (!isRecursiveForce(args)) return undefined;
@@ -792,7 +794,7 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     id: "git-force-push",
     severity: "floor",
     test: (cmd) => {
-      if (base(cmd.argv[0]) !== "git") return undefined;
+      if (commandBase(cmd.argv[0]) !== "git") return undefined;
       const { sub, rest } = gitSubcommand(cmd.argv);
       if (sub !== "push") return undefined;
       const force = flagChars(rest).has("f") || longFlags(rest).has("--force");
@@ -803,7 +805,7 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     id: "git-push-remote-delete",
     severity: "floor",
     test: (cmd) => {
-      if (base(cmd.argv[0]) !== "git") return undefined;
+      if (commandBase(cmd.argv[0]) !== "git") return undefined;
       const { sub, rest } = gitSubcommand(cmd.argv);
       if (sub !== "push") return undefined;
       const longs = longFlags(rest);
@@ -822,7 +824,7 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     id: "git-hard-reset",
     severity: "floor",
     test: (cmd) => {
-      if (base(cmd.argv[0]) !== "git") return undefined;
+      if (commandBase(cmd.argv[0]) !== "git") return undefined;
       const { sub, rest } = gitSubcommand(cmd.argv);
       if (sub !== "reset" || !longFlags(rest).has("--hard")) return undefined;
       return "git reset --hard (discards working tree + index)";
@@ -832,7 +834,7 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     id: "git-clean-force",
     severity: "floor",
     test: (cmd) => {
-      if (base(cmd.argv[0]) !== "git") return undefined;
+      if (commandBase(cmd.argv[0]) !== "git") return undefined;
       const { sub, rest } = gitSubcommand(cmd.argv);
       if (sub !== "clean") return undefined;
       const shorts = flagChars(rest);
@@ -846,7 +848,7 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     id: "git-history-rewrite",
     severity: "floor",
     test: (cmd) => {
-      const name = base(cmd.argv[0]);
+      const name = commandBase(cmd.argv[0]);
       if (name === "git-filter-repo") return "git filter-repo (history rewrite)";
       if (name !== "git") return undefined;
       const { sub, rest } = gitSubcommand(cmd.argv);
@@ -860,7 +862,7 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     id: "chmod-recursive",
     severity: "floor",
     test: (cmd) => {
-      if (base(cmd.argv[0]) !== "chmod") return undefined;
+      if (commandBase(cmd.argv[0]) !== "chmod") return undefined;
       const args = cmd.argv.slice(1);
       const recursive = flagChars(args).has("R") || longFlags(args).has("--recursive");
       return recursive ? "chmod -R (recursive permission change)" : undefined;
@@ -870,7 +872,7 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     id: "chown-recursive",
     severity: "floor",
     test: (cmd) => {
-      const name = base(cmd.argv[0]);
+      const name = commandBase(cmd.argv[0]);
       if (name !== "chown" && name !== "chgrp") return undefined;
       const args = cmd.argv.slice(1);
       const recursive = flagChars(args).has("R") || longFlags(args).has("--recursive");
@@ -881,7 +883,7 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     id: "disk-destroy",
     severity: "floor",
     test: (cmd) => {
-      const name = base(cmd.argv[0]);
+      const name = commandBase(cmd.argv[0]);
       if (name.startsWith("mkfs")) return `${name} (filesystem format)`;
       if (name === "wipefs") return "wipefs (wipes filesystem signatures)";
       if (name === "dd" && cmd.argv.some((a) => a.startsWith("of=/dev/"))) {
@@ -910,13 +912,13 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     severity: "floor",
     test: (cmd, all, index) => {
       if (cmd.connector !== "|") return undefined;
-      if (!PIPE_SHELLS.has(base(cmd.argv[0]))) return undefined;
+      if (!PIPE_SHELLS.has(commandBase(cmd.argv[0]))) return undefined;
       let i = index;
       while (i > 0 && all[i]?.connector === "|") {
         i -= 1;
         const up = all[i];
-        if (up !== undefined && DOWNLOADERS.has(base(up.argv[0]))) {
-          return `piping ${base(up.argv[0])} output into ${base(cmd.argv[0])}`;
+        if (up !== undefined && DOWNLOADERS.has(commandBase(up.argv[0]))) {
+          return `piping ${commandBase(up.argv[0])} output into ${commandBase(cmd.argv[0])}`;
         }
       }
       return undefined;
@@ -929,9 +931,6 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
       cmd.downloadExec ? "executing the output of a network download ($(curl …))" : undefined,
   },
 ];
-
-/** Pattern ids shipped by default (all enabled unless disabled per profile). */
-export const BUILTIN_PATTERN_IDS: readonly string[] = BUILTIN_PATTERNS.map((p) => p.id);
 
 // ---------------------------------------------------------------------------
 // Per-profile guard configuration

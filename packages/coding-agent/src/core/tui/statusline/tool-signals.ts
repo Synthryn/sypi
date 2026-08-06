@@ -19,8 +19,10 @@ export const WORKING_FRAME_TOKENS: readonly ThemeColor[] = [
   "muted",
 ];
 
-/** Columns the working message may spend before it starts dropping cells. */
-const WORKING_MAX_COLUMNS = 48;
+/** Columns the working message may spend before it starts dropping cells. Shared
+ *  with the live-card seam in controller.ts: the two paths label the same tool
+ *  call, so a widening here has to reach both or their truncations diverge. */
+export const WORKING_MAX_COLUMNS = 48;
 
 /**
  * Working-indicator label for a running tool: `reading manager.ts`. The verb is

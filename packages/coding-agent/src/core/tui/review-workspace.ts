@@ -17,6 +17,7 @@ import {
   type ReviewFileStat,
   type ReviewFocus,
   type ReviewTicketCapability,
+  type ReviewWorkspaceProjection,
   type ReviewWorkspaceState,
 } from "../review-workspace.ts";
 
@@ -84,6 +85,15 @@ export class ReviewWorkspaceComponent implements Component {
   private overviewComparison: string | undefined;
   private overviewLoading = false;
   private overviewError: string | undefined;
+  /** Last projection, keyed on the inputs that produce it. `state` is replaced
+   *  wholesale on every edit, so identity is a sound cache key. */
+  private projected:
+    | {
+        state: ReviewWorkspaceState;
+        overview: ReviewDiffOverview;
+        value: ReviewWorkspaceProjection;
+      }
+    | undefined;
 
   constructor(options: ReviewWorkspaceOptions) {
     this.options = options;
@@ -96,12 +106,7 @@ export class ReviewWorkspaceComponent implements Component {
 
   render(width: number, context?: RenderContext): string[] {
     const available = Math.max(1, Math.floor(width));
-    const projection = projectReviewWorkspace(
-      this.options.branches,
-      this.state,
-      this.activeOverview(),
-      this.options.ticketCapability,
-    );
+    const projection = this.projection();
     const heading = this.options.theme.accent("review · select destination and source");
     const summary = this.comparisonSummary(
       available,
@@ -124,7 +129,7 @@ export class ReviewWorkspaceComponent implements Component {
       return [
         heading,
         this.options.theme.muted("tab or shift+tab focus · type filters branch selectors"),
-        this.options.theme.muted("arrows, wheel move · enter or click selects"),
+        this.options.theme.muted("↑↓/wheel move · enter or click selects"),
         this.options.theme.muted("esc close · ? returns to workspace"),
       ];
     }
@@ -133,16 +138,13 @@ export class ReviewWorkspaceComponent implements Component {
       available < NARROW_COLUMNS
         ? this.renderNarrow(available, bodyContext, destination, source)
         : this.renderColumns(available, bodyContext, destination, source);
-    const overview = this.overviewLines(
-      available,
-      projection.ticket.available,
-      projection.ticket.message,
-    );
+    const overview = this.overviewLines(available, projection);
     const layout = available >= WIDE_COLUMNS ? "wide" : "compact";
     const footer = this.options.theme.muted(
+      // the way out and the way to the key map are the last rungs to cut
       layout === "wide"
-        ? "tab focus  type filter  ↑↓ move  enter select  esc close"
-        : "tab focus  type filter  enter select  esc close",
+        ? "tab focus  type filter  ↑↓ move  enter select  esc close  ? help"
+        : "tab focus  enter select  esc close  ? help",
     );
     return [heading, ...summary, "", ...body, "", ...overview, "", footer];
   }
@@ -201,12 +203,7 @@ export class ReviewWorkspaceComponent implements Component {
   }
 
   private selector(focus: "destination" | "source"): SelectorRows {
-    const projection = projectReviewWorkspace(
-      this.options.branches,
-      this.state,
-      this.activeOverview(),
-      this.options.ticketCapability,
-    );
+    const projection = this.projection();
     return {
       focus,
       label: focus,
@@ -334,12 +331,7 @@ export class ReviewWorkspaceComponent implements Component {
   }
 
   private focusNext(direction: -1 | 1): void {
-    const projection = projectReviewWorkspace(
-      this.options.branches,
-      this.state,
-      this.activeOverview(),
-      this.options.ticketCapability,
-    );
+    const projection = this.projection();
     const focus: readonly ReviewFocus[] = projection.ticket.available
       ? ["destination", "source", "ticket", "overview"]
       : ["destination", "source", "overview"];
@@ -362,14 +354,10 @@ export class ReviewWorkspaceComponent implements Component {
     this.setCursor(focus, (this.cursor(focus) + delta + count) % count);
   }
 
-  private overviewLines(width: number, ticketAvailable: boolean, ticketMessage: string): string[] {
-    const projection = projectReviewWorkspace(
-      this.options.branches,
-      this.state,
-      this.activeOverview(),
-      this.options.ticketCapability,
-    );
-    const ticket = ticketAvailable ? `ticket: ${this.state.ticket ?? ""}` : ticketMessage;
+  private overviewLines(width: number, projection: ReviewWorkspaceProjection): string[] {
+    const ticket = projection.ticket.available
+      ? `ticket: ${this.state.ticket ?? ""}`
+      : projection.ticket.message;
     if (this.overviewLoading) {
       return [
         this.options.theme.accent("diff overview"),
@@ -425,12 +413,7 @@ export class ReviewWorkspaceComponent implements Component {
   }
 
   private submit(): void {
-    const projection = projectReviewWorkspace(
-      this.options.branches,
-      this.state,
-      this.activeOverview(),
-      this.options.ticketCapability,
-    );
+    const projection = this.projection();
     if (projection.validation.kind !== "ready") return;
     const ticket = this.state.ticket?.trim();
     this.options.onDone({
@@ -450,9 +433,26 @@ export class ReviewWorkspaceComponent implements Component {
   }
 
   private activeOverview(): ReviewDiffOverview {
-    return this.overviewLoading || this.overviewError !== undefined
-      ? { files: [], capped: false }
-      : this.overview;
+    return this.overviewLoading || this.overviewError !== undefined ? NO_OVERVIEW : this.overview;
+  }
+
+  /** The derived view of branches + state + overview, computed once per change.
+   *  render() and every input handler read the same one, so a frame can never
+   *  be composed from two projections that disagree. */
+  private projection(): ReviewWorkspaceProjection {
+    const overview = this.activeOverview();
+    const cached = this.projected;
+    if (cached !== undefined && cached.state === this.state && cached.overview === overview) {
+      return cached.value;
+    }
+    const value = projectReviewWorkspace(
+      this.options.branches,
+      this.state,
+      overview,
+      this.options.ticketCapability,
+    );
+    this.projected = { state: this.state, overview, value };
+    return value;
   }
 
   private async refreshOverview(): Promise<void> {
@@ -495,6 +495,10 @@ export class ReviewWorkspaceComponent implements Component {
     }
   }
 }
+
+/** Stable identity so a loading/errored frame does not defeat the projection
+ *  cache with a fresh empty object on every call. */
+const NO_OVERVIEW: ReviewDiffOverview = { files: [], capped: false };
 
 function validationMessage(kind: string): string {
   if (kind === "missing-destination") return "choose a destination branch";

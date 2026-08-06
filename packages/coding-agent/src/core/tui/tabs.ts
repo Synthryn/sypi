@@ -1,6 +1,6 @@
 import type { LineBuilder } from "./component.ts";
 import type { BoundTheme } from "./span.ts";
-import { truncateToWidth, visibleWidth } from "./width.ts";
+import { fitLine } from "./layout.ts";
 
 const KEY_LEFT = "\u001b[D";
 const KEY_RIGHT = "\u001b[C";
@@ -31,18 +31,16 @@ export interface TabsOptions {
 
 export type TabsSignal = "cancel" | "moved" | "ignored";
 
-function fit(line: string, width: number): string {
-  if (width <= 0) return "";
-  return visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…");
-}
-
 export function reviewPane(rows: readonly ReviewRow[], theme: Pick<BoundTheme, "fg">): LineBuilder {
   return (width) => {
-    if (rows.length === 0) return [fit(theme.fg("dim", "no review rows"), width)];
+    if (rows.length === 0) return [fitLine(theme.fg("dim", "no review rows"), width)];
     return rows.map((row) => {
       const mark = row.valid ? VALID_MARK : PENDING_MARK;
       const value = row.value === "" ? "not set" : row.value;
-      return fit(theme.fg(row.valid ? "success" : "dim", `${mark} ${row.label}: ${value}`), width);
+      return fitLine(
+        theme.fg(row.valid ? "success" : "dim", `${mark} ${row.label}: ${value}`),
+        width,
+      );
     });
   };
 }
@@ -132,7 +130,7 @@ export class Tabs {
         ),
       );
     }
-    return fit(chips.join(this.options.theme.fg("dim", " · ")), width);
+    return fitLine(chips.join(this.options.theme.fg("dim", " · ")), width);
   }
 
   render(width: number): string[] {
@@ -141,8 +139,8 @@ export class Tabs {
       this.onReview && this.options.review !== undefined
         ? this.options.review(width)
         : (this.panes[this.active]?.body(width) ?? []);
-    lines.push(...body.map((line) => fit(line, width)));
-    if (this.showLegend) lines.push("", fit(this.options.theme.fg("dim", this.legend), width));
+    lines.push(...body.map((line) => fitLine(line, width)));
+    if (this.showLegend) lines.push("", fitLine(this.options.theme.fg("dim", this.legend), width));
     return lines;
   }
 }

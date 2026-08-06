@@ -11,7 +11,7 @@ import {
   type SettingsScope,
   type SettingsStorage,
 } from "./settings-storage.ts";
-import { resolveMotionLevel, type MotionLevel } from "./tui/motion.ts";
+import { motionLevel, type MotionLevel } from "./tui/motion.ts";
 
 export interface CompactionSettings {
   enabled?: boolean; // default: true
@@ -290,7 +290,7 @@ function parseTimeoutSetting(value: unknown, settingName: string): number | unde
     return timeoutMs;
   }
   if (value !== undefined) {
-    throw new Error(`Invalid ${settingName} setting: ${String(value)}`);
+    throw new Error(`settings: invalid ${settingName} - ${String(value)}`);
   }
   return undefined;
 }
@@ -449,7 +449,7 @@ export class SettingsManager {
     if (Object.hasOwn(settings, "extensions")) {
       const legacyExtensions = settings["extensions"];
       if (!Array.isArray(legacyExtensions)) {
-        throw new Error("extensions settings must migrate to package sources in packages");
+        throw new Error("settings: extensions must migrate to package sources in packages");
       }
 
       const packages = Array.isArray(settings["packages"]) ? [...settings["packages"]] : [];
@@ -462,7 +462,7 @@ export class SettingsManager {
           entry.startsWith("!")
         ) {
           throw new Error(
-            "extensions settings contain an unsupported path or pattern - install the extension package and use its profile gate",
+            "settings: extensions contain an unsupported path or pattern - install the extension package and use its profile gate",
           );
         }
         const alreadyConfigured = packages.some(
@@ -667,7 +667,7 @@ export class SettingsManager {
 
   private assertProjectTrustedForWrite(): void {
     if (!this.projectTrusted) {
-      throw new Error("Project is not trusted; refusing to write project settings");
+      throw new Error("settings: project is not trusted; refusing to write project settings");
     }
   }
 
@@ -874,6 +874,7 @@ export class SettingsManager {
     return undefined;
   }
 
+  /** A slash means a stored light/dark pair, which only resolveThemeSetting can split. */
   getTheme(): string | undefined {
     const theme = this.getThemeSetting();
     return theme?.includes("/") ? undefined : theme;
@@ -882,7 +883,7 @@ export class SettingsManager {
   getMotionLevel(
     environment: Readonly<Record<string, string | undefined>> = process.env,
   ): MotionLevel {
-    return resolveMotionLevel(this.settings.ui?.motion, environment);
+    return motionLevel(this.settings.ui?.motion, environment);
   }
 
   setTheme(theme: string): void {
@@ -992,7 +993,7 @@ export class SettingsManager {
 
   setHttpIdleTimeoutMs(timeoutMs: number): void {
     if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
-      throw new Error(`Invalid httpIdleTimeoutMs setting: ${String(timeoutMs)}`);
+      throw new Error(`settings: invalid httpIdleTimeoutMs - ${String(timeoutMs)}`);
     }
     this.globalSettings.httpIdleTimeoutMs = Math.floor(timeoutMs);
     this.markModified("httpIdleTimeoutMs");
@@ -1182,13 +1183,15 @@ export class SettingsManager {
     const repairError = this.firstRunRepairError();
     if (repairError) throw repairError;
     if (!Number.isSafeInteger(completedAt) || completedAt < 0) {
-      throw new Error("First-run completion timestamp must be a non-negative safe integer");
+      throw new Error(
+        "settings: first-run completion timestamp must be a non-negative safe integer",
+      );
     }
     if (!isNonBlankString(theme)) {
-      throw new Error("First-run completion theme must be a non-empty string");
+      throw new Error("settings: first-run completion theme must be a non-empty string");
     }
     if (modelSelection !== undefined && !isFirstRunModelSelection(modelSelection)) {
-      throw new Error("First-run model selection requires a provider and model");
+      throw new Error("settings: first-run model selection requires a provider and model");
     }
     this.globalSettings.theme = theme;
     this.markModified("theme");
@@ -1212,7 +1215,9 @@ export class SettingsManager {
     const repairError = this.firstRunRepairError();
     if (repairError) throw repairError;
     if (!Number.isSafeInteger(completedAt) || completedAt < 0) {
-      throw new Error("First-run completion timestamp must be a non-negative safe integer");
+      throw new Error(
+        "settings: first-run completion timestamp must be a non-negative safe integer",
+      );
     }
     this.globalSettings.firstRun = createSkippedFirstRunReceipt(completedAt);
     this.markModified("firstRun");
@@ -1237,7 +1242,9 @@ export class SettingsManager {
     completedAt: number,
   ): Promise<void> {
     if (!Number.isSafeInteger(completedAt) || completedAt < 0) {
-      throw new Error("First-run completion timestamp must be a non-negative safe integer");
+      throw new Error(
+        "settings: first-run completion timestamp must be a non-negative safe integer",
+      );
     }
     await this.writeQueue;
     if (!this.firstRunRepairError()) {
@@ -1298,22 +1305,6 @@ export class SettingsManager {
     this.updateProjectSettings("packages", (settings) => {
       settings["packages"] = packages;
     });
-  }
-
-  getExtensionPaths(): string[] {
-    return [];
-  }
-
-  setExtensionPaths(_paths: string[]): never {
-    throw new Error(
-      "extensions settings are no longer supported - add extension package sources to packages",
-    );
-  }
-
-  setProjectExtensionPaths(_paths: string[]): never {
-    throw new Error(
-      "extensions settings are no longer supported - add extension package sources to packages",
-    );
   }
 
   getSkillPaths(): string[] {

@@ -95,7 +95,7 @@ export function getGitInstallPath(
   }
   const installRoot = getGitInstallRoot(host, scope);
   if (!installRoot) {
-    throw new Error("Missing git install root");
+    throw new Error("missing git install root");
   }
   return resolveManagedPath(installRoot, source.host, source.path);
 }
@@ -309,7 +309,7 @@ async function getRemoteGitHead(host: PackageInstallHost, installedPath: string)
   ]);
   const match = remoteHead.match(/^([0-9a-f]{40})\s+HEAD$/m);
   if (!match?.[1]) {
-    throw new Error("Failed to determine remote HEAD");
+    throw new Error("failed to determine remote HEAD");
   }
   return match[1];
 }
@@ -329,11 +329,11 @@ export async function getLocalGitUpdateTarget(
     );
     const trimmedUpstream = upstream.trim();
     if (!trimmedUpstream.startsWith("origin/")) {
-      throw new Error(`Unsupported upstream remote: ${trimmedUpstream}`);
+      throw new Error(`unsupported upstream remote: ${trimmedUpstream}`);
     }
     const branch = trimmedUpstream.slice("origin/".length);
     if (!branch) {
-      throw new Error("Missing upstream branch name");
+      throw new Error("missing upstream branch name");
     }
     const head = await host.runCommandCapture("git", ["rev-parse", "@{upstream}"], {
       cwd: installedPath,

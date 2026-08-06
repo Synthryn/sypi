@@ -34,6 +34,7 @@ import {
   toolLabel,
   usageFields,
   WORKING_FRAME_TOKENS,
+  WORKING_MAX_COLUMNS,
   type StatuslineSettings,
 } from "./statusline-state.ts";
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
@@ -52,12 +53,9 @@ export {
   type UsageWindowCell,
 } from "./usage.ts";
 
-// ── extension wiring ────────────────────────────────────────────────────────
-
 const REFRESH_INTERVAL_MS = 1_000;
 const TPS_THROTTLE_MS = 250;
 const WORKING_INTERVAL_MS = 140;
-const WORKING_MAX_COLUMNS = 48;
 
 /** How long the last live tok/s stays visible after streaming stops. */
 export const TPS_HOLD_MS = 10_000;
@@ -427,9 +425,9 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     });
   };
 
-  const sessionShutdown = (_event: unknown, _ctx: ExtensionContext): void => {
+  const sessionShutdown = (_event: unknown, ctx: ExtensionContext): void => {
     stopTimer();
-    resetWorking(_ctx);
+    resetWorking(ctx);
     sessionGeneration += 1;
     liveCtx = undefined;
   };

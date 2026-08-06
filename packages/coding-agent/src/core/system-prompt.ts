@@ -13,17 +13,33 @@ export interface BuildSystemPromptOptions {
   toolSnippets?: Record<string, string>;
   /** Additional guideline bullets appended to the default system prompt guidelines. */
   promptGuidelines?: string[];
-  /** Text to append to system prompt. */
   appendSystemPrompt?: string;
-  /** Working directory. */
   cwd: string;
-  /** Pre-loaded context files. */
+  /** Already read from disk by the caller; this builder never touches the filesystem. */
   contextFiles?: Array<{ path: string; content: string }>;
-  /** Pre-loaded skills. */
+  /** Already read from disk by the caller; this builder never touches the filesystem. */
   skills?: Skill[];
 }
 
-/** Build the system prompt with tools, guidelines, and context */
+function projectContextSection(
+  contextFiles: ReadonlyArray<{ path: string; content: string }>,
+): string {
+  if (contextFiles.length === 0) {
+    return "";
+  }
+  let section = "\n\n<project_context>\n\nProject-specific instructions and guidelines:\n\n";
+  for (const { path: filePath, content } of contextFiles) {
+    section += `<project_instructions path="${filePath}">\n${content}\n</project_instructions>\n\n`;
+  }
+  return `${section}</project_context>\n`;
+}
+
+// Skills are addressed by path, so a prompt that advertises them without the
+// read tool would name files the model has no way to open.
+function skillsSection(skills: Skill[], hasRead: boolean): string {
+  return hasRead && skills.length > 0 ? formatSkillsForPrompt(skills) : "";
+}
+
 export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
   const {
     customPrompt,
@@ -43,34 +59,13 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
   const skills = providedSkills ?? [];
 
   if (customPrompt) {
-    let prompt = customPrompt;
-
-    if (appendSection) {
-      prompt += appendSection;
-    }
-
-    // Append project context files
-    if (contextFiles.length > 0) {
-      prompt += "\n\n<project_context>\n\n";
-      prompt += "Project-specific instructions and guidelines:\n\n";
-      for (const { path: filePath, content } of contextFiles) {
-        prompt += `<project_instructions path="${filePath}">\n${content}\n</project_instructions>\n\n`;
-      }
-      prompt += "</project_context>\n";
-    }
-
-    // Append skills section (only if read tool is available)
     const customPromptHasRead = !selectedTools || selectedTools.includes("read");
-    if (customPromptHasRead && skills.length > 0) {
-      prompt += formatSkillsForPrompt(skills);
-    }
-
-    prompt += `\nCurrent working directory: ${promptCwd}`;
-
-    return prompt;
+    return `${customPrompt}${appendSection}${projectContextSection(contextFiles)}${skillsSection(
+      skills,
+      customPromptHasRead,
+    )}\nCurrent working directory: ${promptCwd}`;
   }
 
-  // Build tools list based on selected tools.
   // A tool appears in Available tools only when the caller provides a one-line snippet.
   const tools = selectedTools || ["read", "bash", "edit", "write"];
   const visibleTools = tools.filter((name) => !!toolSnippets?.[name]);
@@ -79,7 +74,6 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
       ? visibleTools.map((name) => `- ${name}: ${toolSnippets?.[name] ?? ""}`).join("\n")
       : "(none)";
 
-  // Build guidelines based on which tools are actually available
   const guidelinesList: string[] = [];
   const guidelinesSet = new Set<string>();
   const addGuideline = (guideline: string): void => {
@@ -96,7 +90,6 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
   const hasLs = tools.includes("ls");
   const hasRead = tools.includes("read");
 
-  // File exploration guidelines
   if (hasBash && !hasGrep && !hasFind && !hasLs) {
     addGuideline("Use bash for file operations like ls, rg, find");
   }
@@ -108,7 +101,6 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
     }
   }
 
-  // Always include these
   addGuideline("Be concise in your responses");
   addGuideline("Show file paths clearly when working with files");
 
@@ -116,7 +108,7 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
 
   // The documentation pointers this block used to carry are assembled outside
   // this tree, where they are profile-gated and cost nothing unless asked for.
-  let prompt = `You are an expert coding assistant operating inside sypi, a coding agent harness. You help users by reading files, executing commands, editing code, and writing new files.
+  const prompt = `You are an expert coding assistant operating inside sypi, a coding agent harness. You help users by reading files, executing commands, editing code, and writing new files.
 
 Available tools:
 ${toolsList}
@@ -126,26 +118,8 @@ In addition to the tools above, you may have access to other custom tools depend
 Guidelines:
 ${guidelines}`;
 
-  if (appendSection) {
-    prompt += appendSection;
-  }
-
-  // Append project context files
-  if (contextFiles.length > 0) {
-    prompt += "\n\n<project_context>\n\n";
-    prompt += "Project-specific instructions and guidelines:\n\n";
-    for (const { path: filePath, content } of contextFiles) {
-      prompt += `<project_instructions path="${filePath}">\n${content}\n</project_instructions>\n\n`;
-    }
-    prompt += "</project_context>\n";
-  }
-
-  // Append skills section (only if read tool is available)
-  if (hasRead && skills.length > 0) {
-    prompt += formatSkillsForPrompt(skills);
-  }
-
-  prompt += `\nCurrent working directory: ${promptCwd}`;
-
-  return prompt;
+  return `${prompt}${appendSection}${projectContextSection(contextFiles)}${skillsSection(
+    skills,
+    hasRead,
+  )}\nCurrent working directory: ${promptCwd}`;
 }

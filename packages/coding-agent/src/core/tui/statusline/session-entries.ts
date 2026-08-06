@@ -23,23 +23,6 @@ function latestCustomData(
   return undefined;
 }
 
-/** /fuckit bypass state (`sypi.fuckit` contract: `{ bypass }`). */
-export function readFuckit(entries: readonly unknown[]): boolean {
-  return latestCustomData(entries, "sypi.fuckit")?.["bypass"] === true;
-}
-
-/** Ultracode mode (`sypi.ultracode` contract: `{ on }`). */
-export function readUltracode(entries: readonly unknown[]): boolean {
-  return latestCustomData(entries, "sypi.ultracode")?.["on"] === true;
-}
-
-/** The agent the session is acting as (`sypi.subagents.active`);
- *  undefined when unset — the HUD then shows no active-agent span. */
-export function readActiveAgent(entries: readonly unknown[]): string | undefined {
-  const name = latestCustomData(entries, "sypi.subagents.active")?.["name"];
-  return typeof name === "string" && name !== "" ? name : undefined;
-}
-
 /** A heartbeat older than this (by its `at` stamp) is stale: the producer
  *  stopped beating, so its agents are no longer live. */
 export const SUBAGENT_STALE_MS = 30_000;

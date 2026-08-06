@@ -105,11 +105,13 @@ export function providerRow(reading: UsageReading, options: UsageRowOptions): Sp
   return spans;
 }
 
-/** The warnings line: /fuckit bypass and/or ULTRACODE, or empty when neither is active. */
+/** The warnings line: permission bypass and/or ULTRACODE, or empty when neither is active. */
 export function warningsRow(state: HudState): Span[] {
   const spans: Span[] = [];
   if (state.bypass === true) {
-    spans.push({ color: "error", text: `${ICONS.warning} PERMISSIONS BYPASSED (/fuckit off)` });
+    // No remedy named: the bypass belongs to the authority and no command
+    // currently turns it off, so naming one would send the user nowhere.
+    spans.push({ color: "error", text: `${ICONS.warning} PERMISSIONS BYPASSED` });
   }
   if (state.ultracode === true) {
     if (spans.length > 0) spans.push({ color: "dim", text: "  " });

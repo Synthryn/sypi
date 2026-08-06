@@ -4,7 +4,7 @@
  * degradation, and the two join idioms (hard chip cells on line 1, soft ` · `
  * separators on line 2). Knows segment widths, never segment contents.
  */
-import { createSegmentBar, visibleWidth } from "../../../extension-api.ts";
+import { visibleWidth } from "../../../extension-api.ts";
 import type { Segment, Span, ThemeBgToken } from "./hud-types.ts";
 
 export const SEP: Span = { color: "dim", text: " · " };
@@ -23,28 +23,21 @@ export function segmentsWidth(segments: readonly Segment[], sepWidth: number, pa
 }
 
 /** Drops non-sticky segments right-to-left until the joined line fits
- *  `columns`; sticky segments stay even when they still overflow. */
-export function fitLine(
+ *  `columns`; sticky segments stay even when they still overflow, and the
+ *  leftmost segment survives a line that can never fit. Runs up to three times
+ *  per paint at once a second, so it stays allocation-light. */
+export function fitSegments(
   segments: readonly Segment[],
   columns: number,
   separator: string,
   pad: number = 0,
 ): Segment[] {
-  const segmentBar = createSegmentBar({ separator });
-  const bySpec = new Map<object, Segment>();
-  for (const segment of segments) {
-    const spec = {
-      text: " ".repeat(segmentWidth(segment) + pad),
-      priority: 0,
-      ...(segment.sticky === true ? { sticky: true } : {}),
-    };
-    bySpec.set(spec, segment);
-    segmentBar.register(() => spec);
-  }
-  const kept: Segment[] = [];
-  for (const spec of segmentBar.fit(columns)) {
-    const segment = bySpec.get(spec);
-    if (segment !== undefined) kept.push(segment);
+  const kept = [...segments];
+  const separatorWidth = visibleWidth(separator);
+  while (kept.length > 1 && segmentsWidth(kept, separatorWidth, pad) > columns) {
+    const drop = kept.findLastIndex((segment) => segment.sticky !== true);
+    if (drop < 0) break;
+    kept.splice(drop, 1);
   }
   return kept;
 }

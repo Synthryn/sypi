@@ -79,10 +79,8 @@ export {
   densityLevel,
   densityMetrics,
   effectiveDensity,
-  entryRows,
   FRAME_MIN_COLUMNS,
   Intro,
-  INTRO_MOTION,
   MOTION_SPECS,
   motionAllowed,
   motionFrame,
@@ -93,7 +91,6 @@ export {
   ONBOARDING_MOTION,
   parseDensity,
   parseMotionLevel,
-  resolveMotionLevel,
   signatureMotion,
   type IntroOptions,
   type Density,
@@ -119,7 +116,8 @@ export {
   type ReadExtConfigSchemaOptions,
 } from "./profile-config.ts";
 export { PROFILE_TAIL_FIELDS } from "./profile-registry-tail.ts";
-export { PROFILE_FIELDS, STRICT_FIELDS, type ToggleGate } from "./profile-registry.ts";
+export { PROFILE_FIELDS, STRICT_FIELDS } from "./profile-registry.ts";
+export type { ToggleGate } from "./profile.ts";
 export {
   asNode,
   blockProperties,
@@ -162,7 +160,6 @@ export {
   type EffortModelCapabilities,
 } from "./effort-command.ts";
 export {
-  BUILTIN_PATTERN_IDS,
   canonicalCommandText,
   type Connector,
   type GuardConfig,

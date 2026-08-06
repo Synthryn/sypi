@@ -44,7 +44,14 @@ function prefixIgnorePattern(line: string, prefix: string): string | null {
   return negated ? `!${prefixed}` : prefixed;
 }
 
-function addIgnoreRules(ig: IgnoreMatcher, dir: string, rootDir: string): void {
+/** An unreadable ignore file is reported, not swallowed: its rules silently
+ *  not applying means the skills it excludes load into the system prompt. */
+function addIgnoreRules(
+  ig: IgnoreMatcher,
+  dir: string,
+  rootDir: string,
+  diagnostics: ResourceDiagnostic[],
+): void {
   const relativeDir = relative(rootDir, dir);
   const prefix = relativeDir ? `${toPosixPath(relativeDir)}/` : "";
 
@@ -60,7 +67,10 @@ function addIgnoreRules(ig: IgnoreMatcher, dir: string, rootDir: string): void {
       if (patterns.length > 0) {
         ig.add(patterns);
       }
-    } catch {}
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "failed to read ignore file";
+      diagnostics.push({ type: "warning", message, path: ignorePath });
+    }
   }
 }
 
@@ -202,7 +212,7 @@ function loadSkillsFromDirInternal(
 
   const root = rootDir ?? dir;
   const ig = ignoreMatcher ?? ignore();
-  addIgnoreRules(ig, dir, root);
+  addIgnoreRules(ig, dir, root, diagnostics);
 
   try {
     const entries = readdirSync(dir, { withFileTypes: true });

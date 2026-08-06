@@ -1,7 +1,7 @@
 /**
  * Declarative profile field registry. Every profile key starts here.
  */
-import { type Static, Type } from "typebox";
+import { Type } from "typebox";
 import { PROFILE_TAIL_FIELDS } from "./profile-registry-tail.ts";
 
 // Fresh Typebox nodes per call (never a shared reference across many properties).
@@ -28,8 +28,6 @@ const gateSchema = (description: string) =>
     },
     { description },
   );
-
-export type ToggleGate = Static<ReturnType<typeof gateSchema>>;
 
 const THRESHOLD_PAIR_SCHEMA = Type.Object({
   warn: optNum("fraction that turns the meter amber"),
@@ -398,7 +396,6 @@ export const PROFILE_FIELDS = {
         searchBackend: optStr("pin search to one backend name"),
         searchChain: optStrArr("ordered search backends; first with results wins"),
         searxngUrl: optStr("SearXNG instance URL"),
-        cookieReuse: optBool("reuse browser cookies for fetches"),
       },
       { description: "web access backends (sypi-web); by name, never credentials" },
     ),

@@ -46,7 +46,7 @@ export function getNpmCommand(host: PackageInstallHost): { command: string; args
   }
   const [command, ...args] = configuredCommand;
   if (!command) {
-    throw new Error("Invalid npmCommand: first array entry must be a non-empty command");
+    throw new Error("invalid npmCommand - first array entry must be a non-empty command");
   }
   return { command, args };
 }
@@ -148,14 +148,6 @@ export function getManagedNpmInstallPath(
   scope: SourceScope,
 ): string {
   return resolveNpmPackagePath(getNpmInstallRoot(host, scope, scope === "temporary"), source.name);
-}
-
-export function getNpmInstallPath(
-  host: PackageInstallHost,
-  source: NpmSource,
-  scope: SourceScope,
-): string {
-  return getManagedNpmInstallPath(host, source, scope);
 }
 
 function assertManagedNpmDependencyPaths(installRoot: string): void {
@@ -469,10 +461,10 @@ export function getInstalledNpmVersion(installedPath: string): string | undefine
   }
 }
 
-export async function installedNpmMatchesConfiguredVersion(
+export function installedNpmMatchesConfiguredVersion(
   source: NpmSource,
   installedPath: string,
-): Promise<boolean> {
+): boolean {
   const installedVersion = getInstalledNpmVersion(installedPath);
   if (!installedVersion) {
     return false;
@@ -518,7 +510,7 @@ export async function getLatestNpmVersion(
     { cwd: host.cwd, timeoutMs: NETWORK_TIMEOUT_MS },
   );
   const raw = stdout.trim();
-  if (!raw) throw new Error("Empty response from npm view");
+  if (!raw) throw new Error("empty response from npm view");
   const parsed = JSON.parse(raw) as unknown;
   if (typeof parsed === "string") {
     return parsed;
@@ -530,5 +522,5 @@ export async function getLatestNpmVersion(
     const latest = range ? maxSatisfying(versions, range) : [...versions].toSorted(rcompare)[0];
     if (latest) return latest;
   }
-  throw new Error("Unexpected response from npm view");
+  throw new Error("unexpected response from npm view");
 }

@@ -63,13 +63,15 @@ function oneOf<T extends readonly string[]>(values: T, value: unknown): value is
   return typeof value === "string" && values.includes(value);
 }
 
-function isStringRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+// The shared guard lives in profile-schema.ts, which this module cannot take:
+// nothing here may import, so a report stays parseable without the profile stack.
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readSafeContext(value: unknown): SafeContext | undefined {
   if (value === undefined) return undefined;
-  if (!isStringRecord(value)) return undefined;
+  if (!isPlainObject(value)) return undefined;
   const out: Partial<Record<SafeContextKey, string>> = {};
   for (const key of Object.keys(value)) {
     if (!SAFE_CONTEXT_KEYS.includes(key as SafeContextKey)) return undefined;
@@ -145,7 +147,7 @@ export function screenDraftSecrets(draft: ReportDraft): readonly SecretFinding[]
 }
 
 export function isStructuredReportRecord(value: unknown): value is StructuredReportRecord {
-  if (!isStringRecord(value) || value["version"] !== 2) return false;
+  if (!isPlainObject(value) || value["version"] !== 2) return false;
   const context = readSafeContext(value["context"]);
   if (value["context"] !== undefined && context === undefined) return false;
   const draftBase: Omit<ReportDraft, "context"> = {

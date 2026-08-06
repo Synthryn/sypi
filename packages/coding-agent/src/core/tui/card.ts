@@ -26,6 +26,22 @@ export interface CardOptions {
   readonly panelBackground?: (line: string) => string;
 }
 
+/** The card's bottom rule: it carries the hint inline when the hint fits with
+ *  room for the corners, and is a plain rule when it does not. Shared so the
+ *  string-input and StyledText-input cards cannot drift apart visually. */
+function bottomRule(hint: string | undefined, width: number, fg: Foreground): string {
+  if (hint !== undefined && visibleWidth(hint) <= width - 6) {
+    return fg(
+      "dim",
+      `${BORDER.bottomLeft}${BORDER.horizontal} ${hint} ${BORDER.horizontal.repeat(width - 5 - visibleWidth(hint))}${BORDER.bottomRight}`,
+    );
+  }
+  return fg(
+    "dim",
+    `${BORDER.bottomLeft}${BORDER.horizontal.repeat(Math.max(0, width - 2))}${BORDER.bottomRight}`,
+  );
+}
+
 /** Build a rounded card from pre-rendered text at an exact terminal width. */
 export function frameCard(
   header: string,
@@ -47,21 +63,7 @@ export function frameCard(
       `${foreground("dim", `${BORDER.vertical} `)}${shown}${padding}${foreground("dim", ` ${BORDER.vertical}`)}`,
     );
   }
-  if (hint !== undefined && visibleWidth(hint) <= width - 6) {
-    lines.push(
-      foreground(
-        "dim",
-        `${BORDER.bottomLeft}${BORDER.horizontal} ${hint} ${BORDER.horizontal.repeat(width - 5 - visibleWidth(hint))}${BORDER.bottomRight}`,
-      ),
-    );
-  } else {
-    lines.push(
-      foreground(
-        "dim",
-        `${BORDER.bottomLeft}${BORDER.horizontal.repeat(Math.max(0, width - 2))}${BORDER.bottomRight}`,
-      ),
-    );
-  }
+  lines.push(bottomRule(hint, width, foreground));
   return lines;
 }
 
@@ -109,22 +111,7 @@ function renderCard(options: CardOptions, rawWidth: number): string[] {
       `${options.theme.fg("dim", `${BORDER.vertical} `)}${shown}${padding}${options.theme.fg("dim", ` ${BORDER.vertical}`)}`,
     );
   }
-  const hint = options.hint;
-  if (hint !== undefined && visibleWidth(hint) <= width - 6) {
-    lines.push(
-      options.theme.fg(
-        "dim",
-        `${BORDER.bottomLeft}${BORDER.horizontal} ${hint} ${BORDER.horizontal.repeat(width - 5 - visibleWidth(hint))}${BORDER.bottomRight}`,
-      ),
-    );
-  } else {
-    lines.push(
-      options.theme.fg(
-        "dim",
-        `${BORDER.bottomLeft}${BORDER.horizontal.repeat(Math.max(0, width - 2))}${BORDER.bottomRight}`,
-      ),
-    );
-  }
+  lines.push(bottomRule(options.hint, width, options.theme.fg));
   const painted =
     options.panelBackground === undefined ? lines : lines.map(options.panelBackground);
   return clampLines(painted, width);

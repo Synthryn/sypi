@@ -1,69 +1,9 @@
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { maskValue, parseDotenv } from "./secrets.ts";
 
-const DIGITS = "0123456789";
-const LOWER = "abcdefghijklmnopqrstuvwxyz";
-const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const MARKER_OPEN = "[redacted:";
 const MARKER_CLOSE = "]";
-
-export function maskValue(real: string): string {
-  if (real.length === 0) return real;
-  let seed = createHash("sha256").update(real).digest();
-  let seedIndex = 0;
-  const nextByte = (): number => {
-    if (seedIndex >= seed.length) {
-      seed = createHash("sha256").update(seed).digest();
-      seedIndex = 0;
-    }
-    const byte = seed[seedIndex];
-    seedIndex += 1;
-    return byte ?? 0;
-  };
-  const out: string[] = [];
-  for (const ch of real) {
-    if (ch >= "0" && ch <= "9") out.push(DIGITS[nextByte() % DIGITS.length] ?? "0");
-    else if (ch >= "a" && ch <= "z") out.push(LOWER[nextByte() % LOWER.length] ?? "x");
-    else if (ch >= "A" && ch <= "Z") out.push(UPPER[nextByte() % UPPER.length] ?? "X");
-    else out.push(ch);
-  }
-  let fake = out.join("");
-  if (fake === real) {
-    const index = fake.search(/[A-Za-z0-9]/);
-    if (index >= 0) {
-      const char = fake[index] ?? "x";
-      const pool = char >= "0" && char <= "9" ? DIGITS : char >= "a" && char <= "z" ? LOWER : UPPER;
-      const replacement = pool[(pool.indexOf(char) + 1) % pool.length] ?? "x";
-      fake = fake.slice(0, index) + replacement + fake.slice(index + 1);
-    }
-  }
-  return fake;
-}
-
-function parseDotenv(text: string): Record<string, string> {
-  const environment: Record<string, string> = {};
-  for (const rawLine of text.split("\n")) {
-    const line = rawLine.trim();
-    if (line === "" || line.startsWith("#")) continue;
-    const match = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
-    if (match === null) continue;
-    const key = match[1];
-    if (key === undefined) continue;
-    let value = match[2] ?? "";
-    if (
-      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
-      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
-    ) {
-      value = value.slice(1, -1);
-    } else {
-      const comment = value.indexOf(" #");
-      if (comment >= 0) value = value.slice(0, comment).trimEnd();
-    }
-    environment[key] = value;
-  }
-  return environment;
-}
 
 function loadProjectEnvironment(cwd: string, projectTrusted: boolean): Record<string, string> {
   if (!projectTrusted) return {};

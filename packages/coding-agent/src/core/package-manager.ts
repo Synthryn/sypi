@@ -48,7 +48,6 @@ import {
   getLatestNpmVersion,
   getManagedNpmInstallPath,
   getNpmInstallArgs,
-  getNpmInstallPath,
   getNpmInstallRoot,
   installedNpmMatchesConfiguredVersion,
   installNpm,
@@ -218,7 +217,8 @@ interface PackageManagerOptions {
   npmFallbackResolver?: (source: NpmSource) => GitSource | undefined;
 }
 
-type LegacySkipHandler = () => Promise<"skip">;
+/** The startup path's handler: it never decides, it only declines. */
+type SkipOnlyHandler = () => Promise<"skip">;
 type InternalMaterializationHandler = (
   request: MaterializationRequest,
 ) => Promise<MaterializationDecision | "skip">;
@@ -506,7 +506,7 @@ export class DefaultPackageManager implements PackageManager {
     }
   }
 
-  resolve(onMaterialization: LegacySkipHandler): Promise<ResolvedPaths>;
+  resolve(onMaterialization: SkipOnlyHandler): Promise<ResolvedPaths>;
   resolve(onMaterialization?: MaterializationHandler): Promise<ResolvedPaths>;
   async resolve(onMaterialization?: InternalMaterializationHandler): Promise<ResolvedPaths> {
     const accumulator = this.createAccumulator();
@@ -623,7 +623,7 @@ export class DefaultPackageManager implements PackageManager {
     const parsed = this.parseSource(source);
     const scope: SourceScope = options?.local ? "project" : "user";
     assertProjectTrustedForScope(this.installHost, scope);
-    await this.withProgress("install", source, `Installing ${source}...`, async () => {
+    await this.withProgress("install", source, `installing ${source}`, async () => {
       if (parsed.type === "npm") {
         await installNpm(this.installHost, parsed, scope, false);
         return;
@@ -635,11 +635,11 @@ export class DefaultPackageManager implements PackageManager {
       if (parsed.type === "local") {
         const resolved = this.resolvePath(parsed.path);
         if (!existsSync(resolved)) {
-          throw new Error(`Path does not exist: ${resolved}`);
+          throw new Error(`path does not exist: ${resolved}`);
         }
         return;
       }
-      throw new Error(`Unsupported install source: ${source}`);
+      throw new Error(`unsupported install source: ${source}`);
     });
   }
 
@@ -661,7 +661,7 @@ export class DefaultPackageManager implements PackageManager {
         ? this.resolvePath(parsedSource.path)
         : this.getInstalledPath(source, scope);
     if (!packageRoot) {
-      throw new Error(`Unable to inspect installed extension: ${source}`);
+      throw new Error(`unable to inspect installed extension: ${source}`);
     }
     const packageJsonPath = join(packageRoot, "package.json");
     let parsed: ReturnType<typeof parseSypiPackageManifest>;
@@ -721,7 +721,7 @@ export class DefaultPackageManager implements PackageManager {
     const parsed = this.parseSource(source);
     const scope: SourceScope = options?.local ? "project" : "user";
     assertProjectTrustedForScope(this.installHost, scope);
-    await this.withProgress("remove", source, `Removing ${source}...`, async () => {
+    await this.withProgress("remove", source, `removing ${source}`, async () => {
       if (parsed.type === "npm") {
         await uninstallNpm(this.installHost, parsed, scope);
         return;
@@ -733,7 +733,7 @@ export class DefaultPackageManager implements PackageManager {
       if (parsed.type === "local") {
         return;
       }
-      throw new Error(`Unsupported remove source: ${source}`);
+      throw new Error(`unsupported remove source: ${source}`);
     });
   }
 
@@ -823,7 +823,7 @@ export class DefaultPackageManager implements PackageManager {
     if (gitCandidates.length > 0) {
       const gitTasks = gitCandidates.map(
         (entry) => async () =>
-          this.withProgress("update", entry.source, `Updating ${entry.source}...`, async () => {
+          this.withProgress("update", entry.source, `updating ${entry.source}`, async () => {
             await this.updateGit(entry.parsed, entry.scope);
           }),
       );
@@ -869,9 +869,7 @@ export class DefaultPackageManager implements PackageManager {
     if (firstSource === undefined) return;
     const sourceLabel = sources.length === 1 ? firstSource.source : `${scope} npm packages`;
     const message =
-      sources.length === 1
-        ? `Updating ${firstSource.source}...`
-        : `Updating ${scope} npm packages...`;
+      sources.length === 1 ? `updating ${firstSource.source}` : `updating ${scope} npm packages`;
     const specs = sources.map((entry) =>
       entry.parsed.version ? entry.parsed.spec : `${entry.parsed.name}@latest`,
     );
@@ -983,7 +981,7 @@ export class DefaultPackageManager implements PackageManager {
         let installedPath = this.getNpmInstallPath(parsed, resolvedScope);
         const needsInstall =
           !existsSync(installedPath) ||
-          !(await installedNpmMatchesConfiguredVersion(parsed, installedPath));
+          !installedNpmMatchesConfiguredVersion(parsed, installedPath);
         if (needsInstall) {
           const installed = await installMissing(
             existsSync(installedPath) ? "version-mismatch" : "missing",
@@ -1099,7 +1097,7 @@ export class DefaultPackageManager implements PackageManager {
     if (decision.action === "error") {
       if (!Object.hasOwn(decision, "message")) {
         if (!hasExactKeys(decision, ["action"])) return false;
-        throw new Error(`Missing source: ${request.source}`);
+        throw new Error(`missing source: ${request.source}`);
       }
       if (!hasExactKeys(decision, ["action", "message"]) || typeof decision.message !== "string")
         return false;
@@ -1235,9 +1233,9 @@ export class DefaultPackageManager implements PackageManager {
   ): string {
     const suggestion = this.findSuggestedConfiguredSource(source, configuredPackages);
     if (!suggestion) {
-      return `No matching package found for ${source}`;
+      return `no matching package for ${source}`;
     }
-    return `No matching package found for ${source}. Did you mean ${suggestion}?`;
+    return `no matching package for ${source} - did you mean ${suggestion}`;
   }
 
   private findSuggestedConfiguredSource(
@@ -1311,7 +1309,6 @@ export class DefaultPackageManager implements PackageManager {
       return { type: "local", path: source };
     }
 
-    // Try parsing as git URL
     const gitParsed = parseGitUrl(source);
     if (gitParsed) {
       return gitParsed;
@@ -1416,7 +1413,7 @@ export class DefaultPackageManager implements PackageManager {
   // (and one substitution in a test) still governs what actually runs.
 
   private getNpmInstallPath(source: NpmSource, scope: SourceScope): string {
-    return getNpmInstallPath(this.installHost, source, scope);
+    return getManagedNpmInstallPath(this.installHost, source, scope);
   }
 
   private getGitInstallPath(source: GitSource, scope: SourceScope): string {
@@ -1457,7 +1454,7 @@ export class DefaultPackageManager implements PackageManager {
     const request: MaterializationRequest = { source: sourceStr, reason: "refresh" };
     if (!(await this.authorizeMaterialization(request, onMaterialization))) return;
     try {
-      await this.withProgress("pull", sourceStr, `Refreshing ${sourceStr}...`, async () => {
+      await this.withProgress("pull", sourceStr, `refreshing ${sourceStr}`, async () => {
         await this.updateGit(source, "temporary");
       });
     } catch {
@@ -1527,7 +1524,6 @@ export class DefaultPackageManager implements PackageManager {
     for (const resourceType of RESOURCE_TYPES) {
       const dir = join(packageRoot, resourceType);
       if (existsSync(dir)) {
-        // Collect all files from the directory (all enabled by default)
         const files = collectResourceFiles(dir, resourceType);
         for (const f of files) {
           this.addResource(this.getTargetMap(accumulator, resourceType), f, metadata, true);
@@ -1552,7 +1548,6 @@ export class DefaultPackageManager implements PackageManager {
     }
     const dir = join(packageRoot, resourceType);
     if (existsSync(dir)) {
-      // Collect all files from the directory (all enabled by default)
       const files = collectResourceFiles(dir, resourceType);
       for (const f of files) {
         this.addResource(target, f, metadata, true);
@@ -1567,7 +1562,7 @@ export class DefaultPackageManager implements PackageManager {
     target: Map<string, { metadata: PathMetadata; enabled: boolean }>,
     metadata: PathMetadata,
   ): void {
-    const { allFiles } = this.collectManifestFiles(packageRoot, resourceType);
+    const allFiles = this.collectManifestFiles(packageRoot, resourceType);
 
     if (userPatterns.length === 0) {
       // Empty array explicitly disables all resources of this type
@@ -1577,7 +1572,6 @@ export class DefaultPackageManager implements PackageManager {
       return;
     }
 
-    // Apply user patterns
     const enabledByUser = applyPatterns(allFiles, userPatterns, packageRoot);
 
     for (const f of allFiles) {
@@ -1597,40 +1591,29 @@ export class DefaultPackageManager implements PackageManager {
       return;
     }
 
-    const { allFiles } = this.collectManifestFiles(packageRoot, resourceType);
+    const allFiles = this.collectManifestFiles(packageRoot, resourceType);
     const enabledByUser = applyAutoloadDisabledPatterns(allFiles, userPatterns, packageRoot);
     for (const [filePath, enabled] of enabledByUser) {
       this.addResource(target, filePath, metadata, enabled);
     }
   }
 
-  /**
-   * Collect all files from a package for a resource type, applying manifest patterns.
-   * Returns { allFiles, enabledByManifest } where enabledByManifest is the set of files
-   * that pass the manifest's own patterns.
-   */
-  private collectManifestFiles(
-    packageRoot: string,
-    resourceType: ResourceType,
-  ): { allFiles: string[]; enabledByManifest: Set<string> } {
+  /** The files a package contributes for a resource type, after its manifest's own patterns. */
+  private collectManifestFiles(packageRoot: string, resourceType: ResourceType): string[] {
     const manifest = this.readSypiManifest(packageRoot);
     const entries = manifest === null ? undefined : manifestEntries(manifest, resourceType);
     if (entries && entries.length > 0) {
       const allFiles = this.collectFilesFromManifestEntries(entries, packageRoot, resourceType);
       const manifestPatterns = entries.filter(isOverridePattern);
-      const enabledByManifest =
-        manifestPatterns.length > 0
-          ? applyPatterns(allFiles, manifestPatterns, packageRoot)
-          : new Set(allFiles);
-      return { allFiles: Array.from(enabledByManifest), enabledByManifest };
+      if (manifestPatterns.length === 0) return allFiles;
+      return Array.from(applyPatterns(allFiles, manifestPatterns, packageRoot));
     }
 
     const conventionDir = join(packageRoot, resourceType);
     if (!existsSync(conventionDir)) {
-      return { allFiles: [], enabledByManifest: new Set() };
+      return [];
     }
-    const allFiles = collectResourceFiles(conventionDir, resourceType);
-    return { allFiles, enabledByManifest: new Set(allFiles) };
+    return collectResourceFiles(conventionDir, resourceType);
   }
 
   private readSypiManifest(packageRoot: string): SypiPackageManifest | null {
@@ -1697,15 +1680,12 @@ export class DefaultPackageManager implements PackageManager {
   ): void {
     if (entries.length === 0) return;
 
-    // Collect all files from plain entries (non-pattern entries)
     const { plain, patterns } = splitPatterns(entries);
     const resolvedPlain = plain.map((p) => this.resolvePathFromBase(p, baseDir));
     const allFiles = this.collectFilesFromPaths(resolvedPlain, resourceType);
 
-    // Determine which files are enabled based on patterns
     const enabledPaths = applyPatterns(allFiles, patterns, baseDir);
 
-    // Add all files with their enabled state
     for (const f of allFiles) {
       this.addResource(target, f, metadata, enabledPaths.has(f));
     }
@@ -1889,8 +1869,6 @@ export class DefaultPackageManager implements PackageManager {
         return accumulator.prompts;
       case "themes":
         return accumulator.themes;
-      default:
-        throw new Error(`Unknown resource type: ${String(resourceType)}`);
     }
   }
 

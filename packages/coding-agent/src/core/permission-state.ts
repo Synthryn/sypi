@@ -1,4 +1,3 @@
-import { basename } from "node:path";
 import { getAgentDir } from "../config.ts";
 import {
   resolveEffectiveProfile,
@@ -13,28 +12,6 @@ import type { PermissionRule } from "./permission-rules.ts";
 import { extensionStateDir } from "./state-paths.ts";
 
 const RULESET_NAME = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
-const SECRET_FILE_PATTERNS: readonly RegExp[] = [
-  /^\.env$/,
-  /^\.env\..+/,
-  /\.pem$/,
-  /\.key$/,
-  /^id_rsa/,
-  /^id_ed25519/,
-  /^credentials$/,
-  /^\.npmrc$/,
-  /^\.netrc$/,
-  /service-account.*\.json$/,
-  /^secrets\./,
-  /^\.htpasswd$/,
-];
-// `.git/config` holds credentials whenever a remote is an https url with a token
-// in it, which is the normal shape after `gh auth` or a CI checkout.
-// Keep in sync with the identical list in core/secrets.ts.
-const SECRET_PATH_PATTERNS: readonly RegExp[] = [
-  /\.aws\/credentials$/,
-  /\.ssh\/[^/]+$/,
-  /\.git\/config$/,
-];
 
 type ProfileResolver = (options: EffectiveProfileOptions) => EffectiveProfile;
 
@@ -99,11 +76,9 @@ export class PermissionState {
   }
 }
 
-/** File-name-only secret classification for permission prompts. */
-export function isPermissionSecretFile(path: string): boolean {
-  const name = basename(path);
-  return (
-    SECRET_FILE_PATTERNS.some((pattern) => pattern.test(name)) ||
-    SECRET_PATH_PATTERNS.some((pattern) => pattern.test(path))
-  );
-}
+/**
+ * The permission prompt's name for the credential-file classification. It must stay the
+ * same rule core/secrets.ts masks with: a shape masked there but waved through here would
+ * put a credential in front of the user as an ordinary read.
+ */
+export { isSecretFile as isPermissionSecretFile } from "./secrets.ts";

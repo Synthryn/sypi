@@ -36,9 +36,7 @@ export const ONBOARDING_MOTION: MotionSpec = {
   still: "sypi",
 };
 
-export const INTRO_MOTION = ONBOARDING_MOTION;
-
-export const MOTION_SPECS: readonly MotionSpec[] = [ACTIVITY_MOTION, INTRO_MOTION];
+export const MOTION_SPECS: readonly MotionSpec[] = [ACTIVITY_MOTION, ONBOARDING_MOTION];
 
 const ADMITTED: Readonly<Record<MotionLevel, ReadonlySet<MotionIntensity>>> = {
   full: new Set<MotionIntensity>(["essential", "decorative", "signature"]),
@@ -67,13 +65,6 @@ export function motionLevel(
     parseMotionLevel(configured) ??
     DEFAULT_MOTION_LEVEL
   );
-}
-
-export function resolveMotionLevel(
-  configured: unknown,
-  environment: Readonly<Record<string, string | undefined>> = process.env,
-): MotionLevel {
-  return motionLevel(configured, environment);
 }
 
 export function motionAllowed(

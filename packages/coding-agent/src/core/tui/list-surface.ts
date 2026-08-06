@@ -14,7 +14,7 @@
  */
 import { type Density, densityMetrics, effectiveDensity } from "./density.ts";
 import type { ThemeColor } from "../../modes/interactive/theme/theme.ts";
-import { truncateToWidth, visibleWidth } from "./width.ts";
+import { fitLine } from "./layout.ts";
 import { card } from "./card.ts";
 import {
   type Binding,
@@ -114,12 +114,6 @@ export interface ListSurfaceOptions {
   readonly onCancel?: () => void;
 }
 
-/** Fit one painted line to at most `width` columns (ANSI and wide-glyph aware). */
-function fit(line: string, width: number): string {
-  if (width <= 0) return "";
-  return visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…");
-}
-
 /** Clamp a scroll offset so a stored one survives the list shrinking. */
 function clampOffset(offset: number, total: number, budget: number): number {
   if (!Number.isFinite(offset)) return 0;
@@ -149,6 +143,11 @@ export class ListSurface {
   private readonly options: ListSurfaceOptions;
   private readonly bindings: readonly Binding[];
   private offset = 0;
+  /** Bumped on every {@link setItems}. The render memo keys on
+   *  {@link stateHash}, and swapping the entries for a different list of the
+   *  same length changes nothing else in that key — the memo would then serve
+   *  the previous list's painted rows. */
+  private generation = 0;
   /** Row map of the last render, windowed exactly as the caller saw it. */
   private rows: readonly RowOwner[] = [];
 
@@ -167,6 +166,7 @@ export class ListSurface {
   /** Replace the entries, keeping the cursor inside the new list. */
   setItems(items: readonly SurfaceItem[]): void {
     this.items = items;
+    this.generation += 1;
     this.cursor.setCount(items.length);
   }
 
@@ -227,9 +227,9 @@ export class ListSurface {
     return (width) => this.render(width);
   }
 
-  /** Cheap fingerprint for a render memo: cursor, pins, offset, entry count. */
+  /** Cheap fingerprint for a render memo: cursor, pins, offset, entry generation. */
   stateHash(): string {
-    return `${this.cursor.index}:${this.cursor.pins().join(",")}:${this.offset}:${this.items.length}`;
+    return `${this.cursor.index}:${this.cursor.pins().join(",")}:${this.offset}:${this.generation}`;
   }
 
   render(width: number): string[] {
@@ -271,7 +271,7 @@ export class ListSurface {
 
   /** The empty state, or no row at all when a caller deliberately supplied none. */
   private emptyRows(width: number): string[] {
-    const text = fit(
+    const text = fitLine(
       renderStyledText(this.options.emptyState, {
         fg: this.options.fg,
         bg: (_role, value) => value,
@@ -331,14 +331,14 @@ export class ListSurface {
     const { fg } = this.options;
     const inner = Math.max(1, width - inset);
     const lead = " ".repeat(inset);
-    const head = fit(
+    const head = fitLine(
       renderStyledText([this.caret(index), item.header], { fg, bg: (_role, value) => value }),
       width,
     );
     return [
       head,
       ...this.body(item, index, inner).map((row) =>
-        fit(lead + renderStyledText(row, { fg, bg: (_role, value) => value }), width),
+        fitLine(lead + renderStyledText(row, { fg, bg: (_role, value) => value }), width),
       ),
     ];
   }

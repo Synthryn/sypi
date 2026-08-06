@@ -182,7 +182,7 @@ function prepareEditArguments(input: unknown): EditToolInput {
     try {
       const parsed = JSON.parse(args["edits"]);
       if (Array.isArray(parsed)) args = { ...args, edits: parsed };
-    } catch {}
+    } catch {} // not JSON: left as sent, so schema validation is what reports it
   }
 
   const legacy = args as LegacyEditToolInput;
@@ -306,13 +306,11 @@ function formatEditCall(args: RenderableEditArgs | undefined, theme: Theme, cwd:
 }
 
 function formatEditResult(
-  args: RenderableEditArgs | undefined,
   preview: EditPreview | undefined,
   result: EditToolResultLike,
   theme: Theme,
   isError: boolean,
 ): string | undefined {
-  const rawPath = str(args?.file_path ?? args?.path);
   const previewDiff = preview && !("error" in preview) ? preview.diff : undefined;
   const previewError = preview && "error" in preview ? preview.error : undefined;
   if (isError) {
@@ -328,9 +326,7 @@ function formatEditResult(
 
   const resultDiff = result.details?.diff;
   if (resultDiff && resultDiff !== previewDiff) {
-    return rawPath === undefined || rawPath === null
-      ? renderDiff(resultDiff)
-      : renderDiff(resultDiff, { filePath: rawPath });
+    return renderDiff(resultDiff);
   }
   const changes = result.details?.changes;
   if (changes !== undefined && changes.length > 0) {
@@ -484,13 +480,7 @@ export function createEditToolRenderer(): ToolRenderer<
         }
       }
 
-      const output = formatEditResult(
-        context.args,
-        callComponent?.preview,
-        typedResult,
-        theme,
-        context.isError,
-      );
+      const output = formatEditResult(callComponent?.preview, typedResult, theme, context.isError);
       const component = (context.lastComponent as Container | undefined) ?? new Container();
       component.clear();
       if (!output) {

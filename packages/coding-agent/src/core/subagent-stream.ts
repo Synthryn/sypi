@@ -10,6 +10,8 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
+/** A child `message_end` assistant envelope — content validated loosely so an
+ *  unknown block type (thinking, images) is skipped, never rejecting the line. */
 const AssistantEnvelope = Type.Object({
   type: Type.Literal("message_end"),
   message: Type.Object({
@@ -72,16 +74,6 @@ function toolTarget(args: unknown): string {
   return "";
 }
 
-/** A child `message_end` assistant envelope — content validated loosely so an
- *  unknown block type (thinking, images) is skipped, never rejecting the line. */
-const TailEnvelope = Type.Object({
-  type: Type.Literal("message_end"),
-  message: Type.Object({
-    role: Type.Literal("assistant"),
-    content: Type.Array(Type.Unknown()),
-  }),
-});
-
 /**
  * Parse one child JSON-mode stdout line into readable activity lines: a bullet +
  * name + target per tool call, and the assistant's text. `[]` for the session
@@ -96,7 +88,7 @@ export function extractTailLines(line: string): string[] {
   } catch {
     return [];
   }
-  if (!Check(TailEnvelope, parsed)) return [];
+  if (!Check(AssistantEnvelope, parsed)) return [];
   const out: string[] = [];
   for (const block of parsed.message.content) {
     if (!isRecord(block)) continue;

@@ -3,7 +3,11 @@
  * prompting belong to the lifecycle owner; this module only recognizes input
  * sources and actions that could transmit data after taint.
  */
-import { canonicalCommandText, type SimpleCommand } from "./permission-command-guard.ts";
+import {
+  canonicalCommandText,
+  commandBase,
+  type SimpleCommand,
+} from "./permission-command-guard.ts";
 import type { PermissionQuery } from "./permission-rules.ts";
 
 const FILE_READ_TOOLS = new Set(["read", "grep", "find", "glob", "ls"]);
@@ -295,7 +299,13 @@ const MCP_INBOUND_VERBS = new Set([
   "info",
 ]);
 
-const SAFE_LOCAL_COMMANDS = new Set([
+/**
+ * One list, because the same decision reads it twice: permission-auto-approval asks whether a
+ * command is safe enough to skip the prompt, and this module asks whether it can egress. A binary
+ * added to one copy and not the other would make those two answers disagree with no test to catch
+ * it.
+ */
+export const SAFE_LOCAL_COMMANDS: ReadonlySet<string> = new Set([
   "ls",
   "cat",
   "head",
@@ -336,10 +346,6 @@ const SAFE_LOCAL_COMMANDS = new Set([
   "uniq",
   "cut",
 ]);
-
-function commandBase(word: string | undefined): string {
-  return word === undefined ? "" : word.slice(word.lastIndexOf("/") + 1);
-}
 
 /** Words in a remote tool's name, so `postMessage` and `post_message` read alike. */
 function mcpActionTokens(action: string): string[] {

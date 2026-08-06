@@ -117,7 +117,7 @@ export function createCompactionSummaryMessage(
 ): CompactionSummaryMessage {
   return {
     role: "compactionSummary",
-    summary: summary,
+    summary,
     tokensBefore,
     timestamp: new Date(timestamp).getTime(),
   };
@@ -200,11 +200,11 @@ export function convertToLlm(messages: AgentMessage[]): Message[] {
         case "assistant":
         case "toolResult":
           return m;
-        default:
-          // biome-ignore lint/correctness/noSwitchDeclarations: fine
+        default: {
           const exhaustiveCheck: never = m;
           void exhaustiveCheck;
           return undefined;
+        }
       }
     })
     .filter((m) => m !== undefined);

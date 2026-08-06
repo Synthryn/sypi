@@ -98,8 +98,7 @@ const UNSHIPPED_NAMES = new Set(["mysql", "sypi-mysql"]);
 const UNSHIPPED_PACKAGES = new Set(["sypi-mysql"]);
 
 function isUnavailableEntry(entry: IndexEntry): boolean {
-  if (UNSHIPPED_NAMES.has(entry.name) || UNSHIPPED_PACKAGES.has(entry.extension)) return true;
-  return false;
+  return UNSHIPPED_NAMES.has(entry.name) || UNSHIPPED_PACKAGES.has(entry.extension);
 }
 
 function installableIndex(index: ExtensionIndex): ExtensionIndex {
@@ -244,8 +243,6 @@ const LegacyIndexSchema = Type.Object({
   version: Type.Literal(1),
   extensions: Type.Array(LegacyEntrySchema),
 });
-
-export type LegacyIndexEntry = Static<typeof LegacyEntrySchema>;
 
 /**
  * Migrate a version 1 catalog document to the v2 shape, or undefined when

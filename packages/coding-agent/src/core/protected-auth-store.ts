@@ -4,32 +4,7 @@ import type { Credential, CredentialInfo, CredentialStore } from "@synthryn/sypi
 import { getAgentDir } from "../config.ts";
 import { normalizePath } from "../utils/paths.ts";
 import { AuthStorage } from "./auth-storage.ts";
-
-interface SqliteStatement {
-  run(...values: readonly string[]): void;
-  get(...values: readonly string[]): Record<string, unknown> | undefined;
-  all(...values: readonly string[]): readonly Record<string, unknown>[];
-}
-
-interface SqliteDatabase {
-  exec(sql: string): void;
-  prepare(sql: string): SqliteStatement;
-  close(): void;
-}
-
-interface NodeSqliteModule {
-  DatabaseSync: new (path: string) => SqliteDatabase;
-}
-
-interface BunSqliteModule {
-  Database: new (path: string) => BunSqliteDatabase;
-}
-
-interface BunSqliteDatabase {
-  exec(sql: string): void;
-  query(sql: string): SqliteStatement;
-  close(): void;
-}
+import { openSqlite, type SqliteDatabase } from "./sqlite.ts";
 
 export const PROTECTED_AUTH_DATABASE = "credentials.sqlite";
 
@@ -62,29 +37,6 @@ function currentAuthDocument(path: string): Readonly<Record<string, Credential>>
   }
 }
 
-async function openNodeSqlite(path: string): Promise<SqliteDatabase> {
-  const module = (await import(["node", "sqlite"].join(":"))) as unknown as NodeSqliteModule;
-  return new module.DatabaseSync(path);
-}
-
-async function openBunSqlite(path: string): Promise<SqliteDatabase> {
-  const module = (await import(["bun", "sqlite"].join(":"))) as unknown as BunSqliteModule;
-  const database = new module.Database(path);
-  return {
-    exec: (sql) => database.exec(sql),
-    prepare: (sql) => database.query(sql),
-    close: () => database.close(),
-  };
-}
-
-async function openProtectedSqlite(path: string): Promise<SqliteDatabase> {
-  try {
-    return await openNodeSqlite(path);
-  } catch {
-    return openBunSqlite(path);
-  }
-}
-
 /** SyPi-owned local credential database. It reads only the current state root's auth.json migration source. */
 export class ProtectedAuthStore implements CredentialStore {
   private operation: Promise<void> = Promise.resolve();
@@ -103,7 +55,7 @@ export class ProtectedAuthStore implements CredentialStore {
     chmodSync(agentDir, 0o700);
     const path = join(agentDir, PROTECTED_AUTH_DATABASE);
     const store = new ProtectedAuthStore(
-      await openProtectedSqlite(path),
+      (await openSqlite(path)).db,
       path,
       join(agentDir, "auth.json"),
     );
@@ -227,11 +179,9 @@ export async function createProtectedAuthStore(authPath?: string): Promise<Crede
   }
   try {
     return await ProtectedAuthStore.open(agentDir);
-  } catch (error) {
-    return protectedFileFallback(defaultPath, error);
+  } catch {
+    // A runtime with neither SQLite builtin, or a state root the database
+    // cannot be created in, must still be able to hold a login.
+    return AuthStorage.create(defaultPath);
   }
-}
-
-function protectedFileFallback(authPath: string, _error: unknown): CredentialStore {
-  return AuthStorage.create(authPath);
 }

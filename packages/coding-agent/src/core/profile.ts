@@ -250,9 +250,9 @@ export function setActiveProfile(agentDir: string, name: string): void {
   notifyProfileChanges(agentDir);
 }
 
-/** A profile name is a filename segment, never a path supplied to the loader. */
+/** A filename segment, never a path; every reader agrees with `setActiveProfile`. */
 export function isProfileName(value: string): boolean {
-  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/u.test(value) && !value.includes("..");
+  return validProfileName(value) !== undefined;
 }
 
 /** List valid profile documents without creating state. */

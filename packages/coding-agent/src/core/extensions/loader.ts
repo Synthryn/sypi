@@ -74,6 +74,7 @@ import type {
   SettingsRouteRegistration,
   ToolDefinition,
 } from "./types.ts";
+import { STALE_EXTENSION_CONTEXT_MESSAGE } from "./runtime-types.ts";
 
 /** Modules available to extensions via virtualModules (for compiled Bun binary) */
 const VIRTUAL_MODULES: Record<string, unknown> = {
@@ -242,9 +243,7 @@ export function createExtensionRuntime(
     pendingNativeProviderRegistrations: [],
     assertActive,
     invalidate: (message) => {
-      state.staleMessage ??=
-        message ??
-        "This extension ctx is stale after session replacement or reload. Do not use a captured extension API or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().";
+      state.staleMessage ??= message ?? STALE_EXTENSION_CONTEXT_MESSAGE;
     },
     // Pre-bind: queue registrations so bindCore() can flush them once the
     // model registry is available. bindCore() replaces both with direct calls.
@@ -759,7 +758,7 @@ function resolveExtensionEntries(dir: string): string[] | null {
  * Discovery rules:
  * 1. Direct files: `extensions/*.ts` or `*.js` → load
  * 2. Subdirectory with index: `extensions/* /index.ts` or `index.js` → load
- * 3. Subdirectory with package.json: `extensions/* /package.json` with "pi" field → load what it declares
+ * 3. Subdirectory with package.json: `extensions/* /package.json` with a "sypi.extensions" field → load what it declares
  *
  * No recursion beyond one level. Complex packages must use package.json manifest.
  */

@@ -110,7 +110,7 @@ export interface HudState {
   agentsPill?: string;
   /** One ledger reading per provider that has something to say. */
   usage: UsageReading[];
-  /** /fuckit permission bypass is active. */
+  /** The session-wide permission bypass is active. */
   bypass?: boolean;
   /** Ultracode mode is active. */
   ultracode?: boolean;

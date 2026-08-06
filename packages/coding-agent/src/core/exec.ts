@@ -5,21 +5,13 @@
 import { spawn } from "node:child_process";
 import { waitForChildProcess } from "../utils/child-process.ts";
 
-/**
- * Options for executing shell commands.
- */
 export interface ExecOptions {
-  /** AbortSignal to cancel the command */
   signal?: AbortSignal;
-  /** Timeout in milliseconds */
+  /** Milliseconds. */
   timeout?: number;
-  /** Working directory */
   cwd?: string;
 }
 
-/**
- * Result of executing a shell command.
- */
 export interface ExecResult {
   stdout: string;
   stderr: string;
@@ -27,10 +19,6 @@ export interface ExecResult {
   killed: boolean;
 }
 
-/**
- * Execute a shell command and return stdout/stderr/code.
- * Supports timeout and abort signal.
- */
 export async function execCommand(
   command: string,
   args: string[],
@@ -65,7 +53,6 @@ export async function execCommand(
       }
     };
 
-    // Handle abort signal
     if (options?.signal) {
       if (options.signal.aborted) {
         killProcess();
@@ -74,7 +61,6 @@ export async function execCommand(
       }
     }
 
-    // Handle timeout
     if (options?.timeout && options.timeout > 0) {
       timeoutId = setTimeout(() => {
         killProcess();

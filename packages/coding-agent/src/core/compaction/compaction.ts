@@ -40,10 +40,6 @@ import {
   serializeConversation,
 } from "./utils.ts";
 
-// ============================================================================
-// File Operation Tracking
-// ============================================================================
-
 /** Details stored in CompactionEntry.details for file tracking */
 export interface CompactionDetails {
   readFiles: string[];
@@ -60,7 +56,7 @@ function extractFileOperations(
 ): FileOperations {
   const fileOps = createFileOps();
 
-  // Collect from previous compaction's details (if pi-generated)
+  // Collect from previous compaction's details (if SyPi-generated)
   if (prevCompactionIndex >= 0) {
     const prevCompaction = entries[prevCompactionIndex] as CompactionEntry;
     if (!prevCompaction.fromHook && prevCompaction.details) {
@@ -82,10 +78,6 @@ function extractFileOperations(
 
   return fileOps;
 }
-
-// ============================================================================
-// Message Extraction
-// ============================================================================
 
 /**
  * Extract AgentMessage from an entry if it produces one.
@@ -133,10 +125,6 @@ function combineUsage(first: Usage, second: Usage): Usage {
   };
 }
 
-// ============================================================================
-// Types
-// ============================================================================
-
 export interface CompactionSettings {
   enabled: boolean;
   reserveTokens: number;
@@ -152,10 +140,6 @@ export const DEFAULT_COMPACTION_SETTINGS: CompactionSettings = {
   reserveTokens: 16384,
   keepRecentTokens: 20000,
 };
-
-// ============================================================================
-// Token calculation
-// ============================================================================
 
 /**
  * Calculate total context tokens from usage.
@@ -263,10 +247,6 @@ export function shouldCompact(
   if (!settings.enabled) return false;
   return contextTokens > contextWindow - settings.reserveTokens;
 }
-
-// ============================================================================
-// Cut point detection
-// ============================================================================
 
 const ESTIMATED_IMAGE_CHARS = 4800;
 
@@ -534,10 +514,6 @@ export function findCutPoint(
   };
 }
 
-// ============================================================================
-// Summarization
-// ============================================================================
-
 const SUMMARIZATION_PROMPT = `The messages above are a conversation to summarize. Create a structured context checkpoint summary that another LLM will use to continue the work.
 
 Use this EXACT format:
@@ -782,10 +758,6 @@ export async function generateSummaryWithUsage(
   return { text: textContent, usage: response.usage };
 }
 
-// ============================================================================
-// Compaction Preparation (for extensions)
-// ============================================================================
-
 export interface CompactionPreparation {
   /** UUID of first entry to keep */
   firstKeptEntryId: string;
@@ -800,7 +772,7 @@ export interface CompactionPreparation {
   previousSummary?: string;
   /** File operations extracted from messagesToSummarize */
   fileOps: FileOperations;
-  /** Compaction settions from settings.jsonl	*/
+  /** Compaction settings, read from <agentDir>/compaction.json and the active profile. */
   settings: CompactionSettings;
 }
 
@@ -899,10 +871,6 @@ export function prepareCompaction(
     settings,
   };
 }
-
-// ============================================================================
-// Main compaction function
-// ============================================================================
 
 const TURN_PREFIX_SUMMARIZATION_PROMPT = `This is the PREFIX of a turn that was too large to keep. The SUFFIX (recent work) is retained.
 

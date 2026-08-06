@@ -268,7 +268,7 @@ export class ModelConfig {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return new ModelConfig(new Map());
       return new ModelConfig(
         new Map(),
-        `Failed to load models.json: ${error instanceof Error ? error.message : String(error)}\n\nFile: ${path}`,
+        `models: could not load models.json - ${error instanceof Error ? error.message : String(error)}\n\nfile: ${path}`,
       );
     }
 
@@ -278,7 +278,7 @@ export class ModelConfig {
     } catch (error) {
       return new ModelConfig(
         new Map(),
-        `Failed to parse models.json: ${error instanceof Error ? error.message : String(error)}\n\nFile: ${path}`,
+        `models: could not parse models.json - ${error instanceof Error ? error.message : String(error)}\n\nfile: ${path}`,
       );
     }
 
@@ -287,8 +287,11 @@ export class ModelConfig {
         validateModelsConfig
           .Errors(parsed)
           .map((error) => `  - ${formatValidationPath(error)}: ${error.message}`)
-          .join("\n") || "Unknown schema error";
-      return new ModelConfig(new Map(), `Invalid models.json schema:\n${errors}\n\nFile: ${path}`);
+          .join("\n") || "unknown schema error";
+      return new ModelConfig(
+        new Map(),
+        `models: invalid models.json schema\n${errors}\n\nfile: ${path}`,
+      );
     }
 
     const config = parsed as ModelsJson;

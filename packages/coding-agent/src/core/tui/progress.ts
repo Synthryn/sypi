@@ -1,4 +1,4 @@
-import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import { fitLine } from "./layout.ts";
 import type { LineBuilder } from "./component.ts";
 import type { Foreground, StyledText } from "./span.ts";
 import { renderStyledText, styledWidth } from "./span.ts";
@@ -36,11 +36,6 @@ export interface ProgressOptions {
   readonly empty?: StyledText;
 }
 
-function fit(line: string, width: number): string {
-  if (width <= 0) return "";
-  return visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…");
-}
-
 function metaLine(input: ProgressRowInput, fg: Foreground): string {
   const parts: StyledText[] = [input.status];
   if (input.elapsed !== undefined) parts.push(" · ", input.elapsed);
@@ -60,13 +55,13 @@ function linesFor(
   const meta = metaLine(input, fg);
   if (collapseBelow > 0 && width < collapseBelow) {
     return [
-      fit(renderStyledText(input.label, { fg, bg: (_role, text) => text }), width),
-      fit(`  ${meta}`, width),
+      fitLine(renderStyledText(input.label, { fg, bg: (_role, text) => text }), width),
+      fitLine(`  ${meta}`, width),
     ];
   }
   const label = renderStyledText(input.label, { fg, bg: (_role, text) => text });
   const pad = " ".repeat(Math.max(0, labelColumn - styledWidth(input.label)));
-  return [fit(`${label}${pad}  ${meta}`, width)];
+  return [fitLine(`${label}${pad}  ${meta}`, width)];
 }
 
 /** Render one progress row using its label as the status-column boundary. */
@@ -89,7 +84,7 @@ export function progressList(
   return (width: number): string[] => {
     if (rows.length === 0)
       return [
-        fit(
+        fitLine(
           renderStyledText(options.empty ?? "no active items", { fg, bg: (_role, text) => text }),
           width,
         ),

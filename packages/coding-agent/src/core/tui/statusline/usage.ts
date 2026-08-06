@@ -55,8 +55,6 @@ function windowRank(name: string): number {
   return known < 0 ? WINDOW_ORDER.length : known;
 }
 
-// ── reading one provider ────────────────────────────────────────────────────
-
 export interface UsageWindowCell {
   /** Short display label (`5h`, `7d`, or snapshot's own window name). */
   label: string;

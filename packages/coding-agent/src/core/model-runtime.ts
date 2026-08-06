@@ -542,11 +542,10 @@ export class ModelRuntime implements Models {
     const errors: string[] = [];
     const configError = this.config.getError();
     if (configError) errors.push(configError);
-    for (const [providerId, error] of this.compositionErrors) {
-      errors.push(`Provider "${providerId}": ${error}`);
-    }
-    if (this.availabilityError) errors.push(`Availability refresh: ${this.availabilityError}`);
-    if (this.modelRefreshError) errors.push(`Model catalog refresh: ${this.modelRefreshError}`);
+    // Every composition failure already names its provider.
+    for (const error of this.compositionErrors.values()) errors.push(`models: ${error}`);
+    if (this.availabilityError) errors.push(`models: availability - ${this.availabilityError}`);
+    if (this.modelRefreshError) errors.push(`models: catalog refresh - ${this.modelRefreshError}`);
     return errors.length > 0 ? errors.join("\n\n") : undefined;
   }
 

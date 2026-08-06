@@ -104,7 +104,7 @@ export function catalogEntryForSpec(
 
 export function assertProjectTrustedForScope(host: PackageInstallHost, scope: SourceScope): void {
   if (scope === "project" && !host.settingsManager.isProjectTrusted()) {
-    throw new Error("Project is not trusted; refusing to access project package storage");
+    throw new Error("project is not trusted; refusing to access project package storage");
   }
 }
 
@@ -124,7 +124,7 @@ export function resolveManagedPath(root: string, ...parts: string[]): string {
   const resolvedRoot = resolve(root);
   const resolvedPath = resolve(resolvedRoot, ...parts);
   if (resolvedPath !== resolvedRoot && !resolvedPath.startsWith(`${resolvedRoot}${sep}`)) {
-    throw new Error(`Refusing to use path outside package install root: ${resolvedPath}`);
+    throw new Error(`refusing to use path outside package install root: ${resolvedPath}`);
   }
   return resolvedPath;
 }

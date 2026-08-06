@@ -5,7 +5,7 @@ import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Type, type Static } from "typebox";
 import type { ExtensionContext, ToolDefinition, ToolRenderer } from "../extensions/types.ts";
 import type { AuthorizeProjectWriteOptions } from "../project-write-authority.ts";
-import { bindTheme, card, span, tuiComponent } from "../tui/index.ts";
+import { bindTheme, card, span, toolCardExpandHint, tuiComponent } from "../tui/index.ts";
 import type { PatchTransactionFs, PatchTransactionOptions } from "./patch-transaction.ts";
 import { applyPatchTransaction } from "./patch-transaction.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
@@ -550,7 +550,7 @@ export function createHashlineToolRenderer(): ToolRenderer<
         context.isError ? "error" : "done",
         body,
         theme,
-        !context.expanded && lines.length > body.length ? "ctrl+o expand" : undefined,
+        !context.expanded && lines.length > body.length ? toolCardExpandHint() : undefined,
       );
     },
   };

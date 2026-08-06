@@ -286,11 +286,15 @@ export function registerMandatoryAuthorityDecider(
 const authorityContext = new AsyncLocalStorage<ToolAuthority>();
 const fallbackAuthority = new ToolAuthority();
 
-/** Bind compatibility facade calls to one session without a process-global current pointer. */
+/** Bind every compatibility facade call inside `operation` to this session's authority. */
 export function runWithToolAuthority<T>(authority: ToolAuthority, operation: () => T): T {
   return authorityContext.run(authority, operation);
 }
 
+/**
+ * A bound call reaches its own session's authority; an unbound one shares `fallbackAuthority`,
+ * so posture and bypass set outside `runWithToolAuthority` are process-wide, not per-session.
+ */
 function activeAuthority(): ToolAuthority {
   return authorityContext.getStore() ?? fallbackAuthority;
 }
@@ -452,7 +456,7 @@ async function authorizeWith(
   }
 
   // Plan (read-only) mode is a user-imposed session mode, so it gates before
-  // the policy deciders, the retry ledger, and even a /fuckit bypass: the
+  // the policy deciders, the retry ledger, and even a session bypass: the
   // read-only promise holds until the user toggles the mode off. Rejected here
   // means rejected every time while the mode is on (never recorded, so the
   // same call is re-evaluated the moment the mode ends).

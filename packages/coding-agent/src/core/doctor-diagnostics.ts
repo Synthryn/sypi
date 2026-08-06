@@ -49,14 +49,14 @@ const GROUPS: readonly {
   readonly label: string;
   readonly probes: readonly string[];
 }[] = [
-  { id: "runtime", label: "Runtime", probes: ["runtime", "profiles", "config", "sandbox"] },
+  { id: "runtime", label: "runtime", probes: ["runtime", "profiles", "config", "sandbox"] },
   {
     id: "connectivity",
-    label: "Connectivity",
+    label: "connectivity",
     probes: ["auth", "cheap-query", "cheap-failures", "mcp"],
   },
-  { id: "workspace", label: "Workspace", probes: ["gate", "scratch", "codegraph", "roster"] },
-  { id: "optional", label: "Optional features", probes: ["extensions", "rtk"] },
+  { id: "workspace", label: "workspace", probes: ["gate", "scratch", "codegraph", "roster"] },
+  { id: "optional", label: "optional features", probes: ["extensions", "rtk"] },
 ];
 
 function label(health: DoctorDiagnosticHealth): DiagnosticRow["label"] {
@@ -112,7 +112,7 @@ export function diagnosticsWorkspace(report: DoctorDiagnosticReport): Diagnostic
             ...groups,
             {
               id: "other",
-              label: "Other",
+              label: "other",
               collapsed: ungrouped.every((item) => item.severity === "ok"),
               rows: ungrouped,
             },

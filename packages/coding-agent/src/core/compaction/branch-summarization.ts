@@ -9,13 +9,12 @@ import type { AgentMessage, StreamFn } from "@synthryn/sypi-agent-core";
 import type { RetryCallbacks, RetryPolicy } from "@synthryn/sypi-ai";
 import { contentText, type Api } from "@synthryn/sypi-ai";
 import type { Model, SimpleStreamOptions, Usage } from "@synthryn/sypi-ai/compat";
+import { convertToLlm } from "../messages.ts";
 import {
-  convertToLlm,
-  createBranchSummaryMessage,
-  createCompactionSummaryMessage,
-  createCustomMessage,
-} from "../messages.ts";
-import type { ReadonlySessionManager, SessionEntry } from "../session-manager.ts";
+  sessionEntryToContextMessages,
+  type ReadonlySessionManager,
+  type SessionEntry,
+} from "../session-manager.ts";
 import { completeSummarization, estimateTokens } from "./compaction.ts";
 import {
   computeFileLists,
@@ -26,10 +25,6 @@ import {
   SUMMARIZATION_SYSTEM_PROMPT,
   serializeConversation,
 } from "./utils.ts";
-
-// ============================================================================
-// Types
-// ============================================================================
 
 export interface BranchSummaryResult {
   summary?: string;
@@ -89,10 +84,6 @@ export interface GenerateBranchSummaryOptions {
   callbacks?: RetryCallbacks;
 }
 
-// ============================================================================
-// Entry Collection
-// ============================================================================
-
 /**
  * Collect entries that should be summarized when navigating from one position to another.
  *
@@ -146,46 +137,13 @@ export function collectEntriesForBranchSummary(
   return { entries, commonAncestorId };
 }
 
-// ============================================================================
-// Entry to Message Conversion
-// ============================================================================
-
-/**
- * Extract AgentMessage from a session entry.
- * Similar to getMessageFromEntry in compaction.ts but also handles compaction entries.
- */
+/** The summary drops tool results: their content is already carried by the
+ *  assistant tool call that produced them. Everything else goes through the one
+ *  converter the live context path uses, so a session entry type added later
+ *  cannot be handled in one place and silently dropped in the other. */
 function getMessageFromEntry(entry: SessionEntry): AgentMessage | undefined {
-  switch (entry.type) {
-    case "message":
-      // Skip tool results - context is in assistant's tool call
-      if (entry.message.role === "toolResult") return undefined;
-      return entry.message;
-
-    case "custom_message":
-      return createCustomMessage(
-        entry.customType,
-        entry.content,
-        entry.display,
-        entry.details,
-        entry.timestamp,
-      );
-
-    case "branch_summary":
-      return createBranchSummaryMessage(entry.summary, entry.fromId, entry.timestamp);
-
-    case "compaction":
-      return createCompactionSummaryMessage(entry.summary, entry.tokensBefore, entry.timestamp);
-
-    // These don't contribute to conversation content
-    case "thinking_level_change":
-    case "model_change":
-    case "custom":
-    case "label":
-    case "session_info":
-      return undefined;
-  }
-
-  return undefined;
+  const [message] = sessionEntryToContextMessages(entry);
+  return message === undefined || message.role === "toolResult" ? undefined : message;
 }
 
 /**
@@ -211,7 +169,7 @@ export function prepareBranchEntries(
 
   // First pass: collect file ops from ALL entries (even if they don't fit in token budget)
   // This ensures we capture cumulative file tracking from nested branch summaries
-  // Only extract from pi-generated summaries (fromHook !== true), not extension-generated ones
+  // Only extract from SyPi-generated summaries (fromHook !== true), not extension-generated ones
   for (const entry of entries) {
     if (entry.type === "branch_summary" && !entry.fromHook && entry.details) {
       const details = entry.details as BranchSummaryDetails;
@@ -258,10 +216,6 @@ export function prepareBranchEntries(
 
   return { messages, fileOps, totalTokens };
 }
-
-// ============================================================================
-// Summary Generation
-// ============================================================================
 
 const BRANCH_SUMMARY_PREAMBLE = `The user explored a different conversation branch before returning here.
 Summary of that exploration:

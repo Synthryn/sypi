@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { credentialValid, readAuthMap, type AuthMap } from "./cheap-query-readers.ts";
 
 export interface AuthNoteProvider {
   readonly authKey: string;
@@ -28,32 +28,6 @@ export interface AuthNoteReport {
   readonly expiring: readonly AuthExpiryFlag[];
 }
 
-type AuthStore = Readonly<Record<string, unknown>>;
-
-function readAuthStore(path: string): AuthStore {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf-8"));
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
-    return parsed as AuthStore;
-  } catch {
-    return {};
-  }
-}
-
-function credentialValid(credential: unknown, now: number): boolean {
-  if (typeof credential !== "object" || credential === null) return false;
-  const record = credential as Record<string, unknown>;
-  if (record["type"] === "api_key") {
-    return typeof record["key"] === "string" && record["key"] !== "";
-  }
-  if (record["type"] !== "oauth") return false;
-  if (typeof record["access"] !== "string" || record["access"] === "") return false;
-  return (
-    (typeof record["expires"] === "number" && record["expires"] > now) ||
-    (typeof record["refresh"] === "string" && record["refresh"] !== "")
-  );
-}
-
 function oauthExpiry(credential: unknown): number | undefined {
   if (typeof credential !== "object" || credential === null) return undefined;
   const record = credential as Record<string, unknown>;
@@ -63,7 +37,7 @@ function oauthExpiry(credential: unknown): number | undefined {
 }
 
 export function probeAuthNote(
-  auth: AuthStore,
+  auth: AuthMap,
   now: number,
   window: number = AUTH_NOTE_EXPIRY_WINDOW_MS,
   providers: readonly AuthNoteProvider[] = AUTH_NOTE_PROVIDERS,
@@ -116,5 +90,5 @@ export function formatAuthExpiryBanner(report: AuthNoteReport): string | undefin
 }
 
 export function readAuthNote(agentDir: string, now: number = Date.now()): AuthNoteReport {
-  return probeAuthNote(readAuthStore(join(agentDir, "auth.json")), now);
+  return probeAuthNote(readAuthMap(join(agentDir, "auth.json")), now);
 }

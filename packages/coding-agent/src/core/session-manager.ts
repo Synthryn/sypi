@@ -1254,11 +1254,10 @@ export class SessionManager {
       (e) => e.type === "message" && e.message.role === "assistant",
     );
     if (!hasAssistant) {
+      // Before the first assistant message the file has not been opened, so a
+      // pre-assistant entry stays in memory until the flush below writes them all.
       if (this.flushed) {
         appendFileSync(this.sessionFile, `${JSON.stringify(entry)}\n`);
-      } else {
-        // Mark as not flushed so when assistant arrives, all entries get written
-        this.flushed = false;
       }
       return;
     }

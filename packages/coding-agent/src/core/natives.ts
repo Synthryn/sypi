@@ -13,10 +13,9 @@
  */
 import { createServer, type Server, type Socket } from "node:net";
 import { platform } from "node:os";
-import * as sqliteRuntime from "./sqlite.ts";
+import { openSqlite, sqliteVecLibrary } from "./sqlite.ts";
 import { CredentialStoreUnavailableError, keyringStore } from "./credentials.ts";
 
-export const { openSqlite, sqliteVecLibrary } = sqliteRuntime;
 /** How a dependency reaches the machine. */
 export type NativeKind = "addon" | "loadable-library" | "runtime-builtin" | "pure-js";
 

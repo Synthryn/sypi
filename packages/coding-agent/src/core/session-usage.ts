@@ -80,7 +80,7 @@ export interface SessionFold {
   readonly activeGoal: string | undefined;
   readonly activeAgent: string | undefined;
   readonly subagentTps: number | undefined;
-  readonly fuckit: boolean;
+  readonly bypass: boolean;
   readonly ultracode: boolean;
 }
 
@@ -141,7 +141,7 @@ function walkSession(
   let goalData: Record<string, unknown> | undefined;
   let agentData: Record<string, unknown> | undefined;
   let usageData: Record<string, unknown> | undefined;
-  let fuckitData: Record<string, unknown> | undefined;
+  let bypassData: Record<string, unknown> | undefined;
   let ultracodeData: Record<string, unknown> | undefined;
 
   for (const entry of entries) {
@@ -179,8 +179,11 @@ function walkSession(
       case "sypi.subagents.usage":
         usageData = custom.data;
         break;
+      // `sypi.fuckit` is the pre-rename name: sessions recorded before it
+      // still replay through this fold, so both spellings stay readable.
+      case "sypi.bypass":
       case "sypi.fuckit":
-        fuckitData = custom.data;
+        bypassData = custom.data;
         break;
       case "sypi.ultracode":
         ultracodeData = custom.data;
@@ -195,7 +198,7 @@ function walkSession(
     cost: costSeen ? cost : undefined,
     activeGoal: activeGoal(goalData),
     activeAgent: activeAgent(agentData),
-    fuckit: fuckitData?.["bypass"] === true,
+    bypass: bypassData?.["bypass"] === true,
     ultracode: ultracodeData?.["on"] === true,
     subagentUsage: usageData,
   };
