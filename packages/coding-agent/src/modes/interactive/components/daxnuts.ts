@@ -5,6 +5,8 @@
  */
 
 import type { Component, TUI } from "@synthryn/sypi-tui";
+import { truecolorBg, truecolorFg } from "../theme/ansi-palette.ts";
+import { SCANLINE_RGB } from "../theme/fixed-palette.ts";
 import { theme } from "../theme/theme.ts";
 
 // 32x32 RGB image of dax, hex encoded (3 bytes per pixel)
@@ -31,10 +33,6 @@ function parseImage(): Rgb[][] {
   return pixels;
 }
 
-function rgb(r: number, g: number, b: number, bg = false): string {
-  return `\x1b[${bg ? 48 : 38};2;${r};${g};${b}m`;
-}
-
 const RESET = "\x1b[0m";
 
 // Built without a control-character literal so the lint gate stays clean.
@@ -50,7 +48,7 @@ function buildImage(): string[] {
     for (let x = 0; x < WIDTH; x++) {
       const top = pixels[row]?.[x] ?? [0, 0, 0];
       const bottom = pixels[row + 1]?.[x] ?? top;
-      line += `${rgb(bottom[0], bottom[1], bottom[2])}${rgb(top[0], top[1], top[2], true)}▄`;
+      line += `${truecolorFg(...bottom)}${truecolorBg(...top)}▄`;
     }
     line += RESET;
     lines.push(line);
@@ -117,7 +115,7 @@ export class DaxnutsComponent implements Component {
         // Show scan line
         if (i === revealedRows) {
           const scanline = "▓".repeat(WIDTH);
-          lines.push(center(rgb(100, 200, 255) + scanline + RESET));
+          lines.push(center(truecolorFg(...SCANLINE_RGB) + scanline + RESET));
         } else {
           lines.push(center(" ".repeat(WIDTH)));
         }

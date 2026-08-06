@@ -19,6 +19,7 @@ import type { AppearanceMode } from "../../../core/appearance.ts";
 import type { SourceInfo } from "../../../core/source-info.ts";
 import { closeWatcher, watchWithErrorHandler } from "../../../utils/fs-watch.ts";
 import { highlight, supportsLanguage } from "../../../utils/syntax-highlight.ts";
+import { ansi256ToHex, truecolorBg, truecolorFg } from "./ansi-palette.ts";
 
 // ============================================================================
 // Types & Schema
@@ -372,7 +373,7 @@ function fgAnsi(color: string | number, mode: ColorMode): string {
   if (color.startsWith("#")) {
     if (mode === "truecolor") {
       const { r, g, b } = hexToRgb(color);
-      return `\x1b[38;2;${r};${g};${b}m`;
+      return truecolorFg(r, g, b);
     }
     const { r, g, b } = hexToRgb(color);
     const index = mode === "16color" ? rgbTo16(r, g, b) : hexTo256(color);
@@ -394,7 +395,7 @@ function bgAnsi(color: string | number, mode: ColorMode): string {
   if (color.startsWith("#")) {
     if (mode === "truecolor") {
       const { r, g, b } = hexToRgb(color);
-      return `\x1b[48;2;${r};${g};${b}m`;
+      return truecolorBg(r, g, b);
     }
     const { r, g, b } = hexToRgb(color);
     const index = mode === "16color" ? rgbTo16(r, g, b) : hexTo256(color);
@@ -1346,65 +1347,14 @@ export function stopThemeWatcher(): void {
 // HTML Export Helpers
 // ============================================================================
 
-function cubeChannelHex(n: number): string {
-  return (n === 0 ? 0 : 55 + n * 40).toString(16).padStart(2, "0");
-}
-
-/**
- * Convert an ANSI 256-color index to a hex color.
- * Indices 0-15: basic colors (approximate common terminal values)
- * Indices 16-231: 6x6x6 color cube
- * Indices 232-255: grayscale ramp
- */
-function ansi256ToHex(index: number): string {
-  // Basic colors (0-15) - approximate common terminal values
-  const basicColors = [
-    "#000000",
-    "#800000",
-    "#008000",
-    "#808000",
-    "#000080",
-    "#800080",
-    "#008080",
-    "#c0c0c0",
-    "#808080",
-    "#ff0000",
-    "#00ff00",
-    "#ffff00",
-    "#0000ff",
-    "#ff00ff",
-    "#00ffff",
-    "#ffffff",
-  ];
-  if (index < 16) {
-    const color = basicColors[index];
-    if (color !== undefined) return color;
-    throw new Error(`Invalid ANSI color index: ${index}`);
-  }
-
-  // Color cube (16-231): 6x6x6 = 216 colors
-  if (index < 232) {
-    const cubeIndex = index - 16;
-    const r = Math.floor(cubeIndex / 36);
-    const g = Math.floor((cubeIndex % 36) / 6);
-    const b = cubeIndex % 6;
-    return `#${cubeChannelHex(r)}${cubeChannelHex(g)}${cubeChannelHex(b)}`;
-  }
-
-  // Grayscale (232-255): 24 shades
-  const gray = 8 + (index - 232) * 10;
-  const grayHex = gray.toString(16).padStart(2, "0");
-  return `#${grayHex}${grayHex}${grayHex}`;
-}
-
 /**
  * Get resolved theme colors as CSS-compatible hex strings.
  * Used by HTML export to generate CSS custom properties.
  */
 export function getResolvedThemeColors(themeName?: string): Record<string, string> {
   const name = themeName ?? currentThemeName ?? getDefaultTheme();
-  const isLight = name === "light";
   const themeJson = loadThemeJson(name);
+  const isLight = themeJson.canvas === "light";
   const resolved = resolveThemeColors(withThemeColorFallbacks(themeJson.colors), themeJson.vars);
 
   // Default text color for empty values (terminal uses default fg color)
@@ -1426,10 +1376,12 @@ export function getResolvedThemeColors(themeName?: string): Record<string, strin
 
 /**
  * Check if a theme is a "light" theme (for CSS that needs light/dark variants).
+ * Reads the theme's declared `canvas` polarity rather than its name — most
+ * light themes are not literally named "light" (sypi-ripple-light, etc).
  */
 export function isLightTheme(themeName?: string): boolean {
-  // Currently just check the name - could be extended to analyze colors
-  return themeName === "light";
+  const name = themeName ?? currentThemeName ?? getDefaultTheme();
+  return loadThemeJson(name).canvas === "light";
 }
 
 /**

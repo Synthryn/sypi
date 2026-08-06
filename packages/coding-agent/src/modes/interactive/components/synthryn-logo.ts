@@ -19,6 +19,7 @@ import {
   renderImage,
 } from "@synthryn/sypi-tui";
 import { getSynthrynLogoPng, type SynthrynLogoImage } from "../assets/synthryn-logo.ts";
+import { BRAND } from "../theme/fixed-palette.ts";
 
 /** Widest the mark is drawn on a startup surface, in cells. */
 const MAX_WIDTH_CELLS = 28;
@@ -59,10 +60,10 @@ const GEM_ROWS: readonly string[] = [
 type GemFacet = "P" | "O" | "D" | "L";
 
 const GEM_FACET_COLORS: Readonly<Record<GemFacet, string>> = {
-  P: "#4A4499",
-  O: "#E8623D",
-  D: "#1B1840",
-  L: "#8783C9",
+  P: BRAND.violet,
+  O: BRAND.terracotta,
+  D: BRAND.ground,
+  L: BRAND.violetLift,
 };
 
 /** Density shades keep the six facets readable when the terminal has no color. */
