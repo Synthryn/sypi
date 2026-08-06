@@ -10,7 +10,7 @@ Trimmed and reformatted, the seeded `economy` profile reads:
 
 ```json
 {
-  "description": "a small or cheap model - tight context, tight scope, every claim checked",
+  "description": "a small or cheap model - can read files, edit the project, and run local build and test commands; refuses network commands, git history changes, and anything unrecognized",
   "effort": "low",
   "compaction": { "autoCompact": true, "threshold": 0.7, "maxToolResultChars": 4000 },
   "scope": { "maxFiles": 2, "maxLines": 60 },
