@@ -111,7 +111,8 @@ describe("atomic state", () => {
       activeProfile: "personal",
     });
     expect(JSON.parse(readFileSync(join(agentDir, "profiles", "personal.json"), "utf8"))).toEqual({
-      description: "your own machine - loose permissions, memory learns as you go",
+      description:
+        "your own machine - can run shell commands, edit any file, reach the network, and rewrite git history; only the safety floor refuses destructive commands",
       memory: { autoCapture: true, reSearch: true },
       osc: { hyperlinks: true, marks: true },
       permissions: "personal",

@@ -78,6 +78,7 @@ import {
 } from "../../core/footer-data-provider.ts";
 import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../core/http-dispatcher.ts";
 import { KeybindingsManager } from "../../core/keybindings.ts";
+import { reportCrashAndExit } from "../../core/telemetry-wiring.ts";
 import { expandFileMentions } from "../../cli/file-processor.ts";
 import { createCompactionSummaryMessage } from "../../core/messages.ts";
 import { execCommand } from "../../core/exec.ts";
@@ -586,6 +587,7 @@ export interface InteractiveModeOptions {
   verbose?: boolean;
   /** Injected clock for deterministic input gesture tests. */
   now?: () => number;
+  telemetry?: { record(signal: unknown): void; drain(): Promise<void> };
 }
 
 /** Composer input after @file expansion, ready to be sent to the session. */
@@ -2793,6 +2795,11 @@ export class InteractiveMode {
       text = text.trim();
       if (!text) return;
       text = resolveBuiltinSlashCommandAlias(text);
+      // Builtin slash commands are recorded here; extension-owned commands
+      // are recorded by the runner's usage binding, so never count twice.
+      const slashCommand = /^\/([a-z0-9_:-]+)(?:\s|$)/.exec(text);
+      if (slashCommand !== null && !this.isExtensionCommand(text))
+        this.options.telemetry?.record({ kind: "command", name: slashCommand[1], count: 1 });
 
       // Handle commands
       const settingsMatch = /^\/settings(?:\s+([^\s]+))?$/.exec(text);
@@ -3855,21 +3862,9 @@ export class InteractiveMode {
     process.exit(129);
   }
 
-  /**
-   * Last-resort handler for uncaught exceptions. The TUI puts stdin into raw
-   * mode and hides the cursor; without this handler, an uncaught throw from
-   * anywhere (e.g. an extension's async `ChildProcess.on("exit")` callback)
-   * tears down the process while leaving the terminal in raw mode with no
-   * cursor, requiring `stty sane && reset` to recover.
-   *
-   * Unlike emergencyTerminalExit, the terminal is still alive here, so we
-   * call ui.stop() to restore cooked mode, the cursor, and disable bracketed
-   * paste / Kitty / modifyOtherKeys sequences.
-   */
-  private uncaughtCrash(error: Error): never {
-    if (this.isShuttingDown) {
-      process.exit(1);
-    }
+  /** Last-resort handler for uncaught exceptions: restore the terminal (raw mode), report the crash, then exit. */
+  private uncaughtCrash(error: Error): void {
+    if (this.isShuttingDown) process.exit(1);
     this.isShuttingDown = true;
     try {
       this.unregisterSignalHandlers();
@@ -3880,9 +3875,10 @@ export class InteractiveMode {
     try {
       this.ui.stop();
     } catch {}
-    process.stderr.write("sypi exiting due to uncaughtException:\n");
-    process.stderr.write(`${error.stack ?? String(error)}\n`);
-    process.exit(1);
+    process.stderr.write(
+      `sypi exiting due to uncaughtException:\n${error.stack ?? String(error)}\n`,
+    );
+    reportCrashAndExit(this.options.telemetry, error);
   }
 
   /**

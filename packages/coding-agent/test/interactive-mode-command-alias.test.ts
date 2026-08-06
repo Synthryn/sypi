@@ -7,6 +7,7 @@ import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type CommandContext = {
   defaultEditor: { onSubmit?: (text: string) => void };
+  options: {};
   editor: {
     addToHistory?: (text: string) => void;
     setText: (text: string) => void;
@@ -19,6 +20,7 @@ type CommandContext = {
     extensionRunner: { getCommand: (name: string) => unknown };
   };
   flushPendingBashComponents: () => void;
+  isExtensionCommand: (text: string) => boolean;
   handleModelCommand: (searchTerm?: string) => Promise<void>;
   handleProfileCommand: (name: string) => Promise<void>;
   handleThemeCommand: (name: string) => Promise<void>;
@@ -80,6 +82,7 @@ const interactiveModePrototype = InteractiveMode.prototype as unknown as Interac
 function createContext(ownedCommands: readonly string[] = []): CommandContext {
   return {
     defaultEditor: {},
+    options: {},
     editor: {
       addToHistory: vi.fn<(text: string) => void>(),
       setText: vi.fn<(text: string) => void>(),
@@ -94,6 +97,11 @@ function createContext(ownedCommands: readonly string[] = []): CommandContext {
       },
     },
     flushPendingBashComponents: vi.fn<() => void>(),
+    isExtensionCommand: (text: string) => {
+      const spaceIndex = text.indexOf(" ");
+      const name = spaceIndex === -1 ? text.slice(1) : text.slice(1, spaceIndex);
+      return ownedCommands.includes(name);
+    },
     handleModelCommand: vi.fn<(searchTerm?: string) => Promise<void>>(async () => {}),
     handleProfileCommand: vi.fn<(name: string) => Promise<void>>(async () => {}),
     handleThemeCommand: vi.fn<(name: string) => Promise<void>>(async () => {}),

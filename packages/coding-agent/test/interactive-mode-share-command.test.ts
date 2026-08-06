@@ -4,6 +4,7 @@ import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type ShareCommandContext = {
   defaultEditor: { onSubmit?: (text: string) => void };
+  options: {};
   editor: {
     addToHistory?: (text: string) => void;
     setText: (text: string) => void;
@@ -15,6 +16,7 @@ type ShareCommandContext = {
     prompt: (text: string, options?: unknown) => Promise<void>;
   };
   flushPendingBashComponents: () => void;
+  isExtensionCommand: (text: string) => boolean;
   onInputCallback?: (input: { text: string; images: unknown[] }) => void;
   pendingUserInputs: Array<{ text: string; images: unknown[] }>;
 };
@@ -33,6 +35,7 @@ describe("InteractiveMode /share", () => {
   it("does not intercept the removed command", async () => {
     const context: ShareCommandContext = {
       defaultEditor: {},
+      options: {},
       editor: {
         addToHistory: vi.fn<(text: string) => void>(),
         setText: vi.fn<(text: string) => void>(),
@@ -44,6 +47,7 @@ describe("InteractiveMode /share", () => {
         prompt: vi.fn<(text: string, options?: unknown) => Promise<void>>(async () => {}),
       },
       flushPendingBashComponents: vi.fn<() => void>(),
+      isExtensionCommand: () => false,
       pendingUserInputs: [],
     };
     interactiveModePrototype.setupEditorSubmitHandler.call(context);

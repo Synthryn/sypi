@@ -5,6 +5,7 @@ import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type ChangelogCommandContext = {
   defaultEditor: { onSubmit?: (text: string) => void };
+  options: {};
   editor: {
     addToHistory?: (text: string) => void;
     setText: (text: string) => void;
@@ -16,6 +17,7 @@ type ChangelogCommandContext = {
     prompt: (text: string, options?: unknown) => Promise<void>;
   };
   flushPendingBashComponents: () => void;
+  isExtensionCommand: (text: string) => boolean;
   onInputCallback?: (text: string) => void;
   pendingUserInputs: string[];
   showStatus: (message: string) => void;
@@ -41,6 +43,7 @@ describe("InteractiveMode /changelog", () => {
     const showStatus = vi.fn<(message: string) => void>();
     const context: ChangelogCommandContext = {
       defaultEditor: {},
+      options: {},
       editor: {
         addToHistory: vi.fn<(text: string) => void>(),
         setText: vi.fn<(text: string) => void>(),
@@ -52,6 +55,7 @@ describe("InteractiveMode /changelog", () => {
         prompt: vi.fn<() => Promise<void>>(async () => {}),
       },
       flushPendingBashComponents: vi.fn<() => void>(),
+      isExtensionCommand: () => false,
       pendingUserInputs: [],
       showStatus,
     };

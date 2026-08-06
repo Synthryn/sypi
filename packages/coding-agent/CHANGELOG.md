@@ -4,6 +4,25 @@
 
 ### Changed
 
+- The four seeded profiles now carry distinct permission stances, each
+  answering "what may the agent do to my machine" differently. `personal`
+  stays a blanket allow (trust; the safety floor is the only refusal) and
+  `work` stays a guard (denies git history mutation and database CLIs, allows
+  everything else). `frontier` gained a `permissions` key pointing at a new
+  `frontier` ruleset: local read/build commands, edits, and the local git
+  verbs run with no prompt; anything not on that allowlist — network
+  commands, unrecognized binaries — is asked about (and fails closed when
+  headless). `economy` gained a `permissions` key pointing at a new `economy`
+  ruleset: reads, edits, local read/build/test commands, and read-only git run
+  with no prompt; a trailing deny refuses everything else — network commands,
+  git history changes — without ever asking. Profile descriptions were
+  rewritten to say what each allows and refuses. Existing installs keep their
+  saved profile files byte-for-byte, so the new stances apply only to
+  profiles seeded after this change; an existing `frontier`/`economy` user who
+  wants the new stance can delete the profile file (it re-seeds fresh) or add
+  the `permissions` key themselves. No migration is performed on edited
+  rulesets.
+
 - Renamed the extension factory parameter from `pi` to `api`. Out-of-tree
   extensions whose entry module is `export default function (pi: ExtensionAPI)`
   must rename the parameter (and any `pi.*` references) to `api`. This is a

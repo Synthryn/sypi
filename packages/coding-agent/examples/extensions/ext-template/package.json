@@ -5,7 +5,8 @@
   "license": "MIT",
   "files": [
     "index.ts",
-    "README.md"
+    "README.md",
+    "THIRD-PARTY-NOTICES"
   ],
   "type": "module",
   "main": "./index.ts",
