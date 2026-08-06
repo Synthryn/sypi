@@ -26,6 +26,7 @@ import type {
   ModelsJsonModelOverride,
   ModelsJsonProvider,
 } from "./model-config.ts";
+import { AUTH_HEADER_REQUIRES_API_KEY } from "./auth-guidance.ts";
 import { RADIUS_PROVIDER_ID } from "./radius.ts";
 import {
   clearConfigValueCache,
@@ -307,10 +308,8 @@ function withConfiguredAuth(
 ): ModelAuth {
   let mergedHeaders: ProviderHeaders | undefined =
     auth.headers || headers ? { ...auth.headers, ...headers } : undefined;
-  if (authHeader) {
-    if (!auth.apiKey) throw new Error("authHeader requires a resolved API key");
-    mergedHeaders = { ...mergedHeaders, Authorization: `Bearer ${auth.apiKey}` };
-  }
+  if (authHeader && !auth.apiKey) throw new Error(AUTH_HEADER_REQUIRES_API_KEY);
+  if (authHeader) mergedHeaders = { ...mergedHeaders, Authorization: `Bearer ${auth.apiKey}` };
   const configuredAuth: ModelAuth = { ...auth };
   if (mergedHeaders !== undefined) configuredAuth.headers = mergedHeaders;
   return configuredAuth;

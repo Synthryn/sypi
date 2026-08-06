@@ -380,6 +380,7 @@ function recoverySettings(scenario: RuntimeRecoveryScenario): Record<string, unk
     defaultProvider: "mock",
     defaultModel: "mock-model",
     quietStartup: true,
+    updateCheck: true,
     theme: "dark",
     ui: { motion: "none" },
     firstRun,

@@ -11,7 +11,21 @@ import { ProjectTrustStore } from "../src/core/trust-manager.ts";
 import { main } from "../src/main.ts";
 import { ConfigSelectorComponent } from "../src/modes/interactive/components/config-selector.ts";
 import { handlePackageCommand } from "../src/package-manager-cli.ts";
+import type * as selfUpdateModule from "../src/core/self-update.ts";
 import { allowNetwork } from "./test-network-env.ts";
+
+// The real channel probe shells out to npm/brew and depends on the ambient
+// environment (npm run leaks npm_config_prefix); pin detection to "unknown"
+// so the CLI path is deterministic and never spawns a real update.
+vi.mock("../src/core/self-update.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof selfUpdateModule>();
+  return {
+    ...actual,
+    detectInstallChannel: vi.fn<() => Promise<selfUpdateModule.InstallChannel>>(
+      async () => "unknown",
+    ),
+  };
+});
 
 async function runPackageCommandDirectly(args: string[]): Promise<void> {
   expect(await handlePackageCommand(args)).toBe(true);
@@ -516,7 +530,7 @@ describe("package commands", () => {
 
     expect(create).not.toHaveBeenCalled();
     expect(errorSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
-      "Self-update is unavailable. Install a new release manually.",
+      "cannot determine how sypi was installed; run one of these to update:",
     );
     expect(process.exitCode).toBe(1);
   });
@@ -604,7 +618,7 @@ describe("package commands", () => {
       expect(createSettingsManager).not.toHaveBeenCalled();
       expect(fetchMock).not.toHaveBeenCalled();
       expect(errorSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
-        "Self-update is unavailable. Install a new release manually.",
+        "cannot determine how sypi was installed; run one of these to update:",
       );
     } finally {
       errorSpy.mockRestore();
@@ -621,7 +635,7 @@ describe("package commands", () => {
       expect(createSettingsManager).toHaveBeenCalled();
       const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
       expect(stderr).toContain("no matching package for pi");
-      expect(stderr).not.toContain("Self-update is unavailable");
+      expect(stderr).not.toContain("cannot determine how sypi was installed");
       expect(process.exitCode).toBe(1);
     } finally {
       errorSpy.mockRestore();

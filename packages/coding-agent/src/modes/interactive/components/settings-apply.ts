@@ -65,6 +65,9 @@ export function applySettingChange(
     case "quiet-startup":
       callbacks.onQuietStartupChange(newValue === "true");
       break;
+    case "update-check":
+      callbacks.onUpdateCheckChange(newValue === "true");
+      break;
     case "install-telemetry":
       callbacks.onEnableInstallTelemetryChange(newValue === "true");
       break;

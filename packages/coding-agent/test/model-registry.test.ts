@@ -14,7 +14,6 @@ import {
   type ApiStreamSimpleFunction,
 } from "@synthryn/sypi-ai/compat";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { AUTH_HEADER_REQUIRES_API_KEY } from "../src/core/auth-guidance.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import {
   clearApiKeyCache,
@@ -2028,7 +2027,7 @@ describe("ModelRegistry", () => {
           new URL("../src/core/provider-composer.ts", import.meta.url),
           "utf8",
         );
-        expect(source).toContain(`throw new Error("${AUTH_HEADER_REQUIRES_API_KEY}")`);
+        expect(source).toContain("throw new Error(AUTH_HEADER_REQUIRES_API_KEY)");
       });
 
       test("getApiKeyAndHeaders returns an error for failed authHeader resolution", async () => {

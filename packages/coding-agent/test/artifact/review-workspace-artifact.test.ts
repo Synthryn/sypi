@@ -225,6 +225,7 @@ function settings(): Record<string, unknown> {
     defaultProvider: "mock",
     defaultModel: "mock-model",
     quietStartup: true,
+    updateCheck: true,
     theme: "dark",
     ui: { motion: "none" },
     firstRun: {

@@ -236,6 +236,7 @@ const verifyMeEntry = (overrides: Record<string, unknown> = {}) => ({
   extension: "sypi-verify",
   summary: "an integrity-pinned npm entry",
   extensionApi: ">=0.3 <0.4",
+  author: "unknown",
   source: {
     kind: "remote",
     spec: "npm:verify-me@1.0.0",
@@ -4265,6 +4266,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       extension: "sypi-gitthing",
       summary: "an integrity-pinned git entry",
       extensionApi: ">=0.3 <0.4",
+      author: "unknown",
       source: {
         kind: "remote",
         spec: `git:example.invalid/user/repo@${COMMIT}`,
@@ -4894,6 +4896,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           extension: "sypi-fallback",
           summary: "an npm entry with a pinned catalog repository",
           extensionApi: ">=0.3 <0.4",
+          author: "unknown",
           source: { kind: "remote", spec: "npm:fallback-pkg@1.0.0" },
           requirements: [],
           repository: `https://example.invalid/fallback/repo@${sha}`,
@@ -4903,6 +4906,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           extension: "sypi-fallback",
           summary: "the pinned git source backing the npm fallback",
           extensionApi: ">=0.3 <0.4",
+          author: "unknown",
           source: {
             kind: "remote",
             spec: `git:example.invalid/fallback/repo@${sha}`,
@@ -4970,6 +4974,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           extension: "sypi-missing",
           summary: "the pinned git source backing the installed copy's repository",
           extensionApi: ">=0.3 <0.4",
+          author: "unknown",
           source: {
             kind: "remote",
             spec: `git:example.invalid/pinned/repo@${sha}`,
@@ -5143,6 +5148,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           extension: "sypi-pinned",
           summary: "a git source the catalog pins with integrity",
           extensionApi: ">=0.3 <0.4",
+          author: "unknown",
           source: {
             kind: "remote",
             spec: `git:example.invalid/vendor/repo@${PINNED_SHA}`,

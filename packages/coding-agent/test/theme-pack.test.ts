@@ -45,7 +45,7 @@ describe("optional Ember theme pack", () => {
         kind: "remote",
         spec: "npm:@synthryn/sypi-theme-pack-ember@0.4.0",
         integrity:
-          "sha512-8sgvDd07uiNn7L3C8vVlJdUxM25dibGX87FNzX3+yUhP8TaccpKgglEvg5oVwWvGJFQD4qZYRS1/MLpzYFVXfQ==",
+          "sha512-VutJJYNFANNEYF3FyCdwGyRa63Bb46TeuNtJJosHOcjGoTJSIq/Ucmk3K9UvBGRIixbHBuCcbNPj7qCog+Pr5g==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,

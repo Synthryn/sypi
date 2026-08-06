@@ -59,6 +59,7 @@ const CATEGORY_BY_SETTING: Readonly<Record<string, SettingsCategory>> = {
   "cache-miss-notices": "interaction",
   "double-escape-action": "interaction",
   "external-editor": "interaction",
+  "update-check": "interaction",
   "branch-summary": "interaction",
   autocompact: "interaction",
   thinking: "models",

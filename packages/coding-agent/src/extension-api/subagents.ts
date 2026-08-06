@@ -412,7 +412,6 @@ export { createSubagentActivitySnapshot } from "../core/subagent-activity-strip.
 export { createSubagentActivityStrip } from "../core/subagent-activity-strip.ts";
 /** Render the strip to lines (headless/tests). */
 export { renderSubagentActivityStrip } from "../core/subagent-activity-strip.ts";
-/** Is a keypress the strip's drill-in shortcut? */
 export { isSubagentActivityShortcut } from "../core/subagent-activity-strip.ts";
 /** Can the snapshot be drilled into (any record present)? */
 export { canOpenSubagentActivity } from "../core/subagent-activity-strip.ts";

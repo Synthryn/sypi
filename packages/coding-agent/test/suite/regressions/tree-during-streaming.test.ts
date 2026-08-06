@@ -1,4 +1,4 @@
-import { fauxAssistantMessage } from "@synthryn/sypi-ai";
+import { fauxAssistantMessage } from "@synthryn/sypi-ai/compat";
 import { describe, expect, it } from "vitest";
 import { userMsg } from "../../utilities.ts";
 import { createHarness } from "../harness.ts";

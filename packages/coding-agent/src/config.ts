@@ -101,29 +101,20 @@ export function getExportTemplateDir(): string {
   return join(packageDir, srcOrDist, "core", "export-html");
 }
 
-/** Get path to package.json */
 export function getPackageJsonPath(): string {
   return join(getPackageDir(), "package.json");
 }
 
-/** Get path to README.md */
 export function getReadmePath(): string {
   return resolve(join(getPackageDir(), "README.md"));
 }
 
-/** Get path to docs directory */
 export function getDocsPath(): string {
   return resolve(join(getPackageDir(), "docs"));
 }
 
-/** Get path to examples directory */
 export function getExamplesPath(): string {
   return resolve(join(getPackageDir(), "examples"));
-}
-
-/** Get path to CHANGELOG.md */
-export function getChangelogPath(): string {
-  return resolve(join(getPackageDir(), "CHANGELOG.md"));
 }
 
 /**
@@ -141,7 +132,6 @@ export function getInteractiveAssetsDir(): string {
   return join(packageDir, srcOrDist, "modes", "interactive", "assets");
 }
 
-/** Get path to a bundled interactive asset */
 export function getBundledInteractiveAssetPath(name: string): string {
   return join(getInteractiveAssetsDir(), name);
 }
@@ -202,47 +192,31 @@ export function getAgentDir(): string {
   return join(homedir(), CONFIG_DIR_NAME);
 }
 
-/** Get path to user's custom themes directory */
 export function getCustomThemesDir(): string {
   return join(getAgentDir(), "themes");
 }
 
-/** Get path to models.json */
 export function getModelsPath(): string {
   return join(getAgentDir(), "models.json");
 }
 
-/** Get path to auth.json */
 export function getAuthPath(): string {
   return join(getAgentDir(), "auth.json");
 }
 
-/** Get path to settings.json */
 export function getSettingsPath(): string {
   return join(getAgentDir(), "settings.json");
 }
 
-/** Get path to tools directory */
-export function getToolsDir(): string {
-  return join(getAgentDir(), "tools");
-}
-
-/** Get path to managed binaries directory (fd, rg) */
+/** Path to managed binaries directory (fd, rg). */
 export function getBinDir(): string {
   return join(getAgentDir(), "bin");
 }
 
-/** Get path to prompt templates directory */
-export function getPromptsDir(): string {
-  return join(getAgentDir(), "prompts");
-}
-
-/** Get path to sessions directory */
 export function getSessionsDir(): string {
   return join(getAgentDir(), "sessions");
 }
 
-/** Get path to debug log file */
 export function getDebugLogPath(): string {
   return join(getAgentDir(), `${APP_NAME}-debug.log`);
 }

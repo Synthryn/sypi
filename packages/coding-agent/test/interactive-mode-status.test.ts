@@ -92,6 +92,7 @@ type StartupSurfaceThis = {
   homeSurface: HomeSurfaceComponent;
   startupDiagnosticsInbox: StartupDiagnosticsInboxComponent;
   startupDiagnostics: Map<string, StartupDiagnostic>;
+  updateNotice: { readonly value: string | undefined; start(): void };
   ui: { requestRender(): void };
   sessionManager: { getSessionId(): string };
   session: {
@@ -108,6 +109,7 @@ type StartupSurfaceThis = {
     };
     extensionRunner: {
       getShortcutDiagnostics(): ResourceDiagnostic[];
+      getRegisteredCommands(): ResourceDiagnostic[];
     };
   };
   getBuiltInCommandConflictDiagnostics(extensionRunner: unknown): ResourceDiagnostic[];
@@ -253,6 +255,7 @@ describe("InteractiveMode startup surface", () => {
       }),
       startupDiagnosticsInbox: new StartupDiagnosticsInboxComponent([]),
       startupDiagnostics: new Map(),
+      updateNotice: { value: undefined, start: () => {} },
       ui: { requestRender: vi.fn<() => void>() },
       sessionManager: { getSessionId: () => "startup-test-session" },
       session: {
@@ -269,6 +272,7 @@ describe("InteractiveMode startup surface", () => {
         },
         extensionRunner: {
           getShortcutDiagnostics: () => [],
+          getRegisteredCommands: () => [],
         },
       },
       getBuiltInCommandConflictDiagnostics: () => [],

@@ -62,6 +62,7 @@ export interface SettingsConfig {
   outputPad: 0 | 1;
   autocompleteMaxVisible: number;
   quietStartup: boolean;
+  updateCheck: boolean;
   defaultProjectTrust: DefaultProjectTrust;
   clearOnShrink: boolean;
   showTerminalProgress: boolean;
@@ -159,6 +160,7 @@ export interface SettingsCallbacks {
   onOutputPadChange: (padding: 0 | 1) => void;
   onAutocompleteMaxVisibleChange: (maxVisible: number) => void;
   onQuietStartupChange: (enabled: boolean) => void;
+  onUpdateCheckChange: (enabled: boolean) => void;
   onDefaultProjectTrustChange: (defaultProjectTrust: DefaultProjectTrust) => void;
   onClearOnShrinkChange: (enabled: boolean) => void;
   onShowTerminalProgressChange: (enabled: boolean) => void;

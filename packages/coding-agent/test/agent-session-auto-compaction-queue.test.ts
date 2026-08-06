@@ -6,7 +6,7 @@ import {
   type AssistantMessage,
   createAssistantMessageEventStream,
   fauxAssistantMessage,
-} from "@synthryn/sypi-ai";
+} from "@synthryn/sypi-ai/compat";
 import { getModel, streamSimple } from "@synthryn/sypi-ai/compat";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentSession } from "../src/core/agent-session.ts";

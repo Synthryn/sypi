@@ -160,6 +160,7 @@ function settings(state: WorkspaceState): Record<string, unknown> {
     defaultProvider: "mock",
     defaultModel: "mock-model",
     quietStartup: true,
+    updateCheck: true,
     theme: "dark",
     ui: { motion: "none" },
     firstRun: completed,
@@ -412,9 +413,26 @@ export async function openSettingsPalette(terminal: TerminalSession, label: stri
   // composer a previous open left behind still holds "/settings"; ctrl+u
   // clears the line so this open starts from an empty composer.
   await waitForPaletteClosed(terminal, `${label} composer ready`);
-  terminal.send("\x15");
-  terminal.type("/settings");
-  await waitForText(terminal, "→ settings", label);
+  // A surface teardown right after the palette closes can drop keystrokes:
+  // a dropped ctrl+u doubles the draft and empties the filter, and a dropped
+  // retype leaves the composer without a palette. Settle the frame first,
+  // then re-clear-and-retype once before the real timeout; a missed clear is
+  // side-effect free (the filter matches nothing), so the retry is safe.
+  await settleBoard(terminal, `${label} composer settle`);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    terminal.send("\x15");
+    terminal.type("/settings");
+    try {
+      await terminal.waitFor((screen) => screen.toLowerCase().includes("→ settings"), {
+        timeoutMs: attempt === 0 ? 3_000 : 25_000,
+        intervalMs: 50,
+        message: label,
+      });
+      return;
+    } catch (error) {
+      if (attempt === 1) throw error;
+    }
+  }
 }
 
 function click(

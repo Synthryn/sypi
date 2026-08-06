@@ -1,5 +1,5 @@
 import type { AgentTool } from "@synthryn/sypi-agent-core";
-import { fauxAssistantMessage, fauxToolCall } from "@synthryn/sypi-ai";
+import { fauxAssistantMessage, fauxToolCall } from "@synthryn/sypi-ai/compat";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";

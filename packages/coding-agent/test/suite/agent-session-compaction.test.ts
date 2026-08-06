@@ -4,7 +4,7 @@ import {
   createAssistantMessageEventStream,
   fauxAssistantMessage,
   type Model,
-} from "@synthryn/sypi-ai";
+} from "@synthryn/sypi-ai/compat";
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";

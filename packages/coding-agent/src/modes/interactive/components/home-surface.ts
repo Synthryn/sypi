@@ -33,6 +33,7 @@ export interface HomeSurfaceFacts {
   readonly skillCount: number;
   readonly hint: SessionHint;
   readonly diagnosticCount?: number;
+  readonly updateNotice?: string;
 }
 
 function columnsFor(width: number): number {
@@ -96,6 +97,9 @@ export class HomeSurfaceComponent implements Component {
       : [
           center(theme.bold(theme.fg("accent", "sypi")), columns),
           center(theme.fg("muted", `v${facts.version}`), columns),
+          ...(facts.updateNotice === undefined
+            ? []
+            : [center(theme.fg("dim", facts.updateNotice), columns)]),
           "",
           center(theme.fg("text", "type a request to start"), columns),
           center(theme.fg("muted", status), columns),

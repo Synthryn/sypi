@@ -75,7 +75,7 @@ export {
 } from "./input-authority.ts";
 export {
   adaptTuiEventAuthority,
-  TuiEventAuthorityAdapter,
+  type TuiEventAuthorityAdapter,
   type TuiEventAuthorityAdapterOptions,
 } from "./event-authority-adapter.ts";
 export { type PointerIntent, type RenderContext, type RenderedRegion } from "./pointer-regions.ts";
@@ -94,7 +94,8 @@ export {
   setKeybindings,
   TUI_KEYBINDINGS,
 } from "./keybindings.ts";
-// Keyboard input handling
+// Keyboard input handling — the legacy parse/matches model; new code should
+// use the InputAuthority/Tui* event set above. @deprecated
 export {
   decodeKittyPrintable,
   isKeyRelease,

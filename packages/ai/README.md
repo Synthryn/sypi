@@ -1243,7 +1243,9 @@ If `compat` is not set, the library falls back to URL-based detection. If `compa
 
 ## Faux Provider for Tests
 
-`fauxProvider()` builds an in-memory provider with scripted responses for tests and demos:
+`fauxProvider()` builds an in-memory provider with scripted responses for tests and demos. It
+ships under the compat entrypoint (with the other test-only and legacy surfaces), not the
+root API:
 
 ```typescript
 import {
@@ -1253,7 +1255,7 @@ import {
   fauxText,
   fauxThinking,
   fauxToolCall,
-} from "@synthryn/sypi-ai";
+} from "@synthryn/sypi-ai/compat";
 
 const faux = fauxProvider({
   tokensPerSecond: 50, // optional

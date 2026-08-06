@@ -1,4 +1,4 @@
-import { fauxAssistantMessage, fauxToolCall } from "@synthryn/sypi-ai";
+import { fauxAssistantMessage, fauxToolCall } from "@synthryn/sypi-ai/compat";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import type { ExtensionFactory } from "../../../src/index.ts";

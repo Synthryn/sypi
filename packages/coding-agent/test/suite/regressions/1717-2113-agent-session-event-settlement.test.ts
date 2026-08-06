@@ -1,5 +1,5 @@
 import type { AgentTool } from "@synthryn/sypi-agent-core";
-import { fauxAssistantMessage, fauxToolCall } from "@synthryn/sypi-ai";
+import { fauxAssistantMessage, fauxToolCall } from "@synthryn/sypi-ai/compat";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../harness.ts";

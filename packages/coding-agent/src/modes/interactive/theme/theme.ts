@@ -31,7 +31,6 @@ const ThemeCanvasSchema = Type.Union([Type.Literal("dark"), Type.Literal("light"
 
 /** Application chrome stays stable while identities vary foreground and border cues. */
 export const darkCanvas = "#17151d";
-/** Application chrome stays stable while identities vary foreground and border cues. */
 export const lightCanvas = "#f8f7fb";
 
 const ThemeJsonSchema = Type.Object(

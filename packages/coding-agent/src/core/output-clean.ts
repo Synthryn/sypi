@@ -3,6 +3,11 @@
  *
  * Code spans and signed provider text are preserved exactly. This runs before
  * session persistence, so later turns see the same text users see in history.
+ *
+ * Deliberately distinct from input-clean.ts (user input): assistant prose
+ * drops articles (the/an/very/quite) for token economy, while user input keeps
+ * them and instead treats politeness words as filler. The word lists and
+ * whitespace regexes differ per side on purpose.
  */
 
 const DROPPABLE_WORDS = [

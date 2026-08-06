@@ -263,6 +263,13 @@ export function buildSettingsRowCatalog(
       values: ["true", "false"],
     },
     {
+      id: "update-check",
+      label: "update check",
+      description: "check for a new version once a day at launch",
+      currentValue: config.updateCheck ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
       id: "reset-onboarding",
       label: "reset onboarding",
       description: "clear first-run state so setup runs again on the next launch",

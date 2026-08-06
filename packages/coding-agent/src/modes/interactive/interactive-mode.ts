@@ -50,6 +50,7 @@ import {
   type AgentSessionEvent,
   parseSkillBlock,
 } from "../../core/agent-session.ts";
+import { UpdateNotice } from "./components/update-notice.ts";
 import type { AgentSessionRuntime } from "../../core/agent-session-runtime.ts";
 import {
   CACHE_TTL_MS,
@@ -82,7 +83,6 @@ import { expandFileMentions } from "../../cli/file-processor.ts";
 import { createCompactionSummaryMessage } from "../../core/messages.ts";
 import { execCommand } from "../../core/exec.ts";
 import { findExactModelReferenceMatch } from "../../core/model-resolver.ts";
-import type { ResourceDiagnostic } from "../../core/resource-loader.ts";
 import { formatMissingSessionCwdPrompt, MissingSessionCwdError } from "../../core/session-cwd.ts";
 import {
   type SessionEntry,
@@ -157,6 +157,10 @@ import { keyDisplayText, keyText } from "./components/keybinding-hints.ts";
 import { ModelSelectorComponent } from "./components/model-selector.ts";
 import { NewSessionComponent } from "./components/new-session-surface.ts";
 import { pickSessionHint } from "./components/session-hints.ts";
+import {
+  collectResourceDiagnostics,
+  replaceResourceDiagnostics,
+} from "./components/resource-diagnostics.ts";
 import { NoticesComponent } from "./components/notices.ts";
 import { PendingQueueHintsComponent } from "./components/pending-queue-hints.ts";
 import { SessionSelectorComponent } from "./components/session-selector.ts";
@@ -600,6 +604,10 @@ export class InteractiveMode {
   private homeSurface: HomeSurfaceComponent;
   private startupDiagnosticsInbox: StartupDiagnosticsInboxComponent;
   private startupDiagnostics = new Map<string, StartupDiagnostic>();
+  private readonly updateNotice = new UpdateNotice({
+    isEnabled: () => this.settingsManager.getUpdateCheckEnabled(),
+    onAvailable: () => this.renderStartupSurface(),
+  });
   private chatContainer: Container;
   private pendingMessagesContainer: Container;
   private statusContainer: Container;
@@ -929,26 +937,6 @@ export class InteractiveMode {
     return scopePrefix;
   }
 
-  private getBuiltInCommandConflictDiagnostics(
-    extensionRunner: ExtensionRunner,
-  ): ResourceDiagnostic[] {
-    const builtinNames = new Set([
-      ...BUILTIN_SLASH_COMMANDS.map((command) => command.name),
-      ...BUILTIN_SLASH_COMMAND_ALIASES.map((alias) => alias.name),
-    ]);
-    return extensionRunner
-      .getRegisteredCommands()
-      .filter((command) => builtinNames.has(command.name))
-      .map((command) => ({
-        type: "warning" as const,
-        message:
-          command.invocationName === command.name
-            ? `Extension command '/${command.name}' conflicts with built-in interactive command. Skipping in autocomplete.`
-            : `Extension command '/${command.name}' conflicts with built-in interactive command. Available as '/${command.invocationName}'.`,
-        path: command.sourceInfo.path,
-      }));
-  }
-
   private createBaseAutocompleteProvider(): AutocompleteProvider {
     // Define commands for autocomplete
     const slashCommands: PaletteSlashCommand[] = BUILTIN_SLASH_COMMANDS.map((command) => {
@@ -1170,6 +1158,7 @@ export class InteractiveMode {
     // Start the UI before initializing extensions so session_start handlers can use interactive dialogs
     this.ui.start();
     this.isInitialized = true;
+    this.updateNotice.start();
     this.showSearchFallbackWarnings(fdPath, rgPath);
 
     await this.themeController.applyFromSettings();
@@ -1353,18 +1342,6 @@ export class InteractiveMode {
     };
   }
 
-  private formatDisplayPath(p: string): string {
-    const home = os.homedir();
-    let result = p;
-
-    // Replace home directory with ~
-    if (result.startsWith(home)) {
-      result = `~${result.slice(home.length)}`;
-    }
-
-    return result;
-  }
-
   private setStartupDiagnostic(diagnostic: StartupDiagnostic): void {
     this.startupDiagnostics.set(diagnostic.id, diagnostic);
     this.renderStartupSurface();
@@ -1373,15 +1350,6 @@ export class InteractiveMode {
   private clearStartupDiagnostic(id: string): void {
     if (!this.startupDiagnostics.delete(id)) return;
     this.renderStartupSurface();
-  }
-
-  private replaceResourceDiagnostics(diagnostics: readonly StartupDiagnostic[]): void {
-    for (const id of this.startupDiagnostics.keys()) {
-      if (id.startsWith("resource:")) this.startupDiagnostics.delete(id);
-    }
-    for (const diagnostic of diagnostics) {
-      this.startupDiagnostics.set(diagnostic.id, diagnostic);
-    }
   }
 
   private renderStartupSurface(): void {
@@ -1394,6 +1362,7 @@ export class InteractiveMode {
       skillCount: skills.length,
       hint: pickSessionHint(this.sessionManager.getSessionId()),
       diagnosticCount: this.startupDiagnostics.size,
+      ...(this.updateNotice.value === undefined ? {} : { updateNotice: this.updateNotice.value }),
     });
     this.startupDiagnosticsInbox.setDiagnostics(Array.from(this.startupDiagnostics.values()));
     this.loadedResourcesContainer.clear();
@@ -1403,30 +1372,6 @@ export class InteractiveMode {
       this.loadedResourcesContainer.addChild(this.startupDiagnosticsInbox);
     }
     this.ui.requestRender();
-  }
-
-  private collectResourceDiagnostics(): StartupDiagnostic[] {
-    const resourceDiagnostics: ResourceDiagnostic[] = [
-      ...this.session.resourceLoader.getSkills().diagnostics,
-      ...this.session.resourceLoader.getPrompts().diagnostics,
-      ...this.session.resourceLoader.getThemes().diagnostics,
-      ...this.session.resourceLoader.getExtensions().errors.map((error) => ({
-        type: "error" as const,
-        message: error.error,
-        path: error.path,
-      })),
-      ...this.getBuiltInCommandConflictDiagnostics(this.session.extensionRunner),
-      ...this.session.extensionRunner.getShortcutDiagnostics(),
-    ];
-    return resourceDiagnostics.map((diagnostic, index) => ({
-      id: `resource:${index}:${diagnostic.path ?? "global"}:${diagnostic.message}`,
-      severity: diagnostic.type === "error" ? ("error" as const) : ("warning" as const),
-      summary: diagnostic.path ? "resource needs review" : "startup resource needs review",
-      detail: diagnostic.path
-        ? `${diagnostic.message} (${this.formatDisplayPath(diagnostic.path)})`
-        : diagnostic.message,
-      action: { id: "command:/doctor", label: "run doctor" },
-    }));
   }
 
   private openStartupDiagnostic(diagnostic: StartupDiagnostic): void {
@@ -1456,7 +1401,7 @@ export class InteractiveMode {
   }
 
   private showLoadedResources(): void {
-    this.replaceResourceDiagnostics(this.collectResourceDiagnostics());
+    replaceResourceDiagnostics(collectResourceDiagnostics(this.session), this.startupDiagnostics);
     this.renderStartupSurface();
   }
 
@@ -4489,6 +4434,7 @@ export class InteractiveMode {
             outputPad: this.settingsManager.getOutputPad(),
             autocompleteMaxVisible: this.settingsManager.getAutocompleteMaxVisible(),
             quietStartup: this.settingsManager.getQuietStartup(),
+            updateCheck: this.settingsManager.getUpdateCheckEnabled(),
             clearOnShrink: this.settingsManager.getClearOnShrink(),
             showTerminalProgress: this.settingsManager.getShowTerminalProgress(),
             warnings: this.settingsManager.getWarnings(),
@@ -4644,6 +4590,9 @@ export class InteractiveMode {
             },
             onQuietStartupChange: (enabled) => {
               this.settingsManager.setQuietStartup(enabled);
+            },
+            onUpdateCheckChange: (enabled) => {
+              this.settingsManager.setUpdateCheckEnabled(enabled);
             },
             onDefaultProjectTrustChange: (defaultProjectTrust) => {
               this.settingsManager.setDefaultProjectTrust(defaultProjectTrust);

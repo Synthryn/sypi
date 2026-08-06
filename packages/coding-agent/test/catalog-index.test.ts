@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, testStatePath, type Harness } from "./harness.ts";
 import {
+  hasValidOfficialMetadata,
   migrateIndex,
   readCatalog,
   readCatalogFile,
@@ -122,13 +123,44 @@ describe("product extension catalog", () => {
     });
     expect(readCatalogFile(testStatePath("missing-range.json"))).toBeUndefined();
 
-    // An official entry without its requirements list is a schema violation.
+    // An official entry without its requirements list declares no system tool
+    // and fails the official contract.
     const { requirements: _requirements, ...withoutRequirements } = official;
+    expect(hasValidOfficialMetadata({ version: 2, extensions: [withoutRequirements] })).toBe(false);
     writeIndexFile(testStatePath("without-requirements.json"), {
       version: 2,
       extensions: [withoutRequirements],
     });
     expect(readCatalogFile(testStatePath("without-requirements.json"))).toBeUndefined();
+  });
+
+  it("accepts a third-party entry with an author and no verification pins", () => {
+    harness = createHarness();
+    const thirdParty: IndexEntry = {
+      name: "third-party",
+      extension: "sypi-third-party",
+      summary: "a third-party extension contributed by pull request",
+      extensionApi: ">=0.3 <0.4",
+      source: { kind: "remote", spec: "npm:sypi-third-party@0.1.0" },
+      author: "someone",
+    };
+    writeIndexFile(testStatePath("third-party.json"), {
+      version: 2,
+      extensions: [thirdParty],
+    });
+    expect(readCatalogFile(testStatePath("third-party.json"))).toBeDefined();
+  });
+
+  it("rejects an entry without an author", () => {
+    harness = createHarness();
+    const seed = readCatalog(harness.cwd);
+    const swagger = requireEntry(seed, "swagger");
+    const { author: _author, ...withoutAuthor } = swagger;
+    writeIndexFile(testStatePath("without-author.json"), {
+      version: 2,
+      extensions: [withoutAuthor],
+    });
+    expect(readCatalogFile(testStatePath("without-author.json"))).toBeUndefined();
   });
 
   it("accepts an official git source pinned to a full commit sha", () => {
@@ -148,6 +180,7 @@ describe("product extension catalog", () => {
         { kind: "system-tool", name: "git on PATH" },
       ],
       official: true,
+      author: "Example Org",
     };
     writeIndexFile(testStatePath("git-official.json"), {
       version: 2,
@@ -211,6 +244,7 @@ describe("catalog v2 integrity and search", () => {
         integrity: "sha512-AAAA",
       },
       requirements: [],
+      author: "someone",
     };
     const git: IndexEntry = {
       name: "git-thing",
@@ -223,6 +257,7 @@ describe("catalog v2 integrity and search", () => {
         integrity: "0123456789abcdef0123456789abcdef01234567",
       },
       requirements: [],
+      author: "someone",
     };
     expect(verifyIntegrity(npm, { sha512: "sha512-AAAA" })).toBe(true);
     expect(verifyIntegrity(npm, { sha512: "sha512-BBBB" })).toBe(false);
@@ -260,6 +295,7 @@ describe("catalog v2 integrity and search", () => {
           requirements: [],
           category: "data-query",
           tags: ["openapi", "api"],
+          author: "someone",
         },
         {
           name: "ember",
@@ -270,6 +306,7 @@ describe("catalog v2 integrity and search", () => {
           requirements: [],
           category: "theme",
           tags: ["colors"],
+          author: "someone",
         },
       ],
     };
@@ -320,6 +357,7 @@ describe("catalog v1 to v2 migration", () => {
           requirements: [{ kind: "system-tool", name: "npm" }],
           official: true,
           core: false,
+          author: "unknown",
         },
       ],
     });

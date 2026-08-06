@@ -594,6 +594,32 @@ describe("SettingsManager", () => {
     });
   });
 
+  describe("update check", () => {
+    it("defaults to enabled when unset", () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+      expect(manager.getUpdateCheckEnabled()).toBe(true);
+    });
+
+    it("persists the toggle to settings.json and reloads it", async () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+
+      manager.setUpdateCheckEnabled(false);
+      await manager.flush();
+
+      const savedSettings = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf-8"));
+      expect(savedSettings.updateCheck).toBe(false);
+
+      const reloaded = SettingsManager.create(projectDir, agentDir);
+      expect(reloaded.getUpdateCheckEnabled()).toBe(false);
+    });
+
+    it("reads an explicit enabled value on reload", async () => {
+      writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ updateCheck: true }));
+      const manager = SettingsManager.create(projectDir, agentDir);
+      expect(manager.getUpdateCheckEnabled()).toBe(true);
+    });
+  });
+
   describe("surfaced settings setters", () => {
     it("persists proxy, editor, shell, session, network, and budget settings", async () => {
       const manager = SettingsManager.create(projectDir, agentDir);

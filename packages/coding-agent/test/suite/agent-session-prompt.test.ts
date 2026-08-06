@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentTool } from "@synthryn/sypi-agent-core";
-import { fauxAssistantMessage, fauxToolCall, type Api, type Model } from "@synthryn/sypi-ai";
+import { fauxAssistantMessage, fauxToolCall, type Api, type Model } from "@synthryn/sypi-ai/compat";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
 import type { InputEvent } from "../../src/core/extensions/index.ts";

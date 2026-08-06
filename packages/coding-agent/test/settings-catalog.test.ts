@@ -42,6 +42,10 @@ describe("Settings catalog", () => {
     expect(categorizeSetting("custom-setting")).toBe("advanced");
   });
 
+  it("categorizes update-check as an interaction setting", () => {
+    expect(categorizeSetting("update-check")).toBe("interaction");
+  });
+
   it("orders host-owned extension routes by their declared Settings category", () => {
     const contribution: SettingsContribution = {
       id: "extension-provider-routing",

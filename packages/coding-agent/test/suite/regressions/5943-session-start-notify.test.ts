@@ -1,4 +1,4 @@
-import { fauxAssistantMessage } from "@synthryn/sypi-ai";
+import { fauxAssistantMessage } from "@synthryn/sypi-ai/compat";
 import { Container, Text } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentSessionEvent } from "../../../src/core/agent-session.ts";
@@ -6,6 +6,7 @@ import type {
   ExtensionBoardOptions,
   ExtensionUIContext,
 } from "../../../src/core/extensions/index.ts";
+import type { StartupDiagnostic } from "../../../src/modes/interactive/components/startup-diagnostics-inbox.ts";
 import type { UsageSnapshotReader } from "../../../src/core/usage-snapshot.ts";
 import { InteractiveMode } from "../../../src/modes/interactive/interactive-mode.ts";
 import { initTheme, type Theme, theme } from "../../../src/modes/interactive/theme/theme.ts";
@@ -68,6 +69,7 @@ type LoadedResourcesResult<T> = { [K in keyof T]: T[K] } & { diagnostics: [] };
 type LoadedResourcesContext = {
   loadedResourcesContainer: Container;
   chatContainer: Container;
+  startupDiagnostics: Map<string, StartupDiagnostic>;
   collectResourceDiagnostics: () => [];
   replaceResourceDiagnostics: (diagnostics: []) => void;
   renderStartupSurface: () => void;
@@ -274,6 +276,7 @@ function createLoadedResourcesContext(): LoadedResourcesContext {
   return {
     loadedResourcesContainer,
     chatContainer: new Container(),
+    startupDiagnostics: new Map(),
     collectResourceDiagnostics: () => [],
     replaceResourceDiagnostics: () => {},
     renderStartupSurface: () => {

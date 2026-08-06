@@ -1,4 +1,4 @@
-import { fauxAssistantMessage } from "@synthryn/sypi-ai";
+import { fauxAssistantMessage } from "@synthryn/sypi-ai/compat";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionFactory } from "../../../src/index.ts";
 import { createHarness, type Harness } from "../harness.ts";
