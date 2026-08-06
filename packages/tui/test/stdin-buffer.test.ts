@@ -232,7 +232,7 @@ void describe("StdinBuffer", () => {
     void it("flushes a pending Escape before a following retype (Escape then /settings)", () => {
       // A standalone Escape held by an earlier data event must stay a distinct
       // gesture: folding it into a meta-key would eat the leading "/" of the
-      // next "/settings" retype and double the draft (T-860).
+      // next "/settings" retype and double the draft.
       processInput("\x1b");
       assert.deepStrictEqual(emittedSequences, []);
 

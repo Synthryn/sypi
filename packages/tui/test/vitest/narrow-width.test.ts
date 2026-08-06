@@ -24,13 +24,12 @@ import {
   renderToolCard,
 } from "../../../coding-agent/src/core/tui/tool-card.ts";
 import type { BoundTheme } from "../../../coding-agent/src/core/tui/span.ts";
-import { diffBody } from "../../../coding-agent/src/core/tui/diff.ts";
 import { STANDARD_BINDINGS } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
 import { FRAME_GLYPHS, plainFrame, rule } from "../../../coding-agent/src/core/tui/frame.ts";
 import { Intro } from "../../../coding-agent/src/core/tui/intro.ts";
 import { keyValue } from "../../../coding-agent/src/core/tui/key-value.ts";
 import { box, hstack, vstack } from "../../../coding-agent/src/core/tui/layout.ts";
-import { legendLine, legendText } from "../../../coding-agent/src/core/tui/list-surface-legend.ts";
+import { legendText } from "../../../coding-agent/src/core/tui/list-surface-legend.ts";
 import { fillMeter } from "../../../coding-agent/src/core/tui/index.ts";
 import { progressList } from "../../../coding-agent/src/core/tui/progress.ts";
 import { createSegmentBar } from "../../../coding-agent/src/core/tui/segment.ts";
@@ -103,10 +102,6 @@ function tabs(): Tabs {
   );
 }
 
-const DIFF = ["--- a/x.ts", "+++ b/x.ts", "@@ -1,2 +1,2 @@", "-const a = 1;", "+const a = 2;"].join(
-  "\n",
-);
-
 /** Every mountable surface, one row each. */
 const SURFACES: readonly Surface[] = [
   [
@@ -130,7 +125,7 @@ const SURFACES: readonly Surface[] = [
     }),
   ],
   ["progressList (empty)", progressList([], fg, { empty: "nothing running - start a turn" })],
-  ["legendLine", legendLine([...STANDARD_BINDINGS], fg)],
+  ["legendText", (width) => [legendText([...STANDARD_BINDINGS], width)]],
   [
     "hstack",
     hstack(
@@ -144,7 +139,6 @@ const SURFACES: readonly Surface[] = [
   // vstack composes; each child renders at the full width and owns its own fit.
   ["vstack", vstack([card({ title: LONG, theme: cardTheme }), rule()])],
   ["box", box(() => [LONG], { padding: { left: 2, right: 2 }, align: "center" })],
-  ["diffBody", (width) => diffBody(DIFF, "x.ts", width, fg)],
   ["segmentBar", segmentBar()],
   ["tabs", (width) => tabs().render(width)],
   ["listSurface", (width) => listSurface(false).render(width)],
@@ -154,7 +148,7 @@ const SURFACES: readonly Surface[] = [
   [
     "board",
     (width) => {
-      const hint = legendLine([...STANDARD_BINDINGS], fg)(width)[0] ?? "";
+      const hint = legendText([...STANDARD_BINDINGS], width);
       return card({
         title: LONG,
         body: [LONG],
