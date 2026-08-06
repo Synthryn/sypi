@@ -285,21 +285,6 @@ export const PROFILE_FIELDS = {
       { description: "scratch workspace (sypi-scratch)" },
     ),
   ),
-  notepad: Type.Optional(
-    Type.Object(
-      {
-        enabled: optBool("persist a session-local work note near the usage threshold (default on)"),
-        threshold: Type.Optional(
-          Type.Number({
-            minimum: 0,
-            maximum: 1,
-            description: "remaining-token fraction that triggers the work note (default 0.1)",
-          }),
-        ),
-      },
-      { description: "low-usage session work note (sypi core)" },
-    ),
-  ),
   ext: Type.Optional(
     Type.Object(
       {
