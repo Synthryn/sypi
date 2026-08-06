@@ -4,10 +4,16 @@ import {
   type RenderedRegion,
   resetCapabilitiesCache,
   setCapabilities,
+  setKeybindings,
   visibleWidth,
 } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { KeybindingsManager } from "../../../src/core/keybindings.ts";
 import { HomeSurfaceComponent } from "../../../src/modes/interactive/components/home-surface.ts";
+import {
+  renderSessionHint,
+  SESSION_HINTS,
+} from "../../../src/modes/interactive/components/session-hints.ts";
 import {
   StartupDiagnosticsInboxComponent,
   type StartupDiagnostic,
@@ -19,6 +25,10 @@ const ANSI_SGR = new RegExp(`${ESC}\\[[0-9;]*m`, "g");
 
 function plain(lines: readonly string[]): string {
   return lines.join("\n").replace(ANSI_SGR, "");
+}
+
+function stripAnsi(value: string): string {
+  return value.replace(ANSI_SGR, "");
 }
 
 function expectWidthBound(lines: readonly string[], width: number): void {
@@ -46,6 +56,9 @@ const diagnostics: readonly StartupDiagnostic[] = [
 describe("home surface", () => {
   beforeEach(() => {
     initTheme("dark");
+    // The interactive runtime wires the app keybinding table into the global
+    // manager; mirror that here so session-hint keys resolve without real state.
+    setKeybindings(new KeybindingsManager());
   });
 
   afterEach(() => {
@@ -58,6 +71,7 @@ describe("home surface", () => {
       profile: "personal",
       model: "choose model",
       skillCount: 3,
+      hint: SESSION_HINTS[0],
       diagnosticCount: 2,
     });
 
@@ -75,6 +89,7 @@ describe("home surface", () => {
     }
     for (const width of [80, 160]) {
       expect(plain(home.render(width))).toContain("/resume");
+      expect(plain(home.render(width))).toContain(stripAnsi(renderSessionHint(SESSION_HINTS[0])));
     }
   });
 
@@ -85,6 +100,7 @@ describe("home surface", () => {
       profile: "personal",
       model: "choose model",
       skillCount: 3,
+      hint: SESSION_HINTS[0],
     });
 
     const lines = home.render(80);
@@ -106,6 +122,7 @@ describe("home surface", () => {
         profile: "personal",
         model: "choose model",
         skillCount: 3,
+        hint: SESSION_HINTS[0],
       },
       (action) => actions.push(action),
     );

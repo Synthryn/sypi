@@ -6,6 +6,7 @@ import {
   visibleWidth,
 } from "@synthryn/sypi-tui";
 import { theme } from "../theme/theme.ts";
+import { renderSessionHint, type SessionHint } from "./session-hints.ts";
 import { SynthrynLogoComponent } from "./synthryn-logo.ts";
 
 export type HomeSurfaceAction = "commands" | "settings" | "sessions";
@@ -30,6 +31,7 @@ export interface HomeSurfaceFacts {
   readonly profile: string;
   readonly model: string;
   readonly skillCount: number;
+  readonly hint: SessionHint;
   readonly diagnosticCount?: number;
 }
 
@@ -89,6 +91,7 @@ export class HomeSurfaceComponent implements Component {
           theme.fg("muted", truncateToWidth(status, columns, "…")),
           theme.fg("text", "type a request"),
           theme.fg("dim", hintLine),
+          renderSessionHint(facts.hint),
         ]
       : [
           center(theme.bold(theme.fg("accent", "sypi")), columns),
@@ -97,6 +100,7 @@ export class HomeSurfaceComponent implements Component {
           center(theme.fg("text", "type a request to start"), columns),
           center(theme.fg("muted", status), columns),
           theme.fg("dim", hintLine),
+          center(renderSessionHint(facts.hint), columns),
         ];
     // The gem mark draws above the wordmark on image-capable terminals and
     // is otherwise absent, so the text surface never depends on it. Its

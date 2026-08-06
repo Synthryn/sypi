@@ -9,6 +9,7 @@
 import type { Component } from "@synthryn/sypi-tui";
 import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import { theme } from "../theme/theme.ts";
+import { renderSessionHint, type SessionHint } from "./session-hints.ts";
 import { SynthrynLogoComponent } from "./synthryn-logo.ts";
 
 const MAX_LOGO_WIDTH = 28;
@@ -19,9 +20,15 @@ function center(value: string, width: number): string {
 }
 
 /** Post-`/new` brand + confirmation block. The mark is empty on non-image
- *  terminals (the ASCII gem renders instead), so the text surface stands alone. */
+ *  terminals (the ASCII gem renders instead), so the text surface stands
+ *  alone. One rotating session hint takes the trailing line. */
 export class NewSessionComponent implements Component {
   private readonly logo = new SynthrynLogoComponent();
+  private readonly hint: SessionHint;
+
+  constructor(hint: SessionHint) {
+    this.hint = hint;
+  }
 
   invalidate(): void {}
 
@@ -35,15 +42,12 @@ export class NewSessionComponent implements Component {
     const wordmark = center(theme.bold(theme.fg("accent", "sypi")), columns);
     const confirmation = center(theme.fg("success", "✓ new session started"), columns);
     const hint = center(theme.fg("muted", "type a request to start"), columns);
-    const extras = center(
-      theme.fg("muted", "use /settings to configure, /resume to reopen a session"),
-      columns,
-    );
+    const tip = center(renderSessionHint(this.hint), columns);
     const logoRowCount = centeredLogo.length;
     const body =
       logoRowCount > 0
-        ? [...centeredLogo, "", wordmark, "", confirmation, hint, extras]
-        : [wordmark, "", confirmation, hint, extras];
+        ? [...centeredLogo, "", wordmark, "", confirmation, hint, tip]
+        : [wordmark, "", confirmation, hint, tip];
     return body;
   }
 }
