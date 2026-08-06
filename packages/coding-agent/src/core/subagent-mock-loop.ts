@@ -5,6 +5,9 @@
  * The production manager plugs into the same `SubagentToolAdapter` contract;
  * package and artifact tests use this loop to prove every `agent` operation
  * without consulting an extension loader or user state.
+ *
+ * In-repo test double only: it is never part of the package's published API,
+ * so a consumer's mock must not be shaped by changes made here.
  */
 import type {
   SubagentToolAdapter,

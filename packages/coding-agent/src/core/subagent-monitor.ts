@@ -7,6 +7,14 @@ import {
   type SelectListTheme,
 } from "@synthryn/sypi-tui";
 import type { ThemeColor } from "../modes/interactive/theme/theme.ts";
+import {
+  collapse,
+  formatElapsed as elapsed,
+  statusColor as color,
+  statusGlyph as glyph,
+  statusLabel as label,
+} from "./subagent-activity-strip.ts";
+import type { SubagentMergeResult, SubagentStatus } from "./subagent-facade.ts";
 import { rule } from "./tui/frame.ts";
 import { clampLines } from "./tui/width.ts";
 
@@ -31,7 +39,7 @@ const POINTER_RENAME = -7;
 const KEY_SHIFT_UP = "\u001b[1;2A";
 const KEY_SHIFT_DOWN = "\u001b[1;2B";
 
-export type SubagentMonitorStatus = "running" | "needs-approval" | "done" | "failed";
+export type SubagentMonitorStatus = SubagentStatus;
 
 /** Package-owned read model for a live subagent monitor. */
 export interface SubagentMonitorRecord {
@@ -49,12 +57,6 @@ export interface SubagentMonitorRecord {
   readonly result?: string;
 }
 
-export interface SubagentMonitorActionResult {
-  readonly ok: boolean;
-  readonly noop?: boolean;
-  readonly reason?: string;
-}
-
 export type SubagentMonitorForeground = (color: ThemeColor, text: string) => string;
 
 export interface SubagentMonitorDeps {
@@ -64,12 +66,12 @@ export interface SubagentMonitorDeps {
   readonly status: (id: string) => SubagentMonitorRecord | undefined;
   readonly now: () => number;
   readonly cancel: (id: string) => void;
-  readonly merge?: (id: string) => Promise<SubagentMonitorActionResult>;
-  readonly prune?: (id: string) => Promise<SubagentMonitorActionResult>;
+  readonly merge?: (id: string) => Promise<SubagentMergeResult>;
+  readonly prune?: (id: string) => Promise<SubagentMergeResult>;
   /** Move a live run by one row in the shared workspace. */
-  readonly reorder?: (id: string, direction: -1 | 1) => SubagentMonitorActionResult;
+  readonly reorder?: (id: string, direction: -1 | 1) => SubagentMergeResult;
   /** Prompt for then apply a live-run label. */
-  readonly rename?: (id: string) => Promise<SubagentMonitorActionResult>;
+  readonly rename?: (id: string) => Promise<SubagentMergeResult>;
   readonly settings?: (name: string) => string | undefined;
   readonly fg: SubagentMonitorForeground;
   readonly listTheme: SelectListTheme;
@@ -90,48 +92,6 @@ export interface SubagentMonitorComponent extends Component {
 export const SUBAGENT_MONITOR_HINT =
   "↑↓/hover focus · enter/click expand · r rename · shift+↑↓ reorder · q/esc close";
 export const SUBAGENT_MONITOR_READ_HINT = "↑↓/wheel scroll · esc/click collapse";
-
-function collapse(text: string): string {
-  return text.replaceAll(/\s+/gu, " ").trim();
-}
-
-function elapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1_000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
-}
-
-function color(status: SubagentMonitorStatus): ThemeColor {
-  switch (status) {
-    case "needs-approval":
-      return "syntaxType";
-    case "done":
-      return "success";
-    case "failed":
-      return "error";
-    case "running":
-      return "accent";
-  }
-}
-
-function glyph(status: SubagentMonitorStatus): string {
-  switch (status) {
-    case "needs-approval":
-      return "";
-    case "done":
-      return "";
-    case "failed":
-      return "";
-    case "running":
-      return "";
-  }
-}
-
-function label(status: SubagentMonitorStatus): string {
-  return status === "needs-approval" ? "needs you" : status;
-}
 
 function clampOffset(offset: number, total: number): number {
   return Math.max(0, Math.min(Math.floor(offset), Math.max(0, total - READ_WINDOW)));
@@ -489,6 +449,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
       if (data === "m") return runAction("merge");
       if (data === "p") return runAction("prune");
       if (data === "r") return renameSelected();
+      if (data === "q") return deps.done(undefined);
       if (data === KEY_SHIFT_UP) return reorderSelected(-1);
       if (data === KEY_SHIFT_DOWN) return reorderSelected(1);
       if (data === "\r" || data === "\n") return openSelected();

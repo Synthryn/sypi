@@ -7,7 +7,12 @@
  * child, forking a rolling summary, the clock, the id — is an injected seam, so
  * the whole lifecycle is deterministic under test without real processes.
  */
-import type { SubagentAgentDef } from "./subagent-facade.ts";
+import type {
+  SubagentAgentDef,
+  SubagentAgentRecord,
+  SubagentMergeResult,
+  SubagentStatus,
+} from "./subagent-facade.ts";
 import {
   type ChildControl,
   type ChildMessage,
@@ -19,10 +24,8 @@ import {
   permReply,
   type PermQuery,
 } from "./subagent-channel.ts";
-import { type HandoffV1, parseHandoff } from "./subagent-handoff.ts";
+import { parseHandoff } from "./subagent-handoff.ts";
 import { TAIL_BULLET } from "./subagent-stream.ts";
-
-export type AgentStatus = "running" | "needs-approval" | "done" | "failed";
 
 /** Recent activity lines kept per agent (the drill-in's live tail). */
 const TAIL_MAX = 40;
@@ -36,63 +39,18 @@ function summaryLine(text: string): string {
   return flat.length > SUMMARY_MAX ? `${flat.slice(0, SUMMARY_MAX - 1)}…` : flat;
 }
 
-export interface AgentRecord {
-  id: string;
-  name: string;
-  task: string;
-  /** The child's cwd: a dedicated git worktree when `isolated`, else `repoRoot`. */
-  worktree: string;
-  /** True when `worktree` is a dedicated git worktree to merge/prune later.
-   *  Absent/false ⇒ the agent ran in place — nothing to merge or prune. */
-  isolated?: boolean;
-  /** The task-board ticket this agent is bound to. A clean `op:merge`
-   *  auto-closes it; absent ⇒ nothing to close. */
-  ticket?: string;
-  status: AgentStatus;
-  /** Rolling 3-5 word present-tense action ("Reading manager.ts"). */
-  summary: string;
-  startedAt: number;
-  /** Wall-clock ms of the child's most recent activity, so the
-   *  statusline/widget can distinguish "working" from "stalled". Display-only. */
-  lastBeatAt?: number;
-  /** Wall-clock ms when the child settled; drives how long a finished row
-   *  lingers in the belowEditor widget before it quiets. */
-  finishedAt?: number;
-  /** Rolling readable activity (recent tool calls / text) fed by the launcher. */
-  tail?: string[];
-  /** Running count of tool calls the child has made — the widget's live
-   *  throughput signal, counted before the tail is capped so it stays accurate. */
-  toolCalls?: number;
-  /** The child's captured final assistant text (bounded), set on finish. */
-  result?: string;
-  /** The parsed structured handoff, set on finish when the child's final
-   *  text carried a valid `HandoffV1` block; absent ⇒ freeform fallback. */
-  handoff?: HandoffV1;
-  /** User-controlled live-board position. This is session-local display state,
-   *  never an instruction sent to the child or a persisted roster change. */
-  displayOrder?: number;
-}
-
 /** One read of manager-owned activity. `current` is every record still on the
  * live board, `active` is the running subset that feeds the persistent strip,
  * and `timeline` adds settled history without duplicating an id. */
 export interface AgentActivitySnapshot {
-  readonly current: readonly AgentRecord[];
-  readonly active: readonly AgentRecord[];
-  readonly timeline: readonly AgentRecord[];
+  readonly current: readonly SubagentAgentRecord[];
+  readonly active: readonly SubagentAgentRecord[];
+  readonly timeline: readonly SubagentAgentRecord[];
 }
 
 /** Running states shared by the strip, details board, and lifecycle controls. */
-export function isActiveAgent(record: AgentRecord): boolean {
+export function isActiveAgent(record: SubagentAgentRecord): boolean {
   return record.status === "running" || record.status === "needs-approval";
-}
-
-/** Outcome of a worktree merge/prune request (the orchestrator's tool result). */
-export interface MergeResult {
-  ok: boolean;
-  reason?: string;
-  /** True when a merge succeeded because there was nothing to merge. */
-  noop?: boolean;
 }
 
 /** A launched child; `wait` resolves when it exits, carrying the captured
@@ -115,13 +73,13 @@ export interface ManagerDeps {
   /** Launch the subagent child; `onTail` receives readable activity lines and
    *  `onControl` the typed child→parent control envelopes. */
   launch: (
-    record: AgentRecord,
+    record: SubagentAgentRecord,
     def: SubagentAgentDef,
     onTail: (lines: readonly string[]) => void,
     onControl: (message: ChildControl) => void,
   ) => AgentHandle;
   /** Fork the subagent's context for a short progress summary. */
-  summarize: (record: AgentRecord) => Promise<string>;
+  summarize: (record: SubagentAgentRecord) => Promise<string>;
   now: () => number;
   /** Deterministic id from the spawn ordinal (test seam). */
   idFor: (ordinal: number) => string;
@@ -131,24 +89,24 @@ export interface ManagerDeps {
   token?: () => string;
   /** Merge an isolated agent's worktree edits into the working tree; the manager
    *  prunes on success. Optional — absent ⇒ merge reports unavailable. */
-  mergeWorktree?: (record: AgentRecord) => Promise<MergeResult>;
+  mergeWorktree?: (record: SubagentAgentRecord) => Promise<SubagentMergeResult>;
   /** Remove an isolated agent's worktree (best-effort). Optional. */
-  pruneWorktree?: (record: AgentRecord) => Promise<void>;
+  pruneWorktree?: (record: SubagentAgentRecord) => Promise<void>;
   /** Called whenever the record set changes (drives the pill). */
-  onChange: (records: readonly AgentRecord[]) => void;
+  onChange: (records: readonly SubagentAgentRecord[]) => void;
   /** Escalate a child's permission ask to the owner UI; resolves to the
    *  decision. Absent = fail closed (deny) — the owner never saw it. */
-  onPermissionRequest?: (record: AgentRecord, query: PermQuery) => Promise<PermDecision>;
+  onPermissionRequest?: (record: SubagentAgentRecord, query: PermQuery) => Promise<PermDecision>;
   /** Deliver a general child→parent message. Blocking kinds (question/confirm)
    *  return the answer sent back down the child's stdin; progress returns void. */
   onMessage?: (
-    record: AgentRecord,
+    record: SubagentAgentRecord,
     message: ChildMessage,
   ) => Promise<string | void> | string | void;
 }
 
 /** Footer-pill text, or undefined when no agents are active. */
-export function renderPill(records: readonly AgentRecord[]): string | undefined {
+export function renderPill(records: readonly SubagentAgentRecord[]): string | undefined {
   const active = records.filter(isActiveAgent);
   if (active.length === 0) return undefined;
   const glyph = active.some((r) => r.status === "needs-approval") ? "" : "";
@@ -157,15 +115,15 @@ export function renderPill(records: readonly AgentRecord[]): string | undefined 
 
 export class AgentManager {
   private readonly deps: ManagerDeps;
-  private readonly records = new Map<string, AgentRecord>();
+  private readonly records = new Map<string, SubagentAgentRecord>();
   private readonly handles = new Map<string, AgentHandle>();
   private readonly cancelled = new Set<string>();
   /** Every run that settled this session, oldest-first. Entries are the same
    *  record objects held in `records`, so a merge/prune leaves the finished
    *  snapshot here, visible after it's cleared from `records`. */
-  private readonly historyLog: AgentRecord[] = [];
+  private readonly historyLog: SubagentAgentRecord[] = [];
   /** Callbacks awaiting each id's settle (op:wait); fired once by `finish`. */
-  private readonly settleWaiters = new Map<string, Array<(record: AgentRecord) => void>>();
+  private readonly settleWaiters = new Map<string, Array<(record: SubagentAgentRecord) => void>>();
   private ordinal = 0;
   private wtCounter = 0;
   /** Monotonic sequence for parent→child note ids (drives drain ordering). */
@@ -191,7 +149,7 @@ export class AgentManager {
     def: SubagentAgentDef,
     task: string,
     opts?: { worktree?: boolean; ticket?: string },
-  ): Promise<AgentRecord> {
+  ): Promise<SubagentAgentRecord> {
     const id = this.deps.idFor(this.ordinal++);
     const isolated = opts?.worktree === true;
     let worktree = this.deps.repoRoot;
@@ -200,7 +158,7 @@ export class AgentManager {
       await this.deps.git(["worktree", "add", "--detach", worktree], this.deps.repoRoot);
     }
     const startedAt = this.deps.now();
-    const record: AgentRecord = {
+    const record: SubagentAgentRecord = {
       id,
       name: def.name,
       task,
@@ -231,7 +189,7 @@ export class AgentManager {
     return record;
   }
 
-  private finish(id: string, status: AgentStatus, result?: string): void {
+  private finish(id: string, status: SubagentStatus, result?: string): void {
     const record = this.records.get(id);
     if (record === undefined) return;
     record.status = status;
@@ -265,7 +223,7 @@ export class AgentManager {
 
   /** Flip an agent's status WITHOUT touching its handle — the child is still
    *  running (the approval round-trip needs the reply pipe alive). */
-  private setStatus(id: string, status: AgentStatus): void {
+  private setStatus(id: string, status: SubagentStatus): void {
     const record = this.records.get(id);
     if (record === undefined) return;
     record.status = status;
@@ -329,7 +287,7 @@ export class AgentManager {
   /** Merge a finished isolated agent's edits, then prune its worktree on
    *  success and drop the record. On conflict the worktree is kept so
    *  nothing is lost. */
-  async merge(id: string): Promise<MergeResult> {
+  async merge(id: string): Promise<SubagentMergeResult> {
     const record = this.records.get(id);
     if (record === undefined) return { ok: false, reason: "no such agent" };
     if (!record.isolated) return { ok: false, reason: "agent ran in place — nothing to merge" };
@@ -346,7 +304,7 @@ export class AgentManager {
   }
 
   /** Discard a finished isolated agent's worktree without merging. */
-  async prune(id: string): Promise<MergeResult> {
+  async prune(id: string): Promise<SubagentMergeResult> {
     const record = this.records.get(id);
     if (record === undefined) return { ok: false, reason: "no such agent" };
     if (record.status === "running" || record.status === "needs-approval") {
@@ -378,7 +336,7 @@ export class AgentManager {
 
   /** Refresh an agent's activity freshness stamp. Display-only; a hung
    *  child simply stops advancing it. */
-  private beat(record: AgentRecord): void {
+  private beat(record: SubagentAgentRecord): void {
     record.lastBeatAt = this.deps.now();
   }
 
@@ -420,7 +378,7 @@ export class AgentManager {
     this.emit();
   }
 
-  list(): AgentRecord[] {
+  list(): SubagentAgentRecord[] {
     return [...this.records.values()].toSorted(
       (a, b) =>
         (a.displayOrder ?? a.startedAt) - (b.displayOrder ?? b.startedAt) ||
@@ -431,7 +389,7 @@ export class AgentManager {
 
   /** Rename one live run for the shared workspace. The roster role and child
    *  prompt remain unchanged, so this only changes the operator-facing label. */
-  rename(id: string, name: string): MergeResult {
+  rename(id: string, name: string): SubagentMergeResult {
     const record = this.records.get(id);
     if (record === undefined) return { ok: false, reason: "no such agent" };
     const next = name.replace(/\s+/g, " ").trim();
@@ -442,7 +400,7 @@ export class AgentManager {
   }
 
   /** Move one live run by a single slot in the shared workspace order. */
-  reorder(id: string, direction: -1 | 1): MergeResult {
+  reorder(id: string, direction: -1 | 1): SubagentMergeResult {
     const records = this.list();
     const from = records.findIndex((record) => record.id === id);
     if (from === -1) return { ok: false, reason: "no such agent" };
@@ -458,20 +416,20 @@ export class AgentManager {
     return { ok: true };
   }
 
-  status(id: string): AgentRecord | undefined {
+  status(id: string): SubagentAgentRecord | undefined {
     return this.records.get(id);
   }
 
   /** Every settled run this session (oldest-first) — the recent-history list.
    *  Survives merge/prune, which drop only the live record, so the monitor can
    *  still show what ran and reach its final result. */
-  history(): AgentRecord[] {
+  history(): SubagentAgentRecord[] {
     return [...this.historyLog];
   }
 
   /** A settled run by id from the history log — the fallback lookup for a record
    *  the monitor still lists after a merge/prune cleared it from `records`. */
-  historyEntry(id: string): AgentRecord | undefined {
+  historyEntry(id: string): SubagentAgentRecord | undefined {
     return this.historyLog.find((record) => record.id === id);
   }
 
@@ -493,7 +451,7 @@ export class AgentManager {
    * an unknown id resolves `undefined`. Never rejects; the tool layers a timeout
    * so a hung child can't wait forever.
    */
-  waitFor(id: string): Promise<AgentRecord | undefined> {
+  waitFor(id: string): Promise<SubagentAgentRecord | undefined> {
     const record = this.records.get(id);
     if (record === undefined) return Promise.resolve(undefined);
     if (record.status === "done" || record.status === "failed") return Promise.resolve(record);

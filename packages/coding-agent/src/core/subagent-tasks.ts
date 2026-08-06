@@ -2,13 +2,13 @@
  * sypi-coding-agent/subagent-tasks — batch orchestration helpers over the task board
  * (collision preview, ticket↔worktree binding + auto-close).
  *
- * This extension may NOT import sypi-tasks. The on-disk task board is a
+ * This module may NOT import sypi-tasks. The on-disk task board is a
  * documented markdown-with-frontmatter contract (ordna-compatible), so this
- * reads and writes it directly through its package state paths — never a cross-extension
- * import. Source detection mirrors sypi-tasks/store.ts (`.ordna/config.yaml`
- * → bare `tasks/` → product per-project store) so both see the
- * same board, but the two share no code. Everything here is deterministic and
- * zero-LLM.
+ * reads and writes it directly through its package state paths — never an
+ * extension import. Source detection mirrors sypi-tasks/store.ts
+ * (`.ordna/config.yaml` → bare `tasks/` → product per-project store) so both
+ * see the same board, but the two share no code. Everything here is
+ * deterministic and zero-LLM.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

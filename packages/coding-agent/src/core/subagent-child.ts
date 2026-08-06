@@ -21,6 +21,7 @@ import { extensionStateDir } from "./state-paths.ts";
 import { sessionStyleBlocks } from "./session-style.ts";
 import {
   type SubagentAgentDef,
+  type SubagentAgentRecord,
   type SubagentProfile,
   type SubagentUsageAccount,
   type SubagentUsageReporter,
@@ -29,9 +30,9 @@ import {
 import { resolveTools } from "./subagent-roster-policy.ts";
 import { type ChildControl, parseChildControl } from "./subagent-channel.ts";
 import { HANDOFF_INSTRUCTION } from "./subagent-handoff.ts";
-import type { AgentHandle, AgentRecord } from "./subagent-manager.ts";
+import type { AgentHandle } from "./subagent-manager.ts";
 import { extractAssistantText, extractTailLines } from "./subagent-stream.ts";
-import { parseUsageLine } from "./subagent-stream-usage.ts";
+import { parseUsageLine } from "./subagent-usage.ts";
 
 /**
  * The read-only surface a def gets when its `.md` declares no `tools:` line —
@@ -261,7 +262,7 @@ export function childFailureReason(
  * same ceiling as any other child.
  */
 export function launchChild(
-  record: AgentRecord,
+  record: SubagentAgentRecord,
   def: SubagentAgentDef,
   report?: SubagentUsageReporter,
   onTail?: (lines: readonly string[]) => void,

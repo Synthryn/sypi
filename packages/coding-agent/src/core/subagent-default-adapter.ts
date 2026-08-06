@@ -1,7 +1,7 @@
 /** Default package runtime for the extension-free `agent` tool. */
 import { join } from "node:path";
 import type { ExtensionContext } from "./extensions/types.ts";
-import { type AgentRecord, AgentManager } from "./subagent-manager.ts";
+import { AgentManager } from "./subagent-manager.ts";
 import {
   activeSubagentRouting,
   createSubagentCooldownRegistry,
@@ -19,7 +19,7 @@ import { readSubagentAuthMap } from "./subagent-auth-policy.ts";
 import { resolveSubagentProfile } from "./subagent-facade.ts";
 import { launchChild } from "./subagent-child.ts";
 import { collisionReport, renderCollisionReport } from "./subagent-tasks.ts";
-import type { SubagentUsageReporter } from "./subagent-facade.ts";
+import type { SubagentAgentRecord, SubagentUsageReporter } from "./subagent-facade.ts";
 import {
   mergeSubagentWorktree,
   pruneSubagentWorktree,
@@ -48,7 +48,7 @@ function key(ctx: ExtensionContext): string {
   return `${ctx.cwd}\u0000${ctx.isProjectTrusted() ? "trusted" : "untrusted"}`;
 }
 
-function summary(record: AgentRecord): Promise<string> {
+function summary(record: SubagentAgentRecord): Promise<string> {
   const words = record.task.trim().split(/\s+/u).slice(0, 4).join(" ");
   return Promise.resolve(words === "" ? "working" : `working: ${words}`);
 }
@@ -72,15 +72,16 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
       worktreeRoot: join(projectStateDir("subagents", ctx.cwd), "worktrees"),
       git: runSubagentGit,
       launch: (record, definition, onTail, onControl) => {
+        const profile = resolveSubagentProfile(ctx.cwd, trusted);
         const handle = launchChild(
           record,
           definition,
           noUsage,
           onTail,
           onControl,
-          resolveSubagentProfile(ctx.cwd, trusted).name,
+          profile.name,
           defs,
-          resolveSubagentProfile(ctx.cwd, trusted),
+          profile,
         );
         void handle.wait.then(
           (outcome) => noteSubagentExhaustion(cooldowns, definition, outcome),

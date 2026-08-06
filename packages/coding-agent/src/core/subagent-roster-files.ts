@@ -5,12 +5,16 @@ import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { getAgentDir } from "../config.ts";
 import { parseFrontmatter } from "../utils/frontmatter.ts";
-import type {
-  SubagentAgentDef,
-  SubagentEffortLevel,
-  SubagentFallbackStep,
+import {
+  isSubagentEffortLevel,
+  SUBAGENT_EFFORTS,
+  type SubagentAgentDef,
+  type SubagentEffortLevel,
+  type SubagentFallbackStep,
 } from "./subagent-facade.ts";
 import { lintRosterTools, type ToolsSpec } from "./subagent-roster-policy.ts";
+import { SEED_EDITED } from "./subagent-roster-seed.ts";
+import { bindDirectory, withRosterLock } from "./subagent-roster-seed-io.ts";
 
 const FILE_NAME = /^[a-z0-9][a-z0-9_-]*\.md$/u;
 
@@ -107,51 +111,55 @@ export function readSubagentRosterFile(
   }
 }
 
-/** Rewrite one user roster file only when its current contents can be read. */
+/** Anchor a hand edit in the seed sidecar. The roster file is already saved by
+ *  the time this runs, so an unusable sidecar must not turn a completed write
+ *  into a reported failure — the next seed run re-detects the edit from the
+ *  file's hash. */
+function anchorEdit(markerPath: string, fileName: string): void {
+  if (!regularFile(markerPath)) return;
+  try {
+    const raw: unknown = JSON.parse(readFileSync(markerPath, "utf8"));
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return;
+    writeFileSync(markerPath, `${JSON.stringify({ ...raw, [fileName]: SEED_EDITED }, null, 2)}\n`, {
+      encoding: "utf8",
+    });
+  } catch {
+    // Sidecar left as-is; the roster write stands.
+  }
+}
+
+/** Rewrite one user roster file only when its current contents can be read.
+ *  Runs under the roster seed lock that every other writer of this directory
+ *  holds, so a concurrent edit or seed run cannot lose either write. */
 export function rewriteSubagentRosterFile(
   fileName: string,
   rewrite: (current: string) => string | undefined,
   agentDir = getAgentDir(),
 ): boolean {
   if (!FILE_NAME.test(fileName)) return false;
-  const path = join(agentDir, "subagents", "roster", fileName);
-  if (!regularFile(path)) return false;
-  try {
-    const next = rewrite(readFileSync(path, "utf8"));
-    if (next === undefined) return false;
-    writeFileSync(path, next, { encoding: "utf8" });
-    const markerPath = join(agentDir, "subagents", "roster", ".seed-hashes.json");
-    if (regularFile(markerPath)) {
-      const raw: unknown = JSON.parse(readFileSync(markerPath, "utf8"));
-      if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return false;
-      writeFileSync(markerPath, `${JSON.stringify({ ...raw, [fileName]: "edited" }, null, 2)}\n`, {
-        encoding: "utf8",
-      });
+  const parent = bindDirectory(join(agentDir, "subagents"));
+  if (parent === undefined) return false;
+  const rosterDir = join(parent.path, "roster");
+  const result = withRosterLock(parent, () => {
+    const path = join(rosterDir, fileName);
+    if (!regularFile(path)) return false;
+    try {
+      const next = rewrite(readFileSync(path, "utf8"));
+      if (next === undefined) return false;
+      writeFileSync(path, next, { encoding: "utf8" });
+    } catch {
+      return false;
     }
+    anchorEdit(join(rosterDir, ".seed-hashes.json"), fileName);
     return true;
-  } catch {
-    return false;
-  }
+  });
+  return result.held && result.value;
 }
 
 /** Retired user-agent location, kept only so callers/tests can assert it's no
  *  longer part of the load path. */
 export function subagentUserAgentsDir(): string {
   return join(getAgentDir(), "agents");
-}
-
-const SUBAGENT_EFFORTS: readonly string[] = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-];
-
-function isEffort(value: string): value is SubagentEffortLevel {
-  return SUBAGENT_EFFORTS.includes(value);
 }
 
 /** Typebox gate for one fallback step from outside. */
@@ -174,7 +182,7 @@ export function parseSubagentFallbackRef(raw: string): SubagentFallbackStep | un
   const at = rest.lastIndexOf("@");
   if (at > 0) {
     const suffix = rest.slice(at + 1).trim();
-    if (isEffort(suffix)) {
+    if (isSubagentEffortLevel(suffix)) {
       effort = suffix;
       rest = rest.slice(0, at).trim();
     }

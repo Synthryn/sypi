@@ -3,8 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "../config.ts";
 import { parseFrontmatter } from "../utils/frontmatter.ts";
-import { readProfileDocument, resolveProfileName } from "./profile.ts";
-import { readExtConfig, type ConfigCoercer } from "./profile-config.ts";
+import { resolveProfileName } from "./profile.ts";
 import {
   confirmSubagentModel,
   isSubagentModelConfirmed,
@@ -13,9 +12,6 @@ import {
   seedSubagentRosterPrefs,
   SUBAGENT_HARD_ROLES,
   SUBAGENT_ROLE_IDS,
-  type SubagentOverrideResolveOptions,
-  type SubagentRoleOverride,
-  type SubagentRoleOverrideRaw,
   type SubagentRoutingPolicy,
 } from "./subagent-roster-preferences.ts";
 import { getBundledRosterDir } from "./roster-inspection.ts";
@@ -28,35 +24,25 @@ import {
   type SubagentCooldownRegistry,
   type SubagentQuirkRegistry,
 } from "./subagent-auth-policy.ts";
-import type {
-  SubagentAgentDef,
-  SubagentAgentDefDiagnostic,
-  SubagentAuthMap,
-  SubagentEffortLevel,
-  SubagentFallbackStep,
-  SubagentRoleId,
+import {
+  isSubagentEffortLevel,
+  type SubagentAgentDef,
+  type SubagentAgentDefDiagnostic,
+  type SubagentAgentRecord,
+  type SubagentAgentSource,
+  type SubagentAuthMap,
+  type SubagentEffortLevel,
+  type SubagentFallbackStep,
+  type SubagentRoleId,
 } from "./subagent-facade.ts";
-import type { AgentRecord } from "./subagent-manager.ts";
 import { renderHandoff } from "./subagent-handoff.ts";
-
-export const SUBAGENT_EFFORTS = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const satisfies readonly SubagentEffortLevel[];
 
 export function isSubagentRole(value: string): value is SubagentRoleId {
   return (SUBAGENT_ROLE_IDS as readonly string[]).includes(value);
 }
 
 function effort(value: unknown): SubagentEffortLevel | undefined {
-  return typeof value === "string" && (SUBAGENT_EFFORTS as readonly string[]).includes(value)
-    ? (value as SubagentEffortLevel)
-    : undefined;
+  return isSubagentEffortLevel(value) ? value : undefined;
 }
 function list(value: unknown): string[] | undefined {
   const values = Array.isArray(value)
@@ -318,7 +304,7 @@ export function subagentDefinitionSource(
   cwd: string,
   name: string,
   trusted = false,
-): "built-in" | "user" | "project" {
+): SubagentAgentSource {
   const project = projectSubagentAgentsDir(cwd, trusted);
   return project !== undefined && existsSync(join(project, `${name}.md`))
     ? "project"
@@ -336,11 +322,11 @@ export const SUBAGENT_ASK_TIMED_OUT =
 export function subagentParentNotesText(notes: readonly string[]): string {
   return `MESSAGE FROM YOUR PARENT (mid-task update — adjust course accordingly):\n${notes.map((note) => `- ${note}`).join("\n")}`;
 }
-export function renderSubagentRecord(record: AgentRecord): string {
+export function renderSubagentRecord(record: SubagentAgentRecord): string {
   return `${record.id}  ${record.name}  [${record.status}]  ${record.summary}`;
 }
 export function subagentSettledNotice(
-  record: AgentRecord,
+  record: SubagentAgentRecord,
   outcome: { readonly ok: boolean; readonly result?: string },
 ): string {
   const first = outcome.result?.split("\n", 1)[0]?.trim() ?? "";
@@ -350,7 +336,7 @@ export function subagentSettledNotice(
 export function subagentSettledNoticesBlock(notices: readonly string[]): string {
   return `<sypi-subagents-settled>\nBackground subagents settled since your last turn:\n${notices.join("\n")}\nFetch a full result with the agent tool (op:status <id>); op:merge <id> lands an isolated worktree.\n</sypi-subagents-settled>`;
 }
-export function subagentStatusText(record: AgentRecord): string {
+export function subagentStatusText(record: SubagentAgentRecord): string {
   if ((record.status === "done" || record.status === "failed") && record.handoff !== undefined)
     return `${renderSubagentRecord(record)}\n--- handoff ---\n${renderHandoff(record.handoff, record.isolated === true ? record.worktree : undefined)}`;
   if ((record.status === "done" || record.status === "failed") && record.result !== undefined)
@@ -363,14 +349,14 @@ export function subagentStatusText(record: AgentRecord): string {
 export const SUBAGENT_WAIT_TIMEOUT_MS = 600_000;
 export async function waitForSubagentSettle(
   manager: {
-    readonly waitFor: (id: string) => Promise<AgentRecord | undefined>;
-    readonly status: (id: string) => AgentRecord | undefined;
+    readonly waitFor: (id: string) => Promise<SubagentAgentRecord | undefined>;
+    readonly status: (id: string) => SubagentAgentRecord | undefined;
   },
   id: string,
   timeoutMs: number,
   signal?: AbortSignal,
-): Promise<AgentRecord | undefined> {
-  return await new Promise<AgentRecord | undefined>((resolve, reject) => {
+): Promise<SubagentAgentRecord | undefined> {
+  return await new Promise<SubagentAgentRecord | undefined>((resolve, reject) => {
     // Every settling path clears the timer and drops the abort listener; the
     // signal is long-lived, so anything left behind accumulates per wait.
     const timer = setTimeout(() => {
@@ -422,10 +408,6 @@ export function noteSubagentExhaustion(
 }
 
 // ── reviewer rule, spawn resolution, bundled roster defs (roster routing) ──
-
-export function isSubagentEffortLevel(value: string): value is SubagentEffortLevel {
-  return (SUBAGENT_EFFORTS as readonly string[]).includes(value);
-}
 
 /** Vendor family of a SyPi provider (openai-codex is still OpenAI). */
 export function vendorOf(provider: string): string {
@@ -646,121 +628,4 @@ export function subagentRosterDefs(cwd?: string, trusted = false): Map<string, S
     defs.set(id, def);
   }
   return defs;
-}
-
-// Per-role model/effort overrides folded into `profile.subagents`: a block
-// maps a role id to `{ model?, effort? }`, layered on top of the role's
-// bundled `.md` default. A bad override (unknown role key, unavailable
-// model) never crashes — it warns once via onBadKey and falls back.
-
-/** Non-role keys reserved inside `profile.subagents` (never "unknown role"). */
-const SUBAGENTS_RESERVED_KEYS: ReadonlySet<string> = new Set(["widget"]);
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Parse a `provider/model` key into its parts. Kept local to avoid a
- *  roster<->ui import cycle (ui imports this module). */
-function parseModelRef(key: string): { provider: string; model: string } | undefined {
-  const slash = key.indexOf("/");
-  if (slash <= 0 || slash === key.length - 1) return undefined;
-  return { provider: key.slice(0, slash), model: key.slice(slash + 1) };
-}
-
-/** The `subagents` block of a profile — an extra key the typed profile
- *  doesn't declare (index read, matching the other folded config blocks). */
-function subagentsProfileBlock(profile: string): unknown {
-  const parsed = readProfileDocument(getAgentDir(), profile);
-  if (parsed === undefined) return undefined;
-  return parsed["subagents"];
-}
-
-/** Accept a `{ model?, effort? }` object, rejecting a present but malformed
- *  model/effort (readExtConfig then warns + defaults to no override). */
-function roleOverrideCoercer(raw: unknown): SubagentRoleOverrideRaw | undefined {
-  if (!isPlainObject(raw)) return undefined;
-  const model = raw["model"];
-  if (model !== undefined && (typeof model !== "string" || parseModelRef(model) === undefined))
-    return undefined;
-  const effortValue = raw["effort"];
-  if (
-    effortValue !== undefined &&
-    (typeof effortValue !== "string" || !isSubagentEffortLevel(effortValue))
-  )
-    return undefined;
-  return {
-    ...(model === undefined ? {} : { model }),
-    ...(effortValue === undefined ? {} : { effort: effortValue }),
-  };
-}
-
-/** Resolve the per-role overrides from an already-read `subagents` block. */
-function resolveOverridesFromBlock(
-  block: unknown,
-  cx: SubagentOverrideResolveOptions,
-): Map<SubagentRoleId, SubagentRoleOverride> {
-  const out = new Map<SubagentRoleId, SubagentRoleOverride>();
-  if (block === undefined) return out;
-  if (!isPlainObject(block)) {
-    cx.onBadKey?.(
-      `profile setting "subagents" is invalid (expected an object) — ignored`,
-      "subagents",
-    );
-    return out;
-  }
-  // A key that names no known role is a mistype — warn, then ignore it.
-  // Reserved non-role keys (the widget block) are config, not mistypes.
-  for (const key of Object.keys(block)) {
-    if (!isSubagentRole(key) && !SUBAGENTS_RESERVED_KEYS.has(key)) {
-      cx.onBadKey?.(`profile setting "subagents.${key}" names an unknown role — ignored`, key);
-    }
-  }
-  const defaults = {} as Record<SubagentRoleId, SubagentRoleOverrideRaw>;
-  const coercers = {} as Record<SubagentRoleId, ConfigCoercer<SubagentRoleOverrideRaw>>;
-  for (const id of SUBAGENT_ROLE_IDS) {
-    defaults[id] = {};
-    coercers[id] = roleOverrideCoercer;
-  }
-  const raw = readExtConfig<Record<SubagentRoleId, SubagentRoleOverrideRaw>>(
-    block,
-    coercers,
-    defaults,
-    {
-      ...(cx.onBadKey !== undefined ? { onBadKey: cx.onBadKey } : {}),
-      scope: "subagents",
-    },
-  );
-  for (const id of SUBAGENT_ROLE_IDS) {
-    const entry = raw[id];
-    let modelStep: { provider: string; model: string } | undefined;
-    let modelAuthed = false;
-    if (entry.model !== undefined) {
-      modelStep = parseModelRef(entry.model);
-      modelAuthed =
-        modelStep !== undefined &&
-        subagentStepAvailability(modelStep, cx.auth, cx.now) === "authed";
-      if (!modelAuthed) {
-        cx.onBadKey?.(
-          `profile setting "subagents.${id}" names an unavailable model "${entry.model}" — using the role default`,
-          id,
-        );
-      }
-    }
-    const resolved: SubagentRoleOverride = {
-      ...(modelStep !== undefined && modelAuthed ? { model: modelStep } : {}),
-      ...(entry.effort === undefined ? {} : { effort: entry.effort }),
-    };
-    if (resolved.model !== undefined || resolved.effort !== undefined) out.set(id, resolved);
-  }
-  return out;
-}
-
-/** Dead-role keys and unavailable/deauthed models warn via `onBadKey` and
- *  fall back to the role's `.md` default. */
-export function resolveRoleOverrides(
-  profile: string,
-  cx: SubagentOverrideResolveOptions,
-): Map<SubagentRoleId, SubagentRoleOverride> {
-  return resolveOverridesFromBlock(subagentsProfileBlock(profile), cx);
 }

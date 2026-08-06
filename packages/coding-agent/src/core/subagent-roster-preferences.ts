@@ -4,14 +4,18 @@ import { join } from "node:path";
 import { getAgentDir } from "../config.ts";
 import { readAtomicStateObject, updateAtomicStateObject } from "./atomic-state.ts";
 import { readProfileDocument, writeProfileDocument } from "./profile.ts";
+import { readExtConfig, type ConfigCoercer } from "./profile-config.ts";
 import { readSubagentAuthMap, subagentProviderAuthed } from "./subagent-auth-policy.ts";
 import { getBundledRosterDir } from "./roster-inspection.ts";
-import type {
-  SubagentAuthMap,
-  SubagentEffortLevel,
-  SubagentFallbackStep,
-  SubagentRoleConfig,
-  SubagentRoleId,
+import {
+  isSubagentEffortLevel,
+  parseSubagentModelKey,
+  type SubagentAuthMap,
+  type SubagentEffortLevel,
+  type SubagentFallbackStep,
+  type SubagentModelRef,
+  type SubagentRoleConfig,
+  type SubagentRoleId,
 } from "./subagent-facade.ts";
 import { parseFrontmatter } from "../utils/frontmatter.ts";
 
@@ -43,7 +47,7 @@ export interface SubagentRosterPrefs {
   readonly confirmedModels: readonly string[];
 }
 export interface SubagentRoleOverride {
-  readonly model?: { readonly provider: string; readonly model: string };
+  readonly model?: SubagentModelRef;
   readonly effort?: SubagentEffortLevel;
 }
 export type SubagentRoleOverrideRaw = {
@@ -56,43 +60,26 @@ export interface SubagentOverrideResolveOptions {
   readonly onBadKey?: (message: string, key: string) => void;
 }
 
-const EFFORT_LEVELS: readonly SubagentEffortLevel[] = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-];
-const HARD_ROLES = new Set<SubagentRoleId>(["deep-frontend", "deep-backend", "debug-oracle"]);
 /** Hard-tier roster roles — the work preset upgrades these to DeepSeek v4 Pro. */
-export const SUBAGENT_HARD_ROLES: ReadonlySet<SubagentRoleId> = HARD_ROLES;
+export const SUBAGENT_HARD_ROLES: ReadonlySet<SubagentRoleId> = new Set<SubagentRoleId>([
+  "deep-frontend",
+  "deep-backend",
+  "debug-oracle",
+]);
 const RESERVED_SUBAGENT_KEYS = new Set(["widget"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function isEffort(value: unknown): value is SubagentEffortLevel {
-  return typeof value === "string" && EFFORT_LEVELS.includes(value as SubagentEffortLevel);
-}
-function modelRef(
-  value: string,
-): { readonly provider: string; readonly model: string } | undefined {
-  const slash = value.indexOf("/");
-  return slash <= 0 || slash === value.length - 1
-    ? undefined
-    : { provider: value.slice(0, slash), model: value.slice(slash + 1) };
-}
 function step(value: unknown): SubagentFallbackStep | undefined {
   if (!isRecord(value) || typeof value["model"] !== "string" || value["model"] === "")
     return undefined;
   if (value["provider"] !== undefined && typeof value["provider"] !== "string") return undefined;
-  if (value["effort"] !== undefined && !isEffort(value["effort"])) return undefined;
+  if (value["effort"] !== undefined && !isSubagentEffortLevel(value["effort"])) return undefined;
   return {
     model: value["model"],
     ...(typeof value["provider"] === "string" ? { provider: value["provider"] } : {}),
-    ...(isEffort(value["effort"]) ? { effort: value["effort"] } : {}),
+    ...(isSubagentEffortLevel(value["effort"]) ? { effort: value["effort"] } : {}),
   };
 }
 function parseStepRef(value: unknown): SubagentFallbackStep | undefined {
@@ -100,9 +87,9 @@ function parseStepRef(value: unknown): SubagentFallbackStep | undefined {
   const raw = value.trim();
   const at = raw.lastIndexOf("@");
   const effortText = at > 0 ? raw.slice(at + 1) : undefined;
-  const effort = effortText !== undefined && isEffort(effortText) ? effortText : undefined;
+  const effort = isSubagentEffortLevel(effortText) ? effortText : undefined;
   const candidate = effort === undefined ? raw : raw.slice(0, at);
-  const ref = modelRef(candidate);
+  const ref = parseSubagentModelKey(candidate);
   return ref === undefined
     ? { model: candidate, ...(effort === undefined ? {} : { effort }) }
     : { ...ref, ...(effort === undefined ? {} : { effort }) };
@@ -125,7 +112,7 @@ function fallbackRole(id: SubagentRoleId): SubagentRoleConfig {
     model: { provider: "anthropic", model: "claude-sonnet-5" },
     fallback: [],
     tools: ["read"],
-    hard: HARD_ROLES.has(id),
+    hard: SUBAGENT_HARD_ROLES.has(id),
     customModels: [],
   };
 }
@@ -135,7 +122,7 @@ function roleFromBundled(id: SubagentRoleId): SubagentRoleConfig {
       readFileSync(join(getBundledRosterDir(), `${id}.md`), "utf8"),
     );
     const primary = parseStepRef(frontmatter["model"]);
-    const effort = isEffort(frontmatter["effort"]) ? frontmatter["effort"] : undefined;
+    const effort = isSubagentEffortLevel(frontmatter["effort"]) ? frontmatter["effort"] : undefined;
     const model = primary ?? { model: "" };
     return {
       description: typeof frontmatter["description"] === "string" ? frontmatter["description"] : "",
@@ -147,7 +134,7 @@ function roleFromBundled(id: SubagentRoleId): SubagentRoleConfig {
         .map(parseStepRef)
         .filter((value): value is SubagentFallbackStep => value !== undefined),
       tools: baseTools(frontmatter["tools"]),
-      hard: HARD_ROLES.has(id),
+      hard: SUBAGENT_HARD_ROLES.has(id),
       customModels: [],
     };
   } catch {
@@ -269,10 +256,10 @@ export function updateSubagentRosterPrefs(
 function rawOverride(value: unknown): SubagentRoleOverrideRaw {
   if (!isRecord(value)) return {};
   return {
-    ...(typeof value["model"] === "string" && modelRef(value["model"]) !== undefined
+    ...(typeof value["model"] === "string" && parseSubagentModelKey(value["model"]) !== undefined
       ? { model: value["model"] }
       : {}),
-    ...(isEffort(value["effort"]) ? { effort: value["effort"] } : {}),
+    ...(isSubagentEffortLevel(value["effort"]) ? { effort: value["effort"] } : {}),
   };
 }
 /** Atomically rewrite one profile's subagent role override without touching unrelated fields. */
@@ -296,6 +283,31 @@ export function setSubagentRoleOverride(
   else body["subagents"] = block;
   writeProfileDocument(agentDir, profile, body);
 }
+/** Accept a `{ model?, effort? }` object, rejecting a present but malformed
+ *  model/effort so `readExtConfig` warns and defaults to no override. */
+function roleOverrideCoercer(raw: unknown): SubagentRoleOverrideRaw | undefined {
+  if (!isRecord(raw)) return undefined;
+  const model = raw["model"];
+  if (
+    model !== undefined &&
+    (typeof model !== "string" || parseSubagentModelKey(model) === undefined)
+  )
+    return undefined;
+  const effort = raw["effort"];
+  if (effort !== undefined && !isSubagentEffortLevel(effort)) return undefined;
+  return {
+    ...(model === undefined ? {} : { model }),
+    ...(effort === undefined ? {} : { effort }),
+  };
+}
+
+/**
+ * Per-role model/effort overrides folded into `profile.subagents`: a block maps
+ * a role id to `{ model?, effort? }`, layered on top of the role's bundled `.md`
+ * default. A bad override never crashes — a dead role key, a structurally
+ * malformed value, or an unavailable/deauthed model warns once via `onBadKey`
+ * and falls back to the role default.
+ */
 export function resolveSubagentRoleOverrides(
   profile: string,
   options: SubagentOverrideResolveOptions,
@@ -311,25 +323,39 @@ export function resolveSubagentRoleOverrides(
     );
     return result;
   }
+  // A key that names no known role is a mistype — warn, then ignore it.
+  // Reserved non-role keys (the widget block) are config, not mistypes.
   for (const key of Object.keys(block))
     if (!(SUBAGENT_ROLE_IDS as readonly string[]).includes(key) && !RESERVED_SUBAGENT_KEYS.has(key))
       options.onBadKey?.(`profile setting "subagents.${key}" names an unknown role — ignored`, key);
+  const defaults = {} as Record<SubagentRoleId, SubagentRoleOverrideRaw>;
+  const coercers = {} as Record<SubagentRoleId, ConfigCoercer<SubagentRoleOverrideRaw>>;
+  for (const id of SUBAGENT_ROLE_IDS) {
+    defaults[id] = {};
+    coercers[id] = roleOverrideCoercer;
+  }
+  const raws = readExtConfig<Record<SubagentRoleId, SubagentRoleOverrideRaw>>(
+    block,
+    coercers,
+    defaults,
+    {
+      ...(options.onBadKey === undefined ? {} : { onBadKey: options.onBadKey }),
+      scope: "subagents",
+    },
+  );
   for (const role of SUBAGENT_ROLE_IDS) {
-    const raw = rawOverride(block[role]);
-    const model = raw.model === undefined ? undefined : modelRef(raw.model);
-    if (
-      raw.model !== undefined &&
-      (model === undefined || !subagentProviderAuthed(model.provider, options.auth, options.now))
-    ) {
+    const raw = raws[role];
+    const model = raw.model === undefined ? undefined : parseSubagentModelKey(raw.model);
+    const authed =
+      model !== undefined && subagentProviderAuthed(model.provider, options.auth, options.now);
+    if (raw.model !== undefined && !authed) {
       options.onBadKey?.(
         `profile setting "subagents.${role}" names an unavailable model "${raw.model}" — using the role default`,
         role,
       );
     }
-    const resolved = {
-      ...(model !== undefined && subagentProviderAuthed(model.provider, options.auth, options.now)
-        ? { model }
-        : {}),
+    const resolved: SubagentRoleOverride = {
+      ...(authed ? { model } : {}),
       ...(raw.effort === undefined ? {} : { effort: raw.effort }),
     };
     if (resolved.model !== undefined || resolved.effort !== undefined) result.set(role, resolved);

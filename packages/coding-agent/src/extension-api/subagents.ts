@@ -8,15 +8,11 @@
 
 /** Sidecar sentinel marking a roster file as hand-edited. */
 export { SEED_EDITED } from "../core/subagent-roster-seed.ts";
-/** Options for seedRoster: deterministic seams for tests. */
+/** Options for seedSubagentRoster: target dir plus deterministic test seams. */
 export type { SeedRosterOptions } from "../core/subagent-roster-seed.ts";
-/** One renamed role's old bundled seed body, keyed by its old role id. */
-export { RENAMED_ROLE_SEEDS } from "../core/subagent-roster-seed.ts";
 /** Known prior bundled file-content hashes, proving an untouched old bundle. */
 export { PRIOR_ROSTER_FILE_HASHES } from "../core/subagent-roster-seed.ts";
 /** Seed bundled roster defs without following linked roster state. */
-export { seedRoster } from "../core/subagent-roster-seed.ts";
-/** Product-style entry point: seed the roster under an explicit agent dir. */
 export { seedSubagentRoster } from "../core/subagent-roster-seed.ts";
 /** Mark a roster file hand-edited under the same lock used by seeding. */
 export { markRosterFileEdited } from "../core/subagent-roster-seed.ts";
@@ -39,9 +35,6 @@ export { openrouterBackstop } from "../core/subagent-host-policy.ts";
 export type { SubagentResolveSpawnOptions } from "../core/subagent-host-policy.ts";
 /** Resolve a def's model at spawn time: aliases, reviewer rule, fallback walk. */
 export { resolveSpawnDef } from "../core/subagent-host-policy.ts";
-/** Resolve per-role overrides from the profile's `subagents` block. */
-export { resolveRoleOverrides } from "../core/subagent-host-policy.ts";
-
 // ── def loading and validation ──
 
 /** Parse one fallback reference: `provider/model[@effort]`, or a bare alias. */
@@ -89,12 +82,7 @@ export type {
   SubagentAgentRecord,
   SubagentAuthMap,
   SubagentAgentSource,
-  SubagentChildMessage,
-  SubagentChildOutcome,
   SubagentMergeResult,
-  SubagentPermDecision,
-  SubagentPermQuery,
-  SubagentQuestionChannel,
   SubagentUsageAccount,
   SubagentUsageReporter,
   SubagentChildUsage,
@@ -111,7 +99,6 @@ export {
   createSubagentAdapterBinding,
   createSubagentAdapterHost,
   createSubagentAdapterRegistration,
-  createSubagentRuntime,
   SubagentAdapterBinding,
   SubagentAdapterHost,
   SubagentAdapterRegistration,
@@ -121,8 +108,6 @@ export type {
   SubagentAdapterBindingOptions,
   SubagentAdapterHostOptions,
   SubagentAdapterRegistrationOptions,
-  SubagentAdapterRoster,
-  SubagentRuntime,
   SubagentRuntimeChild,
   SubagentRuntimeOptions,
   SubagentRuntimeProfile,
@@ -170,7 +155,7 @@ export { updateSubagentRosterPrefs } from "../core/subagent-roster-preferences.t
 export { setSubagentRoleOverride } from "../core/subagent-roster-preferences.ts";
 /** Resolve per-role overrides from the profile's `subagents` block. */
 export { resolveSubagentRoleOverrides } from "../core/subagent-roster-preferences.ts";
-/** Options for resolveRoleOverrides. */
+/** Options for resolveSubagentRoleOverrides. */
 export type { SubagentOverrideResolveOptions } from "../core/subagent-roster-preferences.ts";
 /** Read roster prefs with the profile overrides already folded in. */
 export { readResolvedSubagentRosterPrefs } from "../core/subagent-roster-preferences.ts";
@@ -225,11 +210,11 @@ export type {
 // ── host policy ──
 
 /** Ordered effort levels, cheapest first. */
-export { SUBAGENT_EFFORTS } from "../core/subagent-host-policy.ts";
+export { SUBAGENT_EFFORTS } from "../core/subagent-facade.ts";
 /** Is a value a built-in roster role id? */
 export { isSubagentRole } from "../core/subagent-host-policy.ts";
 /** Is a value a valid subagent effort level? */
-export { isSubagentEffortLevel } from "../core/subagent-host-policy.ts";
+export { isSubagentEffortLevel } from "../core/subagent-facade.ts";
 /** Parse one `.md` agent definition into a def. */
 export { parseSubagentDefinition } from "../core/subagent-host-policy.ts";
 /** Global roster directory under product state. */
@@ -298,8 +283,8 @@ export { createToolsToggle } from "../core/subagent-roster-ui.ts";
 export { describeSubagentStep } from "../core/subagent-roster-ui.ts";
 /** Offered model keys for a role given the live auth. */
 export { offeredSubagentModelKeys } from "../core/subagent-roster-ui.ts";
-/** Parse a `provider/model` key into a fallback step. */
-export { parseSubagentModelKey } from "../core/subagent-roster-ui.ts";
+/** Parse a `provider/model` key into its provider and model parts. */
+export { parseSubagentModelKey } from "../core/subagent-facade.ts";
 /** The shared picker hint legend. */
 export { PICKER_HINT } from "../core/subagent-roster-ui.ts";
 /** The package-owned roster editor (picker, tools toggle, prefs store). */
@@ -325,14 +310,7 @@ export { isActiveAgent } from "../core/subagent-manager.ts";
 /** The footer pill rolling the live agent count up. */
 export { renderPill } from "../core/subagent-manager.ts";
 /** Manager types. */
-export type {
-  AgentActivitySnapshot,
-  AgentHandle,
-  AgentRecord,
-  AgentStatus,
-  ManagerDeps,
-  MergeResult,
-} from "../core/subagent-manager.ts";
+export type { AgentActivitySnapshot, AgentHandle, ManagerDeps } from "../core/subagent-manager.ts";
 /** Default child tool allowlist. */
 export { DEFAULT_CHILD_TOOLS } from "../core/subagent-child.ts";
 /** Effective tool allowlist for a def under a profile. */
@@ -403,29 +381,14 @@ export { extractAssistantText } from "../core/subagent-stream.ts";
 /** Extract the trailing bullet lines from a json-mode output. */
 export { extractTailLines } from "../core/subagent-stream.ts";
 /** Parse one json-mode line into that assistant message's usage. */
-export { parseUsageLine } from "../core/subagent-stream-usage.ts";
+export { parseUsageLine } from "../core/subagent-usage.ts";
 /** Session-entry type for the live rolling usage heartbeat. */
-export { USAGE_ENTRY } from "../core/subagent-stream-usage.ts";
-/** Session-entry type for one child completion with full totals. */
-export { COMPLETION_ENTRY } from "../core/subagent-stream-usage.ts";
-/** Legacy per-child usage accountant over injected clock and sink. */
-export { UsageAccountant } from "../core/subagent-stream-usage.ts";
-/** Stream-usage types. */
-export type {
-  AccountantDeps,
-  ChildAccount,
-  ChildUsage,
-  CompletionEntry,
-  UsageHeartbeat,
-  UsageReporter,
-} from "../core/subagent-stream-usage.ts";
-/** Session-entry type for the live rolling usage heartbeat (product surface). */
 export { SUBAGENT_USAGE_ENTRY } from "../core/subagent-usage.ts";
-/** Session-entry type for one child completion (product surface). */
+/** Session-entry type for one child completion with full totals. */
 export { SUBAGENT_COMPLETION_ENTRY } from "../core/subagent-usage.ts";
-/** Product usage accountant with a deterministic window + heartbeat. */
+/** Per-child usage accountant with a deterministic window + heartbeat. */
 export { SubagentUsageAccountant } from "../core/subagent-usage.ts";
-/** Product usage types. */
+/** Usage accounting types. */
 export type {
   SubagentCompletionEntry,
   SubagentUsageAccountantOptions,
@@ -469,7 +432,6 @@ export { subagentMonitorOutput } from "../core/subagent-monitor.ts";
 export { renderSubagentMonitorDetail } from "../core/subagent-monitor.ts";
 /** Monitor types. */
 export type {
-  SubagentMonitorActionResult,
   SubagentMonitorComponent,
   SubagentMonitorDeps,
   SubagentMonitorForeground,

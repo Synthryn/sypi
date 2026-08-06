@@ -8,10 +8,9 @@
  * a hand edit and is never written again — a role's prompt is meant to be
  * edited, so an upgrade that silently reverted one would be a data loss bug.
  */
-import { lstatSync, readFileSync, unlinkSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { getAgentDir } from "../config.ts";
-import { sypiHome } from "./paths.ts";
 import { getBundledRosterDir } from "./roster-inspection.ts";
 import {
   bindDirectory,
@@ -24,14 +23,13 @@ import {
   readBoundFile,
   rewriteBoundFile,
   sameDirectory,
-  sameFile,
   sha256,
   updateBoundFile,
   withRosterLock,
 } from "./subagent-roster-seed-io.ts";
 import { SUBAGENT_ROLE_IDS } from "./subagent-roster-preferences.ts";
 
-/** Sidecar sentinel marking a file as hand-edited, so `seedRoster()` never
+/** Sidecar sentinel marking a file as hand-edited, so `seedSubagentRoster()` never
  *  auto-overwrites it on a future bundled change. */
 export const SEED_EDITED = "edited";
 
@@ -41,6 +39,8 @@ interface SeedHashState {
 }
 
 export interface SeedRosterOptions {
+  /** Product state home to seed under; defaults to the active agent dir. */
+  readonly agentDir?: string;
   /** Deterministic parent-substitution seam. Production callers leave this absent. */
   readonly beforeRosterSeed?: (path: string) => void;
   /** Deterministic race seam. Production callers leave this absent. */
@@ -51,15 +51,8 @@ export interface SeedRosterOptions {
   readonly noFollow?: number | null;
 }
 
-/** One renamed role's old bundled seed body, keyed by its OLD role id — used
- *  by `seedRoster()` to migrate an untouched old seed file to the rename
- *  without clobbering a user's edit. Empty until a role is actually renamed. */
-export const RENAMED_ROLE_SEEDS: Readonly<
-  Record<string, { readonly to: string; readonly body: string }>
-> = {};
-
 /** Known prior bundled FILE-content sha256 hashes per role id, so
- *  `seedRoster()` can prove a pre-sidecar file is an unedited old bundle and
+ *  `seedSubagentRoster()` can prove a pre-sidecar file is an unedited old bundle and
  *  adopt the current one immediately rather than deferring a run. */
 export const PRIOR_ROSTER_FILE_HASHES: Readonly<Record<string, readonly string[]>> = {
   general: [
@@ -146,34 +139,6 @@ function writeSeedHashes(
   return result === "written" ? "written" : result === "unwritable" ? "unwritable" : "unsafe";
 }
 
-function reconcileOldRosterSeeds(dir: string, policy: FilePolicy): string[] {
-  const notices: string[] = [];
-  for (const [oldId, { to, body }] of Object.entries(RENAMED_ROLE_SEEDS)) {
-    const oldPath = join(dir, `${oldId}.md`);
-    const source = readBoundFile(oldPath, policy);
-    if (source.kind === "missing") continue;
-    if (source.kind !== "file") {
-      notices.push(`subagents: kept unsafe ${oldId}.md (role renamed to ${to}.md)`);
-      continue;
-    }
-    if (source.text !== body) {
-      notices.push(`subagents: kept your edited ${oldId}.md (role renamed to ${to}.md)`);
-      continue;
-    }
-    try {
-      const current = lstatSync(oldPath);
-      if (!sameFile(source.stat, current) || current.nlink !== 1) {
-        notices.push(`subagents: kept changed ${oldId}.md (role renamed to ${to}.md)`);
-        continue;
-      }
-      unlinkSync(oldPath);
-    } catch {
-      notices.push(`subagents: kept unreadable ${oldId}.md (role renamed to ${to}.md)`);
-    }
-  }
-  return notices;
-}
-
 function seedRosterLocked(
   dir: string,
   parent: BoundDirectory,
@@ -191,7 +156,7 @@ function seedRosterLocked(
   if (!sameDirectory(parent) || !sameDirectory(roster)) {
     return ["subagents: roster path changed during seed — skipped seed"];
   }
-  const notices = reconcileOldRosterSeeds(dir, policy);
+  const notices: string[] = [];
   const sidecarPath = join(dir, ".seed-hashes.json");
   const state = readSeedHashes(sidecarPath, policy);
   let dirty = false;
@@ -284,18 +249,13 @@ function seedRosterHome(home: string, options: SeedRosterOptions): string[] {
 }
 
 /** Seed bundled roster defs without following linked roster state. */
-export function seedRoster(options: SeedRosterOptions = {}): string[] {
-  return seedRosterHome(sypiHome(), options);
-}
-
-/** Product-style entry point: seed the roster under an explicit agent dir. */
-export function seedSubagentRoster(agentDir = getAgentDir()): string[] {
-  return seedRosterHome(agentDir, {});
+export function seedSubagentRoster(options: SeedRosterOptions = {}): string[] {
+  return seedRosterHome(options.agentDir ?? getAgentDir(), options);
 }
 
 /** Mark a roster file hand-edited under the same lock used by seeding. */
 export function markRosterFileEdited(fileName: string): void {
-  const paths = rosterPaths(sypiHome());
+  const paths = rosterPaths(getAgentDir());
   if (paths === undefined) return;
   const policy: FilePolicy = { noFollow: PLATFORM_NOFOLLOW };
   withRosterLock(paths.parent, () => {
@@ -313,7 +273,7 @@ export function rewriteRosterFileEdited(
   rewrite: (current: string) => string | undefined,
 ): boolean {
   if (!/^[a-z0-9][a-z0-9_-]*\.md$/u.test(fileName)) return false;
-  const paths = rosterPaths(sypiHome());
+  const paths = rosterPaths(getAgentDir());
   if (paths === undefined) return false;
   const policy: FilePolicy = { noFollow: PLATFORM_NOFOLLOW };
   const result = withRosterLock(paths.parent, () => {

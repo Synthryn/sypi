@@ -1,12 +1,13 @@
 import { Key, matchesKey, type Component, type RenderContext } from "@synthryn/sypi-tui";
 import { clampLines, truncateToWidth } from "./tui/width.ts";
+import type { SubagentStatus } from "./subagent-facade.ts";
 
 const WIDE_ROWS = 3;
 const NARROW_ROWS = 2;
 const NARROW_WIDTH = 40;
 const META_WIDTH = 56;
 
-export type SubagentActivityStatus = "running" | "needs-approval" | "done" | "failed";
+export type SubagentActivityStatus = SubagentStatus;
 
 export interface SubagentActivityRecord {
   /** Stable child identity. Present when the host exposes manager records. */
@@ -57,7 +58,7 @@ export interface SubagentActivityStripOptions {
   readonly onOpen: () => void;
 }
 
-type SubagentActivityColor = "accent" | "dim" | "error" | "success" | "syntaxType";
+export type SubagentActivityColor = "accent" | "dim" | "error" | "success" | "syntaxType";
 
 function displayPriority(status: SubagentActivityStatus): number {
   switch (status) {
@@ -130,11 +131,11 @@ function header(count: number, width: number, currentPersona?: string): string {
     : `${persona}subagents · ${countLabel(count)} active · alt+a details`;
 }
 
-function collapse(text: string): string {
+export function collapse(text: string): string {
   return text.replaceAll(/\s+/gu, " ").trim();
 }
 
-function formatElapsed(ms: number): string {
+export function formatElapsed(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1_000));
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
@@ -142,7 +143,7 @@ function formatElapsed(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
-function statusColor(status: SubagentActivityStatus): SubagentActivityColor {
+export function statusColor(status: SubagentActivityStatus): SubagentActivityColor {
   switch (status) {
     case "needs-approval":
       return "syntaxType";
@@ -155,7 +156,7 @@ function statusColor(status: SubagentActivityStatus): SubagentActivityColor {
   }
 }
 
-function statusGlyph(status: SubagentActivityStatus): string {
+export function statusGlyph(status: SubagentActivityStatus): string {
   switch (status) {
     case "needs-approval":
       return "";
@@ -168,7 +169,7 @@ function statusGlyph(status: SubagentActivityStatus): string {
   }
 }
 
-function statusLabel(status: SubagentActivityStatus): string {
+export function statusLabel(status: SubagentActivityStatus): string {
   return status === "needs-approval" ? "needs you" : status;
 }
 

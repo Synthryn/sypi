@@ -17,6 +17,7 @@ import type {
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import {
+  parseSubagentModelKey,
   type SubagentAuthMap,
   type SubagentEffortLevel,
   type SubagentFallbackStep,
@@ -104,12 +105,6 @@ export function describeSubagentStep(step: SubagentFallbackStep): string {
   const base = `${step.provider ?? "?"}/${step.model}`;
   return step.effort === undefined ? base : `${base}@${step.effort}`;
 }
-export function parseSubagentModelKey(key: string): SubagentFallbackStep | undefined {
-  const slash = key.indexOf("/");
-  return slash <= 0 || slash === key.length - 1
-    ? undefined
-    : { provider: key.slice(0, slash), model: key.slice(slash + 1) };
-}
 function describeRole(id: SubagentRoleId, config: SubagentRoleConfig): string {
   const fallback = config.fallback.map(describeSubagentStep).join(" -> ");
   const custom =
@@ -157,6 +152,10 @@ export function createAgentPicker(
       if (data === "b" || data === "e") {
         const item = list.getSelectedItem();
         if (item !== null) done({ kind: data === "b" ? "task" : "edit", name: item.value });
+        return;
+      }
+      if (data === "q") {
+        done(undefined);
         return;
       }
       list.handleInput(data);
@@ -223,6 +222,10 @@ export function createToolsToggle(
       }
       if ((data === "b" || data === "B") && scope.canEditBase && !scope.editingBase) {
         done({ kind: "editBase" });
+        return;
+      }
+      if (data === "q") {
+        done({ kind: "cancel" });
         return;
       }
       list.handleInput(data);
