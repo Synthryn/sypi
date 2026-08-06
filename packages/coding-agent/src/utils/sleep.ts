@@ -8,11 +8,18 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
       return;
     }
 
-    const timeout = setTimeout(resolve, ms);
-
-    signal?.addEventListener("abort", () => {
+    // Removed on every exit path: `once` drops it once fired, and the timer
+    // callback drops it on the normal path — otherwise a caller reusing one
+    // signal across repeated sleeps leaks a listener per call.
+    const onAbort = (): void => {
       clearTimeout(timeout);
       reject(new Error("Aborted"));
-    });
+    };
+    const timeout = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }

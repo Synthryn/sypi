@@ -17,6 +17,13 @@ export interface PipedStdinStream {
 export interface PipedStdin {
   text: string;
   truncated: boolean;
+  /**
+   * Why the read stopped short of the stream's natural end. Only set when
+   * `truncated` is true: "cap" means the byte cap was actually reached,
+   * "timeout" means the read window elapsed first — the cap was never hit,
+   * so a message naming the cap would be wrong.
+   */
+  truncatedReason?: "cap" | "timeout";
 }
 
 export interface ReadPipedStdinOptions {
@@ -37,6 +44,7 @@ export function readInteractivePipedStdin(
     const chunks: Buffer[] = [];
     let total = 0;
     let truncated = false;
+    let truncatedReason: "cap" | "timeout" | undefined;
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -52,15 +60,23 @@ export function readInteractivePipedStdin(
       settled = true;
       cleanup();
       const text = Buffer.concat(chunks).toString("utf8");
-      resolve(text.trim() === "" ? undefined : { text, truncated });
+      if (text.trim() === "") {
+        resolve(undefined);
+        return;
+      }
+      resolve(truncated ? { text, truncated, truncatedReason } : { text, truncated });
     };
     const onData = (chunk: Buffer | string): void => {
       const value = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
       const remaining = maxBytes - total;
-      if (value.length >= remaining) {
+      // Strictly greater: a chunk that exactly fills the remaining budget
+      // leaves nothing dropped, so it is not truncation by itself — a later
+      // chunk (remaining then at 0) or the timeout settles which it was.
+      if (value.length > remaining) {
         chunks.push(value.subarray(0, remaining));
         total = maxBytes;
         truncated = true;
+        truncatedReason = "cap";
         finish();
         return;
       }
@@ -76,7 +92,13 @@ export function readInteractivePipedStdin(
     };
 
     timer = setTimeout(() => {
-      if (total > 0) truncated = true;
+      if (total > 0) {
+        truncated = true;
+        // total can only reach maxBytes without having hit the `>` branch
+        // above when a chunk landed exactly on the cap; that is still a
+        // real cap-hit, just discovered here instead of in onData.
+        truncatedReason = total >= maxBytes ? "cap" : "timeout";
+      }
       finish();
     }, timeoutMs);
     stream.on("data", onData);
@@ -93,9 +115,13 @@ function formatByteCap(bytes: number): string {
 export function formatInteractivePipedStdin(
   piped: PipedStdin,
   maxBytes = MAX_PIPED_STDIN_BYTES,
+  timeoutMs = PIPED_STDIN_TIMEOUT_MS,
 ): string {
-  const header = piped.truncated
-    ? `Piped stdin (truncated to the first ${formatByteCap(maxBytes)}):`
-    : "Piped stdin:";
+  const header =
+    piped.truncatedReason === "cap"
+      ? `Piped stdin (truncated to the first ${formatByteCap(maxBytes)}):`
+      : piped.truncatedReason === "timeout"
+        ? `Piped stdin (cut off after a ${timeoutMs / 1000}s read timeout):`
+        : "Piped stdin:";
   return `${header}\n\n${piped.text}`;
 }

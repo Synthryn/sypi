@@ -10,13 +10,7 @@ import { createInterface } from "node:readline";
 import { ReadStream as TtyReadStream } from "node:tty";
 import type { ImageContent } from "@synthryn/sypi-ai";
 import chalk from "chalk";
-import {
-  type Args,
-  type Mode,
-  parseArgs,
-  printHelp,
-  restoreBooleanExtensionFlagTokens,
-} from "./cli/args.ts";
+import { type Args, type Mode, parseArgs, restoreBooleanExtensionFlagTokens } from "./cli/args.ts";
 import { runAuthCommand } from "./cli/auth.ts";
 import {
   type CredentialPrintCommand,
@@ -28,6 +22,7 @@ import {
   validateCredentialPrintArgs,
 } from "./cli/credential-print.ts";
 import { processFileArguments } from "./cli/file-processor.ts";
+import { printHelp } from "./cli/help-text.ts";
 import { buildInitialMessage } from "./cli/initial-message.ts";
 import { listModels } from "./cli/list-models.ts";
 import { runMcpServeCommand } from "./cli/mcp-serve.ts";
@@ -741,7 +736,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
     return;
   }
 
-  const offlineMode = args.includes("--offline") || isTruthyEnvFlag(process.env["SYPI_OFFLINE"]);
+  const offlineMode = parsed.offline || isTruthyEnvFlag(process.env["SYPI_OFFLINE"]);
   if (offlineMode) {
     process.env["SYPI_OFFLINE"] = "1";
   }
