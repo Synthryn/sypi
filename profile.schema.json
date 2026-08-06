@@ -1032,10 +1032,6 @@
         "searxngUrl": {
           "type": "string",
           "description": "SearXNG instance URL"
-        },
-        "cookieReuse": {
-          "type": "boolean",
-          "description": "reuse browser cookies for fetches"
         }
       },
       "description": "web access backends (sypi-web); by name, never credentials"

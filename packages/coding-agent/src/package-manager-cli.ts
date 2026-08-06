@@ -2,6 +2,7 @@ import { join } from "node:path";
 import chalk from "chalk";
 import { selectConfig } from "./cli/config-selector.ts";
 import { selectPresentationProfile } from "./cli/presentation-profile-selector.ts";
+import { installRequirementsNotice } from "./cli/install-requirements.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import { APP_NAME, CONFIG_DIR_NAME, getAgentDir } from "./config.ts";
 import type { InlineExtension } from "./core/extensions/types.ts";
@@ -362,10 +363,6 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
   };
 }
 
-function updateTargetIncludesExtensions(target: UpdateTarget): boolean {
-  return target.type === "extensions";
-}
-
 async function refreshModelCatalogs(agentDir: string): Promise<void> {
   const modelRuntime = await ModelRuntime.create({
     authPath: join(agentDir, "auth.json"),
@@ -655,12 +652,8 @@ export async function handlePackageCommand(
     process.exitCode = 1;
     return true;
   }
-  if (options.command === "install") {
-    process.stderr.write(
-      `${chalk.yellow(
-        `No catalog metadata is available for ${source}, so its external requirements are unknown. It will run with your user privileges.`,
-      )}\n`,
-    );
+  if (options.command === "install" && source !== undefined) {
+    process.stderr.write(`${chalk.yellow(installRequirementsNotice(process.cwd(), source))}\n`);
   }
   if (options.command === "install" && !options.acceptRequirements) {
     process.stderr.write(
@@ -771,8 +764,8 @@ export async function handlePackageCommand(
         if (!target) {
           throw new Error("Missing update target.");
         }
-        if (updateTargetIncludesExtensions(target)) {
-          const updateSource = target.type === "extensions" ? target.source : undefined;
+        if (target.type === "extensions") {
+          const updateSource = target.source;
           await packageManager.update(updateSource);
           if (updateSource) {
             process.stdout.write(`${chalk.green(`Updated ${updateSource}`)}\n`);

@@ -4,7 +4,7 @@
   "files": {
     "extension-api.md": {
       "revision": 32,
-      "hash": "sha256:fad3f91906a5d43cd5d5ceff7fa33adc80dc41ba5414bfa2dbb03573e2e83b3a",
+      "hash": "sha256:0f98ffee62a46563f70f7da9ec785e3b4bd23c796e1eb20f3145694ef89dfd98",
       "compat": "breaking",
       "status": "provisional",
       "editorial": [
@@ -31,6 +31,12 @@
           "from": "sha256:c75e8e1645a1133a806051714df357da305f2f052ed2e7cd22219a4a2397bf87",
           "to": "sha256:fad3f91906a5d43cd5d5ceff7fa33adc80dc41ba5414bfa2dbb03573e2e83b3a",
           "reason": "seedRoster folded into seedSubagentRoster; name updated in prose only"
+        },
+        {
+          "revision": 32,
+          "from": "sha256:fad3f91906a5d43cd5d5ceff7fa33adc80dc41ba5414bfa2dbb03573e2e83b3a",
+          "to": "sha256:0f98ffee62a46563f70f7da9ec785e3b4bd23c796e1eb20f3145694ef89dfd98",
+          "reason": "rename the entry-module sample parameter from the pre-fork pi to api and drop the deleted root core/ tree from the import rule; no normative change"
         }
       ]
     },

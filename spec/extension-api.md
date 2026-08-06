@@ -39,7 +39,7 @@ An extension directory is named for the extension and contains at minimum:
 object and returning `void` or a promise of it:
 
 ```ts
-export default function (pi: ExtensionAPI): Promise<void>;
+export default function (api: ExtensionAPI): Promise<void>;
 ```
 
 Loading is gated before import. The loader resolves the active profile's
@@ -61,9 +61,9 @@ loader at all.
 An extension imports its host contract from the stable
 `@synthryn/sypi-coding-agent/extension-api` subpath and may import other
 documented package subpaths explicitly designated as extension capabilities.
-It never imports a sibling extension, the repository root `core/` tree, a deep
-package path, or an unexported product module. Moving an internal file in a
-patch must not break an independently installed optional package.
+It never imports a sibling extension, a deep package path, or an unexported
+product module. Moving an internal file in a patch must not break an
+independently installed optional package.
 
 Host libraries are resolved from peer dependencies and aliased to the host
 install. An extension never bundles them.

@@ -67,10 +67,10 @@ src/extension-api/`) groups the SDK surface an extension builds on:
   `extension-api-gate.ts` and `spec/extension-api.md`. Missing, unparseable, or
   legacy-namespace (`pi`, `piConfig`, `sypiConfig`) declarations are refused
   too.
-- **The independence rule.** An extension never imports a sibling extension,
-  the repository-root `core/` tree, a deep package path, or an unexported
-  product module. Moving an internal file in a patch must not break an
-  independently installed package. `scripts/check-boundaries.ts` enforces the
+- **The independence rule.** An extension never imports a sibling extension, a
+  deep package path, or an unexported product module. Moving an internal file
+  in a patch must not break an independently installed package.
+  `scripts/check-boundaries.ts` enforces the
   import set statically and rejects undeclared package directories, so every
   extension owns its behavior, dependencies, and tests, and there is no
   inter-extension order to track.
