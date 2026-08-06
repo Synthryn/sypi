@@ -32,7 +32,7 @@ describe("FileModelsStore", () => {
   it("persists provider catalogs without replacing unrelated providers", async () => {
     const dir = join(
       tmpdir(),
-      `pi-models-store-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-models-store-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     tempDirs.push(dir);
     mkdirSync(dir, { recursive: true });

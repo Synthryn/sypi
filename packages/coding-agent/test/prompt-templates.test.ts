@@ -1,13 +1,3 @@
-/**
- * Tests for prompt template argument parsing and substitution.
- *
- * Tests verify:
- * - Argument parsing with quotes and special characters
- * - Placeholder substitution ($1, $2, $@, $ARGUMENTS)
- * - No recursive substitution of patterns in argument values
- * - Edge cases and integration between parsing and substitution
- */
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -19,10 +9,6 @@ import {
   parseCommandArgs,
   substituteArgs,
 } from "../src/core/prompt-templates.ts";
-
-// ============================================================================
-// substituteArgs
-// ============================================================================
 
 describe("substituteArgs", () => {
   test("should replace $ARGUMENTS with all args joined", () => {
@@ -78,14 +64,12 @@ describe("substituteArgs", () => {
   });
 
   test("should handle special characters in arguments", () => {
-    // Note: $100 in argument doesn't get partially matched - full strings are substituted
     expect(substituteArgs("$1 $2: $ARGUMENTS", ["arg100", "@user"])).toBe(
       "arg100 @user: arg100 @user",
     );
   });
 
   test("should handle out-of-range numbered placeholders", () => {
-    // Note: Out-of-range placeholders become empty strings (preserving spaces from template)
     expect(substituteArgs("$1 $2 $3 $4 $5", ["a", "b"])).toBe("a b   ");
   });
 
@@ -179,7 +163,7 @@ describe("substituteArgs", () => {
   });
 
   test("should handle escaped dollar signs (literal backslash preserved)", () => {
-    // Note: No escape mechanism exists - backslash is treated literally
+    // substituteArgs has no escape mechanism, so a backslash cannot protect a placeholder.
     expect(substituteArgs("Price: \\$100", [])).toBe("Price: \\");
   });
 
@@ -197,10 +181,6 @@ describe("substituteArgs", () => {
     expect(substituteArgs("$1 $2 $@", ["a", "b", "c"])).toBe("a b a b c");
   });
 });
-
-// ============================================================================
-// substituteArgs - Positional Defaults
-// ============================================================================
 
 describe("substituteArgs - positional defaults", () => {
   test("should use default when positional arg is missing", () => {
@@ -256,10 +236,6 @@ describe("substituteArgs - positional defaults", () => {
     expect(substituteArgs(`$1 \${2:-x} $ARGUMENTS`, ["a"])).toBe("a x a");
   });
 });
-
-// ============================================================================
-// substituteArgs - Array Slicing (Bash-Style)
-// ============================================================================
 
 describe("substituteArgs - array slicing", () => {
   test(`should slice from index (\${@:N})`, () => {
@@ -365,10 +341,6 @@ describe("substituteArgs - array slicing", () => {
   });
 });
 
-// ============================================================================
-// parseCommandArgs
-// ============================================================================
-
 describe("parseCommandArgs", () => {
   test("should parse simple space-separated arguments", () => {
     expect(parseCommandArgs("a b c")).toEqual(["a", "b", "c"]);
@@ -403,7 +375,7 @@ describe("parseCommandArgs", () => {
   });
 
   test("should handle quoted empty string", () => {
-    // Note: Empty quotes are skipped by current implementation
+    // An empty quoted string produces no argument at all, not an empty one.
     expect(parseCommandArgs('"" " "')).toEqual([" "]);
   });
 
@@ -435,7 +407,7 @@ describe("parseCommandArgs", () => {
   });
 
   test("should handle escaped quotes inside quoted strings", () => {
-    // Note: This implementation doesn't handle escaped quotes - backslash is literal
+    // parseCommandArgs has no escape handling, so a backslash inside quotes stays in the value.
     expect(parseCommandArgs('"quoted \\"text\\""')).toEqual(["quoted \\text\\"]);
   });
 
@@ -447,10 +419,6 @@ describe("parseCommandArgs", () => {
     expect(parseCommandArgs("   a b c")).toEqual(["a", "b", "c"]);
   });
 });
-
-// ============================================================================
-// Integration
-// ============================================================================
 
 describe("expandPromptTemplate", () => {
   test("should split template arguments on unquoted newlines", () => {
@@ -492,10 +460,6 @@ describe("expandPromptTemplate", () => {
   });
 });
 
-// ============================================================================
-// Integration
-// ============================================================================
-
 describe("parseCommandArgs + substituteArgs integration", () => {
   test("should parse and substitute together correctly", () => {
     const input = 'Button "onClick handler" "disabled support"';
@@ -525,12 +489,8 @@ describe("parseCommandArgs + substituteArgs integration", () => {
   });
 });
 
-// ============================================================================
-// loadPromptTemplates - argument-hint frontmatter
-// ============================================================================
-
 describe("loadPromptTemplates - argument-hint", () => {
-  const testDir = mkdtempSync(join(tmpdir(), "pi-test-prompts-"));
+  const testDir = mkdtempSync(join(tmpdir(), "sypi-test-prompts-"));
 
   function writeTemplate(name: string, content: string) {
     mkdirSync(testDir, { recursive: true });

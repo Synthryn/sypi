@@ -226,6 +226,7 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
       "outclean",
       "read",
       "toolresult",
+      "usageLedger",
     ]);
     for (const block of blocks) expect(props).toHaveProperty(block);
   });

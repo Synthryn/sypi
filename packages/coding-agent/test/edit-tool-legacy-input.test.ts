@@ -9,7 +9,7 @@ import { createEditToolDefinition, type EditToolInput } from "../src/core/tools/
 const tempDirs: string[] = [];
 
 async function createTempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "pi-edit-legacy-input-"));
+  const dir = await mkdtemp(join(tmpdir(), "sypi-edit-legacy-input-"));
   tempDirs.push(dir);
   return dir;
 }

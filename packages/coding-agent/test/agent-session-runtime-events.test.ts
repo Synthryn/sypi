@@ -42,7 +42,7 @@ describe("AgentSessionRuntime session lifecycle events", () => {
   ) {
     const tempDir = join(
       tmpdir(),
-      `pi-runtime-events-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-runtime-events-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     mkdirSync(tempDir, { recursive: true });
 

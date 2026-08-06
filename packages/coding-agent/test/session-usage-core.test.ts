@@ -71,7 +71,7 @@ describe("core/session-usage foldSessionUsage (single-pass)", () => {
     { type: "custom", customType: "sypi.goal", data: { goal: { text: "ship v1" } } },
     { type: "custom", customType: "sypi.goal", data: { goal: { text: "ship v2" } } },
     { type: "custom", customType: "sypi.subagents.active", data: { name: "codegraph" } },
-    { type: "custom", customType: "sypi.fuckit", data: { bypass: true } },
+    { type: "custom", customType: "sypi.bypass", data: { bypass: true } },
     { type: "custom", customType: "sypi.ultracode", data: { on: true } },
     {
       type: "custom",
@@ -88,7 +88,7 @@ describe("core/session-usage foldSessionUsage (single-pass)", () => {
     // latest-writer standing state
     expect(fold.activeGoal).toBe("ship v2");
     expect(fold.activeAgent).toBe("codegraph");
-    expect(fold.fuckit).toBe(true);
+    expect(fold.bypass).toBe(true);
     expect(fold.ultracode).toBe(true);
     expect(fold.subagentTps).toBe(50); // 500 / 10s window
   });
@@ -102,7 +102,7 @@ describe("core/session-usage foldSessionUsage (single-pass)", () => {
       activeGoal: undefined,
       activeAgent: undefined,
       subagentTps: undefined,
-      fuckit: false,
+      bypass: false,
       ultracode: false,
     });
   });
@@ -125,8 +125,10 @@ describe("core/session-usage foldSessionUsage (single-pass)", () => {
     // a grown transcript busts the cache
     const grown = [
       ...entries,
+      // Pre-rename wire name: a session recorded before `sypi.bypass` must
+      // still fold, so the reader keeps accepting it.
       { type: "custom", customType: "sypi.fuckit", data: { bypass: false } },
     ];
-    expect(reader.read(grown, 1_000, neverOAuth).fuckit).toBe(false);
+    expect(reader.read(grown, 1_000, neverOAuth).bypass).toBe(false);
   });
 });

@@ -1,12 +1,3 @@
-import {
-  createInMemoryModelRegistry,
-  createModelRegistry,
-  getModelRuntime,
-} from "../model-runtime-test-utils.ts";
-/**
- * Local test harness for the new coding-agent test suite.
- */
-
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +22,11 @@ import { SessionManager } from "../../src/core/session-manager.ts";
 import type { Settings } from "../../src/core/settings-manager.ts";
 import { SettingsManager } from "../../src/core/settings-manager.ts";
 import type { InlineExtension, ResourceLoader } from "../../src/index.ts";
+import {
+  createInMemoryModelRegistry,
+  createModelRegistry,
+  getModelRuntime,
+} from "../model-runtime-test-utils.ts";
 import {
   type CreateTestExtensionsResultInput,
   createTestExtensionsResult,
@@ -108,7 +104,7 @@ export interface Harness {
 }
 
 function createTempDir(): string {
-  const tempDir = join(tmpdir(), `pi-suite-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const tempDir = join(tmpdir(), `sypi-suite-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   mkdirSync(tempDir, { recursive: true });
   return tempDir;
 }

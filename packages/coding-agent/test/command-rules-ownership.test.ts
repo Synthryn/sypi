@@ -1,16 +1,8 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { applyCommandRules, type CommandRules } from "../src/index.ts";
 
-const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
-
 describe("command rule ownership", () => {
-  it("keeps command rules in package core without a root re-export", () => {
-    expect(existsSync(join(repoRoot, "core/command-rules.ts"))).toBe(false);
-    expect(existsSync(join(repoRoot, "packages/coding-agent/src/core/profile.ts"))).toBe(true);
-
+  it("renames a command and keeps the old name as an alias", () => {
     const rules: CommandRules = {
       hidden: new Set(),
       disabled: new Set(),

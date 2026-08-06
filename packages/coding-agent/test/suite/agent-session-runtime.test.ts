@@ -49,7 +49,7 @@ describe("AgentSessionRuntime characterization", () => {
   ) {
     const tempDir =
       options?.cwd ??
-      join(tmpdir(), `pi-runtime-suite-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      join(tmpdir(), `sypi-runtime-suite-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(tempDir, { recursive: true });
 
     const faux = registerFauxProvider({
@@ -425,7 +425,7 @@ describe("AgentSessionRuntime characterization", () => {
     events.length = 0;
     const otherDir = join(
       tmpdir(),
-      `pi-runtime-other-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-runtime-other-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     mkdirSync(otherDir, { recursive: true });
     const otherSession = SessionManager.create(otherDir);
@@ -567,7 +567,7 @@ describe("AgentSessionRuntime characterization", () => {
   it("duplicates the current active branch in-memory when forking at the current position", async () => {
     const tempDir = join(
       tmpdir(),
-      `pi-runtime-suite-in-memory-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-runtime-suite-in-memory-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     mkdirSync(tempDir, { recursive: true });
 
@@ -701,11 +701,11 @@ describe("AgentSessionRuntime characterization", () => {
   it("updates the runtime session cwd on cross-cwd session replacement", async () => {
     const firstDir = join(
       tmpdir(),
-      `pi-runtime-cwd-a-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-runtime-cwd-a-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     const secondDir = join(
       tmpdir(),
-      `pi-runtime-cwd-b-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-runtime-cwd-b-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     mkdirSync(firstDir, { recursive: true });
     mkdirSync(secondDir, { recursive: true });

@@ -14,14 +14,11 @@ import type {
 
 const exampleExtension = (pi: ExtensionAPI) => {
   pi.on("session_before_compact", async (event: SessionBeforeCompactEvent, ctx) => {
-    // All these should be accessible on the event
     const { preparation, branchEntries } = event;
-    // sessionManager, modelRegistry, and model come from ctx
     const { sessionManager, modelRegistry } = ctx;
     const { messagesToSummarize, turnPrefixMessages, tokensBefore, firstKeptEntryId, isSplitTurn } =
       preparation;
 
-    // Verify types
     expect(Array.isArray(messagesToSummarize)).toBe(true);
     expect(Array.isArray(turnPrefixMessages)).toBe(true);
     expect(typeof isSplitTurn).toBe("boolean");
@@ -49,7 +46,6 @@ const exampleExtension = (pi: ExtensionAPI) => {
 
 const checkCompactEvent = (pi: ExtensionAPI) => {
   pi.on("session_compact", async (event: SessionCompactEvent) => {
-    // These should all be accessible
     const entry = event.compactionEntry;
     const fromExtension = event.fromExtension;
 
@@ -62,7 +58,6 @@ const checkCompactEvent = (pi: ExtensionAPI) => {
 
 describe("Documentation example", () => {
   it("custom compaction example should type-check correctly", async () => {
-    // Capture the registered handler so the assertions above actually run
     let registeredHandler:
       | ExtensionHandler<SessionBeforeCompactEvent, SessionBeforeCompactResult>
       | undefined;
@@ -125,7 +120,6 @@ describe("Documentation example", () => {
   });
 
   it("compact event should have correct fields", async () => {
-    // Capture the registered handler so the assertions above actually run
     let registeredHandler: ExtensionHandler<SessionCompactEvent> | undefined;
     const fakePi = {
       on(event: "session_compact", handler: ExtensionHandler<SessionCompactEvent>): void {

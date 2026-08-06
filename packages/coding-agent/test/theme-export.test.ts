@@ -26,7 +26,7 @@ describe("getThemeExportColors", () => {
   let previousAgentDir: string | undefined;
 
   beforeEach(() => {
-    tempRoot = mkdtempSync(join(tmpdir(), "pi-theme-export-"));
+    tempRoot = mkdtempSync(join(tmpdir(), "sypi-theme-export-"));
     previousAgentDir = process.env.SYPI_CODING_AGENT_DIR;
     process.env.SYPI_CODING_AGENT_DIR = join(tempRoot, "agent");
     mkdirSync(join(process.env.SYPI_CODING_AGENT_DIR, "themes"), { recursive: true });
@@ -206,7 +206,7 @@ describe("resolveExportSurfaceColors", () => {
   let previousAgentDir: string | undefined;
 
   beforeEach(() => {
-    tempRoot = mkdtempSync(join(tmpdir(), "pi-export-surface-"));
+    tempRoot = mkdtempSync(join(tmpdir(), "sypi-export-surface-"));
     previousAgentDir = process.env.SYPI_CODING_AGENT_DIR;
     process.env.SYPI_CODING_AGENT_DIR = join(tempRoot, "agent");
     mkdirSync(join(process.env.SYPI_CODING_AGENT_DIR, "themes"), { recursive: true });

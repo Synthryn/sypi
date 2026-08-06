@@ -5,13 +5,10 @@ describe("SessionManager.saveCustomEntry", () => {
   it("saves custom entries and includes them in tree traversal", () => {
     const session = SessionManager.inMemory();
 
-    // Save a message
     const msgId = session.appendMessage({ role: "user", content: "hello", timestamp: 1 });
 
-    // Save a custom entry
     const customId = session.appendCustomEntry("my_data", { foo: "bar" });
 
-    // Save another message
     const msg2Id = session.appendMessage({
       role: "assistant",
       content: [{ type: "text", text: "hi" }],
@@ -30,7 +27,6 @@ describe("SessionManager.saveCustomEntry", () => {
       timestamp: 2,
     });
 
-    // Custom entry should be in entries
     const entries = session.getEntries();
     expect(entries).toHaveLength(3);
 

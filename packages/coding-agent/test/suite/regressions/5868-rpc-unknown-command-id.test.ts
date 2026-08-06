@@ -3,7 +3,8 @@ import type { AgentSessionRuntime } from "../../../src/core/agent-session-runtim
 import { runRpcMode } from "../../../src/modes/rpc/rpc-mode.ts";
 import { createHarness, type Harness } from "../harness.ts";
 
-// Regression for https://github.com/earendil-works/pi/issues/5868
+// Regression: an unknown RPC command answered with a response that dropped the
+// request id, so a client could not correlate the error with the call it made.
 
 const rpcIo = vi.hoisted(() => ({
   outputLines: [] as string[],
@@ -79,7 +80,9 @@ function createRuntimeHost(harness: Harness): AgentSessionRuntime {
     session: harness.session,
     services: {
       agentDir: harness.tempDir,
+      cwd: harness.tempDir,
       modelRuntime: { getAuth: async () => undefined },
+      settingsManager: harness.settingsManager,
     },
     newSession: vi.fn<() => Promise<{ cancelled: boolean }>>(async () => ({ cancelled: true })),
     switchSession: vi.fn<() => Promise<{ cancelled: boolean }>>(async () => ({ cancelled: true })),

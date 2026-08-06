@@ -70,8 +70,6 @@ describe("usage surface", () => {
               kind: "window" as const,
               name: "fiveHour",
               utilization: 42,
-              peakUtilization: 42,
-              rollovers: 0,
               stale: false,
               expired: false,
             },

@@ -30,8 +30,9 @@ describe("TrustSelectorComponent", () => {
 
     expect(output).toContain("saved decision: trusted (/project)");
     expect(output).toContain("current session: trusted");
-    expect(output).toContain("Trust ✓");
-    expect(output).not.toContain("Do not trust ✓");
+    // The row prefix keeps this from also matching "do not trust ✓".
+    expect(output).toContain("→ trust ✓");
+    expect(output).not.toContain("do not trust ✓");
   });
 
   it("selects a trust decision", () => {
@@ -78,7 +79,7 @@ describe("TrustSelectorComponent", () => {
 
     const output = stripAnsi(selector.render(120).join("\n"));
     expect(output).toContain("saved decision: trusted (inherited from /parent)");
-    expect(output).toContain("Trust parent folder (/parent) ✓");
+    expect(output).toContain("trust parent folder (/parent) ✓");
 
     selector.handleInput("\n");
 

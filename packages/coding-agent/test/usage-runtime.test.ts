@@ -53,8 +53,6 @@ describe("createRuntimeUsageSnapshotReader", () => {
             kind: "window",
             name: "fiveHour",
             utilization: 42,
-            peakUtilization: 42,
-            rollovers: 0,
             resetsAt: Date.parse("2026-08-01T12:00:00Z"),
             stale: false,
             expired: false,
@@ -93,6 +91,55 @@ describe("createRuntimeUsageSnapshotReader", () => {
     expect(snapshot.providers).toEqual([]);
     expect(snapshot.warning).toBeDefined();
     expect(snapshot.warning).toContain(join(root, "usage-ledger.json"));
+  });
+
+  it("fails the refresh when the provider answers non-ok", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-usage-runtime-"));
+    roots.push(root);
+    const reader = createRuntimeUsageSnapshotReader({
+      agentDir: root,
+      modelRuntime: {
+        getAuth: async () => ({ auth: { headers: { Authorization: "Bearer expired" } } }),
+      },
+      fetchImpl: async () => new Response("", { status: 401 }),
+    });
+
+    await expect(reader({ refresh: true })).rejects.toThrow("HTTP 401");
+  });
+
+  it("takes the ledger levels and window filter from the profile", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-usage-runtime-"));
+    roots.push(root);
+    mkdirSync(join(root, "profiles"), { recursive: true });
+    writeFileSync(
+      join(root, "profiles", "personal.json"),
+      JSON.stringify({
+        usageLedger: { windows: ["sevenDay"], warn: 50, critical: 60, freshnessMs: 1 },
+      }),
+      "utf-8",
+    );
+    const reader = createRuntimeUsageSnapshotReader({
+      agentDir: root,
+      modelRuntime: {
+        getAuth: async () => ({ auth: { headers: { Authorization: "Bearer token" } } }),
+      },
+      profile: { cwd: root, agentDir: root, projectTrusted: false },
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            five_hour: { utilization: 42 },
+            seven_day: { utilization: 11 },
+          }),
+        ),
+      now: () => Date.parse("2026-08-01T10:00:00Z"),
+    });
+
+    const snapshot = await reader({ refresh: true });
+
+    expect(snapshot.warnAt).toBe(50);
+    expect(snapshot.criticalAt).toBe(60);
+    expect(snapshot.freshnessMs).toBe(1);
+    expect(snapshot.providers[0]?.items.map((item) => item.name)).toEqual(["sevenDay"]);
   });
 
   it("keeps a genuinely fresh ledger warning-free", async () => {

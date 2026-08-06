@@ -1,6 +1,3 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   createDiagnosticsBoard,
@@ -9,8 +6,6 @@ import {
   type DiagnosticsItem,
 } from "../src/extension-api.ts";
 import type { RenderedRegion, RenderContext, SelectListTheme } from "@synthryn/sypi-tui";
-
-const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
 function pointerContext(regions: RenderedRegion[], row = 0, column = 0): RenderContext {
   return {
@@ -34,22 +29,6 @@ describe("package-owned doctor diagnostics", () => {
     noMatch: (text) => text,
   };
 
-  it("owns the state projection and interactive workspace outside the root extension", () => {
-    expect(existsSync(join(ROOT, "extensions/sypi-doctor/settings.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "extensions/sypi-doctor/settings-board.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/doctor-diagnostics.ts"))).toBe(
-      true,
-    );
-    expect(
-      existsSync(
-        join(
-          ROOT,
-          "packages/coding-agent/src/modes/interactive/components/doctor-diagnostics-workspace.ts",
-        ),
-      ),
-    ).toBe(true);
-  });
-
   it("projects health and next actions without extension-private types", () => {
     const workspace = diagnosticsWorkspace({
       overall: "warn",
@@ -70,6 +49,28 @@ describe("package-owned doctor diagnostics", () => {
       label: "warning",
       nextAction: "next: authenticate a provider",
     });
+  });
+
+  it("keeps every group header lowercase beside the lowercase row labels", () => {
+    const workspace = diagnosticsWorkspace({
+      overall: "ok",
+      generatedAt: 1,
+      probes: [
+        { id: "runtime", title: "runtime", health: "ok", summary: "ready", detail: [] },
+        { id: "auth", title: "provider auth", health: "ok", summary: "ready", detail: [] },
+        { id: "gate", title: "gate", health: "ok", summary: "ready", detail: [] },
+        { id: "extensions", title: "extensions", health: "ok", summary: "ready", detail: [] },
+        { id: "unclaimed", title: "unclaimed", health: "ok", summary: "ready", detail: [] },
+      ],
+    });
+
+    expect(workspace.groups.map((group) => group.label)).toEqual([
+      "runtime",
+      "connectivity",
+      "workspace",
+      "optional features",
+      "other",
+    ]);
   });
 
   it("mentions a group's status once — the label carries the word, the summary only the glyph", () => {

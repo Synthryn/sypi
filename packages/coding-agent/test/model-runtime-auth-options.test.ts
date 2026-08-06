@@ -252,7 +252,7 @@ describe("ModelRuntime auth options", () => {
       "Credential store read failed for anthropic",
     );
     expect(runtime.getError()).toContain(
-      "Availability refresh: Credential store read failed for anthropic",
+      "models: availability - Credential store read failed for anthropic",
     );
 
     failReads = false;

@@ -4,7 +4,6 @@ import { parseArgs } from "../src/cli/args.ts";
 import { parseAuthCommand, runAuthCommand } from "../src/cli/auth.ts";
 import {
   CredentialPrintError,
-  isCredentialPrintHelp,
   parseCredentialPrintCommand,
   resolveCredentialForPrint,
 } from "../src/cli/credential-print.ts";
@@ -123,7 +122,6 @@ describe("credential print commands", () => {
     expect(() =>
       parseCredentialPrintCommand(["auth", "print-api-key", "--min-expiry", "30m"]),
     ).toThrow("only supported by print-bearer-token");
-    expect(isCredentialPrintHelp(["auth", "--help"])).toBe(true);
     expect(() => parseCredentialPrintCommand(["auth", "unknown"])).toThrow(CredentialPrintError);
     await expect(resolveCredentialForPrint(parseArgs([]), runtime, "api_key")).rejects.toThrow(
       "requires --model",

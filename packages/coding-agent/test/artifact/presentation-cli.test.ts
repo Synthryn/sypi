@@ -136,7 +136,7 @@ function expectTwentyColumns(terminal: TerminalSession): void {
 }
 
 async function waitForProfile(terminal: TerminalSession, label: string): Promise<void> {
-  await terminal.waitFor((screen) => screen.includes("Font") && screen.includes("Color vision"), {
+  await terminal.waitFor((screen) => screen.includes("font") && screen.includes("color vision"), {
     timeoutMs: 25_000,
     message: label,
   });

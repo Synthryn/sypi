@@ -64,7 +64,7 @@ describe("createAgentSession provider attribution headers", () => {
   beforeEach(() => {
     tempDir = join(
       tmpdir(),
-      `pi-sdk-attribution-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-sdk-attribution-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     cwd = join(tempDir, "project");
     agentDir = join(tempDir, "agent");

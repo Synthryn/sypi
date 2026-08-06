@@ -11,7 +11,7 @@ import {
   sanitizeStatuslineOrder,
   statuslineSegmentDisplayName,
   statuslineSegmentGroups,
-  STATUSLINE_ORDER_IDS,
+  STATUSLINE_SEGMENT_IDS,
   STATUSLINE_ORDER_NONE,
   toggleStatuslineSegment,
 } from "../src/core/tui/statusline/statusline-order.ts";
@@ -181,7 +181,7 @@ function editorLines(selector: SettingsSelectorComponent, width = 80): readonly 
  *  "usage-limit", etc.) so helpers below can keep working in terms of the
  *  stable persisted id, same as every other segment where display === id. */
 const DISPLAY_NAME_TO_ID = new Map(
-  STATUSLINE_ORDER_IDS.map((id) => [statuslineSegmentDisplayName(id), id]),
+  STATUSLINE_SEGMENT_IDS.map((id) => [statuslineSegmentDisplayName(id), id]),
 );
 const toSegmentId = (token: string): string => DISPLAY_NAME_TO_ID.get(token) ?? token;
 
@@ -194,7 +194,7 @@ function selectedSegment(selector: SettingsSelectorComponent): string | undefine
 
 /** Move the submenu selection onto `id`, whatever grouping is on screen. */
 function selectSegment(selector: SettingsSelectorComponent, id: string): void {
-  for (let step = 0; step <= STATUSLINE_ORDER_IDS.length; step += 1) {
+  for (let step = 0; step <= STATUSLINE_SEGMENT_IDS.length; step += 1) {
     if (selectedSegment(selector) === id) return;
     selector.handleInput(KEY_DOWN);
   }
@@ -208,7 +208,7 @@ function walkEditor(selector: SettingsSelectorComponent): {
 } {
   const ids: string[] = [];
   const lines = new Set<string>();
-  for (let step = 0; step < STATUSLINE_ORDER_IDS.length; step += 1) {
+  for (let step = 0; step < STATUSLINE_SEGMENT_IDS.length; step += 1) {
     for (const line of editorLines(selector)) lines.add(line.trimEnd());
     const id = selectedSegment(selector);
     if (id !== undefined) ids.push(id);
@@ -231,8 +231,8 @@ function positionedRows(selector: SettingsSelectorComponent): readonly string[] 
 
 describe("statusline order helpers", () => {
   it("treats empty and absent order as the built-in default", () => {
-    expect(effectiveStatuslineOrder([])).toEqual(STATUSLINE_ORDER_IDS);
-    expect(effectiveStatuslineOrder(undefined)).toEqual(STATUSLINE_ORDER_IDS);
+    expect(effectiveStatuslineOrder([])).toEqual(STATUSLINE_SEGMENT_IDS);
+    expect(effectiveStatuslineOrder(undefined)).toEqual(STATUSLINE_SEGMENT_IDS);
     expect(effectiveStatuslineOrder(["dir", "cost"])).toEqual(["dir", "cost"]);
   });
 
@@ -247,7 +247,7 @@ describe("statusline order helpers", () => {
   });
 
   it("moves a listed segment and stays a no-op at the edges", () => {
-    const base = [...STATUSLINE_ORDER_IDS];
+    const base = [...STATUSLINE_SEGMENT_IDS];
     // cost (index 10) swaps with cache (index 11) in the canonical order.
     const moved = moveStatuslineSegment(base, "cost", 1);
     expect(moved).toEqual([...base.slice(0, 10), "cache", "cost", ...base.slice(12)]);
@@ -259,8 +259,8 @@ describe("statusline order helpers", () => {
   it("buckets every segment into exactly one editor category", () => {
     const groups = statuslineSegmentGroups();
     const ids = groups.flatMap((group) => group.ids);
-    expect(ids.toSorted()).toEqual(STATUSLINE_ORDER_IDS.toSorted());
-    expect(new Set(ids).size).toBe(STATUSLINE_ORDER_IDS.length);
+    expect(ids.toSorted()).toEqual(STATUSLINE_SEGMENT_IDS.toSorted());
+    expect(new Set(ids).size).toBe(STATUSLINE_SEGMENT_IDS.length);
     expect(new Set(groups.map((group) => group.id)).size).toBe(groups.length);
     for (const group of groups) expect(group.label).not.toBe("");
   });
@@ -297,7 +297,7 @@ describe("statusline order persistence through the profile store", () => {
       // Clear writes an empty whitelist; the HUD reads that as built-in order.
       write("statusline", (current) => ({ ...current, order: sanitizeStatuslineOrder([]) }));
       expect(readOrder()).toEqual([]);
-      expect(effectiveStatuslineOrder(readOrder())).toEqual(STATUSLINE_ORDER_IDS);
+      expect(effectiveStatuslineOrder(readOrder())).toEqual(STATUSLINE_SEGMENT_IDS);
 
       // Unknown ids are dropped before they reach disk.
       write("statusline", (current) => ({
@@ -380,8 +380,8 @@ describe("statusline segment order editor", () => {
     const selector = openEditor(seam);
     selector.handleInput("\r");
     const { ids, lines } = walkEditor(selector);
-    expect(ids.toSorted()).toEqual(STATUSLINE_ORDER_IDS.toSorted());
-    expect(new Set(ids).size).toBe(STATUSLINE_ORDER_IDS.length);
+    expect(ids.toSorted()).toEqual(STATUSLINE_SEGMENT_IDS.toSorted());
+    expect(new Set(ids).size).toBe(STATUSLINE_SEGMENT_IDS.length);
     for (const group of statuslineSegmentGroups()) {
       expect(lines).toContain(`  ${group.label}`);
     }
@@ -393,9 +393,9 @@ describe("statusline segment order editor", () => {
     selector.handleInput("\r");
     selector.handleInput("v");
     const { ids, lines } = walkEditor(selector);
-    expect(ids.toSorted()).toEqual(STATUSLINE_ORDER_IDS.toSorted());
+    expect(ids.toSorted()).toEqual(STATUSLINE_SEGMENT_IDS.toSorted());
     expect(lines).toContain("  shown · 2");
-    expect(lines).toContain(`  hidden · ${STATUSLINE_ORDER_IDS.length - 2}`);
+    expect(lines).toContain(`  hidden · ${STATUSLINE_SEGMENT_IDS.length - 2}`);
   });
 
   it("shows the built-in default order when the profile order is empty", () => {
@@ -428,13 +428,13 @@ describe("statusline segment order editor", () => {
     selector.handleInput("\r");
     selectSegment(selector, "cost");
     selector.handleInput(" ");
-    expect(writes).toEqual([STATUSLINE_ORDER_IDS.filter((id) => id !== "cost")]);
+    expect(writes).toEqual([STATUSLINE_SEGMENT_IDS.filter((id) => id !== "cost")]);
 
     // Toggling back on appends at the end.
     selector.handleInput(" ");
     expect(writes).toEqual([
-      STATUSLINE_ORDER_IDS.filter((id) => id !== "cost"),
-      [...STATUSLINE_ORDER_IDS.filter((id) => id !== "cost"), "cost"],
+      STATUSLINE_SEGMENT_IDS.filter((id) => id !== "cost"),
+      [...STATUSLINE_SEGMENT_IDS.filter((id) => id !== "cost"), "cost"],
     ]);
   });
 
@@ -487,7 +487,7 @@ describe("statusline segment order editor", () => {
     // The persisted id is untouched by the display substitution.
     selectSegment(selector, "usageLimit");
     selector.handleInput(" ");
-    expect(writes.at(-1)).toEqual(STATUSLINE_ORDER_IDS.filter((id) => id !== "usageLimit"));
+    expect(writes.at(-1)).toEqual(STATUSLINE_SEGMENT_IDS.filter((id) => id !== "usageLimit"));
   });
 
   it("advertises exactly the keys the handler binds, with no checkbox-shaped move", () => {
@@ -516,7 +516,7 @@ describe("statusline segment order editor", () => {
     selector.handleInput("\r");
     selectSegment(selector, "cost");
     selector.handleInput("\r");
-    expect(writes).toEqual([STATUSLINE_ORDER_IDS.filter((id) => id !== "cost")]);
+    expect(writes).toEqual([STATUSLINE_SEGMENT_IDS.filter((id) => id !== "cost")]);
   });
 
   it("gives keyboard and pointer toggles the same write", () => {
@@ -552,7 +552,12 @@ describe("statusline segment order editor", () => {
     selector.handleInput("]");
     // cost (index 10) swaps with cache (index 11) in the canonical order.
     expect(writes).toEqual([
-      [...STATUSLINE_ORDER_IDS.slice(0, 10), "cache", "cost", ...STATUSLINE_ORDER_IDS.slice(12)],
+      [
+        ...STATUSLINE_SEGMENT_IDS.slice(0, 10),
+        "cache",
+        "cost",
+        ...STATUSLINE_SEGMENT_IDS.slice(12),
+      ],
     ]);
   });
 
@@ -563,10 +568,15 @@ describe("statusline segment order editor", () => {
     selectSegment(selector, "cost");
     selector.handleInput(KEY_SHIFT_DOWN);
     expect(writes).toEqual([
-      [...STATUSLINE_ORDER_IDS.slice(0, 10), "cache", "cost", ...STATUSLINE_ORDER_IDS.slice(12)],
+      [
+        ...STATUSLINE_SEGMENT_IDS.slice(0, 10),
+        "cache",
+        "cost",
+        ...STATUSLINE_SEGMENT_IDS.slice(12),
+      ],
     ]);
     selector.handleInput(KEY_SHIFT_UP);
-    expect(writes.at(-1)).toEqual([...STATUSLINE_ORDER_IDS]);
+    expect(writes.at(-1)).toEqual([...STATUSLINE_SEGMENT_IDS]);
   });
 
   it("reorders from the pointer move buttons", () => {
@@ -580,7 +590,12 @@ describe("statusline segment order editor", () => {
       .find((region) => region.id === "statusline-move-down")
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(writes).toEqual([
-      [...STATUSLINE_ORDER_IDS.slice(0, 10), "cache", "cost", ...STATUSLINE_ORDER_IDS.slice(12)],
+      [
+        ...STATUSLINE_SEGMENT_IDS.slice(0, 10),
+        "cache",
+        "cost",
+        ...STATUSLINE_SEGMENT_IDS.slice(12),
+      ],
     ]);
   });
 

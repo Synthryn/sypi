@@ -280,7 +280,7 @@ describe("AgentSession.getSessionStats", () => {
     });
 
     expect(getUsageCostBreakdown(sessionManager.getEntries())).toEqual([
-      { key: "Tools/summaries", cost: 6, tokens: 300 },
+      { key: "tools/summaries", cost: 6, tokens: 300 },
       { key: `${model.provider}/${model.id}`, cost: 0.5, tokens: 100 },
     ]);
   });

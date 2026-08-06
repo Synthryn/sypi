@@ -121,8 +121,14 @@ describe("review workspace component", () => {
     // handleSelectorInput never bound them as movement — only the keybound
     // arrows and the pointer's wheel do.
     expect(help).not.toContain("j, k");
-    expect(help).toContain("arrows, wheel move");
+    expect(help).toContain("↑↓/wheel move");
     component.handleInput("?"); // back to the selector
+
+    // `?` opens the help pane, so the footer has to name it: a key reachable
+    // only by already knowing it is not advertised at all.
+    for (const columns of [80, 160]) {
+      expect(component.render(columns).join("\n")).toContain("? help");
+    }
 
     // "j" is treated as filter text, not a move-down key: none of the three
     // branch names contain "j", so the destination list goes empty instead of

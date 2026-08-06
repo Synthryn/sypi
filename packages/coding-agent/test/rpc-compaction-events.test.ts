@@ -95,7 +95,7 @@ async function startRpcMode(): Promise<{
 
   const tempDir = join(
     tmpdir(),
-    `pi-rpc-compaction-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    `sypi-rpc-compaction-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
   mkdirSync(tempDir, { recursive: true });
 
@@ -140,7 +140,9 @@ async function startRpcMode(): Promise<{
     session,
     services: {
       agentDir: tempDir,
+      cwd: tempDir,
       modelRuntime: getModelRuntime(modelRegistry),
+      settingsManager,
     },
     newSession: vi.fn<() => Promise<{ cancelled: boolean }>>(async () => ({ cancelled: true })),
     switchSession: vi.fn<() => Promise<{ cancelled: boolean }>>(async () => ({ cancelled: true })),

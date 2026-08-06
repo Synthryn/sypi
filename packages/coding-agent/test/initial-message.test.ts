@@ -20,7 +20,8 @@ describe("buildInitialMessage", () => {
     });
 
     expect(result.initialMessage).toBe("README contents\nSummarize the text given");
-    expect(parsed.messages).toEqual([]);
+    expect(result.remainingMessages).toEqual([]);
+    expect(parsed.messages).toEqual(["Summarize the text given"]);
   });
 
   test("uses stdin as the initial prompt when no CLI message is present", () => {
@@ -31,6 +32,7 @@ describe("buildInitialMessage", () => {
     });
 
     expect(result.initialMessage).toBe("README contents");
+    expect(result.remainingMessages).toEqual([]);
     expect(parsed.messages).toEqual([]);
   });
 
@@ -43,6 +45,7 @@ describe("buildInitialMessage", () => {
     });
 
     expect(result.initialMessage).toBe("stdin\nfile\nExplain it");
-    expect(parsed.messages).toEqual(["Second message"]);
+    expect(result.remainingMessages).toEqual(["Second message"]);
+    expect(parsed.messages).toEqual(["Explain it", "Second message"]);
   });
 });

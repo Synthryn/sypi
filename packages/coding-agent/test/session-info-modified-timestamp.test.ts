@@ -47,7 +47,7 @@ describe("SessionInfo.modified", () => {
   });
 
   it("uses last user/assistant message timestamp instead of file mtime", async () => {
-    const filePath = join(mkdtempSync(join(tmpdir(), "pi-session-modified-")), "session.jsonl");
+    const filePath = join(mkdtempSync(join(tmpdir(), "sypi-session-modified-")), "session.jsonl");
     createSessionFile(filePath);
 
     const before = await stat(filePath);

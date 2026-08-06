@@ -84,7 +84,6 @@ type LoadedResourcesContext = {
       getExtensions: () => { extensions: []; errors: [] };
     };
     extensionRunner: {
-      getCommandDiagnostics: () => [];
       getShortcutDiagnostics: () => [];
       getRegisteredCommands: () => [];
     };
@@ -294,7 +293,6 @@ function createLoadedResourcesContext(): LoadedResourcesContext {
         getExtensions: () => ({ extensions: [], errors: [] }),
       },
       extensionRunner: {
-        getCommandDiagnostics: () => [],
         getShortcutDiagnostics: () => [],
         getRegisteredCommands: () => [],
       },

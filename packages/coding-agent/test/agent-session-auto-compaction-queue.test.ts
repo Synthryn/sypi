@@ -28,7 +28,7 @@ describe("AgentSession auto-compaction queue resume", () => {
   let tempDir: string;
 
   beforeEach(async () => {
-    tempDir = mkdtempSync(join(tmpdir(), "pi-auto-compaction-queue-"));
+    tempDir = mkdtempSync(join(tmpdir(), "sypi-auto-compaction-queue-"));
 
     const model = getModel("anthropic", "claude-sonnet-4-5");
     if (!model) {

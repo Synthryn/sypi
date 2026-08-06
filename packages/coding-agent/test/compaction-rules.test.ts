@@ -21,7 +21,7 @@ let agentDir: string;
 let cwd: string;
 
 beforeEach(() => {
-  const root = mkdtempSync(join(tmpdir(), "pi-compaction-rules-"));
+  const root = mkdtempSync(join(tmpdir(), "sypi-compaction-rules-"));
   agentDir = join(root, "agent");
   cwd = join(root, "project");
   mkdirSync(agentDir, { recursive: true });

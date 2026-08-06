@@ -38,9 +38,9 @@ describe("session cwd handling", () => {
   });
 
   it("detects missing session cwd from persisted sessions", () => {
-    const fallbackCwd = createTempDir("pi-session-cwd-fallback");
+    const fallbackCwd = createTempDir("sypi-session-cwd-fallback");
     const missingCwd = join(fallbackCwd, "does-not-exist");
-    const sessionDir = createTempDir("pi-session-cwd-session-dir");
+    const sessionDir = createTempDir("sypi-session-cwd-session-dir");
     const sessionFile = join(sessionDir, "session.jsonl");
     cleanupPaths.push(fallbackCwd, sessionDir);
     writeSessionFile(sessionFile, missingCwd);
@@ -55,9 +55,9 @@ describe("session cwd handling", () => {
   });
 
   it("supports overriding the effective cwd when opening a session", () => {
-    const fallbackCwd = createTempDir("pi-session-cwd-override");
+    const fallbackCwd = createTempDir("sypi-session-cwd-override");
     const missingCwd = join(fallbackCwd, "does-not-exist");
-    const sessionDir = createTempDir("pi-session-cwd-override-session-dir");
+    const sessionDir = createTempDir("sypi-session-cwd-override-session-dir");
     const sessionFile = join(sessionDir, "session.jsonl");
     cleanupPaths.push(fallbackCwd, sessionDir);
     writeSessionFile(sessionFile, missingCwd);
@@ -68,9 +68,9 @@ describe("session cwd handling", () => {
   });
 
   it("throws a controlled error before runtime creation when the stored cwd is missing", async () => {
-    const fallbackCwd = createTempDir("pi-session-cwd-runtime");
+    const fallbackCwd = createTempDir("sypi-session-cwd-runtime");
     const missingCwd = join(fallbackCwd, "does-not-exist");
-    const sessionDir = createTempDir("pi-session-cwd-runtime-session-dir");
+    const sessionDir = createTempDir("sypi-session-cwd-runtime-session-dir");
     const sessionFile = join(sessionDir, "session.jsonl");
     cleanupPaths.push(fallbackCwd, sessionDir);
     writeSessionFile(sessionFile, missingCwd);

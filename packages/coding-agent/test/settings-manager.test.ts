@@ -18,7 +18,6 @@ describe("SettingsManager", () => {
   const projectDir = join(testDir, "project");
 
   beforeEach(() => {
-    // Clean up and create fresh directories
     if (existsSync(testDir)) {
       rmSync(testDir, { recursive: true });
     }
@@ -131,7 +130,7 @@ describe("SettingsManager", () => {
       const manager = SettingsManager.create(projectDir, agentDir);
 
       expect(manager.getPackages()).toEqual(["/local/ext.ts", "./relative/ext.ts"]);
-      expect(manager.getExtensionPaths()).toEqual([]);
+      expect(manager.drainErrors()).toEqual([]);
     });
 
     it("should refuse legacy extension filter patterns", () => {
@@ -325,7 +324,7 @@ describe("SettingsManager", () => {
       const manager = SettingsManager.create(projectDir, agentDir, { projectTrusted: false });
 
       expect(() => manager.setProjectPackages(["npm:new"])).toThrow(
-        "Project is not trusted; refusing to write project settings",
+        "settings: project is not trusted; refusing to write project settings",
       );
       await manager.flush();
 
@@ -428,7 +427,7 @@ describe("SettingsManager", () => {
       writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ httpIdleTimeoutMs: -1 }));
       const manager = SettingsManager.create(projectDir, agentDir);
 
-      expect(() => manager.getHttpIdleTimeoutMs()).toThrow("Invalid httpIdleTimeoutMs setting");
+      expect(() => manager.getHttpIdleTimeoutMs()).toThrow("settings: invalid httpIdleTimeoutMs");
     });
   });
 

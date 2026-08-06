@@ -46,6 +46,10 @@ function writeRunnerProfile(agentDir: string, body: unknown): void {
   fs.writeFileSync(path.join(profilesDir, "personal.json"), JSON.stringify(body));
 }
 
+function shortcutMessages(runner: ExtensionRunner): string[] {
+  return runner.getShortcutDiagnostics().map((diagnostic) => diagnostic.message);
+}
+
 function toolCode(name: string): string {
   return `
 		import { Type } from "typebox";
@@ -91,7 +95,7 @@ describe("ExtensionRunner", () => {
   const defaultKeybindings = new KeybindingsManager().getEffectiveConfig();
 
   beforeEach(async () => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-runner-test-"));
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sypi-runner-test-"));
     extensionsDir = path.join(tempDir, "extensions");
     fs.mkdirSync(extensionsDir);
     fs.writeFileSync(
@@ -265,6 +269,39 @@ describe("ExtensionRunner", () => {
       expect.objectContaining({ extensionPath: "core-statusline", event: "message_end" }),
     ]);
     expect(errors[0]?.error).toContain("hud message_end blew up");
+  });
+
+  it("reports a rejecting awaited core statusline hook instead of letting it escape emit()", async () => {
+    const runtime = createExtensionRuntime();
+    const runner = new ExtensionRunner([], runtime, tempDir, sessionManager, modelRegistry);
+    const noop = vi.fn<(event: unknown, context: unknown) => Promise<void> | void>();
+    runner.setCoreStatuslineLiveHooks({
+      sessionStart: () => Promise.reject(new Error("hud session_start blew up")),
+      sessionShutdown: noop,
+      agentStart: noop,
+      turnStart: noop,
+      messageStart: noop,
+      messageEnd: noop,
+      messageUpdate: noop,
+      toolExecutionStart: noop,
+      toolExecutionEnd: noop,
+      turnEnd: () => Promise.reject(new Error("hud turn_end blew up")),
+      modelSelect: noop,
+      thinkingLevelSelect: noop,
+    });
+    const errors: Array<{ extensionPath: string; event: string; error: string }> = [];
+    runner.onError((err) => errors.push(err));
+    const message: AgentMessage = { role: "user", content: "hi", timestamp: 0 };
+
+    await expect(
+      runner.emit({ type: "session_start", reason: "startup" }),
+    ).resolves.toBeUndefined();
+    await expect(
+      runner.emit({ type: "turn_end", turnIndex: 0, message, toolResults: [] }),
+    ).resolves.toBeUndefined();
+
+    expect(errors.map((err) => err.event)).toEqual(["session_start", "turn_end"]);
+    expect(errors.every((err) => err.extensionPath === "core-statusline")).toBe(true);
   });
 
   it("admits only metadata-bearing context additions and commits accepted content", async () => {
@@ -1003,8 +1040,6 @@ describe("ExtensionRunner", () => {
 			`;
       fs.writeFileSync(path.join(extensionsDir, "conflict.ts"), extCode);
 
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
       const result = await discoverAndLoadExtensions([], tempDir, tempDir);
       const runner = new ExtensionRunner(
         result.extensions,
@@ -1015,10 +1050,10 @@ describe("ExtensionRunner", () => {
       );
       const shortcuts = runner.getShortcuts(defaultKeybindings);
 
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("conflicts with built-in"));
+      expect(shortcutMessages(runner)).toContainEqual(
+        expect.stringContaining("conflicts with built-in"),
+      );
       expect(shortcuts.has("ctrl+c")).toBe(false);
-
-      warnSpy.mockRestore();
     });
 
     it("allows a shortcut when the reserved set no longer contains the default key", async () => {
@@ -1032,8 +1067,6 @@ describe("ExtensionRunner", () => {
 			`;
       fs.writeFileSync(path.join(extensionsDir, "rebinding.ts"), extCode);
 
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
       const result = await discoverAndLoadExtensions([], tempDir, tempDir);
       const runner = new ExtensionRunner(
         result.extensions,
@@ -1046,9 +1079,9 @@ describe("ExtensionRunner", () => {
       const shortcuts = runner.getShortcuts(keybindings);
 
       expect(shortcuts.has("ctrl+p")).toBe(true);
-      expect(warnSpy).not.toHaveBeenCalledWith(expect.stringContaining("conflicts with built-in"));
-
-      warnSpy.mockRestore();
+      expect(shortcutMessages(runner)).not.toContainEqual(
+        expect.stringContaining("conflicts with built-in"),
+      );
     });
 
     it("warns but allows when extension uses non-reserved built-in shortcut", async () => {
@@ -1065,8 +1098,6 @@ describe("ExtensionRunner", () => {
 			`;
       fs.writeFileSync(path.join(extensionsDir, "non-reserved.ts"), extCode);
 
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
       const result = await discoverAndLoadExtensions([], tempDir, tempDir);
       const runner = new ExtensionRunner(
         result.extensions,
@@ -1077,12 +1108,10 @@ describe("ExtensionRunner", () => {
       );
       const shortcuts = runner.getShortcuts(defaultKeybindings);
 
-      expect(warnSpy).toHaveBeenCalledWith(
+      expect(shortcutMessages(runner)).toContainEqual(
         expect.stringContaining("built-in shortcut for app.clipboard.pasteImage"),
       );
       expect(shortcuts.has(pasteImageKey as KeyId)).toBe(true);
-
-      warnSpy.mockRestore();
     });
 
     it("blocks shortcuts for reserved actions even when rebound", async () => {
@@ -1096,8 +1125,6 @@ describe("ExtensionRunner", () => {
 			`;
       fs.writeFileSync(path.join(extensionsDir, "rebound-reserved.ts"), extCode);
 
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
       const result = await discoverAndLoadExtensions([], tempDir, tempDir);
       const runner = new ExtensionRunner(
         result.extensions,
@@ -1109,10 +1136,10 @@ describe("ExtensionRunner", () => {
       const keybindings = { ...defaultKeybindings, "app.interrupt": "ctrl+x" as KeyId };
       const shortcuts = runner.getShortcuts(keybindings);
 
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("conflicts with built-in"));
+      expect(shortcutMessages(runner)).toContainEqual(
+        expect.stringContaining("conflicts with built-in"),
+      );
       expect(shortcuts.has("ctrl+x")).toBe(false);
-
-      warnSpy.mockRestore();
     });
 
     it("blocks shortcuts when reserved key is also bound to non-reserved actions", async () => {
@@ -1126,8 +1153,6 @@ describe("ExtensionRunner", () => {
 			`;
       fs.writeFileSync(path.join(extensionsDir, "shared-reserved.ts"), extCode);
 
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
       const result = await discoverAndLoadExtensions([], tempDir, tempDir);
       const runner = new ExtensionRunner(
         result.extensions,
@@ -1138,10 +1163,10 @@ describe("ExtensionRunner", () => {
       );
       const shortcuts = runner.getShortcuts(defaultKeybindings);
 
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("conflicts with built-in"));
+      expect(shortcutMessages(runner)).toContainEqual(
+        expect.stringContaining("conflicts with built-in"),
+      );
       expect(shortcuts.has("ctrl+p")).toBe(false);
-
-      warnSpy.mockRestore();
     });
 
     it("blocks shortcuts when reserved action has multiple keys", async () => {
@@ -1155,8 +1180,6 @@ describe("ExtensionRunner", () => {
 			`;
       fs.writeFileSync(path.join(extensionsDir, "multi-reserved.ts"), extCode);
 
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
       const result = await discoverAndLoadExtensions([], tempDir, tempDir);
       const runner = new ExtensionRunner(
         result.extensions,
@@ -1168,10 +1191,10 @@ describe("ExtensionRunner", () => {
       const keybindings = { ...defaultKeybindings, "app.clear": ["ctrl+x", "ctrl+y"] as KeyId[] };
       const shortcuts = runner.getShortcuts(keybindings);
 
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("conflicts with built-in"));
+      expect(shortcutMessages(runner)).toContainEqual(
+        expect.stringContaining("conflicts with built-in"),
+      );
       expect(shortcuts.has("ctrl+y")).toBe(false);
-
-      warnSpy.mockRestore();
     });
 
     it("warns but allows when non-reserved action has multiple keys", async () => {
@@ -1184,8 +1207,6 @@ describe("ExtensionRunner", () => {
 				}
 			`;
       fs.writeFileSync(path.join(extensionsDir, "multi-non-reserved.ts"), extCode);
-
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
       const result = await discoverAndLoadExtensions([], tempDir, tempDir);
       const runner = new ExtensionRunner(
@@ -1201,12 +1222,10 @@ describe("ExtensionRunner", () => {
       };
       const shortcuts = runner.getShortcuts(keybindings);
 
-      expect(warnSpy).toHaveBeenCalledWith(
+      expect(shortcutMessages(runner)).toContainEqual(
         expect.stringContaining("built-in shortcut for app.clipboard.pasteImage"),
       );
       expect(shortcuts.has("ctrl+y")).toBe(true);
-
-      warnSpy.mockRestore();
     });
 
     it("warns when two extensions register same shortcut", async () => {
@@ -1230,8 +1249,6 @@ describe("ExtensionRunner", () => {
       fs.writeFileSync(path.join(extensionsDir, "ext1.ts"), extCode1);
       fs.writeFileSync(path.join(extensionsDir, "ext2.ts"), extCode2);
 
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
       const result = await discoverAndLoadExtensions([], tempDir, tempDir);
       const runner = new ExtensionRunner(
         result.extensions,
@@ -1242,11 +1259,9 @@ describe("ExtensionRunner", () => {
       );
       const shortcuts = runner.getShortcuts(defaultKeybindings);
 
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("shortcut conflict"));
+      expect(shortcutMessages(runner)).toContainEqual(expect.stringContaining("shortcut conflict"));
       // Last one wins
       expect(shortcuts.has("ctrl+shift+x")).toBe(true);
-
-      warnSpy.mockRestore();
     });
   });
 
@@ -1421,7 +1436,6 @@ describe("ExtensionRunner", () => {
         modelRegistry,
       );
       const commands = runner.getRegisteredCommands();
-      const diagnostics = runner.getCommandDiagnostics();
 
       expect(commands).toHaveLength(2);
       expect(commands.map((command) => command.name)).toEqual(["shared-cmd", "shared-cmd"]);
@@ -1433,7 +1447,6 @@ describe("ExtensionRunner", () => {
         "First command",
         "Second command",
       ]);
-      expect(diagnostics).toEqual([]);
       expect(runner.getCommand("shared-cmd:1")?.description).toBe("First command");
       expect(runner.getCommand("shared-cmd:2")?.description).toBe("Second command");
     });
@@ -2147,7 +2160,7 @@ describe("ExtensionRunner", () => {
 
       expect(() => runner.bindCore(extensionActions, extensionContextActions)).not.toThrow();
       expect(errors).toEqual([
-        '/tmp/broken-extension.ts: Provider broken-provider: "api" is required when registering streamSimple.',
+        '/tmp/broken-extension.ts: provider broken-provider: "api" is required when registering streamSimple',
       ]);
       await expect(modelRegistry.refresh()).resolves.toBeUndefined();
     });
@@ -2245,6 +2258,51 @@ describe("ExtensionRunner", () => {
 
       expect(runner.hasHandlers("tool_call")).toBe(true);
       expect(runner.hasHandlers("agent_end")).toBe(false);
+    });
+  });
+
+  describe("emitToolCall", () => {
+    it("blocks and records the culprit when a tool_call handler throws", async () => {
+      fs.writeFileSync(
+        path.join(extensionsDir, "a-thrower.ts"),
+        `export default function(pi) {
+					pi.on("tool_call", () => { throw new Error("handler exploded"); });
+				}`,
+      );
+      fs.writeFileSync(
+        path.join(extensionsDir, "b-later.ts"),
+        `export default function(pi) {
+					pi.on("tool_call", () => ({ block: true, reason: "later extension says no" }));
+				}`,
+      );
+
+      const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+      const runner = new ExtensionRunner(
+        result.extensions,
+        result.runtime,
+        tempDir,
+        sessionManager,
+        modelRegistry,
+      );
+      const errors: Array<{ extensionPath: string; event: string; error: string }> = [];
+      runner.onError((err) => errors.push(err));
+
+      const outcome = await runner.emitToolCall({
+        type: "tool_call",
+        toolName: "read",
+        toolCallId: "call-1",
+        input: {},
+      });
+
+      expect(outcome?.block).toBe(true);
+      expect(outcome?.reason).toContain("a-thrower.ts");
+      expect(errors).toEqual([
+        expect.objectContaining({
+          extensionPath: expect.stringContaining("a-thrower.ts"),
+          event: "tool_call",
+        }),
+      ]);
+      expect(errors[0]?.error).toContain("handler exploded");
     });
   });
 

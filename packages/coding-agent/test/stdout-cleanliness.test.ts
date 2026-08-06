@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function createTempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "pi-stdout-clean-"));
+  const dir = mkdtempSync(join(tmpdir(), "sypi-stdout-clean-"));
   tempDirs.push(dir);
   return dir;
 }

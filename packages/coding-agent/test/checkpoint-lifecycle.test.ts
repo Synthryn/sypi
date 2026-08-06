@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CheckpointLifecycle, type CheckpointStorePort } from "../src/core/checkpoint-lifecycle.ts";
 
@@ -30,10 +29,6 @@ function lifecycle(
 }
 
 describe("checkpoint lifecycle", () => {
-  it("has no root extension carrier", () => {
-    expect(existsSync(new URL("../../../extensions/sypi-checkpoint", import.meta.url))).toBe(false);
-  });
-
   it("records committed automatic snapshots and tracks pre-turn commit per cwd", async () => {
     const records: unknown[] = [];
     const stores = new Map<string, CheckpointStorePort>([

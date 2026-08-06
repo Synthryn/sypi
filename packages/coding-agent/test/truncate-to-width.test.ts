@@ -1,12 +1,6 @@
 import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 
-/**
- * Tests for truncateToWidth behavior with Unicode characters.
- *
- * These tests verify that truncateToWidth properly handles text with
- * Unicode characters that have different byte vs display widths.
- */
 describe("truncateToWidth", () => {
   it("should truncate messages with Unicode characters correctly", () => {
     // This message contains a checkmark (✔) which may have display width > 1 byte

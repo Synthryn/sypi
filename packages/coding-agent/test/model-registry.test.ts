@@ -14,6 +14,7 @@ import {
   type ApiStreamSimpleFunction,
 } from "@synthryn/sypi-ai/compat";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { AUTH_HEADER_REQUIRES_API_KEY } from "../src/core/auth-guidance.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import {
   clearApiKeyCache,
@@ -86,7 +87,7 @@ describe("ModelRegistry", () => {
   beforeEach(() => {
     tempDir = join(
       tmpdir(),
-      `pi-test-model-registry-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-test-model-registry-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     mkdirSync(tempDir, { recursive: true });
     modelsJsonPath = join(tempDir, "models.json");
@@ -324,8 +325,8 @@ describe("ModelRegistry", () => {
       const registry = await createModelRegistry(authStorage, modelsJsonPath);
       const error = registry.getError();
 
-      expect(error).toContain('Provider "broken-one"');
-      expect(error).toContain('Provider "broken-two"');
+      expect(error).toContain("provider broken-one:");
+      expect(error).toContain("provider broken-two:");
     });
 
     test("custom provider with same name as built-in merges with built-in models", async () => {
@@ -1192,7 +1193,7 @@ describe("ModelRegistry", () => {
             throw new Error("should not run");
           }) as unknown as ApiStreamSimpleFunction,
         }),
-      ).toThrow('Provider broken-provider: "api" is required when registering streamSimple.');
+      ).toThrow('provider broken-provider: "api" is required when registering streamSimple');
 
       await expect(registry.refresh()).resolves.toBeUndefined();
     });
@@ -1235,7 +1236,7 @@ describe("ModelRegistry", () => {
             },
           ],
         }),
-      ).toThrow('Provider demo-provider, model broken-model: no "api" specified.');
+      ).toThrow('provider demo-provider, model broken-model: no "api" specified');
 
       expect(registry.find("demo-provider", "demo-model")).toBeDefined();
       await expect(registry.refresh()).resolves.toBeUndefined();
@@ -2015,7 +2016,19 @@ describe("ModelRegistry", () => {
         }
         const auth = await registry.getApiKeyAndHeaders(model);
 
-        expect(auth).toEqual({ ok: false, error: 'No API key found for "custom-provider"' });
+        expect(auth).toEqual({
+          ok: false,
+          error:
+            "No API key found for custom-provider.\n\nUse /login to log into a provider via OAuth or API key, then use /model to select a model.",
+        });
+      });
+
+      test("the authHeader sentinel matches the constant its readers compare against", () => {
+        const source = readFileSync(
+          new URL("../src/core/provider-composer.ts", import.meta.url),
+          "utf8",
+        );
+        expect(source).toContain(`throw new Error("${AUTH_HEADER_REQUIRES_API_KEY}")`);
       });
 
       test("getApiKeyAndHeaders returns an error for failed authHeader resolution", async () => {

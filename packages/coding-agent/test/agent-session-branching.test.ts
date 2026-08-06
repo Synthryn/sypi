@@ -31,7 +31,7 @@ describe.skipIf(!API_KEY)("AgentSession forking", () => {
   let sessionManager: SessionManager;
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), "pi-branching-test-"));
+    tempDir = mkdtempSync(join(tmpdir(), "sypi-branching-test-"));
   });
 
   afterEach(async () => {

@@ -25,7 +25,7 @@ describe("AgentSession dynamic tool registration", () => {
   beforeEach(() => {
     tempDir = join(
       tmpdir(),
-      `pi-dynamic-tool-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-dynamic-tool-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     agentDir = join(tempDir, "agent");
     mkdirSync(agentDir, { recursive: true });

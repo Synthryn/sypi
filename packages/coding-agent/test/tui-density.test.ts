@@ -4,7 +4,6 @@ import {
   densityLevel,
   densityMetrics,
   effectiveDensity,
-  entryRows,
   FRAME_MIN_COLUMNS,
   parseDensity,
 } from "../src/core/tui/density.ts";
@@ -45,18 +44,25 @@ describe("transcript density narrow collapse", () => {
   });
 });
 
-describe("transcript density row cost", () => {
-  it("accounts for card chrome and gaps", () => {
-    const carded = entryRows("carded", 1, 20);
-    const dense = entryRows("dense", 1, 20);
-    expect(carded / dense).toBeGreaterThan(2);
-    expect(carded / dense).toBeLessThan(3.5);
-    expect(carded - dense).toBe(20 * densityMetrics("carded").chromeRows + 19);
-  });
-
-  it("charges no gap for one entry and none for dense entries", () => {
-    expect(entryRows("carded", 1, 1)).toBe(densityMetrics("carded").chromeRows + 2);
-    expect(entryRows("dense", 2, 3)).toBe(9);
-    expect(entryRows("carded", 1, 0)).toBe(0);
+describe("transcript density metrics", () => {
+  it("charges frame chrome only where a frame is drawn", () => {
+    expect(densityMetrics("carded")).toEqual({
+      framed: true,
+      chromeRows: 2,
+      gapRows: 1,
+      inset: 2,
+    });
+    expect(densityMetrics("compact")).toEqual({
+      framed: false,
+      chromeRows: 0,
+      gapRows: 1,
+      inset: 2,
+    });
+    expect(densityMetrics("dense")).toEqual({
+      framed: false,
+      chromeRows: 0,
+      gapRows: 0,
+      inset: 0,
+    });
   });
 });

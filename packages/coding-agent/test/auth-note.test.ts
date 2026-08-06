@@ -21,10 +21,6 @@ function oauth(expires: number): {
 }
 
 describe("auth note", () => {
-  it("has no root extension carrier", () => {
-    expect(existsSync(new URL("../../../extensions/sypi-authnote", import.meta.url))).toBe(false);
-  });
-
   it("reports usable credentials and expiring OAuth credentials", () => {
     const report = probeAuthNote({ anthropic: oauth(NOW + 5 * 60_000) }, NOW);
     expect(report.authed).toEqual(["anthropic"]);

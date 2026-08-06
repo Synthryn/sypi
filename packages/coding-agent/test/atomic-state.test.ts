@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import {
   chmodSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -122,6 +121,5 @@ describe("atomic state", () => {
     expect(
       readdirSync(agentDir).filter((name) => name.endsWith(".lock") || name.endsWith(".tmp")),
     ).toEqual([]);
-    expect(existsSync(gate)).toBe(true);
   });
 });

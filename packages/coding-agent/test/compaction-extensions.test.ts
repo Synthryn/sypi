@@ -1,4 +1,3 @@
-import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
 /**
  * Tests for compaction extension events (before_compact / compact).
  */
@@ -23,9 +22,8 @@ import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { createSyntheticSourceInfo } from "../src/core/source-info.ts";
 import { createCodingTools } from "../src/index.ts";
-import { createTestResourceLoader } from "./utilities.ts";
-
-const API_KEY = process.env.ANTHROPIC_OAUTH_TOKEN || process.env.ANTHROPIC_API_KEY;
+import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
+import { API_KEY, createTestResourceLoader } from "./utilities.ts";
 
 type ExtensionTestHandler = (...args: unknown[]) => Promise<unknown>;
 
@@ -51,7 +49,7 @@ describe.skipIf(!API_KEY)("Compaction extensions", () => {
   let capturedEvents: SessionEvent[];
 
   beforeEach(async () => {
-    tempDir = mkdtempSync(join(tmpdir(), "pi-compaction-extensions-test-"));
+    tempDir = mkdtempSync(join(tmpdir(), "sypi-compaction-extensions-test-"));
     capturedEvents = [];
   });
 

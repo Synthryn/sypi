@@ -107,7 +107,7 @@ describe("ToolExecutionComponent parity", () => {
     );
 
     const rendered = renderText(component, 80);
-    expect(rendered).toContain("[Image: [image/png] 800x600]");
+    expect(rendered).toContain("[image: [image/png] 800x600]");
     expect(component.render(80).join("\n")).toContain("\x1b_G");
   });
 

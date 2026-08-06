@@ -63,7 +63,7 @@ describe("AgentSession retry", () => {
   let tempDir: string;
 
   beforeEach(async () => {
-    tempDir = mkdtempSync(join(tmpdir(), "pi-retry-test-"));
+    tempDir = mkdtempSync(join(tmpdir(), "sypi-retry-test-"));
   });
 
   afterEach(() => {

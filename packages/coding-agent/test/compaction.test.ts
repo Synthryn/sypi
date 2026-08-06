@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import type { AssistantMessage, Usage } from "@synthryn/sypi-ai/compat";
 import { getModel } from "@synthryn/sypi-ai/compat";
-import { existsSync, readFileSync } from "fs";
+import { readFileSync } from "fs";
 import { join } from "path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -27,10 +27,6 @@ import {
   type SessionMessageEntry,
   type ThinkingLevelChangeEntry,
 } from "../src/core/session-manager.ts";
-
-// ============================================================================
-// Test fixtures
-// ============================================================================
 
 function loadLargeSessionEntries(): SessionEntry[] {
   const sessionPath = join(__dirname, "fixtures/large-session.jsonl");
@@ -186,16 +182,6 @@ function extractText(messages: AgentMessage[]): string {
     })
     .join("\n");
 }
-
-// ============================================================================
-// Unit tests
-// ============================================================================
-
-describe("core compaction root carrier", () => {
-  it("has no root extension carrier", () => {
-    expect(existsSync(new URL("../../../extensions/sypi-compaction", import.meta.url))).toBe(false);
-  });
-});
 
 describe("Token calculation", () => {
   it("should calculate total context tokens from usage", () => {
@@ -593,10 +579,6 @@ describe("prepareCompaction with previous compaction", () => {
   });
 });
 
-// ============================================================================
-// Integration tests with real session data
-// ============================================================================
-
 describe("Large session fixture", () => {
   it("should parse the large session", () => {
     const entries = loadLargeSessionEntries();
@@ -629,10 +611,6 @@ describe("Large session fixture", () => {
     expect(loaded.model).not.toBeNull();
   });
 });
-
-// ============================================================================
-// LLM integration tests (skipped without API key)
-// ============================================================================
 
 describe.skipIf(!process.env.ANTHROPIC_OAUTH_TOKEN)("LLM summarization", () => {
   it("should generate a compaction result for the large session", async () => {

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   categorizeSetting,
-  orderSettings,
   orderSettingsWithCategories,
   resolveSettingsDeepLink,
 } from "../src/modes/interactive/components/settings-catalog.ts";
@@ -12,7 +11,7 @@ import {
 
 describe("Settings catalog", () => {
   it("keeps categories stable while preserving settings inside each category", () => {
-    const ordered = orderSettings([
+    const ordered = orderSettingsWithCategories([
       { id: "quiet-startup", label: "Quiet startup", currentValue: "false" },
       { id: "theme", label: "Appearance", currentValue: "maple" },
       { id: "editor-padding", label: "Editor padding", currentValue: "0" },

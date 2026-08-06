@@ -1,13 +1,7 @@
-import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
 /**
- * Test harness for AgentSession runtime testing.
- *
- * Provides:
- * - A faux stream function with declarative response sequencing
- * - A one-call factory for a fully wired AgentSession with real in-memory dependencies
- * - Event capture for assertions
+ * The legacy AgentSession harness. test/suite/harness.ts is where new suites
+ * belong; this one stays only for the three suites still on it.
  */
-
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,15 +28,12 @@ import { SessionManager } from "../src/core/session-manager.ts";
 import type { Settings } from "../src/core/settings-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import type { InlineExtension, ResourceLoader } from "../src/index.ts";
+import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
 import {
   type CreateTestExtensionsResultInput,
   createTestExtensionsResult,
   createTestResourceLoader,
 } from "./utilities.ts";
-
-// ============================================================================
-// Faux model
-// ============================================================================
 
 const FAUX_PROVIDER = "faux";
 const FAUX_MODEL_ID = "faux-1";
@@ -60,10 +51,6 @@ export const fauxModel: Model<typeof FAUX_API> = {
   contextWindow: 128000,
   maxTokens: 16384,
 };
-
-// ============================================================================
-// Response description
-// ============================================================================
 
 export interface FauxResponse {
   /** Text content blocks. String shorthand becomes a single text block. */
@@ -86,10 +73,6 @@ export interface FauxResponse {
 
 /** Shorthand: a string becomes a simple text response. */
 export type FauxResponseInput = FauxResponse | string;
-
-// ============================================================================
-// Faux stream function
-// ============================================================================
 
 function normalizeResponse(input: FauxResponseInput): FauxResponse {
   if (typeof input === "string") {
@@ -164,16 +147,19 @@ function buildAssistantMessage(resp: FauxResponse): AssistantMessage {
   };
 }
 
-// ============================================================================
-// Token-level streaming
-// ============================================================================
-
-/** Split a string into chunks of varying size (3-5 chars) for simulating token-by-token streaming. */
+/**
+ * Split a string into chunks of varying size so deltas land on uneven
+ * boundaries the way a real provider's do. The 3/4/5 cycle is deterministic on
+ * purpose: a streaming bug that only reproduces at one split has to reproduce
+ * on every run, which an unseeded random size would not give.
+ */
 function chunkString(text: string): string[] {
   const chunks: string[] = [];
   let i = 0;
+  let step = 0;
   while (i < text.length) {
-    const size = 3 + Math.floor(Math.random() * 3); // 3, 4, or 5
+    const size = 3 + (step % 3);
+    step++;
     chunks.push(text.slice(i, i + size));
     i += size;
   }
@@ -270,10 +256,6 @@ function makeEvent(
   return { type, contentIndex, delta, partial: { ...partial } };
 }
 
-// ============================================================================
-// Stream function factory
-// ============================================================================
-
 export interface FauxStreamFnState {
   /** Number of times the stream function has been called. */
   callCount: number;
@@ -328,10 +310,6 @@ export function createFauxStreamFn(responses: FauxResponseInput[]): {
   return { streamFn, state };
 }
 
-// ============================================================================
-// Session harness
-// ============================================================================
-
 export interface HarnessOptions {
   /** Response sequence for the faux provider. Default: single "ok" response. */
   responses?: FauxResponseInput[];
@@ -349,6 +327,13 @@ export interface HarnessOptions {
   baseToolsOverride?: Record<string, AgentTool>;
   /** Optional resource loader override. */
   resourceLoader?: ResourceLoader;
+}
+
+/**
+ * Only createHarnessWithExtensions builds a resource loader from factories, so
+ * the field lives on its options alone — createHarness would have to ignore it.
+ */
+export interface HarnessWithExtensionsOptions extends HarnessOptions {
   /** Inline extensions to load into the session resource loader. */
   extensionFactories?: Array<InlineExtension | CreateTestExtensionsResultInput>;
 }
@@ -373,7 +358,10 @@ export interface Harness {
 }
 
 function createTempDir(): string {
-  const tempDir = join(tmpdir(), `pi-harness-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const tempDir = join(
+    tmpdir(),
+    `sypi-harness-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  );
   mkdirSync(tempDir, { recursive: true });
   return tempDir;
 }
@@ -466,12 +454,6 @@ async function createHarnessWithResourceLoader(
 }
 
 export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
-  if (options.extensionFactories?.length) {
-    throw new Error(
-      "createHarness does not support extensionFactories. Use createHarnessWithExtensions().",
-    );
-  }
-
   const tempDir = createTempDir();
   return await createHarnessWithResourceLoader(
     options,
@@ -480,7 +462,9 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   );
 }
 
-export async function createHarnessWithExtensions(options: HarnessOptions = {}): Promise<Harness> {
+export async function createHarnessWithExtensions(
+  options: HarnessWithExtensionsOptions = {},
+): Promise<Harness> {
   const tempDir = createTempDir();
   const extensionsResult = await createTestExtensionsResult(
     options.extensionFactories ?? [],

@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ENV_AGENT_DIR } from "../src/config.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import { runMigrations } from "../src/migrations.ts";
-
 import { createModelRegistry } from "./model-runtime-test-utils.ts";
 
 function withAgentDir(agentDir: string, fn: () => void): void {
@@ -33,7 +32,7 @@ describe("config value env var syntax migration", () => {
   });
 
   function createAgentDir(): string {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-config-value-migration-test-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "sypi-config-value-migration-test-"));
     tempDirs.push(agentDir);
     return agentDir;
   }
@@ -84,8 +83,8 @@ describe("config value env var syntax migration", () => {
       modelsPath,
     );
     const loadError = registry.getError();
-    expect(loadError).toContain("Failed to parse models.json");
-    expect(loadError).toContain(`File: ${modelsPath}`);
+    expect(loadError).toContain("models: could not parse models.json");
+    expect(loadError).toContain(`file: ${modelsPath}`);
   });
 
   it("leaves uppercase models.json API key and header values unchanged", async () => {

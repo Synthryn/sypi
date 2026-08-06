@@ -1,10 +1,11 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentTool } from "@synthryn/sypi-agent-core";
+import type { Api, Model } from "@synthryn/sypi-ai";
 import { fauxAssistantMessage, fauxToolCall, type Usage } from "@synthryn/sypi-ai";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
-import { EffortPreferences } from "../../src/core/effort.ts";
+import { EffortPreferences, THINKING_LEVELS } from "../../src/core/effort.ts";
 import { setActiveProfile } from "../../src/core/profile.ts";
 import type { BuildSystemPromptOptions, ExtensionAPI } from "../../src/index.ts";
 import { createHarness, getAssistantTexts, type Harness } from "./harness.ts";
@@ -93,6 +94,16 @@ describe("AgentSession model and extension characterization", () => {
     expect(harness.session.cycleThinkingLevel()).toBe("xhigh");
     expect(harness.session.cycleThinkingLevel()).toBe("max");
     expect(harness.session.cycleThinkingLevel()).toBe("off");
+  });
+
+  it("offers the whole effort catalog while no model is selected", async () => {
+    const harness = await createHarness();
+    harnesses.push(harness);
+    harness.session.agent.state.model = undefined as unknown as Model<Api>;
+
+    expect(harness.session.getAvailableThinkingLevels()).toEqual([...THINKING_LEVELS]);
+    harness.session.setThinkingLevel("max");
+    expect(harness.session.thinkingLevel).toBe("max");
   });
 
   it("persists extension thinking choices and restores them after model clamping", async () => {

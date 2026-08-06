@@ -8,6 +8,7 @@ import { type Component, Container, type Focusable, TUI } from "../../tui/src/tu
 import type { Spacer, Text } from "../../tui/src/index.ts";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
 import type { ExtensionUIContext } from "../src/core/extensions/types.ts";
+import type { EffectiveProfileOptions } from "../src/core/profile.ts";
 import type { ResourceDiagnostic } from "../src/core/resource-loader.ts";
 import type { AutocompleteProviderFactory } from "../src/core/extensions/types.ts";
 import type { AuthSelectorProvider } from "../src/modes/interactive/components/oauth-selector.ts";
@@ -104,7 +105,6 @@ type StartupSurfaceThis = {
       getExtensions(): { extensions: unknown[]; errors: Array<{ error: string; path: string }> };
     };
     extensionRunner: {
-      getCommandDiagnostics(): ResourceDiagnostic[];
       getShortcutDiagnostics(): ResourceDiagnostic[];
     };
   };
@@ -134,7 +134,14 @@ type CreateExtensionUIContextThis = {
     setThemeName(name: string): { success: boolean; error?: string };
   };
   ui: { requestRender(): void };
+  profileOptions(): EffectiveProfileOptions;
 };
+
+const fakeProfileOptions = (): EffectiveProfileOptions => ({
+  cwd: "/tmp/sypi-test",
+  agentDir: "/tmp/sypi-test",
+  projectTrusted: false,
+});
 
 type ShowExtensionCustomThis = {
   editor: TestFocusableComponent;
@@ -257,7 +264,6 @@ describe("InteractiveMode startup surface", () => {
           getExtensions: () => ({ extensions: [], errors: [] }),
         },
         extensionRunner: {
-          getCommandDiagnostics: () => [],
           getShortcutDiagnostics: () => [],
         },
       },
@@ -524,6 +530,7 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
         }),
       },
       ui: { requestRender: vi.fn<() => void>() },
+      profileOptions: fakeProfileOptions,
     };
 
     const uiContext = interactivePrototype.createExtensionUIContext.call(fakeThis);
@@ -557,6 +564,7 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
         })),
       },
       ui: { requestRender: vi.fn<() => void>() },
+      profileOptions: fakeProfileOptions,
     };
 
     const uiContext = interactivePrototype.createExtensionUIContext.call(fakeThis);
@@ -664,6 +672,7 @@ describe("InteractiveMode.createExtensionUIContext addAutocompleteProvider", () 
         setThemeName: () => ({ success: true }),
       },
       ui: { requestRender: vi.fn<() => void>() },
+      profileOptions: fakeProfileOptions,
       autocompleteProviderWrappers: [],
       setupAutocompleteProvider: vi.fn<() => void>(),
     };

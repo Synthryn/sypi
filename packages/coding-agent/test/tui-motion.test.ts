@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { abortReachSetting, motionSetting } from "@synthryn/sypi-coding-agent";
 import {
   ACTIVITY_MOTION,
-  INTRO_MOTION,
+  ONBOARDING_MOTION,
   MOTION_SPECS,
   motionAllowed,
   motionFrame,
@@ -92,8 +92,8 @@ describe("motionAllowed", () => {
 describe("the motion registry", () => {
   it("admits exactly one signature moment", () => {
     const signatures = MOTION_SPECS.filter((spec) => spec.intensity === "signature");
-    expect(signatures).toEqual([INTRO_MOTION]);
-    expect(signatureMotion()).toBe(INTRO_MOTION);
+    expect(signatures).toEqual([ONBOARDING_MOTION]);
+    expect(signatureMotion()).toBe(ONBOARDING_MOTION);
   });
 
   it("gives every animation a frame budget, a run time and a stated reason", () => {
@@ -115,7 +115,7 @@ describe("motionPeriodMs", () => {
   it("schedules nothing when the animation is not allowed", () => {
     expect(motionPeriodMs(ACTIVITY_MOTION, "none", "live")).toBe(0);
     expect(motionPeriodMs(ACTIVITY_MOTION, "full", "settled")).toBe(0);
-    expect(motionPeriodMs(INTRO_MOTION, "reduced", "operated")).toBe(0);
+    expect(motionPeriodMs(ONBOARDING_MOTION, "reduced", "operated")).toBe(0);
   });
 
   it("stretches the repaint interval rather than only dropping rows", () => {
@@ -130,7 +130,7 @@ describe("motionFrame", () => {
   it("wraps a sustained animation and holds a finite one on its last frame", () => {
     expect(motionFrame(ACTIVITY_MOTION, 0, 4)).toBe(0);
     expect(motionFrame(ACTIVITY_MOTION, ACTIVITY_MOTION.periodMs * 5, 4)).toBe(1);
-    expect(motionFrame(INTRO_MOTION, 10 * 60 * 60 * 1000, 20)).toBe(19);
+    expect(motionFrame(ONBOARDING_MOTION, 10 * 60 * 60 * 1000, 20)).toBe(19);
   });
 
   it("treats a nonsense clock as the first frame", () => {

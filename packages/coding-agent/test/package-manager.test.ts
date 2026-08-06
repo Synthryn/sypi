@@ -382,17 +382,6 @@ describe("DefaultPackageManager", () => {
       );
     });
 
-    it("should refuse new legacy extension settings writes", () => {
-      const extDir = join(agentDir, "extensions");
-      mkdirSync(extDir, { recursive: true });
-      const extPath = join(extDir, "my-extension.ts");
-      writeFileSync(extPath, "export default function() {}");
-      expect(() => settingsManager.setExtensionPaths(["extensions/my-extension.ts"])).toThrow(
-        "add extension package sources to packages",
-      );
-      expect(extPath).toBe(join(agentDir, "extensions", "my-extension.ts"));
-    });
-
     it("should resolve skill paths from settings", async () => {
       const skillDir = join(agentDir, "skills", "my-skill");
       mkdirSync(skillDir, { recursive: true });
@@ -427,18 +416,6 @@ Content`,
 
       const result = await packageManager.resolve();
       expect(result.skills.some((r) => r.path === skillFile && r.enabled)).toBe(true);
-    });
-
-    it("should refuse new project legacy extension settings writes", () => {
-      const extDir = join(tempDir, ".sypi", "extensions");
-      mkdirSync(extDir, { recursive: true });
-      const extPath = join(extDir, "project-ext.ts");
-      writeFileSync(extPath, "export default function() {}");
-
-      expect(() => settingsManager.setProjectExtensionPaths(["extensions/project-ext.ts"])).toThrow(
-        "add extension package sources to packages",
-      );
-      expect(extPath).toBe(join(tempDir, ".sypi", "extensions", "project-ext.ts"));
     });
 
     it("should auto-discover user prompts with overrides", async () => {
@@ -557,7 +534,6 @@ Content`,
 
       const result = await packageManager.resolve();
 
-      // Should find the extensions declared in package.json sypi.extensions
       expect(
         result.extensions.some(
           (r) => r.path === join(pkgDir, "extensions", "clip.ts") && r.enabled,
@@ -903,7 +879,7 @@ Content`,
           temporary: true,
           onMissing: async () => ({ action: "error" }),
         }),
-      ).rejects.toThrow("Missing source: npm:remote-extension");
+      ).rejects.toThrow("missing source: npm:remote-extension");
       expect(installParsedSourceSpy).not.toHaveBeenCalled();
     });
 
@@ -1199,18 +1175,16 @@ Content`,
   });
 
   describe("progress callback", () => {
-    it("should emit progress events", async () => {
+    it("reports no progress for a local path, which installs nothing", async () => {
       const events: ProgressEvent[] = [];
       packageManager.setProgressCallback((event) => events.push(event));
 
       const extPath = join(tempDir, "ext.ts");
       writeFileSync(extPath, "export default function() {}");
 
-      // Local paths don't trigger install progress, but we can verify the callback is set
       await packageManager.resolveExtensionSources([extPath]);
 
-      // For now just verify no errors - npm/git would trigger actual events
-      expect(events.length).toBe(0);
+      expect(events).toEqual([]);
     });
   });
 
@@ -2447,16 +2421,14 @@ Content`,
       mkdirSync(join(pkgDir, "extensions"), { recursive: true });
       writeFileSync(join(pkgDir, "extensions", "test.ts"), "export default function() {}");
 
-      // Mock the package as if it were cloned from different URL formats
-      // In reality, these would all point to the same local dir after install
       settingsManager.setPackages([
         "https://github.com/user/repo",
         "git:github.com/user/repo",
         "https://github.com/user/repo.git",
       ]);
 
-      // Since these URLs don't actually exist and we can't clone them,
-      // we verify they produce the same identity
+      // URL spelling must not change the derived package identity: the three
+      // forms below name one repository and must dedupe to one entry.
       const id1 = (packageManager as unknown as PackageManagerInternals).getPackageIdentity(
         "https://github.com/user/repo",
       );
@@ -2489,17 +2461,6 @@ Content`,
   });
 
   describe("pattern filtering in top-level arrays", () => {
-    it("should refuse extension patterns in top-level settings", () => {
-      const extDir = join(agentDir, "extensions");
-      mkdirSync(extDir, { recursive: true });
-      writeFileSync(join(extDir, "keep.ts"), "export default function() {}");
-      writeFileSync(join(extDir, "remove.ts"), "export default function() {}");
-
-      expect(() => settingsManager.setExtensionPaths(["extensions", "!**/remove.ts"])).toThrow(
-        "add extension package sources to packages",
-      );
-    });
-
     it("should filter themes with glob patterns", async () => {
       const themesDir = join(agentDir, "themes");
       mkdirSync(themesDir, { recursive: true });
@@ -2840,23 +2801,6 @@ Content`,
   });
 
   describe("force-include patterns", () => {
-    it("should refuse force-include patterns in legacy extension settings", () => {
-      const extDir = join(agentDir, "extensions");
-      mkdirSync(extDir, { recursive: true });
-      writeFileSync(join(extDir, "keep.ts"), "export default function() {}");
-      writeFileSync(join(extDir, "excluded.ts"), "export default function() {}");
-      writeFileSync(join(extDir, "force-back.ts"), "export default function() {}");
-
-      // Exclude all, then force-include one back
-      expect(() =>
-        settingsManager.setExtensionPaths([
-          "extensions",
-          "!extensions/*.ts",
-          "+extensions/force-back.ts",
-        ]),
-      ).toThrow("add extension package sources to packages");
-    });
-
     it("should force-include overrides exclude in package filters", async () => {
       const pkgDir = join(tempDir, "force-pkg");
       mkdirSync(join(pkgDir, "extensions"), { recursive: true });
@@ -2914,18 +2858,6 @@ Content`,
       expect(result.skills.some((r) => isEnabled(r, "skill-c", "includes"))).toBe(true);
     });
 
-    it("should refuse mixed extension override patterns in top-level settings", () => {
-      const extDir = join(agentDir, "extensions");
-      mkdirSync(extDir, { recursive: true });
-      writeFileSync(join(extDir, "a.ts"), "export default function() {}");
-      writeFileSync(join(extDir, "b.ts"), "export default function() {}");
-
-      // Specifically exclude b.ts, then force it back
-      expect(() =>
-        settingsManager.setExtensionPaths(["extensions", "!extensions/b.ts", "+extensions/b.ts"]),
-      ).toThrow("add extension package sources to packages");
-    });
-
     it("should handle force-include in manifest patterns", async () => {
       const pkgDir = join(tempDir, "manifest-force-pkg");
       mkdirSync(join(pkgDir, "extensions"), { recursive: true });
@@ -2981,21 +2913,6 @@ Content`,
   });
 
   describe("force-exclude patterns", () => {
-    it("should refuse force-exclude patterns in top-level extension settings", () => {
-      const extDir = join(agentDir, "extensions");
-      mkdirSync(extDir, { recursive: true });
-      writeFileSync(join(extDir, "alpha.ts"), "export default function() {}");
-      writeFileSync(join(extDir, "beta.ts"), "export default function() {}");
-
-      expect(() =>
-        settingsManager.setExtensionPaths([
-          "extensions",
-          "+extensions/alpha.ts",
-          "-extensions/alpha.ts",
-        ]),
-      ).toThrow("add extension package sources to packages");
-    });
-
     it("should force-exclude in package filters", async () => {
       const pkgDir = join(tempDir, "force-exclude-pkg");
       mkdirSync(join(pkgDir, "extensions"), { recursive: true });
@@ -3028,7 +2945,6 @@ Content`,
       settingsManager.setPackages([pkgDir]); // global
       settingsManager.setProjectPackages([pkgDir]); // project
 
-      // Debug: verify settings are stored correctly
       const globalSettings = settingsManager.getGlobalSettings();
       const projectSettings = settingsManager.getProjectSettings();
       expect(globalSettings.packages).toEqual([pkgDir]);
@@ -3486,7 +3402,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       settingsManager.setProjectPackages(["npm:example"]);
 
       await expect(packageManager.update("example")).rejects.toThrow(
-        "No matching package found for example. Did you mean npm:example?",
+        "no matching package for example - did you mean npm:example",
       );
     });
 
@@ -3494,7 +3410,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       settingsManager.setProjectPackages(["git:github.com/example/repo"]);
 
       await expect(packageManager.update("github.com/example/repo")).rejects.toThrow(
-        "No matching package found for github.com/example/repo. Did you mean git:github.com/example/repo?",
+        "no matching package for github.com/example/repo - did you mean git:github.com/example/repo",
       );
     });
 

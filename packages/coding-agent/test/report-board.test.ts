@@ -54,6 +54,16 @@ describe("report board", () => {
     ]);
   });
 
+  it("closes on the q the legend advertises", () => {
+    for (const archivedView of [false, true]) {
+      const results: Array<ReportBoardAction | undefined> = [];
+      const board = createReportBoard(items, theme, archivedView, (result) => results.push(result));
+      expect(board.legend()).toContain("q/esc close");
+      board.handleInput?.("q");
+      expect(results).toEqual([undefined]);
+    }
+  });
+
   it("limits the archived view to view, delete, toggle, and close", () => {
     const results: Array<ReportBoardAction | undefined> = [];
     const board = createReportBoard(items, theme, true, (result) => results.push(result));

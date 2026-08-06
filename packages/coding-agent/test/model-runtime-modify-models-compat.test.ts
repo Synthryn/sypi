@@ -85,7 +85,7 @@ describe("extension provider model lifecycle", () => {
   });
 
   it("applies models.json overrides above native providers", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "pi-native-provider-"));
+    const tempDir = mkdtempSync(join(tmpdir(), "sypi-native-provider-"));
     const modelsPath = join(tempDir, "models.json");
     writeFileSync(
       modelsPath,

@@ -172,6 +172,16 @@ describe("core/profile", () => {
     expect(readExtensionGate(options(h.cwd)).allows("sypi-goal")).toBe(true);
   });
 
+  it("lists and reads every name setActiveProfile will accept", () => {
+    const h = createHarness();
+    writeProfile({ name: "a..b", theme: "maple" });
+    setActiveProfile(agentDir(), "a..b");
+
+    expect(listStoredProfileNames()).toContain("a..b");
+    expect(readProfile("a..b")?.["theme"]).toBe("maple");
+    expect(resolveActiveProfileName(h.cwd)).toBe("a..b");
+  });
+
   it("honors a project .sypi/profile pin over global state", () => {
     const h = createHarness();
     writeProfile({ name: "work" });

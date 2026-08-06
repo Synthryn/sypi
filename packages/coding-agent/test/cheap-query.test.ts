@@ -1,9 +1,9 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Api, AssistantMessage, Model } from "@synthryn/sypi-ai";
 import { Type } from "typebox";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   readAuthMap,
   readAuthStore,
@@ -289,9 +289,19 @@ describe("host-owned cheap query failure ring", () => {
   });
 });
 
+const storeDirs: string[] = [];
+
+afterEach(() => {
+  while (storeDirs.length > 0) {
+    const dir = storeDirs.pop();
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** An auth.json in a fresh temp dir; omit `contents` for a store that is absent. */
 function store(contents?: string): string {
   const dir = mkdtempSync(join(tmpdir(), "sypi-auth-"));
+  storeDirs.push(dir);
   const path = join(dir, "auth.json");
   if (contents !== undefined) writeFileSync(path, contents);
   return path;

@@ -8,23 +8,14 @@ import { BashExecutionComponent } from "../src/modes/interactive/components/bash
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 /** Minimal TUI stub that only exposes terminal.columns */
-function createTuiStub(columns: number): { columns: number; stub: TUI } {
-  const state = { columns };
-  const stub = {
-    terminal: {
-      get columns() {
-        return state.columns;
-      },
-      get rows() {
-        return 24;
-      },
-    },
+function createTuiStub(columns: number): TUI {
+  return {
+    terminal: { columns, rows: 24 },
     // Loader calls ui.addInterval / ui.removeInterval
     addInterval: (_cb: () => void, _ms: number) => ({ dispose: () => {} }),
     removeInterval: () => {},
     requestRender: () => {},
   } as unknown as TUI;
-  return { columns: state.columns, stub };
 }
 
 describe("BashExecutionComponent width handling (#2569)", () => {
@@ -36,8 +27,7 @@ describe("BashExecutionComponent width handling (#2569)", () => {
     const wideWidth = 200;
     const narrowWidth = 80;
 
-    const { stub } = createTuiStub(wideWidth);
-    const component = new BashExecutionComponent("pwd", stub);
+    const component = new BashExecutionComponent("pwd", createTuiStub(wideWidth));
 
     // Add output with long lines that will wrap differently at different widths
     const longLine = "x".repeat(150);
@@ -57,8 +47,7 @@ describe("BashExecutionComponent width handling (#2569)", () => {
   });
 
   it("re-computes lines when width changes between renders", () => {
-    const { stub } = createTuiStub(200);
-    const component = new BashExecutionComponent("echo hello", stub);
+    const component = new BashExecutionComponent("echo hello", createTuiStub(200));
 
     const longLine = "abcdefghij".repeat(20); // 200 chars
     component.appendOutput(`${longLine}\n`);

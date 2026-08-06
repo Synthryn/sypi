@@ -57,7 +57,7 @@ describe("AgentSession dynamic provider registration", () => {
   beforeEach(() => {
     tempDir = join(
       tmpdir(),
-      `pi-dynamic-provider-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-dynamic-provider-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     agentDir = join(tempDir, "agent");
     mkdirSync(agentDir, { recursive: true });

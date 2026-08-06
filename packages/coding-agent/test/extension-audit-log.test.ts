@@ -21,7 +21,7 @@ describe("extension audit log", () => {
   let priorAgentDir: string | undefined;
 
   beforeEach(() => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-audit-test-"));
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sypi-audit-test-"));
     extensionsDir = path.join(tempDir, "extensions");
     fs.mkdirSync(extensionsDir);
     fs.writeFileSync(

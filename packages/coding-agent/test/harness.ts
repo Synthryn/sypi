@@ -7,10 +7,14 @@ import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-  ContextRuntimeSnapshot,
-  ExtensionAPI,
-  ExtensionContext,
+import {
+  authorizeToolCall,
+  type AuthorityRequest,
+  type ContextRuntimeSnapshot,
+  type ExtensionAPI,
+  type ExtensionContext,
+  resetAuthoritySession,
+  resetToolAuthority,
 } from "@synthryn/sypi-coding-agent";
 import { getAgentDir } from "@synthryn/sypi-coding-agent/extension-api";
 
@@ -73,12 +77,6 @@ export function readTestProfile(name: string): TestProfile | undefined {
     },
   };
 }
-import {
-  authorizeToolCall,
-  type AuthorityRequest,
-  resetAuthoritySession,
-  resetToolAuthority,
-} from "@synthryn/sypi-coding-agent";
 
 export interface ToolResultLike {
   content: Array<{ type: string; text?: string }>;

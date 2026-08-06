@@ -1,4 +1,3 @@
-import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
 /**
  * E2E tests for AgentSession compaction behavior.
  *
@@ -19,6 +18,7 @@ import { AuthStorage } from "../src/core/auth-storage.ts";
 import { SessionManager, type CompactionEntry } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { createCodingTools } from "../src/index.ts";
+import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
 import { API_KEY, createTestResourceLoader } from "./utilities.ts";
 
 describe.skipIf(!API_KEY)("AgentSession compaction e2e", () => {
@@ -29,7 +29,7 @@ describe.skipIf(!API_KEY)("AgentSession compaction e2e", () => {
 
   beforeEach(async () => {
     // Create temp directory for session files
-    tempDir = mkdtempSync(join(tmpdir(), "pi-compaction-test-"));
+    tempDir = mkdtempSync(join(tmpdir(), "sypi-compaction-test-"));
 
     // Track events
     events = [];

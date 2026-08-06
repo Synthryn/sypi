@@ -138,14 +138,16 @@ describe("protected local auth store", () => {
       throw new Error("node SQLite unavailable");
     });
     const calls: string[] = [];
+    // Mirrors the real bun:sqlite surface, not a narrower shim: `run` executes a
+    // statement, `query` prepares one, and only `setCustomSQLite` is static.
     class BunDatabase {
       constructor(path: string) {
         calls.push(`open:${path}`);
         writeFileSync(path, "", { mode: 0o600 });
       }
 
-      exec(sql: string): void {
-        calls.push(`exec:${sql}`);
+      run(sql: string): void {
+        calls.push(`run:${sql}`);
       }
 
       query(sql: string): {
@@ -155,6 +157,10 @@ describe("protected local auth store", () => {
       } {
         calls.push(`query:${sql}`);
         return { run: () => undefined, get: () => undefined, all: () => [] };
+      }
+
+      loadExtension(path: string): void {
+        calls.push(`loadExtension:${path}`);
       }
 
       close(): void {
@@ -168,7 +174,8 @@ describe("protected local auth store", () => {
       const store = await BunProtectedAuthStore.open(agentDir);
       store.close();
       expect(calls).toContain(`open:${join(agentDir, PROTECTED_AUTH_DATABASE)}`);
-      expect(calls.some((call) => call.startsWith("exec:CREATE TABLE"))).toBe(true);
+      expect(calls.some((call) => call.startsWith("run:CREATE TABLE"))).toBe(true);
+      expect(calls).toContain("close");
     } finally {
       vi.doUnmock("node:sqlite");
       vi.doUnmock("bun:sqlite");

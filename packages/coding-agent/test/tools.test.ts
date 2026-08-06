@@ -83,13 +83,11 @@ describe("Coding Agent Tools", () => {
   let testDir: string;
 
   beforeEach(() => {
-    // Create a unique temporary directory for each test
     testDir = mkdtempSync(join(tmpdir(), "coding-agent-test-"));
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    // Clean up test directory
     rmSync(testDir, { recursive: true, force: true });
   });
 

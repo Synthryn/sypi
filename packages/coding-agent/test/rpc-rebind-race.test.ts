@@ -148,7 +148,7 @@ describe("RPC rebindSession concurrency", () => {
   it("serializes overlapping rebinds so the surviving subscription matches the active session", async () => {
     const tempDir = join(
       tmpdir(),
-      `pi-rpc-rebind-race-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-rpc-rebind-race-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     mkdirSync(tempDir, { recursive: true });
 
@@ -165,7 +165,12 @@ describe("RPC rebindSession concurrency", () => {
       get session(): AgentSession {
         return currentSession;
       },
-      services: { agentDir: tempDir, modelRuntime: sessionA.modelRuntime },
+      services: {
+        agentDir: tempDir,
+        cwd: tempDir,
+        modelRuntime: sessionA.modelRuntime,
+        settingsManager: SettingsManager.create(tempDir, tempDir),
+      },
       newSession: vi.fn<() => Promise<{ cancelled: boolean }>>(async () => ({ cancelled: true })),
       switchSession,
       fork: vi.fn<() => Promise<{ cancelled: boolean; selectedText: string }>>(async () => ({
@@ -272,7 +277,7 @@ describe("RPC rebindSession concurrency", () => {
   it("a rejecting bindExtensions still swaps the subscription instead of leaving the old session streaming", async () => {
     const tempDir = join(
       tmpdir(),
-      `pi-rpc-rebind-reject-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-rpc-rebind-reject-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     mkdirSync(tempDir, { recursive: true });
 
@@ -285,7 +290,12 @@ describe("RPC rebindSession concurrency", () => {
       get session(): AgentSession {
         return currentSession;
       },
-      services: { agentDir: tempDir, modelRuntime: sessionA.modelRuntime },
+      services: {
+        agentDir: tempDir,
+        cwd: tempDir,
+        modelRuntime: sessionA.modelRuntime,
+        settingsManager: SettingsManager.create(tempDir, tempDir),
+      },
       newSession: vi.fn<() => Promise<{ cancelled: boolean }>>(async () => ({ cancelled: true })),
       switchSession,
       fork: vi.fn<() => Promise<{ cancelled: boolean; selectedText: string }>>(async () => ({

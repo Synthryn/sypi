@@ -1,8 +1,3 @@
-/**
- * Tests for the test harness itself.
- * Validates that the faux provider and session factory work correctly.
- */
-
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import type { AssistantMessage } from "@synthryn/sypi-ai";
 import { Type } from "typebox";

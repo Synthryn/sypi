@@ -26,7 +26,7 @@ let cwd: string;
 let installedPackages: string[];
 
 beforeEach(() => {
-  const root = mkdtempSync(join(tmpdir(), "pi-profile-gate-"));
+  const root = mkdtempSync(join(tmpdir(), "sypi-profile-gate-"));
   agentDir = join(root, "agent");
   cwd = join(root, "project");
   mkdirSync(agentDir, { recursive: true });

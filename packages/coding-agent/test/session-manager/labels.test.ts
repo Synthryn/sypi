@@ -7,14 +7,11 @@ describe("SessionManager labels", () => {
 
     const msgId = session.appendMessage({ role: "user", content: "hello", timestamp: 1 });
 
-    // No label initially
     expect(session.getLabel(msgId)).toBeUndefined();
 
-    // Set a label
     const labelId = session.appendLabelChange(msgId, "checkpoint");
     expect(session.getLabel(msgId)).toBe("checkpoint");
 
-    // Label entry should be in entries
     const entries = session.getEntries();
     const labelEntry = entries.find((e) => e.type === "label") as LabelEntry;
     expect(labelEntry).toBeDefined();
@@ -31,7 +28,6 @@ describe("SessionManager labels", () => {
     session.appendLabelChange(msgId, "checkpoint");
     expect(session.getLabel(msgId)).toBe("checkpoint");
 
-    // Clear the label
     session.appendLabelChange(msgId, undefined);
     expect(session.getLabel(msgId)).toBeUndefined();
   });

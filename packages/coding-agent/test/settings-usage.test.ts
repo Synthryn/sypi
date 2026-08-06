@@ -14,8 +14,6 @@ const snapshot = {
           kind: "window" as const,
           name: "fiveHour",
           utilization: 72,
-          peakUtilization: 83,
-          rollovers: 1,
           stale: false,
           expired: false,
         },
@@ -49,7 +47,7 @@ describe("settings usage", () => {
     await settled();
     keyboard.handleInput("\u001b[B");
     keyboard.handleInput("\r");
-    expect(keyboard.render(80).join("\n")).toContain("peak 83%");
+    expect(keyboard.render(80).join("\n")).toContain("current cached reading");
 
     const pointer = new SettingsUsageComponent({ source, close: () => undefined });
     await settled();
@@ -61,7 +59,7 @@ describe("settings usage", () => {
     const row = regions.find((region) => region.id === "settings-item-usage:anthropic:0");
     expect(row).toBeDefined();
     row?.handlePointer({ kind: "activate", column: 0, row: 0 });
-    expect(pointer.render(80).join("\n")).toContain("peak 83%");
+    expect(pointer.render(80).join("\n")).toContain("current cached reading");
   });
 
   it("keeps refresh explicit and reports an actionable empty state", async () => {

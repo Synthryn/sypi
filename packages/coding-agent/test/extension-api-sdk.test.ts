@@ -135,8 +135,6 @@ const readSdkUsage: UsageSnapshotReader = async (options) => ({
           kind: "window",
           name: "fiveHour",
           utilization: options?.refresh === true ? 42 : 41,
-          peakUtilization: 50,
-          rollovers: 1,
           stale: false,
           expired: false,
         },

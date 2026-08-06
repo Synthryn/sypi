@@ -46,11 +46,11 @@ type RenderSessionContextThis = {
   session: {
     retryAttempt: number;
     modelRegistry: { find(provider: string, modelId: string): undefined };
+    getToolDefinition(toolName: string): undefined;
   };
   toolOutputExpanded: boolean;
   isInitialized: boolean;
   updateEditorBorderColor(): void;
-  getRegisteredToolDefinition(toolName: string): undefined;
   addMessageToChat(message: AgentMessage, options?: { populateHistory?: boolean }): void;
   renderSessionItems: RenderSessionItems;
 };
@@ -75,11 +75,14 @@ function createFakeInteractiveModeThis(): RenderSessionContextThis {
       getShowCacheMissNotices: () => false,
     },
     sessionManager: { getCwd: () => process.cwd(), getEntries: () => [] },
-    session: { retryAttempt: 0, modelRegistry: { find: () => undefined } },
+    session: {
+      retryAttempt: 0,
+      modelRegistry: { find: () => undefined },
+      getToolDefinition: () => undefined,
+    },
     toolOutputExpanded: false,
     isInitialized: true,
     updateEditorBorderColor: vi.fn<() => void>(),
-    getRegisteredToolDefinition: (_toolName: string) => undefined,
     renderSessionItems: (
       InteractiveMode.prototype as unknown as { renderSessionItems: RenderSessionItems }
     ).renderSessionItems,

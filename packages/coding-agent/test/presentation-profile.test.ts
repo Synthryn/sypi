@@ -316,8 +316,8 @@ describe("presentation profile input parity", () => {
       },
     });
     const rendered = selector.render(80).join("\n");
-    expect(rendered).toContain("Font");
-    expect(rendered).not.toContain("Color depth");
+    expect(rendered).toContain("font");
+    expect(rendered).not.toMatch(/color depth/iu);
   });
 });
 

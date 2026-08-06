@@ -7,7 +7,7 @@ import { RpcClient } from "../src/modes/rpc/rpc-client.ts";
 const tempDirs: string[] = [];
 
 function writeChildScript(contents: string): string {
-  const dir = mkdtempSync(join(tmpdir(), "pi-rpc-client-exit-"));
+  const dir = mkdtempSync(join(tmpdir(), "sypi-rpc-client-exit-"));
   tempDirs.push(dir);
   const path = join(dir, "child.mjs");
   writeFileSync(path, contents);
@@ -25,7 +25,7 @@ describe("RpcClient child process failures", () => {
     const client = new RpcClient({
       cliPath: writeChildScript(`
 process.stdin.once("data", () => {
-	process.exit(43);
+  process.exit(43);
 });
 process.stdin.resume();
 `),

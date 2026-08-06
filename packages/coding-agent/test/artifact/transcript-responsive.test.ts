@@ -31,7 +31,7 @@ class TranscriptArtifactSession implements UiArtifactSession {
   constructor(context: UiLaunchContext) {
     this.viewport = context.viewport;
     this.transcript.appendSettled(new Text("settled context", 0, 0));
-    this.transcript.beginLive(new Text("streaming 界 output remains visible", 0, 0));
+    this.transcript.appendLive(new Text("streaming 界 output remains visible", 0, 0));
   }
 
   key(key: string): void {

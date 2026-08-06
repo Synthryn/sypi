@@ -24,7 +24,7 @@ describe("createAgentSession session manager defaults", () => {
   beforeEach(() => {
     tempDir = join(
       tmpdir(),
-      `pi-sdk-session-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-sdk-session-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     cwd = join(tempDir, "project");
     agentDir = join(tempDir, "agent");

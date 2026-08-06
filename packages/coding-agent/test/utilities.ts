@@ -1,8 +1,3 @@
-import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
-/**
- * Shared test utilities for coding-agent tests.
- */
-
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +17,7 @@ import type { ResourceLoader } from "../src/core/resource-loader.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { createCodingTools } from "../src/index.ts";
+import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
 
 /**
  * API key for authenticated tests. Tests using this should be wrapped in
@@ -29,16 +25,10 @@ import { createCodingTools } from "../src/index.ts";
  */
 export const API_KEY = process.env.ANTHROPIC_OAUTH_TOKEN || process.env.ANTHROPIC_API_KEY;
 
-/**
- * Create a minimal user message for testing.
- */
 export function userMsg(text: string) {
   return { role: "user" as const, content: text, timestamp: Date.now() };
 }
 
-/**
- * Create a minimal assistant message for testing.
- */
 export function assistantMsg(text: string) {
   return {
     role: "assistant" as const,
@@ -59,9 +49,6 @@ export function assistantMsg(text: string) {
   };
 }
 
-/**
- * Options for creating a test session.
- */
 export interface TestSessionOptions {
   /** Use in-memory session (no file persistence) */
   inMemory?: boolean;
@@ -71,9 +58,6 @@ export interface TestSessionOptions {
   settingsOverrides?: Record<string, unknown>;
 }
 
-/**
- * Resources returned by createTestSession that need cleanup.
- */
 export interface TestSessionContext {
   session: AgentSession;
   sessionManager: SessionManager;
@@ -152,7 +136,7 @@ export function createTestResourceLoader(
 export async function createTestSession(
   options: TestSessionOptions = {},
 ): Promise<TestSessionContext> {
-  const tempDir = join(tmpdir(), `pi-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const tempDir = join(tmpdir(), `sypi-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   mkdirSync(tempDir, { recursive: true });
 
   const model = getModel("anthropic", "claude-sonnet-4-5");
@@ -199,43 +183,4 @@ export async function createTestSession(
   };
 
   return { session, sessionManager, tempDir, cleanup };
-}
-
-/**
- * Build a session tree for testing using SessionManager.
- * Returns the IDs of all created entries.
- *
- * Example tree structure:
- * ```
- * u1 -> a1 -> u2 -> a2
- *          -> u3 -> a3  (branch from a1)
- * u4 -> a4              (another root)
- * ```
- */
-export function buildTestTree(
-  session: SessionManager,
-  structure: {
-    messages: Array<{ role: "user" | "assistant"; text: string; branchFrom?: string }>;
-  },
-): Map<string, string> {
-  const ids = new Map<string, string>();
-
-  for (const msg of structure.messages) {
-    if (msg.branchFrom) {
-      const branchFromId = ids.get(msg.branchFrom);
-      if (!branchFromId) {
-        throw new Error(`Cannot branch from unknown entry: ${msg.branchFrom}`);
-      }
-      session.branch(branchFromId);
-    }
-
-    const id =
-      msg.role === "user"
-        ? session.appendMessage(userMsg(msg.text))
-        : session.appendMessage(assistantMsg(msg.text));
-
-    ids.set(msg.text, id);
-  }
-
-  return ids;
 }

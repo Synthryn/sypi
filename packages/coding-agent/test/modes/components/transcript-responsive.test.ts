@@ -57,7 +57,7 @@ describe("responsive transcript", () => {
     const failedTool = text("tool failed");
 
     transcript.appendSettled(history);
-    transcript.beginLive(streaming);
+    transcript.appendLive(streaming);
     transcript.appendLateResult(late);
     expect(transcript.snapshot().map((row) => row.state)).toEqual([
       "settled",
@@ -85,7 +85,7 @@ describe("responsive transcript", () => {
     const live = text(
       "\x1b[35m界界 output stays readable while streaming across a narrow terminal viewport\x1b[0m",
     );
-    transcript.beginLive(live);
+    transcript.appendLive(live);
 
     const linesAt20 = transcript.render(20);
     const linesAt40 = transcript.render(40);

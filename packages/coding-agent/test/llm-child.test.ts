@@ -1,10 +1,9 @@
 /**
- * The headless cheap-query facility's surviving halves: the static readers
- * (credential validity, cheapest-first provider resolution, the bounded
- * failure ring) and the assistant-text reader. The spawn-capable `cheapQuery`
- * died with the root facade — the session host (`createCheapQueryHost` +
- * `complete` transport seam) replaced it, so the spawn-only cases are gone
- * (see cheap-query.test.ts for the host's transport/structured-output tests).
+ * The headless cheap-query facility's static readers: credential validity,
+ * cheapest-first provider resolution, the bounded failure ring and the
+ * assistant-text reader. The host's transport and structured-output behaviour
+ * lives in cheap-query.test.ts; only the fail-closed refusals that never reach
+ * a transport are asserted here.
  */
 import { describe, expect, it } from "vitest";
 import {

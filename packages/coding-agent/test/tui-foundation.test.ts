@@ -17,9 +17,6 @@ import {
   adaptLegacyStyledText,
   backgroundSpan,
   card,
-  centeredOverlayMaxHeight,
-  centeredOverlayOptions,
-  centeredOverlayWidth,
   formatDuration,
   genericToolCard,
   hstack,
@@ -488,13 +485,13 @@ describe("mountFramedOverlay", () => {
   });
 
   it("derives responsive centered dimensions", () => {
-    expect(centeredOverlayWidth(undefined)).toBe("70%");
-    expect(centeredOverlayWidth(20)).toBe(20);
-    expect(centeredOverlayWidth(80)).toBe(56);
-    expect(centeredOverlayWidth(200)).toBe(90);
-    expect(centeredOverlayMaxHeight(19)).toBe("100%");
-    expect(centeredOverlayMaxHeight(20)).toBe("80%");
-    expect(centeredOverlayOptions({ columns: 80, rows: 24 })).toEqual({
+    expect(modalOverlayWidth("normal", undefined)).toBe("70%");
+    expect(modalOverlayWidth("normal", 20)).toBe(20);
+    expect(modalOverlayWidth("normal", 80)).toBe(56);
+    expect(modalOverlayWidth("normal", 200)).toBe(90);
+    expect(modalOverlayMaxHeight("normal", 19)).toBe("100%");
+    expect(modalOverlayMaxHeight("normal", 20)).toBe("80%");
+    expect(modalOverlayOptions("normal", { columns: 80, rows: 24 })).toEqual({
       anchor: "center",
       width: 56,
       maxHeight: "80%",

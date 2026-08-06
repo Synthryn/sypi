@@ -16,7 +16,7 @@ describe("Input Event", () => {
   let extensionsDir: string;
 
   beforeEach(() => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-input-test-"));
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sypi-input-test-"));
     extensionsDir = path.join(tempDir, "extensions");
     fs.mkdirSync(extensionsDir);
     fs.writeFileSync(

@@ -59,7 +59,7 @@ describe("package commands", () => {
     allowNetwork();
     tempDir = join(
       tmpdir(),
-      `pi-package-commands-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `sypi-package-commands-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     agentDir = join(tempDir, "agent");
     projectDir = join(tempDir, "project");
@@ -407,6 +407,26 @@ describe("package commands", () => {
     }
   });
 
+  it("names a catalogued source's declared requirements instead of claiming none are known", async () => {
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const installSpy = vi.spyOn(DefaultPackageManager.prototype, "installAndPersist");
+
+    try {
+      await expect(
+        main(["install", "--approve", "npm:@synthryn/sypi-swagger"]),
+      ).resolves.toBeUndefined();
+
+      const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
+      expect(stderr).toContain("swagger declares these external requirements in the catalog");
+      expect(stderr).toContain("npm (system-tool)");
+      expect(stderr).not.toContain("external requirements are unknown");
+      expect(installSpy).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   it("discloses direct-source requirements before an accepted installer call", async () => {
     const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const installSpy = vi
@@ -600,7 +620,7 @@ describe("package commands", () => {
 
       expect(createSettingsManager).toHaveBeenCalled();
       const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
-      expect(stderr).toContain("No matching package found for pi");
+      expect(stderr).toContain("no matching package for pi");
       expect(stderr).not.toContain("Self-update is unavailable");
       expect(process.exitCode).toBe(1);
     } finally {
@@ -620,7 +640,7 @@ describe("package commands", () => {
 
       const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
       const stdout = stdoutSpy.mock.calls.map(([message]) => String(message)).join("\n");
-      expect(stderr).toContain("Did you mean npm:pi-formatter?");
+      expect(stderr).toContain("did you mean npm:pi-formatter");
       expect(stdout).not.toContain("Updated pi-formatter");
       expect(process.exitCode).toBe(1);
 
