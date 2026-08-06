@@ -30,8 +30,14 @@ const OWNER_CEILING: AuthorityCeiling = { bypassAllowed: true, posture: "autopil
 /**
  * What a subagent gets when its parent published no ceiling. A child that cannot prove what it was
  * granted is treated as granted the least, so a spawn path that forgets to publish fails closed.
+ * The empty tool list is the load-bearing part: leaving it off would read as "no restriction" and
+ * hand an unproven child every tool the host allows.
  */
-const UNDECLARED_CHILD_CEILING: AuthorityCeiling = { bypassAllowed: false, posture: "suggest" };
+const UNDECLARED_CHILD_CEILING: AuthorityCeiling = {
+  tools: [],
+  bypassAllowed: false,
+  posture: "suggest",
+};
 
 /** Environment variable carrying the parent's ceiling to a child process, JSON-encoded. */
 export const AUTHORITY_CEILING_ENV = "SYPI_AUTHORITY_CEILING";

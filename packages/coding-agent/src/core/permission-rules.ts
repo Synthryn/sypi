@@ -52,17 +52,32 @@ function commandGlobToRegExp(glob: string): RegExp {
   return new RegExp(`^${escaped}$`);
 }
 
-/** Command globs match either the entire command or a command prefix. */
+/**
+ * Command globs match either the entire command or a command prefix. Reaching
+ * past what the glob spells out is only safe where a match restricts - a guarded
+ * pattern or a deny. Grants read the same glob through {@link commandGlobGrants}.
+ */
 export function commandGlobMatches(glob: string, command: string): boolean {
   if (commandGlobToRegExp(glob).test(command)) return true;
   return commandGlobToRegExp(glob.endsWith("*") ? glob : `${glob}*`).test(command);
+}
+
+/**
+ * The grant reading: the whole command and nothing appended to it, unless the
+ * glob says `*` itself. An allow rule is written from, and shown as, one command,
+ * so anything that command is a prefix of - another url, another flag, a file
+ * handed to `-d` - is a different command and gets its own answer.
+ */
+export function commandGlobGrants(glob: string, command: string): boolean {
+  return commandGlobToRegExp(glob).test(command);
 }
 
 export function ruleMatches(rule: PermissionRule, query: PermissionQuery): boolean {
   if (rule.tool !== undefined && rule.tool !== "*" && rule.tool !== query.tool) return false;
   if (rule.command !== undefined) {
     if (query.command === undefined) return false;
-    if (!commandGlobMatches(rule.command, query.command)) return false;
+    const matches = rule.action === "allow" ? commandGlobGrants : commandGlobMatches;
+    if (!matches(rule.command, query.command)) return false;
   }
   if (rule.path !== undefined) {
     if (query.path === undefined) return false;

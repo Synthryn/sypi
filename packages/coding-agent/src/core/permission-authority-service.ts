@@ -69,6 +69,18 @@ function sensitiveReadReason(
   return "reads outside the workspace";
 }
 
+/**
+ * What an "always" answer is remembered as. The rule is written from the query
+ * and an allow rule covers the command it names and nothing appended to it, so
+ * the prompt has to say so: a grant read as narrower than it is has been given
+ * without being seen, and one read as wider is re-asked for no reason.
+ */
+function describeGrantScope(query: PermissionQuery): string {
+  if (query.command !== undefined) return "exactly this command, nothing longer";
+  if (query.path !== undefined) return "exactly this path";
+  return `every \`${query.tool}\` call`;
+}
+
 function ruleFor(query: PermissionQuery, action: PermissionRule["action"]): PermissionRule {
   const rule: PermissionRule = { action, tool: query.tool };
   if (query.command !== undefined) return { ...rule, command: query.command };
@@ -195,10 +207,11 @@ export class PermissionAuthorityService {
       ...hits.map((hit) => hit.reason),
       ...(sensitiveRead === undefined ? [] : [sensitiveRead]),
     ];
-    const title =
+    const ask =
       dangers.length === 0
         ? `Allow ${describeQuery(query)}?`
         : `DANGEROUS - ${dangers.join("; ")}. Allow ${describeQuery(query)}?`;
+    const title = `${ask} (an "always" answer remembers ${describeGrantScope(query)})`;
     try {
       const prompted = await approvalHost.operate({
         op: "prompt",

@@ -475,7 +475,17 @@ describe("tool-call authority", () => {
     it("grants a child the least when its parent published nothing", () => {
       process.env["SYPI_SUBAGENT"] = "1";
       resetToolAuthority();
-      expect(authorityCeiling()).toEqual({ bypassAllowed: false, posture: "suggest" });
+      expect(authorityCeiling()).toEqual({ tools: [], bypassAllowed: false, posture: "suggest" });
+    });
+
+    it("rejects every tool for a child whose parent published nothing", async () => {
+      process.env["SYPI_SUBAGENT"] = "1";
+      resetToolAuthority();
+      const state = counting("allow-all", { outcome: "allow" });
+      const result = await authorizeToolCall(request("read", { path: "README.md" }));
+      expect(result.authorized).toBe(false);
+      expect(result.reason).toContain("not granted the `read` tool");
+      expect(state.calls).toBe(0);
     });
 
     it("rejects a tool the child was not granted, before any decider runs", async () => {
@@ -535,7 +545,7 @@ describe("tool-call authority", () => {
       process.env["SYPI_SUBAGENT"] = "1";
       process.env[AUTHORITY_CEILING_ENV] = "{not json";
       resetToolAuthority();
-      expect(authorityCeiling()).toEqual({ bypassAllowed: false, posture: "suggest" });
+      expect(authorityCeiling()).toEqual({ tools: [], bypassAllowed: false, posture: "suggest" });
     });
   });
 
