@@ -2432,12 +2432,10 @@ void describe("Editor component", () => {
       // Reset for the re-query check: "/cmd repo" no longer matches the
       // argument prefix, so re-open the command-name picker from the start.
       editor.setText("");
-      editor.handleInput("/");
-      editor.handleInput("c");
-      editor.handleInput("m");
-      editor.handleInput("d");
-      editor.handleInput(" ");
-      await flushAutocomplete();
+      for (const ch of "/cmd ") {
+        editor.handleInput(ch);
+        await flushAutocomplete();
+      }
       assert.strictEqual(editor.getText(), "/cmd ");
       assert.strictEqual(editor.isShowingAutocomplete(), true);
 
@@ -2449,7 +2447,9 @@ void describe("Editor component", () => {
       // command-name suggestion, never a stale argument item.
       assert.strictEqual(editor.isShowingAutocomplete(), true);
       editor.handleInput("\t");
-      assert.strictEqual(editor.getText(), "cmd");
+      // The command-name suggestion replaces the "/cmd" prefix; the space
+      // typed after it is preserved by the shared applyCompletion helper.
+      assert.strictEqual(editor.getText(), "cmd ");
     });
 
     void it("floats the autocomplete palette as an overlay without growing the editor layout", async () => {
