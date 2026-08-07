@@ -16,7 +16,15 @@ Minimal terminal UI framework with differential rendering and synchronized outpu
 ## Quick Start
 
 ```typescript
-import { TUI, Text, Editor, ProcessTerminal, matchesKey } from "@synthryn/sypi-tui";
+import chalk from "chalk";
+import {
+  TUI,
+  Text,
+  Editor,
+  ProcessTerminal,
+  matchesKey,
+  type EditorTheme,
+} from "@synthryn/sypi-tui";
 
 // Create terminal
 const terminal = new ProcessTerminal();
@@ -27,7 +35,16 @@ const tui = new TUI(terminal);
 // Add components
 tui.addChild(new Text("Welcome to my app!"));
 
-import { defaultEditorTheme as editorTheme } from "./test/test-themes.ts";
+const editorTheme: EditorTheme = {
+  borderColor: (str) => chalk.blue(str),
+  selectList: {
+    selectedPrefix: (str) => chalk.green(`> ${str}`),
+    selectedText: (str) => chalk.bold(str),
+    description: (str) => chalk.gray(str),
+    scrollInfo: (str) => chalk.gray(str),
+    noMatch: (str) => chalk.red(str),
+  },
+};
 const editor = new Editor(tui, editorTheme);
 editor.onSubmit = (text) => {
   console.log("Submitted:", text);
@@ -772,18 +789,55 @@ class CachedComponent implements Component {
 
 ## Example
 
-See `test/chat-simple.ts` for a complete chat interface example with:
+A minimal runnable chat interface from the public API — the same parts the Quick Start wires
+together, with an editor, a response line, and a Ctrl+C exit:
 
-- Markdown messages with custom background colors
-- Loading spinner during responses
-- Editor with autocomplete and slash commands
-- Spacers between messages
+```typescript
+import chalk from "chalk";
+import {
+  TUI,
+  Text,
+  Editor,
+  ProcessTerminal,
+  matchesKey,
+  type EditorTheme,
+} from "@synthryn/sypi-tui";
 
-Run it:
+const tui = new TUI(new ProcessTerminal());
+const theme: EditorTheme = {
+  borderColor: (str) => chalk.blue(str),
+  selectList: {
+    selectedPrefix: (str) => chalk.green(`> ${str}`),
+    selectedText: (str) => chalk.bold(str),
+    description: (str) => chalk.gray(str),
+    scrollInfo: (str) => chalk.gray(str),
+    noMatch: (str) => chalk.red(str),
+  },
+};
+const editor = new Editor(tui, theme);
+editor.onSubmit = (text) => {
+  tui.addChild(new Text(`You said: ${text}`));
+  tui.requestRender();
+};
+tui.addChild(editor);
+tui.setFocus(editor);
+tui.addInputListener((data) => {
+  if (matchesKey(data, "ctrl+c")) {
+    tui.stop();
+    process.exit(0);
+  }
+});
+tui.start();
+```
+
+Save it as `chat.ts` and run it from this package:
 
 ```bash
-npx tsx test/chat-simple.ts
+npx tsx chat.ts
 ```
+
+The Markdown, Loader, and Spacer components render the same way — `addChild` any component and the
+TUI draws it.
 
 ## Development
 
@@ -795,7 +849,7 @@ npm install
 npm run check
 
 # Run the demo
-npx tsx test/chat-simple.ts
+npx tsx chat.ts
 ```
 
 ### Debug logging
@@ -803,5 +857,5 @@ npx tsx test/chat-simple.ts
 Set `SYPI_TUI_WRITE_LOG` to capture the raw ANSI stream written to stdout.
 
 ```bash
-SYPI_TUI_WRITE_LOG=/tmp/tui-ansi.log npx tsx test/chat-simple.ts
+SYPI_TUI_WRITE_LOG=/tmp/tui-ansi.log npx tsx chat.ts
 ```

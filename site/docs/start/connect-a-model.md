@@ -236,10 +236,10 @@ sypi models list
 ```
 
 ```
-provider  model                context  max-out  thinking  images
-openai    gpt-4                8.2K     8.2K     no        no
-openai    gpt-4-turbo          128K     4.1K     no        yes
-openai    gpt-4.1              1.0M     32.8K    no        yes
+provider  model     context  max-out  thinking  images
+openai    gpt-5.5   272K     128K     yes       yes
+openai    gpt-4.1   1M       32.8K    no        yes
+openai    gpt-4o    128K     16K      no        yes
 ```
 
 A stored credential owns its provider. SyPi reads the environment variable for a provider only when the credential store holds nothing for it. Sign out of a provider to make its environment variable take effect again.
@@ -341,9 +341,9 @@ SYPI_OFFLINE=1 sypi models list
 ```
 
 ```
-provider  model                context  max-out  thinking  images
-openai    gpt-4                8.2K     8.2K     no        no
-openai    gpt-4-turbo          128K     4.1K     no        yes
+provider  model     context  max-out  thinking  images
+openai    gpt-5.5   272K     128K     yes       yes
+openai    gpt-4.1   1M       32.8K    no        yes
 ```
 
 Offline SyPi does not refresh the model catalog over the network at startup or during a session. It uses the catalog it ships with, plus anything it has already saved.

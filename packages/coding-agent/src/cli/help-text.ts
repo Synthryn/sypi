@@ -18,8 +18,7 @@ export function printHelp(extensionFlags?: ExtensionFlag[]): void {
           })
           .join("\n")}\n`
       : "";
-  process.stdout
-    .write(`${chalk.bold(APP_NAME)} - AI coding assistant with read, bash, edit, write tools
+  process.stdout.write(`${chalk.bold(APP_NAME)} - AI coding agent with read, bash, edit, write tools
 
 ${chalk.bold("Usage:")}
   ${APP_NAME} [options] [@files...] [messages...]
@@ -29,11 +28,11 @@ ${formatRootCommandHelp()}
   ${APP_NAME} <command> --help          Show contextual command help
 
 ${chalk.bold("Options:")}
-  --provider <name>              Provider name (default: google)
+  --provider <name>              Provider name
   --model <pattern>              Model pattern or ID (supports "provider/id" and optional ":<thinking>")
   --profile <name>               Select a bundled or saved profile before startup
   --api-key <key>                API key (defaults to env vars)
-  --system-prompt <text>         System prompt (default: coding assistant prompt)
+  --system-prompt <text>         System prompt (default: coding agent prompt)
   --append-system-prompt <text>  Append text or file contents to the system prompt (can be used multiple times)
   --mode <mode>                  Output mode: text (default), json, or rpc
   --print, -p                    Non-interactive mode: process prompt and exit

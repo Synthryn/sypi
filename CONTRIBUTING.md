@@ -16,6 +16,14 @@ npm run check
 format check, import-boundary check, command-budget check, spec check, and the
 test suites. GitHub Actions runs the same gate.
 
+## Send a change
+
+Work on a feature or fix branch and open a pull request into `dev`; `dev` is
+where work lands first. A green PR merges to `dev`, and releases flow
+`dev` → `master`. `master` is production — releases come from master, and
+nothing is committed there directly. One release is one version bump and one
+workflow dispatch; see [README.md](README.md) for the exact steps.
+
 ## Run the CI gate on Linux before you push
 
 Several past failures happened only on Linux: integrity pins computed on macOS,

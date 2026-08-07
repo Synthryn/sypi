@@ -1,6 +1,7 @@
 # Install SyPi
 
-Build SyPi from a source checkout and start it. There is no published release, so a source checkout is the only install path that works today.
+SyPi publishes tagged releases with five platform binaries, npm packages, and a Homebrew tap. You can
+install a release binary, or build from a source checkout.
 
 ```bash
 git clone https://github.com/Synthryn/sypi.git
@@ -80,7 +81,7 @@ npm start -- --help
 ```
 
 ```
-sypi - AI coding assistant with read, bash, edit, write tools
+sypi - AI coding agent with read, bash, edit, write tools
 
 Usage:
   sypi [options] [@files...] [messages...]
@@ -119,24 +120,22 @@ Completing setup adds `~/.sypi/settings.json`. Later work adds directories as it
 
 Nothing is written into your repository. SyPi reads a repository's own `.sypi/` directory only when you create one and trust the project.
 
-## Why there is no npm, Homebrew, or installer path
+## Install a release
 
-The repository carries `install.sh`, `install.ps1`, a Homebrew formula renderer, and an npm publish job. All four need a published release, and no release is published.
+A release ships the npm packages, the Homebrew tap, and the binaries the installers fetch. The npm
+packages are named `@synthryn/sypi-coding-agent` and its siblings; the release workflow publishes the
+whole roster and verifies the registry. The Homebrew tap is `homebrew-sypi` under the same owner.
 
-Run the shell installer from the checkout today and it stops before it writes anything:
+Run the shell installer:
 
 ```bash
-sh ./install.sh
+curl -fsSL https://synthryn.com/sypi/install | sh
 ```
 
-```
-curl: (56) The requested URL returned error: 404
-install: no published release was found - set SYPI_VERSION to install a specific tag
-```
+It fetches the latest release binary for your platform, verifies it, and writes one file. `SYPI_VERSION`
+installs one specific tag instead of the newest — the way to run a nightly beta deliberately.
 
-The npm packages are named `@synthryn/sypi-coding-agent` and its siblings. The publish job is opt-in on the release workflow and has not run.
-
-### What the release installers do, once a release exists
+### What the release installers do
 
 `install.sh` and `install.ps1` write exactly one file and touch nothing else. They edit no shell profile and ask for no privilege.
 
@@ -150,7 +149,7 @@ The npm packages are named `@synthryn/sypi-coding-agent` and its siblings. The p
 
 Both download `checksums.txt` with the binary, refuse to install bytes whose SHA-256 digest does not match, run the staged binary, and compare its reported version against the release tag. Only after all four checks pass do they replace the previous install. A failure at any step leaves the previous install exactly as it was.
 
-The Homebrew path is a tap repository named `homebrew-sypi` under the same owner. The release workflow renders `Formula/sypi.rb` from the release checksums and pushes it only when the owner enables that step. The tap is not published.
+The Homebrew path is a tap repository named `homebrew-sypi` under the same owner. The release workflow renders `Formula/sypi.rb` from the release checksums and pushes it to the tap.
 
 ## If `npm ci` fails
 
