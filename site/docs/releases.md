@@ -1,6 +1,6 @@
 # Release notes
 
-SyPi publishes tagged releases. The repository carries the `v0.4.0` stable tag, and every push to
+SyPi publishes tagged releases. The repository carries the `v0.4.0` tag, and every push to
 `dev` builds a dated beta prerelease (`v0.5.0-beta.YYYYMMDD.<sha8>`, the next minor off the dev
 manifest).
 

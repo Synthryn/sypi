@@ -3,7 +3,7 @@
  *
  * Subagent children run under `sypi --mode json`, so their stdout is a stream of
  * session events (one JSON object per line). Each assistant `message_end`
- * carries a per-message pi-ai `Usage`. Those are parsed here, aggregated into a
+ * carries a per-message sypi-ai `Usage`. Those are parsed here, aggregated into a
  * rolling window of output-token deltas across ALL live children, and surfaced
  * as two session-entry shapes so the statusline can render combined tok/s plus
  * per-agent totals. Session entries are the ONLY channel back to the parent.

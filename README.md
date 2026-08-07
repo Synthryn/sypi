@@ -25,7 +25,7 @@ branch where work lands first. A release is one bump and one dispatch:
    of it optional. Publish the draft once the notes and asset list look right.
 
 Every push to `dev` builds a dated beta prerelease
-(`v0.6.0-beta.YYYYMMDD.<sha8>`, next minor off the dev manifest). Prereleases
+(`v0.5.0-beta.YYYYMMDD.<sha8>`, next minor off the dev manifest). Prereleases
 are excluded from the stable installer and the update check, so a nightly can
 never be picked up as a release; run one deliberately with
 `SYPI_VERSION=<tag> ./install.sh`.

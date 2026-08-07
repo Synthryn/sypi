@@ -32,7 +32,7 @@ export type AskQuestion = CoreAskQuestion;
 export type AskOutcome = CoreAskOutcome;
 export const validateAsk = validateCoreAsk;
 
-// ── key parsing (legacy escape codes + Kitty CSI-u, no pi-tui runtime dep) ──
+// ── key parsing (legacy escape codes + Kitty CSI-u, no sypi-tui runtime dep) ──
 
 export type AskKey =
   | {

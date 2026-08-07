@@ -125,7 +125,7 @@ export interface ExtensionRuntimeState {
     config: ProviderConfig;
     extensionPath: string;
   }>;
-  /** Native pi-ai provider registrations queued during extension loading, processed when runner binds. */
+  /** Native sypi-ai provider registrations queued during extension loading, processed when runner binds. */
   pendingNativeProviderRegistrations: Array<{ provider: Provider; extensionPath: string }>;
   /** Throws when this extension instance is stale after runtime replacement. */
   assertActive: () => void;

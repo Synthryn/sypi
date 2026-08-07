@@ -152,7 +152,7 @@ nightly tag, or install from a checkout.
 
 Both download `checksums.txt` with the binary, refuse to install bytes whose SHA-256 digest does not match, run the staged binary, and compare its reported version against the release tag. Only after all four checks pass do they replace the previous install. A failure at any step leaves the previous install exactly as it was.
 
-The Homebrew path is a tap repository named `homebrew-sypi` under the same owner. The release workflow renders `Formula/sypi.rb` from the release checksums and pushes it to the tap.
+The Homebrew path is a tap repository named `homebrew-sypi` under the same owner. The release workflow renders `Formula/sypi.rb` from the release checksums and pushes it to the tap; the tap is created as part of the release pipeline.
 
 ## If `npm ci` fails
 
