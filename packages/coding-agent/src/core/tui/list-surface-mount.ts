@@ -120,7 +120,9 @@ export function mountSurface(
   const component = surfaceComponent(surface);
   const offset = Math.max(0, Math.floor(options.rowOffset ?? 0));
   const mode = tracking(surface.layer.pointer);
-  const write = options.terminal?.write;
+  const write = options.terminal?.write
+    ? (data: string): void => options.terminal?.write(data)
+    : undefined;
   let disposed = false;
 
   const apply = (data: string): boolean => {

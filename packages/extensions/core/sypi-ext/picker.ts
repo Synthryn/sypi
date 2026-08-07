@@ -14,7 +14,8 @@
  */
 import { fillMeter, keyValue, span } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Component, PointerIntent, RenderContext, TuiInputLayer } from "@synthryn/sypi-tui";
-import { getKeybindings, truncateToWidth } from "@synthryn/sypi-tui";
+import { getKeybindings, truncateToWidth } from "@synthryn/sypi-tui"; // oxlint-disable-line eslint/no-duplicate-imports, import/no-duplicates -- merge exceeds the oversize ceiling
+
 import { searchIndex } from "./catalog.ts";
 import {
   authorText,

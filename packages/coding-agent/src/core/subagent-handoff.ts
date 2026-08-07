@@ -9,8 +9,8 @@
  * length/count bounds, and any parse or validation failure falls back to the
  * existing rolling-summary behaviour (never throws).
  */
-import { Type } from "typebox";
-import type { Static } from "typebox";
+import { Type, type Static } from "typebox";
+
 import { Check } from "typebox/value";
 
 // Bounds keep an untrusted child from bloating the parent's context via a huge

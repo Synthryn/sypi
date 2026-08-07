@@ -26,6 +26,7 @@ type StartupFixture = {
   getUserInput: () => Promise<string>;
 };
 
+// oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
 const runInteractiveMode = InteractiveMode.prototype.run as unknown as (
   this: StartupFixture,
 ) => Promise<void>;

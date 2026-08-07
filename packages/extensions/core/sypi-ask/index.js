@@ -59,11 +59,10 @@ export function keyOf(data) {
       if (!ctrlOrAlt && code > 32) return { kind: "text", text: String.fromCodePoint(code) };
       return undefined;
     }
-    // Arrows: CSI A..D, or CSI 1;<mods>[:<event>] A..D. SyPi runs the Kitty
-    // keyboard protocol with "report event types" on, so an unmodified press
+    // Arrows: CSI A..D, or CSI 1;<mods>[:<event>] A..D. SyPi runs the Kitty keyboard protocol
+    // with "report event types" on, so an unmodified press
     // arrives as `1;1A` or `1;1:1A`; the `:<event>` field the plain form omits.
-    // Modifiers/events are ignored here (release events are filtered upstream);
-    // only the direction letter matters.
+    // Modifiers/events are ignored here (release events are filtered upstream); only the direction letter matters.
     const arrow = /^(?:1;\d+(?::\d+)?)?([ABCD])$/.exec(body);
     if (arrow?.[1] !== undefined) {
       switch (arrow[1]) {
@@ -81,7 +80,7 @@ export function keyOf(data) {
   }
   if (data.includes(ESC)) return undefined;
   // Printable text: a single keypress or a paste (feeds the "Other" editor).
-  if (data.length > 0 && ![...data].some((ch) => ch < " " || ch === DEL)) {
+  if (data.length > 0 && !Array.from(data).some((ch) => ch < " " || ch === DEL)) {
     return { kind: "text", text: data };
   }
   return undefined;
@@ -142,8 +141,7 @@ function commitOther(state, q, qs, otherIndex, questionCount) {
   return advanceOrSubmit(state, questionCount);
 }
 export function handleKey(questions, state, input) {
-  // Browsing discards printable text, so `q` — which every legend advertises as
-  // cancel — is free there. Inside the "Other" editor it stays a literal.
+  // Browsing discards printable text, so `q` (every legend's cancel) is free there; inside the "Other" editor it stays a literal.
   const key =
     !state.editing && input.kind === "text" && input.text === "q" ? { kind: "escape" } : input;
   // A review/submit tab trails the questions only when there is more than one.
@@ -325,6 +323,7 @@ function renderReviewBody(questions, state, width, style) {
   const rows = questions.map((question, i) => ({
     label: question.header,
     value: answers[question.question] ?? "",
+    // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- optional chain yields boolean | undefined; the comparison narrows it to TabPane.valid's boolean type
     valid: state.qs[i]?.answered === true,
   }));
   const w = Math.max(24, width);
@@ -406,6 +405,7 @@ export function renderAsk(questions, state, width, style, framed = false) {
   const w = Math.max(24, width);
   const panes = questions.map((question, i) => ({
     label: question.header,
+    // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- optional chain yields boolean | undefined; the comparison narrows it to TabPane.valid's boolean type
     valid: state.qs[i]?.answered === true,
     body: (bw) => renderQuestionBody(questions, state, i, bw, style),
   }));

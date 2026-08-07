@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import type { EffectiveProfileOptions } from "./profile.ts";
-import { isProfileName, resolveProfileName } from "./profile.ts";
+import { type EffectiveProfileOptions, isProfileName, resolveProfileName } from "./profile.ts";
+
 import { type JsonObject, readAtomicStateObject, updateAtomicStateObject } from "./atomic-state.ts";
 
 const STATE_VERSION = 1;

@@ -344,7 +344,9 @@ function isPrintableInput(data: string): string | undefined {
   if (kitty !== undefined) return kitty;
   if (
     !data ||
-    [...data].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)
+    Array.from(data).some(
+      (character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+    )
   ) {
     return undefined;
   }
@@ -615,7 +617,7 @@ export class ThemeGalleryComponent extends Container {
       return;
     }
     if (keybindings.matches(data, "tui.editor.deleteCharBackward")) {
-      const characters = [...this.query];
+      const characters = Array.from(this.query);
       characters.pop();
       this.setQuery(characters.join(""));
       return;

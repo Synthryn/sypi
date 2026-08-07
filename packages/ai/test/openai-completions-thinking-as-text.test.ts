@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import http from "node:http";
+import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -147,7 +147,10 @@ describe("openai-completions thinking-as-text replay", () => {
 
   it("reaches the endpoint when replay contains both thinking and text", async () => {
     const requestBodies: ChatCompletionsRequestBody[] = [];
-    const server = http.createServer(async (req, res) => {
+    const server = http.createServer((req, res) => {
+      void handleRequest(req, res);
+    });
+    async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
       if (req.method !== "POST" || req.url !== "/chat/completions") {
         res.writeHead(404).end();
         return;
@@ -185,7 +188,7 @@ describe("openai-completions thinking-as-text replay", () => {
       );
       res.write("data: [DONE]\n\n");
       res.end();
-    });
+    }
 
     server.listen(0, "127.0.0.1");
     await once(server, "listening");

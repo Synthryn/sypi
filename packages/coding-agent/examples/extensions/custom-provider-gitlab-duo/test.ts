@@ -15,9 +15,9 @@ import {
   registerApiProvider,
   streamSimple,
 } from "@synthryn/sypi-ai/compat";
-import { readFileSync } from "fs";
+import { readFileSync } from "node:fs";
 import { getAgentDir } from "@synthryn/sypi-coding-agent";
-import { join } from "path";
+import { join } from "node:path";
 import { MODELS, streamGitLabDuo } from "./index.ts";
 
 const MODEL_MAP = new Map(MODELS.map((m) => [m.id, m]));

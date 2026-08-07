@@ -12,7 +12,7 @@ describe("http proxy settings", () => {
       string | undefined
     >;
     for (const key of PROXY_ENV_KEYS) {
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     }
   });
 
@@ -20,7 +20,7 @@ describe("http proxy settings", () => {
     for (const key of PROXY_ENV_KEYS) {
       const value = savedEnv[key];
       if (value === undefined) {
-        delete process.env[key];
+        Reflect.deleteProperty(process.env, key);
       } else {
         process.env[key] = value;
       }

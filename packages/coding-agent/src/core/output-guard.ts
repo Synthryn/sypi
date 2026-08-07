@@ -53,6 +53,7 @@ export function takeOverStdout(): void {
   const rawStderrWrite = process.stderr.write.bind(
     process.stderr,
   ) as StdoutTakeoverState["rawStderrWrite"];
+  // oxlint-disable-next-line typescript/unbound-method -- saved to restore the stdio method wholesale
   const originalStdoutWrite = process.stdout.write;
 
   process.stdout.write = ((

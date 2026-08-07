@@ -24,8 +24,12 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExecOptions, ExecResult } from "@synthryn/sypi-coding-agent/extension-api";
-import { getAgentDir, loadSkillsFromDir } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  type ExecOptions,
+  type ExecResult,
+  getAgentDir,
+  loadSkillsFromDir,
+} from "@synthryn/sypi-coding-agent/extension-api";
 
 /** The command-runner seam (`ExtensionAPI.exec` in production, a fake in tests). */
 export type ExecFn = (

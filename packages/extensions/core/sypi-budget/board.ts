@@ -18,12 +18,11 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-ui";
 import { contributions, formatReconciliation, largestReducible, reconcile } from "./attribution.ts";
 import { compactTokens, type ConversationLedger, type PrefixPlan } from "./budget.ts";
-import type { BreakpointPlan } from "./breakpoints.ts";
-import { formatBreakpointPlan } from "./breakpoints.ts";
-import type { CacheHistory } from "./cachestate.ts";
-import { formatCacheVerdict } from "./cachestate.ts";
-import type { EstimatorDrift } from "./drift.ts";
-import { formatDrift } from "./drift.ts";
+import { type BreakpointPlan, formatBreakpointPlan } from "./breakpoints.ts";
+
+import { type CacheHistory, formatCacheVerdict } from "./cachestate.ts";
+
+import { type EstimatorDrift, formatDrift } from "./drift.ts";
 
 /** Everything the report reads, rebuilt from live state on each open. */
 export interface BudgetState {
@@ -181,8 +180,7 @@ export function reportRows(state: BudgetState): readonly ReportRow[] {
 /** The report as plain lines, for a session with no terminal to draw on. */
 export function reportText(state: BudgetState): string {
   return reportRows(state)
-    .map((row) => [`${row.label}: ${row.summary}`, ...row.detail.map((line) => `  ${line}`)])
-    .flat()
+    .flatMap((row) => [`${row.label}: ${row.summary}`, ...row.detail.map((line) => `  ${line}`)])
     .join("\n");
 }
 

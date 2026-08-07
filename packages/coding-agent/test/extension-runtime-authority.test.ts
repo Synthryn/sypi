@@ -46,7 +46,7 @@ describe("extension runtime authority", () => {
 
   afterEach(() => {
     resetToolAuthority();
-    if (priorAgentDir === undefined) delete process.env[ENV_AGENT_DIR];
+    if (priorAgentDir === undefined) Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     else process.env[ENV_AGENT_DIR] = priorAgentDir;
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
@@ -143,7 +143,9 @@ describe("extension runtime authority", () => {
       authorized: false,
       reason: "bound runtime",
     });
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(runner.getToolDefinition("sealed")?.prepareExecutionArguments).toBe(
+      // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
       definition.prepareExecutionArguments,
     );
   });

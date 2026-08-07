@@ -1,4 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type BedrockOptions,
+  stream as streamBedrock,
+  streamSimple as streamSimpleBedrock,
+} from "../src/api/bedrock-converse-stream.ts";
+import { getModel } from "../src/compat.ts";
+import type { Context, Model } from "../src/types.ts";
 
 type MiddlewareHandler = (
   next: (args: unknown) => Promise<unknown>,
@@ -55,14 +62,6 @@ vi.mock("@aws-sdk/client-bedrock-runtime", () => {
     ToolResultStatus: { ERROR: "error", SUCCESS: "success" },
   };
 });
-
-import type { BedrockOptions } from "../src/api/bedrock-converse-stream.ts";
-import {
-  stream as streamBedrock,
-  streamSimple as streamSimpleBedrock,
-} from "../src/api/bedrock-converse-stream.ts";
-import { getModel } from "../src/compat.ts";
-import type { Context, Model } from "../src/types.ts";
 
 const context: Context = {
   messages: [{ role: "user", content: "hello", timestamp: Date.now() }],

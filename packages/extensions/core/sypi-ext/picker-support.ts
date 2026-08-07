@@ -9,6 +9,8 @@
  * the extension API.
  */
 import { estimateTokens } from "@synthryn/sypi-ai/compat";
+// oxlint-disable-next-line import/named -- oxlint cannot trace this named re-export through the compiled extension-api barrel in a .js file; the export exists at runtime and the .ts source passes
+// oxlint-disable import/named -- oxlint cannot trace these named re-exports through the compiled extension-api barrel in a .js file; the exports exist at runtime and the .ts source passes
 import {
   FRAME_GLYPHS,
   spinnerFrame,
@@ -17,8 +19,7 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import { resolve } from "node:path";
-import type { ExtensionRequirement, IndexEntry } from "./catalog.ts";
-import { isRemoteSource } from "./catalog.ts";
+import { type ExtensionRequirement, type IndexEntry, isRemoteSource } from "./catalog.ts";
 
 export const HEADER_ROWS = 2;
 export const TOOL_NAMES_SHOWN = 6;

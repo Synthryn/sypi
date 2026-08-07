@@ -65,6 +65,7 @@ describe.sequential("OpenRouter OAuth", () => {
     >(async (input: string | URL | Request, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
       if (url !== TOKEN_URL) return nativeFetch(input, init);
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       exchangeBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
       return jsonResponse({ key: "sk-or-test" });
     });
@@ -201,6 +202,7 @@ describe.sequential("OpenRouter OAuth", () => {
     >(async (input: string | URL | Request, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
       if (url !== TOKEN_URL) return nativeFetch(input, init);
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       exchangeBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
       return jsonResponse({ key: "sk-or-manual" });
     });
@@ -235,6 +237,7 @@ describe.sequential("OpenRouter OAuth", () => {
     >(async (input: string | URL | Request, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
       if (url !== TOKEN_URL) return nativeFetch(input, init);
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       exchangeBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
       return jsonResponse({ key: "sk-or-manual" });
     });

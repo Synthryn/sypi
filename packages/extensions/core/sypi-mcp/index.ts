@@ -18,10 +18,10 @@ import {
   resolveActiveProfileName,
   type ExtensionAPI,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { McpBoardAction } from "./board.ts";
-import { BOARD_HINT, createMcpBoard } from "./board.ts";
-import { createHttpTransport, spawnStdioTransport } from "./client.ts";
-import type { McpPromptDefinition } from "./client.ts";
+import { type McpBoardAction, BOARD_HINT, createMcpBoard } from "./board.ts";
+
+import { createHttpTransport, spawnStdioTransport, type McpPromptDefinition } from "./client.ts";
+
 import { connectServers, reconnectOne, type McpDeps } from "./connect.ts";
 import { registerPromptCommands } from "./prompts.ts";
 import { runAddFlow, runRemoveFlow } from "./server-flows.ts";

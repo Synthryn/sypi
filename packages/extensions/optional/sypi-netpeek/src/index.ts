@@ -34,14 +34,20 @@ import {
   type ExtensionAPI,
   type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { ListFilter } from "./capture.ts";
-import { formatEntry, formatList, NetworkBuffer } from "./capture.ts";
+import { type ListFilter, formatEntry, formatList, NetworkBuffer } from "./capture.ts";
+
 import { type NetpeekConfig, readNetpeekConfig } from "./config.ts";
-import type { CdpTransport } from "./cdp.ts";
-import { CdpClient, createWebSocketTransport, fetchTargets } from "./cdp.ts";
+import { type CdpTransport, CdpClient, createWebSocketTransport, fetchTargets } from "./cdp.ts";
+
 import { curlFor, redactBody, redactUrl } from "./redact.ts";
-import type { BrowserInfo } from "./browsers.ts";
-import { DEFAULT_PORT, defaultDetectDeps, detectBrowsers, launchHelp } from "./browsers.ts";
+import {
+  type BrowserInfo,
+  DEFAULT_PORT,
+  defaultDetectDeps,
+  detectBrowsers,
+  launchHelp,
+} from "./browsers.ts";
+
 import { parseHar } from "./har.ts";
 
 /** Injected seams so the whole extension is testable without a real browser/FS. */

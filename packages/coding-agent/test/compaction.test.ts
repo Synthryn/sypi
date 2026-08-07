@@ -1,8 +1,8 @@
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
-import type { AssistantMessage, Usage } from "@synthryn/sypi-ai/compat";
-import { getModel } from "@synthryn/sypi-ai/compat";
-import { readFileSync } from "fs";
-import { join } from "path";
+import { type AssistantMessage, type Usage, getModel } from "@synthryn/sypi-ai/compat";
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   type CompactionSettings,

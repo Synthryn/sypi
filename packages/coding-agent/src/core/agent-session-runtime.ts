@@ -103,7 +103,7 @@ export class AgentSessionRuntime {
     servicesValue: AgentSessionServices,
     createRuntime: CreateAgentSessionRuntimeFactory,
     diagnosticsValue: AgentSessionRuntimeDiagnostic[] = [],
-    modelFallbackMessageValue?: string | undefined,
+    modelFallbackMessageValue?: string,
   ) {
     this.sessionValue = sessionValue;
     this.servicesValue = servicesValue;

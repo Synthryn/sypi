@@ -23,7 +23,7 @@ import {
   renderToolCallLine as renderCallLine,
   renderToolCard,
 } from "../../../coding-agent/src/core/tui/tool-card.ts";
-import type { BoundTheme } from "../../../coding-agent/src/core/tui/span.ts";
+import { type BoundTheme, legacySpan as span } from "../../../coding-agent/src/core/tui/span.ts";
 import { STANDARD_BINDINGS } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
 import { FRAME_GLYPHS, plainFrame, rule } from "../../../coding-agent/src/core/tui/frame.ts";
 import { Intro } from "../../../coding-agent/src/core/tui/intro.ts";
@@ -34,7 +34,7 @@ import { fillMeter } from "../../../coding-agent/src/core/tui/index.ts";
 import { progressList } from "../../../coding-agent/src/core/tui/progress.ts";
 import { createSegmentBar } from "../../../coding-agent/src/core/tui/segment.ts";
 import { ListSurface } from "../../../coding-agent/src/core/tui/list-surface.ts";
-import { legacySpan as span } from "../../../coding-agent/src/core/tui/span.ts";
+
 import { Tabs } from "../../../coding-agent/src/core/tui/tabs.ts";
 import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 

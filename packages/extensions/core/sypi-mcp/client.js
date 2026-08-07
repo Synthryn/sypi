@@ -109,6 +109,7 @@ export function describeMcpError(error) {
  * has to be a runtime conversion rather than a type annotation: the committed
  * `.js` is linted too, and an annotation erases on the way out.
  */
+// oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- Number() widens the enum member to the wire's numeric code
 const METHOD_NOT_FOUND = Number(ErrorCode.MethodNotFound);
 function isMethodNotFound(error) {
   return error instanceof McpError && error.code === METHOD_NOT_FOUND;

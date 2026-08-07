@@ -4,8 +4,13 @@ import {
   type ExtensionContext,
   type KeybindingsManager,
 } from "@synthryn/sypi-coding-agent";
-import type { Component, EditorTheme, TUI } from "@synthryn/sypi-tui";
-import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import {
+  type Component,
+  type EditorTheme,
+  type TUI,
+  truncateToWidth,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 
 function fitBorder(
   left: string,

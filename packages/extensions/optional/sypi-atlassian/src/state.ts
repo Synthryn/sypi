@@ -12,12 +12,13 @@
  */
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { extensionStateDir } from "@synthryn/sypi-coding-agent/extension-api";
-import type {
-  ExtensionCredentialHost,
-  ExtensionOAuthHost,
-  ExtensionOAuthTokens,
+import {
+  extensionStateDir,
+  type ExtensionCredentialHost,
+  type ExtensionOAuthHost,
+  type ExtensionOAuthTokens,
 } from "@synthryn/sypi-coding-agent/extension-api";
+
 import { asNumber, asRecord, asString, stringArray } from "./json.ts";
 
 /** Keyring coordinates a withdrawn self-registered-app path used to write to;

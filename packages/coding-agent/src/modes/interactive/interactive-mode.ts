@@ -9,18 +9,16 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import type { Api, AssistantMessage, ImageContent, Message, Model } from "@synthryn/sypi-ai/compat";
-import type {
-  AutocompleteItem,
-  AutocompleteProvider,
-  EditorDraftSnapshot,
-  EditorComponent,
-  KeyId,
-  MarkdownTheme,
-  OverlayHandle,
-  OverlayOptions,
-  PaletteSlashCommand,
-} from "@synthryn/sypi-tui";
 import {
+  type AutocompleteItem,
+  type AutocompleteProvider,
+  type EditorDraftSnapshot,
+  type EditorComponent,
+  type KeyId,
+  type MarkdownTheme,
+  type OverlayHandle,
+  type OverlayOptions,
+  type PaletteSlashCommand,
   CombinedAutocompleteProvider,
   adaptTuiEventAuthority,
   type Component,
@@ -36,7 +34,7 @@ import {
   ViewportLayout,
 } from "@synthryn/sypi-tui";
 import chalk from "chalk";
-import { spawn } from "child_process";
+import { spawn } from "node:child_process";
 import {
   APP_NAME,
   APP_TITLE,
@@ -163,9 +161,6 @@ import {
   createSettingsPermissionsSeam,
   createSettingsStatuslineSeam,
 } from "./components/settings-seams.ts";
-
-// Re-export keeps existing settings-seam consumers on this module.
-export { createSettingsStatuslineSeam } from "./components/settings-seams.ts";
 import { PresentationProfileSelectorComponent } from "./components/presentation-profile-selector.ts";
 import { SkillInvocationMessageComponent } from "./components/skill-invocation-message.ts";
 import {
@@ -221,6 +216,14 @@ import {
   PresentationProfileStore,
   type PresentationPalette,
 } from "./theme/presentation-profile.ts";
+
+/**
+ * Interactive mode for the coding agent.
+ * Handles TUI rendering and user interaction, delegating business logic to AgentSession.
+ */
+
+// Re-export keeps existing settings-seam consumers on this module.
+export { createSettingsStatuslineSeam } from "./components/settings-seams.ts";
 
 const PRESENTATION_PALETTE: PresentationPalette = {
   focus: {
@@ -1859,10 +1862,10 @@ export class InteractiveMode {
       mode: "tui",
       hasUI: true,
       ui: {
-        select: ui.select,
-        confirm: ui.confirm,
-        input: ui.input,
-        notify: ui.notify,
+        select: (title, options, opts) => ui.select(title, options, opts),
+        confirm: (title, message, opts) => ui.confirm(title, message, opts),
+        input: (title, placeholder, opts) => ui.input(title, placeholder, opts),
+        notify: (message, type) => ui.notify(message, type),
       },
     };
   }
@@ -2513,8 +2516,8 @@ export class InteractiveMode {
     this.defaultEditor.onAction("app.suspend", () => this.handleCtrlZ());
     this.defaultEditor.onAction("app.thinking.cycle", () => this.cycleThinkingLevel());
     this.defaultEditor.onAction("app.planMode", () => this.togglePlanMode());
-    this.defaultEditor.onAction("app.model.cycleForward", () => this.cycleModel("forward"));
-    this.defaultEditor.onAction("app.model.cycleBackward", () => this.cycleModel("backward"));
+    this.defaultEditor.onAction("app.model.cycleForward", () => void this.cycleModel("forward"));
+    this.defaultEditor.onAction("app.model.cycleBackward", () => void this.cycleModel("backward"));
 
     // Global debug handler on TUI (works regardless of focus)
     this.ui.onDebug = () => this.commandHandlers.handleDebugCommand();
@@ -2526,10 +2529,13 @@ export class InteractiveMode {
       "app.message.copy",
       () => void this.commandHandlers.handleCopyCommand(),
     );
-    this.defaultEditor.onAction("app.message.followUp", () => this.handleFollowUp());
+    this.defaultEditor.onAction("app.message.followUp", () => void this.handleFollowUp());
     this.defaultEditor.onAction("app.message.dequeue", () => this.handleDequeue());
     this.defaultEditor.onAction("app.message.discardQueued", () => this.handleDiscardQueued());
-    this.defaultEditor.onAction("app.session.new", () => this.commandHandlers.handleClearCommand());
+    this.defaultEditor.onAction(
+      "app.session.new",
+      () => void this.commandHandlers.handleClearCommand(),
+    );
     this.defaultEditor.onAction("app.session.tree", () => this.showTreeSelector());
     this.defaultEditor.onAction("app.session.fork", () => this.showUserMessageSelector());
     this.defaultEditor.onAction("app.session.resume", () => this.showSessionSelector());
@@ -2575,7 +2581,11 @@ export class InteractiveMode {
   }
 
   private setupEditorSubmitHandler(): void {
-    this.defaultEditor.onSubmit = async (text: string) => {
+    // oxlint-disable-next-line typescript/no-misused-promises -- the returned promise lets awaiting submit callers wait for routing to settle
+    this.defaultEditor.onSubmit = (text) => {
+      return run(text);
+    };
+    const run = async (text: string): Promise<void> => {
       text = text.trim();
       if (!text) return;
       text = resolveBuiltinSlashCommandAlias(text);
@@ -2811,8 +2821,8 @@ export class InteractiveMode {
   }
 
   private subscribeToAgent(): void {
-    this.unsubscribe = this.session.subscribe(async (event) => {
-      await this.handleEvent(event);
+    this.unsubscribe = this.session.subscribe((event) => {
+      void this.handleEvent(event);
     });
   }
 

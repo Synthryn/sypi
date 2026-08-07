@@ -10,6 +10,7 @@ import type { OpenAIResponsesOptions } from "./api/openai-responses.ts";
 import type { PiMessagesOptions } from "./api/pi-messages.ts";
 import type { AssistantMessageDiagnostic } from "./utils/diagnostics.ts";
 import type { AssistantMessageEventStream } from "./utils/event-stream.ts";
+import type { TSchema } from "typebox";
 
 export type { AssistantMessageEventStream } from "./utils/event-stream.ts";
 
@@ -70,11 +71,11 @@ export type KnownProvider =
   | "xiaomi-token-plan-cn"
   | "xiaomi-token-plan-ams"
   | "xiaomi-token-plan-sgp";
-export type ProviderId = KnownProvider | string;
+export type ProviderId = string;
 
 export type KnownImagesProvider = "openrouter";
 
-export type ImagesProviderId = KnownImagesProvider | string;
+export type ImagesProviderId = string;
 
 export type ThinkingLevel = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type ModelThinkingLevel = "off" | ThinkingLevel;
@@ -144,10 +145,7 @@ export interface StreamOptions {
    * Optional callback for inspecting or replacing provider payloads before sending.
    * Return undefined to keep the payload unchanged.
    */
-  onPayload?: (
-    payload: unknown,
-    model: Model<Api>,
-  ) => unknown | undefined | Promise<unknown | undefined>;
+  onPayload?: (payload: unknown, model: Model<Api>) => unknown;
   /**
    * Optional callback invoked after an HTTP response is received and before
    * its body stream is consumed.
@@ -273,10 +271,7 @@ export interface ImagesOptions {
    * Optional callback for inspecting or replacing provider payloads before sending.
    * Return undefined to keep the payload unchanged.
    */
-  onPayload?: (
-    payload: unknown,
-    model: ImagesModel<ImagesApi>,
-  ) => unknown | undefined | Promise<unknown | undefined>;
+  onPayload?: (payload: unknown, model: ImagesModel<ImagesApi>) => unknown;
   /**
    * Optional callback invoked after an HTTP response is received.
    */
@@ -465,8 +460,6 @@ export interface AssistantImages {
   errorMessage?: string;
   timestamp: number; // Unix timestamp in milliseconds
 }
-
-import type { TSchema } from "typebox";
 
 /** OpenAI grammar variants for constrained sampling. */
 export type GrammarFormat = "openai_lark" | "openai_regex";

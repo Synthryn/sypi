@@ -39,7 +39,9 @@ function setupNegotiation(): NegotiationHarness {
   let input: string | undefined;
   let dataHandler: ((data: string) => void) | undefined;
   let cleaned = false;
+  // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
   const previousWrite = process.stdout.write;
+  // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
   const previousOn = process.stdin.on;
 
   process.stdout.write = ((chunk: string | Uint8Array) => {
@@ -241,6 +243,7 @@ void describe("ProcessTerminal dimensions", () => {
  */
 function withWriteLog(logPath: string, body: () => void): void {
   const previousLog = process.env.SYPI_TUI_WRITE_LOG;
+  // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
   const previousWrite = process.stdout.write;
   process.env.SYPI_TUI_WRITE_LOG = logPath;
   process.stdout.write = (() => true) as typeof process.stdout.write;

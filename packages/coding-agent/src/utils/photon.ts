@@ -13,18 +13,18 @@
  * 2. Copy photon_rs_bg.wasm next to the executable in build:binary
  */
 
-import type { PathOrFileDescriptor } from "fs";
-import type * as fsModule from "fs";
+import type { PathOrFileDescriptor } from "node:fs";
+import type * as fsModule from "node:fs";
 import type * as photonNodeModule from "@silvia-odwyer/photon-node";
-import { createRequire } from "module";
-import * as path from "path";
-import { fileURLToPath } from "url";
+import { createRequire } from "node:module";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
 type FsModule = typeof fsModule;
 type PhotonNodeModule = typeof photonNodeModule;
 
 const require = createRequire(import.meta.url);
-const fs = require("fs") as FsModule;
+const fs = require("node:fs") as FsModule;
 
 // Re-export types from the main package
 export type { PhotonImage as PhotonImageType } from "@silvia-odwyer/photon-node";

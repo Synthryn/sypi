@@ -95,7 +95,10 @@ export function kimiWireConfig() {
     baseUrl: KIMI_BASE_URL,
     apiKey: "$KIMI_API_KEY",
     api: KIMI_API,
-    streamSimple: buildStreamSimpleKimi({ delegate: openAICompletionsApi().streamSimple }),
+    streamSimple: buildStreamSimpleKimi({
+      // oxlint-disable-next-line typescript/unbound-method -- ProviderStreams methods are stateless closures
+      delegate: openAICompletionsApi().streamSimple,
+    }),
     models: KIMI_MODELS,
   };
 }

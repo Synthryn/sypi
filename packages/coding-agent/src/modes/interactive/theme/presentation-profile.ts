@@ -1,6 +1,6 @@
 import type { MotionLevel } from "../../../core/tui/motion.ts";
-import type { EffectiveProfileOptions } from "../../../core/profile.ts";
-import { resolveEffectiveProfile } from "../../../core/profile.ts";
+import { type EffectiveProfileOptions, resolveEffectiveProfile } from "../../../core/profile.ts";
+
 import { ProfileScopedState } from "../../../core/profile-state.ts";
 
 /** The glyph repertoire supplied by the font configured in the terminal. */

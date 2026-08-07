@@ -674,7 +674,7 @@ export class FirstTimeSetupComponent implements Component {
       // Secrets (API keys) never reach the frame verbatim; scrollback and
       // captures would retain them.
       const shown =
-        prompt.type === "secret" ? "•".repeat([...this.authInput].length) : this.authInput;
+        prompt.type === "secret" ? "•".repeat(Array.from(this.authInput).length) : this.authInput;
       entries.push({ text: theme.fg("accent", `> ${shown}`) });
       if (indicator !== "") entries.push({ text: theme.fg("dim", indicator), footer: true });
       entries.push({

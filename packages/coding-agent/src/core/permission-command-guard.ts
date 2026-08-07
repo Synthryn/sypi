@@ -232,7 +232,7 @@ function stripWrappers(tokensIn: readonly Token[]): Stripped {
     const name = commandBase(head.text);
     if (name === "sudo" || name === "doas") {
       tokens = tokens.slice(1);
-      while (tokens[0]?.text.startsWith("-") === true) {
+      while (tokens[0]?.text.startsWith("-")) {
         const flag = tokens[0]?.text ?? "";
         tokens = tokens.slice(1);
         if ((flag === "-u" || flag === "-g" || flag === "-p") && tokens.length > 0) {
@@ -243,12 +243,12 @@ function stripWrappers(tokensIn: readonly Token[]): Stripped {
     }
     if (SIMPLE_WRAPPERS.has(name)) {
       tokens = tokens.slice(1);
-      while (tokens[0]?.text.startsWith("-") === true) tokens = tokens.slice(1);
+      while (tokens[0]?.text.startsWith("-")) tokens = tokens.slice(1);
       continue;
     }
     if (name === "nice") {
       tokens = tokens.slice(1);
-      while (tokens[0]?.text.startsWith("-") === true) {
+      while (tokens[0]?.text.startsWith("-")) {
         const flag = tokens[0]?.text ?? "";
         tokens = tokens.slice(1);
         if (flag === "-n" && tokens.length > 0) tokens = tokens.slice(1);
@@ -281,7 +281,7 @@ function stripWrappers(tokensIn: readonly Token[]): Stripped {
     }
     if (name === "timeout") {
       tokens = tokens.slice(1);
-      while (tokens[0]?.text.startsWith("-") === true) {
+      while (tokens[0]?.text.startsWith("-")) {
         const flag = tokens[0]?.text ?? "";
         tokens = tokens.slice(1);
         if ((flag === "-k" || flag === "-s") && tokens.length > 0) tokens = tokens.slice(1);
@@ -292,7 +292,7 @@ function stripWrappers(tokensIn: readonly Token[]): Stripped {
     if (name === "xargs") {
       viaXargs = true;
       tokens = tokens.slice(1);
-      while (tokens[0]?.text.startsWith("-") === true) {
+      while (tokens[0]?.text.startsWith("-")) {
         const flag = tokens[0]?.text ?? "";
         tokens = tokens.slice(1);
         if (XARGS_ARG_FLAGS.has(flag) && tokens.length > 0) tokens = tokens.slice(1);
@@ -347,7 +347,7 @@ function stripWrappers(tokensIn: readonly Token[]): Stripped {
   return {
     argv: tokens.map((t) => t.text),
     viaXargs,
-    dynamic: tokens[0]?.sub === true,
+    dynamic: tokens[0]?.sub ?? false,
     writeTargets,
     unreadable: unreadable || step >= WRAPPER_LIMIT,
   };

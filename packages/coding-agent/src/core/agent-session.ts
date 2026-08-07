@@ -25,20 +25,18 @@ import type {
   ThinkingLevel,
 } from "@synthryn/sypi-agent-core";
 import { contentText } from "@synthryn/sypi-ai";
-import type {
-  Api,
-  AssistantMessage,
-  AuthResult,
-  CacheRetention,
-  Context,
-  ImageContent,
-  Model,
-  ProviderHeaders,
-  TextContent,
-  Transport,
-  Usage,
-} from "@synthryn/sypi-ai/compat";
 import {
+  type Api,
+  type AssistantMessage,
+  type AuthResult,
+  type CacheRetention,
+  type Context,
+  type ImageContent,
+  type Model,
+  type ProviderHeaders,
+  type TextContent,
+  type Transport,
+  type Usage,
   clampThinkingLevel,
   cleanupSessionResources,
   getSupportedThinkingLevels,
@@ -48,6 +46,7 @@ import {
   type RetryCallbacks,
   streamSimple,
 } from "@synthryn/sypi-ai/compat";
+
 import { getAgentDir } from "../config.ts";
 import type { ContextRuntimeSnapshot } from "./context-runtime-snapshot.ts";
 import { getThemeByName, theme } from "../modes/interactive/theme/theme.ts";
@@ -137,42 +136,8 @@ import { createExtensionOAuthHost } from "./extension-oauth-host.ts";
 import type { ContextAppendAdmission } from "./context-append.ts";
 import type { PermissionApprovalHost } from "./permission-approval-host.ts";
 import { ToolResultRedactor } from "./tool-result-redaction.ts";
-import { createToolResultVirtualReadResolver } from "./tool-results.ts";
-import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
-import { ModelRegistry } from "./model-registry.ts";
-import { createInteractiveModelProviderAuthHost, type ModelRuntime } from "./model-runtime.ts";
-import type { RequirementDisclosure } from "./package-manager.ts";
-import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
-import type { ResourceExtensionPaths, ResourceLoader } from "./resource-loader.ts";
-import { runOptionalExtensionLifecycle } from "./optional-extension-lifecycle.ts";
-import type {
-  ProjectWriteAuthority,
-  ProjectWriteConsentProvider,
-} from "./project-write-authority.ts";
-import { composeSessionPrompt, readSessionPromptSwitches } from "./session-prompt.ts";
-import { dumpPrompt } from "./prompt-dump.ts";
-import type { BranchSummaryEntry, SessionEntry, SessionManager } from "./session-manager.ts";
 import {
-  CURRENT_SESSION_VERSION,
-  getLatestCompactionEntry,
-  type SessionHeader,
-} from "./session-manager.ts";
-import type { SettingsManager } from "./settings-manager.ts";
-import { findUnknownSlashCommand, type SlashCommandInfo } from "./slash-commands.ts";
-import { createSyntheticSourceInfo, type SourceInfo } from "./source-info.ts";
-import type { StatuslineLiveHooks } from "./statusline-live-hooks.ts";
-import { type BuildSystemPromptOptions, buildSystemPrompt } from "./system-prompt.ts";
-import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
-import {
-  createAllToolDefinitions,
-  createAskUserToolDefinition,
-  createSubagentToolDefinition,
-  type AskUserToolAdapter,
-  type SubagentToolAdapter,
-} from "./tools/index.ts";
-import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
-import { addUsageToTotals, createUsageTotals } from "./usage-totals.ts";
-import {
+  createToolResultVirtualReadResolver,
   boundToolResultDetails,
   boundToolResultText,
   condenseMcpToolResult,
@@ -191,6 +156,43 @@ import {
   type ToolResultLedgerEntry,
   type ToolResultSessionLedger,
 } from "./tool-results.ts";
+import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
+import { ModelRegistry } from "./model-registry.ts";
+import { createInteractiveModelProviderAuthHost, type ModelRuntime } from "./model-runtime.ts";
+import type { RequirementDisclosure } from "./package-manager.ts";
+import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
+import type { ResourceExtensionPaths, ResourceLoader } from "./resource-loader.ts";
+import { runOptionalExtensionLifecycle } from "./optional-extension-lifecycle.ts";
+import type {
+  ProjectWriteAuthority,
+  ProjectWriteConsentProvider,
+} from "./project-write-authority.ts";
+import { composeSessionPrompt, readSessionPromptSwitches } from "./session-prompt.ts";
+import { dumpPrompt } from "./prompt-dump.ts";
+import {
+  type BranchSummaryEntry,
+  type SessionEntry,
+  type SessionManager,
+  CURRENT_SESSION_VERSION,
+  getLatestCompactionEntry,
+  type SessionHeader,
+} from "./session-manager.ts";
+
+import type { SettingsManager } from "./settings-manager.ts";
+import { findUnknownSlashCommand, type SlashCommandInfo } from "./slash-commands.ts";
+import { createSyntheticSourceInfo, type SourceInfo } from "./source-info.ts";
+import type { StatuslineLiveHooks } from "./statusline-live-hooks.ts";
+import { type BuildSystemPromptOptions, buildSystemPrompt } from "./system-prompt.ts";
+import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
+import {
+  createAllToolDefinitions,
+  createAskUserToolDefinition,
+  createSubagentToolDefinition,
+  type AskUserToolAdapter,
+  type SubagentToolAdapter,
+} from "./tools/index.ts";
+import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
+import { addUsageToTotals, createUsageTotals } from "./usage-totals.ts";
 
 /** Parsed skill block from a user message */
 export interface ParsedSkillBlock {
@@ -328,7 +330,7 @@ export interface AgentSessionConfig {
 
 export type { ContextRuntimeSnapshot } from "./context-runtime-snapshot.ts";
 
-function freezeContextRuntimeValue<T>(value: T, seen = new WeakSet<object>()): T {
+function freezeContextRuntimeValue<T>(value: T, seen = new WeakSet()): T {
   if (value === null || typeof value !== "object" || seen.has(value)) return value;
   seen.add(value);
   for (const key of Reflect.ownKeys(value))
@@ -856,7 +858,7 @@ export class AgentSession {
 
       const armedQuarantine = this.permissionAuthorityService?.armToolResult(
         toolCall.name,
-        isError === true,
+        isError,
         authorityContext.isProjectTrusted(),
         // Which MCP server produced this content lives in the call arguments.
         args as Record<string, unknown>,
@@ -1221,7 +1223,7 @@ export class AgentSession {
 
     const targetRecord = target as unknown as Record<string, unknown>;
     for (const key of Object.keys(targetRecord)) {
-      delete targetRecord[key];
+      Reflect.deleteProperty(targetRecord, key);
     }
     Object.assign(targetRecord, replacement);
   }
@@ -2524,7 +2526,10 @@ export class AgentSession {
       disabledExtensionPaths: this.resourceLoaderValue.getDisabledExtensionPaths?.() ?? [],
       ...(this.extensionUIContext?.notify === undefined
         ? {}
-        : { notify: this.extensionUIContext.notify }),
+        : {
+            // oxlint-disable-next-line typescript/unbound-method -- the extension UI notify is a bound closure on the context object
+            notify: this.extensionUIContext.notify,
+          }),
     });
   }
 

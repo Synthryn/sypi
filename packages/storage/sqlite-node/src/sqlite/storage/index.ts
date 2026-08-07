@@ -1,10 +1,11 @@
-import type {
-  LeafEntry,
-  SessionEntryCursorOptions,
-  SessionStorage,
-  SessionTreeEntry,
+import {
+  type LeafEntry,
+  type SessionEntryCursorOptions,
+  type SessionStorage,
+  type SessionTreeEntry,
+  SessionError,
 } from "@synthryn/sypi-agent-core";
-import { SessionError } from "@synthryn/sypi-agent-core";
+
 import { uuidv7 } from "@synthryn/sypi-ai";
 import type { SqliteDatabase, SqliteSessionMetadata } from "../types.ts";
 import { getMaterializedBranchPathOrCompaction } from "./branch-entries.ts";

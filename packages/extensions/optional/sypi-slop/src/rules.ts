@@ -11,8 +11,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Type } from "typebox";
-import type { Static } from "typebox";
+import { Type, type Static } from "typebox";
+
 import { Check } from "typebox/value";
 import { extensionStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 

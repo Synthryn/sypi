@@ -20,6 +20,7 @@ export function wrapToolDefinition<TParams extends TSchema, TDetails = unknown>(
   definition: ToolDefinition<TParams, TDetails>,
   ctxFactory?: () => ExtensionContext,
 ): AgentTool<TParams, TDetails> {
+  // oxlint-disable-next-line typescript/unbound-method -- tool definition methods are closure-based and never use `this`; the wrapper re-invokes them through an arrow
   const prepareExecutionArguments = definition.prepareExecutionArguments;
   return {
     name: definition.name,
@@ -56,7 +57,8 @@ export function wrapToolDefinition<TParams extends TSchema, TDetails = unknown>(
  */
 export function createToolDefinitionFromAgentTool<TParams extends TSchema>(
   tool: AgentTool<TParams>,
-): ToolDefinition<TParams, unknown> {
+): ToolDefinition<TParams> {
+  // oxlint-disable-next-line typescript/unbound-method -- tool definition methods are closure-based and never use `this`; the wrapper re-invokes them through an arrow
   const prepareExecutionArguments = tool.prepareExecutionArguments;
   return {
     name: tool.name,

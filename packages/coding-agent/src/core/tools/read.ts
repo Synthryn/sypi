@@ -10,8 +10,8 @@ import {
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import type { Api, ImageContent, Model, TextContent } from "@synthryn/sypi-ai";
 import { Text } from "@synthryn/sypi-tui";
-import { constants } from "fs";
-import { access as fsAccess, readFile as fsReadFile } from "fs/promises";
+import { constants } from "node:fs";
+import { access as fsAccess, readFile as fsReadFile } from "node:fs/promises";
 import { type Static, Type } from "typebox";
 import { getReadmePath } from "../../config.ts";
 import { keyHint, keyText } from "../../modes/interactive/components/keybinding-hints.ts";

@@ -121,7 +121,7 @@ export function recordDenial(
     return { learned: false, rule };
   const next = (store.counts[signature] ?? 0) + 1;
   if (next >= DENIAL_LEARN_THRESHOLD) {
-    delete store.counts[signature];
+    Reflect.deleteProperty(store.counts, signature);
     store.denies.push(rule);
     saveLearnedStore(ruleset, store, agentDir);
     return { learned: true, rule };

@@ -53,7 +53,7 @@ function removeServerFromProfile(ctx: ExtensionContext, name: string): void {
   if (ctx.readScopedSettings("mcp") === undefined) return;
   ctx.updateScopedSettings("mcp", (current) => {
     const mcp = { ...current };
-    delete mcp[name];
+    Reflect.deleteProperty(mcp, name);
     return mcp;
   });
 }

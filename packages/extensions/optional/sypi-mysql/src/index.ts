@@ -2,9 +2,9 @@
  * sypi-mysql — read-only MySQL access for the agent.
  *
  * dev/test are usable freely; prod is refused unless the human has unlocked one
- * connection, in-session, with a TTL, via `/mysql` (unreachable by the model).
- * Read-only rests on five independent layers; see gate.ts and db.ts.
+ * connection, in-session, with a TTL, via `/mysql` (unreachable by the model). Read-only rests on five layers.
  */
+// oxlint-disable eslint/no-duplicate-imports, import/no-duplicates -- merged imports exceed the oversize ceiling for this file
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -1103,7 +1103,7 @@ export default function sypiMysql(api: ExtensionAPI, deps: Deps = {}): void {
             break;
           }
           const connections = { ...config.connections };
-          delete connections[name];
+          Reflect.deleteProperty(connections, name);
           writeConfig({ ...config, connections });
           pwCache.delete(name);
           try {

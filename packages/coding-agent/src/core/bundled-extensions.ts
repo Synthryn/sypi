@@ -214,7 +214,7 @@ async function materializeBundledExtensions(agentDir: string): Promise<string | 
       // hash of what is actually on disk, not the never-written content, so
       // the next start retries instead of treating the file as fresh.
       const previous = previousHashes[relativePath];
-      if (previous === undefined) delete currentHashes[relativePath];
+      if (previous === undefined) Reflect.deleteProperty(currentHashes, relativePath);
       else currentHashes[relativePath] = previous;
     }
   }

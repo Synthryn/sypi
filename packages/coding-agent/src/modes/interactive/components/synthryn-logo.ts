@@ -125,7 +125,7 @@ function renderAsciiGem(columns: number): string[] {
   const mode = gemColorMode();
   const pad = " ".repeat(Math.max(0, Math.floor((columns - GEM_WIDTH) / 2)));
   return GEM_ROWS.map((row) => {
-    const cells = [...row].map((key) => {
+    const cells = Array.from(row).map((key) => {
       const facet = facetOf(key);
       if (facet === undefined) return " ";
       if (mode === "none") return GEM_ASCII_SHADE[facet];

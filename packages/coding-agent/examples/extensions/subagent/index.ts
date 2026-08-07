@@ -17,8 +17,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolResult } from "@synthryn/sypi-agent-core";
-import type { Message } from "@synthryn/sypi-ai";
-import { StringEnum } from "@synthryn/sypi-ai";
+import { type Message, StringEnum } from "@synthryn/sypi-ai";
+
 import {
   CONFIG_DIR_NAME,
   type ExtensionAPI,

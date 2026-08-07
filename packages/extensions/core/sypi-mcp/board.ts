@@ -16,13 +16,13 @@ import {
   type KeyValueRow,
   type ThemeColor,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
+import {
+  type Component,
+  type SelectItem,
+  type SelectListLayoutOptions,
+  type SelectListTheme,
+  SelectList,
 } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
 
 /** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
 export type Fg = (color: ThemeColor, text: string) => string;

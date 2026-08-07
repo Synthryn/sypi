@@ -1,6 +1,5 @@
 import { truncateToWidth, visibleWidth } from "./width.ts";
-import type { BoundTheme, StyledText } from "./span.ts";
-import { renderStyledText, styledWidth } from "./span.ts";
+import { type BoundTheme, type StyledText, renderStyledText, styledWidth } from "./span.ts";
 
 export interface SegmentSpec {
   readonly text: StyledText;

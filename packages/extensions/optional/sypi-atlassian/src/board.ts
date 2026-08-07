@@ -10,13 +10,14 @@
  * Every side effect is injected via {@link AtlassianBoardDeps}, so
  * `createAtlassianBoard` tests fully offline with no real TUI.
  */
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
+import {
+  type Component,
+  type SelectItem,
+  type SelectListLayoutOptions,
+  type SelectListTheme,
+  SelectList,
 } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
+
 import { clampLines } from "@synthryn/sypi-coding-agent/extension-api";
 import { tokenAllowsWrite, type McpToolSchema, type StoredAuth } from "./api.ts";
 

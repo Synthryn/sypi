@@ -226,7 +226,7 @@ export type ContextAppendOfferResult =
   | { readonly reserved: true; readonly reservation: ContextAppendReservation }
   | { readonly reserved: false; readonly reason: string };
 
-function deepFreeze<T>(value: T, seen = new WeakSet<object>()): T {
+function deepFreeze<T>(value: T, seen = new WeakSet()): T {
   if (value === null || typeof value !== "object" || seen.has(value)) return value;
   seen.add(value);
   for (const key of Reflect.ownKeys(value)) deepFreeze(Reflect.get(value, key), seen);
@@ -276,8 +276,8 @@ export class ContextAppendCoordinator {
     const decisions: readonly ContextAppendReserveResult[] = this.admission?.reserveAll
       ? await this.admission.reserveAll(frozenSnapshots)
       : await Promise.all(
-          frozenSnapshots.map(
-            (candidate) => this.admission?.reserve(candidate) ?? ({ reserved: true } as const),
+          frozenSnapshots.map(async (candidate) =>
+            this.admission ? this.admission.reserve(candidate) : ({ reserved: true } as const),
           ),
         );
     if (decisions.length !== frozenSnapshots.length) {

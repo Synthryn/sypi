@@ -20,21 +20,25 @@ import { tmpdir } from "node:os";
 import { delimiter, join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
-import { cleanupActiveHarnesses, createHarness } from "../../../../test/harness.ts";
-import type { ToolResultLike } from "../../../../test/harness.ts";
-import type { BoardItem, SlopBoardResult } from "./src/board.ts";
 import {
+  cleanupActiveHarnesses,
+  createHarness,
+  type ToolResultLike,
+} from "../../../../test/harness.ts";
+import {
+  type BoardItem,
   createSlopBoard,
   renderSlopDetail,
+  type SlopBoardResult,
   SLOP_BOARD_HINT,
   SLOP_DETAIL_HINT,
 } from "./src/board.ts";
 import { detectRepoFrontend, frontendGateOpen, isFrontendFile } from "./src/frontend.ts";
-import type { Rule } from "./src/rules.ts";
 import {
   bundledRulesDir,
   loadRules,
   loadRulesFromDirs,
+  type Rule,
   userRulesDir,
   validateRule,
 } from "./src/rules.ts";
@@ -46,8 +50,14 @@ import {
   scanFile,
   shouldSkipPath,
 } from "./src/scan.ts";
-import type { ScanReport, SlopDeps } from "./src/index.ts";
-import sypiSlop, { buildFixTask, buildSlop, renderReportText, runScan } from "./src/index.ts";
+import sypiSlop, {
+  buildFixTask,
+  buildSlop,
+  renderReportText,
+  runScan,
+  type ScanReport,
+  type SlopDeps,
+} from "./src/index.ts";
 import { DEFAULT_SLOP_CONFIG, resetSlopConfigWarnings } from "./src/config.ts";
 
 /** The canonical seeded ruleset (bundled scope only). */

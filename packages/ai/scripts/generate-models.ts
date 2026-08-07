@@ -9,9 +9,9 @@ import {
   renameSync,
   rmSync,
   writeFileSync,
-} from "fs";
-import { dirname, join, resolve } from "path";
-import { fileURLToPath } from "url";
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   getEffortThinkingLevelMap,
   type ModelsDevReasoningOption,

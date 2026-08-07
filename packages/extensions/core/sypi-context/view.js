@@ -1,5 +1,11 @@
-import { Key, matchesKey, wrapTextWithAnsi } from "@synthryn/sypi-tui";
+/**
+ * sypi-context/view — the composition view: proportional context-window map,
+ * a dotted-leader legend, and an Enter-opened content preview per category.
+ * Mounted anchored (never fullscreen); map cells use Block Elements only
+ * (glyph-gate legal). Theme access is the injected `Fg` seam for headless tests.
+ */
 import { clampLines, hstack, rowBudget } from "@synthryn/sypi-coding-agent/extension-api";
+import { Key, matchesKey, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import {
   buildUsageMap,
   collectPreviewEntries,

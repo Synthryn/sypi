@@ -6,13 +6,14 @@
  * row's full text, and `f` resolves "forget" for it directly, no retyping the
  * id into a second call.
  */
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
+import {
+  type Component,
+  type SelectItem,
+  type SelectListLayoutOptions,
+  type SelectListTheme,
+  SelectList,
 } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
+
 import { clampLines } from "@synthryn/sypi-coding-agent/extension-api";
 import type { MemoryRecord } from "./store.ts";
 

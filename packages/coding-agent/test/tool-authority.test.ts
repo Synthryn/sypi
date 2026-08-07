@@ -29,7 +29,7 @@ import {
 } from "../src/core/tool-authority.ts";
 
 function restore(key: string, value: string | undefined): void {
-  if (value === undefined) delete process.env[key];
+  if (value === undefined) Reflect.deleteProperty(process.env, key);
   else process.env[key] = value;
 }
 
@@ -70,7 +70,7 @@ describe("tool-call authority", () => {
     priorCeiling = process.env[AUTHORITY_CEILING_ENV];
     priorSubagent = process.env["SYPI_SUBAGENT"];
     process.env[ENV_AGENT_DIR] = tempDir;
-    delete process.env[AUTHORITY_CEILING_ENV];
+    Reflect.deleteProperty(process.env, AUTHORITY_CEILING_ENV);
     delete process.env["SYPI_SUBAGENT"];
     resetToolAuthority();
   });
@@ -511,7 +511,7 @@ describe("tool-call authority", () => {
       resetToolAuthority();
       expect(setAuthorityBypass(true)).toBe(false);
       resetToolAuthority();
-      delete process.env[AUTHORITY_CEILING_ENV];
+      Reflect.deleteProperty(process.env, AUTHORITY_CEILING_ENV);
       expect(setAuthorityBypass(true)).toBe(true);
       expect(postureRecords().map((r) => [r.change, r.to])).toEqual([["bypass", "true"]]);
     });

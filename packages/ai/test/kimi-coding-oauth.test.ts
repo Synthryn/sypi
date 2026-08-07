@@ -123,9 +123,11 @@ describe("Kimi Code OAuth", () => {
       Accept: "application/json",
       "User-Agent": "sypi",
     });
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     expect(new URLSearchParams(String(authorizationInit?.body)).get("client_id")).toBe(CLIENT_ID);
 
     const tokenInit = tokenInits[0];
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     const params = new URLSearchParams(String(tokenInit?.body));
     expect(params.get("grant_type")).toBe("urn:ietf:params:oauth:grant-type:device_code");
     expect(params.get("client_id")).toBe(CLIENT_ID);
@@ -221,6 +223,7 @@ describe("Kimi Code OAuth", () => {
       vi.fn(async (input: unknown, init?: RequestInit): Promise<Response> => {
         const url = getUrl(input);
         expect(url).toBe(`${OAUTH_HOST}/api/oauth/token`);
+        // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
         const params = new URLSearchParams(String(init?.body));
         expect(params.get("grant_type")).toBe("refresh_token");
         expect(params.get("refresh_token")).toBe("old-refresh");

@@ -13,17 +13,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanupActiveHarnesses, createHarness } from "../../../../test/harness.ts";
-import { resetExtConfigWarnings } from "@synthryn/sypi-coding-agent/extension-api";
-import type { CredentialStore } from "@synthryn/sypi-coding-agent/extension-api";
-import type { Config, Connection } from "./src/config.ts";
 import {
+  resetExtConfigWarnings,
+  type CredentialStore,
+} from "@synthryn/sypi-coding-agent/extension-api";
+
+import {
+  type Config,
+  type Connection,
   policyFor,
   readConfig,
   readMysqlSettings,
   resetMysqlProfileWarnings,
 } from "./src/config.ts";
-import type { QueryResult, Runner } from "./src/db.ts";
+
 import {
+  type QueryResult,
+  type Runner,
   clampRowLimit,
   clampTimeout,
   dispatchingRunner,
@@ -32,9 +38,13 @@ import {
   runnerFor,
   sslConfigFor,
 } from "./src/db.ts";
+
 import { dialectFor, MYSQL, supportedEngines, type SqlDialect } from "./src/dialect.ts";
-import type { GateContext, ParseFn, ParsedStatement, Policy } from "./src/gate.ts";
 import {
+  type GateContext,
+  type ParseFn,
+  type ParsedStatement,
+  type Policy,
   checkParsed,
   checkRaw,
   checkSql,
@@ -44,6 +54,7 @@ import {
   isAllowed,
   parseTableRef,
 } from "./src/gate.ts";
+
 import {
   costBudgetMessage,
   explainRowCeiling,
@@ -83,17 +94,16 @@ import sypiMysql, {
   TEST,
   UNLOCK,
 } from "./src/index.ts";
-import type { ImportedConnection } from "./src/import.ts";
-import { describeCall, describeTarget, opOf, resultText, summarize } from "./src/render.ts";
-import type { TunnelAuth } from "./src/tunnel.ts";
-import { hostKeyStatus, splitSshHost } from "./src/tunnel.ts";
 import {
+  type ImportedConnection,
   mergeImport,
   parseJdbcText,
   parseJdbcUrl,
   parseWorkbenchXml,
   resolveKeyFile,
 } from "./src/import.ts";
+import { describeCall, describeTarget, opOf, resultText, summarize } from "./src/render.ts";
+import { type TunnelAuth, hostKeyStatus, splitSshHost } from "./src/tunnel.ts";
 
 it("defines and registers its card through the public package helpers", () => {
   for (const sourceFile of ["index.ts", "render.ts"]) {

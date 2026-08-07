@@ -12,8 +12,15 @@
  * Everything is deterministic and dependency-free. All limits from
  * {@link LIMITS} are enforced here so an oversized source fails cleanly.
  */
-import type { Cell, Column, ColumnType, Row, Table } from "./types.ts";
-import { LIMITS, PlumberError } from "./types.ts";
+import {
+  type Cell,
+  type Column,
+  type ColumnType,
+  type Row,
+  type Table,
+  LIMITS,
+  PlumberError,
+} from "./types.ts";
 
 /** Source encodings the tool understands; `auto` sniffs from the text. */
 export type Format = "json" | "csv" | "auto";

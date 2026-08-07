@@ -308,7 +308,7 @@ describe("core/tui/board centered overlay", () => {
       notify: (): void => {},
     } as unknown as OverlayHost;
 
-    const { result } = await mountFramedOverlay<string>(
+    const { result } = mountFramedOverlay<string>(
       host,
       (_tui, _theme, _keybindings, done) => ({
         // An inner row that resets its own bg mid-line (a SelectList selected row).
@@ -336,7 +336,7 @@ describe("core/tui/board centered overlay", () => {
   it("renders sane with no panel bg when the theme surface is absent (fallback path)", async () => {
     const h = framedHost((component) => component.handleInput?.("\r"));
 
-    const { result } = await mountFramedOverlay<string>(
+    const { result } = mountFramedOverlay<string>(
       h.host,
       (_tui, _theme, _keybindings, done) => ({
         render: (): string[] => ["row"],

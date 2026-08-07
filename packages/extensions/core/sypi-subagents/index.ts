@@ -12,9 +12,10 @@
  * the lifecycle tests without real processes.
  */
 import { join } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
-import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  type ExtensionAPI,
+  type ExtensionContext,
+  projectStateDir,
   clampLines,
   bindTheme,
   createSubagentAdapterRegistration,
@@ -94,13 +95,13 @@ import {
   SUBAGENT_WAIT_TIMEOUT_MS,
   validateSubagentRoleOverrides,
   waitForSubagentSettle,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import { Input, type SelectItem } from "@synthryn/sypi-tui";
-import {
   closeTicket,
   collisionReport,
   renderCollisionReport,
 } from "@synthryn/sypi-coding-agent/extension-api";
+
+import { Input, type SelectItem } from "@synthryn/sypi-tui";
+
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
 import {
   createAgentSplitPicker,

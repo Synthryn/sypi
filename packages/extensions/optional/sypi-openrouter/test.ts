@@ -2,13 +2,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  RenderContext,
-  RenderedRegion,
-  SelectItem,
-  SelectListTheme,
+import {
+  type RenderContext,
+  type RenderedRegion,
+  type SelectItem,
+  type SelectListTheme,
+  SelectList,
 } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
+
 import type {
   ExtensionAPI,
   ExtensionCommandContext,
@@ -473,6 +474,7 @@ describe("FilterableList type-to-filter", () => {
         publish: (region): void => {
           regions.push({ ...region, row: region.row + rows, column: region.column + columns });
         },
+        // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
         offset: context.offset,
       }),
     };

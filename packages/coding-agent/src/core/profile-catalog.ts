@@ -102,15 +102,15 @@ export function setProfileField(profile: Profile, path: string, value: unknown):
   if (block === undefined) return profile;
   const next: Record<string, unknown> = { ...profile };
   if (leaf === undefined) {
-    if (value === undefined) delete next[block];
+    if (value === undefined) Reflect.deleteProperty(next, block);
     else next[block] = value;
     return next as Profile;
   }
   const current = next[block];
   const body: Record<string, unknown> = isPlainObject(current) ? { ...current } : {};
-  if (value === undefined) delete body[leaf];
+  if (value === undefined) Reflect.deleteProperty(body, leaf);
   else body[leaf] = value;
-  if (Object.keys(body).length === 0) delete next[block];
+  if (Object.keys(body).length === 0) Reflect.deleteProperty(next, block);
   else next[block] = body;
   return next as Profile;
 }

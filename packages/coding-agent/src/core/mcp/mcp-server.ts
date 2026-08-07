@@ -187,7 +187,8 @@ export async function startMcpServer(options: McpServerOptions): Promise<number>
     }
 
     const rawArgs = request.params.arguments ?? {};
-    const toolCallId = String(request.params["_meta"]?.["sypiToolCallId"] ?? `mcp-${name}`);
+    const rawToolCallId = request.params["_meta"]?.["sypiToolCallId"];
+    const toolCallId = typeof rawToolCallId === "string" ? rawToolCallId : `mcp-${name}`;
 
     const decision = await authority.authorize({
       tool: name,

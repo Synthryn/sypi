@@ -4,7 +4,7 @@ import { BUILTIN_SLASH_COMMANDS } from "../src/core/slash-commands.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type ChangelogCommandContext = {
-  defaultEditor: { onSubmit?: (text: string) => void };
+  defaultEditor: { onSubmit?: (text: string) => void | Promise<void> };
   options: {};
   editor: {
     addToHistory?: (text: string) => void;

@@ -6,13 +6,14 @@
  * unselected list drills into a diff-like detail view. Esc dismisses.
  */
 import { basename } from "node:path";
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
+import {
+  type Component,
+  type SelectItem,
+  type SelectListLayoutOptions,
+  type SelectListTheme,
+  SelectList,
 } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
+
 import { clampLines } from "@synthryn/sypi-coding-agent/extension-api";
 
 const MAX_VISIBLE = 14;

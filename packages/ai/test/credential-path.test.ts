@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
-import { homedir, tmpdir } from "os";
-import { join } from "path";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { authPath, resolveApiKey } from "./oauth.ts";
 
@@ -16,13 +16,13 @@ describe("live-suite credential path", () => {
   });
 
   afterEach(() => {
-    if (saved === undefined) delete process.env[AGENT_DIR_ENV];
+    if (saved === undefined) Reflect.deleteProperty(process.env, AGENT_DIR_ENV);
     else process.env[AGENT_DIR_ENV] = saved;
     rmSync(home, { recursive: true, force: true });
   });
 
   it("resolves outside the user's home when nothing is configured", async () => {
-    delete process.env[AGENT_DIR_ENV];
+    Reflect.deleteProperty(process.env, AGENT_DIR_ENV);
     const path = authPath();
     expect(path.startsWith(homedir())).toBe(false);
     expect(path.startsWith(tmpdir())).toBe(true);
@@ -52,7 +52,7 @@ describe("live-suite credential path", () => {
     const storedPath = join(home, "auth.json");
     expect(JSON.parse(readFileSync(storedPath, "utf-8"))).toEqual({ anthropic: credential });
     expect(statSync(storedPath).mode & 0o777).toBe(0o600);
-    delete process.env[AGENT_DIR_ENV];
+    Reflect.deleteProperty(process.env, AGENT_DIR_ENV);
     expect(existsSync(authPath())).toBe(false);
   });
 });

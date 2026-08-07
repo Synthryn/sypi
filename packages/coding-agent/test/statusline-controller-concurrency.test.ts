@@ -6,6 +6,11 @@ import type {
   ExtensionUIContext,
   TurnEndEvent,
 } from "../src/core/extensions/types.ts";
+import { createStatuslineLiveHooks } from "../src/core/tui/statusline/controller.ts";
+import {
+  clearDiffCache,
+  clearGitStatusCache,
+} from "../src/core/tui/statusline/statusline-state.ts";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -50,12 +55,6 @@ vi.mock("../src/core/tui/statusline/statusline-state.ts", async (importOriginal)
     }),
   };
 });
-
-import { createStatuslineLiveHooks } from "../src/core/tui/statusline/controller.ts";
-import {
-  clearDiffCache,
-  clearGitStatusCache,
-} from "../src/core/tui/statusline/statusline-state.ts";
 
 function createContext(
   entriesRef: { current: unknown[] },

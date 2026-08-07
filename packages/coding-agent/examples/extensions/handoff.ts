@@ -15,8 +15,13 @@
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import { uuidv7 } from "@synthryn/sypi-ai";
 import { complete, type Message } from "@synthryn/sypi-ai/compat";
-import type { ExtensionAPI, SessionEntry } from "@synthryn/sypi-coding-agent";
-import { BorderedLoader, convertToLlm, serializeConversation } from "@synthryn/sypi-coding-agent";
+import {
+  type ExtensionAPI,
+  type SessionEntry,
+  BorderedLoader,
+  convertToLlm,
+  serializeConversation,
+} from "@synthryn/sypi-coding-agent";
 
 const SYSTEM_PROMPT = `You are a context transfer assistant. Given a conversation history and the user's goal for a new thread, generate a focused prompt that:
 

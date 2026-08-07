@@ -326,10 +326,11 @@ export class AgentManager {
     await Promise.all(
       [...this.records.values()]
         .filter((record) => record.isolated)
-        .map((record) =>
-          this.deps.pruneWorktree?.(record).catch(() => {
-            // Best-effort cleanup on the way out.
-          }),
+        .map(
+          (record) =>
+            this.deps.pruneWorktree?.(record).catch(() => {
+              // Best-effort cleanup on the way out.
+            }) ?? Promise.resolve(),
         ),
     );
   }

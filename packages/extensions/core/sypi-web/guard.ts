@@ -23,8 +23,9 @@ import { lookup } from "node:dns/promises";
 import {
   SafeHttpError,
   safeHttpAddressBlockReason,
+  type SafeHttpRequest,
+  type SafeHttpResponse,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { SafeHttpRequest, SafeHttpResponse } from "@synthryn/sypi-coding-agent/extension-api";
 
 export type WebIoTransport = (
   url: string,

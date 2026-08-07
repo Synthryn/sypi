@@ -92,7 +92,9 @@ function verifyVersions(
       const record = map as Record<string, unknown>;
       for (const dep of internal) {
         if (record[dep] !== undefined && record[dep] !== version) {
-          problems.push(`${pkg.path} pin ${dep}@${String(record[dep])}`);
+          problems.push(
+            `${pkg.path} pin ${dep}@${typeof record[dep] === "string" ? record[dep] : JSON.stringify(record[dep])}`,
+          );
         }
       }
     }
@@ -258,7 +260,9 @@ function verify(
       const record = map as Record<string, unknown>;
       for (const dep of internal) {
         if (record[dep] !== undefined && record[dep] !== version) {
-          problems.push(`${pkg.path} pin ${dep}@${String(record[dep])}`);
+          problems.push(
+            `${pkg.path} pin ${dep}@${typeof record[dep] === "string" ? record[dep] : JSON.stringify(record[dep])}`,
+          );
         }
       }
     }

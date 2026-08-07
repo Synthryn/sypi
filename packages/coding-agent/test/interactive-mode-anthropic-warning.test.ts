@@ -53,6 +53,7 @@ describe("InteractiveMode.maybeWarnAboutAnthropicSubscriptionAuth", () => {
       provider: "anthropic",
     });
 
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.setStartupDiagnostic).toHaveBeenCalledTimes(1);
     expect(modelRuntime.getAuth).toHaveBeenCalledTimes(1);
   });
@@ -70,6 +71,7 @@ describe("InteractiveMode.maybeWarnAboutAnthropicSubscriptionAuth", () => {
       provider: "anthropic",
     });
 
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.setStartupDiagnostic).toHaveBeenCalledTimes(1);
     expect(modelRuntime.getAuth).not.toHaveBeenCalled();
   });
@@ -87,6 +89,7 @@ describe("InteractiveMode.maybeWarnAboutAnthropicSubscriptionAuth", () => {
       provider: "openai",
     });
 
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.setStartupDiagnostic).not.toHaveBeenCalled();
     expect(modelRuntime.getAuth).not.toHaveBeenCalled();
   });
@@ -104,6 +107,7 @@ describe("InteractiveMode.maybeWarnAboutAnthropicSubscriptionAuth", () => {
       provider: "anthropic",
     });
 
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.setStartupDiagnostic).not.toHaveBeenCalled();
     expect(modelRuntime.checkAuth).not.toHaveBeenCalled();
     expect(modelRuntime.getAuth).not.toHaveBeenCalled();

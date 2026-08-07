@@ -1,7 +1,7 @@
 import { readdir as fsReaddir, stat as fsStat } from "node:fs/promises";
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Text } from "@synthryn/sypi-tui";
-import nodePath from "path";
+import nodePath from "node:path";
 import { type Static, Type } from "typebox";
 import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";

@@ -58,7 +58,7 @@ export function isNativeModifierPressed(key: ModifierKey): boolean {
   const helper = loadNativeModifiersHelper();
   if (!helper) return false;
   try {
-    return helper.isModifierPressed(key) === true;
+    return helper.isModifierPressed(key);
   } catch {
     return false;
   }

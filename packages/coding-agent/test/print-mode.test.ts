@@ -159,6 +159,7 @@ function emitDuringPrompt(session: FakeSession, events: AgentSessionEvent[]): vo
     handler = callback;
     return () => {};
   });
+  // oxlint-disable-next-line typescript/no-misused-promises -- vi.fn<() => Promise<void>> loses its generic through ReturnType<typeof vi.fn>
   session.prompt.mockImplementation(async () => {
     for (const event of events) {
       handler?.(event);

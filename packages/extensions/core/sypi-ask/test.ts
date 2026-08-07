@@ -104,7 +104,7 @@ type OverlayFactory = (
   theme: AskStyle,
   keybindings: undefined,
   done: (result: unknown) => void,
-) => OverlayComponentLike;
+) => OverlayComponentLike | Promise<OverlayComponentLike>;
 
 type ToolCardRenderer = {
   renderShell?: "self";

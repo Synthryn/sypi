@@ -52,8 +52,7 @@ import {
   PROVIDER_TRAFFIC_EVENTS,
 } from "../audit-log.ts";
 import { createEventBus, type EventBus } from "../event-bus.ts";
-import type { ExecOptions } from "../exec.ts";
-import { execCommand } from "../exec.ts";
+import { execCommand, type ExecOptions } from "../exec.ts";
 import { clearExtensionApiCache, extensionApiRefusal } from "../extension-api-gate.ts";
 import { parseSypiPackageManifest, type SypiExtensionManifest } from "../package-manifest.ts";
 import { extensionGateName } from "../profile.ts";

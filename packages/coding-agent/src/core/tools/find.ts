@@ -1,8 +1,8 @@
 import { createInterface } from "node:readline";
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Text } from "@synthryn/sypi-tui";
-import { spawn } from "child_process";
-import path from "path";
+import { spawn } from "node:child_process";
+import path from "node:path";
 import { type Static, Type } from "typebox";
 import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";

@@ -103,7 +103,7 @@ async function readPipedStdin(): Promise<string | undefined> {
     let data = "";
     process.stdin.setEncoding("utf8");
     process.stdin.on("data", (chunk) => {
-      data += chunk;
+      data += typeof chunk === "string" ? chunk : chunk.toString();
     });
     process.stdin.on("end", () => {
       resolve(data.trim() || undefined);
@@ -793,7 +793,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
   let pipedStdin: string | undefined;
   let pipedStdinConsumed = false;
   if (
-    shouldHandOffPipedStdin(parsed, Boolean(process.stdin.isTTY), Boolean(process.stdout.isTTY))
+    shouldHandOffPipedStdin(parsed, process.stdin.isTTY ?? false, process.stdout.isTTY ?? false)
   ) {
     const piped = await readInteractivePipedStdin(process.stdin);
     pipedStdin = piped && formatInteractivePipedStdin(piped);

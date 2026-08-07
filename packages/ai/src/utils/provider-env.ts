@@ -24,6 +24,7 @@ function getBunSandboxEnvValue(name: string): string | undefined {
   if (procEnvCache === null) {
     procEnvCache = new Map();
     try {
+      // oxlint-disable-next-line typescript/unbound-method -- fs module functions are stateless
       const { readFileSync } = require("node:fs") as {
         readFileSync(path: string, encoding: BufferEncoding): string;
       };

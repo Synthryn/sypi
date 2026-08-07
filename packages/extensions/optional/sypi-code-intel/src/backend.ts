@@ -29,8 +29,7 @@ import {
   type Transport,
   type WorkspaceSymbol,
 } from "./client.ts";
-import { serverFor } from "./servers.ts";
-import type { LanguageServer } from "./servers.ts";
+import { serverFor, type LanguageServer } from "./servers.ts";
 
 const DIAGNOSTICS_TIMEOUT_MS = 3000;
 

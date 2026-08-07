@@ -7,9 +7,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import { ModelRuntime } from "../src/core/model-runtime.ts";
 import { DefaultResourceLoader } from "../src/core/resource-loader.ts";
-import type { ExtensionFactory } from "../src/core/sdk.ts";
-import { createAgentSession } from "../src/core/sdk.ts";
+import { type ExtensionFactory, createAgentSession } from "../src/core/sdk.ts";
 import type { AgentSession } from "../src/core/agent-session.ts";
+import { SessionManager } from "../src/core/session-manager.ts";
+import { SettingsManager } from "../src/core/settings-manager.ts";
 
 async function capturePromptBaseUrl(session: AgentSession): Promise<string | undefined> {
   let baseUrl: string | undefined;
@@ -20,9 +21,6 @@ async function capturePromptBaseUrl(session: AgentSession): Promise<string | und
   await session.prompt("hello");
   return baseUrl;
 }
-
-import { SessionManager } from "../src/core/session-manager.ts";
-import { SettingsManager } from "../src/core/settings-manager.ts";
 
 function nativeAnthropicProvider(baseUrl: string): Provider {
   const baseModel = getModel("anthropic", "claude-sonnet-4-5");

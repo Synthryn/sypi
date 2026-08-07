@@ -31,6 +31,7 @@ describe("extension OAuth host", () => {
       },
     ];
     const fetchImpl: typeof fetch = async (input, init) => {
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       requests.push({ url: String(input), ...(init === undefined ? {} : { init }) });
       const response = responses.shift();
       if (response === undefined) throw new Error("scripted OAuth response exhausted");
@@ -68,7 +69,9 @@ describe("extension OAuth host", () => {
       "https://auth.example/token",
       "https://auth.example/token",
     ]);
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     expect(new URLSearchParams(String(requests[0]?.init?.body)).get("scope")).toBe("read offline");
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     expect(new URLSearchParams(String(requests[1]?.init?.body)).get("device_code")).toBe(
       "device-secret",
     );
@@ -78,6 +81,7 @@ describe("extension OAuth host", () => {
   it("owns PKCE authorization and returns only projected token material", async () => {
     const requests: Array<{ readonly url: string; readonly init?: RequestInit }> = [];
     const fetchImpl: typeof fetch = async (input, init) => {
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       requests.push({ url: String(input), ...(init === undefined ? {} : { init }) });
       return new Response(
         JSON.stringify({
@@ -123,6 +127,7 @@ describe("extension OAuth host", () => {
     if (exchange === undefined) throw new Error("token exchange was not sent");
     expect(exchange.url).toBe("https://auth.example/token");
     expect(exchange.init?.headers).toMatchObject({ "X-Client": "sypi-test" });
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     const form = new URLSearchParams(String(exchange.init?.body));
     expect(form.get("code")).toBe("one-time-code");
     expect(form.get("resource")).toBe("https://api.example");
@@ -147,6 +152,7 @@ describe("extension OAuth host", () => {
 
     expect(tokens).toEqual({ access: "next-access", refresh: "keep-refresh" });
     const init = fetchImpl.mock.calls[0]?.[1];
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     const form = new URLSearchParams(String(init?.body));
     expect(form.get("grant_type")).toBe("refresh_token");
     expect(form.get("refresh_token")).toBe("keep-refresh");

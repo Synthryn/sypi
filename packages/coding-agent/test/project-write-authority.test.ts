@@ -77,7 +77,7 @@ describe("project write authorization", () => {
       join(await realpath(join(projectRoot, "src")), "new.ts"),
     ]);
     expect(targets.map((target) => target.relativePath)).toEqual(["src/existing.ts", "src/new.ts"]);
-    expect(targets.every((target) => target.projectTrusted === false)).toBe(true);
+    expect(targets.every((target) => !target.projectTrusted)).toBe(true);
   });
 
   it("fails closed when explicit authority rejects a target", async () => {

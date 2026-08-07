@@ -1,3 +1,11 @@
+/**
+ * sypi-memory/board — the `/memory` board.
+ *
+ * `/memory` and `/memory <query>` render a `SelectList`-backed board: rows are
+ * the recent (or search-ranked) notes, Enter resolves "view" for the hovered
+ * row's full text, and `f` resolves "forget" for it directly, no retyping the
+ * id into a second call.
+ */
 import { SelectList } from "@synthryn/sypi-tui";
 import { clampLines } from "@synthryn/sypi-coding-agent/extension-api";
 const BOARD_MAX_VISIBLE = 12;

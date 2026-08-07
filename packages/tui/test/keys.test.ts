@@ -15,12 +15,12 @@ import {
 
 function withEnv(name: string, value: string | undefined, fn: () => void): void {
   const previous = process.env[name];
-  if (value === undefined) delete process.env[name];
+  if (value === undefined) Reflect.deleteProperty(process.env, name);
   else process.env[name] = value;
   try {
     fn();
   } finally {
-    if (previous === undefined) delete process.env[name];
+    if (previous === undefined) Reflect.deleteProperty(process.env, name);
     else process.env[name] = previous;
   }
 }

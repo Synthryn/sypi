@@ -9,8 +9,7 @@ import {
   type SubagentActivitySnapshot,
   type SubagentActivitySourceRecord,
 } from "../src/index.ts";
-import { visibleWidth } from "@synthryn/sypi-tui";
-import type { RenderedRegion } from "@synthryn/sypi-tui";
+import { visibleWidth, type RenderedRegion } from "@synthryn/sypi-tui";
 
 const fg = (_color: string, text: string): string => text;
 

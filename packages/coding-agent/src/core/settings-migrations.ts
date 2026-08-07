@@ -46,7 +46,9 @@ export function parseTimeoutSetting(value: unknown, settingName: string): number
     return timeoutMs;
   }
   if (value !== undefined) {
-    throw new Error(`settings: invalid ${settingName} - ${String(value)}`);
+    throw new Error(
+      `settings: invalid ${settingName} - ${typeof value === "string" ? value : JSON.stringify(value)}`,
+    );
   }
   return undefined;
 }

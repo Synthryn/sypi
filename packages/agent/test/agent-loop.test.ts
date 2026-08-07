@@ -518,7 +518,7 @@ describe("agentLoop with AgentMessage", () => {
         executed.push(params.value as string | number);
         executedMetadata = params.metadata;
         return {
-          content: [{ type: "text", text: `echoed: ${String(params.value)}` }],
+          content: [{ type: "text", text: `echoed: ${params.value}` }],
           details: { value: params.value as string | number },
         };
       },

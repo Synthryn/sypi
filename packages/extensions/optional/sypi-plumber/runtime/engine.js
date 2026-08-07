@@ -141,7 +141,7 @@ function computeAgg(fn, arg, rows) {
 function outputName(item) {
   if (item.alias !== undefined) return item.alias;
   if (item.kind === "column") return item.name;
-  return item.arg === "*" ? `${item.fn}` : `${item.fn}_${item.arg}`;
+  return item.arg === "*" ? item.fn : `${item.fn}_${item.arg}`;
 }
 // ── ordering ──────────────────────────────────────────────────────────────
 function sortRows(rows, keys) {

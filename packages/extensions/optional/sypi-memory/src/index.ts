@@ -14,8 +14,8 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  type ExtensionAPI,
   extensionStateDir,
   genericToolCard,
   getSelectListTheme,
@@ -30,19 +30,10 @@ import {
   createMemoryBoard,
   type MemoryBoardAction,
 } from "./board.ts";
-import type { MemoryDeps } from "./capture.ts";
-import { sessionIdOf } from "./capture.ts";
-export { type MemoryDeps, sessionIdOf } from "./capture.ts";
+import { type MemoryDeps, sessionIdOf } from "./capture.ts";
 import { FailureStore } from "./failures.ts";
 import { BGE_SMALL_DIM, EmbedderUnavailableError, resolveEmbedderChecked } from "./embed.ts";
 import { localEmbedderOptions, resolveMemoryRuntimeSettings } from "./config.ts";
-export {
-  DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES,
-  DEFAULT_LOCAL_EMBEDDER_MODULE,
-  localEmbedderOptions,
-  type MemoryRuntimeSettings,
-  resolveMemoryRuntimeSettings,
-} from "./config.ts";
 import { sanitizeForInjection } from "./scan.ts";
 import { HYBRID_FLOOR, MMR_LAMBDA, rankHybrid } from "./score.ts";
 import {
@@ -63,6 +54,29 @@ import {
   type MemoryCtx,
   type MemoryDepsReader,
 } from "./wiring.ts";
+
+/**
+ * sypi-memory — local vector memory.
+ *
+ * One `memory` tool (op: add | search | forget) plus a `context` hook that
+ * auto-retrieves the top-k relevant notes each turn and prepends them, bounded
+ * to top-k, never the whole store. Facts are namespaced by project slug (with a
+ * shared `global` namespace), embedded with bge-small-en-v1.5, and stored in a
+ * single sqlite-vec file under `~/.sypi/memory/`. Nothing is ever
+ * written into the user's repo. The store/embedder are injected so the
+ * whole surface is testable without a model download. A human-facing `/memory`
+ * command (bare = list recent · `<query>` = search · `forget <id>` = delete)
+ * shares the same store closure, so tool and command never diverge.
+ */
+
+export { type MemoryDeps, sessionIdOf } from "./capture.ts";
+export {
+  DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES,
+  DEFAULT_LOCAL_EMBEDDER_MODULE,
+  localEmbedderOptions,
+  type MemoryRuntimeSettings,
+  resolveMemoryRuntimeSettings,
+} from "./config.ts";
 export {
   FAILURE_HINT_TYPE,
   namespacesFor,

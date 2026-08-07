@@ -168,6 +168,7 @@ describe("OpenAI Codex OAuth", () => {
     const usercodeInit = usercodeInits[0];
     expect(usercodeInit?.method).toBe("POST");
     expect(usercodeInit?.headers).toMatchObject({ "Content-Type": "application/json" });
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     expect(JSON.parse(String(usercodeInit?.body))).toEqual({
       client_id: "app_EMoamEEZ73f0CkXaXp7hrann",
     });
@@ -175,6 +176,7 @@ describe("OpenAI Codex OAuth", () => {
     const pollInit = pollInits[0];
     expect(pollInit?.method).toBe("POST");
     expect(pollInit?.headers).toMatchObject({ "Content-Type": "application/json" });
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     expect(JSON.parse(String(pollInit?.body))).toEqual({
       device_auth_id: "device-auth-id",
       user_code: "ABCD-1234",
@@ -185,6 +187,7 @@ describe("OpenAI Codex OAuth", () => {
     expect(tokenInit?.headers).toMatchObject({
       "Content-Type": "application/x-www-form-urlencoded",
     });
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     const params = new URLSearchParams(String(tokenInit?.body));
     expect(params.get("grant_type")).toBe("authorization_code");
     expect(params.get("client_id")).toBe("app_EMoamEEZ73f0CkXaXp7hrann");
@@ -226,6 +229,7 @@ describe("OpenAI Codex OAuth", () => {
             });
           }
           expect(url).toBe("https://auth.openai.com/api/accounts/deviceauth/usercode");
+          // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
           expect(JSON.parse(String(init?.body))).toEqual({
             client_id: "app_EMoamEEZ73f0CkXaXp7hrann",
           });
@@ -306,6 +310,7 @@ describe("OpenAI Codex OAuth", () => {
             return deviceAuthPendingResponse();
           }
           expect(url).toBe("https://auth.openai.com/api/accounts/deviceauth/usercode");
+          // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
           expect(JSON.parse(String(init?.body))).toEqual({
             client_id: "app_EMoamEEZ73f0CkXaXp7hrann",
           });
@@ -352,6 +357,7 @@ describe("OpenAI Codex OAuth", () => {
             return deviceAuthPendingResponse();
           }
           expect(url).toBe("https://auth.openai.com/api/accounts/deviceauth/usercode");
+          // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
           expect(JSON.parse(String(init?.body))).toEqual({
             client_id: "app_EMoamEEZ73f0CkXaXp7hrann",
           });

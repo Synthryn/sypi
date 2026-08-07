@@ -10,6 +10,14 @@
  */
 
 // NEVER convert to top-level imports - breaks browser/Vite builds
+import { normalizeRadiusGatewayUrl } from "../../providers/radius-config.ts";
+import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
+import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
+import { oauthError, OAuthError } from "./error.ts";
+import { formatCallbackHost, getCallbackHost, isLoopbackRequestHost } from "./loopback.ts";
+import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
+import { generatePKCE } from "./pkce.ts";
+
 // oxlint-disable-next-line typescript/consistent-type-imports -- import() keeps node builtins out of browser bundles
 let httpModule: typeof import("node:http") | null = null;
 if (typeof process !== "undefined" && (process.versions?.node || process.versions?.bun)) {
@@ -22,14 +30,6 @@ if (typeof process !== "undefined" && (process.versions?.node || process.version
       // http unavailable in this runtime; OAuth callback server is not used
     });
 }
-
-import { normalizeRadiusGatewayUrl } from "../../providers/radius-config.ts";
-import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
-import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
-import { oauthError, OAuthError } from "./error.ts";
-import { formatCallbackHost, getCallbackHost, isLoopbackRequestHost } from "./loopback.ts";
-import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
-import { generatePKCE } from "./pkce.ts";
 
 const CALLBACK_PATH = "/oauth/callback";
 const TOKEN_EXPIRY_SKEW_MS = 60_000;

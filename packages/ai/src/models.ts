@@ -225,7 +225,7 @@ function mergeHeaders(
   for (const [name, value] of Object.entries(override ?? {})) {
     const lowerName = name.toLowerCase();
     for (const existingName of Object.keys(merged)) {
-      if (existingName.toLowerCase() === lowerName) delete merged[existingName];
+      if (existingName.toLowerCase() === lowerName) Reflect.deleteProperty(merged, existingName);
     }
     merged[name] = value;
   }

@@ -162,7 +162,7 @@ describe("expandFileMentions", () => {
 });
 
 type PinContext = {
-  defaultEditor: { onSubmit?: (text: string) => void };
+  defaultEditor: { onSubmit?: (text: string) => void | Promise<void> };
   editor: {
     addToHistory?: (text: string) => void;
     setText: (text: string) => void;

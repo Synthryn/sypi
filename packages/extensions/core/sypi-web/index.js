@@ -7,8 +7,12 @@
 import { Type } from "typebox";
 import { genericToolCard, toolCardRenderers } from "@synthryn/sypi-coding-agent/extension-api";
 import { runSearchChain } from "./chain.js";
-import { DEFAULT_MAX_CHARS } from "./content.js";
-import { clampMaxChars as clampChars, MAX_MAX_CHARS, maxCharsCeilingNote } from "./content.js";
+import {
+  DEFAULT_MAX_CHARS,
+  clampMaxChars as clampChars,
+  MAX_MAX_CHARS,
+  maxCharsCeilingNote,
+} from "./content.js";
 import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.js";
 import { hostWebIo } from "./guard.js";
 import { fetchLlmsTxt, isRootUrl } from "./llms.js";

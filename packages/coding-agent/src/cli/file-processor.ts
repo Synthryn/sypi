@@ -5,7 +5,7 @@
 import { access, readFile, stat } from "node:fs/promises";
 import type { ImageContent } from "@synthryn/sypi-ai";
 import chalk from "chalk";
-import { resolve } from "path";
+import { resolve } from "node:path";
 import { resolveReadPath } from "../core/tools/path-utils.ts";
 import { processImage } from "../utils/image-process.ts";
 import { detectSupportedImageMimeTypeFromFile } from "../utils/mime.ts";

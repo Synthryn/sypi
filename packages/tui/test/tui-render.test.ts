@@ -48,7 +48,7 @@ async function withEnv<T>(
   for (const [key, value] of Object.entries(updates)) {
     previousValues.set(key, process.env[key]);
     if (value === undefined) {
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     } else {
       process.env[key] = value;
     }
@@ -59,7 +59,7 @@ async function withEnv<T>(
   } finally {
     for (const [key, value] of previousValues) {
       if (value === undefined) {
-        delete process.env[key];
+        Reflect.deleteProperty(process.env, key);
       } else {
         process.env[key] = value;
       }

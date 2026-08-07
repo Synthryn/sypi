@@ -25,7 +25,7 @@ function brighten([r, g, b]: [number, number, number], factor: number): string {
 }
 
 function colorize(text: string, shinePos: number): string {
-  const chars = [...text];
+  const chars = Array.from(text);
   return (
     chars
       .map((c, i) => {

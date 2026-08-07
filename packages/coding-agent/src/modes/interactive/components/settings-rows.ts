@@ -11,8 +11,8 @@ import type { DefaultProjectTrust } from "../../../core/settings-manager.ts";
 import { SettingsModelsComponent } from "./settings-models.ts";
 import { SettingsUsageComponent } from "./settings-usage.ts";
 import { keyDisplayText } from "./keybinding-hints.ts";
-import { orderSettingsWithCategories } from "./settings-catalog.ts";
-import type { SettingsCategory } from "./settings-catalog.ts";
+import { orderSettingsWithCategories, type SettingsCategory } from "./settings-catalog.ts";
+
 import type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
 import { SelectSubmenu, TextSettingSubmenu } from "./settings-submenus.ts";
 import { permissionSettingRows } from "./settings-permission-rows.ts";

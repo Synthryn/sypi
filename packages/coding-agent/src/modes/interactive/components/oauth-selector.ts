@@ -61,7 +61,7 @@ export class OAuthSelectorComponent extends Container implements Focusable {
   private onSelectCallback: (
     providerId: string,
     authType: AuthSelectorProvider["authType"],
-  ) => void;
+  ) => void | Promise<void>;
   private onCancelCallback: () => void;
   private showAuthTypeLabels: boolean;
   readonly inputLayer: TuiInputLayer = {
@@ -72,7 +72,10 @@ export class OAuthSelectorComponent extends Container implements Focusable {
   constructor(
     mode: "login" | "logout",
     providers: AuthSelectorProvider[],
-    onSelect: (providerId: string, authType: AuthSelectorProvider["authType"]) => void,
+    onSelect: (
+      providerId: string,
+      authType: AuthSelectorProvider["authType"],
+    ) => void | Promise<void>,
     onCancel: () => void,
     initialSearchInput?: string,
     options?: AuthSelectorOptions,
@@ -103,7 +106,7 @@ export class OAuthSelectorComponent extends Container implements Focusable {
     this.searchInput.onSubmit = () => {
       const selectedProvider = this.filteredProviders[this.selectedIndex];
       if (selectedProvider) {
-        this.onSelectCallback(selectedProvider.id, selectedProvider.authType);
+        void this.onSelectCallback(selectedProvider.id, selectedProvider.authType);
       }
     };
     this.addChild(this.searchInput);
@@ -249,7 +252,7 @@ export class OAuthSelectorComponent extends Container implements Focusable {
     else if (kb.matches(keyData, "tui.select.confirm")) {
       const selectedProvider = this.filteredProviders[this.selectedIndex];
       if (selectedProvider) {
-        this.onSelectCallback(selectedProvider.id, selectedProvider.authType);
+        void this.onSelectCallback(selectedProvider.id, selectedProvider.authType);
       }
     }
     // Escape or Ctrl+C
@@ -299,6 +302,6 @@ export class OAuthSelectorComponent extends Container implements Focusable {
     this.updateList();
     if (intent.kind !== "activate") return;
     const provider = this.filteredProviders[this.selectedIndex];
-    if (provider !== undefined) this.onSelectCallback(provider.id, provider.authType);
+    if (provider !== undefined) void this.onSelectCallback(provider.id, provider.authType);
   }
 }

@@ -18,8 +18,17 @@
  *
  * Usage: `tsx scripts/bundle-extensions.ts` (run by the package build).
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import {
+  readFileSync,
+  writeFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EXTENSION_API_VERSION } from "../packages/coding-agent/src/extension-api.ts";

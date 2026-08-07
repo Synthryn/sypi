@@ -32,14 +32,17 @@ import {
   type ExtensionAPI,
   type ExtensionCommandContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type {
-  Component,
-  RenderContext,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
+import {
+  type Component,
+  type RenderContext,
+  type SelectItem,
+  type SelectListLayoutOptions,
+  type SelectListTheme,
+  decodeKittyPrintable,
+  getKeybindings,
+  SelectList,
 } from "@synthryn/sypi-tui";
-import { decodeKittyPrintable, getKeybindings, SelectList } from "@synthryn/sypi-tui";
+
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 
@@ -90,7 +93,7 @@ export function setPin(
 ): void {
   const pins = { ...loadPins(ctx.readScopedSettings("openrouter"), onBadKey) };
   if (providerSlug === undefined || providerSlug === "") {
-    delete pins[modelId];
+    Reflect.deleteProperty(pins, modelId);
   } else {
     pins[modelId] = providerSlug;
   }
@@ -211,7 +214,7 @@ export function openrouterModels(registry: AvailableModels): string[] {
  */
 function isPrintable(text: string): boolean {
   if (text === "") return false;
-  return ![...text].some((ch) => {
+  return !Array.from(text).some((ch) => {
     const code = ch.charCodeAt(0);
     return code < 32 || code === 0x7f || (code >= 0x80 && code <= 0x9f);
   });

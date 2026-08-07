@@ -41,8 +41,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Api, Model } from "@synthryn/sypi-ai";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { CONFIG_DIR_NAME, DynamicBorder, getAgentDir } from "@synthryn/sypi-coding-agent";
+import {
+  type ExtensionAPI,
+  type ExtensionContext,
+  CONFIG_DIR_NAME,
+  DynamicBorder,
+  getAgentDir,
+} from "@synthryn/sypi-coding-agent";
+
 import { Container, Key, type SelectItem, SelectList, Text } from "@synthryn/sypi-tui";
 
 // Preset configuration

@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 import { estimateTokens } from "@synthryn/sypi-ai";
 import { createHarness, type Harness } from "../../../../test/harness.ts";
 import { bearerForResource, canonicalResource } from "./audience.ts";
-import type { McpBoardAction } from "./board.ts";
-import { createMcpBoard, statusColor, statusGlyph } from "./board.ts";
+import { type McpBoardAction, createMcpBoard, statusColor, statusGlyph } from "./board.ts";
+
 import { DEFAULT_INHERITED_ENV_VARS } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type {
   JSONRPCErrorResponse,
@@ -21,8 +21,11 @@ import {
   resolveSpawnEnv,
   spawnStdioTransport,
   SUPPORTED_PROTOCOL_VERSIONS,
+  type HttpTransportConfig,
+  type McpTransport,
+  type SpawnConfig,
 } from "./client.ts";
-import type { HttpTransportConfig, McpTransport, SpawnConfig } from "./client.ts";
+
 import { activate, buildServerRows, classifyServers, resolveServers } from "./index.ts";
 import { registerPromptCommands } from "./prompts.ts";
 import { outputSchemaDrift } from "./validate.ts";
@@ -1658,7 +1661,7 @@ describe("sypi-mcp resolveSpawnEnv", () => {
   beforeEach(() => {
     process.env[SECRET] = "do-not-leak";
     return () => {
-      delete process.env[SECRET];
+      Reflect.deleteProperty(process.env, SECRET);
     };
   });
 
@@ -1702,7 +1705,7 @@ describe("sypi-mcp resolveSpawnEnv", () => {
       expect(env[SECRET]).toBeUndefined();
     } finally {
       for (const [name, value] of Object.entries(saved)) {
-        if (value === undefined) delete process.env[name];
+        if (value === undefined) Reflect.deleteProperty(process.env, name);
         else process.env[name] = value;
       }
     }
@@ -1718,7 +1721,7 @@ describe("sypi-mcp resolveSpawnEnv", () => {
       expect(env["ComSpec"]).toBe(String.raw`C:\Windows\System32\cmd.exe`);
     } finally {
       for (const [name, value] of Object.entries(saved)) {
-        if (value === undefined) delete process.env[name];
+        if (value === undefined) Reflect.deleteProperty(process.env, name);
         else process.env[name] = value;
       }
     }

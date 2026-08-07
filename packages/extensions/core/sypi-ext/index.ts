@@ -10,16 +10,15 @@
  * the product's own manifest, so the shipped default set and a user's chosen
  * extras stay separate things.
  */
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-  ToolInfo,
-} from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  type ToolInfo,
   EXTENSION_API_VERSION,
   getAgentDir,
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
+
 import {
   declarationRefusal,
   editInstallList,
@@ -306,7 +305,11 @@ async function runBoard(
     ? ctx.ui
         .runBoard<PickerResult | undefined>({
           factory: (tui, theme, _keybindings, done) =>
-            build(done, (): void => tui.requestRender(), theme.fg),
+            build(
+              done,
+              (): void => tui.requestRender(),
+              (color, text) => theme.fg(color, text),
+            ),
           frame: {
             title: "extensions",
             size: "fullscreen",
@@ -317,7 +320,12 @@ async function runBoard(
         })
         .then((run) => run.value)
     : ctx.ui.custom<PickerResult | undefined>(
-        (tui, theme, _keybindings, done) => build(done, (): void => tui.requestRender(), theme.fg),
+        (tui, theme, _keybindings, done) =>
+          build(
+            done,
+            (): void => tui.requestRender(),
+            (color, text) => theme.fg(color, text),
+          ),
         { overlay: true },
       ));
 

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { readAtomicStateObject, updateAtomicStateObject, type JsonObject } from "./atomic-state.ts";
-import type { AppearanceMode } from "./appearance.ts";
-import { isAppearanceMode } from "./appearance.ts";
+import { type AppearanceMode, isAppearanceMode } from "./appearance.ts";
+
 import type { SetupLifecycle, SetupProgress } from "./setup-lifecycle.ts";
 
 export const GLYPH_RENDERING_MODES = ["auto", "portable", "unicode", "enhanced"] as const;

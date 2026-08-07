@@ -70,7 +70,7 @@ function reachableCommands(dir: string, script: string, seen = new Set<string>()
 }
 
 function label(dir: string): string {
-  return `${relative(ROOT, dir) || "."}`;
+  return relative(ROOT, dir) || ".";
 }
 
 function hashDataDir(): string {

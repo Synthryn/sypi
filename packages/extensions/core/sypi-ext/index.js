@@ -1,3 +1,15 @@
+/**
+ * sypi-ext — install and remove optional extensions.
+ *
+ * Core is the set a session cannot sensibly run without. Everything else is
+ * optional and costs nothing until a user asks for it: an extension that is
+ * not installed is never resolved, never imported, and contributes no tool
+ * schema and no prompt fragment to the request prefix.
+ *
+ * Installing writes one source into the host's install list. It never edits
+ * the product's own manifest, so the shipped default set and a user's chosen
+ * extras stay separate things.
+ */
 import {
   EXTENSION_API_VERSION,
   getAgentDir,
@@ -200,7 +212,11 @@ async function runBoard(ctx, notify, getAllTools) {
     ? ctx.ui
         .runBoard({
           factory: (tui, theme, _keybindings, done) =>
-            build(done, () => tui.requestRender(), theme.fg),
+            build(
+              done,
+              () => tui.requestRender(),
+              (color, text) => theme.fg(color, text),
+            ),
           frame: {
             title: "extensions",
             size: "fullscreen",
@@ -211,7 +227,12 @@ async function runBoard(ctx, notify, getAllTools) {
         })
         .then((run) => run.value)
     : ctx.ui.custom(
-        (tui, theme, _keybindings, done) => build(done, () => tui.requestRender(), theme.fg),
+        (tui, theme, _keybindings, done) =>
+          build(
+            done,
+            () => tui.requestRender(),
+            (color, text) => theme.fg(color, text),
+          ),
         { overlay: true },
       ));
   if (chosen === undefined) return;

@@ -45,8 +45,8 @@ function def(over: Partial<AgentDef>): AgentDef {
 }
 
 afterEach(() => {
-  delete process.env[AUTHORITY_CEILING_ENV];
-  delete process.env[SUBAGENT_ENV];
+  Reflect.deleteProperty(process.env, AUTHORITY_CEILING_ENV);
+  Reflect.deleteProperty(process.env, SUBAGENT_ENV);
   setSessionPosture("suggest");
   resetToolAuthority();
 });

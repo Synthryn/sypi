@@ -1,6 +1,5 @@
 import { basename, dirname, resolve } from "node:path";
-import type { ExecutionEnv } from "../types.ts";
-import { getOrThrow } from "../types.ts";
+import { type ExecutionEnv, getOrThrow } from "../types.ts";
 
 type MutationQueueState = {
   queues: Map<string, Promise<void>>;

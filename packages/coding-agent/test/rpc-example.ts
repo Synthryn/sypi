@@ -59,7 +59,10 @@ async function main() {
     if (!isWaiting) process.stdout.write("You: ");
   };
 
-  rl.on("line", async (line) => {
+  rl.on("line", (line) => {
+    void handleLine(line);
+  });
+  async function handleLine(line: string): Promise<void> {
     if (isWaiting) return;
     if (line.trim() === "exit") {
       await client.stop();
@@ -71,7 +74,7 @@ async function main() {
     console.log("\n");
     isWaiting = false;
     prompt();
-  });
+  }
 
   rl.on("SIGINT", () => {
     if (isWaiting) {

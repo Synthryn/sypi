@@ -1,4 +1,4 @@
-import { type ExecFileException, execFile, spawnSync } from "child_process";
+import { type ExecFileException, execFile, spawnSync } from "node:child_process";
 import {
   existsSync,
   type FSWatcher,
@@ -7,8 +7,8 @@ import {
   statSync,
   unwatchFile,
   watchFile,
-} from "fs";
-import { dirname, join, resolve } from "path";
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { closeWatcher, FS_WATCH_RETRY_DELAY_MS, watchWithErrorHandler } from "../utils/fs-watch.ts";
 import type {
   NativeSelectionStatus,

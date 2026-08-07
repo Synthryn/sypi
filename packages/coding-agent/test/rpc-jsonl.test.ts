@@ -74,7 +74,7 @@ describe("RPC JSONL framing", () => {
     const stream = Readable.from([
       "x".repeat(MAX_LINE_LENGTH + 1),
       "\n",
-      `${serializeJsonLine({ ok: true })}`,
+      serializeJsonLine({ ok: true }),
     ]);
 
     const done = new Promise<void>((resolve) => {

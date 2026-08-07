@@ -11,13 +11,14 @@
  * re-applied on profile change and re-clamped on model switch by the session.
  */
 import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
-import { SelectList } from "@synthryn/sypi-tui";
-import type {
-  AutocompleteItem,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
+import {
+  SelectList,
+  type AutocompleteItem,
+  type SelectItem,
+  type SelectListLayoutOptions,
+  type SelectListTheme,
 } from "@synthryn/sypi-tui";
+
 import { isThinkingLevel, THINKING_LEVELS } from "./effort.ts";
 import type { ExtensionContext } from "./extensions/types.ts";
 import { mountBoard } from "./tui/selection.ts";

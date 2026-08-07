@@ -4,8 +4,8 @@
  * root-URL fetch, probe for it and return the manifest instead of raw HTML.
  * SafeHttp-guarded like any fetch; fails soft to a normal fetch.
  */
-import { baseHeaders, MAX_FETCH_BYTES } from "./content.ts";
-import type { PageResult } from "./content.ts";
+import { baseHeaders, MAX_FETCH_BYTES, type PageResult } from "./content.ts";
+
 import { capChars, squeezeText } from "./markdown.ts";
 import type { WebIo } from "./guard.ts";
 

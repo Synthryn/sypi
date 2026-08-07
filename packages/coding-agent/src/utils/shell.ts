@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { delimiter } from "node:path";
-import { spawn, spawnSync } from "child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { getBinDir } from "../config.ts";
 import { fallbackNotice } from "./fallback-notice.ts";
 

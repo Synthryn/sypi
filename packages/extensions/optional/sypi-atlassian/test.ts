@@ -49,13 +49,6 @@ import {
 } from "./src/api.ts";
 import { MCP_METADATA_URL, READ_SCOPES, WRITE_SCOPES } from "./src/auth.ts";
 import { atlassianSpec, describeCall, opOf, resultText } from "./src/render.ts";
-
-/** Identity colouring: strip theme escapes so assertions see plain text. */
-const cardTheme: BoundTheme = {
-  fg: (_color, text) => text,
-  bg: (_color, text) => text,
-  bold: (text) => text,
-};
 import {
   buildMainRows,
   buildScopeRows,
@@ -64,6 +57,13 @@ import {
   describeAuthStatus,
   type AtlassianBoardDeps,
 } from "./src/board.ts";
+
+/** Identity colouring: strip theme escapes so assertions see plain text. */
+const cardTheme: BoundTheme = {
+  fg: (_color, text) => text,
+  bg: (_color, text) => text,
+  bold: (text) => text,
+};
 
 const SITE = "https://acme.atlassian.net";
 
@@ -86,8 +86,10 @@ interface Scripted {
 function scriptedFetch(script: Scripted[], seen: Recorded[]): typeof fetch {
   return async (input, init) => {
     const next = script.shift();
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     if (next === undefined) throw new Error(`scripted fetch exhausted for ${String(input)}`);
     seen.push({
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       url: String(input),
       method: init?.method ?? "GET",
       headers: (init?.headers as Record<string, string> | undefined) ?? {},
@@ -118,6 +120,7 @@ function hangAfter(responses: Scripted[], seen: Recorded[]): typeof fetch {
   return (input, init) => {
     if (script.length > 0) return base(input, init);
     seen.push({
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       url: String(input),
       method: init?.method ?? "GET",
       headers: {},

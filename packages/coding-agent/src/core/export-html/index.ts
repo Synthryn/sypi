@@ -1,13 +1,12 @@
 import type { AgentState } from "@synthryn/sypi-agent-core";
-import { existsSync, readFileSync, writeFileSync } from "fs";
-import { basename, join } from "path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { APP_NAME, getExportTemplateDir, isBunBinary } from "../../config.ts";
 import { resolveExportSurfaceColors } from "../../modes/interactive/theme/export-colors.ts";
 import { getResolvedThemeColors } from "../../modes/interactive/theme/theme.ts";
 import { normalizePath, resolvePath } from "../../utils/paths.ts";
 import type { ToolDefinition } from "../extensions/types.ts";
-import type { SessionEntry } from "../session-manager.ts";
-import { SessionManager } from "../session-manager.ts";
+import { type SessionEntry, SessionManager } from "../session-manager.ts";
 
 /**
  * Interface for rendering custom tools to HTML.

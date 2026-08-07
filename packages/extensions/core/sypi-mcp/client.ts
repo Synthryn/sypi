@@ -40,8 +40,8 @@ import {
   ResultSchema,
   SUPPORTED_PROTOCOL_VERSIONS,
 } from "@modelcontextprotocol/sdk/types.js";
-import { bearerForResource } from "./audience.ts";
-import type { BoundToken } from "./audience.ts";
+import { bearerForResource, type BoundToken } from "./audience.ts";
+
 import pkg from "./package.json" with { type: "json" };
 import { resolveSpawnEnv, type SpawnConfig } from "./spawn-env.ts";
 
@@ -207,6 +207,7 @@ export function describeMcpError(error: unknown): string {
  * has to be a runtime conversion rather than a type annotation: the committed
  * `.js` is linted too, and an annotation erases on the way out.
  */
+// oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- Number() widens the enum member to the wire's numeric code
 const METHOD_NOT_FOUND = Number(ErrorCode.MethodNotFound);
 
 function isMethodNotFound(error: unknown): boolean {

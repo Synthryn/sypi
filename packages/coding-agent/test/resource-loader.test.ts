@@ -406,8 +406,8 @@ export default function(api) {
       ]);
       expect(globalState[loadCountKey]).toBe(1);
       expect(globalState[projectLoadCountKey]).toBe(1);
-      delete globalState[loadCountKey];
-      delete globalState[projectLoadCountKey];
+      Reflect.deleteProperty(globalState, loadCountKey);
+      Reflect.deleteProperty(globalState, projectLoadCountKey);
     });
 
     it("should not evaluate project extensions when trust is rejected", async () => {
@@ -433,7 +433,7 @@ export default function() {}`,
 
       expect(loader.getExtensions().extensions).toEqual([]);
       expect(globalState[loadCountKey]).toBeUndefined();
-      delete globalState[loadCountKey];
+      Reflect.deleteProperty(globalState, loadCountKey);
     });
 
     it("should keep both extensions loaded when command names collide", async () => {

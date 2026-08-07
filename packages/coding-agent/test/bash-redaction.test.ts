@@ -88,7 +88,7 @@ describe.skipIf(process.platform === "win32")("built-in bash secret preparation"
     session?.dispose();
     session = undefined;
     resetToolAuthority();
-    if (priorAgentDir === undefined) delete process.env[ENV_AGENT_DIR];
+    if (priorAgentDir === undefined) Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     else process.env[ENV_AGENT_DIR] = priorAgentDir;
     priorAgentDir = undefined;
     if (tempDir !== undefined && existsSync(tempDir))

@@ -1,7 +1,12 @@
 import { uuidv7 } from "@synthryn/sypi-ai";
 import { complete, getModel } from "@synthryn/sypi-ai/compat";
-import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
-import { DynamicBorder, getMarkdownTheme } from "@synthryn/sypi-coding-agent";
+import {
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  DynamicBorder,
+  getMarkdownTheme,
+} from "@synthryn/sypi-coding-agent";
+
 import { Container, Markdown, matchesKey, Text } from "@synthryn/sypi-tui";
 
 type ContentBlock = {

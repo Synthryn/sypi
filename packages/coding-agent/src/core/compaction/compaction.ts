@@ -15,14 +15,14 @@ import {
   retryAssistantCall,
   uuidv7,
 } from "@synthryn/sypi-ai";
-import type {
-  AssistantMessage,
-  Context,
-  Model,
-  SimpleStreamOptions,
-  Usage,
+import {
+  type AssistantMessage,
+  type Context,
+  type Model,
+  type SimpleStreamOptions,
+  type Usage,
+  completeSimple,
 } from "@synthryn/sypi-ai/compat";
-import { completeSimple } from "@synthryn/sypi-ai/compat";
 import { convertToLlm } from "../messages.ts";
 import {
   buildSessionContext,

@@ -1,12 +1,14 @@
-import type {
-  Component,
-  KeybindingsManager,
-  OverlayHandle,
-  OverlayOptions,
-  RenderContext,
-  TuiInputLayer,
+import {
+  type Component,
+  type KeybindingsManager,
+  type OverlayHandle,
+  type OverlayOptions,
+  type RenderContext,
+  type TuiInputLayer,
+  Container,
+  TUI,
 } from "@synthryn/sypi-tui";
-import { Container, TUI } from "@synthryn/sypi-tui";
+
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";

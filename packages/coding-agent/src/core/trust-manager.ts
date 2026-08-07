@@ -249,7 +249,7 @@ export class ProjectTrustStore {
       for (const { path, decision } of decisions) {
         const key = normalizeCwd(path);
         if (decision === null) {
-          delete data[key];
+          Reflect.deleteProperty(data, key);
         } else {
           data[key] = decision;
         }

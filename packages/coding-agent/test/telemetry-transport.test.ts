@@ -44,6 +44,7 @@ function captureFetch(): {
 } {
   const requests: Array<{ url: string; body: CapturedBody }> = [];
   const fetchFn = async (input: string | URL, init?: RequestInit): Promise<Response> => {
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     const body = JSON.parse(String(init?.body)) as CapturedBody;
     requests.push({ url: String(input), body });
     return fetchResponse();

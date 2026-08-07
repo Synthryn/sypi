@@ -1,3 +1,27 @@
+/**
+ * sypi-plumber/sql — a tiny, strict SQL-SELECT parser (no dependency).
+ *
+ * The model already speaks SQL, so the query surface is real SQL text — but a
+ * deliberately small, single-table subset that a hand-rolled recursive-descent
+ * parser covers completely and deterministically. Anything outside the grammar
+ * (JOIN, subquery, HAVING, `;` chains, write statements) is a clean parse error,
+ * never a silent misparse. Grammar:
+ *
+ *   SELECT ( "*" | item ("," item)* )
+ *   [ FROM ident ]                       -- accepted, ignored (single table)
+ *   [ WHERE expr ]
+ *   [ GROUP BY col ("," col)* ]
+ *   [ ORDER BY col [ASC|DESC] ("," ...)* ]
+ *   [ LIMIT int [OFFSET int] ]
+ *
+ *   item   := col [AS alias] | fn "(" ("*"|col) ")" [AS alias]
+ *   expr   := or ; or := and (OR and)* ; and := not (AND not)*
+ *   not    := [NOT] primary
+ *   primary:= "(" expr ")" | col op value | col [NOT] LIKE str
+ *           | col [NOT] IN "(" value ("," value)* ")" | col IS [NOT] NULL
+ *   op     := = | != | <> | < | <= | > | >=
+ *   value  := number | string | TRUE | FALSE | NULL
+ */
 import { PlumberError } from "./types.js";
 const KEYWORDS = new Set([
   "select",

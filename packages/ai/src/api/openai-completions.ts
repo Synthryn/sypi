@@ -777,7 +777,7 @@ function buildParams(
   // OpenAI-compatible providers extend the request body with their own fields.
   const providerParams = params as ChatCompletionProviderExtras;
 
-  if (compat.supportsUsageInStreaming !== false) {
+  if (compat.supportsUsageInStreaming) {
     providerParams.stream_options = { include_usage: true };
   }
 
@@ -1395,7 +1395,7 @@ function convertTools(
       };
     }
 
-    const strict = resolveJsonSchemaStrictSampling(tool, compat.supportsStrictMode !== false);
+    const strict = resolveJsonSchemaStrictSampling(tool, compat.supportsStrictMode);
     return {
       type: "function",
       function: {
@@ -1403,7 +1403,7 @@ function convertTools(
         description: tool.description,
         parameters: normalizeToolParameters(tool.parameters) as Record<string, unknown>,
         // Only include strict if provider supports it. Some reject unknown fields.
-        ...(compat.supportsStrictMode !== false && { strict: strict ?? false }),
+        ...(compat.supportsStrictMode && { strict: strict ?? false }),
       },
     };
   });
@@ -1442,7 +1442,7 @@ function parseChunkUsage(
   return usage;
 }
 
-function mapStopReason(reason: ChatCompletionChunk.Choice["finish_reason"] | string): {
+function mapStopReason(reason: string): {
   stopReason: StopReason;
   errorMessage?: string;
 } {

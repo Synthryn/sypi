@@ -6,6 +6,14 @@
  */
 
 // NEVER convert to top-level imports - breaks browser/Vite builds
+import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
+import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
+import { oauthError } from "./error.ts";
+import { getCallbackHost, isLoopbackRequestHost } from "./loopback.ts";
+import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
+import { generatePKCE } from "./pkce.ts";
+import { SYPI_PROVIDER_USER_AGENT } from "../../provider-identity.ts";
+
 // oxlint-disable-next-line typescript/consistent-type-imports -- import() keeps node builtins out of browser bundles
 let randomBytesFn: typeof import("node:crypto").randomBytes | null = null;
 // oxlint-disable-next-line typescript/consistent-type-imports -- import() keeps node builtins out of browser bundles
@@ -28,14 +36,6 @@ if (typeof process !== "undefined" && (process.versions?.node || process.version
       // http unavailable in this runtime; OAuth callback server is not used
     });
 }
-
-import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
-import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
-import { oauthError } from "./error.ts";
-import { getCallbackHost, isLoopbackRequestHost } from "./loopback.ts";
-import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
-import { generatePKCE } from "./pkce.ts";
-import { SYPI_PROVIDER_USER_AGENT } from "../../provider-identity.ts";
 
 const CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 const AUTH_BASE_URL = "https://auth.openai.com";

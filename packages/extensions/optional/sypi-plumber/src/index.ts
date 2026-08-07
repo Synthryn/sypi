@@ -20,13 +20,12 @@ import {
   strArg,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { ingest } from "./ingest.ts";
-import type { Format } from "./ingest.ts";
+import { ingest, type Format } from "./ingest.ts";
+
 import { runQuery } from "./engine.ts";
 import { parseQuery } from "./sql.ts";
 import { readCurrent, writeCurrent } from "./store.ts";
-import type { Table } from "./types.ts";
-import { LIMITS, PlumberError } from "./types.ts";
+import { type Table, LIMITS, PlumberError } from "./types.ts";
 
 type ToolResult = {
   content: { type: "text"; text: string }[];

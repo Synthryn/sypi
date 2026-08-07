@@ -1,3 +1,12 @@
+/**
+ * sypi-sandbox — the hook half of the core sandbox subsystem.
+ *
+ * A `tool_call` hook over bash that hands each command to `core/sandbox` and
+ * renders the decision it gets back: report it (shadow), wrap it so the kernel
+ * enforces the boundary (enforce), ask the human, or let it through. All the
+ * policy lives in core; this file owns only what an extension can do — reading
+ * the event, mutating `event.input.command`, and talking to the user.
+ */
 import {
   decideCommand,
   logSandboxBypass,

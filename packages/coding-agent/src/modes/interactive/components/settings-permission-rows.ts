@@ -39,7 +39,7 @@ function formatPermissionRule(rule: PermissionRule): string {
   const detail =
     fields.length === 0
       ? "any operation"
-      : fields.map(([key, value]) => `${key} ${String(value)}`).join(" · ");
+      : fields.map(([key, value]) => `${key} ${value}`).join(" · ");
   return `${permissionActionDescription(rule.action)} · ${detail}`;
 }
 
@@ -231,7 +231,7 @@ class PermissionRulesetSubmenu extends Container {
       return;
     }
     if (data === "\u007f" || data === "\b") {
-      this.pathInput = [...this.pathInput].slice(0, -1).join("");
+      this.pathInput = Array.from(this.pathInput).slice(0, -1).join("");
       return;
     }
     if (data.length === 1 && data >= " " && this.pathInput.length < 256) this.pathInput += data;
@@ -400,7 +400,7 @@ class AddPermissionRuleSubmenu extends Container {
       return;
     }
     if (data === "\u007f" || data === "\b") {
-      this.nameInput = [...this.nameInput].slice(0, -1).join("");
+      this.nameInput = Array.from(this.nameInput).slice(0, -1).join("");
       return;
     }
     if (data.length === 1 && data >= " " && this.nameInput.length < 48) this.nameInput += data;
@@ -430,7 +430,7 @@ class AddPermissionRuleSubmenu extends Container {
       return;
     }
     if (data === "\u007f" || data === "\b") {
-      this.pathInput = [...this.pathInput].slice(0, -1).join("");
+      this.pathInput = Array.from(this.pathInput).slice(0, -1).join("");
       return;
     }
     if (data.length === 1 && data >= " " && this.pathInput.length < 256) this.pathInput += data;

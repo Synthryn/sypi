@@ -28,8 +28,10 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AuthorityRequest, AuthorityVerdict, ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import {
+  type AuthorityRequest,
+  type AuthorityVerdict,
+  type ExtensionAPI,
   authorityBypassed,
   canonicalCommandText,
   clearAuthorityLedger,
@@ -55,6 +57,7 @@ import {
   type SimpleCommand,
   PermissionState,
 } from "@synthryn/sypi-coding-agent";
+
 import { guardConfigPath, loadGuardConfig } from "./guard.ts";
 import { createReplyChannel, type ReplyChannel } from "./channel.ts";
 import { readApprovalConfig, type ApprovalConfig } from "./config.ts";

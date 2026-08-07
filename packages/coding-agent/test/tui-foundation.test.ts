@@ -1,14 +1,15 @@
-import type {
-  CancelClaim,
-  KeybindingsManager,
-  OverlayHandle,
-  PointerIntent,
-  RenderedRegion,
-  RenderContext,
-  TuiInputLayer,
-  TUI,
+import {
+  type CancelClaim,
+  type KeybindingsManager,
+  type OverlayHandle,
+  type PointerIntent,
+  type RenderedRegion,
+  type RenderContext,
+  type TuiInputLayer,
+  type TUI,
+  visibleWidth,
 } from "@synthryn/sypi-tui";
-import { visibleWidth } from "@synthryn/sypi-tui";
+
 import { describe, expect, it, vi } from "vitest";
 import {
   activityMessage,

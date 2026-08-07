@@ -10,8 +10,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { platform } from "node:os";
 import { join } from "node:path";
-import { SafeHttpError } from "@synthryn/sypi-coding-agent/extension-api";
-import { getAgentDir } from "@synthryn/sypi-coding-agent/extension-api";
+import { SafeHttpError, getAgentDir } from "@synthryn/sypi-coding-agent/extension-api";
 import { capChars, htmlToMarkdown, squeezeText } from "./markdown.js";
 import { assertPublicTarget } from "./guard.js";
 export function crawl4aiPaths() {

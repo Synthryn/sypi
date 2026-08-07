@@ -38,7 +38,7 @@ function clippedContext(
       // (a scrolled transcript's selection surface, for example).
       const handlePointer =
         clipped === 0
-          ? region.handlePointer
+          ? (intent: PointerIntent): void => region.handlePointer(intent)
           : (intent: PointerIntent): void =>
               region.handlePointer(shiftPointerIntent(intent, clipped));
       context.publish({

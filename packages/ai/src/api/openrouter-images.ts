@@ -37,7 +37,7 @@ type OpenRouterImageGenerationResponse = ChatCompletion & {
   choices: OpenRouterImageGenerationChoice[];
 };
 
-export const generateImages: ImagesFunction<"openrouter-images", ImagesOptions> = async (
+export const generateImages: ImagesFunction<"openrouter-images"> = async (
   model: ImagesModel<"openrouter-images">,
   context: ImagesContext,
   options?: ImagesOptions,

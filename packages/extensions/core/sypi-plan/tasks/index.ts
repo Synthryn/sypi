@@ -14,13 +14,18 @@ import {
   type ExtensionContext,
   type ThemeColor,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
+import {
+  type Component,
+  type SelectItem,
+  type SelectListLayoutOptions,
+  type SelectListTheme,
+  clampLines,
+  Input,
+  SelectList,
+  truncateToWidth,
+  visibleWidth,
 } from "@synthryn/sypi-tui";
-import { clampLines, Input, SelectList, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+
 import {
   type BoardStyle,
   createTaskKanban,

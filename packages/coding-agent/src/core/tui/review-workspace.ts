@@ -62,11 +62,14 @@ interface SelectorRows {
 }
 
 function printable(data: string): boolean {
-  return [...data].length === 1 && data >= " " && data !== "\u007f";
+  return Array.from(data).length === 1 && data >= " " && data !== "\u007f";
 }
 
 function appendTicket(ticket: string | undefined, data: string): string {
-  if (data === "\u007f" || data === "\b") return [...(ticket ?? "")].slice(0, -1).join("");
+  if (data === "\u007f" || data === "\b")
+    return Array.from(ticket ?? "")
+      .slice(0, -1)
+      .join("");
   return printable(data) ? `${ticket ?? ""}${data}`.slice(0, 48) : (ticket ?? "");
 }
 
@@ -230,7 +233,7 @@ export class ReviewWorkspaceComponent implements Component {
     if (data === "\u007f" || data === "\b" || printable(data)) {
       const query =
         data === "\u007f" || data === "\b"
-          ? [...this.state[focus].query].slice(0, -1).join("")
+          ? Array.from(this.state[focus].query).slice(0, -1).join("")
           : `${this.state[focus].query}${data}`;
       this.state = updateReviewSelector(this.state, focus, { query });
       this.setCursor(focus, 0);

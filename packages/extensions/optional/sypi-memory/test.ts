@@ -3,8 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
-import { extensionStateDir, projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  type ExtensionContext,
+  extensionStateDir,
+  projectStateKey,
+} from "@synthryn/sypi-coding-agent/extension-api";
+
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { resetNativeSelections } from "./src/natives.ts";
 import { cleanupActiveHarnesses, createHarness, type Harness } from "../../../../test/harness.ts";
@@ -100,7 +104,7 @@ it("reads memory settings through the host scoped-settings seam, not a root prof
 // clean every harness this suite leaves active so temp state roots are removed.
 afterEach(() => {
   cleanupActiveHarnesses();
-  delete (globalThis as Record<symbol, unknown>)[Symbol.for("@synthryn/sypi-coding-agent:theme")];
+  Reflect.deleteProperty(globalThis, Symbol.for("@synthryn/sypi-coding-agent:theme"));
 });
 
 const FACTS = [

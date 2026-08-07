@@ -48,15 +48,15 @@ import {
   type Skill,
   type ToggleGate,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
-} from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
-import type { DiscoveredSkill } from "./install.ts";
 import {
+  SelectList,
+  type Component,
+  type SelectItem,
+  type SelectListLayoutOptions,
+  type SelectListTheme,
+} from "@synthryn/sypi-tui";
+import {
+  type DiscoveredSkill,
   cloneRepo,
   discoverSkills,
   expandHome,
@@ -484,7 +484,7 @@ async function installFromSource(
     }
     const tmp = mkdtempSync(join(tmpdir(), "sypi-skill-"));
     cleanup = (): void => rmSync(tmp, { recursive: true, force: true });
-    const cloned = await cloneRepo(spec, tmp, api.exec);
+    const cloned = await cloneRepo(spec, tmp, api.exec.bind(api));
     if (!cloned.ok) {
       cleanup();
       ctx.ui.notify(`skills: clone failed — ${cloned.error ?? "unknown error"}`, "warning");
@@ -554,7 +554,7 @@ async function runSearchFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<
     ctx.ui.notify("skills: search cancelled", "info");
     return false;
   }
-  const { hits, error } = await searchGitHub(query.trim(), api.exec);
+  const { hits, error } = await searchGitHub(query.trim(), api.exec.bind(api));
   if (error !== undefined) {
     ctx.ui.notify(`skills: search failed — ${error}`, "warning");
     return false;

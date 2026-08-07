@@ -3,6 +3,9 @@
 // deliberate: they keep node builtins out of browser bundles. Renamed lazy
 // bindings (existsSyncFn etc.) carry the same lazy-load intent as the previous
 // underscore-prefixed names.
+import type { KnownProvider, ProviderEnv } from "./types.ts";
+import { getProviderEnvValue } from "./utils/provider-env.ts";
+
 // oxlint-disable-next-line typescript/consistent-type-imports -- import() keeps node builtins out of browser bundles
 let existsSyncFn: typeof import("node:fs").existsSync | null = null;
 // oxlint-disable-next-line typescript/consistent-type-imports -- import() keeps node builtins out of browser bundles
@@ -50,9 +53,6 @@ if (typeof process !== "undefined" && (process.versions?.node || process.version
       // path unavailable in this runtime; ADC detection degrades to false
     });
 }
-
-import type { KnownProvider, ProviderEnv } from "./types.ts";
-import { getProviderEnvValue } from "./utils/provider-env.ts";
 
 export const ANTHROPIC_AUTH_TOKEN_ENV = "ANTHROPIC_AUTH_TOKEN";
 export const ANTHROPIC_API_KEY_ENV = "ANTHROPIC_API_KEY";

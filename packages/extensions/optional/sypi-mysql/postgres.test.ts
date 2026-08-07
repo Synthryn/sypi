@@ -6,8 +6,17 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { MYSQL, POSTGRES, dialectFor, supportedEngines } from "./src/dialect.ts";
-import { checkEntryStatements, checkRaw, checkSql, entryStatement } from "./src/gate.ts";
-import type { GateContext, ParseFn, ParsedStatement, Policy } from "./src/gate.ts";
+import {
+  checkEntryStatements,
+  checkRaw,
+  checkSql,
+  entryStatement,
+  type GateContext,
+  type ParseFn,
+  type ParsedStatement,
+  type Policy,
+} from "./src/gate.ts";
+
 import { drivenEngines, runnerFor } from "./src/db.ts";
 
 /** The real parser, adapted exactly as index.ts adapts it, pinned to a dialect. */

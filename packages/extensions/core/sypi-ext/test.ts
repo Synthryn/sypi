@@ -1,19 +1,23 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type {
-  ExtensionContext,
-  RequirementDisclosure,
-  ToolInfo,
-} from "@synthryn/sypi-coding-agent";
-import { initTheme } from "@synthryn/sypi-coding-agent";
-import { mountBoard, readSeedCatalog } from "@synthryn/sypi-coding-agent/extension-api";
-import type { Component, RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
 import {
+  type ExtensionContext,
+  type RequirementDisclosure,
+  type ToolInfo,
+  initTheme,
+} from "@synthryn/sypi-coding-agent";
+
+import { mountBoard, readSeedCatalog } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  type Component,
+  type RenderContext,
+  type RenderedRegion,
   getKeybindings,
   KeybindingsManager,
   setKeybindings,
   TUI_KEYBINDINGS,
 } from "@synthryn/sypi-tui";
+
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   createHarness,

@@ -300,7 +300,7 @@ describe("NodeExecutionEnv", () => {
 
       expect(result.stdout).toBe("::explicit");
     } finally {
-      if (previousInherited === undefined) delete process.env[inheritedKey];
+      if (previousInherited === undefined) Reflect.deleteProperty(process.env, inheritedKey);
       else process.env[inheritedKey] = previousInherited;
     }
   });

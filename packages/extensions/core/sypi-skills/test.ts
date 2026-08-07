@@ -1,6 +1,6 @@
 import type * as NodeFs from "node:fs";
-import type { PathLike } from "node:fs";
 import {
+  type PathLike,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -8,17 +8,17 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type {
-  ExtensionCommandContext,
-  ExtensionContext,
-} from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  type ExtensionCommandContext,
+  type ExtensionContext,
   formatSkillsForPrompt,
   loadSkillsFromDir,
   type Skill,
 } from "@synthryn/sypi-coding-agent/extension-api";
+
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanupActiveHarnesses, createHarness, Harness } from "../../../../test/harness.ts";
@@ -29,8 +29,8 @@ import extension, {
   type SkillsAction,
 } from "./index.ts";
 import type * as InstallModule from "./install.ts";
-import type { ExecFn } from "./install.ts";
 import {
+  type ExecFn,
   cloneRepo,
   discoverSkills,
   installPreview,

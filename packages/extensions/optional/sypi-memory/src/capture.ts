@@ -17,8 +17,8 @@
 import { randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import type { CheapQueryOptions } from "@synthryn/sypi-coding-agent/extension-api";
-import { projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
+import { type CheapQueryOptions, projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
+
 import type { Embedder } from "./embed.ts";
 import { NEUTRAL_IMPORTANCE } from "./score.ts";
 import { GLOBAL_NAMESPACE, type MemorySource, type MemoryStore } from "./store.ts";

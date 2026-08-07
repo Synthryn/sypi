@@ -41,7 +41,7 @@ describe("plan mode", () => {
   afterEach(() => {
     setPlanMode(false);
     resetToolAuthority();
-    if (priorAgentDir === undefined) delete process.env[ENV_AGENT_DIR];
+    if (priorAgentDir === undefined) Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     else process.env[ENV_AGENT_DIR] = priorAgentDir;
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
@@ -110,7 +110,7 @@ describe("plan mode", () => {
       InteractiveMode.prototype as unknown as {
         togglePlanMode(this: typeof context): void;
       }
-    ).togglePlanMode;
+    ).togglePlanMode.bind(context);
 
     togglePlanMode.call(context);
     expect(isPlanMode()).toBe(true);

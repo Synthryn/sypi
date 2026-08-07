@@ -72,7 +72,7 @@ function offenders(files: string[], banned: RegExp): string[] {
       continue;
     }
     text.split("\n").forEach((line, i) => {
-      const hits = [...new Set([...line].filter((c) => banned.test(c)))];
+      const hits = [...new Set(Array.from(line).filter((c) => banned.test(c)))];
       if (hits.length === 0) return;
       const named = hits.map((c) => `${c} (U+${c.codePointAt(0)?.toString(16).toUpperCase()})`);
       out.push(`${file}:${i + 1} — ${named.join(", ")}`);

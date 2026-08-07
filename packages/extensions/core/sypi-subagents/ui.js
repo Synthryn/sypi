@@ -1,4 +1,6 @@
 /** Host adapter for the package-owned subagent roster editor. */
+// oxlint-disable-next-line import/named -- oxlint cannot trace this named re-export through the compiled extension-api barrel in a .js file; the export exists at runtime and the .ts source passes
+// oxlint-disable import/named -- oxlint cannot trace these named re-exports through the compiled extension-api barrel in a .js file; the exports exist at runtime and the .ts source passes
 import {
   createAgentPicker,
   createToolsToggle,

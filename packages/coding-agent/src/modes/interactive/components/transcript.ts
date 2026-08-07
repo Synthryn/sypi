@@ -7,9 +7,11 @@ import {
   type PointerIntent,
   type RenderContext,
   visibleWidth,
+  clampLines,
+  truncateToWidth,
+  getKeybindings,
 } from "@synthryn/sypi-tui";
-import { clampLines, truncateToWidth } from "@synthryn/sypi-tui";
-import { getKeybindings } from "@synthryn/sypi-tui";
+
 import { theme } from "../theme/theme.ts";
 import { stripAnsi } from "../../../utils/ansi.ts";
 import { copyToClipboard } from "../../../utils/clipboard.ts";

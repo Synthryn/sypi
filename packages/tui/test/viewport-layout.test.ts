@@ -230,7 +230,7 @@ void describe("ViewportLayout", () => {
     ]);
 
     transcript.offset = 3;
-    await tui.requestRender(true);
+    tui.requestRender(true);
     await terminal.waitForRender();
     // 7 lines, budget 2, offset 3 → window [2, 4): older lines above the tail.
     assert.deepStrictEqual(terminal.getViewport(), [
@@ -242,7 +242,7 @@ void describe("ViewportLayout", () => {
     ]);
 
     transcript.offset = 100;
-    await tui.requestRender(true);
+    tui.requestRender(true);
     await terminal.waitForRender();
     // Out-of-window offsets clamp to the top and write back.
     assert.deepStrictEqual(terminal.getViewport(), ["context", "one", "two", "compose", "footer"]);

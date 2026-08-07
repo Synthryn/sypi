@@ -1340,7 +1340,7 @@ function convertTools(
 }
 
 function mapStopReason(
-  reason: Anthropic.Messages.StopReason | string,
+  reason: string,
   stopDetails?: RefusalStopDetails | null,
 ): { stopReason: StopReason; errorMessage?: string } {
   switch (reason) {

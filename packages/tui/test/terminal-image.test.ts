@@ -39,17 +39,17 @@ function withEnv(overrides: Record<string, string | undefined>, fn: () => void):
   const saved: Record<string, string | undefined> = {};
   for (const key of ENV_KEYS) {
     saved[key] = process.env[key];
-    delete process.env[key];
+    Reflect.deleteProperty(process.env, key);
   }
   try {
     for (const [k, v] of Object.entries(overrides)) {
-      if (v === undefined) delete process.env[k];
+      if (v === undefined) Reflect.deleteProperty(process.env, k);
       else process.env[k] = v;
     }
     fn();
   } finally {
     for (const key of ENV_KEYS) {
-      if (saved[key] === undefined) delete process.env[key];
+      if (saved[key] === undefined) Reflect.deleteProperty(process.env, key);
       else process.env[key] = saved[key];
     }
   }

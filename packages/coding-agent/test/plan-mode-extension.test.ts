@@ -143,6 +143,7 @@ describe("plan-mode example extension", () => {
     await runCommand("plan");
     await triggerAgentEnd("This file defines the command-line argument parser.");
 
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(ctx.ui.select).not.toHaveBeenCalled();
     expect(sendMessage).not.toHaveBeenCalled();
   });

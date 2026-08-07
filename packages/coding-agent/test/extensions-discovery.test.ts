@@ -85,7 +85,7 @@ export default function(api) {
     expect(trusted.errors).toEqual([]);
     expect(trusted.extensions).toHaveLength(1);
     expect(globalState[loadCountKey]).toBe(1);
-    delete globalState[loadCountKey];
+    Reflect.deleteProperty(globalState, loadCountKey);
   });
 
   it("loads the coding-agent entrypoint without rewriting pi-ai provider subpaths", async () => {
@@ -315,7 +315,7 @@ export default function() {}`,
     expect(result.errors[0]?.error).toContain("needs extension api 999.0");
     expect(result.errors[0]?.error).toContain("update the extension");
     expect(globalState[loadCountKey]).toBeUndefined();
-    delete globalState[loadCountKey];
+    Reflect.deleteProperty(globalState, loadCountKey);
   });
 
   it.each(["pi", "piConfig", "sypiConfig"])(

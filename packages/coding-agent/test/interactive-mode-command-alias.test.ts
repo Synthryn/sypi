@@ -6,7 +6,7 @@ import { BUILTIN_SLASH_COMMANDS, getSlashCommandAliasNames } from "../src/core/s
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type CommandContext = {
-  defaultEditor: { onSubmit?: (text: string) => void };
+  defaultEditor: { onSubmit?: (text: string) => void | Promise<void> };
   options: {};
   editor: {
     addToHistory?: (text: string) => void;

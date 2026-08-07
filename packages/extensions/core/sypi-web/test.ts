@@ -650,8 +650,10 @@ describe("sypi-web search chain", () => {
 
   it("fails with every reason rather than an empty result", async () => {
     const error = await runSearchChain([
-      leg("a", () => Promise.reject(new Error("HTTP 429"))),
-      leg("b", () => Promise.resolve([])),
+      leg("a", () => {
+        throw new Error("HTTP 429");
+      }),
+      leg("b", async () => []),
     ]).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SearchChainError);
     expect((error as SearchChainError).message).toContain("a: HTTP 429");
@@ -670,11 +672,11 @@ describe("sypi-web search chain", () => {
         leg("a", () => {
           tried.push("a");
           controller.abort();
-          return Promise.reject(new Error("cancelled"));
+          throw new Error("cancelled");
         }),
-        leg("b", () => {
+        leg("b", async () => {
           tried.push("b");
-          return Promise.resolve([HIT]);
+          return [HIT];
         }),
       ],
       controller.signal,

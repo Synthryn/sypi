@@ -7,8 +7,7 @@
  *   sypi -e ./bash-spawn-hook.ts
  */
 
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { createBashTool } from "@synthryn/sypi-coding-agent";
+import { type ExtensionAPI, createBashTool } from "@synthryn/sypi-coding-agent";
 
 export default function (api: ExtensionAPI) {
   const cwd = process.cwd();

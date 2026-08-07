@@ -1,10 +1,16 @@
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
-import { formatDiagnostic, formatHover, formatInlayLabel } from "./client.ts";
-import type { InlayHint, WorkspaceSymbol } from "./client.ts";
-import { formatLocation, uriToPath } from "./edits.ts";
-import type { Position, Range } from "./edits.ts";
+import {
+  formatDiagnostic,
+  formatHover,
+  formatInlayLabel,
+  type InlayHint,
+  type WorkspaceSymbol,
+} from "./client.ts";
+
+import { formatLocation, uriToPath, type Position, type Range } from "./edits.ts";
+
 import { readCodeIntelConfig } from "./servers.ts";
 import type { CodeIntelBackend } from "./backend.ts";
 

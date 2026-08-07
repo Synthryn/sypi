@@ -14,8 +14,8 @@
  */
 
 import { spawn } from "node:child_process";
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import {
+  type ExtensionAPI,
   type BashOperations,
   createBashTool,
   createEditTool,

@@ -10,8 +10,8 @@
  */
 import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { Type } from "typebox";
-import type { Static } from "typebox";
+import { Type, type Static } from "typebox";
+
 import {
   getSelectListTheme,
   type ExtensionAPI,
@@ -19,11 +19,17 @@ import {
   type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Component } from "@synthryn/sypi-tui";
-import type { BoardItem, SlopBoard, SlopBoardResult } from "./board.ts";
-import { createSlopBoard, renderSlopText } from "./board.ts";
+import {
+  type BoardItem,
+  type SlopBoard,
+  type SlopBoardResult,
+  createSlopBoard,
+  renderSlopText,
+} from "./board.ts";
+
 import { detectRepoFrontend, frontendGateOpen } from "./frontend.ts";
-import type { RuleDiagnostic } from "./rules.ts";
-import { bundledRulesDir, loadRules, userRulesDir } from "./rules.ts";
+import { type RuleDiagnostic, bundledRulesDir, loadRules, userRulesDir } from "./rules.ts";
+
 import { scan, shouldSkipPath } from "./scan.ts";
 import { DEFAULT_SLOP_CONFIG, readSlopConfig, type SlopConfig } from "./config.ts";
 

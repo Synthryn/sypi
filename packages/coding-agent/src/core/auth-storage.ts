@@ -4,8 +4,8 @@
  */
 
 import type { Credential, CredentialInfo, CredentialStore } from "@synthryn/sypi-ai";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import { dirname, join } from "path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import lockfile from "proper-lockfile";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
@@ -330,9 +330,9 @@ export class AuthStorage implements CredentialStore {
     await this.storage.withLockAsync(async (content) => {
       const document = this.reportRejected(parseAuthDocument(content));
       const remainingRaw = { ...document.raw };
-      delete remainingRaw[provider];
+      Reflect.deleteProperty(remainingRaw, provider);
       const remaining = { ...document.credentials };
-      delete remaining[provider];
+      Reflect.deleteProperty(remaining, provider);
       this.data = remaining;
       return { result: undefined, next: JSON.stringify(remainingRaw, null, 2) };
     });

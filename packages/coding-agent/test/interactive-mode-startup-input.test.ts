@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type SubmitContext = {
-  defaultEditor: { onSubmit?: (text: string) => void };
+  defaultEditor: { onSubmit?: (text: string) => void | Promise<void> };
   editor: {
     addToHistory?: (text: string) => void;
     setText: (text: string) => void;

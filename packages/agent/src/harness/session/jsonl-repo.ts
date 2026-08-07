@@ -1,13 +1,15 @@
-import type {
-  FileInfo,
-  FileSystem,
-  JsonlSessionCreateOptions,
-  JsonlSessionListOptions,
-  JsonlSessionMetadata,
-  JsonlSessionRepoApi,
-  Session,
+import {
+  type FileInfo,
+  type FileSystem,
+  type JsonlSessionCreateOptions,
+  type JsonlSessionListOptions,
+  type JsonlSessionMetadata,
+  type JsonlSessionRepoApi,
+  type Session,
+  SessionError,
+  toError,
 } from "../types.ts";
-import { SessionError, toError } from "../types.ts";
+
 import { JsonlSessionStorage, loadJsonlSessionMetadata } from "./jsonl-storage.ts";
 import {
   createSessionId,

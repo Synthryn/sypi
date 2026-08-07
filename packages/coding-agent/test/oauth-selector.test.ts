@@ -171,7 +171,7 @@ describe("OAuthSelectorComponent", () => {
       const keyboard = new OAuthSelectorComponent(
         "login",
         providers,
-        (id, authType) => keyboardSelections.push([id, authType]),
+        (id, authType) => void keyboardSelections.push([id, authType]),
         () => {},
       );
       keyboard.handleInput("\u001b[B");
@@ -181,7 +181,7 @@ describe("OAuthSelectorComponent", () => {
       const pointer = new OAuthSelectorComponent(
         "login",
         providers,
-        (id, authType) => pointerSelections.push([id, authType]),
+        (id, authType) => void pointerSelections.push([id, authType]),
         () => {},
       );
       const regions: RenderedRegion[] = [];

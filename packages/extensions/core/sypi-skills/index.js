@@ -402,7 +402,7 @@ async function installFromSource(api, ctx, source, only) {
     }
     const tmp = mkdtempSync(join(tmpdir(), "sypi-skill-"));
     cleanup = () => rmSync(tmp, { recursive: true, force: true });
-    const cloned = await cloneRepo(spec, tmp, api.exec);
+    const cloned = await cloneRepo(spec, tmp, api.exec.bind(api));
     if (!cloned.ok) {
       cleanup();
       ctx.ui.notify(`skills: clone failed — ${cloned.error ?? "unknown error"}`, "warning");
@@ -470,7 +470,7 @@ async function runSearchFlow(api, ctx) {
     ctx.ui.notify("skills: search cancelled", "info");
     return false;
   }
-  const { hits, error } = await searchGitHub(query.trim(), api.exec);
+  const { hits, error } = await searchGitHub(query.trim(), api.exec.bind(api));
   if (error !== undefined) {
     ctx.ui.notify(`skills: search failed — ${error}`, "warning");
     return false;

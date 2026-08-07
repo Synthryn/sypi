@@ -145,7 +145,7 @@ export interface AgentHarnessStreamOptionsPatch extends Omit<
   /** Header patch. `undefined` values delete keys; explicit `headers: undefined` clears all headers. */
   headers?: Record<string, string | undefined>;
   /** Metadata patch. `undefined` values delete keys; explicit `metadata: undefined` clears all metadata. */
-  metadata?: Record<string, unknown | undefined>;
+  metadata?: Record<string, unknown>;
 }
 
 /** Kind of filesystem object as addressed by a {@link FileSystem}. Symlinks are not followed automatically. */

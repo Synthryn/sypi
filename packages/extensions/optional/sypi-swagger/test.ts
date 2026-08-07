@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ExtensionContext, SafeHttpRequest } from "@synthryn/sypi-coding-agent/extension-api";
 import { readSwaggerConfig } from "./src/config.ts";
-import { fetchSpec } from "./src/discovery.ts";
-import { discoverSpecUrl } from "./src/discovery.ts";
+import { fetchSpec, discoverSpecUrl } from "./src/discovery.ts";
+
 import { ingest } from "./src/parser.ts";
 import { endpoint, listEndpoints, listSchemas, schema } from "./src/query.ts";
 
@@ -118,7 +118,7 @@ describe("sypi-swagger package", () => {
     const ctx: SafeHttpContext = {
       safeHttpGet: async (request) => {
         calls.push(request);
-        const spec = String(request.url).endsWith("/openapi.json");
+        const spec = request.url.endsWith("/openapi.json");
         return {
           url: request.url,
           status: 200,

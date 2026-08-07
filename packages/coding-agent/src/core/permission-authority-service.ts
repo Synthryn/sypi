@@ -4,8 +4,13 @@ import { permissionPathWithinCwd } from "./permission-auto-approval.ts";
 import { normalize, type GuardConfig } from "./permission-command-guard.ts";
 import { classifyPermission } from "./permission-classification.ts";
 import { loadLearnedDenies, recordDenial } from "./permission-learned.ts";
-import { mcpCallIdentity, SessionQuarantine } from "./permission-quarantine.ts";
-import type { QuarantineQuery, QuarantineState } from "./permission-quarantine.ts";
+import {
+  mcpCallIdentity,
+  SessionQuarantine,
+  type QuarantineQuery,
+  type QuarantineState,
+} from "./permission-quarantine.ts";
+
 import { isPermissionSecretFile } from "./permission-state.ts";
 import type { PermissionQuery, PermissionRule } from "./permission-rules.ts";
 import type { PermissionApprovalHost } from "./permission-approval-host.ts";

@@ -83,10 +83,10 @@ describe("sypi-sandbox package artifact", () => {
     ]);
     expect(packageManifest.sypi?.extensions).toEqual(["index.js"]);
     expect(imports).toContain("@synthryn/sypi-coding-agent/extension-api");
-    for (const specifier of imports.filter((value) => value?.startsWith("@synthryn/") === true)) {
+    for (const specifier of imports.filter((value) => value?.startsWith("@synthryn/"))) {
       expect(REVIEW_ENTRYPOINT_IMPORTS, specifier).toContain(specifier);
     }
-    expect(imports.some((specifier) => specifier?.startsWith("../") === true)).toBe(false);
+    expect(imports.some((specifier) => specifier?.startsWith("../"))).toBe(false);
     expect(packageManifest.peerDependencies).toMatchObject({
       "@synthryn/sypi-coding-agent": "0.4.0",
       "@synthryn/sypi-tui": "0.4.0",

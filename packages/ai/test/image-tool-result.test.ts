@@ -2,15 +2,21 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
-import type { Api, Context, Model, Tool, ToolResultMessage } from "../src/compat.ts";
-import { complete, getModel } from "../src/compat.ts";
+import {
+  type Api,
+  type Context,
+  type Model,
+  type Tool,
+  type ToolResultMessage,
+  complete,
+  getModel,
+} from "../src/compat.ts";
 import type { StreamOptions } from "../src/types.ts";
-
-type StreamOptionsWithExtras = StreamOptions & Record<string, unknown>;
-
 import { hasAzureOpenAICredentials, resolveAzureDeploymentName } from "./azure-utils.ts";
 import { hasBedrockCredentials } from "./bedrock-utils.ts";
 import { resolveApiKey } from "./oauth.ts";
+
+type StreamOptionsWithExtras = StreamOptions & Record<string, unknown>;
 
 // Resolve OAuth tokens at module level (async, runs before tests)
 const oauthTokens = await Promise.all([
@@ -340,7 +346,7 @@ describe("Tool Results with Images", () => {
         expect(await handleToolWithImageResult(llm)).toBe(true);
       });
 
-      // FIXME(xiaomi): when a tool_result contains both a descriptive text block
+      // Xiaomi limitation: when a tool_result contains both a descriptive text block
       // and an image block, MiMo locks onto the text and ignores the image (it
       // reports the text-derived diameter but never mentions the image's color).
       // The image-only case above proves the image reaches the model, and the
@@ -366,7 +372,7 @@ describe("Tool Results with Images", () => {
         expect(await handleToolWithImageResult(llm)).toBe(true);
       });
 
-      // FIXME(xiaomi): see the API-billing block above — same multimodal-fusion
+      // Xiaomi limitation: see the API-billing block above — same multimodal-fusion
       // limitation applies to Token Plan endpoints (same model behind both).
       it.skipIf(!xiaomiMultimodalFusionFixed)(
         "should handle tool result with text and image",
@@ -387,7 +393,7 @@ describe("Tool Results with Images", () => {
         expect(await handleToolWithImageResult(llm)).toBe(true);
       });
 
-      // FIXME(xiaomi): see the API-billing block above — same multimodal-fusion
+      // Xiaomi limitation: see the API-billing block above — same multimodal-fusion
       // limitation applies to Token Plan endpoints (same model behind both).
       it.skipIf(!xiaomiMultimodalFusionFixed)(
         "should handle tool result with text and image",
@@ -408,7 +414,7 @@ describe("Tool Results with Images", () => {
         expect(await handleToolWithImageResult(llm)).toBe(true);
       });
 
-      // FIXME(xiaomi): see the API-billing block above — same multimodal-fusion
+      // Xiaomi limitation: see the API-billing block above — same multimodal-fusion
       // limitation applies to Token Plan endpoints (same model behind both).
       it.skipIf(!xiaomiMultimodalFusionFixed)(
         "should handle tool result with text and image",

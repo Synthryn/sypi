@@ -5,12 +5,10 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-  ExtensionContext,
-} from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  type ExtensionContext,
   bindTheme,
   clampLines,
   genericToolCard,
@@ -18,15 +16,25 @@ import {
   getSelectListTheme,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
+
+import {
+  type Component,
+  type SelectItem,
+  type SelectListLayoutOptions,
+  type SelectListTheme,
+  SelectList,
 } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
+
 import { carvePrompt, type PromptItem } from "./measure.ts";
-import { computeCost, toPromptSlice, toToolSlices, type TokenCounts } from "./composition.ts";
+import {
+  computeCost,
+  toPromptSlice,
+  toToolSlices,
+  type TokenCounts,
+  type McpAudit,
+  type SubagentSpend,
+  type TurnSpend,
+} from "./composition.ts";
 import {
   buildReportWithHistory,
   MAX_ROWS,
@@ -50,7 +58,7 @@ import {
   type RoutingLedger,
 } from "./routing.ts";
 import type { RtkGain, SavingsLedger } from "./savings.ts";
-import type { McpAudit, SubagentSpend, TurnSpend } from "./composition.ts";
+
 import { fmtTokens } from "./usage.ts";
 import { createUsageView, type Fg, type HintRef, renderUsageLines } from "./view.ts";
 

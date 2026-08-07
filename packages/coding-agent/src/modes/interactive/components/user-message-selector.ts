@@ -21,7 +21,7 @@ interface UserMessageItem {
 class UserMessageList implements Component {
   private messages: UserMessageItem[] = [];
   private selectedIndex: number = 0;
-  public onSelect?: (entryId: string) => void;
+  public onSelect?: (entryId: string) => void | Promise<void>;
   public onCancel?: () => void;
   private maxVisible: number = 10; // Max messages visible
 
@@ -105,7 +105,7 @@ class UserMessageList implements Component {
     else if (kb.matches(keyData, "tui.select.confirm")) {
       const selected = this.messages[this.selectedIndex];
       if (selected && this.onSelect) {
-        this.onSelect(selected.id);
+        void this.onSelect(selected.id);
       }
     }
     // Escape - cancel
@@ -125,7 +125,7 @@ export class UserMessageSelectorComponent extends Container {
 
   constructor(
     messages: UserMessageItem[],
-    onSelect: (entryId: string) => void,
+    onSelect: (entryId: string) => void | Promise<void>,
     onCancel: () => void,
     initialSelectedId?: string,
   ) {

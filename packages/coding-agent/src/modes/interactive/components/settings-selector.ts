@@ -16,8 +16,9 @@ import {
   resolveSettingsDeepLink,
   settingsCategories,
   settingsCategoryLabel,
+  type SettingsCategory,
 } from "./settings-catalog.ts";
-import type { SettingsCategory } from "./settings-catalog.ts";
+
 import type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
 import { SETTINGS_SUBMENU_SELECT_LIST_LAYOUT } from "./settings-submenus.ts";
 import { buildSettingsRowCatalog } from "./settings-rows.ts";

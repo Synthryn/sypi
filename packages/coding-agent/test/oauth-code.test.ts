@@ -94,6 +94,7 @@ describe("core/oauth-code paste fallback", () => {
       onAuthUrl: () => {},
       promptForCode: () => "pasted-code",
       fetchImpl: async (_input, init) => {
+        // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
         sent.push(String(init?.body ?? ""));
         return new Response(JSON.stringify({ access_token: "acc", expires_in: 60 }), {
           status: 200,

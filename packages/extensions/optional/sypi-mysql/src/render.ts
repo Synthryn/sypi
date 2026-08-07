@@ -8,10 +8,14 @@
  * Collapsed, the header carries a count parsed from the result (rows, or
  * connections for op:connections), never the rows themselves.
  */
-import { genericToolCard } from "@synthryn/sypi-coding-agent/extension-api";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
-import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
+import { genericToolCard, type ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
+
+import {
+  type SelectItem,
+  type SelectListLayoutOptions,
+  type SelectListTheme,
+  SelectList,
+} from "@synthryn/sypi-tui";
 
 // Built via fromCodePoint so this file carries no raw glyph literal (glyph gate scans characters).
 const GLYPH_TOOL = String.fromCodePoint(0xf1c0); // nf-fa-database

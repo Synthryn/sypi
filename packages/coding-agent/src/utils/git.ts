@@ -115,7 +115,7 @@ function isUnsafeGitRef(ref: string): boolean {
     // Leading dash is a git option, not a ref; whitespace/control chars and
     // backslashes can break out of the ref argument in a shell command.
     const hasControlOrBreakoutChar =
-      [...candidate].some((char) => char.charCodeAt(0) < 0x20) || /[\s\\]/.test(candidate);
+      Array.from(candidate).some((char) => char.charCodeAt(0) < 0x20) || /[\s\\]/.test(candidate);
     if (candidate.startsWith("-") || hasControlOrBreakoutChar) {
       return true;
     }

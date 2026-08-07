@@ -373,7 +373,7 @@ export class ProfileWorkspaceComponent implements Component {
       return;
     }
     if (data === "\u007f" || data === "\b") {
-      this.nameInput = [...this.nameInput].slice(0, -1).join("");
+      this.nameInput = Array.from(this.nameInput).slice(0, -1).join("");
       return;
     }
     if (/^[A-Za-z0-9._-]$/u.test(data) && this.nameInput.length < 48) this.nameInput += data;

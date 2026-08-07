@@ -9,8 +9,13 @@
  * 2. Use /tools to open the tool selector
  */
 
-import type { ExtensionAPI, ExtensionContext, ToolInfo } from "@synthryn/sypi-coding-agent";
-import { getSettingsListTheme } from "@synthryn/sypi-coding-agent";
+import {
+  type ExtensionAPI,
+  type ExtensionContext,
+  type ToolInfo,
+  getSettingsListTheme,
+} from "@synthryn/sypi-coding-agent";
+
 import { Container, type SettingItem, SettingsList } from "@synthryn/sypi-tui";
 
 // State persisted to session

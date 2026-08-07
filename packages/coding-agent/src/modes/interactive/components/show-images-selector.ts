@@ -5,8 +5,8 @@ import {
   type SelectListLayoutOptions,
   TruncatedText,
 } from "@synthryn/sypi-tui";
-import { getSelectListTheme } from "../theme/theme.ts";
-import { theme } from "../theme/theme.ts";
+import { getSelectListTheme, theme } from "../theme/theme.ts";
+
 import { DynamicBorder } from "./dynamic-border.ts";
 
 const SHOW_IMAGES_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {

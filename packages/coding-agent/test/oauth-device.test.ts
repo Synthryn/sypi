@@ -8,6 +8,7 @@ interface ScriptedResponse {
 
 function scriptedFetch(script: ScriptedResponse[], seen: string[]): typeof fetch {
   return async (input, init) => {
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     seen.push(`${String(input)} ${String(init?.body ?? "")}`);
     const next = script.shift();
     if (next === undefined) throw new Error("scripted fetch exhausted");

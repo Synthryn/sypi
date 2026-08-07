@@ -3,7 +3,7 @@
  * Used by auth-storage.ts and model-registry.ts.
  */
 
-import { execSync, spawnSync } from "child_process";
+import { execSync, spawnSync } from "node:child_process";
 import { getShellConfig } from "../utils/shell.ts";
 
 // Cache for successful shell command results (persists for process lifetime).

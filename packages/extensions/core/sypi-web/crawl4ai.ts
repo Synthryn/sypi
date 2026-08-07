@@ -10,8 +10,8 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { platform } from "node:os";
 import { join } from "node:path";
-import { SafeHttpError } from "@synthryn/sypi-coding-agent/extension-api";
-import { getAgentDir } from "@synthryn/sypi-coding-agent/extension-api";
+import { SafeHttpError, getAgentDir } from "@synthryn/sypi-coding-agent/extension-api";
+
 import type { PageResult } from "./content.ts";
 import { capChars, htmlToMarkdown, squeezeText } from "./markdown.ts";
 import { assertPublicTarget, type WebIo } from "./guard.ts";

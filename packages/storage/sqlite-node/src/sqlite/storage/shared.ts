@@ -1,5 +1,5 @@
-import type { SessionTreeEntry } from "@synthryn/sypi-agent-core";
-import { SessionError } from "@synthryn/sypi-agent-core";
+import { type SessionTreeEntry, SessionError } from "@synthryn/sypi-agent-core";
+
 import { uuidv7 } from "@synthryn/sypi-ai";
 
 export function generateEntryId(byId: { has(id: string): boolean }): string {

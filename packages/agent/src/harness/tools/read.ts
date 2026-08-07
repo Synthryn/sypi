@@ -1,7 +1,7 @@
 import type { ImageContent, TextContent } from "@synthryn/sypi-ai";
 import { type Static, Type } from "typebox";
-import type { AgentHarnessTool } from "../types.ts";
-import { getOrThrow } from "../types.ts";
+import { type AgentHarnessTool, getOrThrow } from "../types.ts";
+
 import {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_LINES,

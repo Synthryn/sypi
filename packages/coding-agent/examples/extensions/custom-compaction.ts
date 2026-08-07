@@ -15,8 +15,11 @@
 
 import { uuidv7 } from "@synthryn/sypi-ai";
 import { complete } from "@synthryn/sypi-ai/compat";
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { convertToLlm, serializeConversation } from "@synthryn/sypi-coding-agent";
+import {
+  type ExtensionAPI,
+  convertToLlm,
+  serializeConversation,
+} from "@synthryn/sypi-coding-agent";
 
 export default function (api: ExtensionAPI) {
   api.on("session_before_compact", async (event, ctx) => {

@@ -343,7 +343,7 @@ class SessionList implements Component, Focusable {
   private showPath = false;
   private confirmingDeletePath: string | null = null;
   private currentSessionCanonicalPath: string | undefined;
-  public onSelect?: (sessionPath: string) => void;
+  public onSelect?: (sessionPath: string) => void | Promise<void>;
   public onCancel?: () => void;
   public onToggleScope?: () => void;
   public onToggleSort?: () => void;
@@ -390,7 +390,7 @@ class SessionList implements Component, Focusable {
     // Handle Enter in search input - select current item
     this.searchInput.onSubmit = () => {
       const selected = this.filteredSessions[this.selectedIndex];
-      if (selected !== undefined && this.onSelect) this.onSelect(selected.session.path);
+      if (selected !== undefined && this.onSelect) void this.onSelect(selected.session.path);
     };
   }
 
@@ -545,7 +545,7 @@ class SessionList implements Component, Focusable {
       const displayText =
         session.name ??
         (session.firstMessage === "(no messages)" ? session.id : session.firstMessage);
-      const normalizedMessage = [...displayText]
+      const normalizedMessage = Array.from(displayText)
         .map((character) => {
           const code = character.codePointAt(0);
           return code !== undefined && (code < 0x20 || code === 0x7f) ? " " : character;
@@ -715,7 +715,7 @@ class SessionList implements Component, Focusable {
     else if (kb.matches(keyData, "tui.select.confirm")) {
       const selected = this.filteredSessions[this.selectedIndex];
       if (selected && this.onSelect) {
-        this.onSelect(selected.session.path);
+        void this.onSelect(selected.session.path);
       }
     }
     // Escape - cancel
@@ -848,7 +848,7 @@ export class SessionSelectorComponent extends Container implements Focusable {
   constructor(
     currentSessionsLoader: SessionsLoader,
     allSessionsLoader: SessionsLoader,
-    onSelect: (sessionPath: string) => void,
+    onSelect: (sessionPath: string) => void | Promise<void>,
     onCancel: () => void,
     // Kept for call-site arity only: ctrl+c is consumed by the cancel binding
     // (tui.select.cancel), so a separate exit path never fires.
@@ -897,7 +897,7 @@ export class SessionSelectorComponent extends Container implements Focusable {
     // hydration do not outlive the selector
     this.sessionList.onSelect = (sessionPath) => {
       this.dispose();
-      onSelect(sessionPath);
+      void onSelect(sessionPath);
     };
     this.sessionList.onCancel = () => {
       this.dispose();

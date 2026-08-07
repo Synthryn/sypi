@@ -223,6 +223,7 @@ export function projectOAuthHost(host: ExtensionOAuthHost): ExtensionOAuthHost {
           ...(request.timeoutMs === undefined
             ? {}
             : { timeoutMs: requireOAuthTimeout(request.timeoutMs) }),
+          // oxlint-disable-next-line typescript/unbound-method -- request callbacks are closures; onAuthUrl never uses this
           onAuthUrl: request.onAuthUrl,
         }),
       );
@@ -283,7 +284,7 @@ export const projectProviderAuthRequest = (request: ProviderAuthRequest): Provid
 
 const projectProviderAuthStatus = (status: ProviderAuthStatus): ProviderAuthStatus => {
   const provider = requireProviderAuthString(status.provider, "result provider");
-  const configured = status.configured === true;
+  const configured = status.configured;
   const method = status.method;
   return Object.freeze(
     isProviderAuthMethod(method) ? { provider, configured, method } : { provider, configured },

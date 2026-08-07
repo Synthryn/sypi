@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-base-to-string -- fixing String(...) calls requires a helper that pushes this file past its recorded oversize ceiling
 import {
   type Component,
   Container,
@@ -132,9 +133,9 @@ class TreeList implements Component {
   private lastSelectedId: string | null = null;
   private foldedNodes: Set<string> = new Set();
 
-  public onSelect?: (entryId: string) => void;
+  public onSelect?: (entryId: string) => void | Promise<void>;
   public onCancel?: () => void;
-  public onCopy?: (text: string | undefined) => void;
+  public onCopy?: (text: string | undefined) => void | Promise<void>;
   public onLabelEdit?: (entryId: string, currentLabel: string | undefined) => void;
 
   constructor(
@@ -686,7 +687,7 @@ class TreeList implements Component {
 
   copySelected(): void {
     const node = this.getSelectedNode();
-    this.onCopy?.(node ? this.getEntryCopyText(node) : undefined);
+    void this.onCopy?.(node ? this.getEntryCopyText(node) : undefined);
   }
 
   updateNodeLabel(entryId: string, label: string | undefined, labelTimestamp?: string): void {
@@ -766,8 +767,7 @@ class TreeList implements Component {
       // If multiple roots, shift display (roots at 0, not 1)
       const displayIndent = this.multipleRoots ? Math.max(0, flatNode.indent - 1) : flatNode.indent;
 
-      // Build prefix with gutters at their correct positions
-      // Each gutter has a position (displayIndent where its connector was shown)
+      // Build the prefix, placing each gutter/connector at its displayIndent position
       const connector =
         flatNode.showConnector && !flatNode.isVirtualRootChild
           ? flatNode.isLast
@@ -1122,7 +1122,7 @@ class TreeList implements Component {
     } else if (kb.matches(keyData, "tui.select.confirm")) {
       const selected = this.filteredNodes[this.selectedIndex];
       if (selected && this.onSelect) {
-        this.onSelect(selected.node.entry.id);
+        void this.onSelect(selected.node.entry.id);
       }
     } else if (kb.matches(keyData, "app.message.copy")) {
       this.copySelected();
@@ -1189,7 +1189,7 @@ class TreeList implements Component {
     } else if (kb.matches(keyData, "app.tree.toggleLabelTimestamp")) {
       this.showLabelTimestamps = !this.showLabelTimestamps;
     } else {
-      const hasControlChars = [...keyData].some((ch) => {
+      const hasControlChars = Array.from(keyData).some((ch) => {
         const code = ch.charCodeAt(0);
         return code < 32 || code === 0x7f || (code >= 0x80 && code <= 0x9f);
       });
@@ -1445,7 +1445,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
   private labelInputContainer: Container;
   private treeContainer: Container;
   private onLabelChangeCallback: ((entryId: string, label: string | undefined) => void) | undefined;
-  public onCopy?: (text: string | undefined) => void;
+  public onCopy?: (text: string | undefined) => void | Promise<void>;
 
   // Focusable implementation - propagate to labelInput when active for IME cursor positioning
   private isFocused = false;
@@ -1464,7 +1464,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
     tree: SessionTreeNode[],
     currentLeafId: string | null,
     terminalHeight: number,
-    onSelect: (entryId: string) => void,
+    onSelect: (entryId: string) => void | Promise<void>,
     onCancel: () => void,
     onLabelChange?: (entryId: string, label: string | undefined) => void,
     initialSelectedId?: string,

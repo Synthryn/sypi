@@ -21,8 +21,9 @@ import {
   PIN_BINDING,
   type PointerHit,
   STANDARD_BINDINGS,
+  type SgrMouseEvent,
 } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
-import { type SgrMouseEvent } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
+
 import { parseMouse } from "../../../coding-agent/src/core/tui/list-surface-mount.ts";
 
 function mouse(data: string): SgrMouseEvent {

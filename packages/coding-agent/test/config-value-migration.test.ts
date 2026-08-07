@@ -14,7 +14,7 @@ function withAgentDir(agentDir: string, fn: () => void): void {
     fn();
   } finally {
     if (previousAgentDir === undefined) {
-      delete process.env[ENV_AGENT_DIR];
+      Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     } else {
       process.env[ENV_AGENT_DIR] = previousAgentDir;
     }
@@ -177,7 +177,7 @@ describe("config value env var syntax migration", () => {
     } finally {
       for (const key of envKeys) {
         if (savedEnv[key] === undefined) {
-          delete process.env[key];
+          Reflect.deleteProperty(process.env, key);
         } else {
           process.env[key] = savedEnv[key];
         }

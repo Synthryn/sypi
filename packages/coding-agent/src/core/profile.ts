@@ -402,7 +402,7 @@ export type ScopedSettingsUpdater = (
   ) => Readonly<Record<string, unknown>>,
 ) => Readonly<Record<string, unknown>>;
 
-function freezeScopedSettings<T>(value: T, seen = new WeakSet<object>()): T {
+function freezeScopedSettings<T>(value: T, seen = new WeakSet()): T {
   if (typeof value !== "object" || value === null || seen.has(value)) return value;
   seen.add(value);
   for (const key of Reflect.ownKeys(value)) {

@@ -435,7 +435,7 @@ describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () 
     const defaultEnv: AgentEnv = {
       agentDir,
       projectDir: seeded.projectDir,
-      cleanup: seeded.cleanup,
+      cleanup: () => seeded.cleanup(),
     };
     const legacyDir = join(home, ".pi");
     const sentinel = join(legacyDir, "sentinel.txt");

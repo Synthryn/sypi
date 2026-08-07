@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { initTheme } from "@synthryn/sypi-coding-agent";
+import { type ExtensionAPI, type ExtensionContext, initTheme } from "@synthryn/sypi-coding-agent";
+
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { createHarness, type ExecResult, type Harness } from "../../../../test/harness.ts";
 import contextExtension, {

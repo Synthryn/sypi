@@ -443,7 +443,7 @@ const openSession: SessionOpener = async (options, workdir, record) => {
     session: result.session,
     dispose: async () => {
       unsubscribe();
-      await result.session.dispose();
+      result.session.dispose();
     },
   };
 };

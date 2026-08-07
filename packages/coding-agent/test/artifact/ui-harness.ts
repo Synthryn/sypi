@@ -340,7 +340,7 @@ export class UiArtifactHarness {
     fixture: UiArtifactFixture,
     observation: UiArtifactObservation,
   ): void {
-    if (fixture.requiresCancel === true && observation.cancelled !== true) {
+    if (fixture.requiresCancel && !observation.cancelled) {
       throw new Error("fixture did not reach a safe cancel state");
     }
     for (const legend of fixture.legend) {

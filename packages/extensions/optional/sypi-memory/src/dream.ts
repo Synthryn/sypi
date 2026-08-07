@@ -25,8 +25,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import type { CheapQueryFn } from "./capture.ts";
-import { FACT_MAX_CHARS, FACT_MIN_CHARS } from "./capture.ts";
+import { type CheapQueryFn, FACT_MAX_CHARS, FACT_MIN_CHARS } from "./capture.ts";
+
 import type { Embedder } from "./embed.ts";
 import { sanitizeForInjection } from "./scan.ts";
 import type { MemoryRecord, MemoryStore } from "./store.ts";

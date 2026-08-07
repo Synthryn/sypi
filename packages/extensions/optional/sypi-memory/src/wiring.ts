@@ -9,8 +9,13 @@
  * the repo's oversize gate.
  */
 import { join } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
-import { extensionStateDir, projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  type ExtensionAPI,
+  type ExtensionContext,
+  extensionStateDir,
+  projectStateKey,
+} from "@synthryn/sypi-coding-agent/extension-api";
+
 import {
   captureSession,
   type CaptureOptions,

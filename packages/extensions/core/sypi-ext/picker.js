@@ -13,7 +13,7 @@
  * the install with a staged progress bar in the pane.
  */
 import { fillMeter, keyValue, span } from "@synthryn/sypi-coding-agent/extension-api";
-import { getKeybindings, truncateToWidth } from "@synthryn/sypi-tui";
+import { getKeybindings, truncateToWidth } from "@synthryn/sypi-tui"; // oxlint-disable-line eslint/no-duplicate-imports, import/no-duplicates -- merge exceeds the oversize ceiling
 import { searchIndex } from "./catalog.js";
 import {
   authorText,

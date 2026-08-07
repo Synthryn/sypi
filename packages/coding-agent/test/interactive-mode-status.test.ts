@@ -7,10 +7,12 @@ import { beforeAll, describe, expect, test, vi } from "vitest";
 import { type Component, Container, type Focusable, TUI } from "../../tui/src/tui.ts";
 import type { Spacer, Text } from "../../tui/src/index.ts";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
-import type { ExtensionUIContext } from "../src/core/extensions/types.ts";
+import type {
+  AutocompleteProviderFactory,
+  ExtensionUIContext,
+} from "../src/core/extensions/types.ts";
 import type { EffectiveProfileOptions } from "../src/core/profile.ts";
 import type { ResourceDiagnostic } from "../src/core/resource-loader.ts";
-import type { AutocompleteProviderFactory } from "../src/core/extensions/types.ts";
 import type { AuthSelectorProvider } from "../src/modes/interactive/components/oauth-selector.ts";
 import { HomeSurfaceComponent } from "../src/modes/interactive/components/home-surface.ts";
 import { SESSION_HINTS } from "../src/modes/interactive/components/session-hints.ts";
@@ -447,6 +449,7 @@ describe("InteractiveMode cancellation claims", () => {
     live?.settle({ kind: "keyboard", data: "cancel" });
     context.isBashMode = true;
     expect(shell?.isActive()).toBe(true);
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(context.restoreQueuedMessagesToEditor).toHaveBeenCalledWith({ abort: true });
     expect(onEscape).not.toHaveBeenCalled();
   });
@@ -483,6 +486,7 @@ describe("InteractiveMode cancellation claims", () => {
 
     privatePrototype.abortLiveOperation.call(context);
 
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(context.restoreQueuedMessagesToEditor).toHaveBeenCalledWith({ abort: true });
     expect(session.abortBash).toHaveBeenCalledOnce();
     expect(session.abortCompaction).toHaveBeenCalledOnce();
@@ -511,6 +515,7 @@ describe("InteractiveMode.setToolsExpanded", () => {
     expect(header.setExpanded).toHaveBeenCalledWith(true);
     expect(loadedResourcesChild.setExpanded).toHaveBeenCalledWith(true);
     expect(chatChild.setExpanded).toHaveBeenCalledWith(true);
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.showStatus).toHaveBeenCalledWith("tool output: expanded");
   });
 });
@@ -547,9 +552,11 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
     const result = uiContext.setTheme("light");
 
     expect(result.success).toBe(true);
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.themeController.setThemeName).toHaveBeenCalledWith("light");
     expect(settingsManager.setTheme).toHaveBeenCalledWith("light");
     expect(currentTheme).toBe("light");
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.ui.requestRender).toHaveBeenCalledTimes(1);
   });
 
@@ -581,8 +588,10 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
     const result = uiContext.setTheme("__missing_theme__");
 
     expect(result.success).toBe(false);
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.themeController.setThemeName).toHaveBeenCalledWith("__missing_theme__");
     expect(settingsManager.setTheme).not.toHaveBeenCalled();
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.ui.requestRender).not.toHaveBeenCalled();
   });
 });
@@ -691,6 +700,7 @@ describe("InteractiveMode.createExtensionUIContext addAutocompleteProvider", () 
     uiContext.addAutocompleteProvider(identityWrapper);
 
     expect(fakeThis.autocompleteProviderWrappers).toEqual([identityWrapper]);
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.setupAutocompleteProvider).toHaveBeenCalledTimes(1);
   });
 });
@@ -802,6 +812,7 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
       fdPath: null;
     };
 
+    // oxlint-disable-next-line typescript/unbound-method -- prototype method invoked via .call(fakeThis); reference must stay unbound
     const createBaseAutocompleteProvider = (
       InteractiveMode as unknown as {
         prototype: {
@@ -853,6 +864,7 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
       loginFlow: { getLoginProviderOptions: () => AuthSelectorProvider[] };
     };
 
+    // oxlint-disable-next-line typescript/unbound-method -- prototype method invoked via .call(fakeThis); reference must stay unbound
     const createBaseAutocompleteProvider = (
       InteractiveMode as unknown as {
         prototype: {

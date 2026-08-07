@@ -12,8 +12,8 @@
  * the lifecycle tests without real processes.
  */
 import { join } from "node:path";
-import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  projectStateDir,
   clampLines,
   bindTheme,
   createSubagentAdapterRegistration,
@@ -80,13 +80,11 @@ import {
   SUBAGENT_WAIT_TIMEOUT_MS,
   validateSubagentRoleOverrides,
   waitForSubagentSettle,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import { Input } from "@synthryn/sypi-tui";
-import {
   closeTicket,
   collisionReport,
   renderCollisionReport,
 } from "@synthryn/sypi-coding-agent/extension-api";
+import { Input } from "@synthryn/sypi-tui";
 import { CARD_ENTRY, renderCard, validateCard } from "./cards.js";
 import { createAgentSplitPicker, createToolsToggle, PICKER_HINT } from "./ui.js";
 import { registerUltracode } from "./ultracode.js";

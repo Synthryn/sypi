@@ -1,4 +1,4 @@
-import { setKeybindings } from "@synthryn/sypi-tui";
+import { setKeybindings, visibleWidth } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { NewSessionComponent } from "../src/modes/interactive/components/new-session-surface.ts";
@@ -7,7 +7,6 @@ import {
   SESSION_HINTS,
 } from "../src/modes/interactive/components/session-hints.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
-import { visibleWidth } from "@synthryn/sypi-tui";
 
 /** Drop ANSI color escapes so row content can be asserted on plain text. */
 const ANSI_ESCAPE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu");

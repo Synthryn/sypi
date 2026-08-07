@@ -699,7 +699,7 @@ function prepareToolCallArguments(tool: AgentTool, toolCall: AgentToolCall): Age
   };
 }
 
-function freezeAuthorizationArguments(value: unknown, seen = new WeakSet<object>()): unknown {
+function freezeAuthorizationArguments(value: unknown, seen = new WeakSet()): unknown {
   if (value === null || typeof value !== "object" || seen.has(value)) return value;
   const prototype = Object.getPrototypeOf(value);
   if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) {

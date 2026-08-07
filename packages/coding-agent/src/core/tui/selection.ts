@@ -1,5 +1,12 @@
-import type { Component, RenderContext, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
-import { Input, SelectList } from "@synthryn/sypi-tui";
+import {
+  type Component,
+  type RenderContext,
+  type SelectItem,
+  type SelectListTheme,
+  Input,
+  SelectList,
+} from "@synthryn/sypi-tui";
+
 import { getSelectListTheme } from "../../modes/interactive/theme/theme.ts";
 import type { ExtensionContext } from "../extensions/types.ts";
 import { card } from "./card.ts";

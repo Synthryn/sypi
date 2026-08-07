@@ -47,7 +47,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
   private currentModel: Model<Api> | undefined;
   private settingsManager: SettingsManager;
   private modelRuntime: ModelRuntime;
-  private onSelectCallback: (model: Model<Api>) => void;
+  private onSelectCallback: (model: Model<Api>) => void | Promise<void>;
   private onCancelCallback: () => void;
   private errorMessage: string | undefined;
   private refreshStatusMessage = "Refreshing model catalogs…";
@@ -62,7 +62,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
     currentModel: Model<Api> | undefined,
     settingsManager: SettingsManager,
     modelRuntime: ModelRuntime,
-    onSelect: (model: Model<Api>) => void,
+    onSelect: (model: Model<Api>) => void | Promise<void>,
     onCancel: () => void,
     initialSearchInput?: string,
     framed = false,
@@ -236,7 +236,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
       let line = "";
       if (isSelected) {
         const prefix = theme.fg("accent", "→ ");
-        const modelText = `${item.id}`;
+        const modelText = item.id;
         const providerBadge = theme.fg("muted", `[${item.provider}]`);
         const checkmark = isCurrent ? theme.fg("success", " ✓") : "";
         line = `${prefix + theme.fg("accent", modelText)} ${providerBadge}${checkmark}`;
@@ -333,6 +333,6 @@ export class ModelSelectorComponent extends Container implements Focusable {
     this.close();
     // Save as new default
     this.settingsManager.setDefaultModelAndProvider(model.provider, model.id);
-    this.onSelectCallback(model);
+    void this.onSelectCallback(model);
   }
 }

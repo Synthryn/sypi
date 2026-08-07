@@ -50,7 +50,7 @@ export class FileModelsStore implements ModelsStore {
   async delete(providerId: string): Promise<void> {
     await this.storage.withLockAsync(async (content) => {
       const current = this.parse(content);
-      delete current[providerId];
+      Reflect.deleteProperty(current, providerId);
       return { result: undefined, next: JSON.stringify(current, null, 2) };
     });
   }

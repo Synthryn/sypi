@@ -131,6 +131,7 @@ describe("core/tui boundTheme — the standalone-call contract", () => {
   it("throws when a raw theme method is passed BARE into renderSpans", () => {
     const theme = makeTheme();
     // renderSpans calls `fg(role, text)` with no receiver — `this` is lost.
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(() => renderSpans(span("error", "x"), theme.fg)).toThrow(TypeError);
   });
 

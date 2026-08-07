@@ -20,8 +20,8 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
-import { projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
+import { type ExtensionContext, projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
+
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../../../../test/harness.ts";

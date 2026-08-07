@@ -8,8 +8,7 @@
  */
 
 import { complete, type UserMessage } from "@synthryn/sypi-ai/compat";
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { BorderedLoader } from "@synthryn/sypi-coding-agent";
+import { type ExtensionAPI, BorderedLoader } from "@synthryn/sypi-coding-agent";
 
 const SYSTEM_PROMPT = `You are a question extractor. Given text from a conversation, extract any questions that need answering and format them for the user to fill in.
 

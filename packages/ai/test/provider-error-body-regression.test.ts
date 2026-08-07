@@ -6,6 +6,10 @@ import { streamSimple as streamSimpleBedrock } from "../src/api/bedrock-converse
 import { stream as streamOpenAICompletions } from "../src/api/openai-completions.ts";
 import { stream as streamOpenAIResponses } from "../src/api/openai-responses.ts";
 import type { Context, Model } from "../src/types.ts";
+import { getModel } from "../src/compat.ts";
+
+// Per-tier provider bridge regression. SDK bodies must not cross provider API
+// boundaries; retained output is local category plus HTTP status.
 
 // openai SDK APIError shape: "<status> status code (no body)" message, the
 // parsed body kept on `.error`.
@@ -79,8 +83,6 @@ vi.mock("@aws-sdk/client-bedrock-runtime", () => {
     ToolResultStatus: { ERROR: "error", SUCCESS: "success" },
   };
 });
-
-import { getModel } from "../src/compat.ts";
 
 const context: Context = {
   systemPrompt: "",

@@ -2,8 +2,8 @@ import { readFile as fsReadFile, stat as fsStat } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Text } from "@synthryn/sypi-tui";
-import { spawn } from "child_process";
-import path from "path";
+import { spawn } from "node:child_process";
+import path from "node:path";
 import { type Static, Type } from "typebox";
 import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
@@ -420,7 +420,10 @@ export function createGrepToolDefinition(
               cleanup();
               settle(() => reject(new Error(`Failed to run ripgrep: ${error.message}`)));
             });
-            child.on("close", async (code) => {
+            child.on("close", (code) => {
+              void handleClose(code);
+            });
+            async function handleClose(code: number | null): Promise<void> {
               cleanup();
               if (aborted) {
                 settle(() => reject(new Error("Operation aborted")));
@@ -432,7 +435,7 @@ export function createGrepToolDefinition(
                 return;
               }
               await emit();
-            });
+            }
           } catch (err) {
             settle(() => reject(err as Error));
           }

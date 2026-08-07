@@ -819,6 +819,7 @@ describe("ExtensionRunner", () => {
       writeRunnerProfile(agentDir, { notify: { enabled: true } });
 
       expect(context.readScopedSettings("notify")).toEqual({ enabled: true });
+      // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
       expect(context.safeHttpGet).toBeTypeOf("function");
     });
 
@@ -1730,6 +1731,7 @@ describe("ExtensionRunner", () => {
       );
       runner.bindCore(extensionActions, extensionContextActions);
 
+      // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
       const runBoard = runner.getUIContext().runBoard;
       if (runBoard === undefined) throw new Error("host does not expose runBoard");
       const board = await runBoard({

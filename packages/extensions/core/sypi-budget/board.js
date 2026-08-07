@@ -133,8 +133,7 @@ export function reportRows(state) {
 /** The report as plain lines, for a session with no terminal to draw on. */
 export function reportText(state) {
   return reportRows(state)
-    .map((row) => [`${row.label}: ${row.summary}`, ...row.detail.map((line) => `  ${line}`)])
-    .flat()
+    .flatMap((row) => [`${row.label}: ${row.summary}`, ...row.detail.map((line) => `  ${line}`)])
     .join("\n");
 }
 function header(row) {

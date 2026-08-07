@@ -41,7 +41,7 @@ interface SideRequestTail {
   readonly timestamp: number;
 }
 
-function freezeValue<T>(value: T, seen = new WeakSet<object>()): T {
+function freezeValue<T>(value: T, seen = new WeakSet()): T {
   if (value === null || typeof value !== "object" || seen.has(value)) return value;
   seen.add(value);
   for (const key of Reflect.ownKeys(value)) freezeValue(Reflect.get(value, key), seen);

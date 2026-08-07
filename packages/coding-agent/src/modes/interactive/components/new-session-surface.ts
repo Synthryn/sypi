@@ -6,8 +6,8 @@
  * so the brand moment reads centered on the slate even at 20 columns (where
  * the mark is too wide to draw and the text block stands alone).
  */
-import type { Component } from "@synthryn/sypi-tui";
-import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import { type Component, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+
 import { theme } from "../theme/theme.ts";
 import { renderSessionHint, type SessionHint } from "./session-hints.ts";
 import { SynthrynLogoComponent } from "./synthryn-logo.ts";

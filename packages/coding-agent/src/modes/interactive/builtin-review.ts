@@ -8,8 +8,8 @@
  * Reuses the core review machinery (checkpoint-review.ts + core/tui
  * review-workspace.ts) and never touches the checkpoint shadow repo.
  */
-import type { OverlayHost } from "../../core/tui/overlay.ts";
-import { mountFramedOverlay } from "../../core/tui/overlay.ts";
+import { type OverlayHost, mountFramedOverlay } from "../../core/tui/overlay.ts";
+
 import {
   AGAINST,
   extractTicket,

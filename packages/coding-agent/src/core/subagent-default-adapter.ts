@@ -16,10 +16,14 @@ import {
   waitForSubagentSettle,
 } from "./subagent-host-policy.ts";
 import { readSubagentAuthMap } from "./subagent-auth-policy.ts";
-import { resolveSubagentProfile } from "./subagent-facade.ts";
+import {
+  resolveSubagentProfile,
+  type SubagentAgentRecord,
+  type SubagentUsageReporter,
+} from "./subagent-facade.ts";
 import { launchChild } from "./subagent-child.ts";
 import { collisionReport, renderCollisionReport } from "./subagent-tasks.ts";
-import type { SubagentAgentRecord, SubagentUsageReporter } from "./subagent-facade.ts";
+
 import {
   mergeSubagentWorktree,
   pruneSubagentWorktree,

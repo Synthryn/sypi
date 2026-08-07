@@ -4,10 +4,14 @@
  * Mounted anchored (never fullscreen); map cells use Block Elements only
  * (glyph-gate legal). Theme access is the injected `Fg` seam for headless tests.
  */
-import type { ThemeColor } from "@synthryn/sypi-coding-agent/extension-api";
-import type { Component } from "@synthryn/sypi-tui";
-import { Key, matchesKey, wrapTextWithAnsi } from "@synthryn/sypi-tui";
-import { clampLines, hstack, rowBudget } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  type ThemeColor,
+  clampLines,
+  hstack,
+  rowBudget,
+} from "@synthryn/sypi-coding-agent/extension-api";
+import { type Component, Key, matchesKey, wrapTextWithAnsi } from "@synthryn/sypi-tui";
+
 import {
   buildUsageMap,
   collectPreviewEntries,

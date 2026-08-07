@@ -273,7 +273,7 @@ export function setSubagentRoleOverride(
   const body: Record<string, unknown> = { ...current };
   const block = isRecord(body["subagents"]) ? { ...body["subagents"] } : {};
   const next = update(rawOverride(block[role]));
-  if (next.model === undefined && next.effort === undefined) delete block[role];
+  if (next.model === undefined && next.effort === undefined) Reflect.deleteProperty(block, role);
   else
     block[role] = {
       ...(next.model === undefined ? {} : { model: next.model }),

@@ -11,8 +11,14 @@ import {
   type ExtensionAPI,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { runSearchChain, type ChainEntry } from "./chain.ts";
-import { DEFAULT_MAX_CHARS, type PageResult } from "./content.ts";
-import { clampMaxChars as clampChars, MAX_MAX_CHARS, maxCharsCeilingNote } from "./content.ts";
+import {
+  DEFAULT_MAX_CHARS,
+  type PageResult,
+  clampMaxChars as clampChars,
+  MAX_MAX_CHARS,
+  maxCharsCeilingNote,
+} from "./content.ts";
+
 import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.ts";
 import { hostWebIo, type WebIo } from "./guard.ts";
 import { fetchLlmsTxt, isRootUrl } from "./llms.ts";

@@ -18,35 +18,16 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import * as sypiPkg from "@synthryn/sypi-coding-agent/extension-api";
 import {
   AgentManager,
+  mountBoard,
   type ExtensionAPI,
   type ExtensionContext,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
-import { sypiHome } from "@synthryn/sypi-coding-agent/extension-api";
-import {
+  sypiHome,
   MINIMAL_SOLUTION_RULE,
   TERSE_OUTPUT_RULE,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import { resetExtConfigWarnings } from "@synthryn/sypi-coding-agent/extension-api";
-import { visibleWidth } from "@synthryn/sypi-coding-agent/extension-api";
-import {
-  ALIAS_MODELS,
-  readPrefs,
-  readWidgetPrefs,
-  resolveAlias,
-  seedPersonalPreset,
-  seedWorkPreset,
-  setActiveProfile,
-  setRoleOverride,
-  subagentsStatePath,
-  updatePrefs,
-  readProfile,
-  writeProfile,
-} from "./roster-legacy.ts";
-import {
+  resetExtConfigWarnings,
+  visibleWidth,
   type SubagentAgentDef as AgentDef,
   type AgentHandle,
   type SubagentAgentRecord as AgentRecord,
@@ -132,8 +113,6 @@ import {
   validateSubagentFallbackStep as validateFallbackStep,
   waitForSubagentSettle as waitForSettle,
   walkSubagentFallback as walkFallback,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import {
   analyzeCollisions,
   closeTicket,
   collisionReport,
@@ -141,6 +120,24 @@ import {
   resolveTaskSource,
   ticketScope,
 } from "@synthryn/sypi-coding-agent/extension-api";
+
+import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+
+import {
+  ALIAS_MODELS,
+  readPrefs,
+  readWidgetPrefs,
+  resolveAlias,
+  seedPersonalPreset,
+  seedWorkPreset,
+  setActiveProfile,
+  setRoleOverride,
+  subagentsStatePath,
+  updatePrefs,
+  readProfile,
+  writeProfile,
+} from "./roster-legacy.ts";
+
 import {
   cleanupActiveHarnesses,
   createHarness,
@@ -157,6 +154,8 @@ import {
   type ToolsEditor,
   type ToolsPickResult,
   type ToolsPickScope,
+  createAgentSplitPicker,
+  type AgentPaneFacts,
 } from "./ui.ts";
 import { ORCHESTRATION_DIRECTIVE, registerUltracode, ULTRACODE_ENTRY } from "./ultracode.ts";
 import extension, {
@@ -175,7 +174,6 @@ import extension, {
   type SubagentWiring,
   toolsToggleChrome,
 } from "./index.ts";
-import { createAgentSplitPicker, type AgentPaneFacts } from "./ui.ts";
 
 /** Flush the session_start seeding/diagnostics deferred a macrotask past first
  * paint, so their notifications + seeded files are observable. */
@@ -3925,7 +3923,7 @@ describe("subagents centered board geometry", () => {
     // The package's core/tui re-export block is undefined via named import in
     // this graph (a cyclic re-export leaves those live bindings empty); the
     // namespace object is always populated, and mountBoard is a plain export.
-    void sypiPkg.mountBoard(
+    void mountBoard(
       ctx,
       (done) => ({
         render: () => {

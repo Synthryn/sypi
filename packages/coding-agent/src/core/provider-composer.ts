@@ -374,7 +374,7 @@ function composeApiKeyAuth(
   return {
     name: inherited?.name ?? "API key",
     login:
-      inherited?.login ??
+      inherited?.login?.bind(inherited) ??
       (async (interaction: AuthInteraction) => ({
         type: "api_key",
         key: await interaction.prompt({ type: "secret", message: "Enter API key" }),
@@ -574,6 +574,7 @@ export function composeModelProvider(
         context.credential?.type === "oauth" ? context.credential : undefined;
     };
   }
+  // oxlint-disable-next-line typescript/unbound-method -- filterModels is a closure; re-invoked as filterModels(models, credential)
   const filterModels = base?.filterModels;
   if (filterModels) {
     provider.filterModels = (models, credential: Credential | undefined) =>

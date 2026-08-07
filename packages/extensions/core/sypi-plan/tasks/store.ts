@@ -17,8 +17,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import type { ExecOptions, ExecResult } from "@synthryn/sypi-coding-agent/extension-api";
-import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  type ExecOptions,
+  type ExecResult,
+  projectStateDir,
+} from "@synthryn/sypi-coding-agent/extension-api";
+
 import {
   DEFAULT_CONFIG,
   findOrdnaRoot,

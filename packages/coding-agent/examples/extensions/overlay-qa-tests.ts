@@ -25,15 +25,19 @@ import {
   type Theme,
   truecolorBg,
 } from "@synthryn/sypi-coding-agent";
-import type {
-  Component,
-  OverlayAnchor,
-  OverlayHandle,
-  OverlayOptions,
-  TUI,
+import {
+  type Component,
+  type OverlayAnchor,
+  type OverlayHandle,
+  type OverlayOptions,
+  type TUI,
+  Input,
+  matchesKey,
+  truncateToWidth,
+  visibleWidth,
 } from "@synthryn/sypi-tui";
-import { Input, matchesKey, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
-import { spawn } from "child_process";
+
+import { spawn } from "node:child_process";
 
 // Global handle for toggle demo (in real code, use a more elegant pattern)
 let globalToggleHandle: OverlayHandle | null = null;

@@ -234,7 +234,7 @@ class RegionCollector {
       width: region.width,
       height: region.height,
       supportsDrag: region.supportsDrag === true,
-      handlePointer: region.handlePointer,
+      handlePointer: (intent) => region.handlePointer(intent),
     });
   }
 }

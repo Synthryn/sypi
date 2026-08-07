@@ -76,7 +76,7 @@ describe("stamped mkdir lock", () => {
     );
 
     expect(result.held).toBe(false);
-    expect(result.held === false && result.reason).toBe("contended");
+    expect(!result.held && result.reason).toBe("contended");
     expect(ran).toBe(false);
     expect(existsSync(lock)).toBe(true);
   });

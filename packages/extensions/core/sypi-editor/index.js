@@ -42,7 +42,7 @@ export function installBoxedEditor(ui, Base) {
 /** Only an interactive TUI owns the shared editor surface; a headless/subagent context must stay untouched. */
 function isInteractive(ctx) {
   try {
-    return ctx.hasUI === true && ctx.mode === "tui";
+    return ctx.hasUI && ctx.mode === "tui";
   } catch (error) {
     // A stale ctx throws on any property read; treat that as not interactive.
     if (isStaleContextError(error)) return false;

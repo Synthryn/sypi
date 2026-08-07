@@ -29,13 +29,16 @@ export default function (api: ExtensionAPI) {
     let currentTheme = (await isDarkMode()) ? "dark" : "light";
     ctx.ui.setTheme(currentTheme);
 
-    intervalId = setInterval(async () => {
+    intervalId = setInterval(() => {
+      void refreshTheme();
+    }, 2000);
+    async function refreshTheme(): Promise<void> {
       const newTheme = (await isDarkMode()) ? "dark" : "light";
       if (newTheme !== currentTheme) {
         currentTheme = newTheme;
         ctx.ui.setTheme(currentTheme);
       }
-    }, 2000);
+    }
   });
 
   api.on("session_shutdown", () => {

@@ -1,10 +1,17 @@
-import { span } from "@synthryn/sypi-coding-agent/extension-ui";
+/**
+ * sypi-subagents/widget — the belowEditor live-agent widget.
+ *
+ * One compact row per active background agent (running / needs-approval);
+ * the footer pill rolls the count up, this widget expands it. Pure + an
+ * injected `fg`, so it tests without a real Theme.
+ */
 import {
   keyValue,
   progressList,
   spinnerFrame,
   SUBAGENT_FINISHED_TTL_MS,
 } from "@synthryn/sypi-coding-agent/extension-api";
+import { span } from "@synthryn/sypi-coding-agent/extension-ui";
 /** `progressList` is width-parametric, but widget rows are single-line
  *  surfaces the caller width-clamps; a wide nominal width keeps a value
  *  from wrapping before that real clamp. */

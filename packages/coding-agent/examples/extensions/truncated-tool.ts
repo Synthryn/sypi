@@ -15,8 +15,8 @@
  */
 
 import { mkdtemp, writeFile } from "node:fs/promises";
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import {
+  type ExtensionAPI,
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_LINES,
   formatSize,
@@ -24,10 +24,11 @@ import {
   truncateHead,
   withFileMutationQueue,
 } from "@synthryn/sypi-coding-agent";
+
 import { Text } from "@synthryn/sypi-tui";
-import { execSync } from "child_process";
-import { tmpdir } from "os";
-import { join } from "path";
+import { execSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Type } from "typebox";
 
 const RgParams = Type.Object({

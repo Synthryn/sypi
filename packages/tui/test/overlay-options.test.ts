@@ -1,8 +1,8 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
-import type { Component } from "../src/tui.ts";
+import { type Component, TUI } from "../src/tui.ts";
 import { acceptsPointer } from "../src/input-authority.ts";
-import { TUI } from "../src/tui.ts";
+
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
 class StaticOverlay implements Component {

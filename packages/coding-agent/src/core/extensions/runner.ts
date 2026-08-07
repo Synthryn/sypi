@@ -524,14 +524,14 @@ export class ExtensionRunner {
     if (cached !== undefined) return cached;
     const definition = tool.definition;
     const prepareArguments = definition.prepareArguments;
-    const prepareExecutionArguments = definition.prepareExecutionArguments;
+    const prepareExecutionArguments = definition.prepareExecutionArguments?.bind(definition);
     const renderCall = definition.renderCall;
     const renderResult = definition.renderResult;
     const wrapped: RegisteredTool = {
       ...tool,
       definition: {
         ...definition,
-        execute: this.bindUsage("tool", definition.name, definition.execute),
+        execute: this.bindUsage("tool", definition.name, definition.execute.bind(definition)),
         ...(prepareArguments === undefined
           ? {}
           : { prepareArguments: this.bindAuthority(prepareArguments) }),
@@ -1433,7 +1433,7 @@ export class ExtensionRunner {
         unsettled.add(offered.reservation);
       }
       for (const [index, offered] of offeredAppends.entries()) {
-        const required = candidates[index]?.required === true;
+        const required = candidates[index]?.required ?? false;
         if (!offered.reserved) {
           if (required) throw new Error(`context append refused: ${offered.reason}`);
         }

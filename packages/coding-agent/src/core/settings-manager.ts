@@ -18,14 +18,13 @@ import {
   isFirstRunCompletion,
   isFirstRunModelSelection,
   isNonBlankString,
+  type FirstRunCompletion,
+  type FirstRunDefaults,
+  type FirstRunModelSelection,
+  type FirstRunState,
 } from "./first-run.ts";
 import { deepMergeSettings, migrateSettings, parseTimeoutSetting } from "./settings-migrations.ts";
-import type {
-  FirstRunCompletion,
-  FirstRunDefaults,
-  FirstRunModelSelection,
-  FirstRunState,
-} from "./first-run.ts";
+
 import type {
   AppearanceMode,
   DefaultProjectTrust,

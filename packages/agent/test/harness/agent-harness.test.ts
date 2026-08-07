@@ -6,8 +6,9 @@ import {
   fauxToolCall,
   type RegisterFauxProviderOptions,
   type Usage,
+  getModel,
 } from "@synthryn/sypi-ai/compat";
-import { getModel } from "@synthryn/sypi-ai/compat";
+
 import { describe, expect, it } from "vitest";
 import { AgentHarness } from "../../src/harness/agent-harness.ts";
 import { NodeExecutionEnv } from "../../src/harness/env/nodejs.ts";

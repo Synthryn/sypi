@@ -502,7 +502,9 @@ describe("GitHub Copilot OAuth device flow", () => {
       "Content-Type": "application/x-www-form-urlencoded",
       "User-Agent": "sypi",
     });
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     expect(String(deviceCodeInit?.body)).toContain("client_id=");
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     expect(String(deviceCodeInit?.body)).toContain("scope=read%3Auser");
 
     for (const init of accessTokenInits) {
@@ -512,8 +514,11 @@ describe("GitHub Copilot OAuth device flow", () => {
         "Content-Type": "application/x-www-form-urlencoded",
         "User-Agent": "sypi",
       });
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       expect(String(init.body)).toContain("client_id=");
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       expect(String(init.body)).toContain("device_code=device-code");
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       expect(String(init.body)).toContain(
         "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code",
       );

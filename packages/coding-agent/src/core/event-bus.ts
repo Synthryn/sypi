@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 
 export interface EventBus {
   emit(channel: string, data: unknown): void;
-  on(channel: string, handler: (data: unknown) => void): () => void;
+  on(channel: string, handler: (data: unknown) => void | Promise<void>): () => void;
 }
 
 export interface EventBusController extends EventBus {
@@ -16,12 +16,10 @@ export function createEventBus(): EventBusController {
       emitter.emit(channel, data);
     },
     on: (channel, handler) => {
-      const safeHandler = async (data: unknown) => {
-        try {
-          await handler(data);
-        } catch (err) {
+      const safeHandler = (data: unknown): void => {
+        void Promise.resolve(handler(data)).catch((err) => {
           process.stderr.write(`Event handler error (${channel}): ${String(err)}\n`);
-        }
+        });
       };
       emitter.on(channel, safeHandler);
       return () => emitter.off(channel, safeHandler);

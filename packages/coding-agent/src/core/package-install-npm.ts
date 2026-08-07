@@ -14,8 +14,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { basename, join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { maxSatisfying, rcompare, satisfies } from "semver";
-import type { GitSource } from "../utils/git.ts";
-import { parseGitUrl } from "../utils/git.ts";
+import { type GitSource, parseGitUrl } from "../utils/git.ts";
+
 import { markPathIgnoredByCloudSync } from "../utils/paths.ts";
 import { CONFIG_DIR_NAME } from "../config.ts";
 import { verifyIntegrity, type FetchedIntegrity } from "./catalog/index.ts";

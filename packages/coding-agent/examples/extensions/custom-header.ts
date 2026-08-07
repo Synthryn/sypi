@@ -5,8 +5,7 @@
  * (logo + keybinding hints) with a custom component showing the sypi mascot.
  */
 
-import type { ExtensionAPI, Theme } from "@synthryn/sypi-coding-agent";
-import { VERSION } from "@synthryn/sypi-coding-agent";
+import { type ExtensionAPI, type Theme, VERSION } from "@synthryn/sypi-coding-agent";
 
 // --- PI MASCOT ---
 // Based on pi_mascot.ts - the pi agent character

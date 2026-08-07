@@ -1,15 +1,17 @@
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import type {
-  FileSystem,
-  JsonlSessionMetadata,
-  LeafEntry,
-  SessionEntryCursorOptions,
-  SessionStats,
-  SessionStorage,
-  SessionTreeEntry,
+import {
+  type FileSystem,
+  type JsonlSessionMetadata,
+  type LeafEntry,
+  type SessionEntryCursorOptions,
+  type SessionStats,
+  type SessionStorage,
+  type SessionTreeEntry,
+  SessionError,
+  toError,
 } from "../types.ts";
-import { SessionError, toError } from "../types.ts";
+
 import { leafIdAfterEntry, SessionEntryIndex } from "./entry-index.ts";
 import { getFileSystemResultOrThrow } from "./repo-utils.ts";
 

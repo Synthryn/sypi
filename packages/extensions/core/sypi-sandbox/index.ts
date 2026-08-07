@@ -7,8 +7,8 @@
  * policy lives in core; this file owns only what an extension can do — reading
  * the event, mutating `event.input.command`, and talking to the user.
  */
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  type ExtensionAPI,
   decideCommand,
   logSandboxBypass,
   readSandboxConfig,

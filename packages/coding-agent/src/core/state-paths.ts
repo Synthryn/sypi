@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync } from "node:fs";
-import { basename, resolve } from "node:path";
-import { join } from "node:path";
+import { basename, resolve, join } from "node:path";
+
 import { getAgentDir } from "../config.ts";
 
 const STATE_DOMAIN = /^[a-z][a-z0-9-]*$/u;

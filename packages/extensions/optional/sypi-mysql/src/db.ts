@@ -26,8 +26,7 @@ import type { PgModule } from "pg";
 import type PgCursorClass from "pg-cursor";
 import type { Connection } from "./config.ts";
 import { DEFAULT_ENGINE, MYSQL, POSTGRES } from "./dialect.ts";
-import type { Tunnel, TunnelAuth } from "./tunnel.ts";
-import { liveTunnel } from "./tunnel.ts";
+import { type Tunnel, type TunnelAuth, liveTunnel } from "./tunnel.ts";
 
 /** Hard ceilings the agent cannot exceed, whatever it passes in. */
 export const MAX_ROW_LIMIT = 10_000;
@@ -66,7 +65,7 @@ export type Runner = (
   password: string,
   sql: string,
   options: QueryOptions,
-  tunnel?: TunnelAuth | undefined,
+  tunnel?: TunnelAuth,
 ) => Promise<QueryResult>;
 
 /** Clamp a caller-supplied limit into the permitted range. */

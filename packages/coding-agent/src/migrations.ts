@@ -11,8 +11,8 @@ import {
   renameSync,
   rmSync,
   writeFileSync,
-} from "fs";
-import { dirname, join } from "path";
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir, getBinDir } from "./config.ts";
 import { migrateEffortFromModels } from "./core/effort.ts";
 import { migrateKeybindingsConfig } from "./core/keybindings.ts";

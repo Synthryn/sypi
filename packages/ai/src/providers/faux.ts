@@ -489,12 +489,15 @@ export function createFauxCore(options: RegisterFauxProviderOptions) {
     maxTokens: definition.maxTokens ?? 16384,
   })) as [Model<string>, ...Model<string>[]];
 
-  const stream: StreamFunction<string, StreamOptions> = (requestModel, context, streamOptions) => {
+  const stream: StreamFunction<string> = (requestModel, context, streamOptions) => {
     const outer = createAssistantMessageEventStream();
     const step = pendingResponses.shift();
     state.callCount++;
 
-    queueMicrotask(async () => {
+    queueMicrotask(() => {
+      void run();
+    });
+    async function run(): Promise<void> {
       try {
         await streamOptions?.onResponse?.({ status: 200, headers: {} }, requestModel);
         if (!step) {
@@ -529,7 +532,7 @@ export function createFauxCore(options: RegisterFauxProviderOptions) {
         outer.push({ type: "error", reason: "error", error: message });
         outer.end(message);
       }
-    });
+    }
 
     return outer;
   };
@@ -593,8 +596,8 @@ export function fauxProvider(options: RegisterFauxProviderOptions = {}): FauxPro
     models: core.models,
     getModel: core.getModel,
     state: core.state,
-    setResponses: core.setResponses,
-    appendResponses: core.appendResponses,
-    getPendingResponseCount: core.getPendingResponseCount,
+    setResponses: (responses) => core.setResponses(responses),
+    appendResponses: (responses) => core.appendResponses(responses),
+    getPendingResponseCount: () => core.getPendingResponseCount(),
   };
 }

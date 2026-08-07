@@ -134,7 +134,7 @@ describe("sypi-checkpoint package artifact", () => {
         ),
       ].map((match) => match[1]);
       expect(
-        imports.some((specifier) => specifier?.startsWith("../") === true),
+        imports.some((specifier) => specifier?.startsWith("../")),
         module,
       ).toBe(false);
     }
@@ -146,10 +146,10 @@ describe("sypi-checkpoint package artifact", () => {
     const imports = [...entrypoint.matchAll(IMPORT_SPECIFIER)].map((match) => match[1]);
 
     expect(imports).toContain("@synthryn/sypi-coding-agent/extension-api");
-    expect(imports.filter((specifier) => specifier?.startsWith("@synthryn/") === true)).toEqual(
+    expect(imports.filter((specifier) => specifier?.startsWith("@synthryn/"))).toEqual(
       ENTRYPOINT_IMPORTS,
     );
-    expect(imports.some((specifier) => specifier?.startsWith("../") === true)).toBe(false);
+    expect(imports.some((specifier) => specifier?.startsWith("../"))).toBe(false);
     expect(packageManifest.peerDependencies).toMatchObject({
       "@synthryn/sypi-coding-agent": "0.4.0",
       "@synthryn/sypi-tui": "0.4.0",

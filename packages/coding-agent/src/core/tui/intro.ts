@@ -2,7 +2,7 @@ import type { Foreground } from "./span.ts";
 import { clampLines } from "./width.ts";
 import { motionFrame, motionPeriod, ONBOARDING_MOTION, type MotionLevel } from "./motion.ts";
 
-const WORDMARK = [...ONBOARDING_MOTION.still];
+const WORDMARK = Array.from(ONBOARDING_MOTION.still);
 const FRAME_COUNT = Math.floor(
   (typeof ONBOARDING_MOTION.durationMs === "number" ? ONBOARDING_MOTION.durationMs : 0) /
     ONBOARDING_MOTION.periodMs,

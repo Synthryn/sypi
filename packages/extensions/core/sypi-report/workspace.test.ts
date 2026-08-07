@@ -1,5 +1,5 @@
-import type { RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
-import { visibleWidth } from "@synthryn/sypi-tui";
+import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
+
 import {
   ReportWorkspaceComponent,
   type ReportWorkspaceTheme,

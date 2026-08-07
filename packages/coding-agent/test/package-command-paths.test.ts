@@ -106,7 +106,7 @@ describe("package commands", () => {
     process.chdir(originalCwd);
     process.exitCode = originalExitCode;
     if (originalAgentDir === undefined) {
-      delete process.env[ENV_AGENT_DIR];
+      Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     } else {
       process.env[ENV_AGENT_DIR] = originalAgentDir;
     }

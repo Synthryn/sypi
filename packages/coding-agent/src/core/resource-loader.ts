@@ -5,9 +5,6 @@ import chalk from "chalk";
 import { CONFIG_DIR_NAME } from "../config.ts";
 import { loadThemeFromPath, type Theme } from "../modes/interactive/theme/theme.ts";
 import type { ResourceDiagnostic } from "./diagnostics.ts";
-
-export type { ResourceCollision, ResourceDiagnostic } from "./diagnostics.ts";
-
 import { canonicalizePath, isLocalPath, resolvePath } from "../utils/paths.ts";
 import { createEventBus, type EventBus } from "./event-bus.ts";
 import { extensionApiRefusal } from "./extension-api-gate.ts";
@@ -32,14 +29,14 @@ import {
   type ResolvedProviderAuthPackage,
   type ResolvedResource,
 } from "./package-manager.ts";
-import type { PromptTemplate } from "./prompt-templates.ts";
-import { loadPromptTemplates } from "./prompt-templates.ts";
+import { type PromptTemplate, loadPromptTemplates } from "./prompt-templates.ts";
 import { createScopedSettingsReader, extensionGateName, readExtensionGate } from "./profile.ts";
 import { SettingsManager, type PackageSource } from "./settings-manager.ts";
-import type { Skill } from "./skills.ts";
-import { loadSkills } from "./skills.ts";
+import { type Skill, loadSkills } from "./skills.ts";
 import { createSourceInfo, type SourceInfo } from "./source-info.ts";
 import { resetTimings } from "./timings.ts";
+
+export type { ResourceCollision, ResourceDiagnostic } from "./diagnostics.ts";
 
 export interface ResourceExtensionPaths {
   skillPaths?: Array<{ path: string; metadata: PathMetadata }>;

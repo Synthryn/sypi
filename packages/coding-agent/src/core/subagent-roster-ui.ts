@@ -9,13 +9,14 @@ import { clampLines } from "./tui/width.ts";
 import { pickValue, runForm } from "./tui/selection.ts";
 import type { ExtensionContext } from "./extensions/types.ts";
 import type { LineBuilder } from "./tui/component.ts";
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
+import {
+  type Component,
+  type SelectItem,
+  type SelectListLayoutOptions,
+  type SelectListTheme,
+  SelectList,
 } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
+
 import {
   parseSubagentModelKey,
   type SubagentAuthMap,
@@ -420,6 +421,7 @@ export class SubagentRosterEditor {
       ctx.ui.notify(`roster: ${fileName} could not be read -> left untouched`, "error");
       return;
     }
+    // oxlint-disable-next-line typescript/unbound-method -- editor methods are closure-based; rewriteTools is invoked as editor.rewriteTools later
     const rewriteTools = editor.rewriteTools;
     // The roster's base preset is its own concept ("personal" preset), not the
     // permission-profile default: the two name spaces diverged when the

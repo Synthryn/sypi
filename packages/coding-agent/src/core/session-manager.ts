@@ -6,7 +6,7 @@ import {
   type Usage,
   uuidv7,
 } from "@synthryn/sypi-ai";
-import { randomUUID } from "crypto";
+import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
   closeSync,
@@ -18,11 +18,11 @@ import {
   readSync,
   statSync,
   writeFileSync,
-} from "fs";
-import { readFile, readdir, stat } from "fs/promises";
-import { join, resolve } from "path";
-import { createInterface } from "readline";
-import { StringDecoder } from "string_decoder";
+} from "node:fs";
+import { readFile, readdir, stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { StringDecoder } from "node:string_decoder";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { getAgentDir as getDefaultAgentDir, getSessionsDir } from "../config.ts";

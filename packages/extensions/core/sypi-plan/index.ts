@@ -21,8 +21,15 @@ import {
   type ExtensionAPI,
   type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
-import { Input, SelectList, truncateToWidth } from "@synthryn/sypi-tui";
+import {
+  type Component,
+  type SelectItem,
+  type SelectListTheme,
+  Input,
+  SelectList,
+  truncateToWidth,
+} from "@synthryn/sypi-tui";
+
 import { materializeTasks } from "./tasks/store.ts";
 import { type DraftBlock, gateDraftToolCall } from "./gate.ts";
 

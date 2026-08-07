@@ -11,8 +11,9 @@ import {
   subagentStepAvailability,
   toSubagentProfile,
   walkSubagentFallback,
+  type SubagentAuthMap,
+  type SubagentFallbackStep,
 } from "../src/index.ts";
-import type { SubagentAuthMap, SubagentFallbackStep } from "../src/index.ts";
 
 const NOW = 1_900_000_000_000;
 

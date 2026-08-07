@@ -37,7 +37,7 @@ function loadOpenRouterImagesProviderModule(): Promise<OpenRouterImagesProviderM
   return openRouterImagesProviderModulePromise;
 }
 
-export const generateImagesOpenRouter: ImagesFunction<"openrouter-images", ImagesOptions> = async (
+export const generateImagesOpenRouter: ImagesFunction<"openrouter-images"> = async (
   model: ImagesModel<"openrouter-images">,
   context: ImagesContext,
   options?: ImagesOptions,

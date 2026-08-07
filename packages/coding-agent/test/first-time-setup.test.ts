@@ -7,9 +7,9 @@ import {
   readdirSync,
   rmSync,
   writeFileSync,
-} from "fs";
-import { tmpdir } from "os";
-import { join } from "path";
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   firstRunStartupAction,
@@ -66,7 +66,7 @@ describe("shouldRunFirstTimeSetup", () => {
     projectDir = join(tempDir, "project");
     mkdirSync(projectDir, { recursive: true });
     delete process.env.SYPI_EXPERIMENTAL;
-    delete process.env[ENV_AGENT_DIR];
+    Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
   });
 
   afterEach(() => {
@@ -77,7 +77,7 @@ describe("shouldRunFirstTimeSetup", () => {
       process.env.SYPI_EXPERIMENTAL = originalSypiExperimental;
     }
     if (originalAgentDir === undefined) {
-      delete process.env[ENV_AGENT_DIR];
+      Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     } else {
       process.env[ENV_AGENT_DIR] = originalAgentDir;
     }

@@ -12,13 +12,14 @@
  * compute is in-memory and per session.
  */
 import { createHash } from "node:crypto";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-  ExtensionContext,
+import {
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  type ExtensionContext,
+  assistantUsageMessage,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Component } from "@synthryn/sypi-tui";
-import { assistantUsageMessage } from "@synthryn/sypi-coding-agent/extension-api";
+
 import {
   countTokens,
   estimateTokens,

@@ -28,8 +28,9 @@ import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { providerHeadersToRecord } from "../utils/headers.ts";
 import { getProviderEnvValue } from "../utils/provider-env.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
-import type { GoogleThinkingEffort, GoogleThinkingLevel } from "./google-shared.ts";
 import {
+  type GoogleThinkingEffort,
+  type GoogleThinkingLevel,
   clampGoogleThinkingEffort,
   convertMessages,
   convertTools,
@@ -39,6 +40,7 @@ import {
   retainThoughtSignature,
   supportsGoogleStrictToolSampling,
 } from "./google-shared.ts";
+
 import { buildBaseOptions } from "./simple-options.ts";
 
 export interface GoogleVertexOptions extends StreamOptions {

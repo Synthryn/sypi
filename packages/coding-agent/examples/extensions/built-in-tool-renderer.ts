@@ -25,18 +25,17 @@
  *   sypi -e ./built-in-tool-renderer.ts
  */
 
-import type {
-  BashToolDetails,
-  EditToolDetails,
-  ExtensionAPI,
-  ReadToolDetails,
-} from "@synthryn/sypi-coding-agent";
 import {
+  type BashToolDetails,
+  type EditToolDetails,
+  type ExtensionAPI,
+  type ReadToolDetails,
   createBashTool,
   createEditTool,
   createReadTool,
   createWriteTool,
 } from "@synthryn/sypi-coding-agent";
+
 import { Text } from "@synthryn/sypi-tui";
 
 export default function (api: ExtensionAPI) {

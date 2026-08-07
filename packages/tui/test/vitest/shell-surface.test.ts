@@ -10,9 +10,10 @@ import {
   KEY_ESC,
   PIN_BINDING,
   STANDARD_BINDINGS,
+  type SgrMouseEvent,
 } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
 import { ListSurface, type SurfaceItem } from "../../../coding-agent/src/core/tui/list-surface.ts";
-import type { SgrMouseEvent } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
+
 import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 
 const fg: Fg = (_role, text) => text;

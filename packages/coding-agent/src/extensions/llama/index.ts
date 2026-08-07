@@ -232,7 +232,11 @@ export default function llamaExtension(api: ExtensionAPI): void {
           catalog = refreshed;
           if (actionError && !isConnectionError(actionError)) {
             ctx.ui.notify(
-              actionError instanceof Error ? actionError.message : String(actionError),
+              actionError instanceof Error
+                ? actionError.message
+                : typeof actionError === "string"
+                  ? actionError
+                  : JSON.stringify(actionError),
               "error",
             );
           }

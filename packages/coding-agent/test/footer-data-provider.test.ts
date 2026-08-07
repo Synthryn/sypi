@@ -1,8 +1,15 @@
-import { execFile, spawnSync } from "child_process";
-import { existsSync, type FSWatcher, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
-import { tmpdir } from "os";
-import { join } from "path";
+import { execFile, spawnSync } from "node:child_process";
+import { existsSync, type FSWatcher, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  FooterDataProvider as FooterDataProviderType,
+  NativeSelectionStatusProvider,
+  ToolResolutionStatusProvider,
+} from "../src/core/footer-data-provider.ts";
+import type * as FooterDataProviderModule from "../src/core/footer-data-provider.ts";
+import type * as FsWatchModule from "../src/utils/fs-watch.ts";
 
 let resolvedBranch = "main";
 
@@ -104,16 +111,9 @@ const fsWatchMock = vi.hoisted(() => {
 
 vi.mock("../src/utils/fs-watch.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof FsWatchModule>();
+  // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
   return { ...actual, watchWithErrorHandler: fsWatchMock.watchWithErrorHandler };
 });
-
-import type {
-  FooterDataProvider as FooterDataProviderType,
-  NativeSelectionStatusProvider,
-  ToolResolutionStatusProvider,
-} from "../src/core/footer-data-provider.ts";
-import type * as FooterDataProviderModule from "../src/core/footer-data-provider.ts";
-import type * as FsWatchModule from "../src/utils/fs-watch.ts";
 
 let footerModule: typeof FooterDataProviderModule | undefined;
 async function loadFooterProvider(): Promise<typeof FooterDataProviderModule> {

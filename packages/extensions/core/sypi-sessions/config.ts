@@ -9,8 +9,8 @@ import {
   type ConfigCoercer,
   type ConfigCoercers,
   readExtConfig,
+  type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
 
 export interface SessionsConfig {
   /**

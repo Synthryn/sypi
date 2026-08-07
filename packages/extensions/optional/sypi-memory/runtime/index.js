@@ -25,20 +25,33 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { BOARD_HINT, buildMemoryBoardRows, createMemoryBoard } from "./board.js";
 import { sessionIdOf } from "./capture.js";
-export { sessionIdOf } from "./capture.js";
 import { FailureStore } from "./failures.js";
 import { BGE_SMALL_DIM, EmbedderUnavailableError, resolveEmbedderChecked } from "./embed.js";
 import { localEmbedderOptions, resolveMemoryRuntimeSettings } from "./config.js";
+import { sanitizeForInjection } from "./scan.js";
+import { HYBRID_FLOOR, MMR_LAMBDA, rankHybrid } from "./score.js";
+import { GLOBAL_NAMESPACE, openStore } from "./store.js";
+import { namespacesFor, wireCapture, wireDream, wireFailures } from "./wiring.js";
+/**
+ * sypi-memory — local vector memory.
+ *
+ * One `memory` tool (op: add | search | forget) plus a `context` hook that
+ * auto-retrieves the top-k relevant notes each turn and prepends them, bounded
+ * to top-k, never the whole store. Facts are namespaced by project slug (with a
+ * shared `global` namespace), embedded with bge-small-en-v1.5, and stored in a
+ * single sqlite-vec file under `~/.sypi/memory/`. Nothing is ever
+ * written into the user's repo. The store/embedder are injected so the
+ * whole surface is testable without a model download. A human-facing `/memory`
+ * command (bare = list recent · `<query>` = search · `forget <id>` = delete)
+ * shares the same store closure, so tool and command never diverge.
+ */
+export { sessionIdOf } from "./capture.js";
 export {
   DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES,
   DEFAULT_LOCAL_EMBEDDER_MODULE,
   localEmbedderOptions,
   resolveMemoryRuntimeSettings,
 } from "./config.js";
-import { sanitizeForInjection } from "./scan.js";
-import { HYBRID_FLOOR, MMR_LAMBDA, rankHybrid } from "./score.js";
-import { GLOBAL_NAMESPACE, openStore } from "./store.js";
-import { namespacesFor, wireCapture, wireDream, wireFailures } from "./wiring.js";
 export { FAILURE_HINT_TYPE, namespacesFor } from "./wiring.js";
 /** How many notes the context hook injects per turn. */
 export const RETRIEVE_K = 3;

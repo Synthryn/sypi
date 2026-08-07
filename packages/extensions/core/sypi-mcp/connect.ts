@@ -10,14 +10,17 @@ import {
   resolveActiveProfileName,
   type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { createHttpTransport, describeMcpError, McpClient } from "./client.ts";
-import type {
-  HttpTransportConfig,
-  McpClientOptions,
-  McpPromptDefinition,
-  McpTransport,
-  SpawnConfig,
+import {
+  createHttpTransport,
+  describeMcpError,
+  McpClient,
+  type HttpTransportConfig,
+  type McpClientOptions,
+  type McpPromptDefinition,
+  type McpTransport,
+  type SpawnConfig,
 } from "./client.ts";
+
 import { stdioSpawnConfig } from "./spawn-env.ts";
 import type { McpState } from "./state.ts";
 import { classifyServers, type InactiveServer, type ServerConfig } from "./validate.ts";

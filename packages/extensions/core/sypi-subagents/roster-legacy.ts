@@ -6,9 +6,8 @@
  * subagent-roster-preferences, and the subagent-* extension-api exports), and
  * the shipped extension reads it through those. The legacy `subagents.json`
  * per-profile store, its alias table, and its personal/work preset builders
- * predate that absorption and have no product equivalent in the extension-api
- * surface, so this module carries them byte-for-byte for the ported suite.
- * Production code must not import this module.
+ * predate that absorption and have no product equivalent in the extension-api surface, so this
+ * module carries them byte-for-byte for the ported suite. Production code must not import this module.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -43,6 +42,7 @@ import {
 // ── seed lifecycle re-export (child-process tests import this module by URL) ──
 
 /** Re-exported so tsx child-process tests can drive the seed lifecycle from this module. */
+// oxlint-disable import/named -- oxlint cannot trace these named re-exports through the compiled extension-api barrel in a .js file; the exports exist at runtime and the .ts source passes
 export {
   markRosterFileEdited,
   seedSubagentRoster as seedRoster,
@@ -547,7 +547,7 @@ export function setRoleOverride(
   }
   const next = update(current);
   if (next.model === undefined && next.effort === undefined) {
-    delete block[roleId];
+    Reflect.deleteProperty(block, roleId);
   } else {
     const entry: Record<string, unknown> = {};
     if (next.model !== undefined) entry["model"] = next.model;

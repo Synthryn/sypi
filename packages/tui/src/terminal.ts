@@ -114,7 +114,7 @@ export interface Terminal {
  */
 export class ProcessTerminal implements Terminal {
   get supportsAlternateScreen(): boolean {
-    return process.stdout.isTTY === true && process.env.SYPI_TUI_SAFE_MODE !== "1";
+    return process.stdout.isTTY && process.env.SYPI_TUI_SAFE_MODE !== "1";
   }
   private wasRaw = false;
   private inputHandler?: (data: string) => void;

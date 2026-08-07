@@ -6,8 +6,8 @@
  */
 
 import type { AgentMessage, StreamFn } from "@synthryn/sypi-agent-core";
-import type { RetryCallbacks, RetryPolicy } from "@synthryn/sypi-ai";
-import { contentText, type Api } from "@synthryn/sypi-ai";
+import { type RetryCallbacks, type RetryPolicy, contentText, type Api } from "@synthryn/sypi-ai";
+
 import type { Model, SimpleStreamOptions, Usage } from "@synthryn/sypi-ai/compat";
 import { convertToLlm } from "../messages.ts";
 import {

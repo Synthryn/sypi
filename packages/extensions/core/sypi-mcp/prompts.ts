@@ -5,8 +5,13 @@
  * gone reports that instead of calling a dead client.
  */
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
-import { cleanMcpText, describeMcpError } from "./client.ts";
-import type { McpClient, McpPromptDefinition } from "./client.ts";
+import {
+  cleanMcpText,
+  describeMcpError,
+  type McpClient,
+  type McpPromptDefinition,
+} from "./client.ts";
+
 import { findConnection, type McpState } from "./state.ts";
 
 /**

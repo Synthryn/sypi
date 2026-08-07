@@ -21,8 +21,9 @@
 
 import path from "node:path";
 import { RealFSProvider, VM } from "@earendil-works/gondolin";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import {
+  type ExtensionAPI,
+  type ExtensionContext,
   type BashOperations,
   createBashTool,
   createEditTool,

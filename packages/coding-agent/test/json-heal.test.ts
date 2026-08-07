@@ -80,6 +80,7 @@ describe("tool argument JSON healing", () => {
     expect(await tool.prepareExecutionArguments?.({ command: "echo <sealed>" })).toEqual({
       command: "echo restored",
     });
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     const reverseWrapped = createToolDefinitionFromAgentTool(tool).prepareExecutionArguments;
     if (reverseWrapped === undefined) throw new Error("execution preparation was not preserved");
     expect(

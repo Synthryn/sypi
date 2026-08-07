@@ -482,7 +482,7 @@ async function consumeChatStream(
           ? toolCall.function.arguments
           : JSON.stringify(toolCall.function.arguments || {});
       block.partialArgs = (block.partialArgs || "") + argsDelta;
-      block.arguments = parseStreamingJson<Record<string, unknown>>(block.partialArgs);
+      block.arguments = parseStreamingJson(block.partialArgs);
       const toolBlockContentIndex = toolBlocksByKey.get(key);
       if (toolBlockContentIndex === undefined) {
         continue;
@@ -501,7 +501,7 @@ async function consumeChatStream(
     const block = output.content[index];
     if (block.type !== "toolCall") continue;
     const toolBlock = block as ToolCall & { partialArgs?: string };
-    toolBlock.arguments = parseStreamingJson<Record<string, unknown>>(toolBlock.partialArgs);
+    toolBlock.arguments = parseStreamingJson(toolBlock.partialArgs);
     // Finalize in-place and strip the scratch buffer so replay only
     // carries parsed arguments.
     delete toolBlock.partialArgs;

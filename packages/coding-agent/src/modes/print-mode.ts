@@ -230,7 +230,7 @@ export async function runPrintMode(
         },
       },
       onError: (err) => {
-        process.stderr.write(`${`Extension error (${err.extensionPath}): ${err.error}`}\n`);
+        process.stderr.write(`Extension error (${err.extensionPath}): ${err.error}\n`);
       },
     });
 

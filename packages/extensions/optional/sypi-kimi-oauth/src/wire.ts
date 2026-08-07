@@ -1,14 +1,15 @@
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
-import type {
-  Api,
-  AssistantMessageEventStream,
-  Context,
-  Model,
-  SimpleStreamOptions,
-  ThinkingLevel,
-  ThinkingLevelMap,
+import {
+  type Api,
+  type AssistantMessageEventStream,
+  type Context,
+  type Model,
+  type SimpleStreamOptions,
+  type ThinkingLevel,
+  type ThinkingLevelMap,
+  openAICompletionsApi,
 } from "@synthryn/sypi-ai/compat";
-import { openAICompletionsApi } from "@synthryn/sypi-ai/compat";
+
 import { kimiIdentityHeaders } from "./identity.ts";
 
 export const KIMI_BASE_URL = "https://api.kimi.com/coding/v1";
@@ -136,7 +137,10 @@ export function kimiWireConfig(): Omit<ProviderConfig, "oauth"> {
     baseUrl: KIMI_BASE_URL,
     apiKey: "$KIMI_API_KEY",
     api: KIMI_API,
-    streamSimple: buildStreamSimpleKimi({ delegate: openAICompletionsApi().streamSimple }),
+    streamSimple: buildStreamSimpleKimi({
+      // oxlint-disable-next-line typescript/unbound-method -- ProviderStreams methods are stateless closures
+      delegate: openAICompletionsApi().streamSimple,
+    }),
     models: KIMI_MODELS,
   };
 }

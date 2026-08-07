@@ -1,5 +1,4 @@
-import type { Terminal as XtermTerminalType } from "@xterm/headless";
-import xterm from "@xterm/headless";
+import xterm, { type Terminal as XtermTerminalType } from "@xterm/headless";
 import type { Terminal } from "../src/terminal.ts";
 
 // Extract Terminal class from the module

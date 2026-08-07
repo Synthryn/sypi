@@ -1,13 +1,15 @@
 import { type Dirent, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { Type } from "typebox";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-  ExtensionContext,
-  Theme,
+import {
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  type ExtensionContext,
+  type Theme,
+  genericToolCard,
+  toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { genericToolCard, toolCardRenderers } from "@synthryn/sypi-coding-agent/extension-api";
+
 import { Markdown, type MarkdownTheme } from "@synthryn/sypi-tui";
 
 export const ENTRY_TYPE = "sypi.view.md";
