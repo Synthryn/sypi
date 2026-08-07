@@ -3,181 +3,40 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyAstEdits, astParserPresent, runnerIn } from "./bench/edit/candidates.ts";
-import type { AstEditParams } from "./bench/edit/schema.ts";
+import { loadCorpus, type EditCase } from "./bench/edit/corpus.ts";
 import {
   renderEditFormatReport,
   summarizeEditFormats,
   type EditFormatRun,
 } from "./edit-benchmark-report.ts";
 
-interface Fixture {
-  readonly id: string;
-  readonly prompt: string;
-  readonly input: Readonly<Record<string, string>>;
-  readonly expected: Readonly<Record<string, string>>;
-  readonly calls: readonly AstEditParams[];
+/** The edit situations this gate replays, in report order. */
+const CORPUS_CASE_IDS = [
+  "single-line-timeout",
+  "in-function-median",
+  "new-method-peek",
+  "multi-file-version",
+] as const;
+
+const corpusById = new Map(loadCorpus().map((editCase) => [editCase.id, editCase] as const));
+
+function corpusCase(id: string): EditCase {
+  const editCase = corpusById.get(id);
+  if (editCase === undefined) throw new Error(`edit corpus has no case ${id}`);
+  return editCase;
 }
 
-const fixtures = [
-  {
-    id: "single-line-timeout",
-    prompt: "Increase the request timeout to thirty seconds.",
-    input: { "src/client.ts": "export const TIMEOUT_MS = 5000;\n" },
-    expected: { "src/client.ts": "export const TIMEOUT_MS = 30000;\n" },
-    calls: [
-      {
-        op: "apply",
-        pattern: "const TIMEOUT_MS = 5000;",
-        rewrite: "const TIMEOUT_MS = 30000;",
-        lang: "ts",
-        paths: ["src/client.ts"],
-      },
-    ],
-  },
-  {
-    id: "in-function-median",
-    prompt: "Change the second aggregate helper so it returns the middle value.",
-    input: {
-      "src/stats.ts":
-        "export function total(values: number[]): number {\n" +
-        "  const total = values.reduce((sum, value) => sum + value, 0);\n" +
-        "  return total / values.length;\n" +
-        "}\n\n" +
-        "export function median(values: number[]): number {\n" +
-        "  const total = values.reduce((sum, value) => sum + value, 0);\n" +
-        "  return total / values.length;\n" +
-        "}\n",
-    },
-    expected: {
-      "src/stats.ts":
-        "export function total(values: number[]): number {\n" +
-        "  const total = values.reduce((sum, value) => sum + value, 0);\n" +
-        "  return total / values.length;\n" +
-        "}\n\n" +
-        "export function median(values: number[]): number {\n" +
-        "  const sorted = [...values].toSorted((a, b) => a - b);\n" +
-        "  const middle = Math.floor(sorted.length / 2);\n" +
-        "  return sorted[middle] ?? 0;\n" +
-        "}\n",
-    },
-    calls: [
-      {
-        op: "apply",
-        pattern:
-          "export function median(values: number[]): number {\n" +
-          "  const total = values.reduce((sum, value) => sum + value, 0);\n" +
-          "  return total / values.length;\n" +
-          "}",
-        rewrite:
-          "export function median(values: number[]): number {\n" +
-          "  const sorted = [...values].toSorted((a, b) => a - b);\n" +
-          "  const middle = Math.floor(sorted.length / 2);\n" +
-          "  return sorted[middle] ?? 0;\n" +
-          "}",
-        lang: "ts",
-        paths: ["src/stats.ts"],
-      },
-    ],
-  },
-  {
-    id: "new-method-peek",
-    prompt: "Give the queue a non-mutating way to inspect its next item.",
-    input: {
-      "src/queue.ts":
-        "export class Queue<T> {\n" +
-        "  private readonly items: T[] = [];\n\n" +
-        "  push(value: T): void {\n" +
-        "    this.items.push(value);\n" +
-        "  }\n\n" +
-        "  shift(): T | undefined {\n" +
-        "    return this.items.shift();\n" +
-        "  }\n" +
-        "}\n",
-    },
-    expected: {
-      "src/queue.ts":
-        "export class Queue<T> {\n" +
-        "  private readonly items: T[] = [];\n\n" +
-        "  push(value: T): void {\n" +
-        "    this.items.push(value);\n" +
-        "  }\n\n" +
-        "  shift(): T | undefined {\n" +
-        "    return this.items.shift();\n" +
-        "  }\n\n" +
-        "  peek(): T | undefined {\n" +
-        "    return this.items[0];\n" +
-        "  }\n" +
-        "}\n",
-    },
-    calls: [
-      {
-        op: "apply",
-        pattern:
-          "export class Queue<T> {\n" +
-          "  private readonly items: T[] = [];\n\n" +
-          "  push(value: T): void {\n" +
-          "    this.items.push(value);\n" +
-          "  }\n\n" +
-          "  shift(): T | undefined {\n" +
-          "    return this.items.shift();\n" +
-          "  }\n" +
-          "}",
-        rewrite:
-          "export class Queue<T> {\n" +
-          "  private readonly items: T[] = [];\n\n" +
-          "  push(value: T): void {\n" +
-          "    this.items.push(value);\n" +
-          "  }\n\n" +
-          "  shift(): T | undefined {\n" +
-          "    return this.items.shift();\n" +
-          "  }\n\n" +
-          "  peek(): T | undefined {\n" +
-          "    return this.items[0];\n" +
-          "  }\n" +
-          "}",
-        lang: "ts",
-        paths: ["src/queue.ts"],
-      },
-    ],
-  },
-  {
-    id: "multi-file-version",
-    prompt: "Move the three endpoint declarations to version two.",
-    input: {
-      "src/invoices.ts": "export const invoicesEndpoint = `/v1/invoices`;\n",
-      "src/orders.ts": "export const ordersEndpoint = `/v1/orders`;\n",
-      "src/users.ts": "export const usersEndpoint = `/v1/users`;\n",
-    },
-    expected: {
-      "src/invoices.ts": "export const invoicesEndpoint = `/v2/invoices`;\n",
-      "src/orders.ts": "export const ordersEndpoint = `/v2/orders`;\n",
-      "src/users.ts": "export const usersEndpoint = `/v2/users`;\n",
-    },
-    calls: [
-      {
-        op: "apply",
-        pattern: "export const usersEndpoint = `/v1/users`;",
-        rewrite: "export const usersEndpoint = `/v2/users`;",
-        lang: "ts",
-        paths: ["src/users.ts"],
-      },
-      {
-        op: "apply",
-        pattern: "export const ordersEndpoint = `/v1/orders`;",
-        rewrite: "export const ordersEndpoint = `/v2/orders`;",
-        lang: "ts",
-        paths: ["src/orders.ts"],
-      },
-      {
-        op: "apply",
-        pattern: "export const invoicesEndpoint = `/v1/invoices`;",
-        rewrite: "export const invoicesEndpoint = `/v2/invoices`;",
-        lang: "ts",
-        paths: ["src/invoices.ts"],
-      },
-    ],
-  },
-] as const satisfies readonly Fixture[];
+// Loaded from the corpus instead of hand-authored here, so the fixtures the
+// bench scores and the ones this gate replays are the same bytes.
+const fixtures = CORPUS_CASE_IDS.map(corpusCase);
+
+/** One side of a corpus case as the path-to-text tree `score` compares. */
+function corpusTree(editCase: EditCase, side: "input" | "expected"): Record<string, string> {
+  const result: Record<string, string> = {};
+  const files = side === "input" ? editCase.inputFiles : editCase.expectedFiles;
+  for (const file of files) result[file] = readFileSync(join(editCase.dir, side, file), "utf8");
+  return result;
+}
 
 // CI installs no ast-grep (coverage, not a prerequisite — the same stance the
 // workflow takes on fd and rg), so the replay tests that drive the real binary
@@ -225,12 +84,13 @@ function score(
   return problems;
 }
 
-async function replay(fixture: Fixture, format: "batch" | "single-edit"): Promise<EditFormatRun> {
+async function replay(editCase: EditCase, format: "batch" | "single-edit"): Promise<EditFormatRun> {
   const root = mkdtempSync(join(tmpdir(), "sypi-edit-benchmark-"));
   roots.push(root);
-  writeTree(root, fixture.input);
+  writeTree(root, corpusTree(editCase, "input"));
   const deps = { cwd: root, run: runnerIn(root) };
-  const calls = format === "batch" ? [fixture.calls] : fixture.calls.map((call) => [call] as const);
+  const calls =
+    format === "batch" ? [editCase.solution] : editCase.solution.map((call) => [call] as const);
   let applied = true;
   for (const batch of calls) {
     const result = await applyAstEdits(batch, deps);
@@ -239,9 +99,9 @@ async function replay(fixture: Fixture, format: "batch" | "single-edit"): Promis
   return {
     format,
     succeeded: applied,
-    exact: applied && score(fixture.expected, tree(root)).length === 0,
+    exact: applied && score(corpusTree(editCase, "expected"), tree(root)).length === 0,
     calls: calls.length,
-    edits: fixture.calls.length,
+    edits: editCase.solution.length,
   };
 }
 
@@ -251,25 +111,25 @@ afterEach(() => {
 
 describe("deterministic edit benchmark fixtures", () => {
   it("covers the required edit situations without naming an op in prompts", () => {
-    expect(fixtures.map((fixture) => fixture.id)).toEqual([
+    expect(fixtures.map((editCase) => editCase.id)).toEqual([
       "single-line-timeout",
       "in-function-median",
       "new-method-peek",
       "multi-file-version",
     ]);
-    for (const fixture of fixtures)
-      expect(fixture.prompt).not.toMatch(/\b(op:)?(search|preview|apply)\b/iu);
+    for (const editCase of fixtures)
+      expect(editCase.prompt).not.toMatch(/\b(op:)?(search|preview|apply)\b/iu);
   });
 
   it.skipIf(!astGrepPresent).each(fixtures)(
     "%s replays exactly through the real ast-grep path",
-    async (fixture) => {
+    async (editCase) => {
       const root = mkdtempSync(join(tmpdir(), "sypi-edit-benchmark-"));
       roots.push(root);
-      writeTree(root, fixture.input);
-      const result = await applyAstEdits(fixture.calls, { cwd: root, run: runnerIn(root) });
+      writeTree(root, corpusTree(editCase, "input"));
+      const result = await applyAstEdits(editCase.solution, { cwd: root, run: runnerIn(root) });
       expect(result.ok, result.ok ? "" : result.message).toBe(true);
-      expect(score(fixture.expected, tree(root))).toEqual([]);
+      expect(score(corpusTree(editCase, "expected"), tree(root))).toEqual([]);
     },
   );
 
@@ -285,17 +145,17 @@ describe("deterministic edit benchmark fixtures", () => {
     "reports deterministic batch and single-edit baselines across the same corpus",
     async () => {
       const runs: EditFormatRun[] = [];
-      for (const fixture of fixtures) {
-        runs.push(await replay(fixture, "batch"));
-        runs.push(await replay(fixture, "single-edit"));
+      for (const editCase of fixtures) {
+        runs.push(await replay(editCase, "batch"));
+        runs.push(await replay(editCase, "single-edit"));
       }
       const report = renderEditFormatReport(summarizeEditFormats(runs));
       expect(report).toBe(
         [
           "| format | cases | success | exact | calls/case | edits/case |",
           "| --- | ---: | ---: | ---: | ---: | ---: |",
-          "| batch | 4 | 100% | 100% | 1.00 | 1.50 |",
-          "| single-edit | 4 | 100% | 100% | 1.50 | 1.50 |",
+          "| batch | 4 | 100% | 100% | 1.00 | 1.75 |",
+          "| single-edit | 4 | 100% | 100% | 1.75 | 1.75 |",
         ].join("\n"),
       );
     },
