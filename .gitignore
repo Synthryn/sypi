@@ -83,3 +83,6 @@ Dockerfile.bench
 
 # Magic Context plugin working dir
 .cortexkit/
+
+# Private benchmark harness, corpus, and results (never committed)
+benchmarks/
