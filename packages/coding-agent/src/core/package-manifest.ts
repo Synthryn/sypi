@@ -31,6 +31,13 @@ const ExtensionManifestSchema = Type.Object(
     skills: Type.Optional(EntryListSchema),
     prompts: Type.Optional(EntryListSchema),
     themes: Type.Optional(EntryListSchema),
+    tags: Type.Optional(Type.Array(Type.String({ minLength: 1, pattern: "\\S" }))),
+    /**
+     * Core membership is a catalog property, not a manifest property the
+     * product enforces; the grammar is validated fail-closed so a malformed
+     * declaration (anything but a boolean) cannot be silently misread.
+     */
+    core: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -90,7 +97,16 @@ export type SypiManifestResult =
       readonly issue: SypiManifestIssue;
     };
 
-const OPTIONAL_KEYS = ["extensionApi", "extensions", "providerAuth", "skills", "prompts", "themes"] as const;
+const OPTIONAL_KEYS = [
+  "extensionApi",
+  "extensions",
+  "providerAuth",
+  "skills",
+  "prompts",
+  "themes",
+  "tags",
+  "core",
+] as const;
 const RESOURCE_KEYS = ["skills", "prompts", "themes"] as const;
 const ENTRY_KEYS = ["extensions", ...RESOURCE_KEYS] as const;
 const LEGACY_NAMESPACE_KEYS = ["pi", "piConfig", "sypiConfig"] as const;

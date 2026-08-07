@@ -1,5 +1,5 @@
 /** L4 keeps every shipped surface in an explicit credential-ingress category. */
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const CATEGORIES = ["key-free", "model-provider", "optional-account", "product-owned"] as const;
 const CREDENTIAL_REQUIREMENTS = new Set(["external-account", "api-key", "token", "password"]);
+const TIERS = ["core", "optional"] as const;
+const SCOPE = "@synthryn/";
 
 type Category = (typeof CATEGORIES)[number];
 type SurfaceGroup = Record<Category, readonly string[]>;
@@ -15,7 +17,6 @@ interface L4Policy {
   readonly version: 1;
   readonly root: SurfaceGroup;
   readonly catalog: SurfaceGroup;
-  readonly "source-only": readonly string[];
 }
 
 interface ExtensionManifest {
@@ -74,16 +75,10 @@ function readPolicy(): L4Policy {
   const record = parsed as Record<string, unknown>;
   const root = policyGroup(record["root"]);
   const catalog = policyGroup(record["catalog"]);
-  const sourceOnly = stringList(record["source-only"]);
-  if (
-    record["version"] !== 1 ||
-    root === undefined ||
-    catalog === undefined ||
-    sourceOnly === undefined
-  ) {
+  if (record["version"] !== 1 || root === undefined || catalog === undefined) {
     throw new Error("invalid L4 policy");
   }
-  return { version: 1, root, catalog, "source-only": sourceOnly };
+  return { version: 1, root, catalog };
 }
 
 function surfaceNames(group: SurfaceGroup): string[] {
@@ -92,7 +87,7 @@ function surfaceNames(group: SurfaceGroup): string[] {
 
 function productExtensions(): string[] {
   const manifest = JSON.parse(
-    readFileSync(join(ROOT, "extensions/package.json"), "utf8"),
+    readFileSync(join(ROOT, "packages/coding-agent/dist/bundled-extensions/package.json"), "utf8"),
   ) as ProductManifest;
   const extensions = manifest.sypi?.extensions;
   return Array.isArray(extensions)
@@ -100,9 +95,22 @@ function productExtensions(): string[] {
     : [];
 }
 
+function packageDirectory(manifestPath: string): string {
+  const [directory] = manifestPath.split("/");
+  return directory ?? manifestPath;
+}
+
+function extensionPackageDirectories(): string[] {
+  return TIERS.flatMap((tier) =>
+    readdirSync(join(ROOT, "packages", "extensions", tier), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name),
+  );
+}
+
 function catalogEntries(): CatalogEntry[] {
   const parsed: unknown = JSON.parse(
-    readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
+    readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
   );
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return [];
   const candidates = (parsed as Record<string, unknown>)["extensions"];
@@ -162,12 +170,19 @@ describe("L4 shipped-surface policy", () => {
         entry?.requirements.some((requirement) => requirement.kind === "external-account"),
       ).toBe(true);
     }
-    for (const sourceOnly of policy["source-only"]) {
-      expect(productExtensions()).not.toContain(`${sourceOnly}/index.ts`);
-      expect(catalogEntries().some((entry) => entry.extension === `@synthryn/${sourceOnly}`)).toBe(
-        false,
+  });
+
+  // The two classified groups are only exhaustive while every extension package
+  // reaches a user through one of them; an unlisted package ships unclassified.
+  it("leaves no extension package outside the classified surfaces", () => {
+    const classified = new Set([
+      ...productExtensions().map(packageDirectory),
+      ...catalogEntries().map((entry) => entry.extension.replace(SCOPE, "")),
+    ]);
+    for (const directory of extensionPackageDirectories()) {
+      expect(classified.has(directory), `${directory} is in neither manifest nor catalog`).toBe(
+        true,
       );
-      expect(existsSync(join(ROOT, "extensions", sourceOnly, "test.ts"))).toBe(true);
     }
   });
 });

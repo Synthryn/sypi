@@ -1,0 +1,43 @@
+{
+  "name": "@synthryn/sypi-context",
+  "version": "0.4.0",
+  "description": "Optional context composition and spend reports for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "composition.js",
+    "composition.ts",
+    "index.js",
+    "index.ts",
+    "measure.js",
+    "measure.ts",
+    "report.js",
+    "report.ts",
+    "routing.js",
+    "routing.ts",
+    "savings.js",
+    "savings.ts",
+    "usage.js",
+    "usage.ts",
+    "view.js",
+    "view.ts"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && oxfmt --write .",
+    "prepublishOnly": "npm run build"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.4.0",
+    "@synthryn/sypi-tui": "0.4.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.3 <0.4",
+    "extensions": [
+      "index.js"
+    ]
+  }
+}

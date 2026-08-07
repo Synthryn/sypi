@@ -1,0 +1,36 @@
+{
+  "name": "@synthryn/sypi-subagents",
+  "version": "0.4.0",
+  "description": "Surface half of the subagent subsystem: the agent tool, /agents picker, live widget, and lifecycle cards",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "cards.ts",
+    "cards.js",
+    "index.ts",
+    "index.js",
+    "ui.ts",
+    "ui.js",
+    "ultracode.ts",
+    "ultracode.js",
+    "widget.ts",
+    "widget.js"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.4.0",
+    "@synthryn/sypi-tui": "0.4.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.3 <0.4",
+    "extensions": [
+      "index.js"
+    ]
+  }
+}

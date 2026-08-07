@@ -10,8 +10,8 @@
       "pair": null,
       "accessibility": {
         "backgrounds": ["#000000", "#303030"],
-        "contrast": "pending-profile-audit",
-        "colorVision": "pending-profile-audit",
+        "contrast": "all roles >= 4.5:1 on #000000; >= 4.5:1 on #303030 except dim (3.5:1 thinking text)",
+        "colorVision": "deutan/protan signal pairs separable (min 0.048); tritan warning collapses into text (0.009) - non-color cues required",
         "nonColorCues": ["fixture-label", "fixture-position"]
       },
       "previewFixture": "ember-default"

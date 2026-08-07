@@ -18,7 +18,8 @@ import { DefaultResourceLoader } from "../src/core/resource-loader.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { registerAuthorityDecider, resetToolAuthority } from "../src/core/tool-authority.ts";
-import { maskValue, prepareBashSecrets, redactBashOutput } from "../src/core/bash-secrets.ts";
+import { prepareBashSecrets, redactBashOutput } from "../src/core/bash-secrets.ts";
+import { maskValue } from "../src/core/secrets.ts";
 import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
 
 const SECRET = "ordinary-local-value";
@@ -98,30 +99,30 @@ describe.skipIf(process.platform === "win32")("built-in bash secret preparation"
   it("restores only inert markers inside simple double-quoted arguments", () => {
     tempDir = mkdtempSync(join(tmpdir(), "sypi-bash-marker-syntax-"));
     const hostile = "printf bypassed";
-    writeFileSync(join(tempDir, ".env"), `T456_SECRET=${hostile}\n`);
+    writeFileSync(join(tempDir, ".env"), `DOTENV_SECRET=${hostile}\n`);
     const marker = `[redacted:${maskValue(hostile)}]`;
 
     const simple = prepareBashSecrets(tempDir, `${marker} '${marker}' "${marker}"`, true);
     const substitution = prepareBashSecrets(tempDir, `"$(printf '${marker}')" "${marker}"`, true);
 
-    expect(simple.command).toBe(`${marker} '${marker}' "\${T456_SECRET}"`);
+    expect(simple.command).toBe(`${marker} '${marker}' "\${DOTENV_SECRET}"`);
     expect(substitution.command).toBe(`"$(printf '${marker}')" "${marker}"`);
     expect(simple.command).not.toContain(hostile);
   });
 
   it("loads dotenv-local overrides only for a trusted project", () => {
     tempDir = mkdtempSync(join(tmpdir(), "sypi-bash-dotenv-trust-"));
-    writeFileSync(join(tempDir, ".env"), "T456_SECRET=base-value\n");
-    writeFileSync(join(tempDir, ".env.local"), "T456_SECRET=local-value\n");
+    writeFileSync(join(tempDir, ".env"), "DOTENV_SECRET=base-value\n");
+    writeFileSync(join(tempDir, ".env.local"), "DOTENV_SECRET=local-value\n");
 
     expect(prepareBashSecrets(tempDir, "printf ok", true).environment).toEqual({
-      T456_SECRET: "local-value",
+      DOTENV_SECRET: "local-value",
     });
     expect(prepareBashSecrets(tempDir, "printf ok", false).environment).toEqual({});
   });
 
   it("masks trusted dotenv values when bash prints them bare", () => {
-    const environment = { T456_SECRET: SECRET };
+    const environment = { DOTENV_SECRET: SECRET };
     const output = redactBashOutput(`value=${SECRET}\nagain ${SECRET}`, environment);
 
     expect(output).toBe(
@@ -137,7 +138,7 @@ describe.skipIf(process.platform === "win32")("built-in bash secret preparation"
       tempDir = mkdtempSync(join(tmpdir(), `sypi-bash-redaction-${String(projectTrusted)}-`));
       const agentDir = join(tempDir, "agent");
       mkdirSync(agentDir, { recursive: true });
-      writeFileSync(join(tempDir, ".env"), `T456_SECRET=${SECRET}\n`);
+      writeFileSync(join(tempDir, ".env"), `DOTENV_SECRET=${SECRET}\n`);
       priorAgentDir = process.env[ENV_AGENT_DIR];
       process.env[ENV_AGENT_DIR] = agentDir;
 
@@ -184,9 +185,9 @@ describe.skipIf(process.platform === "win32")("built-in bash secret preparation"
             } else if (toolResults.length === 1) {
               reason = "toolUse";
               const redacted = textContent(toolResults[0]);
-              const marker = /T456_SECRET=(\[redacted:[^\]]+\])/.exec(redacted)?.[1];
+              const marker = /DOTENV_SECRET=(\[redacted:[^\]]+\])/.exec(redacted)?.[1];
               if (marker === undefined) throw new Error("Redaction marker was not produced");
-              const command = `if test -z "\${T456_SECRET+x}"; then printf unavailable; elif test "$T456_SECRET" = "${marker}"; then printf "$T456_SECRET"; else printf mismatch; fi`;
+              const command = `if test -z "\${DOTENV_SECRET+x}"; then printf unavailable; elif test "$DOTENV_SECRET" = "${marker}"; then printf "$DOTENV_SECRET"; else printf mismatch; fi`;
               message = assistantMessage(
                 [{ type: "toolCall", id: "use-env", name: "bash", arguments: { command } }],
                 reason,

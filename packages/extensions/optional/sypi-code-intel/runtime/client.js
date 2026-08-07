@@ -1,0 +1,269 @@
+/**
+ * sypi-code-intel/client — a minimal LSP client over an injectable transport.
+ *
+ * Answers server→client requests (applyEdit, registerCapability) so servers don't
+ * stall. The transport is injected so the client is exercised without a real
+ * language server.
+ */
+import { encodeMessage, MessageBuffer } from "./rpc.js";
+const SEVERITY_LABEL = { 1: "error", 2: "warning", 3: "info", 4: "hint" };
+export function formatDiagnostic(uri, diagnostic) {
+  const label = SEVERITY_LABEL[diagnostic.severity ?? 1] ?? "error";
+  const line = diagnostic.range.start.line + 1;
+  const col = diagnostic.range.start.character + 1;
+  return `${label} ${uri}:${line}:${col}  ${diagnostic.message}`;
+}
+function markedToString(value) {
+  return typeof value === "string" ? value : value.value;
+}
+/** Flatten an LSP Hover's contents (string · MarkedString(s) · MarkupContent) to text. */
+export function formatHover(hover) {
+  const { contents } = hover;
+  if (typeof contents === "string") return contents.trim();
+  if (Array.isArray(contents)) return contents.map(markedToString).join("\n").trim();
+  return contents.value.trim();
+}
+/** Flatten an inlay-hint label (a string or labelled parts) to text. */
+export function formatInlayLabel(label) {
+  return typeof label === "string" ? label : label.map((part) => part.value).join("");
+}
+export class LspClient {
+  buffer = new MessageBuffer();
+  pending = new Map();
+  diagnostics = new Map();
+  diagnosticWaiters = new Map();
+  nextId = 1;
+  failure;
+  failureHandlers = new Set();
+  serverCapabilities = {};
+  transport;
+  applyWorkspaceEdit;
+  constructor(transport, applyWorkspaceEdit) {
+    this.transport = transport;
+    this.applyWorkspaceEdit = applyWorkspaceEdit;
+    this.transport.onData((chunk) => {
+      for (const message of this.buffer.append(chunk)) this.dispatch(message);
+    });
+    this.transport.onError?.((error) => {
+      this.fail(error);
+    });
+  }
+  /** Record a fatal transport failure: reject in-flight and all future requests. */
+  fail(error) {
+    if (this.failure !== undefined) return;
+    this.failure = error;
+    const waiting = [...this.pending.values()];
+    this.pending.clear();
+    for (const pending of waiting) pending.reject(error);
+    const handlers = [...this.failureHandlers];
+    this.failureHandlers.clear();
+    for (const handler of handlers) handler(error);
+  }
+  /**
+   * Subscribe to a fatal transport failure (server crash/exit). Fires once; if
+   * the client has already failed, fires immediately. Lets the owner evict a dead
+   * client so the next request re-spawns instead of reusing a no-op transport.
+   */
+  onFailure(handler) {
+    if (this.failure !== undefined) {
+      handler(this.failure);
+      return;
+    }
+    this.failureHandlers.add(handler);
+  }
+  dispatch(message) {
+    if (message.id !== undefined && (message.result !== undefined || message.error !== undefined)) {
+      const pending = this.pending.get(Number(message.id));
+      if (pending === undefined) return;
+      this.pending.delete(Number(message.id));
+      if (message.error !== undefined) pending.reject(new Error(message.error.message));
+      else pending.resolve(message.result);
+      return;
+    }
+    if (message.method === "textDocument/publishDiagnostics") {
+      const params = message.params;
+      this.diagnostics.set(params.uri, params.diagnostics);
+      const waiters = this.diagnosticWaiters.get(params.uri) ?? [];
+      this.diagnosticWaiters.delete(params.uri);
+      for (const waiter of waiters) waiter(params.diagnostics);
+      return;
+    }
+    // A server→client request must receive a response, but applyEdit can only
+    // succeed after the host's edit path reports a real application.
+    if (message.id !== undefined && message.method !== undefined) {
+      if (message.method === "workspace/applyEdit") {
+        void this.respondApplyEdit(message.id, message.params);
+      } else {
+        this.transport.send(encodeMessage({ id: message.id, result: null }));
+      }
+    }
+  }
+  async respondApplyEdit(id, params) {
+    if (
+      this.applyWorkspaceEdit === undefined ||
+      typeof params !== "object" ||
+      params === null ||
+      !("edit" in params)
+    ) {
+      this.transport.send(
+        encodeMessage({
+          id,
+          result: { applied: false, failureReason: "workspace edit is unsupported or malformed" },
+        }),
+      );
+      return;
+    }
+    try {
+      const applied = await this.applyWorkspaceEdit(params.edit);
+      this.transport.send(
+        encodeMessage({
+          id,
+          result: applied
+            ? { applied: true }
+            : { applied: false, failureReason: "workspace edit was refused" },
+        }),
+      );
+    } catch (error) {
+      this.transport.send(
+        encodeMessage({
+          id,
+          result: {
+            applied: false,
+            failureReason: error instanceof Error ? error.message : String(error),
+          },
+        }),
+      );
+    }
+  }
+  request(method, params) {
+    if (this.failure !== undefined) return Promise.reject(this.failure);
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve: resolve, reject });
+      this.transport.send(encodeMessage({ id, method, params }));
+    });
+  }
+  notify(method, params) {
+    this.transport.send(encodeMessage({ method, params }));
+  }
+  /** Latest diagnostics for a URI, waiting up to `timeoutMs` for the first batch. */
+  waitForDiagnostics(uri, timeoutMs) {
+    const current = this.diagnostics.get(uri);
+    if (current !== undefined) return Promise.resolve(current);
+    return new Promise((resolve) => {
+      let settled = false;
+      const settle = (d) => {
+        if (settled) return;
+        settled = true;
+        resolve(d);
+      };
+      const waiters = this.diagnosticWaiters.get(uri) ?? [];
+      let timer;
+      const waiter = (d) => {
+        if (timer !== undefined) clearTimeout(timer);
+        settle(d);
+      };
+      waiters.push(waiter);
+      this.diagnosticWaiters.set(uri, waiters);
+      timer = setTimeout(() => {
+        const registered = this.diagnosticWaiters.get(uri);
+        if (registered !== undefined) {
+          const index = registered.indexOf(waiter);
+          if (index >= 0) registered.splice(index, 1);
+          if (registered.length === 0) this.diagnosticWaiters.delete(uri);
+        }
+        settle(this.diagnostics.get(uri) ?? []);
+      }, timeoutMs);
+    });
+  }
+  async initialize(rootUri) {
+    const result = await this.request("initialize", {
+      processId: null,
+      rootUri,
+      capabilities: {
+        textDocument: {
+          synchronization: { didSave: true },
+          publishDiagnostics: {},
+          rename: { prepareSupport: false },
+          hover: {},
+          codeAction: {},
+          inlayHint: {},
+          diagnostic: {},
+        },
+        workspace: {
+          applyEdit: true,
+          workspaceEdit: { documentChanges: true },
+          symbol: {},
+        },
+      },
+      workspaceFolders: [{ uri: rootUri, name: "root" }],
+    });
+    this.serverCapabilities = result?.capabilities ?? {};
+    this.notify("initialized", {});
+  }
+  /** Whether the server advertised support for a capability (e.g. `hoverProvider`). */
+  supports(capability) {
+    return Boolean(this.serverCapabilities[capability]);
+  }
+  /** The raw advertised value of a capability (for options like `resolveProvider`). */
+  capability(name) {
+    return this.serverCapabilities[name];
+  }
+  /** Diagnostics last received via `publishDiagnostics` (push) for a URI. */
+  getDiagnostics(uri) {
+    return this.diagnostics.get(uri) ?? [];
+  }
+  didOpen(uri, languageId, text) {
+    this.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId, version: 1, text },
+    });
+  }
+  rename(uri, position, newName) {
+    return this.request("textDocument/rename", {
+      textDocument: { uri },
+      position,
+      newName,
+    });
+  }
+  definition(uri, position) {
+    return this.request("textDocument/definition", { textDocument: { uri }, position });
+  }
+  references(uri, position) {
+    return this.request("textDocument/references", {
+      textDocument: { uri },
+      position,
+      context: { includeDeclaration: false },
+    });
+  }
+  hover(uri, position) {
+    return this.request("textDocument/hover", { textDocument: { uri }, position });
+  }
+  codeActions(uri, range, diagnostics) {
+    return this.request("textDocument/codeAction", {
+      textDocument: { uri },
+      range,
+      context: { diagnostics },
+    });
+  }
+  resolveCodeAction(action) {
+    return this.request("codeAction/resolve", action);
+  }
+  /** Pull diagnostics on demand (`textDocument/diagnostic`), independent of push. */
+  pullDiagnostics(uri) {
+    return this.request("textDocument/diagnostic", { textDocument: { uri } });
+  }
+  workspaceSymbols(query) {
+    return this.request("workspace/symbol", { query });
+  }
+  inlayHints(uri, range) {
+    return this.request("textDocument/inlayHint", { textDocument: { uri }, range });
+  }
+  dispose() {
+    this.transport.dispose();
+  }
+}
+/** Normalize an LSP definition result (single|array|null) to an array. */
+export function toLocationArray(result) {
+  if (result === null) return [];
+  return Array.isArray(result) ? result : [result];
+}

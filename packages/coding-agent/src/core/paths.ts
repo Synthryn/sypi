@@ -185,7 +185,7 @@ export function sweepTranspileCache(maxMb: number): string[] {
   const budget = maxMb * MB;
   if (total <= budget) return [];
   const removed: string[] = [];
-	for (const entry of [...entries].sort((a, b) => a.mtimeMs - b.mtimeMs)) {
+  for (const entry of [...entries].toSorted((a, b) => a.mtimeMs - b.mtimeMs)) {
     if (total <= budget) break;
     try {
       rmSync(join(root, entry.name), { force: true });

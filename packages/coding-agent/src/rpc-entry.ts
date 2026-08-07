@@ -9,4 +9,4 @@ process.emitWarning = (() => {}) as typeof process.emitWarning;
 
 configureHttpDispatcher();
 
-main(["--mode", "rpc", ...process.argv.slice(2)]);
+void main(["--mode", "rpc", ...process.argv.slice(2)]);

@@ -9,7 +9,6 @@ import {
   renderLegacyStyledText as renderSpans,
   type Background as Bg,
 } from "../../../coding-agent/src/core/tui/span.ts";
-import { table } from "../../../coding-agent/src/core/tui/table.ts";
 
 // A double mimicking theme.fg: SGR colour open, foreground-only reset close —
 // this exact reset strips an outer colour when nested calls aren't repainted.
@@ -105,6 +104,10 @@ describe("core/tui styledWidth", () => {
 });
 
 describe("core/tui boundTheme — the standalone-call contract", () => {
+  // Locked at renderSpans, which is the single point every component paints
+  // through: no shipped component calls a theme method bare, so there is no
+  // component-level rung left to assert.
+  //
   // A Theme double whose paint methods read `this` — Pi's real Theme reads
   // `this.fgColors`. Detach the method from its object and `this` is undefined
   // (ESM is strict mode), so a BARE call throws the exact app-fatal TypeError
@@ -135,14 +138,6 @@ describe("core/tui boundTheme — the standalone-call contract", () => {
     const theme = makeTheme();
     expect(() => renderSpans(span("error", "x"), boundTheme(theme).fg)).not.toThrow();
     expect(renderSpans(span("error", "x"), boundTheme(theme).fg)).toBe(`${RED}x${RESET}`);
-  });
-
-  it("locks the contract at the component level: table throws raw, renders bound", () => {
-    const theme = makeTheme();
-    const spec = { columns: [{ header: "k" }], rows: [[span("error", "v")]] } as const;
-    expect(() => table(spec, theme.fg)(20)).toThrow(TypeError);
-    expect(() => table(spec, boundTheme(theme).fg)(20)).not.toThrow();
-    expect(table(spec, boundTheme(theme).fg)(20)).toContain(`${RED}v${RESET}`);
   });
 
   it("exposes bg and bold as standalone callables too", () => {

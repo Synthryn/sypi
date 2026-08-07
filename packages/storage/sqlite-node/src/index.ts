@@ -8,6 +8,7 @@ import type {
   SqliteRunResult,
   SqliteStatement,
 } from "./sqlite/types.ts";
+import { SqliteTransactionError } from "./runtime-adapter.ts";
 
 export * from "./runtime-adapter.ts";
 
@@ -71,7 +72,12 @@ class NodeSqliteDatabase implements SqliteDatabase {
   }
 
   async transaction<T>(fn: () => Promise<T>): Promise<T> {
-    this.db.exec("BEGIN");
+    // IMMEDIATE, not deferred: a deferred BEGIN lets two connections both read
+    // pre-write state (e.g. session_sequences.next_seq) on the same snapshot, then
+    // race to write it. IMMEDIATE takes the write lock up front, so a second writer
+    // blocks (per busy_timeout) until the first commits and only then reads current
+    // state, instead of writing a stale read and failing on commit.
+    this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = await fn();
       this.db.exec("COMMIT");
@@ -79,8 +85,13 @@ class NodeSqliteDatabase implements SqliteDatabase {
     } catch (error) {
       try {
         this.db.exec("ROLLBACK");
-      } catch {
-        // Ignore rollback errors to rethrow original error.
+      } catch (rollbackError) {
+        // A failed ROLLBACK may leave the transaction open, so the caller must
+        // not be told the work merely failed and the connection is reusable.
+        throw new SqliteTransactionError("SQLite transaction rollback failed", {
+          cause: rollbackError,
+          transactionError: error,
+        });
       }
       throw error;
     }
@@ -89,10 +100,6 @@ class NodeSqliteDatabase implements SqliteDatabase {
   async close(): Promise<void> {
     this.db.close();
   }
-}
-
-export function wrapNodeSqliteDatabase(db: DatabaseSync): SqliteDatabase {
-  return new NodeSqliteDatabase(db);
 }
 
 export function createNodeSqliteFactory(): SqliteDatabaseFactory {

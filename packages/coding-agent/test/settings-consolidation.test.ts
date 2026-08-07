@@ -5,191 +5,302 @@ import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn
 import { beforeEach, describe, expect, it } from "vitest";
 import { getBuiltinSlashCommands } from "../src/core/command-manifest.ts";
 import { resolveBuiltinSlashCommandAlias } from "../src/core/slash-commands.ts";
-import { SettingsSelectorComponent, type SettingsCallbacks, type SettingsConfig } from "../src/modes/interactive/components/settings-selector.ts";
+import type { SettingsContribution } from "../src/core/tui/settings-contributions.ts";
+import {
+  SettingsSelectorComponent,
+  type SettingsCallbacks,
+  type SettingsConfig,
+} from "../src/modes/interactive/components/settings-selector.ts";
+import {
+  categorizeSetting,
+  settingsCategories,
+} from "../src/modes/interactive/components/settings-catalog.ts";
+import { applySettingChange } from "../src/modes/interactive/components/settings-apply.ts";
+import { buildSettingsRowCatalog } from "../src/modes/interactive/components/settings-rows.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 const widths = [20, 80, 160] as const;
 const noop = (): void => {};
 
 function context(regions: RenderedRegion[]): RenderContext {
-	const current: RenderContext = {
-		publish: (region) => regions.push(region),
-		offset: () => current,
-	};
-	return current;
+  const current: RenderContext = {
+    publish: (region) => regions.push(region),
+    offset: () => current,
+  };
+  return current;
 }
 
 function config(): SettingsConfig {
-	return {
-		autoCompact: false,
-		showImages: false,
-		imageWidthCells: 60,
-		autoResizeImages: true,
-		blockImages: false,
-		enableSkillCommands: true,
-		steeringMode: "all",
-		followUpMode: "all",
-		transport: "auto",
-		httpIdleTimeoutMs: 30_000,
-		thinkingLevel: "off",
-		availableThinkingLevels: ["off"],
-		currentTheme: "dark",
-		appearance: "system",
-		terminalTheme: "dark",
-		availableThemes: ["dark", "light"],
-		hideThinkingBlock: false,
-		showCacheMissNotices: true,
-		collapseChangelog: false,
-		enableInstallTelemetry: false,
-		treeFilterMode: "default",
-		showHardwareCursor: false,
-		editorPaddingX: 0,
-		outputPad: 0,
-		autocompleteMaxVisible: 5,
-		quietStartup: false,
-		defaultProjectTrust: "ask",
-		clearOnShrink: false,
-		showTerminalProgress: true,
-		warnings: {},
-	};
+  return {
+    autoCompact: false,
+    showImages: false,
+    imageWidthCells: 60,
+    autoResizeImages: true,
+    blockImages: false,
+    enableSkillCommands: true,
+    steeringMode: "all",
+    followUpMode: "all",
+    transport: "auto",
+    httpIdleTimeoutMs: 30_000,
+    thinkingLevel: "off",
+    availableThinkingLevels: ["off"],
+    currentTheme: "dark",
+    appearance: "system",
+    terminalTheme: "dark",
+    availableThemes: ["dark", "light"],
+    hideThinkingBlock: false,
+    showCacheMissNotices: true,
+    collapseChangelog: false,
+    enableInstallTelemetry: false,
+    treeFilterMode: "default",
+    showHardwareCursor: false,
+    editorPaddingX: 0,
+    outputPad: 0,
+    autocompleteMaxVisible: 5,
+    quietStartup: false,
+    updateCheck: true,
+    defaultProjectTrust: "ask",
+    clearOnShrink: false,
+    showTerminalProgress: true,
+    warnings: {},
+    doubleEscapeAction: "tree",
+    enableAnalytics: false,
+    retry: {
+      enabled: true,
+      maxRetries: 3,
+      baseDelayMs: 2000,
+      providerMaxRetryDelayMs: 60000,
+    },
+    externalEditorCommand: "nano",
+    shell: {},
+    codeBlockIndent: "  ",
+    thinkingBudgets: {},
+    branchSummary: { reserveTokens: 16384, skipPrompt: false },
+    compactionTokens: { reserveTokens: 16384, keepRecentTokens: 20000 },
+  };
 }
 
 function callbacks(): SettingsCallbacks {
-	return {
-		onProfilesOpen: noop,
-		onAutoCompactChange: noop,
-		onShowImagesChange: noop,
-		onImageWidthCellsChange: noop,
-		onAutoResizeImagesChange: noop,
-		onBlockImagesChange: noop,
-		onEnableSkillCommandsChange: noop,
-		onSteeringModeChange: noop,
-		onFollowUpModeChange: noop,
-		onTransportChange: noop,
-		onHttpIdleTimeoutMsChange: noop,
-		onThinkingLevelChange: noop,
-		onThemeChange: noop,
-		onAppearanceChange: noop,
-		onHideThinkingBlockChange: noop,
-		onShowCacheMissNoticesChange: noop,
-		onCollapseChangelogChange: noop,
-		onEnableInstallTelemetryChange: noop,
-		onTreeFilterModeChange: noop,
-		onShowHardwareCursorChange: noop,
-		onEditorPaddingXChange: noop,
-		onOutputPadChange: noop,
-		onAutocompleteMaxVisibleChange: noop,
-		onQuietStartupChange: noop,
-		onDefaultProjectTrustChange: noop,
-		onClearOnShrinkChange: noop,
-		onShowTerminalProgressChange: noop,
-		onWarningsChange: noop,
-		onCancel: noop,
-	};
+  return {
+    onProfilesOpen: noop,
+    onResetOnboarding: noop,
+    onResetToDefaults: noop,
+    onAutoCompactChange: noop,
+    onShowImagesChange: noop,
+    onImageWidthCellsChange: noop,
+    onAutoResizeImagesChange: noop,
+    onBlockImagesChange: noop,
+    onEnableSkillCommandsChange: noop,
+    onSteeringModeChange: noop,
+    onFollowUpModeChange: noop,
+    onTransportChange: noop,
+    onHttpIdleTimeoutMsChange: noop,
+    onThinkingLevelChange: noop,
+    onThemeChange: noop,
+    onAppearanceChange: noop,
+    onHideThinkingBlockChange: noop,
+    onShowCacheMissNoticesChange: noop,
+    onCollapseChangelogChange: noop,
+    onEnableInstallTelemetryChange: noop,
+    onTreeFilterModeChange: noop,
+    onShowHardwareCursorChange: noop,
+    onEditorPaddingXChange: noop,
+    onOutputPadChange: noop,
+    onAutocompleteMaxVisibleChange: noop,
+    onQuietStartupChange: noop,
+    onUpdateCheckChange: noop,
+    onDefaultProjectTrustChange: noop,
+    onClearOnShrinkChange: noop,
+    onShowTerminalProgressChange: noop,
+    onWarningsChange: noop,
+    onDoubleEscapeActionChange: noop,
+    onEnableAnalyticsChange: noop,
+    onRetryChange: noop,
+    onHttpProxyChange: noop,
+    onWebSocketConnectTimeoutMsChange: noop,
+    onExternalEditorChange: noop,
+    onShellChange: noop,
+    onSessionDirChange: noop,
+    onCodeBlockIndentChange: noop,
+    onThinkingBudgetsChange: noop,
+    onBranchSummaryChange: noop,
+    onCompactionTokensChange: noop,
+    onCancel: noop,
+  };
 }
 
 function modelConfig(): Pick<SettingsConfig, "models"> {
-	const models = [{ provider: "unit", id: "small", label: "Unit small" }];
-	return {
-		models: {
-			source: {
-				snapshot: () => models,
-				refresh: async () => ({ models }),
-			},
-			active: { provider: "unit", id: "small" },
-			select: async () => {},
-		},
-	};
+  const models = [{ provider: "unit", id: "small", label: "Unit small" }];
+  return {
+    models: {
+      source: {
+        snapshot: () => models,
+        refresh: async () => ({ models }),
+      },
+      active: { provider: "unit", id: "small" },
+      select: async () => {},
+    },
+  };
 }
 
 describe("Settings consolidation", () => {
-	beforeEach(() => initTheme("dark"));
+  beforeEach(() => initTheme("dark"));
 
-	it("keeps customization aliases out of autocomplete and routes their bare forms into Settings", () => {
-		const commands = getBuiltinSlashCommands().map((command) => command.name);
-		expect(commands).toContain("settings");
-		for (const name of ["config", "profile", "theme", "presentation", "provider"]) {
-			expect(commands).not.toContain(name);
-		}
-		expect(resolveBuiltinSlashCommandAlias("/config")).toBe("/settings");
-		expect(resolveBuiltinSlashCommandAlias("/profile")).toBe("/settings profiles");
-		expect(resolveBuiltinSlashCommandAlias("/theme")).toBe("/settings appearance/theme");
-		expect(resolveBuiltinSlashCommandAlias("/presentation")).toBe("/settings appearance/presentation");
-		expect(resolveBuiltinSlashCommandAlias("/provider")).toBe("/settings models");
-		expect(resolveBuiltinSlashCommandAlias("/profile work")).toBe("/profile work");
-	});
+  it("surfaces previously hand-edit-only settings rows in their categories", () => {
+    const catalog = buildSettingsRowCatalog(config(), callbacks());
+    const rows = catalog.build(noop);
+    const expected: ReadonlyArray<readonly [string, string]> = [
+      ["double-escape-action", "interaction"],
+      ["external-editor", "interaction"],
+      ["branch-summary", "interaction"],
+      ["retry", "diagnostics"],
+      ["analytics", "diagnostics"],
+      ["http-proxy", "integrations"],
+      ["websocket-timeout", "integrations"],
+      ["shell", "advanced"],
+      ["session-dir", "advanced"],
+      ["code-block-indent", "appearance"],
+      ["thinking-budgets", "models"],
+    ];
+    for (const [id, category] of expected) {
+      const row = rows.find((item) => item.id === id);
+      expect(row, `row ${id}`).toBeDefined();
+      expect(categorizeSetting(id), `category of ${id}`).toBe(category);
+      expect(row?.description, `description of ${id}`).not.toBe("");
+    }
+    // compaction token rows live inside the auto-compact submenu
+    expect(rows.find((item) => item.id === "autocompact")?.submenu).toBeDefined();
+  });
 
-	it.each(widths)("keeps global model controls keyboard/pointer equivalent at %i columns", (width) => {
-		const keyboard = new SettingsSelectorComponent(
-			{ ...config(), ...modelConfig(), settingsDeepLink: "models" },
-			callbacks(),
-		);
-		keyboard.handleInput("\r");
-		const keyboardLines = keyboard.render(width);
-		expect(keyboardLines.join("\n")).toContain("Unit small");
-		expect(keyboardLines.every((line) => visibleWidth(line) <= width)).toBe(true);
+  it("routes newly surfaced row values to their callbacks", () => {
+    const routes: string[] = [];
+    const callbacksWithRoutes: SettingsCallbacks = {
+      ...callbacks(),
+      onDoubleEscapeActionChange: (action) => routes.push(`double-escape:${action}`),
+      onEnableAnalyticsChange: (enabled) => routes.push(`analytics:${enabled}`),
+      onWebSocketConnectTimeoutMsChange: (timeoutMs) => routes.push(`websocket:${timeoutMs}`),
+      onHttpProxyChange: (proxy) => routes.push(`proxy:${String(proxy)}`),
+      onSessionDirChange: (dir) => routes.push(`session:${String(dir)}`),
+      onExternalEditorChange: (command) => routes.push(`editor:${String(command)}`),
+      onCodeBlockIndentChange: (indent) => routes.push(`indent:${indent}`),
+    };
+    const contributions: ReadonlyMap<string, SettingsContribution> = new Map();
+    applySettingChange("double-escape-action", "fork", callbacksWithRoutes, contributions);
+    applySettingChange("analytics", "true", callbacksWithRoutes, contributions);
+    applySettingChange("websocket-timeout", "0", callbacksWithRoutes, contributions);
+    applySettingChange("http-proxy", "unset", callbacksWithRoutes, contributions);
+    applySettingChange("http-proxy", "http://127.0.0.1:8080", callbacksWithRoutes, contributions);
+    applySettingChange("session-dir", "unset", callbacksWithRoutes, contributions);
+    applySettingChange("external-editor", "default", callbacksWithRoutes, contributions);
+    applySettingChange("code-block-indent", "    ", callbacksWithRoutes, contributions);
+    expect(routes).toEqual([
+      "double-escape:fork",
+      "analytics:true",
+      "websocket:0",
+      "proxy:undefined",
+      "proxy:http://127.0.0.1:8080",
+      "session:undefined",
+      "editor:undefined",
+      "indent:    ",
+    ]);
+  });
 
-		const pointer = new SettingsSelectorComponent({ ...config(), ...modelConfig() }, callbacks());
-		const categories: RenderedRegion[] = [];
-		pointer.render(width, context(categories));
-		categories.find((region) => region.id === "select-item-3")?.handlePointer({
-			kind: "activate",
-			column: 0,
-			row: 0,
-		});
-		const settings: RenderedRegion[] = [];
-		pointer.render(width, context(settings));
-		settings.find((region) => region.id === "settings-item-models")?.handlePointer({
-			kind: "activate",
-			column: 0,
-			row: 0,
-		});
-		const pointerLines = pointer.render(width);
-		expect(pointerLines.join("\n")).toContain("Unit small");
-		expect(pointerLines.every((line) => visibleWidth(line) <= width)).toBe(true);
-	});
+  it("keeps customization aliases out of autocomplete and routes their bare forms into Settings", () => {
+    const commands = getBuiltinSlashCommands().map((command) => command.name);
+    expect(commands).toContain("settings");
+    for (const name of ["config", "profile", "theme", "presentation", "provider"]) {
+      expect(commands).not.toContain(name);
+    }
+    expect(resolveBuiltinSlashCommandAlias("/config")).toBe("/settings");
+    expect(resolveBuiltinSlashCommandAlias("/profile")).toBe("/settings profiles");
+    expect(resolveBuiltinSlashCommandAlias("/theme")).toBe("/settings appearance/theme");
+    expect(resolveBuiltinSlashCommandAlias("/presentation")).toBe(
+      "/settings appearance/presentation",
+    );
+    expect(resolveBuiltinSlashCommandAlias("/provider")).toBe("/settings models");
+    expect(resolveBuiltinSlashCommandAlias("/profile work")).toBe("/profile work");
+  });
 
-	it.each(widths)("keeps profiles separate inside Settings with keyboard and pointer return paths at %i columns", (width) => {
-		const agentDir = mkdtempSync(join(tmpdir(), "sypi-settings-consolidation-"));
-		mkdirSync(join(agentDir, "profiles"));
-		const profiles = {
-			agentDir,
-			activeProfile: () => "personal",
-			onUse: noop,
-			onNotice: noop,
-		};
-		try {
-			const keyboard = new SettingsSelectorComponent({ ...config(), profiles }, callbacks());
-			keyboard.handleInput("\r");
-			keyboard.handleInput("\r");
-			expect(keyboard.render(width).join("\n")).toContain("profiles");
-			keyboard.handleInput("\u001b");
-			const keyboardReturn = keyboard.render(width);
-			expect(keyboardReturn.join("\n")).toContain("settings · Profiles");
-			expect(keyboardReturn.every((line) => visibleWidth(line) <= width)).toBe(true);
+  it.each(widths)(
+    "keeps global model controls keyboard/pointer equivalent at %i columns",
+    (width) => {
+      const keyboard = new SettingsSelectorComponent(
+        { ...config(), ...modelConfig(), settingsDeepLink: "models" },
+        callbacks(),
+      );
+      keyboard.handleInput("\r");
+      const keyboardLines = keyboard.render(width);
+      expect(keyboardLines.join("\n")).toContain("Unit small");
+      expect(keyboardLines.every((line) => visibleWidth(line) <= width)).toBe(true);
 
-			const pointer = new SettingsSelectorComponent({ ...config(), profiles }, callbacks());
-			const categories: RenderedRegion[] = [];
-			pointer.render(width, context(categories));
-			categories.find((region) => region.id === "select-item-0")?.handlePointer({
-				kind: "activate",
-				column: 0,
-				row: 0,
-			});
-			const settings: RenderedRegion[] = [];
-			pointer.render(width, context(settings));
-			settings.find((region) => region.id === "settings-item-profiles")?.handlePointer({
-				kind: "activate",
-				column: 0,
-				row: 0,
-			});
-			expect(pointer.render(width).join("\n")).toContain("profiles");
-			pointer.handleInput("\u001b");
-			const pointerReturn = pointer.render(width);
-			expect(pointerReturn.join("\n")).toContain("settings · Profiles");
-			expect(pointerReturn.every((line) => visibleWidth(line) <= width)).toBe(true);
-		} finally {
-			rmSync(agentDir, { recursive: true, force: true });
-		}
-	});
+      const pointer = new SettingsSelectorComponent({ ...config(), ...modelConfig() }, callbacks());
+      const categories: RenderedRegion[] = [];
+      pointer.render(width, context(categories));
+      const modelsIndex = settingsCategories().indexOf("models");
+      categories
+        .find((region) => region.id === `select-item-${modelsIndex}`)
+        ?.handlePointer({
+          kind: "activate",
+          column: 0,
+          row: 0,
+        });
+      const settings: RenderedRegion[] = [];
+      pointer.render(width, context(settings));
+      settings
+        .find((region) => region.id === "settings-item-models")
+        ?.handlePointer({
+          kind: "activate",
+          column: 0,
+          row: 0,
+        });
+      const pointerLines = pointer.render(width);
+      expect(pointerLines.join("\n")).toContain("Unit small");
+      expect(pointerLines.every((line) => visibleWidth(line) <= width)).toBe(true);
+    },
+  );
+
+  it.each(widths)(
+    "keeps profiles a first-class tab with keyboard and pointer return paths at %i columns",
+    (width) => {
+      const agentDir = mkdtempSync(join(tmpdir(), "sypi-settings-consolidation-"));
+      mkdirSync(join(agentDir, "profiles"));
+      const profiles = {
+        agentDir,
+        activeProfile: () => "personal",
+        onUse: noop,
+        onNotice: noop,
+      };
+      try {
+        const keyboard = new SettingsSelectorComponent({ ...config(), profiles }, callbacks());
+        keyboard.handleInput("\r");
+        expect(keyboard.render(width).join("\n")).toContain("profiles");
+        keyboard.handleInput("\u001b");
+        const keyboardReturn = keyboard.render(width);
+        expect(keyboardReturn.join("\n")).toContain(
+          width < 56 ? "appearance" : "settings · profiles",
+        );
+        expect(keyboardReturn.every((line) => visibleWidth(line) <= width)).toBe(true);
+
+        const pointer = new SettingsSelectorComponent({ ...config(), profiles }, callbacks());
+        const categories: RenderedRegion[] = [];
+        pointer.render(width, context(categories));
+        categories
+          .find((region) => region.id === "select-item-0")
+          ?.handlePointer({
+            kind: "activate",
+            column: 0,
+            row: 0,
+          });
+        expect(pointer.render(width).join("\n")).toContain("profiles");
+        pointer.handleInput("\u001b");
+        const pointerReturn = pointer.render(width);
+        expect(pointerReturn.join("\n")).toContain(
+          width < 56 ? "appearance" : "settings · profiles",
+        );
+        expect(pointerReturn.every((line) => visibleWidth(line) <= width)).toBe(true);
+      } finally {
+        rmSync(agentDir, { recursive: true, force: true });
+      }
+    },
+  );
 });

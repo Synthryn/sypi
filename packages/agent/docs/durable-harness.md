@@ -146,7 +146,7 @@ Default conservative policy:
 Optional policy:
 
 ```ts
-recovery: "mark_interrupted" | "retry_unfinished"
+recovery: "mark_interrupted" | "retry_unfinished";
 ```
 
 `retry_unfinished` must be guarded around non-idempotent tool calls.

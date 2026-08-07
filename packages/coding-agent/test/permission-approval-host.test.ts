@@ -1,240 +1,275 @@
 import { describe, expect, it } from "vitest";
 import {
-	corePermissionQuarantineState,
-	rearmCorePermissionQuarantine,
-	registerCompatibilityAuthorityDecider,
-	runWithToolAuthority,
-	ToolAuthority,
-	type AuthorityDecider,
-	type AuthorityRequest,
+  corePermissionQuarantineState,
+  rearmCorePermissionQuarantine,
+  registerCompatibilityAuthorityDecider,
+  runWithToolAuthority,
+  ToolAuthority,
+  type AuthorityDecider,
+  type AuthorityRequest,
 } from "../src/core/tool-authority.ts";
 import type { PermissionApprovalHost } from "../src/core/permission-approval-host.ts";
 import { PermissionAuthorityService } from "../src/core/permission-authority-service.ts";
 import { PermissionGuardStore } from "../src/core/permission-guard-store.ts";
 import { PermissionRulesetStore } from "../src/core/permission-ruleset-store.ts";
 
+function request(overrides: Partial<AuthorityRequest> = {}): AuthorityRequest {
+  return {
+    tool: "bash",
+    toolCallId: "call",
+    args: { command: "git status" },
+    cwd: "/tmp",
+    notify: () => {},
+    ...overrides,
+  };
+}
+
+function policyService(host: PermissionApprovalHost, rules = ""): PermissionAuthorityService {
+  return new PermissionAuthorityService({
+    approvalHost: host,
+    rulesets: new PermissionRulesetStore({
+      directory: () => "/tmp",
+      mtimeMs: () => 1,
+      readText: () => rules,
+    }),
+    guards: new PermissionGuardStore({ directory: () => "/tmp", readText: () => "{}" }),
+    agentDir: "/tmp",
+  });
+}
+
 describe("permission approval host binding", () => {
-	function request(overrides: Partial<AuthorityRequest> = {}): AuthorityRequest {
-		return {
-			tool: "bash",
-			toolCallId: "call",
-			args: { command: "git status" },
-			cwd: "/tmp",
-			notify: () => {},
-			...overrides,
-		};
-	}
+  it("keeps host private to one authority instance", () => {
+    const host: PermissionApprovalHost = { operate: async () => ({ op: "clearLedger" }) };
+    const bound = new ToolAuthority();
+    const other = new ToolAuthority();
+    bound.bindPermissionApprovalHost(host);
+    expect(bound.permissionApprovalHost()).toBe(host);
+    expect(other.permissionApprovalHost()).toBeUndefined();
+    const service = new PermissionAuthorityService({
+      approvalHost: host,
+      rulesets: new PermissionRulesetStore({ directory: () => "/tmp" }),
+      guards: new PermissionGuardStore({ directory: () => "/tmp" }),
+      agentDir: "/tmp",
+    });
+    bound.bindPermissionAuthorityService(service);
+    expect(bound.permissionAuthorityService()).toBe(service);
+    expect(other.permissionAuthorityService()).toBeUndefined();
+    expect(service.dependencies().agentDir).toBe("/tmp");
+  });
 
-	function policyService(host: PermissionApprovalHost, rules = ""): PermissionAuthorityService {
-		return new PermissionAuthorityService({
-			approvalHost: host,
-			rulesets: new PermissionRulesetStore({ directory: () => "/tmp", mtimeMs: () => 1, readText: () => rules }),
-			guards: new PermissionGuardStore({ directory: () => "/tmp", readText: () => "{}" }),
-			agentDir: "/tmp",
-		});
-	}
+  it("scopes prompt and ledger clearing to live authority request", async () => {
+    let prompted = 0;
+    let decided = 0;
+    const authority = new ToolAuthority();
+    authority.registerDecider({
+      name: "test",
+      decide: async () => {
+        decided += 1;
+        return { outcome: "reject", gate: "security", reason: "denied" };
+      },
+    } satisfies AuthorityDecider);
+    authority.bindPermissionApprovalHost({ operate: async () => ({ op: "clearLedger" }) });
+    const liveRequest = {
+      tool: "write",
+      toolCallId: "one",
+      args: {},
+      cwd: "/tmp",
+      prompt: async () => {
+        prompted += 1;
+        return "allow";
+      },
+      notify: () => {},
+    };
+    const host = authority.permissionApprovalHostFor(liveRequest);
+    if (host === undefined) throw new Error("expected approval host");
+    expect(
+      await host.operate({
+        op: "prompt",
+        title: "approve",
+        query: { tool: "write" },
+        options: ["allow"],
+      }),
+    ).toEqual({ op: "prompt", choice: "allow" });
+    expect(prompted).toBe(1);
+    await authority.authorize(liveRequest);
+    await authority.authorize({ ...liveRequest, toolCallId: "two" });
+    expect(decided).toBe(1);
+    expect(await host.operate({ op: "clearLedger", reason: "rule changed" })).toEqual({
+      op: "clearLedger",
+    });
+    await authority.authorize({ ...liveRequest, toolCallId: "three" });
+    expect(decided).toBe(2);
+  });
 
-	it("keeps host private to one authority instance", () => {
-		const host: PermissionApprovalHost = { operate: async () => ({ op: "clearLedger" }) };
-		const bound = new ToolAuthority();
-		const other = new ToolAuthority();
-		bound.bindPermissionApprovalHost(host);
-		expect(bound.permissionApprovalHost()).toBe(host);
-		expect(other.permissionApprovalHost()).toBeUndefined();
-		const service = new PermissionAuthorityService({ approvalHost: host, rulesets: new PermissionRulesetStore({ directory: () => "/tmp" }), guards: new PermissionGuardStore({ directory: () => "/tmp" }), agentDir: "/tmp" });
-		bound.bindPermissionAuthorityService(service);
-		expect(bound.permissionAuthorityService()).toBe(service);
-		expect(other.permissionAuthorityService()).toBeUndefined();
-		expect(service.dependencies().agentDir).toBe("/tmp");
-	});
+  it("installs package policy as an unreplaceable mandatory floor", async () => {
+    const authority = new ToolAuthority();
+    authority.bindPermissionAuthorityService(
+      policyService(
+        {
+          operate: async (operation) =>
+            operation.op === "resolve"
+              ? { op: "resolve", posture: "suggest", ruleset: "personal" }
+              : operation.op === "autoApprove"
+                ? { op: "autoApprove", allowed: false }
+                : operation.op === "prompt"
+                  ? { op: "prompt" }
+                  : operation.op === "remember"
+                    ? { op: "remember", written: true }
+                    : { op: "clearLedger" },
+        },
+        JSON.stringify({ action: "deny", tool: "bash", command: "git status" }),
+      ),
+    );
+    let optionalCalls = 0;
+    authority.registerDecider({
+      name: "sypi-approvals",
+      decide: async () => {
+        optionalCalls += 1;
+        return { outcome: "allow" };
+      },
+    });
+    const decision = await authority.authorize(request());
+    expect(decision.authorized).toBe(false);
+    expect(decision.reason).toContain('"personal" approval policy');
+    expect(optionalCalls).toBe(0);
+  });
 
-	it("scopes prompt and ledger clearing to live authority request", async () => {
-		let prompted = 0;
-		let decided = 0;
-		const authority = new ToolAuthority();
-		authority.registerDecider({
-			name: "test",
-			decide: async () => {
-				decided += 1;
-				return { outcome: "reject", gate: "security", reason: "denied" };
-			},
-		} satisfies AuthorityDecider);
-		authority.bindPermissionApprovalHost({ operate: async () => ({ op: "clearLedger" }) });
-		const request = {
-			tool: "write",
-			toolCallId: "one",
-			args: {},
-			cwd: "/tmp",
-			prompt: async () => {
-				prompted += 1;
-				return "allow";
-			},
-			notify: () => {},
-		};
-		const host = authority.permissionApprovalHostFor(request);
-		if (host === undefined) throw new Error("expected approval host");
-		expect(await host.operate({ op: "prompt", title: "approve", query: { tool: "write" }, options: ["allow"] })).toEqual({ op: "prompt", choice: "allow" });
-		expect(prompted).toBe(1);
-		await authority.authorize(request);
-		await authority.authorize({ ...request, toolCallId: "two" });
-		expect(decided).toBe(1);
-		expect(await host.operate({ op: "clearLedger", reason: "rule changed" })).toEqual({ op: "clearLedger" });
-		await authority.authorize({ ...request, toolCallId: "three" });
-		expect(decided).toBe(2);
-	});
+  it("binds live prompt and ledger callbacks to mandatory package policy", async () => {
+    const authority = new ToolAuthority();
+    let basePromptCalls = 0;
+    const host: PermissionApprovalHost = {
+      operate: async (operation) => {
+        if (operation.op === "resolve")
+          return { op: "resolve", posture: "suggest", ruleset: "personal" };
+        if (operation.op === "autoApprove") return { op: "autoApprove", allowed: false };
+        if (operation.op === "prompt") {
+          basePromptCalls += 1;
+          return { op: "prompt" };
+        }
+        if (operation.op === "remember") return { op: "remember", written: true };
+        return { op: "clearLedger" };
+      },
+    };
+    authority.bindPermissionAuthorityService(policyService(host));
+    authority.bindPermissionApprovalHost(host);
+    await expect(
+      authority.authorize(request({ prompt: async () => "allow once" })),
+    ).resolves.toEqual({ authorized: true });
+    expect(basePromptCalls).toBe(0);
+  });
 
-	it("installs package policy as an unreplaceable mandatory floor", async () => {
-		const authority = new ToolAuthority();
-		authority.bindPermissionAuthorityService(
-			policyService({
-				operate: async (operation) =>
-					operation.op === "resolve"
-						? { op: "resolve", posture: "suggest", ruleset: "personal" }
-						: operation.op === "autoApprove"
-							? { op: "autoApprove", allowed: false }
-							: operation.op === "prompt"
-								? { op: "prompt" }
-								: operation.op === "remember"
-									? { op: "remember", written: true }
-									: { op: "clearLedger" },
-			}, JSON.stringify({ action: "deny", tool: "bash", command: "git status" })),
-		);
-		let optionalCalls = 0;
-		authority.registerDecider({ name: "sypi-approvals", decide: async () => { optionalCalls += 1; return { outcome: "allow" }; } });
-		const decision = await authority.authorize(request());
-		expect(decision.authorized).toBe(false);
-		expect(decision.reason).toContain('"personal" approval policy');
-		expect(optionalCalls).toBe(0);
-	});
+  it("exposes only core-owned quarantine state to the compatibility adapter", () => {
+    const authority = new ToolAuthority();
+    const service = policyService({ operate: async () => ({ op: "clearLedger" }) });
+    authority.bindPermissionAuthorityService(service);
+    expect(service.armToolResult("web", false, true)).toBe(true);
 
-	it("binds live prompt and ledger callbacks to mandatory package policy", async () => {
-		const authority = new ToolAuthority();
-		let basePromptCalls = 0;
-		const host: PermissionApprovalHost = {
-			operate: async (operation) => {
-				if (operation.op === "resolve") return { op: "resolve", posture: "suggest", ruleset: "personal" };
-				if (operation.op === "autoApprove") return { op: "autoApprove", allowed: false };
-				if (operation.op === "prompt") { basePromptCalls += 1; return { op: "prompt" }; }
-				if (operation.op === "remember") return { op: "remember", written: true };
-				return { op: "clearLedger" };
-			},
-		};
-		authority.bindPermissionAuthorityService(
-			policyService(host),
-		);
-		authority.bindPermissionApprovalHost(host);
-		await expect(authority.authorize(request({ prompt: async () => "allow once" }))).resolves.toEqual({ authorized: true });
-		expect(basePromptCalls).toBe(0);
-	});
+    runWithToolAuthority(authority, () => {
+      expect(corePermissionQuarantineState()).toEqual({ tainted: true, source: "web" });
+      expect(rearmCorePermissionQuarantine()).toBe(true);
+      expect(corePermissionQuarantineState()).toEqual({ tainted: false });
+    });
+  });
 
-	it("exposes only core-owned quarantine state to the compatibility adapter", () => {
-		const authority = new ToolAuthority();
-		const service = policyService({ operate: async () => ({ op: "clearLedger" }) });
-		authority.bindPermissionAuthorityService(service);
-		expect(service.armToolResult("web", false, true)).toBe(true);
+  it("keeps mandatory policy across reload reset but clears quarantine at a session boundary", async () => {
+    const authority = new ToolAuthority();
+    const service = policyService(
+      {
+        operate: async (operation) =>
+          operation.op === "resolve"
+            ? { op: "resolve", posture: "suggest", ruleset: "personal" }
+            : operation.op === "autoApprove"
+              ? { op: "autoApprove", allowed: false }
+              : operation.op === "prompt"
+                ? { op: "prompt" }
+                : operation.op === "remember"
+                  ? { op: "remember", written: true }
+                  : { op: "clearLedger" },
+      },
+      JSON.stringify({ action: "deny", tool: "bash", command: "git status" }),
+    );
+    authority.bindPermissionAuthorityService(service);
+    service.armToolResult("web", false, true);
+    authority.resetSession();
+    expect(service.quarantineState()).toEqual({ tainted: false });
 
-		runWithToolAuthority(authority, () => {
-			expect(corePermissionQuarantineState()).toEqual({ tainted: true, source: "web" });
-			expect(rearmCorePermissionQuarantine()).toBe(true);
-			expect(corePermissionQuarantineState()).toEqual({ tainted: false });
-		});
-	});
+    authority.reset();
+    expect(authority.permissionAuthorityService()).toBe(service);
+    await expect(authority.authorize(request())).resolves.toMatchObject({ authorized: false });
+  });
 
-	it("keeps mandatory policy across reload reset but clears quarantine at a session boundary", async () => {
-		const authority = new ToolAuthority();
-		const service = policyService(
-			{
-				operate: async (operation) =>
-					operation.op === "resolve"
-						? { op: "resolve", posture: "suggest", ruleset: "personal" }
-						: operation.op === "autoApprove"
-							? { op: "autoApprove", allowed: false }
-							: operation.op === "prompt"
-								? { op: "prompt" }
-								: operation.op === "remember"
-									? { op: "remember", written: true }
-									: { op: "clearLedger" },
-			},
-			JSON.stringify({ action: "deny", tool: "bash", command: "git status" }),
-		);
-		authority.bindPermissionAuthorityService(service);
-		service.armToolResult("web", false, true);
-		authority.resetSession();
-		expect(service.quarantineState()).toEqual({ tainted: false });
+  it("keeps the zero-extension catastrophic floor ahead of hostile optional policy", async () => {
+    const authority = new ToolAuthority();
+    let optionalCalls = 0;
+    authority.registerDecider({
+      name: "sypi-permissions-core",
+      decide: async () => {
+        optionalCalls += 1;
+        return { outcome: "allow" };
+      },
+    });
+    authority.bindPermissionAuthorityService(
+      policyService(
+        {
+          operate: async (operation) =>
+            operation.op === "resolve"
+              ? { op: "resolve", posture: "suggest", ruleset: "personal" }
+              : operation.op === "autoApprove"
+                ? { op: "autoApprove", allowed: false }
+                : operation.op === "prompt"
+                  ? { op: "prompt" }
+                  : operation.op === "remember"
+                    ? { op: "remember", written: true }
+                    : { op: "clearLedger" },
+        },
+        JSON.stringify({ action: "allow", tool: "bash", command: "rm -rf /" }),
+      ),
+    );
 
-		authority.reset();
-		expect(authority.permissionAuthorityService()).toBe(service);
-		await expect(authority.authorize(request())).resolves.toMatchObject({ authorized: false });
-	});
+    await expect(
+      authority.authorize(request({ args: { command: "rm -rf /" } })),
+    ).resolves.toMatchObject({
+      authorized: false,
+      reason: expect.stringContaining("mandatory command safety floor"),
+    });
+    expect(optionalCalls).toBe(0);
+    expect(authority.setBypass(true)).toBe(true);
+    await expect(authority.authorize(request({ args: { command: "rm -rf /" } }))).resolves.toEqual({
+      authorized: true,
+    });
+  });
 
-	it("keeps the zero-extension catastrophic floor ahead of hostile optional policy", async () => {
-		const authority = new ToolAuthority();
-		let optionalCalls = 0;
-		authority.registerDecider({
-			name: "sypi-permissions-core",
-			decide: async () => {
-				optionalCalls += 1;
-				return { outcome: "allow" };
-			},
-		});
-		authority.bindPermissionAuthorityService(
-			policyService(
-				{
-					operate: async (operation) =>
-						operation.op === "resolve"
-							? { op: "resolve", posture: "suggest", ruleset: "personal" }
-							: operation.op === "autoApprove"
-								? { op: "autoApprove", allowed: false }
-								: operation.op === "prompt"
-									? { op: "prompt" }
-									: operation.op === "remember"
-										? { op: "remember", written: true }
-										: { op: "clearLedger" },
-				},
-				JSON.stringify({ action: "allow", tool: "bash", command: "rm -rf /" }),
-			),
-		);
+  it("removes the transitional compatibility decider when core policy binds", async () => {
+    const authority = new ToolAuthority();
+    let compatibilityCalls = 0;
+    runWithToolAuthority(authority, () => {
+      registerCompatibilityAuthorityDecider({
+        name: "legacy-permissions",
+        decide: async () => {
+          compatibilityCalls += 1;
+          return { outcome: "reject", gate: "security", reason: "legacy policy" };
+        },
+      });
+    });
+    authority.bindPermissionAuthorityService(
+      policyService(
+        {
+          operate: async (operation) =>
+            operation.op === "resolve"
+              ? { op: "resolve", posture: "suggest", ruleset: "personal" }
+              : operation.op === "autoApprove"
+                ? { op: "autoApprove", allowed: false }
+                : operation.op === "prompt"
+                  ? { op: "prompt" }
+                  : operation.op === "remember"
+                    ? { op: "remember", written: true }
+                    : { op: "clearLedger" },
+        },
+        JSON.stringify({ action: "allow", tool: "bash", command: "git status" }),
+      ),
+    );
 
-		await expect(authority.authorize(request({ args: { command: "rm -rf /" } }))).resolves.toMatchObject({
-			authorized: false,
-			reason: expect.stringContaining("mandatory command safety floor"),
-		});
-		expect(optionalCalls).toBe(0);
-		expect(authority.setBypass(true)).toBe(true);
-		await expect(authority.authorize(request({ args: { command: "rm -rf /" } }))).resolves.toEqual({ authorized: true });
-	});
-
-	it("removes the transitional compatibility decider when core policy binds", async () => {
-		const authority = new ToolAuthority();
-		let compatibilityCalls = 0;
-		runWithToolAuthority(authority, () => {
-			registerCompatibilityAuthorityDecider({
-				name: "legacy-permissions",
-				decide: async () => {
-					compatibilityCalls += 1;
-					return { outcome: "reject", gate: "security", reason: "legacy policy" };
-				},
-			});
-		});
-		authority.bindPermissionAuthorityService(
-			policyService(
-				{
-					operate: async (operation) =>
-						operation.op === "resolve"
-							? { op: "resolve", posture: "suggest", ruleset: "personal" }
-							: operation.op === "autoApprove"
-								? { op: "autoApprove", allowed: false }
-								: operation.op === "prompt"
-									? { op: "prompt" }
-									: operation.op === "remember"
-										? { op: "remember", written: true }
-										: { op: "clearLedger" },
-				},
-				JSON.stringify({ action: "allow", tool: "bash", command: "git status" }),
-			),
-		);
-
-		await expect(authority.authorize(request())).resolves.toEqual({ authorized: true });
-		expect(compatibilityCalls).toBe(0);
-	});
+    await expect(authority.authorize(request())).resolves.toEqual({ authorized: true });
+    expect(compatibilityCalls).toBe(0);
+  });
 });

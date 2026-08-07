@@ -9,7 +9,7 @@ vi.mock("node-pty", () => ({
   default: { spawn: fake.spawn },
 }));
 
-import { probeNative } from "../../../core/natives.ts";
+import { probeNative } from "../src/core/natives.ts";
 
 describe.skipIf(platform() === "win32")("node-pty native probe", () => {
   beforeEach(() => {

@@ -28,12 +28,13 @@ A file earns a place when all three hold:
   enforced by the boundary linter, not published as a contract.
 - The command and tool surface rendered inside the terminal session. It is
   user-facing, but no script drives it; it is documented on the docs site.
-- Anything owned by the vendored tree under `packages/` beyond its published
-  package surface. Its internals are a third party's, credited under its
-  own license, and are not our contract to make.
-- A standalone CLI contract. This project ships no binary of its own today;
-  the executable comes from a dependency. A `cli.md` gets written when we
-  ship a command a script can drive, not before.
+- Anything owned by an inherited package under `packages/` beyond its
+  published package surface. Its internals carry a third party's copyright,
+  credited under its own license, and are not our contract to make.
+- A standalone CLI contract. `scripts/build-binaries.ts` builds a `sypi`
+  executable, but no release has shipped one and its flags have never been
+  frozen. A `cli.md` gets written when a script can depend on that surface,
+  not before.
 
 ## Current set
 
@@ -94,5 +95,13 @@ diff and its stated reason sit permanently next to each other.
 ## Checking
 
 `npm run spec:check` verifies the manifest against the tree and against the
-previous release tag. It is offline and deterministic. See
-`scripts/check-spec.ts` for what it asserts.
+previous release tag. It is offline and deterministic, and `npm run check`
+runs it. See `scripts/check-spec.ts` for what it asserts.
+
+## Next
+
+- [`extension-api.md`](extension-api.md) - the contract an extension author
+  builds against.
+- [`state-layout.md`](state-layout.md) - every path SyPi writes into a user's
+  home.
+- [`../CONTRIBUTING.md`](../CONTRIBUTING.md) - the gate a change clears.

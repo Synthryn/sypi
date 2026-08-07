@@ -1,16 +1,17 @@
 {
   "name": "@synthryn/sypi-storage-sqlite-node",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "SQLite storage backend for @synthryn/sypi-agent-core sessions",
   "license": "MIT",
   "author": "Synthryn",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jardo5/sypi.git",
+    "url": "git+https://github.com/Synthryn/sypi.git",
     "directory": "packages/storage/sqlite-node"
   },
   "files": [
     "dist",
+    "!dist/**/*.map",
     "README.md",
     "THIRD-PARTY-NOTICES"
   ],
@@ -24,14 +25,14 @@
     }
   },
   "scripts": {
-    "clean": "node -e \"import('node:fs/promises').then(fs=>fs.rm('dist',{recursive:true,force:true}))\"",
+    "clean": "node ./scripts/prepare-dist.mjs clean",
     "build": "tsgo -p tsconfig.build.json && node ./scripts/prepare-dist.mjs copy-sqlite-migrations",
     "test": "vitest --run --config ../../../vitest.base.ts",
     "prepublishOnly": "npm run clean && npm run build"
   },
   "dependencies": {
-    "@synthryn/sypi-agent-core": "0.3.0",
-    "@synthryn/sypi-ai": "0.3.0"
+    "@synthryn/sypi-agent-core": "0.4.0",
+    "@synthryn/sypi-ai": "0.4.0"
   },
   "engines": {
     "node": ">=22.19.0"

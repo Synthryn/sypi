@@ -1,11 +1,12 @@
 {
   "name": "sypi",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "license": "MIT",
   "workspaces": [
     "packages/*",
-    "packages/extensions/*",
+    "packages/extensions/core/*",
+    "packages/extensions/optional/*",
     "packages/storage/*",
     "packages/coding-agent/examples/extensions/with-deps",
     "packages/coding-agent/examples/extensions/custom-provider-anthropic",
@@ -22,36 +23,50 @@
   },
   "scripts": {
     "prepare": "node scripts/install-git-hooks.mjs",
-    "typecheck": "tsc --noEmit",
-    "typecheck:packages": "tsc -p tsconfig.packages.json",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/root.tsbuildinfo",
+    "typecheck:packages": "tsc -p tsconfig.packages.json --incremental --tsBuildInfoFile .cache/tsbuildinfo/packages.tsbuildinfo",
     "build:binaries": "tsx scripts/build-binaries.ts",
     "vendor:binaries": "tsx scripts/fetch-vendor-binaries.ts",
     "vendor:libraries": "tsx scripts/vendor-sqlite-library.ts",
     "natives": "tsx tooling/natives/probe.ts",
     "tasks:report": "tsx tooling/board-report.ts",
+    "ext:create": "tsx scripts/ext-create.ts",
+    "api-surface": "tsx scripts/api-surface.ts",
     "acceptance:natives": "vitest run --config vitest.natives.config.ts",
     "acceptance:clean-start": "vitest run test/coexistence.test.ts && npm --prefix packages/coding-agent test -- test/core-paths.test.ts test/state-paths.test.ts test/extension-api-sdk.test.ts test/setup-lifecycle.test.ts test/migrations.test.ts",
-    "build:packages": "npm --prefix packages/tui run build && npm --prefix packages/ai run build:offline && npm --prefix packages/agent run build && npm --prefix packages/storage/sqlite-node run build && npm --prefix packages/coding-agent run build && npm --prefix packages/server run build",
-    "start": "npm run build:packages && node packages/coding-agent/dist/cli.js -e ./extensions",
+    "build:packages": "node scripts/build-packages.mjs",
+    "start": "npm run build:packages && node packages/coding-agent/dist/cli.js",
     "lint": "oxlint --type-aware --deny-warnings",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "test": "vitest run",
     "bench:edit": "vitest run test/edit-benchmark.test.ts",
     "test:optional-packages": "vitest run --config vitest.optional-packages.config.ts",
-    "test:packages": "npm --prefix packages/tui run test && npm --prefix packages/agent run test && npm --prefix packages/ai run test && npm --prefix packages/coding-agent run test && npm --prefix packages/storage/sqlite-node run test && npm --prefix packages/server run test",
+    "test:packages": "node scripts/run-parallel.mjs --limit 2 test:pkg:coding-agent test:pkg:ai test:pkg:tui test:pkg:agent test:pkg:storage test:pkg:server",
+    "test:pkg:coding-agent": "npm --prefix packages/coding-agent run test",
+    "test:pkg:ai": "npm --prefix packages/ai run test",
+    "test:pkg:tui": "npm --prefix packages/tui run test",
+    "test:pkg:agent": "npm --prefix packages/agent run test",
+    "test:pkg:storage": "npm --prefix packages/storage/sqlite-node run test",
+    "test:pkg:server": "npm --prefix packages/server run test",
     "test:packages:live": "npm --prefix packages/ai run test -- --mode live",
-    "dev:install": "tsx scripts/dev-install.ts",
     "gen:schema": "tsx scripts/gen-profile-schema.ts",
     "gen:themes": "tsx scripts/gen-themes.ts",
     "boundaries": "tsx scripts/check-boundaries.ts",
     "commands": "tsx tooling/commands/scan.ts",
     "spec:check": "tsx scripts/check-spec.ts",
+    "bump:version": "tsx scripts/bump-version.ts",
+    "verify:published": "tsx scripts/verify-published.ts",
     "profile:readers": "tsx tooling/check-profile-readers.ts",
+    "package-gate-policy": "tsx tooling/check-package-gate-policy.ts",
+    "color-literals": "tsx tooling/check-color-literals.ts",
     "spec:relock": "tsx scripts/spec-relock.ts",
     "model-data": "node scripts/model-data.ts",
-    "smoke": "vitest run extensions",
-    "check": "npm run build:packages && npm run typecheck && npm run typecheck:packages && npm run lint && npm run format:check && npm run boundaries && npm run commands && npm run spec:check && npm run profile:readers && npm run test && npm run test:optional-packages && npm run test:packages"
+    "check": "npm run build:packages && npm run check:extensions && npm run check:static && npm run check:tests",
+    "ci:local": "docker build -q -t sypi-local-ci - < scripts/local-ci-runner.Dockerfile && act push -W .github/workflows/ci.yml -j check",
+    "check:extensions": "node scripts/check-extensions-fresh.mjs",
+    "check:static": "node scripts/run-parallel.mjs typecheck typecheck:packages lint format:check boundaries commands spec:check profile:readers package-gate-policy color-literals",
+    "check:tests": "node scripts/run-parallel.mjs --limit 2 test:packages test test:optional-packages"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",
@@ -79,13 +94,19 @@
     "typebox": "^1",
     "typescript": "^7.0.2",
     "typescript-compiler": "npm:typescript@5.9.3",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "yaml": "2.9.0"
   },
-  "peerDependencies": {
-    "@synthryn/sypi-ai": "*",
-    "@synthryn/sypi-coding-agent": "*",
-    "@synthryn/sypi-tui": "*",
-    "typebox": "*"
+  "overrides": {
+    "brace-expansion": "^5.0.9",
+    "fastembed": {
+      "tar": "^6.2.1",
+      "onnxruntime-node": {
+        "tar": "^7.5.22"
+      }
+    },
+    "postcss": "^8.5.25",
+    "tar": "^7.5.22"
   },
   "sypi": {
     "stateDir": ".sypi"

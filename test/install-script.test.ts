@@ -123,28 +123,6 @@ function install(base: string, installDir: string, version = VERSION): Promise<R
   });
 }
 
-function installWithoutVersion(base: string, installDir: string): Promise<Run> {
-  const child = spawn("sh", [INSTALLER], {
-    env: {
-      ...process.env,
-      SYPI_VERSION: "",
-      SYPI_INSTALL_DIR: installDir,
-      SYPI_RELEASE_BASE: base,
-      TMPDIR: installDir,
-    },
-  });
-  let stdout = "";
-  let stderr = "";
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  child.stdout.on("data", (chunk: string) => (stdout += chunk));
-  child.stderr.on("data", (chunk: string) => (stderr += chunk));
-  return new Promise((resolve, reject) => {
-    child.on("error", reject);
-    child.on("close", (status) => resolve({ status, stdout, stderr }));
-  });
-}
-
 function firstRunSession(
   binary: string,
   projectDir: string,
@@ -243,7 +221,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
   });
 
   it("requires an explicit version for a custom release base", async () => {
-    const run = await installWithoutVersion("http://127.0.0.1:1", installDir);
+    const run = await install("http://127.0.0.1:1", installDir, "");
 
     expect(run.status).toBe(1);
     expect(run.stderr).toContain("SYPI_VERSION is required when SYPI_RELEASE_BASE is set");

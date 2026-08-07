@@ -4,12 +4,20 @@
  * on macOS), the shadow scan, and the per-platform coverage claim.
  */
 import { execSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { profilePath } from "../../../core/profile.ts";
+import { getAgentDir } from "../src/config.ts";
 import {
   analyzeWriteIntent,
   buildSeatbeltProfile,
@@ -30,10 +38,15 @@ import {
   withSymlinkAliases,
   wrapCommandWithRoots,
   wrapWithSandbox,
-} from "../../../core/sandbox/index.ts";
+} from "../src/core/sandbox/index.ts";
 import { createHarness } from "../../../test/harness.ts";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+
+/** The trusted profile document path the sandbox tests write raw bodies to. */
+function profilePath(name: string): string {
+  return join(getAgentDir(), "profiles", `${name}.json`);
+}
 
 describe("sandbox analysis ownership", () => {
   it("uses package write-intent analysis without a root facade", () => {
@@ -42,9 +55,11 @@ describe("sandbox analysis ownership", () => {
   });
 });
 
-/** Write a `personal` profile carrying an arbitrary (possibly malformed) `sandbox` field. */
+/** Write a `trusted` profile carrying an arbitrary (possibly malformed) `sandbox` field. */
 function setSandbox(sandbox: unknown): void {
-  writeFileSync(profilePath("personal"), `${JSON.stringify({ sandbox })}\n`);
+  const path = profilePath("trusted");
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify({ sandbox })}\n`);
 }
 
 function config(overrides: Partial<SandboxConfig> = {}): SandboxConfig {
@@ -84,7 +99,9 @@ describe("the two-axis profile field", () => {
 
   it("reports an absent field as off (opt-in gate)", () => {
     createHarness();
-    writeFileSync(profilePath("personal"), `${JSON.stringify({})}\n`);
+    const path = profilePath("trusted");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify({})}\n`);
     expect(readSandboxConfig().kind).toBe("off");
   });
 
@@ -259,10 +276,16 @@ describe("seatbelt profile + wrap", () => {
     expect(shellSingleQuote("a'b")).toBe("'a'\\''b'");
   });
 
-  it("canonicalizes an existing dir to its real path", () => {
+  it("resolves a symlink to its real target and passes missing paths through", () => {
     const dir = mkdtempSync(join(tmpdir(), "sbx-canon-"));
     try {
-      expect(canonicalRoot(dir)).toBe(canonicalRoot(dir)); // stable + resolves symlinks
+      const real = realpathSync(dir); // tmpdir itself sits behind the /tmp symlink on macOS
+      const target = join(real, "target");
+      mkdirSync(target);
+      const link = join(real, "link");
+      symlinkSync(target, link);
+      expect(canonicalRoot(link)).toBe(target);
+      expect(canonicalRoot(join(real, "missing"))).toBe(join(real, "missing"));
       expect(isSandboxWrapped("ls")).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });

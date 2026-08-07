@@ -64,7 +64,7 @@ function packageManifests(directory: string): readonly OptionalPackageManifest[]
 }
 
 function optionalCatalog(): readonly OptionalCatalogEntry[] {
-  const catalog = readObject("extensions/sypi-ext/index.json");
+  const catalog = readObject("packages/coding-agent/src/core/catalog/index.json");
   const entries = catalog["extensions"];
   if (!Array.isArray(entries)) throw new Error("extension catalog has no entries array");
   return entries as OptionalCatalogEntry[];
@@ -86,8 +86,12 @@ describe("official optional package workspace", () => {
     const lockRoot = objectField(objectField(readObject("package-lock.json"), "packages"), "");
     const typecheck = readFileSync(join(ROOT, "tsconfig.packages.json"), "utf8");
 
-    expect(manifest["workspaces"]).toEqual(expect.arrayContaining(["packages/extensions/*"]));
-    expect(lockRoot["workspaces"]).toEqual(expect.arrayContaining(["packages/extensions/*"]));
+    expect(manifest["workspaces"]).toEqual(
+      expect.arrayContaining(["packages/extensions/core/*", "packages/extensions/optional/*"]),
+    );
+    expect(lockRoot["workspaces"]).toEqual(
+      expect.arrayContaining(["packages/extensions/core/*", "packages/extensions/optional/*"]),
+    );
     expect(typecheck).toContain('"packages/extensions/**/*.ts"');
   });
 
@@ -99,12 +103,12 @@ describe("official optional package workspace", () => {
       if (!entry.official) continue;
       expect(entry.source.kind, entry.extension).toBe("remote");
       expect(entry.source.spec, entry.extension).toMatch(
-        new RegExp(`^npm:${entry.extension.replaceAll("/", "\\/")}@0\\.3\\.0$`, "u"),
+        new RegExp(`^npm:${entry.extension.replaceAll("/", "\\/")}@0\\.4\\.0$`, "u"),
       );
       const manifest = byName.get(entry.extension);
       expect(manifest, entry.extension).toBeDefined();
       if (manifest === undefined) continue;
-      expect(manifest.version, entry.extension).toBe("0.3.0");
+      expect(manifest.version, entry.extension).toBe("0.4.0");
       expect(manifest.sypi.extensionApi, entry.extension).toBe(entry.extensionApi);
       expect(manifest.sypi.extensions.length, entry.extension).toBeGreaterThan(0);
     }

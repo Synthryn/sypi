@@ -1,0 +1,51 @@
+{
+  "name": "@synthryn/sypi-web",
+  "version": "0.4.0",
+  "description": "Key-free web access for SyPi: URL fetch (HTML/PDF) and chained search",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "chain.ts",
+    "chain.js",
+    "content.ts",
+    "content.js",
+    "crawl4ai.ts",
+    "crawl4ai.js",
+    "guard.ts",
+    "guard.js",
+    "index.ts",
+    "index.js",
+    "llms.ts",
+    "llms.js",
+    "markdown.ts",
+    "markdown.js",
+    "native.ts",
+    "native.js",
+    "search.ts",
+    "search.js",
+    "sitemap.ts",
+    "sitemap.js",
+    "tiered.ts",
+    "tiered.js"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
+  },
+  "dependencies": {
+    "@extractus/article-extractor": "^8.1.0",
+    "unpdf": "^1.6.2"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.4.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.3 <0.4",
+    "extensions": [
+      "index.js"
+    ]
+  }
+}

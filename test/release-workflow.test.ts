@@ -1,12 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const workflow = readFileSync(join(process.cwd(), ".github/workflows/release.yml"), "utf8");
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+const workflow = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
 
 describe("release workflow", () => {
   it("rechecks the clean-start and migration contract before building artifacts", () => {
-    const manifest = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as {
+    const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
       readonly scripts: Readonly<Record<string, string>>;
     };
     const command = manifest.scripts["acceptance:clean-start"];
@@ -27,7 +30,7 @@ describe("release workflow", () => {
     expect(workflow).not.toMatch(/^  push:/mu);
     expect(workflow).toContain("group: release-${{ github.ref }}");
     expect(workflow).toContain("cancel-in-progress: false");
-    expect(workflow).toContain("protected_ci_receipt:");
+    expect(workflow).toContain("ci_receipt:");
     expect(workflow).toContain("required: true");
   });
 
@@ -53,11 +56,13 @@ describe("release workflow", () => {
     expect(workflow).toContain('--target "$commit"');
   });
 
-  it("keeps registry and tap mutation optional, credentialed, and rerunnable", () => {
-    expect(workflow).toContain("inputs.publish_npm");
-    expect(workflow).toContain("inputs.update_tap");
-    expect(workflow).toContain("NPM_TOKEN is required when publish_npm is enabled");
-    expect(workflow).toContain("TAP_TOKEN is required when update_tap is enabled");
+  it("ships npm, the tap, the binaries and the installer as one unit", () => {
+    expect(workflow).not.toContain("inputs.publish_npm");
+    expect(workflow).not.toContain("inputs.update_tap");
+    expect(workflow).toContain("releases come from master");
+    expect(workflow).toContain(
+      "NPM_TOKEN and TAP_TOKEN are both required - npm, the Homebrew tap, the binaries and the installer ship as one unit",
+    );
     expect(workflow).toContain("git diff --cached --quiet");
     expect(workflow).toContain("Homebrew formula already matches");
   });

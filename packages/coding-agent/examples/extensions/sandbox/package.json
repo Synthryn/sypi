@@ -1,20 +1,20 @@
 {
-	"name": "sypi-extension-sandbox",
-	"private": true,
-	"version": "1.12.1",
-	"type": "module",
-	"scripts": {
-		"clean": "echo 'nothing to clean'",
-		"build": "echo 'nothing to build'",
-		"check": "echo 'nothing to check'"
-	},
-	"sypi": {
-		"extensionApi": "0.2",
-		"extensions": [
-			"./index.ts"
-		]
-	},
-	"dependencies": {
-		"@anthropic-ai/sandbox-runtime": "0.0.26"
-	}
+  "name": "sypi-extension-sandbox",
+  "version": "1.12.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "clean": "echo 'nothing to clean'",
+    "build": "echo 'nothing to build'",
+    "check": "echo 'nothing to check'"
+  },
+  "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "0.0.26"
+  },
+  "sypi": {
+    "extensionApi": ">=0.3 <0.4",
+    "extensions": [
+      "./index.ts"
+    ]
+  }
 }

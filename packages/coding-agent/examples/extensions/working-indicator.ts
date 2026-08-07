@@ -2,7 +2,7 @@
  * Working Indicator Extension
  *
  * Demonstrates `ctx.ui.setWorkingIndicator()` for customizing the inline
- * working indicator shown while pi is streaming a response.
+ * working indicator shown while sypi is streaming a response.
  *
  * Usage:
  *   sypi --extension examples/extensions/working-indicator.ts
@@ -13,111 +13,125 @@
  *   /working-indicator pulse     Use a custom animated indicator
  *   /working-indicator none      Hide the indicator entirely
  *   /working-indicator spinner   Restore an animated spinner
- *   /working-indicator reset     Restore pi's default spinner
+ *   /working-indicator reset     Restore sypi's default spinner
  */
 
-import type { ExtensionAPI, ExtensionContext, WorkingIndicatorOptions } from "@synthryn/sypi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  Theme,
+  ThemeColor,
+  WorkingIndicatorOptions,
+} from "@synthryn/sypi-coding-agent";
 
 type WorkingIndicatorMode = "dot" | "none" | "pulse" | "spinner" | "default";
 
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-const PASTEL_RAINBOW = [
-	"\x1b[38;2;255;179;186m",
-	"\x1b[38;2;255;223;186m",
-	"\x1b[38;2;255;255;186m",
-	"\x1b[38;2;186;255;201m",
-	"\x1b[38;2;186;225;255m",
-	"\x1b[38;2;218;186;255m",
+
+/**
+ * Name a role and let the theme answer, rather than naming a colour: an
+ * indicator written this way follows whichever theme the user picked.
+ */
+const CYCLE: readonly ThemeColor[] = [
+  "accent",
+  "mdLink",
+  "success",
+  "warning",
+  "mdHeading",
+  "borderAccent",
 ];
-const RESET_FG = "\x1b[39m";
 const HIDDEN_INDICATOR: WorkingIndicatorOptions = {
-	frames: [],
+  frames: [],
 };
 
-function colorize(text: string, color: string): string {
-	return `${color}${text}${RESET_FG}`;
+function role(index: number): ThemeColor {
+  return CYCLE[index % CYCLE.length] ?? "accent";
 }
 
-function getIndicator(mode: WorkingIndicatorMode): WorkingIndicatorOptions | undefined {
-	switch (mode) {
-		case "dot":
-			return {
-				frames: [colorize("●", PASTEL_RAINBOW[0])],
-			};
-		case "none":
-			return HIDDEN_INDICATOR;
-		case "pulse":
-			return {
-				frames: [
-					colorize("·", PASTEL_RAINBOW[0]),
-					colorize("•", PASTEL_RAINBOW[2]),
-					colorize("●", PASTEL_RAINBOW[4]),
-					colorize("•", PASTEL_RAINBOW[5]),
-				],
-				intervalMs: 120,
-			};
-		case "spinner":
-			return {
-				frames: SPINNER_FRAMES.map((frame, index) =>
-					colorize(frame, PASTEL_RAINBOW[index % PASTEL_RAINBOW.length]!),
-				),
-				intervalMs: 80,
-			};
-		case "default":
-			return undefined;
-	}
+function getIndicator(
+  mode: WorkingIndicatorMode,
+  theme: Theme,
+): WorkingIndicatorOptions | undefined {
+  switch (mode) {
+    case "dot":
+      return {
+        frames: [theme.fg(role(0), "●")],
+      };
+    case "none":
+      return HIDDEN_INDICATOR;
+    case "pulse":
+      return {
+        frames: [
+          theme.fg(role(0), "·"),
+          theme.fg(role(2), "•"),
+          theme.fg(role(4), "●"),
+          theme.fg(role(5), "•"),
+        ],
+        intervalMs: 120,
+      };
+    case "spinner":
+      return {
+        frames: SPINNER_FRAMES.map((frame, index) => theme.fg(role(index), frame)),
+        intervalMs: 80,
+      };
+    case "default":
+      return undefined;
+  }
 }
 
 function describeMode(mode: WorkingIndicatorMode): string {
-	switch (mode) {
-		case "dot":
-			return "static dot";
-		case "none":
-			return "hidden";
-		case "pulse":
-			return "custom pulse";
-		case "spinner":
-			return "custom spinner";
-		case "default":
-			return "pi default spinner";
-	}
+  switch (mode) {
+    case "dot":
+      return "static dot";
+    case "none":
+      return "hidden";
+    case "pulse":
+      return "custom pulse";
+    case "spinner":
+      return "custom spinner";
+    case "default":
+      return "sypi default spinner";
+  }
 }
 
-export default function (pi: ExtensionAPI) {
-	let mode: WorkingIndicatorMode = "spinner";
+export default function (api: ExtensionAPI) {
+  let mode: WorkingIndicatorMode = "spinner";
 
-	const applyIndicator = (ctx: ExtensionContext) => {
-		ctx.ui.setWorkingIndicator(getIndicator(mode));
-		ctx.ui.setStatus("working-indicator", ctx.ui.theme.fg("dim", `Indicator: ${describeMode(mode)}`));
-	};
+  const applyIndicator = (ctx: ExtensionContext) => {
+    ctx.ui.setWorkingIndicator(getIndicator(mode, ctx.ui.theme));
+    ctx.ui.setStatus(
+      "working-indicator",
+      ctx.ui.theme.fg("dim", `Indicator: ${describeMode(mode)}`),
+    );
+  };
 
-	pi.on("session_start", async (_event, ctx) => {
-		applyIndicator(ctx);
-	});
+  api.on("session_start", async (_event, ctx) => {
+    applyIndicator(ctx);
+  });
 
-	pi.registerCommand("working-indicator", {
-		description: "Set the streaming working indicator: dot, pulse, none, spinner, or reset.",
-		handler: async (args, ctx) => {
-			const nextMode = args.trim().toLowerCase();
-			if (!nextMode) {
-				ctx.ui.notify(`Working indicator: ${describeMode(mode)}`, "info");
-				return;
-			}
+  api.registerCommand("working-indicator", {
+    description: "Set the streaming working indicator: dot, pulse, none, spinner, or reset.",
+    handler: async (args, ctx) => {
+      const nextMode = args.trim().toLowerCase();
+      if (!nextMode) {
+        ctx.ui.notify(`Working indicator: ${describeMode(mode)}`, "info");
+        return;
+      }
 
-			if (
-				nextMode !== "dot" &&
-				nextMode !== "none" &&
-				nextMode !== "pulse" &&
-				nextMode !== "spinner" &&
-				nextMode !== "reset"
-			) {
-				ctx.ui.notify("Usage: /working-indicator [dot|pulse|none|spinner|reset]", "error");
-				return;
-			}
+      if (
+        nextMode !== "dot" &&
+        nextMode !== "none" &&
+        nextMode !== "pulse" &&
+        nextMode !== "spinner" &&
+        nextMode !== "reset"
+      ) {
+        ctx.ui.notify("Usage: /working-indicator [dot|pulse|none|spinner|reset]", "error");
+        return;
+      }
 
-			mode = nextMode === "reset" ? "default" : nextMode;
-			applyIndicator(ctx);
-			ctx.ui.notify(`Working indicator set to: ${describeMode(mode)}`, "info");
-		},
-	});
+      mode = nextMode === "reset" ? "default" : nextMode;
+      applyIndicator(ctx);
+      ctx.ui.notify(`Working indicator set to: ${describeMode(mode)}`, "info");
+    },
+  });
 }

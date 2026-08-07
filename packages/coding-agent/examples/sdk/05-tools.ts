@@ -7,42 +7,42 @@
  * createAgentSession() applies that cwd when it builds the actual built-in tools.
  *
  * For custom tools, see 06-extensions.ts - custom tools are registered via the
- * extensions system using pi.registerTool().
+ * extensions system using api.registerTool().
  */
 
 import { createAgentSession, SessionManager } from "@synthryn/sypi-coding-agent";
 
 // Read-only mode (no edit/write)
 const { session: readOnlySession } = await createAgentSession({
-	tools: ["read", "grep", "find", "ls"],
-	sessionManager: SessionManager.inMemory(),
+  tools: ["read", "grep", "find", "ls"],
+  sessionManager: SessionManager.inMemory(),
 });
-console.log("Read-only session created");
+process.stdout.write("Read-only session created\n");
 readOnlySession.dispose();
 
 // Custom tool selection
 const { session: customToolsSession } = await createAgentSession({
-	tools: ["read", "bash", "grep"],
-	sessionManager: SessionManager.inMemory(),
+  tools: ["read", "bash", "grep"],
+  sessionManager: SessionManager.inMemory(),
 });
-console.log("Custom tools session created");
+process.stdout.write("Custom tools session created\n");
 customToolsSession.dispose();
 
 // With custom cwd
 const customCwd = "/path/to/project";
 const { session: customCwdSession } = await createAgentSession({
-	cwd: customCwd,
-	tools: ["read", "bash", "edit", "write"],
-	sessionManager: SessionManager.inMemory(customCwd),
+  cwd: customCwd,
+  tools: ["read", "bash", "edit", "write"],
+  sessionManager: SessionManager.inMemory(customCwd),
 });
-console.log("Custom cwd session created");
+process.stdout.write("Custom cwd session created\n");
 customCwdSession.dispose();
 
 // Or pick specific tools for custom cwd
 const { session: specificToolsSession } = await createAgentSession({
-	cwd: customCwd,
-	tools: ["read", "bash", "grep"],
-	sessionManager: SessionManager.inMemory(customCwd),
+  cwd: customCwd,
+  tools: ["read", "bash", "grep"],
+  sessionManager: SessionManager.inMemory(customCwd),
 });
-console.log("Specific tools with custom cwd session created");
+process.stdout.write("Specific tools with custom cwd session created\n");
 specificToolsSession.dispose();

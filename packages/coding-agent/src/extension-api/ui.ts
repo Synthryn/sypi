@@ -1,0 +1,169 @@
+/**
+ * UI surface: the ExtensionUIContext handed to extensions for interaction, the
+ * renderer contracts, and the package-owned board, overlay, form, segment, span,
+ * and layout helpers that build interactive surfaces on top of the host.
+ */
+
+/** UI context for extensions to request interactive UI. */
+export type { ExtensionUIContext } from "../core/extensions/types.ts";
+/** A host-owned board request; runtime and overlay host stay private. */
+export type { ExtensionBoardOptions } from "../core/extensions/types.ts";
+/** Options for extension UI dialogs. */
+export type { ExtensionUIDialogOptions } from "../core/extensions/types.ts";
+/** Placement for extension widgets. */
+export type { WidgetPlacement, ExtensionWidgetOptions } from "../core/extensions/types.ts";
+/** Raw terminal input listener for extensions. */
+export type { TerminalInputHandler } from "../core/extensions/types.ts";
+/** Working indicator configuration for the streaming loader. */
+export type { WorkingIndicatorOptions } from "../core/extensions/types.ts";
+/** Autocomplete and editor customization factories. */
+export type { AutocompleteProviderFactory, EditorFactory } from "../core/extensions/types.ts";
+/** Custom message and entry renderer contracts. */
+export type {
+  MessageRenderer,
+  MessageRenderOptions,
+  EntryRenderer,
+  EntryRenderOptions,
+} from "../core/extensions/types.ts";
+
+// ── board selection and forms ──
+
+/** Height of a package-routed board: "anchored" | "full" | "centered". */
+export type { BoardHeight } from "../core/tui/selection.ts";
+/** Board host with render, theme, and foreground accessors. */
+export type { BoardHost, BoardOptions, BoardBuild } from "../core/tui/selection.ts";
+/** Host-routing fallbacks that opt a board into the `runBoard` lifecycle. */
+export type { BoardRouteOptions } from "../core/tui/selection.ts";
+/** Mount a package-owned interactive board through the host overlay lifecycle. */
+export { mountBoard } from "../core/tui/selection.ts";
+/** Select one item with the same semantics for mouse and keyboard. */
+export { pickValue } from "../core/tui/selection.ts";
+/** Run a linear form, aborting without committing values when any step closes. */
+export { runForm } from "../core/tui/selection.ts";
+/** Form step shapes: input, pick, and confirm. */
+export type {
+  InputStep,
+  PickStep,
+  ConfirmStep,
+  FormStep,
+  FormResult,
+} from "../core/tui/selection.ts";
+
+// ── overlays ──
+
+/** Number of package-routed boards whose focused lifecycle is still open. */
+export { openBoardCount } from "../core/tui/overlay.ts";
+/** Visible list rows after centered-board chrome, capped for stable navigation. */
+export { rowBudget } from "../core/tui/overlay.ts";
+/** Rows a centered modal body may render before the overlay clips the card's bottom chrome. */
+export { modalBodyRows } from "../core/tui/overlay.ts";
+/** Route a board through framed TUI, dialog, or headless presentation. */
+export { runBoard } from "../core/tui/overlay.ts";
+/** Result of a routed board: which presentation ran and its value. */
+export type { BoardRun } from "../core/tui/overlay.ts";
+/** Options for framed overlay chrome. */
+export type { FramedOverlayOptions } from "../core/tui/overlay.ts";
+/** Overlay factory: builds a component for the host to mount. */
+export type {
+  OverlayFactory,
+  OverlayHost,
+  OverlayHostOptions,
+  OverlayComponent,
+} from "../core/tui/overlay.ts";
+/** Overlay controller with a host-independent cancellation path. */
+export type { OverlayController, OverlayViewport } from "../core/tui/overlay.ts";
+/** Modal footprints and the run-board routing options. */
+export type { ModalSize, BoardRoute, BoardRuntime, RunBoardOptions } from "../core/tui/overlay.ts";
+/** Mount a focused overlay, or framed chrome centered, with cancellation. */
+export { mountOverlay, mountFramedOverlay } from "../core/tui/overlay.ts";
+/** Resolve centered overlay geometry from a semantic modal size. */
+export {
+  modalOverlayOptions,
+  modalOverlayWidth,
+  modalOverlayMaxHeight,
+} from "../core/tui/overlay.ts";
+
+// ── segments, spans, and layout ──
+
+/** Build a segmented status bar with provider callbacks. */
+export { createSegmentBar } from "../core/tui/segment.ts";
+/** Segment bar types. */
+export type {
+  SegmentBar,
+  SegmentBarOptions,
+  SegmentProvider,
+  SegmentSpec,
+} from "../core/tui/segment.ts";
+/** Bind a theme to foreground/background functions. */
+export { bindTheme } from "../core/tui/span.ts";
+/** Theme-bound foreground/background accessors. */
+export type { BoundTheme } from "../core/tui/span.ts";
+/** Build one styled span with a theme color role. */
+export { span } from "../core/tui/span.ts";
+/** Styled-span text and legacy shape types. */
+export type { StyledText, StyledSpan } from "../core/tui/span.ts";
+/** Horizontal stack layout helper. */
+export { hstack } from "../core/tui/layout.ts";
+/** Pad a string to a visible-column width. */
+export { padTo } from "../core/tui/layout.ts";
+/** Column and options types for hstack. */
+export type { Column, HstackOptions } from "../core/tui/layout.ts";
+/** Generic tool-card renderer and its argument helper. */
+export { genericToolCard, strArg, toolCardRenderers } from "../core/tui/tool-card.ts";
+/** Working-activity message helpers and the shared activity service. */
+export { activityMessage, toolActivity } from "../core/tui/activity.ts";
+/** Activity phrase shape. */
+export type { ActivityPhrase } from "../core/tui/activity.ts";
+/** Horizontal frame rule and rule() line builder. */
+export { FRAME_HORIZONTAL, rule } from "../core/tui/frame.ts";
+/** Compact visual meter for a ratio. */
+export { fillMeter } from "../core/tui/meter.ts";
+/** Meter options. */
+export type { FillMeterOptions } from "../core/tui/meter.ts";
+/** Line clamping and visible-width measurement. */
+export { clampLines, visibleWidth } from "../core/tui/width.ts";
+
+// ── key-value panes, progress lists, and cards ──
+
+/** Paint one `label value` pane with aligned labels. */
+export { keyValue } from "../core/tui/key-value.ts";
+/** Key-value pane row and options types. */
+export type { KeyValueOptions, KeyValueRow } from "../core/tui/key-value.ts";
+/** Render a progress list of rows with status + elapsed columns. */
+export { progressList } from "../core/tui/progress.ts";
+/** Progress list row and options types. */
+export type { ProgressOptions, ProgressRowInput } from "../core/tui/progress.ts";
+/** Advance the shared spinner frame sequence. */
+export { spinnerFrame } from "../core/tui/progress.ts";
+/** Shared spinner frame glyphs. */
+export { SPINNER_FRAMES } from "../core/tui/progress.ts";
+/** Paint a bordered card with title, body, and hint. */
+export { card } from "../core/tui/card.ts";
+/** Build a rounded card from pre-rendered text at an exact terminal width. */
+export { frameCard } from "../core/tui/card.ts";
+/** Card options. */
+export type { CardOptions } from "../core/tui/card.ts";
+/** Frame glyph sets per variant. */
+export { FRAME_GLYPHS } from "../core/tui/frame.ts";
+/** Frame glyph and variant types. */
+export type { FrameGlyphSet, FrameVariant } from "../core/tui/frame.ts";
+
+// ── tabs and review panes ──
+
+/** One tab: label, validity, and body builder. */
+export type { TabPane } from "../core/tui/tabs.ts";
+/** One review row: label, value, and validity. */
+export type { ReviewRow } from "../core/tui/tabs.ts";
+/** Tabs constructor options. */
+export type { TabsOptions } from "../core/tui/tabs.ts";
+/** Result of one Tabs keypress: cancel, moved, or ignored. */
+export type { TabsSignal } from "../core/tui/tabs.ts";
+/** Render the review pane from label/value/validity rows. */
+export { reviewPane } from "../core/tui/tabs.ts";
+/** Interactive tab strip with a review pane and legend. */
+export { Tabs } from "../core/tui/tabs.ts";
+
+// ── host editor class ──
+
+/** The host's interactive prompt editor class; subclass via `setEditorComponent`. */
+export { CustomEditor } from "../modes/interactive/components/custom-editor.ts";

@@ -1,0 +1,102 @@
+/**
+ * sypi-survey — the session-start repo map.
+ *
+ * The agent opens a session blind and burns dozens of serial recon calls
+ * (`ls`, `cat package.json`, `.git` probes) rebuilding facts code can
+ * compute for free. This computes them once — git roots, each repo's
+ * name@version, its formatter/lint/test commands, and a shallow dir
+ * skeleton — and injects them as one compact block on the first context
+ * event. Hard-capped by `survey.tokenCap`; every failure degrades to no
+ * injection, never a startup error.
+ */
+import { Type } from "typebox";
+import { Check } from "typebox/value";
+import { renderSurvey, SURVEY_MARKER } from "./render.js";
+import { readSurvey, writeSurvey } from "./store.js";
+import { computeSurvey, stampRepos, SURVEY_VERSION, surveyKey } from "./survey.js";
+export const DEFAULT_CONFIG = { enabled: true, tokenCap: 600 };
+const CONFIG_SCHEMA = Type.Object({
+  enabled: Type.Optional(Type.Boolean()),
+  tokenCap: Type.Optional(Type.Number()),
+});
+/** The active profile's `survey` knobs. Read defensively — a missing,
+ *  malformed, or nonsense value falls back to the defaults. */
+export function readSurveyConfig(raw) {
+  if (!Check(CONFIG_SCHEMA, raw)) return DEFAULT_CONFIG;
+  const cap = raw.tokenCap;
+  return {
+    enabled: raw.enabled ?? DEFAULT_CONFIG.enabled,
+    tokenCap:
+      typeof cap === "number" && Number.isFinite(cap) && cap > 0
+        ? Math.floor(cap)
+        : DEFAULT_CONFIG.tokenCap,
+  };
+}
+/** The survey for `cwd`, recomputed only when the cache key (git HEADs +
+ *  manifest mtimes) moved. Undefined when there's nothing to survey. */
+export function ensureSurvey(cwd) {
+  const stamps = stampRepos(cwd);
+  if (stamps.length === 0) return undefined;
+  const key = surveyKey(stamps);
+  const cached = readSurvey(cwd);
+  if (cached !== undefined && cached.key === key && cached.version === SURVEY_VERSION) {
+    return cached; // cache hit — no walk, no write
+  }
+  const data = computeSurvey(cwd, stamps, key);
+  writeSurvey(cwd, data);
+  return data;
+}
+/** Does a message already carry the injected survey? Content is string | parts. */
+function containsMarker(content) {
+  if (typeof content === "string") return content.includes(SURVEY_MARKER);
+  if (Array.isArray(content)) {
+    return content.some(
+      (part) =>
+        typeof part === "object" &&
+        part !== null &&
+        "text" in part &&
+        typeof part.text === "string" &&
+        part.text.includes(SURVEY_MARKER),
+    );
+  }
+  return false;
+}
+/** The injected block for `cwd`, or undefined when there is nothing to say. */
+export function surveyBlock(cwd, settings) {
+  const config = readSurveyConfig(settings);
+  if (!config.enabled) return undefined;
+  const data = ensureSurvey(cwd);
+  if (data === undefined) return undefined;
+  const text = renderSurvey(data, config.tokenCap);
+  return text === "" ? undefined : text;
+}
+export default function (api) {
+  let injected = false;
+  // Warm the cache while the model is still starting up, so the first
+  // context event pays a cache hit rather than the walk.
+  api.on("session_start", (_event, ctx) => {
+    try {
+      ensureSurvey(ctx.cwd);
+    } catch {
+      // best-effort warm-up
+    }
+  });
+  api.on("context", (event, ctx) => {
+    if (injected) return undefined;
+    try {
+      const text = surveyBlock(ctx.cwd, ctx.readScopedSettings("survey"));
+      if (text === undefined) return undefined;
+      const messages = Array.isArray(event.messages) ? event.messages : [];
+      injected = true;
+      // A resumed/forked session already carries the block — leave it alone.
+      if (messages.some((message) => "content" in message && containsMarker(message.content))) {
+        return undefined;
+      }
+      return {
+        messages: [{ role: "user", content: text, timestamp: Date.now() }, ...messages],
+      };
+    } catch {
+      return undefined; // degrade to no injection, never a startup error
+    }
+  });
+}

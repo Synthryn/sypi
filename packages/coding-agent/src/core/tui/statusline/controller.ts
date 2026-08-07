@@ -7,6 +7,7 @@ import {
   usageSurfaceFromSnapshot,
   type ExtensionContext,
 } from "../../../extension-api.ts";
+import { isPlanMode } from "../../plan-mode.ts";
 import { createTpsTracker } from "../../session-usage.ts";
 import type { StatuslineLiveHooks } from "../../statusline-live-hooks.ts";
 import {
@@ -33,14 +34,15 @@ import {
   toolLabel,
   usageFields,
   WORKING_FRAME_TOKENS,
+  WORKING_MAX_COLUMNS,
   type StatuslineSettings,
 } from "./statusline-state.ts";
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
 import { loadTempoCache, saveTempoCache } from "./tempo-cache.ts";
 
 export * from "./hud-render.ts";
-export * from "./startup-header.ts";
 export * from "./statusline-state.ts";
+export * from "./statusline-order.ts";
 export { loadTempoCache } from "./tempo-cache.ts";
 export {
   DEFAULT_USAGE_THRESHOLDS,
@@ -51,12 +53,9 @@ export {
   type UsageWindowCell,
 } from "./usage.ts";
 
-// ── extension wiring ────────────────────────────────────────────────────────
-
 const REFRESH_INTERVAL_MS = 1_000;
 const TPS_THROTTLE_MS = 250;
 const WORKING_INTERVAL_MS = 140;
-const WORKING_MAX_COLUMNS = 48;
 
 /** How long the last live tok/s stays visible after streaming stops. */
 export const TPS_HOLD_MS = 10_000;
@@ -152,6 +151,9 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   let workStartedAt: number | undefined;
   let lastWorking: string | undefined;
   let sessionGeneration = 0;
+  // Bumped on every refresh() call so an older refresh's buildState() result
+  // (resolving after a newer one) is dropped instead of clobbering it.
+  let refreshGeneration = 0;
   // enhancement segments. `settings` is resolved from the active profile on
   // session_start; the rest are live trackers fed by turn/tool events. follow +
   // egress are read at render time (they change on tool events between refreshes).
@@ -216,6 +218,29 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     else next.tps = liveTps;
   };
 
+  /** Re-derive tps/subagentTps/tempo fresh from the shared trackers into `next`.
+   *  Used by both the 1s tick and refresh()'s post-await commit, so a refresh
+   *  that awaited buildState() can't regress a value a tick/messageUpdate already
+   *  advanced while it was in flight — this always writes the current reading. */
+  const applyLiveFields = (
+    next: HudState,
+    ctx: ExtensionContext | undefined,
+    now: number,
+  ): number | undefined => {
+    applyTps(next, now);
+    let subActive: number | undefined;
+    if (ctx !== undefined) {
+      const sub = readSubagentUsage(ctx.sessionManager.getEntries(), now);
+      subActive = sub.active;
+      if (sub.tps === undefined) delete next.subagentTps;
+      else next.subagentTps = sub.tps;
+      const tempoReading = readTempo(ctx);
+      if (tempoReading === undefined) delete next.tempo;
+      else next.tempo = tempoReading;
+    }
+    return subActive;
+  };
+
   /** follow + egress overlay, read live at render time so they update the
    *  instant a tool event fires, not only on the next refresh boundary. */
   const liveSegments = (): Partial<HudState> => {
@@ -227,6 +252,9 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
         ...(lastEgressNew && lastEgressHost !== undefined ? { newHost: lastEgressHost } : {}),
       };
     }
+    // plan mode is session state read live, so a Shift+Tab toggle repaints
+    // the segment without waiting for a refresh boundary.
+    if (isPlanMode()) overlay.planMode = true;
     return overlay;
   };
 
@@ -253,12 +281,14 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   };
 
   const refresh = async (ctx: ExtensionContext): Promise<void> => {
+    const sessionAtStart = sessionGeneration;
+    const generation = ++refreshGeneration;
     const now = Date.now();
     // Re-derive through the hold so a refresh (turn_end, model_select) carries
     // the held rate rather than dropping it.
     liveTps = tpsHold.value(tpsTracker.rate(now), now);
     const tempoReading = readTempo(ctx);
-    state = await buildState(pi, ctx, {
+    const built = await buildState(pi, ctx, {
       now,
       settings,
       ...(effort !== undefined ? { effort } : {}),
@@ -266,6 +296,13 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
       ...(tempoReading !== undefined ? { tempo: tempoReading } : {}),
       ...(lastTurnMs !== undefined ? { lastTurnMs } : {}),
     });
+    // A newer refresh, or a session boundary, superseded this call while
+    // buildState() awaited — drop the stale result instead of clobbering it.
+    if (generation !== refreshGeneration || sessionAtStart !== sessionGeneration) return;
+    // tick()/messageUpdate() may have advanced tps/subagentTps/tempo during the
+    // await; re-derive them now so this commit can't regress a fresher write.
+    applyLiveFields(built, ctx, Date.now());
+    state = built;
     requestRender?.();
   };
 
@@ -274,11 +311,15 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   const deferredFill = async (generation: number): Promise<void> => {
     const ctx = liveCtx;
     if (ctx === undefined || generation !== sessionGeneration) return;
+    // Its git/usage reads are cached for the probe TTL, so a newer refresh that
+    // lands first would be rolled back by seconds-old values without this.
+    const refreshAtStart = refreshGeneration;
     const now = Date.now();
     const git = await gitStatus(pi, ctx.cwd, now);
     const diff = await gitDiffStat(pi, ctx.cwd, now);
     const surface = usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot());
     if (state === undefined || generation !== sessionGeneration) return;
+    if (refreshAtStart !== refreshGeneration) return;
     state = {
       ...state,
       ...usageFields(surface, settings),
@@ -300,16 +341,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     let subActive: number | undefined;
     if (state !== undefined) {
       const next: HudState = { ...state };
-      applyTps(next, now);
-      if (ctx !== undefined) {
-        const sub = readSubagentUsage(ctx.sessionManager.getEntries(), now);
-        subActive = sub.active;
-        if (sub.tps === undefined) delete next.subagentTps;
-        else next.subagentTps = sub.tps;
-        const tempoReading = readTempo(ctx);
-        if (tempoReading === undefined) delete next.tempo;
-        else next.tempo = tempoReading;
-      }
+      subActive = applyLiveFields(next, ctx, now);
       state = next;
     }
     // reuse the scan above (only meaningful when a ctx was present to scan)
@@ -366,7 +398,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     const now = Date.now();
     liveTps = tpsHold.value(tpsTracker.rate(now), now);
     const tempoReading = readTempo(ctx);
-    state = await buildState(pi, ctx, {
+    const built = await buildState(pi, ctx, {
       now,
       settings,
       deferExpensive: true,
@@ -375,6 +407,10 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
       ...(tempoReading !== undefined ? { tempo: tempoReading } : {}),
       ...(lastTurnMs !== undefined ? { lastTurnMs } : {}),
     });
+    // A newer sessionStart (or a shutdown) ran while buildState() awaited: this
+    // build is stale, so leave the newer session's state and timer untouched.
+    if (generation !== sessionGeneration) return;
+    state = built;
     requestRender?.();
     stopTimer();
     timer = setInterval(tick, REFRESH_INTERVAL_MS);
@@ -389,9 +425,9 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     });
   };
 
-  const sessionShutdown = (_event: unknown, _ctx: ExtensionContext): void => {
+  const sessionShutdown = (_event: unknown, ctx: ExtensionContext): void => {
     stopTimer();
-    resetWorking(_ctx);
+    resetWorking(ctx);
     sessionGeneration += 1;
     liveCtx = undefined;
   };
@@ -484,6 +520,9 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   const thinkingLevelSelect = (event: { level: string }, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui") return;
     effort = event.level;
+    // A refresh already awaiting buildState() carries the previous level, so it
+    // must not commit over this one.
+    refreshGeneration += 1;
     if (state !== undefined) {
       state = { ...state, effort: event.level };
       requestRender?.();
@@ -512,6 +551,29 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     requestRender?.();
   };
 
+  /** Re-resolve the profile's statusline block (settings order editor writes)
+   *  and repaint, without a full session reload. Falls back silently when no
+   *  session context is live yet. */
+  const refreshSettings = (): void => {
+    const ctx = liveCtx;
+    if (ctx === undefined) return;
+    // A refresh already awaiting buildState() was built from the settings this
+    // call replaces; supersede it so it cannot commit them back over the edit.
+    refreshGeneration += 1;
+    const profileStatusline = ctx.readScopedSettings("statusline");
+    settings = readStatuslineSettings(profileStatusline, {
+      onBadKey: (message) => ctx.ui.notify(`sypi-statusline: ${message}`, "warning"),
+    });
+    tempoEnabled = settings.tempo;
+    if (state !== undefined) {
+      state = {
+        ...state,
+        ...(settings.order.length > 0 ? { order: settings.order } : { order: undefined }),
+      };
+    }
+    requestRender?.();
+  };
+
   return {
     sessionStart,
     sessionShutdown,
@@ -525,5 +587,6 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     turnEnd,
     modelSelect,
     thinkingLevelSelect,
+    refreshSettings,
   };
 }

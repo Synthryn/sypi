@@ -1,0 +1,35 @@
+{
+  "name": "@synthryn/sypi-permissions",
+  "version": "0.4.0",
+  "description": "Approval policy source and untrusted-content quarantine for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "channel.ts",
+    "channel.js",
+    "config.ts",
+    "config.js",
+    "guard.ts",
+    "guard.js",
+    "index.ts",
+    "index.js",
+    "seeds.ts",
+    "seeds.js",
+    "THIRD-PARTY-NOTICES"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.4.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.3 <0.4",
+    "extensions": [
+      "index.js"
+    ]
+  }
+}

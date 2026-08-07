@@ -1,7 +1,7 @@
 /**
  * Declarative profile field registry. Every profile key starts here.
  */
-import { type Static, Type } from "typebox";
+import { Type } from "typebox";
 import { PROFILE_TAIL_FIELDS } from "./profile-registry-tail.ts";
 
 // Fresh Typebox nodes per call (never a shared reference across many properties).
@@ -28,8 +28,6 @@ const gateSchema = (description: string) =>
     },
     { description },
   );
-
-export type ToggleGate = Static<ReturnType<typeof gateSchema>>;
 
 const THRESHOLD_PAIR_SCHEMA = Type.Object({
   warn: optNum("fraction that turns the meter amber"),
@@ -119,6 +117,16 @@ export const PROFILE_FIELDS = {
       { description: "compaction tunables" },
     ),
   ),
+  read: Type.Optional(
+    Type.Object(
+      {
+        structuralSummaryThreshold: optNum(
+          "line count at which a file read requests a structural summary",
+        ),
+      },
+      { description: "read-tool structural summary threshold (coding-agent)" },
+    ),
+  ),
   memory: Type.Optional(
     Type.Object(
       {
@@ -162,6 +170,36 @@ export const PROFILE_FIELDS = {
         contextMeter: optBool("context-window meter"),
         follow: optBool("follow the active file"),
         egress: optBool("outbound-request counter"),
+        order: Type.Optional(
+          Type.Array(
+            Type.Union([
+              Type.Literal("blocked"),
+              Type.Literal("model"),
+              Type.Literal("context"),
+              Type.Literal("usageLimit"),
+              Type.Literal("tps"),
+              Type.Literal("follow"),
+              Type.Literal("branch"),
+              Type.Literal("profile"),
+              Type.Literal("agent"),
+              Type.Literal("agentsPill"),
+              Type.Literal("cost"),
+              Type.Literal("cache"),
+              Type.Literal("tokens"),
+              Type.Literal("latency"),
+              Type.Literal("egress"),
+              Type.Literal("usage"),
+              Type.Literal("elapsed"),
+              Type.Literal("tempo"),
+              Type.Literal("goal"),
+              Type.Literal("dir"),
+            ]),
+            {
+              description:
+                "statusline segment order (whitelist; unlisted segments hide, absent = built-in order); keep in sync with hud-render STATUSLINE_SEGMENT_IDS",
+            },
+          ),
+        ),
         thresholds: Type.Optional(
           Type.Object(
             {
@@ -243,21 +281,6 @@ export const PROFILE_FIELDS = {
     Type.Object(
       { ttlDays: optNum("days a session's scratch dir survives (default 7)") },
       { description: "scratch workspace (sypi-scratch)" },
-    ),
-  ),
-  notepad: Type.Optional(
-    Type.Object(
-      {
-        enabled: optBool("persist a session-local work note near the usage threshold (default on)"),
-        threshold: Type.Optional(
-          Type.Number({
-            minimum: 0,
-            maximum: 1,
-            description: "remaining-token fraction that triggers the work note (default 0.1)",
-          }),
-        ),
-      },
-      { description: "low-usage session work note (sypi core)" },
     ),
   ),
   ext: Type.Optional(
@@ -373,7 +396,6 @@ export const PROFILE_FIELDS = {
         searchBackend: optStr("pin search to one backend name"),
         searchChain: optStrArr("ordered search backends; first with results wins"),
         searxngUrl: optStr("SearXNG instance URL"),
-        cookieReuse: optBool("reuse browser cookies for fetches"),
       },
       { description: "web access backends (sypi-web); by name, never credentials" },
     ),
@@ -406,7 +428,6 @@ export const PROFILE_FIELDS = {
   providers: Type.Optional(
     Type.Object(
       {
-        minimax: Type.Optional(Type.Object({ host: optStr("API host") })),
         kimi: Type.Optional(Type.Object({ home: optStr("API home") })),
         google: Type.Optional(
           Type.Object({

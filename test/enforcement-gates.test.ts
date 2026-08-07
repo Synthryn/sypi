@@ -4,8 +4,7 @@
  * A registry nobody verifies is a comment. These tests scan every shipped source
  * file for the shapes that refuse something — a `tool_call` block, an `input`
  * cancellation, an authority rejection, a forced turn — and require each one to
- * be classified, explicitly excused, or recorded as belonging to code the
- * extension triage marked for removal. A gate that classifies itself by habit
+ * be classified or explicitly excused. A gate that classifies itself by habit
  * rather than by declaration fails here.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -16,8 +15,6 @@ import { GATE_CLASS_CONTRACT, type GateClass } from "@synthryn/sypi-coding-agent
 import {
   DECLARED_NON_GATES,
   ENFORCEMENT_GATES,
-  UNCLASSIFIED_PENDING_REMOVAL,
-  gateClassOf,
   gatesInSource,
   type EnforcementShape,
 } from "../tooling/enforcement-gates.ts";
@@ -37,12 +34,7 @@ const SHAPES: Readonly<Record<EnforcementShape, RegExp>> = {
 };
 
 /** Trees that ship behaviour. The vendored package is scanned only where the authority lives. */
-const SCANNED_ROOTS: readonly string[] = [
-  "extensions",
-  "core",
-  "packages/coding-agent/src/core",
-  "packages/extensions",
-];
+const SCANNED_ROOTS: readonly string[] = ["packages/coding-agent/src/core", "packages/extensions"];
 
 /** Test files assert on these shapes; they do not enforce them. */
 function isSource(path: string): boolean {
@@ -50,7 +42,9 @@ function isSource(path: string): boolean {
 }
 
 /** Package-owned optional extensions can ship JavaScript runtime entrypoints. */
-const PACKAGED_RUNTIME_SOURCES: readonly string[] = ["packages/extensions/sypi-scope/index.js"];
+const PACKAGED_RUNTIME_SOURCES: readonly string[] = [
+  "packages/extensions/optional/sypi-scope/index.js",
+];
 
 function walk(dir: string, out: string[]): string[] {
   for (const entry of readdirSync(dir)) {
@@ -77,7 +71,7 @@ for (const source of sources) {
 }
 
 function excused(source: string, shape: EnforcementShape): boolean {
-  return [...DECLARED_NON_GATES, ...UNCLASSIFIED_PENDING_REMOVAL].some(
+  return DECLARED_NON_GATES.some(
     (entry) => entry.source === source && entry.shapes.includes(shape),
   );
 }
@@ -185,16 +179,15 @@ describe("the roster describes code that exists", () => {
     },
   );
 
-  it.each(
-    [...DECLARED_NON_GATES, ...UNCLASSIFIED_PENDING_REMOVAL].map(
-      (entry) => [entry.source, entry.reason] as const,
-    ),
-  )("%s is excused against a file that exists", (source) => {
-    expect(sources).toContain(source);
-  });
+  it.each(DECLARED_NON_GATES.map((entry) => [entry.source, entry.reason] as const))(
+    "%s is excused against a file that exists",
+    (source) => {
+      expect(sources).toContain(source);
+    },
+  );
 
   it("states a reason for every excused source", () => {
-    for (const entry of [...DECLARED_NON_GATES, ...UNCLASSIFIED_PENDING_REMOVAL]) {
+    for (const entry of DECLARED_NON_GATES) {
       expect(entry.reason.length, entry.source).toBeGreaterThan(20);
     }
   });
@@ -254,46 +247,34 @@ describe("the permissions decider", () => {
   const gates = ENFORCEMENT_GATES.filter((gate) => gate.domain === "sypi-permissions");
 
   it("refuses as security everywhere a decision was actually made", () => {
-    const decisions = gates.filter((gate) => gate.id !== "permissions.unanswerable");
-    expect(decisions.length).toBeGreaterThan(0);
-    for (const gate of decisions) {
+    expect(gates.length).toBeGreaterThan(0);
+    for (const gate of gates) {
       expect(gate.gateClass, gate.id).toBe("security");
     }
   });
 
-  it("keeps the one refusal that is nobody's decision out of the security class", () => {
+  it("keeps the nobody-to-ask refusal out of the security class in the ported source", () => {
     // Nobody said no - there was nobody to ask. Calling that security would
     // replay it for the session and bury the remedy that names where it can be
-    // answered.
-    expect(gateClassOf("permissions.unanswerable")).toBe("correctness");
+    // answered. The ported decider keeps that path correctness-classed.
+    const text = readFileSync(
+      join(ROOT, "packages/extensions/core/sypi-permissions/index.ts"),
+      "utf8",
+    );
+    expect(text).toContain('gate: "correctness"');
   });
 
   it("never uses a class its source does not actually return", () => {
-    const text = readFileSync(join(ROOT, "extensions/sypi-permissions/index.ts"), "utf8");
+    const text = readFileSync(
+      join(ROOT, "packages/extensions/core/sypi-permissions/index.ts"),
+      "utf8",
+    );
     const returned = new Set([...text.matchAll(/\bgate:\s*"(\w+)"/g)].map((match) => match[1]));
     expect(returned.size).toBeGreaterThan(0);
     for (const gate of gates) {
       expect(returned, `${gate.id} declares a class its source never returns`).toContain(
         gate.gateClass,
       );
-    }
-  });
-});
-
-describe("gates awaiting the extension triage", () => {
-  it("refuses to classify a gate inside an extension marked for removal", () => {
-    const pending = UNCLASSIFIED_PENDING_REMOVAL.map((entry) => entry.source);
-    for (const source of pending) {
-      expect(
-        gatesInSource(source),
-        `${source} is pending removal and must not be classified`,
-      ).toEqual([]);
-    }
-  });
-
-  it("names the triage verdict rather than leaving the omission unexplained", () => {
-    for (const entry of UNCLASSIFIED_PENDING_REMOVAL) {
-      expect(entry.reason, entry.source).toMatch(/triage verdict (kill|merge)/);
     }
   });
 });

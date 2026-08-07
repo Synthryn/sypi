@@ -2,15 +2,15 @@ import type { AutocompleteProvider } from "./autocomplete.ts";
 import type { Component } from "./tui.ts";
 
 export interface EditorPasteReference {
-	readonly id: number;
-	readonly content: string;
+  readonly id: number;
+  readonly content: string;
 }
 
 export interface EditorDraftSnapshot {
-	readonly text: string;
-	readonly expandedText: string;
-	readonly cursor: Readonly<{ line: number; col: number }>;
-	readonly pasteReferences: readonly EditorPasteReference[];
+  readonly text: string;
+  readonly expandedText: string;
+  readonly cursor: Readonly<{ line: number; col: number }>;
+  readonly pasteReferences: readonly EditorPasteReference[];
 }
 
 /**
@@ -21,75 +21,53 @@ export interface EditorDraftSnapshot {
  * compatibility with the core application.
  */
 export interface EditorComponent extends Component {
-	// =========================================================================
-	// Core text access (required)
-	// =========================================================================
+  getText(): string;
 
-	/** Get the current text content */
-	getText(): string;
+  setText(text: string): void;
 
-	/** Set the text content */
-	setText(text: string): void;
+  /** Handle raw terminal input (key presses, paste sequences, etc.) */
+  handleInput(data: string): void;
 
-	/** Handle raw terminal input (key presses, paste sequences, etc.) */
-	handleInput(data: string): void;
+  /** Called when user submits (e.g., Enter key) */
+  onSubmit?: (text: string) => void;
 
-	// =========================================================================
-	// Callbacks (required)
-	// =========================================================================
+  onChange?: (text: string) => void;
 
-	/** Called when user submits (e.g., Enter key) */
-	onSubmit?: (text: string) => void;
+  /** Add text to history for up/down navigation */
+  addToHistory?(text: string): void;
 
-	/** Called when text changes */
-	onChange?: (text: string) => void;
+  insertTextAtCursor?(text: string): void;
 
-	// =========================================================================
-	// History support (optional)
-	// =========================================================================
+  /**
+   * Get text with any markers expanded (e.g., paste markers).
+   * Falls back to getText() if not implemented.
+   */
+  getExpandedText?(): string;
 
-	/** Add text to history for up/down navigation */
-	addToHistory?(text: string): void;
+  /** Capture a typed draft for a transactional editor replacement. */
+  captureDraftSnapshot?(): EditorDraftSnapshot;
 
-	// =========================================================================
-	// Advanced text manipulation (optional)
-	// =========================================================================
+  /** Restore a draft captured from another editor. */
+  restoreDraftSnapshot?(snapshot: EditorDraftSnapshot): void;
 
-	/** Insert text at current cursor position */
-	insertTextAtCursor?(text: string): void;
+  setAutocompleteProvider?(provider: AutocompleteProvider): void;
 
-	/**
-	 * Get text with any markers expanded (e.g., paste markers).
-	 * Falls back to getText() if not implemented.
-	 */
-	getExpandedText?(): string;
+  /** Whether an autocomplete surface (e.g. the slash palette) is open. */
+  isShowingAutocomplete?(): boolean;
 
-	/** Capture a typed draft for a transactional editor replacement. */
-	captureDraftSnapshot?(): EditorDraftSnapshot;
+  /**
+   * Re-run the autocomplete request for the current text context after a
+   * transactional editor replacement, so an open palette survives the swap.
+   */
+  retriggerAutocomplete?(): void;
 
-	/** Restore a draft captured from another editor. */
-	restoreDraftSnapshot?(snapshot: EditorDraftSnapshot): void;
+  borderColor?: (str: string) => string;
 
-	// =========================================================================
-	// Autocomplete support (optional)
-	// =========================================================================
+  setPaddingX?(padding: number): void;
 
-	/** Set the autocomplete provider */
-	setAutocompleteProvider?(provider: AutocompleteProvider): void;
+  /** Set max visible items in the autocomplete dropdown */
+  setAutocompleteMaxVisible?(maxVisible: number): void;
 
-	// =========================================================================
-	// Appearance (optional)
-	// =========================================================================
-
-	/** Border color function */
-	borderColor?: (str: string) => string;
-
-	/** Set horizontal padding */
-	setPaddingX?(padding: number): void;
-
-	/** Set max visible items in autocomplete dropdown */
-	setAutocompleteMaxVisible?(maxVisible: number): void;
-
-	/** Stop pending work before a replaced editor leaves the active surface. */
-	dispose?(): void;
+  /** Stop pending work before a replaced editor leaves the active surface. */
+  dispose?(): void;
 }

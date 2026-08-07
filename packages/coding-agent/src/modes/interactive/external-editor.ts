@@ -4,48 +4,80 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export interface ExternalEditorOptions {
-	command: string;
-	content: string;
+  command: string;
+  content: string;
 }
 
 export type ExternalEditorResult = { status: "complete"; content: string } | { status: "failed" };
 
+/**
+ * Characters a shell reads as syntax rather than as part of a file name:
+ * cmd.exe's operators and escapes (`&`, `|`, `<`, `>`, `^`, `!`) plus the
+ * POSIX ones (`;`, `$`, backtick, quotes, newline). Parentheses are left out
+ * because Windows install paths legitimately contain them and neither shell
+ * can chain a command with them alone.
+ */
+const SHELL_METACHARACTER = /[&|;<>^`$"'!\r\n]/u;
+
 /** Terminal notice shown while the editor owns the session input. */
 export function externalEditorLaunchNotice(command: string): string {
-	return `Launching external editor: ${command}\nSyPi will resume when the editor exits.\n`;
+  return `launching external editor: ${command}\nSyPi will resume when the editor exits\n`;
 }
 
-export async function editInExternalEditor(options: ExternalEditorOptions): Promise<ExternalEditorResult> {
-	const directory = mkdtempSync(join(tmpdir(), "sypi-editor-"));
-	const filePath = join(directory, "prompt.md");
-	try {
-		writeFileSync(filePath, options.content, "utf-8");
-		const [editor, ...editorArgs] = options.command.split(" ");
-		process.stdout.write(externalEditorLaunchNotice(options.command));
-		if (editor === undefined || editor.length === 0) return { status: "failed" };
+/**
+ * Whether an `externalEditorCommand` is safe to launch.
+ *
+ * The command is split on spaces into an argv array, so shell syntax in it was
+ * never honoured as the user intended anyway — but on Windows the editor is
+ * spawned through cmd.exe (the only way a `.cmd`/`.bat` shim such as `code`
+ * resolves), and cmd.exe re-reads that argv as a command line. A setting
+ * carrying `&`, `|` or a backtick would run a second command there, so such a
+ * value is refused on every platform instead.
+ */
+export function isSpawnableEditorCommand(command: string): boolean {
+  return !SHELL_METACHARACTER.test(command);
+}
 
-		// Do not use spawnSync here. On Windows, synchronous child_process calls can keep
-		// Node/libuv's console input read active after the parent pauses stdin, racing
-		// vim/nvim for the console input buffer until Ctrl+C cancels the pending read.
-		const exitCode = await new Promise<number | null>((resolve) => {
-			const args = [...editorArgs, filePath];
-			let child: ChildProcess;
-			if (process.platform === "win32") child = spawn(editor, args, { stdio: "inherit", shell: true });
-			else child = spawn(editor, args, { stdio: "inherit" });
-			child.on("error", () => resolve(null));
-			child.on("close", (code) => resolve(code));
-		});
+export async function editInExternalEditor(
+  options: ExternalEditorOptions,
+): Promise<ExternalEditorResult> {
+  if (!isSpawnableEditorCommand(options.command)) {
+    process.stdout.write(
+      `refusing to launch external editor: ${options.command} contains shell syntax\n`,
+    );
+    return { status: "failed" };
+  }
+  const directory = mkdtempSync(join(tmpdir(), "sypi-editor-"));
+  const filePath = join(directory, "prompt.md");
+  try {
+    writeFileSync(filePath, options.content, "utf-8");
+    const [editor, ...editorArgs] = options.command.split(" ");
+    process.stdout.write(externalEditorLaunchNotice(options.command));
+    if (editor === undefined || editor.length === 0) return { status: "failed" };
 
-		if (exitCode !== 0) {
-			return { status: "failed" };
-		}
+    // Do not use spawnSync here. On Windows, synchronous child_process calls can keep
+    // Node/libuv's console input read active after the parent pauses stdin, racing
+    // vim/nvim for the console input buffer until Ctrl+C cancels the pending read.
+    const exitCode = await new Promise<number | null>((resolve) => {
+      const args = [...editorArgs, filePath];
+      let child: ChildProcess;
+      if (process.platform === "win32")
+        child = spawn(editor, args, { stdio: "inherit", shell: true });
+      else child = spawn(editor, args, { stdio: "inherit" });
+      child.on("error", () => resolve(null));
+      child.on("close", (code) => resolve(code));
+    });
 
-		return { status: "complete", content: readFileSync(filePath, "utf-8").replace(/\n$/, "") };
-	} finally {
-		try {
-			rmSync(directory, { recursive: true, force: true });
-		} catch {
-			// Cleanup is best effort.
-		}
-	}
+    if (exitCode !== 0) {
+      return { status: "failed" };
+    }
+
+    return { status: "complete", content: readFileSync(filePath, "utf-8").replace(/\n$/, "") };
+  } finally {
+    try {
+      rmSync(directory, { recursive: true, force: true });
+    } catch {
+      // Cleanup is best effort.
+    }
+  }
 }

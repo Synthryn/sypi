@@ -1,7 +1,7 @@
 /** Which standing style rules a profile enables. */
 export interface SessionStyleRules {
-	readonly terseOutput: boolean;
-	readonly minimalSolution: boolean;
+  readonly terseOutput: boolean;
+  readonly minimalSolution: boolean;
 }
 
 /** Terse prose: every technical byte survives, only filler dies. */
@@ -38,8 +38,8 @@ Never cut for brevity: input validation, error handling, security checks at trus
 
 /** Render enabled style blocks in prompt order. */
 export function sessionStyleBlocks(rules: SessionStyleRules): string[] {
-	const blocks: string[] = [];
-	if (rules.terseOutput) blocks.push(TERSE_OUTPUT_RULE);
-	if (rules.minimalSolution) blocks.push(MINIMAL_SOLUTION_RULE);
-	return blocks;
+  const blocks: string[] = [];
+  if (rules.terseOutput) blocks.push(TERSE_OUTPUT_RULE);
+  if (rules.minimalSolution) blocks.push(MINIMAL_SOLUTION_RULE);
+  return blocks;
 }

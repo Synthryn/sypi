@@ -1,11 +1,11 @@
 {
-  "specSet": "0.3",
-  "extensionApi": "0.2",
+  "specSet": "0.4",
+  "extensionApi": "0.3",
   "files": {
     "extension-api.md": {
-      "revision": 29,
-      "hash": "sha256:a24bc2aa2f3e5d82d94ed0d0c96e4902a68219048f60e2b704e641f639d0df0b",
-      "compat": "compatible",
+      "revision": 32,
+      "hash": "sha256:3ccd6160924face41ac320635346508f177f081b919275d34fb402df89ba3d37",
+      "compat": "breaking",
       "status": "provisional",
       "editorial": [
         {
@@ -25,22 +25,60 @@
           "from": "sha256:b8e115d6b96cd49b4fd7f120feb80b86a4b541d91e52b57a28d0c064cdf4ebfa",
           "to": "sha256:68df4484b7a26f5282f9ae887c5aa48208989e1f252ca0542bdb8c3fc03c4d06",
           "reason": "replace inherited state-directory spelling with product-neutral legacy wording; no normative change"
+        },
+        {
+          "revision": 32,
+          "from": "sha256:c75e8e1645a1133a806051714df357da305f2f052ed2e7cd22219a4a2397bf87",
+          "to": "sha256:fad3f91906a5d43cd5d5ceff7fa33adc80dc41ba5414bfa2dbb03573e2e83b3a",
+          "reason": "seedRoster folded into seedSubagentRoster; name updated in prose only"
+        },
+        {
+          "revision": 32,
+          "from": "sha256:fad3f91906a5d43cd5d5ceff7fa33adc80dc41ba5414bfa2dbb03573e2e83b3a",
+          "to": "sha256:0f98ffee62a46563f70f7da9ec785e3b4bd23c796e1eb20f3145694ef89dfd98",
+          "reason": "rename the entry-module sample parameter from the pre-fork pi to api and drop the deleted root core/ tree from the import rule; no normative change"
+        },
+        {
+          "revision": 32,
+          "from": "sha256:0f98ffee62a46563f70f7da9ec785e3b4bd23c796e1eb20f3145694ef89dfd98",
+          "to": "sha256:3ccd6160924face41ac320635346508f177f081b919275d34fb402df89ba3d37",
+          "reason": "document the optional sypi.tags manifest field and its derivation into entry tags; additive grammar description, no change to existing declarations"
         }
       ]
     },
     "extension-index.md": {
-      "revision": 4,
-      "hash": "sha256:9f50210489a5dd4a5d76c559305cc995391a23a60a95c844c203eef656daf449",
+      "revision": 8,
+      "hash": "sha256:27496c91f58126a9cfe5e3f5f004663d717d251910fe42150cca5c3a8e4ae8b7",
       "compat": "compatible",
       "status": "provisional",
-      "editorial": []
+      "editorial": [
+        {
+          "revision": 5,
+          "from": "sha256:64973b851c344b97f43ca3e47dd2eb531641cca97f9d361253a9c580dc72a6e5",
+          "to": "sha256:feab9c074628a010be246581bffd9cc4a8dbb110e74075a5c00fc70ef6203159",
+          "reason": "oxfmt normalization of the v2 format rewrite"
+        },
+        {
+          "revision": 8,
+          "from": "sha256:240857b3472aafd07973e1c8af935198388896a372a643b6f686984b3fadffe0",
+          "to": "sha256:27496c91f58126a9cfe5e3f5f004663d717d251910fe42150cca5c3a8e4ae8b7",
+          "reason": "document tag derivation for synthesized rows and the usage-statistics design; no format change"
+        }
+      ]
     },
     "packages.md": {
-      "revision": 35,
-      "hash": "sha256:2dbb5df6f67a1f46885f4fadeee47e7a5441eed37f35f2e86dbaa3b236e449a1",
+      "revision": 39,
+      "hash": "sha256:ed5f5edbcc7edfc0e67ae5bf86f8915e915f696bbeebf1a6ce7556c7810a3901",
       "compat": "compatible",
       "status": "provisional",
-      "editorial": []
+      "editorial": [
+        {
+          "revision": 38,
+          "from": "sha256:c14e661bc4420e362b6dfd59b04a4529b12b318e7d3f5df25c1b3a0a66d43bfd",
+          "to": "sha256:be2f5eec8a4fe20958ab9962aa400d96f06b1869e5f29c336b6834737a39a99e",
+          "reason": "oxfmt table alignment after adding the 16 ported-package rows"
+        }
+      ]
     },
     "profile.md": {
       "revision": 2,

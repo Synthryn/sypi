@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { Fg } from "../../../coding-agent/src/core/card.ts";
-import { visibleWidth } from "../../../../core/width.ts";
+import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 import {
   createSegmentBar,
   span,

@@ -2,7 +2,14 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ImageContent, TextContent } from "@synthryn/sypi-ai/compat";
-import { maskValue } from "./bash-secrets.ts";
+import {
+  ASSIGNMENT_LINE,
+  entropy,
+  looksLikeSecretKey,
+  maskValue,
+  PLACEHOLDER,
+  SECRET_VALUE_PATTERNS,
+} from "./secrets.ts";
 
 const MARKER_OPEN = "[redacted:";
 const MARKER_CLOSE = "]";
@@ -11,80 +18,6 @@ const TOKEN_PATTERN = /[A-Za-z0-9+/_-]{6,}/g;
 const ENTROPY_MIN_LENGTH = 20;
 const ENTROPY_MAX_LENGTH = 256;
 const ENTROPY_MIN_BITS = 4.3;
-
-const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
-  /\bsk-ant-[A-Za-z0-9_-]{20,}\b/g,
-  /\bsk-[A-Za-z0-9_-]{20,}\b/g,
-  /\bgh[poushr]_[A-Za-z0-9]{20,}\b/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
-  /\bAKIA[0-9A-Z]{16}\b/g,
-  /\bAIza[0-9A-Za-z_-]{30,}\b/g,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\b/g,
-  /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
-];
-
-const SECRET_KEY_WORDS = new Set([
-  "secret",
-  "password",
-  "passwd",
-  "pwd",
-  "credential",
-  "credentials",
-  "token",
-  "auth",
-  "apikey",
-]);
-
-const SECRET_KEY_QUALIFIERS = new Set([
-  "api",
-  "secret",
-  "access",
-  "private",
-  "auth",
-  "client",
-  "encryption",
-  "signing",
-  "session",
-  "refresh",
-]);
-
-const ASSIGNMENT_LINE = /^(\s*(?:export\s+)?"?([A-Za-z_][A-Za-z0-9_.-]*)"?\s*[=:]\s*)("?)(.*)$/;
-const PLACEHOLDER =
-  /^(\$\{.*\}|\$[A-Za-z_]+|<.*>|(true|false|null|none|changeme|example|xxx+|your[-_].*)|\d{1,5})$/i;
-
-function splitIdentifierWords(identifier: string): string[] {
-  return identifier
-    .replace(/[_-]+/g, " ")
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((word) => word !== "");
-}
-
-function looksLikeSecretKey(key: string): boolean {
-  const words = splitIdentifierWords(key);
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index];
-    if (word === undefined) continue;
-    if (SECRET_KEY_WORDS.has(word)) return true;
-    if (word === "key" && index > 0 && SECRET_KEY_QUALIFIERS.has(words[index - 1] ?? ""))
-      return true;
-  }
-  return false;
-}
-
-function entropy(value: string): number {
-  if (value.length === 0) return 0;
-  const counts = new Map<string, number>();
-  for (const character of value) counts.set(character, (counts.get(character) ?? 0) + 1);
-  let bits = 0;
-  for (const count of counts.values()) {
-    const probability = count / value.length;
-    bits -= probability * Math.log2(probability);
-  }
-  return bits;
-}
 
 function markerSpans(text: string): Array<readonly [number, number]> {
   return [...text.matchAll(MARKER_PATTERN)].map((match) => [

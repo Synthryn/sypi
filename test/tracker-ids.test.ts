@@ -3,10 +3,10 @@
  * never belong in tracked file content or a commit subject — the tracker
  * is not part of the shipped artifact.
  *
- * The task-store code and its callers are the sole exemption: they implement
- * and test the generic `PREFIX-NUMBER` task-id format as their own shipped
- * default behavior — a fixture like `T-001` there is sample data for a feature
- * that works on any prefix, not a reference to one of our own tickets.
+ * The task-store code and its callers are the one substantive exemption: they
+ * implement and test the generic `PREFIX-NUMBER` task-id format as their own
+ * shipped default behavior — a fixture like `T-001` there is sample data for a
+ * feature that works on any prefix, not a reference to one of our own tickets.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -18,20 +18,15 @@ import { describe, expect, it } from "vitest";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TRACKER_ID = /(^|[^A-Za-z0-9])T-[0-9]{3,}([^0-9]|$)/;
 
-/** Paths exempt from the scan: vendored upstream, and the code and tests that
- * ship the generic id format itself (see file header). */
+/** Paths exempt from the scan: the code and tests that ship the generic id
+ * format itself (see file header), plus minified vendored source. */
 const EXEMPT = [
-  "packages/",
-  "tooling/",
-  "tooling/task-ids/check-ids.test.ts",
-  "tooling/task-ids/scan.test.ts",
+  "packages/coding-agent/src/core/export-html/vendor/",
+  "packages/extensions/core/sypi-plan/",
+  "tooling/board-report.test.ts",
+  "tooling/task-ids/",
 ];
 
-/**
- * Files we authored that happen to live inside the vendored tree. The blanket
- * exemption above exists for inherited source, and this one is not — it is our
- * own record of what was vendored and why, so our own rules apply to it.
- */
 /**
  * This file states the rule and feeds the hook a rejectable subject, so it
  * cannot describe what it forbids without containing it. Exempting itself is
@@ -65,6 +60,12 @@ function offenders(files: readonly string[]): string[] {
 }
 
 describe("tracker-id hygiene", () => {
+  it("scans the shipped packages rather than only the repo root", () => {
+    const scanned = trackedFiles();
+    expect(scanned.some((f) => f.startsWith("packages/coding-agent/src/"))).toBe(true);
+    expect(scanned.some((f) => f.startsWith("tooling/"))).toBe(true);
+  });
+
   it("no ticket ids in tracked files outside the task-tool extensions", () => {
     const bad = offenders(trackedFiles());
     expect(

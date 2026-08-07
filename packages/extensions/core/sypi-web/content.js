@@ -1,0 +1,123 @@
+/**
+ * sypi-web/content: the default (zero-config) fetch pipeline: SafeHttp-guarded
+ * GET → HTML through readability → compact markdown, or PDF → text. Everything
+ * is boilerplate-stripped and length-capped for token efficiency. The bounded
+ * fetch and its body cap are the host's SafeHttp guard; the port only renders.
+ */
+import { extractText } from "unpdf";
+import { capChars, decodeEntities, htmlToMarkdown, squeezeText } from "./markdown.js";
+/**
+ * Honest identity: this string truthfully names the tool. It never
+ * impersonates a browser or any first-party client. No version segment —
+ * this is the one string every site operator sees, and a hardcoded number
+ * here went stale across three minor releases before anyone noticed.
+ */
+export const USER_AGENT = "sypi-web (sypi coding-agent extension; automated fetch)";
+/** Default output cap in characters (~4k tokens). */
+export const DEFAULT_MAX_CHARS = 15_000;
+/** Hard per-call ceiling: an unbounded ask would ship that much markdown through the tool result and could blow up the context window in one call. */
+export const MAX_MAX_CHARS = DEFAULT_MAX_CHARS * 4;
+/** Absolute response-body cap; bigger downloads are refused, not truncated. */
+export const MAX_FETCH_BYTES = 20 * 1024 * 1024;
+/** Floor a missing/invalid maxChars to the default, and ceiling an oversized one to MAX_MAX_CHARS. */
+export function clampMaxChars(requested) {
+  if (requested === undefined || Number.isNaN(requested) || requested < 1) return DEFAULT_MAX_CHARS;
+  return Math.min(Math.floor(requested), MAX_MAX_CHARS);
+}
+/** Told separately from capChars's own truncation note, which would otherwise suggest asking for more — exactly what a request over the ceiling already did and got reduced. */
+export function maxCharsCeilingNote(requested) {
+  return requested !== undefined && requested > MAX_MAX_CHARS
+    ? `\n\n[note: maxChars is capped at ${MAX_MAX_CHARS} per call — the requested ${requested} was reduced]`
+    : "";
+}
+export function baseHeaders() {
+  return {
+    "user-agent": USER_AGENT,
+    accept: "text/html,application/xhtml+xml,application/pdf;q=0.9,text/plain;q=0.8,*/*;q=0.5",
+    "accept-language": "en",
+  };
+}
+function sniffKind(contentType, bytes) {
+  const head = new TextDecoder("utf-8", { fatal: false }).decode(bytes.slice(0, 512));
+  if (contentType.includes("pdf") || head.startsWith("%PDF-")) return "pdf";
+  if (contentType.includes("html")) return "html";
+  const lowered = head.trimStart().toLowerCase();
+  if (lowered.startsWith("<!doctype html") || lowered.startsWith("<html")) return "html";
+  return "text";
+}
+/** Crude fallback cleanup when readability finds no article. */
+function stripNonContent(html) {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<head[\s\S]*?<\/head>/gi, "")
+    .replace(/<(nav|footer|header|aside|form|svg|noscript)[\s\S]*?<\/\1>/gi, "");
+}
+async function htmlToBody(html, url) {
+  try {
+    // Readability is ~65ms to evaluate and only an HTML fetch ever needs it, so
+    // it loads on the first such fetch instead of on every session start.
+    const { extractFromHtml } = await import("@extractus/article-extractor");
+    const article = await extractFromHtml(html, url);
+    if (article?.content !== undefined && article.content.trim() !== "") {
+      const body = htmlToMarkdown(article.content);
+      if (article.title !== undefined && article.title !== "") {
+        return { title: article.title, body };
+      }
+      return { body };
+    }
+  } catch {
+    // extraction failure falls through to the crude path
+  }
+  const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
+  const body = htmlToMarkdown(stripNonContent(html));
+  if (title !== undefined && title.trim() !== "") {
+    return { title: decodeEntities(title.trim()), body };
+  }
+  return { body };
+}
+/**
+ * Fetch one URL through the host's SafeHttp guard and render it as compact
+ * markdown. Throws (SafeHttpError or Error) on refusal, HTTP errors, or
+ * oversized bodies.
+ */
+export async function fetchPage(url, maxChars, io, signal) {
+  const response = await io.safeHttpGet({
+    url,
+    headers: baseHeaders(),
+    maxBytes: MAX_FETCH_BYTES,
+    ...(signal === undefined ? {} : { signal }),
+  });
+  if (response.status >= 400) {
+    throw new Error(`HTTP ${response.status} fetching ${response.url}`);
+  }
+  const bytes = response.body;
+  const headerType = (response.headers.get("content-type") ?? "").toLowerCase();
+  const kind = sniffKind(headerType, bytes);
+  let title;
+  let body;
+  if (kind === "pdf") {
+    const { totalPages, text } = await extractText(bytes, { mergePages: true });
+    title = `PDF · ${totalPages} page${totalPages === 1 ? "" : "s"}`;
+    body = squeezeText(text);
+  } else if (kind === "html") {
+    const extracted = await htmlToBody(
+      new TextDecoder("utf-8", { fatal: false }).decode(bytes),
+      response.url,
+    );
+    title = extracted.title;
+    body = extracted.body;
+  } else {
+    body = squeezeText(new TextDecoder("utf-8", { fatal: false }).decode(bytes));
+  }
+  const capped = capChars(body, maxChars);
+  const header = title === undefined ? response.url : `# ${title}\n${response.url}`;
+  return {
+    url: response.url,
+    status: response.status,
+    contentType: kind,
+    markdown: `${header}\n\n${capped.text}`,
+    truncated: capped.truncated,
+    totalChars: capped.totalChars,
+  };
+}

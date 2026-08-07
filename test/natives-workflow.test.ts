@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const workflow = readFileSync(join(process.cwd(), ".github/workflows/natives.yml"), "utf8");
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+const workflow = readFileSync(join(ROOT, ".github/workflows/natives.yml"), "utf8");
 
 describe("native hosted evidence workflow", () => {
   it("keeps Windows and macOS-arm64 behind deliberate full-matrix dispatch", () => {

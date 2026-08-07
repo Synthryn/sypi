@@ -1,30 +1,24 @@
-import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+/**
+ * The harness suite is a second entry point over the same package, so it takes
+ * the shared runner defaults and workspace source aliases and adds only its own
+ * file selection and coverage scope.
+ */
+import { defineConfig, mergeConfig } from "vitest/config";
+import baseConfig from "../../vitest.base.ts";
 
-const aiSrcIndex = fileURLToPath(new URL("../ai/src/index.ts", import.meta.url));
-const aiSrcCompat = fileURLToPath(new URL("../ai/src/compat.ts", import.meta.url));
-const agentSrcIndex = fileURLToPath(new URL("../agent/src/index.ts", import.meta.url));
-
-export default defineConfig({
-	test: {
-		globals: true,
-		environment: "node",
-		testTimeout: 30000,
-		include: ["test/harness/**/*.test.ts"],
-		coverage: {
-			provider: "v8",
-			all: true,
-			include: ["src/harness/**/*.ts", "src/agent.ts", "src/agent-loop.ts"],
-			exclude: ["src/**/*.d.ts"],
-			reporter: ["text", "html", "lcov"],
-			reportsDirectory: "coverage/harness",
-		},
-	},
-	resolve: {
-		alias: [
-			{ find: /^@earendil-works\/pi-agent-core$/, replacement: agentSrcIndex },
-			{ find: /^@earendil-works\/pi-ai$/, replacement: aiSrcIndex },
-			{ find: /^@earendil-works\/pi-ai\/compat$/, replacement: aiSrcCompat },
-		],
-	},
-});
+export default mergeConfig(
+  baseConfig,
+  defineConfig({
+    test: {
+      include: ["test/harness/**/*.test.ts"],
+      coverage: {
+        provider: "v8",
+        all: true,
+        include: ["src/harness/**/*.ts", "src/agent.ts", "src/agent-loop.ts"],
+        exclude: ["src/**/*.d.ts"],
+        reporter: ["text", "html", "lcov"],
+        reportsDirectory: "coverage/harness",
+      },
+    },
+  }),
+);

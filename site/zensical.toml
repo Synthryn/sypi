@@ -3,48 +3,81 @@
 site_name = "sypi"
 site_description = "Install, configure, and use sypi."
 site_author = "Synthryn"
-site_url = "https://jardo5.github.io/sypi/"
-repo_url = "https://github.com/jardo5/sypi"
-repo_name = "jardo5/sypi"
+site_url = "https://synthryn.com/sypi/"
+repo_url = "https://github.com/Synthryn/sypi"
+repo_name = "Synthryn/sypi"
 copyright = "Copyright &copy; 2026 Synthryn. Licensed under MIT."
 extra_css = ["stylesheets/sypi.css"]
 
 nav = [
   { "Home" = "index.md" },
-  { "Release Notes" = "releases.md" },
-  { "Getting Started" = [
-    { "Installation" = "getting-started/installation.md" },
-    { "Updating" = "getting-started/updating.md" },
+  { "Get started" = [
+    { "Install SyPi" = "start/install.md" },
+    { "Run your first session" = "start/first-session.md" },
+    { "Connect a model provider" = "start/connect-a-model.md" },
+    { "Update or remove SyPi" = "start/update-and-remove.md" },
   ] },
-  { "Core Concepts" = [
-    { "Profiles" = "concepts/profiles.md" },
-    { "Permissions" = "concepts/permissions.md" },
-    { "Storage Model" = "concepts/storage-model.md" },
-    { "Subagents & Roster" = "concepts/subagents-and-roster.md" },
+  { "In a session" = [
+    { "Approve or deny a tool call" = "session/approve-or-deny-a-tool-call.md" },
+    { "Change the model" = "session/change-the-model.md" },
+    { "Change how hard the model thinks" = "session/change-the-effort.md" },
+    { "Find your way around the screen" = "session/find-your-way-around-the-screen.md" },
+    { "Keyboard shortcuts" = "session/keyboard-shortcuts.md" },
+    { "Read the statusline" = "session/read-the-statusline.md" },
+    { "Resume, fork, and branch a session" = "session/resume-fork-and-branch-sessions.md" },
+    { "Select and copy text" = "session/select-and-copy-text.md" },
+    { "Shorten a long session" = "session/shorten-a-long-session.md" },
+    { "Save a session as HTML" = "session/save-a-session-as-html.md" },
   ] },
-  { "Usage" = [
-    { "Using Profiles" = "usage/using-profiles.md" },
-    { "Using Permissions" = "usage/using-permissions.md" },
-    { "Using Subagents" = "usage/using-subagents.md" },
-    { "Atlassian (Jira/Confluence)" = "usage/atlassian.md" },
-    { "Skills" = "usage/skills.md" },
-    { "Effort (Thinking Level)" = "usage/effort.md" },
-    { "Memory" = "usage/memory.md" },
-    { "Statusline" = "usage/statusline.md" },
-    { "MCP Servers" = "usage/mcp.md" },
-    { "Health Check" = "usage/health-check.md" },
+  { "Configure" = [
+    { "Switch profiles" = "configure/switch-profiles.md" },
+    { "Change a profile setting" = "configure/edit-a-profile.md" },
+    { "Change a setting" = "configure/change-a-setting.md" },
+    { "Choose what the agent may do" = "configure/choose-what-the-agent-may-do.md" },
+    { "Write a permission rule" = "configure/write-a-permission-rule.md" },
+    { "Choose what the statusline shows" = "configure/choose-what-the-statusline-shows.md" },
+    { "Change the theme" = "configure/change-the-theme.md" },
+    { "Rebind a key" = "configure/rebind-a-key.md" },
+    { "Where SyPi keeps your files" = "configure/where-sypi-keeps-your-files.md" },
+  ] },
+  { "Extend" = [
+    { "Install an extension" = "extend/install-an-extension.md" },
+    { "Create an extension" = "extend/create-an-extension.md" },
+    { "Extension API" = "extend/extension-api.md" },
+    { "Extension lifecycle" = "extend/extension-lifecycle.md" },
+    { "Extension permissions" = "extend/extension-permissions.md" },
+    { "Test an extension" = "extend/test-an-extension.md" },
+    { "Publish an extension" = "extend/publish-an-extension.md" },
+    { "Add a skill" = "extend/add-a-skill.md" },
+    { "Run work in subagents" = "extend/run-work-in-subagents.md" },
+    { "Connect an MCP server" = "extend/connect-an-mcp-server.md" },
+    { "Remember things between sessions" = "extend/remember-things-between-sessions.md" },
+    { "Use Jira and Confluence" = "extend/use-jira-and-confluence.md" },
+  ] },
+  { "Build your own" = [
+    { "Write an extension" = "build/write-an-extension.md" },
+    { "Write a skill" = "build/write-a-skill.md" },
+    { "Write a subagent" = "build/write-a-subagent.md" },
+    { "Contribute to SyPi" = "build/contribute.md" },
+  ] },
+  { "Fix a problem" = [
+    { "SyPi will not start" = "fix/sypi-will-not-start.md" },
+    { "The model will not answer" = "fix/the-model-will-not-answer.md" },
+    { "A command or extension is missing" = "fix/an-extension-or-command-is-missing.md" },
+    { "The terminal looks wrong" = "fix/the-terminal-looks-wrong.md" },
+    { "Check what is broken" = "fix/run-the-health-check.md" },
   ] },
   { "Reference" = [
-    { "Profile Config" = "reference/profile-config.md" },
-    { "Extensions" = "reference/extensions.md" },
-    { "Authentication" = "reference/authentication.md" },
-    { "Themes" = "reference/themes.md" },
-    { "Multiplexers" = "reference/multiplexers.md" },
-    { "Subagent Routing" = "reference/subagent-routing.md" },
-    { "Authoring Extensions" = "reference/authoring-extensions.md" },
-    { "Authoring Providers" = "reference/authoring-providers.md" },
-    { "Contributing" = "reference/contributing.md" },
-    { "Security" = "reference/security.md" },
+    { "Slash commands" = "reference/slash-commands.md" },
+    { "Profile fields" = "reference/profile-fields.md" },
+    { "Settings fields" = "reference/settings-fields.md" },
+    { "Keybinding actions" = "reference/keybinding-actions.md" },
+    { "Extension catalog" = "reference/extension-catalog.md" },
+    { "Authoring built-in providers" = "reference/authoring-providers.md" },
+  ] },
+  { "About" = [
+    { "Security" = "about/security.md" },
+    { "Release notes" = "releases.md" },
   ] },
 ]
 

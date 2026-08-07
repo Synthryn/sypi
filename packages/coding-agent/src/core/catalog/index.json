@@ -1,0 +1,1519 @@
+{
+  "version": 2,
+  "extensions": [
+    {
+      "name": "swagger",
+      "extension": "@synthryn/sypi-swagger",
+      "summary": "bounded OpenAPI document loading and compact endpoint queries",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-swagger@0.4.0",
+        "integrity": "sha512-a2H1/rBWfq98K5jSigBJ4qPYGgF8Bc3214TaY4tjWmrwUEX7RFEc/oGkC5GV/JLPLVGFLcrGu7gdJlV1KqArjA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 249,
+      "category": "data-query",
+      "tags": ["openapi", "api", "documentation", "query"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-swagger",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-swagger/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "ember",
+      "extension": "@synthryn/sypi-theme-pack-ember",
+      "summary": "optional Ember terminal theme pack",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-theme-pack-ember@0.4.0",
+        "integrity": "sha512-VutJJYNFANNEYF3FyCdwGyRa63Bb46TeuNtJJosHOcjGoTJSIq/Ucmk3K9UvBGRIixbHBuCcbNPj7qCog+Pr5g=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "theme",
+      "tags": ["theme", "terminal", "colors"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/theme-pack-ember",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/theme-pack-ember/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "verify",
+      "extension": "@synthryn/sypi-verify",
+      "summary": "verification receipts and trusted configured gates",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-verify@0.4.0",
+        "integrity": "sha512-gsLtaHWay3CLgTghhwvDOutRQIy4b8WRAHphLvW4TjwzqTe+TttthsAxyT7BkjD9+APedGZRuWz7KAnORPJvMw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "developer-tools",
+      "tags": ["verification", "gates", "quality"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-verify",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-verify/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "survey",
+      "extension": "@synthryn/sypi-survey",
+      "summary": "deterministic repository maps injected once at session start",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-survey@0.4.0",
+        "integrity": "sha512-SUBalN6sB950JtzipAyZngXMJdIIufRFRzm1C2br7b/gYEnc5OPXockp6P2YxoKj8JOl3oYl91D5/jGqlr5r8w=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "git on PATH"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "workflow",
+      "tags": ["repository", "map", "session-start"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-survey",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-survey/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "plumber",
+      "extension": "@synthryn/sypi-plumber",
+      "summary": "bounded JSON and CSV SQL queries",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-plumber@0.4.0",
+        "integrity": "sha512-fIxu8e6ryZOmLrs6MpS2PSM9PLNr5vuc1ro8jOmb7fsvW8ovevOGXJX30TL/A0q/OVIRoi/xZlJH1P5Hj2x/Gw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 502,
+      "category": "data-query",
+      "tags": ["sql", "json", "csv", "query"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-plumber",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-plumber/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "notify",
+      "extension": "@synthryn/sypi-notify",
+      "summary": "local desktop notifications after long interactive turns",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-notify@0.4.0",
+        "integrity": "sha512-ZHSy7wZ6O9IevFSKiP6f4jhptBQgAsx60Lgj5brpcq4yg7EW87mXJXlXVxJlQ4hWN7MwPKzXaaNC5xll6aErwg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "terminal-notifier or osascript on macOS"
+        },
+        {
+          "kind": "system-tool",
+          "name": "notify-send on Linux"
+        },
+        {
+          "kind": "system-tool",
+          "name": "PowerShell on Windows"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "notifications",
+      "tags": ["notifications", "desktop", "alerts"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-notify",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-notify/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "google-oauth",
+      "extension": "@synthryn/sypi-google-oauth",
+      "summary": "Google subscription providers through host-owned OAuth",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-google-oauth@0.4.0",
+        "integrity": "sha512-5M1pCoZuSQsRxOH/L4Us/FFO4MZuWIZub1xxJT+QYSlG1f3eFgHsZjroFYXiAu2qCcKYhqbNlPtFRdJ2+UAfrA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "external-account",
+          "name": "Google account for subscription access"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "auth",
+      "tags": ["oauth", "google", "subscription"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-google-oauth",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-google-oauth/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "kimi-oauth",
+      "extension": "@synthryn/sypi-kimi-oauth",
+      "summary": "Kimi subscription provider through host-owned device OAuth",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-kimi-oauth@0.4.0",
+        "integrity": "sha512-zo+K6z0571Rw1RvGay/0midsFQ7EYSq2qfbQui2mYCqcgD0rQNXozkU0qyBj8WAMT4rl/zevqrzKI0tta93wdg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "external-account",
+          "name": "Kimi account with subscription access"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "auth",
+      "tags": ["oauth", "kimi", "subscription"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-kimi-oauth",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-kimi-oauth/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "atlassian",
+      "extension": "@synthryn/sypi-atlassian",
+      "summary": "host-owned Jira and Confluence access through Atlassian OAuth",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-atlassian@0.4.0",
+        "integrity": "sha512-WqnMCkPA8XVSoartzW9ZbXCb1q7uOTZat0A4/UBedYfZXAlvyWrkNht04/V6BQwTiCE9xmfO3vseCvP3p0sRdQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "external-account",
+          "name": "Atlassian account"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "integrations",
+      "tags": ["jira", "confluence", "oauth", "mcp"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-atlassian",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-atlassian/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "minimax-provider",
+      "extension": "@synthryn/sypi-minimax-provider",
+      "summary": "host-owned MiniMax provider login, status, and removal controls",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-minimax-provider@0.4.0",
+        "integrity": "sha512-xGtomoLaSj4P2Y1n62OC3V1PwpVD9Bav03MbPq19UhVWex+SokEUSo/tjRHM2ROQuhn5fc7fklbKRc9aPukC/w=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "external-account",
+          "name": "MiniMax account"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "auth",
+      "tags": ["minimax", "oauth", "provider"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-minimax-provider",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-minimax-provider/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "ast-edit",
+      "extension": "@synthryn/sypi-ast-edit",
+      "summary": "structural search and project-authorized rewrites with ast-grep",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-ast-edit@0.4.0",
+        "integrity": "sha512-DpGNnshyEXjZZ32EQwwY5bjs4Hrf3aIqi2hBE1EdS/GbBnfFbQJ5La7jkAge1/Ai+vuT+LlzEuyepmp39uQRdA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "pinned ast-grep optional binary (explicit consent; PATH remains supported)"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 180,
+      "category": "developer-tools",
+      "tags": ["ast-grep", "search", "rewrite"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-ast-edit",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-ast-edit/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "checkpoint",
+      "extension": "@synthryn/sypi-checkpoint",
+      "summary": "working-tree checkpoints and read-only branch review",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-checkpoint@0.4.0",
+        "integrity": "sha512-CZWUYR+LINoxV2JhcpluLwx7i4Kog3Frktk7H2SKLONsWnGsvHwGlKbeZjIQjU6NYNIOPtnwWf+evj5twMdV+Q=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "git on PATH"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 429,
+      "category": "workflow",
+      "tags": ["checkpoints", "git", "branch", "safety"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-checkpoint",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-checkpoint/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "hashline",
+      "extension": "@synthryn/sypi-hashline",
+      "summary": "content-hash anchored edits with host-owned project trust",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-hashline@0.4.0",
+        "integrity": "sha512-HESdAP03k/3whWO+L82gVUMyXypez7MQPfvqSxR+y5tBzjAREyg4crJaWWTQtFgseGqpwwyyoCqk1kYspOjYfA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 272,
+      "category": "developer-tools",
+      "tags": ["edit", "anchors", "content-hash"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-hashline",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-hashline/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "code-intel",
+      "extension": "@synthryn/sypi-code-intel",
+      "summary": "lsp intelligence as one tool - rename, diagnostics, defs, refs, hover",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-code-intel@0.4.0",
+        "integrity": "sha512-Qv9OPw2DQy5m1p8p+d30JXhHCFbgB4SlW5oPB038TWIFNGTcXQMglLLOR/SqAGpCArKlDnmZGtD23Y9y4EzjZA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "typescript-language-server on PATH for TS/JS"
+        },
+        {
+          "kind": "system-tool",
+          "name": "configured language server on PATH for other languages"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 544,
+      "category": "developer-tools",
+      "tags": ["lsp", "rename", "diagnostics", "refactor"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-code-intel",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-code-intel/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "context",
+      "extension": "@synthryn/sypi-context",
+      "summary": "context composition, spend, routing, and cache-savings reports",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-context@0.4.0",
+        "integrity": "sha512-jaP6/QdnJ43ZEXK+7M6HHN7O1xit/LYPmOA9+sGnHhWlIeV/z21Lyx0+m1Oaj5u53uy/89fEFGgRg622jZBlkA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 355,
+      "category": "productivity",
+      "tags": ["context", "tokens", "spend", "cache"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-context",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-context/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "budget",
+      "extension": "@synthryn/sypi-budget",
+      "summary": "preflight token budgeting and prefix-cache accounting",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-budget@0.4.0",
+        "integrity": "sha512-07Mf4l0WITRsHqTqiZrwOOhPXkQZ9h/RIomIKz1ZfDrYkX4WwguLH5MU1cNkENpRm01+XLodx58B6B1F/aPSng=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["tokens", "budget", "cache", "spend"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-budget",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-budget/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "compaction",
+      "extension": "@synthryn/sypi-compaction",
+      "summary": "model-requested conversation compaction at a natural task boundary",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-compaction@0.4.0",
+        "integrity": "sha512-nzU2aOA0+xW5QgssHk+orxwDm0qj5NFyT/fPzDw0iPgzHut+zJm7qp32H8a3pLfcNbpVrWFGrH5brjKYWzhqOg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 115,
+      "category": "productivity",
+      "tags": ["compaction", "context", "summary"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-compaction",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-compaction/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "codegraph",
+      "extension": "@synthryn/sypi-codegraph",
+      "summary": "local TypeScript and JavaScript structural code graph",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-codegraph@0.4.0",
+        "integrity": "sha512-L8YZOJ/3R9uT7pzUyK+vU5oYIJRhpyHc57fc1udMZFpHH/1Fg8HQJmO2YYUUcvf/mJlKhA31tQLsFu5x6GpThA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 305,
+      "category": "developer-tools",
+      "tags": ["code-graph", "typescript", "javascript", "search"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-codegraph",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-codegraph/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "goal",
+      "extension": "@synthryn/sypi-goal",
+      "summary": "one active persistent goal with bounded continuation backstops",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-goal@0.4.0",
+        "integrity": "sha512-fBjpGinJbTh3L7XSz88BjATdUpa5mH1SFjUUq0xeKYQHYr85gnSWxGC0EmJ+njwG6aelVu1yFaom65uflOPlTQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 133,
+      "category": "workflow",
+      "tags": ["goal", "continuation", "focus"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-goal",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-goal/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "loopguard",
+      "extension": "@synthryn/sypi-loopguard",
+      "summary": "block repeated non-read tool calls and configured session API-spend caps",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-loopguard@0.4.0",
+        "integrity": "sha512-79Nj80FBVkQX9tRfsWv5PL2nFSRBL5ThqDpQeTUIScG+pZXo0pVm9CAgbUKuee1as00tGoGSkIVBI8knmFvwyw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["loops", "guard", "spend"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-loopguard",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-loopguard/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "scope",
+      "extension": "@synthryn/sypi-scope",
+      "summary": "guard unread edits, oversized batches, and declared change scope",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-scope@0.4.0",
+        "integrity": "sha512-iP82MkXR6EJisbMgFkdhAYplmMKMj3neJX8LVSDBh0VE6Pu0WYXr3HCSNpBv4cCs1J8a0DxGvFfjl8+cgSns6g=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "developer-tools",
+      "tags": ["scope", "edits", "guard"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-scope",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-scope/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "redact",
+      "extension": "@synthryn/sypi-redact",
+      "summary": "mask secret values before model-visible tool results",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-redact@0.4.0",
+        "integrity": "sha512-8g2OPJBhaea4+VdqYTuJZAd8uILQo6dMws+SMV/KSal3h7oP8IwAtpRijfBEt2fGdpTmkNnHHDKa5yFoCM8q7A=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["redaction", "secrets", "privacy"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-redact",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-redact/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "osc",
+      "extension": "@synthryn/sypi-osc",
+      "summary": "terminal hyperlinks, shell marks, and taskbar progress when enabled",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-osc@0.4.0",
+        "integrity": "sha512-iaxSn4dLK3DAP7RXCDjHW4IVdMoEy4xPPzQK8AeCm+qmgmfVhBGYfL7mVOsUpulm+ovLwLZ4hKIo+NL5fPK5Gg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["terminal", "osc", "hyperlinks", "progress"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-osc",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-osc/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "scratch",
+      "extension": "@synthryn/sypi-scratch",
+      "summary": "a per-session throwaway workspace outside any repo",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-scratch@0.4.0",
+        "integrity": "sha512-it/Yw9J59eKSZZCIfo574Sytyco/tHojmcet+idrhfVXbWrODcneu/OqmL9l64gLP+iSFv7nkwEj1CxFBPoNhQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 130,
+      "category": "productivity",
+      "tags": ["scratch", "workspace", "files"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-scratch",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-scratch/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "slashguard",
+      "extension": "@synthryn/sypi-slashguard",
+      "summary": "prevent unknown leading slash-command typos from reaching a model",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-slashguard@0.4.0",
+        "integrity": "sha512-05e/gvfGsDJHYtikXQE33ZgazUK6JbRsyV4f1KFB/RAGFMLe7Y4shmdre1Rg7XIxyH/A38EqXOp6PzgLgRNRNg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["slash-commands", "guard", "typos"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-slashguard",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-slashguard/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "playbook",
+      "extension": "@synthryn/sypi-playbook",
+      "summary": "deterministic task guidance injected once on matching tool input",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-playbook@0.4.0",
+        "integrity": "sha512-jxVQrPCj17rRkKQKVFaUMMtCxc9kRqpuxHnw3p9r5odU4b8NEliWEQPkJLexH7GN1t3D7EhbZdV0+n3CDyzWsA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "workflow",
+      "tags": ["playbooks", "guidance", "injection"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-playbook",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-playbook/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "slop",
+      "extension": "@synthryn/sypi-slop",
+      "summary": "scan a repo or diff for ai-slop tells against editable rules",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-slop@0.4.0",
+        "integrity": "sha512-wXYxnewHh+ntjBWuNOSZamxb9k3+e6rhJlxs6DHB+GM3KNbHw+EJZD76iGVz1jAHGFiM3yFygafAhkJ88csV/g=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "git on PATH"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 246,
+      "category": "developer-tools",
+      "tags": ["ai-slop", "scan", "review"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-slop",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-slop/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "tasks",
+      "extension": "@synthryn/sypi-plan",
+      "summary": "local markdown task boards and task tooling (ships with sypi-plan)",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-plan@0.4.0",
+        "integrity": "sha512-lQEtQNmX1xqMEkkqbd7SKJeZO09KnjmjUvww150H9dnNPJLqlM5q3phW1MGZ7ExA/p/5LJo4jRAh/DzEGXf4bg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 234,
+      "category": "workflow",
+      "tags": ["tasks", "boards", "markdown"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-plan",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-plan/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "plan",
+      "extension": "@synthryn/sypi-plan",
+      "summary": "reviewed plans that seed the task board",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-plan@0.4.0",
+        "integrity": "sha512-lQEtQNmX1xqMEkkqbd7SKJeZO09KnjmjUvww150H9dnNPJLqlM5q3phW1MGZ7ExA/p/5LJo4jRAh/DzEGXf4bg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 234,
+      "category": "workflow",
+      "tags": ["plan", "tasks", "boards"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-plan",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-plan/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "telemetry",
+      "extension": "@synthryn/sypi-telemetry",
+      "summary": "durable local metrics about sessions, tools and spend",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-telemetry@0.4.0",
+        "integrity": "sha512-oiBOzFjI1vJ4cE+khAmC0/nKr0Y73SaE5Sws5xGolkjlW3ka/+fH95JYA62ibYii057NQuGy1gexik9CXxa7aQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "Node.js >=22.5.0 for SQLite recording"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["telemetry", "metrics", "spend"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-telemetry",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-telemetry/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "digest",
+      "extension": "@synthryn/sypi-digest",
+      "summary": "session-start recap of commits since this machine last visited a project",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-digest@0.4.0",
+        "integrity": "sha512-AsJZ7TsBhYf3BcQERbTSMaTaq6RMbBOSxb35Cy6peojcuEU4eM0Dmuruo6y5Cq3frq5ZRbCdhCFGL0PxRhlSyQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "git on PATH"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "workflow",
+      "tags": ["digest", "git", "session-start"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-digest",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-digest/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "drift",
+      "extension": "@synthryn/sypi-drift",
+      "summary": "ask-before-assume classifier and deterministic detour nudges",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-drift@0.4.0",
+        "integrity": "sha512-7mLTPSn1RmTwq9h1fzxssiCMUzqdQSXnWdidBQNw63M7EZn1v7qQs5nzOpx+Zu7x6B4xD8Ue9KDL49KA6wGLjg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "workflow",
+      "tags": ["detours", "nudges", "ask-before-assume"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-drift",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-drift/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "stdin",
+      "extension": "@synthryn/sypi-stdin",
+      "summary": "deliver bounded piped input as the first interactive user turn",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-stdin@0.4.0",
+        "integrity": "sha512-i8FDAe9v9EigHlZvsVPedQmObpA8yKsp4nvuk+sXc8OF2XPqHkmvQkgWlylEOnaIfjD2fCkzlRo7VUwnNIZJYQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["stdin", "piped", "input"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-stdin",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-stdin/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "tracker",
+      "extension": "@synthryn/sypi-tracker",
+      "summary": "GitHub issue tracker behind one profile-scoped tool",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-tracker@0.4.0",
+        "integrity": "sha512-lgomNVIolNiA1QFqe9n5wC+8+lqjTdhwxFNsdmUL/8AJHf1/zY9RHO4oUF18ews+ud0crUBuwTicujOSmNyaIg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "GitHub CLI (gh) on PATH"
+        },
+        {
+          "kind": "external-account",
+          "name": "GitHub account authenticated with gh auth login"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 233,
+      "category": "integrations",
+      "tags": ["github", "issues", "tracker"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-tracker",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-tracker/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "openrouter",
+      "extension": "@synthryn/sypi-openrouter",
+      "summary": "per-model upstream routing controls for OpenRouter",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-openrouter@0.4.0",
+        "integrity": "sha512-dRyDCuW2fiZW+vaPzvd7mWQ2Bv1igvQX6gz3QDH1P6rW5JYy0wxpethzl44uHhIJ+yE+XfZ2PoYEObHJMT7DwA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "external-account",
+          "name": "OpenRouter account for authenticated routing"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "integrations",
+      "tags": ["openrouter", "providers", "routing"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-openrouter",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-openrouter/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "netpeek",
+      "extension": "@synthryn/sypi-netpeek",
+      "summary": "browser network capture with credential redaction",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-netpeek@0.4.0",
+        "integrity": "sha512-/wSiK49EbwePEDNkIyRnzVWj963SDopCwb6a/7yXYcFL/nIp4KXCgBbMXwMvNBy4s84d7VwTqs8+smrZdRCZpg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 363,
+      "category": "integrations",
+      "tags": ["browser", "network", "capture"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-netpeek",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-netpeek/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "scheduler",
+      "extension": "@synthryn/sypi-scheduler",
+      "summary": "persistent cron, interval, and one-time prompts",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-scheduler@0.4.0",
+        "integrity": "sha512-jblgOfLNYYTKPBpq3xiHDULxz9+otda44sdTvtzAASck+1SB/mypq4Vg8WYxHxCkN/V4Wio0QczlT+zXtIUZqQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 373,
+      "category": "productivity",
+      "tags": ["scheduler", "cron", "prompts"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-scheduler",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-scheduler/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "view",
+      "extension": "@synthryn/sypi-view",
+      "summary": "render project markdown as a display-only transcript entry",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-view@0.4.0",
+        "integrity": "sha512-0y3NMBVtBUn4qc9osai0QqNa8YtrpuPsgMPQxX1Y81iMFc6DyCh61scC3FQrgNgyciPTPjVZbe5+qkeldYuPhA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 73,
+      "category": "productivity",
+      "tags": ["markdown", "render", "viewer"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-view",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-view/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "ask",
+      "extension": "@synthryn/sypi-ask",
+      "summary": "interactive 1-4 question prompt with validated options",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-ask@0.4.0",
+        "integrity": "sha512-zCUEWDbGoagqYFd88uNMcVN39SP8QfHNgvq97r7jjxa8fGJ/kaNNSST90BarVs5NnfOj0bfG/KkeeIw+fEKhrQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "productivity",
+      "tags": ["ask", "questions", "interactive", "prompt"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-ask",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-ask/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "doctor",
+      "extension": "@synthryn/sypi-doctor",
+      "summary": "read-only health aggregator surfacing silent failure classes",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-doctor@0.4.0",
+        "integrity": "sha512-VAKy55gPePGYYE8Gu4+TJZUQVtPZc6/+BOr7j7Fyn2VFzr5TIf/A0QccNh2TdUZwmohzzKdSX1H12EDlmNV5Tw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "developer-tools",
+      "tags": ["doctor", "health", "diagnostics", "read-only"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-doctor",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-doctor/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "editor",
+      "extension": "@synthryn/sypi-editor",
+      "summary": "boxed prompt input that subclasses the host custom editor",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-editor@0.4.0",
+        "integrity": "sha512-yXy6k5dkcdBuwFfhKZnTf4Eu8tBoMmmjGkg6vG5ZD/FwiGBBTSmj/nkHZ5Y12P6mwnDzDwtChg4VlX/17ICRxw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "productivity",
+      "tags": ["editor", "prompt", "tui", "boxed"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-editor",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-editor/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "ext",
+      "extension": "@synthryn/sypi-ext",
+      "summary": "install and remove optional extensions through the catalog",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-ext@0.4.0",
+        "integrity": "sha512-+F3XA5vTyIAcEvdROCqxJFh5+JlQdYpofJFN4fmTd8Ckh/vrg/DnbDbUOocReojHtTynG5n8LiJC+g7pScSSlw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "developer-tools",
+      "tags": ["extensions", "install", "catalog", "package"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-ext",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-ext/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "mcp",
+      "extension": "@synthryn/sypi-mcp",
+      "summary": "one generic MCP client surfacing every server through one tool",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-mcp@0.4.0",
+        "integrity": "sha512-cxU+ECsQImQLrqDblw3wOdSMlGOOqpQEhhjK6CvoK94z8MGz+Zvv2Cf90BkXROjxYqQLELpTX4jStewRr0sv0Q=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "integrations",
+      "tags": ["mcp", "model-context-protocol", "client", "tools"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-mcp",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-mcp/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "memory",
+      "extension": "@synthryn/sypi-memory",
+      "summary": "local vector memory with semantic search and auto-capture",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-memory@0.4.0",
+        "integrity": "sha512-fNqLj92ulO1+aVRvqnLDgHpKgYJsi9Ty5QTSdJcROhZhdhAxzCMAHf/pm1pcfkT/cwfncz8y+ukJYaJgjt3+hQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "category": "productivity",
+      "tags": ["memory", "vector", "search", "sqlite-vec"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-memory",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-memory/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "mysql",
+      "extension": "@synthryn/sypi-mysql",
+      "summary": "gated read-only SQL access to MySQL and Postgres",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-mysql@0.4.0",
+        "integrity": "sha512-JfumoD1wj9xL96PU9mh/FH1/TPcpz6y42uPqxS5t2pYlnXvl10rolnMgZZpi2Q4MdYMz81EwyMLLowMzIaaRuw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "category": "data-query",
+      "tags": ["mysql", "postgres", "sql", "read-only"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-mysql",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-mysql/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "permissions",
+      "extension": "@synthryn/sypi-permissions",
+      "summary": "approval policy source driving the tool-call authority",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-permissions@0.4.0",
+        "integrity": "sha512-g+wNweQgXJu4iSFxK6cUCZY6VYIOI4Ld32Udc5nSGmC8qSg9wuG9qRpFG1KtrBdCLHBwpcEhpfNLfbGGrSfQHg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "developer-tools",
+      "tags": ["permissions", "approvals", "policy", "rules"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-permissions",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-permissions/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "report",
+      "extension": "@synthryn/sypi-report",
+      "summary": "on-the-fly bug reports with session context captured",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-report@0.4.0",
+        "integrity": "sha512-ecVRbOdiYAjoqZgPjMku96cdiSHmvqW9+nYazVGXif4B6aY4UiKBe97ovrRl20zTdL/egEA+rIWIEcZIPCXK6A=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "workflow",
+      "tags": ["report", "bugs", "feedback", "board"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-report",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-report/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "rtk",
+      "extension": "@synthryn/sypi-rtk",
+      "summary": "forced rtk token-killer proxy over every bash command",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-rtk@0.4.0",
+        "integrity": "sha512-o6zxJ2odGWgluK0NUWXhmkYVTfMlc4CsKGqoQIZHhfNI9fQKlG4rbS99Aq9mYLg0zpzFqfz+aw+n+jTqN8npeA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "developer-tools",
+      "tags": ["rtk", "bash", "tokens", "proxy"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-rtk",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-rtk/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "sandbox",
+      "extension": "@synthryn/sypi-sandbox",
+      "summary": "filesystem-sandbox hook half: wraps bash in seatbelt",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-sandbox@0.4.0",
+        "integrity": "sha512-u/snquXEx4OEmRUdKuJ/8xAhs8IS8i/keevKnuoOrpOHRvkcpi3Soqq8MkhaewnZqu//eNBlYwEiG8VV1fdpIg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "developer-tools",
+      "tags": ["sandbox", "security", "bash", "seatbelt"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-sandbox",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-sandbox/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "sessions",
+      "extension": "@synthryn/sypi-sessions",
+      "summary": "automatic session naming after the first turn",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-sessions@0.4.0",
+        "integrity": "sha512-9V31NYc46pj1k4c0O8UKnk11F/9t55vpm9mxrAmv15jnk5Mt/PPlG2I4+XYZ8e+HsT8yvt+wM/0LFzpLyxGZ0A=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "productivity",
+      "tags": ["sessions", "naming", "titles", "automation"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-sessions",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-sessions/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "skills",
+      "extension": "@synthryn/sypi-skills",
+      "summary": "pins host skills machinery to the two sypi roots",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-skills@0.4.0",
+        "integrity": "sha512-paPkcyBqYX2+myPyKUOuDGUMsnx+qTcY23vxWoMxPiaqTTOa3OelgKIhgw8YM+9BeLEf7OablYRax3/mB5XLhA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "workflow",
+      "tags": ["skills", "agentskills", "commands", "picker"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-skills",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-skills/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "subagents",
+      "extension": "@synthryn/sypi-subagents",
+      "summary": "background child sessions through one agent tool",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-subagents@0.4.0",
+        "integrity": "sha512-6+3q7hd+o05HLAy5uqDxEVLD/xQsEDxqLdKOXEaWa4y1LaZi8rMoM5sW1xHedBRWLjPOydd3vcEos7KWjJTKUA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "workflow",
+      "tags": ["subagents", "parallel", "agents", "worktree"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-subagents",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-subagents/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "theme",
+      "extension": "@synthryn/sypi-theme",
+      "summary": "shipped theme library, install location, and picker",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-theme@0.4.0",
+        "integrity": "sha512-OiC/FP0HTKZD2/1IFB0fdXNuoM/Pi9v2zCLG8ruajETWnBkBMBSPNJgK6HfXietviHDBlneOig/Nha9trdT/qQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "theme",
+      "tags": ["theme", "terminal", "colors", "library"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-theme",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-theme/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "web",
+      "extension": "@synthryn/sypi-web",
+      "summary": "key-free web fetch and ranked search as one tool",
+      "extensionApi": ">=0.3 <0.4",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-web@0.4.0",
+        "integrity": "sha512-w15b8+g+n628auH27vZwSzR1Sr9knW/C/YO21ucms/+TD8l83kzgg0KBXHXD97OlSr4LVDcf+JN4HWs9ibe9Sg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "data-query",
+      "tags": ["web", "fetch", "search", "markdown"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-web",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-web/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    }
+  ]
+}

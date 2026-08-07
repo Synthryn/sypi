@@ -7,23 +7,47 @@
  */
 import { getAgentDir } from "../config.ts";
 import { resolveEffectiveProfile } from "./profile.ts";
+import type { HandoffV1 } from "./subagent-handoff.ts";
 import type { ToolsSpec } from "./subagent-roster-policy.ts";
 
 export type { ToolsSpec } from "./subagent-roster-policy.ts";
 
-export type SubagentEffortLevel =
-  | "off"
-  | "minimal"
-  | "low"
-  | "medium"
-  | "high"
-  | "xhigh"
-  | "max";
+/** Ordered effort levels, cheapest first. */
+export const SUBAGENT_EFFORTS = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+
+export type SubagentEffortLevel = (typeof SUBAGENT_EFFORTS)[number];
+
+/** Is a value a valid subagent effort level? */
+export function isSubagentEffortLevel(value: unknown): value is SubagentEffortLevel {
+  return typeof value === "string" && (SUBAGENT_EFFORTS as readonly string[]).includes(value);
+}
 
 export interface SubagentFallbackStep {
   model: string;
   provider?: string;
   effort?: SubagentEffortLevel;
+}
+
+/** A `provider/model` pair, both parts always present. */
+export interface SubagentModelRef {
+  readonly provider: string;
+  readonly model: string;
+}
+
+/** Parse a `provider/model` key into its parts. */
+export function parseSubagentModelKey(key: string): SubagentModelRef | undefined {
+  const slash = key.indexOf("/");
+  return slash <= 0 || slash === key.length - 1
+    ? undefined
+    : { provider: key.slice(0, slash), model: key.slice(slash + 1) };
 }
 
 export interface SubagentAgentDef {
@@ -52,41 +76,40 @@ export interface SubagentAgentRecord {
   id: string;
   name: string;
   task: string;
+  /** The child's cwd: a dedicated git worktree when `isolated`, else `repoRoot`. */
   worktree: string;
+  /** True when `worktree` is a dedicated git worktree to merge/prune later.
+   *  Absent/false ⇒ the agent ran in place — nothing to merge or prune. */
   isolated?: boolean;
+  /** The task-board ticket this agent is bound to. A clean `op:merge`
+   *  auto-closes it; absent ⇒ nothing to close. */
   ticket?: string;
   status: SubagentStatus;
+  /** Rolling 3-5 word present-tense action ("Reading manager.ts"). */
   summary: string;
   startedAt: number;
+  /** Wall-clock ms of the child's most recent activity, so the
+   *  statusline/widget can distinguish "working" from "stalled". Display-only. */
   lastBeatAt?: number;
+  /** Wall-clock ms when the child settled; drives how long a finished row
+   *  lingers in the belowEditor widget before it quiets. */
   finishedAt?: number;
+  /** Rolling readable activity (recent tool calls / text) fed by the launcher. */
   tail?: string[];
+  /** Running count of tool calls the child has made — the widget's live
+   *  throughput signal, counted before the tail is capped so it stays accurate. */
   toolCalls?: number;
+  /** The child's captured final assistant text (bounded), set on finish. */
   result?: string;
+  /** The parsed structured handoff, set on finish when the child's final
+   *  text carried a valid `HandoffV1` block; absent ⇒ freeform fallback. */
+  handoff?: HandoffV1;
+  /** User-controlled live-board position. This is session-local display state,
+   *  never an instruction sent to the child or a persisted roster change. */
+  displayOrder?: number;
 }
 
 export type SubagentAgentSource = "built-in" | "user" | "project";
-
-export interface SubagentChildMessage {
-  readonly type: "sypi.msg";
-  readonly id: string;
-  readonly kind: "progress" | "question" | "confirm";
-  readonly text: string;
-}
-
-export type SubagentPermDecision = "allow" | "deny";
-
-export interface SubagentPermQuery {
-  readonly tool: string;
-  readonly command?: string;
-  readonly path?: string;
-}
-
-export interface SubagentChildOutcome {
-  readonly ok: boolean;
-  readonly result?: string;
-  readonly tokens?: number;
-}
 
 export interface SubagentMergeResult {
   readonly ok: boolean;
@@ -108,11 +131,6 @@ export interface SubagentUsageAccount {
 
 export interface SubagentUsageReporter {
   begin(agent: string, model: string): SubagentUsageAccount;
-}
-
-export interface SubagentQuestionChannel {
-  ask(text: string, signal?: AbortSignal): Promise<{ readonly resolved: boolean; readonly answer: string }>;
-  drain?(): string[];
 }
 
 /** A resolved effective profile without exposing profile store/path internals. */
@@ -152,7 +170,9 @@ export function toSubagentProfile(profile: {
 
 /** Resolve the profile through the package's trust-aware state policy. */
 export function resolveSubagentProfile(cwd: string, projectTrusted = false): SubagentProfile {
-  return toSubagentProfile(resolveEffectiveProfile({ cwd, agentDir: getAgentDir(), projectTrusted }));
+  return toSubagentProfile(
+    resolveEffectiveProfile({ cwd, agentDir: getAgentDir(), projectTrusted }),
+  );
 }
 
 /** A concise, non-probing message for a model absent from the active runtime catalog. */

@@ -5,612 +5,622 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { discoverAndLoadExtensions } from "../src/core/extensions/loader.ts";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+
+const extensionCodeWithTool = (toolName: string) => `
+	import { Type } from "typebox";
+	export default function(api) {
+		api.registerTool({
+			name: "${toolName}",
+			label: "${toolName}",
+			description: "Test tool",
+			parameters: Type.Object({}),
+			execute: async () => ({ content: [{ type: "text", text: "ok" }] }),
+		});
+	}
+`;
 
 describe("extensions discovery", () => {
-	let tempDir: string;
-	let extensionsDir: string;
+  let tempDir: string;
+  let extensionsDir: string;
 
-	beforeEach(() => {
-		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sypi-ext-test-"));
-		extensionsDir = path.join(tempDir, "extensions");
-		fs.mkdirSync(extensionsDir);
-		fs.writeFileSync(
-			path.join(tempDir, "package.json"),
-			JSON.stringify({
-				sypi: { extensionApi: "0.2", extensions: ["**/*.ts", "**/*.js"] },
-			}),
-		);
-	});
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sypi-ext-test-"));
+    extensionsDir = path.join(tempDir, "extensions");
+    fs.mkdirSync(extensionsDir);
+    fs.writeFileSync(
+      path.join(tempDir, "package.json"),
+      JSON.stringify({
+        sypi: { extensionApi: ">=0.3 <0.4", extensions: ["**/*.ts", "**/*.js"] },
+      }),
+    );
+  });
 
-	afterEach(() => {
-		fs.rmSync(tempDir, { recursive: true, force: true });
-	});
+  afterEach(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
 
-	const extensionCode = `
-		export default function(pi) {
-			pi.registerCommand("test", { handler: async () => {} });
+  const extensionCode = `
+		export default function(api) {
+			api.registerCommand("test", { handler: async () => {} });
 		}
 	`;
 
-	const extensionCodeWithTool = (toolName: string) => `
-		import { Type } from "typebox";
-		export default function(pi) {
-			pi.registerTool({
-				name: "${toolName}",
-				label: "${toolName}",
-				description: "Test tool",
-				parameters: Type.Object({}),
-				execute: async () => ({ content: [{ type: "text", text: "ok" }] }),
-			});
-		}
-	`;
+  it("discovers direct .ts files in extensions/", async () => {
+    fs.writeFileSync(path.join(extensionsDir, "foo.ts"), extensionCode);
+    fs.writeFileSync(path.join(extensionsDir, "bar.ts"), extensionCode);
 
-	it("discovers direct .ts files in extensions/", async () => {
-		fs.writeFileSync(path.join(extensionsDir, "foo.ts"), extensionCode);
-		fs.writeFileSync(path.join(extensionsDir, "bar.ts"), extensionCode);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(2);
+    expect(result.extensions.map((e) => path.basename(e.path)).toSorted()).toEqual([
+      "bar.ts",
+      "foo.ts",
+    ]);
+  });
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(2);
-		expect(result.extensions.map((e) => path.basename(e.path)).sort()).toEqual(["bar.ts", "foo.ts"]);
-	});
-
-	it("does not import project-local extensions before the host trusts the project", async () => {
-		const projectExtensionsDir = path.join(tempDir, ".sypi", "extensions");
-		fs.mkdirSync(projectExtensionsDir, { recursive: true });
-		const loadCountKey = `__sypiProjectExtensionLoad_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-		const globalState = globalThis as typeof globalThis & Record<string, number | undefined>;
-		fs.writeFileSync(
-			path.join(projectExtensionsDir, "project.ts"),
-			`globalThis[${JSON.stringify(loadCountKey)}] = (globalThis[${JSON.stringify(loadCountKey)}] ?? 0) + 1;
-export default function(pi) {
-	pi.registerCommand("project", { handler: async () => {} });
+  it("does not import project-local extensions before the host trusts the project", async () => {
+    const projectExtensionsDir = path.join(tempDir, ".sypi", "extensions");
+    fs.mkdirSync(projectExtensionsDir, { recursive: true });
+    const loadCountKey = `__sypiProjectExtensionLoad_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const globalState = globalThis as typeof globalThis & Record<string, number | undefined>;
+    fs.writeFileSync(
+      path.join(projectExtensionsDir, "project.ts"),
+      `globalThis[${JSON.stringify(loadCountKey)}] = (globalThis[${JSON.stringify(loadCountKey)}] ?? 0) + 1;
+export default function(api) {
+	api.registerCommand("project", { handler: async () => {} });
 }`,
-		);
+    );
 
-		const untrusted = await discoverAndLoadExtensions([], tempDir, tempDir, undefined, { projectTrusted: false });
-		expect(untrusted.extensions).toEqual([]);
-		expect(globalState[loadCountKey]).toBeUndefined();
+    const untrusted = await discoverAndLoadExtensions([], tempDir, tempDir, undefined, {
+      projectTrusted: false,
+    });
+    expect(untrusted.extensions).toEqual([]);
+    expect(globalState[loadCountKey]).toBeUndefined();
 
-		const trusted = await discoverAndLoadExtensions([], tempDir, tempDir, undefined, { projectTrusted: true });
-		expect(trusted.errors).toEqual([]);
-		expect(trusted.extensions).toHaveLength(1);
-		expect(globalState[loadCountKey]).toBe(1);
-		delete globalState[loadCountKey];
-	});
+    const trusted = await discoverAndLoadExtensions([], tempDir, tempDir, undefined, {
+      projectTrusted: true,
+    });
+    expect(trusted.errors).toEqual([]);
+    expect(trusted.extensions).toHaveLength(1);
+    expect(globalState[loadCountKey]).toBe(1);
+    delete globalState[loadCountKey];
+  });
 
-	it("loads the coding-agent entrypoint without rewriting pi-ai provider subpaths", async () => {
-		fs.writeFileSync(
-			path.join(extensionsDir, "coding-agent-import.ts"),
-			`
+  it("loads the coding-agent entrypoint without rewriting pi-ai provider subpaths", async () => {
+    fs.writeFileSync(
+      path.join(extensionsDir, "coding-agent-import.ts"),
+      `
 				import { getAgentDir } from "@synthryn/sypi-coding-agent";
 				void getAgentDir;
-				export default function(pi) {
-					pi.registerCommand("test", { handler: async () => {} });
+				export default function(api) {
+					api.registerCommand("test", { handler: async () => {} });
 				}
 			`,
-		);
+    );
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+  });
 
-	it("keeps the type-only pi-ai OAuth compatibility barrel resolvable", async () => {
-		fs.writeFileSync(
-			path.join(extensionsDir, "oauth-import.ts"),
-			`
+  it("keeps the type-only pi-ai OAuth compatibility barrel resolvable", async () => {
+    fs.writeFileSync(
+      path.join(extensionsDir, "oauth-import.ts"),
+      `
 				import * as oauth from "@synthryn/sypi-ai/oauth";
 				void oauth;
-				export default function(pi) {
-					pi.registerCommand("test", { handler: async () => {} });
+				export default function(api) {
+					api.registerCommand("test", { handler: async () => {} });
 				}
 			`,
-		);
+    );
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toEqual([]);
-		expect(result.extensions).toHaveLength(1);
-	});
+    expect(result.errors).toEqual([]);
+    expect(result.extensions).toHaveLength(1);
+  });
 
-	it("discovers direct .js files in extensions/", async () => {
-		fs.writeFileSync(path.join(extensionsDir, "foo.js"), extensionCode);
+  it("discovers direct .js files in extensions/", async () => {
+    fs.writeFileSync(path.join(extensionsDir, "foo.js"), extensionCode);
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(path.basename(result.extensions[0].path)).toBe("foo.js");
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(path.basename(result.extensions[0].path)).toBe("foo.js");
+  });
 
-	it("discovers subdirectory with index.ts", async () => {
-		const subdir = path.join(extensionsDir, "my-extension");
-		fs.mkdirSync(subdir);
-		fs.writeFileSync(path.join(subdir, "index.ts"), extensionCode);
+  it("discovers subdirectory with index.ts", async () => {
+    const subdir = path.join(extensionsDir, "my-extension");
+    fs.mkdirSync(subdir);
+    fs.writeFileSync(path.join(subdir, "index.ts"), extensionCode);
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].path).toContain("my-extension");
-		expect(result.extensions[0].path).toContain("index.ts");
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].path).toContain("my-extension");
+    expect(result.extensions[0].path).toContain("index.ts");
+  });
 
-	it("discovers subdirectory with index.js", async () => {
-		const subdir = path.join(extensionsDir, "my-extension");
-		fs.mkdirSync(subdir);
-		fs.writeFileSync(path.join(subdir, "index.js"), extensionCode);
+  it("discovers subdirectory with index.js", async () => {
+    const subdir = path.join(extensionsDir, "my-extension");
+    fs.mkdirSync(subdir);
+    fs.writeFileSync(path.join(subdir, "index.js"), extensionCode);
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].path).toContain("index.js");
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].path).toContain("index.js");
+  });
 
-	it("prefers index.ts over index.js", async () => {
-		const subdir = path.join(extensionsDir, "my-extension");
-		fs.mkdirSync(subdir);
-		fs.writeFileSync(path.join(subdir, "index.ts"), extensionCode);
-		fs.writeFileSync(path.join(subdir, "index.js"), extensionCode);
+  it("prefers index.ts over index.js", async () => {
+    const subdir = path.join(extensionsDir, "my-extension");
+    fs.mkdirSync(subdir);
+    fs.writeFileSync(path.join(subdir, "index.ts"), extensionCode);
+    fs.writeFileSync(path.join(subdir, "index.js"), extensionCode);
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].path).toContain("index.ts");
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].path).toContain("index.ts");
+  });
 
-	it("discovers subdirectory with a package.json sypi manifest", async () => {
-		const subdir = path.join(extensionsDir, "my-package");
-		const srcDir = path.join(subdir, "src");
-		fs.mkdirSync(subdir);
-		fs.mkdirSync(srcDir);
-		fs.writeFileSync(path.join(srcDir, "main.ts"), extensionCode);
-		fs.writeFileSync(
-			path.join(subdir, "package.json"),
-			JSON.stringify({
-				name: "my-package",
-				sypi: {
-					extensionApi: "0.2",
-					extensions: ["./src/main.ts"],
-				},
-			}),
-		);
+  it("discovers subdirectory with a package.json sypi manifest", async () => {
+    const subdir = path.join(extensionsDir, "my-package");
+    const srcDir = path.join(subdir, "src");
+    fs.mkdirSync(subdir);
+    fs.mkdirSync(srcDir);
+    fs.writeFileSync(path.join(srcDir, "main.ts"), extensionCode);
+    fs.writeFileSync(
+      path.join(subdir, "package.json"),
+      JSON.stringify({
+        name: "my-package",
+        sypi: {
+          extensionApi: ">=0.3 <0.4",
+          extensions: ["./src/main.ts"],
+        },
+      }),
+    );
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].path).toContain("src");
-		expect(result.extensions[0].path).toContain("main.ts");
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].path).toContain("src");
+    expect(result.extensions[0].path).toContain("main.ts");
+  });
 
-	it("keeps package.json sypi extension entries with leading tilde package-relative", async () => {
-		const subdir = path.join(extensionsDir, "tilde-package");
-		const directExtensionPath = path.join(subdir, "~entry.ts");
-		const slashExtensionPath = path.join(subdir, "~", "entry.ts");
-		fs.mkdirSync(path.join(subdir, "~"), { recursive: true });
-		fs.writeFileSync(directExtensionPath, extensionCode);
-		fs.writeFileSync(slashExtensionPath, extensionCode);
-		fs.writeFileSync(
-			path.join(subdir, "package.json"),
-			JSON.stringify({
-				name: "tilde-package",
-				sypi: {
-					extensionApi: "0.2",
-					extensions: ["~entry.ts", "~/entry.ts"],
-				},
-			}),
-		);
+  it("keeps package.json sypi extension entries with leading tilde package-relative", async () => {
+    const subdir = path.join(extensionsDir, "tilde-package");
+    const directExtensionPath = path.join(subdir, "~entry.ts");
+    const slashExtensionPath = path.join(subdir, "~", "entry.ts");
+    fs.mkdirSync(path.join(subdir, "~"), { recursive: true });
+    fs.writeFileSync(directExtensionPath, extensionCode);
+    fs.writeFileSync(slashExtensionPath, extensionCode);
+    fs.writeFileSync(
+      path.join(subdir, "package.json"),
+      JSON.stringify({
+        name: "tilde-package",
+        sypi: {
+          extensionApi: ">=0.3 <0.4",
+          extensions: ["~entry.ts", "~/entry.ts"],
+        },
+      }),
+    );
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions.map((extension) => extension.path).sort()).toEqual(
-			[directExtensionPath, slashExtensionPath].sort(),
-		);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions.map((extension) => extension.path).toSorted()).toEqual(
+      [directExtensionPath, slashExtensionPath].toSorted(),
+    );
+  });
 
-	it("package.json can declare multiple extensions", async () => {
-		const subdir = path.join(extensionsDir, "my-package");
-		fs.mkdirSync(subdir);
-		fs.writeFileSync(path.join(subdir, "ext1.ts"), extensionCode);
-		fs.writeFileSync(path.join(subdir, "ext2.ts"), extensionCode);
-		fs.writeFileSync(
-			path.join(subdir, "package.json"),
-			JSON.stringify({
-				name: "my-package",
-				sypi: {
-					extensionApi: "0.2",
-					extensions: ["./ext1.ts", "./ext2.ts"],
-				},
-			}),
-		);
+  it("package.json can declare multiple extensions", async () => {
+    const subdir = path.join(extensionsDir, "my-package");
+    fs.mkdirSync(subdir);
+    fs.writeFileSync(path.join(subdir, "ext1.ts"), extensionCode);
+    fs.writeFileSync(path.join(subdir, "ext2.ts"), extensionCode);
+    fs.writeFileSync(
+      path.join(subdir, "package.json"),
+      JSON.stringify({
+        name: "my-package",
+        sypi: {
+          extensionApi: ">=0.3 <0.4",
+          extensions: ["./ext1.ts", "./ext2.ts"],
+        },
+      }),
+    );
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(2);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(2);
+  });
 
-	it("package.json with a sypi manifest takes precedence over index.ts", async () => {
-		const subdir = path.join(extensionsDir, "my-package");
-		fs.mkdirSync(subdir);
-		fs.writeFileSync(path.join(subdir, "index.ts"), extensionCodeWithTool("from-index"));
-		fs.writeFileSync(path.join(subdir, "custom.ts"), extensionCodeWithTool("from-custom"));
-		fs.writeFileSync(
-			path.join(subdir, "package.json"),
-			JSON.stringify({
-				name: "my-package",
-				sypi: {
-					extensionApi: "0.2",
-					extensions: ["./custom.ts"],
-				},
-			}),
-		);
+  it("package.json with a sypi manifest takes precedence over index.ts", async () => {
+    const subdir = path.join(extensionsDir, "my-package");
+    fs.mkdirSync(subdir);
+    fs.writeFileSync(path.join(subdir, "index.ts"), extensionCodeWithTool("from-index"));
+    fs.writeFileSync(path.join(subdir, "custom.ts"), extensionCodeWithTool("from-custom"));
+    fs.writeFileSync(
+      path.join(subdir, "package.json"),
+      JSON.stringify({
+        name: "my-package",
+        sypi: {
+          extensionApi: ">=0.3 <0.4",
+          extensions: ["./custom.ts"],
+        },
+      }),
+    );
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].path).toContain("custom.ts");
-		// Verify the right tool was registered
-		expect(result.extensions[0].tools.has("from-custom")).toBe(true);
-		expect(result.extensions[0].tools.has("from-index")).toBe(false);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].path).toContain("custom.ts");
+    // Verify the right tool was registered
+    expect(result.extensions[0].tools.has("from-custom")).toBe(true);
+    expect(result.extensions[0].tools.has("from-index")).toBe(false);
+  });
 
-	it("refuses an index whose nearer package does not declare the extension contract", async () => {
-		const subdir = path.join(extensionsDir, "my-package");
-		fs.mkdirSync(subdir);
-		fs.writeFileSync(path.join(subdir, "index.ts"), extensionCode);
-		fs.writeFileSync(
-			path.join(subdir, "package.json"),
-			JSON.stringify({
-				name: "my-package",
-				version: "1.0.0",
-			}),
-		);
+  it("refuses an index whose nearer package does not declare the extension contract", async () => {
+    const subdir = path.join(extensionsDir, "my-package");
+    fs.mkdirSync(subdir);
+    fs.writeFileSync(path.join(subdir, "index.ts"), extensionCode);
+    fs.writeFileSync(
+      path.join(subdir, "package.json"),
+      JSON.stringify({
+        name: "my-package",
+        version: "1.0.0",
+      }),
+    );
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(1);
-		expect(result.errors[0]?.error).toContain("does not declare sypi.extensionApi");
-		expect(result.extensions).toHaveLength(0);
-	});
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]?.error).toContain("does not declare sypi.extensionApi");
+    expect(result.extensions).toHaveLength(0);
+  });
 
-	it("reports incompatible optional extensions without importing them", async () => {
-		const subdir = path.join(extensionsDir, "incompatible-package");
-		fs.mkdirSync(subdir);
-		const loadCountKey = `__sypiIncompatibleExtensionLoad_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-		const globalState = globalThis as typeof globalThis & Record<string, number | undefined>;
-		fs.writeFileSync(
-			path.join(subdir, "index.ts"),
-			`globalThis[${JSON.stringify(loadCountKey)}] = (globalThis[${JSON.stringify(loadCountKey)}] ?? 0) + 1;
+  it("reports incompatible optional extensions without importing them", async () => {
+    const subdir = path.join(extensionsDir, "incompatible-package");
+    fs.mkdirSync(subdir);
+    const loadCountKey = `__sypiIncompatibleExtensionLoad_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const globalState = globalThis as typeof globalThis & Record<string, number | undefined>;
+    fs.writeFileSync(
+      path.join(subdir, "index.ts"),
+      `globalThis[${JSON.stringify(loadCountKey)}] = (globalThis[${JSON.stringify(loadCountKey)}] ?? 0) + 1;
 export default function() {}`,
-		);
-		fs.writeFileSync(
-			path.join(subdir, "package.json"),
-			JSON.stringify({
-				name: "incompatible-package",
-				sypi: { extensionApi: "999.0", extensions: ["index.ts"] },
-			}),
-		);
+    );
+    fs.writeFileSync(
+      path.join(subdir, "package.json"),
+      JSON.stringify({
+        name: "incompatible-package",
+        sypi: { extensionApi: "999.0", extensions: ["index.ts"] },
+      }),
+    );
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.extensions).toEqual([]);
-		expect(result.errors).toHaveLength(1);
-		expect(result.errors[0]?.error).toContain("needs extension api 999.0");
-		expect(result.errors[0]?.error).toContain("update the extension");
-		expect(globalState[loadCountKey]).toBeUndefined();
-		delete globalState[loadCountKey];
-	});
+    expect(result.extensions).toEqual([]);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]?.error).toContain("needs extension api 999.0");
+    expect(result.errors[0]?.error).toContain("update the extension");
+    expect(globalState[loadCountKey]).toBeUndefined();
+    delete globalState[loadCountKey];
+  });
 
-	it.each(["pi", "piConfig", "sypiConfig"])(
-		"refuses legacy %s package metadata before importing its index",
-		async (legacyNamespace) => {
-			const subdir = path.join(extensionsDir, `legacy-${legacyNamespace}`);
-			fs.mkdirSync(subdir);
-			fs.writeFileSync(path.join(subdir, "index.ts"), extensionCode);
-			fs.writeFileSync(
-				path.join(subdir, "package.json"),
-				JSON.stringify({
-					[legacyNamespace]: { extensionApi: "0.1", extensions: ["index.ts"] },
-				}),
-			);
+  it.each(["pi", "piConfig", "sypiConfig"])(
+    "refuses legacy %s package metadata before importing its index",
+    async (legacyNamespace) => {
+      const subdir = path.join(extensionsDir, `legacy-${legacyNamespace}`);
+      fs.mkdirSync(subdir);
+      fs.writeFileSync(path.join(subdir, "index.ts"), extensionCode);
+      fs.writeFileSync(
+        path.join(subdir, "package.json"),
+        JSON.stringify({
+          [legacyNamespace]: { extensionApi: "0.1", extensions: ["index.ts"] },
+        }),
+      );
 
-			const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+      const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-			expect(result.extensions).toEqual([]);
-			expect(result.errors).toHaveLength(1);
-			expect(result.errors[0]?.error).toContain("legacy manifest namespace");
-			expect(result.errors[0]?.error).toContain("remove pi, piConfig, or sypiConfig");
-		},
-	);
+      expect(result.extensions).toEqual([]);
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0]?.error).toContain("legacy manifest namespace");
+      expect(result.errors[0]?.error).toContain("remove pi, piConfig, or sypiConfig");
+    },
+  );
 
-	it("ignores subdirectory without index or package.json", async () => {
-		const subdir = path.join(extensionsDir, "not-an-extension");
-		fs.mkdirSync(subdir);
-		fs.writeFileSync(path.join(subdir, "helper.ts"), extensionCode);
-		fs.writeFileSync(path.join(subdir, "utils.ts"), extensionCode);
+  it("ignores subdirectory without index or package.json", async () => {
+    const subdir = path.join(extensionsDir, "not-an-extension");
+    fs.mkdirSync(subdir);
+    fs.writeFileSync(path.join(subdir, "helper.ts"), extensionCode);
+    fs.writeFileSync(path.join(subdir, "utils.ts"), extensionCode);
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(0);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(0);
+  });
 
-	it("does not recurse beyond one level", async () => {
-		const subdir = path.join(extensionsDir, "container");
-		const nested = path.join(subdir, "nested");
-		fs.mkdirSync(subdir);
-		fs.mkdirSync(nested);
-		fs.writeFileSync(path.join(nested, "index.ts"), extensionCode);
-		// No index.ts or package.json in container/
+  it("does not recurse beyond one level", async () => {
+    const subdir = path.join(extensionsDir, "container");
+    const nested = path.join(subdir, "nested");
+    fs.mkdirSync(subdir);
+    fs.mkdirSync(nested);
+    fs.writeFileSync(path.join(nested, "index.ts"), extensionCode);
+    // No index.ts or package.json in container/
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(0);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(0);
+  });
 
-	it("handles mixed direct files and subdirectories", async () => {
-		// Direct file
-		fs.writeFileSync(path.join(extensionsDir, "direct.ts"), extensionCode);
+  it("handles mixed direct files and subdirectories", async () => {
+    // Direct file
+    fs.writeFileSync(path.join(extensionsDir, "direct.ts"), extensionCode);
 
-		// Subdirectory with index
-		const subdir1 = path.join(extensionsDir, "with-index");
-		fs.mkdirSync(subdir1);
-		fs.writeFileSync(path.join(subdir1, "index.ts"), extensionCode);
+    // Subdirectory with index
+    const subdir1 = path.join(extensionsDir, "with-index");
+    fs.mkdirSync(subdir1);
+    fs.writeFileSync(path.join(subdir1, "index.ts"), extensionCode);
 
-		// Subdirectory with package.json
-		const subdir2 = path.join(extensionsDir, "with-manifest");
-		fs.mkdirSync(subdir2);
-		fs.writeFileSync(path.join(subdir2, "entry.ts"), extensionCode);
-		fs.writeFileSync(
-			path.join(subdir2, "package.json"),
-			JSON.stringify({ sypi: { extensionApi: "0.2", extensions: ["./entry.ts"] } }),
-		);
+    // Subdirectory with package.json
+    const subdir2 = path.join(extensionsDir, "with-manifest");
+    fs.mkdirSync(subdir2);
+    fs.writeFileSync(path.join(subdir2, "entry.ts"), extensionCode);
+    fs.writeFileSync(
+      path.join(subdir2, "package.json"),
+      JSON.stringify({ sypi: { extensionApi: ">=0.3 <0.4", extensions: ["./entry.ts"] } }),
+    );
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(3);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(3);
+  });
 
-	it("skips non-existent paths declared in package.json", async () => {
-		const subdir = path.join(extensionsDir, "my-package");
-		fs.mkdirSync(subdir);
-		fs.writeFileSync(path.join(subdir, "exists.ts"), extensionCode);
-		fs.writeFileSync(
-			path.join(subdir, "package.json"),
-			JSON.stringify({
-				sypi: {
-					extensionApi: "0.2",
-					extensions: ["./exists.ts", "./missing.ts"],
-				},
-			}),
-		);
+  it("skips non-existent paths declared in package.json", async () => {
+    const subdir = path.join(extensionsDir, "my-package");
+    fs.mkdirSync(subdir);
+    fs.writeFileSync(path.join(subdir, "exists.ts"), extensionCode);
+    fs.writeFileSync(
+      path.join(subdir, "package.json"),
+      JSON.stringify({
+        sypi: {
+          extensionApi: ">=0.3 <0.4",
+          extensions: ["./exists.ts", "./missing.ts"],
+        },
+      }),
+    );
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].path).toContain("exists.ts");
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].path).toContain("exists.ts");
+  });
 
-	it("loads extensions and registers commands", async () => {
-		fs.writeFileSync(path.join(extensionsDir, "with-command.ts"), extensionCode);
+  it("loads extensions and registers commands", async () => {
+    fs.writeFileSync(path.join(extensionsDir, "with-command.ts"), extensionCode);
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].commands.has("test")).toBe(true);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].commands.has("test")).toBe(true);
+  });
 
-	it("loads extensions and registers tools", async () => {
-		fs.writeFileSync(path.join(extensionsDir, "with-tool.ts"), extensionCodeWithTool("my-tool"));
+  it("loads extensions and registers tools", async () => {
+    fs.writeFileSync(path.join(extensionsDir, "with-tool.ts"), extensionCodeWithTool("my-tool"));
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].tools.has("my-tool")).toBe(true);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].tools.has("my-tool")).toBe(true);
+  });
 
-	it("reports errors for invalid extension code", async () => {
-		fs.writeFileSync(path.join(extensionsDir, "invalid.ts"), "this is not valid typescript export");
+  it("reports errors for invalid extension code", async () => {
+    fs.writeFileSync(path.join(extensionsDir, "invalid.ts"), "this is not valid typescript export");
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(1);
-		expect(result.errors[0].path).toContain("invalid.ts");
-		expect(result.extensions).toHaveLength(0);
-	});
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].path).toContain("invalid.ts");
+    expect(result.extensions).toHaveLength(0);
+  });
 
-	it("handles explicitly configured paths", async () => {
-		const customPath = path.join(tempDir, "custom-location", "my-ext.ts");
-		fs.mkdirSync(path.dirname(customPath), { recursive: true });
-		fs.writeFileSync(customPath, extensionCode);
+  it("handles explicitly configured paths", async () => {
+    const customPath = path.join(tempDir, "custom-location", "my-ext.ts");
+    fs.mkdirSync(path.dirname(customPath), { recursive: true });
+    fs.writeFileSync(customPath, extensionCode);
 
-		const result = await discoverAndLoadExtensions([customPath], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([customPath], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].path).toContain("my-ext.ts");
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].path).toContain("my-ext.ts");
+  });
 
-	it("resolves dependencies from extension's own node_modules", async () => {
-		// Load extension that has its own package.json and node_modules with 'ms' package
-		const extPath = path.resolve(__dirname, "../examples/extensions/with-deps");
+  it("resolves dependencies from extension's own node_modules", async () => {
+    // Load extension that has its own package.json and node_modules with 'ms' package
+    const extPath = path.resolve(testDir, "../examples/extensions/with-deps");
 
-		const result = await discoverAndLoadExtensions([extPath], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([extPath], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].path).toContain("with-deps");
-		// The extension registers a 'parse_duration' tool
-		expect(result.extensions[0].tools.has("parse_duration")).toBe(true);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].path).toContain("with-deps");
+    // The extension registers a 'parse_duration' tool
+    expect(result.extensions[0].tools.has("parse_duration")).toBe(true);
+  });
 
-	it("registers message and entry renderers", async () => {
-		const extCode = `
-			export default function(pi) {
-				pi.registerMessageRenderer("my-custom-type", (message, options, theme) => {
+  it("registers message and entry renderers", async () => {
+    const extCode = `
+			export default function(api) {
+				api.registerMessageRenderer("my-custom-type", (message, options, theme) => {
 					return null; // Use default rendering
 				});
-				pi.registerEntryRenderer("my-entry-type", (entry, options, theme) => {
+				api.registerEntryRenderer("my-entry-type", (entry, options, theme) => {
 					return null;
 				});
 			}
 		`;
-		fs.writeFileSync(path.join(extensionsDir, "with-renderer.ts"), extCode);
+    fs.writeFileSync(path.join(extensionsDir, "with-renderer.ts"), extCode);
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].messageRenderers.has("my-custom-type")).toBe(true);
-		expect(result.extensions[0].entryRenderers?.has("my-entry-type")).toBe(true);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].messageRenderers.has("my-custom-type")).toBe(true);
+    expect(result.extensions[0].entryRenderers?.has("my-entry-type")).toBe(true);
+  });
 
-	it("reports error when extension throws during initialization", async () => {
-		const extCode = `
-			export default function(pi) {
+  it("reports error when extension throws during initialization", async () => {
+    const extCode = `
+			export default function(api) {
 				throw new Error("Initialization failed!");
 			}
 		`;
-		fs.writeFileSync(path.join(extensionsDir, "throws.ts"), extCode);
+    fs.writeFileSync(path.join(extensionsDir, "throws.ts"), extCode);
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(1);
-		expect(result.errors[0].error).toContain("Initialization failed!");
-		expect(result.extensions).toHaveLength(0);
-	});
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].error).toContain("Initialization failed!");
+    expect(result.extensions).toHaveLength(0);
+  });
 
-	it("reports error when extension has no default export", async () => {
-		const extCode = `
-			export function notDefault(pi) {
-				pi.registerCommand("test", { handler: async () => {} });
+  it("reports error when extension has no default export", async () => {
+    const extCode = `
+			export function notDefault(api) {
+				api.registerCommand("test", { handler: async () => {} });
 			}
 		`;
-		fs.writeFileSync(path.join(extensionsDir, "no-default.ts"), extCode);
+    fs.writeFileSync(path.join(extensionsDir, "no-default.ts"), extCode);
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(1);
-		expect(result.errors[0].error).toContain("does not export a valid factory function");
-		expect(result.extensions).toHaveLength(0);
-	});
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].error).toContain("does not export a valid factory function");
+    expect(result.extensions).toHaveLength(0);
+  });
 
-	it("allows multiple extensions to register different tools", async () => {
-		fs.writeFileSync(path.join(extensionsDir, "tool-a.ts"), extensionCodeWithTool("tool-a"));
-		fs.writeFileSync(path.join(extensionsDir, "tool-b.ts"), extensionCodeWithTool("tool-b"));
+  it("allows multiple extensions to register different tools", async () => {
+    fs.writeFileSync(path.join(extensionsDir, "tool-a.ts"), extensionCodeWithTool("tool-a"));
+    fs.writeFileSync(path.join(extensionsDir, "tool-b.ts"), extensionCodeWithTool("tool-b"));
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(2);
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(2);
 
-		const allTools = new Set<string>();
-		for (const ext of result.extensions) {
-			for (const name of ext.tools.keys()) {
-				allTools.add(name);
-			}
-		}
-		expect(allTools.has("tool-a")).toBe(true);
-		expect(allTools.has("tool-b")).toBe(true);
-	});
+    const allTools = new Set<string>();
+    for (const ext of result.extensions) {
+      for (const name of ext.tools.keys()) {
+        allTools.add(name);
+      }
+    }
+    expect(allTools.has("tool-a")).toBe(true);
+    expect(allTools.has("tool-b")).toBe(true);
+  });
 
-	it("loads extension with event handlers", async () => {
-		const extCode = `
-			export default function(pi) {
-				pi.on("agent_start", async () => {});
-				pi.on("tool_call", async (event) => undefined);
-				pi.on("agent_end", async () => {});
+  it("loads extension with event handlers", async () => {
+    const extCode = `
+			export default function(api) {
+				api.on("agent_start", async () => {});
+				api.on("tool_call", async (event) => undefined);
+				api.on("agent_end", async () => {});
 			}
 		`;
-		fs.writeFileSync(path.join(extensionsDir, "with-handlers.ts"), extCode);
+    fs.writeFileSync(path.join(extensionsDir, "with-handlers.ts"), extCode);
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].handlers.has("agent_start")).toBe(true);
-		expect(result.extensions[0].handlers.has("tool_call")).toBe(true);
-		expect(result.extensions[0].handlers.has("agent_end")).toBe(true);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].handlers.has("agent_start")).toBe(true);
+    expect(result.extensions[0].handlers.has("tool_call")).toBe(true);
+    expect(result.extensions[0].handlers.has("agent_end")).toBe(true);
+  });
 
-	it("loads extension with shortcuts", async () => {
-		const extCode = `
-			export default function(pi) {
-				pi.registerShortcut("ctrl+t", {
+  it("loads extension with shortcuts", async () => {
+    const extCode = `
+			export default function(api) {
+				api.registerShortcut("ctrl+t", {
 					description: "Test shortcut",
 					handler: async (ctx) => {},
 				});
 			}
 		`;
-		fs.writeFileSync(path.join(extensionsDir, "with-shortcut.ts"), extCode);
+    fs.writeFileSync(path.join(extensionsDir, "with-shortcut.ts"), extCode);
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].shortcuts.has("ctrl+t")).toBe(true);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].shortcuts.has("ctrl+t")).toBe(true);
+  });
 
-	it("loads extension with flags", async () => {
-		const extCode = `
-			export default function(pi) {
-				pi.registerFlag("my-flag", {
+  it("loads extension with flags", async () => {
+    const extCode = `
+			export default function(api) {
+				api.registerFlag("my-flag", {
 					description: "My custom flag",
 					handler: async (value) => {},
 				});
 			}
 		`;
-		fs.writeFileSync(path.join(extensionsDir, "with-flag.ts"), extCode);
+    fs.writeFileSync(path.join(extensionsDir, "with-flag.ts"), extCode);
 
-		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].flags.has("my-flag")).toBe(true);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].flags.has("my-flag")).toBe(true);
+  });
 
-	it("loadExtensions only loads explicit paths without discovery", async () => {
-		// Create discoverable extensions (would be found by discoverAndLoadExtensions)
-		fs.writeFileSync(path.join(extensionsDir, "discovered.ts"), extensionCodeWithTool("discovered"));
+  it("loadExtensions only loads explicit paths without discovery", async () => {
+    // Create discoverable extensions (would be found by discoverAndLoadExtensions)
+    fs.writeFileSync(
+      path.join(extensionsDir, "discovered.ts"),
+      extensionCodeWithTool("discovered"),
+    );
 
-		// Create explicit extension outside discovery path
-		const explicitPath = path.join(tempDir, "explicit.ts");
-		fs.writeFileSync(explicitPath, extensionCodeWithTool("explicit"));
+    // Create explicit extension outside discovery path
+    const explicitPath = path.join(tempDir, "explicit.ts");
+    fs.writeFileSync(explicitPath, extensionCodeWithTool("explicit"));
 
-		// Use loadExtensions directly to skip discovery
-		const { loadExtensions } = await import("../src/core/extensions/loader.ts");
-		const result = await loadExtensions([explicitPath], tempDir);
+    // Use loadExtensions directly to skip discovery
+    const { loadExtensions } = await import("../src/core/extensions/loader.ts");
+    const result = await loadExtensions([explicitPath], tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].tools.has("explicit")).toBe(true);
-		expect(result.extensions[0].tools.has("discovered")).toBe(false);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions[0].tools.has("explicit")).toBe(true);
+    expect(result.extensions[0].tools.has("discovered")).toBe(false);
+  });
 
-	it("loadExtensions with no paths loads nothing", async () => {
-		// Create discoverable extensions (would be found by discoverAndLoadExtensions)
-		fs.writeFileSync(path.join(extensionsDir, "discovered.ts"), extensionCode);
+  it("loadExtensions with no paths loads nothing", async () => {
+    // Create discoverable extensions (would be found by discoverAndLoadExtensions)
+    fs.writeFileSync(path.join(extensionsDir, "discovered.ts"), extensionCode);
 
-		// Use loadExtensions directly with empty paths
-		const { loadExtensions } = await import("../src/core/extensions/loader.ts");
-		const result = await loadExtensions([], tempDir);
+    // Use loadExtensions directly with empty paths
+    const { loadExtensions } = await import("../src/core/extensions/loader.ts");
+    const result = await loadExtensions([], tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(0);
-	});
+    expect(result.errors).toHaveLength(0);
+    expect(result.extensions).toHaveLength(0);
+  });
 });

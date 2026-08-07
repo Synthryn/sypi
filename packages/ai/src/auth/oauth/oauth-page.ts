@@ -1,20 +1,22 @@
-const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" aria-hidden="true"><path fill="#fff" fill-rule="evenodd" d="M165.29 165.29 H517.36 V400 H400 V517.36 H282.65 V634.72 H165.29 Z M282.65 282.65 V400 H400 V282.65 Z"/><path fill="#fff" d="M517.36 400 H634.72 V634.72 H517.36 Z"/></svg>`;
+import { OAUTH_PAGE_THEME } from "./oauth-page-theme.ts";
+
+const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" aria-hidden="true" fill="${OAUTH_PAGE_THEME.mark}"><path fill-rule="evenodd" d="M165.29 165.29 H517.36 V400 H400 V517.36 H282.65 V634.72 H165.29 Z M282.65 282.65 V400 H400 V282.65 Z"/><path d="M517.36 400 H634.72 V634.72 H517.36 Z"/></svg>`;
 
 function escapeHtml(value: string): string {
-	return value
-		.replaceAll("&", "&amp;")
-		.replaceAll("<", "&lt;")
-		.replaceAll(">", "&gt;")
-		.replaceAll('"', "&quot;")
-		.replaceAll("'", "&#39;");
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 function renderPage(options: { title: string; heading: string; message: string }): string {
-	const title = escapeHtml(options.title);
-	const heading = escapeHtml(options.heading);
-	const message = escapeHtml(options.message);
+  const title = escapeHtml(options.title);
+  const heading = escapeHtml(options.heading);
+  const message = escapeHtml(options.message);
 
-	return `<!doctype html>
+  return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -22,9 +24,9 @@ function renderPage(options: { title: string; heading: string; message: string }
   <title>${title}</title>
   <style>
     :root {
-      --text: #fafafa;
-      --text-dim: #a1a1aa;
-      --page-bg: #09090b;
+      --text: ${OAUTH_PAGE_THEME.text};
+      --text-dim: ${OAUTH_PAGE_THEME.textDim};
+      --page-bg: ${OAUTH_PAGE_THEME.pageBg};
       --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
     }
@@ -82,17 +84,17 @@ function renderPage(options: { title: string; heading: string; message: string }
 }
 
 export function oauthSuccessHtml(message: string): string {
-	return renderPage({
-		title: "Authentication successful",
-		heading: "Authentication successful",
-		message,
-	});
+  return renderPage({
+    title: "Authentication successful",
+    heading: "Authentication successful",
+    message,
+  });
 }
 
 export function oauthErrorHtml(message: string): string {
-	return renderPage({
-		title: "Authentication failed",
-		heading: "Authentication failed",
-		message,
-	});
+  return renderPage({
+    title: "Authentication failed",
+    heading: "Authentication failed",
+    message,
+  });
 }

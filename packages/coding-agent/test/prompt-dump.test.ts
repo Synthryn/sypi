@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DUMP_PROMPT_ENV, dumpPrompt, dumpPromptTarget } from "../src/index.ts";
-import { scratchRoot } from "../../../core/paths.ts";
+import { scratchRoot } from "../src/core/paths.ts";
 import { createHarness } from "../../../test/harness.ts";
 
 describe("package prompt-dump", () => {

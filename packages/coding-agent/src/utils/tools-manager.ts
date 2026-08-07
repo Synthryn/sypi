@@ -26,22 +26,22 @@ export type ToolResolutionLayer = "system" | "vendored" | "managed" | "embedded"
 
 /** Settled search-tool choice for diagnostics. Reading reports never probes or extracts. */
 export interface ToolResolutionReport {
-	readonly tool: ManagedTool;
-	readonly layer: ToolResolutionLayer;
+  readonly tool: ManagedTool;
+  readonly layer: ToolResolutionLayer;
 }
 
 interface ToolConfig {
-	/** How the tool is named to a human. */
-	readonly label: string;
-	readonly binaryName: string;
-	/** Command names to try on PATH; distributions rename fd to avoid a clash. */
-	readonly systemBinaryNames: readonly string[];
-	readonly termuxPackage: string;
+  /** How the tool is named to a human. */
+  readonly label: string;
+  readonly binaryName: string;
+  /** Command names to try on PATH; distributions rename fd to avoid a clash. */
+  readonly systemBinaryNames: readonly string[];
+  readonly termuxPackage: string;
 }
 
 const TOOLS: Record<ManagedTool, ToolConfig> = {
-	fd: { label: "fd", binaryName: "fd", systemBinaryNames: ["fd", "fdfind"], termuxPackage: "fd" },
-	rg: { label: "ripgrep", binaryName: "rg", systemBinaryNames: ["rg"], termuxPackage: "ripgrep" },
+  fd: { label: "fd", binaryName: "fd", systemBinaryNames: ["fd", "fdfind"], termuxPackage: "fd" },
+  rg: { label: "ripgrep", binaryName: "rg", systemBinaryNames: ["rg"], termuxPackage: "ripgrep" },
 };
 
 /** Targets already warned about, so a hint is printed once per process. */
@@ -53,19 +53,19 @@ const warned = new Set<ManagedTool>();
  * within one session, so it is settled once.
  */
 type ToolResolution = {
-	readonly path: string | null;
-	readonly layer: ToolResolutionLayer;
+  readonly path: string | null;
+  readonly layer: ToolResolutionLayer;
 };
 
 const resolved = new Map<ManagedTool, ToolResolution>();
 
 function recordResolution(tool: ManagedTool, resolution: ToolResolution): ToolResolution {
-	resolved.set(tool, resolution);
-	return resolution;
+  resolved.set(tool, resolution);
+  return resolution;
 }
 
 function binaryFileName(config: ToolConfig): string {
-	return config.binaryName + (platform() === "win32" ? ".exe" : "");
+  return config.binaryName + (platform() === "win32" ? ".exe" : "");
 }
 
 /**
@@ -74,8 +74,8 @@ function binaryFileName(config: ToolConfig): string {
  * relative walk resolves `src/utils/` and `dist/utils/`.
  */
 export function getVendoredBinDir(): string {
-	const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-	return join(packageRoot, "vendor", "bin", `${platform()}-${arch()}`);
+  const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  return join(packageRoot, "vendor", "bin", `${platform()}-${arch()}`);
 }
 
 /**
@@ -83,54 +83,54 @@ export function getVendoredBinDir(): string {
  * cannot load there whatever we ship. Only PATH counts on that platform.
  */
 function vendoringSupported(): boolean {
-	return platform() !== "android";
+  return platform() !== "android";
 }
 
 function commandExists(cmd: string): boolean {
-	try {
-		const result = spawnSync(cmd, ["--version"], { stdio: "pipe" });
-		return result.error === undefined || result.error === null;
-	} catch {
-		// Safe-silent: this probe only chooses a later loud pure-JS fallback.
-		return false;
-	}
+  try {
+    const result = spawnSync(cmd, ["--version"], { stdio: "pipe" });
+    return result.error === undefined || result.error === null;
+  } catch {
+    // Safe-silent: this probe only chooses a later loud pure-JS fallback.
+    return false;
+  }
 }
 
 function resolve(tool: ManagedTool): ToolResolution {
-	const config = TOOLS[tool];
+  const config = TOOLS[tool];
 
-	for (const systemBinaryName of config.systemBinaryNames) {
-		if (commandExists(systemBinaryName)) return { path: systemBinaryName, layer: "system" };
-	}
+  for (const systemBinaryName of config.systemBinaryNames) {
+    if (commandExists(systemBinaryName)) return { path: systemBinaryName, layer: "system" };
+  }
 
-	if (!vendoringSupported()) return { path: null, layer: "pure-js" };
-	const fileName = binaryFileName(config);
-	const vendored = join(getVendoredBinDir(), fileName);
-	if (existsSync(vendored)) return { path: vendored, layer: "vendored" };
-	const managed = join(getBinDir(), fileName);
-	if (existsSync(managed)) return { path: managed, layer: "managed" };
-	return { path: null, layer: "pure-js" };
+  if (!vendoringSupported()) return { path: null, layer: "pure-js" };
+  const fileName = binaryFileName(config);
+  const vendored = join(getVendoredBinDir(), fileName);
+  if (existsSync(vendored)) return { path: vendored, layer: "vendored" };
+  const managed = join(getBinDir(), fileName);
+  if (existsSync(managed)) return { path: managed, layer: "managed" };
+  return { path: null, layer: "pure-js" };
 }
 
 /** Resolved path or command name for `tool`, or null when no layer has it. */
 export function getToolPath(tool: ManagedTool): string | null {
-	const cached = resolved.get(tool);
-	if (cached !== undefined) return cached.path;
-	return recordResolution(tool, resolve(tool)).path;
+  const cached = resolved.get(tool);
+  if (cached !== undefined) return cached.path;
+  return recordResolution(tool, resolve(tool)).path;
 }
 
 /** Actual choices already made in this process, in stable tool order. */
 export function toolResolutionReports(): readonly ToolResolutionReport[] {
-	return (Object.keys(TOOLS) as ManagedTool[]).flatMap((tool) => {
-		const resolution = resolved.get(tool);
-		return resolution === undefined ? [] : [{ tool, layer: resolution.layer }];
-	});
+  return (Object.keys(TOOLS) as ManagedTool[]).flatMap((tool) => {
+    const resolution = resolved.get(tool);
+    return resolution === undefined ? [] : [{ tool, layer: resolution.layer }];
+  });
 }
 
 /** Forget cached tool choices after an explicit runtime environment change. */
 export function resetToolResolutions(): void {
-	resolved.clear();
-	warned.clear();
+  resolved.clear();
+  warned.clear();
 }
 
 /**
@@ -138,57 +138,60 @@ export function resetToolResolutions(): void {
  * synchronous: unpacking the copy embedded in a compiled executable. Returns
  * undefined when the tool is unavailable — callers degrade, they do not fail.
  */
-export async function ensureTool(tool: ManagedTool, silent: boolean = false): Promise<string | undefined> {
-	const existing = getToolPath(tool);
-	if (existing) return existing;
+export async function ensureTool(
+  tool: ManagedTool,
+  silent: boolean = false,
+): Promise<string | undefined> {
+  const existing = getToolPath(tool);
+  if (existing) return existing;
 
-	const config = TOOLS[tool];
-	if (vendoringSupported()) {
-		try {
-			const extracted = await extractEmbeddedTool(config.binaryName, getBinDir());
-			if (extracted) {
-				recordResolution(tool, { path: extracted, layer: "embedded" });
-				return extracted;
-			}
-		} catch (e) {
-			recordResolution(tool, { path: null, layer: "pure-js" });
-			if (!warned.has(tool)) {
-				warned.add(tool);
-				if (!silent) {
-					const cause = e instanceof Error ? e.message : String(e);
-					console.log(
-						chalk.yellow(
-							fallbackNotice(
-								`${config.label} binary`,
-								"searches use the slower built-in implementation",
-								`embedded copy could not be unpacked (${cause}); install ${config.termuxPackage}`,
-							),
-						),
-					);
-				}
-			}
-			return undefined;
-		}
-	}
-	recordResolution(tool, { path: null, layer: "pure-js" });
+  const config = TOOLS[tool];
+  if (vendoringSupported()) {
+    try {
+      const extracted = await extractEmbeddedTool(config.binaryName, getBinDir());
+      if (extracted) {
+        recordResolution(tool, { path: extracted, layer: "embedded" });
+        return extracted;
+      }
+    } catch (e) {
+      recordResolution(tool, { path: null, layer: "pure-js" });
+      if (!warned.has(tool)) {
+        warned.add(tool);
+        if (!silent) {
+          const cause = e instanceof Error ? e.message : String(e);
+          process.stderr.write(
+            `${chalk.yellow(
+              fallbackNotice(
+                `${config.label} binary`,
+                "searches use the slower built-in implementation",
+                `embedded copy could not be unpacked (${cause}); install ${config.termuxPackage}`,
+              ),
+            )}\n`,
+          );
+        }
+      }
+      return undefined;
+    }
+  }
+  recordResolution(tool, { path: null, layer: "pure-js" });
 
-	if (!warned.has(tool)) {
-		warned.add(tool);
-		if (!silent) {
-			const remedy =
-				platform() === "android"
-					? `install it with: pkg install ${config.termuxPackage}`
-					: `install ${config.label} to restore native search speed`;
-			console.log(
-				chalk.dim(
-					fallbackNotice(
-						`${config.label} binary`,
-						"searches use the slower built-in implementation",
-						remedy,
-					),
-				),
-			);
-		}
-	}
-	return undefined;
+  if (!warned.has(tool)) {
+    warned.add(tool);
+    if (!silent) {
+      const remedy =
+        platform() === "android"
+          ? `install it with: pkg install ${config.termuxPackage}`
+          : `install ${config.label} to restore native search speed`;
+      process.stderr.write(
+        `${chalk.dim(
+          fallbackNotice(
+            `${config.label} binary`,
+            "searches use the slower built-in implementation",
+            remedy,
+          ),
+        )}\n`,
+      );
+    }
+  }
+  return undefined;
 }

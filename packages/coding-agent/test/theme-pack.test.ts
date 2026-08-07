@@ -1,15 +1,17 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { discoverAndLoadExtensions } from "../src/core/extensions/loader.ts";
 import { parseSypiPackageManifest } from "../src/core/package-manifest.ts";
 import { loadThemeFromPath } from "../src/modes/interactive/theme/theme.ts";
 
 const PACK_ROOT = fileURLToPath(new URL("../../theme-pack-ember", import.meta.url));
-const CATALOG_PATH = fileURLToPath(new URL("../../../extensions/sypi-ext/index.json", import.meta.url));
+const CATALOG_PATH = fileURLToPath(new URL("../src/core/catalog/index.json", import.meta.url));
 const tempDirs: string[] = [];
 
 function tempDir(): string {
@@ -34,44 +36,62 @@ describe("optional Ember theme pack", () => {
       }>;
     };
     const entry = catalog.extensions.find((candidate) => candidate.name === "ember");
-    expect(entry).toEqual({
+    expect(entry).toMatchObject({
       name: "ember",
       extension: "@synthryn/sypi-theme-pack-ember",
       summary: "optional Ember terminal theme pack",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-theme-pack-ember@0.3.0",
-        integrity: "sha512-QvOMZjLD+eG7X4r8GrUk4Y7J2ll0lOOaHIJid5LOxYzlRCi7o8Oqc9GsEIIcAs5HQkuv2PgX6CRgOseITIs9GQ==",
+        spec: "npm:@synthryn/sypi-theme-pack-ember@0.4.0",
+        integrity:
+          "sha512-VutJJYNFANNEYF3FyCdwGyRa63Bb46TeuNtJJosHOcjGoTJSIq/Ucmk3K9UvBGRIixbHBuCcbNPj7qCog+Pr5g==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
+      core: false,
     });
-    const output = execFileSync("npm", ["pack", "--json", "--dry-run", "--ignore-scripts", "--offline"], {
-      cwd: PACK_ROOT,
-      encoding: "utf8",
-      env: { ...process.env, npm_config_cache: join(tempDir(), "npm-cache") },
-    });
+    const packDir = tempDir();
+    const output = execFileSync(
+      "npm",
+      ["pack", "--json", "--ignore-scripts", "--offline", "--pack-destination", packDir],
+      {
+        cwd: PACK_ROOT,
+        encoding: "utf8",
+        env: { ...process.env, npm_config_cache: join(packDir, "npm-cache") },
+      },
+    );
     const packed = JSON.parse(output) as Array<{
       files: Array<{ path: string }>;
-      integrity: string;
+      filename: string;
     }>;
-    expect(packed[0]?.files.map((file) => file.path).sort()).toEqual([
+    expect(packed[0]?.files.map((file) => file.path).toSorted()).toEqual([
+      "LICENSE",
+      "THIRD-PARTY-NOTICES",
       "gallery.json",
       "index.js",
       "package.json",
       "themes/ember.json",
     ]);
-    expect(packed[0]?.integrity).toBe(entry?.source.integrity);
+    const filename = packed[0]?.filename;
+    if (filename === undefined) throw new Error("theme pack did not pack once");
+    // The catalog pins the decompressed tar stream: identical on every
+    // platform, unlike the gzip wrapper npm's own integrity hashes.
+    const integrity = `sha512-${createHash("sha512")
+      .update(gunzipSync(readFileSync(join(packDir, filename))))
+      .digest("base64")}`;
+    expect(integrity).toBe(entry?.source.integrity);
     expect(readFileSync(join(PACK_ROOT, "index.js"), "utf8")).not.toContain("core/");
   });
 
   it("declares a bounded API range and a validated theme resource", () => {
-    const manifest = parseSypiPackageManifest(readFileSync(join(PACK_ROOT, "package.json"), "utf8"));
+    const manifest = parseSypiPackageManifest(
+      readFileSync(join(PACK_ROOT, "package.json"), "utf8"),
+    );
 
     expect(manifest.status).toBe("valid");
     if (manifest.status !== "valid" || manifest.manifest.kind !== "extension") return;
-    expect(manifest.manifest.extensionApi).toBe(">=0.2 <0.3");
+    expect(manifest.manifest.extensionApi).toBe(">=0.3 <0.4");
     expect(manifest.manifest.themes).toEqual(["themes/*.json"]);
     expect(loadThemeFromPath(join(PACK_ROOT, "themes", "ember.json")).name).toBe("ember");
   });

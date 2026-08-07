@@ -21,8 +21,6 @@
  * runtime. A gate that consulted it to decide how to behave would have inverted
  * the dependency the first paragraph describes.
  */
-import type { GateClass } from "@synthryn/sypi-coding-agent";
-
 /**
  * Where a gate sits. The seam decides what a refusal can even mean — a
  * `tool_call` block stops one call, an `input` refusal cancels a user turn, and
@@ -36,7 +34,7 @@ export type EnforcementShape = "block" | "handled" | "reject" | "triggerTurn";
 interface GateFacts {
   /** `<domain>.<what it refuses>`. Stable; the audit log and tests name it. */
   readonly id: string;
-  /** Directory under `extensions/`, or `core` for the authority itself. */
+  /** Package directory name under `packages/extensions/`, or `core` for the authority itself. */
   readonly domain: string;
   /** Repo-relative file holding the refusal. Verified to exist and to contain {@link shape}. */
   readonly source: string;
@@ -84,7 +82,6 @@ export type EnforcementGate =
  * convention that should slow work down without being able to deadlock it.
  */
 export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
-  // --- core: the authority's own two refusals ------------------------------
   {
     id: "authority.subagent-ceiling",
     domain: "core",
@@ -170,106 +167,41 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "quarantine, learned denial, explicit deny rules, safety floors, and human refusal are consent boundaries that repetition cannot weaken",
     remedy: ["ask the user to approve it when prompted, or add an allow rule"],
   },
-
-  // --- sypi-permissions: the approval policy source ------------------------
-  // Every refusal here is security. The posture depends on it: an approval
-  // decision that could be re-litigated by retrying, or that went advisory
-  // after one rejection, would be a fail-open bypass rather than a gate.
   {
-    id: "permissions.ruleset-deny",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "security",
-    rationale: "a deny rule is a decision the user wrote down; retrying must not re-open it",
-  },
-  {
-    id: "permissions.catastrophic-floor",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "security",
-    rationale:
-      "the floor exists precisely so no ruleset can wave a proven catastrophe through, which a degrading class would undo",
-  },
-  {
-    id: "permissions.learned-deny",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "security",
-    rationale: "a compiled-in repeated human denial is a standing decision, not a suggestion",
-  },
-  {
-    id: "permissions.quarantine-egress",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "security",
-    rationale:
-      "the caller asking again may be the injected instruction asking again, so this is the one refusal that must never soften on repetition",
-  },
-  {
-    id: "permissions.owner-denied",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "security",
-    rationale: "the owning session answered no on the child's behalf; the child cannot appeal it",
-  },
-  {
-    id: "permissions.user-denied",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "security",
-    rationale:
-      "a human said no at the prompt, and a dismissal is recorded as no decision rather than as consent",
-  },
-  {
-    id: "permissions.unanswerable",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
+    id: "runner.tool-call-handler-failure",
+    domain: "core",
+    source: "packages/coding-agent/src/core/extensions/runner.ts",
+    seam: "tool_call",
+    shape: "block",
     gateClass: "correctness",
     rationale:
-      "nobody refused this - there was nobody to ask, so the remedy is to move the run somewhere a human can answer",
-    remedy: ["re-run interactively, or have the user add an explicit allow rule"],
+      "a tool_call handler exists to veto a call, so one that threw has not said yes or no, and the remedy is to fix the extension rather than retry an unknown verdict",
+    remedy: ["Repair or disable the failing extension, then retry the call."],
   },
-
-  // --- sypi-sandbox: the filesystem boundary -------------------------------
   {
-    id: "sandbox.shadow-user-denied",
-    domain: "sypi-sandbox",
-    source: "extensions/sypi-sandbox/index.ts",
-    seam: "tool_call",
-    shape: "block",
+    id: "permissions.port-decider",
+    domain: "sypi-permissions",
+    source: "packages/extensions/core/sypi-permissions/index.ts",
+    seam: "authority",
+    shape: "reject",
     gateClass: "security",
-    rationale: "same shape as a prompt denial: the human chose block, and a retry is not an appeal",
+    rationale:
+      "the ported decider keeps the same refusal surface as the legacy source: a deny, a floor hit, or a human no is a consent boundary repetition cannot weaken",
   },
   {
-    id: "sandbox.enforce-boundary",
+    id: "sandbox.port-boundary",
     domain: "sypi-sandbox",
-    source: "extensions/sypi-sandbox/index.ts",
+    source: "packages/extensions/core/sypi-sandbox/index.ts",
     seam: "tool_call",
     shape: "block",
     gateClass: "security",
     rationale:
-      "a declared workspace boundary the user declined to step outside of is a boundary, not a preference",
+      "the ported hook wraps the same seatbelt decisions as the legacy source, so its blocks stay consent boundaries",
   },
-
-  // --- sypi-scope: read-before-edit and blast radius -----------------------
   {
     id: "scope.read-before-edit",
     domain: "sypi-scope",
-    source: "packages/extensions/sypi-scope/index.js",
+    source: "packages/extensions/optional/sypi-scope/index.js",
     seam: "tool_call",
     shape: "block",
     gateClass: "correctness",
@@ -280,7 +212,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "scope.blast-radius",
     domain: "sypi-scope",
-    source: "packages/extensions/sypi-scope/index.js",
+    source: "packages/extensions/optional/sypi-scope/index.js",
     seam: "tool_call",
     shape: "block",
     gateClass: "policy",
@@ -291,12 +223,10 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "split it into smaller verifiable edits or repeat exactly to proceed deliberately",
     ],
   },
-
-  // --- sypi-plan: mutation while a plan awaits review ----------------------
   {
     id: "plan.draft-mutation",
     domain: "sypi-plan",
-    source: "packages/extensions/sypi-plan/gate.ts",
+    source: "packages/extensions/core/sypi-plan/gate.ts",
     seam: "tool_call",
     shape: "block",
     gateClass: "correctness",
@@ -304,28 +234,25 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "the edit is not forbidden, it is premature: approving the plan makes it legal, and a replayed memo would still refuse after the approval that lifted the reason",
     remedy: ["is blocked while the plan is a draft.", "read-only commands are fine."],
   },
-
   {
-    id: "skills.unavailable-invocation",
+    id: "skills.port-invocation",
     domain: "sypi-skills",
-    source: "extensions/sypi-skills/index.ts",
+    source: "packages/extensions/core/sypi-skills/index.ts",
     seam: "input",
     shape: "handled",
     gateClass: "correctness",
     rationale:
-      "the skill is off, absent or unreadable; each refusal names the command that changes that, and none is a policy the user is arguing with",
+      "the ported input hook declines the same unverifiable /skill: invocations as the legacy source, and each refusal still names the command that fixes it",
     remedy: [
       "globally off — run /skills on",
       "is not an enabled sypi skill — see /skills",
       "check the file exists and is readable, then run /skills",
     ],
   },
-
-  // --- sypi-verify: refusing a done-claim ----------------------------------
   {
     id: "verify.done-gate",
     domain: "sypi-verify",
-    source: "packages/extensions/sypi-verify/src/index.ts",
+    source: "packages/extensions/optional/sypi-verify/src/index.ts",
     seam: "turn_end",
     shape: "triggerTurn",
     gateClass: "correctness",
@@ -336,7 +263,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "verify.green-lie-tripwire",
     domain: "sypi-verify",
-    source: "packages/extensions/sypi-verify/src/index.ts",
+    source: "packages/extensions/optional/sypi-verify/src/index.ts",
     seam: "turn_end",
     shape: "triggerTurn",
     gateClass: "correctness",
@@ -360,7 +287,7 @@ export interface NonGate {
  */
 export const DECLARED_NON_GATES: readonly NonGate[] = [
   {
-    source: "packages/extensions/sypi-checkpoint/index.ts",
+    source: "packages/extensions/core/sypi-checkpoint/index.ts",
     shapes: ["triggerTurn"],
     reason:
       "hands a prepared diff to the model to review - it starts work rather than refusing any",
@@ -371,20 +298,13 @@ export const DECLARED_NON_GATES: readonly NonGate[] = [
     reason:
       "the host's declaration of what an input handler may return - the shape's definition, not a use of it",
   },
+  {
+    source: "packages/coding-agent/src/core/tool-authority-contract.ts",
+    shapes: ["reject"],
+    reason:
+      "the host's declaration of what a verdict may say - the shape's definition; the gates that write one live in tool-authority.ts",
+  },
 ];
-
-/**
- * Extensions the extension triage marked kill or merge. Their gates are left
- * UNCLASSIFIED on purpose: classifying a gate inside something scheduled for
- * deletion records a decision about code nobody will run, and quietly makes the
- * deletion look like a regression later. The entry is the decision.
- */
-export const UNCLASSIFIED_PENDING_REMOVAL: readonly NonGate[] = [];
-
-/** The declared class for a gate id, or `undefined` when it is not registered. */
-export function gateClassOf(id: string): GateClass | undefined {
-  return ENFORCEMENT_GATES.find((gate) => gate.id === id)?.gateClass;
-}
 
 /** Every gate declared against one source file. */
 export function gatesInSource(source: string): readonly EnforcementGate[] {

@@ -3,8 +3,8 @@ import { homedir } from "os";
 import { dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
 import {
-	requireSypiProductPackageMetadata,
-	type SypiProductPackageMetadata,
+  requireSypiProductPackageMetadata,
+  type SypiProductPackageMetadata,
 } from "./core/package-manifest.ts";
 import { normalizePath } from "./utils/paths.ts";
 
@@ -12,15 +12,17 @@ import { normalizePath } from "./utils/paths.ts";
 // Package Detection
 // =============================================================================
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+const moduleFilename = fileURLToPath(import.meta.url);
+const moduleDir = dirname(moduleFilename);
 
 /**
  * Detect if we're running as a Bun compiled binary.
  * Bun binaries have import.meta.url containing "$bunfs", "~BUN", or "%7EBUN" (Bun's virtual filesystem path)
  */
 export const isBunBinary =
-	import.meta.url.includes("$bunfs") || import.meta.url.includes("~BUN") || import.meta.url.includes("%7EBUN");
+  import.meta.url.includes("$bunfs") ||
+  import.meta.url.includes("~BUN") ||
+  import.meta.url.includes("%7EBUN");
 
 /** Detect if Bun is the runtime (compiled binary or bun run) */
 export const isBunRuntime = !!process.versions["bun"];
@@ -35,34 +37,37 @@ export const isBunRuntime = !!process.versions["bun"];
  * - For Node.js (dist/): returns __dirname (the dist/ directory)
  * - For tsx (src/): returns parent directory (the package root)
  */
-export function findPackageDir(startDir: string, pathExists: (path: string) => boolean = existsSync): string | undefined {
-	let dir = startDir;
-	while (dir !== dirname(dir)) {
-		const hasPackageManifest = pathExists(join(dir, "package.json"));
-		const hasSourceOrBuildDirectory = pathExists(join(dir, "src")) || pathExists(join(dir, "dist"));
-		if (hasPackageManifest && hasSourceOrBuildDirectory) {
-			return dir;
-		}
-		dir = dirname(dir);
-	}
-	return undefined;
+export function findPackageDir(
+  startDir: string,
+  pathExists: (path: string) => boolean = existsSync,
+): string | undefined {
+  let dir = startDir;
+  while (dir !== dirname(dir)) {
+    const hasPackageManifest = pathExists(join(dir, "package.json"));
+    const hasSourceOrBuildDirectory = pathExists(join(dir, "src")) || pathExists(join(dir, "dist"));
+    if (hasPackageManifest && hasSourceOrBuildDirectory) {
+      return dir;
+    }
+    dir = dirname(dir);
+  }
+  return undefined;
 }
 
 export function getPackageDir(): string {
-	// Allow override via environment variable (useful for Nix/Guix where store paths tokenize poorly)
-	const envDir = process.env["SYPI_PACKAGE_DIR"];
-	if (envDir) {
-		return normalizePath(envDir);
-	}
+  // Allow override via environment variable (useful for Nix/Guix where store paths tokenize poorly)
+  const envDir = process.env["SYPI_PACKAGE_DIR"];
+  if (envDir) {
+    return normalizePath(envDir);
+  }
 
-	if (isBunBinary) {
-		// Bun binary: process.execPath points to the compiled executable
-		return dirname(process.execPath);
-	}
-	const packageDir = findPackageDir(__dirname);
-	if (packageDir) return packageDir;
-	// Fallback (shouldn't happen)
-	return __dirname;
+  if (isBunBinary) {
+    // Bun binary: process.execPath points to the compiled executable
+    return dirname(process.execPath);
+  }
+  const packageDir = findPackageDir(moduleDir);
+  if (packageDir) return packageDir;
+  // Fallback (shouldn't happen)
+  return moduleDir;
 }
 
 /**
@@ -72,13 +77,13 @@ export function getPackageDir(): string {
  * - For tsx (src/): src/modes/interactive/theme/
  */
 export function getThemesDir(): string {
-	if (isBunBinary) {
-		return join(getPackageDir(), "theme");
-	}
-	// Theme is in modes/interactive/theme/ relative to src/ or dist/
-	const packageDir = getPackageDir();
-	const srcOrDist = existsSync(join(packageDir, "src")) ? "src" : "dist";
-	return join(packageDir, srcOrDist, "modes", "interactive", "theme");
+  if (isBunBinary) {
+    return join(getPackageDir(), "theme");
+  }
+  // Theme is in modes/interactive/theme/ relative to src/ or dist/
+  const packageDir = getPackageDir();
+  const srcOrDist = existsSync(join(packageDir, "src")) ? "src" : "dist";
+  return join(packageDir, srcOrDist, "modes", "interactive", "theme");
 }
 
 /**
@@ -88,37 +93,28 @@ export function getThemesDir(): string {
  * - For tsx (src/): src/core/export-html/
  */
 export function getExportTemplateDir(): string {
-	if (isBunBinary) {
-		return join(getPackageDir(), "export-html");
-	}
-	const packageDir = getPackageDir();
-	const srcOrDist = existsSync(join(packageDir, "src")) ? "src" : "dist";
-	return join(packageDir, srcOrDist, "core", "export-html");
+  if (isBunBinary) {
+    return join(getPackageDir(), "export-html");
+  }
+  const packageDir = getPackageDir();
+  const srcOrDist = existsSync(join(packageDir, "src")) ? "src" : "dist";
+  return join(packageDir, srcOrDist, "core", "export-html");
 }
 
-/** Get path to package.json */
 export function getPackageJsonPath(): string {
-	return join(getPackageDir(), "package.json");
+  return join(getPackageDir(), "package.json");
 }
 
-/** Get path to README.md */
 export function getReadmePath(): string {
-	return resolve(join(getPackageDir(), "README.md"));
+  return resolve(join(getPackageDir(), "README.md"));
 }
 
-/** Get path to docs directory */
 export function getDocsPath(): string {
-	return resolve(join(getPackageDir(), "docs"));
+  return resolve(join(getPackageDir(), "docs"));
 }
 
-/** Get path to examples directory */
 export function getExamplesPath(): string {
-	return resolve(join(getPackageDir(), "examples"));
-}
-
-/** Get path to CHANGELOG.md */
-export function getChangelogPath(): string {
-	return resolve(join(getPackageDir(), "CHANGELOG.md"));
+  return resolve(join(getPackageDir(), "examples"));
 }
 
 /**
@@ -128,17 +124,16 @@ export function getChangelogPath(): string {
  * - For tsx (src/): src/modes/interactive/assets/
  */
 export function getInteractiveAssetsDir(): string {
-	if (isBunBinary) {
-		return join(getPackageDir(), "assets");
-	}
-	const packageDir = getPackageDir();
-	const srcOrDist = existsSync(join(packageDir, "src")) ? "src" : "dist";
-	return join(packageDir, srcOrDist, "modes", "interactive", "assets");
+  if (isBunBinary) {
+    return join(getPackageDir(), "assets");
+  }
+  const packageDir = getPackageDir();
+  const srcOrDist = existsSync(join(packageDir, "src")) ? "src" : "dist";
+  return join(packageDir, srcOrDist, "modes", "interactive", "assets");
 }
 
-/** Get path to a bundled interactive asset */
 export function getBundledInteractiveAssetPath(name: string): string {
-	return join(getInteractiveAssetsDir(), name);
+  return join(getInteractiveAssetsDir(), name);
 }
 
 // =============================================================================
@@ -146,22 +141,22 @@ export function getBundledInteractiveAssetPath(name: string): string {
 // =============================================================================
 
 function readPackageMetadata(): SypiProductPackageMetadata {
-	const embedded = (process.env as NodeJS.ProcessEnv & { SYPI_BUILD_PACKAGE_METADATA?: string })
-		.SYPI_BUILD_PACKAGE_METADATA;
-	if (embedded !== undefined) {
-		return requireSypiProductPackageMetadata(embedded);
-	}
-	try {
-		return requireSypiProductPackageMetadata(readFileSync(getPackageJsonPath(), "utf-8"));
-	} catch (error: unknown) {
-		const fileError = error as NodeJS.ErrnoException;
-		if (fileError.code !== "ENOENT") throw error;
-		return {
-			name: "@synthryn/sypi-coding-agent",
-			version: "0.0.0",
-			sypi: { stateDir: ".sypi" },
-		};
-	}
+  const embedded = (process.env as NodeJS.ProcessEnv & { SYPI_BUILD_PACKAGE_METADATA?: string })
+    .SYPI_BUILD_PACKAGE_METADATA;
+  if (embedded !== undefined) {
+    return requireSypiProductPackageMetadata(embedded);
+  }
+  try {
+    return requireSypiProductPackageMetadata(readFileSync(getPackageJsonPath(), "utf-8"));
+  } catch (error: unknown) {
+    const fileError = error as NodeJS.ErrnoException;
+    if (fileError.code !== "ENOENT") throw error;
+    return {
+      name: "@synthryn/sypi-coding-agent",
+      version: "0.0.0",
+      sypi: { stateDir: ".sypi" },
+    };
+  }
 }
 
 const pkg = readPackageMetadata();
@@ -171,15 +166,16 @@ export const APP_NAME = "sypi";
 export const APP_TITLE = "sypi";
 export const CONFIG_DIR_NAME = pkg.sypi.stateDir;
 export const VERSION: string = pkg.version;
-export const DOCUMENTATION_URL = "https://jardo5.github.io/sypi/";
-export const EXAMPLES_URL = "https://github.com/jardo5/sypi/tree/dev/examples";
-export const RELEASE_NOTES_URL = "https://jardo5.github.io/sypi/releases/";
+export const DOCUMENTATION_URL = "https://synthryn.com/sypi/";
+export const EXAMPLES_URL = "https://github.com/Synthryn/sypi/tree/dev/examples";
+export const RELEASE_NOTES_URL = "https://synthryn.com/sypi/releases/";
+export const STAR_REPO_URL = "https://github.com/Synthryn/sypi";
 
 export const ENV_AGENT_DIR = "SYPI_CODING_AGENT_DIR";
 export const ENV_SESSION_DIR = "SYPI_CODING_AGENT_SESSION_DIR";
 
 export function expandTildePath(path: string): string {
-	return normalizePath(path);
+  return normalizePath(path);
 }
 
 // =============================================================================
@@ -188,54 +184,40 @@ export function expandTildePath(path: string): string {
 
 /** Get the product state directory (e.g., ~/.sypi/). */
 export function getAgentDir(): string {
-	const envDir = process.env[ENV_AGENT_DIR];
-	if (envDir) {
-		return expandTildePath(envDir);
-	}
-	return join(homedir(), CONFIG_DIR_NAME);
+  // Trim so a whitespace-padded override cannot resolve relative to cwd;
+  // a whitespace-only value falls through to the default.
+  const envDir = process.env[ENV_AGENT_DIR]?.trim();
+  if (envDir) {
+    return expandTildePath(envDir);
+  }
+  return join(homedir(), CONFIG_DIR_NAME);
 }
 
-/** Get path to user's custom themes directory */
 export function getCustomThemesDir(): string {
-	return join(getAgentDir(), "themes");
+  return join(getAgentDir(), "themes");
 }
 
-/** Get path to models.json */
 export function getModelsPath(): string {
-	return join(getAgentDir(), "models.json");
+  return join(getAgentDir(), "models.json");
 }
 
-/** Get path to auth.json */
 export function getAuthPath(): string {
-	return join(getAgentDir(), "auth.json");
+  return join(getAgentDir(), "auth.json");
 }
 
-/** Get path to settings.json */
 export function getSettingsPath(): string {
-	return join(getAgentDir(), "settings.json");
+  return join(getAgentDir(), "settings.json");
 }
 
-/** Get path to tools directory */
-export function getToolsDir(): string {
-	return join(getAgentDir(), "tools");
-}
-
-/** Get path to managed binaries directory (fd, rg) */
+/** Path to managed binaries directory (fd, rg). */
 export function getBinDir(): string {
-	return join(getAgentDir(), "bin");
+  return join(getAgentDir(), "bin");
 }
 
-/** Get path to prompt templates directory */
-export function getPromptsDir(): string {
-	return join(getAgentDir(), "prompts");
-}
-
-/** Get path to sessions directory */
 export function getSessionsDir(): string {
-	return join(getAgentDir(), "sessions");
+  return join(getAgentDir(), "sessions");
 }
 
-/** Get path to debug log file */
 export function getDebugLogPath(): string {
-	return join(getAgentDir(), `${APP_NAME}-debug.log`);
+  return join(getAgentDir(), `${APP_NAME}-debug.log`);
 }

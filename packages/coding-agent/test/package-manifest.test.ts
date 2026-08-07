@@ -34,6 +34,75 @@ describe("sypi package manifest", () => {
     expect(result.manifest.kind).toBe("extension");
   });
 
+  it("parses a boolean core flag on an extension manifest", () => {
+    const flagged = parse({
+      sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], core: true },
+    });
+    expect(flagged.status).toBe("valid");
+    if (flagged.status !== "valid") return;
+    expect(flagged.manifest.kind).toBe("extension");
+    expect(flagged.manifest).toMatchObject({ core: true });
+
+    const unflagged = parse({
+      sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] },
+    });
+    expect(unflagged.status).toBe("valid");
+    if (unflagged.status !== "valid") return;
+    expect(unflagged.manifest.kind).toBe("extension");
+    expect((unflagged.manifest as { core?: boolean }).core).toBeUndefined();
+  });
+
+  it.each([
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], core: "yes" } },
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], core: 1 } },
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], core: "true" } },
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], core: [] } },
+  ])("refuses a malformed core flag fail-closed: $sypi", (value) => {
+    expect(parse(value).status).toBe("invalid");
+  });
+
+  it("refuses a core flag on a product or resource manifest", () => {
+    expect(parse({ sypi: { stateDir: ".sypi", core: true } })).toEqual({
+      status: "invalid",
+      issue: "mixed-kinds",
+    });
+    expect(parse({ sypi: { skills: ["skills"], core: true } }).status).toBe("invalid");
+  });
+
+  it("accepts declared sypi tags on an extension manifest", () => {
+    const result = parse({
+      sypi: {
+        extensionApi: ">=0.1",
+        extensions: ["index.ts"],
+        tags: ["search", "workflow"],
+      },
+    });
+
+    expect(result.status).toBe("valid");
+    if (result.status !== "valid") return;
+    expect(result.manifest).toMatchObject({ tags: ["search", "workflow"] });
+  });
+
+  it.each([
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], tags: [""] } },
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], tags: [" "] } },
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], tags: ["ok", ""] } },
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], tags: ["ok", " "] } },
+  ])("refuses empty or whitespace-only sypi tags fail-closed: $sypi", (value) => {
+    expect(parse(value).status).toBe("invalid");
+  });
+
+  it("refuses sypi tags alongside a product stateDir as mixed kinds", () => {
+    expect(parse({ sypi: { stateDir: ".sypi", tags: ["search"] } })).toEqual({
+      status: "invalid",
+      issue: "mixed-kinds",
+    });
+  });
+
+  it("does not honor sypi tags on a resources manifest", () => {
+    expect(parse({ sypi: { skills: ["skills"], tags: ["search"] } }).status).toBe("invalid");
+  });
+
   it("parses an auth-only package declaration without importing its entry", () => {
     const result = parse({
       sypi: {
@@ -93,14 +162,17 @@ describe("sypi package manifest", () => {
     });
   });
 
-  it.each(["pi", "piConfig", "sypiConfig"])("refuses the legacy %s namespace beside owned metadata", (namespace) => {
-    expect(
-      parse({
-        [namespace]: { extensions: ["index.ts"] },
-        sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] },
-      }),
-    ).toEqual({ status: "invalid", issue: "legacy-namespace" });
-  });
+  it.each(["pi", "piConfig", "sypiConfig"])(
+    "refuses the legacy %s namespace beside owned metadata",
+    (namespace) => {
+      expect(
+        parse({
+          [namespace]: { extensions: ["index.ts"] },
+          sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] },
+        }),
+      ).toEqual({ status: "invalid", issue: "legacy-namespace" });
+    },
+  );
 
   it.each(["{", "null", "[]"])("refuses invalid package JSON: %s", (serialized) => {
     const result = parseSypiPackageManifest(serialized);
@@ -172,9 +244,7 @@ describe("sypi package manifest", () => {
         parse({
           sypi: {
             extensionApi: ">=0.1",
-            providerAuth: [
-              { provider: "example", name: "Example", modes: ["oauth"], entry },
-            ],
+            providerAuth: [{ provider: "example", name: "Example", modes: ["oauth"], entry }],
           },
         }),
       ).toEqual({ status: "invalid", issue: "unsafe-entry" });

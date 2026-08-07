@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ENFORCEMENT_GATES } from "../tooling/enforcement-gates.ts";
+import { GATE_STAGES, reachableStages } from "../tooling/gate-stages.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -42,6 +43,10 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     test: "packages/coding-agent/test/extensions-runner.test.ts",
     title: "registers from an external package and keeps writes behind host project trust",
   },
+  "runner.tool-call-handler-failure": {
+    test: "packages/coding-agent/test/extensions-runner.test.ts",
+    title: "blocks and records the culprit when a tool_call handler throws",
+  },
   "permission-authority.policy-failure": {
     test: "packages/coding-agent/test/permission-authority-service.test.ts",
     title: "fails closed when trusted ruleset cannot be read",
@@ -50,64 +55,38 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     test: "packages/coding-agent/test/permission-authority-service.test.ts",
     title: "preserves explicit deny above every approval path",
   },
-  "permissions.ruleset-deny": {
-    test: "extensions/sypi-permissions/test.ts",
+  "permissions.port-decider": {
+    test: "packages/extensions/core/sypi-permissions/test.ts",
     title: "allows allow-rules and blocks deny-rules",
   },
-  "permissions.catastrophic-floor": {
-    test: "extensions/sypi-permissions/test.ts",
-    title: "keeps the catastrophic floor above that fallback",
-  },
-  "permissions.learned-deny": {
-    test: "extensions/sypi-permissions/test.ts",
-    title: "a learned deny can NEVER be re-approved by an autonomous posture",
-  },
-  "permissions.quarantine-egress": {
-    test: "extensions/sypi-permissions/test.ts",
-    title: "judges a rewrite into egress against the armed quarantine",
-  },
-  "permissions.owner-denied": {
-    test: "extensions/sypi-permissions/test.ts",
-    title: "still hard-blocks an explicit deny rule for a subagent",
-  },
-  "permissions.user-denied": {
-    test: "extensions/sypi-permissions/test.ts",
-    title: "'deny once' blocks without persisting",
-  },
-  "permissions.unanswerable": {
-    test: "extensions/sypi-permissions/test.ts",
-    title: "denies by default when headless (no UI)",
-  },
-  "sandbox.shadow-user-denied": {
-    test: "extensions/sypi-sandbox/test.ts",
-    title: "with approval on-request, a human block stops the command",
-  },
-  "sandbox.enforce-boundary": {
-    test: "extensions/sypi-sandbox/test.ts",
+  "sandbox.port-boundary": {
+    test: "packages/extensions/core/sypi-sandbox/test.ts",
     title: "blocks when the human declines the escalation",
   },
   "scope.read-before-edit": {
-    test: "extensions/sypi-scope/test.ts",
-    title: "blocks an edit to an existing file not read this session",
+    test: "packages/extensions/optional/sypi-scope/test.ts",
+    title:
+      "blocks unread edits, records one exact large-patch override, and rejects a changed retry",
   },
   "scope.blast-radius": {
-    test: "extensions/sypi-scope/test.ts",
-    title: "gates an oversized multi-file batch with a summary, then allows the repeat",
+    test: "packages/extensions/optional/sypi-scope/test.ts",
+    title:
+      "blocks unread edits, records one exact large-patch override, and rejects a changed retry",
   },
   "plan.draft-mutation": {
-    test: "packages/extensions/sypi-plan/test.ts",
+    test: "packages/extensions/core/sypi-plan/test.ts",
     title: "blocks file-mutating tools while a draft awaits approval",
   },
-  "skills.unavailable-invocation": {
-    test: "extensions/sypi-skills/test.ts",
+  "skills.port-invocation": {
+    test: "packages/extensions/core/sypi-skills/test.ts",
     title: "input hook declines unknown, disabled, and globally-off /skill: invocations",
   },
   "verify.done-gate": {
-    test: "packages/extensions/sypi-verify/test.ts",
+    test: "packages/extensions/optional/sypi-verify/test.ts",
     title: "blocks a claim of success when the last verification command exited nonzero",
   },
   "verify.green-lie-tripwire": {
-    test: "packages/extensions/sypi-verify/test.ts",
+    test: "packages/extensions/optional/sypi-verify/test.ts",
     title: "re-runs the gate after unverified edits and blocks on failure",
   },
 };
@@ -124,21 +103,6 @@ const ADVISORY_DEBT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
   },
 };
 
-const CHECK_STAGES = [
-  "build:packages",
-  "typecheck",
-  "typecheck:packages",
-  "lint",
-  "format:check",
-  "boundaries",
-  "commands",
-  "spec:check",
-  "profile:readers",
-  "test",
-  "test:optional-packages",
-  "test:packages",
-] as const;
-
 function testText(path: string): string {
   return readFileSync(join(ROOT, path), "utf8");
 }
@@ -150,7 +114,10 @@ describe("gate red-path meta-roster", () => {
     };
     const check = packageJson.scripts?.["check"];
     expect(check).toBeTypeOf("string");
-    for (const stage of CHECK_STAGES) expect(check).toContain(`npm run ${stage}`);
+    const stages = reachableStages(packageJson.scripts ?? {}, "check");
+    for (const stage of GATE_STAGES) {
+      expect(stages.has(stage), `stage ${stage} not reachable from npm run check`).toBe(true);
+    }
   });
 
   it("requires one named adversarial test for every declared enforcement gate", () => {

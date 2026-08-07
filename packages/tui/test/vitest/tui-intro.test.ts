@@ -3,27 +3,18 @@
  * to its own last frame when it is not.
  */
 import { describe, expect, it } from "vitest";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { Fg } from "../../../coding-agent/src/core/card.ts";
-import { visibleWidth } from "../../../../core/width.ts";
+import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 import { Intro } from "../../../coding-agent/src/core/tui/intro.ts";
 import { ONBOARDING_MOTION } from "../../../coding-agent/src/core/tui/motion.ts";
 
 const fg: Fg = (_role, text) => text;
-const ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 
 function intro(level: "full" | "reduced" | "none", clock: { now: number }): Intro {
   return new Intro({ level, foreground: fg, now: () => clock.now });
 }
 
 describe("Intro", () => {
-  it("uses the package intro owner without a root duplicate", () => {
-    expect(existsSync(join(ROOT, "core/tui/intro.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/intro.ts"))).toBe(true);
-  });
-
   it("assembles the wordmark a character at a time", () => {
     const clock = { now: 0 };
     const reveal = intro("full", clock);

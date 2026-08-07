@@ -1,9 +1,10 @@
 {
   "name": "@synthryn/sypi-theme-pack-ember",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Optional Ember terminal theme pack for SyPi",
   "license": "MIT",
   "files": [
+    "THIRD-PARTY-NOTICES",
     "gallery.json",
     "index.js",
     "themes/*.json"
@@ -14,10 +15,10 @@
     "test": "node --test"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.3.0"
+    "@synthryn/sypi-coding-agent": "0.4.0"
   },
   "sypi": {
-    "extensionApi": ">=0.2 <0.3",
+    "extensionApi": ">=0.3 <0.4",
     "extensions": [
       "index.js"
     ],

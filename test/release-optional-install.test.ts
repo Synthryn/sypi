@@ -12,9 +12,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { DefaultPackageManager } from "../packages/coding-agent/src/core/package-manager.ts";
-import { SettingsManager } from "../packages/coding-agent/src/core/settings-manager.ts";
-import { loadExtensions } from "../packages/coding-agent/src/core/extensions/loader.ts";
+import {
+  DefaultPackageManager,
+  loadExtensions,
+  SettingsManager,
+} from "@synthryn/sypi-coding-agent";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OPTIONAL_NAME = "@synthryn/sypi-goal";
@@ -42,7 +44,10 @@ interface Registry {
 
 function officialOptional(): CatalogEntry {
   const catalog: unknown = JSON.parse(
-    readFileSync(join(ROOT, "extensions", "sypi-ext", "index.json"), "utf8"),
+    readFileSync(
+      join(ROOT, "packages", "coding-agent", "src", "core", "catalog", "index.json"),
+      "utf8",
+    ),
   );
   if (typeof catalog !== "object" || catalog === null || !("extensions" in catalog)) {
     throw new Error("official optional catalog is invalid");
@@ -63,7 +68,7 @@ function officialOptional(): CatalogEntry {
 }
 
 function packOptional(destination: string): { archive: Buffer; version: string } {
-  const packageDir = join(ROOT, "packages", "extensions", "sypi-goal");
+  const packageDir = join(ROOT, "packages", "extensions", "core", "sypi-goal");
   const packed = spawnSync(
     "npm",
     ["pack", "--ignore-scripts", "--json", "--pack-destination", destination],
@@ -153,10 +158,10 @@ describe("release optional installation", () => {
     const entry = officialOptional();
     expect(entry.official).toBe(true);
     expect(entry.source.kind).toBe("remote");
-    expect(entry.source.spec).toBe(`npm:${OPTIONAL_NAME}@0.3.0`);
+    expect(entry.source.spec).toBe(`npm:${OPTIONAL_NAME}@0.4.0`);
 
     const packed = packOptional(root);
-    expect(packed.version).toBe("0.3.0");
+    expect(packed.version).toBe("0.4.0");
     registry = await startRegistry(packed.archive, packed.version);
 
     const agentDir = join(root, "state");
@@ -181,7 +186,7 @@ describe("release optional installation", () => {
     if (installed === undefined)
       throw new Error("optional package was not installed in user state");
     expect(installed).toBe(join(agentDir, "npm", "node_modules", "@synthryn", "sypi-goal"));
-    expect(readFileSync(join(installed, "package.json"), "utf8")).toContain('"version": "0.3.0"');
+    expect(readFileSync(join(installed, "package.json"), "utf8")).toContain('"version": "0.4.0"');
 
     const resolved = await manager.resolve();
     expect(resolved.extensions.map((resource) => resource.path)).toEqual([

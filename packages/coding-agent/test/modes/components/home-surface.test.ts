@@ -2,18 +2,33 @@ import {
   type PointerIntent,
   type RenderContext,
   type RenderedRegion,
+  resetCapabilitiesCache,
+  setCapabilities,
+  setKeybindings,
   visibleWidth,
 } from "@synthryn/sypi-tui";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { KeybindingsManager } from "../../../src/core/keybindings.ts";
 import { HomeSurfaceComponent } from "../../../src/modes/interactive/components/home-surface.ts";
+import {
+  renderSessionHint,
+  SESSION_HINTS,
+} from "../../../src/modes/interactive/components/session-hints.ts";
 import {
   StartupDiagnosticsInboxComponent,
   type StartupDiagnostic,
 } from "../../../src/modes/interactive/components/startup-diagnostics-inbox.ts";
 import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
 
+const ESC = String.fromCharCode(27);
+const ANSI_SGR = new RegExp(`${ESC}\\[[0-9;]*m`, "g");
+
 function plain(lines: readonly string[]): string {
-  return lines.join("\n").replace(/\u001b\[[0-9;]*m/g, "");
+  return lines.join("\n").replace(ANSI_SGR, "");
+}
+
+function stripAnsi(value: string): string {
+  return value.replace(ANSI_SGR, "");
 }
 
 function expectWidthBound(lines: readonly string[], width: number): void {
@@ -41,6 +56,13 @@ const diagnostics: readonly StartupDiagnostic[] = [
 describe("home surface", () => {
   beforeEach(() => {
     initTheme("dark");
+    // The interactive runtime wires the app keybinding table into the global
+    // manager; mirror that here so session-hint keys resolve without real state.
+    setKeybindings(new KeybindingsManager());
+  });
+
+  afterEach(() => {
+    resetCapabilitiesCache();
   });
 
   it("keeps an intentional useful idle surface at 20, 80, and 160 columns", () => {
@@ -49,6 +71,7 @@ describe("home surface", () => {
       profile: "personal",
       model: "choose model",
       skillCount: 3,
+      hint: SESSION_HINTS[0],
       diagnosticCount: 2,
     });
 
@@ -61,10 +84,29 @@ describe("home surface", () => {
       expect(output).toContain("type a request");
       expect(output).toContain("/ commands");
       expect(output).toContain("/settings");
-      if (width >= 40) expect(output).toContain("/resume");
       expect(output).not.toContain("[Extensions]");
       expect(output).not.toContain("[Themes]");
     }
+    for (const width of [80, 160]) {
+      expect(plain(home.render(width))).toContain("/resume");
+      expect(plain(home.render(width))).toContain(stripAnsi(renderSessionHint(SESSION_HINTS[0])));
+    }
+  });
+
+  it("leads the wide surface with the gem mark on image-capable terminals", () => {
+    setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
+    const home = new HomeSurfaceComponent({
+      version: "0.2.0",
+      profile: "personal",
+      model: "choose model",
+      skillCount: 3,
+      hint: SESSION_HINTS[0],
+    });
+
+    const lines = home.render(80);
+    expect(lines[0]).toMatch(new RegExp(`^\\s+${ESC}_G`));
+    expect(lines[1]).toBe("");
+    expect(plain(lines)).toContain("sypi");
   });
 
   it("routes visible keyboard hints through equivalent pointer regions", () => {
@@ -80,6 +122,7 @@ describe("home surface", () => {
         profile: "personal",
         model: "choose model",
         skillCount: 3,
+        hint: SESSION_HINTS[0],
       },
       (action) => actions.push(action),
     );
@@ -124,7 +167,9 @@ describe("startup diagnostics inbox", () => {
     const inbox = new StartupDiagnosticsInboxComponent(diagnostics);
     inbox.setExpanded(true);
     for (const width of [20, 80, 160]) {
-      expectWidthBound(inbox.render(width), width);
+      const lines = inbox.render(width);
+      expectWidthBound(lines, width);
+      expect(lines.length).toBeGreaterThan(0);
     }
   });
 });

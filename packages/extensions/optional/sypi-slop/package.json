@@ -1,0 +1,28 @@
+{
+  "name": "@synthryn/sypi-slop",
+  "version": "0.4.0",
+  "description": "Optional repository slop scanner for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "runtime"
+  ],
+  "type": "module",
+  "main": "./runtime/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && oxfmt runtime && rm -rf runtime/rules && cp -R src/rules runtime/rules",
+    "prepublishOnly": "npm run build"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.4.0",
+    "@synthryn/sypi-tui": "0.4.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.3 <0.4",
+    "extensions": [
+      "runtime/index.js"
+    ]
+  }
+}

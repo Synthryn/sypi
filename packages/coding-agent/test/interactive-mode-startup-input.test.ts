@@ -2,96 +2,121 @@ import { describe, expect, it, vi } from "vitest";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type SubmitContext = {
-	defaultEditor: { onSubmit?: (text: string) => void };
-	editor: {
-		addToHistory?: (text: string) => void;
-		setText: (text: string) => void;
-	};
-	session: {
-		isCompacting: boolean;
-		isStreaming: boolean;
-		isBashRunning: boolean;
-		prompt: (text: string, options?: unknown) => Promise<void>;
-	};
-	flushPendingBashComponents: () => void;
-	onInputCallback?: (text: string) => void;
-	pendingUserInputs: string[];
+  defaultEditor: { onSubmit?: (text: string) => void };
+  editor: {
+    addToHistory?: (text: string) => void;
+    setText: (text: string) => void;
+  };
+  session: {
+    isCompacting: boolean;
+    isStreaming: boolean;
+    isBashRunning: boolean;
+    prompt: (text: string, options?: unknown) => Promise<void>;
+  };
+  sessionManager: { getCwd: () => string };
+  flushPendingBashComponents: () => void;
+  onInputCallback?: (input: { text: string; images: unknown[] }) => void;
+  pendingUserInputs: Array<{ text: string; images: unknown[] }>;
 };
 
 type InputContext = {
-	onInputCallback?: (text: string) => void;
-	pendingUserInputs: string[];
+  onInputCallback?: (input: { text: string; images: unknown[] }) => void;
+  pendingUserInputs: Array<{ text: string; images: unknown[] }>;
 };
 
 type InteractiveModePrivate = {
-	setupEditorSubmitHandler(this: SubmitContext): void;
-	getUserInput(this: InputContext): Promise<string>;
-	showSearchFallbackWarnings(this: { showWarning(message: string): void }, fdPath: string | undefined, rgPath: string | undefined): void;
+  setupEditorSubmitHandler(this: SubmitContext): void;
+  getUserInput(this: InputContext): Promise<{ text: string; images: unknown[] }>;
+  showSearchFallbackWarnings(
+    this: { setStartupDiagnostic(diagnostic: unknown): void },
+    fdPath: string | undefined,
+    rgPath: string | undefined,
+  ): void;
 };
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrivate;
 
 function createSubmitContext(): SubmitContext {
-	return {
-		defaultEditor: {},
-		editor: {
-			addToHistory: vi.fn(),
-			setText: vi.fn(),
-		},
-		session: {
-			isCompacting: false,
-			isStreaming: false,
-			isBashRunning: false,
-			prompt: vi.fn(async () => {}),
-		},
-		flushPendingBashComponents: vi.fn(),
-		pendingUserInputs: [],
-	};
+  return {
+    defaultEditor: {},
+    editor: {
+      addToHistory: vi.fn<(text: string) => void>(),
+      setText: vi.fn<(text: string) => void>(),
+    },
+    session: {
+      isCompacting: false,
+      isStreaming: false,
+      isBashRunning: false,
+      prompt: vi.fn<(text: string, options?: unknown) => Promise<void>>(async () => {}),
+    },
+    sessionManager: { getCwd: () => "/" },
+    flushPendingBashComponents: vi.fn<() => void>(),
+    pendingUserInputs: [],
+  };
 }
 
 describe("InteractiveMode startup input", () => {
-	it("shows first-run fallback warnings for unavailable search tools", () => {
-		const showWarning = vi.fn<(message: string) => void>();
+  it("records first-run fallback diagnostics for unavailable search tools", () => {
+    const setStartupDiagnostic = vi.fn<(diagnostic: unknown) => void>();
 
-		interactiveModePrototype.showSearchFallbackWarnings.call({ showWarning }, undefined, undefined);
+    interactiveModePrototype.showSearchFallbackWarnings.call(
+      { setStartupDiagnostic },
+      undefined,
+      undefined,
+    );
 
-		expect(showWarning).toHaveBeenCalledTimes(2);
-		expect(showWarning).toHaveBeenNthCalledWith(
-			1,
-			"tools: fd unavailable; autocomplete uses a built-in fallback",
-		);
-		expect(showWarning).toHaveBeenNthCalledWith(
-			2,
-			"tools: ripgrep unavailable; search uses a built-in fallback",
-		);
-	});
+    expect(setStartupDiagnostic).toHaveBeenCalledTimes(2);
+    expect(setStartupDiagnostic).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        id: "startup:fd",
+        severity: "warning",
+        summary: "file search fallback is active",
+        detail: "fd is unavailable; autocomplete uses its built-in fallback",
+        action: { id: "command:/doctor", label: "run doctor" },
+      }),
+    );
+    expect(setStartupDiagnostic).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        id: "startup:rg",
+        severity: "warning",
+        summary: "search fallback is active",
+        detail: "ripgrep is unavailable; search uses its built-in fallback",
+        action: { id: "command:/doctor", label: "run doctor" },
+      }),
+    );
+  });
 
-	it("does not warn when both search tools are available", () => {
-		const showWarning = vi.fn<(message: string) => void>();
+  it("does not record search fallback diagnostics when both tools are available", () => {
+    const setStartupDiagnostic = vi.fn<(diagnostic: unknown) => void>();
 
-		interactiveModePrototype.showSearchFallbackWarnings.call({ showWarning }, "fd", "rg");
+    interactiveModePrototype.showSearchFallbackWarnings.call({ setStartupDiagnostic }, "fd", "rg");
 
-		expect(showWarning).not.toHaveBeenCalled();
-	});
+    expect(setStartupDiagnostic).not.toHaveBeenCalled();
+  });
 
-	it("queues a normal prompt submitted before the input callback is installed", async () => {
-		const context = createSubmitContext();
-		interactiveModePrototype.setupEditorSubmitHandler.call(context);
+  it("queues a normal prompt submitted before the input callback is installed", async () => {
+    const context = createSubmitContext();
+    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-		await context.defaultEditor.onSubmit?.(" early prompt ");
+    await context.defaultEditor.onSubmit?.(" early prompt ");
 
-		expect(context.pendingUserInputs).toEqual(["early prompt"]);
-		expect(context.flushPendingBashComponents).toHaveBeenCalledTimes(1);
-		expect(context.editor.addToHistory).toHaveBeenCalledWith("early prompt");
-	});
+    expect(context.pendingUserInputs).toEqual([{ text: "early prompt", images: [] }]);
+    expect(context.flushPendingBashComponents).toHaveBeenCalledTimes(1);
+    expect(context.editor.addToHistory).toHaveBeenCalledWith("early prompt");
+  });
 
-	it("returns queued startup input before installing a new input callback", async () => {
-		const context: InputContext = {
-			pendingUserInputs: ["queued prompt"],
-		};
+  it("returns queued startup input before installing a new input callback", async () => {
+    const context: InputContext = {
+      pendingUserInputs: [{ text: "queued prompt", images: [] }],
+    };
 
-		await expect(interactiveModePrototype.getUserInput.call(context)).resolves.toBe("queued prompt");
-		expect(context.onInputCallback).toBeUndefined();
-		expect(context.pendingUserInputs).toEqual([]);
-	});
+    await expect(interactiveModePrototype.getUserInput.call(context)).resolves.toEqual({
+      text: "queued prompt",
+      images: [],
+    });
+    expect(context.onInputCallback).toBeUndefined();
+    expect(context.pendingUserInputs).toEqual([]);
+  });
 });

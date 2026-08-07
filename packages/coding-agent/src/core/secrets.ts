@@ -2,6 +2,11 @@
  * sypi-coding-agent/core/secrets — secret detection (file-based + value-based) and
  * deterministic shape-preserving masking. `maskValue` hash-seeds a fake so
  * the same secret always masks the same; the fake→real map stays with the caller.
+ *
+ * This is the only place a token shape or credential-file name is declared. The three
+ * consumers reach different surfaces — core/tool-result-redaction masks what the model
+ * sees, core/bash-secrets masks shell output, core/permission-state decides whether a
+ * read prompts — so a shape added to only one of them leaks through the other two.
  */
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
@@ -21,7 +26,9 @@ const SECRET_FILE_PATTERNS: RegExp[] = [
   /^\.htpasswd$/,
 ];
 
-const SECRET_PATH_PATTERNS: RegExp[] = [/\.aws\/credentials$/, /\.ssh\/[^/]+$/];
+// `.git/config` holds credentials whenever a remote is an https url with a token
+// in it, which is the normal shape after `gh auth` or a CI checkout.
+const SECRET_PATH_PATTERNS: RegExp[] = [/\.aws\/credentials$/, /\.ssh\/[^/]+$/, /\.git\/config$/];
 
 export function isSecretFile(path: string): boolean {
   const name = basename(path);
@@ -83,7 +90,7 @@ function splitIdentifierWords(id: string): string[] {
 /** Does this property/env-var name look like it holds a secret? Whole-word
  *  match only, so `labelKey`/`author`/`accessibility` don't false-positive on
  *  a bare `key`/`auth`/`access` substring. */
-function looksLikeSecretKey(key: string): boolean {
+export function looksLikeSecretKey(key: string): boolean {
   const words = splitIdentifierWords(key);
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
@@ -94,9 +101,10 @@ function looksLikeSecretKey(key: string): boolean {
   return false;
 }
 /** KEY=value / KEY: value / "KEY": "value" — captures [prefix, value]. */
-const ASSIGNMENT_LINE = /^(\s*(?:export\s+)?"?([A-Za-z_][A-Za-z0-9_.-]*)"?\s*[=:]\s*)("?)(.*)$/;
+export const ASSIGNMENT_LINE =
+  /^(\s*(?:export\s+)?"?([A-Za-z_][A-Za-z0-9_.-]*)"?\s*[=:]\s*)("?)(.*)$/;
 
-const PLACEHOLDER =
+export const PLACEHOLDER =
   /^(\$\{.*\}|\$[A-Za-z_]+|<.*>|(true|false|null|none|changeme|example|xxx+|your[-_].*)|\d{1,5})$/i;
 
 /** Shannon entropy in bits per char. */

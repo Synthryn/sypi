@@ -12,39 +12,39 @@ const NOISE_FLOOR_TOKENS = 1024;
 
 /** A counted cache miss on a single assistant message. */
 export interface CacheMiss {
-	/** Prompt tokens that were in the previous turn's prompt but not read from cache. */
-	missedTokens: number;
-	/** Extra dollars paid vs. a full cache hit; 0 when pricing is unknown. */
-	missedCost: number;
-	/** Milliseconds since the previous request (which last refreshed the cache). */
-	idleMs: number;
-	/** True when the model changed relative to the previous request. */
-	modelChanged: boolean;
+  /** Prompt tokens that were in the previous turn's prompt but not read from cache. */
+  missedTokens: number;
+  /** Extra dollars paid vs. a full cache hit; 0 when pricing is unknown. */
+  missedCost: number;
+  /** Milliseconds since the previous request (which last refreshed the cache). */
+  idleMs: number;
+  /** True when the model changed relative to the previous request. */
+  modelChanged: boolean;
 }
 
 export interface CacheWasteTotals {
-	missedTokens: number;
-	missedCost: number;
-	/** Number of counted misses (turns above the noise floor). */
-	missCount: number;
+  missedTokens: number;
+  missedCost: number;
+  /** Number of counted misses (turns above the noise floor). */
+  missCount: number;
 }
 
 /** Minimal pricing lookup, satisfied by ModelRuntime. Cost is $/million tokens. */
 export interface ModelPriceSource {
-	getModel(provider: string, modelId: string): { cost: { cacheRead: number } } | undefined;
+  getModel(provider: string, modelId: string): { cost: { cacheRead: number } } | undefined;
 }
 
 /** The last request seen by the scan; everything in its prompt should be cached. */
 interface PreviousRequest {
-	promptTokens: number;
-	modelKey: string;
-	timestamp: number;
-	/**
-	 * Sticky: some earlier request in this scan segment reported cache activity.
-	 * Distinguishes a total miss on a cache-read-only provider (OpenAI-style,
-	 * writes unreported) from a provider that never reports caching at all.
-	 */
-	reportedCache: boolean;
+  promptTokens: number;
+  modelKey: string;
+  timestamp: number;
+  /**
+   * Sticky: some earlier request in this scan segment reported cache activity.
+   * Distinguishes a total miss on a cache-read-only provider (OpenAI-style,
+   * writes unreported) from a provider that never reports caching at all.
+   */
+  reportedCache: boolean;
 }
 
 /**
@@ -54,94 +54,108 @@ interface PreviousRequest {
  * miss below the noise floor.
  */
 function detectMiss(
-	prev: PreviousRequest | undefined,
-	message: AssistantMessage,
-	models: ModelPriceSource,
+  prev: PreviousRequest | undefined,
+  message: AssistantMessage,
+  models: ModelPriceSource,
 ): CacheMiss | undefined {
-	const usage = message.usage;
-	const promptTokens = usage.input + usage.cacheRead + usage.cacheWrite;
-	// A zero-cache turn only counts when cache activity was reported before:
-	// on cache-read-only providers that is a total miss, while on providers
-	// that never report caching it means nothing.
-	if (!prev || promptTokens <= 0 || (usage.cacheRead + usage.cacheWrite === 0 && !prev.reportedCache)) {
-		return undefined;
-	}
+  const usage = message.usage;
+  const promptTokens = usage.input + usage.cacheRead + usage.cacheWrite;
+  // A zero-cache turn only counts when cache activity was reported before:
+  // on cache-read-only providers that is a total miss, while on providers
+  // that never report caching it means nothing.
+  if (
+    !prev ||
+    promptTokens <= 0 ||
+    (usage.cacheRead + usage.cacheWrite === 0 && !prev.reportedCache)
+  ) {
+    return undefined;
+  }
 
-	const missedTokens = Math.min(prev.promptTokens, promptTokens) - usage.cacheRead;
-	if (missedTokens <= NOISE_FLOOR_TOKENS) return undefined;
+  const missedTokens = Math.min(prev.promptTokens, promptTokens) - usage.cacheRead;
+  if (missedTokens <= NOISE_FLOOR_TOKENS) return undefined;
 
-	// Extra cost = missed tokens billed at the actual paid rate (input/cacheWrite,
-	// incl. write premium) instead of the cache-read rate. Missed tokens can only
-	// land in the input or cacheWrite buckets, so the paid rate comes straight
-	// from this message's own cost breakdown.
-	const paidTokens = usage.input + usage.cacheWrite;
-	const paidPerToken = paidTokens > 0 ? (usage.cost.input + usage.cost.cacheWrite) / paidTokens : 0;
-	const readPerToken =
-		usage.cacheRead > 0
-			? usage.cost.cacheRead / usage.cacheRead
-			: (models.getModel(message.provider, message.model)?.cost.cacheRead ?? 0) / 1_000_000;
+  // Extra cost = missed tokens billed at the actual paid rate (input/cacheWrite,
+  // incl. write premium) instead of the cache-read rate. Missed tokens can only
+  // land in the input or cacheWrite buckets, so the paid rate comes straight
+  // from this message's own cost breakdown.
+  const paidTokens = usage.input + usage.cacheWrite;
+  const paidPerToken = paidTokens > 0 ? (usage.cost.input + usage.cost.cacheWrite) / paidTokens : 0;
+  const readPerToken =
+    usage.cacheRead > 0
+      ? usage.cost.cacheRead / usage.cacheRead
+      : (models.getModel(message.provider, message.model)?.cost.cacheRead ?? 0) / 1_000_000;
 
-	return {
-		missedTokens,
-		missedCost: missedTokens * Math.max(0, paidPerToken - readPerToken),
-		idleMs: Math.max(0, message.timestamp - prev.timestamp),
-		modelChanged: `${message.provider}/${message.model}` !== prev.modelKey,
-	};
+  return {
+    missedTokens,
+    missedCost: missedTokens * Math.max(0, paidPerToken - readPerToken),
+    idleMs: Math.max(0, message.timestamp - prev.timestamp),
+    modelChanged: `${message.provider}/${message.model}` !== prev.modelKey,
+  };
 }
 
-function asPreviousRequest(message: AssistantMessage, reportedCache: boolean): PreviousRequest | undefined {
-	const usage = message.usage;
-	const promptTokens = usage.input + usage.cacheRead + usage.cacheWrite;
-	if (promptTokens <= 0) return undefined;
-	return {
-		promptTokens,
-		modelKey: `${message.provider}/${message.model}`,
-		timestamp: message.timestamp,
-		reportedCache: reportedCache || usage.cacheRead + usage.cacheWrite > 0,
-	};
+function asPreviousRequest(
+  message: AssistantMessage,
+  reportedCache: boolean,
+): PreviousRequest | undefined {
+  const usage = message.usage;
+  const promptTokens = usage.input + usage.cacheRead + usage.cacheWrite;
+  if (promptTokens <= 0) return undefined;
+  return {
+    promptTokens,
+    modelKey: `${message.provider}/${message.model}`,
+    timestamp: message.timestamp,
+    reportedCache: reportedCache || usage.cacheRead + usage.cacheWrite > 0,
+  };
 }
 
 /** These entries replace prompt context, so prior cache residency no longer applies. */
 function invalidatesPromptCache(entry: SessionEntry): boolean {
-	return entry.type === "compaction" || entry.type === "branch_summary";
+  return entry.type === "compaction" || entry.type === "branch_summary";
 }
 
 function scan(
-	entries: SessionEntry[],
-	models: ModelPriceSource,
-): { prev: PreviousRequest | undefined; totals: CacheWasteTotals; misses: Map<AssistantMessage, CacheMiss> } {
-	let prev: PreviousRequest | undefined;
-	const totals: CacheWasteTotals = { missedTokens: 0, missedCost: 0, missCount: 0 };
-	const misses = new Map<AssistantMessage, CacheMiss>();
+  entries: SessionEntry[],
+  models: ModelPriceSource,
+): {
+  prev: PreviousRequest | undefined;
+  totals: CacheWasteTotals;
+  misses: Map<AssistantMessage, CacheMiss>;
+} {
+  let prev: PreviousRequest | undefined;
+  const totals: CacheWasteTotals = { missedTokens: 0, missedCost: 0, missCount: 0 };
+  const misses = new Map<AssistantMessage, CacheMiss>();
 
-	for (const entry of entries) {
-		if (invalidatesPromptCache(entry)) {
-			// The context legitimately changed; the next turn's prompt is new content,
-			// not re-billed content. Model switches are NOT exempt: they re-bill the
-			// full prompt and should be counted.
-			prev = undefined;
-			continue;
-		}
-		if (entry.type === "message" && entry.message.role === "assistant") {
-			const miss = detectMiss(prev, entry.message, models);
-			if (miss) {
-				totals.missedTokens += miss.missedTokens;
-				totals.missedCost += miss.missedCost;
-				totals.missCount += 1;
-				misses.set(entry.message, miss);
-			}
-			prev = asPreviousRequest(entry.message, prev?.reportedCache ?? false) ?? prev;
-		}
-	}
-	return { prev, totals, misses };
+  for (const entry of entries) {
+    if (invalidatesPromptCache(entry)) {
+      // The context legitimately changed; the next turn's prompt is new content,
+      // not re-billed content. Model switches are NOT exempt: they re-bill the
+      // full prompt and should be counted.
+      prev = undefined;
+      continue;
+    }
+    if (entry.type === "message" && entry.message.role === "assistant") {
+      const miss = detectMiss(prev, entry.message, models);
+      if (miss) {
+        totals.missedTokens += miss.missedTokens;
+        totals.missedCost += miss.missedCost;
+        totals.missCount += 1;
+        misses.set(entry.message, miss);
+      }
+      prev = asPreviousRequest(entry.message, prev?.reportedCache ?? false) ?? prev;
+    }
+  }
+  return { prev, totals, misses };
 }
 
 /**
  * Cumulative cache waste across a session: prompt tokens that should have been
  * cache reads (they were in the previous turn's prompt) but were re-billed.
  */
-export function computeCacheWaste(entries: SessionEntry[], models: ModelPriceSource): CacheWasteTotals {
-	return scan(entries, models).totals;
+export function computeCacheWaste(
+  entries: SessionEntry[],
+  models: ModelPriceSource,
+): CacheWasteTotals {
+  return scan(entries, models).totals;
 }
 
 /**
@@ -150,10 +164,10 @@ export function computeCacheWaste(entries: SessionEntry[], models: ModelPriceSou
  * rebuilding the chat from entries (resume, post-compaction rebuild).
  */
 export function collectCacheMisses(
-	entries: SessionEntry[],
-	models: ModelPriceSource,
+  entries: SessionEntry[],
+  models: ModelPriceSource,
 ): Map<AssistantMessage, CacheMiss> {
-	return scan(entries, models).misses;
+  return scan(entries, models).misses;
 }
 
 /**
@@ -161,9 +175,9 @@ export function collectCacheMisses(
  * `entries` must not yet contain `message` (message_end fires before persistence).
  */
 export function detectCacheMiss(
-	entries: SessionEntry[],
-	message: AssistantMessage,
-	models: ModelPriceSource,
+  entries: SessionEntry[],
+  message: AssistantMessage,
+  models: ModelPriceSource,
 ): CacheMiss | undefined {
-	return detectMiss(scan(entries, models).prev, message, models);
+  return detectMiss(scan(entries, models).prev, message, models);
 }

@@ -9,14 +9,14 @@
  * boot the product to count its commands is a gate nobody runs.
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { measureCoreToolSchemas, type ToolSchemaMeasurement } from "./schema-budget.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REGISTRY = "tooling/commands/registry.json";
-const EXTENSIONS = "extensions";
 const OPTIONAL_PACKAGES = "packages/extensions";
+const OPTIONAL_TIERS = ["core", "optional"] as const;
 const BUILTINS = "packages/coding-agent/src/core/command-manifest.ts";
 const CORE_TOOL_OWNER = "packages/coding-agent/src/core/agent-session.ts";
 
@@ -78,7 +78,10 @@ export interface ToolEntry {
 
 export interface Budget {
   readonly max: number;
-  /** Unused command capacity grandfathered while scheduled cuts land. */
+  /**
+   * Unused command capacity tolerated without failing. Only a scheduled cut
+   * that has not landed yet justifies raising it above zero.
+   */
   readonly maxUnused: number;
   readonly raises: ReadonlyArray<{
     readonly date: string;
@@ -263,7 +266,15 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
     return out;
   }
   for (const entry of entries) {
-    if (entry.name === "node_modules" || entry.name === "dist" || entry.name.startsWith(".")) {
+    // `skills/` is scaffold material, not shipped surfaces: the bundled
+    // create-extension skill's template registers `{{command}}` placeholders
+    // that only become real commands in the user's copy.
+    if (
+      entry.name === "node_modules" ||
+      entry.name === "dist" ||
+      entry.name === "skills" ||
+      entry.name.startsWith(".")
+    ) {
       continue;
     }
     const path = join(dir, entry.name);
@@ -314,39 +325,28 @@ export function discover(root: string): Discovered {
   }
   for (const match of coreTools.matchAll(CORE_TOOL_NAME)) tools.set(match[1] ?? "", "builtin");
 
-  const extensionsRoot = join(root, EXTENSIONS);
-  for (const file of sourceFiles(extensionsRoot)) {
-    const owner = `${EXTENSIONS}/${file.slice(extensionsRoot.length + 1).split("/")[0] ?? ""}`;
-    const text = readFileSync(file, "utf8");
-    for (const match of text.matchAll(REGISTER_COMMAND)) commands.set(match[2] ?? "", owner);
-    for (const match of text.matchAll(REGISTER_TOOL)) {
-      const window = text.slice(match.index, match.index + TOOL_NAME_WINDOW);
-      const name = TOOL_NAME.exec(window) ?? TOOL_CARD_NAME.exec(window);
-      if (name?.[2] !== undefined) tools.set(name[2], owner);
-      else if (HASHLINE_TOOL_FACTORY.test(window)) tools.set("edit", owner);
-      else if (SUBAGENT_TOOL_FACTORY.test(window)) tools.set("agent", owner);
-      else dynamicTools.push(owner);
-    }
-  }
   const packageRoot = join(root, OPTIONAL_PACKAGES);
-  for (const file of sourceFiles(packageRoot)) {
-    const owner = `${OPTIONAL_PACKAGES}/${file.slice(packageRoot.length + 1).split("/")[0] ?? ""}`;
-    const text = readFileSync(file, "utf8");
-    for (const match of text.matchAll(REGISTER_COMMAND)) {
-      const name = match[2] ?? "";
-      commands.set(name, owner);
-    }
-    for (const match of text.matchAll(REGISTER_TOOL)) {
-      const window = text.slice(match.index, match.index + TOOL_NAME_WINDOW);
-      const name = TOOL_NAME.exec(window) ?? TOOL_CARD_NAME.exec(window);
-      if (name?.[2] !== undefined) {
-        tools.set(name[2], owner);
-      } else if (HASHLINE_TOOL_FACTORY.test(window)) {
-        tools.set("edit", owner);
-      } else if (SUBAGENT_TOOL_FACTORY.test(window)) {
-        tools.set("agent", owner);
-      } else {
-        dynamicTools.push(owner);
+  for (const tier of OPTIONAL_TIERS) {
+    const tierRoot = join(packageRoot, tier);
+    for (const file of sourceFiles(tierRoot)) {
+      const owner = `${OPTIONAL_PACKAGES}/${tier}/${file.slice(tierRoot.length + 1).split("/")[0] ?? ""}`;
+      const text = readFileSync(file, "utf8");
+      for (const match of text.matchAll(REGISTER_COMMAND)) {
+        const name = match[2] ?? "";
+        commands.set(name, owner);
+      }
+      for (const match of text.matchAll(REGISTER_TOOL)) {
+        const window = text.slice(match.index, match.index + TOOL_NAME_WINDOW);
+        const name = TOOL_NAME.exec(window) ?? TOOL_CARD_NAME.exec(window);
+        if (name?.[2] !== undefined) {
+          tools.set(name[2], owner);
+        } else if (HASHLINE_TOOL_FACTORY.test(window)) {
+          tools.set("edit", owner);
+        } else if (SUBAGENT_TOOL_FACTORY.test(window)) {
+          tools.set("agent", owner);
+        } else {
+          dynamicTools.push(owner);
+        }
       }
     }
   }
@@ -377,7 +377,11 @@ export function reconcile(
   const byName = new Map<string, CommandEntry>();
 
   for (const entry of registry.commands) {
-    if (byName.has(entry.name)) failures.push(`/${entry.name}: listed twice in the registry`);
+    if (byName.has(entry.name)) {
+      failures.push(
+        `/${entry.name}: listed twice in the registry - keep one entry and delete the duplicate`,
+      );
+    }
     byName.set(entry.name, entry);
   }
 
@@ -398,15 +402,23 @@ export function reconcile(
     }
     if (entry.kind === "alias") {
       const target = entry.aliasOf === undefined ? undefined : byName.get(entry.aliasOf);
-      if (entry.aliasOf === undefined)
-        failures.push(`/${entry.name}: an alias must name its aliasOf`);
-      else if (target === undefined || target.kind === "rejected" || target.kind === "alias") {
-        failures.push(`/${entry.name}: aliasOf "${entry.aliasOf}" is not a live command`);
+      if (entry.aliasOf === undefined) {
+        failures.push(
+          `/${entry.name}: an alias must name its aliasOf - set aliasOf to the name of the command it points at`,
+        );
+      } else if (target === undefined || target.kind === "rejected" || target.kind === "alias") {
+        failures.push(
+          `/${entry.name}: aliasOf "${entry.aliasOf}" is not a live command` +
+            " - point aliasOf at a live command in the registry",
+        );
       }
       continue;
     }
     if (entry.bar === undefined) {
-      failures.push(`/${entry.name}: a ${entry.kind} entry must record all four bar verdicts`);
+      failures.push(
+        `/${entry.name}: a ${entry.kind} entry must record all four bar verdicts` +
+          " - record b1, b2, b3, and b4 per docs/command-bar.md",
+      );
       continue;
     }
     const failed = BAR_KEYS.filter((key) => entry.bar?.[key] === false);
@@ -421,7 +433,10 @@ export function reconcile(
         failures.push(`/${entry.name}: scheduled but clears the bar - it is a command`);
       }
       if (entry.expires === undefined || entry.instead === undefined) {
-        failures.push(`/${entry.name}: a scheduled entry needs both "instead" and "expires"`);
+        failures.push(
+          `/${entry.name}: a scheduled entry needs both "instead" and "expires"` +
+            " - set both fields so the retirement stays scheduled",
+        );
       }
     }
   }
@@ -443,19 +458,25 @@ export function reconcile(
     domains.set(tool.domain, owners);
     if (tool.dynamic) continue;
     if (!found.tools.has(tool.name)) {
-      failures.push(`tool ${tool.name}: in the registry but nothing registers it`);
+      failures.push(
+        `tool ${tool.name}: in the registry but nothing registers it - register the tool or delete the registry entry`,
+      );
     }
   }
   for (const [domain, names] of domains) {
     if (names.length > 1) {
       failures.push(
-        `domain "${domain}" registers ${names.length} model-facing tools (${names.join(", ")}) - only one is allowed`,
+        `domain "${domain}" registers ${names.length} model-facing tools (${names.join(", ")})` +
+          " - only one is allowed - merge them into one tool with a discriminated op, or move the extras to another domain",
       );
     }
   }
   for (const [name, owner] of found.tools) {
     if (!toolByName.has(name)) {
-      failures.push(`tool ${name}: registered in ${owner} with no entry in ${REGISTRY}`);
+      failures.push(
+        `tool ${name}: registered in ${owner} with no entry in ${REGISTRY}` +
+          " - record the tool in the registry with its surface and domain",
+      );
     }
   }
   const foundDynamicSurfaces = new Set(found.dynamicTools);
@@ -465,14 +486,16 @@ export function reconcile(
   for (const surface of foundDynamicSurfaces) {
     if (!declaredDynamicSurfaces.has(surface)) {
       failures.push(
-        `${surface}: registerTool names a computed tool but that surface has no dynamic registry entry`,
+        `${surface}: registerTool names a computed tool but that surface has no dynamic registry entry` +
+          " - add a dynamic entry for that surface in the registry",
       );
     }
   }
   for (const tool of registry.tools.filter((entry) => entry.dynamic)) {
     if (!foundDynamicSurfaces.has(tool.surface)) {
       failures.push(
-        `tool ${tool.name}: declared dynamic in ${tool.surface} but that surface has no computed registerTool site`,
+        `tool ${tool.name}: declared dynamic in ${tool.surface} but that surface has no computed registerTool site` +
+          " - add the computed registerTool site or drop the dynamic declaration",
       );
     }
   }
@@ -600,7 +623,6 @@ function main(): void {
   );
 }
 
-const invoked = process.argv[1];
-if (invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   main();
 }

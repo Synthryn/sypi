@@ -11,24 +11,21 @@ import {
   PIN_BINDING,
   STANDARD_BINDINGS,
 } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
-import type { SgrMouseEvent } from "../../../../core/tui/mouse.ts";
-import { ListSurface, type SurfaceItem } from "../../../../core/tui/shell/surface.ts";
-import { visibleWidth } from "../../../../core/width.ts";
+import { ListSurface, type SurfaceItem } from "../../../coding-agent/src/core/tui/list-surface.ts";
+import type { SgrMouseEvent } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
+import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 
 const fg: Fg = (_role, text) => text;
 
 const CLICK: SgrMouseEvent = {
-  button: 0,
-  col: 0,
-  row: 0,
   release: false,
   wheel: null,
   motion: false,
   leftClick: true,
 };
 
-const WHEEL_DOWN: SgrMouseEvent = { ...CLICK, button: 65, wheel: 1, leftClick: false };
-const HOVER: SgrMouseEvent = { ...CLICK, button: 35, motion: true, leftClick: false };
+const WHEEL_DOWN: SgrMouseEvent = { ...CLICK, wheel: 1, leftClick: false };
+const HOVER: SgrMouseEvent = { ...CLICK, motion: true, leftClick: false };
 
 function items(count: number, detail = "payload"): SurfaceItem[] {
   return Array.from({ length: count }, (_, i) => ({

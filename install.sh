@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install the sypi CLI from a published release.
 #
-#   curl -fsSL https://raw.githubusercontent.com/jardo5/sypi/master/install.sh | sh
+#   curl -fsSL https://synthryn.com/sypi/install | sh
 #
 # Writes exactly one file, named sypi, into the install directory - nothing
 # else on the machine is touched, no shell profile is edited, and no privilege
@@ -12,7 +12,7 @@
 # SYPI_RELEASE_BASE  where releases are served from, for a mirror or a test (requires SYPI_VERSION)
 set -eu
 
-REPO="jardo5/sypi"
+REPO="Synthryn/sypi"
 INSTALL_DIR="${SYPI_INSTALL_DIR:-$HOME/.local/bin}"
 RELEASE_BASE="${SYPI_RELEASE_BASE:-https://github.com/${REPO}/releases/download}"
 

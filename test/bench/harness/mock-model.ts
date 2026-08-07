@@ -63,8 +63,7 @@ function readBody(req: IncomingMessage): Promise<string> {
 }
 
 function resolveResponse(responder: Responder | undefined, body: unknown): CannedResponse {
-  const base = typeof responder === "function" ? responder(body) : (responder ?? {});
-  return base;
+  return typeof responder === "function" ? responder(body) : (responder ?? {});
 }
 
 /** Stream a canned reply as an Anthropic Messages SSE event sequence. */

@@ -1,7 +1,7 @@
 /** Default package runtime for the extension-free `agent` tool. */
 import { join } from "node:path";
 import type { ExtensionContext } from "./extensions/types.ts";
-import { type AgentRecord, AgentManager } from "./subagent-manager.ts";
+import { AgentManager } from "./subagent-manager.ts";
 import {
   activeSubagentRouting,
   createSubagentCooldownRegistry,
@@ -19,9 +19,19 @@ import { readSubagentAuthMap } from "./subagent-auth-policy.ts";
 import { resolveSubagentProfile } from "./subagent-facade.ts";
 import { launchChild } from "./subagent-child.ts";
 import { collisionReport, renderCollisionReport } from "./subagent-tasks.ts";
-import type { SubagentUsageReporter } from "./subagent-facade.ts";
-import { mergeSubagentWorktree, pruneSubagentWorktree, runSubagentGit, subagentWorktreeToken } from "./subagent-worktree.ts";
-import { createSubagentToolAdapter, type SubagentToolAdapter, type SubagentToolDetails, type SubagentToolResult } from "./tools/subagent.ts";
+import type { SubagentAgentRecord, SubagentUsageReporter } from "./subagent-facade.ts";
+import {
+  mergeSubagentWorktree,
+  pruneSubagentWorktree,
+  runSubagentGit,
+  subagentWorktreeToken,
+} from "./subagent-worktree.ts";
+import {
+  createSubagentToolAdapter,
+  type SubagentToolAdapter,
+  type SubagentToolDetails,
+  type SubagentToolResult,
+} from "./tools/subagent.ts";
 import { projectStateDir } from "./state-paths.ts";
 
 const noUsage: SubagentUsageReporter = { begin: () => ({ observe: () => {}, end: () => {} }) };
@@ -38,7 +48,7 @@ function key(ctx: ExtensionContext): string {
   return `${ctx.cwd}\u0000${ctx.isProjectTrusted() ? "trusted" : "untrusted"}`;
 }
 
-function summary(record: AgentRecord): Promise<string> {
+function summary(record: SubagentAgentRecord): Promise<string> {
   const words = record.task.trim().split(/\s+/u).slice(0, 4).join(" ");
   return Promise.resolve(words === "" ? "working" : `working: ${words}`);
 }
@@ -62,17 +72,27 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
       worktreeRoot: join(projectStateDir("subagents", ctx.cwd), "worktrees"),
       git: runSubagentGit,
       launch: (record, definition, onTail, onControl) => {
+        const profile = resolveSubagentProfile(ctx.cwd, trusted);
         const handle = launchChild(
           record,
           definition,
           noUsage,
           onTail,
           onControl,
-          resolveSubagentProfile(ctx.cwd, trusted).name,
+          profile.name,
           defs,
-          resolveSubagentProfile(ctx.cwd, trusted),
+          profile,
         );
-        void handle.wait.then((outcome) => noteSubagentExhaustion(cooldowns, definition, outcome));
+        void handle.wait.then(
+          (outcome) => noteSubagentExhaustion(cooldowns, definition, outcome),
+          (error: unknown) => {
+            // A wait rejection (not just a failed outcome) can still carry a
+            // rate-limit signal in its message — check it too, else the
+            // provider's cooldown never engages.
+            const result = error instanceof Error ? error.message : String(error);
+            noteSubagentExhaustion(cooldowns, definition, { ok: false, result });
+          },
+        );
         return handle;
       },
       summarize: summary,
@@ -87,13 +107,18 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
     return manager;
   };
   return createSubagentToolAdapter({
-    transactions: { run: async (_name, execute, signal) => await execute(signal ?? new AbortController().signal) },
+    transactions: {
+      run: async (_name, execute, signal) => await execute(signal ?? new AbortController().signal),
+    },
     async execute(params, ctx, signal): Promise<SubagentToolResult> {
       if (params.op === "ask") return ok(SUBAGENT_ASK_NO_PARENT, { op: "ask" });
       const manager = managerFor(ctx);
       if (params.op === "list") {
         const records = manager.list();
-        return ok(records.length === 0 ? "no active agents" : records.map(renderSubagentRecord).join("\n"), { op: "list", count: records.length });
+        return ok(
+          records.length === 0 ? "no active agents" : records.map(renderSubagentRecord).join("\n"),
+          { op: "list", count: records.length },
+        );
       }
       if (params.op === "collisions") {
         const report = collisionReport(ctx.cwd, params.tickets);
@@ -102,14 +127,20 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
       if (params.op === "status") {
         if (params.id === undefined || params.id === "") return fail("op:status requires an id");
         const record = manager.status(params.id);
-        return record === undefined ? fail(`no agent ${params.id}`) : ok(subagentStatusText(record), { op: "status", id: record.id });
+        return record === undefined
+          ? fail(`no agent ${params.id}`)
+          : ok(subagentStatusText(record), { op: "status", id: record.id });
       }
       if (params.op === "wait") {
         if (params.id === undefined || params.id === "") return fail("op:wait requires an id");
-        const timeout = params.timeoutS !== undefined && Number.isFinite(params.timeoutS) && params.timeoutS > 0
-          ? Math.min(params.timeoutS * 1_000, SUBAGENT_WAIT_TIMEOUT_MS) : SUBAGENT_WAIT_TIMEOUT_MS;
+        const timeout =
+          params.timeoutS !== undefined && Number.isFinite(params.timeoutS) && params.timeoutS > 0
+            ? Math.min(params.timeoutS * 1_000, SUBAGENT_WAIT_TIMEOUT_MS)
+            : SUBAGENT_WAIT_TIMEOUT_MS;
         const record = await waitForSubagentSettle(manager, params.id, timeout, signal);
-        return record === undefined ? fail(`no agent ${params.id}`) : ok(subagentStatusText(record), { op: "wait", id: record.id });
+        return record === undefined
+          ? fail(`no agent ${params.id}`)
+          : ok(subagentStatusText(record), { op: "wait", id: record.id });
       }
       if (params.op === "cancel") {
         if (params.id === undefined || params.id === "") return fail("op:cancel requires an id");
@@ -129,19 +160,31 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
       if (params.op === "merge") {
         if (params.id === undefined || params.id === "") return fail("op:merge requires an id");
         const result = await manager.merge(params.id);
-        return result.ok ? ok(result.noop === true ? "nothing to merge" : `merged ${params.id}`, { op: "merge", id: params.id }) : fail(result.reason ?? "op:merge failed");
+        return result.ok
+          ? ok(result.noop === true ? "nothing to merge" : `merged ${params.id}`, {
+              op: "merge",
+              id: params.id,
+            })
+          : fail(result.reason ?? "op:merge failed");
       }
       const name = params.name?.trim() ?? "";
       const task = params.task?.trim() ?? "";
       if (name === "" || task === "") return fail("op:spawn requires name and task");
       const trusted = ctx.isProjectTrusted();
       const definition = loadAllSubagentDefinitions(ctx.cwd, trusted).get(name);
-      if (definition === undefined) return fail(`no agent def \"${name}\"`);
+      if (definition === undefined) return fail(`no agent def "${name}"`);
       const resolved = resolveSubagentDefinition(definition, {
-        auth: readSubagentAuthMap(), routing: activeSubagentRouting(ctx.cwd, trusted), sessionProvider: ctx.model?.provider ?? "", quirks, cooldowns,
+        auth: readSubagentAuthMap(),
+        routing: activeSubagentRouting(ctx.cwd, trusted),
+        sessionProvider: ctx.model?.provider ?? "",
+        quirks,
+        cooldowns,
       });
       if (typeof resolved === "string") return fail(resolved);
-      const record = await manager.spawn(resolved, task, { worktree: params.worktree === true, ...(params.ticket === undefined ? {} : { ticket: params.ticket }) });
+      const record = await manager.spawn(resolved, task, {
+        worktree: params.worktree === true,
+        ...(params.ticket === undefined ? {} : { ticket: params.ticket }),
+      });
       return ok(`spawned ${record.id} (${record.name})`, { op: "spawn", id: record.id });
     },
   });

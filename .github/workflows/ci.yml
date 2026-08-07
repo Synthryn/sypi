@@ -79,6 +79,10 @@ jobs:
           # `contents: read` is enough to fetch source. Do not leave its token
           # in local Git config for checks or tests to reuse.
           persist-credentials: false
+          # The absorption-ledger gate (test/absorption-ledger.test.ts) reads
+          # the pre-absorption root tree from a historical commit; a shallow
+          # checkout cannot resolve it and the gate would go red on every run.
+          fetch-depth: 0
       # Coverage, not a prerequisite: the find and grep tools fall back to an
       # in-process search and the suite is green on a runner with neither
       # binary. Installing them is what makes CI exercise the real fd and rg
@@ -97,6 +101,12 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: npm ci
+      # The binary-smoke suites replay the packed-artifact install with
+      # `npm install --offline` against this runner's npm cache. `npm ci`
+      # caches only the lockfile's tarballs, never the registry packuments
+      # offline resolution needs, so prime them here — the one place network
+      # is already expected — and keep the tests themselves offline.
+      - run: node scripts/prime-offline-cache.mjs
       # The whole gate is one command, identical to local development.
       # Scope — including which parts of the vendored packages/ tree are in the
       # gate yet — is decided by the tool configs this command reads, so

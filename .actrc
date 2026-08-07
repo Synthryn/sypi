@@ -1,0 +1,39 @@
+# Flags for local CI runs through act (https://nektosact.com), read from the
+# repo root by `npm run ci:local`. See "Local CI" in CONTRIBUTING.md.
+
+# act's default images are minimal. This local tag derives from
+# ghcr.io/catthehacker/ubuntu:act-latest (which tracks what GitHub's
+# ubuntu-latest runner ships: sudo, apt, git; published for amd64 and
+# arm64) and adds passwordless sudo for its `ubuntu` user — see
+# scripts/local-ci-runner.Dockerfile. `npm run ci:local` builds the tag
+# before invoking act.
+-P ubuntu-latest=sypi-local-ci
+
+# The runner image is a local-only tag; there is no registry to pull from.
+--pull=false
+
+# Run the job as the image's unprivileged `ubuntu` user, matching GitHub's
+# non-root `runner` user. As root, permission bits stop working (mode-000
+# files are readable, read-only files writable), so tests that provoke
+# permission errors report false failures. act chowns the copied workspace
+# to this uid, and HOME resolves to /home/ubuntu, so npm's cache and the
+# workspace stay writable. Value must stay on this line: .actrc splits each
+# line at the first space into flag and value.
+--container-options --user 1000:1000
+
+# Reuse already-fetched actions instead of hitting GitHub on every run.
+--action-offline-mode
+
+# Do not bind-mount the host's Docker socket into the job container: no CI
+# step needs Docker, and with a colima daemon the mount fails outright (the
+# VM cannot materialize the Mac-side socket path).
+--container-daemon-socket -
+
+# No --container-architecture on purpose: act then runs the container on the
+# host's native architecture. On Apple Silicon that is linux/arm64 — much
+# faster than emulating GitHub's amd64 runners, and it still catches the
+# Linux-vs-macOS differences that have actually broken this repo's CI
+# (act prints an M-series warning about this; it is expected). For exact
+# runner parity pass `--container-architecture linux/amd64`, which needs
+# emulation support in your Docker VM (e.g. colima with Rosetta) and is
+# several times slower.

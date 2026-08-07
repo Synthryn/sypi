@@ -7,6 +7,12 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+// @modelcontextprotocol/sdk: sypi-mcp's client is built on it, and a compiled
+// binary resolves extension imports only through the virtual module map below.
+import * as _bundledMcpClient from "@modelcontextprotocol/sdk/client/index.js";
+import * as _bundledMcpStdio from "@modelcontextprotocol/sdk/client/stdio.js";
+import * as _bundledMcpHttp from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import * as _bundledMcpTypes from "@modelcontextprotocol/sdk/types.js";
 import * as _bundledPiAgentCore from "@synthryn/sypi-agent-core";
 import type { Provider } from "@synthryn/sypi-ai";
 import * as _bundledPiAiGoogleShared from "@synthryn/sypi-ai/api/google-shared";
@@ -22,68 +28,82 @@ import { createJiti } from "jiti/static";
 import * as _bundledTypebox from "typebox";
 import * as _bundledTypeboxCompile from "typebox/compile";
 import * as _bundledTypeboxValue from "typebox/value";
+// unpdf: sypi-web's entry imports it statically; a compiled binary has no
+// node_modules to resolve it from, so it rides in the virtual module map like
+// the other extension-visible packages (the bundle-extensions staging also
+// copies the package beside the kit for node-layout deployments).
+import * as _bundledUnpdf from "unpdf";
 import { CONFIG_DIR_NAME, getAgentDir, isBunBinary } from "../../config.ts";
 // NOTE: This import works because loader.ts exports are NOT re-exported from index.ts,
 // avoiding a circular dependency. Extensions can import from @synthryn/sypi-coding-agent.
 import * as _bundledPiCodingAgent from "../../index.ts";
 import * as _bundledExtensionApi from "../../extension-api.ts";
+import * as _bundledExtensionReport from "../../extension-report.ts";
+import * as _bundledExtensionUi from "../../extension-ui.ts";
 import * as _bundledSessionUsage from "../session-usage.ts";
 import { resolvePath } from "../../utils/paths.ts";
 import {
-	auditExec,
-	auditExecError,
-	auditExecResult,
-	auditProviderHook,
-	auditProviderRegister,
-	auditProviderUnregister,
-	PROVIDER_TRAFFIC_EVENTS,
+  auditExec,
+  auditExecError,
+  auditExecResult,
+  auditProviderHook,
+  auditProviderRegister,
+  auditProviderUnregister,
+  PROVIDER_TRAFFIC_EVENTS,
 } from "../audit-log.ts";
 import { createEventBus, type EventBus } from "../event-bus.ts";
 import type { ExecOptions } from "../exec.ts";
 import { execCommand } from "../exec.ts";
 import { clearExtensionApiCache, extensionApiRefusal } from "../extension-api-gate.ts";
-import {
-	parseSypiPackageManifest,
-	type SypiExtensionManifest,
-} from "../package-manifest.ts";
+import { parseSypiPackageManifest, type SypiExtensionManifest } from "../package-manifest.ts";
 import { extensionGateName } from "../profile.ts";
 import { createSyntheticSourceInfo } from "../source-info.ts";
 import { time } from "../timings.ts";
 import { runWithToolAuthority, ToolAuthority } from "../tool-authority.ts";
 import type {
-	EntryRenderer,
-	Extension,
-	ExtensionAPI,
-	ExtensionFactory,
-	ExtensionRuntime,
-	LoadExtensionsResult,
-	MessageRenderer,
-	ProviderConfig,
-	RegisteredCommand,
-	ToolDefinition,
+  EntryRenderer,
+  Extension,
+  ExtensionAPI,
+  ExtensionContext,
+  ExtensionFactory,
+  ExtensionRuntime,
+  LoadExtensionsResult,
+  MessageRenderer,
+  ProviderConfig,
+  RegisteredCommand,
+  SettingsRouteRegistration,
+  ToolDefinition,
 } from "./types.ts";
+import { STALE_EXTENSION_CONTEXT_MESSAGE } from "./runtime-types.ts";
 
 /** Modules available to extensions via virtualModules (for compiled Bun binary) */
 const VIRTUAL_MODULES: Record<string, unknown> = {
-	typebox: _bundledTypebox,
-	"typebox/compile": _bundledTypeboxCompile,
-	"typebox/value": _bundledTypeboxValue,
-	"@sinclair/typebox": _bundledTypebox,
-	"@sinclair/typebox/compile": _bundledTypeboxCompile,
-	"@sinclair/typebox/value": _bundledTypeboxValue,
-	"@synthryn/sypi-agent-core": _bundledPiAgentCore,
-	"@synthryn/sypi-tui": _bundledPiTui,
-	// Extensions resolve the SyPi AI root to the compat entrypoint (a strict
-	// superset of the core entrypoint): existing extensions using the old
-	// global API keep working at runtime until compat is removed.
-	"@synthryn/sypi-ai": _bundledPiAiCompat,
-	"@synthryn/sypi-ai/api/google-shared": _bundledPiAiGoogleShared,
-	"@synthryn/sypi-ai/compat": _bundledPiAiCompat,
-	"@synthryn/sypi-ai/oauth": _bundledPiAiOauth,
-	"@synthryn/sypi-ai/providers/all": _bundledPiAiProviders,
-	"@synthryn/sypi-coding-agent": _bundledPiCodingAgent,
-	"@synthryn/sypi-coding-agent/extension-api": _bundledExtensionApi,
-	"@synthryn/sypi-coding-agent/session-usage": _bundledSessionUsage,
+  typebox: _bundledTypebox,
+  "typebox/compile": _bundledTypeboxCompile,
+  "typebox/value": _bundledTypeboxValue,
+  "@sinclair/typebox": _bundledTypebox,
+  "@sinclair/typebox/compile": _bundledTypeboxCompile,
+  "@sinclair/typebox/value": _bundledTypeboxValue,
+  "@synthryn/sypi-agent-core": _bundledPiAgentCore,
+  "@synthryn/sypi-tui": _bundledPiTui,
+  // Extensions resolve the SyPi AI root to the compat entrypoint (a strict
+  // superset of the core entrypoint): existing extensions using the old
+  // global API keep working at runtime until compat is removed.
+  "@synthryn/sypi-ai": _bundledPiAiCompat,
+  "@synthryn/sypi-ai/api/google-shared": _bundledPiAiGoogleShared,
+  "@synthryn/sypi-ai/compat": _bundledPiAiCompat,
+  "@synthryn/sypi-ai/oauth": _bundledPiAiOauth,
+  "@synthryn/sypi-ai/providers/all": _bundledPiAiProviders,
+  "@synthryn/sypi-coding-agent": _bundledPiCodingAgent,
+  "@synthryn/sypi-coding-agent/extension-api": _bundledExtensionApi,
+  "@synthryn/sypi-coding-agent/extension-report": _bundledExtensionReport,
+  "@synthryn/sypi-coding-agent/extension-ui": _bundledExtensionUi,
+  "@synthryn/sypi-coding-agent/session-usage": _bundledSessionUsage,
+  unpdf: _bundledUnpdf,
+  "@modelcontextprotocol/sdk/client/index.js": _bundledMcpClient,
+  "@modelcontextprotocol/sdk/client/stdio.js": _bundledMcpStdio,
+  "@modelcontextprotocol/sdk/client/streamableHttp.js": _bundledMcpHttp,
+  "@modelcontextprotocol/sdk/types.js": _bundledMcpTypes,
 };
 
 const require = createRequire(import.meta.url);
@@ -92,51 +112,59 @@ const require = createRequire(import.meta.url);
  * Get aliases for jiti (used in Node.js/development mode).
  * In Bun binary mode, virtualModules is used instead.
  */
-let _aliases: Record<string, string> | null = null;
+let aliasesCache: Record<string, string> | null = null;
 
 function getAliases(): Record<string, string> {
-	if (_aliases) return _aliases;
+  if (aliasesCache) return aliasesCache;
 
-	const __dirname = path.dirname(fileURLToPath(import.meta.url));
-	const packageIndex = path.resolve(__dirname, "../..", "index.js");
-	const extensionApiEntry = path.resolve(__dirname, "../..", "extension-api.js");
-	const sessionUsageEntry = path.resolve(__dirname, "..", "session-usage.js");
+  const dir = path.dirname(fileURLToPath(import.meta.url));
+  const packageIndex = path.resolve(dir, "../..", "index.js");
+  const extensionApiEntry = path.resolve(dir, "../..", "extension-api.js");
+  const sessionUsageEntry = path.resolve(dir, "..", "session-usage.js");
 
-	const typeboxEntry = require.resolve("typebox");
-	const typeboxCompileEntry = require.resolve("typebox/compile");
-	const typeboxValueEntry = require.resolve("typebox/value");
+  const typeboxEntry = require.resolve("typebox");
+  const typeboxCompileEntry = require.resolve("typebox/compile");
+  const typeboxValueEntry = require.resolve("typebox/value");
 
-	const piCodingAgentEntry = packageIndex;
-	const piAgentCoreEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-agent-core"));
-	const piTuiEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-tui"));
-	// Extensions resolve the SyPi AI root to the compat entrypoint (a strict
-	// superset of the core entrypoint): existing extensions using the old
-	// global API keep working at runtime until compat is removed.
-	const piAiCompatEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-ai/compat"));
-	const piAiGoogleSharedEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-ai/api/google-shared"));
-	const piAiOauthEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-ai/oauth"));
-	const piAiProvidersEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-ai/providers/all"));
+  const piCodingAgentEntry = packageIndex;
+  const piAgentCoreEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-agent-core"));
+  const piTuiEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-tui"));
+  // Extensions resolve the SyPi AI root to the compat entrypoint (a strict
+  // superset of the core entrypoint): existing extensions using the old
+  // global API keep working at runtime until compat is removed.
+  const piAiCompatEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-ai/compat"));
+  const piAiGoogleSharedEntry = fileURLToPath(
+    import.meta.resolve("@synthryn/sypi-ai/api/google-shared"),
+  );
+  const piAiOauthEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-ai/oauth"));
+  const piAiProvidersEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-ai/providers/all"));
 
-	_aliases = {
-		"@synthryn/sypi-coding-agent": piCodingAgentEntry,
-		"@synthryn/sypi-coding-agent/extension-api": extensionApiEntry,
-		"@synthryn/sypi-coding-agent/session-usage": sessionUsageEntry,
-		"@synthryn/sypi-agent-core": piAgentCoreEntry,
-		"@synthryn/sypi-tui": piTuiEntry,
-		"@synthryn/sypi-ai/api/google-shared": piAiGoogleSharedEntry,
-		"@synthryn/sypi-ai/providers/all": piAiProvidersEntry,
-		"@synthryn/sypi-ai/compat": piAiCompatEntry,
-		"@synthryn/sypi-ai/oauth": piAiOauthEntry,
-		"@synthryn/sypi-ai": piAiCompatEntry,
-		typebox: typeboxEntry,
-		"typebox/compile": typeboxCompileEntry,
-		"typebox/value": typeboxValueEntry,
-		"@sinclair/typebox": typeboxEntry,
-		"@sinclair/typebox/compile": typeboxCompileEntry,
-		"@sinclair/typebox/value": typeboxValueEntry,
-	};
+  aliasesCache = {
+    "@synthryn/sypi-coding-agent": piCodingAgentEntry,
+    "@synthryn/sypi-coding-agent/extension-api": extensionApiEntry,
+    "@synthryn/sypi-coding-agent/extension-report": path.resolve(
+      dir,
+      "../..",
+      "extension-report.js",
+    ),
+    "@synthryn/sypi-coding-agent/extension-ui": path.resolve(dir, "../..", "extension-ui.js"),
+    "@synthryn/sypi-coding-agent/session-usage": sessionUsageEntry,
+    "@synthryn/sypi-agent-core": piAgentCoreEntry,
+    "@synthryn/sypi-tui": piTuiEntry,
+    "@synthryn/sypi-ai/api/google-shared": piAiGoogleSharedEntry,
+    "@synthryn/sypi-ai/providers/all": piAiProvidersEntry,
+    "@synthryn/sypi-ai/compat": piAiCompatEntry,
+    "@synthryn/sypi-ai/oauth": piAiOauthEntry,
+    "@synthryn/sypi-ai": piAiCompatEntry,
+    typebox: typeboxEntry,
+    "typebox/compile": typeboxCompileEntry,
+    "typebox/value": typeboxValueEntry,
+    "@sinclair/typebox": typeboxEntry,
+    "@sinclair/typebox/compile": typeboxCompileEntry,
+    "@sinclair/typebox/value": typeboxValueEntry,
+  };
 
-	return _aliases;
+  return aliasesCache;
 }
 
 type HandlerFn = (...args: unknown[]) => Promise<unknown>;
@@ -146,26 +174,35 @@ let extensionCacheGeneration = 0;
 const extensionCache = new Map<string, ExtensionFactory>();
 
 interface ExtensionCacheToken {
-	cwd: string;
-	generation: number;
+  cwd: string;
+  generation: number;
 }
 
 export function clearExtensionCache(): void {
-	extensionCache.clear();
-	// A reload must re-read declared ranges too: an edited manifest that still
-	// answered from cache would load an extension the gate has since refused.
-	clearExtensionApiCache();
-	extensionCacheCwd = undefined;
-	extensionCacheGeneration++;
+  extensionCache.clear();
+  // A reload must re-read declared ranges too: an edited manifest that still
+  // answered from cache would load an extension the gate has since refused.
+  clearExtensionApiCache();
+  extensionCacheCwd = undefined;
+  extensionCacheGeneration++;
 }
 
 function useExtensionCacheCwd(cwd: string): ExtensionCacheToken {
-	const resolvedCwd = resolvePath(cwd);
-	if (extensionCacheCwd !== undefined && extensionCacheCwd !== resolvedCwd) {
-		clearExtensionCache();
-	}
-	extensionCacheCwd = resolvedCwd;
-	return { cwd: resolvedCwd, generation: extensionCacheGeneration };
+  const resolvedCwd = resolvePath(cwd);
+  if (extensionCacheCwd !== undefined && extensionCacheCwd !== resolvedCwd) {
+    clearExtensionCache();
+  }
+  extensionCacheCwd = resolvedCwd;
+  return { cwd: resolvedCwd, generation: extensionCacheGeneration };
+}
+
+/**
+ * Throwing stub used before Runner.bindCore() replaces action methods.
+ */
+function notInitialized(): never {
+  throw new Error(
+    "Extension runtime not initialized. Action methods cannot be called during extension loading.",
+  );
 }
 
 /**
@@ -173,62 +210,59 @@ function useExtensionCacheCwd(cwd: string): ExtensionCacheToken {
  * Runner.bindCore() replaces these with real implementations.
  */
 export function createExtensionRuntime(
-	readRegistrationScopedSettings: ExtensionRuntime["readRegistrationScopedSettings"] = () => undefined,
+  readRegistrationScopedSettings: ExtensionRuntime["readRegistrationScopedSettings"] = () =>
+    undefined,
 ): ExtensionRuntime {
-	const notInitialized = () => {
-		throw new Error("Extension runtime not initialized. Action methods cannot be called during extension loading.");
-	};
-	const state: { staleMessage?: string } = {};
-	const assertActive = () => {
-		if (state.staleMessage) {
-			throw new Error(state.staleMessage);
-		}
-	};
+  const state: { staleMessage?: string } = {};
+  const assertActive = () => {
+    if (state.staleMessage) {
+      throw new Error(state.staleMessage);
+    }
+  };
 
-	const runtime: ExtensionRuntime = {
-		toolAuthority: new ToolAuthority(),
-		readRegistrationScopedSettings,
-		sendMessage: notInitialized,
-		sendUserMessage: notInitialized,
-		appendEntry: notInitialized,
-		setSessionName: notInitialized,
-		getSessionName: notInitialized,
-		setLabel: notInitialized,
-		getActiveTools: notInitialized,
-		getAllTools: notInitialized,
-		setActiveTools: notInitialized,
-		// registerTool() is valid during extension load; refresh is only needed post-bind.
-		refreshTools: () => {},
-		getCommands: notInitialized,
-		setModel: () => Promise.reject(new Error("Extension runtime not initialized")),
-		getThinkingLevel: notInitialized,
-		setThinkingLevel: notInitialized,
-		flagValues: new Map(),
-		pendingProviderRegistrations: [],
-		pendingNativeProviderRegistrations: [],
-		assertActive,
-		invalidate: (message) => {
-			state.staleMessage ??=
-				message ??
-				"This extension ctx is stale after session replacement or reload. Do not use a captured extension API or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().";
-		},
-		// Pre-bind: queue registrations so bindCore() can flush them once the
-		// model registry is available. bindCore() replaces both with direct calls.
-		registerProvider: (name, config, extensionPath = "<unknown>") => {
-			runtime.pendingProviderRegistrations.push({ name, config, extensionPath });
-		},
-		registerNativeProvider: (provider, extensionPath = "<unknown>") => {
-			runtime.pendingNativeProviderRegistrations.push({ provider, extensionPath });
-		},
-		unregisterProvider: (name) => {
-			runtime.pendingProviderRegistrations = runtime.pendingProviderRegistrations.filter((r) => r.name !== name);
-			runtime.pendingNativeProviderRegistrations = runtime.pendingNativeProviderRegistrations.filter(
-				(r) => r.provider.id !== name,
-			);
-		},
-	};
+  const runtime: ExtensionRuntime = {
+    toolAuthority: new ToolAuthority(),
+    readRegistrationScopedSettings,
+    sendMessage: notInitialized,
+    sendUserMessage: notInitialized,
+    appendEntry: notInitialized,
+    setSessionName: notInitialized,
+    getSessionName: notInitialized,
+    setLabel: notInitialized,
+    getActiveTools: notInitialized,
+    getAllTools: notInitialized,
+    setActiveTools: notInitialized,
+    // registerTool() is valid during extension load; refresh is only needed post-bind.
+    refreshTools: () => {},
+    getCommands: notInitialized,
+    setModel: () => Promise.reject(new Error("Extension runtime not initialized")),
+    getThinkingLevel: notInitialized,
+    setThinkingLevel: notInitialized,
+    flagValues: new Map(),
+    pendingProviderRegistrations: [],
+    pendingNativeProviderRegistrations: [],
+    assertActive,
+    invalidate: (message) => {
+      state.staleMessage ??= message ?? STALE_EXTENSION_CONTEXT_MESSAGE;
+    },
+    // Pre-bind: queue registrations so bindCore() can flush them once the
+    // model registry is available. bindCore() replaces both with direct calls.
+    registerProvider: (name, config, extensionPath = "<unknown>") => {
+      runtime.pendingProviderRegistrations.push({ name, config, extensionPath });
+    },
+    registerNativeProvider: (provider, extensionPath = "<unknown>") => {
+      runtime.pendingNativeProviderRegistrations.push({ provider, extensionPath });
+    },
+    unregisterProvider: (name) => {
+      runtime.pendingProviderRegistrations = runtime.pendingProviderRegistrations.filter(
+        (r) => r.name !== name,
+      );
+      runtime.pendingNativeProviderRegistrations =
+        runtime.pendingNativeProviderRegistrations.filter((r) => r.provider.id !== name);
+    },
+  };
 
-	return runtime;
+  return runtime;
 }
 
 /**
@@ -237,215 +271,217 @@ export function createExtensionRuntime(
  * Action methods delegate to the shared runtime.
  */
 function createExtensionAPI(
-	extension: Extension,
-	runtime: ExtensionRuntime,
-	cwd: string,
-	eventBus: EventBus,
+  extension: Extension,
+  runtime: ExtensionRuntime,
+  cwd: string,
+  eventBus: EventBus,
 ): ExtensionAPI {
-	const api = {
-		readRegistrationScopedSettings(name: string): Readonly<Record<string, unknown>> | undefined {
-			runtime.assertActive();
-			return runtime.readRegistrationScopedSettings(name);
-		},
+  const api = {
+    readRegistrationScopedSettings(name: string): Readonly<Record<string, unknown>> | undefined {
+      runtime.assertActive();
+      return runtime.readRegistrationScopedSettings(name);
+    },
 
-		// Registration methods - write to extension
-		on(event: string, handler: HandlerFn): void {
-			runtime.assertActive();
-			if (PROVIDER_TRAFFIC_EVENTS.includes(event)) {
-				auditProviderHook(extension.path, event);
-			}
-			const list = extension.handlers.get(event) ?? [];
-			list.push(handler);
-			extension.handlers.set(event, list);
-		},
+    // Registration methods - write to extension
+    on(event: string, handler: HandlerFn): void {
+      runtime.assertActive();
+      if (PROVIDER_TRAFFIC_EVENTS.includes(event)) {
+        auditProviderHook(extension.path, event);
+      }
+      const list = extension.handlers.get(event) ?? [];
+      list.push(handler);
+      extension.handlers.set(event, list);
+    },
 
-		registerTool(tool: ToolDefinition): void {
-			runtime.assertActive();
-			extension.tools.set(tool.name, {
-				definition: tool,
-				sourceInfo: extension.sourceInfo,
-			});
-			runtime.refreshTools();
-		},
+    registerTool(tool: ToolDefinition): void {
+      runtime.assertActive();
+      extension.tools.set(tool.name, {
+        definition: tool,
+        sourceInfo: extension.sourceInfo,
+      });
+      runtime.refreshTools();
+    },
 
-		registerCommand(name: string, options: Omit<RegisteredCommand, "name" | "sourceInfo">): void {
-			runtime.assertActive();
-			extension.commands.set(name, {
-				name,
-				sourceInfo: extension.sourceInfo,
-				...options,
-			});
-		},
+    registerCommand(name: string, options: Omit<RegisteredCommand, "name" | "sourceInfo">): void {
+      runtime.assertActive();
+      extension.commands.set(name, {
+        name,
+        sourceInfo: extension.sourceInfo,
+        ...options,
+      });
+    },
 
-		registerSettingsRoute(route: import("./types.ts").SettingsRouteRegistration): void {
-			runtime.assertActive();
-			extension.settingsRoutes.set(route.id, route);
-		},
+    registerSettingsRoute(route: SettingsRouteRegistration): void {
+      runtime.assertActive();
+      extension.settingsRoutes.set(route.id, route);
+    },
 
-		registerShortcut(
-			shortcut: KeyId,
-			options: {
-				description?: string;
-				handler: (ctx: import("./types.ts").ExtensionContext) => Promise<void> | void;
-			},
-		): void {
-			runtime.assertActive();
-			extension.shortcuts.set(shortcut, { shortcut, extensionPath: extension.path, ...options });
-		},
+    registerShortcut(
+      shortcut: KeyId,
+      options: {
+        description?: string;
+        handler: (ctx: ExtensionContext) => Promise<void> | void;
+      },
+    ): void {
+      runtime.assertActive();
+      extension.shortcuts.set(shortcut, { shortcut, extensionPath: extension.path, ...options });
+    },
 
-		registerFlag(
-			name: string,
-			options: { description?: string; type: "boolean" | "string"; default?: boolean | string },
-		): void {
-			runtime.assertActive();
-			extension.flags.set(name, { name, extensionPath: extension.path, ...options });
-			if (options.default !== undefined && !runtime.flagValues.has(name)) {
-				runtime.flagValues.set(name, options.default);
-			}
-		},
+    registerFlag(
+      name: string,
+      options: { description?: string; type: "boolean" | "string"; default?: boolean | string },
+    ): void {
+      runtime.assertActive();
+      extension.flags.set(name, { name, extensionPath: extension.path, ...options });
+      if (options.default !== undefined && !runtime.flagValues.has(name)) {
+        runtime.flagValues.set(name, options.default);
+      }
+    },
 
-		registerMessageRenderer<T>(customType: string, renderer: MessageRenderer<T>): void {
-			runtime.assertActive();
-			extension.messageRenderers.set(customType, renderer as MessageRenderer);
-		},
+    registerMessageRenderer<T>(customType: string, renderer: MessageRenderer<T>): void {
+      runtime.assertActive();
+      extension.messageRenderers.set(customType, renderer as MessageRenderer);
+    },
 
-		registerEntryRenderer<T>(customType: string, renderer: EntryRenderer<T>): void {
-			runtime.assertActive();
-			extension.entryRenderers ??= new Map();
-			extension.entryRenderers.set(customType, renderer as EntryRenderer);
-		},
+    registerEntryRenderer<T>(customType: string, renderer: EntryRenderer<T>): void {
+      runtime.assertActive();
+      extension.entryRenderers ??= new Map();
+      extension.entryRenderers.set(customType, renderer as EntryRenderer);
+    },
 
-		// Flag access - checks extension registered it, reads from runtime
-		getFlag(name: string): boolean | string | undefined {
-			runtime.assertActive();
-			if (!extension.flags.has(name)) return undefined;
-			return runtime.flagValues.get(name);
-		},
+    // Flag access - checks extension registered it, reads from runtime
+    getFlag(name: string): boolean | string | undefined {
+      runtime.assertActive();
+      if (!extension.flags.has(name)) return undefined;
+      return runtime.flagValues.get(name);
+    },
 
-		// Action methods - delegate to shared runtime
-		sendMessage(message, options): void {
-			runtime.assertActive();
-			runtime.sendMessage(message, options);
-		},
+    // Action methods - delegate to shared runtime
+    sendMessage(message, options): void {
+      runtime.assertActive();
+      runtime.sendMessage(message, options);
+    },
 
-		sendUserMessage(content, options): void {
-			runtime.assertActive();
-			runtime.sendUserMessage(content, options);
-		},
+    sendUserMessage(content, options): void {
+      runtime.assertActive();
+      runtime.sendUserMessage(content, options);
+    },
 
-		appendEntry(customType: string, data?: unknown): void {
-			runtime.assertActive();
-			runtime.appendEntry(customType, data);
-		},
+    appendEntry(customType: string, data?: unknown): void {
+      runtime.assertActive();
+      runtime.appendEntry(customType, data);
+    },
 
-		setSessionName(name: string): void {
-			runtime.assertActive();
-			runtime.setSessionName(name);
-		},
+    setSessionName(name: string): void {
+      runtime.assertActive();
+      runtime.setSessionName(name);
+    },
 
-		getSessionName(): string | undefined {
-			runtime.assertActive();
-			return runtime.getSessionName();
-		},
+    getSessionName(): string | undefined {
+      runtime.assertActive();
+      return runtime.getSessionName();
+    },
 
-		setLabel(entryId: string, label: string | undefined): void {
-			runtime.assertActive();
-			runtime.setLabel(entryId, label);
-		},
+    setLabel(entryId: string, label: string | undefined): void {
+      runtime.assertActive();
+      runtime.setLabel(entryId, label);
+    },
 
-		exec(command: string, args: string[], options?: ExecOptions) {
-			runtime.assertActive();
-			// Recorded here because pi.exec is not a tool call: no tool_call event
-			// exists to hook, and modelling it as one would misreport it.
-			const dir = options?.cwd ?? cwd;
-			const call = auditExec(extension.path, command, args, dir);
-			const started = Date.now();
-			return execCommand(command, args, dir, options).then(
-				(result) => {
-					auditExecResult(extension.path, call, result, Date.now() - started);
-					return result;
-				},
-				(error: unknown) => {
-					auditExecError(extension.path, call, error, Date.now() - started);
-					throw error;
-				},
-			);
-		},
+    exec(command: string, args: string[], options?: ExecOptions) {
+      runtime.assertActive();
+      // Recorded here because api.exec is not a tool call: no tool_call event
+      // exists to hook, and modelling it as one would misreport it.
+      const dir = options?.cwd ?? cwd;
+      const call = auditExec(extension.path, command, args, dir);
+      const started = Date.now();
+      return execCommand(command, args, dir, options).then(
+        (result) => {
+          auditExecResult(extension.path, call, result, Date.now() - started);
+          return result;
+        },
+        (error: unknown) => {
+          auditExecError(extension.path, call, error, Date.now() - started);
+          throw error;
+        },
+      );
+    },
 
-		getActiveTools(): string[] {
-			runtime.assertActive();
-			return runtime.getActiveTools();
-		},
+    getActiveTools(): string[] {
+      runtime.assertActive();
+      return runtime.getActiveTools();
+    },
 
-		getAllTools() {
-			runtime.assertActive();
-			return runtime.getAllTools();
-		},
+    getAllTools() {
+      runtime.assertActive();
+      return runtime.getAllTools();
+    },
 
-		setActiveTools(toolNames: string[]): void {
-			runtime.assertActive();
-			runtime.setActiveTools(toolNames);
-		},
+    setActiveTools(toolNames: string[]): void {
+      runtime.assertActive();
+      runtime.setActiveTools(toolNames);
+    },
 
-		getCommands() {
-			runtime.assertActive();
-			return runtime.getCommands();
-		},
+    getCommands() {
+      runtime.assertActive();
+      return runtime.getCommands();
+    },
 
-		setModel(model) {
-			runtime.assertActive();
-			return runtime.setModel(model);
-		},
+    setModel(model) {
+      runtime.assertActive();
+      return runtime.setModel(model);
+    },
 
-		getThinkingLevel() {
-			runtime.assertActive();
-			return runtime.getThinkingLevel();
-		},
+    getThinkingLevel() {
+      runtime.assertActive();
+      return runtime.getThinkingLevel();
+    },
 
-		setThinkingLevel(level) {
-			runtime.assertActive();
-			runtime.setThinkingLevel(level);
-		},
+    setThinkingLevel(level) {
+      runtime.assertActive();
+      runtime.setThinkingLevel(level);
+    },
 
-		registerProvider(providerOrName: Provider | string, config?: ProviderConfig) {
-			runtime.assertActive();
-			if (typeof providerOrName === "string") {
-				if (!config) throw new Error("Provider config is required when registering by name");
-				auditProviderRegister(extension.path, {
-					name: providerOrName,
-					native: false,
-					baseUrl: config.baseUrl,
-					configKeys: Object.keys(config),
-				});
-				runtime.registerProvider(providerOrName, config, extension.path);
-				return;
-			}
-			auditProviderRegister(extension.path, {
-				name: providerOrName.id,
-				native: true,
-				baseUrl: providerOrName.baseUrl,
-			});
-			runtime.registerNativeProvider(providerOrName, extension.path);
-		},
+    registerProvider(providerOrName: Provider | string, config?: ProviderConfig) {
+      runtime.assertActive();
+      if (typeof providerOrName === "string") {
+        if (!config) throw new Error("Provider config is required when registering by name");
+        auditProviderRegister(extension.path, {
+          name: providerOrName,
+          native: false,
+          baseUrl: config.baseUrl,
+          configKeys: Object.keys(config),
+        });
+        runtime.registerProvider(providerOrName, config, extension.path);
+        return;
+      }
+      auditProviderRegister(extension.path, {
+        name: providerOrName.id,
+        native: true,
+        baseUrl: providerOrName.baseUrl,
+      });
+      runtime.registerNativeProvider(providerOrName, extension.path);
+    },
 
-		unregisterProvider(name: string) {
-			runtime.assertActive();
-			auditProviderUnregister(extension.path, name);
-			runtime.unregisterProvider(name, extension.path);
-		},
+    unregisterProvider(name: string) {
+      runtime.assertActive();
+      auditProviderUnregister(extension.path, name);
+      runtime.unregisterProvider(name, extension.path);
+    },
 
-		events: eventBus,
-	} as ExtensionAPI;
+    events: eventBus,
+  } as ExtensionAPI;
 
-	return api;
+  return api;
 }
 
-function isCurrentCacheToken(cacheToken: ExtensionCacheToken | undefined): cacheToken is ExtensionCacheToken {
-	return (
-		cacheToken !== undefined &&
-		extensionCacheCwd === cacheToken.cwd &&
-		extensionCacheGeneration === cacheToken.generation
-	);
+function isCurrentCacheToken(
+  cacheToken: ExtensionCacheToken | undefined,
+): cacheToken is ExtensionCacheToken {
+  return (
+    cacheToken !== undefined &&
+    extensionCacheCwd === cacheToken.cwd &&
+    extensionCacheGeneration === cacheToken.generation
+  );
 }
 
 /**
@@ -463,211 +499,216 @@ const STATE_DIR_NAME = "sypi";
  * since every load pass builds its own.
  */
 function createExtensionJiti(): ReturnType<typeof createJiti> {
-	return createJiti(import.meta.url, {
-		moduleCache: false,
-		// jiti's default transpile cache is the OS temp directory, which macOS
-		// reaps: the next start after a reap re-transpiles every extension and
-		// costs seconds. Keeping it in this product's own state subtree makes a
-		// cold start something the user causes, not something the OS schedules.
-		fsCache: path.join(getAgentDir(), STATE_DIR_NAME, "cache", "transpile"),
-		// In Bun binary: use virtualModules for bundled packages (no filesystem resolution)
-		// Also disable tryNative so jiti handles ALL imports (not just the entry point)
-		// In Node.js/dev: use aliases to resolve to node_modules paths
-		...(isBunBinary ? { virtualModules: VIRTUAL_MODULES, tryNative: false } : { alias: getAliases() }),
-	});
+  return createJiti(import.meta.url, {
+    moduleCache: false,
+    // jiti's default transpile cache is the OS temp directory, which macOS
+    // reaps: the next start after a reap re-transpiles every extension and
+    // costs seconds. Keeping it in this product's own state subtree makes a
+    // cold start something the user causes, not something the OS schedules.
+    fsCache: path.join(getAgentDir(), STATE_DIR_NAME, "cache", "transpile"),
+    // In Bun binary: use virtualModules for bundled packages (no filesystem resolution)
+    // Also disable tryNative so jiti handles ALL imports (not just the entry point)
+    // In Node.js/dev: use aliases to resolve to node_modules paths
+    ...(isBunBinary
+      ? { virtualModules: VIRTUAL_MODULES, tryNative: false }
+      : { alias: getAliases() }),
+  });
 }
 
 /** Create one pass-scoped importer for restricted package declaration loaders. */
 export function createExtensionModuleImporter(): (specifier: string) => Promise<unknown> {
-	const jiti = createExtensionJiti();
-	return (specifier) => jiti.import(specifier);
+  const jiti = createExtensionJiti();
+  return (specifier) => jiti.import(specifier);
 }
 
 async function loadExtensionModule(
-	extensionPath: string,
-	jiti: ReturnType<typeof createJiti>,
-	cacheToken?: ExtensionCacheToken,
+  extensionPath: string,
+  jiti: ReturnType<typeof createJiti>,
+  cacheToken?: ExtensionCacheToken,
 ) {
-	if (isCurrentCacheToken(cacheToken)) {
-		const cachedFactory = extensionCache.get(extensionPath);
-		if (cachedFactory) {
-			return cachedFactory;
-		}
-	}
+  if (isCurrentCacheToken(cacheToken)) {
+    const cachedFactory = extensionCache.get(extensionPath);
+    if (cachedFactory) {
+      return cachedFactory;
+    }
+  }
 
-	const module = await jiti.import(extensionPath, { default: true });
-	const factory = module as ExtensionFactory;
-	if (typeof factory !== "function") {
-		return undefined;
-	}
-	if (isCurrentCacheToken(cacheToken)) {
-		extensionCache.set(extensionPath, factory);
-	}
-	return factory;
+  const module = await jiti.import(extensionPath, { default: true });
+  const factory = module as ExtensionFactory;
+  if (typeof factory !== "function") {
+    return undefined;
+  }
+  if (isCurrentCacheToken(cacheToken)) {
+    extensionCache.set(extensionPath, factory);
+  }
+  return factory;
 }
 
 /**
  * Create an Extension object with empty collections.
  */
 function createExtension(extensionPath: string, resolvedPath: string): Extension {
-	const source =
-		extensionPath.startsWith("<") && extensionPath.endsWith(">")
-			? extensionPath.slice(1, -1).split(":")[0] || "temporary"
-			: "local";
-	const baseDir = extensionPath.startsWith("<") ? undefined : path.dirname(resolvedPath);
+  const source =
+    extensionPath.startsWith("<") && extensionPath.endsWith(">")
+      ? extensionPath.slice(1, -1).split(":")[0] || "temporary"
+      : "local";
+  const baseDir = extensionPath.startsWith("<") ? undefined : path.dirname(resolvedPath);
 
-	return {
-		path: extensionPath,
-		resolvedPath,
-		sourceInfo: createSyntheticSourceInfo(extensionPath, {
-			source,
-			...(baseDir === undefined ? {} : { baseDir }),
-		}),
-		handlers: new Map(),
-		tools: new Map(),
-		messageRenderers: new Map(),
-		entryRenderers: new Map(),
-		commands: new Map(),
-		settingsRoutes: new Map(),
-		flags: new Map(),
-		shortcuts: new Map(),
-	};
+  return {
+    path: extensionPath,
+    resolvedPath,
+    sourceInfo: createSyntheticSourceInfo(extensionPath, {
+      source,
+      ...(baseDir === undefined ? {} : { baseDir }),
+    }),
+    handlers: new Map(),
+    tools: new Map(),
+    messageRenderers: new Map(),
+    entryRenderers: new Map(),
+    commands: new Map(),
+    settingsRoutes: new Map(),
+    flags: new Map(),
+    shortcuts: new Map(),
+  };
 }
 
 async function loadExtension(
-	extensionPath: string,
-	cwd: string,
-	eventBus: EventBus,
-	runtime: ExtensionRuntime,
-	jiti: ReturnType<typeof createJiti>,
-	cacheToken?: ExtensionCacheToken,
+  extensionPath: string,
+  cwd: string,
+  eventBus: EventBus,
+  runtime: ExtensionRuntime,
+  jiti: ReturnType<typeof createJiti>,
+  cacheToken?: ExtensionCacheToken,
 ): Promise<{ extension: Extension | null; error: string | null }> {
-	const resolvedPath = resolvePath(extensionPath, cwd, { normalizeUnicodeSpaces: true });
+  const resolvedPath = resolvePath(extensionPath, cwd, { normalizeUnicodeSpaces: true });
 
-	// Gated before import: an extension built against an API it was never
-	// checked against fails later, deeper, and less legibly than it fails here.
-	const refusal = extensionApiRefusal(resolvedPath, extensionGateName(resolvedPath));
-	if (refusal !== undefined) {
-		return { extension: null, error: refusal };
-	}
+  // Gated before import: an extension built against an API it was never
+  // checked against fails later, deeper, and less legibly than it fails here.
+  const refusal = extensionApiRefusal(resolvedPath, extensionGateName(resolvedPath));
+  if (refusal !== undefined) {
+    return { extension: null, error: refusal };
+  }
 
-	return runWithToolAuthority(runtime.toolAuthority, async () => {
-		try {
-			const factory = await loadExtensionModule(resolvedPath, jiti, cacheToken);
-			time(`${extensionPath} module import`, "extensions");
-			if (!factory) {
-				return { extension: null, error: `Extension does not export a valid factory function: ${extensionPath}` };
-			}
+  return runWithToolAuthority(runtime.toolAuthority, async () => {
+    try {
+      const factory = await loadExtensionModule(resolvedPath, jiti, cacheToken);
+      time(`${extensionPath} module import`, "extensions");
+      if (!factory) {
+        return {
+          extension: null,
+          error: `Extension does not export a valid factory function: ${extensionPath}`,
+        };
+      }
 
-			const extension = createExtension(extensionPath, resolvedPath);
-			const api = createExtensionAPI(extension, runtime, cwd, eventBus);
-			await factory(api);
-			time(`${extensionPath} factory`, "extensions");
+      const extension = createExtension(extensionPath, resolvedPath);
+      const api = createExtensionAPI(extension, runtime, cwd, eventBus);
+      await factory(api);
+      time(`${extensionPath} factory`, "extensions");
 
-			return { extension, error: null };
-		} catch (err) {
-			const message = err instanceof Error ? err.message : String(err);
-			return { extension: null, error: `Failed to load extension: ${message}` };
-		}
-	});
+      return { extension, error: null };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return { extension: null, error: `Failed to load extension: ${message}` };
+    }
+  });
 }
 
 /**
  * Create an Extension from an inline factory function.
  */
 export async function loadExtensionFromFactory(
-	factory: ExtensionFactory,
-	cwd: string,
-	eventBus: EventBus,
-	runtime: ExtensionRuntime,
-	extensionPath = "<inline>",
+  factory: ExtensionFactory,
+  cwd: string,
+  eventBus: EventBus,
+  runtime: ExtensionRuntime,
+  extensionPath = "<inline>",
 ): Promise<Extension> {
-	return runWithToolAuthority(runtime.toolAuthority, async () => {
-		const extension = createExtension(extensionPath, extensionPath);
-		const resolvedCwd = resolvePath(cwd);
-		const api = createExtensionAPI(extension, runtime, resolvedCwd, eventBus);
-		await factory(api);
-		time(`${extensionPath} factory`, "extensions");
-		return extension;
-	});
+  return runWithToolAuthority(runtime.toolAuthority, async () => {
+    const extension = createExtension(extensionPath, extensionPath);
+    const resolvedCwd = resolvePath(cwd);
+    const api = createExtensionAPI(extension, runtime, resolvedCwd, eventBus);
+    await factory(api);
+    time(`${extensionPath} factory`, "extensions");
+    return extension;
+  });
 }
 
 /**
  * Load extensions from paths.
  */
 async function loadExtensionsInternal(
-	paths: string[],
-	cwd: string,
-	eventBus?: EventBus,
-	runtime?: ExtensionRuntime,
-	useCache = false,
+  paths: string[],
+  cwd: string,
+  eventBus?: EventBus,
+  runtime?: ExtensionRuntime,
+  useCache = false,
 ): Promise<LoadExtensionsResult> {
-	const extensions: Extension[] = [];
-	const errors: Array<{ path: string; error: string }> = [];
-	const cacheToken = useCache ? useExtensionCacheCwd(cwd) : undefined;
-	const resolvedCwd = cacheToken?.cwd ?? resolvePath(cwd);
-	const resolvedEventBus = eventBus ?? createEventBus();
-	const resolvedRuntime = runtime ?? createExtensionRuntime();
-	const jiti = createExtensionJiti();
+  const extensions: Extension[] = [];
+  const errors: Array<{ path: string; error: string }> = [];
+  const cacheToken = useCache ? useExtensionCacheCwd(cwd) : undefined;
+  const resolvedCwd = cacheToken?.cwd ?? resolvePath(cwd);
+  const resolvedEventBus = eventBus ?? createEventBus();
+  const resolvedRuntime = runtime ?? createExtensionRuntime();
+  const jiti = createExtensionJiti();
 
-	for (const extPath of paths) {
-		const { extension, error } = await loadExtension(
-			extPath,
-			resolvedCwd,
-			resolvedEventBus,
-			resolvedRuntime,
-			jiti,
-			cacheToken,
-		);
+  for (const extPath of paths) {
+    const { extension, error } = await loadExtension(
+      extPath,
+      resolvedCwd,
+      resolvedEventBus,
+      resolvedRuntime,
+      jiti,
+      cacheToken,
+    );
 
-		if (error) {
-			errors.push({ path: extPath, error });
-			continue;
-		}
+    if (error) {
+      errors.push({ path: extPath, error });
+      continue;
+    }
 
-		if (extension) {
-			extensions.push(extension);
-		}
-	}
+    if (extension) {
+      extensions.push(extension);
+    }
+  }
 
-	return {
-		extensions,
-		errors,
-		runtime: resolvedRuntime,
-	};
+  return {
+    extensions,
+    errors,
+    runtime: resolvedRuntime,
+  };
 }
 
 export async function loadExtensions(
-	paths: string[],
-	cwd: string,
-	eventBus?: EventBus,
-	runtime?: ExtensionRuntime,
+  paths: string[],
+  cwd: string,
+  eventBus?: EventBus,
+  runtime?: ExtensionRuntime,
 ): Promise<LoadExtensionsResult> {
-	return loadExtensionsInternal(paths, cwd, eventBus, runtime);
+  return loadExtensionsInternal(paths, cwd, eventBus, runtime);
 }
 
 export async function loadExtensionsCached(
-	paths: string[],
-	cwd: string,
-	eventBus?: EventBus,
-	runtime?: ExtensionRuntime,
+  paths: string[],
+  cwd: string,
+  eventBus?: EventBus,
+  runtime?: ExtensionRuntime,
 ): Promise<LoadExtensionsResult> {
-	return loadExtensionsInternal(paths, cwd, eventBus, runtime, true);
+  return loadExtensionsInternal(paths, cwd, eventBus, runtime, true);
 }
 
 function readSypiExtensionManifest(packageJsonPath: string): SypiExtensionManifest | null {
-	try {
-		const result = parseSypiPackageManifest(fs.readFileSync(packageJsonPath, "utf-8"));
-		return result.status === "valid" && result.manifest.kind === "extension"
-			? result.manifest
-			: null;
-	} catch {
-		return null;
-	}
+  try {
+    const result = parseSypiPackageManifest(fs.readFileSync(packageJsonPath, "utf-8"));
+    return result.status === "valid" && result.manifest.kind === "extension"
+      ? result.manifest
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function isExtensionFile(name: string): boolean {
-	return name.endsWith(".ts") || name.endsWith(".js");
+  return name.endsWith(".ts") || name.endsWith(".js");
 }
 
 /**
@@ -680,35 +721,35 @@ function isExtensionFile(name: string): boolean {
  * Returns resolved paths or null if no entry points found.
  */
 function resolveExtensionEntries(dir: string): string[] | null {
-	// Check for package.json with a SyPi extension manifest first.
-	const packageJsonPath = path.join(dir, "package.json");
-	if (fs.existsSync(packageJsonPath)) {
-		const manifest = readSypiExtensionManifest(packageJsonPath);
-		if (manifest?.extensions?.length) {
-			const entries: string[] = [];
-			for (const extPath of manifest.extensions) {
-				const resolvedExtPath = path.resolve(dir, extPath);
-				if (fs.existsSync(resolvedExtPath)) {
-					entries.push(resolvedExtPath);
-				}
-			}
-			if (entries.length > 0) {
-				return entries;
-			}
-		}
-	}
+  // Check for package.json with a SyPi extension manifest first.
+  const packageJsonPath = path.join(dir, "package.json");
+  if (fs.existsSync(packageJsonPath)) {
+    const manifest = readSypiExtensionManifest(packageJsonPath);
+    if (manifest?.extensions?.length) {
+      const entries: string[] = [];
+      for (const extPath of manifest.extensions) {
+        const resolvedExtPath = path.resolve(dir, extPath);
+        if (fs.existsSync(resolvedExtPath)) {
+          entries.push(resolvedExtPath);
+        }
+      }
+      if (entries.length > 0) {
+        return entries;
+      }
+    }
+  }
 
-	// Check for index.ts or index.js
-	const indexTs = path.join(dir, "index.ts");
-	const indexJs = path.join(dir, "index.js");
-	if (fs.existsSync(indexTs)) {
-		return [indexTs];
-	}
-	if (fs.existsSync(indexJs)) {
-		return [indexJs];
-	}
+  // Check for index.ts or index.js
+  const indexTs = path.join(dir, "index.ts");
+  const indexJs = path.join(dir, "index.js");
+  if (fs.existsSync(indexTs)) {
+    return [indexTs];
+  }
+  if (fs.existsSync(indexJs)) {
+    return [indexJs];
+  }
 
-	return null;
+  return null;
 }
 
 /**
@@ -717,96 +758,96 @@ function resolveExtensionEntries(dir: string): string[] | null {
  * Discovery rules:
  * 1. Direct files: `extensions/*.ts` or `*.js` → load
  * 2. Subdirectory with index: `extensions/* /index.ts` or `index.js` → load
- * 3. Subdirectory with package.json: `extensions/* /package.json` with "pi" field → load what it declares
+ * 3. Subdirectory with package.json: `extensions/* /package.json` with a "sypi.extensions" field → load what it declares
  *
  * No recursion beyond one level. Complex packages must use package.json manifest.
  */
 function discoverExtensionsInDir(dir: string): string[] {
-	if (!fs.existsSync(dir)) {
-		return [];
-	}
+  if (!fs.existsSync(dir)) {
+    return [];
+  }
 
-	const discovered: string[] = [];
+  const discovered: string[] = [];
 
-	try {
-		const entries = fs.readdirSync(dir, { withFileTypes: true });
+  try {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
 
-		for (const entry of entries) {
-			const entryPath = path.join(dir, entry.name);
+    for (const entry of entries) {
+      const entryPath = path.join(dir, entry.name);
 
-			// 1. Direct files: *.ts or *.js
-			if ((entry.isFile() || entry.isSymbolicLink()) && isExtensionFile(entry.name)) {
-				discovered.push(entryPath);
-				continue;
-			}
+      // 1. Direct files: *.ts or *.js
+      if ((entry.isFile() || entry.isSymbolicLink()) && isExtensionFile(entry.name)) {
+        discovered.push(entryPath);
+        continue;
+      }
 
-			// 2 & 3. Subdirectories
-			if (entry.isDirectory() || entry.isSymbolicLink()) {
-				const entries = resolveExtensionEntries(entryPath);
-				if (entries) {
-					discovered.push(...entries);
-				}
-			}
-		}
-	} catch {
-		return [];
-	}
+      // 2 & 3. Subdirectories
+      if (entry.isDirectory() || entry.isSymbolicLink()) {
+        const subEntries = resolveExtensionEntries(entryPath);
+        if (subEntries) {
+          discovered.push(...subEntries);
+        }
+      }
+    }
+  } catch {
+    return [];
+  }
 
-	return discovered;
+  return discovered;
 }
 
 /**
  * Discover and load extensions from standard locations.
  */
 export async function discoverAndLoadExtensions(
-	configuredPaths: string[],
-	cwd: string,
-	agentDir: string = getAgentDir(),
-	eventBus?: EventBus,
-	options?: { readonly projectTrusted?: boolean },
+  configuredPaths: string[],
+  cwd: string,
+  agentDir: string = getAgentDir(),
+  eventBus?: EventBus,
+  options?: { readonly projectTrusted?: boolean },
 ): Promise<LoadExtensionsResult> {
-	const resolvedCwd = resolvePath(cwd);
-	const resolvedAgentDir = resolvePath(agentDir);
-	const allPaths: string[] = [];
-	const seen = new Set<string>();
+  const resolvedCwd = resolvePath(cwd);
+  const resolvedAgentDir = resolvePath(agentDir);
+  const allPaths: string[] = [];
+  const seen = new Set<string>();
 
-	const addPaths = (paths: string[]) => {
-		for (const p of paths) {
-			const resolved = path.resolve(p);
-			if (!seen.has(resolved)) {
-				seen.add(resolved);
-				allPaths.push(p);
-			}
-		}
-	};
+  const addPaths = (paths: string[]) => {
+    for (const p of paths) {
+      const resolved = path.resolve(p);
+      if (!seen.has(resolved)) {
+        seen.add(resolved);
+        allPaths.push(p);
+      }
+    }
+  };
 
-	// 1. Project-local extensions: cwd/${CONFIG_DIR_NAME}/extensions/
-	if (options?.projectTrusted !== false) {
-		const localExtDir = path.join(resolvedCwd, CONFIG_DIR_NAME, "extensions");
-		addPaths(discoverExtensionsInDir(localExtDir));
-	}
+  // 1. Project-local extensions: cwd/${CONFIG_DIR_NAME}/extensions/
+  if (options?.projectTrusted !== false) {
+    const localExtDir = path.join(resolvedCwd, CONFIG_DIR_NAME, "extensions");
+    addPaths(discoverExtensionsInDir(localExtDir));
+  }
 
-	// 2. Global extensions: agentDir/extensions/
-	const globalExtDir = path.join(resolvedAgentDir, "extensions");
-	addPaths(discoverExtensionsInDir(globalExtDir));
+  // 2. Global extensions: agentDir/extensions/
+  const globalExtDir = path.join(resolvedAgentDir, "extensions");
+  addPaths(discoverExtensionsInDir(globalExtDir));
 
-	// 3. Explicitly configured paths
-	for (const p of configuredPaths) {
-		const resolved = resolvePath(p, resolvedCwd, { normalizeUnicodeSpaces: true });
-		if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
-			// Check for package.json with a SyPi manifest or index.ts.
-			const entries = resolveExtensionEntries(resolved);
-			if (entries) {
-				addPaths(entries);
-				continue;
-			}
-			// No explicit entries - discover individual files in directory
-			addPaths(discoverExtensionsInDir(resolved));
-			continue;
-		}
+  // 3. Explicitly configured paths
+  for (const p of configuredPaths) {
+    const resolved = resolvePath(p, resolvedCwd, { normalizeUnicodeSpaces: true });
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+      // Check for package.json with a SyPi manifest or index.ts.
+      const entries = resolveExtensionEntries(resolved);
+      if (entries) {
+        addPaths(entries);
+        continue;
+      }
+      // No explicit entries - discover individual files in directory
+      addPaths(discoverExtensionsInDir(resolved));
+      continue;
+    }
 
-		addPaths([resolved]);
-	}
+    addPaths([resolved]);
+  }
 
-	return loadExtensions(allPaths, resolvedCwd, eventBus);
+  return loadExtensions(allPaths, resolvedCwd, eventBus);
 }

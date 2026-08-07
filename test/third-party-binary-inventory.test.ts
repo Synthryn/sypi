@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { satisfiesPin, type VendorReceipt } from "../scripts/fetch-vendor-binaries.ts";
 import { THIRD_PARTY_BINARY_CONTRACTS } from "../tooling/third-party-binary-inventory.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -24,26 +25,49 @@ describe("third-party binary inventory", () => {
   it("embeds the core search binaries and keeps ast-grep's deferred route visible", () => {
     const build = source("scripts/build-binaries.ts");
     const vendor = source("packages/coding-agent/vendor/manifest.json");
-    const astScope = source("extensions/sypi-edit/ast-scope.ts");
-    const catalog = source("extensions/sypi-ext/index.json");
+    const astScope = source("packages/extensions/optional/sypi-ast-edit/optional-tool.js");
+    const catalog = source("packages/coding-agent/src/core/catalog/index.json");
 
     expect(build).toContain('const EMBEDDED_TOOLS = ["fd", "rg"] as const');
     expect(vendor).toContain('"ast-grep"');
-    expect(astScope).toContain('AST_PARSER_BINARY = "ast-grep"');
-    expect(astScope).toContain("missingParserMessage");
+    expect(astScope).toContain("OPTIONAL_AST_GREP_TARGETS");
+    expect(astScope).toContain('version: "0.45.0"');
+    expect(astScope).toContain("astGrepInstallRemedy");
     expect(catalog).toContain(
       '"name": "pinned ast-grep optional binary (explicit consent; PATH remains supported)"',
     );
   });
 
-  it("requires a remedy or fallback for each remaining PATH route", () => {
-    const debug = source("extensions/sypi-debug/index.ts");
-    const skills = source("extensions/sypi-skills/install.ts");
-    const tracker = source("packages/extensions/sypi-tracker/index.js");
+  describe("vendored binary pin", () => {
+    const PINNED = { version: "10.4.2", asset: "fd.tar.gz", sha256: "a".repeat(64) } as const;
+    const DIGEST = "b".repeat(64);
+    const RECEIPT: VendorReceipt = {
+      version: PINNED.version,
+      asset: PINNED.asset,
+      assetSha256: PINNED.sha256,
+      binarySha256: DIGEST,
+    };
 
-    expect(debug).toContain('DEFAULT_ADAPTER_BIN = "js-debug-adapter"');
-    expect(debug).toContain("SYPI_JS_DEBUG");
-    expect(debug).toContain("install vscode-js-debug");
+    it("keeps a binary only when its receipt and bytes both match the pin", () => {
+      expect(satisfiesPin(RECEIPT, PINNED, DIGEST)).toBe(true);
+    });
+
+    it.each([
+      ["no receipt", undefined, DIGEST],
+      ["an unreadable binary", RECEIPT, undefined],
+      ["different bytes on disk", RECEIPT, "c".repeat(64)],
+      ["a superseded version", { ...RECEIPT, version: "10.3.0" }, DIGEST],
+      ["a different asset", { ...RECEIPT, asset: "fd.zip" }, DIGEST],
+      ["a different archive digest", { ...RECEIPT, assetSha256: "d".repeat(64) }, DIGEST],
+    ])("re-fetches on %s", (_name, receipt, digest) => {
+      expect(satisfiesPin(receipt, PINNED, digest)).toBe(false);
+    });
+  });
+
+  it("requires a remedy or fallback for each remaining PATH route", () => {
+    const skills = source("packages/extensions/core/sypi-skills/install.ts");
+    const tracker = source("packages/extensions/optional/sypi-tracker/index.js");
+
     expect(skills).toContain('exec("gh", ["--version"]');
     expect(skills).toContain("https://api.github.com/search/repositories");
     expect(tracker).toContain(

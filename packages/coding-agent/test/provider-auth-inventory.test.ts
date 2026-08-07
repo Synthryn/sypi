@@ -5,9 +5,9 @@ import {
   providerAuthSpecs,
   registerProviderAuth,
   resetProviderAuthRegistry,
-  resolveIdentity,
   type ProviderAuthSpec,
-} from "../../../core/provider-auth.ts";
+} from "../src/core/provider-auth.ts";
+import { resolveIdentity } from "../src/core/provider-identity.ts";
 
 describe("provider auth inventory", () => {
   afterEach(() => {
@@ -66,14 +66,17 @@ describe("provider auth inventory", () => {
   });
 
   it("publishes only credential-free facts for generic provider discovery", () => {
-    registerProviderAuth({
-      provider: "example",
-      name: "Example",
-      clientId: "example-client",
-      tokenUrl: "https://auth.example.test/token",
-      identity: { "User-Agent": "sypi/0.3.0" },
-      grant: { kind: "device-code", deviceAuthUrl: "https://auth.example.test/device" },
-    }, ["api-key", "enterprise", "api-key"]);
+    registerProviderAuth(
+      {
+        provider: "example",
+        name: "Example",
+        clientId: "example-client",
+        tokenUrl: "https://auth.example.test/token",
+        identity: { "User-Agent": "sypi/0.3.0" },
+        grant: { kind: "device-code", deviceAuthUrl: "https://auth.example.test/device" },
+      },
+      ["api-key", "enterprise", "api-key"],
+    );
 
     const discovered = providerAuthDiscovery();
     expect(discovered).toEqual([

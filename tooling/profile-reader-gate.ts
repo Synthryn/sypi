@@ -96,7 +96,7 @@ export function unreadProfileFields(
     .filter((path) => !read.has(path))
     .map((path) => ({
       path,
-      message: `profile reader gate: ${path} is declared but no typed reader uses it`,
+      message: `profile reader gate: ${path} is declared but no typed reader uses it — remove it from the schema or read it through a typed reader (typed access or readExtConfig<T>)`,
     }));
 }
 

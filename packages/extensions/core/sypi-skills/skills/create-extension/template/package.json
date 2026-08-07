@@ -1,0 +1,31 @@
+{
+  "name": "{{name}}",
+  "version": "0.0.0",
+  "description": "A sypi extension scaffolded from the official template",
+  "keywords": [
+    "sypi-extension",
+    "{{name}}"
+  ],
+  "license": "MIT",
+  "files": [
+    "index.ts",
+    "README.md"
+  ],
+  "type": "module",
+  "main": "./index.ts",
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.4.0",
+    "@synthryn/sypi-tui": "0.4.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.3 <0.4",
+    "tags": [
+      "{{name}}",
+      "sypi-extension"
+    ],
+    "extensions": [
+      "index.ts"
+    ]
+  }
+}

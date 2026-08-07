@@ -93,6 +93,7 @@ ssh://git@github.com/user/repo@v1
 - When reconciliation changes the checkout, sypi resets and cleans the clone, then runs `npm install` if `package.json` exists.
 
 **SSH examples:**
+
 ```bash
 # git@host:path shorthand (requires git: prefix)
 sypi install git:git@github.com:user/repo
@@ -121,7 +122,7 @@ Add a `sypi` manifest to `package.json` or use conventional directories.
 {
   "name": "my-package",
   "sypi": {
-    "extensionApi": "0.2",
+    "extensionApi": ">=0.3 <0.4",
     "extensions": ["./extensions"],
     "skills": ["./skills"],
     "prompts": ["./prompts"],
@@ -160,7 +161,7 @@ Example:
   },
   "bundledDependencies": ["shitty-extensions"],
   "sypi": {
-    "extensionApi": "0.2",
+    "extensionApi": ">=0.3 <0.4",
     "extensions": ["extensions", "node_modules/shitty-extensions/extensions"],
     "skills": ["skills", "node_modules/shitty-extensions/skills"]
   }

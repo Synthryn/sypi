@@ -1,761 +1,829 @@
 import { setKeybindings, visibleWidth } from "@synthryn/sypi-tui";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-	firstRunStartupAction,
-	persistFirstTimeSetup,
-	resolveFirstTimeSetupLaunch,
-	resolveStartupChoiceTheme,
-	resolveStartupTheme,
-	shouldRunFirstTimeSetup,
+  firstRunStartupAction,
+  persistFirstTimeSetup,
+  resolveFirstTimeSetupLaunch,
+  resolveStartupChoiceTheme,
+  resolveStartupTheme,
+  shouldRunFirstTimeSetup,
 } from "../src/cli/startup-ui.ts";
 import { ENV_AGENT_DIR } from "../src/config.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { createScopedSettingsReader } from "../src/core/profile.ts";
-import { InMemorySettingsStorage, SettingsManager } from "../src/core/settings-manager.ts";
+import { SettingsManager } from "../src/core/settings-manager.ts";
+import { InMemorySettingsStorage } from "../src/core/settings-storage.ts";
 import { bootstrapStartupSettings } from "../src/core/startup-bootstrap.ts";
 import {
-	FirstTimeSetupComponent,
-	type FirstTimeSetupResult,
+  FirstTimeSetupComponent,
+  type FirstTimeSetupResult,
 } from "../src/modes/interactive/components/first-time-setup.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
+const ESC = "\u{1b}";
+const ANSI_SGR = new RegExp(`${ESC}\\[[0-9;]*m`, "gu");
+
+function plain(line: string): string {
+  return line.replace(ANSI_SGR, "");
+}
+
 function runSetup(keys: readonly string[]): FirstTimeSetupResult | undefined {
-	let submitted: FirstTimeSetupResult | undefined;
-	const component = new FirstTimeSetupComponent({
-		detectedTheme: "dark",
-		motionLevel: "none",
-		onThemePreview: () => undefined,
-		onSubmit: (result) => {
-			submitted = result;
-		},
-		onCancel: () => undefined,
-	});
-	for (const key of keys) component.handleInput(key);
-	return submitted;
+  let submitted: FirstTimeSetupResult | undefined;
+  const component = new FirstTimeSetupComponent({
+    detectedTheme: "dark",
+    motionLevel: "none",
+    onThemePreview: () => undefined,
+    onSubmit: (result) => {
+      submitted = result;
+    },
+    onCancel: () => undefined,
+  });
+  for (const key of keys) component.handleInput(key);
+  return submitted;
 }
 
 describe("shouldRunFirstTimeSetup", () => {
-	const originalSypiExperimental = process.env.SYPI_EXPERIMENTAL;
-	const originalAgentDir = process.env[ENV_AGENT_DIR];
-	let tempDir: string;
-	let settingsPath: string;
-	let projectDir: string;
+  const originalSypiExperimental = process.env.SYPI_EXPERIMENTAL;
+  const originalAgentDir = process.env[ENV_AGENT_DIR];
+  let tempDir: string;
+  let settingsPath: string;
+  let projectDir: string;
 
-	beforeEach(() => {
-		tempDir = mkdtempSync(join(tmpdir(), "sypi-first-time-setup-"));
-		settingsPath = join(tempDir, "settings.json");
-		projectDir = join(tempDir, "project");
-		mkdirSync(projectDir, { recursive: true });
-		delete process.env.SYPI_EXPERIMENTAL;
-		delete process.env[ENV_AGENT_DIR];
-	});
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), "sypi-first-time-setup-"));
+    settingsPath = join(tempDir, "settings.json");
+    projectDir = join(tempDir, "project");
+    mkdirSync(projectDir, { recursive: true });
+    delete process.env.SYPI_EXPERIMENTAL;
+    delete process.env[ENV_AGENT_DIR];
+  });
 
-	afterEach(() => {
-		rmSync(tempDir, { recursive: true, force: true });
-		if (originalSypiExperimental === undefined) {
-			delete process.env.SYPI_EXPERIMENTAL;
-		} else {
-			process.env.SYPI_EXPERIMENTAL = originalSypiExperimental;
-		}
-		if (originalAgentDir === undefined) {
-			delete process.env[ENV_AGENT_DIR];
-		} else {
-			process.env[ENV_AGENT_DIR] = originalAgentDir;
-		}
-	});
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+    if (originalSypiExperimental === undefined) {
+      delete process.env.SYPI_EXPERIMENTAL;
+    } else {
+      process.env.SYPI_EXPERIMENTAL = originalSypiExperimental;
+    }
+    if (originalAgentDir === undefined) {
+      delete process.env[ENV_AGENT_DIR];
+    } else {
+      process.env[ENV_AGENT_DIR] = originalAgentDir;
+    }
+  });
 
-	function settingsManager(): SettingsManager {
-		return SettingsManager.create(projectDir, tempDir);
-	}
+  function settingsManager(): SettingsManager {
+    return SettingsManager.create(projectDir, tempDir);
+  }
 
-	it("runs for an official first run without an experimental flag", () => {
-		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(true);
-	});
+  it("runs for an official first run without an experimental flag", () => {
+    expect(shouldRunFirstTimeSetup(settingsManager())).toBe(true);
+  });
 
-	it("honors a custom product state root", () => {
-		process.env[ENV_AGENT_DIR] = tempDir;
+  it("honors a custom product state root", () => {
+    process.env[ENV_AGENT_DIR] = tempDir;
 
-		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(true);
-	});
+    expect(shouldRunFirstTimeSetup(settingsManager())).toBe(true);
+  });
 
-	it("runs when settings exist but first-run settings remain pending", () => {
-		writeFileSync(settingsPath, JSON.stringify({ defaultModel: "mock/model" }), "utf-8");
+  it("runs when settings exist but first-run settings remain pending", () => {
+    writeFileSync(settingsPath, JSON.stringify({ defaultModel: "mock/model" }), "utf-8");
 
-		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(true);
-	});
+    expect(shouldRunFirstTimeSetup(settingsManager())).toBe(true);
+  });
 
-	it("returns false when first-run setup completed", () => {
-		writeFileSync(settingsPath, JSON.stringify({ firstRun: { completedAt: 123 } }), "utf-8");
+  it("returns false when first-run setup completed", () => {
+    writeFileSync(settingsPath, JSON.stringify({ firstRun: { completedAt: 123 } }), "utf-8");
 
-		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(false);
-	});
+    expect(shouldRunFirstTimeSetup(settingsManager())).toBe(false);
+  });
 
-	it("defers a resumed session and permits explicit replay", () => {
-		expect(shouldRunFirstTimeSetup(settingsManager(), "resume")).toBe(false);
-		writeFileSync(
-			settingsPath,
-			JSON.stringify({ firstRun: { completedAt: 123, revision: 1, outcome: "completed" } }),
-			"utf-8",
-		);
+  it("defers a resumed session and permits explicit replay", () => {
+    expect(shouldRunFirstTimeSetup(settingsManager(), "resume")).toBe(false);
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({ firstRun: { completedAt: 123, revision: 1, outcome: "completed" } }),
+      "utf-8",
+    );
 
-		expect(shouldRunFirstTimeSetup(settingsManager(), "replay")).toBe(true);
-	});
+    expect(shouldRunFirstTimeSetup(settingsManager(), "replay")).toBe(true);
+  });
 
-	it("makes explicit setup replay a confirmed action, even with a resumed session", () => {
-		const manager = SettingsManager.inMemory({
-			firstRun: { completedAt: 123, sceneRevision: 1, outcome: "completed" },
-		});
+  it("makes explicit setup replay a confirmed action, even with a resumed session", () => {
+    const manager = SettingsManager.inMemory({
+      firstRun: { completedAt: 123, sceneRevision: 1, outcome: "completed" },
+    });
 
-		const launch = resolveFirstTimeSetupLaunch({ replaySetup: true, resume: true });
-		expect(launch).toBe("replay");
-		expect(firstRunStartupAction(manager, launch)).toMatchObject({ kind: "confirm-replay" });
-	});
+    const launch = resolveFirstTimeSetupLaunch({ replaySetup: true, resume: true });
+    expect(launch).toBe("replay");
+    expect(firstRunStartupAction(manager, launch)).toMatchObject({ kind: "confirm-replay" });
+  });
 
-	it("routes malformed first-run state to repair", () => {
-		writeFileSync(settingsPath, JSON.stringify({ firstRun: { completedAt: -1 } }), "utf-8");
+  it("routes malformed first-run state to repair", () => {
+    writeFileSync(settingsPath, JSON.stringify({ firstRun: { completedAt: -1 } }), "utf-8");
 
-		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(true);
-	});
+    expect(shouldRunFirstTimeSetup(settingsManager())).toBe(true);
+  });
 });
 
 describe("analytics settings", () => {
-	it("defaults to disabled", () => {
-		const manager = SettingsManager.inMemory();
+  it("defaults to disabled", () => {
+    const manager = SettingsManager.inMemory();
 
-		expect(manager.getEnableAnalytics()).toBe(false);
-	});
+    expect(manager.getEnableAnalytics()).toBe(false);
+  });
 
-	it("persists opt-in without creating an install identifier", () => {
-		const manager = SettingsManager.inMemory();
+  it("persists opt-in without creating an install identifier", () => {
+    const manager = SettingsManager.inMemory();
 
-		manager.setEnableAnalytics(true);
+    manager.setEnableAnalytics(true);
 
-		expect(manager.getEnableAnalytics()).toBe(true);
-		expect(manager.getGlobalSettings()).not.toHaveProperty("trackingId");
-	});
+    expect(manager.getEnableAnalytics()).toBe(true);
+    expect(manager.getGlobalSettings()).not.toHaveProperty("trackingId");
+  });
 
-	it("drops a legacy tracking identifier when settings are loaded", () => {
-		const storage = new InMemorySettingsStorage();
-		storage.withLock("global", () =>
-			JSON.stringify({
-				enableAnalytics: true,
-				trackingId: "6b296080-a497-4cf6-9442-e9e7b929bf03",
-			}),
-		);
-		const manager = SettingsManager.fromStorage(storage);
+  it("drops a legacy tracking identifier when settings are loaded", () => {
+    const storage = new InMemorySettingsStorage();
+    storage.withLock("global", () =>
+      JSON.stringify({
+        enableAnalytics: true,
+        trackingId: "6b296080-a497-4cf6-9442-e9e7b929bf03",
+      }),
+    );
+    const manager = SettingsManager.fromStorage(storage);
 
-		expect(manager.getEnableAnalytics()).toBe(true);
-		expect(manager.getGlobalSettings()).not.toHaveProperty("trackingId");
- 	});
+    expect(manager.getEnableAnalytics()).toBe(true);
+    expect(manager.getGlobalSettings()).not.toHaveProperty("trackingId");
+  });
 });
 
 describe("first-run motion setting", () => {
-	it("resolves configured, environment, and no-motion precedence", () => {
-		const manager = SettingsManager.inMemory({ ui: { motion: "reduced" } });
+  it("resolves configured, environment, and no-motion precedence", () => {
+    const manager = SettingsManager.inMemory({ ui: { motion: "reduced" } });
 
-		expect(manager.getMotionLevel({})).toBe("reduced");
-		expect(manager.getMotionLevel({ SYPI_MOTION: "full" })).toBe("full");
-		expect(manager.getMotionLevel({ NO_MOTION: "1", SYPI_MOTION: "full" })).toBe("none");
-	});
+    expect(manager.getMotionLevel({})).toBe("reduced");
+    expect(manager.getMotionLevel({ SYPI_MOTION: "full" })).toBe("full");
+    expect(manager.getMotionLevel({ NO_MOTION: "1", SYPI_MOTION: "full" })).toBe("none");
+  });
 });
 
 describe("first-run completion settings", () => {
-	let tempDir: string;
-	let agentDir: string;
-	let projectDir: string;
+  let tempDir: string;
+  let agentDir: string;
+  let projectDir: string;
 
-	beforeEach(() => {
-		tempDir = mkdtempSync(join(tmpdir(), "sypi-first-run-completion-"));
-		agentDir = join(tempDir, "agent");
-		projectDir = join(tempDir, "project");
-		mkdirSync(agentDir, { recursive: true });
-		mkdirSync(projectDir, { recursive: true });
-	});
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), "sypi-first-run-completion-"));
+    agentDir = join(tempDir, "agent");
+    projectDir = join(tempDir, "project");
+    mkdirSync(agentDir, { recursive: true });
+    mkdirSync(projectDir, { recursive: true });
+  });
 
-	afterEach(() => {
-		rmSync(tempDir, { recursive: true, force: true });
-	});
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
 
-	it("persists accepted answers in one global settings transaction", async () => {
-		const settingsPath = join(agentDir, "settings.json");
-		writeFileSync(settingsPath, JSON.stringify({ defaultModel: "mock/model" }), "utf8");
-		const manager = SettingsManager.create(projectDir, agentDir);
+  it("persists accepted answers in one global settings transaction", async () => {
+    const settingsPath = join(agentDir, "settings.json");
+    writeFileSync(settingsPath, JSON.stringify({ defaultModel: "mock/model" }), "utf8");
+    const manager = SettingsManager.create(projectDir, agentDir);
 
-		persistFirstTimeSetup(manager, { kind: "completed", theme: "dark", shareAnalytics: false }, () => 123);
-		await manager.flush();
+    persistFirstTimeSetup(
+      manager,
+      { kind: "completed", theme: "dark", shareAnalytics: false },
+      () => 123,
+    );
+    await manager.flush();
 
-		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
-			defaultModel: "mock/model",
-			theme: "dark",
-			enableAnalytics: false,
-			firstRun: {
-				completedAt: 123,
-				sceneRevision: 1,
-				outcome: "completed",
-				answers: { theme: "dark", shareAnalytics: false },
-			},
-		});
-		expect(manager.getFirstRunCompletion()).toEqual({
-			completedAt: 123,
-			sceneRevision: 1,
-			outcome: "completed",
-			answers: { theme: "dark", shareAnalytics: false },
-		});
-	});
+    expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
+      defaultModel: "mock/model",
+      theme: "dark",
+      enableAnalytics: false,
+      firstRun: {
+        completedAt: 123,
+        sceneRevision: 1,
+        outcome: "completed",
+        answers: { theme: "dark", shareAnalytics: false },
+      },
+    });
+    expect(manager.getFirstRunCompletion()).toEqual({
+      completedAt: 123,
+      sceneRevision: 1,
+      outcome: "completed",
+      answers: { theme: "dark", shareAnalytics: false },
+    });
+  });
 
-	it("starts pending with scoped profile defaults and no settings artifact", () => {
-		const profileDir = join(agentDir, "profiles");
-		mkdirSync(profileDir, { recursive: true });
-		writeFileSync(
-			join(profileDir, "personal.json"),
-			JSON.stringify({ settings: { theme: "light", enableAnalytics: true }, sibling: { secret: true } }),
-			"utf8",
-		);
-		const manager = SettingsManager.create(projectDir, agentDir, {
-			projectTrusted: false,
-			scopedSettingsReader: createScopedSettingsReader({
-				cwd: projectDir,
-				agentDir,
-				projectTrusted: false,
-			}),
-		});
+  it("starts pending with scoped profile defaults and no settings artifact", () => {
+    const profileDir = join(agentDir, "profiles");
+    mkdirSync(profileDir, { recursive: true });
+    writeFileSync(
+      join(profileDir, "trusted.json"),
+      JSON.stringify({
+        settings: { theme: "light", enableAnalytics: true },
+        sibling: { secret: true },
+      }),
+      "utf8",
+    );
+    const manager = SettingsManager.create(projectDir, agentDir, {
+      projectTrusted: false,
+      scopedSettingsReader: createScopedSettingsReader({
+        cwd: projectDir,
+        agentDir,
+        projectTrusted: false,
+      }),
+    });
 
-		expect(manager.getFirstRunCompletion()).toBeUndefined();
-		expect(manager.getFirstRunState()).toEqual({
-			status: "pending",
-			defaults: { theme: "light", shareAnalytics: false },
-		});
-		expect(existsSync(join(agentDir, "settings.json"))).toBe(false);
-	});
+    expect(manager.getFirstRunCompletion()).toBeUndefined();
+    expect(manager.getFirstRunState()).toEqual({
+      status: "pending",
+      defaults: { theme: "light", shareAnalytics: false },
+    });
+    expect(existsSync(join(agentDir, "settings.json"))).toBe(false);
+  });
 
-	it("rejects an invalid completion timestamp without writing", () => {
-		const manager = SettingsManager.create(projectDir, agentDir);
+  it("rejects an invalid completion timestamp without writing", () => {
+    const manager = SettingsManager.create(projectDir, agentDir);
 
-		expect(() => manager.completeFirstRun("dark", false, -1)).toThrow("timestamp");
-		expect(existsSync(join(agentDir, "settings.json"))).toBe(false);
-	});
+    expect(() => manager.completeFirstRun("dark", false, -1)).toThrow("timestamp");
+    expect(existsSync(join(agentDir, "settings.json"))).toBe(false);
+  });
 
-	it("records a confirmed skip without changing other defaults", async () => {
-		const settingsPath = join(agentDir, "settings.json");
-		writeFileSync(settingsPath, JSON.stringify({ defaultModel: "mock/model" }), "utf8");
-		const manager = SettingsManager.create(projectDir, agentDir);
+  it("records a confirmed skip without changing other defaults", async () => {
+    const settingsPath = join(agentDir, "settings.json");
+    writeFileSync(settingsPath, JSON.stringify({ defaultModel: "mock/model" }), "utf8");
+    const manager = SettingsManager.create(projectDir, agentDir);
 
-		persistFirstTimeSetup(manager, { kind: "skipped" }, () => 321);
-		await manager.flush();
+    persistFirstTimeSetup(manager, { kind: "skipped" }, () => 321);
+    await manager.flush();
 
-		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
-			defaultModel: "mock/model",
-			firstRun: { completedAt: 321, sceneRevision: 1, outcome: "skipped" },
-		});
-	});
+    expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
+      defaultModel: "mock/model",
+      firstRun: { completedAt: 321, sceneRevision: 1, outcome: "skipped" },
+    });
+  });
 
-	it("repairs an invalid persisted completion without dropping valid settings", async () => {
-		const settingsPath = join(agentDir, "settings.json");
-		writeFileSync(
-			settingsPath,
-			JSON.stringify({ defaultModel: "mock/model", firstRun: { completedAt: -1 } }),
-			"utf8",
-		);
-		const manager = SettingsManager.create(projectDir, agentDir);
+  it("repairs an invalid persisted completion without dropping valid settings", async () => {
+    const settingsPath = join(agentDir, "settings.json");
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({ defaultModel: "mock/model", firstRun: { completedAt: -1 } }),
+      "utf8",
+    );
+    const manager = SettingsManager.create(projectDir, agentDir);
 
-		expect(manager.getFirstRunCompletion()).toBeUndefined();
-		expect(manager.getFirstRunState()).toMatchObject({ status: "repair" });
-		expect(() => manager.completeFirstRun("dark", false, 123)).toThrow(
-			"repair malformed first-run completion",
-		);
-		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
-			defaultModel: "mock/model",
-			firstRun: { completedAt: -1 },
-		});
+    expect(manager.getFirstRunCompletion()).toBeUndefined();
+    expect(manager.getFirstRunState()).toMatchObject({ status: "repair" });
+    expect(() => manager.completeFirstRun("dark", false, 123)).toThrow(
+      "repair malformed first-run completion",
+    );
+    expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
+      defaultModel: "mock/model",
+      firstRun: { completedAt: -1 },
+    });
 
-		await manager.repairFirstRun({}, "dark", false, 123);
-		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
-			defaultModel: "mock/model",
-			theme: "dark",
-			enableAnalytics: false,
-			firstRun: {
-				completedAt: 123,
-				sceneRevision: 1,
-				outcome: "completed",
-				answers: { theme: "dark", shareAnalytics: false },
-			},
-		});
-	});
+    await manager.repairFirstRun({}, "dark", false, 123);
+    expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
+      defaultModel: "mock/model",
+      theme: "dark",
+      enableAnalytics: false,
+      firstRun: {
+        completedAt: 123,
+        sceneRevision: 1,
+        outcome: "completed",
+        answers: { theme: "dark", shareAnalytics: false },
+      },
+    });
+  });
 
-	it("requires explicit repair for fresh malformed settings", async () => {
-		const settingsPath = join(agentDir, "settings.json");
-		const malformed = '{ "defaultModel": "mock/model"';
-		writeFileSync(settingsPath, malformed, "utf8");
-		const manager = SettingsManager.create(projectDir, agentDir);
+  it("requires explicit repair for fresh malformed settings", async () => {
+    const settingsPath = join(agentDir, "settings.json");
+    const malformed = '{ "defaultModel": "mock/model"';
+    writeFileSync(settingsPath, malformed, "utf8");
+    const manager = SettingsManager.create(projectDir, agentDir);
 
-		expect(manager.getFirstRunState()).toMatchObject({ status: "repair" });
-		expect(() => manager.completeFirstRun("dark", false, 123)).toThrow(
-			"repair malformed global settings",
-		);
-		await manager.flush();
-		expect(readFileSync(settingsPath, "utf8")).toBe(malformed);
+    expect(manager.getFirstRunState()).toMatchObject({ status: "repair" });
+    expect(() => manager.completeFirstRun("dark", false, 123)).toThrow(
+      "repair malformed global settings",
+    );
+    await manager.flush();
+    expect(readFileSync(settingsPath, "utf8")).toBe(malformed);
 
-		await manager.repairFirstRun({ defaultModel: "mock/model" }, "dark", false, 123);
-		expect(manager.getFirstRunState()).toEqual({
-			status: "complete",
-			completion: {
-				completedAt: 123,
-				sceneRevision: 1,
-				outcome: "completed",
-				answers: { theme: "dark", shareAnalytics: false },
-			},
-		});
-		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
-			defaultModel: "mock/model",
-			theme: "dark",
-			enableAnalytics: false,
-			firstRun: {
-				completedAt: 123,
-				sceneRevision: 1,
-				outcome: "completed",
-				answers: { theme: "dark", shareAnalytics: false },
-			},
-		});
-	});
+    await manager.repairFirstRun({ defaultModel: "mock/model" }, "dark", false, 123);
+    expect(manager.getFirstRunState()).toEqual({
+      status: "complete",
+      completion: {
+        completedAt: 123,
+        sceneRevision: 1,
+        outcome: "completed",
+        answers: { theme: "dark", shareAnalytics: false },
+      },
+    });
+    expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
+      defaultModel: "mock/model",
+      theme: "dark",
+      enableAnalytics: false,
+      firstRun: {
+        completedAt: 123,
+        sceneRevision: 1,
+        outcome: "completed",
+        answers: { theme: "dark", shareAnalytics: false },
+      },
+    });
+  });
 
-	it("requires repair after a warm completion cache sees malformed settings", async () => {
-		const settingsPath = join(agentDir, "settings.json");
-		writeFileSync(settingsPath, JSON.stringify({ firstRun: { completedAt: 100 } }), "utf8");
-		const manager = SettingsManager.create(projectDir, agentDir);
-		expect(manager.getFirstRunState()).toEqual({
-			status: "complete",
-			completion: { completedAt: 100 },
-		});
+  it("requires repair after a warm completion cache sees malformed settings", async () => {
+    const settingsPath = join(agentDir, "settings.json");
+    writeFileSync(settingsPath, JSON.stringify({ firstRun: { completedAt: 100 } }), "utf8");
+    const manager = SettingsManager.create(projectDir, agentDir);
+    expect(manager.getFirstRunState()).toEqual({
+      status: "complete",
+      completion: { completedAt: 100 },
+    });
 
-		const malformed = "{ malformed";
-		writeFileSync(settingsPath, malformed, "utf8");
-		await manager.reload();
+    const malformed = "{ malformed";
+    writeFileSync(settingsPath, malformed, "utf8");
+    await manager.reload();
 
-		expect(manager.getFirstRunCompletion()).toBeUndefined();
-		expect(manager.getFirstRunState()).toMatchObject({ status: "repair" });
-		expect(() => manager.completeFirstRun("light", false, 200)).toThrow(
-			"repair malformed global settings",
-		);
-		expect(readFileSync(settingsPath, "utf8")).toBe(malformed);
-	});
+    expect(manager.getFirstRunCompletion()).toBeUndefined();
+    expect(manager.getFirstRunState()).toMatchObject({ status: "repair" });
+    expect(() => manager.completeFirstRun("light", false, 200)).toThrow(
+      "repair malformed global settings",
+    );
+    expect(readFileSync(settingsPath, "utf8")).toBe(malformed);
+  });
 
-	it("refuses repair when settings changed after malformed state was observed", async () => {
-		const settingsPath = join(agentDir, "settings.json");
-		writeFileSync(settingsPath, "{ malformed", "utf8");
-		const manager = SettingsManager.create(projectDir, agentDir);
-		writeFileSync(settingsPath, JSON.stringify({ theme: "external" }), "utf8");
+  it("refuses repair when settings changed after malformed state was observed", async () => {
+    const settingsPath = join(agentDir, "settings.json");
+    writeFileSync(settingsPath, "{ malformed", "utf8");
+    const manager = SettingsManager.create(projectDir, agentDir);
+    writeFileSync(settingsPath, JSON.stringify({ theme: "external" }), "utf8");
 
-		await expect(manager.repairFirstRun({}, "dark", false, 123)).rejects.toThrow(
-			"settings changed; reload before repair",
-		);
-		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({ theme: "external" });
-	});
+    await expect(manager.repairFirstRun({}, "dark", false, 123)).rejects.toThrow(
+      "settings changed; reload before repair",
+    );
+    expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({ theme: "external" });
+  });
 
-	it("refuses repair when a malformed receipt changes after it was observed", async () => {
-		const settingsPath = join(agentDir, "settings.json");
-		const observed = JSON.stringify({
-			defaultModel: "mock/model",
-			firstRun: { completedAt: -1 },
-		});
-		const changed = JSON.stringify({
-			defaultModel: "mock/model",
-			firstRun: { completedAt: -2 },
-		});
-		writeFileSync(settingsPath, observed, "utf8");
-		const manager = SettingsManager.create(projectDir, agentDir);
-		writeFileSync(settingsPath, changed, "utf8");
+  it("refuses repair when a malformed receipt changes after it was observed", async () => {
+    const settingsPath = join(agentDir, "settings.json");
+    const observed = JSON.stringify({
+      defaultModel: "mock/model",
+      firstRun: { completedAt: -1 },
+    });
+    const changed = JSON.stringify({
+      defaultModel: "mock/model",
+      firstRun: { completedAt: -2 },
+    });
+    writeFileSync(settingsPath, observed, "utf8");
+    const manager = SettingsManager.create(projectDir, agentDir);
+    writeFileSync(settingsPath, changed, "utf8");
 
-		await expect(manager.repairFirstRun({}, "dark", false, 123)).rejects.toThrow(
-			"settings changed; reload before repair",
-		);
-		expect(readFileSync(settingsPath, "utf8")).toBe(changed);
-	});
+    await expect(manager.repairFirstRun({}, "dark", false, 123)).rejects.toThrow(
+      "settings changed; reload before repair",
+    );
+    expect(readFileSync(settingsPath, "utf8")).toBe(changed);
+  });
 });
 
 describe("first-run startup bootstrap", () => {
-	let tempDir: string;
-	let agentDir: string;
-	let projectDir: string;
+  let tempDir: string;
+  let agentDir: string;
+  let projectDir: string;
 
-	beforeEach(() => {
-		tempDir = mkdtempSync(join(tmpdir(), "sypi-first-run-bootstrap-"));
-		agentDir = join(tempDir, "agent");
-		projectDir = join(tempDir, "project");
-		mkdirSync(projectDir, { recursive: true });
-	});
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), "sypi-first-run-bootstrap-"));
+    agentDir = join(tempDir, "agent");
+    projectDir = join(tempDir, "project");
+    mkdirSync(projectDir, { recursive: true });
+  });
 
-	afterEach(() => {
-		rmSync(tempDir, { recursive: true, force: true });
-	});
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
 
-	it("seeds profile and theme before clean-state onboarding without fixture setup", () => {
-		const bootstrap = bootstrapStartupSettings(projectDir, agentDir);
+  it("seeds profile and theme before clean-state onboarding without fixture setup", () => {
+    const bootstrap = bootstrapStartupSettings(projectDir, agentDir);
 
-		expect(bootstrap.profileName).toBe("personal");
-		expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({ activeProfile: "personal" });
-		expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
-			"economy.json",
-			"frontier.json",
-			"personal.json",
-			"work.json",
-		]);
-		expect(JSON.parse(readFileSync(join(agentDir, "profiles", "personal.json"), "utf8"))).toEqual({
-			description: "your own machine - loose permissions, memory learns as you go",
-			memory: { autoCapture: true, reSearch: true },
-			osc: { hyperlinks: true, marks: true },
-			permissions: "personal",
-			settings: { theme: "dark" },
-			statusline: { contextMeter: true, usageLimit: true },
-		});
-		expect(bootstrap.settingsManager.getFirstRunState()).toEqual({
-			status: "pending",
-			defaults: { theme: "dark", shareAnalytics: false },
-		});
-		expect(resolveStartupTheme(bootstrap.settingsManager, "light")).toBe("dark");
-		expect(shouldRunFirstTimeSetup(bootstrap.settingsManager)).toBe(true);
-	});
+    expect(bootstrap.profileName).toBe("trusted");
+    expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({
+      activeProfile: "trusted",
+    });
+    expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
+      "cautious.json",
+      "focused.json",
+      "locked.json",
+      "trusted.json",
+    ]);
+    expect(JSON.parse(readFileSync(join(agentDir, "profiles", "trusted.json"), "utf8"))).toEqual({
+      description:
+        "can run shell commands, edit any file, reach the network, and rewrite git history; anything unfamiliar asks before running",
+      permissions: "trusted",
+    });
+    expect(bootstrap.settingsManager.getFirstRunState()).toEqual({
+      status: "pending",
+      defaults: { shareAnalytics: false },
+    });
+    expect(resolveStartupTheme(bootstrap.settingsManager, "light")).toBe("light");
+    expect(shouldRunFirstTimeSetup(bootstrap.settingsManager)).toBe(true);
+  });
 
-	it("keeps an existing selected profile without replacing it", () => {
-		mkdirSync(join(agentDir, "profiles"), { recursive: true });
-		writeFileSync(join(agentDir, "profiles", "work.json"), JSON.stringify({ settings: { theme: "light" } }), "utf8");
-		writeFileSync(join(agentDir, "state.json"), JSON.stringify({ activeProfile: "work" }), "utf8");
+  it("keeps an existing selected profile without replacing it", () => {
+    mkdirSync(join(agentDir, "profiles"), { recursive: true });
+    writeFileSync(
+      join(agentDir, "profiles", "work.json"),
+      JSON.stringify({ settings: { theme: "light" } }),
+      "utf8",
+    );
+    writeFileSync(join(agentDir, "state.json"), JSON.stringify({ activeProfile: "work" }), "utf8");
 
-		const bootstrap = bootstrapStartupSettings(projectDir, agentDir);
+    const bootstrap = bootstrapStartupSettings(projectDir, agentDir);
 
-		expect(bootstrap.profileName).toBe("work");
-		expect(bootstrap.settingsManager.getFirstRunState()).toEqual({
-			status: "pending",
-			defaults: { theme: "light", shareAnalytics: false },
-		});
-		expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("light");
-		expect(resolveStartupChoiceTheme(bootstrap.settingsManager, "dark")).toBe("light");
-		expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
-			"economy.json",
-			"frontier.json",
-			"personal.json",
-			"work.json",
-		]);
-		expect(JSON.parse(readFileSync(join(agentDir, "profiles", "work.json"), "utf8"))).toEqual({
-			settings: { theme: "light" },
-		});
-	});
+    expect(bootstrap.profileName).toBe("work");
+    expect(bootstrap.settingsManager.getFirstRunState()).toEqual({
+      status: "pending",
+      defaults: { theme: "light", shareAnalytics: false },
+    });
+    expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("light");
+    expect(resolveStartupChoiceTheme(bootstrap.settingsManager, "dark")).toBe("light");
+    expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
+      "cautious.json",
+      "focused.json",
+      "locked.json",
+      "trusted.json",
+      "work.json",
+    ]);
+    expect(JSON.parse(readFileSync(join(agentDir, "profiles", "work.json"), "utf8"))).toEqual({
+      settings: { theme: "light" },
+    });
+  });
 
-	it("selects a bundled profile before startup settings resolve", () => {
-		const bootstrap = bootstrapStartupSettings(projectDir, agentDir, { profileName: "economy" });
+  it("selects a bundled profile before startup settings resolve", () => {
+    const bootstrap = bootstrapStartupSettings(projectDir, agentDir, { profileName: "cautious" });
 
-		expect(bootstrap.profileName).toBe("economy");
-		expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({
-			activeProfile: "economy",
-		});
-	});
+    expect(bootstrap.profileName).toBe("cautious");
+    expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({
+      activeProfile: "cautious",
+    });
+  });
 
-	it("selects a saved profile without replacing its custom settings", () => {
-		const profileDirectory = join(agentDir, "profiles");
-		mkdirSync(profileDirectory, { recursive: true });
-		const path = join(profileDirectory, "focused.json");
-		writeFileSync(path, JSON.stringify({ settings: { theme: "light" } }), "utf8");
+  it("selects a saved profile without replacing its custom settings", () => {
+    const profileDirectory = join(agentDir, "profiles");
+    mkdirSync(profileDirectory, { recursive: true });
+    const path = join(profileDirectory, "focused.json");
+    writeFileSync(path, JSON.stringify({ settings: { theme: "light" } }), "utf8");
 
-		const bootstrap = bootstrapStartupSettings(projectDir, agentDir, { profileName: "focused" });
+    const bootstrap = bootstrapStartupSettings(projectDir, agentDir, { profileName: "focused" });
 
-		expect(bootstrap.profileName).toBe("focused");
-		expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("light");
-		expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ settings: { theme: "light" } });
-	});
+    expect(bootstrap.profileName).toBe("focused");
+    expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("light");
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ settings: { theme: "light" } });
+  });
 
-	it("rejects a launch profile that does not exist", () => {
-		expect(() => bootstrapStartupSettings(projectDir, agentDir, { profileName: "missing" })).toThrow(
-			/profile "missing" does not exist/u,
-		);
-	});
+  it("rejects a launch profile that does not exist", () => {
+    expect(() =>
+      bootstrapStartupSettings(projectDir, agentDir, { profileName: "missing" }),
+    ).toThrow(/profile "missing" does not exist/u);
+  });
 
-	it("seeds distinct launch profiles and honors the selected one", () => {
-		bootstrapStartupSettings(projectDir, agentDir);
-		const profileDirectory = join(agentDir, "profiles");
-		const profiles = Object.fromEntries(
-			readdirSync(profileDirectory)
-				.filter((entry) => entry.endsWith(".json"))
-				.map((entry) => [entry.slice(0, -".json".length), JSON.parse(readFileSync(join(profileDirectory, entry), "utf8"))]),
-		) as Record<string, Record<string, unknown>>;
+  it("seeds distinct launch profiles and honors the selected one", () => {
+    bootstrapStartupSettings(projectDir, agentDir);
+    const profileDirectory = join(agentDir, "profiles");
+    const profiles = Object.fromEntries(
+      readdirSync(profileDirectory)
+        .filter((entry) => entry.endsWith(".json"))
+        .map((entry) => [
+          entry.slice(0, -".json".length),
+          JSON.parse(readFileSync(join(profileDirectory, entry), "utf8")),
+        ]),
+    ) as Record<string, Record<string, unknown>>;
 
-		expect(Object.keys(profiles).toSorted()).toEqual(["economy", "frontier", "personal", "work"]);
-		const descriptions = Object.values(profiles).map((profile) => profile["description"]);
-		expect(new Set(descriptions).size).toBe(4);
-		for (const profile of Object.values(profiles)) expect(Object.keys(profile).length).toBeGreaterThan(4);
-		expect(profiles["frontier"]?.["effort"]).toBe("high");
-		expect(profiles["frontier"]?.["scope"]).toEqual({ maxFiles: 12, maxLines: 600 });
-		expect(profiles["economy"]?.["effort"]).toBe("low");
-		expect(profiles["economy"]?.["scope"]).toEqual({ maxFiles: 2, maxLines: 60 });
+    expect(Object.keys(profiles).toSorted()).toEqual(["cautious", "focused", "locked", "trusted"]);
+    const descriptions = Object.values(profiles).map((profile) => profile["description"]);
+    expect(new Set(descriptions).size).toBe(4);
+    for (const profile of Object.values(profiles)) expect(Object.keys(profile).length).toBe(2);
+    expect(profiles["trusted"]?.["permissions"]).toBe("trusted");
+    expect(profiles["focused"]?.["permissions"]).toBe("focused");
+    expect(profiles["cautious"]?.["permissions"]).toBe("cautious");
+    expect(profiles["locked"]?.["permissions"]).toBe("locked");
 
-		writeFileSync(join(agentDir, "state.json"), JSON.stringify({ activeProfile: "economy" }), "utf8");
-		expect(bootstrapStartupSettings(projectDir, agentDir).profileName).toBe("economy");
-	});
+    writeFileSync(
+      join(agentDir, "state.json"),
+      JSON.stringify({ activeProfile: "cautious" }),
+      "utf8",
+    );
+    expect(bootstrapStartupSettings(projectDir, agentDir).profileName).toBe("cautious");
+  });
 
-	it("does not overwrite unreadable profile selection during startup", () => {
-		mkdirSync(join(agentDir, "profiles"), { recursive: true });
-		writeFileSync(join(agentDir, "profiles", "work.json"), JSON.stringify({ settings: { theme: "light" } }), "utf8");
-		const statePath = join(agentDir, "state.json");
-		writeFileSync(statePath, JSON.stringify({ activeProfile: "work" }), "utf8");
-		expect(bootstrapStartupSettings(projectDir, agentDir).profileName).toBe("work");
-		writeFileSync(statePath, "{ truncated", "utf8");
+  it("does not overwrite unreadable profile selection during startup", () => {
+    mkdirSync(join(agentDir, "profiles"), { recursive: true });
+    writeFileSync(
+      join(agentDir, "profiles", "work.json"),
+      JSON.stringify({ settings: { theme: "light" } }),
+      "utf8",
+    );
+    const statePath = join(agentDir, "state.json");
+    writeFileSync(statePath, JSON.stringify({ activeProfile: "work" }), "utf8");
+    expect(bootstrapStartupSettings(projectDir, agentDir).profileName).toBe("work");
+    writeFileSync(statePath, "{ truncated", "utf8");
 
-		const bootstrap = bootstrapStartupSettings(projectDir, agentDir);
+    const bootstrap = bootstrapStartupSettings(projectDir, agentDir);
 
-		expect(bootstrap.profileName).toBe("work");
-		expect(bootstrap.profileStateWarning).toMatchObject({ kind: "malformed", path: statePath });
-		expect(bootstrap.profileStateWarning?.message).toContain(`recovery: repair ${statePath}`);
-		expect(readFileSync(statePath, "utf8")).toBe("{ truncated");
-	});
+    expect(bootstrap.profileName).toBe("work");
+    expect(bootstrap.profileStateWarning).toMatchObject({ kind: "malformed", path: statePath });
+    expect(bootstrap.profileStateWarning?.message).toContain(`recovery: repair ${statePath}`);
+    expect(readFileSync(statePath, "utf8")).toBe("{ truncated");
+  });
 });
 
 describe("first-time setup analytics default", () => {
-	const CONFIRM = "\n";
-	const DOWN = "j";
+  const CONFIRM = "\n";
+  const DOWN = "j";
 
-	beforeAll(() => {
-		initTheme("dark");
-	});
+  beforeAll(() => {
+    initTheme("dark");
+  });
 
-	beforeEach(() => {
-		setKeybindings(new KeybindingsManager());
-	});
+  beforeEach(() => {
+    setKeybindings(new KeybindingsManager());
+  });
 
-	it("does not enable analytics when the user confirms through every step", () => {
-		const result = runSetup([CONFIRM, CONFIRM, CONFIRM]);
+  it("does not enable analytics when the user confirms through every step", () => {
+    const result = runSetup([CONFIRM, CONFIRM, CONFIRM]);
 
-		expect(result).toMatchObject({ kind: "completed", shareAnalytics: false });
-	});
+    expect(result).toMatchObject({ kind: "completed", shareAnalytics: false });
+  });
 
-	it("enables analytics only after the user moves off the default option", () => {
-		const result = runSetup([CONFIRM, CONFIRM, DOWN, CONFIRM]);
+  it("enables analytics only after the user moves off the default option", () => {
+    const result = runSetup([CONFIRM, CONFIRM, DOWN, CONFIRM]);
 
-		expect(result).toMatchObject({ kind: "completed", shareAnalytics: true });
-	});
+    expect(result).toMatchObject({ kind: "completed", shareAnalytics: true });
+  });
 
-	it("requires confirmation before skip and can leave setup pending", () => {
-		let canceled = false;
-		let submitted: FirstTimeSetupResult | undefined;
-		const component = new FirstTimeSetupComponent({
-			detectedTheme: "dark",
-			motionLevel: "none",
-			onThemePreview: () => undefined,
-			onSubmit: (result) => {
-				submitted = result;
-			},
-			onCancel: () => {
-				canceled = true;
-			},
-		});
+  it("requires confirmation before skip and can leave setup pending", () => {
+    let canceled = false;
+    let submitted: FirstTimeSetupResult | undefined;
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: (result) => {
+        submitted = result;
+      },
+      onCancel: () => {
+        canceled = true;
+      },
+    });
 
-		component.handleInput("\x1b");
-		component.handleInput(DOWN);
-		component.handleInput(CONFIRM);
-		expect(submitted).toEqual({ kind: "skipped" });
-		expect(canceled).toBe(false);
+    component.handleInput("\x1b");
+    component.handleInput(DOWN);
+    component.handleInput(CONFIRM);
+    expect(submitted).toEqual({ kind: "skipped" });
+    expect(canceled).toBe(false);
 
-		const leave = new FirstTimeSetupComponent({
-			detectedTheme: "dark",
-			motionLevel: "none",
-			onThemePreview: () => undefined,
-			onSubmit: () => undefined,
-			onCancel: () => {
-				canceled = true;
-			},
-		});
-		leave.handleInput("\x1b");
-		leave.handleInput(DOWN);
-		leave.handleInput(DOWN);
-		leave.handleInput(CONFIRM);
-		expect(canceled).toBe(true);
-	});
+    const leave = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => {
+        canceled = true;
+      },
+    });
+    leave.handleInput("\x1b");
+    leave.handleInput(DOWN);
+    leave.handleInput(DOWN);
+    leave.handleInput(CONFIRM);
+    expect(canceled).toBe(true);
+  });
 
-	it("gives exit options identical pointer and keyboard outcomes", () => {
-		for (const [option, expected] of [
-			[1, { result: { kind: "skipped" }, cancelled: false }],
-			[2, { result: undefined, cancelled: true }],
-		] as const) {
-			let keyboard: FirstTimeSetupResult | undefined;
-			let keyboardCancelled = false;
-			const keyboardSetup = new FirstTimeSetupComponent({
-				detectedTheme: "dark",
-				motionLevel: "none",
-				onThemePreview: () => undefined,
-				onSubmit: (result) => {
-					keyboard = result;
-				},
-				onCancel: () => {
-					keyboardCancelled = true;
-				},
-			});
-			keyboardSetup.handleInput("\x1b");
-			for (let index = 0; index < option; index += 1) keyboardSetup.handleInput(DOWN);
-			keyboardSetup.handleInput(CONFIRM);
+  it("aligns the exit menu highlight with the option enter activates", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+    component.handleInput(CONFIRM);
+    component.handleInput(DOWN);
+    component.handleInput("\x1b");
 
-			let pointer: FirstTimeSetupResult | undefined;
-			let pointerCancelled = false;
-			const pointerSetup = new FirstTimeSetupComponent({
-				detectedTheme: "dark",
-				motionLevel: "none",
-				onThemePreview: () => undefined,
-				onSubmit: (result) => {
-					pointer = result;
-				},
-				onCancel: () => {
-					pointerCancelled = true;
-				},
-			});
-			pointerSetup.handleInput("\x1b");
-			pointerSetup.render(80);
-			pointerSetup.inputLayer.handleInput({
-				type: "pointer",
-				action: "press",
-				button: 0,
-				column: 1,
-				row: 4 + option,
-				rawButton: 0,
-				data: "",
-			});
+    const exitLines = component.render(80).map(plain);
+    const highlighted = exitLines.find((line) => line.trimStart().startsWith("> "));
+    expect(highlighted).toContain("resume setup");
 
-			expect(pointer).toEqual(keyboard);
-			expect(pointerCancelled).toBe(keyboardCancelled);
-			expect(pointer).toEqual(expected.result);
-			expect(pointerCancelled).toBe(expected.cancelled);
-		}
-	});
+    component.handleInput(CONFIRM);
+    const resumed = component.render(80).map(plain);
+    expect(resumed.join("\n")).toContain("appearance");
+    expect(resumed.find((line) => line.trimStart().startsWith("> "))).toContain(
+      "light terminal palette",
+    );
+  });
 
-	it("renders every first-run scene within twenty columns", () => {
-		const component = new FirstTimeSetupComponent({
-			detectedTheme: "dark",
-			motionLevel: "none",
-			onThemePreview: () => undefined,
-			onSubmit: () => undefined,
-			onCancel: () => undefined,
-		});
-		const assertNarrow = () => {
-			for (const line of component.render(20)) expect(visibleWidth(line)).toBeLessThanOrEqual(20);
-		};
+  it("gives exit options identical pointer and keyboard outcomes", () => {
+    for (const [option, expected] of [
+      [1, { result: { kind: "skipped" }, cancelled: false }],
+      [2, { result: undefined, cancelled: true }],
+    ] as const) {
+      let keyboard: FirstTimeSetupResult | undefined;
+      let keyboardCancelled = false;
+      const keyboardSetup = new FirstTimeSetupComponent({
+        detectedTheme: "dark",
+        motionLevel: "none",
+        onThemePreview: () => undefined,
+        onSubmit: (result) => {
+          keyboard = result;
+        },
+        onCancel: () => {
+          keyboardCancelled = true;
+        },
+      });
+      keyboardSetup.handleInput("\x1b");
+      for (let index = 0; index < option; index += 1) keyboardSetup.handleInput(DOWN);
+      keyboardSetup.handleInput(CONFIRM);
 
-		assertNarrow();
-		component.handleInput(CONFIRM);
-		assertNarrow();
-		component.handleInput(CONFIRM);
-		assertNarrow();
-		component.handleInput("\x1b");
-		assertNarrow();
-	});
+      let pointer: FirstTimeSetupResult | undefined;
+      let pointerCancelled = false;
+      const pointerSetup = new FirstTimeSetupComponent({
+        detectedTheme: "dark",
+        motionLevel: "none",
+        onThemePreview: () => undefined,
+        onSubmit: (result) => {
+          pointer = result;
+        },
+        onCancel: () => {
+          pointerCancelled = true;
+        },
+      });
+      pointerSetup.handleInput("\x1b");
+      const rendered = pointerSetup.render(80);
+      const label = option === 1 ? "skip future setup" : "leave setup pending";
+      const row = rendered.findIndex((line) => plain(line).includes(label));
+      if (row < 0) throw new Error(`exit option row missing: ${label}`);
+      pointerSetup.inputLayer.handleInput({
+        type: "pointer",
+        action: "press",
+        button: 0,
+        column: 1,
+        row,
+        rawButton: 0,
+        data: "",
+      });
 
-	it("teaches current settings, model, login, and replay routes without a command dump", () => {
-		const component = new FirstTimeSetupComponent({
-			detectedTheme: "dark",
-			motionLevel: "none",
-			providerRoute: {
-				catalog: async () => ({ providers: [] }),
-				authorize: async () => undefined,
-			},
-			onThemePreview: () => undefined,
-			onSubmit: () => undefined,
-			onCancel: () => undefined,
-		});
+      expect(pointer).toEqual(keyboard);
+      expect(pointerCancelled).toBe(keyboardCancelled);
+      expect(pointer).toEqual(expected.result);
+      expect(pointerCancelled).toBe(expected.cancelled);
+    }
+  });
 
-		expect(component.render(80).join("\n")).toContain("/settings changes choices; sypi setup repeats this");
-		component.handleInput(CONFIRM);
-		expect(component.render(80).join("\n")).toContain("/settings");
-		component.handleInput(CONFIRM);
-		expect(component.render(80).join("\n")).toContain("/settings");
-		component.handleInput(CONFIRM);
-		expect(component.render(80).join("\n")).toContain("/model and /login stay");
-	});
+  it("renders every first-run scene within twenty columns", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+    const assertNarrow = () => {
+      for (const line of component.render(20)) expect(visibleWidth(line)).toBeLessThanOrEqual(20);
+    };
 
-	it("settles signature motion immediately for reduced and none", () => {
-		for (const motionLevel of ["reduced", "none"] as const) {
-			let scheduled = 0;
-			const component = new FirstTimeSetupComponent({
-				detectedTheme: "dark",
-				motionLevel,
-				schedule: () => {
-					scheduled += 1;
-					return () => undefined;
-				},
-				onThemePreview: () => undefined,
-				onSubmit: () => undefined,
-				onCancel: () => undefined,
-			});
-			expect(component.render(20).join("\n")).toContain("sypi");
-			expect(scheduled).toBe(0);
-		}
-	});
+    assertNarrow();
+    component.handleInput(CONFIRM);
+    assertNarrow();
+    component.handleInput(CONFIRM);
+    assertNarrow();
+    component.handleInput("\x1b");
+    assertNarrow();
+  });
 
-	it("stops full signature motion on input and after disposal", () => {
-		let stopped = 0;
-		let renderRequests = 0;
-		const clock = { now: 0 };
-		const component = new FirstTimeSetupComponent({
-			detectedTheme: "dark",
-			motionLevel: "full",
-			now: () => clock.now,
-			schedule: (_periodMs, _callback) => () => {
-				stopped += 1;
-			},
-			onThemePreview: () => undefined,
-			onRequestRender: () => {
-				renderRequests += 1;
-			},
-			onSubmit: () => undefined,
-			onCancel: () => undefined,
-		});
+  it("teaches current settings, model, login, and replay routes without a command dump", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      providerRoute: {
+        catalog: async () => ({ providers: [] }),
+        authorize: async () => undefined,
+      },
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
 
-		expect(component.render(20)[1]).not.toContain("sypi");
-		component.handleInput("x");
-		expect(component.render(20)[1]).toContain("sypi");
-		expect(stopped).toBe(1);
-		expect(renderRequests).toBe(1);
-		component.dispose();
-		expect(stopped).toBe(1);
-	});
+    expect(component.render(80).join("\n")).toContain(
+      "edit choices in /settings; replay with sypi --setup",
+    );
+    component.handleInput(CONFIRM);
+    expect(component.render(80).join("\n")).toContain("/settings");
+    component.handleInput(CONFIRM);
+    expect(component.render(80).join("\n")).toContain("/settings");
+    component.handleInput(CONFIRM);
+    expect(component.render(80).join("\n")).toContain("/model and /login stay");
+  });
 
-	it("lets first keyboard confirm or pointer press settle and begin together", () => {
-		for (const width of [20, 80, 160]) {
-			let keyboardStops = 0;
-			const keyboard = new FirstTimeSetupComponent({
-				detectedTheme: "dark",
-				motionLevel: "full",
-				now: () => 0,
-				schedule: () => () => {
-					keyboardStops += 1;
-				},
-				onThemePreview: () => undefined,
-				onSubmit: () => undefined,
-				onCancel: () => undefined,
-			});
-			keyboard.handleInput(CONFIRM);
-			expect(keyboard.render(width).join("\n")).toContain("appearance");
-			expect(keyboardStops).toBe(1);
+  it("settles signature motion immediately for reduced and none", () => {
+    for (const motionLevel of ["reduced", "none"] as const) {
+      let scheduled = 0;
+      const component = new FirstTimeSetupComponent({
+        detectedTheme: "dark",
+        motionLevel,
+        schedule: () => {
+          scheduled += 1;
+          return () => undefined;
+        },
+        onThemePreview: () => undefined,
+        onSubmit: () => undefined,
+        onCancel: () => undefined,
+      });
+      expect(component.render(20).join("\n")).toContain("sypi");
+      expect(scheduled).toBe(0);
+    }
+  });
 
-			let pointerStops = 0;
-			const pointer = new FirstTimeSetupComponent({
-				detectedTheme: "dark",
-				motionLevel: "full",
-				now: () => 0,
-				schedule: () => () => {
-					pointerStops += 1;
-				},
-				onThemePreview: () => undefined,
-				onSubmit: () => undefined,
-				onCancel: () => undefined,
-			});
-			pointer.inputLayer.handleInput({
-				type: "pointer",
-				action: "press",
-				button: 0,
-				column: 0,
-				row: 1,
-				rawButton: 0,
-				data: "",
-			});
-			expect(pointer.render(width).join("\n")).toContain("appearance");
-			expect(pointerStops).toBe(1);
-		}
-	});
+  it("stops full signature motion on input and after disposal", () => {
+    let stopped = 0;
+    let renderRequests = 0;
+    const clock = { now: 0 };
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "full",
+      now: () => clock.now,
+      schedule: (_periodMs, _callback) => () => {
+        stopped += 1;
+      },
+      onThemePreview: () => undefined,
+      onRequestRender: () => {
+        renderRequests += 1;
+      },
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+
+    const revealed = () => component.render(20).some((line) => plain(line).trim() === "sypi");
+    expect(revealed()).toBe(false);
+    component.handleInput("x");
+    expect(revealed()).toBe(true);
+    expect(stopped).toBe(1);
+    expect(renderRequests).toBe(1);
+    component.dispose();
+    expect(stopped).toBe(1);
+  });
+
+  it("lets first keyboard confirm or pointer press settle and begin together", () => {
+    for (const width of [20, 80, 160]) {
+      let keyboardStops = 0;
+      const keyboard = new FirstTimeSetupComponent({
+        detectedTheme: "dark",
+        motionLevel: "full",
+        now: () => 0,
+        schedule: () => () => {
+          keyboardStops += 1;
+        },
+        onThemePreview: () => undefined,
+        onSubmit: () => undefined,
+        onCancel: () => undefined,
+      });
+      keyboard.handleInput(CONFIRM);
+      expect(keyboard.render(width).join("\n")).toContain("appearance");
+      expect(keyboardStops).toBe(1);
+
+      let pointerStops = 0;
+      const pointer = new FirstTimeSetupComponent({
+        detectedTheme: "dark",
+        motionLevel: "full",
+        now: () => 0,
+        schedule: () => () => {
+          pointerStops += 1;
+        },
+        onThemePreview: () => undefined,
+        onSubmit: () => undefined,
+        onCancel: () => undefined,
+      });
+      pointer.inputLayer.handleInput({
+        type: "pointer",
+        action: "press",
+        button: 0,
+        column: 0,
+        row: 1,
+        rawButton: 0,
+        data: "",
+      });
+      expect(pointer.render(width).join("\n")).toContain("appearance");
+      expect(pointerStops).toBe(1);
+    }
+  });
 });

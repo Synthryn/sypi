@@ -12,3 +12,4 @@ tasks/
 .claude/
 scratchpad/
 *.session.json
+.codegraph/

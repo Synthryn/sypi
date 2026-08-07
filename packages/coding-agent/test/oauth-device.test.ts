@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviceLogin, OAuthError, refreshTokens } from "../../../core/oauth-device.ts";
+import { deviceLogin, OAuthError, refreshTokens } from "../src/core/oauth-device.ts";
 
 interface ScriptedResponse {
   status: number;
@@ -14,6 +14,11 @@ function scriptedFetch(script: ScriptedResponse[], seen: string[]): typeof fetch
     return new Response(JSON.stringify(next.body), { status: next.status });
   };
 }
+
+/** Headers land immediately, but the body stream never yields, so only the
+ *  request deadline can settle the json() read. */
+const stalledBodyFetch: typeof fetch = async () =>
+  new Response(new ReadableStream({ start: () => {} }), { status: 200 });
 
 const START: ScriptedResponse = {
   status: 200,
@@ -101,6 +106,38 @@ describe("core/oauth-device", () => {
         now: () => clock,
       }),
     ).rejects.toMatchObject({ code: "expired_token" });
+  });
+
+  it("times out a stalled refresh instead of hanging on the token endpoint", async () => {
+    let signal: AbortSignal | undefined;
+    const stalledFetch: typeof fetch = (_input, init) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {}); // hung connection: never settles
+    };
+    await expect(
+      refreshTokens({
+        tokenUrl: "https://x.ai/token",
+        clientId: "grok-cli",
+        refreshToken: "old-ref",
+        fetchImpl: stalledFetch,
+        now: () => 0,
+        timeoutMs: 25,
+      }),
+    ).rejects.toMatchObject({ name: "OAuthError", code: "timeout" });
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("times out when the token body stalls after headers arrive", async () => {
+    await expect(
+      refreshTokens({
+        tokenUrl: "https://x.ai/token",
+        clientId: "grok-cli",
+        refreshToken: "old-ref",
+        fetchImpl: stalledBodyFetch,
+        now: () => 0,
+        timeoutMs: 25,
+      }),
+    ).rejects.toMatchObject({ name: "OAuthError", code: "timeout" });
   });
 
   it("refreshes tokens, keeping the old refresh token when omitted", async () => {

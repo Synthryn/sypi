@@ -9,11 +9,7 @@ import type {
 } from "./subagent-facade.ts";
 import type { SubagentRoutingPolicy } from "./subagent-roster-preferences.ts";
 
-export type SubagentAuthState =
-  | "authed"
-  | "not-authed"
-  | "engine-unavailable"
-  | "cooling-down";
+export type SubagentAuthState = "authed" | "not-authed" | "engine-unavailable" | "cooling-down";
 
 export interface SubagentQuirkRegistry {
   noteEngineUnavailable(key: string): void;

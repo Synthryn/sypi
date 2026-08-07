@@ -10,17 +10,17 @@ import { createAgentSession } from "@synthryn/sypi-coding-agent";
 const { session } = await createAgentSession();
 
 try {
-	session.subscribe((event) => {
-		if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
-			process.stdout.write(event.assistantMessageEvent.delta);
-		}
-	});
+  session.subscribe((event) => {
+    if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
+      process.stdout.write(event.assistantMessageEvent.delta);
+    }
+  });
 
-	await session.prompt("What files are in the current directory?");
-	session.state.messages.forEach((msg) => {
-		console.log(msg);
-	});
-	console.log();
+  await session.prompt("What files are in the current directory?");
+  session.state.messages.forEach((msg) => {
+    process.stdout.write(`${JSON.stringify(msg)}\n`);
+  });
+  process.stdout.write("\n");
 } finally {
-	session.dispose();
+  session.dispose();
 }

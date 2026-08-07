@@ -21,36 +21,65 @@ An index is a single JSON object:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "extensions": [
     {
       "name": "web",
       "extension": "sypi-web",
       "summary": "key-free web fetch and search, ssrf-safe",
-      "extensionApi": ">=0.2 <0.3",
-      "source": { "kind": "bundled", "path": "extensions/sypi-web" }
+      "extensionApi": ">=0.3 <0.4",
+      "source": { "kind": "bundled", "path": "extensions/sypi-web" },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true,
+      "core": true,
+      "tokenCost": 145,
+      "category": "agent-core",
+      "tags": ["web", "fetch", "search"],
+      "homepage": "https://example.test/sypi-web",
+      "docs": "https://example.test/sypi-web/README.md",
+      "repository": "https://example.test/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     }
   ]
 }
 ```
 
-`version` is the document's own on-disk shape integer, currently `1`. A
+`version` is the document's own on-disk shape integer, currently `2`. A
 reader accepts exactly the versions it knows how to read; any other value
 makes the copy malformed (§3). Changing the document's shape bumps the
 integer, and migration branches on it — never on the product version — as
-`state-layout.md` §5 requires of every on-disk artifact.
+`state-layout.md` §5 requires of every on-disk artifact. A version 1 copy
+is an unknown version to a v2 reader; the seeder migrates it to v2 in
+place, preserving every v1 field, so a state copy seeded by an older
+product survives the bump with its edits intact.
 
 `extensions` holds the entries. Each entry:
 
-| Field          | Meaning                                                    |
-| -------------- | ---------------------------------------------------------- |
-| `name`         | the short name a user installs by                          |
-| `extension`    | the extension directory's name                             |
-| `summary`      | one line, shown wherever entries are listed                |
-| `extensionApi` | the range the packaged extension declares                  |
-| `source`       | where the entry installs from, discriminated by its `kind` |
+| Field          | Meaning                                                                                    | Required |
+| -------------- | ------------------------------------------------------------------------------------------ | -------- |
+| `name`         | the short name a user installs by                                                          | yes      |
+| `extension`    | the extension directory's name                                                             | yes      |
+| `summary`      | one line, shown wherever entries are listed                                                | yes      |
+| `extensionApi` | the range the packaged extension declares                                                  | yes      |
+| `source`       | where the entry installs from, discriminated by its `kind`                                 | yes      |
+| `requirements` | external requirements disclosed before install                                             | yes      |
+| `official`     | the release contract, `true` only                                                          | no       |
+| `core`         | the entry's extension also ships in the product's bundled default tier                     | no       |
+| `tokenCost`    | measured model-context delta per request; the listing-time value for a not-installed entry | no       |
+| `category`     | one grouping label for search and listing                                                  | no       |
+| `tags`         | keywords for search and grouping                                                           | no       |
+| `homepage`     | project home URL                                                                           | no       |
+| `docs`         | documentation URL                                                                          | no       |
+| `repository`   | source repository URL (npm-sourced entries; feeds the deterministic npm→git fallback)      | no       |
+| `author`       | package author disclosure                                                                  | no       |
+| `license`      | package license disclosure                                                                 | no       |
 
-All five fields are required. Constraints:
+An entry listed outside the index — a source installed directly — derives
+its tags from the package's declared `sypi.tags` and npm keywords when the
+board synthesizes its row.
+
+Constraints:
 
 - **`name`** is unique within a document; a reader resolving a duplicate
   takes the first entry carrying it. A name must not be source-shaped
@@ -68,13 +97,36 @@ All five fields are required. Constraints:
   - `{ "kind": "bundled", "path": "<relative path>" }` — a path resolved
     against the product's own install root. The entry installs code that
     already shipped with the product; nothing is fetched.
-  - `{ "kind": "remote", "spec": "<source spec>" }` — a source string
-    handed to the package layer verbatim, in any form the direct-source
-    path accepts (`extension-api.md` §5).
+  - `{ "kind": "remote", "spec": "<source spec>", "integrity": "<hash>" }` —
+    a source string handed to the package layer, in any form the
+    direct-source path accepts (`extension-api.md` §5). `spec` is either
+    `npm:<name>@<exact>` or `git:<host>/<path>@<ref>`. `integrity`
+    records, for an npm source, the sha512 of the decompressed tarball —
+    the tar stream, whose bytes are platform-stable where the gzip
+    wrapper is not — or the 40-hex commit sha a git ref must resolve
+    to, and is verified at install: the fetch result must match,
+    failing closed on any mismatch.
+- **`requirements[]`** entries are `{ "kind", "name" }`. Kinds:
+  `external-account`, `api-key`, `token`, `password`, `system-tool`, and
+  `runtime` — the last covers a node version, a native binary, or an MCP
+  server the entry needs.
+- **`official: true`** is the release contract: an exact npm spec with a
+  sha512 integrity, or a git spec with a ref and a full commit sha, a
+  bounded extension-api range, and the matching system-tool requirement.
+  Anything else fails closed and the entry is never advertised.
+- **`search`** matches an entry by `name`, `summary`, `category`, and
+  `tags`; every whitespace-separated query term must appear in at least
+  one of those fields, case-insensitively.
 
-Every entry is optional by definition: an extension listed here is not in
-the shipped default set, and the two lists never overlap
-(`extension-api.md` §6).
+Behavior that is core in the `extension-api.md` §6 sense — compiled into a
+product package — never lists here. Extension packages that ship in the
+product's bundled default tier may list: `core: true` marks such an entry
+so the shipped set is discoverable from the same document. The flag is a
+listing annotation, not the selector — the product build stages the
+bundled tier from its own package tier, and that staging alone decides
+what ships and loads. The annotation is one-directional: an entry without
+it makes no claim either way, so a reader must not present a bare entry
+as necessarily requiring an install before it runs.
 
 ## 2. Copies and precedence
 
@@ -101,7 +153,9 @@ A copy that is absent, unreadable, not valid JSON, not matching §1's
 shape, or carrying an unknown `version` contributes nothing, and the other
 layers answer. This is never fatal and fails open deliberately: the index
 is a discovery surface, not a safety registry — a broken copy degrades
-discovery, never the session, and never widens what runs.
+discovery, never the session, and never widens what runs. A version 1
+copy is an unknown version here; migrating it is the seeder's job (§1),
+not the reader's.
 
 ## 4. Name resolution
 
@@ -125,7 +179,9 @@ identically for both install paths. An entry in this index is curated —
 chosen, summarized, and pointed at a source — not audited: listing is not
 a safety guarantee, and no install surface may present it as one. Any
 surface that describes an entry's provenance says what the index actually
-did, no more.
+did, no more. `integrity` narrows but does not close that gap: it pins the
+artifact a listed source must deliver, it does not vouch for the code
+inside it.
 
 ## 6. What moves
 
@@ -135,3 +191,11 @@ when it lands, it writes the global copy of §2 and adds no new layer.
 Which entries the index carries is curation, not contract. The document
 format (§1), the layering (§2), the fail-open rule (§3), and the
 resolution rules (§4, §5) are the contract and are not expected to move.
+
+**Usage statistics.** Statistics (download counts, stars) are a document
+property, never a per-display fetch. A hosted registry's refresh, when it
+exists, writes the global copy including statistics, ahead of any display;
+the board never phones out. Whether the picker shows statistics is gated by
+the profile setting `catalog.showStats` (default off), and offline mode
+blocks refresh. Adding statistics fields to an entry changes the document's
+shape and bumps the version integer per §1.

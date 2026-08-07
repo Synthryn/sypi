@@ -1,0 +1,223 @@
+/**
+ * sypi-netpeek/cdp: a minimal Chrome DevTools Protocol client over an
+ * injectable transport.
+ *
+ * CDP is JSON-RPC-shaped (`{id, method, params}` requests, `{id, result|error}`
+ * responses, `{method, params}` events) carried over a WebSocket, where each
+ * WebSocket message is exactly one complete JSON object, so there is nothing to
+ * re-frame. All I/O goes through the `CdpTransport` seam, so tests drive the
+ * whole client with an in-memory fake and no real browser. The one production
+ * transport, `createWebSocketTransport`,
+ * wraps the host's global `WebSocket` (Node 22+); it is feature-detected so a
+ * host without it degrades to a clear error instead of crashing (HAR import
+ * still works without any browser).
+ */
+const DEFAULT_TIMEOUT_MS = 10_000;
+/** Error carrying a CDP error code from the browser. */
+export class CdpError extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.name = "CdpError";
+    this.code = code;
+  }
+}
+function isRecord(value) {
+  return typeof value === "object" && value !== null;
+}
+/**
+ * A CDP client bound to one target's WebSocket. Correlates requests to
+ * responses by id and fans domain events out to registered listeners (the
+ * capture buffer subscribes here).
+ */
+export class CdpClient {
+  transport;
+  pending = new Map();
+  eventListeners = [];
+  timeoutMs;
+  nextId = 1;
+  closed = false;
+  constructor(transport, options) {
+    this.transport = transport;
+    this.timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    transport.onMessage((frame) => {
+      this.receive(frame);
+    });
+    transport.onClose(() => {
+      this.failAll(new Error("CDP transport closed"));
+    });
+  }
+  /** Subscribe to CDP domain events (e.g. Network.*). */
+  onEvent(listener) {
+    this.eventListeners.push(listener);
+  }
+  /** Subscribe to the Network domain so request/response events start flowing. */
+  async enableNetwork() {
+    await this.request("Network.enable", {});
+  }
+  /** Fetch one response's body (may be base64 for binary payloads). */
+  async getResponseBody(requestId) {
+    const result = await this.request("Network.getResponseBody", { requestId });
+    if (isRecord(result) && typeof result["body"] === "string") {
+      return { body: result["body"], base64Encoded: result["base64Encoded"] === true };
+    }
+    return { body: "", base64Encoded: false };
+  }
+  /** Reject all in-flight requests and terminate the transport. */
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.failAll(new Error("CDP client closed"));
+    this.transport.close();
+  }
+  request(method, params) {
+    if (this.closed) return Promise.reject(new Error("CDP client closed"));
+    const id = this.nextId;
+    this.nextId += 1;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) reject(new Error(`CDP request "${method}" timed out`));
+      }, this.timeoutMs);
+      if (typeof timer.unref === "function") timer.unref();
+      this.pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      this.transport.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  receive(frame) {
+    let message;
+    try {
+      message = JSON.parse(frame);
+    } catch {
+      return; // non-JSON noise, drop it
+    }
+    if (!isRecord(message)) return;
+    const id = message["id"];
+    if (typeof id === "number") {
+      const waiter = this.pending.get(id);
+      if (waiter === undefined) return;
+      this.pending.delete(id);
+      const error = message["error"];
+      if (isRecord(error)) {
+        const code = typeof error["code"] === "number" ? error["code"] : -1;
+        const msg = typeof error["message"] === "string" ? error["message"] : "CDP error";
+        waiter.reject(new CdpError(code, msg));
+      } else {
+        waiter.resolve(message["result"]);
+      }
+      return;
+    }
+    const method = message["method"];
+    if (typeof method === "string") {
+      const params = isRecord(message["params"]) ? message["params"] : {};
+      for (const listener of this.eventListeners) listener({ method, params });
+    }
+  }
+  failAll(error) {
+    for (const waiter of this.pending.values()) waiter.reject(error);
+    this.pending.clear();
+  }
+}
+function isTarget(value) {
+  return (
+    isRecord(value) &&
+    typeof value["id"] === "string" &&
+    typeof value["type"] === "string" &&
+    typeof value["webSocketDebuggerUrl"] === "string"
+  );
+}
+/**
+ * Uses the injected `fetch` so target discovery is testable without a live
+ * browser. Throws on a non-OK response so `attach` can turn a refused
+ * connection into a launch hint.
+ */
+export async function fetchTargets(base, fetchImpl) {
+  const response = await fetchImpl(`${base}/json`);
+  if (!response.ok) throw new Error(`CDP HTTP ${response.status} from ${base}/json`);
+  const data = await response.json();
+  if (!Array.isArray(data)) return [];
+  const targets = [];
+  for (const entry of data) {
+    if (isTarget(entry)) {
+      targets.push({
+        id: entry.id,
+        type: entry.type,
+        title: typeof entry.title === "string" ? entry.title : "",
+        url: entry.url,
+        webSocketDebuggerUrl: entry.webSocketDebuggerUrl,
+      });
+    }
+  }
+  return targets;
+}
+const WS_OPEN = 1;
+function frameData(event) {
+  if (!isRecord(event)) return undefined;
+  const data = event["data"];
+  return typeof data === "string" ? data : undefined;
+}
+/**
+ * The host's global `WebSocket` is feature-detected (Node 22+); its absence
+ * throws a clear, actionable error rather than a `ReferenceError`.
+ */
+export function createWebSocketTransport(url) {
+  const ctor = globalThis.WebSocket;
+  if (ctor === undefined) {
+    throw new Error(
+      'netpeek: this host has no global WebSocket (needs Node 22+); use `op:"har"` to import a DevTools HAR export instead',
+    );
+  }
+  const socket = new ctor(url);
+  const messageListeners = [];
+  const closeListeners = [];
+  const outbox = [];
+  let open = false;
+  let closed = false;
+  socket.addEventListener("open", () => {
+    open = true;
+    for (const frame of outbox.splice(0)) socket.send(frame);
+  });
+  socket.addEventListener("message", (event) => {
+    const data = frameData(event);
+    if (data !== undefined) for (const listener of messageListeners) listener(data);
+  });
+  const emitClose = () => {
+    if (closed) return;
+    closed = true;
+    for (const listener of closeListeners) listener();
+  };
+  socket.addEventListener("close", emitClose);
+  // A socket error (refused, reset) must degrade to a disconnect, never an
+  // uncaught host crash.
+  socket.addEventListener("error", emitClose);
+  return {
+    send(frame) {
+      if (closed) return;
+      if (open && socket.readyState === WS_OPEN) socket.send(frame);
+      else outbox.push(frame);
+    },
+    onMessage(listener) {
+      messageListeners.push(listener);
+    },
+    onClose(listener) {
+      closeListeners.push(listener);
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      try {
+        socket.close();
+      } catch {
+        // already closing/closed, nothing to do
+      }
+    },
+  };
+}

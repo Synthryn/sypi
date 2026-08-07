@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  adaptLegacySurfaceItem,
-  ListSurface,
-} from "../src/core/tui/list-surface.ts";
+import { adaptLegacySurfaceItem, ListSurface } from "../src/core/tui/list-surface.ts";
 
 const fg = (role: string, text: string): string => `<${role}>${text}</${role}>`;
 
@@ -25,6 +22,23 @@ describe("package list-surface renderer", () => {
 
     expect(surface.render(40).join("\n")).toContain("<accent>\u{f0d7} network");
     expect(item.summary).toEqual([{ background: "selectedBg", content: ["capturing"] }]);
+  });
+
+  it("changes its memo key when the entries are replaced by as many others", () => {
+    const surface = new ListSurface({
+      id: "picker",
+      pointer: "full",
+      fg,
+      emptyState: "empty",
+      showLegend: false,
+    });
+    surface.setItems([{ header: "first" }, { header: "second" }]);
+    const before = surface.stateHash();
+    surface.setItems([{ header: "third" }, { header: "fourth" }]);
+
+    // Same count, same cursor, same offset: a hash that only counted entries
+    // would match and the render memo would serve the old rows.
+    expect(surface.stateHash()).not.toBe(before);
   });
 
   it("uses the rendered row map for framed pointer hits", () => {

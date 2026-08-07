@@ -223,7 +223,9 @@ export function compareRelease(
     if (change.to < change.from) {
       problems.push({
         scope,
-        message: `spec/${change.file} revision went backwards r${change.from}->r${change.to} - revisions only increase`,
+        message:
+          `spec/${change.file} revision went backwards r${change.from}->r${change.to} - revisions only increase` +
+          ` — raise it above r${change.from} in spec/manifest.json`,
       });
     }
   }
@@ -296,7 +298,9 @@ function auditSilentChange(next: SpecManifest, change: SilentHashChange): Proble
     return [
       {
         scope,
-        message: `spec/${change.file} has an editorial chain that does not span the released hash to the current one — the byte change is unaccounted for`,
+        message:
+          `spec/${change.file} has an editorial chain that does not span the released hash to the current one — the byte change is unaccounted for` +
+          " — record re-locks spanning the released hash to the current one, or bump the revision",
       },
     ];
   }
@@ -343,7 +347,14 @@ function setProblems(
     ...(expected.length !== expectedSet.size ? ["duplicate release inventory entry"] : []),
     ...(actual.length !== actualSet.size ? [`duplicate ${label} entry`] : []),
   ];
-  return [{ scope, message: `${label} disagrees with release inventory: ${detail.join("; ")}` }];
+  return [
+    {
+      scope,
+      message:
+        `${label} disagrees with release inventory: ${detail.join("; ")}` +
+        " — align them in tooling/release/published-packages.ts",
+    },
+  ];
 }
 
 /**
@@ -377,17 +388,23 @@ export function checkPublishedPackageContract(
     if (pkg === undefined) {
       problems.push({
         scope,
-        message: `release inventory path ${released.path} is not a workspace package`,
+        message:
+          `release inventory path ${released.path} is not a workspace package` +
+          " — remove it from tooling/release/published-packages.ts or add the workspace package",
       });
     } else if (pkg.name !== released.name) {
       problems.push({
         scope,
-        message: `release inventory names ${released.path} as ${released.name}, manifest names it ${pkg.name}`,
+        message:
+          `release inventory names ${released.path} as ${released.name}, manifest names it ${pkg.name}` +
+          " — align the names",
       });
     } else if (pkg.isPrivate) {
       problems.push({
         scope,
-        message: `release inventory includes private package ${released.name}`,
+        message:
+          `release inventory includes private package ${released.name}` +
+          " — remove it from tooling/release/published-packages.ts",
       });
     }
   }

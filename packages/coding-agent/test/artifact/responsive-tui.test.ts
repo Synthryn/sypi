@@ -1,417 +1,119 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { visibleWidth } from "@synthryn/sypi-tui";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { TerminalSession } from "../../../../test/bench/harness/driver.ts";
-import { mockModels, seedAgentDir, type AgentEnv } from "../../../../test/bench/harness/fixtures.ts";
-import { startMockModel, type MockModel } from "../../../../test/bench/harness/mock-model.ts";
+import {
+  artifactMatrix,
+  assertViewport,
+  bootArtifacts,
+  clickUntil,
+  openSettingsPalette,
+  PROFILE_BOARD_WAIT_MS,
+  renderedCell,
+  selectedCommandCell,
+  settleBoard,
+  stabilizeFrame,
+  VIEWPORTS,
+  waitForText,
+  withRuntime,
+  type ArtifactFixture,
+} from "./responsive-tui-harness.ts";
 
-const HERE = new URL(".", import.meta.url);
-const PACKAGE_ROOT = fileURLToPath(new URL("../..", HERE));
-const SOURCE_CLI = join(PACKAGE_ROOT, "dist", "cli.js");
-const REPOSITORY_NODE_MODULES = join(PACKAGE_ROOT, "..", "..", "node_modules");
-const HOST_BINARY_CANDIDATES = [
-	join(PACKAGE_ROOT, "dist", `sypi${process.platform === "win32" ? ".exe" : ""}`),
-	join(
-		PACKAGE_ROOT,
-		"dist",
-		`sypi-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`,
-	),
-] as const;
-const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-const VIEWPORTS = [
-	{ columns: 20, rows: 8 },
-	{ columns: 80, rows: 24 },
-	{ columns: 160, rows: 48 },
-] as const;
-
-type ArtifactKind = "source" | "packed-npm" | "compiled-binary";
-type WorkspaceState = "complete" | "repair";
-
-interface RuntimeArtifact {
-	readonly kind: ArtifactKind;
-	readonly command: string;
-	readonly args: readonly string[];
-	readonly cleanup: () => void;
-}
-
-interface LaunchedRuntime {
-	readonly terminal: TerminalSession;
-	readonly workspace: AgentEnv;
-	dispose(): Promise<void>;
-}
-
-function packNpmArtifact(): RuntimeArtifact {
-	const root = mkdtempSync(join(tmpdir(), "sypi-responsive-npm-"));
-	const npmCache = join(root, "npm-cache");
-	const npmEnvironment = { ...process.env, npm_config_cache: npmCache };
-	try {
-		const packed = spawnSync(npm, ["pack", "--json", "--pack-destination", root], {
-			cwd: PACKAGE_ROOT,
-			encoding: "utf8",
-			env: npmEnvironment,
-			timeout: 60_000,
-		});
-		if (packed.status !== 0) throw new Error(`npm pack failed: ${packed.stderr.trim()}`);
-		const report: unknown = JSON.parse(packed.stdout);
-		if (!Array.isArray(report) || report.length !== 1) throw new Error("npm pack did not report one artifact");
-		const entry = report[0];
-		if (
-			typeof entry !== "object" ||
-			entry === null ||
-			!("filename" in entry) ||
-			typeof entry.filename !== "string"
-		) {
-			throw new Error("npm pack reported an invalid artifact");
-		}
-		const archive = join(root, entry.filename);
-		const unpacked = join(root, "unpacked");
-		mkdirSync(unpacked);
-		const extracted = spawnSync("tar", ["-xzf", archive, "-C", unpacked], {
-			encoding: "utf8",
-			timeout: 60_000,
-		});
-		if (extracted.status !== 0) throw new Error(`npm archive extraction failed: ${extracted.stderr.trim()}`);
-		writeFileSync(join(unpacked, "package.json"), '{"private":true}\n', "utf8");
-		symlinkSync(
-			REPOSITORY_NODE_MODULES,
-			join(unpacked, "node_modules"),
-			process.platform === "win32" ? "junction" : "dir",
-		);
-		const cli = join(unpacked, "package", "dist", "cli.js");
-		if (!existsSync(cli)) throw new Error("packed npm artifact is missing its CLI");
-		return {
-			kind: "packed-npm",
-			command: process.execPath,
-			args: [cli, "--model", "mock/mock-model", "--no-session"],
-			cleanup: () => rmSync(root, { recursive: true, force: true }),
-		};
-	} catch (error: unknown) {
-		rmSync(root, { recursive: true, force: true });
-		throw error;
-	}
-}
-
-function sourceArtifact(): RuntimeArtifact {
-	if (!existsSync(SOURCE_CLI)) throw new Error(`source CLI is missing: ${SOURCE_CLI}`);
-	return {
-		kind: "source",
-		command: process.execPath,
-		args: [SOURCE_CLI, "--model", "mock/mock-model", "--no-session"],
-		cleanup: () => undefined,
-	};
-}
-
-function hostBinaryArtifact(): RuntimeArtifact | undefined {
-	const binary = HOST_BINARY_CANDIDATES.find(existsSync);
-	if (binary === undefined) return undefined;
-	return {
-		kind: "compiled-binary",
-		command: binary,
-		args: ["--model", "mock/mock-model", "--no-session"],
-		cleanup: () => undefined,
-	};
-}
-
-function settings(state: WorkspaceState): Record<string, unknown> {
-	const completed = {
-		completedAt: 0,
-		sceneRevision: state === "complete" ? 1 : 99,
-		outcome: "completed",
-		answers: {
-			theme: "dark",
-			shareAnalytics: false,
-			modelSelection: { provider: "mock", model: "mock-model" },
-		},
-	};
-	return {
-		defaultProvider: "mock",
-		defaultModel: "mock-model",
-		quietStartup: true,
-		theme: "dark",
-		ui: { motion: "none" },
-		firstRun: completed,
-	};
-}
-
-function createWorkspace(state: WorkspaceState, model: MockModel): AgentEnv {
-	const workspace = seedAgentDir({
-		extensions: [],
-		models: mockModels(model.url),
-		profile: { name: "personal", model: "mock/mock-model" },
-	});
-	writeFileSync(join(workspace.agentDir, "settings.json"), `${JSON.stringify(settings(state), null, 2)}\n`, "utf8");
-	return workspace;
-}
-
-async function launch(
-	artifact: RuntimeArtifact,
-	viewport: { readonly columns: number; readonly rows: number },
-	state: WorkspaceState,
-	model: MockModel,
-): Promise<LaunchedRuntime> {
-	const workspace = createWorkspace(state, model);
-	try {
-		const terminal = await TerminalSession.start({
-			command: artifact.command,
-			args: artifact.args,
-			cwd: workspace.projectDir,
-			env: {
-				LANG: "C.UTF-8",
-				LC_ALL: "C.UTF-8",
-				PATH: process.env.PATH ?? "",
-				HOME: workspace.agentDir,
-				SYPI_CODING_AGENT_DIR: workspace.agentDir,
-				SYPI_MOTION: "none",
-				SYPI_OFFLINE: "1",
-				TERM: "xterm-256color",
-			},
-			cols: viewport.columns,
-			rows: viewport.rows,
-			spawnTimeoutMs: 25_000,
-		});
-		return {
-			terminal,
-			workspace,
-			dispose: async (): Promise<void> => {
-				await terminal.dispose();
-				workspace.cleanup();
-			},
-		};
-	} catch (error: unknown) {
-		workspace.cleanup();
-		throw error;
-	}
-}
-
-async function withRuntime(
-	artifact: RuntimeArtifact,
-	viewport: { readonly columns: number; readonly rows: number },
-	state: WorkspaceState,
-	model: MockModel,
-	run: (terminal: TerminalSession) => Promise<void>,
-): Promise<void> {
-	const runtime = await launch(artifact, viewport, state, model);
-	try {
-		await run(runtime.terminal);
-	} finally {
-		await runtime.dispose();
-	}
-}
-
-function assertViewport(terminal: TerminalSession, columns: number): void {
-	for (const line of terminal.viewport()) expect(visibleWidth(line)).toBeLessThanOrEqual(columns);
-}
-
-function renderedCell(terminal: TerminalSession, text: string): { readonly column: number; readonly row: number } {
-	const needle = text.toLowerCase();
-	for (const [index, line] of terminal.viewport().entries()) {
-		const column = line.toLowerCase().indexOf(needle);
-		if (column >= 0) return { column: column + 1, row: index + 1 };
-	}
-	throw new Error(`rendered text is missing: ${text}\n${terminal.screen()}`);
-}
-
-function selectedCommandCell(terminal: TerminalSession, command: string): { readonly column: number; readonly row: number } {
-	const marker = `→ ${command}`;
-	for (const [index, line] of terminal.viewport().entries()) {
-		const column = line.toLowerCase().indexOf(marker.toLowerCase());
-		if (column >= 0) return { column: column + 3, row: index + 1 };
-	}
-	throw new Error(`selected command is missing: ${command}\n${terminal.screen()}`);
-}
-
-async function waitForText(terminal: TerminalSession, text: string, label: string): Promise<void> {
-	const needle = text.toLowerCase();
-	await terminal.waitFor((screen) => screen.toLowerCase().includes(needle), {
-		timeoutMs: 25_000,
-		message: label,
-	});
-}
-
-function artifactMatrix(npmArtifact: RuntimeArtifact, binaryArtifact: RuntimeArtifact | undefined): RuntimeArtifact[] {
-	const artifacts = [sourceArtifact(), npmArtifact];
-	if (binaryArtifact !== undefined) artifacts.push(binaryArtifact);
-	return artifacts;
-}
-
-function repairPrompt(columns: number): string {
-	return columns <= 20 ? "exit" : "repair settings and exit";
-}
-
-async function openSettingsPalette(terminal: TerminalSession, label: string): Promise<void> {
-	terminal.type("/settings");
-	await waitForText(terminal, "→ settings", label);
-}
-
-function click(terminal: TerminalSession, cell: { readonly column: number; readonly row: number }): void {
-	terminal.mouse(cell.column, cell.row);
-	terminal.mouse(cell.column, cell.row, { release: true });
-}
-
-let mock: MockModel;
-let npmArtifact: RuntimeArtifact;
-let binaryArtifact: RuntimeArtifact | undefined;
+let fixture: ArtifactFixture;
 
 beforeAll(async () => {
-	mock = await startMockModel(() => ({
-		text: "trace-42",
-		firstTextDeltaDelayMs: 650,
-		stopReason: "end_turn",
-	}));
-	npmArtifact = packNpmArtifact();
-	binaryArtifact = hostBinaryArtifact();
+  fixture = await bootArtifacts();
 });
 
 afterAll(async () => {
-	npmArtifact?.cleanup();
-	await mock.close();
+  await fixture?.close();
 });
 
-describe("responsive TUI real artifact parity", () => {
-	it.each(VIEWPORTS)("shows actionable receipt repair in real artifacts at $columns columns", async (viewport) => {
-		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
-			await withRuntime(artifact, viewport, "repair", mock, async (terminal) => {
-				await waitForText(terminal, repairPrompt(viewport.columns), `${artifact.kind} receipt repair`);
-				assertViewport(terminal, viewport.columns);
-				terminal.press("enter");
-				await terminal.waitFor(() => terminal.hasExited, {
-					timeoutMs: 25_000,
-					message: `${artifact.kind} receipt repair exit`,
-				});
-			});
-		}
-	});
+describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
+  it.each(VIEWPORTS)(
+    "opens the profile board through Settings pointer regions in real artifacts at $columns columns",
+    async (viewport) => {
+      const wide = viewport.columns >= 80;
+      // The Profiles category pane renders the profile workspace directly, so
+      // the workspace hints and board titles anchor each step (width-aware:
+      // hints and titles truncate at 20 columns).
+      const pickerHint = wide ? "enter or click open" : "enter or clic";
+      const editorHint = wide ? "enter or click choose" : "profile ·";
+      const settingsReturn = wide ? "settings · profiles" : "settings · cat";
+      for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
+        await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
+          await waitForText(terminal, "input active", `${artifact.kind} profile route composer`);
+          await openSettingsPalette(terminal, `${artifact.kind} profile route palette`);
+          await stabilizeFrame(terminal, `${artifact.kind} profile route palette`);
+          await clickUntil(
+            terminal,
+            () => selectedCommandCell(terminal, "settings"),
+            "profiles",
+            `${artifact.kind} profile route board`,
+          );
+          // The board header and the active category both read "Profiles"; the
+          // board title truncates to the categories breadcrumb at 20 columns,
+          // so the case-insensitive match is the stable anchor at every width.
+          expect(terminal.screen().toLowerCase()).toContain("profiles");
+          // The Profiles category is active by default; selecting it moves focus
+          // into the settings pane at every viewport. Wait for the settings hint
+          // so the re-render has settled before locating the profile row.
+          await stabilizeFrame(terminal, `${artifact.kind} profile route category`);
+          await clickUntil(
+            terminal,
+            () => renderedCell(terminal, "→ profiles"),
+            "tab/← categories",
+            `${artifact.kind} profile route pane`,
+            PROFILE_BOARD_WAIT_MS,
+          );
+          await settleBoard(terminal, `${artifact.kind} profile route pane`);
+          // The active profile row opens the profile editor through its
+          // pointer region; the picker hint confirms the pane is focused.
+          await waitForText(
+            terminal,
+            pickerHint,
+            `${artifact.kind} profile route workspace`,
+            PROFILE_BOARD_WAIT_MS,
+          );
+          await settleBoard(terminal, `${artifact.kind} profile route workspace`);
+          // The picker lists profiles alphabetically; at 20 columns the narrow
+          // board shows only the first row (cautious), so the pointer target is
+          // that visible profile instead of the below-the-fold active one.
+          await clickUntil(
+            terminal,
+            () =>
+              wide ? renderedCell(terminal, "→ personal") : renderedCell(terminal, "cautious"),
+            editorHint,
+            `${artifact.kind} profile route editor`,
+            PROFILE_BOARD_WAIT_MS,
+          );
+          assertViewport(terminal, viewport.columns);
+          await settleBoard(terminal, `${artifact.kind} profile route editor`);
+          terminal.press("escape");
+          await waitForText(
+            terminal,
+            pickerHint,
+            `${artifact.kind} profile route picker return`,
+            PROFILE_BOARD_WAIT_MS,
+          );
+          await settleBoard(terminal, `${artifact.kind} profile route picker return`);
+          terminal.press("escape");
+          await waitForText(
+            terminal,
+            settingsReturn,
+            `${artifact.kind} profile route return`,
+            PROFILE_BOARD_WAIT_MS,
+          );
+          await settleBoard(terminal, `${artifact.kind} profile route return`);
+          terminal.press("escape");
+          await waitForText(terminal, "input active", `${artifact.kind} profile route restore`);
+          assertViewport(terminal, viewport.columns);
+        });
+      }
+    },
+  );
 
-	it.each(VIEWPORTS)("drives current home, command palette, settings board, and local Escape at $columns columns", async (viewport) => {
-		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
-			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
-				await waitForText(terminal, "input active", `${artifact.kind} composer`);
-				await waitForText(terminal, "type a request", `${artifact.kind} home surface`);
-				await openSettingsPalette(terminal, `${artifact.kind} slash palette`);
-				await waitForText(terminal, "tab choose", `${artifact.kind} slash palette legend`);
-				assertViewport(terminal, viewport.columns);
-				const settings = selectedCommandCell(terminal, "settings");
-				click(terminal, settings);
-				await waitForText(terminal, "profiles", `${artifact.kind} pointer-selected settings board`);
-				terminal.press("escape");
-				await waitForText(terminal, "input active", `${artifact.kind} settings cancel`);
-				await openSettingsPalette(terminal, `${artifact.kind} reopened slash palette`);
-				await waitForText(terminal, "tab choose", `${artifact.kind} reopened slash palette`);
-				terminal.press("escape");
-				await waitForText(terminal, "enter send", `${artifact.kind} palette cancel`);
-				terminal.press("escape");
-				terminal.press("escape");
-				await waitForText(terminal, "input active", `${artifact.kind} escape remains local`);
-				expect(terminal.screen().toLowerCase()).not.toContain("no entries in session");
-				assertViewport(terminal, viewport.columns);
-			});
-		}
-	});
-
-	it.each(VIEWPORTS)("keeps keyboard and pointer Settings routes equivalent in real artifacts at $columns columns", async (viewport) => {
-		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
-			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
-				await waitForText(terminal, "input active", `${artifact.kind} settings keyboard composer`);
-				await openSettingsPalette(terminal, `${artifact.kind} settings keyboard palette`);
-				terminal.press("tab");
-				terminal.press("enter");
-				await waitForText(terminal, "profiles", `${artifact.kind} settings keyboard workspace`);
-				assertViewport(terminal, viewport.columns);
-				terminal.press("escape");
-				await waitForText(terminal, "type a request", `${artifact.kind} settings keyboard cancel`);
-
-				await openSettingsPalette(terminal, `${artifact.kind} settings pointer palette`);
-				const settings = selectedCommandCell(terminal, "settings");
-				click(terminal, settings);
-				await waitForText(terminal, "profiles", `${artifact.kind} settings pointer workspace`);
-				assertViewport(terminal, viewport.columns);
-				terminal.press("escape");
-				await waitForText(terminal, "type a request", `${artifact.kind} settings pointer cancel`);
-			});
-		}
-	});
-
-	it("keeps 20-column Settings palette pointer fallbacks local in real artifacts", async () => {
-		const viewport = { columns: 20, rows: 8 } as const;
-		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
-			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
-				await waitForText(terminal, "input active", `${artifact.kind} pointer fallback composer`);
-				await openSettingsPalette(terminal, `${artifact.kind} pointer fallback palette`);
-				const settings = selectedCommandCell(terminal, "settings");
-				terminal.send(`\x1b[<32;${settings.column};${settings.row}M`);
-				terminal.send(`\x1b[<64;${settings.column};${settings.row}M`);
-				terminal.send(`\x1b[<4;${settings.column};${settings.row}M`);
-				terminal.send(`\x1b[<4;${settings.column};${settings.row}m`);
-				await waitForText(terminal, "→ settings", `${artifact.kind} shift-click selection escape`);
-
-				click(terminal, settings);
-				await waitForText(terminal, "profiles", `${artifact.kind} pointer fallback settings board`);
-				terminal.resize(80, 24);
-				await waitForText(terminal, "profiles", `${artifact.kind} expanded settings board`);
-				assertViewport(terminal, 80);
-				terminal.resize(20, 8);
-				await waitForText(terminal, "profiles", `${artifact.kind} restored settings board`);
-				assertViewport(terminal, 20);
-				terminal.press("escape");
-				await waitForText(terminal, "input active", `${artifact.kind} pointer fallback cancel`);
-			});
-		}
-	});
-
-	it("keeps palette, picker, abort, and repeated Escape isolated at 20 columns", async () => {
-		const viewport = { columns: 20, rows: 8 } as const;
-		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
-			const requestCount = mock.requests.length;
-			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
-				await waitForText(terminal, "input active", `${artifact.kind} cancellation composer`);
-				await openSettingsPalette(terminal, `${artifact.kind} palette open`);
-				terminal.press("escape");
-				await waitForText(terminal, "input active", `${artifact.kind} palette cancel`);
-
-				await openSettingsPalette(terminal, `${artifact.kind} picker palette`);
-				const settings = selectedCommandCell(terminal, "settings");
-				click(terminal, settings);
-				await waitForText(terminal, "auto-compact", `${artifact.kind} picker open`);
-				terminal.press("escape");
-				await waitForText(terminal, "input active", `${artifact.kind} picker cancel`);
-
-				terminal.run("abort proof");
-				await waitForText(terminal, "working", `${artifact.kind} live operation`);
-				terminal.press("escape");
-				await waitForText(terminal, "input active", `${artifact.kind} live abort`);
-
-				terminal.press("escape");
-				terminal.press("escape");
-				await waitForText(terminal, "input active", `${artifact.kind} repeated escape remains local`);
-				expect(terminal.screen().toLowerCase()).not.toContain("no entries in session");
-				assertViewport(terminal, viewport.columns);
-			});
-			expect(mock.requests.length).toBeGreaterThan(requestCount);
-		}
-	});
-
-	it.each(VIEWPORTS)("renders streamed transcript and active footer in real artifacts at $columns columns", async (viewport) => {
-		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
-			const requestCount = mock.requests.length;
-			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
-				await waitForText(terminal, "input active", `${artifact.kind} streaming composer`);
-				terminal.run("stream proof");
-				await waitForText(terminal, "working", `${artifact.kind} active footer`);
-				await waitForText(terminal, "esc cancel", `${artifact.kind} safe stream cancel`);
-				assertViewport(terminal, viewport.columns);
-				await waitForText(terminal, "trace-42", `${artifact.kind} streamed transcript`);
-				assertViewport(terminal, viewport.columns);
-				expect(terminal.bytes()).toContain("trace-42");
-			});
-			expect(mock.requests.length).toBeGreaterThan(requestCount);
-		}
-	});
-
-	it("requires a host binary when release artifact parity is requested", () => {
-		if (process.env.SYPI_RELEASE_SMOKE === "1") expect(binaryArtifact).toBeDefined();
-	});
+  it.skipIf(process.env.SYPI_RELEASE_SMOKE !== "1")(
+    "requires a host binary when release artifact parity is requested",
+    () => {
+      expect(fixture.binaryArtifact).toBeDefined();
+    },
+  );
 });

@@ -23,7 +23,8 @@
  * into a couple of whitespace tokens, and non-Latin scripts cost by UTF-8 byte.
  *
  * Bounds live in `TOKEN_ERROR_BOUND` and are measured on the holdout half of
- * `fixtures.ts`, never on the half the rates were fitted to.
+ * `packages/extensions/core/sypi-budget/fixtures.ts`, never on the half the
+ * rates were fitted to.
  */
 
 /** Tokenizer families this estimator is calibrated against. */
@@ -105,7 +106,8 @@ export const FAMILY_RATES: Readonly<Record<TokenizerFamily, FamilyRates>> = {
 /**
  * Worst per-sample relative error measured on the holdout corpus, rounded up.
  * This is the number admission control inflates by; widening it is safe and
- * narrowing it is a claim that has to be re-measured against `fixtures.ts`.
+ * narrowing it is a claim that has to be re-measured against
+ * `packages/extensions/core/sypi-budget/fixtures.ts`.
  */
 export const TOKEN_ERROR_BOUND: Readonly<Record<TokenizerFamily, number>> = {
   claude: 0.35,
@@ -391,25 +393,28 @@ export function estimateTokens(text: string, family: TokenizerFamily = DEFAULT_F
 }
 
 /**
+ * The relative error a count may carry: the family's measured bound, or the
+ * wider `UNKNOWN_MODEL_BOUND` when the family is only the uncalibrated proxy.
+ * Every entry point spends this one number, so a model cannot be admitted under
+ * two different ceilings depending on which one was called. A bare family is an
+ * assertion that the model was matched to it; pass the {@link TokenizerChoice}
+ * from {@link resolveTokenizer} to carry the uncalibrated case through.
+ */
+export function tokenErrorBound(family: TokenizerFamily | TokenizerChoice): number {
+  if (typeof family === "string") return TOKEN_ERROR_BOUND[family];
+  return family.calibrated ? TOKEN_ERROR_BOUND[family.family] : UNKNOWN_MODEL_BOUND;
+}
+
+/**
  * The token count admission control must spend for a source: the point estimate
- * inflated by the family's measured bound. Budgeting on this rather than on the
+ * inflated by {@link tokenErrorBound}. Budgeting on this rather than on the
  * estimate is what makes overrun impossible while the estimator stays honest.
  */
 export function worstCaseTokens(
   estimate: number,
-  family: TokenizerFamily = DEFAULT_FAMILY,
+  family: TokenizerFamily | TokenizerChoice = DEFAULT_FAMILY,
 ): number {
-  const bound = TOKEN_ERROR_BOUND[family];
-  return Math.ceil(estimate * (1 + bound));
-}
-
-/** Estimate and worst case for one string in a single call. */
-export function measureText(
-  text: string,
-  family: TokenizerFamily = DEFAULT_FAMILY,
-): { estimate: number; worstCase: number } {
-  const estimate = estimateTokens(text, family);
-  return { estimate, worstCase: worstCaseTokens(estimate, family) };
+  return Math.ceil(estimate * (1 + tokenErrorBound(family)));
 }
 
 /** Which tier of the chain produced a count. */
@@ -443,21 +448,33 @@ export interface CountOptions {
 }
 
 /**
- * Count `text` through the chain: a provider count when one was reported, the
- * model's calibrated tokenizer when the model maps to one, and the conservative
- * walk when it does not. The tier is always reported, never inferred.
+ * A reported count is exact only if the provider counted the same text. Zero
+ * tokens for text that has characters, a negative count, and a non-finite count
+ * are all provider bugs, and spending them would admit an unbounded prefix, so
+ * they are rejected and the estimator answers instead.
+ */
+function isCredibleReportedCount(reported: number | undefined, text: string): reported is number {
+  if (typeof reported !== "number" || !Number.isFinite(reported) || reported < 0) return false;
+  return reported > 0 || text.length === 0;
+}
+
+/**
+ * Count `text` through the chain: a provider count when one was credibly
+ * reported, the model's calibrated tokenizer when the model maps to one, and the
+ * conservative walk when it does not. The tier is always reported, never
+ * inferred.
  */
 export function countTokens(text: string, options: CountOptions = {}): TokenCount {
   const choice = resolveTokenizer(options.model, options.families ?? {});
   const reported = options.reported;
-  if (typeof reported === "number" && reported > 0 && Number.isFinite(reported)) {
+  if (isCredibleReportedCount(reported, text)) {
     const tokens = Math.ceil(reported);
     return { tokens, source: "provider", family: choice.family, bound: 0, worstCase: tokens };
   }
   const correction =
     typeof options.correction === "number" && options.correction > 0 ? options.correction : 1;
   const tokens = Math.round(estimateTokens(text, choice.family) * correction);
-  const bound = choice.calibrated ? TOKEN_ERROR_BOUND[choice.family] : UNKNOWN_MODEL_BOUND;
+  const bound = tokenErrorBound(choice);
   return {
     tokens,
     source: choice.calibrated ? "tokenizer" : "estimate",

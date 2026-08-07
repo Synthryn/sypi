@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   activeCatalogSources,
   catalogMode,
@@ -23,11 +23,15 @@ import {
   readModelsDevIndex,
   refreshModelsDevIndex,
 } from "../src/core/models-dev.ts";
-import { agentDir } from "../../../core/paths.ts";
-import { profilePath } from "../../../core/profile.ts";
-import { resetExtConfigWarnings } from "../../../core/profile.ts";
+import { agentDir } from "../src/core/paths.ts";
+import { resetExtConfigWarnings } from "../src/core/profile-config.ts";
 import { discoverProviderModels } from "../src/core/provider-discovery.ts";
 import { createHarness } from "../../../test/harness.ts";
+
+/** The trusted profile document path the catalog tests write raw bodies to. */
+function profilePath(name: string): string {
+  return join(agentDir(), "profiles", `${name}.json`);
+}
 
 function reader(
   bySource: Partial<Record<CatalogSourceId, readonly CatalogEntry[]>>,
@@ -36,7 +40,7 @@ function reader(
 }
 
 function selectPrimaryIndex(): void {
-  const path = profilePath("personal");
+  const path = profilePath("trusted");
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify({ catalog: { source: "index" } }));
 }
@@ -369,13 +373,16 @@ describe("on-disk sources", () => {
 
   it("honours a trusted project catalog override without changing the global profile", async () => {
     const h = createHarness();
-    const path = profilePath("personal");
+    const path = profilePath("trusted");
     mkdirSync(dirname(path), { recursive: true });
     const globalBody = JSON.stringify({ catalog: { source: "bundled" } });
     writeFileSync(path, globalBody);
     const projectDir = join(h.cwd, ".sypi");
     mkdirSync(projectDir, { recursive: true });
-    writeFileSync(join(projectDir, "profile.json"), JSON.stringify({ catalog: { source: "index" } }));
+    writeFileSync(
+      join(projectDir, "profile.json"),
+      JSON.stringify({ catalog: { source: "index" } }),
+    );
     const sources = reader({ bundled, index: indexed });
 
     await expect(
@@ -388,7 +395,7 @@ describe("on-disk sources", () => {
   });
 
   it("honours a profile that switches models.dev on", async () => {
-    const path = profilePath("personal");
+    const path = profilePath("trusted");
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, JSON.stringify({ catalog: { source: "models-dev" } }));
     await refreshModelsDevIndex({
@@ -404,6 +411,10 @@ describe("models.dev index", () => {
     createHarness();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("fetches the declared endpoint unless the caller redirects it", async () => {
     const asked: string[] = [];
     const fetchIndex = async (endpoint: string): Promise<unknown> => {
@@ -413,6 +424,19 @@ describe("models.dev index", () => {
     await refreshModelsDevIndex({ fetchIndex });
     await refreshModelsDevIndex({ fetchIndex, endpoint: "https://example.test/api.json" });
     expect(asked).toEqual([MODELS_DEV_ENDPOINT, "https://example.test/api.json"]);
+  });
+
+  it("identifies sypi to the real network step with a descriptive User-Agent", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));
+    await refreshModelsDevIndex();
+    expect(fetchSpy).toHaveBeenCalledWith(
+      MODELS_DEV_ENDPOINT,
+      expect.objectContaining({
+        headers: { "User-Agent": expect.stringMatching(/^sypi\/\S+ \(.+\)$/u) },
+      }),
+    );
   });
 
   it("maps providers to entries and skips one without a models record", () => {

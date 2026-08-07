@@ -8,16 +8,16 @@ See [AGENTS.md](../../../AGENTS.md) for additional guidelines.
 git clone ../../..
 cd repository
 npm install
-npm run build
+npm run build:packages
 ```
 
 Run from source:
 
 ```bash
-/path/to/repository/test.sh
+npm start
 ```
 
-The script can be run from any directory. SyPi keeps the caller's current working directory.
+The built CLI (`node /path/to/repository/packages/coding-agent/dist/cli.js`) can be run from any directory. SyPi keeps the caller's current working directory.
 
 ## Product Metadata
 
@@ -41,7 +41,7 @@ Three execution modes: npm install, standalone binary, tsx from source.
 **Always use `src/config.ts`** for package assets:
 
 ```typescript
-import { getPackageDir, getThemeDir } from "./config.js";
+import { getPackageDir, getThemesDir } from "./config.js";
 ```
 
 Never use `__dirname` directly for package assets.
@@ -49,23 +49,28 @@ Never use `__dirname` directly for package assets.
 ## Debug Command
 
 `/debug` (hidden) writes to `~/.sypi/sypi-debug.log`:
+
 - Rendered TUI lines with ANSI codes
 - Last messages sent to the LLM
 
 ## Testing
 
 ```bash
-./test.sh                         # Run non-LLM tests (no API keys needed)
-npm test                          # Run all tests
+npm test                          # Run root tests (hermetic, no API keys needed)
 npm test -- test/specific.test.ts # Run specific test
+npm run check:tests               # Root, package, and optional-package suites
 ```
+
+To run the CI `check` job locally in a Linux container before pushing, use
+`npm run ci:local` from the repository root — see "Local CI" in
+[CONTRIBUTING.md](../../../CONTRIBUTING.md).
 
 ## Project Structure
 
 ```
 packages/
   ai/           # LLM provider abstraction
-  agent/        # Agent loop and message types  
+  agent/        # Agent loop and message types
   tui/          # Terminal UI components
   coding-agent/ # CLI and interactive mode
 ```

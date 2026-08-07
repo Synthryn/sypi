@@ -136,6 +136,16 @@
       },
       "description": "compaction tunables"
     },
+    "read": {
+      "type": "object",
+      "properties": {
+        "structuralSummaryThreshold": {
+          "type": "number",
+          "description": "line count at which a file read requests a structural summary"
+        }
+      },
+      "description": "read-tool structural summary threshold (coding-agent)"
+    },
     "memory": {
       "type": "object",
       "properties": {
@@ -215,6 +225,94 @@
         "egress": {
           "type": "boolean",
           "description": "outbound-request counter"
+        },
+        "order": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "blocked"
+              },
+              {
+                "type": "string",
+                "const": "model"
+              },
+              {
+                "type": "string",
+                "const": "context"
+              },
+              {
+                "type": "string",
+                "const": "usageLimit"
+              },
+              {
+                "type": "string",
+                "const": "tps"
+              },
+              {
+                "type": "string",
+                "const": "follow"
+              },
+              {
+                "type": "string",
+                "const": "branch"
+              },
+              {
+                "type": "string",
+                "const": "profile"
+              },
+              {
+                "type": "string",
+                "const": "agent"
+              },
+              {
+                "type": "string",
+                "const": "agentsPill"
+              },
+              {
+                "type": "string",
+                "const": "cost"
+              },
+              {
+                "type": "string",
+                "const": "cache"
+              },
+              {
+                "type": "string",
+                "const": "tokens"
+              },
+              {
+                "type": "string",
+                "const": "latency"
+              },
+              {
+                "type": "string",
+                "const": "egress"
+              },
+              {
+                "type": "string",
+                "const": "usage"
+              },
+              {
+                "type": "string",
+                "const": "elapsed"
+              },
+              {
+                "type": "string",
+                "const": "tempo"
+              },
+              {
+                "type": "string",
+                "const": "goal"
+              },
+              {
+                "type": "string",
+                "const": "dir"
+              }
+            ]
+          },
+          "description": "statusline segment order (whitelist; unlisted segments hide, absent = built-in order); keep in sync with hud-render STATUSLINE_SEGMENT_IDS"
         },
         "thresholds": {
           "type": "object",
@@ -307,7 +405,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -343,7 +443,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -379,7 +481,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -415,7 +519,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -451,7 +557,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -487,7 +595,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -523,7 +633,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -559,7 +671,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -668,22 +782,6 @@
         }
       },
       "description": "scratch workspace (sypi-scratch)"
-    },
-    "notepad": {
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "description": "persist a session-local work note near the usage threshold (default on)"
-        },
-        "threshold": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "remaining-token fraction that triggers the work note (default 0.1)"
-        }
-      },
-      "description": "low-usage session work note (sypi core)"
     },
     "ext": {
       "type": "object",
@@ -934,10 +1032,6 @@
         "searxngUrl": {
           "type": "string",
           "description": "SearXNG instance URL"
-        },
-        "cookieReuse": {
-          "type": "boolean",
-          "description": "reuse browser cookies for fetches"
         }
       },
       "description": "web access backends (sypi-web); by name, never credentials"
@@ -987,15 +1081,6 @@
     "providers": {
       "type": "object",
       "properties": {
-        "minimax": {
-          "type": "object",
-          "properties": {
-            "host": {
-              "type": "string",
-              "description": "API host"
-            }
-          }
-        },
         "kimi": {
           "type": "object",
           "properties": {
@@ -1370,7 +1455,7 @@
     }
   },
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://raw.githubusercontent.com/jardo5/sypi/master/profile.schema.json",
+  "$id": "https://synthryn.com/sypi/profile.schema.json",
   "title": "sypi profile",
   "description": "A sypi profile (sypi/profiles/<name>.json). Permissive: unknown keys are allowed; this schema drives editor autocomplete and value-type hints, not enforcement.",
   "additionalProperties": true

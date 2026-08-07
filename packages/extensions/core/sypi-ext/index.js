@@ -1,0 +1,365 @@
+import {
+  EXTENSION_API_VERSION,
+  getAgentDir,
+  satisfiesExtensionApi,
+} from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  declarationRefusal,
+  editInstallList,
+  entrySource,
+  gateNamesFor,
+  isInstalled,
+  isRemoteSource,
+  looksLikeSource,
+  readIndex,
+  readInstallList,
+  recordChoice,
+  seedIndex,
+  synthesizeEntry,
+  undoInstallListAdd,
+  unshippedSourceRefusal,
+} from "./catalog.js";
+import { ExtensionPicker, measureTokenFacts, requirementDisclosure } from "./picker.js";
+export { requirementDisclosure } from "./picker.js";
+const UNREADABLE_LIST = "ext cannot read the install list - fix settings.json, then retry";
+/**
+ * The receipt for a fetch that failed, after undoing the install-list entry
+ * the attempt recorded. A recorded-but-unfetched source reads as installed
+ * everywhere and sends the retry down the already-installed branch, so the
+ * entry has to go with the failure. Only an add is undone: an entry that
+ * predated the attempt is the user's, and the undo re-reads the file so an
+ * edit that landed in between survives — a surviving entry is named in the
+ * receipt rather than left to be discovered.
+ */
+function installFailure(source, error, edit, indexedExtensionApi) {
+  const reason = error instanceof Error ? error.message : String(error);
+  const residue =
+    edit === "added" && undoInstallListAdd(source, indexedExtensionApi) !== "removed"
+      ? ` - ${source} is still in the install list, remove it before retrying`
+      : "";
+  return `ext install failed for ${source}: ${reason}${residue}`;
+}
+function rows(cwd, projectTrusted) {
+  const list = readInstallList();
+  if (list === undefined) return undefined;
+  const all = readIndex(cwd, projectTrusted).extensions.map((entry) => {
+    const source = entrySource(entry);
+    return { entry, source, installed: isInstalled(list, source) };
+  });
+  // A source installed straight through the package layer is not in the index;
+  // without a synthesized row it would be invisible in the board and could not
+  // be removed from it. Refused identities stay out entirely.
+  const covered = new Set(all.map((row) => row.source));
+  for (const source of list.sources) {
+    if (covered.has(source)) continue;
+    if (unshippedSourceRefusal(source) !== undefined) continue;
+    all.push({ entry: synthesizeEntry(source, getAgentDir()), source, installed: true });
+  }
+  return all;
+}
+/**
+ * Apply one install or removal. Returns the receipt to show; a refusal comes
+ * back as a warning so the remedy reaches the user rather than the log.
+ */
+function apply(source, install, cwd, projectTrusted, indexed) {
+  const unshipped = install ? unshippedSourceRefusal(source) : undefined;
+  if (unshipped !== undefined) return { message: `ext ${unshipped}`, ok: false };
+  if (install && !looksLikeSource(source)) {
+    return { message: `ext cannot install ${source} - not a known name or source`, ok: false };
+  }
+  if (
+    install &&
+    indexed !== undefined &&
+    !satisfiesExtensionApi(EXTENSION_API_VERSION, indexed.extensionApi)
+  ) {
+    return {
+      message: `ext ${indexed.name} needs extension api ${indexed.extensionApi} but this build is ${EXTENSION_API_VERSION} - update the index or use a compatible build`,
+      ok: false,
+    };
+  }
+  const refusal =
+    install && !isRemoteSource(source)
+      ? declarationRefusal(source, indexed?.extensionApi)
+      : undefined;
+  if (refusal !== undefined) return { message: `ext ${refusal}`, ok: false };
+  const edit = editInstallList(source, install, indexed?.extensionApi);
+  if (edit === undefined) return { message: UNREADABLE_LIST, ok: false };
+  if (edit === "unchanged") {
+    return {
+      message: install ? `ext already installed ${source}` : `ext has no ${source} installed`,
+      ok: false,
+    };
+  }
+  // Said out loud: a gate edit the user did not ask for is one they should
+  // hear about, and hearing it is what stops the whitelist case being silent.
+  const written = gateNamesFor(source, cwd, projectTrusted)
+    .filter((name) => recordChoice(name, install, cwd) === "enabled")
+    .toSorted();
+  const enabled = written.length === 0 ? "" : ` and enabled ${written.join(", ")} in this profile`;
+  const action = edit === "updated" ? "recorded index contract for" : edit;
+  return { message: `ext ${action} ${source}${enabled}`, ok: true };
+}
+function enableInstalledSource(source, cwd, projectTrusted) {
+  const written = gateNamesFor(source, cwd, projectTrusted)
+    .filter((name) => recordChoice(name, true, cwd) === "enabled")
+    .toSorted();
+  return written.length === 0 ? "" : ` and enabled ${written.join(", ")} in this profile`;
+}
+/** Resolve names through the index while passing explicit sources through unchanged. */
+function resolveTarget(cwd, projectTrusted, argument) {
+  if (looksLikeSource(argument)) return { source: argument, indexed: undefined };
+  const entry = readIndex(cwd, projectTrusted).extensions.find(
+    (candidate) => candidate.name === argument,
+  );
+  return entry === undefined
+    ? { source: argument, indexed: undefined }
+    : { source: entrySource(entry), indexed: entry };
+}
+/**
+ * Install one indexed row from the picker, reporting each stage so the
+ * picker's progress bar can advance. The checks mirror the argument path's
+ * `apply`/`installRemote` refusals; a refusal comes back as a warning receipt
+ * rather than a thrown error so the remedy reaches the user in the picker.
+ */
+async function installRow(ctx, row, onStage) {
+  const source = row.source;
+  const unshipped = unshippedSourceRefusal(source);
+  if (unshipped !== undefined) return { message: `ext ${unshipped}`, ok: false };
+  if (!looksLikeSource(source)) {
+    return { message: `ext cannot install ${source} - not a known name or source`, ok: false };
+  }
+  if (!satisfiesExtensionApi(EXTENSION_API_VERSION, row.entry.extensionApi)) {
+    return {
+      message: `ext ${row.entry.name} needs extension api ${row.entry.extensionApi} but this build is ${EXTENSION_API_VERSION} - update the index or use a compatible build`,
+      ok: false,
+    };
+  }
+  const refusal = !isRemoteSource(source)
+    ? declarationRefusal(source, row.entry.extensionApi)
+    : undefined;
+  if (refusal !== undefined) return { message: `ext ${refusal}`, ok: false };
+  onStage("write");
+  const edit = editInstallList(source, true, row.entry.extensionApi);
+  if (edit === undefined) return { message: UNREADABLE_LIST, ok: false };
+  if (edit === "unchanged") {
+    return { message: `ext already installed ${source}`, ok: false };
+  }
+  if (isRemoteSource(source)) {
+    onStage("fetch");
+    try {
+      await ctx.materializeOptionalPackage(installReceipt(source, row.entry.requirements));
+    } catch (error) {
+      return {
+        message: installFailure(source, error, edit, row.entry.extensionApi),
+        ok: false,
+      };
+    }
+  }
+  onStage("enable");
+  const written = gateNamesFor(source, ctx.cwd, ctx.isProjectTrusted())
+    .filter((name) => recordChoice(name, true, ctx.cwd) === "enabled")
+    .toSorted();
+  const enabled = written.length === 0 ? "" : ` and enabled ${written.join(", ")} in this profile`;
+  const action = edit === "updated" ? "recorded index contract for" : edit;
+  onStage("done");
+  return { message: `ext ${action} ${source}${enabled}`, ok: true };
+}
+function removeRow(ctx, row) {
+  return apply(row.source, false, ctx.cwd, ctx.isProjectTrusted(), row.entry);
+}
+async function runBoard(ctx, notify, getAllTools) {
+  const projectTrusted = ctx.isProjectTrusted();
+  const all = rows(ctx.cwd, projectTrusted);
+  if (all === undefined) {
+    notify(UNREADABLE_LIST, "error");
+    return;
+  }
+  if (all.length === 0) {
+    notify(
+      "ext lists no installable optional extensions - install one by source with /extensions install <source>",
+      "info",
+    );
+    return;
+  }
+  const tokenFacts = measureTokenFacts(all, getAllTools());
+  const build = (done, requestRender, fg) =>
+    new ExtensionPicker({
+      rows: all,
+      tokenFacts,
+      fg,
+      requestRender,
+      done,
+      performInstall: (row, onStage) => installRow(ctx, row, onStage),
+      performRemove: (row) => removeRow(ctx, row),
+    });
+  // The fullscreen frame sizes the board to the terminal, so descriptions
+  // wrap at the surface width instead of a centered card's capped column.
+  // The picker draws its own legend inside the board, where it can wrap
+  // instead of being truncated; the frame's default hint is never shown.
+  const chosen = await (typeof ctx.ui.runBoard === "function"
+    ? ctx.ui
+        .runBoard({
+          factory: (tui, theme, _keybindings, done) =>
+            build(done, () => tui.requestRender(), theme.fg),
+          frame: {
+            title: "extensions",
+            size: "fullscreen",
+            cancelValue: () => undefined,
+          },
+          dialog: async () => undefined,
+          headless: () => undefined,
+        })
+        .then((run) => run.value)
+    : ctx.ui.custom(
+        (tui, theme, _keybindings, done) => build(done, () => tui.requestRender(), theme.fg),
+        { overlay: true },
+      ));
+  if (chosen === undefined) return;
+  notify(chosen.message, chosen.ok ? "info" : "warning");
+  if (chosen.ok) await ctx.reload();
+}
+/**
+ * The package-layer receipt carries only the requirement kinds the
+ * materialization layer models today; a `runtime` requirement is disclosed
+ * in the picker and the argument confirm straight from the catalog, and the
+ * package layer gains the kind when it models runtime prerequisites.
+ */
+function materializableRequirement(requirement) {
+  switch (requirement.kind) {
+    case "external-account":
+    case "api-key":
+    case "token":
+    case "password":
+    case "system-tool":
+      return { kind: requirement.kind, name: requirement.name };
+    case "runtime":
+      return undefined;
+  }
+}
+function installReceipt(source, requirements) {
+  const declared =
+    requirements === undefined
+      ? { kind: "unknown" }
+      : requirements
+          .map(materializableRequirement)
+          .filter((requirement) => requirement !== undefined);
+  const request = { source, reason: "missing" };
+  return {
+    request,
+    requirements: declared,
+    acceptance: { type: "accepted", request, requirements: declared },
+  };
+}
+/** The trust statement the argument-path confirm carries for an indexed source. */
+function trustDisclosureForConfirm(entry) {
+  return entry?.official === true
+    ? "indexed and pinned by sypi - the recorded integrity is verified at install."
+    : "this is third-party code not reviewed or verified by sypi.";
+}
+/** The argument path's overlay confirm; the picker keeps its own inline one. */
+async function confirmInstall(ctx, source, indexed) {
+  return ctx.ui.confirm(
+    "install optional extension",
+    `add ${source} to your extension settings? ${trustDisclosureForConfirm(indexed)} remote sources may download and run third-party code. ${requirementDisclosure(source, indexed?.requirements)}`,
+  );
+}
+async function runArgument(ctx, notify, args) {
+  const trimmed = args.trim();
+  const separator = trimmed.search(/\s/u);
+  const verb = separator < 0 ? trimmed : trimmed.slice(0, separator);
+  const target = separator < 0 ? "" : trimmed.slice(separator).trim();
+  if (verb !== "install" && verb !== "remove") {
+    notify(
+      `ext does not know ${verb} - use /extensions install <name|source> or /extensions remove <name>`,
+      "warning",
+    );
+    return;
+  }
+  if (target === "") {
+    notify(`ext needs something to ${verb} - name an extension or a source`, "warning");
+    return;
+  }
+  const projectTrusted = ctx.isProjectTrusted();
+  const resolved = resolveTarget(ctx.cwd, projectTrusted, target);
+  if (verb === "install" && !(await confirmInstall(ctx, resolved.source, resolved.indexed))) {
+    notify("ext optional install cancelled", "info");
+    return;
+  }
+  if (verb === "install" && isRemoteSource(resolved.source)) {
+    const unshipped = unshippedSourceRefusal(resolved.source);
+    if (unshipped !== undefined) {
+      notify(`ext ${unshipped}`, "warning");
+      return;
+    }
+    if (
+      resolved.indexed !== undefined &&
+      !satisfiesExtensionApi(EXTENSION_API_VERSION, resolved.indexed.extensionApi)
+    ) {
+      notify(
+        `ext ${resolved.indexed.name} needs extension api ${resolved.indexed.extensionApi} but this build is ${EXTENSION_API_VERSION} - update the index or use a compatible build`,
+        "warning",
+      );
+      return;
+    }
+    // Record the indexed extension-api contract before the fetch, exactly like
+    // the picker path, so the host's index-agreement check applies to argument
+    // installs too. The package layer leaves the recorded entry as is.
+    const edit = editInstallList(resolved.source, true, resolved.indexed?.extensionApi);
+    if (edit === undefined) {
+      notify(UNREADABLE_LIST, "warning");
+      return;
+    }
+    // Only the fetch is undone: a reload that fails afterwards leaves a
+    // package that really was installed, and dropping its entry would hide it.
+    try {
+      await ctx.materializeOptionalPackage(
+        installReceipt(resolved.source, resolved.indexed?.requirements),
+      );
+    } catch (error) {
+      notify(
+        installFailure(resolved.source, error, edit, resolved.indexed?.extensionApi),
+        "warning",
+      );
+      return;
+    }
+    await ctx.reload();
+    notify(
+      `ext installed ${resolved.source}${enableInstalledSource(resolved.source, ctx.cwd, projectTrusted)}`,
+      "info",
+    );
+    return;
+  }
+  const result = apply(
+    resolved.source,
+    verb === "install",
+    ctx.cwd,
+    projectTrusted,
+    resolved.indexed,
+  );
+  notify(result.message, result.ok ? "info" : "warning");
+  if (result.ok) await ctx.reload();
+}
+export function registerExt(api) {
+  // On load, not at install time: an index written by an older build has to be
+  // migrated before the first command reads it, and a user who has never
+  // installed anything still needs a catalog to browse.
+  seedIndex();
+  const getTools = api.getAllTools;
+  const getAllTools = () => (getTools === undefined ? [] : getTools());
+  const command = {
+    description: "install or remove optional extensions, by name or by source",
+    handler: async (args, ctx) => {
+      const notify = (message, level) => ctx.ui.notify(message, level);
+      if (args.trim() === "") await runBoard(ctx, notify, getAllTools);
+      else await runArgument(ctx, notify, args);
+    },
+  };
+  // `extensions` is the canonical, advertised name. `ext` stays registered so
+  // the old muscle memory still dispatches, but hidden so it does not spend a
+  // second palette row on the same surface.
+  api.registerCommand("extensions", command);
+  api.registerCommand("ext", { ...command, hidden: true });
+}
+export default function (api) {
+  registerExt(api);
+}

@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   authCodeLogin,
   pastedCallbackWaiter,
+  refreshAuthCodeTokens,
   type AuthCodeCallbackResult,
-} from "../../../core/oauth-code.ts";
+} from "../src/core/oauth-code.ts";
 
 const REDIRECT_URI = "http://127.0.0.1:8976/callback";
 
@@ -17,6 +18,11 @@ const PASTE_PROMPT =
 function waitPasted(answer: string, expectedState: string): Promise<AuthCodeCallbackResult> {
   return pastedCallbackWaiter(() => answer)(REDIRECT_URI, expectedState);
 }
+
+/** Headers land immediately, but the body stream never yields, so only the
+ *  request deadline can settle the json() read. */
+const stalledBodyFetch: typeof fetch = async () =>
+  new Response(new ReadableStream({ start: () => {} }), { status: 200 });
 
 /** Yields far more microtask turns than the paste path needs to settle, with no
  *  timer involved, so "still pending" is a fact rather than a race. */
@@ -96,5 +102,37 @@ describe("core/oauth-code paste fallback", () => {
     });
     expect(tokens).toEqual({ access: "acc", expires: 60_000 });
     expect(sent[0]).toContain("code=pasted-code");
+  });
+
+  it("times out a stalled refresh instead of hanging on the token endpoint", async () => {
+    let signal: AbortSignal | undefined;
+    const stalledFetch: typeof fetch = (_input, init) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {}); // hung connection: never settles
+    };
+    await expect(
+      refreshAuthCodeTokens({
+        tokenUrl: "https://provider.example/token",
+        clientId: "first-party-client",
+        refreshToken: "old-ref",
+        fetchImpl: stalledFetch,
+        now: () => 0,
+        timeoutMs: 25,
+      }),
+    ).rejects.toMatchObject({ name: "OAuthError", code: "timeout" });
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("times out when the token body stalls after headers arrive", async () => {
+    await expect(
+      refreshAuthCodeTokens({
+        tokenUrl: "https://provider.example/token",
+        clientId: "first-party-client",
+        refreshToken: "old-ref",
+        fetchImpl: stalledBodyFetch,
+        now: () => 0,
+        timeoutMs: 25,
+      }),
+    ).rejects.toMatchObject({ name: "OAuthError", code: "timeout" });
   });
 });

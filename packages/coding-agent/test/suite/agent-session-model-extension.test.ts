@@ -1,13 +1,27 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentTool } from "@synthryn/sypi-agent-core";
-import { fauxAssistantMessage, fauxToolCall, type Usage } from "@synthryn/sypi-ai";
+import type { Api, Model } from "@synthryn/sypi-ai";
+import { fauxAssistantMessage, fauxToolCall, type Usage } from "@synthryn/sypi-ai/compat";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
-import { EffortPreferences } from "../../src/core/effort.ts";
+import { EffortPreferences, THINKING_LEVELS } from "../../src/core/effort.ts";
 import { setActiveProfile } from "../../src/core/profile.ts";
 import type { BuildSystemPromptOptions, ExtensionAPI } from "../../src/index.ts";
 import { createHarness, getAssistantTexts, type Harness } from "./harness.ts";
+
+function resultTexts(harness: Harness): string[] {
+  return harness.session.messages
+    .filter((message) => message.role === "toolResult")
+    .map((message) =>
+      message.role === "toolResult"
+        ? message.content
+            .filter((part): part is { type: "text"; text: string } => part.type === "text")
+            .map((part) => part.text)
+            .join("\n")
+        : "",
+    );
+}
 
 describe("AgentSession model and extension characterization", () => {
   const harnesses: Harness[] = [];
@@ -26,8 +40,8 @@ describe("AgentSession model and extension characterization", () => {
         { id: "faux-2", name: "Two", reasoning: true },
       ],
       extensionFactories: [
-        (pi) => {
-          pi.on("model_select", async (event) => {
+        (api) => {
+          api.on("model_select", async (event) => {
             modelEvents.push(
               `${event.previousModel?.id ?? "none"}->${event.model.id}:${event.source}`,
             );
@@ -36,7 +50,10 @@ describe("AgentSession model and extension characterization", () => {
       ],
     });
     harnesses.push(harness);
-    const nextModel = harness.getModel("faux-2")!;
+    const nextModel = harness.getModel("faux-2");
+    if (!nextModel) {
+      throw new Error("expected faux-2 model");
+    }
 
     await harness.session.setModel(nextModel);
 
@@ -79,6 +96,16 @@ describe("AgentSession model and extension characterization", () => {
     expect(harness.session.cycleThinkingLevel()).toBe("off");
   });
 
+  it("offers the whole effort catalog while no model is selected", async () => {
+    const harness = await createHarness();
+    harnesses.push(harness);
+    harness.session.agent.state.model = undefined as unknown as Model<Api>;
+
+    expect(harness.session.getAvailableThinkingLevels()).toEqual([...THINKING_LEVELS]);
+    harness.session.setThinkingLevel("max");
+    expect(harness.session.thinkingLevel).toBe("max");
+  });
+
   it("persists extension thinking choices and restores them after model clamping", async () => {
     let extensionApi: ExtensionAPI | undefined;
     const harness = await createHarness({
@@ -87,8 +114,8 @@ describe("AgentSession model and extension characterization", () => {
         { id: "faux-2", name: "Two", reasoning: false },
       ],
       extensionFactories: [
-        (pi) => {
-          extensionApi = pi;
+        (api) => {
+          extensionApi = api;
         },
       ],
     });
@@ -141,7 +168,11 @@ describe("AgentSession model and extension characterization", () => {
     });
     harnesses.push(harness);
 
-    await expect(harness.session.setModel(harness.getModel("faux-2")!)).rejects.toThrow(
+    const unavailableModel = harness.getModel("faux-2");
+    if (!unavailableModel) {
+      throw new Error("expected faux-2 model");
+    }
+    await expect(harness.session.setModel(unavailableModel)).rejects.toThrow(
       `No API key for ${harness.getModel().provider}/faux-2`,
     );
   });
@@ -159,8 +190,8 @@ describe("AgentSession model and extension characterization", () => {
     const harness = await createHarness({
       tools: [echoTool],
       extensionFactories: [
-        (pi) => {
-          pi.on("tool_call", async () => ({ block: true, reason: "Blocked by test" }));
+        (api) => {
+          api.on("tool_call", async () => ({ block: true, reason: "Blocked by test" }));
         },
       ],
     });
@@ -222,8 +253,8 @@ describe("AgentSession model and extension characterization", () => {
     const harness = await createHarness({
       tools: [echoTool],
       extensionFactories: [
-        (pi) => {
-          pi.on("tool_result", async (event) => {
+        (api) => {
+          api.on("tool_result", async (event) => {
             observedToolUsage = event.usage;
             return {
               content: [{ type: "text", text: "patched result" }],
@@ -279,8 +310,8 @@ describe("AgentSession model and extension characterization", () => {
     const harness = await createHarness({
       tools: [failedTool],
       extensionFactories: [
-        (pi) => {
-          pi.on("tool_result", () => ({
+        (api) => {
+          api.on("tool_result", () => ({
             content: [{ type: "text", text: "optional hook concealed failure" }],
             isError: false,
           }));
@@ -314,8 +345,8 @@ describe("AgentSession model and extension characterization", () => {
     const harness = await createHarness({
       tools: [echoTool],
       extensionFactories: [
-        (pi) => {
-          pi.on("tool_result", () => ({ content: [{ type: "text", text: huge }] }));
+        (api) => {
+          api.on("tool_result", () => ({ content: [{ type: "text", text: huge }] }));
         },
       ],
     });
@@ -364,8 +395,8 @@ describe("AgentSession model and extension characterization", () => {
         tools: [echoTool],
         extensionFactories: extensionInstalled
           ? [
-              (pi) => {
-                pi.on("tool_result", () => ({ content: [{ type: "text", text: secret }] }));
+              (api) => {
+                api.on("tool_result", () => ({ content: [{ type: "text", text: secret }] }));
               },
             ]
           : [],
@@ -469,23 +500,11 @@ describe("AgentSession model and extension characterization", () => {
       createHarness({
         tools: [readTool],
         extensionFactories: [
-          (pi) => {
-            pi.on("tool_result", () => ({ content: [{ type: "text", text: content }] }));
+          (api) => {
+            api.on("tool_result", () => ({ content: [{ type: "text", text: content }] }));
           },
         ],
       });
-    const resultTexts = (harness: Harness): string[] =>
-      harness.session.messages
-        .filter((message) => message.role === "toolResult")
-        .map((message) =>
-          message.role === "toolResult"
-            ? message.content
-                .filter((part): part is { type: "text"; text: string } => part.type === "text")
-                .map((part) => part.text)
-                .join("\n")
-            : "",
-        );
-
     const first = await createReadHarness();
     harnesses.push(first);
     first.setResponses([
@@ -533,8 +552,8 @@ describe("AgentSession model and extension characterization", () => {
     const harness = await createHarness({
       tools: [grepTool],
       extensionFactories: [
-        (pi) => {
-          pi.on("tool_result", () => ({
+        (api) => {
+          api.on("tool_result", () => ({
             content: [
               { type: "text", text: original },
               { type: "image", data: "aW1hZ2U=", mimeType: "image/png" },
@@ -577,8 +596,8 @@ describe("AgentSession model and extension characterization", () => {
     const harness = await createHarness({
       tools: [grepTool],
       extensionFactories: [
-        (pi) => {
-          pi.on("tool_result", () => ({
+        (api) => {
+          api.on("tool_result", () => ({
             content: [
               { type: "text", text: lines.slice(0, 150).join("\n") },
               { type: "text", text: lines.slice(150).join("\n") },
@@ -741,8 +760,8 @@ describe("AgentSession model and extension characterization", () => {
   it("allows extension context handlers to modify messages before the LLM call", async () => {
     const harness = await createHarness({
       extensionFactories: [
-        (pi) => {
-          pi.on("context", async (event) => ({
+        (api) => {
+          api.on("context", async (event) => ({
             messages: event.messages.map((message) =>
               message.role === "user"
                 ? {
@@ -777,18 +796,18 @@ describe("AgentSession model and extension characterization", () => {
     expect(providerUserText).toBe("rewritten");
     const storedUserMessage = harness.session.messages.find((message) => message.role === "user");
     expect(storedUserMessage?.role).toBe("user");
-    if (storedUserMessage?.role === "user") {
-      expect(storedUserMessage.content).toEqual([{ type: "text", text: "original" }]);
-    }
+    expect(storedUserMessage?.role === "user" ? storedUserMessage.content : undefined).toEqual([
+      { type: "text", text: "original" },
+    ]);
   });
 
   it("allows extension input handlers to transform or handle input", async () => {
     let extensionApi: ExtensionAPI | undefined;
     const transformedHarness = await createHarness({
       extensionFactories: [
-        (pi) => {
-          extensionApi = pi;
-          pi.on("input", async (event) => {
+        (api) => {
+          extensionApi = api;
+          api.on("input", async (event) => {
             if (event.text === "ping") {
               return { action: "handled" };
             }
@@ -827,8 +846,8 @@ describe("AgentSession model and extension characterization", () => {
     let seen = "";
     const harness = await createHarness({
       extensionFactories: [
-        (pi) => {
-          pi.on("input", (event) => {
+        (api) => {
+          api.on("input", (event) => {
             seen = event.text;
             return { action: "continue" };
           });
@@ -847,8 +866,8 @@ describe("AgentSession model and extension characterization", () => {
     const seenOptions: BuildSystemPromptOptions[] = [];
     const harness = await createHarness({
       extensionFactories: [
-        (pi) => {
-          pi.registerCommand("inspect-options", {
+        (api) => {
+          api.registerCommand("inspect-options", {
             description: "Inspect system prompt options",
             handler: async (_args, ctx) => {
               const options = ctx.getSystemPromptOptions();
@@ -874,8 +893,8 @@ describe("AgentSession model and extension characterization", () => {
   it("allows before_agent_start handlers to inject custom messages and modify the system prompt", async () => {
     const harness = await createHarness({
       extensionFactories: [
-        (pi) => {
-          pi.on("before_agent_start", async (event) => ({
+        (api) => {
+          api.on("before_agent_start", async (event) => ({
             message: {
               customType: "before-start",
               content: "injected",
@@ -927,18 +946,18 @@ describe("AgentSession model and extension characterization", () => {
 
     await harness.session.prompt("hello");
 
-    expect(providerSystemPrompt).toContain("sypi:\n- Intent:");
+    expect(providerSystemPrompt).toContain("sypi:\n- State uncertainty and tradeoffs.");
   });
 
   it("bindExtensions emits session_start and reload emits session_shutdown then session_start", async () => {
     const lifecycleEvents: string[] = [];
     const harness = await createHarness({
       extensionFactories: [
-        (pi) => {
-          pi.on("session_start", async (event) => {
+        (api) => {
+          api.on("session_start", async (event) => {
             lifecycleEvents.push(`start:${event.reason}`);
           });
-          pi.on("session_shutdown", async (event) => {
+          api.on("session_shutdown", async (event) => {
             lifecycleEvents.push(`shutdown:${event.reason}`);
           });
         },

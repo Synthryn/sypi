@@ -175,8 +175,7 @@ export type ModelDataAge = {
 };
 
 /**
- * Offline age of the committed data, read from the manifest's own stamp. The
- * nothing in the gate calls it, and it never reaches a provider.
+ * Offline age of the committed data, read from the manifest's own stamp.
  */
 export function modelDataAge(
   now: number,

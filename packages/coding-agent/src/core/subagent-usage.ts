@@ -1,7 +1,64 @@
-import type { SubagentUsageAccount, SubagentUsageReporter } from "./subagent-facade.ts";
+/**
+ * sypi-core/subagents/usage — child token-usage accounting → parent session.
+ *
+ * Subagent children run under `sypi --mode json`, so their stdout is a stream of
+ * session events (one JSON object per line). Each assistant `message_end`
+ * carries a per-message pi-ai `Usage`. Those are parsed here, aggregated into a
+ * rolling window of output-token deltas across ALL live children, and surfaced
+ * as two session-entry shapes so the statusline can render combined tok/s plus
+ * per-agent totals. Session entries are the ONLY channel back to the parent.
+ * Both the clock and the append sink are injected, so the window and the
+ * heartbeat rate-limit are deterministic under test.
+ */
+import { Type } from "typebox";
+import { Check } from "typebox/value";
+import type {
+  SubagentChildUsage,
+  SubagentUsageAccount,
+  SubagentUsageReporter,
+} from "./subagent-facade.ts";
 
+/** Session-entry type: the live rolling heartbeat (rate-limited to <=1 / 2s). */
 export const SUBAGENT_USAGE_ENTRY = "sypi.subagents.usage";
+/** Session-entry type: one per child completion, carrying full token totals. */
 export const SUBAGENT_COMPLETION_ENTRY = "sypi.subagents.complete";
+
+const UsageEventSchema = Type.Object({
+  type: Type.Literal("message_end"),
+  message: Type.Object({
+    role: Type.Literal("assistant"),
+    usage: Type.Object({
+      input: Type.Number(),
+      output: Type.Number(),
+      cacheRead: Type.Number(),
+      cacheWrite: Type.Number(),
+    }),
+  }),
+});
+
+/**
+ * Parse one JSON-mode stdout line into that assistant message's usage, or
+ * `undefined` for the session header, non-assistant events, and malformed
+ * lines. External input → Typebox-gated, never trusted raw.
+ */
+export function parseUsageLine(line: string): SubagentChildUsage | undefined {
+  const trimmed = line.trim();
+  if (trimmed === "") return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (!Check(UsageEventSchema, parsed)) return undefined;
+  const { usage } = parsed.message;
+  return {
+    input: usage.input,
+    output: usage.output,
+    cacheRead: usage.cacheRead,
+    cacheWrite: usage.cacheWrite,
+  };
+}
 
 export interface SubagentUsageHeartbeat {
   readonly active: number;

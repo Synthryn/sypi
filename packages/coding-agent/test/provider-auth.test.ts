@@ -10,13 +10,12 @@ import {
   providerAuthSpecs,
   registerProviderAuth,
   resetProviderAuthRegistry,
-  resolveIdentity,
   validateProviderAuthSpec,
-  withIdentityHeaders,
   type ProviderAuthSpec,
   type ProviderCredentials,
-} from "../../../core/provider-auth.ts";
-import type { AuthCodePasteReader } from "../../../core/oauth-code.ts";
+} from "../src/core/provider-auth.ts";
+import { resolveIdentity, withIdentityHeaders } from "../src/core/provider-identity.ts";
+import type { AuthCodePasteReader } from "../src/core/oauth-code.ts";
 
 interface ScriptedResponse {
   status: number;
@@ -71,6 +70,8 @@ const DEVICE_START: ScriptedResponse = {
 };
 
 const transport = { sleep: async (): Promise<void> => {}, now: (): number => 1_000_000 };
+
+const stalledFetch: typeof fetch = () => new Promise<Response>(() => {}); // never settles
 
 describe("core/provider-auth", () => {
   afterEach(() => {
@@ -306,6 +307,33 @@ describe("core/provider-auth", () => {
     await expect(oauth.refreshToken(credentials)).resolves.toEqual(credentials);
   });
 
+  it("fails a refresh against a stalled token endpoint within the bound instead of freezing", async () => {
+    const bounded = { ...transport, fetchImpl: stalledFetch, refreshTimeoutMs: 25 };
+
+    const device = buildProviderOAuth(DEVICE_SPEC, bounded);
+    await expect(device.refreshToken({ access: "old", refresh: "ref" })).rejects.toMatchObject({
+      name: "OAuthError",
+      code: "timeout",
+    });
+
+    const authCodeSpec: ProviderAuthSpec = {
+      provider: "browser-example",
+      name: "Browser Example",
+      clientId: "client-xyz",
+      tokenUrl: "https://auth.example.test/token",
+      grant: {
+        kind: "auth-code",
+        authorizeUrl: "https://auth.example.test/authorize",
+        redirectUri: "http://localhost:8976/callback",
+      },
+    };
+    const authCode = buildProviderOAuth(authCodeSpec, bounded);
+    await expect(authCode.refreshToken({ access: "old", refresh: "ref" })).rejects.toMatchObject({
+      name: "OAuthError",
+      code: "timeout",
+    });
+  });
+
   it("never overwrites a header the flow already set", async () => {
     const seen: SeenRequest[] = [];
     const wrapped = withIdentityHeaders(
@@ -386,9 +414,9 @@ describe("core/provider-auth", () => {
   });
 
   it("allows first-party identity only for Anthropic", () => {
-    expect(() => validateProviderAuthSpec({ ...DEVICE_SPEC, identity: { "User-Agent": " " } })).toThrow(
-      "provider auth: identity headers must be non-empty",
-    );
+    expect(() =>
+      validateProviderAuthSpec({ ...DEVICE_SPEC, identity: { "User-Agent": " " } }),
+    ).toThrow("provider auth: identity headers must be non-empty");
     expect(() =>
       validateProviderAuthSpec({ ...DEVICE_SPEC, identity: { "User-Agent": "example-cli/1.2.3" } }),
     ).toThrow("provider auth: example declares a non-sypi User-Agent");
@@ -493,13 +521,13 @@ describe("core/provider-auth", () => {
 
   it("installs the provider with its identity headers and login attached", () => {
     const registered: { id: string; config: Record<string, unknown> }[] = [];
-    const pi = {
+    const api = {
       registerProvider: (id: string, config: unknown): void => {
         registered.push({ id, config: config as Record<string, unknown> });
       },
     } as unknown as Parameters<typeof installProviderAuth>[0];
 
-    installProviderAuth(pi, DEVICE_SPEC, {
+    installProviderAuth(api, DEVICE_SPEC, {
       config: { name: "Example", baseUrl: "https://api.example.test" },
     });
 
@@ -513,7 +541,7 @@ describe("core/provider-auth", () => {
 
   it("resolves provider-local configuration from credential-free declared facts", () => {
     const registered: string[] = [];
-    const pi: Pick<ExtensionAPI, "registerProvider"> = {
+    const api: Pick<ExtensionAPI, "registerProvider"> = {
       registerProvider: (...args: unknown[]): void => {
         const [id] = args;
         if (typeof id === "string") registered.push(id);
@@ -521,7 +549,7 @@ describe("core/provider-auth", () => {
     };
     let resolved: { provider: string; modes: readonly string[] } | undefined;
 
-    installResolvedProviderAuth(pi, DEVICE_SPEC, (context) => {
+    installResolvedProviderAuth(api, DEVICE_SPEC, (context) => {
       resolved = context;
       return { alternatives: ["api-key"], config: { name: "Example" } };
     });
@@ -533,46 +561,46 @@ describe("core/provider-auth", () => {
     ]);
   });
 
-	it("installs a validated declarative catalog without partial duplicate registration", () => {
+  it("installs a validated declarative catalog without partial duplicate registration", () => {
     const registered: string[] = [];
-    const pi: Pick<ExtensionAPI, "registerProvider"> = {
-		registerProvider: (...args: unknown[]): void => {
-			const [id] = args;
-			if (typeof id === "string") registered.push(id);
+    const api: Pick<ExtensionAPI, "registerProvider"> = {
+      registerProvider: (...args: unknown[]): void => {
+        const [id] = args;
+        if (typeof id === "string") registered.push(id);
       },
     };
     const another = { ...DEVICE_SPEC, provider: "another", name: "Another" };
 
-    installProviderAuthCatalog(pi, [{ spec: DEVICE_SPEC }, { spec: another }]);
+    installProviderAuthCatalog(api, [{ spec: DEVICE_SPEC }, { spec: another }]);
 
     expect(registered).toEqual(["example", "another"]);
     expect(providerAuthSpecs().map((spec) => spec.provider)).toEqual(["another", "example"]);
 
     resetProviderAuthRegistry();
     registered.length = 0;
-    expect(() => installProviderAuthCatalog(pi, [{ spec: DEVICE_SPEC }, { spec: DEVICE_SPEC }])).toThrow(
-      "provider auth: duplicate catalog provider example",
-    );
+    expect(() =>
+      installProviderAuthCatalog(api, [{ spec: DEVICE_SPEC }, { spec: DEVICE_SPEC }]),
+    ).toThrow("provider auth: duplicate catalog provider example");
     expect(registered).toEqual([]);
-		expect(providerAuthSpecs()).toEqual([]);
-	});
+    expect(providerAuthSpecs()).toEqual([]);
+  });
 
-	it("publishes no catalog discovery entries when host configuration fails", () => {
-		const registered: string[] = [];
-		const pi: Pick<ExtensionAPI, "registerProvider"> = {
-			registerProvider: (...args: unknown[]): void => {
-				const [id] = args;
-				if (typeof id !== "string") return;
-				registered.push(id);
-				if (id === "another") throw new Error("host rejected provider");
-			},
-		};
-		const another = { ...DEVICE_SPEC, provider: "another", name: "Another" };
+  it("publishes no catalog discovery entries when host configuration fails", () => {
+    const registered: string[] = [];
+    const api: Pick<ExtensionAPI, "registerProvider"> = {
+      registerProvider: (...args: unknown[]): void => {
+        const [id] = args;
+        if (typeof id !== "string") return;
+        registered.push(id);
+        if (id === "another") throw new Error("host rejected provider");
+      },
+    };
+    const another = { ...DEVICE_SPEC, provider: "another", name: "Another" };
 
-		expect(() => installProviderAuthCatalog(pi, [{ spec: DEVICE_SPEC }, { spec: another }])).toThrow(
-			"host rejected provider",
-		);
-		expect(registered).toEqual(["example", "another"]);
-		expect(providerAuthSpecs()).toEqual([]);
-	});
+    expect(() =>
+      installProviderAuthCatalog(api, [{ spec: DEVICE_SPEC }, { spec: another }]),
+    ).toThrow("host rejected provider");
+    expect(registered).toEqual(["example", "another"]);
+    expect(providerAuthSpecs()).toEqual([]);
+  });
 });

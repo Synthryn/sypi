@@ -47,7 +47,7 @@ const INHERITED = "packages/";
  * The policy this file enforces is about glyphs a terminal renders; these are
  * measurement inputs that no surface draws.
  */
-const MEASUREMENT_CORPUS = "packages/extensions/sypi-budget/fixtures.ts";
+const MEASUREMENT_CORPUS = "packages/extensions/core/sypi-budget/fixtures.ts";
 
 function tracked(extension: string): string[] {
   return execSync("git ls-files", { encoding: "utf8", cwd: process.cwd() })

@@ -104,12 +104,20 @@ afterEach(() => {
 
 describe("model data refresh", () => {
   it("keeps every network path out of the gate", () => {
-    // check:model-data is offline validation and belongs in the gate. The refresh
-    // script is the network path, so nothing the gate runs may reach for it.
+    // The refresh script is the one network path in model-data tooling, so
+    // nothing the gate runs may reach for it.
     const check = scripts["check"] ?? "";
     expect(check).not.toContain("scripts/model-data");
     expect(check).toContain("build:packages");
-    expect(scripts["build:packages"]).toContain("packages/ai run build:offline");
+    // The gate's package builds run through scripts/build-packages.mjs; the ai
+    // build it invokes must stay the offline validation build, never the
+    // generator/refresh path.
+    const buildRunner = readFileSync(join(ROOT, "scripts", "build-packages.mjs"), "utf8");
+    expect(scripts["build:packages"]).toContain("scripts/build-packages.mjs");
+    // inputs may name the generator file for mtime freshness, but the runner
+    // must never execute it (or the refresh script it gates).
+    expect(buildRunner).not.toMatch(/run\s+(?:generate-models|model-data)/u);
+    expect(buildRunner).toContain('"build:offline"');
   });
 
   it("keeps the generator out of every build, gate, and publish path", () => {

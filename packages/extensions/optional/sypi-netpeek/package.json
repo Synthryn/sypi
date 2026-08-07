@@ -1,0 +1,27 @@
+{
+  "name": "@synthryn/sypi-netpeek",
+  "version": "0.4.0",
+  "description": "Optional browser network capture for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "runtime"
+  ],
+  "type": "module",
+  "main": "./runtime/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && oxfmt runtime",
+    "prepublishOnly": "npm run build"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.4.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.3 <0.4",
+    "extensions": [
+      "runtime/index.js"
+    ]
+  }
+}

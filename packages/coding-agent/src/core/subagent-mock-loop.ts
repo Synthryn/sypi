@@ -5,6 +5,9 @@
  * The production manager plugs into the same `SubagentToolAdapter` contract;
  * package and artifact tests use this loop to prove every `agent` operation
  * without consulting an extension loader or user state.
+ *
+ * In-repo test double only: it is never part of the package's published API,
+ * so a consumer's mock must not be shaped by changes made here.
  */
 import type {
   SubagentToolAdapter,
@@ -45,9 +48,9 @@ interface MutableRecord {
   result: string | undefined;
 }
 
-function text(text: string, op: string, id?: string, count?: number): SubagentToolResult {
+function text(value: string, op: string, id?: string, count?: number): SubagentToolResult {
   return {
-    content: [{ type: "text", text }],
+    content: [{ type: "text", text: value }],
     details: { op, ...(id === undefined ? {} : { id }), ...(count === undefined ? {} : { count }) },
   };
 }
@@ -107,7 +110,11 @@ export class SubagentMockLoop implements SubagentToolAdapter {
     return true;
   }
 
-  async execute(params: SubagentToolParams, _ctx: never, signal: AbortSignal | undefined): Promise<SubagentToolResult> {
+  async execute(
+    params: SubagentToolParams,
+    _ctx: never,
+    signal: AbortSignal | undefined,
+  ): Promise<SubagentToolResult> {
     if (signal?.aborted) return failure("subagents: request cancelled", params.op);
     switch (params.op) {
       case "spawn":
@@ -131,7 +138,12 @@ export class SubagentMockLoop implements SubagentToolAdapter {
   }
 
   private spawn(params: SubagentToolParams, signal: AbortSignal | undefined): SubagentToolResult {
-    if (params.name === undefined || params.name === "" || params.task === undefined || params.task === "") {
+    if (
+      params.name === undefined ||
+      params.name === "" ||
+      params.task === undefined ||
+      params.task === ""
+    ) {
       return failure("subagents: spawn requires name and task", "spawn");
     }
     const id = `mock-${this.nextId++}`;
@@ -147,9 +159,13 @@ export class SubagentMockLoop implements SubagentToolAdapter {
       result: undefined,
     };
     this.recordsById.set(id, record);
-    signal?.addEventListener("abort", () => {
-      if (record.status === "running") record.status = "cancelled";
-    }, { once: true });
+    signal?.addEventListener(
+      "abort",
+      () => {
+        if (record.status === "running") record.status = "cancelled";
+      },
+      { once: true },
+    );
     return text(JSON.stringify(snapshot(record)), "spawn", id);
   }
 
@@ -170,10 +186,12 @@ export class SubagentMockLoop implements SubagentToolAdapter {
   }
 
   private send(id: string | undefined, message: string | undefined): SubagentToolResult {
-    if (id === undefined || message === undefined || message === "") return failure("subagents: send requires id and message", "send", id);
+    if (id === undefined || message === undefined || message === "")
+      return failure("subagents: send requires id and message", "send", id);
     const record = this.recordsById.get(id);
     if (record === undefined) return failure(`subagents: unknown agent ${id}`, "send", id);
-    if (record.status !== "running") return failure(`subagents: agent ${id} is not running`, "send", id);
+    if (record.status !== "running")
+      return failure(`subagents: agent ${id} is not running`, "send", id);
     record.messages.push(message);
     return text(JSON.stringify(snapshot(record)), "send", id);
   }
@@ -182,25 +200,37 @@ export class SubagentMockLoop implements SubagentToolAdapter {
     if (id === undefined) return failure("subagents: merge requires id", "merge");
     const record = this.recordsById.get(id);
     if (record === undefined) return failure(`subagents: unknown agent ${id}`, "merge", id);
-    if (record.status !== "done") return failure(`subagents: agent ${id} has not finished`, "merge", id);
+    if (record.status !== "done")
+      return failure(`subagents: agent ${id} has not finished`, "merge", id);
     return text(JSON.stringify(snapshot(record)), "merge", id);
   }
 
   private collisions(tickets: readonly string[] | undefined): SubagentToolResult {
     const requested = tickets === undefined ? undefined : new Set(tickets);
     const collisions = [...this.recordsById.values()]
-      .filter((record) => record.ticket !== undefined && (requested === undefined || requested.has(record.ticket)))
+      .filter(
+        (record) =>
+          record.ticket !== undefined && (requested === undefined || requested.has(record.ticket)),
+      )
       .reduce<Record<string, string[]>>((result, record) => {
         const ticket = record.ticket;
         if (ticket !== undefined) (result[ticket] ??= []).push(record.id);
         return result;
       }, {});
-    const overlapping = Object.fromEntries(Object.entries(collisions).filter(([, ids]) => ids.length > 1));
-    return text(JSON.stringify(overlapping), "collisions", undefined, Object.keys(overlapping).length);
+    const overlapping = Object.fromEntries(
+      Object.entries(collisions).filter(([, ids]) => ids.length > 1),
+    );
+    return text(
+      JSON.stringify(overlapping),
+      "collisions",
+      undefined,
+      Object.keys(overlapping).length,
+    );
   }
 
   private ask(question: string | undefined): SubagentToolResult {
-    if (question === undefined || question === "") return failure("subagents: ask requires question", "ask");
+    if (question === undefined || question === "")
+      return failure("subagents: ask requires question", "ask");
     this.questions.push(question);
     return text("subagents: question queued", "ask", undefined, this.questions.length);
   }

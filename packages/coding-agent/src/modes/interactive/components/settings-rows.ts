@@ -1,0 +1,470 @@
+import { getCapabilities, type SettingItem } from "@synthryn/sypi-tui";
+import {
+  type SettingsContribution,
+  validateSettingsContributions,
+} from "../../../core/tui/settings-contributions.ts";
+import {
+  formatHttpIdleTimeoutMs,
+  HTTP_IDLE_TIMEOUT_CHOICES,
+} from "../../../core/http-dispatcher.ts";
+import type { DefaultProjectTrust } from "../../../core/settings-manager.ts";
+import { SettingsModelsComponent } from "./settings-models.ts";
+import { SettingsUsageComponent } from "./settings-usage.ts";
+import { keyDisplayText } from "./keybinding-hints.ts";
+import { orderSettingsWithCategories } from "./settings-catalog.ts";
+import type { SettingsCategory } from "./settings-catalog.ts";
+import type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
+import { SelectSubmenu, TextSettingSubmenu } from "./settings-submenus.ts";
+import { permissionSettingRows } from "./settings-permission-rows.ts";
+import { extensionSettingRows } from "./settings-extension-rows.ts";
+import {
+  autocompactSettingRow,
+  branchSummarySettingRow,
+  externalEditorSettingRow,
+  presentationSettingRow,
+  retrySettingRow,
+  shellSettingRow,
+  statuslineOrderSettingRow,
+  themeSettingRow,
+  thinkingBudgetsSettingRow,
+  thinkingSettingRow,
+  warningsSettingRow,
+  type SettingsRowSnapshots,
+} from "./settings-rows-submenus.ts";
+
+export const DEFAULT_PROJECT_TRUST_LABELS: Record<DefaultProjectTrust, string> = {
+  ask: "ask",
+  always: "always trust",
+  never: "never trust",
+};
+
+export const DEFAULT_PROJECT_TRUST_BY_LABEL = new Map(
+  Object.entries(DEFAULT_PROJECT_TRUST_LABELS).map(([value, label]) => [
+    label,
+    value as DefaultProjectTrust,
+  ]),
+);
+
+export interface SettingsRowCatalog {
+  /** Host-registered rows, keyed by id, so a row open reaches its owner. */
+  readonly contributions: ReadonlyMap<string, SettingsContribution>;
+  /**
+   * Every row for the pane, in category order. Permission and extension rows
+   * are re-derived on each call so new rulesets, rule counts, and package
+   * counts refresh while the pane is open; `onChanged` asks for that rebuild.
+   */
+  build(onChanged: () => void): SettingItem[];
+}
+
+/**
+ * The whole /settings row vocabulary. Row ids are matched by
+ * `applySettingChange`, so the two stay in step. Submenu rows live in
+ * `settings-rows-submenus.ts`; simple rows stay here.
+ */
+export function buildSettingsRowCatalog(
+  config: SettingsConfig,
+  callbacks: SettingsCallbacks,
+): SettingsRowCatalog {
+  const supportsImages = getCapabilities().images;
+  const followUpKey = keyDisplayText("app.message.followUp");
+  const models = config.models;
+  const usage = config.usage;
+
+  // Mutable snapshots for group submenus: rows inside a submenu commit through
+  // these so reopening the submenu shows the values chosen this session.
+  const snapshots: SettingsRowSnapshots = {
+    warnings: { ...config.warnings },
+    retry: { ...config.retry },
+    shell: { ...config.shell },
+    budgets: { ...config.thinkingBudgets },
+    branchSummary: { ...config.branchSummary },
+    compactionTokens: { ...config.compactionTokens },
+  };
+
+  const items: SettingItem[] = [
+    ...(usage === undefined
+      ? []
+      : [
+          {
+            id: "usage",
+            label: "usage",
+            description:
+              "subscription windows and provider limits from the package-owned usage ledger",
+            currentValue: "open",
+            submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+              new SettingsUsageComponent({ source: usage, close: () => done() }),
+          },
+        ]),
+    ...(models === undefined
+      ? []
+      : [
+          {
+            id: "models",
+            label: "models",
+            description: "current model, provider readiness, and runtime-managed fallbacks",
+            currentValue:
+              models.active === undefined
+                ? "unset"
+                : `${models.active.provider}/${models.active.id}`,
+            submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+              new SettingsModelsComponent({ ...models, close: () => done() }),
+          },
+        ]),
+    ...(supportsImages
+      ? [
+          {
+            id: "show-images",
+            label: "show images",
+            description: "render images inline in terminal",
+            currentValue: config.showImages ? "true" : "false",
+            values: ["true", "false"],
+          },
+          {
+            id: "image-width-cells",
+            label: "image width",
+            description: "preferred inline image width in terminal cells",
+            currentValue: String(config.imageWidthCells),
+            values: ["60", "80", "120"],
+          },
+        ]
+      : []),
+    {
+      id: "auto-resize-images",
+      label: "auto-resize images",
+      description: "resize large images to 2000x2000 max for better model compatibility",
+      currentValue: config.autoResizeImages ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "block-images",
+      label: "block images",
+      description: "prevent images from being sent to LLM providers",
+      currentValue: config.blockImages ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "skill-commands",
+      label: "skill commands",
+      description: "register skills as /skill:name commands",
+      currentValue: config.enableSkillCommands ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "show-hardware-cursor",
+      label: "show hardware cursor",
+      description: "show the terminal cursor while still positioning it for IME support",
+      currentValue: config.showHardwareCursor ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "editor-padding",
+      label: "editor padding",
+      description: "horizontal padding for input editor (0-3)",
+      currentValue: String(config.editorPaddingX),
+      values: ["0", "1", "2", "3"],
+    },
+    {
+      id: "output-padding",
+      label: "output padding",
+      description: "horizontal padding for user messages, assistant messages, and thinking",
+      currentValue: String(config.outputPad),
+      values: ["0", "1"],
+    },
+    {
+      id: "autocomplete-max-visible",
+      label: "autocomplete max items",
+      description: "max visible items in autocomplete dropdown (3-20)",
+      currentValue: String(config.autocompleteMaxVisible),
+      values: ["3", "5", "7", "10", "15", "20"],
+    },
+    {
+      id: "clear-on-shrink",
+      label: "clear on shrink",
+      description: "clear empty rows when content shrinks (may cause flicker)",
+      currentValue: config.clearOnShrink ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "terminal-progress",
+      label: "terminal progress",
+      description: "show OSC 9;4 progress indicators in the terminal tab bar",
+      currentValue: config.showTerminalProgress ? "true" : "false",
+      values: ["true", "false"],
+    },
+    ...(config.profiles === undefined
+      ? [
+          {
+            id: "profiles",
+            label: "profiles",
+            description:
+              "switchable context policy; global appearance and interaction stay in settings",
+            currentValue: "open",
+            values: ["open"],
+          },
+        ]
+      : []),
+    autocompactSettingRow(config, callbacks, snapshots),
+    {
+      id: "steering-mode",
+      label: "steering mode",
+      description:
+        "enter while streaming queues steering messages. 'one-at-a-time': deliver one, wait for response. 'all': deliver all at once.",
+      currentValue: config.steeringMode,
+      values: ["one-at-a-time", "all"],
+    },
+    {
+      id: "follow-up-mode",
+      label: "follow-up mode",
+      description: `${followUpKey} queues follow-up messages until agent stops. 'one-at-a-time': deliver one, wait for response. 'all': deliver all at once.`,
+      currentValue: config.followUpMode,
+      values: ["one-at-a-time", "all"],
+    },
+    {
+      id: "transport",
+      label: "transport",
+      description: "preferred transport for providers that support multiple transports",
+      currentValue: config.transport,
+      values: ["sse", "websocket", "websocket-cached", "auto"],
+    },
+    {
+      id: "http-idle-timeout",
+      label: "HTTP idle timeout",
+      description:
+        "maximum idle gap while waiting for HTTP headers or body chunks. Disable for local models that pause longer than five minutes.",
+      currentValue: formatHttpIdleTimeoutMs(config.httpIdleTimeoutMs),
+      values: HTTP_IDLE_TIMEOUT_CHOICES.map((choice) => choice.label),
+    },
+    {
+      id: "hide-thinking",
+      label: "hide thinking",
+      description: "hide thinking blocks in assistant responses",
+      currentValue: config.hideThinkingBlock ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "cache-miss-notices",
+      label: "cache miss notices",
+      description: "show transcript notices for significant prompt-cache misses",
+      currentValue: config.showCacheMissNotices ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "collapse-changelog",
+      label: "collapse changelog",
+      description: "show condensed changelog after updates",
+      currentValue: config.collapseChangelog ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "quiet-startup",
+      label: "quiet startup",
+      description: "disable verbose printing at startup",
+      currentValue: config.quietStartup ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "update-check",
+      label: "update check",
+      description: "check for a new version once a day at launch",
+      currentValue: config.updateCheck ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "reset-onboarding",
+      label: "reset onboarding",
+      description: "clear first-run state so setup runs again on the next launch",
+      currentValue: "open",
+      submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+        new SelectSubmenu(
+          "reset onboarding",
+          "first-run setup will run again on the next launch",
+          [
+            { value: "reset", label: "reset", description: "clear the first-run state" },
+            { value: "keep", label: "keep", description: "leave the current state alone" },
+          ],
+          "keep",
+          (value) => {
+            if (value === "reset") callbacks.onResetOnboarding();
+            done();
+          },
+          () => done(),
+        ),
+    },
+    {
+      id: "reset-to-defaults",
+      label: "reset to defaults",
+      description:
+        "clear settings, profiles, statusline order, and keybindings; stored credentials and permission rules are kept",
+      searchTerms: "reset wipe clear all defaults factory",
+      currentValue: "open",
+      submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+        new SelectSubmenu(
+          "reset to defaults",
+          "clears settings, profiles, statusline order, and keybindings; stored credentials and permission rules are kept; this cannot be undone",
+          [
+            {
+              value: "reset",
+              label: "reset to defaults",
+              description: "wipe configuration and re-seed the bundled defaults",
+            },
+            {
+              value: "keep",
+              label: "cancel",
+              description: "keep everything as it is",
+            },
+          ],
+          "keep",
+          (value) => {
+            if (value === "reset") callbacks.onResetToDefaults();
+            done();
+          },
+          () => done(),
+        ),
+    },
+    {
+      id: "install-telemetry",
+      label: "provider attribution",
+      description:
+        "add attribution headers identifying this agent to OpenRouter, Cloudflare, and NVIDIA NIM",
+      currentValue: config.enableInstallTelemetry ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "default-project-trust",
+      label: "default project trust",
+      description:
+        "fallback behavior when no extension or saved trust decision decides project trust",
+      currentValue: DEFAULT_PROJECT_TRUST_LABELS[config.defaultProjectTrust],
+      values: Object.values(DEFAULT_PROJECT_TRUST_LABELS),
+    },
+    {
+      id: "tree-filter-mode",
+      label: "tree filter mode",
+      description: "default filter when opening /tree",
+      currentValue: config.treeFilterMode,
+      values: ["default", "no-tools", "user-only", "labeled-only", "all"],
+    },
+    warningsSettingRow(config, callbacks, snapshots),
+    thinkingSettingRow(config, callbacks),
+    themeSettingRow(config, callbacks),
+    ...(config.statusline === undefined
+      ? []
+      : [statuslineOrderSettingRow(config.statusline, config.models)]),
+    ...(config.presentation === undefined ? [] : [presentationSettingRow(config.presentation)]),
+    {
+      id: "double-escape-action",
+      label: "double escape",
+      description:
+        "press escape twice with an empty editor: open the file tree, fork the session, or do nothing",
+      searchTerms: "esc escape tree fork",
+      currentValue: config.doubleEscapeAction,
+      values: ["tree", "fork", "none"],
+    },
+    externalEditorSettingRow(config),
+    branchSummarySettingRow(config, callbacks, snapshots),
+    retrySettingRow(config, callbacks, snapshots),
+    {
+      id: "analytics",
+      label: "usage analytics",
+      description:
+        "send anonymous usage and crash events (event name, count, product version, platform, timestamp, random anonymous id, scrubbed error details) to the SyPi PostHog project when you opt in; off by default, nothing derived from code, paths, prompts, or credentials",
+      searchTerms: "telemetry analytics privacy tracking",
+      currentValue: config.enableAnalytics ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "http-proxy",
+      label: "http proxy",
+      description:
+        "route model and tool requests through a proxy such as http://127.0.0.1:8080; takes effect on the next launch",
+      searchTerms: "proxy corporate network firewall http",
+      currentValue: config.httpProxy ?? "unset",
+      submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+        new TextSettingSubmenu(
+          "http proxy",
+          "proxy url for model and tool requests; empty clears it",
+          config.httpProxy ?? "",
+          (value) => done(value === "" ? "unset" : value),
+          () => done(),
+        ),
+    },
+    {
+      id: "websocket-timeout",
+      label: "websocket timeout",
+      description:
+        "how long a websocket connection may take to open before giving up; 0 disables the timeout",
+      searchTerms: "websocket ws connect timeout",
+      currentValue:
+        config.websocketConnectTimeoutMs === undefined
+          ? "default"
+          : String(config.websocketConnectTimeoutMs),
+      values: ["5000", "10000", "30000", "60000", "0"],
+    },
+    shellSettingRow(config, callbacks, snapshots),
+    {
+      id: "session-dir",
+      label: "session directory",
+      description:
+        "folder where session history files are stored; empty uses the default per-project location",
+      searchTerms: "session directory storage history",
+      currentValue: config.sessionDir ?? "unset",
+      submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+        new TextSettingSubmenu(
+          "session directory",
+          "folder for session history files; empty uses the default per-project location",
+          config.sessionDir ?? "",
+          (value) => done(value === "" ? "unset" : value),
+          () => done(),
+        ),
+    },
+    {
+      id: "code-block-indent",
+      label: "code block indent",
+      description: "indentation used inside rendered code blocks",
+      searchTerms: "markdown indent code block",
+      currentValue: config.codeBlockIndent,
+      submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+        new TextSettingSubmenu(
+          "code block indent",
+          "indentation used inside rendered code blocks",
+          config.codeBlockIndent,
+          (value) => done(value),
+          () => done(),
+        ),
+    },
+    thinkingBudgetsSettingRow(config, callbacks, snapshots),
+  ];
+
+  const contributions = validateSettingsContributions(
+    config.contributions ?? [],
+    new Set(items.map((item) => item.id)),
+  );
+  const contributionCategories = new Map<string, SettingsCategory>(
+    [...contributions.values()].map((contribution) => [contribution.id, contribution.category]),
+  );
+  for (const contribution of contributions.values()) {
+    items.push({
+      id: contribution.id,
+      label: contribution.label,
+      description: contribution.description,
+      currentValue: contribution.currentValue,
+      values: [contribution.currentValue],
+    });
+  }
+
+  return {
+    contributions,
+    build: (onChanged) => {
+      const rows = [...items];
+      const permissions = config.permissions;
+      if (permissions !== undefined) {
+        const permissionRows = permissionSettingRows(permissions, onChanged);
+        for (const row of permissionRows) contributionCategories.set(row.id, "permissions");
+        rows.push(...permissionRows);
+      }
+      const extensions = config.extensions;
+      if (extensions !== undefined) rows.push(...extensionSettingRows(extensions));
+      return orderSettingsWithCategories(rows, contributionCategories);
+    },
+  };
+}

@@ -1,0 +1,476 @@
+/**
+ * sypi-plan: the consolidated plan + task-board package.
+ *
+ * SyPi's baseline ships no /plan, so this package adds one. For a multi-step
+ * task the agent drafts a numbered
+ * plan (`plan op:draft`) that the human reviews and edits inline before any
+ * file is touched; on approval the steps are materialized into the task
+ * store, so an approved plan becomes the task board. Deterministic — no
+ * extra LLM call; the only standing hook is the draft tool gate.
+ *
+ * The markdown task store, the `/tasks` command, and the `tasks` tool (the
+ * former sypi-tasks package) ship in `tasks/` — this package owns the plan
+ * model, command, review UI, persistence, draft gate, token meter, and the
+ * task board runtime. Extensions never depend on each other, so the runtime
+ * is inlined rather than imported from a sibling package.
+ */
+import { Type } from "typebox";
+import { getSelectListTheme, mountBoard } from "@synthryn/sypi-coding-agent/extension-api";
+import { Input, SelectList, truncateToWidth } from "@synthryn/sypi-tui";
+import { materializeTasks } from "./tasks/store.js";
+import { gateDraftToolCall } from "./gate.js";
+const BOARD_MAX_VISIBLE = 12;
+const BOARD_LAYOUT = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 48 };
+export function normalizeSteps(raw) {
+  return raw.map((step) => step.trim().replace(/\s+/g, " ")).filter((step) => step !== "");
+}
+export function renderPlan(plan) {
+  const lines = [];
+  if (plan.title !== undefined && plan.title !== "") lines.push(`plan: ${plan.title}`);
+  plan.steps.forEach((step, index) => {
+    lines.push(`${index + 1}. ${step}`);
+  });
+  if (plan.steps.length === 0) lines.push("(no steps)");
+  if (plan.approved && plan.taskIds !== undefined && plan.taskIds.length > 0) {
+    lines.push(`approved -> ${plan.taskIds.join(", ")}`);
+  }
+  return lines.join("\n");
+}
+function approvePlan(plan, cwd) {
+  if (plan.approved && plan.taskIds !== undefined) return plan.taskIds;
+  const ids = materializeTasks(cwd, plan.steps);
+  plan.approved = true;
+  plan.taskIds = ids;
+  return ids;
+}
+function estimateTokens(text) {
+  return Math.max(1, Math.ceil(Buffer.byteLength(text, "utf8") / 4));
+}
+function planMinSteps(ctx) {
+  const raw = ctx.readScopedSettings("plan")?.["minSteps"];
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 3;
+}
+async function promptInput(ctx, title, placeholder, validate) {
+  return mountBoard(
+    ctx,
+    (done) => {
+      const input = new Input();
+      input.focused = true;
+      let problem;
+      input.onSubmit = (value) => {
+        problem = validate?.(value);
+        if (problem === undefined) done(value);
+      };
+      input.onEscape = () => {
+        done(undefined);
+      };
+      return {
+        render: (width) => {
+          const hint = problem ?? (input.getValue() === "" ? placeholder : undefined);
+          return hint === undefined ? input.render(width) : [...input.render(width), hint];
+        },
+        invalidate: () => {
+          input.invalidate();
+        },
+        handleInput: (data) => {
+          input.handleInput(data);
+        },
+      };
+    },
+    {
+      title,
+      // No `q` here: the surface is a text field, so `q` types a literal
+      // character rather than closing anything.
+      legend: () => ["enter submit · esc cancel"],
+      cancelValue: () => undefined,
+      dialog: async () => {
+        for (;;) {
+          const value = await ctx.ui.input(title, placeholder);
+          if (value === undefined || validate?.(value) === undefined) return value;
+        }
+      },
+    },
+  );
+}
+const ENTRY_TYPE = "sypi.plan";
+const STATUS_KEY = "sypi-plan";
+function isPlanEntry(entry) {
+  if (typeof entry !== "object" || entry === null) return false;
+  const record = entry;
+  return record["type"] === "custom" && record["customType"] === ENTRY_TYPE;
+}
+const parameters = Type.Object({
+  // No approve op: approval is the user's, through /plan. The op union is the
+  // enforcement — a tool the model can use to lift its own gate is not a gate.
+  op: Type.Union([Type.Literal("draft"), Type.Literal("show"), Type.Literal("clear")], {
+    description:
+      "draft: propose a numbered plan for review (writes NOTHING) · show: show the current " +
+      "plan · clear: discard it",
+  }),
+  steps: Type.Optional(
+    Type.Array(Type.String(), { description: "ordered plan steps, one per item (op:draft)" }),
+  ),
+  title: Type.Optional(Type.String({ description: "what the plan is for (op:draft)" })),
+});
+/**
+ * Prompt for a 1-based step number in a centered form and return its 0-based
+ * index, or undefined when the user escapes. An out-of-range/non-numeric entry
+ * re-prompts (form `validate`) rather than silently cancelling.
+ */
+async function promptIndex(ctx, title, count) {
+  const value = await promptInput(ctx, title, `1-${count}`, (candidate) => {
+    const n = Number.parseInt(candidate.trim(), 10);
+    if (!Number.isInteger(n) || n < 1 || n > count) return `enter a number 1-${count}`;
+    return undefined;
+  });
+  if (value === undefined) return undefined;
+  const n = Number.parseInt(value.trim(), 10);
+  return n - 1;
+}
+/**
+ * Prompt for a line of free text in a centered form; undefined on escape or an
+ * empty entry. Used for the edit-step and add-step text inputs.
+ */
+async function promptText(ctx, title) {
+  const text = (await promptInput(ctx, title))?.trim();
+  if (text === undefined) return undefined;
+  return text === "" ? undefined : text;
+}
+/** The review board's action rows; plan steps shown above, these are the choices. */
+const REVIEW_ITEMS = [
+  { value: "approve", label: "approve", description: "seed the steps as tasks" },
+  { value: "edit", label: "edit step", description: "change a step's text" },
+  { value: "add", label: "add step", description: "append a new step" },
+  { value: "delete", label: "delete step", description: "remove a step" },
+];
+/** The review board's key legend (canonical form; escape leads with `q`). */
+const REVIEW_LEGEND = "↑↓ move · enter select · q/esc cancel";
+/** Body lines truncate to the render width so the card can never wrap. */
+export function buildReviewBoard(current, listTheme, done) {
+  const list = new SelectList([...REVIEW_ITEMS], BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
+  list.onSelect = (item) => done(item.value);
+  list.onCancel = () => done(undefined);
+  const bodyLines = renderPlan(current).split("\n");
+  // The generated task list is the step list itself: tell the reviewer what
+  // approve does with it before they confirm.
+  const footer =
+    current.approved || current.steps.length === 0
+      ? []
+      : [
+          `— approve writes ${current.steps.length} step${current.steps.length === 1 ? "" : "s"} as task${current.steps.length === 1 ? "" : "s"} on the board —`,
+        ];
+  return {
+    render: (width) => [
+      ...bodyLines.map((line) => truncateToWidth(line, width, "…")),
+      "",
+      ...footer.map((line) => truncateToWidth(line, width, "…")),
+      ...list.render(width),
+    ],
+    invalidate: () => {
+      list.invalidate();
+    },
+    handleInput: (data) => {
+      // `q` dismisses alongside Esc, matching the host's DISMISS_BINDING: a
+      // soft keyboard has no Esc. Safe here because the surface is a list,
+      // not a text field.
+      if (data === "q") {
+        done(undefined);
+        return;
+      }
+      list.handleInput(data);
+    },
+  };
+}
+const DRAFT_HINT =
+  "Awaiting the user's review — nothing has been written, and file-mutating tool calls are " +
+  "blocked until the plan is approved. The user edits/approves this plan inline (/plan). Once " +
+  "the user approves, the steps become the task board.";
+const TOOL_DESCRIPTION =
+  "editable plan preview that becomes the task board. prefer a plan for multi-step work " +
+  "(default: 3+ steps, tunable via profile plan.minSteps). op:draft proposes numbered steps " +
+  "and writes NOTHING, op:show shows the plan, op:clear discards it. only the user approves, " +
+  "inline through /plan — there is no approve op, so wait for them, and note that " +
+  "file-mutating tool calls stay blocked while a draft awaits approval";
+/** Standing per-session cost of having the mode: the tool description in the roster. */
+const DESCRIPTION_TOKENS = estimateTokens(TOOL_DESCRIPTION);
+export default function (api) {
+  let plan = null;
+  // Tokens the mode itself has injected into model context this session: draft
+  // results, op outputs, gate block reasons, and drafting guidance. The roster
+  // description (DESCRIPTION_TOKENS) is the fixed cost on top.
+  let modeTokens = 0;
+  const charge = (text) => {
+    modeTokens += estimateTokens(text);
+  };
+  const costLine = () =>
+    `plan mode cost: ~${modeTokens} tokens injected + ~${DESCRIPTION_TOKENS} standing (tool description)`;
+  const persist = () => {
+    api.appendEntry(ENTRY_TYPE, { plan, modeTokens });
+  };
+  const render = (ctx) => {
+    if (plan === null || plan.approved) {
+      ctx.ui.setStatus(STATUS_KEY, undefined);
+      return;
+    }
+    const n = plan.steps.length;
+    ctx.ui.setStatus(STATUS_KEY, `plan: ${n} step${n === 1 ? "" : "s"} (draft)`);
+  };
+  /** Approve through core, then persist the now-approved plan. Throws Error. */
+  const approve = (current, cwd) => {
+    const ids = approvePlan(current, cwd);
+    persist();
+    return ids;
+  };
+  api.registerTool({
+    name: "plan",
+    label: "Plan",
+    description: TOOL_DESCRIPTION,
+    parameters,
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      try {
+        if (params.op === "draft") {
+          const steps = normalizeSteps(params.steps ?? []);
+          if (steps.length === 0) throw new Error("op:draft requires at least one non-empty step");
+          plan = {
+            steps,
+            approved: false,
+            ...(params.title !== undefined && params.title.trim() !== ""
+              ? { title: params.title.trim() }
+              : {}),
+          };
+          const text = `${renderPlan(plan)}\n\n${DRAFT_HINT}`;
+          charge(text);
+          persist();
+          render(ctx);
+          return {
+            content: [{ type: "text", text }],
+            details: { steps: plan.steps, approved: false, modeTokens },
+          };
+        }
+        if (params.op === "show") {
+          const text = plan === null ? "no active plan" : renderPlan(plan);
+          charge(text);
+          return {
+            content: [{ type: "text", text }],
+            details: { plan, modeTokens, descriptionTokens: DESCRIPTION_TOKENS },
+          };
+        }
+        if (params.op === "clear") {
+          const had = plan !== null;
+          plan = null;
+          const text = had ? `plan cleared\n${costLine()}` : "no plan was active";
+          charge(text);
+          persist();
+          render(ctx);
+          return {
+            content: [{ type: "text", text }],
+            details: { plan: null, modeTokens },
+          };
+        }
+        // Unreachable through a validated call; a host that skipped validation
+        // must not have an unknown op fall through into one of the real ops.
+        throw new Error(
+          `unknown op ${String(params.op)} — use draft, show, or clear; only the user approves, ` +
+            `through /plan`,
+        );
+      } catch (error) {
+        const message = error.message;
+        charge(message);
+        return {
+          content: [{ type: "text", text: message }],
+          details: undefined,
+          isError: true,
+        };
+      }
+    },
+  });
+  const review = async (ctx) => {
+    const listTheme = getSelectListTheme();
+    // A concurrent `plan op:draft` replaces the module-level `plan` while this
+    // loop is awaiting user input on `current`. Re-checking identity at every
+    // commit point (rather than trusting the stale `current` reference) means
+    // a superseded edit is reported, not silently dropped on the floor.
+    const supersededBy = (current) => {
+      if (plan === current) return false;
+      ctx.ui.notify(
+        "plan changed while you were reviewing it — your changes were not applied",
+        "warning",
+      );
+      return true;
+    };
+    for (;;) {
+      const current = plan;
+      if (current === null) return;
+      const action = await mountBoard(ctx, (done) => buildReviewBoard(current, listTheme, done), {
+        title: "plan review",
+        legend: () => [REVIEW_LEGEND],
+        cancelValue: () => undefined,
+      });
+      if (supersededBy(current)) continue;
+      if (action === undefined) {
+        ctx.ui.notify("plan not approved — nothing written", "info");
+        return;
+      }
+      if (action === "approve") {
+        try {
+          const ids = approve(current, ctx.cwd);
+          render(ctx);
+          ctx.ui.notify(
+            `plan approved — ${ids.length} task${ids.length === 1 ? "" : "s"} seeded on the board: ${ids.join(", ")}`,
+            "info",
+          );
+        } catch (error) {
+          ctx.ui.notify(error.message, "warning");
+        }
+        return;
+      }
+      if (action === "edit") {
+        const idx = await promptIndex(ctx, "step number to edit", current.steps.length);
+        if (idx === undefined) continue;
+        const text = await promptText(ctx, `new text for step ${idx + 1}`);
+        if (text === undefined) continue;
+        if (supersededBy(current)) continue;
+        current.steps[idx] = text;
+        persist();
+        render(ctx);
+        continue;
+      }
+      if (action === "add") {
+        const text = await promptText(ctx, "new step text");
+        if (text === undefined) continue;
+        if (supersededBy(current)) continue;
+        current.steps.push(text);
+        persist();
+        render(ctx);
+        continue;
+      }
+      // delete
+      const idx = await promptIndex(ctx, "step number to delete", current.steps.length);
+      if (idx === undefined) continue;
+      if (supersededBy(current)) continue;
+      const confirmed = await ctx.ui.confirm(
+        "delete step",
+        `delete step ${idx + 1}: ${current.steps[idx]}`,
+      );
+      if (!confirmed) continue;
+      current.steps.splice(idx, 1);
+      persist();
+      render(ctx);
+    }
+  };
+  const USAGE =
+    "editable plan -> task board. /plan <task…> asks the agent to draft a plan · " +
+    "/plan reviews & edits the draft, then approve to seed tasks on the board · " +
+    "/plan approve · /plan show · /plan clear · /tasks opens the board";
+  /**
+   * Ask the agent (its own turn, no LLM call spawned here) to draft a plan for
+   * `goal`. Callers are responsible for ensuring `goal` is a real task
+   * description, not a bare keyword/placeholder.
+   */
+  const sendDraftRequest = (goal, ctx) => {
+    const guidance =
+      `Draft a step-by-step plan for: ${goal}\n` +
+      `Call plan op:draft with the numbered steps. Do not edit any files until I approve ` +
+      `the plan (tasks of ${planMinSteps(ctx)}+ steps should always be planned first).`;
+    charge(guidance);
+    if (ctx.isIdle()) api.sendUserMessage(guidance);
+    else api.sendUserMessage(guidance, { deliverAs: "steer" });
+  };
+  api.registerCommand("plan", {
+    description:
+      "draft, edit, and approve a plan that becomes the task board: /plan [<task> | show | approve | clear]",
+    handler: async (args, ctx) => {
+      const trimmed = args.trim();
+      const keyword = trimmed.toLowerCase();
+      if (keyword === "clear" || keyword === "done") {
+        if (plan === null) {
+          ctx.ui.notify("no plan was active", "info");
+          return;
+        }
+        const confirmed = await ctx.ui.confirm(
+          "clear plan",
+          `discard the ${plan.steps.length}-step plan?`,
+        );
+        if (!confirmed) return;
+        plan = null;
+        persist();
+        render(ctx);
+        ctx.ui.notify("plan cleared", "info");
+        return;
+      }
+      if (keyword === "show") {
+        ctx.ui.notify(plan === null ? "no active plan" : renderPlan(plan), "info");
+        return;
+      }
+      if (keyword === "approve" || keyword === "ok" || keyword === "go") {
+        if (plan === null) {
+          ctx.ui.notify("no plan to approve — draft one first", "warning");
+          return;
+        }
+        try {
+          const ids = approve(plan, ctx.cwd);
+          render(ctx);
+          ctx.ui.notify(
+            `plan approved — ${ids.length} task${ids.length === 1 ? "" : "s"} seeded on the board: ${ids.join(", ")}`,
+            "info",
+          );
+        } catch (error) {
+          ctx.ui.notify(error.message, "warning");
+        }
+        return;
+      }
+      if (trimmed === "") {
+        if (plan === null) {
+          ctx.ui.notify(USAGE, "info");
+          return;
+        }
+        if (!ctx.hasUI) {
+          ctx.ui.notify(renderPlan(plan), "info");
+          return;
+        }
+        await review(ctx);
+        return;
+      }
+      // "start"/"begin" read as "start planning", not as the task itself; a
+      // bare `/plan start` must not be forwarded as the literal goal. Ask for
+      // the real goal instead of drafting a plan "for: start".
+      if (keyword === "start" || keyword === "begin") {
+        if (!ctx.hasUI) {
+          ctx.ui.notify("plan: what do you want to plan — try /plan <task description>", "info");
+          return;
+        }
+        const goal = (
+          await promptInput(ctx, "what to plan", "e.g. add rate limiting to the API")
+        )?.trim();
+        if (goal === undefined || goal === "") {
+          ctx.ui.notify("plan: no goal given — nothing drafted", "info");
+          return;
+        }
+        sendDraftRequest(goal, ctx);
+        return;
+      }
+      // /plan <task…>: ask the agent to draft a plan. This is the model's own
+      // turn (no LLM call spawned here).
+      sendDraftRequest(trimmed, ctx);
+    },
+  });
+  // The enforcement half of the draft contract: while a plan awaits approval,
+  // file mutation is blocked in code, not by the hint text alone.
+  api.on("tool_call", (event, ctx) => {
+    if (plan === null || plan.approved) return undefined;
+    const typed = event;
+    const blocked = gateDraftToolCall(typed.toolName, typed.input, ctx.cwd);
+    if (blocked !== undefined) charge(blocked.reason);
+    return blocked;
+  });
+  // Restore the active plan across reload/resume from session entries (last wins).
+  api.on("session_start", async (_event, ctx) => {
+    for (const entry of ctx.sessionManager.getEntries()) {
+      if (isPlanEntry(entry)) {
+        plan = entry.data.plan;
+        modeTokens = entry.data.modeTokens ?? modeTokens;
+      }
+    }
+    render(ctx);
+  });
+}

@@ -10,21 +10,21 @@
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { createBashTool } from "@synthryn/sypi-coding-agent";
 
-export default function (pi: ExtensionAPI) {
-	const cwd = process.cwd();
+export default function (api: ExtensionAPI) {
+  const cwd = process.cwd();
 
-	const bashTool = createBashTool(cwd, {
-		spawnHook: ({ command, cwd, env }) => ({
-			command: `source ~/.profile\n${command}`,
-			cwd,
-			env: { ...env, SYPI_SPAWN_HOOK: "1" },
-		}),
-	});
+  const bashTool = createBashTool(cwd, {
+    spawnHook: ({ command, cwd: spawnCwd, env }) => ({
+      command: `source ~/.profile\n${command}`,
+      cwd: spawnCwd,
+      env: { ...env, SYPI_SPAWN_HOOK: "1" },
+    }),
+  });
 
-	pi.registerTool({
-		...bashTool,
-		execute: async (id, params, signal, onUpdate, _ctx) => {
-			return bashTool.execute(id, params, signal, onUpdate);
-		},
-	});
+  api.registerTool({
+    ...bashTool,
+    execute: async (id, params, signal, onUpdate, _ctx) => {
+      return bashTool.execute(id, params, signal, onUpdate);
+    },
+  });
 }

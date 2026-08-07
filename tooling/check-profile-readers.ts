@@ -16,8 +16,8 @@ function sourceFiles(directory: string): string[] {
 }
 
 const findings = profileReaderFindings(ROOT, [
-  ...sourceFiles(join(ROOT, "core")),
-  ...sourceFiles(join(ROOT, "extensions")),
+  ...sourceFiles(join(ROOT, "packages/coding-agent/src")),
+  ...sourceFiles(join(ROOT, "packages/extensions")),
 ]);
 if (findings.length > 0) {
   for (const finding of findings) console.error(finding.message);

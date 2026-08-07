@@ -28,8 +28,7 @@ export function blockProperties(node: SchemaNode): Record<string, unknown> | und
 }
 
 /** URL an editor resolves the profile `$schema` from (the committed schema on the default branch). */
-export const PROFILE_SCHEMA_URL =
-  "https://raw.githubusercontent.com/jardo5/sypi/master/profile.schema.json";
+export const PROFILE_SCHEMA_URL = "https://synthryn.com/sypi/profile.schema.json";
 
 /**
  * The whole profile file, permissive: unknown keys pass so a profile written

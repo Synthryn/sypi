@@ -49,14 +49,9 @@
   "ignorePatterns": [
     "node_modules",
     "dist",
-    // The five inherited roots retained for upstream byte comparison are the
-    // permanent exclusions recorded in packages/UPSTREAM.md. Every other
-    // package, including all product-owned optionals, is gate-covered.
-    "packages/agent",
-    "packages/ai",
-    "packages/coding-agent",
-    "packages/server",
-    "packages/tui",
+    // Compiled extension runtimes are tsc output, not handwritten source; the
+    // dist rule above cannot cover them because their output dir is `runtime/`.
+    "packages/extensions/optional/*/runtime",
     // Benchmark fixtures are scored input trees, not project source
     "test/bench/edit/corpus"
   ]

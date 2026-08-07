@@ -1,0 +1,35 @@
+{
+  "name": "@synthryn/sypi-ext",
+  "version": "0.4.0",
+  "description": "Optional extension installer for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "catalog.ts",
+    "catalog.js",
+    "index.ts",
+    "index.js",
+    "picker-support.ts",
+    "picker-support.js",
+    "picker.ts",
+    "picker.js"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-ai": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.4.0",
+    "@synthryn/sypi-tui": "0.4.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.3 <0.4",
+    "extensions": [
+      "index.js"
+    ]
+  }
+}

@@ -15,7 +15,7 @@
  * previously lived under the (now-removed) e2e user tier and was ported here
  * verbatim since bench is its only remaining consumer.
  *
- * Reliability contract (mirrors the ticket): synchronisation is always a
+ * Reliability contract: synchronisation is always a
  * `waitFor` poll against the screen predicate — never a fixed sleep. The poll
  * interval is a cadence, not a synchronisation delay. `snapshot()` redacts the
  * volatile cells (cost, throughput, elapsed, spinner, context %, temp paths) so
@@ -96,7 +96,7 @@ const DEFAULT_REDACTIONS: readonly RegExp[] = [
   /\/private\/var\/folders\/\S+/g, // macOS temp dirs (agent/project roots)
   /\/var\/folders\/\S+/g,
   /\/tmp\/\S+/g,
-  /\bv\d+\.\d+\.\d+\b/g, // pi version banner
+  /\bv\d+\.\d+\.\d+\b/g, // version banner
   /\$\d[\d,]*\.?\d*/g, // cost
   /\d+(?:\.\d+)?\s*(?:tok\/s|tps)/gi, // throughput
   /\d+(?:\.\d+)?\s*ms\b/g, // ttft / latency

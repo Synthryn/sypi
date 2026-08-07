@@ -1,7 +1,7 @@
 {
   "budget": {
-    "max": 29,
-    "maxUnused": 2,
+    "max": 28,
+    "maxUnused": 0,
     "raises": [
       {
         "date": "2026-07-29",
@@ -42,10 +42,15 @@
         "date": "2026-08-02",
         "max": 29,
         "reason": "Folded Clone into Fork as a compatibility alias so session branching has one canonical picker."
+      },
+      {
+        "date": "2026-08-04",
+        "max": 28,
+        "reason": "Removed the effort command after folding it into core as a builtin (extension registry row retired)."
       }
     ],
     "tools": {
-      "max": 17,
+      "max": 16,
       "maxBytes": 5330,
       "raises": [
         {
@@ -59,6 +64,12 @@
           "max": 17,
           "maxBytes": 5330,
           "reason": "Moved Plumber out of the default tool set after its optional-package cutover."
+        },
+        {
+          "date": "2026-08-04",
+          "max": 16,
+          "maxBytes": 5330,
+          "reason": "Retired the debug tool with the legacy sypi-debug extension (no modern port; the package-core tool roster is now 16)."
         }
       ]
     }
@@ -325,7 +336,7 @@
     {
       "name": "agents",
       "kind": "command",
-      "surface": "extensions/sypi-subagents",
+      "surface": "packages/extensions/core/sypi-subagents",
       "bar": {
         "b1": true,
         "b2": true,
@@ -338,7 +349,7 @@
       "name": "budget",
       "kind": "command",
       "optional": true,
-      "surface": "packages/extensions/sypi-budget",
+      "surface": "packages/extensions/core/sypi-budget",
       "bar": {
         "b1": true,
         "b2": true,
@@ -351,7 +362,7 @@
       "name": "ast-edit",
       "kind": "command",
       "optional": true,
-      "surface": "packages/extensions/sypi-ast-edit",
+      "surface": "packages/extensions/optional/sypi-ast-edit",
       "bar": {
         "b1": true,
         "b2": true,
@@ -364,7 +375,7 @@
       "name": "minimax",
       "kind": "command",
       "optional": true,
-      "surface": "packages/extensions/sypi-minimax-provider",
+      "surface": "packages/extensions/optional/sypi-minimax-provider",
       "bar": {
         "b1": true,
         "b2": true,
@@ -376,21 +387,20 @@
     {
       "name": "review",
       "kind": "command",
-      "optional": true,
-      "surface": "packages/extensions/sypi-checkpoint",
+      "surface": "builtin",
       "bar": {
         "b1": true,
         "b2": true,
         "b3": true,
         "b4": true
       },
-      "why": "Reading a diff before trusting it is the human half of the checkpoint domain; the tool half never shows a diff to a person."
+      "why": "Reading a diff before trusting it is the human half of the checkpoint domain; the tool half never shows a diff to a person. Builtin fallback so /review works without the optional checkpoint package; the package overrides it when installed."
     },
     {
       "name": "undo",
       "kind": "command",
       "optional": true,
-      "surface": "packages/extensions/sypi-checkpoint",
+      "surface": "packages/extensions/core/sypi-checkpoint",
       "bar": {
         "b1": true,
         "b2": true,
@@ -403,7 +413,7 @@
       "name": "tokens",
       "kind": "command",
       "optional": true,
-      "surface": "packages/extensions/sypi-context",
+      "surface": "packages/extensions/core/sypi-context",
       "bar": {
         "b1": true,
         "b2": true,
@@ -417,13 +427,13 @@
       "kind": "alias",
       "aliasOf": "tokens",
       "optional": true,
-      "surface": "packages/extensions/sypi-context",
+      "surface": "packages/extensions/core/sypi-context",
       "why": "Half of users reach for the resource and half for the thing it measures; both words already exist in the wild."
     },
     {
       "name": "doctor",
       "kind": "command",
-      "surface": "extensions/sypi-doctor",
+      "surface": "packages/extensions/core/sypi-doctor",
       "bar": {
         "b1": true,
         "b2": true,
@@ -435,7 +445,7 @@
     {
       "name": "effort",
       "kind": "command",
-      "surface": "extensions/sypi-effort",
+      "surface": "builtin",
       "bar": {
         "b1": true,
         "b2": true,
@@ -446,8 +456,15 @@
     },
     {
       "name": "ext",
+      "kind": "alias",
+      "aliasOf": "extensions",
+      "surface": "packages/extensions/core/sypi-ext",
+      "why": "Legacy spelling kept so muscle memory keeps working while /extensions becomes the canonical surface."
+    },
+    {
+      "name": "extensions",
       "kind": "command",
-      "surface": "extensions/sypi-ext",
+      "surface": "packages/extensions/core/sypi-ext",
       "bar": {
         "b1": true,
         "b2": true,
@@ -460,7 +477,7 @@
       "name": "goal",
       "kind": "command",
       "optional": true,
-      "surface": "packages/extensions/sypi-goal",
+      "surface": "packages/extensions/core/sypi-goal",
       "bar": {
         "b1": true,
         "b2": true,
@@ -470,21 +487,9 @@
       "why": "The user sets the goal the model then reads; the same word is a tool on the model's side and a command on theirs, deliberately."
     },
     {
-      "name": "permissions",
-      "kind": "command",
-      "surface": "extensions/sypi-permissions",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "The word users arriving from other harnesses already type, and the session-wide bypass folded in as `/permissions off` rather than keeping a second name."
-    },
-    {
       "name": "plan",
       "kind": "command",
-      "surface": "packages/extensions/sypi-plan",
+      "surface": "packages/extensions/core/sypi-plan",
       "bar": {
         "b1": true,
         "b2": true,
@@ -511,7 +516,7 @@
       "name": "provider",
       "kind": "command",
       "optional": true,
-      "surface": "packages/extensions/sypi-openrouter",
+      "surface": "packages/extensions/optional/sypi-openrouter",
       "bar": {
         "b1": true,
         "b2": true,
@@ -523,7 +528,7 @@
     {
       "name": "report",
       "kind": "command",
-      "surface": "extensions/sypi-report",
+      "surface": "packages/extensions/core/sypi-report",
       "bar": {
         "b1": true,
         "b2": true,
@@ -535,7 +540,7 @@
     {
       "name": "schedule",
       "kind": "command",
-      "surface": "packages/extensions/sypi-scheduler",
+      "surface": "packages/extensions/optional/sypi-scheduler",
       "bar": {
         "b1": true,
         "b2": true,
@@ -543,20 +548,6 @@
         "b4": true
       },
       "why": "Standing scheduled prompts are state a person owns and must be able to review; the board is that review."
-    },
-    {
-      "name": "history",
-      "kind": "scheduled",
-      "surface": "extensions/sypi-sessions",
-      "bar": {
-        "b1": true,
-        "b2": false,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Two names for resuming an earlier session: the host's flat picker and this richer board. Ours should replace the built-in rather than sit beside it.",
-      "instead": "/resume, once this board replaces the built-in picker",
-      "expires": "core absorption of session lifecycle - an extension cannot replace a built-in command today"
     },
     {
       "name": "exit",
@@ -573,7 +564,7 @@
     {
       "name": "tasks",
       "kind": "command",
-      "surface": "packages/extensions/sypi-tasks",
+      "surface": "packages/extensions/core/sypi-plan",
       "bar": {
         "b1": true,
         "b2": true,
@@ -585,7 +576,7 @@
     {
       "name": "theme",
       "kind": "command",
-      "surface": "extensions/sypi-theme",
+      "surface": "packages/extensions/core/sypi-theme",
       "bar": {
         "b1": true,
         "b2": true,
@@ -597,7 +588,7 @@
     {
       "name": "ultracode",
       "kind": "rejected",
-      "surface": "extensions/sypi-subagents",
+      "surface": "packages/extensions/core/sypi-subagents",
       "bar": {
         "b1": true,
         "b2": false,
@@ -611,7 +602,7 @@
       "name": "atlassian",
       "kind": "command",
       "optional": true,
-      "surface": "extensions/sypi-atlassian",
+      "surface": "packages/extensions/optional/sypi-atlassian",
       "bar": {
         "b1": true,
         "b2": true,
@@ -624,7 +615,7 @@
       "name": "mcp",
       "kind": "command",
       "optional": true,
-      "surface": "extensions/sypi-mcp",
+      "surface": "packages/extensions/core/sypi-mcp",
       "bar": {
         "b1": true,
         "b2": true,
@@ -637,7 +628,7 @@
       "name": "md",
       "kind": "command",
       "optional": true,
-      "surface": "packages/extensions/sypi-view",
+      "surface": "packages/extensions/optional/sypi-view",
       "bar": {
         "b1": true,
         "b2": true,
@@ -650,7 +641,7 @@
       "name": "memory",
       "kind": "command",
       "optional": true,
-      "surface": "extensions/sypi-memory",
+      "surface": "packages/extensions/optional/sypi-memory",
       "bar": {
         "b1": true,
         "b2": true,
@@ -663,7 +654,7 @@
       "name": "mysql",
       "kind": "command",
       "optional": true,
-      "surface": "extensions/sypi-mysql",
+      "surface": "packages/extensions/optional/sypi-mysql",
       "bar": {
         "b1": true,
         "b2": true,
@@ -676,7 +667,7 @@
       "name": "skills",
       "kind": "command",
       "optional": true,
-      "surface": "extensions/sypi-skills",
+      "surface": "packages/extensions/core/sypi-skills",
       "bar": {
         "b1": true,
         "b2": true,
@@ -689,7 +680,7 @@
       "name": "slop",
       "kind": "command",
       "optional": true,
-      "surface": "packages/extensions/sypi-slop",
+      "surface": "packages/extensions/optional/sypi-slop",
       "bar": {
         "b1": true,
         "b2": true,
@@ -703,71 +694,65 @@
     {
       "name": "agent",
       "domain": "subagents",
-      "surface": "extensions/sypi-subagents",
+      "surface": "packages/extensions/core/sypi-subagents",
       "why": "One tool serves the whole subagent domain. op:prune is deliberately absent - worktree cleanup is a person's job from the monitor, and a clean merge already prunes."
     },
     {
       "name": "ask_user",
       "domain": "ask",
-      "surface": "extensions/sypi-ask",
+      "surface": "packages/extensions/core/sypi-ask",
       "why": "The model's only route to a person mid-turn; a command here would be the user asking themselves."
     },
     {
       "name": "ast_edit",
       "domain": "ast",
-      "surface": "packages/extensions/sypi-ast-edit",
+      "surface": "packages/extensions/optional/sypi-ast-edit",
       "why": "Structural search and rewrite the model drives; no human would hand-write the query."
     },
     {
       "name": "atlassian",
       "domain": "atlassian",
       "optional": true,
-      "surface": "extensions/sypi-atlassian",
+      "surface": "packages/extensions/optional/sypi-atlassian",
       "why": "One tool over the hosted server for an optional integration."
     },
     {
       "name": "checkpoint",
       "domain": "checkpoint",
       "optional": true,
-      "surface": "packages/extensions/sypi-checkpoint",
+      "surface": "packages/extensions/core/sypi-checkpoint",
       "why": "The model's half of the snapshot domain; the human half is /review and /undo, which is the split, not a duplicate."
     },
     {
       "name": "code_intel",
       "domain": "code-intel",
       "optional": true,
-      "surface": "packages/extensions/sypi-code-intel",
+      "surface": "packages/extensions/optional/sypi-code-intel",
       "why": "Rename, diagnostics, defs and refs behind one op union."
     },
     {
       "name": "codegraph",
       "domain": "codegraph",
-      "surface": "extensions/sypi-codegraph",
+      "surface": "packages/extensions/optional/sypi-codegraph",
       "why": "Callers, callees and impact are questions the model asks while working, at a rate no person would."
     },
     {
       "name": "compact",
       "domain": "compaction",
-      "surface": "packages/extensions/sypi-compaction",
+      "surface": "packages/extensions/core/sypi-compaction",
       "why": "Model-driven self-compaction; the built-in /compact is the same act on the user's timing."
     },
     {
       "name": "context_report",
       "domain": "context",
-      "surface": "packages/extensions/sypi-context",
+      "surface": "packages/extensions/core/sypi-context",
       "optional": true,
       "why": "The model reads its own context budget when deciding whether to compact. Registered generically, which is why it escaped this roster until the discovery shape was widened."
     },
     {
-      "name": "debug",
-      "domain": "debug",
-      "surface": "extensions/sypi-debug",
-      "why": "A whole debug-adapter session behind one op union; stepping is only useful at the model's speed."
-    },
-    {
       "name": "edit",
       "domain": "edit",
-      "surface": "packages/extensions/sypi-hashline",
+      "surface": "packages/extensions/core/sypi-hashline",
       "optional": true,
       "why": "The one edit tool. Nothing a person does goes through it."
     },
@@ -775,20 +760,20 @@
       "name": "goal",
       "domain": "goal",
       "optional": true,
-      "surface": "packages/extensions/sypi-goal",
+      "surface": "packages/extensions/core/sypi-goal",
       "why": "The model reads and clears the goal the user set; the shared name across both surfaces is deliberate."
     },
     {
       "name": "mcp",
       "domain": "mcp",
       "optional": true,
-      "surface": "extensions/sypi-mcp",
+      "surface": "packages/extensions/core/sypi-mcp",
       "why": "One dispatcher tool for the whole protocol: list for discovery, schema fetched on demand as a tool result, call to invoke. The prefix cost is one constant definition regardless of server count, and nothing registers with no spawnable server."
     },
     {
       "name": "md",
       "domain": "view",
-      "surface": "packages/extensions/sypi-view",
+      "surface": "packages/extensions/optional/sypi-view",
       "optional": true,
       "why": "Renders a markdown file inline rather than spending context on its raw text. Registered generically, so it escaped this roster until the discovery shape was widened."
     },
@@ -796,80 +781,80 @@
       "name": "memory",
       "domain": "memory",
       "optional": true,
-      "surface": "extensions/sypi-memory",
+      "surface": "packages/extensions/optional/sypi-memory",
       "why": "Add and search on-device embeddings; the /memory board is the human half."
     },
     {
       "name": "mysql",
       "domain": "mysql",
       "optional": true,
-      "surface": "extensions/sypi-mysql",
+      "surface": "packages/extensions/optional/sypi-mysql",
       "why": "Read-only queries against the registry a person configured; the tool cannot add a connection."
     },
     {
       "name": "netpeek",
       "domain": "netpeek",
-      "surface": "packages/extensions/sypi-netpeek",
+      "surface": "packages/extensions/optional/sypi-netpeek",
       "why": "Reads the browser's network tab so nobody pastes cURL into chat - the paste is what it replaces."
     },
     {
       "name": "plan",
       "domain": "plan",
-      "surface": "packages/extensions/sypi-plan",
+      "surface": "packages/extensions/core/sypi-plan",
       "why": "The model drafts, the user approves through /plan; approval never reaches the tool."
     },
     {
       "name": "plumber",
       "domain": "plumber",
       "optional": true,
-      "surface": "packages/extensions/sypi-plumber",
+      "surface": "packages/extensions/optional/sypi-plumber",
       "why": "Queries a large blob as SQL so only the rows land in context; the whole point is that a person never sees it."
     },
     {
       "name": "schedule",
       "domain": "scheduler",
-      "surface": "packages/extensions/sypi-scheduler",
+      "surface": "packages/extensions/optional/sypi-scheduler",
       "why": "The model files a scheduled prompt; the user reviews the standing set through /schedule."
     },
     {
       "name": "scratch",
       "domain": "scratch",
       "optional": true,
-      "surface": "packages/extensions/sypi-scratch",
+      "surface": "packages/extensions/core/sypi-scratch",
       "why": "A throwaway workspace outside any repo gives the model somewhere to put intermediate files."
     },
     {
       "name": "slop",
       "domain": "slop",
       "optional": true,
-      "surface": "packages/extensions/sypi-slop",
+      "surface": "packages/extensions/optional/sypi-slop",
       "why": "Same scan as the /slop board, on the model's side."
     },
     {
       "name": "swagger",
       "domain": "swagger",
       "optional": true,
-      "surface": "packages/extensions/sypi-swagger",
+      "surface": "packages/extensions/optional/sypi-swagger",
       "why": "Queries a spec without pouring the document into context."
     },
     {
       "name": "tasks",
       "domain": "tasks",
-      "surface": "packages/extensions/sypi-tasks",
+      "surface": "packages/extensions/core/sypi-plan",
       "why": "Same store as the /tasks board, reached the way a model reaches things."
     },
     {
       "name": "tracker",
       "domain": "tracker",
       "optional": true,
-      "surface": "packages/extensions/sypi-tracker",
+      "surface": "packages/extensions/optional/sypi-tracker",
       "why": "One tool over the profile-selected issue-tracker backend; the vendor is a roster row, never a second schema."
     },
     {
       "name": "web",
       "domain": "web",
       "optional": true,
-      "surface": "extensions/sypi-web",
+      "surface": "packages/extensions/core/sypi-web",
       "why": "Key-free fetch that returns readable markdown."
     }
   ]

@@ -20,10 +20,11 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, sep } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assertCompiledBinaryManifest } from "../tooling/release/compiled-binary-manifest.ts";
@@ -34,7 +35,7 @@ import { ensurePtyHelperExecutable } from "./bench/harness/pty-helper.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "packages", "coding-agent", "dist");
-const REPORT_EXTENSION = join(ROOT, "extensions", "sypi-report", "index.ts");
+const REPORT_EXTENSION = join(ROOT, "packages", "extensions", "core", "sypi-report", "index.js");
 const ESC = String.fromCharCode(27);
 const PACKAGE_VERSION = (
   JSON.parse(readFileSync(join(ROOT, "packages", "coding-agent", "package.json"), "utf8")) as {
@@ -49,11 +50,11 @@ const HOST_RELEASE_BINARY = join(
   `sypi-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`,
 );
 
+/** What `build:binary` emits for a developer, named without a platform triple. */
+const HOST_BUILD_BINARY = join(DIST, process.platform === "win32" ? "sypi.exe" : "sypi");
+
 /** The host build's binary, and the release binary for this same platform. */
-const CANDIDATES = [
-  join(DIST, process.platform === "win32" ? "sypi.exe" : "sypi"),
-  HOST_RELEASE_BINARY,
-];
+const CANDIDATES = [HOST_BUILD_BINARY, HOST_RELEASE_BINARY];
 
 const BINARIES = RELEASE_SMOKE
   ? [HOST_RELEASE_BINARY]
@@ -97,7 +98,9 @@ function packPackageArchive(npm: string, packageDir: string, destination: string
   const packed = spawnSync(npm, ["pack", "--json", "--pack-destination", destination], {
     cwd: packageDir,
     encoding: "utf8",
-    timeout: 60_000,
+    // Generous on purpose: the gate runs the root and coding-agent suites in
+    // parallel, and npm is CPU-starved while those workers pack the same cache.
+    timeout: 180_000,
   });
   if (packed.status !== 0) throw new Error(`npm pack failed: ${packed.stderr.trim()}`);
   const report: unknown = JSON.parse(packed.stdout);
@@ -220,7 +223,7 @@ function packNpmArtifact(): PackedNpmArtifact {
   const root = mkdtempSync(join(tmpdir(), "sypi-npm-artifact-"));
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
   try {
-    const dependencyArchives = ["ai", "agent", "tui"].map((name) =>
+    const dependencyArchives = ["ai", "agent", "tui", "storage/sqlite-node"].map((name) =>
       packPackageArchive(npm, join(ROOT, "packages", name), root),
     );
     const archive = packPackageArchive(npm, join(ROOT, "packages", "coding-agent"), root);
@@ -237,7 +240,7 @@ function packNpmArtifact(): PackedNpmArtifact {
         ...dependencyArchives,
         archive,
       ],
-      { cwd: root, encoding: "utf8", timeout: 60_000 },
+      { cwd: root, encoding: "utf8", timeout: 180_000 },
     );
     if (installed.status !== 0) throw new Error(`npm install failed: ${installed.stderr.trim()}`);
     const cli = join(root, "node_modules", "@synthryn", "sypi-coding-agent", "dist", "cli.js");
@@ -259,22 +262,62 @@ async function waitForSettings(path: string, timeoutMs = 25_000): Promise<Record
   }
 }
 
+/**
+ * The session under test is still running while its state is read, so an entry
+ * listed a moment ago may already be gone: `updateAtomicStateObject` holds a
+ * lock directory beside each state file for the length of one write, and an
+ * atomic write renames a temporary away. A vanished entry carries no path, so
+ * ENOENT alone is skipped; every other error still fails the walk.
+ */
+function ifPresent<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 /** First-run state must never retain a path back to the source checkout. */
 function expectNoCheckoutPath(stateRoot: string): void {
   const texts: string[] = [];
   const visit = (directory: string): void => {
-    for (const name of readdirSync(directory)) {
+    for (const name of ifPresent(() => readdirSync(directory)) ?? []) {
       const path = join(directory, name);
-      if (statSync(path).isDirectory()) visit(path);
-      else texts.push(readFileSync(path, "utf8"));
+      const entry = ifPresent(() => statSync(path));
+      if (entry === undefined) continue;
+      if (entry.isDirectory()) visit(path);
+      else {
+        const text = ifPresent(() => readFileSync(path, "utf8"));
+        if (text !== undefined) texts.push(text);
+      }
     }
   };
   if (existsSync(stateRoot)) visit(stateRoot);
   expect(texts.join("\n")).not.toContain(ROOT);
-  expect(texts.join("\n")).not.toContain(join(ROOT, "extensions"));
 }
 
-describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () => {
+describe("first-run state inspection", () => {
+  it("survives a vanished entry and still catches a retained checkout path", () => {
+    const stateRoot = mkdtempSync(join(tmpdir(), "sypi-state-walk-"));
+    try {
+      // A dangling link fails statSync with the ENOENT a released lock gives,
+      // without racing a live session to produce it.
+      symlinkSync(join(stateRoot, "released"), join(stateRoot, "state.json.lock"));
+      writeFileSync(join(stateRoot, "settings.json"), "{}\n", "utf8");
+      expect(() => expectNoCheckoutPath(stateRoot)).not.toThrow();
+
+      writeFileSync(join(stateRoot, "settings.json"), JSON.stringify({ cwd: ROOT }), "utf8");
+      expect(() => expectNoCheckoutPath(stateRoot)).toThrow(ROOT);
+    } finally {
+      rmSync(stateRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+const NO_BINARY_TO_SMOKE = !RELEASE_SMOKE && BINARIES.length === 0;
+
+describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () => {
   it.skipIf(!RELEASE_SMOKE)("matches the release artifact manifest before functional smoke", () => {
     expect(() => assertCompiledBinaryManifest(DIST, PACKAGE_VERSION)).not.toThrow();
   });
@@ -455,7 +498,7 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
           name: "external-sdk-proof",
           private: true,
           type: "module",
-          sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.js"] },
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.js"] },
         })}\n`,
         "utf8",
       );
@@ -489,7 +532,7 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
       expect(probe.status).toBe(0);
       expect(probe.stderr).toBe("");
       expect(probe.stdout).toContain("--external-sdk-proof");
-      expect(probe.stdout).toContain("public-sdk-0.1");
+      expect(probe.stdout).toContain("public-sdk-0.3");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -531,16 +574,17 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
         await terminal.waitForText("mock-model", { timeoutMs: 25_000 });
         const reportStart = terminal.bytes().length;
         terminal.run("/report");
-        await terminal.waitForText("markdown preview", { timeoutMs: 25_000 });
-        expect(terminal.screen()).toContain("fields");
+        await terminal.waitForText("report / what happened", { timeoutMs: 25_000 });
+        expect(terminal.screen()).toContain("describe what happened");
+        expect(terminal.screen()).toContain("attached:");
         expect(hasAnsiForeground(terminal.bytes().slice(reportStart))).toBe(true);
 
         terminal.resize(80, 30);
-        await terminal.waitForText("preview", { timeoutMs: 25_000 });
-        expect(terminal.screen()).toContain("editor");
+        await terminal.waitForText("attached:", { timeoutMs: 25_000 });
+        expect(terminal.hasExited).toBe(false);
 
         terminal.resize(20, 30);
-        await terminal.waitForText("report / kind", { timeoutMs: 25_000 });
+        await terminal.waitForText("new report", { timeoutMs: 25_000 });
         expect(terminal.hasExited).toBe(false);
       } finally {
         await terminal?.dispose();
@@ -572,7 +616,7 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
           await colorTerminal.waitForText("mock-model", { timeoutMs: 25_000 });
           const reportStart = colorTerminal.bytes().length;
           colorTerminal.run("/report");
-          await colorTerminal.waitForText("report draft", { timeoutMs: 25_000 });
+          await colorTerminal.waitForText("report / what happened", { timeoutMs: 25_000 });
           const reportBytes = colorTerminal.bytes().slice(reportStart);
           expect(colorTerminal.hasExited, name).toBe(false);
           expect(valid(reportBytes), name).toBe(true);
@@ -635,8 +679,8 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
       const run = await session(installed, docsEnv, "say something");
       expect(run.code).toBe(0);
       const request = JSON.stringify(mock.requests.slice(before));
-      expect(request).toContain("https://jardo5.github.io/sypi/");
-      expect(request).toContain("https://github.com/jardo5/sypi/tree/dev/examples");
+      expect(request).toContain("https://synthryn.com/sypi/");
+      expect(request).toContain("https://github.com/Synthryn/sypi/tree/dev/examples");
       expect(request).not.toContain(installDir);
       expect(request).not.toContain("/packages/coding-agent/dist/docs");
     } finally {
@@ -705,7 +749,7 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
       terminal = await interactiveSession(installed, env);
       await terminal.waitForText("mock-model", { timeoutMs: 25_000 });
       terminal.run("/changelog");
-      await terminal.waitForText("release notes: https://jardo5.github.io/sypi/releases/", {
+      await terminal.waitForText("release notes: https://synthryn.com/sypi/releases/", {
         timeoutMs: 25_000,
       });
       expect(terminal.hasExited).toBe(false);
@@ -719,13 +763,17 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
     const firstRun = await firstRunSession(binary, ["--no-session"]);
     const settings = join(firstRun.home, ".sypi", "settings.json");
     try {
-      expect(existsSync(join(firstRun.home, ".sypi"))).toBe(false);
-      await firstRun.terminal.waitForText("Pick a theme.", { timeoutMs: 25_000 });
+      // The bundled core kit materializes into the agent dir on first startup
+      // (product cache, not user state) - no user settings may exist yet.
+      expect(existsSync(settings)).toBe(false);
+      await firstRun.terminal.waitForText("welcome to sypi", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
-      await firstRun.terminal.waitForText("Opt-in to anonymous usage data sharing?", {
-        timeoutMs: 25_000,
-      });
+      await firstRun.terminal.waitForText("dark terminal palette", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
+      await firstRun.terminal.waitForText("keep diagnostics local", { timeoutMs: 25_000 });
+      firstRun.terminal.press("enter");
+      await firstRun.terminal.waitForText("continue offline", { timeoutMs: 25_000 });
+      firstRun.terminal.type("o");
 
       const receipt = await waitForSettings(settings);
       expect(receipt["enableAnalytics"]).toBe(false);
@@ -738,7 +786,7 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
   });
 
   it.each(BINARIES)(
-    "%s renders its embedded announcement image with no files beside it",
+    "%s rejects the removed announcement command with no files beside it",
     async (binary) => {
       const installDir = mkdtempSync(join(tmpdir(), "sypi-image-"));
       const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
@@ -749,11 +797,8 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
         terminal = await interactiveSession(installed, env, { KITTY_WINDOW_ID: "sypi-test" });
         await terminal.waitForText("mock-model", { timeoutMs: 25_000 });
         terminal.run("/dementedelves");
-        await terminal.waitFor(() => terminal?.bytes().includes("\x1b_Ga=T") === true, {
-          timeoutMs: 25_000,
-          message: "embedded announcement image",
-        });
-        expect(terminal.bytes()).toContain("\x1b_Ga=T");
+        await terminal.waitForText("unknown command /dementedelves", { timeoutMs: 25_000 });
+        expect(terminal.bytes()).not.toContain("\x1b_Ga=T");
       } finally {
         await terminal?.dispose();
         rmSync(installDir, { recursive: true, force: true });
@@ -762,15 +807,15 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
   );
 });
 
-describe("packed npm artifact", () => {
+describe("packed npm artifact", { timeout: 300_000 }, () => {
   it("ships an overview with owned web documentation links", () => {
     const artifact = packNpmArtifact();
     const packageRoot = dirname(dirname(artifact.cli));
     try {
       const readme = readFileSync(join(packageRoot, "README.md"), "utf8");
-      expect(readme).toContain("https://jardo5.github.io/sypi/");
-      expect(readme).toContain("https://github.com/jardo5/sypi/tree/dev/examples");
-      expect(readme).toContain("https://jardo5.github.io/sypi/releases/");
+      expect(readme).toContain("https://synthryn.com/sypi/");
+      expect(readme).toContain("https://github.com/Synthryn/sypi/tree/dev/examples");
+      expect(readme).toContain("https://synthryn.com/sypi/releases/");
       expect(existsSync(join(packageRoot, "CHANGELOG.md"))).toBe(false);
     } finally {
       rmSync(artifact.root, { recursive: true, force: true });
@@ -783,12 +828,14 @@ describe("packed npm artifact", () => {
     const settings = join(firstRun.home, ".sypi", "settings.json");
     try {
       expect(existsSync(join(firstRun.home, ".sypi"))).toBe(false);
-      await firstRun.terminal.waitForText("Pick a theme.", { timeoutMs: 25_000 });
+      await firstRun.terminal.waitForText("welcome to sypi", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
-      await firstRun.terminal.waitForText("Opt-in to anonymous usage data sharing?", {
-        timeoutMs: 25_000,
-      });
+      await firstRun.terminal.waitForText("dark terminal palette", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
+      await firstRun.terminal.waitForText("keep diagnostics local", { timeoutMs: 25_000 });
+      firstRun.terminal.press("enter");
+      await firstRun.terminal.waitForText("continue offline", { timeoutMs: 25_000 });
+      firstRun.terminal.type("o");
 
       const receipt = await waitForSettings(settings);
       expect(receipt["enableAnalytics"]).toBe(false);
@@ -817,7 +864,7 @@ describe("packed npm artifact", () => {
           name: "packed-sdk-optional",
           private: true,
           type: "module",
-          sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
         })}\n`,
         "utf8",
       );
@@ -876,7 +923,7 @@ describe("packed npm artifact", () => {
       );
       expect(runtime.status, runtime.stderr).toBe(0);
       expect(runtime.stdout).toContain("--packed-sdk-proof");
-      expect(runtime.stdout).toContain("packed-sdk-0.2");
+      expect(runtime.stdout).toContain("packed-sdk-0.3");
 
       for (const legacyNamespace of ["pi", "piConfig", "sypiConfig"]) {
         writeFileSync(
@@ -939,7 +986,7 @@ describe("packed npm artifact", () => {
   });
 });
 
-describe("PTY test harness", () => {
+describe("PTY test harness", { timeout: 180_000 }, () => {
   it.skipIf(process.platform === "win32")("makes a packaged helper executable", () => {
     const directory = mkdtempSync(join(tmpdir(), "sypi-pty-helper-"));
     const helper = join(directory, "spawn-helper");
@@ -963,19 +1010,37 @@ describe("PTY test harness", () => {
  * embeds nothing — it is compiled straight from the bundle, and on a
  * development machine the tools are on PATH anyway.
  */
-const RELEASE_BINARIES = BINARIES.filter((path) => !path.endsWith(`${sep}sypi`));
+const RELEASE_BINARIES = BINARIES.filter((path) => path !== HOST_BUILD_BINARY);
 
-describe.skipIf(RELEASE_BINARIES.length === 0)("embedded search binaries", () => {
+const NO_RELEASE_BINARY = RELEASE_BINARIES.length === 0;
+
+describe.skipIf(NO_RELEASE_BINARY)("embedded search binaries", { timeout: 180_000 }, () => {
   let mock: MockModel;
   let env: AgentEnv;
   let emptyPath: string;
 
   beforeAll(async () => {
-    // Keyed off transcript length, not a call counter: a token-count probe
-    // would consume a counter and the tool call would never be asked for.
+    // Keyed off the tool result in the transcript, not a call counter (a
+    // token-count probe consumes a counter) and not a message-count threshold
+    // (the first request already carries system + user messages, so a
+    // `length > 1` key answers on the first call and the find tool is never
+    // asked for). Only an actually executed find tool produces a
+    // `tool_result` part, so the key is the transcript itself.
     mock = await startMockModel((body) => {
       const messages = (body as { messages?: unknown[] }).messages ?? [];
-      return messages.length > 1
+      const toolResultSeen = messages.some((message) => {
+        if (typeof message !== "object" || message === null) return false;
+        const record = message as { role?: unknown; content?: unknown };
+        if (record.role !== "user" || typeof record.content === "string") return false;
+        return (
+          Array.isArray(record.content) &&
+          record.content.some((part) => {
+            if (typeof part !== "object" || part === null) return false;
+            return (part as { type?: unknown }).type === "tool_result";
+          })
+        );
+      });
+      return toolResultSeen
         ? { text: "search-ok", stopReason: "end_turn" }
         : {
             stopReason: "tool_use",

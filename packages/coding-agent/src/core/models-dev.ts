@@ -9,7 +9,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
-import { getAgentDir } from "../config.ts";
+import { getAgentDir, VERSION } from "../config.ts";
+import { getSyPiUserAgent } from "../utils/pi-user-agent.ts";
 
 export interface ModelsDevCatalogEntry {
   readonly provider: string;
@@ -35,7 +36,9 @@ export class ModelsDevIndexError extends Error {
 export type IndexFetch = (endpoint: string) => Promise<unknown>;
 
 const fetchOverHttp: IndexFetch = async (endpoint) => {
-  const response = await fetch(endpoint);
+  const response = await fetch(endpoint, {
+    headers: { "User-Agent": getSyPiUserAgent(VERSION) },
+  });
   if (!response.ok) {
     throw new ModelsDevIndexError(`index endpoint answered ${response.status}`);
   }

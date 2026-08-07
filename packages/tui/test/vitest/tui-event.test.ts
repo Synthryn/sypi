@@ -22,11 +22,12 @@ import {
   type PointerHit,
   STANDARD_BINDINGS,
 } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
-import { parseSgrMouse, type SgrMouseEvent } from "../../../../core/tui/mouse.ts";
+import { type SgrMouseEvent } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
+import { parseMouse } from "../../../coding-agent/src/core/tui/list-surface-mount.ts";
 
 function mouse(data: string): SgrMouseEvent {
-  const event = parseSgrMouse(data);
-  if (event === null) throw new Error(`not a mouse report: ${JSON.stringify(data)}`);
+  const event = parseMouse(data);
+  if (event === undefined) throw new Error(`not a mouse report: ${JSON.stringify(data)}`);
   return event;
 }
 

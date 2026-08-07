@@ -4,8 +4,24 @@
  * workspace sources rather than to built dist/ output, and so the suites
  * share one set of runner defaults.
  */
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+
+/**
+ * One machine-wide worker budget for the gate's overlapped vitest suites.
+ * check:tests runs up to three suites at once (the package-lane pair inside
+ * test:packages plus the root suite), so a capped suite takes a share of the
+ * cores instead of a constant tuned to one developer machine. Lanes default
+ * to an equal third; the lane whose cpu time dominates the gate's critical
+ * path may claim a larger share (a smaller divisor), because the other lanes
+ * drain early and idle the cores that share would otherwise reserve. The
+ * floor keeps a small machine moving; vitest still shrinks the pool to the
+ * suite's file count.
+ */
+export function gateWorkerBudget(share = 3): number {
+  return Math.max(2, Math.floor(availableParallelism() / share));
+}
 
 export const workspaceSourcePaths = {
   aiIndex: fileURLToPath(new URL("./packages/ai/src/index.ts", import.meta.url)),
@@ -13,6 +29,7 @@ export const workspaceSourcePaths = {
   aiOAuth: fileURLToPath(new URL("./packages/ai/src/oauth.ts", import.meta.url)),
   aiProviders: fileURLToPath(new URL("./packages/ai/src/providers", import.meta.url)),
   agentIndex: fileURLToPath(new URL("./packages/agent/src/index.ts", import.meta.url)),
+  agentNode: fileURLToPath(new URL("./packages/agent/src/node.ts", import.meta.url)),
   codingAgentIndex: fileURLToPath(new URL("./packages/coding-agent/src/index.ts", import.meta.url)),
   codingAgentExtensionApi: fileURLToPath(
     new URL("./packages/coding-agent/src/extension-api.ts", import.meta.url),
@@ -33,6 +50,7 @@ export function workspaceSourceAliases(): Array<{ find: RegExp; replacement: str
       replacement: `${workspaceSourcePaths.aiProviders}/$1.ts`,
     },
     { find: /^@synthryn\/sypi-agent-core$/, replacement: workspaceSourcePaths.agentIndex },
+    { find: /^@synthryn\/sypi-agent-core\/node$/, replacement: workspaceSourcePaths.agentNode },
     {
       find: /^@synthryn\/sypi-coding-agent$/,
       replacement: workspaceSourcePaths.codingAgentIndex,

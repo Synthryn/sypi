@@ -1,40 +1,41 @@
 import { defineConfig } from "vitest/config";
-import { workspaceSourceAliases, workspaceSourcePaths } from "./vitest.base.ts";
+import { gateWorkerBudget, workspaceSourceAliases } from "./vitest.base.ts";
 
 export default defineConfig({
   resolve: {
-    alias: [
-      ...workspaceSourceAliases(),
-      {
-        find: /^@synthryn\/sypi-coding-agent$/,
-        replacement: workspaceSourcePaths.codingAgentIndex,
-      },
-    ],
+    alias: workspaceSourceAliases(),
   },
   test: {
     setupFiles: ["./test/harness.setup.ts"],
-    // default pattern + each extension's own `test.ts`
-    include: ["**/*.test.ts", "extensions/**/test.ts"],
+    include: ["**/*.test.ts"],
     // Peer-agent worktrees carry stale test copies that read the main tree's
     // files (schema-sync etc.) — never part of this checkout's suite.
     // packages/** is the vendored upstream tree: its suites run under
-    // their own per-package configs via `npm run test:packages`, which the gate
-    // runs after this one. They are excluded here only to avoid running twice.
+    // their own per-package configs via `npm run test:packages`, and
+    // packages/extensions/** under `npm run test:optional-packages`, both of
+    // which the gate runs beside this one. They are excluded here only to
+    // avoid running twice.
     exclude: ["**/node_modules/**", "**/.claude/**", "packages/**", "test/natives-smoke.test.ts"],
     // Native embedding (fastembed/sqlite-vec) and real child-process spawn
-    // tests exceed the 5s default under full-suite parallel contention.
-    testTimeout: 20000,
-    hookTimeout: 20000,
-    // Hermetic suite: Pi's ModelRuntime.create() defaults to a remote catalog
+    // tests exceed the 5s default under full-suite parallel contention. The
+    // gate now runs this suite beside test:packages, so the npm-pack-heavy
+    // suites get the same 30s budget the package suites already use.
+    testTimeout: 30000,
+    // Setup/beforeAll hooks spawn the same heavy children (native loads, git,
+    // package packing), so they share the test budget above rather than the
+    // 10s hook floor.
+    hookTimeout: 30000,
+    // Hermetic suite: ModelRuntime.create() defaults to a remote catalog
     // refresh with a 15s abort window; Offline keeps the builtin catalog and
     // kills the network nondeterminism.
     // Auth storage prefers the OS credential store, which can raise a modal
     // prompt no test runner can answer, against the developer's real
     // credentials. Every run stays on the file backend.
     env: { SYPI_OFFLINE: "1", SYPI_CREDENTIAL_STORE: "file" },
-    // Several suites spawn real child processes (pi children, git); on an
-    // 8-core machine an unbounded fork pool oversubscribes the scheduler and
-    // starves those children into timeouts. Cap workers for deterministic runs.
-    maxWorkers: 3,
+    // Several suites spawn real child processes (agent children, git); an
+    // unbounded fork pool oversubscribes the scheduler and starves those
+    // children into timeouts. The cap is this suite's equal share of the
+    // gate's machine-wide budget rather than a constant tuned to one machine.
+    maxWorkers: gateWorkerBudget(),
   },
 });

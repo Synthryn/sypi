@@ -5,7 +5,11 @@
  *
  * Named `sypi-<platform>-<arch>` so a release can carry all five side by side,
  * with `process.platform`/`process.arch` as the naming vocabulary an installer
- * already speaks. Pass target names to build a subset.
+ * already speaks. Pass target names to build a subset; pass `--release` to
+ * make a missing vendored tool fatal instead of a warning. Set
+ * `SYPI_BUILD_VERSION` to build under a version other than the manifest's —
+ * the nightly workflow uses it, so dev binaries can never report a stable
+ * version.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -19,7 +23,7 @@ import {
   statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { requireSypiProductPackageMetadata } from "../packages/coding-agent/src/core/package-manifest.ts";
 import {
@@ -28,6 +32,7 @@ import {
 } from "../tooling/release/compiled-binary-manifest.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const PACKAGE = join(ROOT, "packages", "coding-agent");
 const VENDOR_BIN = join(PACKAGE, "vendor", "bin");
 const VENDOR_LIB = join(PACKAGE, "vendor", "lib");
@@ -76,10 +81,37 @@ const INTERACTIVE_IMAGE_ASSETS = [
     name: "interactive-clankolas-png.asset",
     source: ["src", "modes", "interactive", "assets", "clankolas.png"],
   },
+  {
+    name: "startup-synthryn-logo-png.asset",
+    source: ["src", "modes", "interactive", "assets", "synthryn-logo.png"],
+  },
 ] as const;
+
+/**
+ * The bundled core extension kit staged by copy-assets. Bun keys embedded
+ * files by basename, so each file is staged under a flat name that encodes the
+ * kit-relative path with `__`; the runtime decodes it back when materializing.
+ *
+ * Every staged file gets an `.asset` suffix so the existing
+ * `--loader=.asset:file` mapping embeds it as a file instead of a code
+ * entrypoint (the kit's `.ts`/`.js`/`.json` sources must not be compiled into
+ * the binary). Bun then exposes it as `<name>-<hash>.asset`; the runtime
+ * materializer strips both the staging suffix and the content hash.
+ */
+const BUNDLED_EXTENSIONS_DIR = "bundled-extensions";
+const BUNDLED_EXTENSIONS_EMBED_PREFIX = "bundled-extensions__";
+const BUNDLED_EXTENSIONS_EMBED_SUFFIX = ".asset";
 
 /** Attribution is an executable surface, so it rides inside every binary. */
 const THIRD_PARTY_NOTICES_ASSET = "third-party-notices.asset";
+
+/**
+ * The extension catalog seed. Inside a binary the runtime cannot read the
+ * file beside its module output, so without this asset a compiled build sees
+ * an empty catalog: no /extensions picker entries, no default core set, no
+ * integrity pins.
+ */
+const CATALOG_INDEX_ASSET = "catalog-index-json.asset";
 
 /** Bundled entrypoints the host build leaves in `dist/`, compiled into each binary. */
 const ENTRYPOINTS = ["./dist/bun/cli.js", "./src/utils/image-resize-worker.ts"] as const;
@@ -133,18 +165,21 @@ function outfile(target: Target): string {
  * every non-JS input and exposes it on `Bun.embeddedFiles` under
  * `<basename>-<hash>`, which is why the basename carries the target.
  *
- * Missing binaries are not fatal: the build still produces a working product,
- * one that searches in-process until a system binary appears. Fetch them with
- * `npm run vendor:binaries -- --all`.
+ * Missing binaries are not fatal (unless `--release` is set): the build still
+ * produces a working product, one that searches in-process until a system
+ * binary appears. Fetch them with `npm run vendor:binaries -- --all`.
  */
-function embeddedInputs(target: Target): string[] {
+function embeddedInputs(target: Target, release: boolean): string[] {
   const source = join(VENDOR_BIN, target.name);
   const inputs: string[] = [];
   for (const tool of EMBEDDED_TOOLS) {
     const fileName = tool + (target.extension ?? "");
     const from = join(source, fileName);
     if (!existsSync(from)) {
-      console.log(`binaries: ${target.name} has no vendored ${tool} - compiling without it`);
+      if (release) {
+        throw new Error(`binaries: release build of ${target.name} is missing vendored ${tool}`);
+      }
+      console.warn(`binaries: ${target.name} has no vendored ${tool} - compiling without it`);
       continue;
     }
     const staged = join(EMBED_DIR, `${tool}-${target.name}${target.extension ?? ""}`);
@@ -178,6 +213,53 @@ function interactiveImageInputs(): string[] {
 function thirdPartyNoticesInput(): string {
   copyFileSync(join(ROOT, "THIRD-PARTY-NOTICES"), join(EMBED_DIR, THIRD_PARTY_NOTICES_ASSET));
   return `./${join("dist", "embedded", THIRD_PARTY_NOTICES_ASSET)}`;
+}
+
+/** Stage the catalog seed the package build copied into dist. */
+function catalogIndexInput(): string {
+  copyFileSync(
+    join(PACKAGE, "dist", "core", "catalog", "index.json"),
+    join(EMBED_DIR, CATALOG_INDEX_ASSET),
+  );
+  return `./${join("dist", "embedded", CATALOG_INDEX_ASSET)}`;
+}
+
+/**
+ * Stage the bundled core extension kit under flat names Bun can embed. The kit
+ * ships in the binary so the CLI loads the core extensions without an npm or
+ * path install step; a kit is absent only when the package build has not run.
+ *
+ * Absent is not fatal for a development build, which still produces a working
+ * CLI, but a release binary without the kit ships no core extensions at all —
+ * the same reasoning that makes a missing vendored search binary fatal there.
+ */
+function bundledExtensionInputs(release: boolean): string[] {
+  const kitDir = join(PACKAGE, "dist", BUNDLED_EXTENSIONS_DIR);
+  if (!existsSync(kitDir) || !statSync(kitDir).isDirectory()) {
+    if (release) {
+      throw new Error(
+        `binaries: release build is missing the bundled extension kit at ${kitDir} - run npm run build:packages`,
+      );
+    }
+    console.log("binaries: no bundled extension kit staged - compiling without it");
+    return [];
+  }
+  const inputs: string[] = [];
+  const stage = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const source = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        stage(source);
+        continue;
+      }
+      const relPath = relative(kitDir, source).split(sep).join("__");
+      const name = `${BUNDLED_EXTENSIONS_EMBED_PREFIX}${relPath}${BUNDLED_EXTENSIONS_EMBED_SUFFIX}`;
+      copyFileSync(source, join(EMBED_DIR, name));
+      inputs.push(`./${join("dist", "embedded", name)}`);
+    }
+  };
+  stage(kitDir);
+  return inputs;
 }
 
 function librarySuffix(target: Target): string {
@@ -220,7 +302,10 @@ function libraryInputs(target: Target): string[] {
 
 function main(): void {
   const hostOnly = process.argv.includes("--host");
-  const requested = process.argv.slice(2).filter((argument) => argument !== "--host");
+  const release = process.argv.includes("--release");
+  const requested = process.argv
+    .slice(2)
+    .filter((argument) => argument !== "--host" && argument !== "--release");
   const unknown = requested.filter((name) => !TARGETS.some((t) => t.name === name));
   if (unknown.length > 0) {
     throw new Error(
@@ -241,14 +326,21 @@ function main(): void {
 
   // Refresh the JavaScript bundle every target compiles from.
   console.log("binaries: building the host bundle and assets");
-  run("npm", ["--prefix", join(ROOT, "packages", "tui"), "run", "build"], ROOT);
-  run("npm", ["--prefix", join(ROOT, "packages", "ai"), "run", "build:offline"], ROOT);
-  run("npm", ["--prefix", join(ROOT, "packages", "agent"), "run", "build"], ROOT);
-  run("npm", ["--prefix", PACKAGE, "run", "build"], ROOT);
+  run(npm, ["--prefix", join(ROOT, "packages", "tui"), "run", "build"], ROOT);
+  run(npm, ["--prefix", join(ROOT, "packages", "ai"), "run", "build:offline"], ROOT);
+  run(npm, ["--prefix", join(ROOT, "packages", "agent"), "run", "build"], ROOT);
+  run(npm, ["--prefix", PACKAGE, "run", "build"], ROOT);
 
-  const packageMetadata = requireSypiProductPackageMetadata(
+  let packageMetadata = requireSypiProductPackageMetadata(
     readFileSync(join(PACKAGE, "package.json"), "utf8"),
   );
+  const versionOverride = process.env["SYPI_BUILD_VERSION"];
+  if (versionOverride !== undefined) {
+    if (!/^\d+\.\d+\.\d+[0-9A-Za-z.-]*$/u.test(versionOverride)) {
+      throw new Error(`binaries: SYPI_BUILD_VERSION ${versionOverride} is not a semver version`);
+    }
+    packageMetadata = { ...packageMetadata, version: versionOverride };
+  }
   const buildEnv: NodeJS.ProcessEnv = {
     ...process.env,
     SYPI_BUILD_PACKAGE_METADATA: JSON.stringify(packageMetadata),
@@ -259,6 +351,8 @@ function main(): void {
   const exportAssets = exportHtmlInputs();
   const interactiveImages = interactiveImageInputs();
   const thirdPartyNotices = thirdPartyNoticesInput();
+  const catalogIndex = catalogIndexInput();
+  const bundledExtensions = bundledExtensionInputs(release);
   // The compiler leaves a scratch file the size of the binary in its working
   // directory on every successful run, so it is given one outside the tree and
   // every path it is handed is absolute. Basenames are unchanged, which is what
@@ -273,7 +367,9 @@ function main(): void {
         ...exportAssets,
         ...interactiveImages,
         thirdPartyNotices,
-        ...embeddedInputs(target),
+        catalogIndex,
+        ...bundledExtensions,
+        ...embeddedInputs(target, release),
         ...libraryInputs(target),
       ];
       run(
@@ -301,7 +397,7 @@ function main(): void {
     rmSync(EMBED_DIR, { recursive: true, force: true });
   }
 
-  run("npm", ["--prefix", PACKAGE, "run", "copy-binary-assets"], ROOT);
+  run(npm, ["--prefix", PACKAGE, "run", "copy-binary-assets"], ROOT);
   if (!hostOnly && requested.length === 0) {
     const version = packageMetadata.version;
     const manifest = writeCompiledBinaryManifest(join(PACKAGE, "dist"), version);
@@ -319,5 +415,4 @@ function main(): void {
   );
 }
 
-const invoked = process.argv[1];
-if (invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url)) await main();
+if (import.meta.main) await main();

@@ -1,0 +1,305 @@
+import { DEFAULT_ENGINE, MYSQL, POSTGRES } from "./dialect.js";
+import { liveTunnel } from "./tunnel.js";
+/** Hard ceilings the agent cannot exceed, whatever it passes in. */
+export const MAX_ROW_LIMIT = 10_000;
+export const MAX_TIMEOUT_MS = 120_000;
+export const DEFAULT_ROW_LIMIT = 1000;
+export const DEFAULT_TIMEOUT_MS = 30_000;
+/**
+ * TCP connect timeout, deliberately SEPARATE from (and much shorter than) the
+ * query timeout: the query cap protects a long-running SELECT, but an
+ * unreachable/filtered host should fail in seconds, not freeze `/mysql` flows
+ * for the full 30s query budget.
+ */
+export const CONNECT_TIMEOUT_MS = 5_000;
+/** SSH handshake budget for the tunnelled path (auth + key exchange). */
+export const SSH_READY_TIMEOUT_MS = 10_000;
+/** Clamp a caller-supplied limit into the permitted range. */
+export function clampRowLimit(requested) {
+  if (requested === undefined || !Number.isFinite(requested) || requested <= 0)
+    return DEFAULT_ROW_LIMIT;
+  return Math.min(Math.floor(requested), MAX_ROW_LIMIT);
+}
+/** Clamp a caller-supplied timeout into the permitted range. */
+export function clampTimeout(requested) {
+  if (requested === undefined || !Number.isFinite(requested) || requested <= 0)
+    return DEFAULT_TIMEOUT_MS;
+  return Math.min(Math.floor(requested), MAX_TIMEOUT_MS);
+}
+async function loadMysql2() {
+  const mod = await import("mysql2/promise");
+  return mod.default ?? mod;
+}
+/** Column names from a mysql2 field-packet array, best effort. */
+function fieldNames(fields) {
+  if (!Array.isArray(fields)) return [];
+  return fields.map((f) => {
+    if (typeof f === "object" && f !== null && "name" in f) {
+      const name = f.name;
+      return typeof name === "string" ? name : "";
+    }
+    return "";
+  });
+}
+/** TLS client config for a connection's `ssl` mode. `forceTls` is the
+ * secure-transport auto-retry path: TLS without CA verification (Workbench's
+ * own default posture), applied only when the config pins no mode. */
+export function sslConfigFor(mode, forceTls) {
+  const effective = mode ?? (forceTls ? "required" : undefined);
+  if (effective === "required") return { ssl: { rejectUnauthorized: false } };
+  if (effective === "verify") return { ssl: { rejectUnauthorized: true } };
+  return {};
+}
+/** MySQL error 3159: the server runs `require_secure_transport=ON` and
+ * refused a plain-TCP connection. */
+export function isSecureTransportError(error) {
+  if (typeof error !== "object" || error === null) return false;
+  const e = error;
+  if (e.errno === 3159) return true;
+  return typeof e.message === "string" && /secure transport/i.test(e.message);
+}
+function cancelledError() {
+  return new Error("cancelled");
+}
+/**
+ * A server that refuses plain TCP with error 3159 is retried once over TLS
+ * unless the connection pins `ssl: "off"`.
+ */
+export const liveRunner = async (conn, password, sql, options, tunnel) => {
+  try {
+    return await runOnce(conn, password, sql, options, tunnel, false);
+  } catch (error) {
+    if (conn.ssl === undefined && isSecureTransportError(error)) {
+      return await runOnce(conn, password, sql, options, tunnel, true);
+    }
+    throw error;
+  }
+};
+/** Both are CJS with a non-analyzable `module.exports`, so only `default` is
+ * reliably present however the file is loaded; see pg.d.ts for the types. */
+async function loadPg() {
+  return (await import("pg")).default;
+}
+async function loadPgCursor() {
+  return (await import("pg-cursor")).default;
+}
+/** pg drives even a caller-supplied stream through net.Socket calls —
+ * `setNoDelay`, `connect(port, host)`, then waiting on the 'connect' event
+ * before it sends the startup packet. An SSH forwarded channel is a plain
+ * Duplex that is already open, so those calls become no-ops and 'connect' is
+ * emitted on the next tick. */
+function pgTunnelStream(stream) {
+  const s = stream;
+  s.setNoDelay = () => s;
+  s.setKeepAlive = () => s;
+  s.connect = () => {
+    setImmediate(() => s.emit("connect"));
+    return s;
+  };
+  return s;
+}
+/** One Execute against the cursor's portal, bounded to `limit` rows. The bound
+ * is applied by the SERVER (the portal suspends at `limit`), so a runaway
+ * result is never produced, not merely dropped client-side. */
+function readPortal(cursor, limit) {
+  return new Promise((resolve, reject) => {
+    cursor.read(limit, (error, rows, result) => {
+      if (error !== null && error !== undefined) reject(error);
+      else resolve({ rows: rows ?? [], fields: fieldNames(result?.fields) });
+    });
+  });
+}
+/**
+ * The Postgres driver. The transport layers are stated differently from MySQL:
+ *
+ *  - Stacked statements: pg's plain `query(text)` uses the SIMPLE protocol,
+ *    which executes `;`-stacked statements — and an empty values array does
+ *    NOT force the extended protocol (`requiresPreparation()` checks
+ *    `values.length > 0`). The user's SQL therefore runs through a pg-cursor,
+ *    which always submits Parse/Bind/Execute; the server then refuses a second
+ *    statement with 42601 "cannot insert multiple commands into a prepared
+ *    statement". Do not replace the cursor with `query(sql)`.
+ *
+ *  - Row cap: Postgres has no `sql_select_limit`, so the cap is the cursor's
+ *    Execute row bound — the portal suspends at the limit server-side. This
+ *    bounds what the server RETURNS, not what it computes: a sort or aggregate
+ *    still does its full work before the first row, which is what
+ *    `statement_timeout` is for. Per-row size is not bounded.
+ *
+ *  - Unlike MySQL, a READ ONLY transaction here refuses DDL as well as DML
+ *    (25006), including a data-modifying CTE that parses as a select. Without
+ *    it, autocommit would COMMIT each statement, so it is a hard requirement,
+ *    not belt-and-braces.
+ */
+export const livePostgresRunner = async (conn, password, sql, options, tunnel) => {
+  const pg = await loadPg();
+  const Cursor = await loadPgCursor();
+  const rowLimit = clampRowLimit(options.rowLimit);
+  const timeoutMs = clampTimeout(options.timeoutMs);
+  const signal = options.signal;
+  if (signal?.aborted) throw cancelledError();
+  let openTunnel;
+  if (tunnel !== undefined) {
+    openTunnel = await liveTunnel(
+      tunnel,
+      { host: conn.host, port: conn.port },
+      SSH_READY_TIMEOUT_MS,
+      signal,
+    );
+  }
+  if (signal?.aborted) {
+    openTunnel?.close();
+    throw cancelledError();
+  }
+  const client = new pg.Client({
+    host: conn.host,
+    port: conn.port,
+    user: conn.user,
+    password,
+    // For Postgres the connection's `schema` is the database to open; omitted,
+    // pg falls back to a database named after the user.
+    ...(conn.schema !== undefined ? { database: conn.schema } : {}),
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+    ...sslConfigFor(conn.ssl, false),
+    ...(openTunnel !== undefined ? { stream: pgTunnelStream(openTunnel.stream) } : {}),
+  });
+  try {
+    await client.connect();
+  } catch (error) {
+    openTunnel?.close();
+    throw signal?.aborted ? cancelledError() : error;
+  }
+  // Cancellation: with a query active, end() destroys the socket, so the
+  // in-flight read rejects immediately; the tunnel goes with it.
+  const onAbort = () => {
+    void client.end().catch(() => undefined);
+    openTunnel?.close();
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const started = Date.now();
+  try {
+    // Server-side query budget; the row cap is the cursor read below.
+    await client.query(`SET statement_timeout = ${timeoutMs}`);
+    await client.query("BEGIN READ ONLY");
+    const cursor = client.query(new Cursor(sql));
+    const result = await readPortal(cursor, rowLimit);
+    await cursor.close();
+    return { rows: result.rows, fields: result.fields, ms: Date.now() - started };
+  } catch (error) {
+    throw signal?.aborted ? cancelledError() : error;
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    // Always roll back: nothing this extension runs may ever commit. A dead
+    // socket makes both calls no-ops, so failures here are discarded.
+    await client.query("ROLLBACK").catch(() => undefined);
+    await client.end().catch(() => undefined);
+    openTunnel?.close();
+  }
+};
+/**
+ * One driver per engine, mirroring the dialect registry.
+ *
+ * Two of the five read-only layers are transport-level — refusing a stacked
+ * second statement, and running inside a read-only transaction — and every
+ * engine states both differently. So a connection is run by its own driver or
+ * not at all, for the same reason `dialect.ts` refuses to default an unknown
+ * engine: the parts that matter are the parts that differ.
+ */
+const RUNNERS = {
+  [MYSQL.id]: liveRunner,
+  [POSTGRES.id]: livePostgresRunner,
+};
+/** The driver for `engine`, or undefined when none is registered (refuse). */
+export function runnerFor(engine) {
+  return RUNNERS[engine ?? DEFAULT_ENGINE];
+}
+/** Ids of every engine a driver can actually connect to, for refusal messages. */
+export function drivenEngines() {
+  return Object.keys(RUNNERS);
+}
+/** Dispatch one query to its connection's own driver. */
+export const dispatchingRunner = (conn, password, sql, options, tunnel) => {
+  const drive = runnerFor(conn.engine);
+  if (drive === undefined) {
+    return Promise.reject(
+      new Error(
+        `no driver for engine '${conn.engine ?? DEFAULT_ENGINE}'; connectable: ${drivenEngines().join(", ")}`,
+      ),
+    );
+  }
+  return drive(conn, password, sql, options, tunnel);
+};
+async function runOnce(conn, password, sql, options, tunnel, forceTls) {
+  const mysql = await loadMysql2();
+  const rowLimit = clampRowLimit(options.rowLimit);
+  const timeoutMs = clampTimeout(options.timeoutMs);
+  const signal = options.signal;
+  if (signal?.aborted) throw cancelledError();
+  let openTunnel;
+  if (tunnel !== undefined) {
+    openTunnel = await liveTunnel(
+      tunnel,
+      { host: conn.host, port: conn.port },
+      SSH_READY_TIMEOUT_MS,
+      signal,
+    );
+  }
+  if (signal?.aborted) {
+    openTunnel?.close();
+    throw cancelledError();
+  }
+  let connection;
+  try {
+    connection = await mysql.createConnection({
+      host: conn.host,
+      port: conn.port,
+      user: conn.user,
+      password,
+      // A schema-less connection selects no default database: the mysql2
+      // `database` field is omitted entirely, not sent empty.
+      ...(conn.schema !== undefined ? { database: conn.schema } : {}),
+      // Security control, not a preference; see the file header.
+      multipleStatements: false,
+      connectTimeout: CONNECT_TIMEOUT_MS,
+      dateStrings: true,
+      ...sslConfigFor(conn.ssl, forceTls),
+      // The forwarded SSH stream replaces the direct socket entirely.
+      ...(openTunnel !== undefined ? { stream: openTunnel.stream } : {}),
+    });
+  } catch (error) {
+    openTunnel?.close();
+    throw signal?.aborted ? cancelledError() : error;
+  }
+  // Cancellation: destroying the connection rejects the in-flight query
+  // immediately; the tunnel goes with it.
+  const onAbort = () => {
+    connection.destroy();
+    openTunnel?.close();
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const started = Date.now();
+  try {
+    // Caps the server applies regardless of what the SQL asks for.
+    await connection.query(`SET SESSION sql_select_limit = ${rowLimit}`);
+    await connection.query(`SET SESSION max_execution_time = ${timeoutMs}`);
+    await connection.query("START TRANSACTION READ ONLY");
+    const [rows, fields] = await connection.query(sql);
+    return {
+      rows: Array.isArray(rows) ? rows : [rows],
+      fields: fieldNames(fields),
+      ms: Date.now() - started,
+    };
+  } catch (error) {
+    throw signal?.aborted ? cancelledError() : error;
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    // Always roll back: nothing this extension runs may ever commit.
+    try {
+      await connection.query("ROLLBACK");
+      await connection.end();
+    } catch {
+      connection.destroy();
+    }
+    openTunnel?.close();
+  }
+}

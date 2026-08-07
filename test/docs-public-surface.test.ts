@@ -19,9 +19,11 @@ function configuredPages(config: string): string[] {
 }
 
 describe("public documentation surface", () => {
-  it("offers the authentication reference from the site navigation", () => {
-    expect(CONFIG).toContain('{ "Authentication" = "reference/authentication.md" }');
-    expect(existsSync(resolve(SITE, "reference/authentication.md"))).toBe(true);
+  it("offers the provider sign-in reference from the site navigation", () => {
+    expect(CONFIG).toContain('{ "Connect a model provider" = "start/connect-a-model.md" }');
+    const page = readFileSync(resolve(SITE, "start/connect-a-model.md"), "utf8");
+    expect(page).toContain("/login");
+    expect(page).toContain("~/.sypi/credentials.sqlite");
   });
 
   it("keeps every configured page and local documentation link resolvable", () => {
@@ -38,7 +40,9 @@ describe("public documentation surface", () => {
 
   it("keeps the README's public entry points local and truthful", () => {
     expect(README).toContain("standalone terminal coding agent");
-    expect(README).toMatch(/There is no documented npm, Homebrew, or installer\s+path yet\./u);
+    expect(README).toMatch(/`master` is production and releases come from master;/u);
+    expect(README).toContain("publishes every package to npm");
+    expect(README).toContain("updates the Homebrew tap");
     expect(README).not.toMatch(/\bjardopi\b/iu);
     for (const link of localMarkdownLinks(README))
       expect(existsSync(resolve(dirname(resolve(ROOT, "README.md")), link))).toBe(true);

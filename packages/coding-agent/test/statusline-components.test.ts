@@ -1,12 +1,36 @@
 import { describe, expect, it } from "vitest";
 import { clampLines, visibleWidth } from "../src/core/tui/width.ts";
-import { renderHud, type HudState } from "../src/core/tui/statusline/hud-render.ts";
 import {
+  formatTokens,
+  renderHud,
+  STATUSLINE_SEGMENT_IDS,
+  type HudState,
+  type Span,
+} from "../src/core/tui/statusline/hud-render.ts";
+import {
+  buildState,
   defaultStatuslineSettings,
   readStatuslineSettings,
   resetStatuslineSettingsWarnings,
+  type StatuslineCommandRunner,
 } from "../src/core/tui/statusline/statusline-state.ts";
+import type { ExtensionContext } from "../src/core/extensions/types.ts";
 import { gateTps, MAX_PLAUSIBLE_TPS, sanitizeTps } from "../src/core/tui/statusline/tempo.ts";
+
+function statuslineContext(model: ExtensionContext["model"]): ExtensionContext {
+  return {
+    model,
+    cwd: "/tmp/statusline-test",
+    activeProfileName: "personal",
+    sessionManager: { getEntries: () => [], getHeader: () => undefined },
+    modelRegistry: { find: () => undefined, isUsingOAuth: () => false },
+    getContextUsage: () => undefined,
+  } as unknown as ExtensionContext;
+}
+
+function lineText(lines: Span[][], index: number): string {
+  return lines[index]?.map((span) => span.text).join("") ?? "";
+}
 
 describe("package-owned statusline components", () => {
   it("renders a bounded HUD without an extension", () => {
@@ -31,6 +55,44 @@ describe("package-owned statusline components", () => {
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 
+  it("hints '/model' instead of leaking the unknown-model sentinel", async () => {
+    const runner = {
+      exec: () => Promise.reject(new Error("probes must be deferred")),
+    } as unknown as StatuslineCommandRunner;
+    const live = {
+      now: Date.UTC(2026, 0, 1),
+      settings: defaultStatuslineSettings(),
+      effort: "off",
+      deferExpensive: true,
+    };
+
+    const sentinel = await buildState(
+      runner,
+      statuslineContext({
+        provider: "unknown",
+        id: "unknown",
+        api: "unknown",
+        name: "unknown",
+      } as never),
+      live,
+    );
+    expect(sentinel.modelName).toBe("no model · /model");
+    expect(sentinel.effort).toBeUndefined();
+
+    const real = await buildState(
+      runner,
+      statuslineContext({
+        provider: "anthropic",
+        id: "m-1",
+        api: "messages",
+        name: "M One",
+      } as never),
+      live,
+    );
+    expect(real.modelName).toBe("M One");
+    expect(real.effort).toBe("off");
+  });
+
   it("keeps valid profile settings when one HUD key is malformed", () => {
     resetStatuslineSettingsWarnings();
     const warnings: string[] = [];
@@ -46,11 +108,130 @@ describe("package-owned statusline components", () => {
     expect(defaultStatuslineSettings().usageLimit).toBe(false);
   });
 
+  it("parses the profile order whitelist, dedupes, and drops unknown ids", () => {
+    resetStatuslineSettingsWarnings();
+    const warnings: string[] = [];
+    const settings = readStatuslineSettings(
+      { order: ["dir", "cost", "model", "cost", "bogus", 7] },
+      { onBadKey: (warning) => warnings.push(warning) },
+    );
+
+    expect(settings.order).toEqual(["dir", "cost", "model"]);
+    expect(warnings).toHaveLength(1);
+    expect(readStatuslineSettings({}).order).toEqual([]);
+    expect(readStatuslineSettings({ order: "cost" }).order).toEqual([]);
+    expect(STATUSLINE_SEGMENT_IDS).toHaveLength(21);
+  });
+
+  it("renders the plan-mode segment only while the mode is active", () => {
+    const base: HudState = {
+      modelName: "test-model",
+      profile: "personal",
+      usage: [],
+      dir: "~/work",
+    };
+    const now = Date.UTC(2026, 0, 1);
+    const soft = (state: HudState): string => lineText(renderHud(state, now, 160), 1);
+    expect(soft(base)).not.toContain("plan");
+    expect(soft({ ...base, planMode: true })).toContain("plan");
+  });
+
+  it("renders profile-ordered segments and hides unlisted ones", () => {
+    const base: HudState = {
+      modelName: "test-model",
+      profile: "personal",
+      usage: [],
+      branch: "main",
+      unpushed: 2,
+      costUsd: 1.23,
+      tokensUp: 4000,
+      tokensDown: 1000,
+      dir: "~/work",
+      sessionStartMs: Date.UTC(2026, 0, 1),
+    };
+    const now = Date.UTC(2026, 0, 1, 0, 1, 0);
+
+    const defaultLines = renderHud(base, now, 160);
+    const defaultCell = lineText(defaultLines, 0);
+    const defaultSoft = lineText(defaultLines, 1);
+    // built-in order: model before branch before profile on line 1
+    expect(defaultCell.indexOf("test-model")).toBeLessThan(defaultCell.indexOf("main"));
+    expect(defaultCell.indexOf("main")).toBeLessThan(defaultCell.indexOf("personal"));
+    // cost (sticky) leads line 2, tokens before elapsed before dir
+    expect(defaultSoft.indexOf("$1.23")).toBeLessThan(defaultSoft.indexOf("↑4.0k"));
+    expect(defaultSoft.indexOf("↑4.0k")).toBeLessThan(defaultSoft.indexOf("1m"));
+    expect(defaultSoft.indexOf("1m")).toBeLessThan(defaultSoft.indexOf("~/work"));
+
+    const reordered: HudState = {
+      ...base,
+      order: ["dir", "cost", "model"],
+    };
+    const lines = renderHud(reordered, now, 160);
+    // whitelist: only model survives on line 1; dir then cost on line 2
+    expect(lineText(lines, 0)).toContain("test-model");
+    expect(lineText(lines, 0)).not.toContain("main");
+    expect(lineText(lines, 0)).not.toContain("personal");
+    const soft = lineText(lines, 1);
+    expect(soft.indexOf("~/work")).toBeLessThan(soft.indexOf("$1.23"));
+    expect(soft).not.toContain("↑4.0k");
+    expect(soft).not.toContain("<1m");
+  });
+
+  it("omits a HUD line whose segments are all unlisted, rather than a blank row", () => {
+    const base: HudState = {
+      modelName: "test-model",
+      profile: "personal",
+      usage: [],
+      costUsd: 1.2,
+      dir: "~/work",
+    };
+    const now = Date.UTC(2026, 0, 1);
+    const text = (state: HudState): string[] =>
+      renderHud(state, now, 160).map((line) => line.map((span) => span.text).join(""));
+
+    // Only line-2 ids: the (empty) chip row must not take a row of its own.
+    const softOnly = text({ ...base, order: ["cost", "dir"] });
+    expect(softOnly).toHaveLength(1);
+    expect(softOnly[0]).toContain("$1.20");
+    expect(softOnly[0]).toContain("~/work");
+
+    // Only line-1 ids: same, with the empty soft row dropped.
+    const cellsOnly = text({ ...base, order: ["model"] });
+    expect(cellsOnly).toHaveLength(1);
+    expect(cellsOnly[0]).toContain("test-model");
+
+    // Both lines populated still render both, in line order.
+    expect(text({ ...base, order: ["model", "cost"] })).toHaveLength(2);
+
+    // Nothing listed at all renders nothing — no rule row on its own either.
+    expect(text({ ...base, order: ["none"], overlayOpen: true })).toEqual([]);
+  });
+
   it("uses the package TPS safety gate", () => {
-    expect(gateTps([{ at: 0, produced: 0 }, { at: 250, produced: 50 }], 0)).toEqual({
+    expect(
+      gateTps(
+        [
+          { at: 0, produced: 0 },
+          { at: 250, produced: 50 },
+        ],
+        0,
+      ),
+    ).toEqual({
       tps: 200,
       branch: "fallback",
     });
     expect(sanitizeTps(MAX_PLAUSIBLE_TPS + 1, undefined)).toBeUndefined();
+  });
+});
+
+describe("formatTokens", () => {
+  it("is the one spelling every surface shows, including above 10M", () => {
+    expect(formatTokens(614)).toBe("614");
+    expect(formatTokens(1_200)).toBe("1.2k");
+    expect(formatTokens(340_000)).toBe("340k");
+    expect(formatTokens(2_500_000)).toBe("2.5M");
+    // The deleted src/utils copy rounded here and printed "12M"; /cost and the
+    // statusline must not disagree about the same number.
+    expect(formatTokens(12_000_000)).toBe("12.0M");
   });
 });

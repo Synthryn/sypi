@@ -1,0 +1,641 @@
+/** The `ask_user` tool: ask the user 1-4 structured questions in one interactive prompt. */
+import {
+  createAskUserToolDefinition,
+  createAskUserToolAdapter,
+  FRAME_GLYPHS,
+  frameCard,
+  genericToolCard,
+  padTo,
+  createInteractiveToolRegistration,
+  mountFramedOverlay,
+  type ReviewRow,
+  reviewPane,
+  type TabPane,
+  Tabs,
+  toolCardRenderers,
+  validateAsk as validateCoreAsk,
+  type AskOutcome as CoreAskOutcome,
+  type AskQuestion as CoreAskQuestion,
+  rule,
+  clampLines,
+  bindTheme as boundTheme,
+  type ExtensionAPI,
+  type ExtensionContext,
+  type Theme,
+} from "@synthryn/sypi-coding-agent/extension-api";
+import { sliceByColumn, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+
+const SQ = FRAME_GLYPHS.square;
+
+export type { AskDetails } from "@synthryn/sypi-coding-agent/extension-api";
+export type AskQuestion = CoreAskQuestion;
+export type AskOutcome = CoreAskOutcome;
+export const validateAsk = validateCoreAsk;
+
+// ── key parsing (legacy escape codes + Kitty CSI-u, no pi-tui runtime dep) ──
+
+export type AskKey =
+  | {
+      kind:
+        | "up"
+        | "down"
+        | "left"
+        | "right"
+        | "tab"
+        | "shiftTab"
+        | "enter"
+        | "space"
+        | "escape"
+        | "backspace";
+    }
+  | { kind: "text"; text: string };
+
+const ESC = "\u001b";
+const DEL = "\u007f";
+
+const LEGACY_KEYS = new Map<string, AskKey>([
+  ["\r", { kind: "enter" }],
+  ["\n", { kind: "enter" }],
+  ["\t", { kind: "tab" }],
+  [`${ESC}[Z`, { kind: "shiftTab" }],
+  [DEL, { kind: "backspace" }],
+  ["\b", { kind: "backspace" }],
+  [ESC, { kind: "escape" }],
+  [`${ESC}[A`, { kind: "up" }],
+  [`${ESC}[B`, { kind: "down" }],
+  // SS3 / application-cursor-key form (DECCKM): some terminals send arrows this way.
+  [`${ESC}OA`, { kind: "up" }],
+  [`${ESC}OB`, { kind: "down" }],
+  [`${ESC}OC`, { kind: "right" }],
+  [`${ESC}OD`, { kind: "left" }],
+  [" ", { kind: "space" }],
+]);
+
+export function keyOf(data: string): AskKey | undefined {
+  const legacy = LEGACY_KEYS.get(data);
+  if (legacy !== undefined) return legacy;
+
+  if (data.startsWith(`${ESC}[`)) {
+    const body = data.slice(2);
+    // Kitty CSI-u: <code>[:alternates][;<mods>[:event]]u
+    if (body.endsWith("u")) {
+      const match = /^(\d+)(?::[\d:]*)?(?:;(\d+)(?::[\d:]*)?)?$/.exec(body.slice(0, -1));
+      if (match?.[1] === undefined) return undefined;
+      const code = Number(match[1]);
+      const mods = match[2] === undefined ? 0 : Number(match[2]) - 1;
+      const shift = (mods & 1) !== 0;
+      const ctrlOrAlt = (mods & 6) !== 0;
+      if (code === 13) return { kind: "enter" };
+      if (code === 9) return { kind: shift ? "shiftTab" : "tab" };
+      if (code === 27) return { kind: "escape" };
+      if (code === 127) return { kind: "backspace" };
+      if (code === 32) return { kind: "space" };
+      if (!ctrlOrAlt && code > 32) return { kind: "text", text: String.fromCodePoint(code) };
+      return undefined;
+    }
+    // Arrows: CSI A..D, or CSI 1;<mods>[:<event>] A..D. SyPi runs the Kitty
+    // keyboard protocol with "report event types" on, so an unmodified press
+    // arrives as `1;1A` or `1;1:1A`; the `:<event>` field the plain form omits.
+    // Modifiers/events are ignored here (release events are filtered upstream);
+    // only the direction letter matters.
+    const arrow = /^(?:1;\d+(?::\d+)?)?([ABCD])$/.exec(body);
+    if (arrow?.[1] !== undefined) {
+      switch (arrow[1]) {
+        case "A":
+          return { kind: "up" };
+        case "B":
+          return { kind: "down" };
+        case "C":
+          return { kind: "right" };
+        case "D":
+          return { kind: "left" };
+      }
+    }
+    return undefined;
+  }
+
+  if (data.includes(ESC)) return undefined;
+  // Printable text: a single keypress or a paste (feeds the "Other" editor).
+  if (data.length > 0 && ![...data].some((ch) => ch < " " || ch === DEL)) {
+    return { kind: "text", text: data };
+  }
+  return undefined;
+}
+
+// ── prompt state machine (pure, exported for tests) ─────────────────────────
+
+export interface QuestionState {
+  /** 0..options.length (options.length is the synthetic "Other" row). */
+  cursor: number;
+  selected: Set<number>;
+  otherText?: string;
+  answered: boolean;
+}
+
+export interface AskState {
+  active: number;
+  editing: boolean;
+  buffer: string;
+  qs: QuestionState[];
+}
+
+export type AskEffect = "submit" | "cancel" | undefined;
+
+export function createState(questions: readonly AskQuestion[]): AskState {
+  return {
+    active: 0,
+    editing: false,
+    buffer: "",
+    qs: questions.map(() => ({ cursor: 0, selected: new Set<number>(), answered: false })),
+  };
+}
+
+function refreshAnswered(qs: QuestionState): void {
+  qs.answered = qs.selected.size > 0;
+}
+
+function toggleIndex(qs: QuestionState, index: number): void {
+  if (qs.selected.has(index)) qs.selected.delete(index);
+  else qs.selected.add(index);
+}
+
+function openEditor(state: AskState, qs: QuestionState): void {
+  state.editing = true;
+  state.buffer = qs.otherText ?? "";
+}
+
+/**
+ * Move to the next unanswered question; once all are answered land on the
+ * review tab (multi-question) or submit outright (a lone question has no tab).
+ */
+function advanceOrSubmit(state: AskState, questionCount: number): AskEffect {
+  const next = state.qs.findIndex((qs) => !qs.answered);
+  if (next !== -1) {
+    state.active = next;
+    return undefined;
+  }
+  if (questionCount > 1) {
+    state.active = questionCount; // the review/submit tab
+    return undefined;
+  }
+  return "submit";
+}
+
+function commitOther(
+  state: AskState,
+  q: AskQuestion,
+  qs: QuestionState,
+  otherIndex: number,
+  questionCount: number,
+): AskEffect {
+  state.editing = false;
+  const text = state.buffer.trim();
+  state.buffer = "";
+  if (text === "") {
+    qs.selected.delete(otherIndex);
+    delete qs.otherText;
+    refreshAnswered(qs);
+    return undefined;
+  }
+  qs.otherText = text;
+  if (q.multiSelect) {
+    qs.selected.add(otherIndex);
+    refreshAnswered(qs);
+    return undefined;
+  }
+  qs.selected = new Set([otherIndex]);
+  refreshAnswered(qs);
+  return advanceOrSubmit(state, questionCount);
+}
+
+export function handleKey(
+  questions: readonly AskQuestion[],
+  state: AskState,
+  input: AskKey,
+): AskEffect {
+  // Browsing discards printable text, so `q` — which every legend advertises as
+  // cancel — is free there. Inside the "Other" editor it stays a literal.
+  const key: AskKey =
+    !state.editing && input.kind === "text" && input.text === "q" ? { kind: "escape" } : input;
+  // A review/submit tab trails the questions only when there is more than one.
+  const reviewIndex = questions.length;
+  const tabCount = questions.length > 1 ? questions.length + 1 : questions.length;
+
+  if (questions.length > 1 && state.active === reviewIndex) {
+    switch (key.kind) {
+      case "tab":
+      case "right":
+        state.active = (state.active + 1) % tabCount;
+        return undefined;
+      case "shiftTab":
+      case "left":
+        state.active = (state.active + tabCount - 1) % tabCount;
+        return undefined;
+      case "escape":
+        return "cancel";
+      case "enter":
+        return state.qs.every((qs) => qs.answered) ? "submit" : undefined;
+      default:
+        return undefined;
+    }
+  }
+
+  const q = questions[state.active];
+  const qs = state.qs[state.active];
+  if (q === undefined || qs === undefined) return undefined;
+  const otherIndex = q.options.length;
+
+  if (state.editing) {
+    if (key.kind === "text") {
+      state.buffer += key.text;
+      return undefined;
+    }
+    if (key.kind === "space") {
+      state.buffer += " ";
+      return undefined;
+    }
+    if (key.kind === "backspace") {
+      state.buffer = state.buffer.slice(0, -1);
+      return undefined;
+    }
+    if (key.kind === "escape") {
+      state.editing = false;
+      state.buffer = "";
+      return undefined;
+    }
+    if (key.kind === "enter") return commitOther(state, q, qs, otherIndex, questions.length);
+    return undefined;
+  }
+
+  switch (key.kind) {
+    case "up":
+      qs.cursor = Math.max(0, qs.cursor - 1);
+      return undefined;
+    case "down":
+      qs.cursor = Math.min(otherIndex, qs.cursor + 1);
+      return undefined;
+    case "tab":
+    case "right":
+      state.active = (state.active + 1) % tabCount;
+      return undefined;
+    case "shiftTab":
+    case "left":
+      state.active = (state.active + tabCount - 1) % tabCount;
+      return undefined;
+    case "escape":
+      return "cancel";
+    case "space": {
+      if (qs.cursor === otherIndex) {
+        openEditor(state, qs);
+        return undefined;
+      }
+      if (q.multiSelect) toggleIndex(qs, qs.cursor);
+      else qs.selected = new Set([qs.cursor]);
+      refreshAnswered(qs);
+      return undefined;
+    }
+    case "enter": {
+      if (qs.cursor === otherIndex) {
+        openEditor(state, qs);
+        return undefined;
+      }
+      if (q.multiSelect) {
+        if (qs.selected.size === 0) toggleIndex(qs, qs.cursor);
+      } else {
+        qs.selected = new Set([qs.cursor]);
+      }
+      refreshAnswered(qs);
+      return qs.answered ? advanceOrSubmit(state, questions.length) : undefined;
+    }
+    case "backspace":
+      return undefined;
+    case "text":
+      return undefined;
+  }
+}
+
+export interface AskAnswers {
+  answers: Record<string, string>;
+  notes: Record<string, string>;
+}
+
+/** Collect the answers map (multi-select comma-joined) and the user's Other notes. */
+export function answersFrom(questions: readonly AskQuestion[], state: AskState): AskAnswers {
+  const answers: Record<string, string> = {};
+  const notes: Record<string, string> = {};
+  questions.forEach((q, i) => {
+    const qs = state.qs[i];
+    if (qs === undefined) return;
+    const otherIndex = q.options.length;
+    const parts: string[] = [];
+    for (const index of [...qs.selected].toSorted((a, b) => a - b)) {
+      if (index === otherIndex) {
+        if (qs.otherText !== undefined) parts.push(qs.otherText);
+      } else {
+        const option = q.options[index];
+        if (option !== undefined) parts.push(option.label);
+      }
+    }
+    answers[q.question] = parts.join(", ");
+    if (qs.selected.has(otherIndex) && qs.otherText !== undefined) {
+      notes[q.question] = qs.otherText;
+    }
+  });
+  return { answers, notes };
+}
+
+// ── rendering (pure, themed via a fake-able Theme slice) ────────────────────
+
+/** The slice of SyPi's Theme the renderer needs (fake-able in tests). */
+export type AskStyle = Pick<Theme, "fg" | "bg" | "bold">;
+
+/** Split a line into pieces of at most `size` visible columns (ANSI/wide-aware). */
+function chunk(text: string, size: number): string[] {
+  const parts: string[] = [];
+  const total = visibleWidth(text);
+  for (let col = 0; col < total; col += size) parts.push(sliceByColumn(text, col, size));
+  return parts;
+}
+
+function wrap(text: string, width: number): string[] {
+  const max = Math.max(8, width);
+  const out: string[] = [];
+  for (const raw of text.split("\n")) {
+    const words = raw.split(/\s+/).filter((word) => word !== "");
+    if (words.length === 0) {
+      out.push("");
+      continue;
+    }
+    let line = "";
+    for (let word of words) {
+      while (word.length > max) {
+        if (line !== "") {
+          out.push(line);
+          line = "";
+        }
+        out.push(word.slice(0, max));
+        word = word.slice(max);
+      }
+      if (word === "") continue;
+      const candidate = line === "" ? word : `${line} ${word}`;
+      if (candidate.length <= max) line = candidate;
+      else {
+        out.push(line);
+        line = word;
+      }
+    }
+    if (line !== "") out.push(line);
+  }
+  return out;
+}
+
+const PREVIEW_CAP = 16;
+
+function renderBox(title: string, body: string, width: number, style: AskStyle): string[] {
+  const inner = Math.max(10, width - 4);
+  const contentLines = body
+    .split("\n")
+    .flatMap((line) => (visibleWidth(line) <= inner ? [line] : chunk(line, inner)));
+  const shown = contentLines.slice(0, PREVIEW_CAP);
+  if (contentLines.length > PREVIEW_CAP) {
+    shown.push(`… ${contentLines.length - PREVIEW_CAP} more line(s)`);
+  }
+  const titleText = truncateToWidth(title, inner, "");
+  const topFill = rule(SQ.h)(Math.max(0, inner - visibleWidth(titleText)))[0] ?? "";
+  const top = `${SQ.tl}${SQ.h} ${titleText} ${topFill}${SQ.tr}`;
+  const rows = shown.map(
+    (line) =>
+      `${style.fg("border", SQ.v)} ${style.fg("toolOutput", padTo(line, inner))} ${style.fg("border", SQ.v)}`,
+  );
+  const bottom = `${SQ.bl}${rule(SQ.h)(inner + 2)[0] ?? ""}${SQ.br}`;
+  return [style.fg("border", top), ...rows, style.fg("border", bottom)];
+}
+
+function renderReviewBody(
+  questions: readonly AskQuestion[],
+  state: AskState,
+  width: number,
+  style: AskStyle,
+): string[] {
+  const { answers } = answersFrom(questions, state);
+  const rows: ReviewRow[] = questions.map((question, i) => ({
+    label: question.header,
+    value: answers[question.question] ?? "",
+    valid: state.qs[i]?.answered === true,
+  }));
+  const w = Math.max(24, width);
+  const body = reviewPane(rows, style)(Math.max(1, w - 4));
+  const allOk = state.qs.every((qs) => qs.answered);
+  const hint = allOk
+    ? "enter: submit · q/esc: cancel"
+    : "answer every question, then submit · q/esc: cancel";
+  return frameCard(style.bold("review"), body, hint, w, style.fg);
+}
+
+function renderQuestionBody(
+  questions: readonly AskQuestion[],
+  state: AskState,
+  index: number,
+  width: number,
+  style: AskStyle,
+): string[] {
+  const w = Math.max(24, width);
+  const q = questions[index];
+  const qs = state.qs[index];
+  if (q === undefined || qs === undefined) return [];
+  const lines: string[] = [];
+  for (const line of wrap(q.question, w - 2)) lines.push(style.bold(line));
+  lines.push("");
+
+  const otherIndex = q.options.length;
+  const hasPreview = !q.multiSelect && q.options.some((o) => o.preview !== undefined);
+  const sideBySide = hasPreview && w >= 72;
+  const leftWidth = sideBySide ? Math.min(44, Math.floor(w * 0.45)) : w;
+
+  const optionLines: string[] = [];
+  const pushRow = (
+    row: number,
+    label: string,
+    description: string | undefined,
+    recommended?: boolean,
+  ): void => {
+    const isCursor = qs.cursor === row;
+    const isSelected = qs.selected.has(row);
+    const marker = q.multiSelect ? (isSelected ? "[x]" : "[ ]") : isSelected ? "" : "";
+    const head = `${isCursor ? " " : "  "}${marker} ${label}`;
+    const badge =
+      recommended === true ? ` ${style.bg("selectedBg", style.bold(" Recommended "))}` : "";
+    const row0 = `${head}${badge}`;
+    optionLines.push(isCursor ? style.fg("accent", row0) : style.fg("text", row0));
+    if (description !== undefined) {
+      for (const line of wrap(description, leftWidth - 6)) {
+        optionLines.push(style.fg("muted", `      ${line}`));
+      }
+    }
+  };
+  q.options.forEach((option, i) => {
+    pushRow(i, option.label, option.description, option.recommended);
+  });
+  const otherLabel = state.editing
+    ? `Other: ${state.buffer}▌`
+    : qs.otherText !== undefined
+      ? `Other: ${qs.otherText}`
+      : "Other…";
+  pushRow(otherIndex, otherLabel, undefined);
+
+  if (hasPreview) {
+    const cursorOption = q.options[qs.cursor];
+    const title = cursorOption?.label ?? "Other";
+    const body = cursorOption?.preview ?? "(no preview)";
+    if (sideBySide) {
+      const box = renderBox(title, body, w - leftWidth - 1, style);
+      const rows = Math.max(optionLines.length, box.length);
+      for (let r = 0; r < rows; r += 1) {
+        lines.push(`${padTo(optionLines[r] ?? "", leftWidth)} ${box[r] ?? ""}`);
+      }
+    } else {
+      lines.push(...optionLines, "", ...renderBox(title, body, w, style));
+    }
+  } else {
+    lines.push(...optionLines);
+  }
+
+  return lines;
+}
+
+/** Context-sensitive key legend for the frame's bottom rule; blank on the review tab, whose card already carries its own submit footer. */
+function askLegend(state: AskState, questionCount: number): string {
+  if (state.editing) return "enter save · q/esc discard";
+  const onReview = questionCount > 1 && state.active === questionCount;
+  if (onReview) return "";
+  return "↑↓ move · ←→/tab question · space toggle · enter select · q/esc cancel";
+}
+
+/**
+ * Pure overlay renderer: questions + state → themed lines. `framed` is set
+ * when mounted inside the centered-overlay frame, which draws the key legend
+ * itself; unframed (tests / a degraded mount) the hint is appended here instead.
+ */
+export function renderAsk(
+  questions: readonly AskQuestion[],
+  state: AskState,
+  width: number,
+  style: AskStyle,
+  framed = false,
+): string[] {
+  const w = Math.max(24, width);
+  const panes: TabPane[] = questions.map((question, i) => ({
+    label: question.header,
+    valid: state.qs[i]?.answered === true,
+    body: (bw: number): string[] => renderQuestionBody(questions, state, i, bw, style),
+  }));
+  const showReview = questions.length > 1;
+  const tabs = new Tabs(panes, {
+    theme: style,
+    showLegend: false,
+    ...(showReview
+      ? { review: (bw: number): string[] => renderReviewBody(questions, state, bw, style) }
+      : {}),
+  });
+  tabs.setActive(state.active);
+  const lines = tabs.render(w);
+
+  if (!framed) {
+    const hint = askLegend(state, questions.length);
+    if (hint !== "") lines.push("", style.fg("dim", hint));
+  }
+  return lines;
+}
+
+// ── overlay component ────────────────────────────────────────────────────────
+
+export interface AskComponent {
+  render(width: number): string[];
+  handleInput(data: string): void;
+  invalidate(): void;
+}
+
+/**
+ * Build the board Component over a caller-owned `state` (hoisted so the
+ * centered frame's legend closure reads the same live state); `finish` fires
+ * once on submit or cancel.
+ */
+function buildAskComponent(
+  questions: readonly AskQuestion[],
+  state: AskState,
+  style: AskStyle,
+  finish: (outcome: AskOutcome) => void,
+): AskComponent {
+  return {
+    render: (width: number): string[] =>
+      clampLines(renderAsk(questions, state, width, style, true), width),
+    handleInput: (data: string): void => {
+      const key = keyOf(data);
+      if (key === undefined) return;
+      const effect = handleKey(questions, state, key);
+      if (effect === "submit") finish({ cancelled: false, ...answersFrom(questions, state) });
+      else if (effect === "cancel") finish({ cancelled: true });
+    },
+    invalidate: (): void => {},
+  };
+}
+
+function runBoard(
+  ctx: ExtensionContext,
+  questions: readonly AskQuestion[],
+  signal: AbortSignal | undefined,
+): Promise<AskOutcome> {
+  const state = createState(questions);
+  let controller: ReturnType<typeof mountFramedOverlay<AskOutcome>> | undefined;
+  const onAbort = (): void => controller?.cancel();
+  controller = mountFramedOverlay<AskOutcome>(
+    ctx.ui,
+    (_tui, theme, _keybindings, done) => {
+      let finished = false;
+      const finish = (outcome: AskOutcome): void => {
+        if (finished) return;
+        finished = true;
+        done(outcome);
+      };
+      // Bind the theme's methods before handing them to core components: a core
+      // component calls `fg(role, text)` BARE (e.g. renderSpans inside Tabs), so
+      // an unbound `theme.fg` would lose `this` and crash on `this.fgColors`.
+      const component = buildAskComponent(questions, state, boundTheme(theme), finish);
+      const board: AskComponent & { dispose(): void } = {
+        ...component,
+        dispose: (): void => {},
+      };
+      return board;
+    },
+    {
+      title: "questions",
+      legend: () => [askLegend(state, questions.length)],
+      cancelValue: () => ({ cancelled: true }),
+    },
+  );
+  signal?.addEventListener("abort", onAbort, { once: true });
+  return controller.result.finally(() => signal?.removeEventListener("abort", onAbort));
+}
+
+// ── extension wiring ─────────────────────────────────────────────────────────
+
+export default function sypiAsk(api: ExtensionAPI): void {
+  const transactions = createInteractiveToolRegistration();
+  api.on("session_start", async (): Promise<void> => {
+    await transactions.start("ask_user");
+  });
+  api.on("session_shutdown", async (): Promise<void> => {
+    await transactions.shutdown();
+  });
+  transactions.register("ask_user", () =>
+    api.registerTool({
+      ...createAskUserToolDefinition(
+        createAskUserToolAdapter({
+          transactions,
+          runOverlay: runBoard,
+        }),
+      ),
+      ...toolCardRenderers("ask_user", genericToolCard()),
+    }),
+  );
+}

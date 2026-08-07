@@ -1,0 +1,29 @@
+{
+  "name": "@synthryn/sypi-sessions",
+  "version": "0.4.0",
+  "description": "Optional session auto-naming for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "config.ts",
+    "config.js",
+    "index.ts",
+    "index.js"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-ai": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.4.0"
+  },
+  "sypi": {
+    "extensionApi": ">=0.3 <0.4",
+    "extensions": [
+      "index.js"
+    ]
+  }
+}

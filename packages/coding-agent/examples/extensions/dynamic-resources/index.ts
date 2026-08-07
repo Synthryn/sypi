@@ -4,12 +4,12 @@ import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 
 const baseDir = dirname(fileURLToPath(import.meta.url));
 
-export default function (pi: ExtensionAPI) {
-	pi.on("resources_discover", () => {
-		return {
-			skillPaths: [join(baseDir, "SKILL.md")],
-			promptPaths: [join(baseDir, "dynamic.md")],
-			themePaths: [join(baseDir, "dynamic.json")],
-		};
-	});
+export default function (api: ExtensionAPI) {
+  api.on("resources_discover", () => {
+    return {
+      skillPaths: [join(baseDir, "SKILL.md")],
+      promptPaths: [join(baseDir, "dynamic.md")],
+      themePaths: [join(baseDir, "dynamic.json")],
+    };
+  });
 }

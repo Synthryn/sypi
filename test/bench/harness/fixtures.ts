@@ -1,25 +1,25 @@
 /**
- * test/bench/harness/fixtures — the project glue that stands a real pi session
- * up against the {@link TerminalSession} driver.
+ * test/bench/harness/fixtures — the project glue that stands a real SyPi
+ * session up against the {@link TerminalSession} driver.
  *
  * This is the only file in the harness that knows sypi's on-disk layout, and
  * it knows it as plain paths and JSON — it imports NO project code, so the
  * driver/mock kit stays extraction-clean while the seeding stays here.
  *
- * A session runs entirely inside a throwaway `SYPI_CODING_AGENT_DIR`: the repo's
- * `core/`, `node_modules/` and the requested extensions are symlinked in (so
- * `../../core/*.ts` and npm deps resolve from the linked extension path),
- * sypi state + profile are pre-seeded (so first-run reconcile is silent), a
- * `models.json` points the model at the mock server, and the project cwd is a
- * separate temp dir. Teardown kills every spawned session (SIGKILL fallback)
- * and removes both temp trees.
+ * A session runs entirely inside a throwaway `SYPI_CODING_AGENT_DIR`: the
+ * repo's `node_modules/` and the requested extensions are symlinked in (so npm
+ * deps resolve from the linked extension path), sypi state + profile are
+ * pre-seeded (so first-run reconcile is silent), a `models.json` points the
+ * model at the mock server, and the project cwd is a separate temp dir.
+ * Teardown kills every spawned session (SIGKILL fallback) and removes both
+ * temp trees.
  *
  * Trimmed to what the bench tier (`test/bench`) actually calls — no task
  * seeding, no artifact dumping, no real-model `models.json` builder — bench's
- * live harnesses drive the real `pi` binary directly (see `../harnesses.ts`),
+ * live harnesses drive the compiled binary directly (see `../harnesses.ts`),
  * they don't need a custom provider pointed at a seeded config.
  */
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,7 +27,8 @@ import { TerminalSession } from "./driver.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(HERE, "..", "..", "..");
-const PI_CLI = join(REPO_ROOT, "packages", "coding-agent", "dist", "cli.js");
+const SYPI_CLI = join(REPO_ROOT, "packages", "coding-agent", "dist", "cli.js");
+const EXTENSION_TIERS = ["core", "optional"] as const;
 
 export interface ProfileSeed {
   readonly name: string;
@@ -35,11 +36,17 @@ export interface ProfileSeed {
 }
 
 export interface SeedOptions {
-  /** Extension directory names under `extensions/` to symlink into the agent dir. */
+  /** Bundled extension directory names to symlink into the agent dir. */
   readonly extensions: readonly string[];
   /** The `models.json` document (see {@link mockModels}). */
   readonly models: unknown;
   readonly profile: ProfileSeed;
+  /**
+   * Mark first-run setup complete so a seeded agent boots to the model prompt.
+   * Defaults to true. Pristine first-run scenarios (onboarding entry, cancel
+   * pending) pass false so the onboarding gate still shows setup.
+   */
+  readonly firstRunReceipt?: boolean;
 }
 
 export interface AgentEnv {
@@ -48,7 +55,7 @@ export interface AgentEnv {
   cleanup(): void;
 }
 
-export interface PiSessionOptions {
+export interface SypiSessionOptions {
   readonly model: string;
   /** Set for the mock tier (blocks network + suppresses the update banner). */
   readonly offline?: boolean;
@@ -68,7 +75,7 @@ const INHERITED_ENVIRONMENT_KEYS = [
 ] as const;
 
 /** Build child environment without exposing credentials from the test runner. */
-export function piSessionEnvironment(
+export function sypiSessionEnvironment(
   agentDir: string,
   offline: boolean,
   environment: NodeJS.ProcessEnv = process.env,
@@ -113,20 +120,46 @@ export function mockModels(baseUrl: string): unknown {
 
 /** Build a throwaway agent dir + project cwd, seeded and symlinked, ready to spawn. */
 export function seedAgentDir(options: SeedOptions): AgentEnv {
-  const agentDir = mkdtempSync(join(tmpdir(), "pi-bench-agent-"));
-  const projectDir = mkdtempSync(join(tmpdir(), "pi-bench-proj-"));
+  const agentDir = mkdtempSync(join(tmpdir(), "sypi-bench-agent-"));
+  const projectDir = mkdtempSync(join(tmpdir(), "sypi-bench-proj-"));
 
-  // Resolve `../../core/*.ts` and npm deps from each linked extension path.
-  symlinkSync(join(REPO_ROOT, "core"), join(agentDir, "core"));
+  // Resolve npm deps from each linked extension path.
   symlinkSync(join(REPO_ROOT, "node_modules"), join(agentDir, "node_modules"));
 
   const extDir = join(agentDir, "extensions");
   mkdirSync(extDir);
   for (const name of options.extensions) {
-    symlinkSync(join(REPO_ROOT, "extensions", name), join(extDir, name));
+    // A dangling link would seed an agent that silently loads no extension, so
+    // an unresolvable name fails the seed instead.
+    const source = EXTENSION_TIERS.map((tier) =>
+      join(REPO_ROOT, "packages", "extensions", tier, name),
+    ).find((candidate) => existsSync(candidate));
+    if (source === undefined) throw new Error(`no bundled extension named ${name}`);
+    symlinkSync(source, join(extDir, name));
   }
 
   writeFileSync(join(agentDir, "models.json"), `${JSON.stringify(options.models, null, 2)}\n`);
+
+  // A seeded agent is a ready one: mark first-run setup complete so the
+  // mandatory onboarding gate defers and the session boots to the model prompt.
+  // Pristine first-run scenarios opt out so onboarding still runs.
+  if (options.firstRunReceipt !== false) {
+    writeFileSync(
+      join(agentDir, "settings.json"),
+      `${JSON.stringify(
+        {
+          firstRun: {
+            completedAt: 1,
+            sceneRevision: 1,
+            outcome: "completed",
+            answers: { theme: "dark", shareAnalytics: false },
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+  }
 
   mkdirSync(join(agentDir, "profiles"), { recursive: true });
   writeFileSync(
@@ -148,16 +181,16 @@ export function seedAgentDir(options: SeedOptions): AgentEnv {
   };
 }
 
-/** Spawn a real pi session against a seeded agent env, tracked for teardown. */
-export async function startPiSession(
+/** Spawn a real SyPi session against a seeded agent env, tracked for teardown. */
+export async function startSypiSession(
   env: AgentEnv,
-  options: PiSessionOptions,
+  options: SypiSessionOptions,
 ): Promise<TerminalSession> {
   const session = await TerminalSession.start({
     command: process.execPath,
-    args: [PI_CLI, "--model", options.model, "--no-session"],
+    args: [SYPI_CLI, "--model", options.model, "--no-session"],
     cwd: env.projectDir,
-    env: piSessionEnvironment(env.agentDir, options.offline === true),
+    env: sypiSessionEnvironment(env.agentDir, options.offline === true),
     spawnTimeoutMs: 25_000,
   });
   liveSessions.add(session);

@@ -1,324 +1,603 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { acceptsPointer, type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
+import {
+  acceptsPointer,
+  type RenderContext,
+  type RenderedRegion,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SettingsSelectorComponent, type SettingsCallbacks, type SettingsConfig } from "../src/modes/interactive/components/settings-selector.ts";
+import type { OverlayFactory, OverlayHost, OverlayHostOptions } from "../src/core/tui/overlay.ts";
+import { openSettingsWorkspace } from "../src/core/tui/settings-workspace.ts";
+import { writeProfileDocument } from "../src/core/profile.ts";
+import {
+  SettingsSelectorComponent,
+  type SettingsCallbacks,
+  type SettingsConfig,
+} from "../src/modes/interactive/components/settings-selector.ts";
 import { ThemeGalleryComponent } from "../src/modes/interactive/components/theme-gallery.ts";
+import { settingsCategories } from "../src/modes/interactive/components/settings-catalog.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 const widths = [20, 80, 160] as const;
 const noop = (): void => {};
 
-function context(regions: RenderedRegion[]): RenderContext {
-	const current: RenderContext = {
-		publish: (region) => regions.push(region),
-		offset: () => current,
-	};
-	return current;
+function context(regions: RenderedRegion[], row = 0, column = 0): RenderContext {
+  const current: RenderContext = {
+    publish: (region) =>
+      regions.push({ ...region, row: row + region.row, column: column + region.column }),
+    offset: (rows, columns = 0) => context(regions, row + rows, column + columns),
+  };
+  return current;
 }
 
 function config(): SettingsConfig {
-	return {
-		autoCompact: false,
-		showImages: false,
-		imageWidthCells: 60,
-		autoResizeImages: true,
-		blockImages: false,
-		enableSkillCommands: true,
-		steeringMode: "all",
-		followUpMode: "all",
-		transport: "auto",
-		httpIdleTimeoutMs: 30_000,
-		thinkingLevel: "off",
-		availableThinkingLevels: ["off"],
-		currentTheme: "dark",
-		appearance: "system",
-		terminalTheme: "dark",
-		availableThemes: ["dark", "light"],
-		hideThinkingBlock: false,
-		showCacheMissNotices: true,
-		collapseChangelog: false,
-		enableInstallTelemetry: false,
-		treeFilterMode: "default",
-		showHardwareCursor: false,
-		editorPaddingX: 0,
-		outputPad: 0,
-		autocompleteMaxVisible: 5,
-		quietStartup: false,
-		defaultProjectTrust: "ask",
-		clearOnShrink: false,
-		showTerminalProgress: true,
-		warnings: {},
-	};
+  return {
+    autoCompact: false,
+    showImages: false,
+    imageWidthCells: 60,
+    autoResizeImages: true,
+    blockImages: false,
+    enableSkillCommands: true,
+    steeringMode: "all",
+    followUpMode: "all",
+    transport: "auto",
+    httpIdleTimeoutMs: 30_000,
+    thinkingLevel: "off",
+    availableThinkingLevels: ["off"],
+    currentTheme: "dark",
+    appearance: "system",
+    terminalTheme: "dark",
+    availableThemes: ["dark", "light"],
+    hideThinkingBlock: false,
+    showCacheMissNotices: true,
+    collapseChangelog: false,
+    enableInstallTelemetry: false,
+    treeFilterMode: "default",
+    showHardwareCursor: false,
+    editorPaddingX: 0,
+    outputPad: 0,
+    autocompleteMaxVisible: 5,
+    quietStartup: false,
+    updateCheck: true,
+    defaultProjectTrust: "ask",
+    clearOnShrink: false,
+    showTerminalProgress: true,
+    warnings: {},
+    doubleEscapeAction: "tree",
+    enableAnalytics: false,
+    retry: {
+      enabled: true,
+      maxRetries: 3,
+      baseDelayMs: 2000,
+      providerMaxRetryDelayMs: 60000,
+    },
+    externalEditorCommand: "nano",
+    shell: {},
+    codeBlockIndent: "  ",
+    thinkingBudgets: {},
+    branchSummary: { reserveTokens: 16384, skipPrompt: false },
+    compactionTokens: { reserveTokens: 16384, keepRecentTokens: 20000 },
+  };
 }
 
 function callbacks(changes: boolean[]): SettingsCallbacks {
-	return {
-		onProfilesOpen: noop,
-		onAutoCompactChange: (value) => changes.push(value),
-		onShowImagesChange: noop,
-		onImageWidthCellsChange: noop,
-		onAutoResizeImagesChange: noop,
-		onBlockImagesChange: noop,
-		onEnableSkillCommandsChange: noop,
-		onSteeringModeChange: noop,
-		onFollowUpModeChange: noop,
-		onTransportChange: noop,
-		onHttpIdleTimeoutMsChange: noop,
-		onThinkingLevelChange: noop,
-		onThemeChange: noop,
-		onAppearanceChange: noop,
-		onHideThinkingBlockChange: noop,
-		onShowCacheMissNoticesChange: noop,
-		onCollapseChangelogChange: noop,
-		onEnableInstallTelemetryChange: noop,
-		onTreeFilterModeChange: noop,
-		onShowHardwareCursorChange: noop,
-		onEditorPaddingXChange: noop,
-		onOutputPadChange: noop,
-		onAutocompleteMaxVisibleChange: noop,
-		onQuietStartupChange: noop,
-		onDefaultProjectTrustChange: noop,
-		onClearOnShrinkChange: noop,
-		onShowTerminalProgressChange: noop,
-		onWarningsChange: noop,
-		onCancel: noop,
-	};
+  return {
+    onProfilesOpen: noop,
+    onResetOnboarding: noop,
+    onResetToDefaults: noop,
+    onAutoCompactChange: (value) => changes.push(value),
+    onShowImagesChange: noop,
+    onImageWidthCellsChange: noop,
+    onAutoResizeImagesChange: noop,
+    onBlockImagesChange: noop,
+    onEnableSkillCommandsChange: noop,
+    onSteeringModeChange: noop,
+    onFollowUpModeChange: noop,
+    onTransportChange: noop,
+    onHttpIdleTimeoutMsChange: noop,
+    onThinkingLevelChange: noop,
+    onThemeChange: noop,
+    onAppearanceChange: noop,
+    onHideThinkingBlockChange: noop,
+    onShowCacheMissNoticesChange: noop,
+    onCollapseChangelogChange: noop,
+    onEnableInstallTelemetryChange: noop,
+    onTreeFilterModeChange: noop,
+    onShowHardwareCursorChange: noop,
+    onEditorPaddingXChange: noop,
+    onOutputPadChange: noop,
+    onAutocompleteMaxVisibleChange: noop,
+    onQuietStartupChange: noop,
+    onUpdateCheckChange: noop,
+    onDefaultProjectTrustChange: noop,
+    onClearOnShrinkChange: noop,
+    onShowTerminalProgressChange: noop,
+    onWarningsChange: noop,
+    onDoubleEscapeActionChange: noop,
+    onEnableAnalyticsChange: noop,
+    onRetryChange: noop,
+    onHttpProxyChange: noop,
+    onWebSocketConnectTimeoutMsChange: noop,
+    onExternalEditorChange: noop,
+    onShellChange: noop,
+    onSessionDirChange: noop,
+    onCodeBlockIndentChange: noop,
+    onThinkingBudgetsChange: noop,
+    onBranchSummaryChange: noop,
+    onCompactionTokensChange: noop,
+    onCancel: noop,
+  };
 }
 
 describe("Settings workspace parity", () => {
-	beforeEach(() => initTheme("dark"));
-	afterEach(() => vi.unstubAllEnvs());
+  beforeEach(() => {
+    initTheme("dark");
+    // The component sizes its body from process.stdout.rows; pin it so the
+    // viewport-filling layout renders identically on TTY and piped runs.
+    Object.defineProperty(process.stdout, "rows", { value: 40, configurable: true });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    delete (process.stdout as { rows?: number }).rows;
+  });
 
-	it.each(widths)("gives keyboard and pointer activation the same setting result at %i columns", (width) => {
-		const keyboardChanges: boolean[] = [];
-		const keyboard = new SettingsSelectorComponent({ ...config(), settingsDeepLink: "interaction/autocompact" }, callbacks(keyboardChanges));
-		keyboard.handleInput("\r");
-		expect(keyboardChanges).toEqual([true]);
+  it("mounts the settings workspace fullscreen, sized from the terminal viewport", () => {
+    let captured: (OverlayHostOptions & { readonly overlay?: boolean }) | undefined;
+    const host: OverlayHost = {
+      custom: <T>(
+        _factory: OverlayFactory<T>,
+        options?: OverlayHostOptions & { readonly overlay?: boolean },
+      ) => {
+        captured = options;
+        return new Promise<T>(() => {});
+      },
+    };
+    const viewport = { columns: 240, rows: 60 };
+    openSettingsWorkspace<void>({
+      host,
+      factory: () => new SettingsSelectorComponent(config(), callbacks([])),
+      frame: { title: "Settings", cancelValue: () => undefined, viewport: () => viewport },
+    });
 
-		const pointerChanges: boolean[] = [];
-		const pointer = new SettingsSelectorComponent(config(), callbacks(pointerChanges));
-		const regions: RenderedRegion[] = [];
-		const lines = pointer.render(width, context(regions));
-		expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
-		regions.find((region) => region.id === "select-item-2")?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		const settingsRegions: RenderedRegion[] = [];
-		pointer.render(width, context(settingsRegions));
-		const setting = settingsRegions.find((region) => region.id === "settings-item-autocompact");
-		expect(setting).toBeDefined();
-		setting?.handlePointer({ kind: "hover", column: 0, row: 0 });
-		setting?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
-		setting?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		expect(pointerChanges).toEqual(keyboardChanges);
-	});
+    expect(captured?.overlay).toBe(true);
+    const geometry =
+      typeof captured?.overlayOptions === "function"
+        ? captured.overlayOptions()
+        : captured?.overlayOptions;
+    expect(geometry).toMatchObject({
+      anchor: "center",
+      fullscreen: true,
+      pointerPolicy: "full",
+      maxHeight: "100%",
+      width: 240,
+    });
+  });
 
-	it.each(widths)("keeps appearance navigation reversible by keyboard and pointer at %i columns", (width) => {
-		const keyboard = new SettingsSelectorComponent(config(), callbacks([]));
-		keyboard.handleInput("\u001b[B");
-		keyboard.handleInput("\r");
-		for (const character of "appearance") keyboard.handleInput(character);
-		keyboard.handleInput("\r");
-		expect(keyboard.render(width).join("\n")).toContain("theme gallery");
-		keyboard.handleInput("\u001b");
-		expect(keyboard.render(width).join("\n")).toContain("Appearance");
+  it("keeps settings fullscreen on a wide terminal instead of a capped card", () => {
+    let captured: (OverlayHostOptions & { readonly overlay?: boolean }) | undefined;
+    const host: OverlayHost = {
+      custom: <T>(
+        _factory: OverlayFactory<T>,
+        options?: OverlayHostOptions & { readonly overlay?: boolean },
+      ) => {
+        captured = options;
+        return new Promise<T>(() => {});
+      },
+    };
+    const viewport = { columns: 240, rows: 60 };
+    openSettingsWorkspace<void>({
+      host,
+      factory: () => new SettingsSelectorComponent(config(), callbacks([])),
+      frame: { title: "Settings", cancelValue: () => undefined, viewport: () => viewport },
+    });
+    const geometry =
+      typeof captured?.overlayOptions === "function"
+        ? captured.overlayOptions()
+        : captured?.overlayOptions;
+    // Full width tracks the terminal: no 90-column cap reads as a third.
+    expect(geometry?.width).toBe(240);
+    expect(geometry?.maxHeight).toBe("100%");
+  });
 
-		const pointer = new SettingsSelectorComponent(config(), callbacks([]));
-		const regions: RenderedRegion[] = [];
-		pointer.render(width, context(regions));
-		const appearance = regions.find((region) => region.id === "select-item-1");
-		expect(appearance).toBeDefined();
-		appearance?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		const settingsRegions: RenderedRegion[] = [];
-		pointer.render(width, context(settingsRegions));
-		const theme = settingsRegions.find((region) => region.id === "settings-item-theme");
-		expect(theme).toBeDefined();
-		theme?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		expect(pointer.render(width).join("\n")).toContain("theme gallery");
-		pointer.handleInput("\u001b");
-		expect(pointer.render(width).join("\n")).toContain("Appearance");
-	});
+  it.each(widths)("publishes board pointer regions at their visual rows at %i columns", (width) => {
+    const selector = new SettingsSelectorComponent(config(), callbacks([]));
+    const regions: RenderedRegion[] = [];
+    const lines = selector.render(width, context(regions));
+    // The surface fills the pinned viewport: 3-row header (title, pane
+    // anchors, breathing row), body, blank row, pinned legend.
+    expect(lines.length).toBe(40);
+    const category = regions.find((region) => region.id === "select-item-0");
+    expect(category).toBeDefined();
+    expect(category?.row).toBe(3);
+    expect(category?.column).toBe(0);
+  });
 
-	it("groups settings and makes category search and deep links keyboard/pointer equivalent", () => {
-		const keyboard = new SettingsSelectorComponent({ ...config(), settingsDeepLink: "diagnostics" }, callbacks([]));
-		const keyboardText = keyboard.render(80).join("\n");
-		expect(keyboardText).toContain("Diagnostics");
-		expect(keyboardText).toContain("Default project trust");
+  it.each(widths.filter((entry) => entry >= 80))(
+    "publishes settings pointer regions alongside the sidebar at %i columns",
+    (width) => {
+      const selector = new SettingsSelectorComponent(config(), callbacks([]));
+      const regions: RenderedRegion[] = [];
+      selector.render(width, context(regions));
+      const settingsRow = regions.find((region) => region.id === "settings-item-profiles");
+      // The settings pane starts below the 3-row header, at the sidebar width
+      // plus the column separator.
+      expect(settingsRow?.row).toBeGreaterThanOrEqual(3);
+      const sidebarWidth = Math.min(26, Math.max(20, Math.floor(width * 0.28)));
+      expect(settingsRow?.column).toBe(sidebarWidth + 3);
+    },
+  );
 
-		const pointer = new SettingsSelectorComponent(config(), callbacks([]));
-		const regions: RenderedRegion[] = [];
-		pointer.render(80, context(regions));
-		regions.find((region) => region.id === "select-item-6")?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		const settingsRegions: RenderedRegion[] = [];
-		const rendered = pointer.render(80, context(settingsRegions));
-		expect(rendered.join("\n")).toContain("Diagnostics");
-		const warning = settingsRegions.find((region) => region.id === "settings-item-default-project-trust");
-		expect(warning).toBeDefined();
-		warning?.handlePointer({ kind: "hover", column: 0, row: 0 });
-		expect(pointer.render(80).join("\n")).toContain("Fallback behavior");
-	});
+  it.each(widths)(
+    "gives keyboard and pointer activation the same setting result at %i columns",
+    (width) => {
+      const keyboardChanges: boolean[] = [];
+      const keyboard = new SettingsSelectorComponent(
+        { ...config(), settingsDeepLink: "interaction/autocompact" },
+        callbacks(keyboardChanges),
+      );
+      // autocompact opens its submenu; the first row is the enabled toggle
+      keyboard.handleInput("\r");
+      keyboard.handleInput("\r");
+      expect(keyboardChanges).toEqual([true]);
 
-	it("opens package usage from Settings by the same keyboard and pointer path", async () => {
-		const usage = {
-			read: async () => ({
-				providers: [],
-				warnAt: 75,
-				criticalAt: 90,
-				freshnessMs: 600_000,
-			}),
-		};
-		const keyboard = new SettingsSelectorComponent({ ...config(), usage, settingsDeepLink: "integrations/usage" }, callbacks([]));
-		keyboard.handleInput("\r");
-		await Promise.resolve();
-		await Promise.resolve();
-		expect(keyboard.render(80).join("\n")).toContain("no usage recorded yet");
+      const pointerChanges: boolean[] = [];
+      const pointer = new SettingsSelectorComponent(config(), callbacks(pointerChanges));
+      const regions: RenderedRegion[] = [];
+      const lines = pointer.render(width, context(regions));
+      expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+      const interactionIndex = settingsCategories().indexOf("interaction");
+      regions
+        .find((region) => region.id === `select-item-${interactionIndex}`)
+        ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+      const settingsRegions: RenderedRegion[] = [];
+      pointer.render(width, context(settingsRegions));
+      const setting = settingsRegions.find((region) => region.id === "settings-item-autocompact");
+      expect(setting).toBeDefined();
+      setting?.handlePointer({ kind: "activate", column: 0, row: 0 });
+      const submenuRegions: RenderedRegion[] = [];
+      pointer.render(width, context(submenuRegions));
+      const toggle = submenuRegions.find(
+        (region) => region.id === "settings-item-compaction-enabled",
+      );
+      expect(toggle).toBeDefined();
+      toggle?.handlePointer({ kind: "hover", column: 0, row: 0 });
+      toggle?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+      toggle?.handlePointer({ kind: "activate", column: 0, row: 0 });
+      expect(pointerChanges).toEqual(keyboardChanges);
+    },
+  );
 
-		const pointer = new SettingsSelectorComponent({ ...config(), usage }, callbacks([]));
-		const regions: RenderedRegion[] = [];
-		pointer.render(80, context(regions));
-		regions.find((region) => region.id === "select-item-4")?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		const settingsRegions: RenderedRegion[] = [];
-		pointer.render(80, context(settingsRegions));
-		const usageRow = settingsRegions.find((region) => region.id === "settings-item-usage");
-		expect(usageRow).toBeDefined();
-		usageRow?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		await Promise.resolve();
-		await Promise.resolve();
-		expect(pointer.render(80).join("\n")).toContain("no usage recorded yet");
-	});
+  it.each(widths)(
+    "keeps appearance navigation reversible by keyboard and pointer at %i columns",
+    (width) => {
+      const keyboard = new SettingsSelectorComponent(config(), callbacks([]));
+      keyboard.handleInput("\u001b[B");
+      keyboard.handleInput("\u001b[B");
+      keyboard.handleInput("\r");
+      for (const character of "appearance") keyboard.handleInput(character);
+      keyboard.handleInput("\r");
+      expect(keyboard.render(width).join("\n")).toContain("theme gallery");
+      keyboard.handleInput("\u001b");
+      expect(keyboard.render(width).join("\n")).toContain("appearance");
 
-	it("keeps the profile board inside Settings and returns to its category", () => {
-		const agentDir = mkdtempSync(join(tmpdir(), "sypi-settings-profile-"));
-		mkdirSync(join(agentDir, "profiles"));
-		const profiles = {
-			agentDir,
-			activeProfile: () => "personal",
-			onUse: noop,
-			onNotice: noop,
-		};
-		try {
-			const keyboard = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
-			keyboard.handleInput("\r");
-			keyboard.handleInput("\r");
-			expect(keyboard.render(80).join("\n")).toContain("profiles");
-			keyboard.handleInput("\u001b");
-			expect(keyboard.render(80).join("\n")).toContain("settings · Profiles");
+      const pointer = new SettingsSelectorComponent(config(), callbacks([]));
+      const regions: RenderedRegion[] = [];
+      pointer.render(width, context(regions));
+      const appearanceIndex = settingsCategories().indexOf("appearance");
+      const appearance = regions.find((region) => region.id === `select-item-${appearanceIndex}`);
+      expect(appearance).toBeDefined();
+      appearance?.handlePointer({ kind: "activate", column: 0, row: 0 });
+      const settingsRegions: RenderedRegion[] = [];
+      pointer.render(width, context(settingsRegions));
+      const theme = settingsRegions.find((region) => region.id === "settings-item-theme");
+      expect(theme).toBeDefined();
+      theme?.handlePointer({ kind: "activate", column: 0, row: 0 });
+      expect(pointer.render(width).join("\n")).toContain("theme gallery");
+      pointer.handleInput("\u001b");
+      expect(pointer.render(width).join("\n")).toContain("appearance");
+    },
+  );
 
-			const pointer = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
-			const categories: RenderedRegion[] = [];
-			pointer.render(80, context(categories));
-			categories.find((region) => region.id === "select-item-0")?.handlePointer({
-				kind: "activate",
-				column: 0,
-				row: 0,
-			});
-			const settings: RenderedRegion[] = [];
-			pointer.render(80, context(settings));
-			settings.find((region) => region.id === "settings-item-profiles")?.handlePointer({
-				kind: "activate",
-				column: 0,
-				row: 0,
-			});
-			expect(pointer.render(80).join("\n")).toContain("profiles");
-			pointer.handleInput("\u001b");
-			expect(pointer.render(80).join("\n")).toContain("settings · Profiles");
-		} finally {
-			rmSync(agentDir, { recursive: true, force: true });
-		}
-	});
+  it("groups settings and makes category search and deep links keyboard/pointer equivalent", () => {
+    const keyboard = new SettingsSelectorComponent(
+      { ...config(), settingsDeepLink: "permissions" },
+      callbacks([]),
+    );
+    const keyboardText = keyboard.render(80).join("\n");
+    expect(keyboardText).toContain("permissions");
+    expect(keyboardText).toContain("default project trust");
 
-	it.each(widths)("opens host contributions through keyboard and pointer at %i columns", (width) => {
-		let keyboardOpens = 0;
-		const keyboard = new SettingsSelectorComponent(
-			{
-				...config(),
-				settingsDeepLink: "diagnostics/extension-doctor",
-				contributions: [{
-					id: "extension-doctor",
-					category: "diagnostics",
-					label: "Diagnostics",
-					description: "Run read-only health checks",
-					currentValue: "open",
-					open: () => { keyboardOpens += 1; },
-				}],
-			},
-			callbacks([]),
-		);
-		keyboard.handleInput("\r");
-		expect(keyboardOpens).toBe(1);
+    const pointer = new SettingsSelectorComponent(config(), callbacks([]));
+    const regions: RenderedRegion[] = [];
+    pointer.render(80, context(regions));
+    const permissionsIndex = settingsCategories().indexOf("permissions");
+    regions
+      .find((region) => region.id === `select-item-${permissionsIndex}`)
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    const settingsRegions: RenderedRegion[] = [];
+    const rendered = pointer.render(80, context(settingsRegions));
+    expect(rendered.join("\n")).toContain("permissions");
+    const warning = settingsRegions.find(
+      (region) => region.id === "settings-item-default-project-trust",
+    );
+    expect(warning).toBeDefined();
+    warning?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    expect(pointer.render(80).join("\n")).toContain("fallback behavior");
+  });
 
-		let pointerOpens = 0;
-		const pointer = new SettingsSelectorComponent(
-			{
-				...config(),
-				contributions: [{
-					id: "extension-doctor",
-					category: "diagnostics",
-					label: "Diagnostics",
-					description: "Run read-only health checks",
-					currentValue: "open",
-					open: () => { pointerOpens += 1; },
-				}],
-			},
-			callbacks([]),
-		);
-		const regions: RenderedRegion[] = [];
-		pointer.render(width, context(regions));
-		regions.find((region) => region.id === "select-item-6")?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		const settingsRegions: RenderedRegion[] = [];
-		const lines = pointer.render(width, context(settingsRegions));
-		expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
-		settingsRegions.find((region) => region.id === "settings-item-extension-doctor")?.handlePointer({
-			kind: "activate",
-			column: 0,
-			row: 0,
-		});
-		expect(pointerOpens).toBe(keyboardOpens);
-	});
+  it("opens package usage from Settings by the same keyboard and pointer path", async () => {
+    const usage = {
+      read: async () => ({
+        providers: [],
+        warnAt: 75,
+        criticalAt: 90,
+        freshnessMs: 600_000,
+      }),
+    };
+    const keyboard = new SettingsSelectorComponent(
+      { ...config(), usage, settingsDeepLink: "integrations/usage" },
+      callbacks([]),
+    );
+    keyboard.handleInput("\r");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(keyboard.render(80).join("\n")).toContain("no usage recorded yet");
 
-	it("keeps text selection outside Settings input and carries non-color cues through all capability modes", () => {
-		const shiftedClick = {
-			type: "pointer" as const,
-			action: "press" as const,
-			button: 0,
-			rawButton: 4,
-			column: 0,
-			row: 0,
-			data: "\u001b[<4;1;1M",
-		};
-		expect(acceptsPointer("full", shiftedClick)).toBe(false);
+    const pointer = new SettingsSelectorComponent({ ...config(), usage }, callbacks([]));
+    const regions: RenderedRegion[] = [];
+    pointer.render(80, context(regions));
+    const integrationsIndex = settingsCategories().indexOf("integrations");
+    regions
+      .find((region) => region.id === `select-item-${integrationsIndex}`)
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    const settingsRegions: RenderedRegion[] = [];
+    pointer.render(80, context(settingsRegions));
+    const usageRow = settingsRegions.find((region) => region.id === "settings-item-usage");
+    expect(usageRow).toBeDefined();
+    usageRow?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(pointer.render(80).join("\n")).toContain("no usage recorded yet");
+  });
 
-		for (const colorDepth of ["truecolor", "256color", "16color"] as const) {
-			for (const reducedMotion of [false, true]) {
-				const gallery = new ThemeGalleryComponent({
-					currentTheme: "dark",
-					availableThemes: [{ name: "dark", path: undefined }, { name: "light", path: undefined }],
-					presentationCapabilities: { colorDepth, unicode: true, enhancedGlyphs: true, reducedMotion },
-					onPreview: noop,
-					onSelect: noop,
-					onCancel: noop,
-				});
-				for (const width of widths) {
-					const lines = gallery.render(width);
-					expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
-					expect(lines.join("\n")).toContain("cue");
-				}
-			}
-		}
-	});
+  it("resets onboarding from the advanced category through a confirm step", () => {
+    let resets = 0;
+    const boardCallbacks = callbacks([]);
+    boardCallbacks.onResetOnboarding = () => {
+      resets += 1;
+    };
+    const selector = new SettingsSelectorComponent(
+      { ...config(), settingsDeepLink: "advanced" },
+      boardCallbacks,
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    const resetRow = regions.find((region) => region.id === "settings-item-reset-onboarding");
+    expect(resetRow).toBeDefined();
+    resetRow?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(selector.render(80).join("\n")).toContain("reset onboarding");
+    selector.handleInput("\u001b[A");
+    selector.handleInput("\r");
+    expect(resets).toBe(1);
 
-	it("keeps Settings legible without color escapes when color is disabled", () => {
-		vi.stubEnv("NO_COLOR", "1");
-		initTheme("dark");
-		const selector = new SettingsSelectorComponent({ ...config(), settingsDeepLink: "appearance/theme" }, callbacks([]));
-		selector.handleInput("\r");
-		for (const width of widths) {
-			const rendered = selector.render(width).join("\n");
-			expect(rendered).toContain("theme gallery");
-			expect(rendered).toContain("cue");
-			for (const code of ["3", "9", "38;", "4", "10", "48;"]) {
-				expect(rendered).not.toContain(`\u001b[${code}`);
-			}
-		}
-	});
+    // The keep path leaves the first-run state untouched.
+    const keepSelector = new SettingsSelectorComponent(
+      { ...config(), settingsDeepLink: "advanced" },
+      boardCallbacks,
+    );
+    const keepRegions: RenderedRegion[] = [];
+    keepSelector.render(80, context(keepRegions));
+    keepRegions
+      .find((region) => region.id === "settings-item-reset-onboarding")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    keepSelector.handleInput("\r");
+    expect(resets).toBe(1);
+  });
+
+  it.each(widths)(
+    "keeps the profile tab inside Settings and returns to category navigation at %i columns",
+    (width) => {
+      const agentDir = mkdtempSync(join(tmpdir(), "sypi-settings-profile-"));
+      mkdirSync(join(agentDir, "profiles"));
+      const profiles = {
+        agentDir,
+        activeProfile: () => "personal",
+        onUse: noop,
+        onNotice: noop,
+      };
+      try {
+        const keyboard = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
+        keyboard.handleInput("\r");
+        expect(keyboard.render(width).join("\n")).toContain("profiles");
+        keyboard.handleInput("\u001b");
+        const keyboardReturn = keyboard.render(width);
+        expect(keyboardReturn.join("\n")).toContain(
+          width < 56 ? "appearance" : "settings · profiles",
+        );
+
+        const pointer = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
+        const categories: RenderedRegion[] = [];
+        pointer.render(width, context(categories));
+        categories
+          .find((region) => region.id === "select-item-0")
+          ?.handlePointer({
+            kind: "activate",
+            column: 0,
+            row: 0,
+          });
+        expect(pointer.render(width).join("\n")).toContain("profiles");
+        pointer.handleInput("\u001b");
+        const pointerReturn = pointer.render(width);
+        expect(pointerReturn.join("\n")).toContain(
+          width < 56 ? "appearance" : "settings · profiles",
+        );
+      } finally {
+        rmSync(agentDir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("re-arms the faint wash after resets inside an unfocused surface row", () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "sypi-settings-faint-"));
+    mkdirSync(join(agentDir, "profiles"));
+    writeProfileDocument(agentDir, "personal", { model: "provider/personal" });
+    const profiles = {
+      agentDir,
+      activeProfile: () => "personal",
+      onUse: noop,
+      onNotice: noop,
+    };
+    try {
+      const selector = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
+      // profiles -> workspace -> pick personal -> editor actions. The open
+      // JSON editor captures tab for itself, so the pane switch back to the
+      // categories happens from the actions list.
+      selector.handleInput("\r");
+      selector.handleInput("\r");
+      // back to category focus: the editor actions surface renders faint-wrapped
+      selector.handleInput("\t");
+      const regions: RenderedRegion[] = [];
+      const lines = selector.render(80, context(regions));
+      const faintLines = lines.filter(
+        (line) => line.includes("\x1b[2m") && line.includes("\x1b[0m"),
+      );
+      expect(faintLines.length).toBeGreaterThan(0);
+      for (const line of faintLines) {
+        const tail = line.slice(line.indexOf("\x1b[2m") + 4);
+        const segments = tail.split("\x1b[0m");
+        for (let index = 1; index < segments.length; index += 1) {
+          expect(segments[index]?.startsWith("\x1b[2m")).toBe(true);
+        }
+      }
+    } finally {
+      rmSync(agentDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each(widths)(
+    "opens host contributions through keyboard and pointer at %i columns",
+    (width) => {
+      let keyboardOpens = 0;
+      const keyboard = new SettingsSelectorComponent(
+        {
+          ...config(),
+          settingsDeepLink: "diagnostics/extension-doctor",
+          contributions: [
+            {
+              id: "extension-doctor",
+              category: "diagnostics",
+              label: "Diagnostics",
+              description: "Run read-only health checks",
+              currentValue: "open",
+              open: () => {
+                keyboardOpens += 1;
+              },
+            },
+          ],
+        },
+        callbacks([]),
+      );
+      keyboard.handleInput("\r");
+      expect(keyboardOpens).toBe(1);
+
+      let pointerOpens = 0;
+      const pointer = new SettingsSelectorComponent(
+        {
+          ...config(),
+          contributions: [
+            {
+              id: "extension-doctor",
+              category: "diagnostics",
+              label: "Diagnostics",
+              description: "Run read-only health checks",
+              currentValue: "open",
+              open: () => {
+                pointerOpens += 1;
+              },
+            },
+          ],
+        },
+        callbacks([]),
+      );
+      const regions: RenderedRegion[] = [];
+      pointer.render(width, context(regions));
+      regions
+        .find((region) => region.id === "select-item-7")
+        ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+      const settingsRegions: RenderedRegion[] = [];
+      const lines = pointer.render(width, context(settingsRegions));
+      expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+      settingsRegions
+        .find((region) => region.id === "settings-item-extension-doctor")
+        ?.handlePointer({
+          kind: "activate",
+          column: 0,
+          row: 0,
+        });
+      expect(pointerOpens).toBe(keyboardOpens);
+    },
+  );
+
+  it("keeps text selection outside Settings input and carries non-color cues through all capability modes", () => {
+    const shiftedClick = {
+      type: "pointer" as const,
+      action: "press" as const,
+      button: 0,
+      rawButton: 4,
+      column: 0,
+      row: 0,
+      data: "\u001b[<4;1;1M",
+    };
+    expect(acceptsPointer("full", shiftedClick)).toBe(false);
+
+    for (const colorDepth of ["truecolor", "256color", "16color"] as const) {
+      for (const reducedMotion of [false, true]) {
+        const gallery = new ThemeGalleryComponent({
+          currentTheme: "dark",
+          availableThemes: [
+            { name: "dark", path: undefined },
+            { name: "light", path: undefined },
+          ],
+          presentationCapabilities: {
+            colorDepth,
+            unicode: true,
+            enhancedGlyphs: true,
+            reducedMotion,
+          },
+          onPreview: noop,
+          onSelect: noop,
+          onCancel: noop,
+        });
+        for (const width of widths) {
+          const lines = gallery.render(width);
+          expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+          expect(lines.join("\n")).toContain("cue");
+        }
+      }
+    }
+  });
+
+  it("keeps Settings legible without color escapes when color is disabled", () => {
+    vi.stubEnv("NO_COLOR", "1");
+    initTheme("dark");
+    const selector = new SettingsSelectorComponent(
+      { ...config(), settingsDeepLink: "appearance/theme" },
+      callbacks([]),
+    );
+    selector.handleInput("\r");
+    for (const width of widths) {
+      const rendered = selector.render(width).join("\n");
+      expect(rendered).toContain("theme gallery");
+      expect(rendered).toContain("cue");
+      for (const code of ["3", "9", "38;", "4", "10", "48;"]) {
+        expect(rendered).not.toContain(`\u001b[${code}`);
+      }
+    }
+  });
 });

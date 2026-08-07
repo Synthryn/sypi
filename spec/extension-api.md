@@ -39,7 +39,7 @@ An extension directory is named for the extension and contains at minimum:
 object and returning `void` or a promise of it:
 
 ```ts
-export default function (pi: ExtensionAPI): Promise<void>;
+export default function (api: ExtensionAPI): Promise<void>;
 ```
 
 Loading is gated before import. The loader resolves the active profile's
@@ -61,9 +61,9 @@ loader at all.
 An extension imports its host contract from the stable
 `@synthryn/sypi-coding-agent/extension-api` subpath and may import other
 documented package subpaths explicitly designated as extension capabilities.
-It never imports a sibling extension, the repository root `core/` tree, a deep
-package path, or an unexported product module. Moving an internal file in a
-patch must not break an independently installed optional package.
+It never imports a sibling extension, a deep package path, or an unexported
+product module. Moving an internal file in a patch must not break an
+independently installed optional package.
 
 Host libraries are resolved from peer dependencies and aliased to the host
 install. An extension never bundles them.
@@ -84,6 +84,15 @@ name after the global selection and any trusted project pin are resolved.
 block from that profile. Callers cannot choose a different profile or override
 the trust decision. Every successful read is a deep-frozen copy, so an
 extension cannot mutate the host projection or affect a later reader.
+
+The extension-api subpath also exports the defensive per-key config coercion
+helper `readExtConfig`. It decodes one host-projected settings block (the
+object `readScopedSettings` returned) into a typed config one key at a time:
+an absent key takes its default silently, a present-but-rejected value takes
+the default and fires `onBadKey` once, and `scope` namespaces that one-shot
+warning so two extensions' same-named keys never cross-suppress each other. It
+never reads profile files itself and never projects more than the block the
+caller already holds.
 
 The stable SDK exposes two state-path capabilities. `extensionStateDir(domain)`
 lazily creates the extension's global collection at `<state>/<domain>/`;
@@ -133,6 +142,21 @@ every project. Replace, insert, and delete operations resolve paths against the
 host context and require the host's current project-trust decision; an extension
 cannot provide or override that decision. Untrusted and outside-project writes
 are refused before mutation.
+
+The SDK shares the interactive structured-question contract the host's
+`ask_user` tool uses. `askUserParameters` is the model-facing tool schema,
+`normalizeAskQuestion` and `validateAsk` coerce and bound 1-4 questions with
+options each, and `createAskUserToolAdapter` binds a host overlay to the package
+transaction boundary for one ask. A package that prompts with structured
+questions reuses this contract instead of building a parallel question format,
+so validation and outcome shapes stay in one place.
+
+The SDK exports the forced token-killer proxy helpers. `isBypass`,
+`stripBypass`, `wrapBash`, and `logBypass` detect, unwrap, apply, and record the
+rtk proxy over simple commands; the default bypass prefix is host-owned but
+replaceable at the extension boundary. `createLocalBashOperations` builds the
+built-in local shell execution backend a package can delegate `user_bash`
+execution to through the pluggable `BashOperations` contract.
 
 The SDK exposes checkpoint lifecycle, checkpoint-session mapping, bounded
 review preparation, and generic tool-card registration helpers. Optional
@@ -200,14 +224,80 @@ ignores cancellation. The capability projects only access, refresh, and expiry
 token fields; it does not persist or log tokens. `refreshCode` retains a prior
 refresh token when the provider omits a replacement.
 
+The SDK exports the host's sandbox policy surface. `readSandboxConfig` and
+`resolveConfig` read the profile's sandbox configuration; `sandboxSupport`
+reports whether the platform enforces it; and `decideCommand` runs a command
+through the host policy and returns its decision, which an extension renders
+but never overrides. `isYolo`, `stripYolo`, `logSandboxBypass`, and the seatbelt
+helpers (`buildSeatbeltProfile`, `wrapWithSandbox`, `wrapCommandWithRoots`)
+cover the enforcement and bypass-recording halves. The sandbox stays host-owned:
+an extension reads the decision and may rewrite the command it wraps, but the
+policy and the profile config it applies remain core.
+
+The SDK shares the security helpers behind the host's write and network
+boundaries. `tokenizeCommand`, `isInsideRoots`, and `withSymlinkAliases` expose
+the bounded shell-write classifier pieces `analyzeWriteIntent` composes.
+`withAuthorizedProjectWrites` guards project write mutations behind the host's
+project-trust decision, and `maskContent` redacts secret-shaped values before
+they reach a model-visible surface. `SafeHttpError` and the safe-http request
+and response types are the typed surface of the host's single network
+primitive.
+
+The SDK exposes the product-owned extension catalog machinery. `readSeedCatalog`
+returns the seed a build ships; `readCatalog` loads it later-wins with the
+global state and trust-gated project layers; `readCatalogFile`,
+`hasValidOfficialMetadata`, and `migrateIndex` validate the on-disk contract and
+fail closed; and `verifyIntegrity` and `searchIndex` are the install-time
+verification and picker hooks. An optional surface that lists or installs
+extensions consumes this machinery instead of reading catalog files directly,
+so official-entry rules and the layered load stay in one place.
+
+The SDK exposes the subagent roster facade: the seed lifecycle with hash-sidecar
+edit protection (`seedSubagentRoster`, `markRosterFileEdited`,
+`rewriteRosterFileEdited`), the reviewer cross-vendor rule and spawn resolution
+(`enforceReviewerRule`, `pickReviewer`, `resolveSpawnDef`), and definition
+loading, validation, and preference resolution for the roster. An optional
+subagent surface composes these host-owned operations through the extension
+API; it does not read or write roster files itself.
+
+The SDK shares the host's skill loader. `loadSkillsFromDir` loads every standard
+skill under a directory with the host's own loader, `formatSkillsForPrompt`
+renders the `<available_skills>` prompt block, and `stripFrontmatter` removes
+skill frontmatter. A package that surfaces skills reuses this machinery instead
+of running a parallel loader, so skill semantics (name fallback, required
+description, ignore files) stay in one place.
+
+The SDK exports the host `SettingsManager` for global settings toggles. Global
+settings are host-owned state, so extensions read and write them through the
+same manager the product uses rather than editing settings files.
+
+The SDK exports the name-based gate-edit API for the profile `extensions` gate.
+`gateAllows(name, options)` asks whether the active profile's gate runs a name;
+`setGateEntry(name, action, options)` persists one allow, deny, or clear edit to
+the active global profile and returns the new gate; `parseToggleGate` narrows a
+raw gate block. The host resolves the active profile and project trust; callers
+cannot choose a different profile or override the trust decision.
+
+The SDK exposes the centered-board UI contract. `runBoard` routes a board
+through framed TUI, dialog, or headless presentation; `mountBoard` and
+`mountOverlay` mount a focused overlay with cancellation; and the board and
+overlay options carry the full key legend and `tapSelect` surface, so a package
+board presents the same legend, tap selection, and keyboard parity as product
+surfaces.
+
 ## 4. Compatibility range
 
 A package declares the range of extension-API versions its extensions were
 built against, in the `extensionApi` field of its `sypi` manifest:
 
 ```json
-{ "sypi": { "extensionApi": ">=0.2 <0.3", "extensions": ["index.ts"] } }
+{ "sypi": { "extensionApi": ">=0.3 <0.4", "extensions": ["index.ts"] } }
 ```
+
+The manifest may also declare `tags`, a list of author-chosen search
+keywords. The product lowercases and trims each tag when it reads the
+manifest. A package listed outside the index derives its entry tags from the
+declared tags first, then the npm `keywords` field.
 
 A range is one or more space-separated comparators over a `major.minor`
 version, all of which must hold. The comparators are `=`, `>=`, `>`, `<=`,
@@ -220,7 +310,7 @@ version, all of which must hold. The comparators are `=`, `>=`, `>`, `<=`,
 | `>=0.2 <2.0` | `0.2` up to but excluding `2.0` |
 
 While the API is provisional, SyPi-owned optional packages and index entries
-use a bounded same-family range: `>=0.2 <0.3`. The upper bound refuses the next
+use a bounded same-family range: `>=0.3 <0.4`. The upper bound refuses the next
 minor line because a `0.x` minor revision may break this contract.
 
 The declaration comes from the nearest package manifest at or above the entry
@@ -352,29 +442,13 @@ started as one.
 
 ## 7. What moves
 
-The exact internal module map remains owned by core-absorption work; this
-contract fixes its observable boundary. Transitional product-owned entries in
-the extension loader are implementation debt, not a supported way to compose
-core. They are removed only as their owning package seams land, so the running
-product stays usable throughout the migration. The stable SDK, fail-closed
-package declaration, installation state, and core/optional distinction do not
-depend on that internal sequence.
-
-Until that migration closes, three enumerated implementation exceptions remain:
-
-- the private workspace-root manifest enumerates the in-tree entries not yet
-  absorbed or ported, solely to keep the development product runnable
-- an official optional not yet ported may still live under root `extensions/`
-  and import root `core/`; it is not independently installable under the final
-  contract until the optional-package port moves it and removes those imports
-- the bundled index may resolve those transitional optionals by checkout path;
-  it changes to versioned package sources as each optional becomes publishable
+The absorption migration this section once tracked is closed. The transitional
+loader entries, the private workspace-root manifest, and the checkout-path
+index sources are gone; no implementation exception remains, and extensions
+compose through the contract above or not at all.
 
 Two development-only loading seams remain outside installed state: an explicit
 temporary `--extension` source and an in-process extension factory supplied by
 the embedding SDK. Neither is discovered, persisted, or treated as installed;
 file-backed entries still pass the owning-package compatibility gate. These
 seams exist for package development and host tests, not user configuration.
-
-No new domain may use an exception. None is a public compatibility promise, and
-all three disappear with the root runtime manifest in the final cleanup.

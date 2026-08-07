@@ -7,7 +7,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EXTENSION_API_VERSION } from "@synthryn/sypi-coding-agent/extension-api";
 import {
@@ -19,6 +19,7 @@ import {
   twoPart,
   type WorkspacePackage,
 } from "../tooling/spec/compare.ts";
+import { RELEASE_BASELINE_PATH, RELEASE_TAGGED } from "../tooling/release/release-baseline.ts";
 import { PUBLISHED_PACKAGES } from "../tooling/release/published-packages.ts";
 import {
   checkCoverage,
@@ -225,6 +226,38 @@ function findPreviousRelease(currentVersion: string): PreviousLookup {
   return { kind: "found", release: { tag, manifest: parseManifest(manifestText), version } };
 }
 
+/** What the tag lookup found, without the manifest bodies the comparison needs. */
+export type ReleaseBaselineState =
+  | { readonly kind: "found"; readonly tag: string }
+  | { readonly kind: "absent"; readonly reason: string };
+
+/**
+ * The release-boundary check's own precondition. A tag lookup that came back
+ * empty is only benign when the recorded baseline says nothing has been
+ * released; otherwise the comparison was skipped because this checkout cannot
+ * see the tags, and skipping it silently drops the whole compatible/breaking
+ * classification. The stale direction fails too, so the sentinel cannot drift
+ * past the first release.
+ */
+export function checkReleaseBaseline(state: ReleaseBaselineState, tagged: boolean): Problem[] {
+  if (state.kind === "absent") {
+    if (!tagged) return [];
+    return [
+      {
+        scope: "release-boundary",
+        message: `${RELEASE_BASELINE_PATH} records a tagged release but this checkout has none (${state.reason}) — fetch the tags (\`git fetch --tags --unshallow\`) so the release contract is checked`,
+      },
+    ];
+  }
+  if (tagged) return [];
+  return [
+    {
+      scope: "release-boundary",
+      message: `${state.tag} is a release tag but ${RELEASE_BASELINE_PATH} still records no tagged release — set RELEASE_TAGGED to true`,
+    },
+  ];
+}
+
 function productVersionFrom(text: string): string | undefined {
   try {
     const parsed: unknown = JSON.parse(text);
@@ -244,20 +277,26 @@ function checkAgreement(manifest: SpecManifest, productVersion: string): Problem
   if (manifest.specSet !== expected) {
     problems.push({
       scope: "agreement",
-      message: `manifest specSet is ${manifest.specSet} but the product is at ${productVersion} — the spec set is major.minor of the product version`,
+      message:
+        `manifest specSet is ${manifest.specSet} but the product is at ${productVersion}` +
+        ` — the spec set is major.minor of the product version; set specSet to ${expected} in spec/manifest.json, or bump the product version`,
     });
   }
   if (EXTENSION_API_VERSION !== manifest.extensionApi) {
     problems.push({
       scope: "agreement",
-      message: `the public extension SDK version is ${EXTENSION_API_VERSION} but the manifest says ${manifest.extensionApi}`,
+      message:
+        `the public extension SDK version is ${EXTENSION_API_VERSION} but the manifest says ${manifest.extensionApi}` +
+        ` — set extensionApi to ${EXTENSION_API_VERSION} in spec/manifest.json`,
     });
   }
   const loaderMirror = loaderExtensionApiVersion();
   if (loaderMirror !== manifest.extensionApi) {
     problems.push({
       scope: "agreement",
-      message: `${LOADER_GATE_PATH} declares ${loaderMirror ?? "no version"} but the manifest says ${manifest.extensionApi} — the load path cannot import the shared core, so it mirrors the manifest and this check is the mirror`,
+      message:
+        `${LOADER_GATE_PATH} declares ${loaderMirror ?? "no version"} but the manifest says ${manifest.extensionApi}` +
+        ` — the load path cannot import the shared core, so it mirrors the manifest and this check is the mirror; update the mirror in ${LOADER_GATE_PATH} to ${manifest.extensionApi}`,
     });
   }
   return problems;
@@ -287,6 +326,12 @@ function main(): void {
   );
 
   const previous = findPreviousRelease(productVersion);
+  problems.push(
+    ...checkReleaseBaseline(
+      previous.kind === "found" ? { kind: "found", tag: previous.release.tag } : previous,
+      RELEASE_TAGGED,
+    ),
+  );
   if (previous.kind === "absent") {
     notes.push(
       `no previous release to compare against (${previous.reason}) — release-boundary checks skipped`,
@@ -333,7 +378,7 @@ function main(): void {
   process.exit(1);
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   try {
     main();
   } catch (err) {

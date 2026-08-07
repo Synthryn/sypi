@@ -12,53 +12,60 @@ import type { AssistantMessage } from "@synthryn/sypi-ai";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 
-export default function (pi: ExtensionAPI) {
-	let enabled = false;
+function fmtTokens(n: number): string {
+  return n < 1000 ? `${n}` : `${(n / 1000).toFixed(1)}k`;
+}
 
-	pi.registerCommand("footer", {
-		description: "Toggle custom footer",
-		handler: async (_args, ctx) => {
-			enabled = !enabled;
+export default function (api: ExtensionAPI) {
+  let enabled = false;
 
-			if (enabled) {
-				ctx.ui.setFooter((tui, theme, footerData) => {
-					const unsub = footerData.onBranchChange(() => tui.requestRender());
+  api.registerCommand("footer", {
+    description: "Toggle custom footer",
+    handler: async (_args, ctx) => {
+      enabled = !enabled;
 
-					return {
-						dispose: unsub,
-						invalidate() {},
-						render(width: number): string[] {
-							// Compute tokens from ctx (already accessible to extensions)
-							let input = 0,
-								output = 0,
-								cost = 0;
-							for (const e of ctx.sessionManager.getBranch()) {
-								if (e.type === "message" && e.message.role === "assistant") {
-									const m = e.message as AssistantMessage;
-									input += m.usage.input;
-									output += m.usage.output;
-									cost += m.usage.cost.total;
-								}
-							}
+      if (enabled) {
+        ctx.ui.setFooter((tui, theme, footerData) => {
+          const unsub = footerData.onBranchChange(() => tui.requestRender());
 
-							// Get git branch (not otherwise accessible)
-							const branch = footerData.getGitBranch();
-							const fmt = (n: number) => (n < 1000 ? `${n}` : `${(n / 1000).toFixed(1)}k`);
+          return {
+            dispose: unsub,
+            invalidate() {},
+            render(width: number): string[] {
+              // Compute tokens from ctx (already accessible to extensions)
+              let input = 0,
+                output = 0,
+                cost = 0;
+              for (const e of ctx.sessionManager.getBranch()) {
+                if (e.type === "message" && e.message.role === "assistant") {
+                  const m = e.message as AssistantMessage;
+                  input += m.usage.input;
+                  output += m.usage.output;
+                  cost += m.usage.cost.total;
+                }
+              }
 
-							const left = theme.fg("dim", `↑${fmt(input)} ↓${fmt(output)} $${cost.toFixed(3)}`);
-							const branchStr = branch ? ` (${branch})` : "";
-							const right = theme.fg("dim", `${ctx.model?.id || "no-model"}${branchStr}`);
+              // Get git branch (not otherwise accessible)
+              const branch = footerData.getGitBranch();
 
-							const pad = " ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right)));
-							return [truncateToWidth(left + pad + right, width)];
-						},
-					};
-				});
-				ctx.ui.notify("Custom footer enabled", "info");
-			} else {
-				ctx.ui.setFooter(undefined);
-				ctx.ui.notify("Default footer restored", "info");
-			}
-		},
-	});
+              const left = theme.fg(
+                "dim",
+                `↑${fmtTokens(input)} ↓${fmtTokens(output)} $${cost.toFixed(3)}`,
+              );
+              const branchStr = branch ? ` (${branch})` : "";
+              const right = theme.fg("dim", `${ctx.model?.id || "no-model"}${branchStr}`);
+
+              const pad = " ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right)));
+              return [truncateToWidth(left + pad + right, width)];
+            },
+          };
+        });
+        ctx.ui.notify("Custom footer enabled", "info");
+      } else {
+        // One footer row: clearing hands it back to the built-in statusline.
+        ctx.ui.setFooter(undefined);
+        ctx.ui.notify("Custom footer cleared, statusline restored", "info");
+      }
+    },
+  });
 }

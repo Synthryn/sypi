@@ -1,0 +1,49 @@
+{
+  "name": "@synthryn/sypi-theme",
+  "version": "0.4.0",
+  "description": "Optional shipped theme library and /theme command for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "audit.ts",
+    "audit.js",
+    "brand.json",
+    "color.ts",
+    "color.js",
+    "derive.ts",
+    "derive.js",
+    "gallery.json",
+    "index.ts",
+    "index.js",
+    "library.json",
+    "library.ts",
+    "library.js",
+    "literals.ts",
+    "literals.js",
+    "recipes.ts",
+    "recipes.js",
+    "roles.ts",
+    "roles.js",
+    "schema.ts",
+    "schema.js",
+    "theme-file.ts",
+    "theme-file.js",
+    "theme.schema.json",
+    "themes/*.json"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.4.0"
+  },
+  "sypi": {
+    "extensionApi": ">=0.3 <0.4",
+    "extensions": [
+      "index.js"
+    ]
+  }
+}

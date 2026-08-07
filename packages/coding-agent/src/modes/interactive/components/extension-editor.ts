@@ -4,15 +4,15 @@
  */
 
 import {
-	Container,
-	Editor,
-	type EditorOptions,
-	type Focusable,
-	getKeybindings,
-	type RenderContext,
-	Spacer,
-	Text,
-	type TUI,
+  Container,
+  Editor,
+  type EditorOptions,
+  type Focusable,
+  getKeybindings,
+  type RenderContext,
+  Spacer,
+  Text,
+  type TUI,
 } from "@synthryn/sypi-tui";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
 import { editInExternalEditor } from "../external-editor.ts";
@@ -21,117 +21,126 @@ import { DynamicBorder } from "./dynamic-border.ts";
 import { keyHint } from "./keybinding-hints.ts";
 
 export class ExtensionEditorComponent extends Container implements Focusable {
-	private editor: Editor;
-	private onSubmitCallback: (value: string) => void;
-	private onCancelCallback: () => void;
-	private tui: TUI;
-	private keybindings: KeybindingsManager;
-	private externalEditorCommand: string;
+  private editor: Editor;
+  private onSubmitCallback: (value: string) => void;
+  private onCancelCallback: () => void;
+  private tui: TUI;
+  private keybindings: KeybindingsManager | undefined;
+  private externalEditorCommand: string | undefined;
 
-	private _focused = false;
-	get focused(): boolean {
-		return this._focused;
-	}
-	set focused(value: boolean) {
-		this._focused = value;
-		this.editor.focused = value;
-	}
+  private isFocused = false;
+  get focused(): boolean {
+    return this.isFocused;
+  }
+  set focused(value: boolean) {
+    this.isFocused = value;
+    this.editor.focused = value;
+  }
 
-	constructor(
-		tui: TUI,
-		keybindings: KeybindingsManager,
-		title: string,
-		prefill: string | undefined,
-		onSubmit: (value: string) => void,
-		onCancel: () => void,
-		options?: EditorOptions,
-		externalEditorCommand?: string,
-	) {
-		super();
+  constructor(
+    tui: TUI,
+    keybindings: KeybindingsManager | undefined,
+    title: string,
+    prefill: string | undefined,
+    onSubmit: (value: string) => void,
+    onCancel: () => void,
+    options?: EditorOptions,
+    externalEditorCommand?: string,
+  ) {
+    super();
 
-		this.tui = tui;
-		this.keybindings = keybindings;
-		this.externalEditorCommand =
-			externalEditorCommand ||
-			process.env["VISUAL"] ||
-			process.env["EDITOR"] ||
-			(process.platform === "win32" ? "notepad" : "nano");
-		this.onSubmitCallback = onSubmit;
-		this.onCancelCallback = onCancel;
+    this.tui = tui;
+    this.keybindings = keybindings;
+    this.externalEditorCommand =
+      externalEditorCommand ||
+      process.env["VISUAL"] ||
+      process.env["EDITOR"] ||
+      (process.platform === "win32" ? "notepad" : "nano");
+    this.onSubmitCallback = onSubmit;
+    this.onCancelCallback = onCancel;
 
-		// Add top border
-		this.addChild(new DynamicBorder());
-		this.addChild(new Spacer(1));
+    // Add top border
+    this.addChild(new DynamicBorder());
+    this.addChild(new Spacer(1));
 
-		// Add title
-		this.addChild(new Text(theme.fg("accent", title), 1, 0));
-		this.addChild(new Spacer(1));
+    // Add title
+    this.addChild(new Text(theme.fg("accent", title), 1, 0));
+    this.addChild(new Spacer(1));
 
-		// Create editor
-		this.editor = new Editor(tui, getEditorTheme(), options);
-		if (prefill) {
-			this.editor.setText(prefill);
-		}
-		// Wire up Enter to submit (Shift+Enter for newlines, like the main editor)
-		this.editor.onSubmit = (text: string) => {
-			this.onSubmitCallback(text);
-		};
-		this.addChild(this.editor);
+    // Create editor
+    this.editor = new Editor(tui, getEditorTheme(), options);
+    if (prefill) {
+      this.editor.setText(prefill);
+    }
+    // Wire up Enter to submit (Shift+Enter for newlines, like the main editor)
+    this.editor.onSubmit = (text: string) => {
+      this.onSubmitCallback(text);
+    };
+    this.addChild(this.editor);
 
-		this.addChild(new Spacer(1));
+    this.addChild(new Spacer(1));
 
-		// Add hint
-		const hint =
-			keyHint("tui.select.confirm", "submit") +
-			"  " +
-			keyHint("tui.input.newLine", "newline") +
-			"  " +
-			keyHint("tui.select.cancel", "cancel") +
-			`  ${keyHint("app.editor.external", "external editor")}`;
-		this.addChild(new Text(hint, 1, 0));
+    // Add hint
+    const hint =
+      keyHint("tui.select.confirm", "submit") +
+      "  " +
+      keyHint("tui.input.newLine", "newline") +
+      "  " +
+      keyHint("tui.select.cancel", "cancel") +
+      (this.keybindings === undefined
+        ? ""
+        : `  ${keyHint("app.editor.external", "external editor")}`);
+    this.addChild(new Text(hint, 1, 0));
 
-		this.addChild(new Spacer(1));
+    this.addChild(new Spacer(1));
 
-		// Add bottom border
-		this.addChild(new DynamicBorder());
-	}
+    // Add bottom border
+    this.addChild(new DynamicBorder());
+  }
 
-	handleInput(keyData: string): void {
-		const kb = getKeybindings();
-		// Escape or Ctrl+C to cancel
-		if (kb.matches(keyData, "tui.select.cancel")) {
-			this.onCancelCallback();
-			return;
-		}
+  handleInput(keyData: string): void {
+    const kb = getKeybindings();
+    // Escape or Ctrl+C to cancel
+    if (kb.matches(keyData, "tui.select.cancel")) {
+      this.onCancelCallback();
+      return;
+    }
 
-		// External editor (app keybinding)
-		if (this.keybindings.matches(keyData, "app.editor.external")) {
-			void this.handleOpenExternalEditor();
-			return;
-		}
+    // External editor (app keybinding) — only when the host seam supplies one
+    if (this.keybindings?.matches(keyData, "app.editor.external") === true) {
+      void this.handleOpenExternalEditor();
+      return;
+    }
 
-		// Forward to editor
-		this.editor.handleInput(keyData);
-	}
+    // Forward to editor
+    this.editor.handleInput(keyData);
+  }
 
-	override render(width: number, context?: RenderContext): string[] {
-		return super.render(width, context).map((line) => theme.surfaceFor("input", line, width));
-	}
+  /** Replace the whole document; used to restore a draft a failed submit left behind. */
+  setText(text: string): void {
+    this.editor.setText(text);
+  }
 
-	private async handleOpenExternalEditor(): Promise<void> {
-		const content = this.editor.getText();
-		this.tui.stop();
-		try {
-			const result = await editInExternalEditor({
-				command: this.externalEditorCommand,
-				content,
-			});
-			if (result.status === "complete") {
-				this.editor.setText(result.content);
-			}
-		} finally {
-			this.tui.start();
-			this.tui.requestRender(true);
-		}
-	}
+  override render(width: number, context?: RenderContext): string[] {
+    return super.render(width, context).map((line) => theme.surfaceFor("input", line, width));
+  }
+
+  private async handleOpenExternalEditor(): Promise<void> {
+    const content = this.editor.getText();
+    const command = this.externalEditorCommand;
+    if (command === undefined) return;
+    this.tui.stop();
+    try {
+      const result = await editInExternalEditor({
+        command,
+        content,
+      });
+      if (result.status === "complete") {
+        this.editor.setText(result.content);
+      }
+    } finally {
+      this.tui.start();
+      this.tui.requestRender(true);
+    }
+  }
 }

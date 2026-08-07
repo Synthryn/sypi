@@ -68,7 +68,9 @@ describe("compiled binary manifest", () => {
     expect(manifest.artifacts[0]?.sha256).toBe(
       createHash("sha256").update(fixtureBytes(COMPILED_BINARY_TARGETS[0], 0)).digest("hex"),
     );
-    expect(renderCompiledBinaryManifest(manifest)).toBe(renderCompiledBinaryManifest(manifest));
+    const rendered = renderCompiledBinaryManifest(manifest);
+    expect(JSON.parse(rendered)).toEqual(manifest); // render is lossless JSON
+    expect(rendered.endsWith("\n")).toBe(true);
   });
 
   it("writes and verifies byte-derived manifest", () => {

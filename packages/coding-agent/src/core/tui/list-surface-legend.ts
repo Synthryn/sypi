@@ -8,11 +8,39 @@
  * clicking works. Narrow terminals drop the pointer hints first, then the
  * verbs, then everything but dismiss — the last thing a user needs is the way
  * out.
+ *
+ * House legend convention — the one source of truth for how a legend is
+ * spelled, hand-written or generated:
+ *
+ *   - KEY NAMES. Arrow keys are glyphs — "↑↓" (never "up/down" or "arrows"),
+ *     "←"/"→" for horizontal; key and pointer forms join with "/"
+ *     ("↑↓/wheel"). The selection cursor glyph is "→" (never ">" or "›").
+ *   - SEPARATOR. One separator throughout a single legend, never a mix. Both
+ *     " · " (this module, and most list surfaces) and two spaces (the composer:
+ *     "enter send  / palette  tab complete", and the setup surfaces) shipped
+ *     and both read cleanly; picking a fleet-wide winner is a follow-up, so
+ *     this is deliberately not a rule about which one.
+ *   - VERBS. One word per role, bare (no "to " prefix): committing the
+ *     highlighted row (enter, optionally with click — see
+ *     {@link COMMIT_BINDING}) is "select"; saving an edited value through a
+ *     dedicated confirm key (`tui.select.confirm`, often paired with ctrl-s) is
+ *     "save"; confirming a yes/no destructive prompt is "confirm" — a distinct
+ *     role from "save", which always implies an edit being persisted.
+ *   - DISMISS. Esc is "close" when it leaves the surface, and "back" when it
+ *     returns to a named parent the user came from (the settings, profile and
+ *     setup wizards; first-time-setup.ts's "esc setup options" names its
+ *     destination outright). "cancel" is drift, not a third role.
+ *   - A keyboard-only dismiss binding advertises "q/esc" whenever q is bound
+ *     as its alternate — see {@link DISMISS_BINDING} — matching every sibling.
+ *
+ * The anchors exist to end unlabelled synonym drift, not to erase real
+ * distinctions: a surface may use a more specific verb where the key does
+ * something genuinely distinct, documented in place. Known stragglers, not yet
+ * converted: "up/down" in first-time-setup.ts and theme-gallery.ts, and "esc
+ * cancel" in setup-appearance.ts, setup-connection.ts and builtin-review.ts.
  */
-import type { Foreground } from "./span.ts";
 import { truncateToWidth, visibleWidth } from "./width.ts";
 import type { Binding } from "./list-surface-event.ts";
-import type { LineBuilder } from "./component.ts";
 
 const SEPARATOR = " · ";
 
@@ -94,12 +122,4 @@ export function legendText(bindings: readonly Binding[], width: number): string 
     if (visibleWidth(candidate) <= room) return candidate;
   }
   return last === "" ? "" : truncateToWidth(last, room, "…");
-}
-
-/** The legend as a one-line `LineBuilder`, painted dim. Empty table → no row. */
-export function legendLine(bindings: readonly Binding[], fg: Foreground): LineBuilder {
-  return (width) => {
-    const text = legendText(bindings, width);
-    return text === "" ? [] : [fg("dim", text)];
-  };
 }

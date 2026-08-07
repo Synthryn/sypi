@@ -21,10 +21,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # See ci.yml: nothing here needs Git write access, and the site
+          # builder is third-party code running in the same workspace.
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: "3.x"
-      - run: pip install zensical
+      # Pinned: this builds the bytes published under the repository's Pages
+      # identity, so the version that ships is a decision, not whatever the
+      # index serves at run time.
+      - run: pip install zensical==0.0.53
       - run: zensical build --clean
         working-directory: site
       - uses: actions/configure-pages@v6

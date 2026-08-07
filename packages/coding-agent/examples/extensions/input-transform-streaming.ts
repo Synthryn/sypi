@@ -8,32 +8,32 @@
  * file changes, giving the model immediate context. During steering the
  * exec call is skipped so the correction reaches the model without delay.
  *
- * Start pi with this extension:
+ * Start sypi with this extension:
  *   sypi -e ./examples/extensions/input-transform-streaming.ts
  */
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 
 const TRIGGER = /\b(changes?|diff|modified)\b/i;
 
-export default function (pi: ExtensionAPI) {
-	pi.on("input", async (event) => {
-		// During steering, skip the exec call — corrections should be fast
-		if (event.streamingBehavior === "steer") {
-			return { action: "continue" };
-		}
+export default function (api: ExtensionAPI) {
+  api.on("input", async (event) => {
+    // During steering, skip the exec call — corrections should be fast
+    if (event.streamingBehavior === "steer") {
+      return { action: "continue" };
+    }
 
-		if (!TRIGGER.test(event.text)) {
-			return { action: "continue" };
-		}
+    if (!TRIGGER.test(event.text)) {
+      return { action: "continue" };
+    }
 
-		const { stdout, code } = await pi.exec("git", ["diff", "--stat"]);
-		if (code !== 0 || !stdout.trim()) {
-			return { action: "continue" };
-		}
+    const { stdout, code } = await api.exec("git", ["diff", "--stat"]);
+    if (code !== 0 || !stdout.trim()) {
+      return { action: "continue" };
+    }
 
-		return {
-			action: "transform",
-			text: `${event.text}\n\nCurrent uncommitted changes:\n\`\`\`\n${stdout.trim()}\n\`\`\``,
-		};
-	});
+    return {
+      action: "transform",
+      text: `${event.text}\n\nCurrent uncommitted changes:\n\`\`\`\n${stdout.trim()}\n\`\`\``,
+    };
+  });
 }

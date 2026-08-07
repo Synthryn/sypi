@@ -4,11 +4,126 @@
 
 ### Changed
 
+- The `economy` seeded ruleset now refuses the `web` tool outright and refuses
+  `write`/`edit` calls on dotfile or system paths (`**/.gitconfig`,
+  `**/.git-credentials`, shell rc files, `/etc/**`). Previously the `web` tool
+  rode the read-only ask collapse to an interactive auto-allow and every write
+  path was allowed, so this is a real tightening; the `frontier` ruleset is
+  unchanged. Credential files (`~/.ssh/**`, `~/.aws/credentials`, `~/.netrc`,
+  `~/.npmrc`, …) are deliberately not covered: core classifies them as secret
+  files and every profile passes them through to sypi-redact. The
+  `frontier`/`economy` profile descriptions no longer describe a model tier —
+  they state the permission stance in plain words. Unedited installs adopt the
+  new rulesets automatically through the seed-hash sidecar (the prior bundle
+  hashes are registered); edited rulesets are never overwritten. `personal`
+  and `work` are unchanged. Model-cost preferences (effort, budget,
+  compaction, token caps) still live in the profile files; they are profile
+  personality, not permission stances.
+
+- The four seeded profiles now carry distinct permission stances, each
+  answering "what may the agent do to my machine" differently. `personal`
+  stays a blanket allow (trust; the safety floor is the only refusal) and
+  `work` stays a guard (denies git history mutation and database CLIs, allows
+  everything else). `frontier` gained a `permissions` key pointing at a new
+  `frontier` ruleset: local read/build commands, edits, and the local git
+  verbs run with no prompt; anything not on that allowlist — network
+  commands, unrecognized binaries — is asked about (and fails closed when
+  headless). `economy` gained a `permissions` key pointing at a new `economy`
+  ruleset: reads, edits, local read/build/test commands, and read-only git run
+  with no prompt; a trailing deny refuses everything else — network commands,
+  git history changes — without ever asking. Profile descriptions were
+  rewritten to say what each allows and refuses. Existing installs keep their
+  saved profile files byte-for-byte, so the new stances apply only to
+  profiles seeded after this change; an existing `frontier`/`economy` user who
+  wants the new stance can delete the profile file (it re-seeds fresh) or add
+  the `permissions` key themselves. No migration is performed on edited
+  rulesets.
+
+- Renamed the extension factory parameter from `pi` to `api`. Out-of-tree
+  extensions whose entry module is `export default function (pi: ExtensionAPI)`
+  must rename the parameter (and any `pi.*` references) to `api`. This is a
+  breaking change for extension sources; the `ExtensionFactory` type and every
+  bundled extension, example, and fixture now use `api`.
 - Renamed product-owned `PI_*` environment variables to `SYPI_*`. This is a
   compatibility break for scripts using the inherited names; no legacy mirror
   is exported.
+- Changed `canAutoApprovePermission` to take a required fifth `quarantine`
+  argument, `QuarantineState`, after `cwd`. A tainted session is never
+  auto-approved, so the answer cannot be computed without it. Callers that
+  track taint pass their session's state; callers that do not must pass
+  `{ tainted: true }` and take the permission prompt.
+- Removed `FooterComponent` from the package barrel. Its bottom row split in
+  two: the HUD statusline draws the model, path, and usage segments, and
+  `NoticesComponent` draws the notices row. `NoticesComponent` takes the same
+  `ReadonlyFooterDataProvider` and is the closest drop-in, but it renders only
+  notices — the segment half is no longer a mountable component.
+- Removed `ThinkingSelectorComponent` from the package barrel and deleted it.
+  Thinking level is chosen through `/effort`, the `app.thinking.cycle` binding,
+  and Settings; extensions that mounted the selector should route users there.
+- Removed the `renderMarkdown` renderer and its `core/markdown.ts` module
+  (`MdBlock`, `MdSpan`, `MdStyle`, `plainText`, `plainFallback`, `wrapSpans`)
+  from the package barrel. Chat markdown renders through the `Markdown`
+  component in `@synthryn/sypi-tui`, which is what consumers should mount.
+- Removed the `core/tui/diff.ts` view (`diffBody`, `parseDiffLine`, `tokenize`,
+  `langFromPath`, `SPLIT_MIN_WIDTH`) from the package barrel. Tool diffs render
+  through `renderDiff`, which stays exported.
+- Removed `legendLine` from the tui legend surface. Build the row from
+  `legendText(bindings, width)` and paint it at the call site; the collapse
+  ladder is unchanged.
+- Removed `measureText` from `@synthryn/sypi-ai` (recorded here because that
+  package ships no changelog of its own). Use `countTokens`, whose result
+  carries both `tokens` and `worstCase`.
+- Removed the `notepad` profile block (`notepad.enabled`, `notepad.threshold`)
+  and the low-usage work note behind it. Nothing read or wrote the note, so the
+  block never changed a session. The profile schema allows additional
+  properties, so an existing `notepad` block still loads and no migration is
+  needed; it is now an unknown key and can be deleted.
+- Collapsed the subagent subsystem's duplicate names onto one each. Every
+  removed export has a surviving equivalent with the same shape, so migration
+  is a rename:
+  - `AgentRecord` → `SubagentAgentRecord`, `AgentStatus` → `SubagentStatus`,
+    `MergeResult` → `SubagentMergeResult`,
+    `SubagentMonitorActionResult` → `SubagentMergeResult`.
+  - `SubagentChildMessage` → `ChildMessage`, `SubagentPermQuery` → `PermQuery`,
+    `SubagentPermDecision` → `PermDecision`,
+    `SubagentChildOutcome` → `ChildOutcome`,
+    `SubagentQuestionChannel` → `QuestionChannel`.
+  - `UsageAccountant` → `SubagentUsageAccountant`,
+    `USAGE_ENTRY` → `SUBAGENT_USAGE_ENTRY`,
+    `COMPLETION_ENTRY` → `SUBAGENT_COMPLETION_ENTRY`,
+    `ChildUsage` → `SubagentChildUsage`, `ChildAccount` → `SubagentUsageAccount`,
+    `UsageReporter` → `SubagentUsageReporter`,
+    `CompletionEntry` → `SubagentCompletionEntry`,
+    `UsageHeartbeat` → `SubagentUsageHeartbeat`,
+    `AccountantDeps` → `SubagentUsageAccountantOptions`. Both accountants wrote
+    the same two session-entry types; the surviving one is the type the product
+    already read.
+  - `resolveRoleOverrides` → `resolveSubagentRoleOverrides`, which now also
+    warns on a structurally malformed override value.
+  - `seedRoster` → `seedSubagentRoster`, whose options gained `agentDir`;
+    `seedSubagentRoster(dir)` becomes `seedSubagentRoster({ agentDir: dir })`.
+  - Removed `RENAMED_ROLE_SEEDS` and its migration pass — the table was empty,
+    so the pass never ran.
+  - Removed `createSubagentRuntime`, the `SubagentRuntime` alias, and the empty
+    `SubagentAdapterRoster` marker. Use `createSubagentAdapterHost` with a
+    `resolveRoster` seam; the roster generic is now unconstrained.
+  - Removed `createSubagentMockLoop`, `SubagentMockLoop`,
+    `SubagentMockLoopOptions`, `SubagentMockRecord`, and `SubagentMockStatus`
+    from the package entry. The mock is an in-repo test double, not a supported
+    testing utility.
+  - `parseSubagentModelKey` now returns `SubagentModelRef` (always both parts)
+    rather than a `SubagentFallbackStep` whose `effort` was always absent.
 
 ### Fixed
+
+- Fixed a roster file write reporting failure after it had already succeeded:
+  an unreadable or non-object `.seed-hashes.json` sidecar turned a completed
+  save into `false`, so a caller retrying on failure wrote twice and the user
+  was told an applied edit had not been saved.
+- Fixed the roster tools editor writing roster files without the seed lock that
+  every other writer of that directory takes. Two concurrent edits could
+  silently lose each other; the write now runs under the same lock and reports
+  failure when it cannot take it.
 
 - Added a status line when the tool output expansion is toggled ([#7180](https://github.com/earendil-works/pi/issues/7180)).
 
@@ -1583,10 +1698,12 @@
 Interactive mode now sends a lightweight anonymous install/update telemetry ping to `https://pi.dev/install?version=x.y.z` after it writes `lastChangelogVersion` in `settings.json`.
 
 Why this exists:
+
 - Pi needs a reliable per-version usage signal to understand whether releases are being adopted and to help justify funding continued development.
 - npm download counts are not a reliable proxy for actual Pi usage.
 
 How it works:
+
 - It only runs in interactive mode.
 - It does not run in RPC mode, print mode, JSON mode, or SDK mode.
 - On a fresh interactive install, Pi writes `lastChangelogVersion`, then sends the ping.
@@ -1594,11 +1711,13 @@ How it works:
 - The request is fire-and-forget. Startup does not wait for it, and any errors are ignored.
 
 What data is collected:
+
 - Only the Pi version in the request path, for example `https://pi.dev/install?version=0.67.1`.
 - The server stores only aggregate per-version counters such as `{ "0.67.1": 3 }`.
 - It does not store IP addresses, client identifiers, prompts, paths, models, auth state, or any other per-user data. It literally only increments a counter for that version.
 
 How to disable it:
+
 - `/settings` → disable `Install telemetry`
 - `settings.json` → set `enableInstallTelemetry` to `false`
 - `PI_OFFLINE=1`
@@ -1611,6 +1730,7 @@ How to disable it:
 - Updated `antigravity-image-gen.ts` example extension to use User-Agent version `1.21.9` ([#2901](https://github.com/badlogic/pi-mono/pull/2901) by [@aadishv](https://github.com/aadishv))
 - Fixed `--list-models` silently swallowing `models.json` load errors; errors are now printed to stderr ([#3072](https://github.com/badlogic/pi-mono/issues/3072))
 - Fixed custom models for built-in providers (e.g. `openrouter`) being silently dropped from `--list-models` by inheriting `api`/`baseUrl` from built-in model definitions and no longer requiring `apiKey` for providers with existing auth ([#2921](https://github.com/badlogic/pi-mono/issues/2921) and [#3072](https://github.com/badlogic/pi-mono/issues/3072))
+
 ### Added
 
 - Added full `openRouterRouting` field support in `models.json`, including fallbacks, parameter requirements, data collection, ZDR, ignore lists, quantizations, provider sorting, max price, and preferred throughput and latency constraints ([#2904](https://github.com/badlogic/pi-mono/pull/2904) by [@zmberber](https://github.com/zmberber))
@@ -1725,7 +1845,11 @@ import {
   SessionManager,
 } from "@mariozechner/pi-coding-agent";
 
-const createRuntime: CreateAgentSessionRuntimeFactory = async ({ cwd, sessionManager, sessionStartEvent }) => {
+const createRuntime: CreateAgentSessionRuntimeFactory = async ({
+  cwd,
+  sessionManager,
+  sessionStartEvent,
+}) => {
   const services = await createAgentSessionServices({ cwd });
   return {
     ...(await createAgentSessionFromServices({ services, sessionManager, sessionStartEvent })),
@@ -1899,6 +2023,7 @@ return streamSimple(model, messages, {
 Resource, command, and tool provenance now use `sourceInfo` consistently.
 
 Common updates:
+
 - RPC `get_commands`: replace `path` and `location` with `sourceInfo.path`, `sourceInfo.scope`, and `sourceInfo.source`
 - `SlashCommandInfo`: replace `command.path` and `command.location` with `command.sourceInfo`
 - `Skill` and `PromptTemplate`: replace `.source` with `.sourceInfo.source`
@@ -1906,6 +2031,7 @@ Common updates:
 - Custom `ResourceLoader` implementations: remove `getPathMetadata()` and read provenance from loaded resources directly
 
 Examples:
+
 - `command.path` -> `command.sourceInfo.path`
 - `command.location === "user"` -> `command.sourceInfo.scope === "user"`
 - `skill.source` -> `skill.sourceInfo.source`
@@ -2140,16 +2266,19 @@ Examples:
 ## [0.57.1] - 2026-03-07
 
 ### New Features
+
 - Tree branch folding and segment-jump navigation in `/tree`, with `Ctrl+←`/`Ctrl+→` and `Alt+←`/`Alt+→` shortcuts while `←`/`→` and `Page Up`/`Page Down` remain available for paging. See [docs/tree.md](docs/tree.md) and [docs/keybindings.md](docs/keybindings.md).
 - `session_directory` extension event for customizing session directory paths before session manager creation. See [docs/extensions.md](docs/extensions.md).
 - Digit keybindings (`0-9`) in the TUI keybinding system, including modified combos like `ctrl+1`. See [docs/keybindings.md](docs/keybindings.md).
 
 ### Added
+
 - Added `/tree` branch folding and segment-jump navigation with `Ctrl+←`/`Ctrl+→` and `Alt+←`/`Alt+→`, while keeping `←`/`→` and `Page Up`/`Page Down` for paging ([#1724](https://github.com/badlogic/pi-mono/pull/1724) by [@Perlence](https://github.com/Perlence))
 - Added `session_directory` extension event that fires before session manager creation, allowing extensions to customize the session directory path based on cwd and other factors. CLI `--session-dir` flag takes precedence over extension-provided paths ([#1730](https://github.com/badlogic/pi-mono/pull/1730) by [@hjanuschka](https://github.com/hjanuschka)).
 - Added digit keys (`0-9`) to the keybinding system, including Kitty CSI-u and xterm `modifyOtherKeys` support for bindings like `ctrl+1` ([#1905](https://github.com/badlogic/pi-mono/issues/1905))
 
 ### Fixed
+
 - Fixed custom tool collapsed/expanded rendering in HTML exports. Custom tools that define different collapsed vs expanded displays now render correctly in exported HTML, with expandable sections when both states differ and direct display when only expanded exists ([#1934](https://github.com/badlogic/pi-mono/pull/1934) by [@aliou](https://github.com/aliou))
 - Fixed tmux startup guidance and keyboard setup warnings for modified key handling, including Ghostty `shift+enter=text:\n` remap guidance and tmux `extended-keys-format` detection ([#1872](https://github.com/badlogic/pi-mono/issues/1872))
 - Fixed z.ai context overflow recovery so `model_context_window_exceeded` errors trigger auto-compaction instead of surfacing as unhandled stop reason failures ([#1937](https://github.com/badlogic/pi-mono/issues/1937))
@@ -2292,6 +2421,7 @@ Examples:
 - Fixed Bedrock `AWS_PROFILE` region resolution by honoring profile `region` values ([#1800](https://github.com/badlogic/pi-mono/issues/1800)).
 - Fixed Gemini 3.1 thinking-level detection for `google` and `google-vertex` providers ([#1785](https://github.com/badlogic/pi-mono/issues/1785)).
 - Fixed browser bundling compatibility for `@mariozechner/pi-ai` by removing Node-only side effects from default browser import paths ([#1814](https://github.com/badlogic/pi-mono/issues/1814)).
+
 ## [0.55.4] - 2026-03-02
 
 ### New Features
@@ -3067,6 +3197,7 @@ There are multiple SDK breaking changes since v0.49.3. For the quickest migratio
 - Improved error message for OAuth authentication failures (expired credentials, offline) instead of generic 'No API key found' ([#849](https://github.com/badlogic/pi-mono/pull/849) by [@zedrdave](https://github.com/zedrdave))
 
 ### Fixed
+
 - Fixed `/model` selector scope toggle so you can switch between all and scoped models when scoped models are saved ([#844](https://github.com/badlogic/pi-mono/issues/844))
 - Fixed OpenAI Responses 400 error "reasoning without following item" when replaying aborted turns ([#838](https://github.com/badlogic/pi-mono/pull/838))
 - Fixed pi exiting with code 0 when cancelling resume session selection
@@ -3314,6 +3445,7 @@ There are multiple SDK breaking changes since v0.49.3. For the quickest migratio
 - `SessionManager.list()` and `SessionManager.listAll()` are now async, returning `Promise<SessionInfo[]>`. Callers must await them. ([#620](https://github.com/badlogic/pi-mono/pull/620) by [@tmustier](https://github.com/tmustier))
 
 ### Added
+
 - `/resume` selector now toggles between current-folder and all sessions with Tab, showing the session cwd in the All view and loading progress. ([#620](https://github.com/badlogic/pi-mono/pull/620) by [@tmustier](https://github.com/tmustier))
 - `SessionManager.list()` and `SessionManager.listAll()` accept optional `onProgress` callback for progress updates
 - `SessionInfo.cwd` field containing the session's working directory (empty string for old sessions)
@@ -4093,10 +4225,7 @@ See [docs/custom-tools.md](docs/custom-tools.md) and [examples/custom-tools/](ex
 `ModelRegistry` is a new class that manages model discovery and API key resolution. It combines built-in models with custom models from `models.json` and resolves API keys via `AuthStorage`.
 
 ```typescript
-import {
-  discoverAuthStorage,
-  discoverModels,
-} from "@mariozechner/pi-coding-agent";
+import { discoverAuthStorage, discoverModels } from "@mariozechner/pi-coding-agent";
 
 const authStorage = discoverAuthStorage(); // ~/.pi/agent/auth.json
 const modelRegistry = discoverModels(authStorage); // + ~/.pi/agent/models.json

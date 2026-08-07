@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { GATE_STAGES, directStages } from "../tooling/gate-stages.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const HOOKS_PATH = "scripts/git-hooks";
@@ -28,21 +29,6 @@ type Manifest = { scripts?: Record<string, string> };
 
 const scripts =
   (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as Manifest).scripts ?? {};
-
-const GREEN_GATE_STAGES = [
-  "build:packages",
-  "typecheck",
-  "typecheck:packages",
-  "lint",
-  "format:check",
-  "boundaries",
-  "commands",
-  "spec:check",
-  "profile:readers",
-  "test",
-  "test:optional-packages",
-  "test:packages",
-] as const;
 
 const hookSource = (name: string): string => readFileSync(join(ROOT, HOOKS_PATH, name), "utf8");
 
@@ -135,10 +121,23 @@ describe("git hooks", () => {
 describe("green gate", () => {
   it("runs the complete release gate in one fail-fast chain", () => {
     const check = scripts["check"] ?? "";
-    for (const step of GREEN_GATE_STAGES) {
+    for (const step of GATE_STAGES) {
       expect(scripts[step], `missing script: ${step}`).toBeTypeOf("string");
     }
-    expect(check.split(" && ")).toEqual(GREEN_GATE_STAGES.map((step) => `npm run ${step}`));
+    // The gate stays one fail-fast chain; the leaf stages it used to name
+    // inline now run under the check:static / check:tests parallel groups.
+    expect(check.split(" && ")).toEqual(
+      ["build:packages", "check:extensions", "check:static", "check:tests"].map(
+        (step) => `npm run ${step}`,
+      ),
+    );
+    const covered = new Set<string>(GATE_STAGES);
+    covered.delete("build:packages");
+    const grouped = new Set<string>();
+    for (const group of ["check:static", "check:tests"]) {
+      for (const stage of directStages(scripts[group] ?? "")) grouped.add(stage);
+    }
+    expect([...grouped].toSorted()).toEqual([...covered].toSorted());
   });
 
   it("is the command CI runs, so local and CI verdicts cannot diverge", () => {

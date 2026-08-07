@@ -1,0 +1,54 @@
+{
+  "name": "@synthryn/sypi-mcp",
+  "version": "0.4.0",
+  "description": "One generic MCP client surfaced as a single lazy-schema mcp tool for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "audience.ts",
+    "audience.js",
+    "board.ts",
+    "board.js",
+    "client.ts",
+    "client.js",
+    "connect.ts",
+    "connect.js",
+    "index.ts",
+    "index.js",
+    "prompts.ts",
+    "prompts.js",
+    "server-flows.ts",
+    "server-flows.js",
+    "spawn-env.ts",
+    "spawn-env.js",
+    "state.ts",
+    "state.js",
+    "status.ts",
+    "status.js",
+    "tool.ts",
+    "tool.js",
+    "validate.ts",
+    "validate.js"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-ai": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.4.0",
+    "@synthryn/sypi-tui": "0.4.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.3 <0.4",
+    "extensions": [
+      "index.js"
+    ]
+  }
+}

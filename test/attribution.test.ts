@@ -1,7 +1,8 @@
 /**
  * Attribution files (L1). The inherited tree's copyright notice must exist in
  * both attribution files verbatim, stay a separate grant from this project's
- * own, and be listed for publication — so it cannot be silently dropped.
+ * own, and be listed for publication — and every published package must carry
+ * both files in its tarball, so the grant cannot be silently dropped.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -121,8 +122,8 @@ describe("attribution files", () => {
     expect(read("THIRD-PARTY-NOTICES")).toContain(INHERITED_NOTICE);
   });
 
-  it("keeps every inherited published package's attribution copies byte-identical", () => {
-    for (const packagePath of inheritedPackagePaths) {
+  it("keeps every published package's attribution copies byte-identical", () => {
+    for (const { path: packagePath } of PUBLISHED_PACKAGES) {
       // npm's `files` list cannot reach above the package root, so each package
       // carries its own copies; identical bytes keep the notices from drifting.
       expect(read(`${packagePath}/LICENSE`)).toBe(read("LICENSE"));
@@ -138,26 +139,30 @@ describe("attribution files", () => {
     expect(license).toContain("Copyright (c) 2026 Synthryn");
   });
 
-  it("lists the third-party notice file for publication in every inherited package manifest", () => {
+  it("lists the third-party notice file for publication in every published package manifest", () => {
     expect(publishedFiles("package.json")).toContain("THIRD-PARTY-NOTICES");
-    for (const packagePath of inheritedPackagePaths) {
+    for (const { path: packagePath } of PUBLISHED_PACKAGES) {
       expect(publishedFiles(`${packagePath}/package.json`)).toContain("THIRD-PARTY-NOTICES");
     }
   });
 
-  it("includes both attribution files in every inherited offline tarball preview", () => {
-    for (const packagePath of inheritedPackagePaths) {
-      const files = packedFiles(packagePath, packCache);
-      expect(files).toContain("LICENSE");
-      expect(files).toContain("THIRD-PARTY-NOTICES");
-    }
-  });
+  it(
+    "includes both attribution files in every published offline tarball preview",
+    { timeout: 300_000 },
+    () => {
+      for (const { path: packagePath } of PUBLISHED_PACKAGES) {
+        const files = packedFiles(packagePath, packCache);
+        expect(files, packagePath).toContain("LICENSE");
+        expect(files, packagePath).toContain("THIRD-PARTY-NOTICES");
+      }
+    },
+  );
 
   it("uses the SyPi identity in inherited published package metadata", () => {
     for (const packagePath of inheritedPackagePaths) {
       const manifestPath = `${packagePath}/package.json`;
       expect(author(manifestPath)).toBe("Synthryn");
-      expect(repositoryUrl(manifestPath)).toBe("git+https://github.com/jardo5/sypi.git");
+      expect(repositoryUrl(manifestPath)).toBe("git+https://github.com/Synthryn/sypi.git");
     }
   });
 
@@ -167,9 +172,17 @@ describe("attribution files", () => {
     const markdown = files.filter((path) => path.endsWith(".md"));
 
     expect(markdown).toContain("README.md");
+    // Bundled skill payload rides the kit: every markdown file under a
+    // bundled extension's `skills/` tree (SKILL.md files and a skill's
+    // companion template docs) is runtime content seeded into the user skills
+    // root on load, not documentation dead weight — that is the one other
+    // markdown class that may ship. Everything else still must not.
     expect(
       markdown.every(
-        (path) => path === "README.md" || /^dist\/(?:core\/)?agents\/[^/]+\.md$/u.test(path),
+        (path) =>
+          path === "README.md" ||
+          /^dist\/(?:core\/)?agents\/[^/]+\.md$/u.test(path) ||
+          /^dist\/bundled-extensions\/[^/]+\/skills\/.*\.md$/u.test(path),
       ),
     ).toBe(true);
     expect(files.some((path) => /^(?:docs|examples)(?:\/|$)|^CHANGELOG\.md$/u.test(path))).toBe(

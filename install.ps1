@@ -3,7 +3,7 @@
 Install the sypi CLI from a published release.
 
 .DESCRIPTION
-irm https://raw.githubusercontent.com/jardo5/sypi/master/install.ps1 | iex
+irm https://synthryn.com/sypi/install.ps1 | iex
 
 Writes exactly one file, named sypi.exe, into the install directory - nothing
 else on the machine is touched and no elevation is asked for. Uninstalling is
@@ -22,11 +22,11 @@ Where releases are served from, for a mirror or a test. Requires -Version.
 param(
     [string]$Version = $env:SYPI_VERSION,
     [string]$InstallDir = $(if ($env:SYPI_INSTALL_DIR) { $env:SYPI_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\sypi' }),
-    [string]$ReleaseBase = $(if ($env:SYPI_RELEASE_BASE) { $env:SYPI_RELEASE_BASE } else { 'https://github.com/jardo5/sypi/releases/download' })
+    [string]$ReleaseBase = $(if ($env:SYPI_RELEASE_BASE) { $env:SYPI_RELEASE_BASE } else { 'https://github.com/Synthryn/sypi/releases/download' })
 )
 
 $ErrorActionPreference = 'Stop'
-$repo = 'jardo5/sypi'
+$repo = 'Synthryn/sypi'
 
 function Stop-Install([string]$message) {
     Write-Error "install: $message"
