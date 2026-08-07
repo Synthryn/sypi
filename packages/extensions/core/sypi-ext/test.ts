@@ -176,7 +176,6 @@ function writeLocalExtension(root: string, name: string): string {
 
 const OFFICIAL_NAMES = [
   "swagger",
-  "ember",
   "verify",
   "survey",
   "plumber",
@@ -235,17 +234,6 @@ describe("sypi-ext index", () => {
     createHarness();
     const index = readIndex(process.cwd());
     expect(index.extensions).toHaveLength(OFFICIAL_NAMES.length);
-    expect(index.extensions.find((entry) => entry.name === "ember")).toMatchObject({
-      name: "ember",
-      extension: "@synthryn/sypi-theme-pack-ember",
-      extensionApi: ">=0.3 <0.4",
-      source: {
-        kind: "remote",
-        spec: "npm:@synthryn/sypi-theme-pack-ember@0.4.0",
-      },
-      requirements: [{ kind: "system-tool", name: "npm" }],
-      official: true,
-    });
     expect(index.extensions.find((entry) => entry.name === "notify")).toMatchObject({
       name: "notify",
       extension: "@synthryn/sypi-notify",

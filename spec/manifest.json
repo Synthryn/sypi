@@ -68,7 +68,7 @@
     },
     "packages.md": {
       "revision": 39,
-      "hash": "sha256:ed5f5edbcc7edfc0e67ae5bf86f8915e915f696bbeebf1a6ce7556c7810a3901",
+      "hash": "sha256:2690b7db6ae83f5d7eeb43371427ae8fa438f9d87b5bd1598e0769aefd64d3cd",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -77,6 +77,12 @@
           "from": "sha256:c14e661bc4420e362b6dfd59b04a4529b12b318e7d3f5df25c1b3a0a66d43bfd",
           "to": "sha256:be2f5eec8a4fe20958ab9962aa400d96f06b1869e5f29c336b6834737a39a99e",
           "reason": "oxfmt table alignment after adding the 16 ported-package rows"
+        },
+        {
+          "revision": 39,
+          "from": "sha256:ed5f5edbcc7edfc0e67ae5bf86f8915e915f696bbeebf1a6ce7556c7810a3901",
+          "to": "sha256:2690b7db6ae83f5d7eeb43371427ae8fa438f9d87b5bd1598e0769aefd64d3cd",
+          "reason": "drop sypi-server and sypi-theme-pack-ember rows; no format change"
         }
       ]
     },

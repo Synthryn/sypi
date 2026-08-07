@@ -26,7 +26,6 @@ import { runMcpServeCommand } from "./cli/mcp-serve.ts";
 import { formatInteractivePipedStdin, readInteractivePipedStdin } from "./cli/piped-stdin.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import { resolveRunCommand } from "./cli/run-command.ts";
-import { runServerCommand, type SpawnServerCommand } from "./cli/server-command.ts";
 import { runSessionCommand } from "./cli/session-commands.ts";
 import { selectSession } from "./cli/session-picker.ts";
 import {
@@ -630,7 +629,6 @@ export interface MainOptions {
   bundledCoreSources?: PackageSource[];
   getNativeSelectionStatuses?: NativeSelectionStatusProvider;
   getToolResolutionStatuses?: ToolResolutionStatusProvider;
-  spawnServerCommand?: SpawnServerCommand;
 }
 
 export async function main(args: string[], options?: MainOptions): Promise<void> {
@@ -690,15 +688,6 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
       }
       return;
     }
-    try {
-      const exitCode = await runServerCommand(invocation.args, options?.spawnServerCommand);
-      process.exitCode = exitCode ?? 2;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "server command failed";
-      process.stderr.write(`${chalk.red(`Error: ${message}`)}\n`);
-      process.exitCode = 1;
-    }
-    return;
   }
   args = invocation.args;
   const parsed = parseArgs(args);

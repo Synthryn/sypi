@@ -124,7 +124,11 @@ jobs:
     name: publish the nightly to npm
     needs: nightly
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # First publish creates every roster name from scratch and npm caps
+    # new-name publishes at ~25/hour, so the first run grinds through several
+    # hourly windows (the publish script waits out each 429). Once the names
+    # exist, later nightlies are version updates and finish in minutes.
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
         with:

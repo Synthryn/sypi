@@ -46,7 +46,6 @@ const INHERITED_PACKAGE_NAMES = new Set([
   "@synthryn/sypi-agent-core",
   "@synthryn/sypi-ai",
   "@synthryn/sypi-coding-agent",
-  "@synthryn/sypi-server",
   "@synthryn/sypi-storage-sqlite-node",
   "@synthryn/sypi-tui",
 ]);

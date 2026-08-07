@@ -27,14 +27,13 @@ function packageInputs(): Map<string, string> {
 describe("build-packages cache inputs", () => {
   const inputs = packageInputs();
 
-  it("finds the whole six-package roster, so a rewrite cannot make this vacuous", () => {
+  it("finds the whole five-package roster, so a rewrite cannot make this vacuous", () => {
     expect([...inputs.keys()]).toEqual([
       "packages/tui",
       "packages/ai",
       "packages/agent",
       "packages/storage/sqlite-node",
       "packages/coding-agent",
-      "packages/server",
     ]);
   });
 

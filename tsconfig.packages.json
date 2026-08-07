@@ -20,8 +20,6 @@
       "@synthryn/sypi-coding-agent": ["./packages/coding-agent/src/index.ts"],
       "@synthryn/sypi-coding-agent/extension-api": ["./packages/coding-agent/src/extension-api.ts"],
       "@synthryn/sypi-coding-agent/*": ["./packages/coding-agent/src/*"],
-      "@synthryn/sypi-server": ["./packages/server/src/index.ts"],
-      "@synthryn/sypi-server/*": ["./packages/server/src/*"],
       "typebox": ["./node_modules/typebox"],
       "@synthryn/sypi-tui": ["./packages/tui/src/index.ts"],
       "@synthryn/sypi-tui/*": ["./packages/tui/src/*"]

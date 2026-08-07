@@ -452,7 +452,7 @@ describe("colour literals stay out of components", () => {
       false,
     );
     expect(isScannedSource("packages/coding-agent/test/utilities.ts")).toBe(false);
-    expect(isScannedSource("packages/theme-pack-ember/test/gallery.test.js")).toBe(false);
+    expect(isScannedSource("packages/extensions/core/sypi-web/test.js")).toBe(false);
     expect(
       isScannedSource("packages/coding-agent/src/core/export-html/vendor/highlight.min.js"),
     ).toBe(false);
