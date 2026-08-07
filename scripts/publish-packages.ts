@@ -10,6 +10,7 @@ const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 
 const dryRun = process.argv.includes("--dry-run");
 const otp = process.argv.find((argument) => argument.startsWith("--otp="));
+const tag = process.argv.find((argument) => argument.startsWith("--tag="))?.slice("--tag=".length);
 
 for (const pkg of PUBLISHED_PACKAGES) {
   const manifest = JSON.parse(readFileSync(join(ROOT, pkg.path, "package.json"), "utf8")) as {
@@ -41,8 +42,9 @@ for (const pkg of PUBLISHED_PACKAGES) {
   }
 
   const args = ["publish", "--workspace", pkg.path, "--access", "public"];
+  if (tag !== undefined) args.push("--tag", tag);
   if (dryRun) args.push("--dry-run");
   if (otp !== undefined) args.push(otp);
-  console.log(`publish: ${pkg.name}@${version}`);
+  console.log(`publish: ${pkg.name}@${version}${tag === undefined ? "" : ` (tag ${tag})`}`);
   execFileSync(npm, args, { cwd: ROOT, stdio: "inherit" });
 }

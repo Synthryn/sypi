@@ -41,6 +41,10 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
+    outputs:
+      # The dated beta version both channels ship under; the npm job consumes
+      # it so the binaries and the registry can never disagree.
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -110,3 +114,45 @@ jobs:
             --notes "Automatic beta build (dev channel) of $GITHUB_SHA. Not a release: prereleases are excluded from the stable installer and the update check. Install deliberately with: SYPI_VERSION=$tag ./install.sh" \
             packages/coding-agent/dist/sypi-*-* \
             packages/coding-agent/dist/checksums.txt
+
+  # The npm beta is the same dated version the binaries report, published
+  # under the `beta` dist-tag so `npm install -g @synthryn/sypi-coding-agent@beta`
+  # always resolves the latest nightly. The stable channel is untouched: a
+  # prerelease version can never satisfy the `latest` tag, and the release
+  # workflow still owns `latest` on master.
+  npm:
+    name: publish the nightly to npm
+    needs: nightly
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: "https://registry.npmjs.org"
+          cache: npm
+      - run: npm ci
+      # Rewrite every manifest + the lockfile to the beta version (no git
+      # tag, no specSet/baseline change - those are release-only), then build
+      # and publish the whole roster under that version.
+      - name: bump manifests to the nightly version
+        run: npx tsx scripts/bump-version.ts "${{ needs.nightly.outputs.version }}"
+      - run: npm run build:packages
+      - name: require npm publisher credential
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "nightly: NPM_TOKEN is required - the npm beta ships with every nightly" >&2
+            exit 1
+          fi
+      - name: publish the whole roster under the beta dist-tag
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npx tsx scripts/publish-packages.ts --tag=beta
+      - name: verify every package landed at the nightly version
+        run: npx tsx scripts/verify-published.ts "${{ needs.nightly.outputs.version }}"
