@@ -52,7 +52,6 @@ describe("package gate policy", () => {
         "packages/coding-agent",
         "packages/extensions",
         "packages/storage",
-        "packages/theme-pack-ember",
         "packages/tui",
       ],
     });

@@ -3,7 +3,7 @@
  * exact npm version and the sha512 of a workspace package's decompressed
  * tarball. A drifted pin makes verified installs fail closed; a drifted
  * version ships silently. Version equality is gated on every run;
- * tarball-hash verification packs all 54 workspace packages, so it runs
+ * tarball-hash verification packs all 53 workspace packages, so it runs
  * only under the release smoke flag (SYPI_RELEASE_SMOKE=1), matching the
  * other release-only suites.
  */

@@ -12,15 +12,14 @@ tui pointer-drag handling and provider OAuth hardening (tool-name
 canonicalization, loopback-only callbacks) — so
 reviewing against the baseline reviews those functional deltas too.
 
-| Package                     | Gate decision | Reason                                             |
-| --------------------------- | ------------- | -------------------------------------------------- |
-| `packages/agent`            | gate-covered  | absorbed from upstream exclusion 2026-08-03        |
-| `packages/ai`               | gate-covered  | absorbed from upstream exclusion 2026-08-03        |
-| `packages/coding-agent`     | gate-covered  | absorbed from upstream exclusion 2026-08-03        |
-| `packages/tui`              | gate-covered  | absorbed from upstream exclusion 2026-08-03        |
-| `packages/storage`          | gate-covered  | fork-owned sqlite storage was mechanically adopted |
-| `packages/extensions`       | gate-covered  | every optional package is product-owned            |
-| `packages/theme-pack-ember` | gate-covered  | the theme package is product-owned                 |
+| Package                 | Gate decision | Reason                                             |
+| ----------------------- | ------------- | -------------------------------------------------- |
+| `packages/agent`        | gate-covered  | absorbed from upstream exclusion 2026-08-03        |
+| `packages/ai`           | gate-covered  | absorbed from upstream exclusion 2026-08-03        |
+| `packages/coding-agent` | gate-covered  | absorbed from upstream exclusion 2026-08-03        |
+| `packages/tui`          | gate-covered  | absorbed from upstream exclusion 2026-08-03        |
+| `packages/storage`      | gate-covered  | fork-owned sqlite storage was mechanically adopted |
+| `packages/extensions`   | gate-covered  | every optional package is product-owned            |
 
 The formatter and linter configuration must not name any package root as an
 ignore pattern — neither a `packages/<name>` subtree nor an extension package

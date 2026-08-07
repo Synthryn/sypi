@@ -2,7 +2,7 @@
 
 Every extension SyPi knows by name, what it does, what it adds to a session, and whether it ships in the box.
 
-The catalog holds 54 entries. Twenty-eight are core and run without any install. Twenty-six are optional and do nothing until you install them, and one of those twenty-six — `mysql` — is refused by this build.
+The catalog holds 53 entries. Twenty-eight are core and run without any install. Twenty-five are optional and do nothing until you install them, and one of those twenty-five — `mysql` — is refused by this build.
 
 Open the same list inside a session with `/extensions`.
 
@@ -57,7 +57,6 @@ Install these before they run. Context cost is the tokens an entry's tools add t
 | `codegraph`        | local TypeScript and JavaScript structural code graph                    | tool `codegraph`               | —                                                                                   | ~305         |
 | `digest`           | session-start recap of commits since this machine last visited a project | —                              | `git` on `PATH`                                                                     | 0            |
 | `drift`            | ask-before-assume classifier and deterministic detour nudges             | —                              | —                                                                                   | 0            |
-| `ember`            | optional Ember terminal theme pack                                       | —                              | —                                                                                   | 0            |
 | `google-oauth`     | Google subscription providers through host-owned OAuth                   | —                              | Google account with subscription access                                             | 0            |
 | `kimi-oauth`       | Kimi subscription provider through host-owned device OAuth               | —                              | Kimi account with subscription access                                               | 0            |
 | `memory`           | local vector memory with semantic search and auto-capture                | `/memory`, tool `memory`       | —                                                                                   | —            |

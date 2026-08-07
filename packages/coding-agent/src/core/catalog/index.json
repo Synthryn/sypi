@@ -29,33 +29,6 @@
       "license": "MIT"
     },
     {
-      "name": "ember",
-      "extension": "@synthryn/sypi-theme-pack-ember",
-      "summary": "optional Ember terminal theme pack",
-      "extensionApi": ">=0.3 <0.4",
-      "source": {
-        "kind": "remote",
-        "spec": "npm:@synthryn/sypi-theme-pack-ember@0.4.0",
-        "integrity": "sha512-VutJJYNFANNEYF3FyCdwGyRa63Bb46TeuNtJJosHOcjGoTJSIq/Ucmk3K9UvBGRIixbHBuCcbNPj7qCog+Pr5g=="
-      },
-      "requirements": [
-        {
-          "kind": "system-tool",
-          "name": "npm"
-        }
-      ],
-      "official": true,
-      "core": false,
-      "tokenCost": 0,
-      "category": "theme",
-      "tags": ["theme", "terminal", "colors"],
-      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/theme-pack-ember",
-      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/theme-pack-ember/README.md",
-      "repository": "https://github.com/Synthryn/sypi",
-      "author": "Synthryn",
-      "license": "MIT"
-    },
-    {
       "name": "verify",
       "extension": "@synthryn/sypi-verify",
       "summary": "verification receipts and trusted configured gates",

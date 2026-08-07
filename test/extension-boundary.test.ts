@@ -297,12 +297,12 @@ describe("the extension index", () => {
   });
 
   it("keeps remote entries out of checkout loading", () => {
-    const ember = index.extensions.find((entry) => entry.name === "ember");
-    expect(ember).toBeDefined();
-    if (ember === undefined) return;
-    expect(ember.source.kind).toBe("remote");
-    expect(ember.source.path).toBeUndefined();
-    expect(ember.source.spec).toBe("npm:@synthryn/sypi-theme-pack-ember@0.4.0");
+    const swagger = index.extensions.find((entry) => entry.name === "swagger");
+    expect(swagger).toBeDefined();
+    if (swagger === undefined) return;
+    expect(swagger.source.kind).toBe("remote");
+    expect(swagger.source.path).toBeUndefined();
+    expect(swagger.source.spec).toBe("npm:@synthryn/sypi-swagger@0.4.0");
   });
 });
 

@@ -66,5 +66,4 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/extensions/optional/sypi-tracker", name: "@synthryn/sypi-tracker" },
   { path: "packages/extensions/optional/sypi-view", name: "@synthryn/sypi-view" },
   { path: "packages/extensions/core/sypi-web", name: "@synthryn/sypi-web" },
-  { path: "packages/theme-pack-ember", name: "@synthryn/sypi-theme-pack-ember" },
 ];
