@@ -15,10 +15,21 @@ const tag = process.argv.find((argument) => argument.startsWith("--tag="))?.slic
 /** The registry's answer when a version already exists (the view check lost a race). */
 const ALREADY_PUBLISHED = "cannot publish over the previously published versions";
 
-/** Retry budget for a busy registry: 3 attempts, then the failure is the failure. */
-const MAX_ATTEMPTS = 3;
-/** Backoff before retry attempt 2 and attempt 3; npm 429s need the registry to cool down. */
-const RETRY_BACKOFFS_MS = [5_000, 15_000] as const;
+/**
+ * Retry budget for a busy registry. npm enforces a per-hour quota on
+ * FIRST-TIME publishes of a package name; a fresh roster exceeds it, so a
+ * rate limit means the window has to roll over, not that the request is
+ * wrong. Rate-limited retries therefore wait the whole hour and keep the
+ * same package queued until it lands. Once every package name exists, later
+ * publishes are version updates of existing packages and do not hit this
+ * quota, so only the first roster publish ever grinds. Other failures use
+ * short backoffs and fail fast.
+ */
+const MAX_ATTEMPTS = 5;
+/** Backoff before retry attempt 2..5 for non-rate-limit failures. */
+const RETRY_BACKOFFS_MS = [5_000, 15_000, 30_000, 60_000] as const;
+/** npm's new-package publish window; a 429 inside it needs this long to pass. */
+const RATE_LIMIT_BACKOFF_MS = 3_600_000;
 /** Pause after each successful publish so the roster does not burst the registry. */
 const BETWEEN_PUBLISHES_MS = 1_500;
 
@@ -75,7 +86,10 @@ function publishWithRetry(
       console.log(`publish: ${pkg.name}@${version} already on the registry - skipping`);
       return;
     }
-    const backoff = RETRY_BACKOFFS_MS[attempt - 1];
+    const backoff =
+      detectedCause(output) === "E429 rate limit"
+        ? RATE_LIMIT_BACKOFF_MS
+        : RETRY_BACKOFFS_MS[attempt - 1];
     if (backoff === undefined) break;
     console.error(
       `publish: ${pkg.name}@${version} failed (attempt ${attempt}/${MAX_ATTEMPTS}): ${detectedCause(output)} - retrying in ${backoff / 1000}s`,
