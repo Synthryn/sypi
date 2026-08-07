@@ -2,6 +2,15 @@
   "name": "@synthryn/sypi-ast-edit",
   "version": "0.4.0",
   "description": "Optional structural search and authorized rewrite with ast-grep for SyPi",
+  "keywords": [
+    "ast-edit",
+    "extension",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -11,6 +20,7 @@
     "optional-tool.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "types": "./index.d.ts",
   "dependencies": {
@@ -18,6 +28,9 @@
   },
   "peerDependencies": {
     "@synthryn/sypi-coding-agent": "0.4.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "sypi": {
     "extensionApi": ">=0.3 <0.4",

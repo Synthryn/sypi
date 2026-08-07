@@ -2,6 +2,15 @@
   "name": "@synthryn/sypi-checkpoint",
   "version": "0.4.0",
   "description": "Optional checkpoints and branch review for SyPi",
+  "keywords": [
+    "checkpoint",
+    "extension",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -12,6 +21,7 @@
     "index.ts"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && oxfmt --write .",
@@ -21,6 +31,9 @@
     "@synthryn/sypi-coding-agent": "0.4.0",
     "@synthryn/sypi-tui": "0.4.0",
     "typebox": "^1"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "sypi": {
     "extensionApi": ">=0.3 <0.4",

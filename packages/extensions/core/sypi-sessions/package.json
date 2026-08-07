@@ -2,6 +2,15 @@
   "name": "@synthryn/sypi-sessions",
   "version": "0.4.0",
   "description": "Optional session auto-naming for SyPi",
+  "keywords": [
+    "extension",
+    "sessions",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -12,6 +21,7 @@
     "index.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "scripts": {
     "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
@@ -19,6 +29,9 @@
   "peerDependencies": {
     "@synthryn/sypi-ai": "0.4.0",
     "@synthryn/sypi-coding-agent": "0.4.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "sypi": {
     "extensionApi": ">=0.3 <0.4",

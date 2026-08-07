@@ -5,9 +5,11 @@
  * into local build maps never rides a tarball. The guard is verified with a
  * real `npm pack`: the tarball is listed, extracted, and scanned for
  * source-carrying artifacts, so a config regression (maps back in `files`)
- * fails here rather than at publish time. Extensions publish their own `.ts`
- * sources by design (the runtime loads extension source directly), so they
- * only carry the universal no-maps invariant.
+ * fails here rather than at publish time. The source guard only covers compiled
+ * packages (main entry under `dist/`), whose `files` lists ship compiled
+ * `.js`/`.d.ts` and no `.ts` sources; extensions are exempt by construction —
+ * their main entry lives outside `dist/`, so they only carry the universal
+ * no-maps invariant.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";

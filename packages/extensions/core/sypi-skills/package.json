@@ -2,6 +2,15 @@
   "name": "@synthryn/sypi-skills",
   "version": "0.4.0",
   "description": "Optional SyPi skills: install, list, and gate skills across the two SyPi roots",
+  "keywords": [
+    "extension",
+    "skills",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -13,6 +22,9 @@
     "skills"
   ],
   "type": "module",
+  "sideEffects": [
+    "./index.js"
+  ],
   "main": "./index.js",
   "scripts": {
     "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
@@ -21,6 +33,9 @@
     "@synthryn/sypi-coding-agent": "0.4.0",
     "@synthryn/sypi-tui": "0.4.0",
     "typebox": "^1"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "sypi": {
     "extensionApi": ">=0.3 <0.4",

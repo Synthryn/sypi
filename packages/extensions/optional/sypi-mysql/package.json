@@ -2,6 +2,15 @@
   "name": "@synthryn/sypi-mysql",
   "version": "0.4.0",
   "description": "Optional read-only SQL access to configured MySQL and Postgres connections for SyPi",
+  "keywords": [
+    "extension",
+    "mysql",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -9,6 +18,7 @@
     "runtime"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./runtime/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && oxfmt runtime",
@@ -26,6 +36,9 @@
     "@synthryn/sypi-coding-agent": "0.4.0",
     "@synthryn/sypi-tui": "0.4.0",
     "typebox": "^1"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "sypi": {
     "extensionApi": ">=0.3 <0.4",

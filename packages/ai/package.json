@@ -12,6 +12,10 @@
     "openai",
     "unified"
   ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "author": "Synthryn",
   "repository": {
