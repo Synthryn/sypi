@@ -13,7 +13,7 @@
  * fails while the constant and the checkout disagree in either direction, so
  * the flip cannot be forgotten and cannot be left stale.
  */
-export const RELEASE_TAGGED: boolean = false;
+export const RELEASE_TAGGED: boolean = true;
 
 /** Named in failure messages so the remedy points at the file to edit. */
 export const RELEASE_BASELINE_PATH = "tooling/release/release-baseline.ts";
