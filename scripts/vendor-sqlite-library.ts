@@ -12,6 +12,10 @@
  * The archive is pinned by version and digest, exactly as the search binaries
  * are. No digest means no build: an unverified download is an unreviewed
  * dependency, and this one is compiled into the product.
+ *
+ * External tools: `clang` compiles the amalgamation and `lipo` verifies the
+ * universal binary slices, so the macOS targets require the Xcode command
+ * line toolchain; `tar` unpacks the pinned archive.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";

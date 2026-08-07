@@ -15,6 +15,11 @@
  * left behind by an earlier pinned version — is re-fetched and re-verified.
  *
  * `--all` fetches every target a release needs; the default is this host.
+ *
+ * External tools: `tar` (`.tar.gz`) and `unzip` (`.zip`) unpack the archives;
+ * both ship with macOS and are standard on Linux. The manifest sha256 pin is
+ * fail-closed and load-bearing: a digest mismatch aborts the fetch, because an
+ * unverified binary must never ride into the product.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
