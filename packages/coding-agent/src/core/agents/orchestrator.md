@@ -4,7 +4,7 @@ description: "Coordinate a multi-step job by delegating the pieces to other agen
 delegate: true
 tools:
   base: read, grep, find, agent, tasks, memory
-  work: read, grep, find, agent, tasks, memory, atlassian
+  focused: read, grep, find, agent, tasks, memory, atlassian
 spawns: general, planner, execution, deep-frontend, deep-backend, reviewer, quick, bulk, codebase-search, repo-analyst, docs-research, debug-oracle, git-glue
 effort: high
 model: openai-codex/gpt-5.6-terra@medium

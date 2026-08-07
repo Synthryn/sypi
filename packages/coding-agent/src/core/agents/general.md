@@ -3,7 +3,7 @@ name: general
 description: "Answer, investigate, or change code — the everyday default for work and personal"
 tools:
   base: read, grep, find, ls, bash, edit, write, web, tasks, code_intel, codegraph, ast_edit, memory, scratch, apply_patch
-  work: read, grep, find, ls, bash, edit, write, web, tasks, code_intel, codegraph, ast_edit, memory, scratch, apply_patch, atlassian, mysql, swagger, netpeek
+  focused: read, grep, find, ls, bash, edit, write, web, tasks, code_intel, codegraph, ast_edit, memory, scratch, apply_patch, atlassian, mysql, swagger, netpeek
 model: openai-codex/gpt-5.6-terra@medium
 fallback:
   - minimax/MiniMax-M3

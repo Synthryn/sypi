@@ -30,7 +30,7 @@ describe("public profile facade", () => {
     writeFileSync(join(state, "profiles", "work.json"), "{}");
     writeFileSync(join(cwd, ".sypi", "profile"), "work\n");
 
-    expect(DEFAULT_PROFILE).toBe("personal");
+    expect(DEFAULT_PROFILE).toBe("trusted");
     expect(resolveActiveProfileName(cwd)).toBe("personal");
     expect(resolveActiveProfileName(cwd, true)).toBe("work");
     expect(listStoredProfileNames()).toEqual(["personal", "work"]);

@@ -247,11 +247,11 @@ describe("AgentSessionRuntime characterization", () => {
     });
     // The SDK session path enforces the approval authority (headless
     // sessions deny unapproved extension tool calls), so approve the block
-    // tool through the default "personal" ruleset to restore the blocking
+    // tool through the default "trusted" ruleset to restore the blocking
     // scenario this regression exercises.
     mkdirSync(join(tempDir, "permissions"), { recursive: true });
     writeFileSync(
-      join(tempDir, "permissions", "personal.jsonl"),
+      join(tempDir, "permissions", "trusted.jsonl"),
       '{"action":"allow","tool":"block"}\n',
       "utf8",
     );
@@ -366,7 +366,7 @@ describe("AgentSessionRuntime characterization", () => {
     // approval gate - is what this test measures.
     mkdirSync(join(tempDir, "permissions"), { recursive: true });
     writeFileSync(
-      join(tempDir, "permissions", "personal.jsonl"),
+      join(tempDir, "permissions", "trusted.jsonl"),
       '{"action":"allow","tool":"read"}\n',
       "utf8",
     );

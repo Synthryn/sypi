@@ -230,7 +230,7 @@ describe("first-run completion settings", () => {
     const profileDir = join(agentDir, "profiles");
     mkdirSync(profileDir, { recursive: true });
     writeFileSync(
-      join(profileDir, "personal.json"),
+      join(profileDir, "trusted.json"),
       JSON.stringify({
         settings: { theme: "light", enableAnalytics: true },
         sibling: { secret: true },
@@ -417,30 +417,26 @@ describe("first-run startup bootstrap", () => {
   it("seeds profile and theme before clean-state onboarding without fixture setup", () => {
     const bootstrap = bootstrapStartupSettings(projectDir, agentDir);
 
-    expect(bootstrap.profileName).toBe("personal");
+    expect(bootstrap.profileName).toBe("trusted");
     expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({
-      activeProfile: "personal",
+      activeProfile: "trusted",
     });
     expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
-      "economy.json",
-      "frontier.json",
-      "personal.json",
-      "work.json",
+      "cautious.json",
+      "focused.json",
+      "locked.json",
+      "trusted.json",
     ]);
-    expect(JSON.parse(readFileSync(join(agentDir, "profiles", "personal.json"), "utf8"))).toEqual({
+    expect(JSON.parse(readFileSync(join(agentDir, "profiles", "trusted.json"), "utf8"))).toEqual({
       description:
-        "your own machine - can run shell commands, edit any file, reach the network, and rewrite git history; only the safety floor refuses destructive commands",
-      memory: { autoCapture: true, reSearch: true },
-      osc: { hyperlinks: true, marks: true },
-      permissions: "personal",
-      settings: { theme: "dark" },
-      statusline: { contextMeter: true, usageLimit: true },
+        "can run shell commands, edit any file, reach the network, and rewrite git history; anything unfamiliar asks before running",
+      permissions: "trusted",
     });
     expect(bootstrap.settingsManager.getFirstRunState()).toEqual({
       status: "pending",
-      defaults: { theme: "dark", shareAnalytics: false },
+      defaults: { shareAnalytics: false },
     });
-    expect(resolveStartupTheme(bootstrap.settingsManager, "light")).toBe("dark");
+    expect(resolveStartupTheme(bootstrap.settingsManager, "light")).toBe("light");
     expect(shouldRunFirstTimeSetup(bootstrap.settingsManager)).toBe(true);
   });
 
@@ -463,9 +459,10 @@ describe("first-run startup bootstrap", () => {
     expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("light");
     expect(resolveStartupChoiceTheme(bootstrap.settingsManager, "dark")).toBe("light");
     expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
-      "economy.json",
-      "frontier.json",
-      "personal.json",
+      "cautious.json",
+      "focused.json",
+      "locked.json",
+      "trusted.json",
       "work.json",
     ]);
     expect(JSON.parse(readFileSync(join(agentDir, "profiles", "work.json"), "utf8"))).toEqual({
@@ -474,11 +471,11 @@ describe("first-run startup bootstrap", () => {
   });
 
   it("selects a bundled profile before startup settings resolve", () => {
-    const bootstrap = bootstrapStartupSettings(projectDir, agentDir, { profileName: "economy" });
+    const bootstrap = bootstrapStartupSettings(projectDir, agentDir, { profileName: "cautious" });
 
-    expect(bootstrap.profileName).toBe("economy");
+    expect(bootstrap.profileName).toBe("cautious");
     expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({
-      activeProfile: "economy",
+      activeProfile: "cautious",
     });
   });
 
@@ -513,22 +510,21 @@ describe("first-run startup bootstrap", () => {
         ]),
     ) as Record<string, Record<string, unknown>>;
 
-    expect(Object.keys(profiles).toSorted()).toEqual(["economy", "frontier", "personal", "work"]);
+    expect(Object.keys(profiles).toSorted()).toEqual(["cautious", "focused", "locked", "trusted"]);
     const descriptions = Object.values(profiles).map((profile) => profile["description"]);
     expect(new Set(descriptions).size).toBe(4);
-    for (const profile of Object.values(profiles))
-      expect(Object.keys(profile).length).toBeGreaterThan(4);
-    expect(profiles["frontier"]?.["effort"]).toBe("high");
-    expect(profiles["frontier"]?.["scope"]).toEqual({ maxFiles: 12, maxLines: 600 });
-    expect(profiles["economy"]?.["effort"]).toBe("low");
-    expect(profiles["economy"]?.["scope"]).toEqual({ maxFiles: 2, maxLines: 60 });
+    for (const profile of Object.values(profiles)) expect(Object.keys(profile).length).toBe(2);
+    expect(profiles["trusted"]?.["permissions"]).toBe("trusted");
+    expect(profiles["focused"]?.["permissions"]).toBe("focused");
+    expect(profiles["cautious"]?.["permissions"]).toBe("cautious");
+    expect(profiles["locked"]?.["permissions"]).toBe("locked");
 
     writeFileSync(
       join(agentDir, "state.json"),
-      JSON.stringify({ activeProfile: "economy" }),
+      JSON.stringify({ activeProfile: "cautious" }),
       "utf8",
     );
-    expect(bootstrapStartupSettings(projectDir, agentDir).profileName).toBe("economy");
+    expect(bootstrapStartupSettings(projectDir, agentDir).profileName).toBe("cautious");
   });
 
   it("does not overwrite unreadable profile selection during startup", () => {

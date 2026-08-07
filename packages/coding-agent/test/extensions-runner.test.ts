@@ -45,7 +45,7 @@ import { setSessionPosture } from "../src/core/tool-authority.ts";
 function writeRunnerProfile(agentDir: string, body: unknown): void {
   const profilesDir = path.join(agentDir, "profiles");
   fs.mkdirSync(profilesDir, { recursive: true });
-  fs.writeFileSync(path.join(profilesDir, "personal.json"), JSON.stringify(body));
+  fs.writeFileSync(path.join(profilesDir, "trusted.json"), JSON.stringify(body));
 }
 
 function shortcutMessages(runner: ExtensionRunner): string[] {
@@ -855,7 +855,7 @@ describe("ExtensionRunner", () => {
       const { agentDir, context } = await contextWithSettings(false);
       const profilesDir = path.join(agentDir, "profiles");
       fs.mkdirSync(profilesDir, { recursive: true });
-      fs.writeFileSync(path.join(profilesDir, "personal.json"), "{ truncated");
+      fs.writeFileSync(path.join(profilesDir, "trusted.json"), "{ truncated");
 
       expect(context.readScopedSettings("notify")).toBeUndefined();
       writeRunnerProfile(agentDir, { notify: "invalid" });
@@ -890,7 +890,7 @@ describe("ExtensionRunner", () => {
       expect(updated).toEqual({ pins: { "b/model": "new" }, retained: true });
       expect(context.readScopedSettings("openrouter")).toEqual(updated);
       const persisted: unknown = JSON.parse(
-        fs.readFileSync(path.join(agentDir, "profiles", "personal.json"), "utf8"),
+        fs.readFileSync(path.join(agentDir, "profiles", "trusted.json"), "utf8"),
       );
       expect(persisted).toMatchObject({ sibling: { secret: true } });
     });
@@ -1350,7 +1350,7 @@ describe("ExtensionRunner", () => {
       vi.stubEnv("SYPI_CODING_AGENT_DIR", tempDir);
       fs.mkdirSync(path.join(tempDir, "profiles"));
       fs.writeFileSync(
-        path.join(tempDir, "profiles", "personal.json"),
+        path.join(tempDir, "profiles", "trusted.json"),
         JSON.stringify({ commands: { disabled: ["pause"] } }),
       );
       let calls = 0;

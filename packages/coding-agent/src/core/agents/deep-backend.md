@@ -3,7 +3,7 @@ name: deep-backend
 description: "Hard backend work with tricky invariants or a wide blast radius"
 tools:
   base: read, grep, find, ls, edit, write, bash, code_intel, ast_edit, apply_patch, debug
-  work: read, grep, find, ls, edit, write, bash, code_intel, ast_edit, apply_patch, debug, mysql, swagger
+  focused: read, grep, find, ls, edit, write, bash, code_intel, ast_edit, apply_patch, debug, mysql, swagger
 effort: high
 model: kimi-coding/k3@xhigh
 fallback:

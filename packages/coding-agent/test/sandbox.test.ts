@@ -43,7 +43,7 @@ import { createHarness } from "../../../test/harness.ts";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
-/** The personal profile document path the sandbox tests write raw bodies to. */
+/** The trusted profile document path the sandbox tests write raw bodies to. */
 function profilePath(name: string): string {
   return join(getAgentDir(), "profiles", `${name}.json`);
 }
@@ -55,9 +55,9 @@ describe("sandbox analysis ownership", () => {
   });
 });
 
-/** Write a `personal` profile carrying an arbitrary (possibly malformed) `sandbox` field. */
+/** Write a `trusted` profile carrying an arbitrary (possibly malformed) `sandbox` field. */
 function setSandbox(sandbox: unknown): void {
-  const path = profilePath("personal");
+  const path = profilePath("trusted");
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify({ sandbox })}\n`);
 }
@@ -99,7 +99,7 @@ describe("the two-axis profile field", () => {
 
   it("reports an absent field as off (opt-in gate)", () => {
     createHarness();
-    const path = profilePath("personal");
+    const path = profilePath("trusted");
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, `${JSON.stringify({})}\n`);
     expect(readSandboxConfig().kind).toBe("off");

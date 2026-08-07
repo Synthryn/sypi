@@ -63,7 +63,7 @@ describe("ProfileScopedState", () => {
       bad: 42,
     }));
 
-    expect(state.migrateOnce("models-json", load)).toEqual({ ran: true, imported: 1 });
+    expect(state.migrateOnce("models-json", load)).toEqual({ ran: true, imported: 2 });
     expect(state.migrateOnce("models-json", load)).toEqual({ ran: false, imported: 0 });
     expect(load).toHaveBeenCalledOnce();
     expect(state.read()).toBe("low");

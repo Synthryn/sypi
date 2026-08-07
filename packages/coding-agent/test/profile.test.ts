@@ -135,9 +135,9 @@ function firstLine(diagnostics: readonly ProfileDiagnostic[]): string {
 }
 
 describe("core/profile", () => {
-  it("defaults to personal, then persists last-used", () => {
+  it("defaults to trusted, then persists last-used", () => {
     const h = createHarness();
-    expect(resolveActiveProfileName(h.cwd)).toBe("personal");
+    expect(resolveActiveProfileName(h.cwd)).toBe("trusted");
     writeProfile({ name: "work", permissions: "strict" });
     setActiveProfile(agentDir(), "work");
     expect(resolveActiveProfileName(h.cwd)).toBe("work");
@@ -156,7 +156,7 @@ describe("core/profile", () => {
     expect(profile?.model).toBe("anthropic/claude");
     expect(profile?.permissions).toBe("strict");
     expect(listStoredProfileNames()).toContain("work");
-    expect(resolveActiveProfileName(h.cwd)).toBe("personal");
+    expect(resolveActiveProfileName(h.cwd)).toBe("trusted");
   });
 
   it("gates extensions via enabled whitelist or disabled blacklist", () => {
@@ -224,29 +224,29 @@ describe("core/profile", () => {
 describe("core/profile resolution order", () => {
   it("resolves the global profile when no project layer exists", () => {
     const h = createHarness();
-    writeProfile({ name: "personal", permissions: "loose", theme: "maple" });
+    writeProfile({ name: "trusted", permissions: "loose", theme: "maple" });
     expect(resolveEffectiveProfile(options(h.cwd)).body.permissions).toBe("loose");
     expect(resolveEffectiveProfile(options(process.cwd())).body.theme).toBe("maple");
   });
 
   it("lets a project layer win per key, leaving the rest of the profile standing", () => {
     const h = createHarness();
-    writeProfile({ name: "personal", permissions: "loose", theme: "maple", model: "m" });
+    writeProfile({ name: "trusted", permissions: "loose", theme: "maple", model: "m" });
     writeOverride(h.cwd, { permissions: "strict" });
     expect(resolveEffectiveProfile(options(h.cwd)).body.permissions).toBe("loose");
     const resolved = resolveEffectiveProfile(options(h.cwd, true));
     expect(resolved.body.permissions).toBe("strict"); // layer wins
     expect(resolved.body.theme).toBe("maple"); // untouched keys survive
     expect(resolved.body.model).toBe("m");
-    expect(resolved.name).toBe("personal");
+    expect(resolved.name).toBe("trusted");
     // The layer is project-scoped: the global profile itself never changes.
-    expect(readProfile("personal")?.permissions).toBe("loose");
+    expect(readProfile("trusted")?.permissions).toBe("loose");
     expect(resolveEffectiveProfile(options(h.cwd)).body.permissions).toBe("loose");
   });
 
   it("merges a block key by key rather than replacing the block", () => {
     const h = createHarness();
-    writeProfile({ name: "personal", compaction: { autoCompact: false, threshold: 0.5 } });
+    writeProfile({ name: "trusted", compaction: { autoCompact: false, threshold: 0.5 } });
     writeOverride(h.cwd, { compaction: { threshold: 0.9 } });
     expect(resolveEffectiveProfile(options(h.cwd, true)).body.compaction).toEqual({
       autoCompact: false,
@@ -257,7 +257,7 @@ describe("core/profile resolution order", () => {
   it("keeps false, zero, and inherited defaults readable through the field catalog", () => {
     const h = createHarness();
     writeProfile({
-      name: "personal",
+      name: "trusted",
       compaction: { autoCompact: false, threshold: 0 },
       effort: "high",
     });
@@ -274,7 +274,7 @@ describe("core/profile resolution order", () => {
 
   it("does not apply an active project's layer while inspecting another profile", () => {
     const h = createHarness();
-    writeProfile({ name: "personal", effort: "medium" });
+    writeProfile({ name: "trusted", effort: "medium" });
     writeProfile({ name: "work", effort: "high" });
     writeOverride(h.cwd, { effort: "low" });
 
@@ -284,7 +284,7 @@ describe("core/profile resolution order", () => {
 
   it("replaces a list outright — a half-merged gate would allow what neither layer says", () => {
     const h = createHarness();
-    writeProfile({ name: "personal", extensions: { disabled: ["sypi-mcp"] } });
+    writeProfile({ name: "trusted", extensions: { disabled: ["sypi-mcp"] } });
     writeOverride(h.cwd, { extensions: { disabled: ["sypi-web"] } });
     const extensions = resolveEffectiveProfile(options(h.cwd, true)).body["extensions"];
     expect((extensions as { disabled?: readonly string[] } | undefined)?.disabled).toEqual([
@@ -309,7 +309,7 @@ describe("core/profile resolution order", () => {
 
   it("skips an unreadable layer instead of failing the session; wrong-typed values pass through", () => {
     const h = createHarness();
-    writeProfile({ name: "personal", theme: "maple" });
+    writeProfile({ name: "trusted", theme: "maple" });
     // A wrong-typed value is not a load gate: the loader passes it through and
     // the diagnostics layer reports it — the session never fails to resolve.
     writeOverride(h.cwd, { theme: 42 });
@@ -323,10 +323,10 @@ describe("core/profile resolution order", () => {
 
   it("never lets a layer rename the active profile", () => {
     const h = createHarness();
-    writeProfile({ name: "personal", theme: "maple" });
+    writeProfile({ name: "trusted", theme: "maple" });
     writeOverride(h.cwd, { name: "somewhere-else", theme: "ink" });
     const resolved = resolveEffectiveProfile(options(h.cwd, true));
-    expect(resolved.name).toBe("personal");
+    expect(resolved.name).toBe("trusted");
     expect(resolved.body.theme).toBe("ink");
   });
 
@@ -334,14 +334,14 @@ describe("core/profile resolution order", () => {
     const h = createHarness();
     writeOverride(h.cwd, { permissions: "strict" });
     expect(resolveEffectiveProfile(options(h.cwd, true))).toEqual({
-      name: "personal",
+      name: "trusted",
       body: { permissions: "strict" },
     });
   });
 
   it("uses a project extension gate only when the caller confirms trust", () => {
     const h = createHarness();
-    writeProfile({ name: "personal", extensions: { enabled: ["sypi-mcp"] } });
+    writeProfile({ name: "trusted", extensions: { enabled: ["sypi-mcp"] } });
     writeOverride(h.cwd, { extensions: { enabled: ["sypi-goal"] } });
 
     expect(readExtensionGate(options(h.cwd)).allows("sypi-mcp")).toBe(true);
@@ -438,7 +438,7 @@ describe("core/profile diagnostics", () => {
 
   it("attributes a project override's faults to the project layer", () => {
     const h = createHarness();
-    writeProfile({ name: "personal", permissions: "loose" });
+    writeProfile({ name: "trusted", permissions: "loose" });
     writeOverride(h.cwd, { effort: 7, nonsense: true });
 
     expect(resolvedProfileDiagnostics(h.cwd)).toEqual([]);
@@ -482,7 +482,7 @@ describe("core/profile silent-reset resilience", () => {
     // not resurrect a stale selection that was deliberately written away.
     writeFileSync(statePath(), '{"cache":{"version":"1.2.3"}}');
     expect(readProfileState(agentDir()).activeProfile).toBeUndefined();
-    expect(resolveActiveProfileName(process.cwd())).toBe("personal");
+    expect(resolveActiveProfileName(process.cwd())).toBe("trusted");
   });
 
   it("does not let a first-run reset guard fire when the file is only corrupt", () => {
@@ -500,9 +500,9 @@ describe("core/profile silent-reset resilience", () => {
     expect(resolveActiveProfileName(process.cwd())).toBe("work");
   });
 
-  it("still defaults to personal on a genuine first run (fresh home)", () => {
+  it("still defaults to trusted on a genuine first run (fresh home)", () => {
     const h = createHarness(); // fresh SYPI_CODING_AGENT_DIR — the last-good cache is dropped
-    expect(resolveActiveProfileName(h.cwd)).toBe("personal");
+    expect(resolveActiveProfileName(h.cwd)).toBe("trusted");
   });
 });
 

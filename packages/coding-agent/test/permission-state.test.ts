@@ -66,7 +66,7 @@ describe("permission state", () => {
       resolveProfile: () => ({ name: "personal", body: { permissions: "../escape" } }),
     });
 
-    expect(state.activeRuleset("/project", false)).toBe("personal");
+    expect(state.activeRuleset("/project", false)).toBe("trusted");
     expect(() => state.path("../escape")).toThrow("invalid permission ruleset name");
     expect(isPermissionSecretFile("/project/.env.local")).toBe(true);
     // A remote url in .git/config routinely carries a token.

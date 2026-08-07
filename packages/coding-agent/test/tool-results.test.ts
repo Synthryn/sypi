@@ -151,7 +151,7 @@ describe("tool-result profile limits", () => {
     const profileDir = join(agentDir, "profiles");
     mkdirSync(profileDir, { recursive: true });
     writeFileSync(
-      join(profileDir, "personal.json"),
+      join(profileDir, "trusted.json"),
       JSON.stringify({ toolresult: { condenserMinTokens: 99, hardResultBytes: -1 } }),
     );
     const limits = readToolResultLimits({ cwd, agentDir, projectTrusted: false });

@@ -39,7 +39,7 @@ function writeRules(body: string): void {
 function writeProfile(body: unknown): void {
   const dir = join(agentDir, "profiles");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "personal.json"), JSON.stringify(body));
+  writeFileSync(join(dir, "trusted.json"), JSON.stringify(body));
 }
 
 describe("model version matching", () => {

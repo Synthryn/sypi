@@ -9,9 +9,11 @@ import {
   visibleWidth,
 } from "@synthryn/sypi-tui";
 import { clampLines, truncateToWidth } from "@synthryn/sypi-tui";
+import { getKeybindings } from "@synthryn/sypi-tui";
 import { theme } from "../theme/theme.ts";
 import { stripAnsi } from "../../../utils/ansi.ts";
 import { copyToClipboard } from "../../../utils/clipboard.ts";
+import { formatKeyText } from "./keybinding-hints.ts";
 
 export type TranscriptRowState = "settled" | "live" | "final" | "late-result";
 
@@ -33,7 +35,10 @@ const SCROLLBAR_COLUMNS = 2;
 const EMPTY_TRANSCRIPT = "no messages yet — type a request and press enter";
 
 function transcriptLegend(): readonly string[] {
-  return ["enter send", "esc cancel"];
+  const selectionKey = getKeybindings().getKeys("tui.pointer.textSelection")[0];
+  return selectionKey === undefined
+    ? ["enter send", "esc cancel"]
+    : ["enter send", "esc cancel", `${formatKeyText(selectionKey)} select text`];
 }
 
 /** Movement (Manhattan cells) before a press becomes a drag-to-select. */

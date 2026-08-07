@@ -74,11 +74,12 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
           );
           await settleBoard(terminal, `${artifact.kind} profile route workspace`);
           // The picker lists profiles alphabetically; at 20 columns the narrow
-          // board shows only the first row (economy), so the pointer target is
+          // board shows only the first row (cautious), so the pointer target is
           // that visible profile instead of the below-the-fold active one.
           await clickUntil(
             terminal,
-            () => (wide ? renderedCell(terminal, "→ personal") : renderedCell(terminal, "economy")),
+            () =>
+              wide ? renderedCell(terminal, "→ personal") : renderedCell(terminal, "cautious"),
             editorHint,
             `${artifact.kind} profile route editor`,
             PROFILE_BOARD_WAIT_MS,

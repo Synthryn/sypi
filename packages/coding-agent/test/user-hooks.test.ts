@@ -22,7 +22,7 @@ function profile(body: unknown): { cwd: string; agentDir: string; projectTrusted
   roots.push(root);
   const agentDir = join(root, "agent");
   mkdirSync(join(agentDir, "profiles"), { recursive: true });
-  writeFileSync(join(agentDir, "profiles", "personal.json"), JSON.stringify(body));
+  writeFileSync(join(agentDir, "profiles", "trusted.json"), JSON.stringify(body));
   return { cwd: root, agentDir, projectTrusted: false };
 }
 

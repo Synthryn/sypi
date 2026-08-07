@@ -247,7 +247,7 @@ describe("AgentSession compaction characterization", () => {
     harnesses.push(harness);
     mkdirSync(join(harness.tempDir, "profiles"), { recursive: true });
     writeFileSync(
-      join(harness.tempDir, "profiles", "personal.json"),
+      join(harness.tempDir, "profiles", "trusted.json"),
       JSON.stringify({ compaction: { segments: true } }),
     );
     expect(

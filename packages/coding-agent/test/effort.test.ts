@@ -16,7 +16,7 @@ beforeEach(() => {
   cwd = join(root, "project");
   mkdirSync(join(agentDir, "profiles"), { recursive: true });
   mkdirSync(cwd, { recursive: true });
-  writeFileSync(join(agentDir, "profiles", "personal.json"), '{"effort":"medium"}\n');
+  writeFileSync(join(agentDir, "profiles", "trusted.json"), '{"effort":"medium"}\n');
   writeFileSync(join(agentDir, "profiles", "work.json"), '{"effort":"high"}\n');
 });
 
@@ -67,14 +67,14 @@ describe("EffortPreferences", () => {
   it("imports the legacy flat map without taking over its file", () => {
     writeFileSync(
       join(agentDir, "effort.json"),
-      '{"personal":"low","work":"max","bad":"invalid"}\n',
+      '{"trusted":"low","work":"max","bad":"invalid"}\n',
     );
     const global = preferences();
     expect(global.path).toBe(join(agentDir, "effort-preferences.json"));
     expect(global.resolve()).toBe("low");
     pin("work");
     expect(preferences(true).resolve()).toBe("max");
-    expect(readFileSync(join(agentDir, "effort.json"), "utf-8")).toContain('"personal":"low"');
+    expect(readFileSync(join(agentDir, "effort.json"), "utf-8")).toContain('"trusted":"low"');
   });
 
   it("uses an explicit session choice before stored profile effort", () => {
@@ -107,7 +107,7 @@ describe("EffortPreferences", () => {
     setActiveProfile(agentDir, "work");
     expect(setThinkingLevel).toHaveBeenLastCalledWith("high");
     stop();
-    setActiveProfile(agentDir, "personal");
+    setActiveProfile(agentDir, "trusted");
     expect(setThinkingLevel).toHaveBeenCalledTimes(2);
   });
 });

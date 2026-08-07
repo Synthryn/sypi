@@ -160,7 +160,7 @@ describe("effective profile state", () => {
   });
 
   it("does not read untrusted project permission selection", () => {
-    writeProfile("personal", { permissions: "global-rules" });
+    writeProfile("trusted", { permissions: "global-rules" });
     mkdirSync(join(cwd, ".sypi"), { recursive: true });
     writeFileSync(join(cwd, ".sypi", "profile.json"), "{ invalid");
     const reads: string[] = [];
@@ -177,7 +177,7 @@ describe("effective profile state", () => {
   });
 
   it("refuses malformed or unsafe trusted permission selection with a remedy", () => {
-    writeProfile("personal", { permissions: "global-rules" });
+    writeProfile("trusted", { permissions: "global-rules" });
     mkdirSync(join(cwd, ".sypi"), { recursive: true });
     const path = join(cwd, ".sypi", "profile.json");
     writeFileSync(path, "{ invalid");
@@ -197,12 +197,12 @@ describe("effective profile state", () => {
 
   it("rejects unsafe names and never consults legacy project state", () => {
     setActive("../outside");
-    writeProfile("personal", { marker: "safe" });
+    writeProfile("trusted", { marker: "safe" });
     const legacy = join(cwd, ".pi");
     mkdirSync(legacy, { recursive: true });
     writeFileSync(join(legacy, "profile"), "legacy\n");
 
-    expect(resolveProfileName(options(true))).toBe("personal");
+    expect(resolveProfileName(options(true))).toBe("trusted");
     expect(resolveEffectiveProfile(options(true)).body).toEqual({ marker: "safe" });
   });
 
@@ -255,13 +255,13 @@ function failingReader(code: string): (path: string) => string {
 
 describe("scoped profile settings reader", () => {
   it("reads the requested global block", () => {
-    writeProfile("personal", { settings: { source: "global" }, sibling: { value: true } });
+    writeProfile("trusted", { settings: { source: "global" }, sibling: { value: true } });
 
     expect(createScopedSettingsReader(options())("settings")).toEqual({ source: "global" });
   });
 
   it("reads a trusted project override", () => {
-    writeProfile("personal", { settings: { source: "global", inherited: true } });
+    writeProfile("trusted", { settings: { source: "global", inherited: true } });
     mkdirSync(join(cwd, ".sypi"), { recursive: true });
     writeFileSync(
       join(cwd, ".sypi", "profile.json"),
@@ -275,7 +275,7 @@ describe("scoped profile settings reader", () => {
   });
 
   it("ignores an untrusted project override", () => {
-    writeProfile("personal", { settings: { source: "global" } });
+    writeProfile("trusted", { settings: { source: "global" } });
     mkdirSync(join(cwd, ".sypi"), { recursive: true });
     writeFileSync(
       join(cwd, ".sypi", "profile.json"),
@@ -286,16 +286,16 @@ describe("scoped profile settings reader", () => {
   });
 
   it("returns undefined for malformed or non-object blocks", () => {
-    writeProfile("personal", { settings: "invalid" });
+    writeProfile("trusted", { settings: "invalid" });
     const reader = createScopedSettingsReader(options());
 
     expect(reader("settings")).toBeUndefined();
-    writeFileSync(join(agentDir, "profiles", "personal.json"), "{ truncated");
+    writeFileSync(join(agentDir, "profiles", "trusted.json"), "{ truncated");
     expect(reader("settings")).toBeUndefined();
   });
 
   it("returns only the requested block and excludes sibling settings", () => {
-    writeProfile("personal", {
+    writeProfile("trusted", {
       settings: { enabled: true },
       sibling: { secret: true },
       name: "profile-document",
@@ -305,7 +305,7 @@ describe("scoped profile settings reader", () => {
   });
 
   it("returns an immutable snapshot without exposing subsequent readers", () => {
-    writeProfile("personal", { settings: { enabled: true, nested: { value: "source" } } });
+    writeProfile("trusted", { settings: { enabled: true, nested: { value: "source" } } });
     const reader = createScopedSettingsReader(options());
     const first = reader("settings");
     if (first === undefined) throw new Error("expected scoped settings");
@@ -321,14 +321,14 @@ describe("scoped profile settings reader", () => {
 describe("bash timeout profile", () => {
   it("uses safe defaults and clamps profile values to the product ceiling", () => {
     expect(readBashTimeoutProfile(options())).toEqual({ defaultMs: 120_000, maxMs: 600_000 });
-    writeProfile("personal", { bashTimeout: { defaultMs: 900_000, maxMs: 1_000 } });
+    writeProfile("trusted", { bashTimeout: { defaultMs: 900_000, maxMs: 1_000 } });
     expect(readBashTimeoutProfile(options())).toEqual({ defaultMs: 1_000, maxMs: 1_000 });
-    writeProfile("personal", { bashTimeout: { defaultMs: -1, maxMs: Number.POSITIVE_INFINITY } });
+    writeProfile("trusted", { bashTimeout: { defaultMs: -1, maxMs: Number.POSITIVE_INFINITY } });
     expect(readBashTimeoutProfile(options())).toEqual({ defaultMs: 120_000, maxMs: 600_000 });
   });
 
   it("reads a project override only after trust is granted", () => {
-    writeProfile("personal", { bashTimeout: { defaultMs: 10_000, maxMs: 20_000 } });
+    writeProfile("trusted", { bashTimeout: { defaultMs: 10_000, maxMs: 20_000 } });
     mkdirSync(join(cwd, ".sypi"), { recursive: true });
     writeFileSync(
       join(cwd, ".sypi", "profile.json"),
@@ -342,7 +342,7 @@ describe("bash timeout profile", () => {
 describe("structural read profile", () => {
   it("uses only a positive trusted threshold override", () => {
     expect(readStructuralSummaryThreshold(options())).toBeUndefined();
-    writeProfile("personal", { read: { structuralSummaryThreshold: 240.9 } });
+    writeProfile("trusted", { read: { structuralSummaryThreshold: 240.9 } });
     expect(readStructuralSummaryThreshold(options())).toBe(240);
     mkdirSync(join(cwd, ".sypi"), { recursive: true });
     writeFileSync(
@@ -357,7 +357,7 @@ describe("structural read profile", () => {
 describe("input cleaning profile", () => {
   it("defaults filler compression on and respects trusted profile overrides", () => {
     expect(readInputFillerEnabled(options())).toBe(true);
-    writeProfile("personal", { inclean: { filler: false } });
+    writeProfile("trusted", { inclean: { filler: false } });
     expect(readInputFillerEnabled(options())).toBe(false);
     mkdirSync(join(cwd, ".sypi"), { recursive: true });
     writeFileSync(
@@ -371,7 +371,7 @@ describe("input cleaning profile", () => {
 
 describe("output cleaning profile", () => {
   it("requires an explicit trusted profile setting", () => {
-    writeProfile("personal", { outclean: { prose: true } });
+    writeProfile("trusted", { outclean: { prose: true } });
     expect(readOutputCleanerEnabled(options())).toBe(true);
     mkdirSync(join(cwd, ".sypi"), { recursive: true });
     writeFileSync(
@@ -386,7 +386,7 @@ describe("output cleaning profile", () => {
 describe("bash-output minimization profile", () => {
   it("defaults disabled and ignores untrusted project overrides", () => {
     expect(readBashOutputMinimizerEnabled(options())).toBe(false);
-    writeProfile("personal", { bash: { minimizeOutput: true } });
+    writeProfile("trusted", { bash: { minimizeOutput: true } });
     expect(readBashOutputMinimizerEnabled(options())).toBe(true);
     mkdirSync(join(cwd, ".sypi"), { recursive: true });
     writeFileSync(
@@ -401,26 +401,26 @@ describe("bash-output minimization profile", () => {
 describe("readExtensionGate", () => {
   it("defaults to enabled: no state, no profile, no gate", () => {
     expect(readExtensionGate(options()).allows(extPath("sypi-web"))).toBe(true);
-    writeProfile("personal", {});
+    writeProfile("trusted", {});
     expect(readExtensionGate(options()).allows(extPath("sypi-web"))).toBe(true);
-    writeProfile("personal", { extensions: {} });
+    writeProfile("trusted", { extensions: {} });
     expect(readExtensionGate(options()).allows(extPath("sypi-web"))).toBe(true);
   });
 
   it("honors a disabled blacklist and an enabled whitelist", () => {
-    writeProfile("personal", { extensions: { disabled: ["sypi-web"] } });
+    writeProfile("trusted", { extensions: { disabled: ["sypi-web"] } });
     let gate = readExtensionGate(options());
     expect(gate.allows(extPath("sypi-web"))).toBe(false);
     expect(gate.allows(extPath("sypi-mcp"))).toBe(true);
 
-    writeProfile("personal", { extensions: { enabled: ["sypi-mcp"] } });
+    writeProfile("trusted", { extensions: { enabled: ["sypi-mcp"] } });
     gate = readExtensionGate(options());
     expect(gate.allows(extPath("sypi-mcp"))).toBe(true);
     expect(gate.allows(extPath("sypi-web"))).toBe(false);
   });
 
   it("gates a single-file extension by its stem", () => {
-    writeProfile("personal", { extensions: { disabled: ["solo"] } });
+    writeProfile("trusted", { extensions: { disabled: ["solo"] } });
     const gate = readExtensionGate(options());
     expect(gate.allows(join(agentDir, "extensions", "solo.ts"))).toBe(false);
     expect(gate.allows(join(agentDir, "extensions", "other.ts"))).toBe(true);
@@ -456,7 +456,7 @@ describe("readExtensionGate", () => {
   });
 
   it("applies an explicit allowlist to every extension", () => {
-    writeProfile("personal", { extensions: { enabled: [] } });
+    writeProfile("trusted", { extensions: { enabled: [] } });
     const gate = readExtensionGate(options());
     expect(gate.allows(extPath("sypi-web"))).toBe(false);
   });
@@ -497,7 +497,7 @@ describe("resolve() applies the profile gate before import", () => {
   it("marks a profile-disabled extension not enabled and leaves the rest alone", async () => {
     const web = installExtension("sypi-web");
     const mcp = installExtension("sypi-mcp");
-    writeProfile("personal", { extensions: { disabled: ["sypi-web"] } });
+    writeProfile("trusted", { extensions: { disabled: ["sypi-web"] } });
 
     const enabled = await resolveExtensions();
 

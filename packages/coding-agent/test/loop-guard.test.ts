@@ -15,7 +15,7 @@ function createAgentDir(profile: Record<string, unknown>): string {
   const agentDir = mkdtempSync(join(tmpdir(), "sypi-loopguard-"));
   temporaryDirectories.push(agentDir);
   mkdirSync(join(agentDir, "profiles"));
-  writeFileSync(join(agentDir, "profiles", "personal.json"), JSON.stringify(profile));
+  writeFileSync(join(agentDir, "profiles", "trusted.json"), JSON.stringify(profile));
   return agentDir;
 }
 

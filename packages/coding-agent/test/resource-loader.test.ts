@@ -274,7 +274,7 @@ Project skill`,
       const profilesDir = join(agentDir, "profiles");
       mkdirSync(profilesDir, { recursive: true });
       writeFileSync(
-        join(profilesDir, "personal.json"),
+        join(profilesDir, "trusted.json"),
         JSON.stringify({
           tracker: { readOnly: false, inherited: true, nested: { source: "global" } },
           sibling: { secret: true },
@@ -311,7 +311,7 @@ Project skill`,
       if (extension === undefined) throw new Error("registration settings fixture did not reload");
       expect(extension.flags.get("tracker-read-only")?.default).toBe(true);
       expect(extension.flags.get("tracker-frozen")?.default).toBe(true);
-      expect(readFileSync(join(profilesDir, "personal.json"), "utf-8")).toContain(
+      expect(readFileSync(join(profilesDir, "trusted.json"), "utf-8")).toContain(
         '"readOnly":false',
       );
     });
@@ -334,7 +334,7 @@ Project skill`,
       );
       const profilesDir = join(agentDir, "profiles");
       mkdirSync(profilesDir, { recursive: true });
-      writeFileSync(join(profilesDir, "personal.json"), JSON.stringify({ tracker: "invalid" }));
+      writeFileSync(join(profilesDir, "trusted.json"), JSON.stringify({ tracker: "invalid" }));
 
       const settingsManager = SettingsManager.inMemory({ packages: [extensionDir] });
       const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });

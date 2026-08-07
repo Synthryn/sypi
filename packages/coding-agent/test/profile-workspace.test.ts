@@ -248,10 +248,11 @@ describe("ProfileWorkspaceComponent", () => {
     mkdirSync(projectDir);
     bootstrapStartupSettings(projectDir, agentDir);
     expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
-      "economy.json",
-      "frontier.json",
+      "cautious.json",
+      "focused.json",
+      "locked.json",
       "personal.json",
-      "work.json",
+      "trusted.json",
     ]);
 
     const applied: string[] = [];
@@ -260,33 +261,33 @@ describe("ProfileWorkspaceComponent", () => {
     };
     const keyboard = new ProfileWorkspaceComponent({
       agentDir,
-      activeProfile: () => readProfileState(agentDir).activeProfile ?? "personal",
+      activeProfile: () => readProfileState(agentDir).activeProfile ?? "trusted",
       onUse,
       onNotice: () => {},
       onClose: () => {},
     });
     // the picker truncates long descriptions to the column width
-    expect(keyboard.render(120).join("\n")).toContain("locked-down minimal");
+    expect(keyboard.render(120).join("\n")).toContain("can read files, edit");
     keyboard.handleInput("\u001b[A");
     keyboard.handleInput("\u001b[A");
     keyboard.handleInput("\r");
     keyboard.handleInput("\r");
     await Promise.resolve();
-    expect(readProfileState(agentDir)).toEqual({ activeProfile: "economy" });
-    expect(applied).toEqual(["economy"]);
+    expect(readProfileState(agentDir)).toEqual({ activeProfile: "locked" });
+    expect(applied).toEqual(["locked"]);
 
     const pointer = new ProfileWorkspaceComponent({
       agentDir,
-      activeProfile: () => readProfileState(agentDir).activeProfile ?? "personal",
+      activeProfile: () => readProfileState(agentDir).activeProfile ?? "trusted",
       onUse,
       onNotice: () => {},
       onClose: () => {},
     });
     const pickerRegions: RenderedRegion[] = [];
     pointer.render(120, renderContext(pickerRegions));
-    const frontier = pickerRegions.find((region) => region.id === "select-item-1");
-    expect(frontier).toBeDefined();
-    frontier?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    const focused = pickerRegions.find((region) => region.id === "select-item-1");
+    expect(focused).toBeDefined();
+    focused?.handlePointer({ kind: "activate", column: 0, row: 0 });
 
     const editorRegions: RenderedRegion[] = [];
     pointer.render(120, renderContext(editorRegions));
@@ -294,8 +295,8 @@ describe("ProfileWorkspaceComponent", () => {
     expect(use).toBeDefined();
     use?.handlePointer({ kind: "activate", column: 0, row: 0 });
     await Promise.resolve();
-    expect(readProfileState(agentDir)).toEqual({ activeProfile: "frontier" });
-    expect(applied).toEqual(["economy", "frontier"]);
+    expect(readProfileState(agentDir)).toEqual({ activeProfile: "focused" });
+    expect(applied).toEqual(["locked", "focused"]);
   });
 
   it("edits arbitrary profile settings through the same keyboard and pointer route", () => {

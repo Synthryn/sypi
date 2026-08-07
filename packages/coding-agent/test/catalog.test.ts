@@ -28,7 +28,7 @@ import { resetExtConfigWarnings } from "../src/core/profile-config.ts";
 import { discoverProviderModels } from "../src/core/provider-discovery.ts";
 import { createHarness } from "../../../test/harness.ts";
 
-/** The personal profile document path the catalog tests write raw bodies to. */
+/** The trusted profile document path the catalog tests write raw bodies to. */
 function profilePath(name: string): string {
   return join(agentDir(), "profiles", `${name}.json`);
 }
@@ -40,7 +40,7 @@ function reader(
 }
 
 function selectPrimaryIndex(): void {
-  const path = profilePath("personal");
+  const path = profilePath("trusted");
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify({ catalog: { source: "index" } }));
 }
@@ -373,7 +373,7 @@ describe("on-disk sources", () => {
 
   it("honours a trusted project catalog override without changing the global profile", async () => {
     const h = createHarness();
-    const path = profilePath("personal");
+    const path = profilePath("trusted");
     mkdirSync(dirname(path), { recursive: true });
     const globalBody = JSON.stringify({ catalog: { source: "bundled" } });
     writeFileSync(path, globalBody);
@@ -395,7 +395,7 @@ describe("on-disk sources", () => {
   });
 
   it("honours a profile that switches models.dev on", async () => {
-    const path = profilePath("personal");
+    const path = profilePath("trusted");
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, JSON.stringify({ catalog: { source: "models-dev" } }));
     await refreshModelsDevIndex({

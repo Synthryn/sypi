@@ -108,16 +108,12 @@ describe("atomic state", () => {
     await Promise.all(children.map((child) => child.done));
 
     expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({
-      activeProfile: "personal",
+      activeProfile: "trusted",
     });
-    expect(JSON.parse(readFileSync(join(agentDir, "profiles", "personal.json"), "utf8"))).toEqual({
+    expect(JSON.parse(readFileSync(join(agentDir, "profiles", "trusted.json"), "utf8"))).toEqual({
       description:
-        "your own machine - can run shell commands, edit any file, reach the network, and rewrite git history; only the safety floor refuses destructive commands",
-      memory: { autoCapture: true, reSearch: true },
-      osc: { hyperlinks: true, marks: true },
-      permissions: "personal",
-      settings: { theme: "dark" },
-      statusline: { contextMeter: true, usageLimit: true },
+        "can run shell commands, edit any file, reach the network, and rewrite git history; anything unfamiliar asks before running",
+      permissions: "trusted",
     });
     expect(
       readdirSync(agentDir).filter((name) => name.endsWith(".lock") || name.endsWith(".tmp")),

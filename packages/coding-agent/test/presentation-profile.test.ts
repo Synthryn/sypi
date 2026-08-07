@@ -69,7 +69,7 @@ beforeEach(() => {
   cwd = join(root, "project");
   mkdirSync(join(agentDir, "profiles"), { recursive: true });
   mkdirSync(cwd, { recursive: true });
-  writeFileSync(join(agentDir, "profiles", "personal.json"), "{}\n");
+  writeFileSync(join(agentDir, "profiles", "trusted.json"), "{}\n");
 });
 
 afterEach(() => {
@@ -190,7 +190,7 @@ describe("presentation profile state", () => {
       JSON.stringify({
         version: 1,
         profiles: {
-          personal: {
+          trusted: {
             glyphs: "unicode",
             colorDepth: "256color",
             motion: "full",

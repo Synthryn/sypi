@@ -112,7 +112,7 @@ describe("createRuntimeUsageSnapshotReader", () => {
     roots.push(root);
     mkdirSync(join(root, "profiles"), { recursive: true });
     writeFileSync(
-      join(root, "profiles", "personal.json"),
+      join(root, "profiles", "trusted.json"),
       JSON.stringify({
         usageLedger: { windows: ["sevenDay"], warn: 50, critical: 60, freshnessMs: 1 },
       }),

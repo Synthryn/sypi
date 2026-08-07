@@ -23,7 +23,7 @@ afterEach(() => {
 it("uses trusted approval settings only", () => {
   mkdirSync(join(agentDir, "profiles"), { recursive: true });
   writeFileSync(
-    join(agentDir, "profiles", "personal.json"),
+    join(agentDir, "profiles", "trusted.json"),
     JSON.stringify({ approval: { posture: "copilot", autoApprove: ["src/**"] } }),
   );
   mkdirSync(join(cwd, ".sypi"), { recursive: true });
@@ -45,7 +45,7 @@ it("uses trusted approval settings only", () => {
 it("fails closed on malformed settings", () => {
   mkdirSync(join(agentDir, "profiles"), { recursive: true });
   writeFileSync(
-    join(agentDir, "profiles", "personal.json"),
+    join(agentDir, "profiles", "trusted.json"),
     JSON.stringify({ approval: { posture: "unsafe" } }),
   );
   expect(readPermissionApprovalConfig({ cwd, agentDir, projectTrusted: false })).toEqual({
@@ -57,7 +57,7 @@ it("fails closed on malformed settings", () => {
 it("creates the host session construction binds, with live host trust", async () => {
   mkdirSync(join(agentDir, "profiles"), { recursive: true });
   writeFileSync(
-    join(agentDir, "profiles", "personal.json"),
+    join(agentDir, "profiles", "trusted.json"),
     JSON.stringify({ permissions: "global", approval: { posture: "copilot" } }),
   );
   mkdirSync(join(cwd, ".sypi"), { recursive: true });

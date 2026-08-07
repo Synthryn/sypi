@@ -252,7 +252,7 @@ describe("models.json → effort.json migration", () => {
   });
 
   it("feeds the migrated flat map into EffortPreferences", () => {
-    writeFileSync(join(agentDir, "models.json"), JSON.stringify({ personal: { effort: "xhigh" } }));
+    writeFileSync(join(agentDir, "models.json"), JSON.stringify({ trusted: { effort: "xhigh" } }));
 
     migrateEffortFromModels(agentDir);
 

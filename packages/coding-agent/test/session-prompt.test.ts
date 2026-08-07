@@ -36,8 +36,8 @@ describe("composeSessionPrompt", () => {
   });
 
   it.each([
-    ["claude-fable-5", 616, 832],
-    ["gpt-5.6-terra", 609, 792],
+    ["claude-fable-5", 609, 823],
+    ["gpt-5.6-terra", 602, 783],
   ])(
     "measures the all-enabled %s sealed prefix within budget",
     (modelId, expectedEstimate, expectedWorstCase) => {
