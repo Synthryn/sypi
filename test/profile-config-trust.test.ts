@@ -12,8 +12,8 @@ import { createHarness } from "./harness.ts";
 describe("profile config trust", () => {
   it("uses a project profile layer only after project trust", () => {
     const harness = createHarness();
-    writeProfileDocument(harness.home, "personal", {
-      name: "personal",
+    writeProfileDocument(harness.home, "trusted", {
+      name: "trusted",
       budget: { prefixTokens: 10 },
       view: { maxMdFiles: 5 },
     });
