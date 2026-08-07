@@ -5,11 +5,12 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "@synthryn/sypi-tui";
+import type { StarInviteNotice } from "../../../core/star-invite.ts";
 import { theme } from "../theme/theme.ts";
 import { renderSessionHint, type SessionHint } from "./session-hints.ts";
 import { SynthrynLogoComponent } from "./synthryn-logo.ts";
 
-export type HomeSurfaceAction = "commands" | "settings" | "sessions";
+export type HomeSurfaceAction = "commands" | "settings" | "sessions" | "dismissStar" | "openStar";
 
 interface HomeSurfaceHint {
   readonly action: HomeSurfaceAction;
@@ -34,6 +35,7 @@ export interface HomeSurfaceFacts {
   readonly hint: SessionHint;
   readonly diagnosticCount?: number;
   readonly updateNotice?: string;
+  readonly starNotice?: StarInviteNotice;
 }
 
 function columnsFor(width: number): number {
@@ -73,6 +75,12 @@ export class HomeSurfaceComponent implements Component {
 
   invalidate(): void {}
 
+  handleInput(data: string): void {
+    if (this.facts.starNotice === undefined) return;
+    if (data === "d") this.onAction?.("dismissStar");
+    else if (data === "s") this.onAction?.("openStar");
+  }
+
   render(width: number, context?: RenderContext): string[] {
     const columns = columnsFor(width);
     const facts = this.facts;
@@ -86,6 +94,21 @@ export class HomeSurfaceComponent implements Component {
     const separator = narrow ? " " : " · ";
     const hintsText = hintText(hints, separator);
     const hintLine = narrow ? hintsText : center(hintsText, columns);
+    // The notice block is pre-allocated to two fixed rows whenever either
+    // notice can show, so an arriving or dismissed notice never changes the
+    // surface height mid-session. Rows stay blank while their notice is absent.
+    const hasNotice = facts.updateNotice !== undefined || facts.starNotice !== undefined;
+    const noticeRows: string[] = hasNotice
+      ? [
+          facts.updateNotice === undefined
+            ? ""
+            : center(theme.fg("dim", facts.updateNotice), columns),
+          facts.starNotice === undefined
+            ? ""
+            : center(theme.fg("dim", facts.starNotice.text), columns),
+        ]
+      : [];
+    const hintRow = narrow ? 3 : 6 + noticeRows.length;
     const lines = narrow
       ? [
           theme.bold(theme.fg("accent", "sypi")),
@@ -97,9 +120,7 @@ export class HomeSurfaceComponent implements Component {
       : [
           center(theme.bold(theme.fg("accent", "sypi")), columns),
           center(theme.fg("muted", `v${facts.version}`), columns),
-          ...(facts.updateNotice === undefined
-            ? []
-            : [center(theme.fg("dim", facts.updateNotice), columns)]),
+          ...noticeRows,
           "",
           center(theme.fg("text", "type a request to start"), columns),
           center(theme.fg("muted", status), columns),
@@ -118,7 +139,7 @@ export class HomeSurfaceComponent implements Component {
     );
     this.publishHints(
       context,
-      (narrow ? 3 : 5) + leading,
+      hintRow + leading,
       Math.max(0, hintLine.indexOf(hintsText)),
       hints,
       separator.length,

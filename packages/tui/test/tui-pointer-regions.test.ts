@@ -106,6 +106,10 @@ class PassiveInteractiveOverlay implements Component {
 class FocusTransferAction implements Component {
   readonly intents: PointerIntent[] = [];
   private readonly transferFocus: () => void;
+  readonly inputLayer = {
+    pointerPolicy: "click-only" as const,
+    handleInput: (): void => {},
+  };
 
   constructor(transferFocus: () => void) {
     this.transferFocus = transferFocus;
@@ -132,6 +136,10 @@ class FocusTransferAction implements Component {
 
 class SelectableSurface implements Component {
   readonly intents: PointerIntent[] = [];
+  readonly inputLayer = {
+    pointerPolicy: "click-only" as const,
+    handleInput: (): void => {},
+  };
 
   render(width: number, context?: RenderContext): string[] {
     context?.publish({
@@ -265,7 +273,7 @@ void describe("TUI rendered pointer regions", () => {
     tui.stop();
   });
 
-  void it("routes transcript actions while editor keeps keyboard focus", async () => {
+  void it("keeps the mouse released for native selection while the editor holds keyboard focus", async () => {
     const terminal = new RecordingTerminal();
     const tui = new TUI(terminal);
     const transcript = new TranscriptAction();
@@ -276,12 +284,26 @@ void describe("TUI rendered pointer regions", () => {
     tui.start();
     await settleFrame();
 
-    assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+    // A reachable background region must not arm click tracking while the
+    // idle editor holds focus: native terminal selection stays available.
+    assert.ok(!terminal.writes.includes(POINTER_TRACKING_CLICK));
+    assert.ok(!terminal.writes.includes(POINTER_TRACKING_FULL));
     terminal.sendInput("\x1b[<0;1;1M");
     terminal.sendInput("x");
 
-    assert.deepStrictEqual(transcript.activations, ["open"]);
+    assert.deepStrictEqual(transcript.activations, []);
     assert.strictEqual(editor.getText(), "x");
+
+    // A pointer-capable owner arms click tracking; handing focus back to the
+    // editor releases the mouse for native selection again.
+    const surface = new SelectableSurface();
+    tui.addChild(surface);
+    tui.setFocus(surface);
+    await settleFrame();
+    assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+    tui.setFocus(editor);
+    await settleFrame();
+    assert.ok(terminal.writes.includes(POINTER_TRACKING_OFF));
     tui.stop();
   });
 
@@ -410,10 +432,8 @@ void describe("TUI rendered pointer regions", () => {
     const terminal = new RecordingTerminal();
     const tui = new TUI(terminal);
     const surface = new SelectableSurface();
-    const editor = new Editor(tui, defaultEditorTheme);
     tui.addChild(surface);
-    tui.addChild(editor);
-    tui.setFocus(editor);
+    tui.setFocus(surface);
     tui.start();
     await settleFrame();
 
@@ -473,7 +493,7 @@ void describe("TUI rendered pointer regions", () => {
     tui.stop();
   });
 
-  void it("restores native selection while a noncapturing overlay covers every transcript action", async () => {
+  void it("keeps the mouse released for native selection while a noncapturing overlay covers every transcript action", async () => {
     const terminal = new RecordingTerminal();
     const tui = new TUI(terminal);
     const transcript = new TranscriptAction();
@@ -484,7 +504,9 @@ void describe("TUI rendered pointer regions", () => {
     tui.start();
     await settleFrame();
 
-    assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+    // The idle editor never arms tracking, with or without the cover, so a
+    // click cannot reach the transcript through a region or an overlay.
+    assert.ok(!terminal.writes.includes(POINTER_TRACKING_CLICK));
     const cover = tui.showOverlay(new OverlayCover(), {
       col: 0,
       row: 0,
@@ -493,18 +515,15 @@ void describe("TUI rendered pointer regions", () => {
     });
     await settleFrame();
 
-    assert.ok(terminal.writes.includes(POINTER_TRACKING_OFF));
+    assert.ok(!terminal.writes.includes(POINTER_TRACKING_CLICK));
     terminal.sendInput("\x1b[<0;1;1M");
     assert.deepStrictEqual(transcript.activations, []);
 
     cover.hide();
     await settleFrame();
-    assert.strictEqual(
-      terminal.writes.filter((write) => write === POINTER_TRACKING_CLICK).length,
-      2,
-    );
+    assert.ok(!terminal.writes.includes(POINTER_TRACKING_CLICK));
     terminal.sendInput("\x1b[<0;1;1M");
-    assert.deepStrictEqual(transcript.activations, ["open"]);
+    assert.deepStrictEqual(transcript.activations, []);
     tui.stop();
   });
 
@@ -521,7 +540,13 @@ void describe("TUI rendered pointer regions", () => {
     tui.start();
     await settleFrame();
 
-    tui.showOverlay(overlay, { col: 0, row: 0, width: 20, nonCapturing: true });
+    tui.showOverlay(overlay, {
+      col: 0,
+      row: 0,
+      width: 20,
+      nonCapturing: true,
+      pointerPolicy: "full",
+    });
     await settleFrame();
     terminal.sendInput("\x1b[<0;1;4M");
 
@@ -541,8 +566,10 @@ void describe("TUI rendered pointer regions", () => {
     tui.start();
     await settleFrame();
 
+    // The idle editor never arms tracking, so a detached region cannot route
+    // clicks even before the replacement frame republishes.
+    assert.ok(!terminal.writes.includes(POINTER_TRACKING_CLICK));
     tui.removeChild(transcript);
-    assert.ok(terminal.writes.includes(POINTER_TRACKING_OFF));
     terminal.sendInput("\x1b[<0;1;1M");
     assert.deepStrictEqual(transcript.activations, []);
 

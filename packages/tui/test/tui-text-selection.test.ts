@@ -13,6 +13,10 @@ const TOGGLE_SHIFT_CTRL_S = "\x1b[115;6u";
 
 class SelectableSurface implements Component {
   readonly intents: PointerIntent[] = [];
+  readonly inputLayer = {
+    pointerPolicy: "click-only" as const,
+    handleInput: (): void => {},
+  };
 
   render(width: number, context?: RenderContext): string[] {
     context?.publish({
@@ -72,7 +76,7 @@ void describe("TUI text selection mode", () => {
     const editor = new Editor(tui, defaultEditorTheme);
     tui.addChild(surface);
     tui.addChild(editor);
-    tui.setFocus(editor);
+    tui.setFocus(surface);
     tui.start();
     await settleFrame(tui);
 

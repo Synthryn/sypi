@@ -2,6 +2,8 @@
  * Extension runner - executes extensions and manages their lifecycle.
  */
 
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import type { Api, ImageContent, Model, Provider, ProviderHeaders } from "@synthryn/sypi-ai";
 import type { KeyId } from "@synthryn/sypi-tui";
@@ -17,6 +19,7 @@ import {
 } from "../context-append.ts";
 import type { KeybindingsConfig } from "../keybindings.ts";
 import type { ModelRegistry } from "../model-registry.ts";
+import { parseSypiPackageManifest } from "../package-manifest.ts";
 import type { RequirementDisclosure } from "../package-manager.ts";
 import {
   applyCommandRules,
@@ -255,6 +258,16 @@ export type SwitchSessionHandler = (
 export type ReloadHandler = () => Promise<void>;
 
 export type ShutdownHandler = () => void;
+
+/** Display summary of one loaded extension for registry surfaces. */
+export interface ExtensionSummary {
+  /** Entry path; doubles as the display name when no manifest is readable. */
+  path: string;
+  /** Display name from the package.json manifest, falling back to the path. */
+  name: string;
+  /** One-line description from the package.json manifest, empty when absent. */
+  description: string;
+}
 
 /**
  * Helper function to emit session_shutdown event to extensions.
@@ -1033,6 +1046,41 @@ export class ExtensionRunner {
 
   getExtensionPaths(): string[] {
     return this.extensions.map((e) => e.path);
+  }
+
+  /**
+   * Display summaries for registry surfaces: name and description come from
+   * each extension's package.json manifest (read from the directory holding
+   * the entry file), with the entry path kept as the secondary source. Inline
+   * factory extensions have no manifest directory, so the registration path
+   * stands in as the name.
+   */
+  getExtensionSummaries(): ExtensionSummary[] {
+    return this.extensions.map((ext) => {
+      if (ext.resolvedPath.startsWith("<inline")) {
+        return { path: ext.path, name: ext.path, description: "" };
+      }
+      let name = ext.path;
+      let description = "";
+      try {
+        const result = parseSypiPackageManifest(
+          readFileSync(join(dirname(ext.resolvedPath), "package.json"), "utf-8"),
+        );
+        const packageJson =
+          result.status === "valid" || result.status === "absent" ? result.packageJson : undefined;
+        const manifestName = packageJson?.["name"];
+        if (typeof manifestName === "string" && manifestName.trim() !== "") {
+          name = manifestName;
+        }
+        const manifestDescription = packageJson?.["description"];
+        if (typeof manifestDescription === "string") {
+          description = manifestDescription;
+        }
+      } catch {
+        // No readable manifest; keep the entry path as the display name.
+      }
+      return { path: ext.path, name, description };
+    });
   }
 
   /** Get all registered tools from all extensions (first registration per name wins). */

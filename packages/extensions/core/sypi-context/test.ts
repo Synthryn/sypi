@@ -359,6 +359,51 @@ describe("sypi-context composition view (map/legend/preview)", () => {
     view.handleInput?.("\x1b"); // Esc from the legend → close
     expect(closed).toBe(1);
   });
+
+  it("the system-prompt preview shows the whole prompt, scrolled, never elided", () => {
+    const items = carvePrompt(fakePrompt(), PROMPT_SLICE, TOOL_SLICES);
+    const snapshot = classifyUsage({
+      items,
+      messages: FAKE_MESSAGES,
+      reported: { tokens: 43_800, contextWindow: 200_000, percent: 22 },
+    });
+    const view = createUsageView({
+      snapshot: { ...snapshot, systemPrompt: fakePrompt() },
+      fg: FAKE_FG,
+      done: () => {},
+    });
+    view.handleInput?.("\r"); // Enter on the first category (system prompt)
+    const top = view.render(80).join("\n");
+    expect(top).toContain("expert coding assistant"); // prompt head
+    // the carved-out footer tail is only reachable in the full prompt render
+    expect(top).not.toContain("Current working directory");
+    expect(top).not.toContain("EXTENSION ADDITION");
+    // no per-entry elision marker on the full prompt
+    expect(top).not.toContain("hidden lines");
+    // the controlled-by line rides under the preview header
+    expect(top).toContain("edit the profile in /settings → profiles");
+
+    // the bottom of the prompt arrives by scrolling, not truncation
+    for (let i = 0; i < 6; i += 1) view.handleInput?.("\x1b[6~"); // PageDown
+    const bottom = view.render(80).join("\n");
+    expect(bottom).toContain("Current working directory: /tmp/proj");
+    expect(bottom).toContain("EXTENSION ADDITION");
+  });
+
+  it("names what controls each expensive section under the legend rows", () => {
+    const view = freshView(() => {});
+    const out = view.render(80).join("\n");
+    expect(out).toContain("edit the profile in /settings → profiles");
+    expect(out).toContain(
+      "builtin tools ship with the agent; toggle extension tools in /extensions",
+    );
+    // custom-tools + system-tools hints both name the same toggle surface
+    expect(out.match(/toggle extension tools in \/extensions/g)).toHaveLength(2);
+    expect(out).toContain("remove or disable servers in /settings → integrations");
+    expect(out).toContain("edit the listed files");
+    expect(out).toContain("edit or remove the listed skill files");
+    expect(out).toContain("start a fresh session to drop conversation tokens");
+  });
 });
 
 describe("sypi-context spend (view b)", () => {
@@ -794,9 +839,11 @@ describe("sypi-context extension wiring", () => {
         keybindings: unknown,
         done: (r: unknown) => void,
       ) => { render: (w: number) => string[] };
-      frame: { title: string };
+      frame: { title: string; size?: string };
     };
     expect(options.frame.title).toBe("tokens");
+    // mounted at a fixed large size so the board never reflows or clips
+    expect(options.frame.size).toBe("large");
     const board = options.factory(undefined, fakeTheme, undefined, () => {});
     const rendered = board.render(80).join("\n");
     // fast-path arg jumped straight to the spend view, inside the titled frame

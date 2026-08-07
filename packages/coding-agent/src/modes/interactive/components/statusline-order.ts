@@ -18,6 +18,7 @@ import {
   toggleStatuslineSegment,
 } from "../../../core/tui/statusline/statusline-order.ts";
 import { paint, renderHud, type HudStyle } from "../../../core/tui/statusline/controller.ts";
+import { Tabs, type TabPane } from "../../../core/tui/tabs.ts";
 import type { StatuslineSettings } from "../../../core/tui/statusline/statusline-state.ts";
 import { previewHudState } from "./statusline-order-preview.ts";
 import { theme } from "../theme/theme.ts";
@@ -26,11 +27,11 @@ const MAX_VISIBLE = 12;
 const ACTION_GAP = "   ";
 const ACTION_INDENT = 2;
 
-/** How the editor lists the segments: by category (find one) or by display
- *  order (reorder one and watch the row move). */
+/** How the editor lists the segments: by category (tab between groups) or by
+ *  display order (reorder one and watch the row move). */
 type EditorView = "category" | "order";
 
-/** A rendered list row: either a category heading or a segment. */
+/** A rendered list row: an order-view heading or a segment. */
 type EditorRow =
   | { readonly kind: "header"; readonly label: string }
   | { readonly kind: "segment"; readonly id: string };
@@ -54,8 +55,15 @@ const LEGENDS: readonly (readonly [string, string])[] = [
   ["space toggles · shift+↑↓ moves", "v view · esc back"],
 ];
 
-/** Legend while the order is pinned elsewhere: only the harmless keys. */
+/** Appended to the first legend line while the category view shows its tabs.
+ *  The order view has no tabs, so its legend must not advertise keys the
+ *  handler leaves unbound there. */
+const TAB_HINT = "  ←→ tabs";
+
+/** Legend while the order is pinned elsewhere: only the harmless keys. The
+ *  tabbed spelling applies in the category view, whose tabs stay navigable. */
 const LOCKED_LEGEND = "v switches category/order view  esc back";
+const LOCKED_LEGEND_TABBED = "v switches category/order view  ←→ tabs  esc back";
 
 /** Legend while a restore-defaults is armed: only confirm/cancel apply. */
 const RESTORE_CONFIRM_LEGEND = "enter confirms · esc cancels";
@@ -94,13 +102,13 @@ export function statuslineOrderSummary(order: readonly string[]): string {
 }
 
 /**
- * Statusline segment editor. The 21 configurable ids are listed by category
- * (what the segment reports) so a segment can be found by where it belongs, or
- * by display order (`v`) so a reorder visibly moves its row. Space/enter/click
- * toggles membership, shift+↑/↓ — or `[`/`]`, or the footer buttons — moves the
- * selected segment, `c` restores the built-in default order (an empty
- * whitelist), and every mutation persists through the host seam. When another
- * layer pins the order, the same list is shown read-only with the reason.
+ * Statusline segment editor. The 21 configurable ids are grouped into tabs by
+ * category (what the segment reports) so a segment can be found by where it
+ * belongs, or by display order (`v`) so a reorder visibly moves its row.
+ * Space/enter/click toggles membership, shift+↑/↓ — or `[`/`]`, or the footer
+ * buttons — moves the selected segment, `c` restores the built-in default order
+ * (an empty whitelist), and every mutation persists through the host seam. When
+ * another layer pins the order, the same list is shown read-only with the reason.
  */
 export class StatuslineOrderSubmenu extends Container {
   private readonly profile: string;
@@ -111,6 +119,10 @@ export class StatuslineOrderSubmenu extends Container {
   private readonly pinnedBy: string | undefined;
   private order: readonly string[];
   private view: EditorView = "category";
+  /** Category tabs: owns the active group, tab/arrow navigation, and the chip
+   *  strip; the rows under it stay this component's own (they need pointer
+   *  regions the body-less LineBuilders cannot publish). */
+  private readonly tabs: Tabs;
   private selectedId: string;
   private scrollTop = 0;
   /** Armed by `c`/"restore defaults" until the user confirms or cancels; every
@@ -127,6 +139,16 @@ export class StatuslineOrderSubmenu extends Container {
     this.done = options.done;
     this.settings = options.settings;
     this.pinnedBy = options.pinnedBy;
+    // Panes carry only labels; the active group's rows are rendered below the
+    // strip so they keep pointer regions. Every group is valid, so the chips
+    // all show the check mark.
+    this.tabs = new Tabs(
+      statuslineSegmentGroups().map(
+        (group): TabPane => ({ label: group.label, valid: true, body: () => [] }),
+      ),
+      // The submenu renders its own legend lines; only the chip strip is used.
+      { theme, legend: "", showLegend: false },
+    );
     this.selectedId = firstSegmentId(this.rows());
   }
 
@@ -144,6 +166,19 @@ export class StatuslineOrderSubmenu extends Container {
         return;
       }
       return;
+    }
+    // Category tabs own tab/arrow navigation while the grouped view is up; any
+    // other key falls through to the row handling below.
+    if (this.view === "category") {
+      const signal = this.tabs.handleInput(data);
+      if (signal === "cancel") {
+        this.close();
+        return;
+      }
+      if (signal === "moved") {
+        this.ensureGroupSelection();
+        return;
+      }
     }
     if (keybindings.matches(data, "tui.select.cancel")) {
       this.close();
@@ -188,6 +223,13 @@ export class StatuslineOrderSubmenu extends Container {
       ...this.previewLines(width),
       "",
     ];
+    if (this.view === "category") {
+      // The tab strip (Tabs' first line) heads the grouped view; the active
+      // group's rows are rendered by this method so they can publish pointer
+      // regions, which Tabs' LineBuilder bodies cannot.
+      lines.push(this.tabs.render(width)[0] ?? "");
+      lines.push("");
+    }
     const rows = this.rows();
     this.clampScroll(rows);
     const effective = this.effective();
@@ -245,11 +287,16 @@ export class StatuslineOrderSubmenu extends Container {
       ];
     }
     if (this.pinnedBy === undefined) {
-      return legendFor(width).map((line) => theme.fg("muted", truncateToWidth(line, width, "")));
+      return legendFor(width, this.view === "category").map((line) =>
+        theme.fg("muted", truncateToWidth(line, width, "")),
+      );
     }
     return [
       theme.fg("warning", truncateToWidth(this.lockNotice(), width, "…")),
-      theme.fg("muted", truncateToWidth(LOCKED_LEGEND, width, "")),
+      theme.fg(
+        "muted",
+        truncateToWidth(this.view === "category" ? LOCKED_LEGEND_TABBED : LOCKED_LEGEND, width, ""),
+      ),
     ];
   }
 
@@ -336,9 +383,13 @@ export class StatuslineOrderSubmenu extends Container {
       : `${name} · ${place} · ${view} · read-only`;
   }
 
-  /** Rows for the active view; every segment appears exactly once in both. */
+  /** Rows for the active view; every segment appears exactly once in both. In
+   *  category view these are just the active tab's group — the strip carries
+   *  the group names. */
   private rows(): readonly EditorRow[] {
-    return this.view === "category" ? categoryRows() : orderRows(this.effective());
+    return this.view === "category"
+      ? categoryRows(this.tabs.activeIndex)
+      : orderRows(this.effective());
   }
 
   /** The whitelist the HUD renders from; an empty editor order means defaults. */
@@ -456,6 +507,26 @@ export class StatuslineOrderSubmenu extends Container {
   private setView(view: EditorView): void {
     this.view = view;
     this.scrollTop = 0;
+    if (view === "category") {
+      // Land the tab on whichever group holds the cursor, so a segment picked
+      // in the order view is visible the moment the grouped view opens.
+      const index = statuslineSegmentGroups().findIndex((group) =>
+        group.ids.includes(this.selectedId),
+      );
+      this.tabs.setActive(index === -1 ? 0 : index);
+      this.ensureGroupSelection();
+    }
+  }
+
+  /** After a tab switch, keep the cursor in the now-active group: the same
+   *  segment when the group still lists it, else that group's first one. */
+  private ensureGroupSelection(): void {
+    const group = statuslineSegmentGroups()[this.tabs.activeIndex];
+    if (group === undefined) return;
+    if (!group.ids.includes(this.selectedId)) {
+      this.selectedId = group.ids[0] ?? "";
+    }
+    this.scrollTop = 0;
   }
 
   private moveSelection(delta: -1 | 1): void {
@@ -504,18 +575,22 @@ export class StatuslineOrderSubmenu extends Container {
   }
 }
 
-/** The widest legend that fits whole; the shortest when none does. */
-function legendFor(width: number): readonly [string, string] {
-  const fits = LEGENDS.find((legend) => legend.every((line) => visibleWidth(line) <= width));
+/** The widest legend that fits whole; the shortest when none does. The tab
+ *  hint rides the first line only when the category view is up. */
+function legendFor(width: number, tabbed: boolean): readonly [string, string] {
+  const candidates = LEGENDS.map(
+    ([line, rest]) => [tabbed ? `${line}${TAB_HINT}` : line, rest] as const,
+  );
+  const fits = candidates.find((legend) => legend.every((line) => visibleWidth(line) <= width));
   return fits ?? LEGENDS[LEGENDS.length - 1] ?? ["", ""];
 }
 
-/** Category view: a heading per category, then that category's segments. */
-function categoryRows(): readonly EditorRow[] {
-  return statuslineSegmentGroups().flatMap((group) => [
-    { kind: "header", label: group.label } as const,
-    ...group.ids.map((id) => ({ kind: "segment", id }) as const),
-  ]);
+/** Category view: the active tab's group as plain segment rows; the tab strip
+ *  (not a heading row) carries the group names. */
+function categoryRows(activeIndex: number): readonly EditorRow[] {
+  const group = statuslineSegmentGroups()[activeIndex];
+  if (group === undefined) return [];
+  return group.ids.map((id) => ({ kind: "segment", id }) as const);
 }
 
 /** Order view: the shown segments in display order, then the hidden ones. */

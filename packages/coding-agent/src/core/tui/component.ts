@@ -1,7 +1,7 @@
-import type { Component } from "@synthryn/sypi-tui";
+import type { Component, RenderContext } from "@synthryn/sypi-tui";
 import { clampLines } from "./width.ts";
 
-export type LineBuilder = (width: number) => string[];
+export type LineBuilder = (width: number, context?: RenderContext) => string[];
 
 export interface TuiComponentOptions {
   readonly render: LineBuilder;

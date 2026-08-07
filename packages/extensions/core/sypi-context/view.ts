@@ -57,8 +57,40 @@ const WIDE_MAP_MIN = 68;
 const WIDE_MAP_COLUMNS = 16;
 const MAP_GAP = 2;
 
-export const USAGE_HINT = "↑↓ move · enter preview · v cycle view · esc close";
-const PREVIEW_HINT = "↑↓ scroll · esc back";
+export const USAGE_HINT = "↑↓ move · pgup/pgdn page · enter preview · v cycle view · esc close";
+const PREVIEW_HINT = "↑↓ scroll · pgup/pgdn page · esc back";
+
+/**
+ * What controls each expensive section, so the /tokens screen says where to
+ * change what it shows. Lowercase, no trailing period; message categories all
+ * drain with a fresh session.
+ */
+function controlledBy(categoryId: string | undefined): string | undefined {
+  switch (categoryId) {
+    case "system-prompt":
+      return "edit the profile in /settings → profiles";
+    case "system-tools":
+      return "builtin tools ship with the agent; toggle extension tools in /extensions";
+    case "custom-tools":
+      return "toggle extension tools in /extensions";
+    case "mcp-tools":
+      return "remove or disable servers in /settings → integrations";
+    case "context-files":
+      return "edit the listed files";
+    case "skills":
+      return "edit or remove the listed skill files";
+    case "user-messages":
+    case "agent-text":
+    case "agent-thinking":
+    case "agent-tool-calls":
+    case "tool-output":
+    case "extension-messages":
+    case "compacted":
+      return "start a fresh session to drop conversation tokens";
+    default:
+      return undefined;
+  }
+}
 
 /** One legend line: a category at a depth, or the trailing free-space row. */
 type LegendRow =
@@ -201,7 +233,15 @@ export function createUsageView(deps: UsageViewDeps): Component {
   const selectableCount = rows.filter((row) => row.kind === "category").length;
   let selected = 0;
   let offset = 0;
-  let preview: { category: UsageCategory; lines: string[]; width: number } | undefined;
+  let preview:
+    | {
+        category: UsageCategory;
+        lines: string[];
+        width: number;
+        /** system-prompt previews show the whole prompt, never per-entry elided. */
+        fullPrompt: boolean;
+      }
+    | undefined;
   let previewOffset = 0;
 
   const moveBy = (delta: number): void => {
@@ -216,7 +256,9 @@ export function createUsageView(deps: UsageViewDeps): Component {
   const openPreview = (): void => {
     const row = rows[selected];
     if (row === undefined || row.kind !== "category") return;
-    preview = { category: row.category, lines: [], width: -1 };
+    const fullPrompt =
+      row.category.id === "system-prompt" && (snapshot.systemPrompt ?? "").length > 0;
+    preview = { category: row.category, lines: [], width: -1, fullPrompt };
     previewOffset = 0;
   };
 
@@ -263,10 +305,20 @@ export function createUsageView(deps: UsageViewDeps): Component {
 
   // The dotted-leader legend column, rendered to whatever width the layout
   // hands it - the map's leftover under hstack, or the full frame when the map
-  // is gone.
+  // is gone. Each top-level row carries a dim controlled-by hint under it.
   const legendColumn = (legendWidth: number): string[] => {
     const visible = rows.slice(offset, offset + visibleRows());
-    const lines = visible.map((row, i) => renderLegendRow(row, offset + i, legendWidth));
+    const lines: string[] = [];
+    visible.forEach((row, i) => {
+      lines.push(renderLegendRow(row, offset + i, legendWidth));
+      if (row.kind !== "category" || row.depth !== 0) return;
+      const hint = controlledBy(row.category.id);
+      if (hint === undefined) return;
+      const wrapWidth = Math.max(10, legendWidth - 4);
+      for (const line of wrapTextWithAnsi(hint, wrapWidth)) {
+        lines.push(`    ${fg("dim", line)}`);
+      }
+    });
     if (rows.length > visibleRows()) {
       lines.push(fg("dim", `  (${Math.min(offset + visibleRows(), rows.length)}/${rows.length})`));
     }
@@ -299,7 +351,21 @@ export function createUsageView(deps: UsageViewDeps): Component {
     return [header, ...body, ...hintTail(USAGE_HINT)];
   };
 
+  /** The system prompt in full: wrapped, uncapped, scrollable via previewOffset. */
+  const fullPromptBody = (width: number): string[] => {
+    const wrapWidth = Math.max(10, width - 4);
+    const lines: string[] = [];
+    for (const paragraph of sanitize(snapshot.systemPrompt ?? "").split("\n")) {
+      const wrapped = wrapTextWithAnsi(paragraph, wrapWidth);
+      for (const line of wrapped.length === 0 ? [""] : wrapped) {
+        lines.push(line === "" ? "" : `    ${line}`);
+      }
+    }
+    return lines;
+  };
+
   const previewBody = (category: UsageCategory, width: number): string[] => {
+    if (preview?.fullPrompt === true) return fullPromptBody(width);
     const wrapWidth = Math.max(10, width - 4);
     const entries = collectPreviewEntries(category);
     if (entries.length === 0) return [fg("dim", "  no content captured for this category")];
@@ -328,12 +394,19 @@ export function createUsageView(deps: UsageViewDeps): Component {
     const header =
       fg("accent", preview.category.label) +
       fg("muted", ` — ${fmtTokens(preview.category.tokens)}${pct}`);
+    const controlled = controlledBy(preview.category.id);
     const body = preview.lines.slice(previewOffset, previewOffset + visibleRows());
     const scroll =
       total > visibleRows()
         ? [fg("dim", `  (${Math.min(previewOffset + visibleRows(), total)}/${total})`)]
         : [];
-    return [header, ...body, ...scroll, ...hintTail(PREVIEW_HINT)];
+    return [
+      header,
+      ...(controlled === undefined ? [] : [fg("dim", `  ${controlled}`)]),
+      ...body,
+      ...scroll,
+      ...hintTail(PREVIEW_HINT),
+    ];
   };
 
   return {

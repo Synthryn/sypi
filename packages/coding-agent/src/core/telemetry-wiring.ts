@@ -8,12 +8,25 @@ import {
 import { createTelemetryTransport, type TelemetryTransport } from "./telemetry-transport.ts";
 import { TELEMETRY_ALLOWLIST } from "./telemetry-allowlist.ts";
 
+/**
+ * PostHog project (ingest) key for the SyPi project, shipped as the product
+ * default. PostHog designs these keys to live in clients: it is public, not a
+ * secret, and it is not stored or loaded like a credential. The key alone
+ * enables nothing: consent defaults to false, so the transport stays silent
+ * until the user opts in. Set SYPI_TELEMETRY_KEY to send to another project.
+ */
+export const DEFAULT_TELEMETRY_PROJECT_KEY = "***REMOVED***";
+
 export interface TelemetryWiringOptions {
   /** Live opt-in gate; telemetry stays off by default until this returns true. */
   readonly consent: () => boolean;
   /** Product version attached to every event. */
   readonly version: string;
-  /** PostHog project key; overrides the SYPI_TELEMETRY_KEY environment variable. */
+  /**
+   * PostHog project key; overrides the SYPI_TELEMETRY_KEY environment
+   * variable, which in turn overrides the shipped default. An empty string
+   * forces the transport fully inert.
+   */
   readonly projectKey?: string;
   /** Offline gate; overrides the SYPI_OFFLINE environment variable. */
   readonly offline?: () => boolean;
@@ -59,13 +72,16 @@ export function reportCrashAndExit(
 
 /**
  * Assemble the product telemetry pipeline: allowlist projector, consent-gated
- * recorder, and the batch transport. Without a project key the transport is
- * fully inert: no queue, no timer, and no network object is ever created.
+ * recorder, and the batch transport. The product ships a default PostHog
+ * project key, so the transport is constructed active; consent is the only
+ * gate, and without it no event is queued, no timer starts, and no network
+ * request is made. Pass an empty projectKey to force the transport inert.
  */
 export function createTelemetryWiring(options: TelemetryWiringOptions): TelemetryWiring {
   const offline = options.offline ?? (() => process.env["SYPI_OFFLINE"] !== undefined);
   const transport = createTelemetryTransport({
-    projectKey: options.projectKey ?? process.env["SYPI_TELEMETRY_KEY"],
+    projectKey:
+      options.projectKey ?? process.env["SYPI_TELEMETRY_KEY"] ?? DEFAULT_TELEMETRY_PROJECT_KEY,
     consent: options.consent,
     offline,
     version: options.version,

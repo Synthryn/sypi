@@ -211,17 +211,35 @@ describe("telemetry transport", () => {
 });
 
 describe("telemetry wiring", () => {
-  it("accepts the shipped allowlist and stays inert without a key", () => {
+  it("ships the default project key and stays silent until the user opts in", () => {
     const wiring = createTelemetryWiring({ consent: () => false, version: VERSION });
 
-    expect(wiring.transport.active).toBe(false);
-    wiring.recorder.record({ kind: "feature", name: "sypi-budget", count: 1 });
+    expect(wiring.transport.active).toBe(true);
+    expect(wiring.recorder.record({ kind: "feature", name: "sypi-budget", count: 1 })).toBe(
+      "disabled",
+    );
     wiring.interactive.record({ kind: "command", name: "model", count: 1 });
     void wiring.interactive.drain();
   });
 
-  it("records allowlisted signals while the inert transport drops them", () => {
-    const wiring = createTelemetryWiring({ consent: () => true, version: VERSION });
+  it("forces the transport inert with an explicit empty project key", () => {
+    const wiring = createTelemetryWiring({
+      consent: () => false,
+      version: VERSION,
+      projectKey: "",
+    });
+
+    expect(wiring.transport.active).toBe(false);
+    wiring.interactive.record({ kind: "command", name: "model", count: 1 });
+    void wiring.interactive.drain();
+  });
+
+  it("records allowlisted signals while an inert transport drops them", () => {
+    const wiring = createTelemetryWiring({
+      consent: () => true,
+      version: VERSION,
+      projectKey: "",
+    });
 
     expect(wiring.recorder.record({ kind: "feature", name: "sypi-budget", count: 1 })).toBe(
       "recorded",

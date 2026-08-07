@@ -798,6 +798,11 @@ export class TUI extends Container {
     this.setFocusInternal({ component, overlayFocusRestore: "clear" });
   }
 
+  /** The component that currently owns keyboard input, if any. */
+  getFocus(): Component | null {
+    return this.inputAuthority.owner;
+  }
+
   private setFocusInternal({
     component,
     overlayFocusRestore,
@@ -1168,9 +1173,9 @@ export class TUI extends Container {
       );
     }
     if (this.hasReachableNonCapturingFullPointerOverlay()) return "full";
-    const ownerPolicy = owner.inputLayer?.pointerPolicy ?? owner.pointerPolicy ?? "none";
-    if (ownerPolicy === "full" || !this.hasReachablePointerRegion()) return ownerPolicy;
-    return "click-only";
+    // Tracking is owner-driven: a "none" owner keeps the mouse released for
+    // native terminal selection even while background regions are reachable.
+    return owner.inputLayer?.pointerPolicy ?? owner.pointerPolicy ?? "none";
   }
 
   /** A visible passive overlay may opt into hover and wheel without taking keyboard focus. */

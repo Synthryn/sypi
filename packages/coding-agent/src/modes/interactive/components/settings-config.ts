@@ -10,6 +10,7 @@ import type {
   WarningSettings,
 } from "../../../core/settings-manager.ts";
 import type { PermissionRule } from "../../../core/permission-rules.ts";
+import type { ExtensionSummary } from "../../../core/extensions/runner.ts";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
 import type { TerminalTheme } from "../theme/theme.ts";
 import type { SettingsModelFact, SettingsModelsSource } from "./settings-models.ts";
@@ -108,7 +109,7 @@ export interface SettingsConfig {
   };
   /** Extension management: installed registry and package-source document. */
   extensions?: {
-    readonly installed: readonly string[];
+    readonly installed: readonly ExtensionSummary[];
     readonly packages: () => readonly PackageSource[];
     readonly setPackages: (packages: readonly PackageSource[]) => void;
     readonly tui: TUI;

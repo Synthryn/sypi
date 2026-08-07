@@ -118,6 +118,7 @@ export function settingsCategories(): readonly SettingsCategory[] {
 }
 
 export function categorizeSetting(id: string): SettingsCategory {
+  if (id.startsWith("permission-")) return "permissions";
   return CATEGORY_BY_SETTING[id] ?? "advanced";
 }
 

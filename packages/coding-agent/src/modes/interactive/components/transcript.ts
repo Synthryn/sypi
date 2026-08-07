@@ -1,6 +1,5 @@
 import {
   Container,
-  getKeybindings,
   Spacer,
   Text,
   type CancelClaim,
@@ -11,7 +10,6 @@ import {
 } from "@synthryn/sypi-tui";
 import { clampLines, truncateToWidth } from "@synthryn/sypi-tui";
 import { theme } from "../theme/theme.ts";
-import { formatKeyText } from "./keybinding-hints.ts";
 import { stripAnsi } from "../../../utils/ansi.ts";
 import { copyToClipboard } from "../../../utils/clipboard.ts";
 
@@ -46,19 +44,8 @@ const SCROLLBAR_COLUMNS = 2;
 
 const EMPTY_TRANSCRIPT = "no messages yet — type a request and press enter";
 
-/**
- * The copy hint carries the live binding rather than a literal key: it is the
- * only advertisement of text selection mode on the idle surface, so it must
- * stay true after a rebind. Only the first bound key is shown; the alternates
- * exist for terminals that cannot decode it, not for the legend.
- */
 function transcriptLegend(): readonly string[] {
-  const selectionKey = getKeybindings().getKeys("tui.pointer.textSelection")[0];
-  return [
-    "enter send",
-    "esc cancel",
-    ...(selectionKey === undefined ? [] : [`${formatKeyText(selectionKey)} select text`]),
-  ];
+  return ["enter send", "esc cancel"];
 }
 
 /** Movement (Manhattan cells) before a press becomes a drag-to-select. */

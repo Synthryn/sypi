@@ -41,6 +41,8 @@ export interface UsageSnapshot {
   estimatedTokens: number;
   /** Host total, verbatim; undefined when the host has no usage data. */
   reported: ReportedUsage | undefined;
+  /** The full system prompt, verbatim — the system-prompt preview shows all of it. */
+  systemPrompt?: string | undefined;
 }
 
 export interface UsageInput {

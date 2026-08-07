@@ -1,6 +1,7 @@
 import type { LineBuilder } from "./component.ts";
 import type { BoundTheme } from "./span.ts";
 import { fitLine } from "./layout.ts";
+import type { RenderContext } from "@synthryn/sypi-tui";
 
 const KEY_LEFT = "\u001b[D";
 const KEY_RIGHT = "\u001b[C";
@@ -133,12 +134,12 @@ export class Tabs {
     return fitLine(chips.join(this.options.theme.fg("dim", " · ")), width);
   }
 
-  render(width: number): string[] {
+  render(width: number, context?: RenderContext): string[] {
     const lines = [this.strip(width), ""];
     const body =
       this.onReview && this.options.review !== undefined
-        ? this.options.review(width)
-        : (this.panes[this.active]?.body(width) ?? []);
+        ? this.options.review(width, context)
+        : (this.panes[this.active]?.body(width, context) ?? []);
     lines.push(...body.map((line) => fitLine(line, width)));
     if (this.showLegend) lines.push("", fitLine(this.options.theme.fg("dim", this.legend), width));
     return lines;

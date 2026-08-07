@@ -32,6 +32,9 @@ import {
   type UsageWindowCell,
 } from "./usage.ts";
 
+/** fa-lock - the plan-mode read-only gate (NF-patched terminal). */
+const PLAN_LOCK = "\u{f023}";
+
 /** tempo segment: `ttft 420ms · gen 78 tok/s` (either half `—` when unavailable). */
 export function tempoSpans(tempo: HudTempo): Span[] {
   const spans: Span[] = [
@@ -299,9 +302,20 @@ export function buildSoft(
   }
   if (state.dir !== undefined) soft["dir"] = [{ spans: [{ color: "dim", text: state.dir }] }];
   // plan mode is a session mode indicator, so it is sticky: it must never be
-  // dropped by width fitting while the read-only gate is active.
+  // dropped by width fitting while the read-only gate is active. Painted as a
+  // chip (amber "plan" + bright "read-only" on the pending surface) so it is
+  // the loudest HUD segment; the label alone carries the meaning, so the
+  // monochrome path still reads as a gate.
   if (state.planMode === true) {
-    soft["plan"] = [{ spans: [{ color: "accent", text: "plan" }], sticky: true }];
+    soft["plan"] = [
+      {
+        spans: [
+          { color: "warning", text: ` ${PLAN_LOCK} plan · `, bg: "toolPendingBg" },
+          { color: "text", text: "read-only ", bg: "toolPendingBg" },
+        ],
+        sticky: true,
+      },
+    ];
   }
   return orderedSegments(soft, order, SOFT_ORDER_DEFAULT);
 }

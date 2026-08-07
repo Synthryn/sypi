@@ -169,6 +169,7 @@ export const VERSION: string = pkg.version;
 export const DOCUMENTATION_URL = "https://jardo5.github.io/sypi/";
 export const EXAMPLES_URL = "https://github.com/jardo5/sypi/tree/dev/examples";
 export const RELEASE_NOTES_URL = "https://jardo5.github.io/sypi/releases/";
+export const STAR_REPO_URL = "https://github.com/jardo5/sypi";
 
 export const ENV_AGENT_DIR = "SYPI_CODING_AGENT_DIR";
 export const ENV_SESSION_DIR = "SYPI_CODING_AGENT_SESSION_DIR";

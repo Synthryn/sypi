@@ -187,6 +187,9 @@ function openEditor(seam: NonNullable<SettingsConfig["statusline"]>): SettingsSe
 const ESC = String.fromCharCode(27);
 const NEWLINE = String.fromCharCode(10);
 const KEY_DOWN = `${ESC}[B`;
+const KEY_LEFT = `${ESC}[D`;
+const KEY_RIGHT = `${ESC}[C`;
+const KEY_BACKTAB = `${ESC}[Z`;
 const KEY_SHIFT_UP = `${ESC}[1;2A`;
 const KEY_SHIFT_DOWN = `${ESC}[1;2B`;
 
@@ -220,11 +223,16 @@ function selectedSegment(selector: SettingsSelectorComponent): string | undefine
   return token === undefined ? undefined : toSegmentId(token);
 }
 
-/** Move the submenu selection onto `id`, whatever grouping is on screen. */
+/** Move the submenu selection onto `id`, whatever grouping is on screen. In
+ *  the tabbed category view each tab holds one group, so the walk presses
+ *  right to the next tab after a full pass of the current one. */
 function selectSegment(selector: SettingsSelectorComponent, id: string): void {
-  for (let step = 0; step <= STATUSLINE_SEGMENT_IDS.length; step += 1) {
-    if (selectedSegment(selector) === id) return;
-    selector.handleInput(KEY_DOWN);
+  for (const _group of statuslineSegmentGroups()) {
+    for (let step = 0; step <= STATUSLINE_SEGMENT_IDS.length; step += 1) {
+      if (selectedSegment(selector) === id) return;
+      selector.handleInput(KEY_DOWN);
+    }
+    selector.handleInput(KEY_RIGHT);
   }
   throw new Error(`statusline editor never selected ${id}`);
 }
@@ -403,16 +411,51 @@ describe("statusline settings seam layering", () => {
 describe("statusline segment order editor", () => {
   beforeEach(() => initTheme("dark"));
 
-  it("groups every segment under a category heading, each listed exactly once", () => {
+  it("tabs between categories, listing every segment of the active group once", () => {
     const { seam } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
-    const { ids, lines } = walkEditor(selector);
+    const ids: string[] = [];
+    const lines = new Set<string>();
+    // A wide render keeps every chip on the tab strip visible.
+    for (const group of statuslineSegmentGroups()) {
+      for (const line of editorLines(selector, 200)) lines.add(line.trimEnd());
+      for (let index = 0; index < group.ids.length; index += 1) {
+        const id = selectedSegment(selector);
+        if (id !== undefined) ids.push(id);
+        selector.handleInput(KEY_DOWN);
+      }
+      selector.handleInput("\t"); // next tab
+    }
     expect(ids.toSorted()).toEqual(STATUSLINE_SEGMENT_IDS.toSorted());
     expect(new Set(ids).size).toBe(STATUSLINE_SEGMENT_IDS.length);
+    // The group names are tab chips now, not heading rows.
     for (const group of statuslineSegmentGroups()) {
-      expect(lines).toContain(`  ${group.label}`);
+      expect(lines).toContain(`\u{f00c} ${group.label}`);
     }
+  });
+
+  it("switches category with tab/arrows and shows the switched group's segments", () => {
+    const { seam } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    const groups = statuslineSegmentGroups();
+    const first = groups[0];
+    const second = groups[1];
+    const third = groups[2];
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    expect(third).toBeDefined();
+    // The active tab's rows are the only rows, in that group's order.
+    expect(positionedRows(selector)).toEqual(first?.ids);
+    selector.handleInput("\t");
+    expect(positionedRows(selector)).toEqual(second?.ids);
+    selector.handleInput(KEY_RIGHT);
+    expect(positionedRows(selector)).toEqual(third?.ids);
+    selector.handleInput(KEY_BACKTAB);
+    expect(positionedRows(selector)).toEqual(second?.ids);
+    selector.handleInput(KEY_LEFT);
+    expect(positionedRows(selector)).toEqual(first?.ids);
   });
 
   it("keeps every segment reachable in the order view, split shown from hidden", () => {
@@ -431,8 +474,11 @@ describe("statusline segment order editor", () => {
     const selector = openEditor(seam);
     selector.handleInput("\r");
     expect(editorLines(selector).join(NEWLINE)).toContain("statusline · personal");
+    selector.handleInput("\t");
+    selector.handleInput("\t"); // cost & limits tab
     selectSegment(selector, "blocked");
     expect(editorLines(selector).join(NEWLINE)).toContain("01 blocked");
+    selector.handleInput("\t"); // workspace & git tab
     selectSegment(selector, "dir");
     expect(editorLines(selector).join(NEWLINE)).toContain("20 dir");
   });
@@ -443,7 +489,10 @@ describe("statusline segment order editor", () => {
     selector.handleInput("\r");
     selectSegment(selector, "model");
     expect(editorLines(selector).join(NEWLINE)).toContain("01 model");
+    selector.handleInput("\t"); // context & tokens tab
+    selectSegment(selector, "context");
     expect(editorLines(selector).join(NEWLINE)).toContain("02 context");
+    selector.handleInput("\t"); // cost & limits tab
     selectSegment(selector, "blocked");
     expect(editorLines(selector).join(NEWLINE)).toContain("-- blocked");
     selectSegment(selector, "cost");
@@ -454,6 +503,8 @@ describe("statusline segment order editor", () => {
     const { seam, writes } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("\t");
+    selector.handleInput("\t"); // cost & limits tab
     selectSegment(selector, "cost");
     selector.handleInput(" ");
     expect(writes).toEqual([STATUSLINE_SEGMENT_IDS.filter((id) => id !== "cost")]);
@@ -523,6 +574,7 @@ describe("statusline segment order editor", () => {
     const selector = openEditor(seam);
     selector.handleInput("\r");
     const wide = editorLines(selector, 200).join(NEWLINE);
+    expect(wide).toContain("←→ or tab switches category");
     expect(wide).toContain("space/enter or click toggles");
     expect(wide).toContain("shift+↑/↓ or [/] moves the selected segment");
     expect(wide).toContain("v switches category/order view");
@@ -542,6 +594,8 @@ describe("statusline segment order editor", () => {
     const { seam, writes } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("\t");
+    selector.handleInput("\t"); // cost & limits tab
     selectSegment(selector, "cost");
     selector.handleInput("\r");
     expect(writes).toEqual([STATUSLINE_SEGMENT_IDS.filter((id) => id !== "cost")]);
@@ -551,6 +605,7 @@ describe("statusline segment order editor", () => {
     const keyboardFake = fakeStatusline([]);
     const keyboard = openEditor(keyboardFake.seam);
     keyboard.handleInput("\r");
+    keyboard.handleInput("\t"); // context & tokens tab
     selectSegment(keyboard, "context");
     keyboard.handleInput(" ");
 
@@ -560,6 +615,7 @@ describe("statusline segment order editor", () => {
       callbacks(),
     );
     pointer.handleInput("\r");
+    pointer.handleInput("\t"); // context & tokens tab
     const regions: RenderedRegion[] = [];
     pointer.render(80, context(regions));
     regions
@@ -576,6 +632,8 @@ describe("statusline segment order editor", () => {
     const { seam, writes } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("\t");
+    selector.handleInput("\t"); // cost & limits tab
     selectSegment(selector, "cost");
     selector.handleInput("]");
     // cost (index 10) swaps with cache (index 11) in the canonical order.
@@ -593,6 +651,8 @@ describe("statusline segment order editor", () => {
     const { seam, writes } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("\t");
+    selector.handleInput("\t"); // cost & limits tab
     selectSegment(selector, "cost");
     selector.handleInput(KEY_SHIFT_DOWN);
     expect(writes).toEqual([
@@ -611,6 +671,8 @@ describe("statusline segment order editor", () => {
     const { seam, writes } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("\t");
+    selector.handleInput("\t"); // cost & limits tab
     selectSegment(selector, "cost");
     const regions: RenderedRegion[] = [];
     selector.render(80, context(regions));
@@ -631,11 +693,15 @@ describe("statusline segment order editor", () => {
     const { seam, writes } = fakeStatusline(["model", "context"]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("\t");
+    selector.handleInput("\t"); // cost & limits tab
     selectSegment(selector, "cost"); // hidden: no slot to move within
     selector.handleInput("]");
     selector.handleInput(KEY_SHIFT_UP);
     expect(writes).toEqual([]);
 
+    selector.handleInput(KEY_BACKTAB); // context & tokens
+    selector.handleInput(KEY_BACKTAB); // model & speed
     selectSegment(selector, "model"); // first shown: already at the top
     selector.handleInput(KEY_SHIFT_UP);
     expect(writes).toEqual([]);
@@ -681,6 +747,7 @@ describe("statusline segment order editor", () => {
     expect(editorLines(selector).join(NEWLINE)).not.toContain(
       "restore the built-in default order?",
     );
+    selector.handleInput("v"); // order view: both saved segments are rows again
     expect(positionedRows(selector)).toEqual(["model", "context"]);
     selector.handleInput(" ");
     expect(writes).toEqual([["context"]]);
@@ -732,6 +799,7 @@ describe("statusline segment order editor", () => {
       .find((region) => region.id === "statusline-defaults-cancel")
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(writes).toEqual([]);
+    selector.handleInput("v"); // order view: both saved segments are rows again
     expect(positionedRows(selector)).toEqual(["model", "context"]);
   });
 
@@ -825,6 +893,9 @@ describe("statusline segment order editor", () => {
     const { seam, writes } = fakeStatusline(["dir", "branch"]);
     const selector = openEditor({ ...seam, orderPinnedBy: () => ".sypi/profile.json" });
     selector.handleInput("\r");
+    selector.handleInput("\t");
+    selector.handleInput("\t");
+    selector.handleInput("\t"); // workspace & git tab
     selectSegment(selector, "dir");
     const text = editorLines(selector, 120).join(NEWLINE);
     expect(text).toContain("read-only");

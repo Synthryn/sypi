@@ -120,7 +120,10 @@ function extensionsSeam(overrides: Partial<NonNullable<SettingsConfig["extension
   const saved: unknown[] = [];
   const notices: string[] = [];
   const seam: NonNullable<SettingsConfig["extensions"]> = {
-    installed: ["/tmp/first.ts", "/tmp/second.ts"],
+    installed: [
+      { path: "/tmp/first.ts", name: "sypi-first", description: "first test extension" },
+      { path: "/tmp/second.ts", name: "sypi-second", description: "" },
+    ],
     packages: () => ["npm:one"],
     setPackages: (packages) => saved.push(packages),
     tui: { terminal: { rows: 24 }, requestRender: noop } as unknown as TUI,
@@ -158,7 +161,7 @@ describe("Settings extensions surface", () => {
     expect(text).toContain("1 package");
   });
 
-  it("lists installed extension paths inside the registry submenu", () => {
+  it("lists installed extension names with description and secondary path inside the registry submenu", () => {
     const { seam } = extensionsSeam();
     const selector = new SettingsSelectorComponent(
       { ...config(), extensions: seam, settingsDeepLink: "extensions" },
@@ -168,8 +171,27 @@ describe("Settings extensions surface", () => {
     selector.render(80, context(regions));
     activate(selector, regions, "settings-item-installed-extensions");
     const text = selector.render(80).join("\n");
+    expect(text).toContain("sypi-first");
+    expect(text).toContain("first test extension");
     expect(text).toContain("/tmp/first.ts");
+    expect(text).toContain("sypi-second");
     expect(text).toContain("/tmp/second.ts");
+  });
+
+  it("falls back to the installed path when no manifest summary is available", () => {
+    const { seam } = extensionsSeam({
+      installed: [{ path: "/tmp/plain.ts", name: "/tmp/plain.ts", description: "" }],
+    });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), extensions: seam, settingsDeepLink: "extensions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-installed-extensions");
+    const text = selector.render(80).join("\n");
+    expect(text).toContain("/tmp/plain.ts");
+    expect(text.split("\n").filter((line) => line.includes("/tmp/plain.ts"))).toHaveLength(1);
   });
 
   it("persists the package sources document through the host seam", () => {
@@ -195,5 +217,9 @@ describe("Settings extensions surface", () => {
     );
     const text = selector.render(80).join("\n");
     expect(text).toContain("0 installed");
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-installed-extensions");
+    expect(selector.render(80).join("\n")).toContain("no extensions installed");
   });
 });

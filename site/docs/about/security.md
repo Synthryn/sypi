@@ -226,7 +226,7 @@ Profiles hold configuration, not secrets. Keep tokens out of profiles, prompts, 
 | MCP traffic                                                      | The servers you declared                                                       | When the agent calls the tool                  |
 | Package downloads                                                | npm or git, from the source you named                                          | When you install an extension                  |
 | Service traffic                                                  | Jira, Confluence, GitHub, and any other service an optional extension talks to | When that extension is installed and signed in |
-| Product telemetry events                                         | `https://us.i.posthog.com/batch/`                                              | Only when you set a project key and opt in     |
+| Product telemetry events                                         | `https://us.i.posthog.com/batch/`                                              | Only when you opt in                           |
 
 Stop the startup network work with `--offline` or `SYPI_OFFLINE=1`.
 
@@ -238,9 +238,9 @@ The published model index and the models.dev index are consulted only when the a
 
 ## Product telemetry
 
-"SyPi sends nothing unless you configure it and turn it on" is enforced in code, not by policy. Product telemetry is inert without a project key: no queue, no timer, and no network object is created. With a key but no opt-in, the same is true. And when `SYPI_OFFLINE` is set, telemetry does nothing regardless of configuration.
+"SyPi sends nothing unless you turn it on" is enforced in code, not by policy. SyPi ships with a default PostHog project key — an ingest key, public by design, not a credential — and product telemetry stays inert until you opt in: without opt-in no event is queued, no timer starts, and no network request is made. When `SYPI_OFFLINE` is set, telemetry does nothing regardless of configuration.
 
-To configure it, set the `SYPI_TELEMETRY_KEY` environment variable to a PostHog project key. To turn it on, set `enableAnalytics` to `true` in `~/.sypi/settings.json` (the first-run setup asks the same question). Both are required: a key alone sends nothing, and the opt-in alone sends nothing. This is separate from the provider attribution headers above, which `enableInstallTelemetry` and `SYPI_TELEMETRY` control.
+The shipped project key sends to the SyPi PostHog project; set the `SYPI_TELEMETRY_KEY` environment variable to use your own project instead. To turn it on, set `enableAnalytics` to `true` in `~/.sypi/settings.json` (the first-run setup asks the same question). The opt-in is the only gate: a key alone sends nothing, and without opt-in nothing is sent. This is separate from the provider attribution headers above, which `enableInstallTelemetry` and `SYPI_TELEMETRY` control.
 
 Events are held in memory only, never written to disk. They are fire-and-forget into a bounded queue of 512 events; the oldest event is dropped when the queue overflows. The queue is sent in batches to the PostHog batch endpoint at `https://us.i.posthog.com/batch/`, every 10 seconds while events are queued, and once more before the process dies on an uncaught exception. A telemetry failure — network error, refusal, timeout — is silent: it never surfaces to the user and never fails a command.
 

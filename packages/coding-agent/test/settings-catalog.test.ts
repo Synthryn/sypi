@@ -46,6 +46,13 @@ describe("Settings catalog", () => {
     expect(categorizeSetting("update-check")).toBe("interaction");
   });
 
+  it("categorizes dynamic permission rows under permissions, not advanced", () => {
+    expect(categorizeSetting("permission-ruleset-home")).toBe("permissions");
+    expect(categorizeSetting("permission-ruleset-work")).toBe("permissions");
+    expect(categorizeSetting("permission-add-rule")).toBe("permissions");
+    expect(categorizeSetting("custom-setting")).toBe("advanced");
+  });
+
   it("orders host-owned extension routes by their declared Settings category", () => {
     const contribution: SettingsContribution = {
       id: "extension-provider-routing",

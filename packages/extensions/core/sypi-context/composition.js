@@ -62,22 +62,23 @@ function messagesFromEntries(entries) {
  * honest; the host total rides along verbatim.
  */
 export function buildUsageSnapshot(deps) {
+  const systemPrompt = deps.getSystemPrompt();
   const options = deps.getSystemPromptOptions?.();
   const items =
     options !== undefined
       ? carvePrompt(
-          deps.getSystemPrompt(),
+          systemPrompt,
           toPromptSlice(options),
           toToolSlices(deps.getAllTools(), deps.getActiveTools(), options.toolSnippets),
         )
       : (deps.getFrozenItems() ??
         carvePrompt(
-          deps.getSystemPrompt(),
+          systemPrompt,
           { cwd: deps.cwd },
           toToolSlices(deps.getAllTools(), deps.getActiveTools(), undefined),
         ));
   const messages = deps.getContextMessages() ?? messagesFromEntries(deps.getEntries());
-  return classifyUsage({ items, messages, reported: deps.getContextUsage() });
+  return { ...classifyUsage({ items, messages, reported: deps.getContextUsage() }), systemPrompt };
 }
 /** Dollar cost from per-million rates. */
 export function computeCost(rates, tokens) {

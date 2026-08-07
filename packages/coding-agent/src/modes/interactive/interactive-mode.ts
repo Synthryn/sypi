@@ -43,6 +43,7 @@ import {
   CONFIG_DIR_NAME,
   getAgentDir,
   RELEASE_NOTES_URL,
+  STAR_REPO_URL,
   VERSION,
 } from "../../config.ts";
 import {
@@ -51,6 +52,8 @@ import {
   parseSkillBlock,
 } from "../../core/agent-session.ts";
 import { UpdateNotice } from "./components/update-notice.ts";
+import { StarInvite, starInviteStatePath } from "../../core/star-invite.ts";
+import { openBrowser } from "../../utils/open-browser.ts";
 import type { AgentSessionRuntime } from "../../core/agent-session-runtime.ts";
 import {
   CACHE_TTL_MS,
@@ -608,7 +611,17 @@ export class InteractiveMode {
     isEnabled: () => this.settingsManager.getUpdateCheckEnabled(),
     onAvailable: () => this.renderStartupSurface(),
   });
-  private chatContainer: Container;
+  // Occasional GitHub star ask on the idle home surface. Decides synchronously
+  // from a tiny JSON read at first home render; no network anywhere.
+  private readonly starInvite = new StarInvite({
+    cachePath: starInviteStatePath(getAgentDir()),
+    offline: process.env["SYPI_OFFLINE"] !== undefined,
+    notice: {
+      text: `star sypi on github · ${STAR_REPO_URL} · s open · d dismiss`,
+      url: STAR_REPO_URL,
+    },
+  });
+  private chatContainer: TranscriptComponent;
   private pendingMessagesContainer: Container;
   private statusContainer: Container;
   private defaultEditor: ComposerEditor;
@@ -799,6 +812,34 @@ export class InteractiveMode {
     this.editor = this.defaultEditor;
     this.editorContainer = new Container();
     this.editorContainer.addChild(this.editor as Component);
+    // Mouse reporting is off while the idle editor holds focus, so wheel
+    // scrolling cannot reach the transcript through pointer intents. Page
+    // keys scroll it instead, while an open autocomplete keeps its own keys.
+    this.ui.addInputListener((data) => {
+      if (this.ui.getFocus() !== this.editor) return undefined;
+      if (this.editor.isShowingAutocomplete?.() === true) return undefined;
+      if (this.keybindings.matches(data, "app.transcript.scrollUp")) {
+        this.chatContainer.setScrollOffset(this.chatContainer.scrollOffset + 10);
+        return { consume: true };
+      }
+      if (this.keybindings.matches(data, "app.transcript.scrollDown")) {
+        this.chatContainer.setScrollOffset(this.chatContainer.scrollOffset - 10);
+        return { consume: true };
+      }
+      return undefined;
+    });
+    // The star-invite banner keys are consumed only while the idle home
+    // surface shows the banner and the composer is empty, so 'd' and 's'
+    // never steal typed text.
+    this.ui.addInputListener((data) => {
+      if (data !== "d" && data !== "s") return undefined;
+      if (this.ui.getFocus() !== this.editor) return undefined;
+      if (this.starInvite.value === undefined) return undefined;
+      if (!this.loadedResourcesContainer.children.includes(this.homeSurface)) return undefined;
+      if (this.editor.getText().length > 0) return undefined;
+      this.homeSurface.handleInput(data);
+      return { consume: true };
+    });
     this.configureCancellation();
     this.footerDataProvider = new FooterDataProvider(
       this.sessionManager.getCwd(),
@@ -1363,6 +1404,7 @@ export class InteractiveMode {
       hint: pickSessionHint(this.sessionManager.getSessionId()),
       diagnosticCount: this.startupDiagnostics.size,
       ...(this.updateNotice.value === undefined ? {} : { updateNotice: this.updateNotice.value }),
+      ...(this.starInvite.value === undefined ? {} : { starNotice: this.starInvite.value }),
     });
     this.startupDiagnosticsInbox.setDiagnostics(Array.from(this.startupDiagnostics.values()));
     this.loadedResourcesContainer.clear();
@@ -1388,6 +1430,15 @@ export class InteractiveMode {
   }
 
   private openHomeAction(action: HomeSurfaceAction): void {
+    if (action === "dismissStar") {
+      this.starInvite.dismiss();
+      this.renderStartupSurface();
+      return;
+    }
+    if (action === "openStar") {
+      openBrowser(STAR_REPO_URL);
+      return;
+    }
     if (action === "settings") {
       this.showSettingsSelector();
       return;
@@ -4491,7 +4542,7 @@ export class InteractiveMode {
               (message, level) => this.showExtensionNotify(message, level),
             ),
             extensions: {
-              installed: this.session.extensionRunner.getExtensionPaths(),
+              installed: this.session.extensionRunner.getExtensionSummaries(),
               packages: () => this.settingsManager.getPackages(),
               setPackages: (packages) => this.settingsManager.setPackages([...packages]),
               tui: this.ui,

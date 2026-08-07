@@ -444,6 +444,9 @@ export function register(api, getDeps) {
         ),
       frame: {
         title: "tokens",
+        // A fixed large modal: roomier than the normal default, and never
+        // reflowed as the board cycles views or the legend grows.
+        size: "large",
         legend: () => [hint.text],
         cancelValue: () => undefined,
       },

@@ -1,4 +1,5 @@
 import {
+  getKeybindings,
   truncateToWidth,
   visibleWidth,
   type EditorOptions,
@@ -6,6 +7,7 @@ import {
   type RenderContext,
   type TUI,
 } from "@synthryn/sypi-tui";
+import { formatKeyText } from "./keybinding-hints.ts";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
 import { stripAnsi } from "../../../utils/ansi.ts";
 import { FRAME_GLYPHS } from "../../../core/tui/frame.ts";
@@ -129,8 +131,21 @@ export class ComposerEditor extends CustomEditor {
         ? "enter steer  alt+enter follow-up"
         : this.planMode
           ? "plan: read-only  shift+tab normal"
-          : "enter send  / palette  tab complete  shift+tab plan";
+          : this.idleHint();
     return this.edge(this.composerTheme.hint(text), width, BL, BR);
+  }
+
+  /**
+   * Idle hint carries the live text-selection binding rather than a literal
+   * key: the composer legend is the always-visible advertisement of the
+   * escape hatch (the transcript legend shows only while it is empty).
+   */
+  private idleHint(): string {
+    const selectionKey = getKeybindings().getKeys("tui.pointer.textSelection")[0];
+    const base = "enter send  / palette  tab complete  shift+tab plan";
+    return selectionKey === undefined
+      ? base
+      : `${base}  ${formatKeyText(selectionKey)} select text`;
   }
 
   /**

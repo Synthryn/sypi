@@ -93,6 +93,7 @@ type StartupSurfaceThis = {
   startupDiagnosticsInbox: StartupDiagnosticsInboxComponent;
   startupDiagnostics: Map<string, StartupDiagnostic>;
   updateNotice: { readonly value: string | undefined; start(): void };
+  starInvite: { readonly value: { readonly text: string; readonly url: string } | undefined };
   ui: { requestRender(): void };
   sessionManager: { getSessionId(): string };
   session: {
@@ -256,6 +257,7 @@ describe("InteractiveMode startup surface", () => {
       startupDiagnosticsInbox: new StartupDiagnosticsInboxComponent([]),
       startupDiagnostics: new Map(),
       updateNotice: { value: undefined, start: () => {} },
+      starInvite: { value: undefined },
       ui: { requestRender: vi.fn<() => void>() },
       sessionManager: { getSessionId: () => "startup-test-session" },
       session: {

@@ -335,7 +335,8 @@ export function buildSettingsRowCatalog(
     {
       id: "analytics",
       label: "usage analytics",
-      description: "send anonymous usage analytics to the SyPi project; off by default",
+      description:
+        "send anonymous usage and crash events (event name, count, product version, platform, timestamp, random anonymous id, scrubbed error details) to the SyPi PostHog project when you opt in; off by default, nothing derived from code, paths, prompts, or credentials",
       searchTerms: "telemetry analytics privacy tracking",
       currentValue: config.enableAnalytics ? "true" : "false",
       values: ["true", "false"],
