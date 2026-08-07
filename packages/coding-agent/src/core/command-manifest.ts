@@ -5,7 +5,7 @@ export type CommandOutputMode = "text" | "json" | "rpc" | "interactive";
 type CommandDispatch =
   | { kind: "passthrough" }
   | { kind: "legacy"; prefix: readonly string[] }
-  | { kind: "delegate"; handler: "server" | "session" | "mcp"; prefix: readonly string[] };
+  | { kind: "delegate"; handler: "session" | "mcp"; prefix: readonly string[] };
 
 interface CliCommandMetadata {
   path: readonly [string, ...string[]];
@@ -355,55 +355,6 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
     },
   },
   {
-    id: "server",
-    description: "manage background sessions",
-    cli: {
-      path: ["server"],
-      usage: "server <command>",
-      outputModes: ["json", "rpc"],
-    },
-  },
-  {
-    id: "server.start",
-    description: "start background session",
-    cli: {
-      path: ["server", "start"],
-      usage: "server start [--cwd <path>] [--label <label>]",
-      outputModes: ["json"],
-      dispatch: { kind: "delegate", handler: "server", prefix: ["start"] },
-    },
-  },
-  {
-    id: "server.attach",
-    description: "connect to background session",
-    cli: {
-      path: ["server", "attach"],
-      usage: "server attach <instance-id>",
-      outputModes: ["rpc"],
-      dispatch: { kind: "delegate", handler: "server", prefix: ["attach"] },
-    },
-  },
-  {
-    id: "server.status",
-    description: "show background session",
-    cli: {
-      path: ["server", "status"],
-      usage: "server status <instance-id>",
-      outputModes: ["json"],
-      dispatch: { kind: "delegate", handler: "server", prefix: ["status"] },
-    },
-  },
-  {
-    id: "server.stop",
-    description: "stop background session",
-    cli: {
-      path: ["server", "stop"],
-      usage: "server stop <instance-id>",
-      outputModes: ["json"],
-      dispatch: { kind: "delegate", handler: "server", prefix: ["stop"] },
-    },
-  },
-  {
     id: "mcp-serve",
     description: `serve ${APP_NAME} via stdio MCP`,
     cli: {
@@ -628,7 +579,7 @@ export function formatCommandHelp(
 
 export type CommandInvocation =
   | { kind: "passthrough"; args: string[] }
-  | { kind: "delegate"; handler: "server" | "session" | "mcp"; args: string[] }
+  | { kind: "delegate"; handler: "session" | "mcp"; args: string[] }
   | { kind: "help"; path: readonly string[]; format: "text" | "json" }
   | { kind: "error"; message: string };
 

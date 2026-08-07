@@ -94,7 +94,6 @@ Commands:
   config       Change settings
   presentation Choose terminal presentation
   resource     Manage add-ons
-  server       Manage background sessions
   mcp-serve    Serve sypi via stdio MCP
 ```
 

@@ -145,17 +145,6 @@ const PACKAGES = [
       "packages/coding-agent/dist/bundled-extensions/package.json",
     ],
   },
-  {
-    dir: "packages/server",
-    inputs: [
-      "packages/server/src",
-      "packages/server/package.json",
-      "packages/server/tsconfig.build.json",
-      "packages/coding-agent/dist",
-      "tsconfig.base.json",
-    ],
-    outputs: ["packages/server/dist/cli.js", "packages/server/dist/index.js"],
-  },
 ];
 
 let failures = 0;

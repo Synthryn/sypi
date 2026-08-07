@@ -27,20 +27,6 @@ describe("command manifest", () => {
 
       Output: interactive, text, json"
     `);
-    expect(formatCommandHelp(["server"])).toMatchInlineSnapshot(`
-      "sypi server - manage background sessions
-
-      Usage:
-        sypi server <command>
-
-      Commands:
-        start        start background session
-        attach       connect to background session
-        status       show background session
-        stop         stop background session
-
-      Output: json, rpc"
-    `);
   });
 
   it("generates stable JSON output contracts", () => {
@@ -258,37 +244,6 @@ describe("command manifest", () => {
 			    ],
 			  ],
 			  [
-			    "server",
-			    [
-			      "json",
-			      "rpc",
-			    ],
-			  ],
-			  [
-			    "server start",
-			    [
-			      "json",
-			    ],
-			  ],
-			  [
-			    "server attach",
-			    [
-			      "rpc",
-			    ],
-			  ],
-			  [
-			    "server status",
-			    [
-			      "json",
-			    ],
-			  ],
-			  [
-			    "server stop",
-			    [
-			      "json",
-			    ],
-			  ],
-			  [
 			    "mcp-serve",
 			    [
 			      "rpc",
@@ -323,11 +278,6 @@ describe("command manifest", () => {
     expect(resolveCommandInvocation(["resource", "list", "-l"])).toEqual({
       kind: "passthrough",
       args: ["list", "-l"],
-    });
-    expect(resolveCommandInvocation(["server", "attach", "instance-1"])).toEqual({
-      kind: "delegate",
-      handler: "server",
-      args: ["attach", "instance-1"],
     });
     expect(
       resolveCommandInvocation(["session", "delete", "daily", "--yes", "--mode=json"]),
@@ -411,12 +361,9 @@ describe("command manifest", () => {
     expect(descriptions).toMatchObject({
       "session.import": "open a session file",
       "session.export": "save a session file",
-      "server.attach": "connect to background session",
-      "server.stop": "stop background session",
       "interactive.reload": "reload app additions",
     });
     expect(descriptions["session.import"]).not.toBe(descriptions["session.export"]);
-    expect(descriptions["server.attach"]).not.toBe(descriptions["server.stop"]);
     for (const description of Object.values(descriptions)) {
       expect(description.split(/\s+/).length).toBeLessThanOrEqual(5);
       expect(description).not.toContain(",");

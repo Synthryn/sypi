@@ -24,67 +24,66 @@ the product version and is the number the spec set is checked against.
 
 ## 2. Published set
 
-| Package                              | Entry points                                                     | Binary        |
-| ------------------------------------ | ---------------------------------------------------------------- | ------------- |
-| `@synthryn/sypi-ask`                 | `.`                                                              | -             |
-| `@synthryn/sypi-doctor`              | `.`                                                              | -             |
-| `@synthryn/sypi-editor`              | `.`                                                              | -             |
-| `@synthryn/sypi-ext`                 | `.`                                                              | -             |
-| `@synthryn/sypi-mcp`                 | `.`                                                              | -             |
-| `@synthryn/sypi-memory`              | `.`                                                              | -             |
-| `@synthryn/sypi-mysql`               | `.`                                                              | -             |
-| `@synthryn/sypi-permissions`         | `.`                                                              | -             |
-| `@synthryn/sypi-report`              | `.`                                                              | -             |
-| `@synthryn/sypi-rtk`                 | `.`                                                              | -             |
-| `@synthryn/sypi-sandbox`             | `.`                                                              | -             |
-| `@synthryn/sypi-sessions`            | `.`                                                              | -             |
-| `@synthryn/sypi-skills`              | `.`                                                              | -             |
-| `@synthryn/sypi-subagents`           | `.`                                                              | -             |
-| `@synthryn/sypi-theme`               | `.`                                                              | -             |
-| `@synthryn/sypi-web`                 | `.`                                                              | -             |
-| `@synthryn/sypi-agent-core`          | `.`, `./node`, `./package.json`                                  | -             |
-| `@synthryn/sypi-ast-edit`            | `.`                                                              | -             |
-| `@synthryn/sypi-atlassian`           | `.`                                                              | -             |
-| `@synthryn/sypi-budget`              | `.`                                                              | -             |
-| `@synthryn/sypi-checkpoint`          | `.`                                                              | -             |
-| `@synthryn/sypi-code-intel`          | `.`                                                              | -             |
-| `@synthryn/sypi-codegraph`           | `.`                                                              | -             |
-| `@synthryn/sypi-compaction`          | `.`                                                              | -             |
-| `@synthryn/sypi-context`             | `.`                                                              | -             |
-| `@synthryn/sypi-ai`                  | `.`, `./compat`, `./providers/*`, `./api/*`, `./oauth`, and more | `sypi-ai`     |
-| `@synthryn/sypi-coding-agent`        | `.`, `./extension-api`, `./rpc-entry`                            | `sypi`        |
-| `@synthryn/sypi-digest`              | `.`                                                              | -             |
-| `@synthryn/sypi-drift`               | `.`                                                              | -             |
-| `@synthryn/sypi-goal`                | `.`                                                              | -             |
-| `@synthryn/sypi-google-oauth`        | `.`                                                              | -             |
-| `@synthryn/sypi-hashline`            | `.`                                                              | -             |
-| `@synthryn/sypi-kimi-oauth`          | `.`                                                              | -             |
-| `@synthryn/sypi-loopguard`           | `.`                                                              | -             |
-| `@synthryn/sypi-minimax-provider`    | `.`                                                              | -             |
-| `@synthryn/sypi-netpeek`             | `.`                                                              | -             |
-| `@synthryn/sypi-notify`              | `.`                                                              | -             |
-| `@synthryn/sypi-openrouter`          | `.`                                                              | -             |
-| `@synthryn/sypi-osc`                 | `.`                                                              | -             |
-| `@synthryn/sypi-playbook`            | `.`                                                              | -             |
-| `@synthryn/sypi-plan`                | `.`                                                              | -             |
-| `@synthryn/sypi-plumber`             | `.`                                                              | -             |
-| `@synthryn/sypi-redact`              | `.`                                                              | -             |
-| `@synthryn/sypi-scratch`             | `.`                                                              | -             |
-| `@synthryn/sypi-scheduler`           | `.`                                                              | -             |
-| `@synthryn/sypi-scope`               | `.`                                                              | -             |
-| `@synthryn/sypi-slashguard`          | `.`                                                              | -             |
-| `@synthryn/sypi-slop`                | `.`                                                              | -             |
-| `@synthryn/sypi-stdin`               | `.`                                                              | -             |
-| `@synthryn/sypi-survey`              | `.`                                                              | -             |
-| `@synthryn/sypi-server`              | `.`                                                              | `sypi-server` |
-| `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -             |
-| `@synthryn/sypi-swagger`             | `.`                                                              | -             |
-| `@synthryn/sypi-telemetry`           | `.`                                                              | -             |
-| `@synthryn/sypi-verify`              | `.`                                                              | -             |
-| `@synthryn/sypi-theme-pack-ember`    | `.`                                                              | -             |
-| `@synthryn/sypi-tracker`             | `.`                                                              | -             |
-| `@synthryn/sypi-view`                | `.`                                                              | -             |
-| `@synthryn/sypi-tui`                 | package root                                                     | -             |
+| Package                              | Entry points                                                     | Binary    |
+| ------------------------------------ | ---------------------------------------------------------------- | --------- |
+| `@synthryn/sypi-ask`                 | `.`                                                              | -         |
+| `@synthryn/sypi-doctor`              | `.`                                                              | -         |
+| `@synthryn/sypi-editor`              | `.`                                                              | -         |
+| `@synthryn/sypi-ext`                 | `.`                                                              | -         |
+| `@synthryn/sypi-mcp`                 | `.`                                                              | -         |
+| `@synthryn/sypi-memory`              | `.`                                                              | -         |
+| `@synthryn/sypi-mysql`               | `.`                                                              | -         |
+| `@synthryn/sypi-permissions`         | `.`                                                              | -         |
+| `@synthryn/sypi-report`              | `.`                                                              | -         |
+| `@synthryn/sypi-rtk`                 | `.`                                                              | -         |
+| `@synthryn/sypi-sandbox`             | `.`                                                              | -         |
+| `@synthryn/sypi-sessions`            | `.`                                                              | -         |
+| `@synthryn/sypi-skills`              | `.`                                                              | -         |
+| `@synthryn/sypi-subagents`           | `.`                                                              | -         |
+| `@synthryn/sypi-theme`               | `.`                                                              | -         |
+| `@synthryn/sypi-web`                 | `.`                                                              | -         |
+| `@synthryn/sypi-agent-core`          | `.`, `./node`, `./package.json`                                  | -         |
+| `@synthryn/sypi-ast-edit`            | `.`                                                              | -         |
+| `@synthryn/sypi-atlassian`           | `.`                                                              | -         |
+| `@synthryn/sypi-budget`              | `.`                                                              | -         |
+| `@synthryn/sypi-checkpoint`          | `.`                                                              | -         |
+| `@synthryn/sypi-code-intel`          | `.`                                                              | -         |
+| `@synthryn/sypi-codegraph`           | `.`                                                              | -         |
+| `@synthryn/sypi-compaction`          | `.`                                                              | -         |
+| `@synthryn/sypi-context`             | `.`                                                              | -         |
+| `@synthryn/sypi-ai`                  | `.`, `./compat`, `./providers/*`, `./api/*`, `./oauth`, and more | `sypi-ai` |
+| `@synthryn/sypi-coding-agent`        | `.`, `./extension-api`, `./rpc-entry`                            | `sypi`    |
+| `@synthryn/sypi-digest`              | `.`                                                              | -         |
+| `@synthryn/sypi-drift`               | `.`                                                              | -         |
+| `@synthryn/sypi-goal`                | `.`                                                              | -         |
+| `@synthryn/sypi-google-oauth`        | `.`                                                              | -         |
+| `@synthryn/sypi-hashline`            | `.`                                                              | -         |
+| `@synthryn/sypi-kimi-oauth`          | `.`                                                              | -         |
+| `@synthryn/sypi-loopguard`           | `.`                                                              | -         |
+| `@synthryn/sypi-minimax-provider`    | `.`                                                              | -         |
+| `@synthryn/sypi-netpeek`             | `.`                                                              | -         |
+| `@synthryn/sypi-notify`              | `.`                                                              | -         |
+| `@synthryn/sypi-openrouter`          | `.`                                                              | -         |
+| `@synthryn/sypi-osc`                 | `.`                                                              | -         |
+| `@synthryn/sypi-playbook`            | `.`                                                              | -         |
+| `@synthryn/sypi-plan`                | `.`                                                              | -         |
+| `@synthryn/sypi-plumber`             | `.`                                                              | -         |
+| `@synthryn/sypi-redact`              | `.`                                                              | -         |
+| `@synthryn/sypi-scratch`             | `.`                                                              | -         |
+| `@synthryn/sypi-scheduler`           | `.`                                                              | -         |
+| `@synthryn/sypi-scope`               | `.`                                                              | -         |
+| `@synthryn/sypi-slashguard`          | `.`                                                              | -         |
+| `@synthryn/sypi-slop`                | `.`                                                              | -         |
+| `@synthryn/sypi-stdin`               | `.`                                                              | -         |
+| `@synthryn/sypi-survey`              | `.`                                                              | -         |
+| `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -         |
+| `@synthryn/sypi-swagger`             | `.`                                                              | -         |
+| `@synthryn/sypi-telemetry`           | `.`                                                              | -         |
+| `@synthryn/sypi-verify`              | `.`                                                              | -         |
+| `@synthryn/sypi-theme-pack-ember`    | `.`                                                              | -         |
+| `@synthryn/sypi-tracker`             | `.`                                                              | -         |
+| `@synthryn/sypi-view`                | `.`                                                              | -         |
+| `@synthryn/sypi-tui`                 | package root                                                     | -         |
 
 Every binary carries this project's name. None is the name of the tree it
 was forked from, and none is a bare word like `server` that any other
