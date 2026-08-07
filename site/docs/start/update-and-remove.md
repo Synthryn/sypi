@@ -52,7 +52,7 @@ npm ci
 npm run build:packages
 ```
 
-There are no release tags to pin to. `git tag -l` in the repository returns nothing.
+Release tags live on GitHub and are not fetched by a plain clone. `git fetch --tags` brings them in, `git tag -l` then lists them, and `git checkout v0.4.0` pins one.
 
 ## What updating does to your data
 
@@ -75,7 +75,7 @@ cp -R ~/.sypi ~/.sypi.backup
 
 ## Update a binary install
 
-There is no published release, so this path does not work yet. When a release exists, running the installer again replaces the single file it wrote. `install.sh` documents its own invocation as:
+Installers fetch release binaries — nightly prereleases today, stable once cut — and running the installer again replaces the single file it wrote. `install.sh` documents its own invocation as:
 
 ```
 curl -fsSL https://synthryn.com/sypi/install | sh

@@ -8,7 +8,7 @@ Store notes the agent finds again in a later session, on this machine only.
 
 `memory` is an optional extension. It does not ship in the product, so nothing remembers anything until you install it.
 
-Install by name (`/extensions install memory`) resolves through the catalog to an npm package that is not published yet. Install from the path in your checkout until a release exists.
+Install by name (`/extensions install memory`) resolves through the catalog to `@synthryn/sypi-memory` on npm once the registry carries it (nightly prereleases and release builds); until then, the path in your checkout installs the same package.
 
 ## Look at what is stored
 

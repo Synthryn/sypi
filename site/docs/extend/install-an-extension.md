@@ -48,7 +48,7 @@ The pane names one selected entry:
 
 A short name resolves through the catalog. SyPi asks you to confirm first, because a remote source downloads and runs third-party code. The confirm text names the declared requirements.
 
-The catalog pins every official entry to an exact npm version with a sha512 tarball hash. **Those npm packages are not published yet.** An install by name reaches `registry.npmjs.org`, gets a 404, and fails. Install from a local path until a release exists.
+The catalog pins every official entry to an exact npm version with a sha512 tarball hash. Packages publish to the registry under the `@synthryn` scope as nightly prereleases and at release; an install by name pulls the pinned tarball from `registry.npmjs.org` and verifies the hash. If the registry does not yet carry a package, install from a source instead (next section).
 
 ## Install from a source
 
@@ -155,7 +155,7 @@ The board makes no network calls. Download counts and stars are never fetched fr
 
 Run the command again and read the last line. The receipt names the source and the reason.
 
-**404 from npm.** The package is not published:
+**404 from npm.** The registry does not know the name or version:
 
 ```
 npm error 404 Not Found - GET https://registry.npmjs.org/@synthryn%2fsypi-scope - Not found

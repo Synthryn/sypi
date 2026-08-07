@@ -122,9 +122,10 @@ Nothing is written into your repository. SyPi reads a repository's own `.sypi/` 
 
 ## Install a release
 
-A release ships the npm packages, the Homebrew tap, and the binaries the installers fetch. The npm
-packages are named `@synthryn/sypi-coding-agent` and its siblings; the release workflow publishes the
-whole roster and verifies the registry. The Homebrew tap is `homebrew-sypi` under the same owner.
+The release pipeline ships the npm packages (`@synthryn/sypi-coding-agent` and its siblings), the
+binaries the installers fetch, and the Homebrew formula. Nightly builds from `dev` already publish
+tagged prerelease binaries and npm prereleases; the first stable release cuts the same artifacts
+without the prerelease marker.
 
 Run the shell installer:
 
@@ -133,7 +134,9 @@ curl -fsSL https://synthryn.com/sypi/install | sh
 ```
 
 It fetches the latest release binary for your platform, verifies it, and writes one file. `SYPI_VERSION`
-installs one specific tag instead of the newest — the way to run a nightly beta deliberately.
+installs one specific tag instead of the newest — the way to run a nightly beta deliberately. Until the
+first stable release exists, a plain install has nothing stable to fetch — use `SYPI_VERSION` with a
+nightly tag, or install from a checkout.
 
 ### What the release installers do
 

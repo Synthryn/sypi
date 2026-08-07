@@ -9,8 +9,8 @@ the sign-in up.
 
 `atlassian` is an optional extension. Nothing reaches Atlassian until you install it and sign in.
 
-Install by name resolves to an npm package that is not published yet. Install from the path in your
-checkout until a release exists:
+Install by name resolves to `@synthryn/sypi-atlassian` on npm (published as nightly
+prereleases and at release). The path in your checkout installs the same package:
 
 ```
 /extensions install ./packages/extensions/optional/sypi-atlassian
