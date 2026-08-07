@@ -33,15 +33,10 @@ interface PackageCommandOptions {
   acceptRequirements: boolean;
 }
 
-function reportSettingsErrors(settingsManager: SettingsManager, context: string): void {
+function reportSettingsErrors(settingsManager: SettingsManager, _context: string): void {
   const errors = settingsManager.drainErrors();
-  for (const { scope, error } of errors) {
-    process.stderr.write(
-      `${chalk.yellow(`Warning (${context}, ${scope} settings): ${error.message}`)}\n`,
-    );
-    if (error.stack) {
-      process.stderr.write(`${chalk.dim(error.stack)}\n`);
-    }
+  for (const { error } of errors) {
+    process.stderr.write(`${chalk.red(`Error: ${error.message}`)}\n`);
   }
 }
 

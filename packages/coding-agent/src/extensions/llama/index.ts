@@ -222,7 +222,8 @@ export default function llamaExtension(api: ExtensionAPI): void {
             else if (modelIsLoaded(action.model)) await unloadModel(ctx, ui, client, action.model);
             else if (action.model.status.value === "unloaded")
               await loadModel(ctx, ui, client, catalog, action.model);
-            else ctx.ui.notify(`${action.model.id} is ${action.model.status.value}`, "warning");
+            else
+              ctx.ui.notify(`llama: ${action.model.id} is ${action.model.status.value}`, "warning");
           } catch (error) {
             actionError = error;
           }

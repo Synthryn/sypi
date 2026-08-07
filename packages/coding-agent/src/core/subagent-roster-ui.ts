@@ -293,7 +293,7 @@ export class SubagentRosterEditor {
         Date.now(),
       );
       if (options.length === 0) {
-        ctx.ui.notify("roster: no authed providers — log in to a provider first", "warning");
+        ctx.ui.notify("roster: no authed providers -> log in to a provider first", "warning");
         return;
       }
       const choice = await pickValue(ctx, asItems(options), undefined, "centered");
@@ -359,7 +359,7 @@ export class SubagentRosterEditor {
     const prefs = this.host.readPrefs(profile);
     const preset = prefs.presets[prefs.preset];
     return preset === undefined
-      ? `subagents roster (profile ${profile}) — unavailable`
+      ? `subagents roster (profile ${profile}) -> unavailable`
       : `subagents roster (profile ${profile} · preset ${prefs.preset} · routing ${preset.routing})\n${this.host.roleIds.map((id) => describeRole(id, preset.roles[id])).join("\n")}`;
   }
   async editRoster(ctx: ExtensionContext, profile: string): Promise<void> {
@@ -417,7 +417,7 @@ export class SubagentRosterEditor {
     const text = editor.readRole?.(fileName);
     const spec = text === undefined ? undefined : editor.parseTools?.(text, roleId);
     if (text === undefined || spec === undefined || editor.rewriteTools === undefined) {
-      ctx.ui.notify(`roster: ${fileName} could not be read — left untouched`, "error");
+      ctx.ui.notify(`roster: ${fileName} could not be read -> left untouched`, "error");
       return;
     }
     const rewriteTools = editor.rewriteTools;
@@ -452,7 +452,7 @@ export class SubagentRosterEditor {
       if (
         !editor.writeEdited(fileName, (latest) => rewriteTools(latest, scopeProfile, result.tools))
       ) {
-        ctx.ui.notify(`roster: ${fileName} could not be rewritten — left untouched`, "error");
+        ctx.ui.notify(`roster: ${fileName} could not be rewritten -> left untouched`, "error");
         return;
       }
       ctx.ui.notify(

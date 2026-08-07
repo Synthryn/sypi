@@ -514,7 +514,7 @@ export async function showLlamaUi(
       try {
         await run(view);
       } catch (error: unknown) {
-        ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+        ctx.ui.notify(`llama: ${error instanceof Error ? error.message : String(error)}`, "error");
       } finally {
         done();
       }

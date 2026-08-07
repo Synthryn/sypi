@@ -1110,10 +1110,8 @@ export class AgentSession {
       }
     }
 
-    // Emit to extensions first
     await this.emitExtensionEvent(event);
 
-    // Notify all listeners
     this.emit(
       event.type === "agent_end"
         ? { ...event, willRetry: this.willRetryAfterAgentEnd(event) }
@@ -1121,9 +1119,7 @@ export class AgentSession {
     );
 
     if (event.type === "message_end") {
-      // Check if this is a custom message from extensions
       if (event.message.role === "custom") {
-        // Persist as CustomMessageEntry
         this.sessionManager.appendCustomMessageEntry(
           event.message.customType,
           event.message.content,
@@ -1689,7 +1685,7 @@ export class AgentSession {
               : ` - did you mean /${unknownCommand.suggestion}?`);
           this.extensionRunnerValue
             .createContext()
-            .ui.notify(`unknown command /${unknownCommand.name}${hint}`, "warning");
+            .ui.notify(`command: unknown command /${unknownCommand.name}${hint}`, "warning");
           preflightResult?.(true);
           return;
         }

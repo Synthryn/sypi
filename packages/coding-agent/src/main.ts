@@ -555,7 +555,6 @@ function buildSessionOptions(
   const diagnostics: AgentSessionRuntimeDiagnostic[] = [];
   let cliThinkingFromModel = false;
 
-  // Model from CLI
   // - supports --provider <name> --model <pattern>
   // - supports --model <provider>/<pattern>
   if (parsed.model) {
@@ -582,7 +581,6 @@ function buildSessionOptions(
     }
   }
 
-  // Thinking level from CLI
   if (parsed.thinking) {
     options.thinkingLevel = parsed.thinking;
   }
@@ -590,7 +588,6 @@ function buildSessionOptions(
   // API key from CLI - set as a non-persistent runtime override
   // (handled by caller before createAgentSession)
 
-  // Tools
   if (parsed.noTools) {
     options.noTools = "all";
   } else if (parsed.noBuiltinTools) {

@@ -191,7 +191,7 @@ const PICKER_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 40,
 };
 
-/** Structural view of the model registry — just what the picker needs. */
+/** Structural view of the model registry. */
 export interface AvailableModels {
   getAvailable(): ReadonlyArray<{ id: string; provider: string }>;
 }
