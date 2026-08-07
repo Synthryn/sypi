@@ -15,20 +15,39 @@ const tag = process.argv.find((argument) => argument.startsWith("--tag="))?.slic
 /** The registry's answer when a version already exists (the view check lost a race). */
 const ALREADY_PUBLISHED = "cannot publish over the previously published versions";
 
-/** Retry budget for registry rate limiting; a busy registry must not kill the roster. */
-const RATE_LIMIT_RETRIES = 5;
-const RATE_LIMIT_BACKOFF_MS = 30_000;
+/** Retry budget for a busy registry: 3 attempts, then the failure is the failure. */
+const MAX_ATTEMPTS = 3;
+/** Backoff before retry attempt 2 and attempt 3; npm 429s need the registry to cool down. */
+const RETRY_BACKOFFS_MS = [5_000, 15_000] as const;
+/** Pause after each successful publish so the roster does not burst the registry. */
+const BETWEEN_PUBLISHES_MS = 1_500;
 
-function run(args: readonly string[], description: string): { ok: boolean; output: string } {
-  const result = spawnSync(npm, [...args], { cwd: ROOT, encoding: "utf8" });
-  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
-  if (result.status === 0) return { ok: true, output };
-  console.error(`publish: ${description} failed:\n${output}`);
-  return { ok: false, output };
+/** Synchronous sleep: publish order is load-bearing, so the process must not move on while waiting. */
+function sleep(ms: number): void {
+  const started = Date.now();
+  while (Date.now() - started < ms) {
+    const waitMs = Math.min(500, ms - (Date.now() - started));
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, waitMs);
+  }
 }
 
-function rateLimited(output: string): boolean {
-  return output.includes("429") || output.toLowerCase().includes("rate limit");
+function run(
+  args: readonly string[],
+  description: string,
+): { ok: boolean; output: string; spawnError: Error | undefined } {
+  const result = spawnSync(npm, [...args], { cwd: ROOT, encoding: "utf8" });
+  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  if (result.status === 0) return { ok: true, output, spawnError: undefined };
+  console.error(`publish: ${description} failed:\n${output}`);
+  return { ok: false, output, spawnError: result.error };
+}
+
+/** Why a publish failed, for the retry log; 429/rate-limit is the retryable class. */
+function detectedCause(output: string): string {
+  if (output.includes("E429") || output.toLowerCase().includes("rate limit")) {
+    return "E429 rate limit";
+  }
+  return "registry error";
 }
 
 function publishWithRetry(
@@ -40,12 +59,15 @@ function publishWithRetry(
   if (dryRun) args.push("--dry-run");
   if (otp !== undefined) args.push(otp);
   const label = `publish ${pkg.name}@${version}${tag === undefined ? "" : ` (tag ${tag})`}`;
-  for (let attempt = 0; ; attempt += 1) {
-    const { ok, output } = run(args, label);
+  let lastSpawnError: Error | undefined;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    const { ok, output, spawnError } = run(args, label);
     if (ok) {
       console.log(`publish: ${label}`);
+      sleep(BETWEEN_PUBLISHES_MS);
       return;
     }
+    lastSpawnError = spawnError;
     // A previous run or a raced view check already landed this version; the
     // registry refuses a duplicate with a 403 naming the exact version. That
     // is the same end state as a successful publish.
@@ -53,19 +75,14 @@ function publishWithRetry(
       console.log(`publish: ${pkg.name}@${version} already on the registry - skipping`);
       return;
     }
-    if (rateLimited(output) && attempt < RATE_LIMIT_RETRIES) {
-      console.error(`publish: rate limited - retrying in ${RATE_LIMIT_BACKOFF_MS / 1000}s`);
-      const started = Date.now();
-      while (Date.now() - started < RATE_LIMIT_BACKOFF_MS) {
-        // Synchronous sleep: publish order is load-bearing, so the process
-        // must not move on to the next package while the registry is hot.
-        const waitMs = Math.min(500, RATE_LIMIT_BACKOFF_MS - (Date.now() - started));
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, waitMs);
-      }
-      continue;
-    }
-    throw new Error(`publish: ${label} failed after ${attempt + 1} attempt(s)`);
+    const backoff = RETRY_BACKOFFS_MS[attempt - 1];
+    if (backoff === undefined) break;
+    console.error(
+      `publish: ${pkg.name}@${version} failed (attempt ${attempt}/${MAX_ATTEMPTS}): ${detectedCause(output)} - retrying in ${backoff / 1000}s`,
+    );
+    sleep(backoff);
   }
+  throw lastSpawnError ?? new Error(`publish: ${label} failed after ${MAX_ATTEMPTS} attempt(s)`);
 }
 
 for (const pkg of PUBLISHED_PACKAGES) {
