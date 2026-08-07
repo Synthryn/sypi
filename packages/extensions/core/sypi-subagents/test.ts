@@ -1246,10 +1246,10 @@ describe("subagents per-profile tools", () => {
     const general = rosterAgentDefs().get("general") as AgentDef;
     // The map is sourced from the repo .md (structural, like spawns/delegate).
     expect(Array.isArray(general.tools)).toBe(false);
-    // Personal spawn → base (no work integrations); work spawn → + atlassian/mysql.
-    expect(toolsOf(childArgs(general, "personal"))).not.toContain("atlassian");
-    expect(toolsOf(childArgs(general, "work"))).toContain("atlassian");
-    expect(toolsOf(childArgs(general, "work"))).toContain("mysql");
+    // Trusted (default) spawn → base (no work integrations); focused spawn → + atlassian/mysql.
+    expect(toolsOf(childArgs(general, "trusted"))).not.toContain("atlassian");
+    expect(toolsOf(childArgs(general, "focused"))).toContain("atlassian");
+    expect(toolsOf(childArgs(general, "focused"))).toContain("mysql");
   });
 });
 
@@ -1277,7 +1277,7 @@ const PARITY: Record<string, AgentDef> = {
         "scratch",
         "apply_patch",
       ],
-      work: [
+      focused: [
         "read",
         "grep",
         "find",
@@ -1320,7 +1320,7 @@ const PARITY: Record<string, AgentDef> = {
     description: "Coordinate a multi-step job by delegating the pieces to other agents",
     tools: {
       base: ["read", "grep", "find", "agent", "tasks", "memory"],
-      work: ["read", "grep", "find", "agent", "tasks", "memory", "atlassian"],
+      focused: ["read", "grep", "find", "agent", "tasks", "memory", "atlassian"],
     },
     delegate: true,
     spawns: [
@@ -1463,7 +1463,7 @@ const PARITY: Record<string, AgentDef> = {
         "apply_patch",
         "debug",
       ],
-      work: [
+      focused: [
         "read",
         "grep",
         "find",
@@ -2357,14 +2357,14 @@ const doctorDef = (tools: ToolsSpec): AgentDef => ({
 
 describe("subagents roster doctor", () => {
   const known = new Set<string>([...BUILTIN_TOOL_NAMES, "agent", "web"]);
-  const profiles = new Set<string>(["personal", "work"]);
+  const profiles = new Set<string>(["trusted", "focused"]);
 
   it("passes a clean flat list and a clean per-profile map", () => {
     expect(lintAgentDef("general.md", doctorDef(["read", "grep"]), known, profiles)).toEqual([]);
     expect(
       lintAgentDef(
         "general.md",
-        doctorDef({ base: ["read", "web"], work: ["read", "web", "agent"] }),
+        doctorDef({ base: ["read", "web"], focused: ["read", "web", "agent"] }),
         known,
         profiles,
       ),
@@ -2378,11 +2378,11 @@ describe("subagents roster doctor", () => {
   it("keeps bundled first-run rosters quiet when optional tools are unavailable", () => {
     const { defs, diagnostics } = loadAgentDefsFromDirs([repoAgentsDir()]);
     const knownTools = rosterKnownTools(["agent"]);
-    const knownProfiles = new Set<string>(["personal", "work"]);
+    const knownProfiles = new Set<string>(["trusted", "focused"]);
 
     expect(diagnostics).toEqual([]);
     for (const [name, def] of defs) {
-      expect(lintAgentDef(`${name}.md`, def, knownTools, knownProfiles, "personal")).toEqual([]);
+      expect(lintAgentDef(`${name}.md`, def, knownTools, knownProfiles, "trusted")).toEqual([]);
     }
   });
 
@@ -2393,22 +2393,22 @@ describe("subagents roster doctor", () => {
   });
 
   it("flags an unknown tool only in the ACTIVE profile's resolved list", () => {
-    const def = doctorDef({ base: ["read"], work: ["read", "atlasian"] });
-    // Active = work → the work list is what this session resolves → flagged.
-    expect(lintAgentDef("general.md", def, known, profiles, "work")).toEqual([
-      'roster: general.md — unknown tool "atlasian" (work)',
+    const def = doctorDef({ base: ["read"], focused: ["read", "atlasian"] });
+    // Active = focused → the focused list is what this session resolves → flagged.
+    expect(lintAgentDef("general.md", def, known, profiles, "focused")).toEqual([
+      'roster: general.md — unknown tool "atlasian" (focused)',
     ]);
-    // Active = personal → work's tools may only exist under work's extension
-    // gate (the live false positive: atlassian flagged on a personal session).
-    expect(lintAgentDef("general.md", def, known, profiles, "personal")).toEqual([]);
+    // Active = trusted → focused's tools may only exist under focused's extension
+    // gate (the live false positive: atlassian flagged on a trusted session).
+    expect(lintAgentDef("general.md", def, known, profiles, "trusted")).toEqual([]);
     // Active profile with no key of its own resolves to base → base checked.
     expect(
       lintAgentDef(
         "general.md",
-        doctorDef({ base: ["read", "atlasian"], work: ["read"] }),
+        doctorDef({ base: ["read", "atlasian"], focused: ["read"] }),
         known,
         profiles,
-        "personal",
+        "trusted",
       ),
     ).toEqual(['roster: general.md — unknown tool "atlasian" (base)']);
   });
@@ -3555,10 +3555,10 @@ describe("rewriteToolsFrontmatter", () => {
     );
   });
 
-  it("updates a map's work key, preserving base + other fields + the body byte-for-byte", () => {
+  it("updates a map's focused key, preserving base + other fields + the body byte-for-byte", () => {
     createHarness();
     const text = bundledDef("general");
-    const out = rewriteToolsFrontmatter(text, "work", ["read", "web"]);
+    const out = rewriteToolsFrontmatter(text, "focused", ["read", "web"]);
     if (out === undefined) throw new Error("expected a rewrite");
     expect(parseOutTools(out, "general")).toEqual({
       base: [
@@ -3578,7 +3578,7 @@ describe("rewriteToolsFrontmatter", () => {
         "scratch",
         "apply_patch",
       ], // untouched
-      work: ["read", "web"],
+      focused: ["read", "web"],
     });
     expect(fmBody(out)).toBe(fmBody(text)); // body + closing delimiter identical
   });
@@ -3589,7 +3589,7 @@ describe("rewriteToolsFrontmatter", () => {
     if (out === undefined) throw new Error("expected a rewrite");
     const spec = parseOutTools(out, "general");
     expect(resolveTools(spec, "personal")).toEqual(["read"]); // base rewritten
-    expect(resolveTools(spec, "work")).toEqual([
+    expect(resolveTools(spec, "focused")).toEqual([
       "read",
       "grep",
       "find",
@@ -3609,7 +3609,7 @@ describe("rewriteToolsFrontmatter", () => {
       "mysql",
       "swagger",
       "netpeek",
-    ]); // work key preserved
+    ]); // focused key preserved
   });
 
   it("returns undefined for text with no leading frontmatter block", () => {
@@ -3724,7 +3724,7 @@ describe("editRole tools row", () => {
   it("offers already-declared tools the registry doesn't know, so a save never drops them", async () => {
     const h = createHarness();
     seedRoster();
-    // The live registry lacks atlassian/mysql; general.md's work key still has them.
+    // The live registry lacks atlassian/mysql; general.md's focused key still has them.
     let offered: readonly string[] = [];
     const { editor } = toolsEditor({
       knownTools: ["read", "grep", "find", "ls", "bash", "edit", "write", "web", "tasks"],
@@ -3734,7 +3734,7 @@ describe("editRole tools row", () => {
       },
     });
     h.queueCustom("tools");
-    await editRole(h.ctx, "work", "general", editor);
+    await editRole(h.ctx, "focused", "general", editor);
     expect(offered).toContain("atlassian");
     expect(offered).toContain("mysql");
     // No change (kept the pre-checked set) → nothing written, nothing marked.
@@ -5349,7 +5349,7 @@ describe("delegate gate over the real roster", () => {
     expect(general).toBeDefined();
     expect(general.delegate).not.toBe(true); // undefined or false — gated either way
     // The everyday driver: a per-profile tools MAP resolved at spawn.
-    // No profile / personal → base (local set, no work integrations).
+    // No profile → base (local set, no work integrations).
     expect(toolsOf(childArgs(general))).toEqual([
       "read",
       "grep",
@@ -5367,8 +5367,8 @@ describe("delegate gate over the real roster", () => {
       "scratch",
       "apply_patch",
     ]);
-    // Work profile adds the work integrations (atlassian, mysql, swagger, netpeek).
-    expect(toolsOf(childArgs(general, "work"))).toEqual([
+    // Focused profile adds the work integrations (atlassian, mysql, swagger, netpeek).
+    expect(toolsOf(childArgs(general, "focused"))).toEqual([
       "read",
       "grep",
       "find",
@@ -5390,7 +5390,7 @@ describe("delegate gate over the real roster", () => {
       "netpeek",
     ]);
     // Delegation stays gated — `agent` never survives in a non-delegate allowlist.
-    expect(toolsOf(childArgs(general, "work"))).not.toContain("agent");
+    expect(toolsOf(childArgs(general, "focused"))).not.toContain("agent");
   });
 
   it("orchestrator: delegate === true and agent survives in its allowlist", () => {
@@ -6317,9 +6317,9 @@ describe("subagents child prompt tool declaration", () => {
   it("resolves the declared allowlist against the active profile, matching --tools", () => {
     createHarness();
     const general = rosterAgentDefs().get("general") as AgentDef;
-    // Personal profile → base list (no work integrations); work → + atlassian.
-    expect(buildChildPrompt(general, "personal")).not.toContain("atlassian");
-    expect(buildChildPrompt(general, "work")).toContain("atlassian");
+    // Trusted (default) profile → base list (no work integrations); focused → + atlassian.
+    expect(buildChildPrompt(general, "trusted")).not.toContain("atlassian");
+    expect(buildChildPrompt(general, "focused")).toContain("atlassian");
   });
 });
 
