@@ -2,6 +2,9 @@ node_modules
 *.log
 .DS_Store
 dist/
+# credentials and env files are never committed
+.env*
+key.env
 # tsc incremental build info and tool caches (oxfmt/oxlint do not support
 # caching in the pinned versions; this stays reserved for future use)
 .cache/
@@ -21,6 +24,7 @@ tasks/
 # Local planning ledger; kept task-local rather than shipped documentation.
 tasks/core-absorption-ledger.md
 .ordna/
+.sypi/
 QUESTIONS.md
 QUESTIONS-NOW.md
 PLAN.md
@@ -43,6 +47,7 @@ CLAUDE.local.md
 .ai/
 scratchpad/
 *.session.json
+*-last-session-*-socket.txt
 __pycache__/
 
 # reference material and docs about it are never committed
