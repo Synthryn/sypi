@@ -1,4 +1,4 @@
-name: natives
+name: Native hosts
 
 # CI runs the required Linux acceptance leg. This workflow remains the manual
 # full-platform matrix for investigating platform-specific native behavior.
@@ -44,10 +44,7 @@ jobs:
             || '["ubuntu-latest"]'
           ) }}
     steps:
-      - if: runner.os == 'Windows'
-        run: |
-          git config --global core.autocrlf false
-          git config --global core.eol lf
+      - uses: ./.github/actions/windows-autocrlf
       - uses: actions/checkout@v4
         with:
           # See ci.yml: this job runs repository and dependency code, so the

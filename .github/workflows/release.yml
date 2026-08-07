@@ -76,16 +76,17 @@ jobs:
       # See ci.yml: primes the registry packuments the offline binary-smoke
       # artifact replay needs; npm ci caches only tarballs.
       - run: node scripts/prime-offline-cache.mjs
-      - run: npm run check
       - run: npm run acceptance:clean-start
-      - env:
+      - name: verify CI receipt at release commit
+        env:
           SYPI_CI_RECEIPT: ${{ inputs.ci_receipt }}
         run: npx tsx tooling/release/ci-receipt.ts "$GITHUB_SHA"
 
       # The version a release is named after and the version its binaries
       # report have to be one thing, so the tag is checked against the manifest
       # before anything is built under it.
-      - id: version
+      - name: bind version, tag, and commit
+        id: version
         run: |
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             tag="${GITHUB_REF_NAME}"
@@ -123,10 +124,12 @@ jobs:
       # probe verifies the exact native payload this artifact will carry.
       - run: npm run acceptance:natives
       - run: npm run build:binaries
-      - run: npm --prefix packages/coding-agent run test -- test/artifact/responsive-tui.test.ts test/artifact/cli-mode-smoke.test.ts
+      - name: run artifact smoke suites
+        run: npm --prefix packages/coding-agent run test -- test/artifact/responsive-tui.test.ts test/artifact/cli-mode-smoke.test.ts
         env:
           SYPI_RELEASE_SMOKE: "1"
-      - run: npx vitest run test/binary-smoke.test.ts test/install-script.test.ts test/catalog-freshness.test.ts
+      - name: run release smoke suites
+        run: npx vitest run test/binary-smoke.test.ts test/install-script.test.ts test/catalog-freshness.test.ts
         env:
           SYPI_RELEASE_SMOKE: "1"
 
@@ -215,10 +218,7 @@ jobs:
           - os: windows-latest
             asset: sypi-win32-x64.exe
     steps:
-      - if: runner.os == 'Windows'
-        run: |
-          git config --global core.autocrlf false
-          git config --global core.eol lf
+      - uses: ./.github/actions/windows-autocrlf
       - uses: actions/checkout@v4
         with:
           # See ci.yml: this job runs repository and dependency code, so the
