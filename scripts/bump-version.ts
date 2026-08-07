@@ -23,6 +23,8 @@ const RELEASE_BASELINE = join(ROOT, "tooling", "release", "release-baseline.ts")
 const VENDORED_MEMBERS = "packages/coding-agent/examples/";
 
 const RELEASE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
+/** The dated nightly prerelease: next minor + `-beta.YYYYMMDD.<sha8>`. */
+const BETA_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-beta\.\d{8}\.[0-9a-f]{7,40}$/u;
 
 interface VersionParts {
   readonly major: number;
@@ -62,13 +64,43 @@ function gitQuiet(args: readonly string[]): boolean {
 }
 
 function parseVersion(raw: string): VersionParts {
-  const match = RELEASE_TAG.exec(raw);
+  const match = RELEASE_TAG.exec(raw) ?? BETA_TAG.exec(raw);
   const major = match?.[1];
   const minor = match?.[2];
   if (match === null || major === undefined || minor === undefined) {
     throw new Error(`bump: ${raw} is not a stable vMAJOR.MINOR.PATCH version`);
   }
   return { major: Number(major), minor: Number(minor) };
+}
+
+/** Lightweight beta verification: versions and pins only, no spec/baseline. */
+function verifyVersions(
+  version: string,
+  packages: readonly WorkspacePackage[],
+  internal: ReadonlySet<string>,
+): void {
+  const problems: string[] = [];
+  if (readJson(join(ROOT, "package.json"))["version"] !== version) {
+    problems.push("root package.json");
+  }
+  for (const pkg of packages) {
+    const manifest = readJson(join(ROOT, pkg.path, "package.json"));
+    if (manifest["version"] !== version) problems.push(`${pkg.path}/package.json`);
+    for (const mapName of PIN_MAPS) {
+      const map = manifest[mapName];
+      if (typeof map !== "object" || map === null || Array.isArray(map)) continue;
+      const record = map as Record<string, unknown>;
+      for (const dep of internal) {
+        if (record[dep] !== undefined && record[dep] !== version) {
+          problems.push(`${pkg.path} pin ${dep}@${String(record[dep])}`);
+        }
+      }
+    }
+  }
+  if (readJson(LOCKFILE)["version"] !== version) problems.push(`${LOCKFILE} version`);
+  if (problems.length > 0) {
+    throw new Error(`bump: post-beta verification failed for: ${problems.join(", ")}`);
+  }
 }
 
 /** The same workspace walk check-spec performs, so the bump never misses a lockstep member. */
@@ -249,7 +281,8 @@ function main(): void {
     throw new Error("usage: bump-version.ts <version> — e.g. 0.5.0 (or v0.5.0)");
   }
   const target = argument.startsWith("v") ? argument.slice(1) : argument;
-  if (!RELEASE_TAG.test(`v${target}`)) {
+  const beta = BETA_TAG.test(`v${target}`);
+  if (!beta && !RELEASE_TAG.test(`v${target}`)) {
     throw new Error(`bump: ${argument} is not a stable MAJOR.MINOR.PATCH version`);
   }
   const parts = parseVersion(`v${target}`);
@@ -284,6 +317,20 @@ function main(): void {
     writeJson(manifestPath, manifest);
   }
   updateLockfile(target, packages, internal);
+
+  // A beta is a dated nightly of the next minor: it re-versions every
+  // manifest and re-pins the lockfile, but it is not a release — no specSet
+  // bump, no release-baseline flip, no git tag, and no spec:check gate (the
+  // gate compares against release tags, which a prerelease must not move).
+  if (beta) {
+    verifyVersions(target, packages, internal);
+    console.log(
+      `bump: ${current} -> ${target} across ${packages.length} workspace packages (beta, no tag)`,
+    );
+    console.log("bump: next: build:packages, then publish with --tag beta");
+    return;
+  }
+
   const specManifest = readJson(SPEC_MANIFEST);
   specManifest["specSet"] = `${parts.major}.${parts.minor}`;
   writeJson(SPEC_MANIFEST, specManifest);
