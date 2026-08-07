@@ -60,6 +60,9 @@ jobs:
       # release does; a dev binary without them is not tomorrow's code.
       - run: npm run vendor:libraries -- --all
       - run: npm run vendor:binaries -- --all
+      # build:binaries bundles the extension kit and resolves the storage
+      # package from dist; a clean checkout has neither until build:packages.
+      - run: npm run build:packages
       - id: version
         run: |
           set -euo pipefail
