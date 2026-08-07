@@ -679,8 +679,8 @@ describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () 
       const run = await session(installed, docsEnv, "say something");
       expect(run.code).toBe(0);
       const request = JSON.stringify(mock.requests.slice(before));
-      expect(request).toContain("https://jardo5.github.io/sypi/");
-      expect(request).toContain("https://github.com/jardo5/sypi/tree/dev/examples");
+      expect(request).toContain("https://synthryn.com/sypi/");
+      expect(request).toContain("https://github.com/Synthryn/sypi/tree/dev/examples");
       expect(request).not.toContain(installDir);
       expect(request).not.toContain("/packages/coding-agent/dist/docs");
     } finally {
@@ -749,7 +749,7 @@ describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () 
       terminal = await interactiveSession(installed, env);
       await terminal.waitForText("mock-model", { timeoutMs: 25_000 });
       terminal.run("/changelog");
-      await terminal.waitForText("release notes: https://jardo5.github.io/sypi/releases/", {
+      await terminal.waitForText("release notes: https://synthryn.com/sypi/releases/", {
         timeoutMs: 25_000,
       });
       expect(terminal.hasExited).toBe(false);
@@ -813,9 +813,9 @@ describe("packed npm artifact", { timeout: 300_000 }, () => {
     const packageRoot = dirname(dirname(artifact.cli));
     try {
       const readme = readFileSync(join(packageRoot, "README.md"), "utf8");
-      expect(readme).toContain("https://jardo5.github.io/sypi/");
-      expect(readme).toContain("https://github.com/jardo5/sypi/tree/dev/examples");
-      expect(readme).toContain("https://jardo5.github.io/sypi/releases/");
+      expect(readme).toContain("https://synthryn.com/sypi/");
+      expect(readme).toContain("https://github.com/Synthryn/sypi/tree/dev/examples");
+      expect(readme).toContain("https://synthryn.com/sypi/releases/");
       expect(existsSync(join(packageRoot, "CHANGELOG.md"))).toBe(false);
     } finally {
       rmSync(artifact.root, { recursive: true, force: true });

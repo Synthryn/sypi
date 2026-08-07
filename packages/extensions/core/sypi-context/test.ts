@@ -392,17 +392,23 @@ describe("sypi-context composition view (map/legend/preview)", () => {
 
   it("names what controls each expensive section under the legend rows", () => {
     const view = freshView(() => {});
-    const out = view.render(80).join("\n");
-    expect(out).toContain("edit the profile in /settings → profiles");
-    expect(out).toContain(
+    // hints wrap at the legend width and sit beside map cells; strip the map
+    // glyphs and normalise whitespace before matching
+    const flat = view
+      .render(80)
+      .map((line) => line.replace(/[█▓▒░]/g, ""))
+      .join("\n")
+      .replace(/\s+/g, " ");
+    expect(flat).toContain("edit the profile in /settings → profiles");
+    expect(flat).toContain(
       "builtin tools ship with the agent; toggle extension tools in /extensions",
     );
     // custom-tools + system-tools hints both name the same toggle surface
-    expect(out.match(/toggle extension tools in \/extensions/g)).toHaveLength(2);
-    expect(out).toContain("remove or disable servers in /settings → integrations");
-    expect(out).toContain("edit the listed files");
-    expect(out).toContain("edit or remove the listed skill files");
-    expect(out).toContain("start a fresh session to drop conversation tokens");
+    expect(flat.match(/toggle extension tools in \/extensions/g)).toHaveLength(2);
+    expect(flat).toContain("remove or disable servers in /settings → integrations");
+    expect(flat).toContain("edit the listed files");
+    expect(flat).toContain("edit or remove the listed skill files");
+    expect(flat).toContain("start a fresh session to drop conversation tokens");
   });
 });
 

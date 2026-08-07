@@ -150,7 +150,7 @@ export async function buildState(
 
   return {
     modelName,
-    profile: ctx.activeProfileName ?? "personal",
+    profile: ctx.activeProfileName ?? "trusted",
     dir: tildify(ctx.cwd),
     usage: [],
     ...(surface !== undefined ? usageFields(surface, live.settings) : {}),

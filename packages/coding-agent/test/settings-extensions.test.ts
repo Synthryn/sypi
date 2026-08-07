@@ -72,6 +72,7 @@ function callbacks(): SettingsCallbacks {
   return {
     onProfilesOpen: noop,
     onResetOnboarding: noop,
+    onResetToDefaults: noop,
     onAutoCompactChange: noop,
     onShowImagesChange: noop,
     onImageWidthCellsChange: noop,
@@ -121,8 +122,13 @@ function extensionsSeam(overrides: Partial<NonNullable<SettingsConfig["extension
   const notices: string[] = [];
   const seam: NonNullable<SettingsConfig["extensions"]> = {
     installed: [
-      { path: "/tmp/first.ts", name: "sypi-first", description: "first test extension" },
-      { path: "/tmp/second.ts", name: "sypi-second", description: "" },
+      {
+        path: "/tmp/first",
+        name: "first-extension",
+        description: "first description",
+        source: "npm:first",
+      },
+      { path: "/tmp/second", name: "second-extension", description: "", source: "npm:second" },
     ],
     packages: () => ["npm:one"],
     setPackages: (packages) => saved.push(packages),
@@ -161,7 +167,7 @@ describe("Settings extensions surface", () => {
     expect(text).toContain("1 package");
   });
 
-  it("lists installed extension names with description and secondary path inside the registry submenu", () => {
+  it("lists installed extension names inside the registry submenu", () => {
     const { seam } = extensionsSeam();
     const selector = new SettingsSelectorComponent(
       { ...config(), extensions: seam, settingsDeepLink: "extensions" },
@@ -171,27 +177,11 @@ describe("Settings extensions surface", () => {
     selector.render(80, context(regions));
     activate(selector, regions, "settings-item-installed-extensions");
     const text = selector.render(80).join("\n");
-    expect(text).toContain("sypi-first");
-    expect(text).toContain("first test extension");
-    expect(text).toContain("/tmp/first.ts");
-    expect(text).toContain("sypi-second");
-    expect(text).toContain("/tmp/second.ts");
-  });
-
-  it("falls back to the installed path when no manifest summary is available", () => {
-    const { seam } = extensionsSeam({
-      installed: [{ path: "/tmp/plain.ts", name: "/tmp/plain.ts", description: "" }],
-    });
-    const selector = new SettingsSelectorComponent(
-      { ...config(), extensions: seam, settingsDeepLink: "extensions" },
-      callbacks(),
-    );
-    const regions: RenderedRegion[] = [];
-    selector.render(80, context(regions));
-    activate(selector, regions, "settings-item-installed-extensions");
-    const text = selector.render(80).join("\n");
-    expect(text).toContain("/tmp/plain.ts");
-    expect(text.split("\n").filter((line) => line.includes("/tmp/plain.ts"))).toHaveLength(1);
+    expect(text).toContain("first-extension");
+    expect(text).toContain("second-extension");
+    expect(text).toContain("first description · npm:first");
+    expect(text).not.toContain("/tmp/first");
+    expect(text).not.toContain("/tmp/second");
   });
 
   it("persists the package sources document through the host seam", () => {

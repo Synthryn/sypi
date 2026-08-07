@@ -86,6 +86,7 @@ function callbacks(changes: boolean[]): SettingsCallbacks {
   return {
     onProfilesOpen: noop,
     onResetOnboarding: noop,
+    onResetToDefaults: noop,
     onAutoCompactChange: (value) => changes.push(value),
     onShowImagesChange: noop,
     onImageWidthCellsChange: noop,

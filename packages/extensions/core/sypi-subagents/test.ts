@@ -2565,7 +2565,7 @@ describe("subagents roster editor (folded into /agents e)", () => {
     h.queueCustom("change model");
     h.queueCustom("anthropic/claude-sonnet-5"); // xai/grok must not be offered
     await editRoster(ctx);
-    const prefs = readPrefs("personal");
+    const prefs = readPrefs("trusted");
     expect(prefs.presets["personal"]?.roles.execution.model).toEqual({
       provider: "anthropic",
       model: "claude-sonnet-5",
@@ -2577,10 +2577,10 @@ describe("subagents roster editor (folded into /agents e)", () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     h.queueCustom("planner — anthropic/claude-opus-4-8@high");
-    h.queueCustom("change effort (high)");
-    h.queueCustom("xhigh");
+    h.queueCustom("change effort (xhigh)");
+    h.queueCustom("max");
     await editRoster(withRegistry(h, []));
-    expect(readPrefs("personal").presets["personal"]?.roles.planner.model.effort).toBe("xhigh");
+    expect(readPrefs("trusted").presets["personal"]?.roles.planner.model.effort).toBe("max");
   });
 
   it("adds and offers custom models per agent (authed only)", async () => {
@@ -2591,7 +2591,7 @@ describe("subagents roster editor (folded into /agents e)", () => {
     h.queueCustom("add custom model");
     h.queueCustom("openrouter/qwen/qwen-4-coder"); // centered runForm input
     await editRoster(withRegistry(h, []));
-    const config = readPrefs("personal").presets["personal"]?.roles.quick;
+    const config = readPrefs("trusted").presets["personal"]?.roles.quick;
     expect(config?.customModels).toEqual(["openrouter/qwen/qwen-4-coder"]);
     expect(
       offeredModelKeys(
@@ -2609,7 +2609,7 @@ describe("subagents roster editor (folded into /agents e)", () => {
   it("removes a custom model", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
-    updatePrefs("personal", (prefs) => {
+    updatePrefs("trusted", (prefs) => {
       prefs.presets["personal"]?.roles.quick.customModels.push("xai/grok-4.5");
       return prefs;
     });
@@ -2617,7 +2617,7 @@ describe("subagents roster editor (folded into /agents e)", () => {
     h.queueCustom("remove custom model");
     h.queueCustom("xai/grok-4.5");
     await editRoster(withRegistry(h, []));
-    expect(readPrefs("personal").presets["personal"]?.roles.quick.customModels).toEqual([]);
+    expect(readPrefs("trusted").presets["personal"]?.roles.quick.customModels).toEqual([]);
   });
 
   it("switches presets", async () => {
@@ -2626,7 +2626,7 @@ describe("subagents roster editor (folded into /agents e)", () => {
     h.queueCustom("preset: personal (switch)");
     h.queueCustom("work");
     await editRoster(withRegistry(h, []));
-    expect(readPrefs("personal").preset).toBe("work");
+    expect(readPrefs("trusted").preset).toBe("work");
   });
 
   it("parses model keys with nested openrouter ids", () => {
@@ -2746,9 +2746,9 @@ describe("subagents profile.subagents per-role overrides", () => {
     h.queueCustom("anthropic/claude-sonnet-5");
     await editRoster(ctx);
     // Persisted into the PROFILE block, not the subagents.json store.
-    expect(subagentsBlock("personal")?.["quick"]).toEqual({ model: "anthropic/claude-sonnet-5" });
+    expect(subagentsBlock("trusted")?.["quick"]).toEqual({ model: "anthropic/claude-sonnet-5" });
     // Resolves profile-first, keeping the base effort (low).
-    expect(readPrefs("personal").presets["personal"]?.roles.quick.model).toEqual({
+    expect(readPrefs("trusted").presets["personal"]?.roles.quick.model).toEqual({
       provider: "anthropic",
       model: "claude-sonnet-5",
       effort: "low",
@@ -2762,8 +2762,8 @@ describe("subagents profile.subagents per-role overrides", () => {
     h.queueCustom("change effort (low)");
     h.queueCustom("xhigh");
     await editRoster(withRegistry(h, []));
-    expect(subagentsBlock("personal")?.["quick"]).toEqual({ effort: "xhigh" });
-    expect(readPrefs("personal").presets["personal"]?.roles.quick.model).toEqual({
+    expect(subagentsBlock("trusted")?.["quick"]).toEqual({ effort: "xhigh" });
+    expect(readPrefs("trusted").presets["personal"]?.roles.quick.model).toEqual({
       provider: "openai-codex",
       model: "gpt-5.6-luna",
       effort: "xhigh",
@@ -3191,11 +3191,11 @@ describe("subagents Fable 5 confirmation", () => {
     const denied = await h.callTool("agent", { op: "spawn", name: "fancy", task: "t" });
     expect(denied.isError).toBe(true);
     expect(denied.content[0]?.text).toContain("not confirmed");
-    expect(readPrefs("personal").confirmedModels).toEqual([]);
+    expect(readPrefs("trusted").confirmedModels).toEqual([]);
     h.queueConfirm(true);
     const allowed = await h.callTool("agent", { op: "spawn", name: "fancy", task: "t" });
     expect(allowed.isError).toBeFalsy();
-    expect(readPrefs("personal").confirmedModels).toEqual(["anthropic/claude-fable-5"]);
+    expect(readPrefs("trusted").confirmedModels).toEqual(["anthropic/claude-fable-5"]);
   });
 });
 
@@ -4358,7 +4358,7 @@ describe("subagents /agents picker", () => {
     h.queueCustom("change effort (high)");
     h.queueCustom("low");
     await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "edit", name: "execution" }));
-    expect(readPrefs("personal").presets["personal"]?.roles.execution.model.effort).toBe("low");
+    expect(readPrefs("trusted").presets["personal"]?.roles.execution.model.effort).toBe("low");
   });
 
   it("esc: cancels with no side effects", async () => {

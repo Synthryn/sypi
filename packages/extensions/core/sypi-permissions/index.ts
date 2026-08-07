@@ -61,6 +61,7 @@ import { readApprovalConfig, type ApprovalConfig } from "./config.ts";
 import {
   EDITED_SENTINEL,
   OLD_WORK_GUARD,
+  oldSeedBody,
   PRIOR_SEED_HASHES,
   SEED_RULESETS,
   seedBody,

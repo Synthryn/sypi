@@ -44,9 +44,7 @@ class InstalledExtensionRow extends Text {
       : theme.fg("text", this.summary.name);
     const detailParts: string[] = [];
     if (this.summary.description !== "") detailParts.push(this.summary.description);
-    // The entry path is the secondary source; a manifest-less fallback already
-    // shows it as the name, so it must not repeat on the detail line.
-    if (this.summary.name !== this.summary.path) detailParts.push(this.summary.path);
+    if (this.summary.source !== "") detailParts.push(this.summary.source);
     const detail =
       detailParts.length === 0
         ? ""

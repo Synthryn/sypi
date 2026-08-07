@@ -1,12 +1,13 @@
 name: Nightly
 
-# Every push to dev builds tomorrow's code into a dated prerelease so the
+# Every push to dev builds tomorrow's code into a dated beta prerelease so the
 # team can run it deliberately. The prerelease flag keeps it invisible to the
 # stable installer (`releases/latest` excludes prereleases) and to the
-# launch-time update check (a dev version always compares newer than the
+# launch-time update check (a beta version always compares newer than the
 # latest stable, so it never nags and never reads as a downgrade). The nightly
-# version is the next minor off the dev manifest — `0.5.0-dev.YYYYMMDD.<sha8>`
-# after a 0.4.x line — which can never equal a stable vX.Y.Z.
+# version is the next minor off the dev manifest — `0.5.0-beta.YYYYMMDD.<sha8>`
+# after a 0.4.x line — a semver prerelease that can never equal a stable vX.Y.Z
+# and carries the beta marker in every user-facing version display.
 on:
   push:
     branches: [dev]
@@ -68,7 +69,7 @@ jobs:
           minor="${base#*.}"
           minor="${minor%%.*}"
           next="$major.$(( minor + 1 )).0"
-          nightly="$next-dev.$(date -u +%Y%m%d).${GITHUB_SHA:0:8}"
+          nightly="$next-beta.$(date -u +%Y%m%d).${GITHUB_SHA:0:8}"
           echo "nightly: dev manifest is $declared, building $nightly"
           echo "version=$nightly" >> "$GITHUB_OUTPUT"
       - name: build the five platform binaries under the nightly version
@@ -103,6 +104,6 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "nightly $version" \
-            --notes "Automatic dev build of $GITHUB_SHA. Not a release: prereleases are excluded from the stable installer and the update check. Install deliberately with: SYPI_VERSION=$tag ./install.sh" \
+            --notes "Automatic beta build (dev channel) of $GITHUB_SHA. Not a release: prereleases are excluded from the stable installer and the update check. Install deliberately with: SYPI_VERSION=$tag ./install.sh" \
             packages/coding-agent/dist/sypi-*-* \
             packages/coding-agent/dist/checksums.txt

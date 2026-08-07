@@ -291,6 +291,37 @@ export function buildSettingsRowCatalog(
         ),
     },
     {
+      id: "reset-to-defaults",
+      label: "reset to defaults",
+      description:
+        "clear settings, profiles, statusline order, and keybindings; stored credentials and permission rules are kept",
+      searchTerms: "reset wipe clear all defaults factory",
+      currentValue: "open",
+      submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+        new SelectSubmenu(
+          "reset to defaults",
+          "clears settings, profiles, statusline order, and keybindings; stored credentials and permission rules are kept; this cannot be undone",
+          [
+            {
+              value: "reset",
+              label: "reset to defaults",
+              description: "wipe configuration and re-seed the bundled defaults",
+            },
+            {
+              value: "keep",
+              label: "cancel",
+              description: "keep everything as it is",
+            },
+          ],
+          "keep",
+          (value) => {
+            if (value === "reset") callbacks.onResetToDefaults();
+            done();
+          },
+          () => done(),
+        ),
+    },
+    {
       id: "install-telemetry",
       label: "provider attribution",
       description:

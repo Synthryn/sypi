@@ -353,21 +353,14 @@ function corePermissionPolicy() {
   return hasCorePermissionAuthorityService();
 }
 /**
- * Rewrites an untouched old ruleset to its new seed, but ONLY when the file
- * is still byte-identical to a known old seed.
+ * Retires the pre-stance role rulesets, but only when the file is still
+ * byte-identical to a known old seed. The personal/work/frontier/economy
+ * rulesets are deliberately left untouched forever: a legacy profile may
+ * still reference them, and its behavior must stay byte-identical to what
+ * the user configured.
  */
 function reconcileOldSeeds() {
   const notices = [];
-  for (const name of ["personal", "work"]) {
-    const path = permissionState.path(name);
-    const old = oldSeedBody(name);
-    const next = SEED_RULESETS[name];
-    if (old === undefined || next === undefined || !existsSync(path)) continue;
-    // Migrated silently: the sidecar reconcile in seedRulesets() classifies
-    // anything else (known-old bundle → adopt, user edit → leave). A notice
-    // here would fire every session for any post-legacy file.
-    if (readFileSync(path, "utf8") === old) writeFileSync(path, seedBody(next));
-  }
   for (const name of ["readonly", "default", "git"]) {
     const path = permissionState.path(name);
     const old = oldSeedBody(name);

@@ -3,9 +3,9 @@
 site_name = "sypi"
 site_description = "Install, configure, and use sypi."
 site_author = "Synthryn"
-site_url = "https://jardo5.github.io/sypi/"
-repo_url = "https://github.com/jardo5/sypi"
-repo_name = "jardo5/sypi"
+site_url = "https://synthryn.com/sypi/"
+repo_url = "https://github.com/Synthryn/sypi"
+repo_name = "Synthryn/sypi"
 copyright = "Copyright &copy; 2026 Synthryn. Licensed under MIT."
 extra_css = ["stylesheets/sypi.css"]
 

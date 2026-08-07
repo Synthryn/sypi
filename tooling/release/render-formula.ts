@@ -11,7 +11,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 
-const REPO = "jardo5/sypi";
+const REPO = "Synthryn/sypi";
 
 /** Homebrew's platform vocabulary, mapped onto the release asset names. */
 const SLOTS = [

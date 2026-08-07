@@ -22,7 +22,7 @@ ext: next steps
   cd /tmp/sypi-tally
   npm install
   sypi --extension ./index.ts
-  publish guide: https://jardo5.github.io/sypi/reference/authoring-extensions/
+  publish guide: https://synthryn.com/sypi/reference/authoring-extensions/
 ```
 
 The template lives at `packages/coding-agent/examples/extensions/ext-template`. The scaffold copies it and replaces the `{{name}}` and `{{command}}` placeholders.

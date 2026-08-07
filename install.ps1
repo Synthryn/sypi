@@ -22,11 +22,11 @@ Where releases are served from, for a mirror or a test. Requires -Version.
 param(
     [string]$Version = $env:SYPI_VERSION,
     [string]$InstallDir = $(if ($env:SYPI_INSTALL_DIR) { $env:SYPI_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\sypi' }),
-    [string]$ReleaseBase = $(if ($env:SYPI_RELEASE_BASE) { $env:SYPI_RELEASE_BASE } else { 'https://github.com/jardo5/sypi/releases/download' })
+    [string]$ReleaseBase = $(if ($env:SYPI_RELEASE_BASE) { $env:SYPI_RELEASE_BASE } else { 'https://github.com/Synthryn/sypi/releases/download' })
 )
 
 $ErrorActionPreference = 'Stop'
-$repo = 'jardo5/sypi'
+$repo = 'Synthryn/sypi'
 
 function Stop-Install([string]$message) {
     Write-Error "install: $message"

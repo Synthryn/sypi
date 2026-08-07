@@ -156,7 +156,7 @@ function main(): void {
   console.log(`  cd ${report.target}`);
   console.log("  npm install");
   console.log("  sypi --extension ./index.ts");
-  console.log("  publish guide: https://jardo5.github.io/sypi/reference/authoring-extensions/");
+  console.log("  publish guide: https://synthryn.com/sypi/reference/authoring-extensions/");
 }
 
 if (import.meta.main) {

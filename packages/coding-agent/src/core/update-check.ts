@@ -11,8 +11,18 @@ export const UPDATE_CHECK_REGISTRY_URL =
 /** Package whose latest published version the launch-time check queries. */
 export const UPDATE_CHECK_PACKAGE = "@synthryn/sypi-coding-agent";
 
-/** Registry versions must start with three dotted numeric segments to be trusted. */
-const REGISTRY_VERSION_PATTERN = /^\d+\.\d+\.\d+/;
+/**
+ * Registry versions must be plain stable versions. A prerelease on the
+ * `latest` dist-tag (an accidental `npm publish` without `--tag`) must never
+ * be offered as an update: a beta reads as a stable upgrade otherwise, and a
+ * nightly user would be told to "upgrade" to the same minor.
+ */
+const REGISTRY_VERSION_PATTERN = /^\d+\.\d+\.\d+$/u;
+
+/** True when the version carries a prerelease suffix (`0.5.0-dev.20260807.ab12`). */
+export function isPrereleaseVersion(version: string): boolean {
+  return /^\d+\.\d+\.\d+-/u.test(version);
+}
 
 /** Network budget for a single registry query. */
 const FETCH_TIMEOUT_MS = 10_000;
@@ -93,6 +103,26 @@ export function isUpdateAvailable(current: string, latest: string): boolean {
 }
 
 /**
+ * True when the version carries a prerelease marker after its numeric core —
+ * a beta/nightly build, never a stable release. Both the current `-beta.`
+ * scheme and the earlier `-dev.` marker count.
+ */
+export function isBetaVersion(version: string): boolean {
+  const withoutPrefix = version.startsWith("v") ? version.slice(1) : version;
+  return /^\d+\.\d+\.\d+-/u.test(withoutPrefix);
+}
+
+/**
+ * The launch-time notice text for an available update. A beta current build is
+ * labeled so the running channel is never mistaken for a stable release; the
+ * numeric comparison already keeps a prerelease from reading as a downgrade.
+ */
+export function updateAvailableNotice(currentVersion: string, latestVersion: string): string {
+  const channel = isBetaVersion(currentVersion) ? "beta build: " : "";
+  return `${channel}update available: v${latestVersion} - run "sypi update" to install`;
+}
+
+/**
  * Launch-time registry check for a newer published version. Every failure path
  * is silent: network errors, non-ok responses, malformed payloads, and cache
  * IO errors all yield undefined without logging or surfacing.
@@ -118,7 +148,13 @@ export async function checkForUpdate(
   } catch {
     cache = undefined;
   }
-  if (cache !== undefined && now() - cache.checkedAt < UPDATE_CHECK_INTERVAL_MS) {
+  if (
+    cache !== undefined &&
+    now() - cache.checkedAt < UPDATE_CHECK_INTERVAL_MS &&
+    // A cache written by an older build may hold a prerelease that was never
+    // re-validated; treat it as no cache so the registry re-answers.
+    REGISTRY_VERSION_PATTERN.test(cache.version)
+  ) {
     return {
       latestVersion: cache.version,
       available: isUpdateAvailable(options.currentVersion, cache.version),

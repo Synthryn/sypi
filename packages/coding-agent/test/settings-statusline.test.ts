@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { vi } from "vitest";
 import { beforeEach, describe, expect, it } from "vitest";
 import { type RenderContext, type RenderedRegion } from "@synthryn/sypi-tui";
-import { createScopedSettingsReader, createScopedSettingsUpdater } from "../src/core/profile.ts";
+import {
+  createScopedSettingsReader,
+  createScopedSettingsUpdater,
+  DEFAULT_PROFILE,
+} from "../src/core/profile.ts";
 import {
   effectiveStatuslineOrder,
   moveStatuslineSegment,
@@ -95,6 +99,7 @@ function callbacks(): SettingsCallbacks {
   return {
     onProfilesOpen: noop,
     onResetOnboarding: noop,
+    onResetToDefaults: noop,
     onAutoCompactChange: noop,
     onShowImagesChange: noop,
     onImageWidthCellsChange: noop,
@@ -223,16 +228,11 @@ function selectedSegment(selector: SettingsSelectorComponent): string | undefine
   return token === undefined ? undefined : toSegmentId(token);
 }
 
-/** Move the submenu selection onto `id`, whatever grouping is on screen. In
- *  the tabbed category view each tab holds one group, so the walk presses
- *  right to the next tab after a full pass of the current one. */
+/** Move the submenu selection onto `id`, whatever grouping is on screen. */
 function selectSegment(selector: SettingsSelectorComponent, id: string): void {
-  for (const _group of statuslineSegmentGroups()) {
-    for (let step = 0; step <= STATUSLINE_SEGMENT_IDS.length; step += 1) {
-      if (selectedSegment(selector) === id) return;
-      selector.handleInput(KEY_DOWN);
-    }
-    selector.handleInput(KEY_RIGHT);
+  for (let step = 0; step <= STATUSLINE_SEGMENT_IDS.length; step += 1) {
+    if (selectedSegment(selector) === id) return;
+    selector.handleInput(KEY_DOWN);
   }
   throw new Error(`statusline editor never selected ${id}`);
 }
@@ -352,8 +352,10 @@ describe("statusline settings seam layering", () => {
     const agentDir = mkdtempSync(join(tmpdir(), "sypi-statusline-seam-"));
     const cwd = mkdtempSync(join(tmpdir(), "sypi-statusline-project-"));
     const globalOrder = (): unknown => {
+      // The seam writes to the effective profile, which on a fresh state
+      // directory is the default profile name.
       const body: unknown = JSON.parse(
-        readFileSync(join(agentDir, "profiles", "personal.json"), "utf8"),
+        readFileSync(join(agentDir, "profiles", `${DEFAULT_PROFILE}.json`), "utf8"),
       );
       return (body as { statusline?: { order?: unknown } }).statusline?.order;
     };
@@ -429,9 +431,11 @@ describe("statusline segment order editor", () => {
     }
     expect(ids.toSorted()).toEqual(STATUSLINE_SEGMENT_IDS.toSorted());
     expect(new Set(ids).size).toBe(STATUSLINE_SEGMENT_IDS.length);
-    // The group names are tab chips now, not heading rows.
+    // The group names are tab chips now, not heading rows; they share one
+    // strip line, so assert on the joined text rather than a whole line.
+    const rendered = [...lines].join(NEWLINE);
     for (const group of statuslineSegmentGroups()) {
-      expect(lines).toContain(`\u{f00c} ${group.label}`);
+      expect(rendered).toContain(`\u{f00c} ${group.label}`);
     }
   });
 
@@ -574,7 +578,7 @@ describe("statusline segment order editor", () => {
     const selector = openEditor(seam);
     selector.handleInput("\r");
     const wide = editorLines(selector, 200).join(NEWLINE);
-    expect(wide).toContain("←→ or tab switches category");
+    expect(wide).toContain("←→ tabs");
     expect(wide).toContain("space/enter or click toggles");
     expect(wide).toContain("shift+↑/↓ or [/] moves the selected segment");
     expect(wide).toContain("v switches category/order view");
@@ -584,10 +588,15 @@ describe("statusline segment order editor", () => {
     // box the user cannot check rather than as the two keys that move a row.
     expect(wide).not.toContain("[ ] move");
     // The pane is narrower than the terminal: the legend must shorten rather
-    // than be cut off mid-key.
+    // than be cut off mid-key, and the tab hint survives the shortening.
     const narrow = editorLines(selector).join(NEWLINE);
     expect(narrow).toContain("shift+↑↓ or [/] moves");
     expect(narrow).toContain("v view · c defaults · esc back");
+    expect(narrow).toContain("←→ tabs");
+    // The order view has no tabs, so its legend must not advertise keys that
+    // are unbound there.
+    selector.handleInput("v");
+    expect(editorLines(selector, 200).join(NEWLINE)).not.toContain("←→ tabs");
   });
 
   it("toggles on enter as well as space", () => {
@@ -900,6 +909,8 @@ describe("statusline segment order editor", () => {
     const text = editorLines(selector, 120).join(NEWLINE);
     expect(text).toContain("read-only");
     expect(text).toContain(".sypi/profile.json");
+    // A pinned order still shows the tabs, still navigable, and says so.
+    expect(text).toContain("←→ tabs");
     // The pinned order is still what the editor lists: it shows the HUD's truth.
     expect(text).toContain("01 dir");
     selectSegment(selector, "branch");
@@ -921,6 +932,40 @@ describe("statusline segment order editor", () => {
       .find((region) => region.id === "statusline-item-dir")
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(writes).toEqual([]);
+  });
+
+  it("keeps the tabs navigable when the order is pinned read-only", () => {
+    const { seam, writes } = fakeStatusline(["dir", "branch"]);
+    const selector = openEditor({ ...seam, orderPinnedBy: () => ".sypi/profile.json" });
+    selector.handleInput("\r");
+    selector.handleInput("\t");
+    expect(selectedSegment(selector)).toBe("context");
+    // Still read-only on the switched tab: mutation keys stay inert.
+    selector.handleInput(" ");
+    selector.handleInput(KEY_SHIFT_DOWN);
+    selector.handleInput("c");
+    expect(writes).toEqual([]);
+  });
+
+  it("does not switch tabs while a restore-defaults confirm is armed", () => {
+    const { seam, writes } = fakeStatusline(["model", "context"]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selector.handleInput("c");
+    selector.handleInput("\t");
+    expect(selectedSegment(selector)).toBe("model"); // still the first tab
+    selector.handleInput("\r"); // confirm
+    expect(writes).toEqual([[]]);
+  });
+
+  it("lands the category tab on the selected segment's group when the view switches", () => {
+    const { seam } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selector.handleInput("v"); // order view
+    selectSegment(selector, "cost"); // in the cost & limits group
+    selector.handleInput("v"); // back to category
+    expect(editorLines(selector, 200).join(NEWLINE)).toContain("11 cost");
   });
 
   it("gates the preview on the live statusline toggles, not hardcoded samples", () => {

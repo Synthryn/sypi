@@ -2419,30 +2419,75 @@ void describe("Editor component", () => {
       }
       assert.strictEqual(editor.getText(), "/cmd ");
       assert.strictEqual(editor.isShowingAutocomplete(), true);
-      const atArg = editor
-        .render(80)
-        .map((l) => stripVTControlCharacters(l))
-        .join("\n");
-      assert.ok(atArg.includes("repo"), "argument menu should be visible at `/cmd `");
+      // The palette floats as an overlay: it must never grow the editor's own
+      // render, and accepting while the argument list shows applies "repo".
+      const closedRender = editor.render(80);
+      editor.handleInput("\t");
+      assert.strictEqual(editor.getText(), "/cmd repo");
+      assert.ok(
+        !closedRender.some((line) => stripVTControlCharacters(line).includes("repo")),
+        "palette rows must not render inside the editor layout",
+      );
+
+      // Reset for the re-query check: "/cmd repo" no longer matches the
+      // argument prefix, so re-open the command-name picker from the start.
+      editor.setText("");
+      editor.handleInput("/");
+      editor.handleInput("c");
+      editor.handleInput("m");
+      editor.handleInput("d");
+      editor.handleInput(" ");
+      await flushAutocomplete();
+      assert.strictEqual(editor.getText(), "/cmd ");
+      assert.strictEqual(editor.isShowingAutocomplete(), true);
 
       // Arrow Left back into the command name (`/cmd`).
       editor.handleInput("\x1b[D");
       await flushAutocomplete();
 
-      // The picker must have re-queried: the stale argument items are gone
-      // (replaced by the command-name suggestion, or the picker closed).
-      const afterMove = editor
-        .render(80)
-        .map((l) => stripVTControlCharacters(l))
-        .join("\n");
-      assert.ok(
-        !afterMove.includes("repo"),
-        "stale argument menu must not survive the cursor move",
+      // The picker must have re-queried: accepting with Tab applies the
+      // command-name suggestion, never a stale argument item.
+      assert.strictEqual(editor.isShowingAutocomplete(), true);
+      editor.handleInput("\t");
+      assert.strictEqual(editor.getText(), "cmd");
+    });
+
+    void it("floats the autocomplete palette as an overlay without growing the editor layout", async () => {
+      const editor = new Editor(createTestTUI(), defaultEditorTheme);
+      const mockProvider: AutocompleteProvider = {
+        getSuggestions: async () => ({
+          items: [
+            { value: "/model", label: "model", description: "change model" },
+            { value: "/help", label: "help", description: "show help" },
+          ],
+          prefix: "/",
+        }),
+        applyCompletion,
+      };
+      editor.setAutocompleteProvider(mockProvider);
+
+      const before = editor.render(80).map((line) => stripVTControlCharacters(line));
+      editor.handleInput("/");
+      await flushAutocomplete();
+      assert.strictEqual(editor.isShowingAutocomplete(), true);
+
+      // The palette must never grow the editor's own render: the rows float
+      // as a TUI overlay above the composer instead of appending in-flow.
+      const after = editor.render(80).map((line) => stripVTControlCharacters(line));
+      assert.strictEqual(
+        after.length,
+        before.length,
+        "editor height must not change when the palette opens",
       );
       assert.ok(
-        !afterMove.includes("message"),
-        "stale argument menu must not survive the cursor move",
+        !after.some((line) => line.includes("model")),
+        "palette rows must not render inside the editor layout",
       );
+
+      // Closing the palette (esc) leaves the draft intact and hidden again.
+      editor.handleInput("\x1b");
+      assert.strictEqual(editor.isShowingAutocomplete(), false);
+      assert.strictEqual(editor.getText(), "/");
     });
 
     void it("debounces # autocomplete while typing", async () => {

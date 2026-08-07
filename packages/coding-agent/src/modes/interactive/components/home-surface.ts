@@ -6,6 +6,7 @@ import {
   visibleWidth,
 } from "@synthryn/sypi-tui";
 import type { StarInviteNotice } from "../../../core/star-invite.ts";
+import { isPrereleaseVersion } from "../../../core/update-check.ts";
 import { theme } from "../theme/theme.ts";
 import { renderSessionHint, type SessionHint } from "./session-hints.ts";
 import { SynthrynLogoComponent } from "./synthryn-logo.ts";
@@ -109,6 +110,11 @@ export class HomeSurfaceComponent implements Component {
         ]
       : [];
     const hintRow = narrow ? 3 : 6 + noticeRows.length;
+    // A nightly is a dated prerelease; the explicit beta marker keeps a dev
+    // build from ever reading as a stable release at a glance.
+    const versionText = isPrereleaseVersion(facts.version)
+      ? `v${facts.version} (beta)`
+      : `v${facts.version}`;
     const lines = narrow
       ? [
           theme.bold(theme.fg("accent", "sypi")),
@@ -119,7 +125,7 @@ export class HomeSurfaceComponent implements Component {
         ]
       : [
           center(theme.bold(theme.fg("accent", "sypi")), columns),
-          center(theme.fg("muted", `v${facts.version}`), columns),
+          center(theme.fg("muted", versionText), columns),
           ...noticeRows,
           "",
           center(theme.fg("text", "type a request to start"), columns),

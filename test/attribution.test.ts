@@ -162,7 +162,7 @@ describe("attribution files", () => {
     for (const packagePath of inheritedPackagePaths) {
       const manifestPath = `${packagePath}/package.json`;
       expect(author(manifestPath)).toBe("Synthryn");
-      expect(repositoryUrl(manifestPath)).toBe("git+https://github.com/jardo5/sypi.git");
+      expect(repositoryUrl(manifestPath)).toBe("git+https://github.com/Synthryn/sypi.git");
     }
   });
 

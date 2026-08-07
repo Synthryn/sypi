@@ -28,18 +28,6 @@ export interface TranscriptOpenRequest {
   readonly row: TranscriptRow;
 }
 
-export interface TranscriptViewport {
-  readonly columns: number;
-  readonly rows: number;
-}
-
-export interface TranscriptWindow {
-  readonly lines: readonly string[];
-  readonly offset: number;
-  readonly contentColumns: number;
-  readonly hasOverflow: boolean;
-}
-
 const SCROLLBAR_COLUMNS = 2;
 
 const EMPTY_TRANSCRIPT = "no messages yet — type a request and press enter";
@@ -159,23 +147,6 @@ function applySelectionToLine(
     end = Number.MAX_SAFE_INTEGER;
   }
   return applySelectionSpan(line, start, end);
-}
-
-function followVisibleRow(
-  offset: number,
-  selectedRow: number | undefined,
-  total: number,
-  budget: number,
-): number {
-  const maximum = Math.max(0, total - budget);
-  if (selectedRow === undefined || !Number.isFinite(selectedRow)) {
-    return Math.min(Math.max(0, Math.floor(offset)), maximum);
-  }
-  const selected = Math.min(Math.max(0, Math.floor(selectedRow)), Math.max(0, total - 1));
-  let next = Math.min(Math.max(0, Math.floor(offset)), maximum);
-  if (selected < next) next = selected;
-  if (selected >= next + budget) next = selected - budget + 1;
-  return Math.min(Math.max(0, next), maximum);
 }
 
 function padForScrollbar(line: string, width: number): string {
@@ -339,27 +310,17 @@ export class TranscriptComponent extends Container {
   /**
    * Narrow transcript viewport for deterministic artifact proof. A scrollbar
    * reserves columns only after content has overflowed its row budget.
+   * Conforms to the tui Component renderViewport contract.
    */
-  renderViewport(viewport: TranscriptViewport, selectedRow?: number): TranscriptWindow {
-    const columns = columnsFor(viewport.columns);
-    const budget = rowsFor(viewport.rows);
+  renderViewport(width: number, rows: number, _context?: RenderContext): string[] {
+    const columns = columnsFor(width);
+    const budget = rowsFor(rows);
     const full = this.paint(this.renderRows(columns), columns);
-    if (full.length <= budget) {
-      return { lines: full, offset: 0, contentColumns: columns, hasOverflow: false };
-    }
-
+    if (full.length <= budget) return full;
     const contentColumns = Math.max(1, columns - SCROLLBAR_COLUMNS);
     const reflowed = this.renderRows(contentColumns);
-    const offset = followVisibleRow(0, selectedRow, reflowed.length, budget);
-    const lines = reflowed
-      .slice(offset, offset + budget)
-      .map((line) => padForScrollbar(line, contentColumns));
-    return {
-      lines: this.paint(clampLines(lines, columns), columns),
-      offset,
-      contentColumns,
-      hasOverflow: true,
-    };
+    const lines = reflowed.slice(0, budget).map((line) => padForScrollbar(line, contentColumns));
+    return this.paint(clampLines(lines, columns), columns);
   }
 
   private append(

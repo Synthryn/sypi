@@ -21,7 +21,7 @@ CI also installs `fd` and `ripgrep` on the runner. Those are coverage, not prere
 ## Set up the checkout
 
 ```bash
-git clone https://github.com/jardo5/sypi.git
+git clone https://github.com/Synthryn/sypi.git
 cd sypi
 npm ci
 npm start

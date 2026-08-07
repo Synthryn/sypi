@@ -135,6 +135,8 @@ export interface SettingsConfig {
 export interface SettingsCallbacks {
   onProfilesOpen: () => void;
   onResetOnboarding: () => void;
+  /** Wipe global configuration (settings, profiles, statusline order, keybindings) and re-seed bundled defaults. */
+  onResetToDefaults: () => void;
   onAutoCompactChange: (enabled: boolean) => void;
   onShowImagesChange: (enabled: boolean) => void;
   onImageWidthCellsChange: (width: number) => void;

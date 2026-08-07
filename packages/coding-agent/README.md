@@ -4,9 +4,9 @@ SyPi is a terminal coding agent with interactive, print, JSON, RPC, and SDK
 surfaces. Extend it with TypeScript [extensions](#extensions), [skills](#skills),
 [prompt templates](#prompt-templates), [themes](#themes), and optional packages.
 
-[Documentation](https://jardo5.github.io/sypi/) |
-[Examples](https://github.com/jardo5/sypi/tree/dev/examples) |
-[Release notes](https://jardo5.github.io/sypi/releases/)
+[Documentation](https://synthryn.com/sypi/) |
+[Examples](https://github.com/Synthryn/sypi/tree/dev/examples) |
+[Release notes](https://synthryn.com/sypi/releases/)
 
 ## Table of Contents
 

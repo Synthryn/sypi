@@ -45,7 +45,7 @@ describe("key-value pane", () => {
 
   it("hard-breaks an over-wide value without losing characters", () => {
     const url =
-      "https://github.com/jardo5/sypi/tree/main/packages/extensions/optional/sypi-swagger";
+      "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-swagger";
     const lines = keyValue([{ label: "homepage", value: url }], foreground)(56);
     const esc = String.fromCharCode(27);
     const stripped = lines

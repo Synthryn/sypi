@@ -15,11 +15,12 @@
   "author": "Synthryn",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jardo5/sypi.git",
+    "url": "git+https://github.com/Synthryn/sypi.git",
     "directory": "packages/tui"
   },
   "files": [
     "dist/**/*",
+    "!dist/**/*.map",
     "native/win32/prebuilds/**/*.node",
     "native/darwin/prebuilds/**/*.node",
     "README.md",

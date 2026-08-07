@@ -20,11 +20,11 @@ const BUNDLED_PROFILE_SOURCES = {
   trusted:
     '{"description":"can run shell commands, edit any file, reach the network, and rewrite git history; anything unfamiliar asks before running","permissions":"trusted"}\n',
   focused:
-    '{"description":"can run shell and build commands, edit the project, and stage local git changes; cannot use network tools, cannot rewrite git history, and cannot write to home configuration, secret files, or system locations; anything unfamiliar asks before running","permissions":"focused"}\n',
+    '{"description":"can run shell and build commands, edit the project, and stage local git changes; cannot use network tools, cannot rewrite git history, and cannot write to home configuration or system locations; anything unfamiliar asks before running","permissions":"focused"}\n',
   cautious:
     '{"description":"can read files, edit files, and run local build and test commands; network access, git history changes, and anything unfamiliar ask before running","permissions":"cautious"}\n',
   locked:
-    '{"description":"can read files, edit the project, and run local build and test commands; refuses web browsing, network tools, git history changes, writes to home configuration, secret files, or system locations, and anything unrecognized","permissions":"locked"}\n',
+    '{"description":"can read files, edit the project, and run local build and test commands; refuses web browsing, network tools, git history changes, writes to home configuration or system locations, and anything unrecognized","permissions":"locked"}\n',
 } as const satisfies Readonly<Record<string, string>>;
 
 /**
@@ -44,11 +44,12 @@ const OLD_BUNDLED_PROFILE_SOURCES: Readonly<Record<string, string>> = {
 };
 
 /**
- * Retired bundled profile → the stance that replaces it. Every mapping is
- * equal-or-stricter on what it permits, so an unedited seed adopting its new
- * stance can never widen what the bundle previously allowed.
+ * Retired bundled profile → the stance that replaces it. Values are typed to
+ * the bundled sources' keys, so a lookup can never name a missing stance.
+ * Every mapping is equal-or-stricter on what it permits, so an unedited seed
+ * adopting its new stance can never widen what the bundle previously allowed.
  */
-const LEGACY_PROFILE_MIGRATION: Readonly<Record<string, string>> = {
+const LEGACY_PROFILE_MIGRATION: Readonly<Record<string, keyof typeof BUNDLED_PROFILE_SOURCES>> = {
   personal: "trusted",
   work: "focused",
   frontier: "cautious",

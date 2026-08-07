@@ -85,6 +85,7 @@ const CATEGORY_BY_SETTING: Readonly<Record<string, SettingsCategory>> = {
   "quiet-startup": "advanced",
   "clear-on-shrink": "advanced",
   "reset-onboarding": "advanced",
+  "reset-to-defaults": "advanced",
   shell: "advanced",
   "session-dir": "advanced",
   "code-block-indent": "appearance",

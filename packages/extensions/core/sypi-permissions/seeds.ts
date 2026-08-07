@@ -10,8 +10,8 @@
  *
  * Stances, one per profile: `trusted` trusts (full tool access; anything
  * unfamiliar asks), `focused` guards the project (refuses network tools,
- * git history mutation, and writes to home configuration, secret files, or
- * system locations; anything unfamiliar asks), `cautious` reviews (local
+ * git history mutation, and writes to home configuration or system
+ * locations; anything unfamiliar asks), `cautious` reviews (local
  * read/build/edits only; network, git history changes, and anything
  * unfamiliar ask), and `locked` locks down (same local allowlist; refuses
  * web, network tools, git history changes, out-of-project writes, and
@@ -58,11 +58,11 @@ export const SEED_RULESETS: Record<string, string[]> = {
   // Focused machine (GUARD): project work. Refuses the network (web tool and
   // the egress binaries, including every remote git verb and inline-eval
   // interpreters), refuses git history mutation (commit and the rewrite
-  // verbs; staging and reads stay), and refuses writes to home configuration,
-  // secret files, or system locations. Everything else on the local
+  // verbs; staging and reads stay), and refuses writes to home configuration
+  // or system locations. Everything else on the local
   // read/build/test allowlist runs; anything unfamiliar asks.
   focused: [
-    "# sypi seed: focused profile — can run shell and build commands, edit the project, and stage local git changes; cannot use network tools, cannot rewrite git history, and cannot write to home configuration, secret files, or system locations; anything unfamiliar asks before running.",
+    "# sypi seed: focused profile — can run shell and build commands, edit the project, and stage local git changes; cannot use network tools, cannot rewrite git history, and cannot write to home configuration or system locations; anything unfamiliar asks before running.",
     '{"action":"deny","tool":"web"}',
     '{"action":"deny","tool":"bash","command":"curl**"}',
     '{"action":"deny","tool":"bash","command":"wget**"}',
@@ -125,10 +125,6 @@ export const SEED_RULESETS: Record<string, string[]> = {
     '{"action":"deny","tool":"bash","command":"git worktree**"}',
     '{"action":"deny","tool":"write","path":"**/.gitconfig"}',
     '{"action":"deny","tool":"write","path":"**/.git-credentials"}',
-    '{"action":"deny","tool":"write","path":"**/.netrc"}',
-    '{"action":"deny","tool":"write","path":"**/.ssh/**"}',
-    '{"action":"deny","tool":"write","path":"**/.aws/**"}',
-    '{"action":"deny","tool":"write","path":"**/.gnupg/**"}',
     '{"action":"deny","tool":"write","path":"**/.zshrc"}',
     '{"action":"deny","tool":"write","path":"**/.bashrc"}',
     '{"action":"deny","tool":"write","path":"**/.bash_profile"}',
@@ -161,10 +157,6 @@ export const SEED_RULESETS: Record<string, string[]> = {
     '{"action":"deny","tool":"write","path":"/Users/**/.Trash/**"}',
     '{"action":"deny","tool":"edit","path":"**/.gitconfig"}',
     '{"action":"deny","tool":"edit","path":"**/.git-credentials"}',
-    '{"action":"deny","tool":"edit","path":"**/.netrc"}',
-    '{"action":"deny","tool":"edit","path":"**/.ssh/**"}',
-    '{"action":"deny","tool":"edit","path":"**/.aws/**"}',
-    '{"action":"deny","tool":"edit","path":"**/.gnupg/**"}',
     '{"action":"deny","tool":"edit","path":"**/.zshrc"}',
     '{"action":"deny","tool":"edit","path":"**/.bashrc"}',
     '{"action":"deny","tool":"edit","path":"**/.bash_profile"}',
@@ -305,14 +297,14 @@ export const SEED_RULESETS: Record<string, string[]> = {
   // Locked machine (TIGHTEST): lock down. Reads, project edits, the read-only
   // git verbs, and the local read/build/test commands run with no prompt. The
   // web tool, network shell commands, git history changes, and writes to home
-  // configuration, secret files, or system locations are REFUSED up front.
+  // configuration or system locations are REFUSED up front.
   // Credential files (~/.ssh/**, ~/.aws/credentials, ~/.netrc, …) are
   // deliberately NOT listed here: core classifies them as secret files, and
   // sypi-redact owns them — every profile passes them through, deny rules
   // included. Everything else — unrecognized commands, unknown tools — is
   // REFUSED, never asked about. Fail closed by construction.
   locked: [
-    "# sypi seed: locked profile — can read files, edit the project, and run local build and test commands; refuses web browsing, network tools, git history changes, writes to home configuration, secret files, or system locations, and anything unrecognized.",
+    "# sypi seed: locked profile — can read files, edit the project, and run local build and test commands; refuses web browsing, network tools, git history changes, writes to home configuration or system locations, and anything unrecognized.",
     '{"action":"deny","tool":"web"}',
     '{"action":"deny","tool":"bash","command":"curl**"}',
     '{"action":"deny","tool":"bash","command":"wget**"}',
@@ -375,10 +367,6 @@ export const SEED_RULESETS: Record<string, string[]> = {
     '{"action":"deny","tool":"bash","command":"git worktree**"}',
     '{"action":"deny","tool":"write","path":"**/.gitconfig"}',
     '{"action":"deny","tool":"write","path":"**/.git-credentials"}',
-    '{"action":"deny","tool":"write","path":"**/.netrc"}',
-    '{"action":"deny","tool":"write","path":"**/.ssh/**"}',
-    '{"action":"deny","tool":"write","path":"**/.aws/**"}',
-    '{"action":"deny","tool":"write","path":"**/.gnupg/**"}',
     '{"action":"deny","tool":"write","path":"**/.zshrc"}',
     '{"action":"deny","tool":"write","path":"**/.bashrc"}',
     '{"action":"deny","tool":"write","path":"**/.bash_profile"}',
@@ -411,10 +399,6 @@ export const SEED_RULESETS: Record<string, string[]> = {
     '{"action":"deny","tool":"write","path":"/Users/**/.Trash/**"}',
     '{"action":"deny","tool":"edit","path":"**/.gitconfig"}',
     '{"action":"deny","tool":"edit","path":"**/.git-credentials"}',
-    '{"action":"deny","tool":"edit","path":"**/.netrc"}',
-    '{"action":"deny","tool":"edit","path":"**/.ssh/**"}',
-    '{"action":"deny","tool":"edit","path":"**/.aws/**"}',
-    '{"action":"deny","tool":"edit","path":"**/.gnupg/**"}',
     '{"action":"deny","tool":"edit","path":"**/.zshrc"}',
     '{"action":"deny","tool":"edit","path":"**/.bashrc"}',
     '{"action":"deny","tool":"edit","path":"**/.bash_profile"}',

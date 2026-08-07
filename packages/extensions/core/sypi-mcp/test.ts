@@ -870,7 +870,7 @@ describe("sypi-mcp extension", () => {
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain("inactive (1):");
     expect(message).toContain('stub: disabled ("enabled": false)');
-    expect(message).toContain("sypi/profiles/personal.json");
+    expect(message).toContain("sypi/profiles/trusted.json");
   });
 
   it("surfaces nothing when the active profile has no mcp servers", async () => {
@@ -898,7 +898,7 @@ describe("sypi-mcp extension", () => {
     h.mode = "cli";
     await h.runCommand("mcp");
     const message = h.notifications.at(-1)?.message ?? "";
-    expect(message).toContain('mcp — profile "personal":');
+    expect(message).toContain('mcp — profile "trusted":');
     expect(message).toContain("active (1):");
     expect(message).toContain("stub: 1 tool(s)");
   });
@@ -1007,9 +1007,9 @@ describe("sypi-mcp extension", () => {
     h.mode = "cli";
     await h.runCommand("mcp");
     const message = h.notifications.at(-1)?.message ?? "";
-    expect(message).toContain('no servers configured in profile "personal"');
+    expect(message).toContain('no servers configured in profile "trusted"');
     expect(message).toContain("add a server from the /mcp board (press a)");
-    expect(message).toContain("sypi/profiles/personal.json");
+    expect(message).toContain("sypi/profiles/trusted.json");
   });
 
   it("surfaces a profile-gated server as inactive with its allowlist", async () => {
@@ -1023,7 +1023,7 @@ describe("sypi-mcp extension", () => {
     const message = h.notifications.at(-1)?.message ?? "";
     expect([...h.tools.keys()]).toEqual([]);
     expect(message).toContain("inactive (1):");
-    expect(message).toContain('jira: gated — active profile "personal" not in [work]');
+    expect(message).toContain('jira: gated — active profile "trusted" not in [work]');
   });
 
   it("surfaces a server with no command as malformed", async () => {

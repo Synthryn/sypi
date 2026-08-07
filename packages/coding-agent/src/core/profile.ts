@@ -4,7 +4,7 @@ import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
 import { updateAtomicStateObject } from "./atomic-state.ts";
 
 /** The profile selected when state has no valid active-profile entry. */
-export const DEFAULT_PROFILE = "personal";
+export const DEFAULT_PROFILE = "trusted";
 const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
 const PROFILE_PIN_FILE = "profile";
 const PROJECT_PROFILE_FILE = "profile.json";

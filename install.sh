@@ -12,7 +12,7 @@
 # SYPI_RELEASE_BASE  where releases are served from, for a mirror or a test (requires SYPI_VERSION)
 set -eu
 
-REPO="jardo5/sypi"
+REPO="Synthryn/sypi"
 INSTALL_DIR="${SYPI_INSTALL_DIR:-$HOME/.local/bin}"
 RELEASE_BASE="${SYPI_RELEASE_BASE:-https://github.com/${REPO}/releases/download}"
 

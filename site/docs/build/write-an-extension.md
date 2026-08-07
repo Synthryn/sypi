@@ -21,7 +21,7 @@ ext: next steps
   cd /tmp/sypi-tally
   npm install
   sypi --extension ./index.ts
-  publish guide: https://jardo5.github.io/sypi/reference/authoring-extensions/
+  publish guide: https://synthryn.com/sypi/reference/authoring-extensions/
 ```
 
 The second argument is the target directory. Pass one, so the package does not land inside the checkout. The name must be lowercase and unscoped: letters, digits, hyphens, dots, and underscores, starting with a letter or a digit.
@@ -169,7 +169,7 @@ The subpath is a barrel over eighteen groups. Import only what you use.
 | `catalog`      | catalog document types, layered reads, migration, integrity verification, and search                                              |
 | `barrel`       | `EXTENSION_API_VERSION`, the running extension API version                                                                        |
 
-The full generated export list is [docs/extension-api.md](https://github.com/jardo5/sypi/blob/master/docs/extension-api.md).
+The full generated export list is [docs/extension-api.md](https://github.com/Synthryn/sypi/blob/master/docs/extension-api.md).
 
 ## The entry module
 

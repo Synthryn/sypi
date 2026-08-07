@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { getAgentDir, VERSION } from "../../../config.ts";
-import { checkForUpdate } from "../../../core/update-check.ts";
+import { checkForUpdate, updateAvailableNotice } from "../../../core/update-check.ts";
 
 /** Host seam for the launch-time update notice. */
 export interface UpdateNoticeHost {
@@ -26,7 +26,7 @@ export class UpdateNotice {
     })
       .then((result) => {
         if (result?.available) {
-          this.current = `update available: v${result.latestVersion} - run "sypi update" to install`;
+          this.current = updateAvailableNotice(VERSION, result.latestVersion);
           this.host.onAvailable();
         }
         return undefined;

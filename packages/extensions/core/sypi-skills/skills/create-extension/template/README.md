@@ -66,6 +66,6 @@ command name if yours differs.
 An install from a remote source downloads and runs third-party code. Review
 the package before you install it.
 
-See the [authoring guide](https://jardo5.github.io/sypi/reference/authoring-extensions/)
-and the [extension API specification](https://github.com/jardo5/sypi/blob/master/spec/extension-api.md)
+See the [authoring guide](https://synthryn.com/sypi/reference/authoring-extensions/)
+and the [extension API specification](https://github.com/Synthryn/sypi/blob/master/spec/extension-api.md)
 for the normative contract.

@@ -12,7 +12,14 @@ import { decodePrintableKey, matchesKey } from "../keys.ts";
 import { KillRing } from "../kill-ring.ts";
 import type { PointerPolicy, TuiInputEvent, TuiInputLayer } from "../input-authority.ts";
 import type { RenderContext } from "../pointer-regions.ts";
-import { type Component, CURSOR_MARKER, type Focusable, type TUI } from "../tui.ts";
+import {
+  type Component,
+  CURSOR_MARKER,
+  type Focusable,
+  type OverlayHandle,
+  type OverlayOptions,
+  type TUI,
+} from "../tui.ts";
 import { UndoStack } from "../undo-stack.ts";
 import {
   cjkBreakRegex,
@@ -311,6 +318,40 @@ function createScrollBorder(direction: "↑" | "↓", hiddenLineCount: number, w
   return sliceByColumn(indicator, 0, indicatorWidth, true) + ellipsis;
 }
 
+/**
+ * Renders the editor's autocomplete list as a non-capturing overlay surface.
+ * The palette floats above the composer instead of growing its layout, so the
+ * surrounding frame never shifts when it opens.
+ */
+class AutocompleteOverlayList implements Component {
+  private readonly getList: () => SelectList | undefined;
+  private readonly getPaddingX: () => number;
+
+  constructor(getList: () => SelectList | undefined, getPaddingX: () => number) {
+    this.getList = getList;
+    this.getPaddingX = getPaddingX;
+  }
+
+  invalidate(): void {}
+
+  render(width: number, context?: RenderContext): string[] {
+    const list = this.getList();
+    if (list === undefined) return [];
+    const paddingX = Math.max(0, this.getPaddingX());
+    const contentWidth = Math.max(1, width - paddingX * 2);
+    const leftPadding = " ".repeat(paddingX);
+    const rightPadding = leftPadding;
+    const result: string[] = [];
+    const listLines = list.render(contentWidth, context?.offset(0, paddingX));
+    for (const line of listLines) {
+      const lineWidth = visibleWidth(line);
+      const linePadding = " ".repeat(Math.max(0, contentWidth - lineWidth));
+      result.push(`${leftPadding}${line}${linePadding}${rightPadding}`);
+    }
+    return result;
+  }
+}
+
 export class Editor implements Component, Focusable {
   private state: EditorState = {
     lines: [""],
@@ -350,6 +391,12 @@ export class Editor implements Component, Focusable {
   private autocompleteStartToken: number = 0;
   private autocompleteRequestId: number = 0;
   private isDisposed: boolean = false;
+
+  // Palette overlay state: the autocomplete list floats above the composer as
+  // a non-capturing overlay, so it never grows the editor's layout height.
+  private lastRenderHeight: number = 0;
+  private paletteOverlayOptions: OverlayOptions | undefined;
+  private paletteOverlayHandle: OverlayHandle | undefined;
 
   // Paste tracking for large pastes
   private pastes: Map<number, string> = new Map();
@@ -559,7 +606,7 @@ export class Editor implements Component, Focusable {
 
   invalidate(): void {}
 
-  render(width: number, context?: RenderContext): string[] {
+  render(width: number, _context?: RenderContext): string[] {
     if (this.isDisposed) return [];
     const maxPadding = Math.max(0, Math.floor((width - 1) / 2));
     const paddingX = Math.min(this.paddingX, maxPadding);
@@ -668,15 +715,16 @@ export class Editor implements Component, Focusable {
       result.push(horizontal.repeat(width));
     }
 
-    // Add autocomplete list if active
-    if (this.autocompleteState && this.autocompleteList) {
-      const autocompleteContext = context?.offset(result.length, paddingX);
-      const autocompleteResult = this.autocompleteList.render(contentWidth, autocompleteContext);
-      for (const line of autocompleteResult) {
-        const lineWidth = visibleWidth(line);
-        const linePadding = " ".repeat(Math.max(0, contentWidth - lineWidth));
-        result.push(`${leftPadding}${line}${linePadding}${rightPadding}`);
-      }
+    // The autocomplete palette renders as an overlay (see
+    // showAutocompleteOverlay), never inside the editor's own layout.
+    this.lastRenderHeight = result.length;
+    // Re-anchor the floating palette above the composer every frame so it
+    // tracks the editor's current height and width before overlay
+    // compositing reads them (a wide terminal would otherwise clamp the
+    // overlay to the 80-column default).
+    if (this.paletteOverlayOptions !== undefined) {
+      this.paletteOverlayOptions.offsetY = -(this.lastRenderHeight + 1);
+      this.paletteOverlayOptions.width = width;
     }
 
     return result;
@@ -2529,6 +2577,7 @@ export class Editor implements Component, Focusable {
     suggestions: AutocompleteSuggestions,
     state: "regular" | "force",
   ): void {
+    const wasOpen = this.autocompleteState !== null;
     this.autocompletePrefix = suggestions.prefix;
     this.autocompleteList = this.createAutocompleteList(suggestions.prefix, suggestions.items);
     this.autocompleteList.onSelect = () => this.acceptAutocomplete("confirm");
@@ -2543,6 +2592,37 @@ export class Editor implements Component, Focusable {
     }
 
     this.autocompleteState = state;
+    if (!wasOpen) this.showAutocompleteOverlay();
+  }
+
+  /** Float the autocomplete list above the composer as a non-capturing overlay. */
+  private showAutocompleteOverlay(): void {
+    if (this.paletteOverlayHandle !== undefined || this.autocompleteList === undefined) return;
+    this.paletteOverlayOptions = {
+      nonCapturing: true,
+      pointerPolicy: "full",
+      anchor: "bottom-left",
+      offsetY: -(this.lastRenderHeight + 1),
+      // The SelectList caps itself at autocompleteMaxVisible rows plus one
+      // scroll-info line; never let the overlay claim more.
+      maxHeight: this.autocompleteMaxVisible + 1,
+      visible: () =>
+        !this.isDisposed &&
+        this.focused &&
+        this.autocompleteState !== null &&
+        this.autocompleteList !== undefined,
+    };
+    const overlay = new AutocompleteOverlayList(
+      () => this.autocompleteList,
+      () => this.paddingX,
+    );
+    this.paletteOverlayHandle = this.tui.showOverlay(overlay, this.paletteOverlayOptions);
+  }
+
+  private hideAutocompleteOverlay(): void {
+    this.paletteOverlayHandle?.hide();
+    this.paletteOverlayHandle = undefined;
+    this.paletteOverlayOptions = undefined;
   }
 
   private cancelAutocompleteRequest(): void {
@@ -2560,6 +2640,7 @@ export class Editor implements Component, Focusable {
     this.autocompleteState = null;
     this.autocompleteList = undefined;
     this.autocompletePrefix = "";
+    this.hideAutocompleteOverlay();
   }
 
   private cancelAutocomplete(): void {

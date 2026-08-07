@@ -13,11 +13,12 @@
   "author": "Synthryn",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jardo5/sypi.git",
+    "url": "git+https://github.com/Synthryn/sypi.git",
     "directory": "packages/agent"
   },
   "files": [
     "dist",
+    "!dist/**/*.map",
     "README.md",
     "THIRD-PARTY-NOTICES"
   ],

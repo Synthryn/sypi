@@ -1,7 +1,7 @@
 import { resolveEffectiveProfileWithWarning, type EffectiveProfileOptions } from "./profile.ts";
 
 const RULESET_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
-const DEFAULT_RULESET = "personal";
+const DEFAULT_RULESET = "trusted";
 
 export type PermissionProfileSelection =
   | { readonly ok: true; readonly ruleset: string }

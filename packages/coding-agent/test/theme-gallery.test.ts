@@ -115,6 +115,7 @@ function settingsCallbacks(previews: string[], themes: string[]): SettingsCallba
   return {
     onProfilesOpen: noop,
     onResetOnboarding: noop,
+    onResetToDefaults: noop,
     onAutoCompactChange: noop,
     onShowImagesChange: noop,
     onImageWidthCellsChange: noop,

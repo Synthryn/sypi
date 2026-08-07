@@ -24,8 +24,8 @@ branch where work lands first. A release is one bump and one dispatch:
    verifies the registry, and updates the Homebrew tap — as one unit, none
    of it optional. Publish the draft once the notes and asset list look right.
 
-Every push to `dev` builds a dated prerelease
-(`v0.6.0-dev.YYYYMMDD.<sha8>`, next minor off the dev manifest). Prereleases
+Every push to `dev` builds a dated beta prerelease
+(`v0.6.0-beta.YYYYMMDD.<sha8>`, next minor off the dev manifest). Prereleases
 are excluded from the stable installer and the update check, so a nightly can
 never be picked up as a release; run one deliberately with
 `SYPI_VERSION=<tag> ./install.sh`.
@@ -35,7 +35,7 @@ never be picked up as a release; run one deliberately with
 You need Node.js 22.19.0 or later, git, and a network connection for `npm ci`.
 
 ```bash
-git clone https://github.com/jardo5/sypi.git
+git clone https://github.com/Synthryn/sypi.git
 cd sypi
 npm ci
 npm start

@@ -25,7 +25,6 @@ import {
   type SubagentRoleId,
   type ToolsSpec,
 } from "./subagent-facade.ts";
-import { DEFAULT_PROFILE } from "./profile.ts";
 import { resolveTools } from "./subagent-roster-policy.ts";
 
 export interface SubagentRosterPreferences {
@@ -422,10 +421,14 @@ export class SubagentRosterEditor {
       return;
     }
     const rewriteTools = editor.rewriteTools;
+    // The roster's base preset is its own concept ("personal" preset), not the
+    // permission-profile default: the two name spaces diverged when the
+    // bundled permission stances replaced the personal/work profiles.
+    const ROSTER_BASE_PRESET = "personal";
     let editingBase = false;
-    const canEditBase = profile !== DEFAULT_PROFILE;
+    const canEditBase = profile !== ROSTER_BASE_PRESET;
     for (;;) {
-      const scopeProfile = editingBase ? DEFAULT_PROFILE : profile;
+      const scopeProfile = editingBase ? ROSTER_BASE_PRESET : profile;
       const current = currentToolsFor(spec, scopeProfile, editingBase);
       const options = [...current, ...editor.knownTools.filter((tool) => !current.includes(tool))];
       const result = await editor.pickTools(options, current, {

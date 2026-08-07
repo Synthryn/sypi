@@ -80,6 +80,7 @@ import {
   type ToolResolutionStatusProvider,
 } from "../../core/footer-data-provider.ts";
 import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../core/http-dispatcher.ts";
+import { resetToDefaults } from "../../core/settings-reset.ts";
 import { KeybindingsManager } from "../../core/keybindings.ts";
 import { reportCrashAndExit } from "../../core/telemetry-wiring.ts";
 import { expandFileMentions } from "../../cli/file-processor.ts";
@@ -92,7 +93,6 @@ import {
   SessionManager,
   sessionEntryToContextMessages,
 } from "../../core/session-manager.ts";
-import { PermissionRulesetStore } from "../../core/permission-ruleset-store.ts";
 import {
   BUILTIN_SLASH_COMMAND_ALIASES,
   BUILTIN_SLASH_COMMANDS,
@@ -108,13 +108,9 @@ import {
 } from "../../core/usage-runtime.ts";
 import { usageProviderSummary } from "../../core/usage-surface.ts";
 import {
-  createScopedSettingsReader,
-  createScopedSettingsUpdater,
   listProfileNames,
-  resolveProfileName,
   setActiveProfile,
   type EffectiveProfileOptions,
-  type ScopedSettingsUpdater,
 } from "../../core/profile.ts";
 import {
   mountFramedOverlay,
@@ -128,11 +124,6 @@ import { FooterSlot } from "../../core/tui/footer-slot.ts";
 import { openSettingsWorkspace } from "../../core/tui/settings-workspace.ts";
 import { createStatuslineLiveHooks } from "../../core/tui/statusline/controller.ts";
 import { formatTokens } from "../../core/tui/statusline/hud-render.ts";
-import {
-  readStatuslineSettings,
-  type StatuslineSettings,
-} from "../../core/tui/statusline/statusline-state.ts";
-import { sanitizeStatuslineOrder } from "../../core/tui/statusline/statusline-order.ts";
 import type { StatuslineLiveHooks } from "../../core/statusline-live-hooks.ts";
 import { copyToClipboardVerified, readClipboardText } from "../../utils/clipboard.ts";
 import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipboard-image.ts";
@@ -167,7 +158,14 @@ import {
 import { NoticesComponent } from "./components/notices.ts";
 import { PendingQueueHintsComponent } from "./components/pending-queue-hints.ts";
 import { SessionSelectorComponent } from "./components/session-selector.ts";
-import { SettingsSelectorComponent, type SettingsConfig } from "./components/settings-selector.ts";
+import { SettingsSelectorComponent } from "./components/settings-selector.ts";
+import {
+  createSettingsPermissionsSeam,
+  createSettingsStatuslineSeam,
+} from "./components/settings-seams.ts";
+
+// Re-export keeps existing settings-seam consumers on this module.
+export { createSettingsStatuslineSeam } from "./components/settings-seams.ts";
 import { PresentationProfileSelectorComponent } from "./components/presentation-profile-selector.ts";
 import { SkillInvocationMessageComponent } from "./components/skill-invocation-message.ts";
 import {
@@ -354,104 +352,6 @@ export function formatResumeCommand(sessionManager: SessionManager): string | un
   }
   args.push("--session", sessionManager.getSessionId());
   return args.join(" ");
-}
-
-/**
- * Settings seam over the permission ruleset store. Rulesets live next to the
- * SDK's approval machinery under `agentDir/permissions`; the directory is
- * created on first write, mirroring the SDK's remember path.
- */
-function createSettingsPermissionsSeam(
-  agentDir: string,
-  onNotice: (message: string, level: "info" | "warning" | "error") => void,
-): NonNullable<SettingsConfig["permissions"]> {
-  const store = new PermissionRulesetStore({ directory: () => path.join(agentDir, "permissions") });
-  return {
-    listRulesets: () => store.list(),
-    rules: (name) => store.load(name),
-    addRule: (name, rule) => {
-      fs.mkdirSync(path.join(agentDir, "permissions"), { recursive: true, mode: 0o700 });
-      store.append(name, rule);
-    },
-    writeRules: (name, rules) => store.write(name, rules),
-    onNotice,
-  };
-}
-
-/** Where a project pins profile settings — the trusted layer that outranks the
- *  global profile the settings editor writes (mirrors core/profile.ts). */
-const PROJECT_PROFILE_FILE = `${CONFIG_DIR_NAME}/profile.json`;
-
-function asSettingsRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-/**
- * The project profile's path when its trusted layer pins `statusline.order`.
- * That layer wins in the effective profile, so a global write would change a
- * file the user is not looking at and leave the HUD exactly as it was.
- */
-function statuslineOrderPin(cwd: string, projectTrusted: boolean): string | undefined {
-  if (!projectTrusted) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(fs.readFileSync(path.join(cwd, CONFIG_DIR_NAME, "profile.json"), "utf8"));
-  } catch {
-    return undefined;
-  }
-  const block = asSettingsRecord(asSettingsRecord(parsed)?.["statusline"]);
-  return Array.isArray(block?.["order"]) ? PROJECT_PROFILE_FILE : undefined;
-}
-
-/**
- * Settings seam over the active profile's `statusline` block: reads the
- * effective block (global plus trusted project layer, like the HUD does) and
- * writes the whitelist back to the active global profile. Writes sanitize the
- * order so unknown ids never reach disk; `onRefresh` repaints the statusline
- * without a session reload when the host can.
- *
- * The editor owns the global layer only. When a trusted project layer pins the
- * order, that pin is what the HUD renders, so the seam reports it and refuses
- * the write instead of editing the global file behind the pin.
- */
-export function createSettingsStatuslineSeam(
-  agentDir: string,
-  cwd: () => string,
-  projectTrusted: () => boolean,
-  onRefresh?: () => void,
-): NonNullable<SettingsConfig["statusline"]> & {
-  readonly statuslineSettings: () => StatuslineSettings;
-} {
-  const options = (): EffectiveProfileOptions => ({
-    cwd: cwd(),
-    agentDir,
-    projectTrusted: projectTrusted(),
-  });
-  // Resolve the effective-profile options per call so cwd/project trust stay
-  // live across the seam's lifetime (mirrors the extension runner's reader).
-  const read = (key: string): Readonly<Record<string, unknown>> | undefined =>
-    createScopedSettingsReader(options())(key);
-  const write: ScopedSettingsUpdater = (key, update) =>
-    createScopedSettingsUpdater(options())(key, update);
-  return {
-    profile: () => resolveProfileName(options()),
-    order: () => {
-      const block = read("statusline");
-      const raw = block?.["order"];
-      return Array.isArray(raw) ? (raw as readonly string[]) : [];
-    },
-    orderPinnedBy: () => statuslineOrderPin(cwd(), projectTrusted()),
-    setOrder: (order) => {
-      if (statuslineOrderPin(cwd(), projectTrusted()) !== undefined) return;
-      write("statusline", (current) => ({ ...current, order: sanitizeStatuslineOrder(order) }));
-      onRefresh?.();
-    },
-    // Live settings snapshot for a fidelity-accurate statusline preview. Reads
-    // the same effective block the HUD reads, so the preview matches reality.
-    statuslineSettings: () => readStatuslineSettings(read("statusline")),
-  };
 }
 
 /**
@@ -4561,6 +4461,9 @@ export class InteractiveMode {
                 "info",
               );
             },
+            onResetToDefaults: () => {
+              void this.resetToDefaults();
+            },
             onAutoCompactChange: (enabled) => {
               this.session.setAutoCompactionEnabled(enabled);
             },
@@ -5431,6 +5334,28 @@ export class InteractiveMode {
       }
       this.showError(`Reload failed: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  /**
+   * Reset-to-defaults: wipe global configuration on disk (settings, profiles,
+   * statusline order, keybindings), re-seed the bundled profiles, and reload
+   * the managers so the change applies now. Stored credentials and permission
+   * rulesets are deliberately kept — the confirm text names both.
+   */
+  private async resetToDefaults(): Promise<void> {
+    const result = await resetToDefaults({
+      agentDir: this.runtimeHost.services.agentDir,
+      settingsManager: this.settingsManager,
+      keybindings: this.keybindings,
+      session: this.session,
+      themeController: this.themeController,
+    });
+    this.showExtensionNotify(
+      result.ok
+        ? "settings: reset to defaults — settings, profiles, statusline order, and keybindings cleared; stored credentials and permission rules were kept; permission rulesets re-seed on the next launch"
+        : result.message,
+      result.ok ? "info" : "error",
+    );
   }
 
   stop(): void {

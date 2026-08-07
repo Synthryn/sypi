@@ -53,9 +53,9 @@ class TranscriptArtifactSession implements UiArtifactSession {
   }
 
   observe(): UiArtifactObservation {
-    const window = this.transcript.renderViewport(this.viewport, 1);
+    const lines = this.transcript.renderViewport(this.viewport.columns, this.viewport.rows);
     return {
-      viewport: window.lines,
+      viewport: lines,
       terminalWrites: this.writes,
       cursor: { column: 0, row: 0, visible: true },
       focus: "composer",

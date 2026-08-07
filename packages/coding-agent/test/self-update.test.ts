@@ -70,7 +70,7 @@ describe("selfUpdateCommand", () => {
   });
 
   it("returns the brew update command", () => {
-    expect(selfUpdateCommand("brew")).toBe("brew upgrade jardo5/homebrew-sypi/sypi");
+    expect(selfUpdateCommand("brew")).toBe("brew upgrade Synthryn/homebrew-sypi/sypi");
   });
 
   it("returns the install-script update command", () => {
@@ -85,7 +85,7 @@ describe("allSelfUpdateCommands", () => {
     const commands = allSelfUpdateCommands();
     expect(commands).toHaveLength(3);
     expect(commands[0]).toBe("npm install -g @synthryn/sypi-coding-agent@latest");
-    expect(commands[1]).toBe("brew upgrade jardo5/homebrew-sypi/sypi");
+    expect(commands[1]).toBe("brew upgrade Synthryn/homebrew-sypi/sypi");
     expect(commands[2]).toBe("curl -fsSL https://synthryn.com/sypi/install | sh");
   });
 });

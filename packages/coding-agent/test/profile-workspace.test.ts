@@ -48,7 +48,7 @@ const strip = (text: string): string => text.replace(ANSI_ESCAPE, "");
 
 /** Every facet the inspector summarizes, plus keys it must leave to the raw editor. */
 const RICH_PROFILE = {
-  $schema: "https://raw.githubusercontent.com/jardo5/sypi/master/profile.schema.json",
+  $schema: "https://synthryn.com/sypi/profile.schema.json",
   description: "your own machine - loose permissions, memory learns as you go",
   model: "provider/frontier",
   effort: "high",

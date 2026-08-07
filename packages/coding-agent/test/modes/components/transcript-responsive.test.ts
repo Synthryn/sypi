@@ -100,21 +100,20 @@ describe("responsive transcript", () => {
     expectWidthBound(transcript.render(20), 20);
   });
 
-  it("uses scrollbar columns only when a viewport overflows and follows selected content", () => {
+  it("uses scrollbar columns only when a viewport overflows", () => {
     const transcript = new TranscriptComponent();
     for (let index = 0; index < 8; index += 1) {
       transcript.appendSettled(text(`row ${index}`));
     }
 
-    const short = transcript.renderViewport({ columns: 20, rows: 12 }, 7);
-    expect(short.hasOverflow).toBe(false);
-    expect(short.contentColumns).toBe(20);
+    const short = transcript.renderViewport(20, 12);
+    expect(short.join("\n")).not.toContain(" |");
+    expectWidthBound(short, 20);
 
-    const narrow = transcript.renderViewport({ columns: 20, rows: 3 }, 7);
-    expect(narrow.hasOverflow).toBe(true);
-    expect(narrow.contentColumns).toBe(18);
-    expect(narrow.lines.join("\n")).toContain("row 7");
-    expectWidthBound(narrow.lines, 20);
+    const narrow = transcript.renderViewport(20, 3);
+    expect(narrow.join("\n")).toContain(" |");
+    expectWidthBound(narrow, 20);
+    expect(narrow.length).toBe(3);
   });
 
   it("renders useful empty guidance without taking input focus", () => {

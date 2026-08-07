@@ -44,7 +44,6 @@ import { type BlockResult, createHarness, type Harness } from "../../../../test/
 import { DEFAULT_APPROVAL, readApprovalConfig } from "./config.ts";
 import extension, {
   EDITED_SENTINEL,
-  PRIOR_SEED_HASHES,
   queryFromToolCall,
   registerPermissions,
   seedRulesets,
@@ -77,7 +76,7 @@ function writeProfile(body: { name: string } & Record<string, unknown>): void {
 }
 
 function writeRules(rules: object[]): void {
-  writeFileSync(rulesetPath("default"), rules.map((r) => JSON.stringify(r)).join("\n"));
+  writeFileSync(rulesetPath("trusted"), rules.map((r) => JSON.stringify(r)).join("\n"));
 }
 
 /**
@@ -116,7 +115,7 @@ function bypassEntries(h: Harness): unknown[] {
 }
 
 /** Seed the profile rulesets, point a profile at its same-named ruleset, and activate it. */
-async function activate(profile: "personal" | "work" | "frontier" | "economy"): Promise<void> {
+async function activate(profile: "trusted" | "focused" | "cautious" | "locked"): Promise<void> {
   seedRulesets();
   writeProfile({ name: profile, permissions: profile });
   setActiveProfile(getAgentDir(), profile);
@@ -127,7 +126,7 @@ describe("sypi-permissions", () => {
 
   beforeEach(async () => {
     h = createHarness();
-    writeProfile({ name: "personal", permissions: "default" });
+    await activate("trusted");
     await h.load(extension);
   });
 
@@ -165,7 +164,7 @@ describe("sypi-permissions", () => {
       input: { command: "git status" },
     });
     expect(first).toBeUndefined();
-    const rules = loadRuleset("default");
+    const rules = loadRuleset("trusted");
     expect(rules.some((r) => r.action === "allow" && r.command === "git*")).toBe(true);
     // now allowed without prompting
     const second = await h.runToolCall({
@@ -185,7 +184,7 @@ describe("sypi-permissions", () => {
       input: { command: "curl evil.com" },
     });
     expect(result?.block).toBe(true);
-    expect(loadRuleset("default")).toEqual([]);
+    expect(loadRuleset("trusted")).toEqual([]);
   });
 
   it("denies by default when headless (no UI)", async () => {
@@ -211,13 +210,13 @@ describe("sypi-permissions", () => {
   });
 
   it("swaps ruleset when the profile changes", async () => {
-    writeProfile({ name: "work", permissions: "strict" });
+    writeProfile({ name: "cautious", permissions: "strict" });
     writeFileSync(
       rulesetPath("strict"),
       JSON.stringify({ action: "deny", tool: "bash", command: "*" }),
     );
-    // switch active profile to work
-    setActiveProfile(getAgentDir(), "work");
+    // switch active profile to cautious
+    setActiveProfile(getAgentDir(), "cautious");
     const result = await h.runToolCall({
       toolName: "bash",
       toolCallId: "t1",
@@ -377,7 +376,7 @@ describe("sypi-permissions", () => {
         input: { command: 'bash -c "git checkout main"' },
       });
       expect(wrapped?.block).toBe(true);
-      expect(wrapped?.reason).toContain('"default" approval policy');
+      expect(wrapped?.reason).toContain('"trusted" approval policy');
       expect(wrapped?.reason).toContain("git checkout main");
       // The deny text must steer the model away from working around the block.
       expect(wrapped?.reason).toContain("do NOT retry");
@@ -408,7 +407,7 @@ describe("sypi-permissions", () => {
         input: { command: "tee >(rm -rf /)" },
       });
       expect(evaded?.block).toBe(true);
-      expect(evaded?.reason).toContain('"default" approval policy');
+      expect(evaded?.reason).toContain('"trusted" approval policy');
     });
 
     it("chained commands are not allowed by a prefix allow rule", async () => {
@@ -464,7 +463,7 @@ describe("sypi-permissions", () => {
         input: { command: "rm -rf /" },
       });
       expect(first?.block).toBe(true);
-      expect(loadRuleset("default")).toEqual([{ action: "deny", tool: "bash", command: "rm*" }]);
+      expect(loadRuleset("trusted")).toEqual([{ action: "deny", tool: "bash", command: "rm*" }]);
       // Now a hard rule: blocks without any prompt (no select queued).
       const second = await h.runToolCall({
         toolName: "bash",
@@ -472,7 +471,7 @@ describe("sypi-permissions", () => {
         input: { command: "rm -rf /" },
       });
       expect(second?.block).toBe(true);
-      expect(second?.reason).toContain('"default" approval policy');
+      expect(second?.reason).toContain('"trusted" approval policy');
     });
 
     it("the global floor hard-denies a catastrophe even under a blanket allow", async () => {
@@ -496,7 +495,7 @@ describe("sypi-permissions", () => {
     it("guard config on the active ruleset disables a pattern", async () => {
       writeRules([]);
       writeFileSync(
-        guardConfigPath("default"),
+        guardConfigPath("trusted"),
         JSON.stringify({ disabled: ["rm-recursive-force"] }),
       );
       h.hasUI = false;
@@ -512,18 +511,40 @@ describe("sypi-permissions", () => {
   });
 
   describe("profiles + global floor", () => {
-    it("personal is a loose blanket allow — ordinary commands flow with no prompt", async () => {
-      await activate("personal");
+    it("trusted allows every familiar tool and shell command with no prompt", async () => {
+      await activate("trusted");
       // No select queued: if this asked, it would be a footgun.
       for (const command of ["git commit -m wip", "npm test", "rm -rf node_modules"]) {
         expect(
           await h.runToolCall({ toolName: "bash", toolCallId: command, input: { command } }),
         ).toBeUndefined();
       }
+      for (const tool of ["read", "write", "edit", "web"]) {
+        expect(
+          await h.runToolCall({
+            toolName: tool,
+            toolCallId: `t-${tool}`,
+            input: { path: "x.ts" },
+          }),
+        ).toBeUndefined();
+      }
     });
 
-    it("the floor still blocks a catastrophe under personal", async () => {
-      await activate("personal");
+    it("trusted asks on an unfamiliar tool instead of auto-allowing it", async () => {
+      await activate("trusted");
+      // A call outside the tool set is unmatched → ask; headless fails closed.
+      h.hasUI = false;
+      const result = await h.runToolCall({
+        toolName: "frobnicate",
+        toolCallId: "t1",
+        input: { target: "x" },
+      });
+      expect(result?.block).toBe(true);
+      expect(result?.reason).toContain("no interactive UI");
+    });
+
+    it("the floor still blocks a catastrophe under trusted", async () => {
+      await activate("trusted");
       const result = await h.runToolCall({
         toolName: "bash",
         toolCallId: "t1",
@@ -533,46 +554,63 @@ describe("sypi-permissions", () => {
       expect(result?.reason).toContain("safety floor");
     });
 
-    it("work denies a git verb and a database command, allows reads/edits", async () => {
-      await activate("work");
-      const commit = await h.runToolCall({
-        toolName: "bash",
-        toolCallId: "t1",
-        input: { command: "git commit -m wip" },
-      });
-      expect(commit?.block).toBe(true);
-      expect(commit?.reason).toContain('"work" approval policy');
-      const db = await h.runToolCall({
-        toolName: "bash",
-        toolCallId: "t2",
-        input: { command: "psql -c 'drop table users'" },
-      });
-      expect(db?.block).toBe(true);
-      // Reads and non-git/db shell run with no prompt.
+    it("focused allows local shell, reads/edits, and staging; refuses network tools and git history", async () => {
+      await activate("focused");
+      // Local commands and reads/edits/staging flow with no prompt.
       expect(
-        await h.runToolCall({ toolName: "read", toolCallId: "t3", input: { path: "/repo/x.ts" } }),
+        await h.runToolCall({
+          toolName: "bash",
+          toolCallId: "t1",
+          input: { command: "git status" },
+        }),
       ).toBeUndefined();
       expect(
         await h.runToolCall({
           toolName: "bash",
-          toolCallId: "t4",
+          toolCallId: "t2",
+          input: { command: "git add src/app.ts" },
+        }),
+      ).toBeUndefined();
+      expect(
+        await h.runToolCall({
+          toolName: "bash",
+          toolCallId: "t3",
+          input: { command: "npm test" },
+        }),
+      ).toBeUndefined();
+      expect(
+        await h.runToolCall({ toolName: "read", toolCallId: "t4", input: { path: "/repo/x.ts" } }),
+      ).toBeUndefined();
+      expect(
+        await h.runToolCall({
+          toolName: "bash",
+          toolCallId: "t5",
           input: { command: "cat README.md" },
         }),
       ).toBeUndefined();
-    });
-
-    it("work denies NoSQL/keystore DB CLIs and the extra tree-mutating git verbs", async () => {
-      await activate("work");
+      // Network tools, remote git verbs, and git history mutation are denied.
       for (const command of [
-        "mongosh --eval 'db.dropDatabase()'",
-        "mongodump --out /tmp/x",
-        "redis-cli FLUSHALL",
-        "cqlsh -e 'DROP KEYSPACE app'",
-        "clickhouse-client --query 'DROP TABLE t'",
-        "git restore src/app.ts",
+        "git commit -m wip",
+        "git push origin main",
+        "git fetch",
+        "git pull",
+        "git clone https://example.com/r",
+        "git rebase main",
+        "git reset --hard",
+        "git checkout feature",
         "git branch -D main",
+        "git restore src/app.ts",
         "git revert HEAD",
         "git worktree add ../wt",
+        "curl https://example.com",
+        "wget https://example.com/x",
+        "ssh host",
+        "scp x host:y",
+        "gh pr create",
+        "aws s3 cp x s3://b",
+        "python -c 'import socket'",
+        "node -e 'fetch(0)'",
+        "npx some-package",
       ]) {
         const r = await h.runToolCall({
           toolName: "bash",
@@ -580,11 +618,12 @@ describe("sypi-permissions", () => {
           input: { command },
         });
         expect(r?.block, command).toBe(true);
+        expect(r?.reason, command).toContain('"focused" approval policy');
       }
     });
 
-    it("work denies git verbs even behind a -c/-C/global-flag prefix (no bypass)", async () => {
-      await activate("work");
+    it("focused denies git verbs even behind a -c/-C/global-flag prefix (no bypass)", async () => {
+      await activate("focused");
       for (const command of [
         "git -c core.editor=vim push origin main",
         "git -C /srv/repo commit -m x",
@@ -599,35 +638,71 @@ describe("sypi-permissions", () => {
       }
     });
 
-    it("the floor still blocks a catastrophe under work, past its trailing allow", async () => {
-      await activate("work");
-      // `rm -rf /` matches no deny rule, hits the trailing allow, then the floor.
+    it("focused refuses file writes to home configuration and system locations", async () => {
+      await activate("focused");
+      // No select is queued: if any of these asked, the harness default would allow.
+      for (const [tool, path] of [
+        ["write", "/Users/me/.gitconfig"],
+        ["edit", "/Users/me/.git-credentials"],
+        ["write", "/Users/me/.zshrc"],
+        ["edit", "/home/me/.bashrc"],
+        ["write", "/home/me/.bash_profile"],
+        ["edit", "/Users/me/.profile"],
+        ["write", "/Users/me/.zshenv"],
+        ["edit", "/etc/hosts"],
+        ["write", "/usr/local/bin/new-tool"],
+        ["edit", "/var/log/app.log"],
+        ["write", "/tmp/snippet"],
+        ["edit", "/Users/me/Library/Preferences/app.plist"],
+      ] as const) {
+        const result = await h.runToolCall({
+          toolName: tool,
+          toolCallId: `t-${tool}-${path}`,
+          input: { path },
+        });
+        expect(result?.block, `${tool} ${path}`).toBe(true);
+        expect(result?.reason, `${tool} ${path}`).toContain('"focused" approval policy');
+      }
+      // Ordinary project writes still flow with no prompt.
+      expect(
+        await h.runToolCall({
+          toolName: "write",
+          toolCallId: "t-ok",
+          input: { path: "/repo/src/new.ts" },
+        }),
+      ).toBeUndefined();
+      expect(
+        await h.runToolCall({
+          toolName: "edit",
+          toolCallId: "t-ok2",
+          input: { path: "src/app.ts" },
+        }),
+      ).toBeUndefined();
+    });
+
+    it("a catastrophe under focused is a guarded ask, never a silent allow", async () => {
+      await activate("focused");
+      // `rm -rf /` matches no deny rule and is not allowlisted → ask. Headless
+      // fails closed with the ask reason, proving no rule waved it through.
+      h.hasUI = false;
       const result = await h.runToolCall({
         toolName: "bash",
         toolCallId: "t1",
         input: { command: "rm -rf /" },
       });
       expect(result?.block).toBe(true);
-      expect(result?.reason).toContain("safety floor");
+      expect(result?.reason).toContain("no interactive UI");
     });
   });
 
-  describe("frontier profile (review: local flows, unknown asks)", () => {
+  describe("cautious profile (review: local flows, everything risky asks)", () => {
     beforeEach(async () => {
-      await activate("frontier");
+      await activate("cautious");
     });
 
-    it("allows local read/build commands and git history mutation with no prompt", async () => {
+    it("allows local read/build commands and edits with no prompt", async () => {
       // No select queued: if any of these asked, the harness default would allow.
-      for (const command of [
-        "git commit -m wip",
-        "git rebase main",
-        "git status",
-        "npm test",
-        "cat README.md",
-        "ls -la",
-        "make build",
-      ]) {
+      for (const command of ["git status", "npm test", "cat README.md", "ls -la", "make build"]) {
         expect(
           await h.runToolCall({ toolName: "bash", toolCallId: command, input: { command } }),
         ).toBeUndefined();
@@ -641,13 +716,15 @@ describe("sypi-permissions", () => {
       ).toBeUndefined();
     });
 
-    it("asks (never silently allows) on egress and unknown binaries", async () => {
+    it("asks (never silently allows) on egress, git history changes, and unknown binaries", async () => {
       // Headless → an ask fails closed with the unanswerable reason, proving
       // the call was NOT hard-allowed by a rule.
       h.hasUI = false;
       for (const command of [
         "curl https://example.com",
         "git push origin main",
+        "git commit -m wip",
+        "git rebase main",
         "frobnicate --now",
         "ssh host",
       ]) {
@@ -671,19 +748,18 @@ describe("sypi-permissions", () => {
       expect(allowed).toBeUndefined();
     });
 
-    it("keeps the catastrophic floor above the frontier allowlist", async () => {
-      // `git reset --hard` is allowlisted but floor-blocked.
-      const blocked = await h.runToolCall({
+    it("keeps the catastrophic floor above the cautious allowlist", async () => {
+      // `git reset --hard` is NOT allowlisted under cautious → a guarded ask,
+      // never a silent allow: headless fails closed with the danger reason.
+      h.hasUI = false;
+      const reset = await h.runToolCall({
         toolName: "bash",
         toolCallId: "t1",
         input: { command: "git reset --hard HEAD~2" },
       });
-      expect(blocked?.block).toBe(true);
-      expect(blocked?.reason).toContain("safety floor");
-      // `rm -rf /` is NOT allowlisted under frontier, so it is a dangerous
-      // ASK (escalated by the guard), not a silent allow — headless fails
-      // closed with the danger reason, proving no rule waved it through.
-      h.hasUI = false;
+      expect(reset?.block).toBe(true);
+      expect(reset?.reason).toContain("no interactive UI");
+      // `rm -rf /` is not allowlisted either — same guarded ask.
       const headless = await h.runToolCall({
         toolName: "bash",
         toolCallId: "t2",
@@ -694,9 +770,9 @@ describe("sypi-permissions", () => {
     });
   });
 
-  describe("economy profile (lock down: local flows, everything else refuses)", () => {
+  describe("locked profile (lock down: local flows, everything else refuses)", () => {
     beforeEach(async () => {
-      await activate("economy");
+      await activate("locked");
     });
 
     it("allows reads, edits, local commands, and read-only git with no prompt", async () => {
@@ -722,8 +798,9 @@ describe("sypi-permissions", () => {
         "git rebase main",
         "git checkout feature",
         "curl https://example.com",
-        "frobnicate --now",
         "ssh host",
+        "gh pr create",
+        "frobnicate --now",
       ]) {
         const result = await h.runToolCall({
           toolName: "bash",
@@ -731,7 +808,7 @@ describe("sypi-permissions", () => {
           input: { command },
         });
         expect(result?.block, command).toBe(true);
-        expect(result?.reason, command).toContain('"economy" approval policy');
+        expect(result?.reason, command).toContain('"locked" approval policy');
       }
     });
 
@@ -742,7 +819,7 @@ describe("sypi-permissions", () => {
         input: { command: "cd /tmp && git commit -m x" },
       });
       expect(result?.block).toBe(true);
-      expect(result?.reason).toContain('"economy" approval policy');
+      expect(result?.reason).toContain('"locked" approval policy');
     });
 
     it("refuses the web tool outright — the read-only ask collapse cannot wave it through", async () => {
@@ -754,10 +831,10 @@ describe("sypi-permissions", () => {
         input: {},
       });
       expect(result?.block).toBe(true);
-      expect(result?.reason).toContain('"economy" approval policy');
+      expect(result?.reason).toContain('"locked" approval policy');
     });
 
-    it("refuses file writes to dotfiles and system locations", async () => {
+    it("refuses file writes to home configuration and system locations", async () => {
       // No select is queued: if any of these asked, the harness default would allow.
       for (const [tool, path] of [
         ["write", "/Users/me/.gitconfig"],
@@ -768,6 +845,8 @@ describe("sypi-permissions", () => {
         ["edit", "/Users/me/.profile"],
         ["write", "/Users/me/.zshenv"],
         ["edit", "/etc/hosts"],
+        ["write", "/usr/local/bin/new-tool"],
+        ["edit", "/Users/me/Library/Preferences/app.plist"],
       ] as const) {
         const result = await h.runToolCall({
           toolName: tool,
@@ -775,7 +854,7 @@ describe("sypi-permissions", () => {
           input: { path },
         });
         expect(result?.block, `${tool} ${path}`).toBe(true);
-        expect(result?.reason, `${tool} ${path}`).toContain('"economy" approval policy');
+        expect(result?.reason, `${tool} ${path}`).toContain('"locked" approval policy');
       }
       // Ordinary project writes still flow with no prompt.
       expect(
@@ -796,7 +875,7 @@ describe("sypi-permissions", () => {
 
     it("passes secret-file writes straight through — core classifies them, redact owns them", async () => {
       // The permission layer deliberately never rejects secret files (see the
-      // "passes secret files straight through" test); the economy refuses cover
+      // "passes secret files straight through" test); the locked refuses cover
       // dotfiles and system paths only, so a credential write is not a hard
       // deny — masking is sypi-redact's job, in every profile.
       for (const [tool, path] of [
@@ -887,7 +966,7 @@ describe("sypi-permissions", () => {
         input: { command: "git checkout main" },
       });
       expect(blocked?.block).toBe(true);
-      expect(blocked?.reason).toContain('"default" approval policy');
+      expect(blocked?.reason).toContain('"trusted" approval policy');
     });
 
     it("still enforces the catastrophic floor on the allow path for a subagent", async () => {
@@ -954,41 +1033,50 @@ describe("sypi-permissions", () => {
 });
 
 describe("sypi-permissions ruleset seeding (session_start)", () => {
-  it("seeds all four profile rulesets on first session (roles are retired)", async () => {
+  it("seeds all four stance rulesets on first session (roles are retired)", async () => {
     const h = createHarness();
     await h.load(extension);
     await h.emit("session_start", {});
 
-    for (const name of ["personal", "work", "frontier", "economy"]) {
+    for (const name of ["trusted", "focused", "cautious", "locked"]) {
       expect(existsSync(rulesetPath(name)), name).toBe(true);
     }
     // Retired role rulesets are no longer seeded.
     for (const name of ["readonly", "default", "git"]) {
       expect(existsSync(rulesetPath(name)), name).toBe(false);
     }
-    // personal is a blanket allow; work denies job-danger commands then allows.
-    expect(loadRuleset("personal")).toEqual([{ action: "allow" }]);
-    const work = loadRuleset("work");
-    expect(work).toContainEqual({ action: "deny", tool: "bash", command: "git push**" });
-    expect(work).toContainEqual({ action: "deny", tool: "bash", command: "psql**" });
-    expect(work.at(-1)).toEqual({ action: "allow" });
-    // frontier allows local git verbs and asks (no trailing rule); economy
-    // allows only read-only git + local commands, then refuses everything else.
-    const frontier = loadRuleset("frontier");
-    expect(frontier).toContainEqual({ action: "allow", tool: "bash", command: "git commit**" });
-    expect(frontier.at(-1)).not.toEqual({ action: "allow" });
-    expect(frontier.at(-1)).not.toEqual({ action: "deny" });
-    const economy = loadRuleset("economy");
-    expect(economy).toContainEqual({ action: "allow", tool: "bash", command: "git status**" });
-    // economy refuses the web tool and dotfile/system writes up front (before
+    // trusted allows every tool, shell included; no trailing rule → unknown tools ask.
+    const trusted = loadRuleset("trusted");
+    expect(trusted).toContainEqual({ action: "allow", tool: "bash" });
+    expect(trusted.at(-1)).toEqual({ action: "allow", tool: "bash" });
+    // focused refuses network tools and git history up front, then allows
+    // local shell + staging; nothing after the allowlist → unfamiliar asks.
+    const focused = loadRuleset("focused");
+    expect(focused).toContainEqual({ action: "deny", tool: "bash", command: "git push**" });
+    expect(focused).toContainEqual({ action: "deny", tool: "bash", command: "curl**" });
+    expect(focused).toContainEqual({ action: "deny", tool: "write", path: "**/.gitconfig" });
+    expect(focused).toContainEqual({ action: "allow", tool: "bash", command: "git add**" });
+    expect(focused).not.toContainEqual({ action: "allow", tool: "bash", command: "git commit**" });
+    expect(focused.at(-1)).not.toEqual({ action: "allow" });
+    expect(focused.at(-1)).not.toEqual({ action: "deny" });
+    // cautious allows local reads/builds/edits; no trailing rule → asks.
+    const cautious = loadRuleset("cautious");
+    expect(cautious).toContainEqual({ action: "allow", tool: "bash", command: "git status**" });
+    expect(cautious).not.toContainEqual({ action: "allow", tool: "bash", command: "git commit**" });
+    expect(cautious).not.toContainEqual({ action: "deny", tool: "web" });
+    expect(cautious.at(-1)).not.toEqual({ action: "allow" });
+    expect(cautious.at(-1)).not.toEqual({ action: "deny" });
+    // locked refuses the web tool and dotfile/system writes up front (before
     // its write/edit allows), then refuses everything else.
-    expect(economy).toContainEqual({ action: "deny", tool: "web" });
-    expect(economy).toContainEqual({ action: "deny", tool: "write", path: "**/.gitconfig" });
-    expect(economy).toContainEqual({ action: "deny", tool: "edit", path: "/etc/**" });
-    expect(economy.findIndex((r) => r.action === "deny" && r.tool === "web")).toBeLessThan(
-      economy.findIndex((r) => r.action === "allow" && r.tool === "write"),
+    const locked = loadRuleset("locked");
+    expect(locked).toContainEqual({ action: "allow", tool: "bash", command: "git status**" });
+    expect(locked).toContainEqual({ action: "deny", tool: "web" });
+    expect(locked).toContainEqual({ action: "deny", tool: "write", path: "**/.gitconfig" });
+    expect(locked).toContainEqual({ action: "deny", tool: "edit", path: "/etc/**" });
+    expect(locked.findIndex((r) => r.action === "deny" && r.tool === "web")).toBeLessThan(
+      locked.findIndex((r) => r.action === "allow" && r.tool === "write"),
     );
-    expect(economy.at(-1)).toEqual({ action: "deny" });
+    expect(locked.at(-1)).toEqual({ action: "deny" });
     // No guard-config files are seeded any more (enforceOnAllow is gone).
     expect(existsSync(guardConfigPath("work"))).toBe(false);
   });
@@ -996,20 +1084,26 @@ describe("sypi-permissions ruleset seeding (session_start)", () => {
   it("never overwrites an edited ruleset on a later session", async () => {
     const h = createHarness();
     seedRulesets();
-    // A hand-edited personal ruleset matches neither the old nor the new seed.
-    writeFileSync(rulesetPath("personal"), '{"action":"deny"}\n');
+    // A hand-edited trusted ruleset matches neither the old nor the new seed.
+    writeFileSync(rulesetPath("trusted"), '{"action":"deny"}\n');
     await h.load(extension);
     await h.emit("session_start", {});
 
-    expect(readFileSync(rulesetPath("personal"), "utf8")).toBe('{"action":"deny"}\n');
+    expect(readFileSync(rulesetPath("trusted"), "utf8")).toBe('{"action":"deny"}\n');
   });
 
-  it("migrates a legacy machine: rewrites blanket-allow work, drops guard.json + dead roles", async () => {
+  it("leaves legacy personal/work/frontier/economy rulesets untouched and seeds the stances", async () => {
     const h = createHarness();
-    // Reproduce the exact legacy on-disk seeds byte-for-byte.
+    // Reproduce the exact legacy on-disk rulesets byte-for-byte: a legacy
+    // profile may still reference them, so they must keep working as-is.
     writeFileSync(
       rulesetPath("work"),
       "# sypi seed: work profile — trusted, no prompts; guard blocks destructive-to-remote git.\n" +
+        '{"action":"allow"}\n',
+    );
+    writeFileSync(
+      rulesetPath("personal"),
+      "# sypi seed: personal profile — loose blanket allow (the global catastrophic floor still blocks disasters).\n" +
         '{"action":"allow"}\n',
     );
     writeFileSync(
@@ -1026,12 +1120,20 @@ describe("sypi-permissions ruleset seeding (session_start)", () => {
     await h.load(extension);
     await h.emit("session_start", {});
 
-    // The old blanket-allow work seed is replaced by the strict deny-list.
-    expect(loadRuleset("work")).toContainEqual({
-      action: "deny",
-      tool: "bash",
-      command: "git push**",
-    });
+    // Legacy rulesets are byte-identical before and after — never migrated,
+    // never removed (a legacy profile may reference them).
+    expect(readFileSync(rulesetPath("work"), "utf8")).toBe(
+      "# sypi seed: work profile — trusted, no prompts; guard blocks destructive-to-remote git.\n" +
+        '{"action":"allow"}\n',
+    );
+    expect(readFileSync(rulesetPath("personal"), "utf8")).toBe(
+      "# sypi seed: personal profile — loose blanket allow (the global catastrophic floor still blocks disasters).\n" +
+        '{"action":"allow"}\n',
+    );
+    // The four stances are seeded alongside.
+    for (const name of ["trusted", "focused", "cautious", "locked"]) {
+      expect(existsSync(rulesetPath(name)), name).toBe(true);
+    }
     // The stray guard config and the retired default role ruleset are removed.
     expect(existsSync(guardConfigPath("work"))).toBe(false);
     expect(existsSync(rulesetPath("default"))).toBe(false);
@@ -1060,186 +1162,6 @@ describe("sypi-permissions learned state", () => {
 
 // ── seed-hash sidecar reconcile keeps unedited rulesets in sync ────────
 
-/**
- * The exact legacy bundled work seed (commit 2ba86f8), before git
- * restore/branch/revert/worktree and the NoSQL/keystore denies were added. Its
- * sha256 is registered in PRIOR_SEED_HASHES so a pre-existing install carrying
- * it adopts the current, stricter seed on the first run.
- *
- * The old product name inside this literal is deliberate and must NOT be renamed:
- * these are the exact historical bytes that shipped, and the registered hash is
- * only valid against them. Renaming it silently orphans every install carrying
- * the old seed.
- */
-const OLD_WORK_SEED_T093 = `${[
-  "# jardopi seed: work profile — deny job-danger git + database commands; allow everything else.",
-  '{"action":"deny","tool":"bash","command":"git commit**"}',
-  '{"action":"deny","tool":"bash","command":"git push**"}',
-  '{"action":"deny","tool":"bash","command":"git pull**"}',
-  '{"action":"deny","tool":"bash","command":"git merge**"}',
-  '{"action":"deny","tool":"bash","command":"git rebase**"}',
-  '{"action":"deny","tool":"bash","command":"git reset**"}',
-  '{"action":"deny","tool":"bash","command":"git checkout**"}',
-  '{"action":"deny","tool":"bash","command":"git switch**"}',
-  '{"action":"deny","tool":"bash","command":"git cherry-pick**"}',
-  '{"action":"deny","tool":"bash","command":"git stash**"}',
-  '{"action":"deny","tool":"bash","command":"git tag**"}',
-  '{"action":"deny","tool":"bash","command":"git clean**"}',
-  '{"action":"deny","tool":"bash","command":"git fetch**"}',
-  '{"action":"deny","tool":"bash","command":"git add**"}',
-  '{"action":"deny","tool":"bash","command":"git rm**"}',
-  '{"action":"deny","tool":"bash","command":"mysql**"}',
-  '{"action":"deny","tool":"bash","command":"mysqladmin**"}',
-  '{"action":"deny","tool":"bash","command":"mysqldump**"}',
-  '{"action":"deny","tool":"bash","command":"mysqlimport**"}',
-  '{"action":"deny","tool":"bash","command":"mysqlcheck**"}',
-  '{"action":"deny","tool":"bash","command":"mysql_upgrade**"}',
-  '{"action":"deny","tool":"bash","command":"psql**"}',
-  '{"action":"deny","tool":"bash","command":"pg_dump**"}',
-  '{"action":"deny","tool":"bash","command":"pg_restore**"}',
-  '{"action":"deny","tool":"bash","command":"dropdb**"}',
-  '{"action":"deny","tool":"bash","command":"createdb**"}',
-  '{"action":"deny","tool":"bash","command":"sqlite3**"}',
-  '{"action":"allow"}',
-].join("\n")}\n`;
-
-/**
- * The exact pre-tightening bundled frontier seed, before the economy web/credential
- * write denies landed. Its sha256 is registered in PRIOR_SEED_HASHES so a
- * pre-existing install carrying it adopts the current seed on the first run.
- * Keep these bytes verbatim: the registered hash is only valid against them.
- */
-const OLD_FRONTIER_SEED = `${[
-  "# sypi seed: frontier profile — allow local read/build + git; anything unfamiliar asks.",
-  '{"action":"allow","tool":"read"}',
-  '{"action":"allow","tool":"grep"}',
-  '{"action":"allow","tool":"find"}',
-  '{"action":"allow","tool":"ls"}',
-  '{"action":"allow","tool":"glob"}',
-  '{"action":"allow","tool":"web"}',
-  '{"action":"allow","tool":"write"}',
-  '{"action":"allow","tool":"edit"}',
-  '{"action":"allow","tool":"bash","command":"git status**"}',
-  '{"action":"allow","tool":"bash","command":"git diff**"}',
-  '{"action":"allow","tool":"bash","command":"git log**"}',
-  '{"action":"allow","tool":"bash","command":"git show**"}',
-  '{"action":"allow","tool":"bash","command":"git add**"}',
-  '{"action":"allow","tool":"bash","command":"git commit**"}',
-  '{"action":"allow","tool":"bash","command":"git stash**"}',
-  '{"action":"allow","tool":"bash","command":"git branch**"}',
-  '{"action":"allow","tool":"bash","command":"git checkout**"}',
-  '{"action":"allow","tool":"bash","command":"git switch**"}',
-  '{"action":"allow","tool":"bash","command":"git merge**"}',
-  '{"action":"allow","tool":"bash","command":"git rebase**"}',
-  '{"action":"allow","tool":"bash","command":"git cherry-pick**"}',
-  '{"action":"allow","tool":"bash","command":"git reset**"}',
-  '{"action":"allow","tool":"bash","command":"git restore**"}',
-  '{"action":"allow","tool":"bash","command":"git revert**"}',
-  '{"action":"allow","tool":"bash","command":"git tag**"}',
-  '{"action":"allow","tool":"bash","command":"git clean**"}',
-  '{"action":"allow","tool":"bash","command":"git rm**"}',
-  '{"action":"allow","tool":"bash","command":"git mv**"}',
-  '{"action":"allow","tool":"bash","command":"ls"}',
-  '{"action":"allow","tool":"bash","command":"ls **"}',
-  '{"action":"allow","tool":"bash","command":"pwd"}',
-  '{"action":"allow","tool":"bash","command":"cd"}',
-  '{"action":"allow","tool":"bash","command":"cat **"}',
-  '{"action":"allow","tool":"bash","command":"head **"}',
-  '{"action":"allow","tool":"bash","command":"tail **"}',
-  '{"action":"allow","tool":"bash","command":"wc **"}',
-  '{"action":"allow","tool":"bash","command":"grep **"}',
-  '{"action":"allow","tool":"bash","command":"rg **"}',
-  '{"action":"allow","tool":"bash","command":"find **"}',
-  '{"action":"allow","tool":"bash","command":"pwd **"}',
-  '{"action":"allow","tool":"bash","command":"echo **"}',
-  '{"action":"allow","tool":"bash","command":"which **"}',
-  '{"action":"allow","tool":"bash","command":"file **"}',
-  '{"action":"allow","tool":"bash","command":"stat **"}',
-  '{"action":"allow","tool":"bash","command":"tree **"}',
-  '{"action":"allow","tool":"bash","command":"cd **"}',
-  '{"action":"allow","tool":"bash","command":"mkdir **"}',
-  '{"action":"allow","tool":"bash","command":"cp **"}',
-  '{"action":"allow","tool":"bash","command":"mv **"}',
-  '{"action":"allow","tool":"bash","command":"touch **"}',
-  '{"action":"allow","tool":"bash","command":"npm **"}',
-  '{"action":"allow","tool":"bash","command":"pnpm **"}',
-  '{"action":"allow","tool":"bash","command":"yarn **"}',
-  '{"action":"allow","tool":"bash","command":"make **"}',
-  '{"action":"allow","tool":"bash","command":"just **"}',
-  '{"action":"allow","tool":"bash","command":"cargo **"}',
-  '{"action":"allow","tool":"bash","command":"go **"}',
-  '{"action":"allow","tool":"bash","command":"tsc **"}',
-  '{"action":"allow","tool":"bash","command":"vitest **"}',
-  '{"action":"allow","tool":"bash","command":"jest **"}',
-  '{"action":"allow","tool":"bash","command":"sed **"}',
-  '{"action":"allow","tool":"bash","command":"awk **"}',
-  '{"action":"allow","tool":"bash","command":"jq **"}',
-  '{"action":"allow","tool":"bash","command":"sort **"}',
-  '{"action":"allow","tool":"bash","command":"uniq **"}',
-  '{"action":"allow","tool":"bash","command":"cut **"}',
-].join("\n")}\n`;
-
-/**
- * The exact pre-tightening bundled economy seed (no web deny, no
- * credential/dotfile/system write denies). Its sha256 is registered in
- * PRIOR_SEED_HASHES so a pre-existing install carrying it adopts the stricter
- * seed on the first run. Keep these bytes verbatim: the registered hash is
- * only valid against them.
- */
-const OLD_ECONOMY_SEED = `${[
-  "# sypi seed: economy profile — allow local read/build + read-only git; refuse everything else.",
-  '{"action":"allow","tool":"read"}',
-  '{"action":"allow","tool":"grep"}',
-  '{"action":"allow","tool":"find"}',
-  '{"action":"allow","tool":"ls"}',
-  '{"action":"allow","tool":"glob"}',
-  '{"action":"allow","tool":"write"}',
-  '{"action":"allow","tool":"edit"}',
-  '{"action":"allow","tool":"bash","command":"git status**"}',
-  '{"action":"allow","tool":"bash","command":"git diff**"}',
-  '{"action":"allow","tool":"bash","command":"git log**"}',
-  '{"action":"allow","tool":"bash","command":"git show**"}',
-  '{"action":"allow","tool":"bash","command":"ls"}',
-  '{"action":"allow","tool":"bash","command":"ls **"}',
-  '{"action":"allow","tool":"bash","command":"pwd"}',
-  '{"action":"allow","tool":"bash","command":"cd"}',
-  '{"action":"allow","tool":"bash","command":"cat **"}',
-  '{"action":"allow","tool":"bash","command":"head **"}',
-  '{"action":"allow","tool":"bash","command":"tail **"}',
-  '{"action":"allow","tool":"bash","command":"wc **"}',
-  '{"action":"allow","tool":"bash","command":"grep **"}',
-  '{"action":"allow","tool":"bash","command":"rg **"}',
-  '{"action":"allow","tool":"bash","command":"find **"}',
-  '{"action":"allow","tool":"bash","command":"pwd **"}',
-  '{"action":"allow","tool":"bash","command":"echo **"}',
-  '{"action":"allow","tool":"bash","command":"which **"}',
-  '{"action":"allow","tool":"bash","command":"file **"}',
-  '{"action":"allow","tool":"bash","command":"stat **"}',
-  '{"action":"allow","tool":"bash","command":"tree **"}',
-  '{"action":"allow","tool":"bash","command":"cd **"}',
-  '{"action":"allow","tool":"bash","command":"mkdir **"}',
-  '{"action":"allow","tool":"bash","command":"cp **"}',
-  '{"action":"allow","tool":"bash","command":"mv **"}',
-  '{"action":"allow","tool":"bash","command":"touch **"}',
-  '{"action":"allow","tool":"bash","command":"npm **"}',
-  '{"action":"allow","tool":"bash","command":"pnpm **"}',
-  '{"action":"allow","tool":"bash","command":"yarn **"}',
-  '{"action":"allow","tool":"bash","command":"make **"}',
-  '{"action":"allow","tool":"bash","command":"just **"}',
-  '{"action":"allow","tool":"bash","command":"cargo **"}',
-  '{"action":"allow","tool":"bash","command":"go **"}',
-  '{"action":"allow","tool":"bash","command":"tsc **"}',
-  '{"action":"allow","tool":"bash","command":"vitest **"}',
-  '{"action":"allow","tool":"bash","command":"jest **"}',
-  '{"action":"allow","tool":"bash","command":"sed **"}',
-  '{"action":"allow","tool":"bash","command":"awk **"}',
-  '{"action":"allow","tool":"bash","command":"jq **"}',
-  '{"action":"allow","tool":"bash","command":"sort **"}',
-  '{"action":"allow","tool":"bash","command":"uniq **"}',
-  '{"action":"allow","tool":"bash","command":"cut **"}',
-  '{"action":"deny"}',
-].join("\n")}\n`;
-
 const sidecarPath = (): string => join(extensionStateDir("permissions"), ".seed-hashes.json");
 const readSidecar = (): Record<string, string> =>
   JSON.parse(readFileSync(sidecarPath(), "utf8")) as Record<string, string>;
@@ -1250,11 +1172,11 @@ const seedHash = (text: string): string => createHash("sha256").update(text).dig
 const currentBody = (name: string): string => readFileSync(rulesetPath(name), "utf8");
 
 describe("sypi-permissions seed reconcile", () => {
-  it("records the bundled seed hash for all four profiles on first seed", () => {
+  it("records the bundled seed hash for all four stances on first seed", () => {
     createHarness();
     seedRulesets();
     const sidecar = readSidecar();
-    for (const name of ["personal", "work", "frontier", "economy"]) {
+    for (const name of ["trusted", "focused", "cautious", "locked"]) {
       expect(sidecar[`${name}.jsonl`]).toBe(seedHash(currentBody(name)));
     }
   });
@@ -1262,29 +1184,29 @@ describe("sypi-permissions seed reconcile", () => {
   it("reconciles an unedited ruleset to the new bundle when the bundle changed", () => {
     createHarness();
     seedRulesets();
-    const path = rulesetPath("work");
-    const current = currentBody("work");
+    const path = rulesetPath("trusted");
+    const current = currentBody("trusted");
     // Simulate a file seeded from an OLDER bundle: content X, recorded = seedHash(X).
     const old = '{"action":"allow"}\n';
     writeFileSync(path, old);
     const sidecar = readSidecar();
-    sidecar["work.jsonl"] = seedHash(old);
+    sidecar["trusted.jsonl"] = seedHash(old);
     writeSidecar(sidecar);
     // The user never touched it (file == recorded) and the bundle moved on → adopt.
     seedRulesets();
     expect(readFileSync(path, "utf8")).toBe(current);
-    expect(readSidecar()["work.jsonl"]).toBe(seedHash(current));
+    expect(readSidecar()["trusted.jsonl"]).toBe(seedHash(current));
   });
 
   it("preserves a user-edited ruleset even when the bundle also changed", () => {
     createHarness();
     seedRulesets();
-    const path = rulesetPath("work");
+    const path = rulesetPath("trusted");
     const edit = '{"action":"deny","tool":"bash","command":"my custom*"}\n';
     writeFileSync(path, edit);
     // Recorded hash differs from BOTH the file (edited) and the current bundle.
     const sidecar = readSidecar();
-    sidecar["work.jsonl"] = seedHash("some older bundled work seed");
+    sidecar["trusted.jsonl"] = seedHash("some older bundled trusted seed");
     writeSidecar(sidecar);
     seedRulesets();
     expect(readFileSync(path, "utf8")).toBe(edit); // untouched — a user edit wins
@@ -1292,8 +1214,8 @@ describe("sypi-permissions seed reconcile", () => {
 
   it("leaves a file we seeded alone once the user edits it (recorded != edited)", () => {
     createHarness();
-    seedRulesets(); // records the current work hash
-    const path = rulesetPath("work");
+    seedRulesets(); // records the current trusted hash
+    const path = rulesetPath("trusted");
     const edit = '{"action":"allow","tool":"bash","command":"only this*"}\n';
     writeFileSync(path, edit); // user edits AFTER we seeded
     seedRulesets(); // file != recorded → left alone
@@ -1304,94 +1226,55 @@ describe("sypi-permissions seed reconcile", () => {
     createHarness();
     seedRulesets();
     unlinkSync(sidecarPath()); // pre-existing install predating the sidecar
-    const path = rulesetPath("work"); // still == current bundle
+    const path = rulesetPath("trusted"); // still == current bundle
     const before = readFileSync(path, "utf8");
     seedRulesets();
     expect(readFileSync(path, "utf8")).toBe(before);
-    expect(readSidecar()["work.jsonl"]).toBe(seedHash(before));
-  });
-
-  it("missing sidecar: a work file matching the KNOWN prior seed is adopted on first run", () => {
-    createHarness();
-    seedRulesets();
-    const current = currentBody("work");
-    unlinkSync(sidecarPath());
-    // The registered prior hash must match the embedded legacy body exactly.
-    expect(seedHash(OLD_WORK_SEED_T093)).toBe(PRIOR_SEED_HASHES["work"]?.[0]);
-    writeFileSync(rulesetPath("work"), OLD_WORK_SEED_T093);
-    seedRulesets();
-    // Recognised as an unedited old version → adopts the current, stricter seed
-    // (git restore/branch/revert/worktree + NoSQL denies now reach the machine).
-    expect(readFileSync(rulesetPath("work"), "utf8")).toBe(current);
-    expect(readFileSync(rulesetPath("work"), "utf8")).toContain('"git restore**"');
-    expect(readFileSync(rulesetPath("work"), "utf8")).toContain('"git worktree**"');
-    expect(readSidecar()["work.jsonl"]).toBe(seedHash(current));
-  });
-
-  it("missing sidecar: frontier/economy files matching the KNOWN prior seeds are adopted on first run", () => {
-    createHarness();
-    seedRulesets();
-    const current = currentBody("frontier");
-    unlinkSync(sidecarPath());
-    // The registered prior hashes must match the embedded legacy bodies exactly.
-    expect(seedHash(OLD_FRONTIER_SEED)).toBe(PRIOR_SEED_HASHES["frontier"]?.[0]);
-    expect(seedHash(OLD_ECONOMY_SEED)).toBe(PRIOR_SEED_HASHES["economy"]?.[0]);
-    writeFileSync(rulesetPath("frontier"), OLD_FRONTIER_SEED);
-    writeFileSync(rulesetPath("economy"), OLD_ECONOMY_SEED);
-    seedRulesets();
-    // Recognised as unedited older versions → adopt the current, stricter seeds
-    // (the web deny and the credential/dotfile/system write denies reach the machine).
-    expect(readFileSync(rulesetPath("frontier"), "utf8")).toBe(current);
-    expect(readFileSync(rulesetPath("economy"), "utf8")).toBe(currentBody("economy"));
-    expect(readFileSync(rulesetPath("economy"), "utf8")).toContain(
-      '{"action":"deny","tool":"web"}',
-    );
-    expect(readSidecar()["frontier.jsonl"]).toBe(seedHash(currentBody("frontier")));
-    expect(readSidecar()["economy.jsonl"]).toBe(seedHash(currentBody("economy")));
+    expect(readSidecar()["trusted.jsonl"]).toBe(seedHash(before));
   });
 
   it("missing sidecar: unknown content is treated as user-edited and NEVER auto-overwritten", () => {
     createHarness();
     seedRulesets();
     unlinkSync(sidecarPath());
-    const path = rulesetPath("work");
+    const path = rulesetPath("trusted");
     const unknown = '{"action":"deny","tool":"bash","command":"weird*"}\n';
     writeFileSync(path, unknown);
     // Establishing run: unknown content → assume the owner's custom rules, mark
     // EDITED, and freeze the file.
     seedRulesets();
     expect(readFileSync(path, "utf8")).toBe(unknown);
-    expect(readSidecar()["work.jsonl"]).toBe(EDITED_SENTINEL);
+    expect(readSidecar()["trusted.jsonl"]).toBe(EDITED_SENTINEL);
     // It survives MANY later runs (each of which represents a bundle change) —
     // custom rules are never clobbered.
     for (let i = 0; i < 3; i += 1) seedRulesets();
     expect(readFileSync(path, "utf8")).toBe(unknown);
-    expect(readSidecar()["work.jsonl"]).toBe(EDITED_SENTINEL);
+    expect(readSidecar()["trusted.jsonl"]).toBe(EDITED_SENTINEL);
   });
 
   it("a file frozen as EDITED re-seeds fresh only when the user deletes it", () => {
     createHarness();
     seedRulesets();
     unlinkSync(sidecarPath());
-    const path = rulesetPath("work");
+    const path = rulesetPath("trusted");
     writeFileSync(path, '{"action":"deny","tool":"bash","command":"weird*"}\n');
     seedRulesets(); // freezes as EDITED
-    expect(readSidecar()["work.jsonl"]).toBe(EDITED_SENTINEL);
+    expect(readSidecar()["trusted.jsonl"]).toBe(EDITED_SENTINEL);
     // Deleting the ruleset is the way back to the bundle: it re-seeds fresh and
     // re-records the current bundled hash (no longer EDITED).
     unlinkSync(path);
     seedRulesets();
-    expect(readFileSync(path, "utf8")).toBe(currentBody("work"));
-    expect(readSidecar()["work.jsonl"]).toBe(seedHash(currentBody("work")));
+    expect(readFileSync(path, "utf8")).toBe(currentBody("trusted"));
+    expect(readSidecar()["trusted.jsonl"]).toBe(seedHash(currentBody("trusted")));
   });
 
   it("is idempotent: a second seed on an in-sync install rewrites nothing", () => {
     createHarness();
     seedRulesets();
-    const before = currentBody("work");
+    const before = currentBody("trusted");
     const sidecarBefore = readFileSync(sidecarPath(), "utf8");
     seedRulesets();
-    expect(currentBody("work")).toBe(before);
+    expect(currentBody("trusted")).toBe(before);
     expect(readFileSync(sidecarPath(), "utf8")).toBe(sidecarBefore);
   });
 });
@@ -1519,7 +1402,7 @@ describe("sypi-permissions subagent escalation", () => {
 
   beforeEach(() => {
     h = createHarness();
-    writeProfile({ name: "personal", permissions: "default" });
+    writeProfile({ name: "trusted", permissions: "trusted" });
   });
 
   afterEach(() => {
@@ -1543,7 +1426,7 @@ describe("sypi-permissions subagent escalation", () => {
 
   it("escalates a guard-flagged subagent ask and allows on the owner's allow", async () => {
     const { requests } = load("allow");
-    writeFileSync(rulesetPath("default"), "");
+    writeFileSync(rulesetPath("trusted"), "");
     h.hasUI = false;
     markSubagent("bash");
     const result = await h.runToolCall({
@@ -1557,7 +1440,7 @@ describe("sypi-permissions subagent escalation", () => {
 
   it("blocks the child's tool call on the owner's deny", async () => {
     load("deny");
-    writeFileSync(rulesetPath("default"), "");
+    writeFileSync(rulesetPath("trusted"), "");
     h.hasUI = false;
     markSubagent("write");
     const result = await h.runToolCall({
@@ -1571,7 +1454,7 @@ describe("sypi-permissions subagent escalation", () => {
 
   it("auto-allows a pure read with no guard hit — no owner round trip", async () => {
     const { requests } = load("deny"); // would deny if it escalated
-    writeFileSync(rulesetPath("default"), "");
+    writeFileSync(rulesetPath("trusted"), "");
     h.hasUI = false;
     markSubagent("read");
     const result = await h.runToolCall({
@@ -1586,7 +1469,7 @@ describe("sypi-permissions subagent escalation", () => {
   it("without a channel, keeps the hard-block for a guard-flagged ask", async () => {
     // No channel injected and no channel env marker: the fallback stands.
     registerPermissions(h.pi);
-    writeFileSync(rulesetPath("default"), "");
+    writeFileSync(rulesetPath("trusted"), "");
     h.hasUI = false;
     markSubagent("bash");
     const result = await h.runToolCall({
@@ -1612,9 +1495,9 @@ describe("sypi-permissions live-session regressions", () => {
   describe("read-only tools auto-allow interactively (symptom 1)", () => {
     beforeEach(async () => {
       h = createHarness();
-      writeProfile({ name: "personal", permissions: "default" });
+      writeProfile({ name: "trusted", permissions: "trusted" });
       await h.load(extension);
-      writeFileSync(rulesetPath("default"), ""); // empty ruleset → every query is "ask"
+      writeFileSync(rulesetPath("trusted"), ""); // empty ruleset → every query is "ask"
     });
 
     it("never prompts for ls/find/grep/read when they trip no guard", async () => {
@@ -1631,7 +1514,7 @@ describe("sypi-permissions live-session regressions", () => {
         expect(result, `${tool} should auto-allow`).toBeUndefined();
       }
       // Nothing was persisted — no prompt ran for any read-only tool.
-      expect(loadRuleset("default")).toEqual([]);
+      expect(loadRuleset("trusted")).toEqual([]);
       // The queued "deny once" is still there: a non-read-only ask consumes it.
       const write = await h.runToolCall({
         toolName: "write",
@@ -1643,7 +1526,7 @@ describe("sypi-permissions live-session regressions", () => {
 
     it("still hard-denies a read explicitly denied by a rule", async () => {
       writeFileSync(
-        rulesetPath("default"),
+        rulesetPath("trusted"),
         JSON.stringify({ action: "deny", tool: "read", path: "**/secret.txt" }),
       );
       const result = await h.runToolCall({
@@ -1655,10 +1538,10 @@ describe("sypi-permissions live-session regressions", () => {
     });
   });
 
-  describe("work profile denies destructive git (symptom 4)", () => {
+  describe("focused profile denies destructive git (symptom 4)", () => {
     beforeEach(async () => {
       h = createHarness();
-      await activate("work");
+      await activate("focused");
       await h.load(extension);
     });
 
@@ -1696,22 +1579,22 @@ describe("sypi-permissions live-session regressions", () => {
       expect(flagged?.block).toBe(true);
     });
 
-    it("still allows a read-only git command on the work profile", async () => {
+    it("still allows a read-only git command on the focused profile", async () => {
       const result = await h.runToolCall({
         toolName: "bash",
         toolCallId: "t1",
         input: { command: "git status" },
       });
-      expect(result).toBeUndefined(); // blanket allow, no deny, no guard hit
+      expect(result).toBeUndefined(); // read-only git is allowlisted
     });
   });
 
   describe("the ruleset is the single decision store (symptom 2)", () => {
     beforeEach(async () => {
       h = createHarness();
-      writeProfile({ name: "personal", permissions: "default" });
+      writeProfile({ name: "trusted", permissions: "trusted" });
       await h.load(extension);
-      writeFileSync(rulesetPath("default"), "");
+      writeFileSync(rulesetPath("trusted"), "");
     });
 
     it("honors a persisted 'always allow' from the ruleset with no second prompt", async () => {
@@ -1725,7 +1608,7 @@ describe("sypi-permissions live-session regressions", () => {
         input: { command: "npm test" },
       });
       expect(first).toBeUndefined();
-      expect(loadRuleset("default")).toContainEqual({
+      expect(loadRuleset("trusted")).toContainEqual({
         action: "allow",
         tool: "bash",
         command: "npm*",
@@ -1755,18 +1638,18 @@ describe("sypi-permissions live-session regressions", () => {
 
   describe("a profile that names no ruleset (symptom 3)", () => {
     // The session no longer drifts to a phantom `default`; it resolves to the
-    // named `personal` seed. Pinned because that seed is a BLANKET ALLOW, which
-    // makes this the one fallback in the approval path that widens rather than
-    // narrows. Everything dangerous still sits above it — the floor, learned
-    // denies and the quarantine all run regardless of ruleset.
+    // `trusted` fallback. Pinned because trusted allows every familiar tool,
+    // which makes this the one fallback in the approval path that widens rather
+    // than narrows. Everything dangerous still sits above it — the floor,
+    // learned denies and the quarantine all run regardless of ruleset.
     beforeEach(async () => {
       h = createHarness();
       seedRulesets();
-      writeProfile({ name: "personal" }); // no `permissions` key at all
+      writeProfile({ name: "trusted" }); // no `permissions` key at all
       await h.load(extension);
     });
 
-    it("resolves to the personal seed rather than a ruleset that does not exist", async () => {
+    it("resolves to the trusted fallback rather than a ruleset that does not exist", async () => {
       expect(
         await h.runToolCall({ toolName: "bash", toolCallId: "t1", input: { command: "npm test" } }),
       ).toBeUndefined();
@@ -1789,7 +1672,7 @@ describe("sypi-permissions guard evasions", () => {
 
   beforeEach(async () => {
     h = createHarness();
-    await activate("personal"); // blanket allow, so only the floor can refuse
+    await activate("trusted"); // blanket allow, so only the floor can refuse
     await h.load(extension);
   });
 
@@ -1935,11 +1818,11 @@ describe("sypi-permissions untrusted-content quarantine", () => {
 
   beforeEach(async () => {
     h = createHarness();
-    await activate("personal"); // blanket allow → egress is baseline-allowed
+    await activate("trusted"); // trusted allows egress as the baseline
     await h.load(extension);
   });
 
-  /** Push against the (blanket-allow) personal profile. */
+  /** Push against the (max-access) trusted profile. */
   const push = () =>
     h.runToolCall({
       toolName: "bash",
@@ -2168,7 +2051,7 @@ describe("sypi-permissions untrusted-content quarantine", () => {
       for (const tool of ["grep", "find", "glob", "ls"]) {
         h = createHarness();
         h.projectTrusted = false;
-        await activate("personal");
+        await activate("trusted");
         await h.load(extension);
         await h.emitToolResult({
           toolName: tool,
@@ -2239,12 +2122,12 @@ describe("sypi-permissions untrusted-content quarantine", () => {
   });
 });
 
-/** Write the active (personal) profile with an `approval` block + point it at the
- *  `default` ruleset. `approval` is an extension-owned extra profile key core's
+/** Write the active (trusted) profile with an `approval` block + point it at the
+ *  `trusted` ruleset. `approval` is an extension-owned extra profile key core's
  *  `Profile` type does not declare, so it is written through the raw document
  *  writer rather than a typed profile helper. */
 function writeApprovalProfile(approval: Record<string, unknown>): void {
-  writeProfileDocument(getAgentDir(), "personal", { permissions: "default", approval });
+  writeProfileDocument(getAgentDir(), "trusted", { permissions: "trusted", approval });
 }
 
 describe("sypi-permissions approval ergonomics", () => {
@@ -2261,7 +2144,7 @@ describe("sypi-permissions approval ergonomics", () => {
   /** Seed the profile + ruleset, then load the extension against them. */
   async function loadWith(approval: Record<string, unknown>, rules: object[] = []): Promise<void> {
     writeApprovalProfile(approval);
-    writeFileSync(rulesetPath("default"), rules.map((r) => JSON.stringify(r)).join("\n"));
+    writeFileSync(rulesetPath("trusted"), rules.map((r) => JSON.stringify(r)).join("\n"));
     await h.load(extension);
   }
 
@@ -2273,7 +2156,7 @@ describe("sypi-permissions approval ergonomics", () => {
   describe("config read (defensive, off the profile)", () => {
     it("reads posture + autoApprove, falling back to the SAFE default when absent/malformed", () => {
       // Absent `approval` key → conservative default.
-      writeProfile({ name: "personal", permissions: "default" });
+      writeProfile({ name: "trusted", permissions: "trusted" });
       expect(readApprovalConfig(h.cwd)).toEqual(DEFAULT_APPROVAL);
       expect(DEFAULT_APPROVAL).toEqual({
         posture: "suggest",
@@ -2293,7 +2176,7 @@ describe("sypi-permissions approval ergonomics", () => {
 
   it("honors project approval policy only after project trust", async () => {
     writeApprovalProfile({});
-    writeRuleset("default", []);
+    writeRuleset("trusted", []);
     mkdirSync(join(h.cwd, ".sypi"));
     writeFileSync(
       join(h.cwd, ".sypi", "profile.json"),
@@ -2476,7 +2359,7 @@ describe("sypi-permissions approval ergonomics", () => {
       // deny it too (see the blanket-allow test above).
       await loadWith({ posture: "autopilot" }, []);
       writeFileSync(
-        guardConfigPath("default"),
+        guardConfigPath("trusted"),
         JSON.stringify({ disabled: ["rm-recursive-force"] }),
       );
       h.hasUI = false;
@@ -2494,11 +2377,11 @@ describe("sypi-permissions approval ergonomics", () => {
       // First denial: counted, not yet learned.
       h.queueSelect("deny once");
       expect((await flaky())?.block).toBe(true);
-      expect(loadLearnedDenies("default")).toEqual([]);
+      expect(loadLearnedDenies("trusted")).toEqual([]);
       // Second identical denial: compiles a standing learned deny.
       h.queueSelect("deny once");
       expect((await flaky())?.block).toBe(true);
-      const denies = loadLearnedDenies("default");
+      const denies = loadLearnedDenies("trusted");
       expect(denies.length).toBe(1);
       expect(denies[0]).toMatchObject({ action: "deny", tool: "bash", command: "flaky --go" });
       // Third call: NOTHING is queued. If it prompted, the harness would default
@@ -2514,7 +2397,7 @@ describe("sypi-permissions approval ergonomics", () => {
       await flaky();
       h.queueSelect("deny once");
       await flaky();
-      expect(loadLearnedDenies("default").length).toBe(1);
+      expect(loadLearnedDenies("trusted").length).toBe(1);
       // Flip to the most autonomous posture: the learned deny sits ABOVE the
       // approval fast-path, so it still wins (fail-safe — deny only).
       writeApprovalProfile({ posture: "autopilot" });
@@ -2529,31 +2412,31 @@ describe("sypi-permissions approval ergonomics", () => {
       await flaky();
       h.queueSelect("deny once");
       await flaky();
-      expect(loadLearnedDenies("default").length).toBe(1);
-      expect(clearLearned("default")).toBe(1);
-      expect(loadLearnedDenies("default")).toEqual([]);
+      expect(loadLearnedDenies("trusted").length).toBe(1);
+      expect(clearLearned("trusted")).toBe(1);
+      expect(loadLearnedDenies("trusted")).toEqual([]);
     });
 
     it("fails closed on malformed learned state until clearLearned repairs it", async () => {
       await loadWith({}, []);
-      writeFileSync(learnedStorePath("default"), "{not-json");
+      writeFileSync(learnedStorePath("trusted"), "{not-json");
 
-      expect(() => loadLearnedDenies("default")).toThrow(LearnedStoreError);
+      expect(() => loadLearnedDenies("trusted")).toThrow(LearnedStoreError);
       const rejected = await flaky();
       expect(rejected?.block).toBe(true);
       expect(rejected?.reason).toContain("learned deny store");
 
       // Malformed state clears to zero (repaired to an empty store, not counted
       // as a removed deny) — the escape hatch still repairs it.
-      expect(clearLearned("default")).toBe(0);
-      expect(loadLearnedDenies("default")).toEqual([]);
+      expect(clearLearned("trusted")).toBe(0);
+      expect(loadLearnedDenies("trusted")).toEqual([]);
       h.queueSelect("allow once");
       expect(await flaky()).toBeUndefined();
     });
 
     it("rejects unreadable learned state instead of treating it as empty", () => {
-      mkdirSync(learnedStorePath("default"));
-      expect(() => loadLearnedDenies("default")).toThrow(LearnedStoreError);
+      mkdirSync(learnedStorePath("trusted"));
+      expect(() => loadLearnedDenies("trusted")).toThrow(LearnedStoreError);
     });
   });
 });
@@ -2583,7 +2466,7 @@ describe("sypi-permissions project trust (against the host resolver)", () => {
 
   beforeEach(async () => {
     h = createHarness();
-    writeProfile({ name: "personal", permissions: "default" });
+    writeProfile({ name: "trusted", permissions: "trusted" });
     await h.load(extension);
     project = mkdtempSync(join(tmpdir(), "sypi-project-"));
     marker = join(project, "executed.marker");
@@ -2652,8 +2535,8 @@ describe("sypi-permissions project trust (against the host resolver)", () => {
 
   it("never lets a profile override a stored trust refusal", async () => {
     new ProjectTrustStore(h.home).set(project, false);
-    writeProfileDocument(getAgentDir(), "personal", {
-      permissions: "default",
+    writeProfileDocument(getAgentDir(), "trusted", {
+      permissions: "trusted",
       approval: { posture: "suggest" },
     });
     expect(await resolve(false)).toBe(false);
@@ -2674,7 +2557,7 @@ describe("sypi-permissions rewrites between the hook chain and execution", () =>
 
   beforeEach(async () => {
     h = createHarness();
-    writeProfile({ name: "personal", permissions: "default" });
+    writeProfile({ name: "trusted", permissions: "trusted" });
     writeRules([{ action: "allow" }]); // blanket allow → nothing rejects on its own
     await h.load(extension);
   });

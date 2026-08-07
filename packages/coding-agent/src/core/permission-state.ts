@@ -52,7 +52,7 @@ export class PermissionState {
     const permissions = profile.body["permissions"];
     return typeof permissions === "string" && RULESET_NAME.test(permissions)
       ? permissions
-      : "personal";
+      : "trusted";
   }
 
   path(name: string): string {

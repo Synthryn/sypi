@@ -388,8 +388,9 @@ jobs:
         with:
           name: release-meta
           path: artifacts
-      # The tap repository has to exist and hold a Formula/ directory before
-      # this can run; TAP_TOKEN needs write access to it and nothing else.
+      # The tap repository has to exist; it may be empty (the first release
+      # creates its default branch). TAP_TOKEN needs write access to it and
+      # nothing else.
       - env:
           GH_TOKEN: ${{ secrets.TAP_TOKEN }}
         run: |
@@ -403,10 +404,23 @@ jobs:
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          # An empty tap repo clones onto an unborn branch, where a bare push
+          # fails with no upstream branch. Publish HEAD to the remote's default
+          # branch and set the upstream in one push. An unborn HEAD advertises
+          # no symref line, so fall back to the branch the clone checked out.
+          default_branch="$(git ls-remote --symref origin HEAD | awk '/^ref:/ { print $2; exit }')"
+          default_branch="${default_branch#refs/heads/}"
+          if [ -z "$default_branch" ]; then
+            default_branch="$(git branch --show-current)"
+          fi
+          if [ -z "$default_branch" ]; then
+            echo "release: cannot determine the tap's default branch" >&2
+            exit 1
+          fi
           git add Formula/sypi.rb
           if git diff --cached --quiet; then
             echo "release: Homebrew formula already matches ${{ needs.build.outputs.version }}"
             exit 0
           fi
           git commit -m "sypi ${{ needs.build.outputs.version }}"
-          git push
+          git push -u origin "HEAD:$default_branch"

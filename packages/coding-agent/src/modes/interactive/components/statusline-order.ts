@@ -21,52 +21,25 @@ import { paint, renderHud, type HudStyle } from "../../../core/tui/statusline/co
 import { Tabs, type TabPane } from "../../../core/tui/tabs.ts";
 import type { StatuslineSettings } from "../../../core/tui/statusline/statusline-state.ts";
 import { previewHudState } from "./statusline-order-preview.ts";
+import {
+  ACTION_GAP,
+  ACTION_INDENT,
+  categoryRows,
+  type EditorAction,
+  type EditorRow,
+  firstSegmentId,
+  legendFor,
+  LOCKED_LEGEND,
+  LOCKED_LEGEND_TABBED,
+  MAX_VISIBLE,
+  orderRows,
+  RESTORE_CONFIRM_LEGEND,
+} from "./statusline-order-rows.ts";
 import { theme } from "../theme/theme.ts";
-
-const MAX_VISIBLE = 12;
-const ACTION_GAP = "   ";
-const ACTION_INDENT = 2;
 
 /** How the editor lists the segments: by category (tab between groups) or by
  *  display order (reorder one and watch the row move). */
 type EditorView = "category" | "order";
-
-/** A rendered list row: an order-view heading or a segment. */
-type EditorRow =
-  | { readonly kind: "header"; readonly label: string }
-  | { readonly kind: "segment"; readonly id: string };
-
-/** A clickable footer action, mirroring a key the legend advertises. */
-interface EditorAction {
-  readonly id: string;
-  readonly text: string;
-  readonly run: () => void;
-}
-
-/** Legend wordings, widest first. The settings pane hands the submenu roughly
- *  half the terminal, so the full wording is cut on an 80-column terminal; a
- *  cut legend hides the very keys it exists to teach. */
-const LEGENDS: readonly (readonly [string, string])[] = [
-  [
-    "space/enter or click toggles  shift+↑/↓ or [/] moves the selected segment",
-    "v switches category/order view  c restores defaults  esc back",
-  ],
-  ["space/enter toggles · shift+↑↓ or [/] moves", "v view · c defaults · esc back"],
-  ["space toggles · shift+↑↓ moves", "v view · esc back"],
-];
-
-/** Appended to the first legend line while the category view shows its tabs.
- *  The order view has no tabs, so its legend must not advertise keys the
- *  handler leaves unbound there. */
-const TAB_HINT = "  ←→ tabs";
-
-/** Legend while the order is pinned elsewhere: only the harmless keys. The
- *  tabbed spelling applies in the category view, whose tabs stay navigable. */
-const LOCKED_LEGEND = "v switches category/order view  esc back";
-const LOCKED_LEGEND_TABBED = "v switches category/order view  ←→ tabs  esc back";
-
-/** Legend while a restore-defaults is armed: only confirm/cancel apply. */
-const RESTORE_CONFIRM_LEGEND = "enter confirms · esc cancels";
 
 export interface StatuslineOrderEditorOptions {
   /** Name of the profile whose statusline.order these edits target. */
@@ -573,42 +546,4 @@ export class StatuslineOrderSubmenu extends Container {
   private close(): void {
     this.done(statuslineOrderSummary(this.order));
   }
-}
-
-/** The widest legend that fits whole; the shortest when none does. The tab
- *  hint rides the first line only when the category view is up. */
-function legendFor(width: number, tabbed: boolean): readonly [string, string] {
-  const candidates = LEGENDS.map(
-    ([line, rest]) => [tabbed ? `${line}${TAB_HINT}` : line, rest] as const,
-  );
-  const fits = candidates.find((legend) => legend.every((line) => visibleWidth(line) <= width));
-  return fits ?? LEGENDS[LEGENDS.length - 1] ?? ["", ""];
-}
-
-/** Category view: the active tab's group as plain segment rows; the tab strip
- *  (not a heading row) carries the group names. */
-function categoryRows(activeIndex: number): readonly EditorRow[] {
-  const group = statuslineSegmentGroups()[activeIndex];
-  if (group === undefined) return [];
-  return group.ids.map((id) => ({ kind: "segment", id }) as const);
-}
-
-/** Order view: the shown segments in display order, then the hidden ones. */
-function orderRows(effective: readonly string[]): readonly EditorRow[] {
-  const hidden = STATUSLINE_SEGMENT_IDS.filter((id) => !effective.includes(id));
-  return [
-    { kind: "header", label: `shown · ${effective.length}` } as const,
-    ...effective.map((id) => ({ kind: "segment", id }) as const),
-    ...(hidden.length === 0
-      ? []
-      : [
-          { kind: "header", label: `hidden · ${hidden.length}` } as const,
-          ...hidden.map((id) => ({ kind: "segment", id }) as const),
-        ]),
-  ];
-}
-
-function firstSegmentId(rows: readonly EditorRow[]): string {
-  for (const row of rows) if (row.kind === "segment") return row.id;
-  return STATUSLINE_SEGMENT_IDS[0] ?? "";
 }

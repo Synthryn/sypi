@@ -862,9 +862,9 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
       : { profileName: parsed.profile },
   );
   const startupSettingsManager = startupBootstrap.settingsManager;
-  if (startupBootstrap.profileStateWarning !== undefined) {
-    process.stderr.write(`${startupBootstrap.profileStateWarning.message}\n`);
-  }
+  const startupWarning = startupBootstrap.profileStateWarning?.message;
+  if (startupWarning !== undefined) process.stderr.write(`${startupWarning}\n`);
+  for (const notice of startupBootstrap.notices) process.stderr.write(`${notice}\n`);
   reportDiagnostics(collectSettingsDiagnostics(startupSettingsManager, "startup session lookup"));
 
   if (

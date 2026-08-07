@@ -6,7 +6,7 @@ commands — with your approval where you want it.
 ## Start here
 
 ```bash
-git clone https://github.com/jardo5/sypi.git
+git clone https://github.com/Synthryn/sypi.git
 cd sypi
 npm ci
 npm start

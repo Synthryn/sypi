@@ -7,7 +7,7 @@ describe("extension migration guidance", () => {
 
     expect(guidance).toEqual([
       "Move your extensions to the extensions/ directory.",
-      "Extension guide: https://github.com/jardo5/sypi/blob/master/site/docs/reference/authoring-extensions.md",
+      "Extension guide: https://github.com/Synthryn/sypi/blob/master/site/docs/reference/authoring-extensions.md",
     ]);
     expect(guidance.join("\n")).not.toMatch(/(?:earendil-works|pi-mono|\bpi\b)/iu);
   });

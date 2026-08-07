@@ -48,23 +48,6 @@ function writeRunnerProfile(agentDir: string, body: unknown): void {
   fs.writeFileSync(path.join(profilesDir, "personal.json"), JSON.stringify(body));
 }
 
-/** A loaded extension whose entry file is `entry` (production shape). */
-function fileExtension(entry: string): Extension {
-  return {
-    path: entry,
-    resolvedPath: entry,
-    sourceInfo: createSyntheticSourceInfo(entry, { source: "local" }),
-    handlers: new Map(),
-    tools: new Map(),
-    messageRenderers: new Map(),
-    entryRenderers: new Map(),
-    commands: new Map(),
-    settingsRoutes: new Map(),
-    flags: new Map(),
-    shortcuts: new Map(),
-  };
-}
-
 function shortcutMessages(runner: ExtensionRunner): string[] {
   return runner.getShortcutDiagnostics().map((diagnostic) => diagnostic.message);
 }
@@ -104,6 +87,22 @@ function sharedCommandCode(description: string): string {
 			});
 		}
 	`;
+}
+
+function directoryExtension(dir: string, source: string): Extension {
+  return {
+    path: dir,
+    resolvedPath: dir,
+    sourceInfo: createSyntheticSourceInfo(dir, { source }),
+    handlers: new Map(),
+    tools: new Map(),
+    messageRenderers: new Map(),
+    entryRenderers: new Map(),
+    commands: new Map(),
+    settingsRoutes: new Map(),
+    flags: new Map(),
+    shortcuts: new Map(),
+  };
 }
 
 describe("ExtensionRunner", () => {
@@ -2392,7 +2391,7 @@ describe("ExtensionRunner", () => {
   });
 
   describe("getExtensionSummaries", () => {
-    it("reads name and description from each package.json manifest", async () => {
+    it("reads name, description, and source from each package.json manifest", async () => {
       const withManifest = path.join(tempDir, "my-extension");
       fs.mkdirSync(withManifest);
       fs.writeFileSync(
@@ -2403,10 +2402,7 @@ describe("ExtensionRunner", () => {
       fs.mkdirSync(noManifest);
       const runtime = createExtensionRuntime();
       const runner = new ExtensionRunner(
-        [
-          fileExtension(path.join(withManifest, "index.js")),
-          fileExtension(path.join(noManifest, "index.js")),
-        ],
+        [directoryExtension(withManifest, "npm:my-ext"), directoryExtension(noManifest, "local")],
         runtime,
         tempDir,
         sessionManager,
@@ -2415,37 +2411,12 @@ describe("ExtensionRunner", () => {
 
       expect(runner.getExtensionSummaries()).toEqual([
         {
-          path: path.join(withManifest, "index.js"),
+          path: withManifest,
           name: "my-extension",
           description: "my description",
+          source: "npm:my-ext",
         },
-        {
-          path: path.join(noManifest, "index.js"),
-          name: path.join(noManifest, "index.js"),
-          description: "",
-        },
-      ]);
-    });
-
-    it("falls back to the entry path when the manifest is unparseable", async () => {
-      const broken = path.join(tempDir, "broken-folder");
-      fs.mkdirSync(broken);
-      fs.writeFileSync(path.join(broken, "package.json"), "{ not json");
-      const runtime = createExtensionRuntime();
-      const runner = new ExtensionRunner(
-        [fileExtension(path.join(broken, "index.js"))],
-        runtime,
-        tempDir,
-        sessionManager,
-        modelRegistry,
-      );
-
-      expect(runner.getExtensionSummaries()).toEqual([
-        {
-          path: path.join(broken, "index.js"),
-          name: path.join(broken, "index.js"),
-          description: "",
-        },
+        { path: noManifest, name: "plain-folder", description: "", source: "local" },
       ]);
     });
 
@@ -2467,7 +2438,7 @@ describe("ExtensionRunner", () => {
       );
 
       expect(runner.getExtensionSummaries()).toEqual([
-        { path: "<inline:core>", name: "<inline:core>", description: "" },
+        { path: "<inline:core>", name: "<inline:core>", description: "", source: "inline" },
       ]);
     });
   });

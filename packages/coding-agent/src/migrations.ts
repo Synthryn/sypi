@@ -18,7 +18,7 @@ import { migrateEffortFromModels } from "./core/effort.ts";
 import { migrateKeybindingsConfig } from "./core/keybindings.ts";
 
 const EXTENSIONS_GUIDANCE_URL =
-  "https://github.com/jardo5/sypi/blob/master/site/docs/reference/authoring-extensions.md";
+  "https://github.com/Synthryn/sypi/blob/master/site/docs/reference/authoring-extensions.md";
 
 /** User-facing guidance after a legacy extension-directory warning. */
 export function formatExtensionMigrationGuidance(): readonly string[] {

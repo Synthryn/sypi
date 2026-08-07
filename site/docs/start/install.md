@@ -3,7 +3,7 @@
 Build SyPi from a source checkout and start it. There is no published release, so a source checkout is the only install path that works today.
 
 ```bash
-git clone https://github.com/jardo5/sypi.git
+git clone https://github.com/Synthryn/sypi.git
 cd sypi
 npm ci
 npm start -- --version
@@ -32,7 +32,7 @@ Optional extensions name their own requirements when you install them. Core beha
 Clone the repository and install its locked dependencies:
 
 ```bash
-git clone https://github.com/jardo5/sypi.git
+git clone https://github.com/Synthryn/sypi.git
 cd sypi
 npm ci
 ```

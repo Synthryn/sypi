@@ -14,7 +14,7 @@
   "author": "Synthryn",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jardo5/sypi.git",
+    "url": "git+https://github.com/Synthryn/sypi.git",
     "directory": "packages/coding-agent"
   },
   "bin": {
@@ -25,7 +25,6 @@
     "dist/**/*.cjs",
     "dist/**/*.mjs",
     "dist/**/*.d.ts",
-    "dist/**/*.map",
     "dist/**/*.json",
     "dist/**/*.png",
     "dist/**/*.css",

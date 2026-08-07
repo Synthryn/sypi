@@ -2109,11 +2109,11 @@ describe("sypi-ext synthesized rows", () => {
 
 /** Give the active profile an extension gate, then read back what it holds. */
 function withGate(gate: TestToggleGate): void {
-  writeTestProfile({ name: "personal", extensions: gate });
+  writeTestProfile({ name: "trusted", extensions: gate });
 }
 
 function gateNow(): TestToggleGate | undefined {
-  return readTestProfile("personal")?.extensions;
+  return readTestProfile("trusted")?.extensions;
 }
 
 describe("sypi-ext gate bookkeeping", () => {
@@ -2189,7 +2189,7 @@ describe("sypi-ext gate bookkeeping", () => {
 
   it("invents no gate for a profile that has none", () => {
     const h = createHarness();
-    writeTestProfile({ name: "personal" });
+    writeTestProfile({ name: "trusted" });
     expect(recordChoice("sypi-swagger", true, h.cwd)).toBe("untouched");
     expect(gateNow()).toBeUndefined();
   });

@@ -9,11 +9,11 @@ import { isSandboxWrapped, wrapWithSandbox } from "@synthryn/sypi-coding-agent/e
 import { createHarness } from "../../../../test/harness.ts";
 import { registerSandbox } from "./index.ts";
 
-/** Write a `personal` profile carrying an arbitrary (possibly malformed) `sandbox` field. */
+/** Write the default `trusted` profile carrying an arbitrary (possibly malformed) `sandbox` field. */
 function setSandbox(home: string, sandbox: unknown): void {
   const profiles = join(home, "profiles");
   mkdirSync(profiles, { recursive: true });
-  writeFileSync(join(profiles, "personal.json"), `${JSON.stringify({ sandbox })}\n`);
+  writeFileSync(join(profiles, "trusted.json"), `${JSON.stringify({ sandbox })}\n`);
 }
 
 function bypassLog(home: string): string {
@@ -174,7 +174,7 @@ describe("sypi-sandbox YOLO bypass (re-typed per invocation, never persisted)", 
 
     // No YOLO setting was ever written to the profile.
     expect(
-      readFileSync(join(h.home, "profiles", "personal.json"), "utf8").toLowerCase(),
+      readFileSync(join(h.home, "profiles", "trusted.json"), "utf8").toLowerCase(),
     ).not.toContain("yolo");
   });
 });
