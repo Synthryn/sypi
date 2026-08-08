@@ -20,7 +20,10 @@ const PRESETS: ReadonlyArray<{ readonly match: RegExp; readonly rule: string }> 
     match: /opus|sonnet|claude/i,
     rule: "Plan briefly, then execute end-to-end.",
   },
-  { match: /deepseek/i, rule: "Prefer code over prose; keep narration minimal." },
+  {
+    match: /deepseek/i,
+    rule: "Prefer code over prose; keep narration minimal. End with a minimal summary; do not recap what was done.",
+  },
   { match: /kimi|moonshot/i, rule: "Use structured steps and verify each." },
   { match: /gpt|codex|o[0-9]/i, rule: "Use coordinated patch edits; keep diffs tight." },
 ];
