@@ -103,6 +103,12 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
 
   addGuideline("Be concise in your responses");
   addGuideline("Show file paths clearly when working with files");
+  addGuideline(
+    "Before finishing, run the project's full test command and fix every failing test at its source. A failing test is in scope even when it is outside the literal request.",
+  );
+  addGuideline(
+    "When code contradicts its documented contract (README, comments, or tests), align the code with the contract.",
+  );
 
   const guidelines = guidelinesList.map((g) => `- ${g}`).join("\n");
 
