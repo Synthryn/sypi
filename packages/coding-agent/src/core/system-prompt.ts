@@ -109,6 +109,9 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
   addGuideline(
     "When code contradicts its documented contract (README, comments, or tests), align the code with the contract.",
   );
+  addGuideline(
+    "Run the test suite when it is informative: once for the baseline, and once more when the work is complete. Do not re-run it after every edit.",
+  );
 
   const guidelines = guidelinesList.map((g) => `- ${g}`).join("\n");
 
