@@ -9,6 +9,7 @@ import {
 } from "@synthryn/sypi-agent-core";
 import {
   clampThinkingLevel,
+  getSupportedThinkingLevels,
   type Api,
   type Message,
   type Model,
@@ -33,6 +34,7 @@ import {
   type ContextAppendAdmission,
 } from "./context-append.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
+import { THINKING_LEVELS } from "./effort.ts";
 import type {
   ExtensionRunner,
   LoadExtensionsResult,
@@ -242,9 +244,31 @@ function getDefaultAgentDir(): string {
  *   tools: ["read", "bash"],
  *   resourceLoader: loader,
  *   sessionManager: SessionManager.inMemory(),
- * });
- * ```
+ *  });
+ *  ```
  */
+const THINKING_LEVEL_ORDER: readonly ThinkingLevel[] = THINKING_LEVELS;
+
+/**
+ * Clamp a defaulted thinking level to model capability. The declared default
+ * is authoritative: an unsupported level falls to the nearest supported level
+ * below it (or "off") instead of escalating to a stronger one, so a fresh
+ * session never silently runs hotter than DEFAULT_THINKING_LEVEL.
+ */
+function clampDefaultThinkingLevel<TApi extends Api>(
+  model: Model<TApi>,
+  level: ThinkingLevel,
+): ThinkingLevel {
+  const available = getSupportedThinkingLevels(model) as ThinkingLevel[];
+  if (available.includes(level)) return level;
+  const requestedIndex = THINKING_LEVEL_ORDER.indexOf(level);
+  for (let i = requestedIndex - 1; i >= 0; i--) {
+    const candidate = THINKING_LEVEL_ORDER[i];
+    if (available.includes(candidate)) return candidate;
+  }
+  return "off";
+}
+
 export async function createAgentSession(
   options: CreateAgentSessionOptions = {},
 ): Promise<CreateAgentSessionResult> {
@@ -332,7 +356,13 @@ export async function createAgentSession(
   if (!model) {
     thinkingLevel = "off";
   } else {
-    thinkingLevel = clampThinkingLevel(model, thinkingLevel) as ThinkingLevel;
+    // An explicit request (CLI --thinking, a ":<level>" model suffix, or a
+    // stored/profile effort) may clamp up to the nearest supported level;
+    // a defaulted level never may, keeping DEFAULT_THINKING_LEVEL authoritative.
+    thinkingLevel =
+      options.thinkingLevel === undefined
+        ? clampDefaultThinkingLevel(model, thinkingLevel)
+        : (clampThinkingLevel(model, thinkingLevel) as ThinkingLevel);
   }
 
   const defaultActiveToolNames: string[] = ["read", "bash", "edit", "write"];
