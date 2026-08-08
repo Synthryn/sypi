@@ -288,10 +288,12 @@ const EAGER_TOOL_INPUT_STREAMING_UNSUPPORTED_ANTHROPIC_MODELS = new Set([
   "github-copilot:claude-sonnet-4.5",
 ]);
 
+// medium is a supported API effort so the product default (medium) is not
+// clamped up to high; high/max remain the opt-in deep levels.
 const DEEPSEEK_V4_THINKING_LEVEL_MAP = {
   minimal: null,
   low: null,
-  medium: null,
+  medium: "medium",
   high: "high",
   max: "max",
 } as const;

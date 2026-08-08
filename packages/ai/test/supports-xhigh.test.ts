@@ -111,20 +111,20 @@ describe("getSupportedThinkingLevels", () => {
     expect(getSupportedThinkingLevels(model)).toEqual(["medium", "high", "xhigh"]);
   });
 
-  it("includes only high/max plus off for DeepSeek V4 Flash on the DeepSeek provider", () => {
+  it("includes medium/high/max plus off for DeepSeek V4 Flash on the DeepSeek provider", () => {
     const model = getModel("deepseek", "deepseek-v4-flash");
     if (model === undefined) {
       throw new Error("Model not found");
     }
-    expect(getSupportedThinkingLevels(model)).toEqual(["off", "high", "max"]);
+    expect(getSupportedThinkingLevels(model)).toEqual(["off", "medium", "high", "max"]);
   });
 
-  it("includes only high/max plus off for DeepSeek V4 Flash on opencode-go", () => {
+  it("includes medium/high/max plus off for DeepSeek V4 Flash on opencode-go", () => {
     const model = getModel("opencode-go", "deepseek-v4-flash");
     if (model === undefined) {
       throw new Error("Model not found");
     }
-    expect(getSupportedThinkingLevels(model)).toEqual(["off", "high", "max"]);
+    expect(getSupportedThinkingLevels(model)).toEqual(["off", "medium", "high", "max"]);
   });
 
   it("includes only high plus off for OpenCode Go Kimi K2.6", () => {
@@ -176,12 +176,12 @@ describe("getSupportedThinkingLevels", () => {
     expect(getSupportedThinkingLevels(model)).toEqual(["high"]);
   });
 
-  it("includes only high/xhigh plus off for DeepSeek V4 Flash on OpenRouter", () => {
+  it("includes medium/high/xhigh plus off for DeepSeek V4 Flash on OpenRouter", () => {
     const model = getModel("openrouter", "deepseek/deepseek-v4-flash");
     if (model === undefined) {
       throw new Error("Model not found");
     }
-    expect(getSupportedThinkingLevels(model)).toEqual(["off", "high", "xhigh"]);
+    expect(getSupportedThinkingLevels(model)).toEqual(["off", "medium", "high", "xhigh"]);
   });
 
   it("includes max but not xhigh for OpenRouter Opus 4.6 (openai-completions API)", () => {
