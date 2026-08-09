@@ -15,7 +15,6 @@ import {
   type OAuthLoginCallbacks,
   type Provider,
   type ProviderHeaders,
-  type RefreshModelsContext,
   type SimpleStreamOptions,
   type StreamOptions,
 } from "@synthryn/sypi-ai";
@@ -27,6 +26,8 @@ import type {
   ModelsJsonProvider,
 } from "./model-config.ts";
 import { AUTH_HEADER_REQUIRES_API_KEY } from "./auth-guidance.ts";
+import { withTextVerbosity } from "./model-verbosity.ts";
+import type { ExtensionOAuthConfig, ProviderConfigInput } from "./provider-composer-types.ts";
 import { RADIUS_PROVIDER_ID } from "./radius.ts";
 import {
   clearConfigValueCache,
@@ -37,50 +38,7 @@ import {
   resolveHeadersOrThrow,
 } from "./resolve-config-value.ts";
 
-export interface ExtensionOAuthConfig {
-  name: string;
-  /** @deprecated Retained for extension source compatibility; ignored by canonical auth flows. */
-  usesCallbackServer?: boolean;
-  login(callbacks: OAuthLoginCallbacks): Promise<OAuthCredentials>;
-  refreshToken(credentials: OAuthCredentials): Promise<OAuthCredentials>;
-  getApiKey(credentials: OAuthCredentials): string;
-  modifyModels?(models: Model<Api>[], credentials: OAuthCredentials): Model<Api>[];
-}
-
-/** Input type for the extension registerProvider API. */
-export interface ProviderConfigInput {
-  name?: string;
-  baseUrl?: string;
-  apiKey?: string;
-  api?: Api;
-  textVerbosity?: "low" | "medium" | "high";
-  streamSimple?: (
-    model: Model<Api>,
-    context: Context,
-    options?: SimpleStreamOptions,
-  ) => AssistantMessageEventStream;
-  headers?: Record<string, string>;
-  authHeader?: boolean;
-  oauth?: ExtensionOAuthConfig;
-  models?: Array<{
-    id: string;
-    name: string;
-    api?: Api;
-    baseUrl?: string;
-    reasoning: boolean;
-    thinkingLevelMap?: Model<Api>["thinkingLevelMap"];
-    input: ("text" | "image")[];
-    cost: Model<Api>["cost"];
-    contextWindow: number;
-    maxTokens: number;
-    textVerbosity?: "low" | "medium" | "high";
-    headers?: Record<string, string>;
-    compat?: Model<Api>["compat"];
-  }>;
-  refreshModels?(
-    context: RefreshModelsContext,
-  ): Promise<NonNullable<ProviderConfigInput["models"]>>;
-}
+export type { ExtensionOAuthConfig, ProviderConfigInput } from "./provider-composer-types.ts";
 
 export type AuthStatus = {
   configured: boolean;
@@ -122,16 +80,18 @@ function mergeCompat(
 }
 
 function applyModelOverride(model: Model<Api>, override: ModelsJsonModelOverride): Model<Api> {
-  const updated: Model<Api> = {
-    ...model,
-    name: override.name ?? model.name,
-    reasoning: override.reasoning ?? model.reasoning,
-    input: (override.input as ("text" | "image")[] | undefined) ?? model.input,
-    cost: mergeModelCost(model.cost, override.cost),
-    contextWindow: override.contextWindow ?? model.contextWindow,
-    maxTokens: override.maxTokens ?? model.maxTokens,
-    textVerbosity: override.textVerbosity ?? model.textVerbosity,
-  };
+  const updated: Model<Api> = withTextVerbosity(
+    {
+      ...model,
+      name: override.name ?? model.name,
+      reasoning: override.reasoning ?? model.reasoning,
+      input: (override.input as ("text" | "image")[] | undefined) ?? model.input,
+      cost: mergeModelCost(model.cost, override.cost),
+      contextWindow: override.contextWindow ?? model.contextWindow,
+      maxTokens: override.maxTokens ?? model.maxTokens,
+    },
+    override.textVerbosity,
+  );
   if (override.thinkingLevelMap) {
     updated.thinkingLevelMap = { ...model.thinkingLevelMap, ...override.thinkingLevelMap };
   }
@@ -177,20 +137,21 @@ function modelFromJson(
   if (definition.maxTokens !== undefined && definition.maxTokens <= 0) {
     throw new Error(`provider ${providerId}, model ${definition.id}: invalid maxTokens`);
   }
-  const model: Model<Api> = {
-    id: definition.id,
-    name: definition.name ?? definition.id,
-    api: api as Api,
-    provider: providerId,
-    baseUrl,
-    reasoning: definition.reasoning ?? false,
-    input: (definition.input ?? ["text"]) as ("text" | "image")[],
-    cost: definition.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: definition.contextWindow ?? 128000,
-    maxTokens: definition.maxTokens ?? 16384,
-    textVerbosity:
-      definition.textVerbosity ?? providerConfig.textVerbosity ?? defaults?.textVerbosity,
-  };
+  const model: Model<Api> = withTextVerbosity(
+    {
+      id: definition.id,
+      name: definition.name ?? definition.id,
+      api: api as Api,
+      provider: providerId,
+      baseUrl,
+      reasoning: definition.reasoning ?? false,
+      input: (definition.input ?? ["text"]) as ("text" | "image")[],
+      cost: definition.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: definition.contextWindow ?? 128000,
+      maxTokens: definition.maxTokens ?? 16384,
+    },
+    definition.textVerbosity ?? providerConfig.textVerbosity ?? defaults?.textVerbosity,
+  );
   if (definition.thinkingLevelMap !== undefined)
     model.thinkingLevelMap = definition.thinkingLevelMap;
   const compat = mergeCompat(providerConfig.compat, definition.compat);
@@ -225,12 +186,14 @@ function applyModelsJson(
   }
 
   const models: Model<Api>[] = baseModels.map((model) => {
-    const updated: Model<Api> = {
-      ...model,
-      baseUrl:
-        config.oauth === RADIUS_PROVIDER_ID ? model.baseUrl : (config.baseUrl ?? model.baseUrl),
-      textVerbosity: config.textVerbosity ?? model.textVerbosity,
-    };
+    const updated: Model<Api> = withTextVerbosity(
+      {
+        ...model,
+        baseUrl:
+          config.oauth === RADIUS_PROVIDER_ID ? model.baseUrl : (config.baseUrl ?? model.baseUrl),
+      },
+      config.textVerbosity,
+    );
     const compat = mergeCompat(model.compat, config.compat);
     if (compat !== undefined) updated.compat = compat;
     return updated;
@@ -270,19 +233,21 @@ function applyExtension(
     const baseUrl = definition.baseUrl ?? config.baseUrl ?? defaults?.baseUrl;
     if (!baseUrl)
       throw new Error(`provider ${providerId}: "baseUrl" is required when defining custom models`);
-    const model: Model<Api> = {
-      id: definition.id,
-      name: definition.name,
-      reasoning: definition.reasoning,
-      input: definition.input,
-      cost: definition.cost,
-      contextWindow: definition.contextWindow,
-      maxTokens: definition.maxTokens,
-      textVerbosity: definition.textVerbosity ?? config.textVerbosity ?? defaults?.textVerbosity,
-      api,
-      provider: providerId,
-      baseUrl,
-    };
+    const model: Model<Api> = withTextVerbosity(
+      {
+        id: definition.id,
+        name: definition.name,
+        reasoning: definition.reasoning,
+        input: definition.input,
+        cost: definition.cost,
+        contextWindow: definition.contextWindow,
+        maxTokens: definition.maxTokens,
+        api,
+        provider: providerId,
+        baseUrl,
+      },
+      definition.textVerbosity ?? config.textVerbosity ?? defaults?.textVerbosity,
+    );
     if (definition.thinkingLevelMap !== undefined)
       model.thinkingLevelMap = definition.thinkingLevelMap;
     if (definition.headers !== undefined) model.headers = definition.headers;
