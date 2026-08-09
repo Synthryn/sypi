@@ -17,6 +17,12 @@ export interface PromptCacheAuditResult {
   readonly published: boolean;
 }
 
+/** Give the interactive warning a direct inspection path and likely remedies. */
+export function formatPromptCacheAuditWarning(summary: PromptCacheAuditSummary): string {
+  const itemLabel = summary.high === 1 ? "item" : "items";
+  return `cache audit: ${summary.high} high-severity volatile stable-prefix ${itemLabel} · run /tokens to inspect the prompt and remove dates, times, ids, or mode labels`;
+}
+
 interface PromptCacheAuditTool {
   readonly name: string;
   readonly description?: string;

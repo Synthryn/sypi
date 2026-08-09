@@ -55,6 +55,7 @@ describe("settings usage", () => {
     for (const width of [20, 80, 160]) {
       const lines = pointer.render(width, context(regions));
       expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+      expect(lines).not.toContain("─".repeat(width));
     }
     const row = regions.find((region) => region.id === "settings-item-usage:anthropic:0");
     expect(row).toBeDefined();

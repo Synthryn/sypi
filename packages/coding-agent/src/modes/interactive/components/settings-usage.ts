@@ -1,7 +1,6 @@
 import type { UsageSnapshot, UsageSnapshotItem } from "../../../core/usage-snapshot.ts";
 import { Container, SettingsList } from "@synthryn/sypi-tui";
 import { getSettingsListTheme } from "../theme/theme.ts";
-import { DynamicBorder } from "./dynamic-border.ts";
 
 export interface SettingsUsageSource {
   read(options?: { readonly refresh?: boolean }): Promise<UsageSnapshot>;
@@ -67,7 +66,6 @@ export class SettingsUsageComponent extends Container {
 
   private rebuild(): void {
     this.clear();
-    this.addChild(new DynamicBorder());
     const items =
       this.#snapshot === undefined
         ? [
@@ -108,7 +106,6 @@ export class SettingsUsageComponent extends Container {
       },
     );
     this.addChild(this.#list);
-    this.addChild(new DynamicBorder());
   }
 
   private activate(id: string): void {

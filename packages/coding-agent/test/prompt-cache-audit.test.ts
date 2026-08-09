@@ -1,6 +1,9 @@
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import { describe, expect, it } from "vitest";
-import { PromptCacheAuditService } from "../src/core/prompt-cache-audit.ts";
+import {
+  formatPromptCacheAuditWarning,
+  PromptCacheAuditService,
+} from "../src/core/prompt-cache-audit.ts";
 import { sanitizeToolPairs } from "../src/core/tool-pairs.ts";
 
 function audit(service: PromptCacheAuditService, messages: readonly AgentMessage[]) {
@@ -12,6 +15,21 @@ function user(text: string): AgentMessage {
 }
 
 describe("prompt cache audit", () => {
+  it("makes a high-severity warning actionable", () => {
+    expect(
+      formatPromptCacheAuditWarning({
+        turn: 1,
+        findings: 17,
+        high: 1,
+        medium: 0,
+        advisory: 16,
+        worst: "high",
+      }),
+    ).toBe(
+      "cache audit: 1 high-severity volatile stable-prefix item · run /tokens to inspect the prompt and remove dates, times, ids, or mode labels",
+    );
+  });
+
   it("audits final transformed prefix, never live tail", () => {
     const service = new PromptCacheAuditService();
     const transformed = sanitizeToolPairs([

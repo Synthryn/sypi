@@ -170,6 +170,15 @@ describe("Settings consolidation", () => {
     }
     // compaction token rows live inside the auto-compact submenu
     expect(rows.find((item) => item.id === "autocompact")?.submenu).toBeDefined();
+    expect(rows.find((item) => item.id === "install-telemetry")?.description).toContain(
+      "HTTP-Referer=https://synthryn.com/sypi",
+    );
+    expect(rows.find((item) => item.id === "analytics")?.description).toContain(
+      "sypi.command, sypi.tool, sypi.feature, and sypi.error",
+    );
+    expect(rows.find((item) => item.id === "analytics")?.description).toContain(
+      "never source code, file contents, paths, prompts",
+    );
   });
 
   it("routes newly surfaced row values to their callbacks", () => {
@@ -276,9 +285,7 @@ describe("Settings consolidation", () => {
         expect(keyboard.render(width).join("\n")).toContain("profiles");
         keyboard.handleInput("\u001b");
         const keyboardReturn = keyboard.render(width);
-        expect(keyboardReturn.join("\n")).toContain(
-          width < 56 ? "appearance" : "settings · profiles",
-        );
+        expect(keyboardReturn.join("\n")).toContain(width < 56 ? "appearance" : "settings");
         expect(keyboardReturn.every((line) => visibleWidth(line) <= width)).toBe(true);
 
         const pointer = new SettingsSelectorComponent({ ...config(), profiles }, callbacks());
@@ -294,9 +301,7 @@ describe("Settings consolidation", () => {
         expect(pointer.render(width).join("\n")).toContain("profiles");
         pointer.handleInput("\u001b");
         const pointerReturn = pointer.render(width);
-        expect(pointerReturn.join("\n")).toContain(
-          width < 56 ? "appearance" : "settings · profiles",
-        );
+        expect(pointerReturn.join("\n")).toContain(width < 56 ? "appearance" : "settings");
         expect(pointerReturn.every((line) => visibleWidth(line) <= width)).toBe(true);
       } finally {
         rmSync(agentDir, { recursive: true, force: true });
