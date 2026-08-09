@@ -417,9 +417,7 @@ describe("Settings workspace parity", () => {
         expect(keyboard.render(width).join("\n")).toContain("profiles");
         keyboard.handleInput("\u001b");
         const keyboardReturn = keyboard.render(width);
-        expect(keyboardReturn.join("\n")).toContain(
-          width < 56 ? "appearance" : "settings · profiles",
-        );
+        expect(keyboardReturn.join("\n")).toContain(width < 56 ? "appearance" : "settings");
 
         const pointer = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
         const categories: RenderedRegion[] = [];
@@ -434,9 +432,7 @@ describe("Settings workspace parity", () => {
         expect(pointer.render(width).join("\n")).toContain("profiles");
         pointer.handleInput("\u001b");
         const pointerReturn = pointer.render(width);
-        expect(pointerReturn.join("\n")).toContain(
-          width < 56 ? "appearance" : "settings · profiles",
-        );
+        expect(pointerReturn.join("\n")).toContain(width < 56 ? "appearance" : "settings");
       } finally {
         rmSync(agentDir, { recursive: true, force: true });
       }

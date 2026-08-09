@@ -205,12 +205,7 @@ export class SettingsSelectorComponent extends Container {
     const contentWidth = Math.max(20, width - sidebarWidth - 3);
     const inCategories = this.focus === "categories";
     const header = [
-      theme.bold(
-        theme.fg(
-          "accent",
-          truncateToWidth(`settings · ${settingsCategoryLabel(this.activeCategory)}`, width, ""),
-        ),
-      ),
+      theme.bold(theme.fg("accent", truncateToWidth("settings", width, ""))),
       this.paneLabelsRow(sidebarWidth, inCategories),
       "",
     ];

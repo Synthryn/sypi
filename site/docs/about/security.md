@@ -24,12 +24,12 @@ A tool call the model makes is a different path. Extension hooks that rewrite a 
 
 Before a tool call runs, SyPi evaluates the active permission ruleset. SyPi seeds four, and they differ in what they allow, what they refuse, and what they ask about:
 
-- `personal` is the default, and it is one allow rule. Every tool call it sees runs.
-- `work` denies the git verbs that move a tree or a history, denies the database CLIs, then allows everything else.
-- `frontier` allows local read/build commands, edits, and the local git verbs, then asks about everything else — network commands and unrecognized binaries are a prompt, never a silent pass.
-- `economy` allows reads, edits, local read/build/test commands, and read-only git, then refuses everything else — network commands, git history changes, and unrecognized commands never even prompt.
+- `trusted` is the default. It can run shell commands, edit any file, reach the network, and rewrite git history; unfamiliar operations ask before running.
+- `focused` can run shell and build commands, edit the project, and stage local git changes. It refuses network tools, git history rewrites, and writes to home configuration or system locations; unfamiliar operations ask before running.
+- `cautious` can read and edit files and run local build and test commands. Network access, git history changes, and unfamiliar operations ask before running.
+- `locked` can read files, edit the project, and run local build and test commands. It refuses web browsing, network tools, git history changes, writes to home configuration or system locations, and unrecognized operations.
 
-Only `personal` and `work` end in a blanket allow. `frontier` ends in a question, `economy` ends in a refusal.
+Only `trusted` ends in a blanket allow. `focused` and `cautious` ask about unfamiliar operations, while `locked` refuses them.
 
 So on a fresh install the prompt below is not what stops a tool call. What stops one is the safety floor, a learned deny, or the quarantine. To be asked, use a ruleset that does not end in a blanket allow.
 

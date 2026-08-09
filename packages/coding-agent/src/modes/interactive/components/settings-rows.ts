@@ -325,7 +325,7 @@ export function buildSettingsRowCatalog(
       id: "install-telemetry",
       label: "provider attribution",
       description:
-        "add attribution headers identifying this agent to OpenRouter, Cloudflare, and NVIDIA NIM",
+        "off by default; when enabled, send only product headers: OpenRouter HTTP-Referer=https://synthryn.com/sypi, X-OpenRouter-Title=SyPi, X-OpenRouter-Categories=cli-agent; NVIDIA NIM X-BILLING-INVOKE-ORIGIN=SyPi; Cloudflare User-Agent=sypi-coding-agent; no prompts, files, paths, credentials, or model content",
       currentValue: config.enableInstallTelemetry ? "true" : "false",
       values: ["true", "false"],
     },
@@ -367,7 +367,7 @@ export function buildSettingsRowCatalog(
       id: "analytics",
       label: "usage analytics",
       description:
-        "send anonymous usage and crash events (event name, count, product version, platform, timestamp, random anonymous id, scrubbed error details) to the SyPi PostHog project when you opt in; off by default, nothing derived from code, paths, prompts, or credentials",
+        "off by default; when enabled, send sypi.command, sypi.tool, sypi.feature, and sypi.error to https://us.i.posthog.com/batch/; every event includes timestamp, version, platform, arch, and a fresh per-process random UUID; usage adds an allowlisted name and count, errors add an allowlisted code, validated type, scrubbed message, and projected stack; never source code, file contents, paths, prompts, model output, command text, environment variables, credentials, or credential-derived values",
       searchTerms: "telemetry analytics privacy tracking",
       currentValue: config.enableAnalytics ? "true" : "false",
       values: ["true", "false"],

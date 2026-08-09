@@ -113,7 +113,7 @@ export function warningsSettingRow(
   return {
     id: "warnings",
     label: "warnings",
-    description: "enable or disable individual warnings",
+    description: "show or hide local diagnostic notices; warning state never leaves this machine",
     currentValue: "configure",
     submenu: (_currentValue, done) =>
       new WarningSettingsSubmenu(

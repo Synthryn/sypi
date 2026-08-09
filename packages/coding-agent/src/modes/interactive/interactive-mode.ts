@@ -86,6 +86,7 @@ import { createCompactionSummaryMessage } from "../../core/messages.ts";
 import { execCommand } from "../../core/exec.ts";
 import { findExactModelReferenceMatch } from "../../core/model-resolver.ts";
 import { formatMissingSessionCwdPrompt, MissingSessionCwdError } from "../../core/session-cwd.ts";
+import { formatPromptCacheAuditWarning } from "../../core/prompt-cache-audit.ts";
 import {
   type SessionEntry,
   SessionManager,
@@ -2872,9 +2873,7 @@ export class InteractiveMode {
             : `cache audit: ${summary.high} high, ${summary.medium} medium, ${summary.advisory} advisory`;
         this.footerDataProvider.setCoreStatus("cache-audit", status);
         if (event.notify) {
-          this.showWarning(
-            `cache audit: ${summary.high} high-severity volatile stable-prefix item${summary.high === 1 ? "" : "s"}`,
-          );
+          this.showWarning(formatPromptCacheAuditWarning(summary));
         }
         this.ui.requestRender();
         break;
