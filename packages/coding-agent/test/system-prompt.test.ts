@@ -115,5 +115,65 @@ describe("buildSystemPrompt", () => {
 
       expect(prompt.match(/- Use dynamic_tool for summaries\./g)).toHaveLength(1);
     });
+
+    test("keeps the built-in defaults when no profile guidelines are supplied", () => {
+      const prompt = buildSystemPrompt({
+        contextFiles: [],
+        skills: [],
+        cwd: process.cwd(),
+      });
+
+      expect(prompt).toContain("- Be concise in your responses");
+      expect(prompt).toContain("- Show file paths clearly when working with files");
+      expect(prompt).toContain("- Before finishing, run the project's full test suite");
+    });
+
+    test("profile guidelines replace the built-in defaults when present", () => {
+      const prompt = buildSystemPrompt({
+        selectedTools: ["bash"],
+        profilePromptGuidelines: [{ text: "Always quote file paths." }],
+        contextFiles: [],
+        skills: [],
+        cwd: process.cwd(),
+      });
+
+      expect(prompt).toContain("- Always quote file paths.");
+      expect(prompt).not.toContain("- Be concise in your responses");
+      expect(prompt).not.toContain("- Show file paths clearly when working with files");
+      expect(prompt).not.toContain("- Use bash for file operations");
+    });
+
+    test("excludes disabled profile guidelines from the built prompt", () => {
+      const prompt = buildSystemPrompt({
+        selectedTools: ["read"],
+        profilePromptGuidelines: [
+          { text: "Keep replies short.", enabled: false },
+          { text: "List file paths verbatim." },
+          { text: "  Prefer the suite-only test variant.  " },
+        ],
+        contextFiles: [],
+        skills: [],
+        cwd: process.cwd(),
+      });
+
+      expect(prompt).not.toContain("- Keep replies short.");
+      expect(prompt).toContain("- List file paths verbatim.");
+      // Omitted `enabled` defaults to on; whitespace is trimmed like tool bullets.
+      expect(prompt).toContain("- Prefer the suite-only test variant.");
+      expect(prompt).not.toContain("- Be concise in your responses");
+    });
+
+    test("an empty profile guideline list disables every guideline", () => {
+      const prompt = buildSystemPrompt({
+        selectedTools: ["read"],
+        profilePromptGuidelines: [],
+        contextFiles: [],
+        skills: [],
+        cwd: process.cwd(),
+      });
+
+      expect(prompt).not.toContain("- Be concise in your responses");
+      expect(prompt).not.toContain("- Show file paths clearly when working with files");
+    });
   });
 });
