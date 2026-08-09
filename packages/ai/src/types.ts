@@ -79,6 +79,7 @@ export type ImagesProviderId = string;
 
 export type ThinkingLevel = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type ModelThinkingLevel = "off" | ThinkingLevel;
+export type TextVerbosity = "low" | "medium" | "high";
 export type ThinkingLevelMap = Partial<Record<ModelThinkingLevel, string | null>>;
 export type ChatTemplateKwargValue =
   | string
@@ -784,6 +785,8 @@ export interface Model<TApi extends Api> {
   cost: ModelCost;
   contextWindow: number;
   maxTokens: number;
+  /** OpenAI Responses visible-text length preference, when configured. */
+  textVerbosity?: TextVerbosity;
   headers?: Record<string, string>;
   /** Compatibility overrides for OpenAI-compatible APIs. If not set, auto-detected from baseUrl. */
   compat?: TApi extends "openai-completions"

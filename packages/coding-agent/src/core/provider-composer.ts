@@ -53,6 +53,7 @@ export interface ProviderConfigInput {
   baseUrl?: string;
   apiKey?: string;
   api?: Api;
+  textVerbosity?: "low" | "medium" | "high";
   streamSimple?: (
     model: Model<Api>,
     context: Context,
@@ -72,6 +73,7 @@ export interface ProviderConfigInput {
     cost: Model<Api>["cost"];
     contextWindow: number;
     maxTokens: number;
+    textVerbosity?: "low" | "medium" | "high";
     headers?: Record<string, string>;
     compat?: Model<Api>["compat"];
   }>;
@@ -128,6 +130,7 @@ function applyModelOverride(model: Model<Api>, override: ModelsJsonModelOverride
     cost: mergeModelCost(model.cost, override.cost),
     contextWindow: override.contextWindow ?? model.contextWindow,
     maxTokens: override.maxTokens ?? model.maxTokens,
+    textVerbosity: override.textVerbosity ?? model.textVerbosity,
   };
   if (override.thinkingLevelMap) {
     updated.thinkingLevelMap = { ...model.thinkingLevelMap, ...override.thinkingLevelMap };
@@ -185,6 +188,8 @@ function modelFromJson(
     cost: definition.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: definition.contextWindow ?? 128000,
     maxTokens: definition.maxTokens ?? 16384,
+    textVerbosity:
+      definition.textVerbosity ?? providerConfig.textVerbosity ?? defaults?.textVerbosity,
   };
   if (definition.thinkingLevelMap !== undefined)
     model.thinkingLevelMap = definition.thinkingLevelMap;
@@ -211,6 +216,7 @@ function applyModelsJson(
     !hasOverrides &&
     !config.apiKey &&
     !config.oauth &&
+    config.textVerbosity === undefined &&
     config.authHeader === undefined
   ) {
     throw new Error(
@@ -223,6 +229,7 @@ function applyModelsJson(
       ...model,
       baseUrl:
         config.oauth === RADIUS_PROVIDER_ID ? model.baseUrl : (config.baseUrl ?? model.baseUrl),
+      textVerbosity: config.textVerbosity ?? model.textVerbosity,
     };
     const compat = mergeCompat(model.compat, config.compat);
     if (compat !== undefined) updated.compat = compat;
@@ -246,7 +253,11 @@ function applyExtension(
   if (!config) return [...models];
   if (!config.models) {
     const baseUrl = config.baseUrl;
-    return baseUrl ? models.map((model) => ({ ...model, baseUrl })) : [...models];
+    return models.map((model) => ({
+      ...model,
+      ...(baseUrl === undefined ? {} : { baseUrl }),
+      ...(config.textVerbosity === undefined ? {} : { textVerbosity: config.textVerbosity }),
+    }));
   }
   return config.models.map((definition) => {
     const defaults = models.find((model) => model.id === definition.id) ?? models[0];
@@ -267,6 +278,7 @@ function applyExtension(
       cost: definition.cost,
       contextWindow: definition.contextWindow,
       maxTokens: definition.maxTokens,
+      textVerbosity: definition.textVerbosity ?? config.textVerbosity ?? defaults?.textVerbosity,
       api,
       provider: providerId,
       baseUrl,

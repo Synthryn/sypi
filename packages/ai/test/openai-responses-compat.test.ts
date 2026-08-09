@@ -10,6 +10,7 @@ type CapturedHeaders = RequestInit["headers"];
 interface CapturedResponsesPayload {
   prompt_cache_key?: string;
   session_id?: string;
+  text?: { verbosity?: string };
 }
 
 function getHeader(headers: CapturedHeaders, name: string): string | null {
@@ -105,6 +106,41 @@ describe("openai-responses provider defaults", () => {
     expect(capturedPayload).not.toMatchObject({
       reasoning: expect.anything(),
     });
+  });
+
+  it("sends configured text verbosity", async () => {
+    const model: Model<"openai-responses"> = {
+      ...getModel("openai", "gpt-5.4"),
+      textVerbosity: "high",
+    };
+    let capturedPayload: CapturedResponsesPayload | undefined;
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("data: [DONE]\\n\\n", {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      }),
+    );
+
+    const stream = streamOpenAIResponses(
+      model,
+      {
+        systemPrompt: "sys",
+        messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
+      },
+      {
+        apiKey: "test-key",
+        onPayload: (payload) => {
+          capturedPayload = payload as CapturedResponsesPayload;
+        },
+      },
+    );
+
+    for await (const event of stream) {
+      if (event.type === "done" || event.type === "error") break;
+    }
+
+    expect(capturedPayload?.text).toEqual({ verbosity: "high" });
   });
 
   it("forwards required tool choice", async () => {

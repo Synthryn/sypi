@@ -136,6 +136,7 @@ Set `api` at provider level (default for all models) or model level (override pe
 | `oauth`          | Dynamic OAuth provider type. Currently supports `"radius"`; requires the gateway `baseUrl`.                                     |
 | `headers`        | Custom headers (see value resolution below)                                                                                     |
 | `authHeader`     | Set `true` to add `Authorization: Bearer <apiKey>` automatically                                                                |
+| `textVerbosity`  | OpenAI Responses visible-text preference: `low`, `medium`, or `high`                                                            |
 | `models`         | Array of model configurations                                                                                                   |
 | `modelOverrides` | Per-model overrides for built-in or extension-registered models on this provider                                                |
 
@@ -337,7 +338,12 @@ Use `modelOverrides` to customize built-in models and matching extension-registe
 }
 ```
 
-`modelOverrides` supports these fields per model: `name`, `reasoning`, `thinkingLevelMap`, `input`, `cost` (partial), `contextWindow`, `maxTokens`, `headers`, `compat`.
+`modelOverrides` supports these fields per model: `name`, `reasoning`, `thinkingLevelMap`, `input`, `cost` (partial), `contextWindow`, `maxTokens`, `textVerbosity`, `headers`, `compat`.
+
+For `openai-responses`, `textVerbosity` is sent as the request's
+`text.verbosity` value. Set it at provider level for all models, on a model
+definition for one custom model, or in `modelOverrides` for a built-in model.
+Other API types ignore the field.
 
 Direct OpenAI GPT-5.6 Sol, Terra, and Luna default to a `272000` context window so requests remain within OpenAI's short-context pricing tier. To opt into OpenAI's 1.05M context window, increase it for each model you use:
 
