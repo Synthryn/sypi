@@ -3,6 +3,7 @@
   "root": {
     "key-free": [
       "sypi-ask/index.js",
+      "sypi-ask/btw.js",
       "sypi-budget/index.js",
       "sypi-checkpoint/index.js",
       "sypi-compaction/index.js",
@@ -41,6 +42,7 @@
       "ask",
       "ast-edit",
       "budget",
+      "caffeinate",
       "checkpoint",
       "code-intel",
       "codegraph",
