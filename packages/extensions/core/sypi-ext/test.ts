@@ -214,6 +214,7 @@ const OFFICIAL_NAMES = [
   "tracker",
   "openrouter",
   "netpeek",
+  "caffeinate",
   "scheduler",
   "view",
   "ask",
@@ -244,7 +245,7 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-notify@0.4.0",
+        spec: "npm:@synthryn/sypi-notify@0.5.0",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -260,7 +261,7 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-hashline@0.4.0",
+        spec: "npm:@synthryn/sypi-hashline@0.5.0",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -271,7 +272,7 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-code-intel@0.4.0",
+        spec: "npm:@synthryn/sypi-code-intel@0.5.0",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -286,7 +287,7 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-codegraph@0.4.0",
+        spec: "npm:@synthryn/sypi-codegraph@0.5.0",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -297,7 +298,7 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-telemetry@0.4.0",
+        spec: "npm:@synthryn/sypi-telemetry@0.5.0",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -311,7 +312,7 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-digest@0.4.0",
+        spec: "npm:@synthryn/sypi-digest@0.5.0",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -325,7 +326,7 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-slashguard@0.4.0",
+        spec: "npm:@synthryn/sypi-slashguard@0.5.0",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -336,7 +337,7 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-stdin@0.4.0",
+        spec: "npm:@synthryn/sypi-stdin@0.5.0",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -347,7 +348,7 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-slop@0.4.0",
+        spec: "npm:@synthryn/sypi-slop@0.5.0",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -361,7 +362,7 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-kimi-oauth@0.4.0",
+        spec: "npm:@synthryn/sypi-kimi-oauth@0.5.0",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -375,7 +376,7 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-atlassian@0.4.0",
+        spec: "npm:@synthryn/sypi-atlassian@0.5.0",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -389,7 +390,7 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-scheduler@0.4.0",
+        spec: "npm:@synthryn/sypi-scheduler@0.5.0",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -1074,10 +1075,10 @@ describe("sypi-ext command", () => {
 
     expect(h.confirmations).toContainEqual({
       title: "install optional extension",
-      message: expect.stringContaining("npm:@synthryn/sypi-notify@0.4.0"),
+      message: expect.stringContaining("npm:@synthryn/sypi-notify@0.5.0"),
     });
     expect(h.confirmations.at(-1)?.message).toContain("notify-send on Linux");
-    expect(installedSources()).toEqual(["npm:@synthryn/sypi-notify@0.4.0"]);
+    expect(installedSources()).toEqual(["npm:@synthryn/sypi-notify@0.5.0"]);
 
     await runExt(h, "remove notify");
 

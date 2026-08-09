@@ -116,8 +116,8 @@ describe("scaffoldExtension", () => {
     expect(pkg.version).toBe("0.0.0");
     expect(pkg.sypi.extensionApi).toBe(">=0.3 <0.4");
     expect(pkg.sypi.extensions).toEqual(["index.ts"]);
-    expect(pkg.peerDependencies["@synthryn/sypi-coding-agent"]).toBe("0.4.0");
-    expect(pkg.peerDependencies["@synthryn/sypi-tui"]).toBe("0.4.0");
+    expect(pkg.peerDependencies["@synthryn/sypi-coding-agent"]).toBe("0.5.0");
+    expect(pkg.peerDependencies["@synthryn/sypi-tui"]).toBe("0.5.0");
     expect(pkg.peerDependencies["typebox"]).toBe("^1");
 
     const index = readFileSync(join(target, "index.ts"), "utf8");

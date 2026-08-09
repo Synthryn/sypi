@@ -46,6 +46,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-ast-edit`            | `.`                                                              | -         |
 | `@synthryn/sypi-atlassian`           | `.`                                                              | -         |
 | `@synthryn/sypi-budget`              | `.`                                                              | -         |
+| `@synthryn/sypi-caffeinate`          | `.`                                                              | -         |
 | `@synthryn/sypi-checkpoint`          | `.`                                                              | -         |
 | `@synthryn/sypi-code-intel`          | `.`                                                              | -         |
 | `@synthryn/sypi-codegraph`           | `.`                                                              | -         |

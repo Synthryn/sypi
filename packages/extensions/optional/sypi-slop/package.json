@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-slop",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Optional repository slop scanner for SyPi",
   "keywords": [
     "extension",
@@ -25,8 +25,8 @@
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
   "engines": {

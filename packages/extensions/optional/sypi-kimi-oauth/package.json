@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-kimi-oauth",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Optional Kimi subscription OAuth provider for SyPi",
   "keywords": [
     "extension",
@@ -25,8 +25,8 @@
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
-    "@synthryn/sypi-ai": "0.4.0",
-    "@synthryn/sypi-coding-agent": "0.4.0"
+    "@synthryn/sypi-ai": "0.5.0",
+    "@synthryn/sypi-coding-agent": "0.5.0"
   },
   "engines": {
     "node": ">=22.19.0"

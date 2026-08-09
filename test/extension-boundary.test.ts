@@ -302,7 +302,7 @@ describe("the extension index", () => {
     if (swagger === undefined) return;
     expect(swagger.source.kind).toBe("remote");
     expect(swagger.source.path).toBeUndefined();
-    expect(swagger.source.spec).toBe("npm:@synthryn/sypi-swagger@0.4.0");
+    expect(swagger.source.spec).toBe("npm:@synthryn/sypi-swagger@0.5.0");
   });
 });
 
@@ -508,7 +508,7 @@ describe("an optional extension installed by path", () => {
   );
 });
 
-const EXPECTED_COMMAND_COUNT = 16;
+const EXPECTED_COMMAND_COUNT = 17;
 const EXPECTED_TOOL_COUNT = 11;
 
 describe("absorbed core ownership", () => {

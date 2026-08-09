@@ -88,8 +88,8 @@ describe("sypi-sandbox package artifact", () => {
     }
     expect(imports.some((specifier) => specifier?.startsWith("../"))).toBe(false);
     expect(packageManifest.peerDependencies).toMatchObject({
-      "@synthryn/sypi-coding-agent": "0.4.0",
-      "@synthryn/sypi-tui": "0.4.0",
+      "@synthryn/sypi-coding-agent": "0.5.0",
+      "@synthryn/sypi-tui": "0.5.0",
       typebox: "^1",
     });
   });

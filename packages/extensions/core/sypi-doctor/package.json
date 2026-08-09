@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-doctor",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Optional /doctor diagnostics: read-only health aggregation for auth, runtime, workspace, and optional features",
   "keywords": [
     "doctor",
@@ -24,8 +24,8 @@
     "build": "tsc -p tsconfig.build.json && oxfmt runtime"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
   "engines": {

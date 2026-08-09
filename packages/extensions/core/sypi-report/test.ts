@@ -71,7 +71,7 @@ describe("sypi-report capture", () => {
     expect(record?.repo).toBe("fixture");
     expect(record?.branch).toBe("main");
     expect(record?.model).toBe("claude-test");
-    expect(record?.version).toBe("0.4.0");
+    expect(record?.version).toBe("0.5.0");
     expect(record?.platform).toBe(process.platform);
     expect(record?.cwd).toBe(h.cwd);
     expect(record?.archivedAt).toBeUndefined();
@@ -108,7 +108,7 @@ describe("sypi-report bare command", () => {
     await h.runCommand("report");
     const [record] = readReports();
     expect(record?.text).toBe("editor loses focus after a board closes");
-    expect(record?.version).toBe("0.4.0");
+    expect(record?.version).toBe("0.5.0");
     expect(record?.platform).toBe(process.platform);
     expect(h.notifications.at(-1)?.message).toBe("report filed (1 open)");
   });

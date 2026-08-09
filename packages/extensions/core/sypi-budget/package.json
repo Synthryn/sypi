@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-budget",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Preflight token budgeting and prefix-cache accounting for SyPi",
   "keywords": [
     "budget",
@@ -44,9 +44,9 @@
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
-    "@synthryn/sypi-ai": "0.4.0",
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-ai": "0.5.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
   "engines": {

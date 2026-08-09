@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-web",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Key-free web access for SyPi: URL fetch (HTML/PDF) and chained search",
   "keywords": [
     "extension",
@@ -49,7 +49,7 @@
     "unpdf": "^1.6.2"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
     "typebox": "^1"
   },
   "engines": {
