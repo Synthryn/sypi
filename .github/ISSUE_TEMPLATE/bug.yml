@@ -13,6 +13,7 @@ body:
         - ast-edit
         - atlassian
         - budget
+        - caffeinate
         - checkpoint
         - code-intel
         - codegraph

@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -155,6 +155,10 @@ describe("release optional installation", () => {
 
   it("selects, installs, and loads an official optional from its exact registry channel", async () => {
     root = mkdtempSync(join(tmpdir(), "sypi-release-optional-"));
+    // A developer's ~/.npmrc can pin a scoped registry that overrides the
+    // mock registry flag, so the install runs against an empty userconfig.
+    const emptyUserconfig = join(root, "empty-userconfig");
+    writeFileSync(emptyUserconfig, "", "utf8");
     const entry = officialOptional();
     expect(entry.official).toBe(true);
     expect(entry.source.kind).toBe("remote");
@@ -173,6 +177,8 @@ describe("release optional installation", () => {
           "npm",
           "--registry",
           registry.url,
+          "--userconfig",
+          emptyUserconfig,
           "--cache",
           join(root, "npm-cache"),
           "--no-audit",
