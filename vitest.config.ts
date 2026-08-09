@@ -15,7 +15,15 @@ export default defineConfig({
     // packages/extensions/** under `npm run test:optional-packages`, both of
     // which the gate runs beside this one. They are excluded here only to
     // avoid running twice.
-    exclude: ["**/node_modules/**", "**/.claude/**", "packages/**", "test/natives-smoke.test.ts"],
+    exclude: [
+      "**/node_modules/**",
+      "**/.claude/**",
+      "packages/**",
+      "test/natives-smoke.test.ts",
+      // private benchmark workspace (gitignored): harness result trees and
+      // fixture clones carry their own test suites — never part of this suite
+      "benchmarks/**",
+    ],
     // Native embedding (fastembed/sqlite-vec) and real child-process spawn
     // tests exceed the 5s default under full-suite parallel contention. The
     // gate now runs this suite beside test:packages, so the npm-pack-heavy
