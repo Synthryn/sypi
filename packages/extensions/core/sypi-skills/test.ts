@@ -157,8 +157,12 @@ async function emitBeforeAgentStart(h: Harness, systemPrompt: string): Promise<s
 }
 
 async function emitInput(h: Harness, text: string): Promise<unknown> {
-  const [result] = await h.emit("input", { type: "input", text, source: "interactive" });
-  return result;
+  const results = await h.emit("input", { type: "input", text, source: "interactive" });
+  return results.find((result) => {
+    if (typeof result !== "object" || result === null || !("action" in result)) return false;
+    const action = (result as { action?: unknown }).action;
+    return action === "handled" || action === "transform";
+  });
 }
 
 /** An expanded skill block in the exact shape Pi's `_expandSkillCommand` produces. */

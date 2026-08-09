@@ -105,11 +105,11 @@ export function registerInlineSkillIdentifier(api: ExtensionAPI): void {
 
   api.on("input", (event) => {
     if (event.source === "extension" || !event.text.includes("$")) {
-      return { action: "continue" };
+      return undefined;
     }
-    if (event.text.trimStart().startsWith("/")) return { action: "continue" };
+    if (event.text.trimStart().startsWith("/")) return undefined;
     const names = referencedInlineSkills(event.text, new Set(getInlineSkillNames(api)));
-    if (names.length !== 1) return { action: "continue" };
+    if (names.length !== 1) return undefined;
     return { action: "transform", text: `/skill:${names[0]} ${event.text}` };
   });
 }
