@@ -11,6 +11,7 @@ import {
   isStaleContextError,
   type ExtensionAPI,
   type ExtensionContext,
+  type TerminalInputHandler,
   type Theme,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type { EditorTheme, TUI } from "@synthryn/sypi-tui";
@@ -22,6 +23,7 @@ import {
   PROMPT,
   resolvePalette,
 } from "./editor.ts";
+import { createDoublePasteHandler } from "./double-paste.ts";
 
 export const DIAGNOSTIC =
   "sypi-editor: this host build lacks setEditorComponent/CustomEditor — boxed input disabled.";
@@ -30,6 +32,13 @@ export interface EditorUi {
   setEditorComponent?: (factory: BoxedEditorFactory | undefined) => void;
   notify?: (message: string, level?: "info" | "warning" | "error") => void;
   theme?: unknown;
+}
+
+export interface DoublePasteUi {
+  readonly onTerminalInput?: (handler: TerminalInputHandler) => () => void;
+  readonly getEditorText?: () => string;
+  readonly setEditorText?: (text: string) => void;
+  readonly notify?: (message: string, level?: "info" | "warning" | "error") => void;
 }
 
 /** The host's editor class, feature-detected at `session_start`. */
@@ -66,6 +75,25 @@ export function installBoxedEditor(ui: EditorUi, Base: unknown): boolean {
   return true;
 }
 
+export function installDoublePaste(ui: DoublePasteUi): (() => void) | undefined {
+  const onTerminalInput = ui.onTerminalInput;
+  const getEditorText = ui.getEditorText;
+  const setEditorText = ui.setEditorText;
+  if (
+    typeof onTerminalInput !== "function" ||
+    typeof getEditorText !== "function" ||
+    typeof setEditorText !== "function"
+  ) {
+    return undefined;
+  }
+
+  const handleDoublePaste = createDoublePasteHandler(
+    { getEditorText, setEditorText },
+    { warn: (message) => ui.notify?.(message, "warning") },
+  );
+  return onTerminalInput(handleDoublePaste);
+}
+
 /** Only an interactive TUI owns the shared editor surface; a headless/subagent context must stay untouched. */
 function isInteractive(ctx: ExtensionContext): boolean {
   try {
@@ -78,9 +106,19 @@ function isInteractive(ctx: ExtensionContext): boolean {
 }
 
 export default function (api: ExtensionAPI): void {
+  let unsubscribeDoublePaste: (() => void) | undefined;
+
   api.on("session_start", (_event, ctx: ExtensionContext) => {
+    unsubscribeDoublePaste?.();
+    unsubscribeDoublePaste = undefined;
     if (!isInteractive(ctx)) return;
     const Base = (PiHost as { CustomEditor?: unknown }).CustomEditor;
     installBoxedEditor(ctx.ui as unknown as EditorUi, Base);
+    unsubscribeDoublePaste = installDoublePaste(ctx.ui);
+  });
+
+  api.on("session_shutdown", () => {
+    unsubscribeDoublePaste?.();
+    unsubscribeDoublePaste = undefined;
   });
 }

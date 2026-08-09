@@ -15,10 +15,14 @@
   "files": [
     "README.md",
     "THIRD-PARTY-NOTICES",
+    "double-paste.ts",
+    "double-paste.js",
     "editor.ts",
     "editor.js",
     "index.ts",
-    "index.js"
+    "index.js",
+    "paste.ts",
+    "paste.js"
   ],
   "type": "module",
   "sideEffects": false,

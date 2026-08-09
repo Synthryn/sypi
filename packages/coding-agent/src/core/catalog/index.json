@@ -1127,12 +1127,12 @@
     {
       "name": "editor",
       "extension": "@synthryn/sypi-editor",
-      "summary": "boxed prompt input that subclasses the host custom editor",
+      "summary": "boxed prompt input with safe repeated-paste expansion",
       "extensionApi": ">=0.3 <0.4",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-editor@0.4.0",
-        "integrity": "sha512-IhRjb1qRNENnEOfflGa+nq3SgdRTiUxie8Gy0ub/8uMinPKhIypdLn2bMMZ777iwxfMwkitb2AHV1Pekcvt/sA=="
+        "integrity": "sha512-TXYNG/fQgIDShMbxQvOV1eJYY5IuxLYhjwCUURTvvNHoG+AQxteUkutM50M9wsDUJwsqxhKsHt1F/oejks7nrg=="
       },
       "requirements": [
         {
@@ -1143,7 +1143,7 @@
       "official": true,
       "core": true,
       "category": "productivity",
-      "tags": ["editor", "prompt", "tui", "boxed"],
+      "tags": ["editor", "prompt", "tui", "boxed", "paste"],
       "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-editor",
       "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-editor/README.md",
       "repository": "https://github.com/Synthryn/sypi",
