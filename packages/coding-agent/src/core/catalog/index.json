@@ -1080,7 +1080,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-ask@0.4.0",
-        "integrity": "sha512-rPg2SZIs0VCeO0ctjfWdr+E5bAZH8Vt24SIYhGbU0xzRp44LsfvXSJ5WWlUgwFkNnnBoUSkZhqRbXPYUc/6gug=="
+        "integrity": "sha512-HUu6EvDar6GW/xDSWYZDNEhV05YFxBeLRGoTv9/G4qhhlIAYYpsykWR3dl9K7RVF8HsmIHhHY2YEZc/9tZfUiA=="
       },
       "requirements": [
         {

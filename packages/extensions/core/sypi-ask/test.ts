@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CheapQueryResult, ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   createHarness,
   type Harness,
@@ -16,6 +16,20 @@ import extension, {
   type AskQuestion,
   type AskStyle,
 } from "./index.ts";
+import { normalizeQuestion, registerBtw, unavailableMessage } from "./btw.ts";
+
+const BTW_RECEIPT = {
+  prefix: { algorithm: "sha256", digest: "0".repeat(64) },
+  sideRequestId: "test-side-request",
+  state: "uncached",
+  cacheRead: 0,
+  cacheWrite: 0,
+  uncachedInput: 0,
+} as const;
+
+function btwAnswer(text: string): CheapQueryResult {
+  return { status: "ok", text, receipt: BTW_RECEIPT };
+}
 
 // ── raw key sequences (legacy + kitty), spelled as escapes on purpose ────────
 
@@ -666,5 +680,61 @@ describe("sypi-ask", () => {
       expect(details(result).answers[MULTI.question]).toBe("Alpha");
       expect(result.content[0]?.text).toContain("auto-selected");
     });
+  });
+});
+describe("sypi-ask /btw", () => {
+  let btwHarness: Harness;
+
+  beforeEach(() => {
+    btwHarness = createHarness();
+  });
+
+  afterEach(() => {
+    btwHarness.cleanup();
+  });
+
+  it("asks through the bounded host seam", async () => {
+    const requests: Array<{ readonly prompt: string; readonly system?: string }> = [];
+    await btwHarness.load((api) =>
+      registerBtw(api, {
+        query: async (request) => {
+          requests.push(request);
+          return btwAnswer("Use the narrowest type that describes the value.");
+        },
+      }),
+    );
+
+    await btwHarness.runCommand("btw", "  what type should this value use?  ");
+    expect(requests[0]?.prompt).toBe("what type should this value use?");
+    expect(requests[0]?.system).toContain("SyPi");
+    expect(btwHarness.notifications[0]?.message).toContain("btw: Use the narrowest type");
+    expect(btwHarness.sentMessages).toEqual([]);
+    expect(btwHarness.statuses).toEqual(new Map());
+  });
+  it("opens linear input for a bare command", async () => {
+    const requests: string[] = [];
+    await btwHarness.load((api) =>
+      registerBtw(api, {
+        query: async (request) => {
+          requests.push(request.prompt);
+          return btwAnswer("answer");
+        },
+      }),
+    );
+    btwHarness.queueInput("where is the setting?");
+    await btwHarness.runCommand("btw");
+    expect(requests).toEqual(["where is the setting?"]);
+    expect(btwHarness.notifications.at(-1)?.message).toBe("btw: answer");
+  });
+  it("reports unavailable results", async () => {
+    await btwHarness.load((api) =>
+      registerBtw(api, { query: async () => ({ status: "unavailable", reason: "budget" }) }),
+    );
+    await btwHarness.runCommand("btw", "question");
+    expect(btwHarness.notifications.length).toBe(1);
+  });
+  it("keeps helper behavior deterministic", () => {
+    expect(normalizeQuestion("  a question \n")).toBe("a question");
+    expect(unavailableMessage("cancelled").level).toBe("info");
   });
 });
