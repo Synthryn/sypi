@@ -9,6 +9,7 @@
 import * as PiHost from "@synthryn/sypi-coding-agent/extension-api";
 import { isStaleContextError } from "@synthryn/sypi-coding-agent/extension-api";
 import { makeBoxedEditorClass, PROMPT, resolvePalette } from "./editor.js";
+import { createDoublePasteHandler } from "./double-paste.js";
 export const DIAGNOSTIC =
   "sypi-editor: this host build lacks setEditorComponent/CustomEditor — boxed input disabled.";
 /** The host's editor class, feature-detected at `session_start`. */
@@ -39,6 +40,23 @@ export function installBoxedEditor(ui, Base) {
   setEditor(factory);
   return true;
 }
+export function installDoublePaste(ui) {
+  const onTerminalInput = ui.onTerminalInput;
+  const getEditorText = ui.getEditorText;
+  const setEditorText = ui.setEditorText;
+  if (
+    typeof onTerminalInput !== "function" ||
+    typeof getEditorText !== "function" ||
+    typeof setEditorText !== "function"
+  ) {
+    return undefined;
+  }
+  const handleDoublePaste = createDoublePasteHandler(
+    { getEditorText, setEditorText },
+    { warn: (message) => ui.notify?.(message, "warning") },
+  );
+  return onTerminalInput(handleDoublePaste);
+}
 /** Only an interactive TUI owns the shared editor surface; a headless/subagent context must stay untouched. */
 function isInteractive(ctx) {
   try {
@@ -50,9 +68,17 @@ function isInteractive(ctx) {
   }
 }
 export default function (api) {
+  let unsubscribeDoublePaste;
   api.on("session_start", (_event, ctx) => {
+    unsubscribeDoublePaste?.();
+    unsubscribeDoublePaste = undefined;
     if (!isInteractive(ctx)) return;
     const Base = PiHost.CustomEditor;
     installBoxedEditor(ctx.ui, Base);
+    unsubscribeDoublePaste = installDoublePaste(ctx.ui);
+  });
+  api.on("session_shutdown", () => {
+    unsubscribeDoublePaste?.();
+    unsubscribeDoublePaste = undefined;
   });
 }

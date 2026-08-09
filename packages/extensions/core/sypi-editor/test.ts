@@ -9,8 +9,16 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { visibleWidth } from "@synthryn/sypi-tui";
 import { createHarness } from "../../../../test/harness.ts";
+import { createDoublePasteHandler, type PasteEditor } from "./double-paste.ts";
 import { type BoxPalette, PROMPT, renderBox, resolvePalette, textWidthFor } from "./editor.ts";
-import { DIAGNOSTIC, type EditorUi, installBoxedEditor } from "./index.ts";
+import {
+  DIAGNOSTIC,
+  type DoublePasteUi,
+  type EditorUi,
+  installBoxedEditor,
+  installDoublePaste,
+} from "./index.ts";
+import { BRACKETED_PASTE_END, BRACKETED_PASTE_START, normalizePastedText } from "./paste.ts";
 
 /** A plain, un-colored palette so assertions can read the box glyphs directly. */
 const plainPalette: BoxPalette = {
@@ -245,5 +253,137 @@ describe("session wiring", () => {
     await h.load(mod.default);
     await h.emit("session_start", {});
     expect(h.notifications).toEqual([]);
+  });
+});
+
+const longPaste = (prefix = "line"): string =>
+  Array.from({ length: 11 }, (_, index) => `${prefix} ${index + 1}`).join("\n");
+
+const bracketedPaste = (text: string): string =>
+  `${BRACKETED_PASTE_START}${text}${BRACKETED_PASTE_END}`;
+
+class FakePasteEditor implements PasteEditor {
+  text = "";
+  setCalls: string[] = [];
+  failSet = false;
+
+  getEditorText(): string {
+    return this.text;
+  }
+
+  setEditorText(text: string): void {
+    if (this.failSet) throw new Error("set failed");
+    this.text = text;
+    this.setCalls.push(text);
+  }
+
+  acceptPaste(text: string): void {
+    this.text += normalizePastedText(text);
+  }
+}
+
+function doublePasteHarness(): {
+  readonly editor: FakePasteEditor;
+  readonly deliver: (text: string) => { readonly consume?: boolean } | undefined;
+  readonly advance: (milliseconds: number) => void;
+  readonly warnings: string[];
+} {
+  const editor = new FakePasteEditor();
+  const scheduled: Array<() => void> = [];
+  const warnings: string[] = [];
+  let timestamp = 1_000;
+  const handler = createDoublePasteHandler(editor, {
+    now: () => timestamp,
+    scheduleAfterInput: (callback) => scheduled.push(callback),
+    warn: (message) => warnings.push(message),
+  });
+  const flush = (): void => {
+    while (scheduled.length > 0) scheduled.shift()?.();
+  };
+  const deliver = (text: string): { readonly consume?: boolean } | undefined => {
+    const result = handler(bracketedPaste(text));
+    if (!result?.consume) editor.acceptPaste(text);
+    flush();
+    return result;
+  };
+  return {
+    editor,
+    deliver,
+    advance: (milliseconds) => {
+      timestamp += milliseconds;
+    },
+    warnings,
+  };
+}
+
+describe("double paste expansion", () => {
+  it("passes the first long paste and consumes the identical second paste", () => {
+    const { deliver, editor } = doublePasteHarness();
+    const text = longPaste();
+
+    expect(deliver(text)).toBeUndefined();
+    expect(deliver(text)).toEqual({ consume: true });
+    expect(editor.text).toBe(text);
+    expect(editor.setCalls).toEqual([text]);
+  });
+
+  it("passes short, changed, and expired pastes through normally", () => {
+    const first = longPaste("first");
+    const second = longPaste("second");
+    const changed = doublePasteHarness();
+    expect(changed.deliver(first)).toBeUndefined();
+    changed.editor.text += " edited";
+    expect(changed.deliver(first)).toBeUndefined();
+    expect(changed.editor.setCalls).toEqual([]);
+
+    const expired = doublePasteHarness();
+    expect(expired.deliver(first)).toBeUndefined();
+    expired.advance(3_001);
+    expect(expired.deliver(first)).toBeUndefined();
+    expect(expired.editor.setCalls).toEqual([]);
+
+    const different = doublePasteHarness();
+    expect(different.deliver("short")).toBeUndefined();
+    expect(different.deliver(first)).toBeUndefined();
+    expect(different.deliver(second)).toBeUndefined();
+    expect(different.editor.setCalls).toEqual([]);
+  });
+
+  it("fails open and warns once when the expansion write fails", () => {
+    const { deliver, editor, warnings } = doublePasteHarness();
+    const text = longPaste();
+    expect(deliver(text)).toBeUndefined();
+    editor.failSet = true;
+
+    expect(deliver(text)).toBeUndefined();
+    expect(warnings).toEqual([
+      "sypi-editor: could not expand pasted text, normal paste behavior preserved",
+    ]);
+    expect(editor.text).toBe(`${text}${text}`);
+  });
+});
+
+describe("double paste wiring", () => {
+  it("registers only when the raw terminal and editor seams exist", () => {
+    let captured:
+      | ((data: string) => { readonly consume?: boolean; readonly data?: string } | undefined)
+      | undefined;
+    let unsubscribed = false;
+    const ui: DoublePasteUi = {
+      onTerminalInput: (handler) => {
+        captured = handler;
+        return () => {
+          unsubscribed = true;
+        };
+      },
+      getEditorText: () => "",
+      setEditorText: () => {},
+    };
+
+    const unsubscribe = installDoublePaste(ui);
+    expect(captured).toEqual(expect.any(Function));
+    unsubscribe?.();
+    expect(unsubscribed).toBe(true);
+    expect(installDoublePaste({})).toBeUndefined();
   });
 });
