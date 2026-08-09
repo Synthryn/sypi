@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-sandbox",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Optional kernel filesystem sandbox hook for SyPi (macOS seatbelt)",
   "keywords": [
     "extension",
@@ -25,8 +25,8 @@
     "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
   "engines": {

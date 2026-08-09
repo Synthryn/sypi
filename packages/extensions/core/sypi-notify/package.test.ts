@@ -94,7 +94,7 @@ describe("sypi-notify package", () => {
     ]);
     expect(catalog.source).toEqual({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-notify@0.4.0",
+      spec: "npm:@synthryn/sypi-notify@0.5.0",
       integrity: archive.integrity,
     });
     expect(catalog.requirements).toContainEqual({ kind: "system-tool", name: "npm" });

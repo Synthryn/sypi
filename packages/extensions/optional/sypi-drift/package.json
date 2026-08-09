@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-drift",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Optional ask-before-assume and detour nudges for SyPi",
   "keywords": [
     "drift",
@@ -23,7 +23,7 @@
   "main": "./index.js",
   "types": "./index.d.ts",
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0"
+    "@synthryn/sypi-coding-agent": "0.5.0"
   },
   "engines": {
     "node": ">=22.19.0"

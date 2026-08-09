@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-memory",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Optional local vector memory for SyPi",
   "keywords": [
     "extension",
@@ -29,8 +29,8 @@
     "sqlite-vec": "^0.1.9"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
   "engines": {

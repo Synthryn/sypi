@@ -182,7 +182,7 @@ describe("sypi-plan package", () => {
       main: "./index.js",
       sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.js", "tasks/index.js"] },
     });
-    expect(manifest).not.toMatchObject({ peerDependencies: { "@synthryn/sypi-tasks": "0.4.0" } });
+    expect(manifest).not.toMatchObject({ peerDependencies: { "@synthryn/sypi-tasks": "0.5.0" } });
 
     process.env["SYPI_CODING_AGENT_DIR"] = root;
     const planHarness = createIsolatedHarness(root);

@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-ask",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Structured questions for SyPi: one ask_user tool that asks the user 1-4 questions in a single interactive prompt",
   "keywords": [
     "ask",
@@ -27,8 +27,8 @@
     "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
   "engines": {

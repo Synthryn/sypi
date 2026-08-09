@@ -567,6 +567,19 @@
       "why": "Standing scheduled prompts are state a person owns and must be able to review; the board is that review."
     },
     {
+      "name": "caffeinate",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-caffeinate",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "A long agent run may need a user's machine to stay awake; the optional board exposes that platform-specific choice without adding a model tool."
+    },
+    {
       "name": "prompt",
       "kind": "command",
       "optional": true,

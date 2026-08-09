@@ -1,5 +1,5 @@
 {
-  "specSet": "0.4",
+  "specSet": "0.5",
   "extensionApi": "0.3",
   "files": {
     "extension-api.md": {
@@ -67,8 +67,8 @@
       ]
     },
     "packages.md": {
-      "revision": 39,
-      "hash": "sha256:2690b7db6ae83f5d7eeb43371427ae8fa438f9d87b5bd1598e0769aefd64d3cd",
+      "revision": 40,
+      "hash": "sha256:a4e4d39b160759aa74bec78b619bd66044c0fa93ef63858ecc3cd3565be9ac59",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -83,6 +83,12 @@
           "from": "sha256:ed5f5edbcc7edfc0e67ae5bf86f8915e915f696bbeebf1a6ce7556c7810a3901",
           "to": "sha256:2690b7db6ae83f5d7eeb43371427ae8fa438f9d87b5bd1598e0769aefd64d3cd",
           "reason": "drop sypi-server and sypi-theme-pack-ember rows; no format change"
+        },
+        {
+          "revision": 40,
+          "from": "sha256:0a2c23eb788d1dcaff51e71273447a421504164db359bac38dc6319d5d3eaf15",
+          "to": "sha256:a4e4d39b160759aa74bec78b619bd66044c0fa93ef63858ecc3cd3565be9ac59",
+          "reason": "normalized package table spacing after adding the caffeinate row"
         }
       ]
     },

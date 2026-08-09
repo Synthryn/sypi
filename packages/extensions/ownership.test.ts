@@ -103,12 +103,12 @@ describe("official optional package workspace", () => {
       if (!entry.official) continue;
       expect(entry.source.kind, entry.extension).toBe("remote");
       expect(entry.source.spec, entry.extension).toMatch(
-        new RegExp(`^npm:${entry.extension.replaceAll("/", "\\/")}@0\\.4\\.0$`, "u"),
+        new RegExp(`^npm:${entry.extension.replaceAll("/", "\\/")}@0\\.5\\.0$`, "u"),
       );
       const manifest = byName.get(entry.extension);
       expect(manifest, entry.extension).toBeDefined();
       if (manifest === undefined) continue;
-      expect(manifest.version, entry.extension).toBe("0.4.0");
+      expect(manifest.version, entry.extension).toBe("0.5.0");
       expect(manifest.sypi.extensionApi, entry.extension).toBe(entry.extensionApi);
       expect(manifest.sypi.extensions.length, entry.extension).toBeGreaterThan(0);
     }

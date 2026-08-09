@@ -87,7 +87,7 @@ describe("sypi-minimax-provider package", () => {
     ]);
     expect(catalog.source).toEqual({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-minimax-provider@0.4.0",
+      spec: "npm:@synthryn/sypi-minimax-provider@0.5.0",
       integrity,
     });
     expect(catalog.requirements).toContainEqual({ kind: "system-tool", name: "npm" });

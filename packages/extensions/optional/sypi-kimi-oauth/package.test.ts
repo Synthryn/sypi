@@ -119,7 +119,7 @@ describe("sypi-kimi-oauth package", () => {
       extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-kimi-oauth@0.4.0",
+        spec: "npm:@synthryn/sypi-kimi-oauth@0.5.0",
         // The hash is derived from the built tarball, which changes whenever the
         // dist build output changes, so this checks the sha512 format rather than
         // an exact value.
