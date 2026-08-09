@@ -45,7 +45,6 @@ import {
   type ExtensionCommandContext,
   type ExtensionContext,
   type FormStep,
-  type Skill,
   type ToggleGate,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
@@ -57,6 +56,7 @@ import {
 } from "@synthryn/sypi-tui";
 import {
   type DiscoveredSkill,
+  type SypiSkill,
   cloneRepo,
   discoverSkills,
   expandHome,
@@ -69,13 +69,9 @@ import {
   searchGitHub,
   seedBundledSkills,
 } from "./install.ts";
+import { registerInlineSkillIdentifier } from "./inline.ts";
 
 seedBundledSkills(getAgentDir()); // seed bundled skills into the user root (absent-only, never overwrites)
-
-interface SypiSkill {
-  skill: Skill;
-  source: "user" | "project";
-}
 
 // ── pure gate helpers (host `skills` blocks share the ToggleGate shape) ──
 // These stay local: the barrel's same-named exports are name-based and read
@@ -601,8 +597,8 @@ async function runUpdateFlow(
 }
 
 export default function (api: ExtensionAPI): void {
+  registerInlineSkillIdentifier(api);
   emittedDescriptions.clear();
-  lastSkillsSignature = undefined;
 
   api.on("resources_discover", async (_event, ctx) => {
     return {

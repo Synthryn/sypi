@@ -56,6 +56,7 @@ import {
   searchGitHub,
   seedBundledSkills,
 } from "./install.js";
+import { registerInlineSkillIdentifier } from "./inline.js";
 seedBundledSkills(getAgentDir()); // seed bundled skills into the user root (absent-only, never overwrites)
 // ── pure gate helpers (host `skills` blocks share the ToggleGate shape) ──
 // These stay local: the barrel's same-named exports are name-based and read
@@ -511,8 +512,8 @@ async function runUpdateFlow(api, ctx, name) {
   return installFromSource(api, ctx, source.trim(), name);
 }
 export default function (api) {
+  registerInlineSkillIdentifier(api);
   emittedDescriptions.clear();
-  lastSkillsSignature = undefined;
   api.on("resources_discover", async (_event, ctx) => {
     return {
       skillPaths: enabledSkills(ctx).map((entry) => entry.skill.filePath),
