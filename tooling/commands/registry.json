@@ -567,6 +567,19 @@
       "why": "Standing scheduled prompts are state a person owns and must be able to review; the board is that review."
     },
     {
+      "name": "prompt",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-scheduler",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "Reusable prompts are human-owned standing text; the centered board keeps saving, editing, and pasting on one surface."
+    },
+    {
       "name": "exit",
       "kind": "command",
       "surface": "builtin",

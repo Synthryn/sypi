@@ -29,6 +29,7 @@ import {
   releaseRunnerLock,
   removeSchedule,
 } from "./store.js";
+import { registerPrompt } from "./prompts.js";
 /** How often the runner wakes to fire due schedules (real time; tests drive it). */
 export const TICK_MS = 30_000;
 function ok(text) {
@@ -297,4 +298,5 @@ function runOp(params, send) {
 }
 export default function (api) {
   registerScheduler(api);
+  registerPrompt(api);
 }
