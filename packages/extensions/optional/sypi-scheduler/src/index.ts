@@ -34,6 +34,7 @@ import {
   type Schedule,
   removeSchedule,
 } from "./store.ts";
+import { registerPrompt } from "./prompts.ts";
 
 /** How often the runner wakes to fire due schedules (real time; tests drive it). */
 export const TICK_MS = 30_000;
@@ -343,4 +344,5 @@ function runOp(params: ScheduleToolParams, send: (prompt: string) => void): Tool
 
 export default function (api: ExtensionAPI): void {
   registerScheduler(api);
+  registerPrompt(api);
 }

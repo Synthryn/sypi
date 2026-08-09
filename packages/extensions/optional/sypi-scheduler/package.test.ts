@@ -156,7 +156,7 @@ describe("sypi-scheduler package", () => {
     const register = loaded.default as (host: ExtensionAPI) => void;
     register(api);
     expect(toolNames(calls).toSorted()).toEqual(["schedule"]);
-    expect(commandNames(calls).toSorted()).toEqual(["schedule"]);
+    expect(commandNames(calls).toSorted()).toEqual(["prompt", "schedule"]);
     expect([...new Set(onEvents(calls))].toSorted()).toEqual(["session_shutdown", "session_start"]);
   });
 });

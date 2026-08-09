@@ -1021,12 +1021,12 @@
     {
       "name": "scheduler",
       "extension": "@synthryn/sypi-scheduler",
-      "summary": "persistent cron, interval, and one-time prompts",
+      "summary": "persistent scheduled and reusable prompts",
       "extensionApi": ">=0.3 <0.4",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-scheduler@0.4.0",
-        "integrity": "sha512-YGtH2QqZ52+ELEk9FLb4ss3RSQH27SMr4hTVzVD6Q3uV67iXNnxjzFgCdaB5eZCKOXXDT4SHVeCWp5tvLdaMhQ=="
+        "integrity": "sha512-LYF9vVLTzkRGaa9MbQlC3NFYfLhex7hnT+naltiXxusxgmGglfihGiPNEf6VYDd8HypG/F3cKs6KyxOmhDQpKQ=="
       },
       "requirements": [
         {
@@ -1038,7 +1038,7 @@
       "core": false,
       "tokenCost": 373,
       "category": "productivity",
-      "tags": ["scheduler", "cron", "prompts"],
+      "tags": ["scheduler", "cron", "prompts", "templates"],
       "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-scheduler",
       "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-scheduler/README.md",
       "repository": "https://github.com/Synthryn/sypi",
