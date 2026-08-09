@@ -2,7 +2,16 @@
  * System prompt construction and project context loading
  */
 
+import { getAgentDir } from "../config.ts";
+import { readProfilePromptGuidelines } from "./session-prompt.ts";
 import { formatSkillsForPrompt, type Skill } from "./skills.ts";
+
+/** One profile-owned prompt guideline: its text plus an on/off switch. */
+export interface PromptGuidelineEntry {
+  readonly text: string;
+  /** `false` hides the entry; omitted means enabled. */
+  readonly enabled?: boolean;
+}
 
 export interface BuildSystemPromptOptions {
   /** Custom system prompt (replaces default). */
@@ -13,9 +22,17 @@ export interface BuildSystemPromptOptions {
   toolSnippets?: Record<string, string>;
   /** Additional guideline bullets appended to the default system prompt guidelines. */
   promptGuidelines?: string[];
+  /**
+   * Profile-owned guideline entries for the Guidelines section. When present
+   * (even empty) they replace the built-in default guidelines; when absent the
+   * defaults apply. Tool-sourced `promptGuidelines` still append in both cases.
+   * When omitted here, the active profile is consulted (default agent dir,
+   * global layer only — never the trusted project override).
+   */
+  profilePromptGuidelines?: readonly PromptGuidelineEntry[];
   appendSystemPrompt?: string;
   cwd: string;
-  /** Already read from disk by the caller; this builder never touches the filesystem. */
+  /** Already read from disk by the caller; context files are never re-read here. */
   contextFiles?: Array<{ path: string; content: string }>;
   /** Already read from disk by the caller; this builder never touches the filesystem. */
   skills?: Skill[];
@@ -66,6 +83,17 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
     )}\nCurrent working directory: ${promptCwd}`;
   }
 
+  // Profile guidelines resolve in the builder (not the session, which is
+  // ratcheted for size): default agent dir, global layer only — the trusted
+  // project override is session-scope state the builder cannot see.
+  const profilePromptGuidelines =
+    options.profilePromptGuidelines ??
+    readProfilePromptGuidelines({
+      cwd,
+      agentDir: getAgentDir(),
+      projectTrusted: false,
+    });
+
   // A tool appears in Available tools only when the caller provides a one-line snippet.
   const tools = selectedTools || ["read", "bash", "edit", "write"];
   const visibleTools = tools.filter((name) => !!toolSnippets?.[name]);
@@ -90,8 +118,31 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
   const hasLs = tools.includes("ls");
   const hasRead = tools.includes("read");
 
-  if (hasBash && !hasGrep && !hasFind && !hasLs) {
-    addGuideline("Use bash for file operations like ls, rg, find");
+  if (profilePromptGuidelines === undefined) {
+    if (hasBash && !hasGrep && !hasFind && !hasLs) {
+      addGuideline("Use bash for file operations like ls, rg, find");
+    }
+    addGuideline("Be concise in your responses");
+    addGuideline("Show file paths clearly when working with files");
+    addGuideline(
+      "Before finishing, run the project's full test suite and fix every failing test at its source. A failing test is in scope even when it is outside the literal request.",
+    );
+    addGuideline(
+      "When the test command bundles non-test gates (lint, build, coverage, spelling), prefer the suite-only variant (e.g. npm run testonly) and run only the affected test file while iterating; run the full suite once when the work is complete.",
+    );
+    addGuideline(
+      "When code contradicts its documented contract (README, comments, or tests), align the code with the contract.",
+    );
+  } else {
+    for (const entry of profilePromptGuidelines) {
+      if (entry.enabled === false) {
+        continue;
+      }
+      const normalized = entry.text.trim();
+      if (normalized.length > 0) {
+        addGuideline(normalized);
+      }
+    }
   }
 
   for (const guideline of promptGuidelines ?? []) {
@@ -100,18 +151,6 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
       addGuideline(normalized);
     }
   }
-
-  addGuideline("Be concise in your responses");
-  addGuideline("Show file paths clearly when working with files");
-  addGuideline(
-    "Before finishing, run the project's full test suite and fix every failing test at its source. A failing test is in scope even when it is outside the literal request.",
-  );
-  addGuideline(
-    "When the test command bundles non-test gates (lint, build, coverage, spelling), prefer the suite-only variant (e.g. npm run testonly) and run only the affected test file while iterating; run the full suite once when the work is complete.",
-  );
-  addGuideline(
-    "When code contradicts its documented contract (README, comments, or tests), align the code with the contract.",
-  );
 
   const guidelines = guidelinesList.map((g) => `- ${g}`).join("\n");
 

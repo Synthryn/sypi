@@ -70,7 +70,7 @@ Profiles live at `~/.sypi/profiles/<name>.json`. See
 | `goal`             | object  | goal continuation backstops                                                      |
 | `astEdit`          | object  | structural search and rewrite                                                    |
 | `view`             | object  | inline markdown rendering                                                        |
-| `promptGuidelines` | boolean | append the standing prompt guidelines (default on)                               |
+| `promptGuidelines` | array   | custom prompt guidelines replacing the built-in set when present                 |
 | `promptDocs`       | boolean | point the model at the bundled documentation (default off)                       |
 
 ## Toggle gates

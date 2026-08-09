@@ -4,12 +4,16 @@
  * style rules in prompt order.
  */
 import { describe, expect, it } from "vitest";
+import { getAgentDir } from "../src/config.ts";
+import { writeProfileDocument } from "../src/core/profile.ts";
 import {
   composeSessionPrompt as composeSystemPrompt,
   DEFAULT_SESSION_PROMPT_SWITCHES as DEFAULT_SWITCHES,
+  readProfilePromptGuidelines,
   sessionPromptPreset as presetFor,
 } from "../src/core/session-prompt.ts";
 import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE } from "../src/core/session-style.ts";
+import { createHarness } from "../../../test/harness.ts";
 
 describe("session prompt", () => {
   it("defaults every core block on and documentation off", () => {
@@ -101,5 +105,39 @@ describe("session prompt", () => {
 
   it("omits the separator when the host supplies no base prompt", () => {
     expect(composeSystemPrompt("", "unknown-model").startsWith("sypi:\n")).toBe(true);
+  });
+});
+
+describe("profile prompt guidelines", () => {
+  it("is undefined when the field is absent and the built-in defaults apply", () => {
+    const h = createHarness();
+    const options = { cwd: h.cwd, agentDir: getAgentDir(), projectTrusted: false };
+    writeProfileDocument(getAgentDir(), "trusted", {});
+    expect(readProfilePromptGuidelines(options)).toBeUndefined();
+  });
+
+  it("reads entries with omitted enabled defaulting to on and drops blank or non-object entries", () => {
+    const h = createHarness();
+    const options = { cwd: h.cwd, agentDir: getAgentDir(), projectTrusted: false };
+    writeProfileDocument(getAgentDir(), "trusted", {
+      promptGuidelines: [
+        { text: "One." },
+        { text: "Two.", enabled: false },
+        { text: "   " },
+        42,
+        "legacy-string",
+      ],
+    });
+    expect(readProfilePromptGuidelines(options)).toEqual([
+      { text: "One." },
+      { text: "Two.", enabled: false },
+    ]);
+  });
+
+  it("returns an empty list for an empty array so every guideline is disabled", () => {
+    const h = createHarness();
+    const options = { cwd: h.cwd, agentDir: getAgentDir(), projectTrusted: false };
+    writeProfileDocument(getAgentDir(), "trusted", { promptGuidelines: [] });
+    expect(readProfilePromptGuidelines(options)).toEqual([]);
   });
 });

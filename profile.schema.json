@@ -1446,8 +1446,26 @@
       "description": "inline markdown rendering (sypi-view)"
     },
     "promptGuidelines": {
-      "type": "boolean",
-      "description": "append the standing prompt guidelines (default on)"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "guideline text injected into the prompt"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "include this guideline (default true)"
+          }
+        },
+        "description": "one custom prompt guideline"
+      },
+      "description": "custom prompt guidelines; when present (even empty) they replace the built-in set; absent = the built-in guidelines"
     },
     "promptDocs": {
       "type": "boolean",

@@ -1,6 +1,7 @@
 import { DOCUMENTATION_URL, EXAMPLES_URL } from "../config.ts";
 import { type EffectiveProfileOptions, resolveEffectiveProfile } from "./profile.ts";
 import { sessionStyleBlocks, type SessionStyleRules } from "./session-style.ts";
+import { type PromptGuidelineEntry } from "./system-prompt.ts";
 
 const STANDING_RULES = [
   "State uncertainty and tradeoffs.",
@@ -69,6 +70,30 @@ export function readSessionPromptSwitches(options: EffectiveProfileOptions): Ses
     terseOutput: enabledUnlessFalse(style?.["terseOutput"]),
     minimalSolution: enabledUnlessFalse(style?.["minimalSolution"]),
   };
+}
+
+/**
+ * Profile-owned prompt guideline entries for the base prompt's Guidelines
+ * section. Undefined when the field is absent (the built-in defaults apply);
+ * present even when empty (an empty list disables every guideline).
+ */
+export function readProfilePromptGuidelines(
+  options: EffectiveProfileOptions,
+): readonly PromptGuidelineEntry[] | undefined {
+  const raw = resolveEffectiveProfile(options).body["promptGuidelines"];
+  if (!Array.isArray(raw)) return undefined;
+  const entries: PromptGuidelineEntry[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const record = item as Readonly<Record<string, unknown>>;
+    const text = typeof record["text"] === "string" ? record["text"] : "";
+    if (text.trim().length === 0) continue;
+    entries.push({
+      text,
+      ...(typeof record["enabled"] === "boolean" ? { enabled: record["enabled"] } : {}),
+    });
+  }
+  return entries;
 }
 
 export function sessionPromptPreset(modelId: string): string | undefined {
