@@ -1026,7 +1026,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-caffeinate@0.5.0",
-        "integrity": "sha512-ZGQszHgMTCDKuCtM69sCkLwanhz/gmp9KEivAMkhek6U41PsgY3PsA8ukrqK+3ynz48tLTVeGOaGGsx1kCneSQ=="
+        "integrity": "sha512-VWV9xbXMI7pOaJWKrqflOncAeangFe3uoaxKrz8GggEy4s7IWXjZRSVBjbPRsTc2kRv6VvLaBUtcYX2KDl+qiQ=="
       },
       "requirements": [
         {
@@ -1427,7 +1427,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-skills@0.5.0",
-        "integrity": "sha512-CUHytPVdrA7uSOd0eQttrZ7fprhvzGM/8LBXWaRoDiTZMcBOzgttuDLT9UoXz6OQb2X63ekaHquJROS5KI3COw=="
+        "integrity": "sha512-/C3XFZTx712dK/MG24uBHTIMaYZ1W6W9vNfbRe6XlPektPiAZQ7qsvNaVzlAyjYQOJnyUHxxB1lQvcSgArMDnQ=="
       },
       "requirements": [
         {
