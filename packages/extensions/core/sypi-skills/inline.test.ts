@@ -88,10 +88,10 @@ describe("inline skill input", () => {
     const input = (text: string, source: InputEvent["source"] = "interactive") =>
       handler?.({ type: "input", text, source }, {} as ExtensionContext);
 
-    expect(await input("Use $unknown")).toEqual({ action: "continue" });
-    expect(await input("Use $review and $review-my")).toEqual({ action: "continue" });
-    expect(await input("/model $review")).toEqual({ action: "continue" });
-    expect(await input("Use $review", "extension")).toEqual({ action: "continue" });
+    expect(await input("Use $unknown")).toBeUndefined();
+    expect(await input("Use $review and $review-my")).toBeUndefined();
+    expect(await input("/model $review")).toBeUndefined();
+    expect(await input("Use $review", "extension")).toBeUndefined();
   });
 });
 
