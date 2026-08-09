@@ -29,6 +29,7 @@ import {
   type ExecResult,
   getAgentDir,
   loadSkillsFromDir,
+  type Skill,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
 /** The command-runner seam (`ExtensionAPI.exec` in production, a fake in tests). */
@@ -46,6 +47,11 @@ export interface DiscoveredSkill {
   description: string;
   /** The skill root dir to copy (the dir containing SKILL.md). */
   dir: string;
+}
+
+export interface SypiSkill {
+  skill: Skill;
+  source: "user" | "project";
 }
 
 /** Copy caps — a skill is a handful of small files, never a whole repo. */
