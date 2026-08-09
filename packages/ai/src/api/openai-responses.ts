@@ -314,8 +314,9 @@ function buildParams(
     store: false,
   };
 
-  if (options?.textVerbosity !== undefined) {
-    params.text = { verbosity: options.textVerbosity };
+  const textVerbosity = options?.textVerbosity ?? model.textVerbosity;
+  if (textVerbosity !== undefined) {
+    params.text = { verbosity: textVerbosity };
   }
 
   if (options?.maxTokens) {
