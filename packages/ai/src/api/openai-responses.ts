@@ -13,6 +13,7 @@ import type {
   SimpleStreamOptions,
   StreamFunction,
   StreamOptions,
+  TextVerbosity,
   Usage,
 } from "../types.ts";
 import { splitDeferredTools } from "../utils/deferred-tools.ts";
@@ -106,6 +107,7 @@ function formatOpenAIResponsesError(error: unknown): string {
 export interface OpenAIResponsesOptions extends StreamOptions {
   reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   reasoningSummary?: "auto" | "detailed" | "concise" | null;
+  textVerbosity?: TextVerbosity;
   serviceTier?: ResponseCreateParamsStreaming["service_tier"];
   toolChoice?: ResponseCreateParamsStreaming["tool_choice"];
 }
@@ -230,6 +232,7 @@ export const streamSimple: StreamFunction<"openai-responses", SimpleStreamOption
   return stream(model, context, {
     ...base,
     reasoningEffort,
+    textVerbosity: model.textVerbosity,
   } satisfies OpenAIResponsesOptions);
 };
 
@@ -310,6 +313,10 @@ function buildParams(
     prompt_cache_options: disableImplicitPromptCache ? { mode: "explicit" } : undefined,
     store: false,
   };
+
+  if (options?.textVerbosity !== undefined) {
+    params.text = { verbosity: options.textVerbosity };
+  }
 
   if (options?.maxTokens) {
     params.max_output_tokens = Math.max(options.maxTokens, OPENAI_RESPONSES_MIN_OUTPUT_TOKENS);
