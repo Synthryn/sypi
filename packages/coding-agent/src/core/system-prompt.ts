@@ -104,7 +104,10 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
   addGuideline("Be concise in your responses");
   addGuideline("Show file paths clearly when working with files");
   addGuideline(
-    "Before finishing, run the project's full test command and fix every failing test at its source. A failing test is in scope even when it is outside the literal request.",
+    "Before finishing, run the project's full test suite and fix every failing test at its source. A failing test is in scope even when it is outside the literal request.",
+  );
+  addGuideline(
+    "When the test command bundles non-test gates (lint, build, coverage, spelling), prefer the suite-only variant (e.g. npm run testonly) and run only the affected test file while iterating; run the full suite once when the work is complete.",
   );
   addGuideline(
     "When code contradicts its documented contract (README, comments, or tests), align the code with the contract.",
