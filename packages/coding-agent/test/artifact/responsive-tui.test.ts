@@ -36,7 +36,10 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
       // hints and titles truncate at 20 columns).
       const pickerHint = wide ? "enter or click open" : "enter or clic";
       const editorHint = wide ? "enter or click choose" : "profile ·";
-      const settingsReturn = wide ? "settings · profiles" : "settings · cat";
+      // The wide board title is a plain "settings" header above a pane-labels
+      // row (the category suffix was dropped as redundant), so the return
+      // anchor is the categories-focus footer hint instead of the old title.
+      const settingsReturn = wide ? "enter/→ open category" : "settings · cat";
       for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
         await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
           await waitForText(terminal, "input active", `${artifact.kind} profile route composer`);
