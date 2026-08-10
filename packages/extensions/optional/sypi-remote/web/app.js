@@ -33,27 +33,6 @@ const DEFAULT_PREFERENCES = {
     activity: true,
   },
 };
-const THEME_TOKENS = {
-  light: {
-    paper: "#f7f5f0",
-    ink: "#1b1840",
-    indigo: "#4a4499",
-    mist: "#8783c9",
-    tint: "#efedf7",
-    hairline: "#e6e1d6",
-    quiet: "#625e7f",
-  },
-  dim: {
-    paper: "#17162a",
-    ink: "#f3f0e8",
-    indigo: "#aaa6f0",
-    mist: "#8f8bd5",
-    tint: "#252341",
-    hairline: "#3d395b",
-    quiet: "#b8b4ca",
-  },
-};
-
 const MAX_ATTACHMENTS = 4;
 const MAX_ATTACHMENT_DATA = 1_400_000;
 const MAX_IMAGE_BYTES = 1_000_000;
@@ -148,6 +127,7 @@ const state = {
   transcriptMetrics: new Map(),
   preferences: undefined,
   preferenceStyle: undefined,
+  themeMediaQuery: undefined,
   actionDialog: undefined,
   dialogReturnFocus: undefined,
   dialogResolve: undefined,
@@ -244,23 +224,6 @@ function preferenceStyle() {
     :root[data-density="compact"] .message.user { margin-block: 8px; padding-block: 12px; }
     :root[data-density="compact"] .content { padding-top: 22px; }
     :root[data-density="comfortable"] .content { --module-gap: 1; }
-    :root[data-theme="dim"] { color-scheme: dark; }
-    :root[data-theme="light"] { color-scheme: light; }
-    :root[data-theme="system"] { color-scheme: light dark; }
-    @media (prefers-color-scheme: dark) {
-      :root[data-theme="system"] {
-        --paper: #17162a; --surface: #17162a; --canvas: #17162a;
-        --ink: #f3f0e8; --indigo: #aaa6f0; --mist: #8f8bd5;
-        --tint: #252341; --surface-raised: #252341; --surface-active: #302d4d;
-        --hairline: #3d395b; --line: #3d395b; --quiet: #b8b4ca;
-      }
-    }
-    :root[data-theme="dim"] {
-      --paper: #17162a; --surface: #17162a; --canvas: #17162a;
-      --ink: #f3f0e8; --indigo: #aaa6f0; --mist: #8f8bd5;
-      --tint: #252341; --surface-raised: #252341; --surface-active: #302d4d;
-      --hairline: #3d395b; --line: #3d395b; --quiet: #b8b4ca;
-    }
     .module-root, .module-root > *, .work-view, .work-layout, .conversation-column, .operator-column,
     .message, .message > *, .markdown, .row-title, .row-meta, .agent-summary, .file-row,
     .artifact-row, .session-row, .diff-viewer-slot, .diff-view, .source-view, .terminal-output,
@@ -285,30 +248,18 @@ function applyPreferences() {
   const root = document.documentElement;
   root.dataset.density = preferences.density;
   root.dataset.theme = preferences.theme;
-  const tokens = preferences.theme === "dim" ? THEME_TOKENS.dim : THEME_TOKENS.light;
-  if (preferences.theme === "system") {
-    root.style.removeProperty("--paper");
-    root.style.removeProperty("--ink");
-    root.style.removeProperty("--indigo");
-    root.style.removeProperty("--mist");
-    root.style.removeProperty("--tint");
-    root.style.removeProperty("--hairline");
-    root.style.removeProperty("--quiet");
-  } else {
-    root.style.setProperty("--paper", tokens.paper);
-    root.style.setProperty("--surface", tokens.paper);
-    root.style.setProperty("--canvas", tokens.paper);
-    root.style.setProperty("--ink", tokens.ink);
-    root.style.setProperty("--indigo", tokens.indigo);
-    root.style.setProperty("--mist", tokens.mist);
-    root.style.setProperty("--tint", tokens.tint);
-    root.style.setProperty("--surface-raised", tokens.tint);
-    root.style.setProperty("--surface-active", tokens.tint);
-    root.style.setProperty("--hairline", tokens.hairline);
-    root.style.setProperty("--line", tokens.hairline);
-    root.style.setProperty("--quiet", tokens.quiet);
+  if (state.themeMediaQuery === undefined && typeof globalThis.matchMedia === "function") {
+    state.themeMediaQuery = globalThis.matchMedia("(prefers-color-scheme: dark)");
+    state.themeMediaQuery.addEventListener("change", syncThemeColorMeta);
   }
+  syncThemeColorMeta();
   preferenceStyle();
+}
+
+function syncThemeColorMeta() {
+  const themeColor = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim();
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeColorMeta && themeColor !== "") themeColorMeta.setAttribute("content", themeColor);
 }
 
 function openDatabase() {
@@ -1853,7 +1804,10 @@ async function compressImageAttachment(file) {
       canvas.height = Math.max(1, Math.round(sourceHeight * scale));
       const context = canvas.getContext("2d");
       if (!context) throw new Error("This browser cannot resize photos");
-      context.fillStyle = "#ffffff";
+      const imageCanvas = getComputedStyle(document.documentElement)
+        .getPropertyValue("--image-canvas")
+        .trim();
+      if (imageCanvas !== "") context.fillStyle = imageCanvas;
       context.fillRect(0, 0, canvas.width, canvas.height);
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       const quality = Math.max(0.46, 0.86 - attempt * 0.08);

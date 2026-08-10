@@ -86,4 +86,26 @@ describe("remote PWA browser quality gates", () => {
       ]),
     ).toBe(true);
   });
+
+  it("keeps the browser palette in CSS while syncing theme and photo surfaces", () => {
+    expect(
+      sourceContains(pwaSource.application, [
+        'meta[name="theme-color"]',
+        'getPropertyValue("--paper")',
+        'getPropertyValue("--image-canvas")',
+        "root.dataset.theme = preferences.theme",
+      ]),
+    ).toBe(true);
+    expect(pwaSource.application).not.toMatch(/(?<!&)#[0-9a-f]{3,4}(?:[0-9a-f]{2}){0,2}\b/iu);
+    expect(
+      sourceContains(pwaSource.styles, [
+        ':root[data-theme="system"]',
+        ':root[data-theme="dim"]',
+        "@media (prefers-color-scheme: dark)",
+        "--image-canvas: #ffffff",
+        "--paper: #f7f5f0",
+        "--paper: #17162a",
+      ]),
+    ).toBe(true);
+  });
 });
