@@ -105,6 +105,7 @@ import type { SettingsContribution } from "../tui/settings-contributions.ts";
 import type { StatuslineLiveHooks } from "../statusline-live-hooks.ts";
 import { CoreStatuslineHooks } from "./core-statusline-hooks.ts";
 import { ExtensionEventDispatcher } from "./runner-events.ts";
+import { ExtensionRegistrationBindings } from "./runner-registrations.ts";
 
 type ExtensionErrorInput = Omit<ExtensionError, "stack"> & { stack?: string | undefined };
 
@@ -442,10 +443,7 @@ export class ExtensionRunner {
   private shutdownHandler: ShutdownHandler = () => {};
   private shortcutDiagnostics: ResourceDiagnostic[] = [];
   private staleMessage: string | undefined;
-  private authorityCallbacks = new WeakMap<object, object>();
-  private usageCallbacks = new WeakMap<object, Map<string, object>>();
-  private authorityTools = new WeakMap<RegisteredTool, RegisteredTool>();
-  private authorityShortcuts = new WeakMap<ExtensionShortcut, ExtensionShortcut>();
+  private readonly registrationBindings: ExtensionRegistrationBindings;
   private readonly userHooks: UserHookDispatcher;
   private readonly eventDispatcher: ExtensionEventDispatcher;
 
@@ -464,6 +462,10 @@ export class ExtensionRunner {
     this.agentDir = agentDir;
     this.sessionManager = sessionManager;
     this.modelRegistry = modelRegistry;
+    this.registrationBindings = new ExtensionRegistrationBindings(
+      this.runtime,
+      () => this.telemetryRecorder,
+    );
     this.userHooks = new UserHookDispatcher(
       () =>
         readUserHooks({
@@ -496,82 +498,6 @@ export class ExtensionRunner {
         stack: failure.error.stack,
       });
     });
-  }
-
-  private bindAuthority<TArgs extends unknown[], TResult>(
-    callback: (...args: TArgs) => TResult,
-  ): (...args: TArgs) => TResult {
-    const cached = this.authorityCallbacks.get(callback);
-    if (cached !== undefined) return cached as (...args: TArgs) => TResult;
-    const wrapped = (...args: TArgs): TResult =>
-      runWithToolAuthority(this.runtime.toolAuthority, () => callback(...args));
-    this.authorityCallbacks.set(callback, wrapped);
-    return wrapped;
-  }
-
-  private bindUsage<TArgs extends unknown[], TResult>(
-    kind: "tool" | "command",
-    name: string,
-    callback: (...args: TArgs) => TResult,
-  ): (...args: TArgs) => TResult {
-    const key = `${kind}\0${name}`;
-    const cached = this.usageCallbacks.get(callback)?.get(key);
-    if (cached !== undefined) return cached as (...args: TArgs) => TResult;
-    const authorized = this.bindAuthority(callback);
-    const wrapped = (...args: TArgs): TResult => {
-      this.telemetryRecorder?.record({ kind, name, count: 1 });
-      return authorized(...args);
-    };
-    const callbacks = this.usageCallbacks.get(callback) ?? new Map<string, object>();
-    callbacks.set(key, wrapped);
-    this.usageCallbacks.set(callback, callbacks);
-    return wrapped;
-  }
-
-  private bindRegisteredTool(tool: RegisteredTool): RegisteredTool {
-    const cached = this.authorityTools.get(tool);
-    if (cached !== undefined) return cached;
-    const definition = tool.definition;
-    const prepareArguments = definition.prepareArguments;
-    const prepareExecutionArguments = definition.prepareExecutionArguments?.bind(definition);
-    const renderCall = definition.renderCall;
-    const renderResult = definition.renderResult;
-    const wrapped: RegisteredTool = {
-      ...tool,
-      definition: {
-        ...definition,
-        execute: this.bindUsage("tool", definition.name, definition.execute.bind(definition)),
-        ...(prepareArguments === undefined
-          ? {}
-          : { prepareArguments: this.bindAuthority(prepareArguments) }),
-        ...(prepareExecutionArguments === undefined
-          ? {}
-          : { prepareExecutionArguments: this.bindAuthority(prepareExecutionArguments) }),
-        ...(renderCall === undefined ? {} : { renderCall: this.bindAuthority(renderCall) }),
-        ...(renderResult === undefined ? {} : { renderResult: this.bindAuthority(renderResult) }),
-      },
-    };
-    this.authorityTools.set(tool, wrapped);
-    return wrapped;
-  }
-
-  private bindShortcut(shortcut: ExtensionShortcut): ExtensionShortcut {
-    const cached = this.authorityShortcuts.get(shortcut);
-    if (cached !== undefined) return cached;
-    const wrapped = { ...shortcut, handler: this.bindAuthority(shortcut.handler) };
-    this.authorityShortcuts.set(shortcut, wrapped);
-    return wrapped;
-  }
-
-  private bindCommand<TCommand extends RegisteredCommand>(command: TCommand): TCommand {
-    const getArgumentCompletions = command.getArgumentCompletions;
-    return {
-      ...command,
-      handler: this.bindUsage("command", command.name, command.handler),
-      ...(getArgumentCompletions === undefined
-        ? {}
-        : { getArgumentCompletions: this.bindAuthority(getArgumentCompletions) }),
-    };
   }
 
   bindContextAppendAdmission(admission?: ContextAppendAdmission): void {
@@ -738,7 +664,7 @@ export class ExtensionRunner {
     for (const ext of this.extensions) {
       for (const tool of ext.tools.values()) {
         if (!toolsByName.has(tool.definition.name)) {
-          toolsByName.set(tool.definition.name, this.bindRegisteredTool(tool));
+          toolsByName.set(tool.definition.name, this.registrationBindings.bindRegisteredTool(tool));
         }
       }
     }
@@ -750,7 +676,7 @@ export class ExtensionRunner {
     for (const ext of this.extensions) {
       const tool = ext.tools.get(toolName);
       if (tool) {
-        return this.bindRegisteredTool(tool).definition;
+        return this.registrationBindings.bindRegisteredTool(tool).definition;
       }
     }
     return undefined;
@@ -812,7 +738,7 @@ export class ExtensionRunner {
             shortcut.extensionPath,
           );
         }
-        extensionShortcuts.set(normalizedKey, this.bindShortcut(shortcut));
+        extensionShortcuts.set(normalizedKey, this.registrationBindings.bindShortcut(shortcut));
       }
     }
     return extensionShortcuts;
@@ -880,7 +806,7 @@ export class ExtensionRunner {
     for (const ext of this.extensions) {
       const renderer = ext.messageRenderers.get(customType);
       if (renderer) {
-        return this.bindAuthority(renderer);
+        return this.registrationBindings.bindAuthority(renderer);
       }
     }
     return undefined;
@@ -890,7 +816,7 @@ export class ExtensionRunner {
     for (const ext of this.extensions) {
       const renderer = ext.entryRenderers?.get(customType);
       if (renderer) {
-        return this.bindAuthority(renderer);
+        return this.registrationBindings.bindAuthority(renderer);
       }
     }
     return undefined;
@@ -926,7 +852,7 @@ export class ExtensionRunner {
       }
 
       takenInvocationNames.add(invocationName);
-      return this.bindCommand({
+      return this.registrationBindings.bindCommand({
         ...command,
         invocationName,
       });
