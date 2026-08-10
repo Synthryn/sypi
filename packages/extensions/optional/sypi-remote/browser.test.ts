@@ -17,6 +17,7 @@ describe("remote PWA browser quality gates", () => {
         "@media (max-width: 760px)",
         "margin-left: 0",
         "grid-template-columns: repeat(4, minmax(0, 1fr))",
+        '.transcript-anchor[data-transcript-anchor="top"] {\n    display: none;',
       ]),
     ).toBe(true);
   });

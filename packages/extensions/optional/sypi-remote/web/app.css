@@ -1452,6 +1452,10 @@ select {
     overflow: visible;
     padding-right: 0;
   }
+
+  .transcript-anchor[data-transcript-anchor="top"] {
+    display: none;
+  }
 }
 
 @media (max-width: 760px) {
