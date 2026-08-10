@@ -1,0 +1,225 @@
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it, vi } from "vitest";
+
+const SOURCE = readFileSync(fileURLToPath(new URL("./web/sw.js", import.meta.url)), "utf8");
+const ORIGIN = "https://remote.example.test";
+const SCOPE = `${ORIGIN}/sypi/`;
+
+interface WorkerEvent {
+  readonly waitUntil?: (promise: Promise<unknown>) => void;
+  readonly [key: string]: unknown;
+}
+
+interface WorkerClient {
+  url: string;
+  readonly focus: () => Promise<WorkerClient>;
+  readonly navigate: (target: string) => Promise<WorkerClient>;
+  readonly postMessage: (value: unknown) => void;
+}
+
+interface WorkerHarness {
+  readonly listeners: ReadonlyMap<string, (event: WorkerEvent) => void>;
+  readonly cacheNames: () => readonly string[];
+  readonly clients: {
+    readonly openWindow: ReturnType<typeof vi.fn>;
+    readonly matchAll: ReturnType<typeof vi.fn>;
+  };
+  readonly registration: { showNotification?: ReturnType<typeof vi.fn> };
+  readonly skipWaiting: ReturnType<typeof vi.fn>;
+  readonly fetch: ReturnType<typeof vi.fn>;
+}
+
+function response(body: string): {
+  readonly ok: true;
+  readonly status: 200;
+  readonly body: string;
+  clone: () => unknown;
+} {
+  return { ok: true, status: 200, body, clone: () => response(body) };
+}
+
+function harness(): WorkerHarness {
+  const listeners = new Map<string, (event: WorkerEvent) => void>();
+  const entries = new Map<string, Map<string, unknown>>();
+  const requestUrl = (request: unknown): string =>
+    typeof request === "string"
+      ? new URL(request, SCOPE).href
+      : typeof request === "object" && request !== null && "url" in request
+        ? String(request.url)
+        : new URL(String(request), SCOPE).href;
+  const openCache = (name: string) => {
+    let values = entries.get(name);
+    if (values === undefined) {
+      values = new Map<string, unknown>();
+      entries.set(name, values);
+    }
+    return {
+      put: vi.fn<(request: unknown, value: unknown) => Promise<void>>(async (request, value) => {
+        values?.set(requestUrl(request), value);
+      }),
+      match: vi.fn<(request: unknown) => Promise<unknown>>(async (request) =>
+        values?.get(requestUrl(request)),
+      ),
+    };
+  };
+  const caches = {
+    open: vi.fn<(name: string) => Promise<ReturnType<typeof openCache>>>(async (name) =>
+      openCache(name),
+    ),
+    keys: vi.fn<() => Promise<string[]>>(async () => [...entries.keys()]),
+    delete: vi.fn<(name: string) => Promise<boolean>>(async (name) => entries.delete(name)),
+    match: vi.fn<(request: unknown) => Promise<unknown>>(async (request) => {
+      const key = requestUrl(request);
+      for (const values of entries.values()) {
+        const found = values.get(key);
+        if (found !== undefined) return found;
+      }
+      return undefined;
+    }),
+  };
+  const skipWaiting = vi.fn<() => Promise<void>>(async () => undefined);
+  const registration: { scope: string; showNotification?: ReturnType<typeof vi.fn> } = {
+    scope: SCOPE,
+    showNotification: vi.fn<() => Promise<void>>(async () => undefined),
+  };
+  const windowClient: WorkerClient = {
+    url: SCOPE,
+    focus: vi.fn<() => Promise<WorkerClient>>(async function focus() {
+      return windowClient;
+    }),
+    navigate: vi.fn<(target: string) => Promise<WorkerClient>>(async (target) => {
+      windowClient.url = target;
+      return windowClient;
+    }),
+    postMessage: vi.fn<(value: unknown, targetOrigin?: string) => void>(),
+  };
+  const clients = {
+    claim: vi.fn<() => Promise<void>>(async () => undefined),
+    matchAll: vi.fn<() => Promise<readonly WorkerClient[]>>(async () => [windowClient]),
+    openWindow: vi.fn<(target: string) => Promise<WorkerClient>>(async (target) => ({
+      ...windowClient,
+      url: target,
+    })),
+  };
+  const fetch = vi.fn<() => Promise<ReturnType<typeof response>>>(async () => response("shell"));
+  const self = {
+    location: { origin: ORIGIN },
+    registration,
+    clients,
+    skipWaiting,
+    addEventListener: (type: string, listener: (event: WorkerEvent) => void): void => {
+      listeners.set(type, listener);
+    },
+  };
+  runInNewContext(SOURCE, { self, caches, fetch, URL, Promise });
+  return {
+    listeners,
+    cacheNames: () => [...entries.keys()],
+    clients,
+    registration,
+    skipWaiting,
+    fetch,
+  };
+}
+
+async function dispatch(
+  harnessValue: WorkerHarness,
+  type: string,
+  fields: WorkerEvent,
+): Promise<void> {
+  const listener = harnessValue.listeners.get(type);
+  if (listener === undefined) throw new Error(`missing worker listener: ${type}`);
+  const pending: Promise<unknown>[] = [];
+  listener({
+    ...fields,
+    waitUntil: (promise: Promise<unknown>) => pending.push(promise),
+  });
+  await Promise.all(pending);
+}
+
+describe("remote service worker", () => {
+  it("pre-caches the shell before activation and removes only old SyPi caches", async () => {
+    const worker = harness();
+    await dispatch(worker, "install", {});
+    expect(worker.skipWaiting).toHaveBeenCalledOnce();
+    expect(worker.cacheNames()).toContain("sypi-remote-0.5");
+
+    await dispatch(worker, "activate", {});
+    expect(worker.cacheNames()).toEqual(["sypi-remote-0.5"]);
+    expect(worker.clients.matchAll).toHaveBeenCalledWith({
+      type: "window",
+      includeUncontrolled: true,
+    });
+    expect(worker.registration.showNotification).not.toHaveBeenCalled();
+  });
+
+  it("does not intercept authenticated API or user-file requests", () => {
+    const worker = harness();
+    const respondWith = vi.fn<(promise: Promise<unknown>) => void>();
+    const listener = worker.listeners.get("fetch");
+    if (listener === undefined) throw new Error("missing fetch listener");
+    listener({
+      request: { method: "GET", url: `${SCOPE}api/file?path=.env`, mode: "same-origin" },
+      respondWith,
+    });
+    listener({
+      request: { method: "GET", url: `${SCOPE}files/private.txt`, mode: "same-origin" },
+      respondWith,
+    });
+    expect(respondWith).not.toHaveBeenCalled();
+  });
+
+  it("groups quiet approval notifications and focuses a safe deep link", async () => {
+    const worker = harness();
+    const showNotification = worker.registration.showNotification;
+    await dispatch(worker, "push", {
+      data: {
+        text: () =>
+          JSON.stringify({
+            category: "approval",
+            agentName: "Builder One",
+            sessionName: "Session 1",
+            body: "token: secret",
+            path: "./#project/files",
+            quiet: true,
+          }),
+      },
+    });
+    expect(showNotification).toHaveBeenCalledWith(
+      "SyPi needs approval",
+      expect.objectContaining({
+        body: "token: [redacted]",
+        tag: "sypi:approval:builder-one:session-1",
+        silent: true,
+        requireInteraction: true,
+        data: {
+          path: "./#project/files",
+          category: "approval",
+          group: "sypi:approval:builder-one:session-1",
+        },
+      }),
+    );
+
+    const close = vi.fn<() => void>();
+    await dispatch(worker, "notificationclick", {
+      action: "",
+      notification: { close, data: { path: "./#project/files" } },
+    });
+    expect(close).toHaveBeenCalledOnce();
+    expect(worker.clients.openWindow).not.toHaveBeenCalled();
+  });
+
+  it("forwards a push to open clients when notification UI is unavailable", async () => {
+    const worker = harness();
+    worker.registration.showNotification = undefined;
+    await dispatch(worker, "push", { data: { text: () => "plain completion" } });
+    const client = (await worker.clients.matchAll.mock.results[0]
+      ?.value) as readonly WorkerClient[];
+    expect(client[0]?.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "sypi:push" }),
+      ORIGIN,
+    );
+  });
+});
