@@ -6,8 +6,9 @@
  * subagent-roster-preferences, and the subagent-* extension-api exports), and
  * the shipped extension reads it through those. The legacy `subagents.json`
  * per-profile store, its alias table, and its personal/work preset builders
- * predate that absorption and have no product equivalent in the extension-api surface, so this
- * module carries them byte-for-byte for the ported suite. Production code must not import this module.
+ * predate that absorption and have no product equivalent in the extension-api surface. This
+ * module keeps that compatibility facade for the ported suite; its role table follows the
+ * current five-role surface. Production code must not import this module.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -107,22 +108,7 @@ export function resolveAlias(step: FallbackStep): FallbackStep {
   return resolved;
 }
 
-export const ROLE_IDS = [
-  "general",
-  "orchestrator",
-  "planner",
-  "execution",
-  "deep-frontend",
-  "deep-backend",
-  "reviewer",
-  "quick",
-  "bulk",
-  "codebase-search",
-  "repo-analyst",
-  "docs-research",
-  "debug-oracle",
-  "git-glue",
-] as const;
+export const ROLE_IDS = ["scout", "builder", "specialist", "generalist", "orchestrator"] as const;
 
 export type RoleId = (typeof ROLE_IDS)[number];
 
@@ -132,13 +118,13 @@ export function isRoleId(value: string): value is RoleId {
 
 export interface RoleConfig {
   description: string;
-  /** Primary model (concrete after seeding). */
+  /** Primary model; empty means first-use selection remains pending. */
   model: FallbackStep;
   /** Ordered fallback chain, walked when auth is missing. */
   fallback: FallbackStep[];
   /** Least-privilege tool allow-list — ONLY what the role's job requires. */
   tools: string[];
-  /** Hard-tier role — the work preset upgrades these to DeepSeek v4 Pro. */
+  /** Whether the role belongs to the stronger recommendation tier. */
   hard: boolean;
   /** User-added custom models (`provider/model` keys), offered when authed. */
   customModels: string[];
@@ -157,8 +143,8 @@ export interface SubagentsPrefs {
   confirmedModels: string[];
 }
 
-/** Built-in roster roles the work preset upgrades to DeepSeek v4 Pro. */
-const HARD_ROLES: ReadonlySet<RoleId> = new Set(["deep-frontend", "deep-backend", "debug-oracle"]);
+/** Current roster roles in the stronger recommendation tier. */
+const HARD_ROLES: ReadonlySet<RoleId> = new Set(["specialist", "generalist", "orchestrator"]);
 
 /** The built-in roster roles, parsed once from repo `agents/*.md`. A missing
  *  or malformed file drops that role; `seedPersonalPreset` fills the gap. */
@@ -226,20 +212,15 @@ export function seedPersonalPreset(): PresetConfig {
   return { routing: "openrouter-last", roles };
 }
 
-/** Work preset: OpenRouter DeepSeek v4 Flash; v4 Pro for hard-tier roles. */
+/** Work preset stays model-neutral; the first orchestrator use chooses models. */
 export function seedWorkPreset(): PresetConfig {
   const personal = seedPersonalPreset();
   const roles = {} as Record<RoleId, RoleConfig>;
   for (const id of ROLE_IDS) {
     const base = personal.roles[id];
-    const model: FallbackStep = {
-      provider: "openrouter",
-      model: base.hard ? "deepseek/deepseek-v4-pro" : "deepseek/deepseek-v4-flash",
-    };
-    if (base.model.effort !== undefined) model.effort = base.model.effort;
-    roles[id] = { ...base, model, fallback: [] };
+    roles[id] = { ...base, model: { model: "" }, fallback: [] };
   }
-  return { routing: "openrouter-direct", roles };
+  return { routing: "openrouter-last", roles };
 }
 
 export function seedPrefs(): SubagentsPrefs {
