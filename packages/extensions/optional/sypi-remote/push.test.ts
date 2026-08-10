@@ -13,7 +13,7 @@ const webPushMock = vi.hoisted(() => ({
   >(() => Promise.resolve()),
 }));
 
-vi.mock("web-push", () => ({ default: webPushMock }), { virtual: true });
+vi.mock("web-push", () => ({ default: webPushMock }));
 
 const subscription: StoredPushSubscription = {
   deviceId: "device",
@@ -70,6 +70,16 @@ describe("remote push notifications", () => {
   it("infers approval and error categories for legacy senders", () => {
     expect(normalizePushMessage({ title: "Agent needs you", body: "" }).category).toBe("approval");
     expect(normalizePushMessage({ title: "Agent failed", body: "" }).category).toBe("error");
+  });
+
+  it("bounds notification text at grapheme boundaries", () => {
+    const title = `${"a".repeat(79)}e\u0301truncated`;
+    const body = `${"b".repeat(179)}\u{1F469}\u200D\u{1F4BB}truncated`;
+
+    expect(normalizePushMessage({ title, body })).toMatchObject({
+      title: `${"a".repeat(79)}e\u0301`,
+      body: `${"b".repeat(179)}\u{1F469}\u200D\u{1F4BB}`,
+    });
   });
 
   it("coalesces identical sends briefly while retaining per-install VAPID behavior", async () => {

@@ -34,6 +34,7 @@ const DEDUPE_WINDOW_MS = 5_000;
 const MAX_TITLE_LENGTH = 80;
 const MAX_BODY_LENGTH = 180;
 const MAX_GROUP_PART_LENGTH = 32;
+const graphemeSegmenter = new Intl.Segmenter("und", { granularity: "grapheme" });
 const DEFAULT_PATH = "./#work";
 const DEFAULT_TITLES: Readonly<Record<PushCategory, string>> = {
   completion: "SyPi finished",
@@ -46,21 +47,27 @@ const DEFAULT_BODIES: Readonly<Record<PushCategory, string>> = {
   error: "An agent encountered an error",
 };
 
-function compact(value: string, limit: number): string {
-  return [...value]
-    .filter((character) => {
-      const code = character.codePointAt(0) ?? 0;
-      return code > 31 && code !== 127;
-    })
-    .join("")
+function compact(value: string): string {
+  return value
+    .replace(/\p{Cc}/gu, "")
     .replace(/\s+/gu, " ")
-    .trim()
-    .slice(0, limit);
+    .trim();
 }
 
-function safeBody(value: string | undefined, fallback: string): string {
+function truncateGraphemes(value: string, limit: number): string {
+  let truncated = "";
+  let count = 0;
+  for (const { segment } of graphemeSegmenter.segment(value)) {
+    if (count === limit) break;
+    truncated += segment;
+    count++;
+  }
+  return truncated;
+}
+
+function safeBody(value: string | undefined, fallback: string, limit = MAX_BODY_LENGTH): string {
   if (typeof value !== "string") return fallback;
-  let body = compact(value, MAX_BODY_LENGTH);
+  let body = compact(value);
   if (body === "") return fallback;
   body = body
     .replace(
@@ -69,7 +76,7 @@ function safeBody(value: string | undefined, fallback: string): string {
     )
     .replace(/\bhttps?:\/\/\S+/giu, "[link]")
     .replace(/(?:\/Users\/|\/home\/|\/private\/|[A-Za-z]:\\)[^\s"'`]+/gu, "[path]");
-  return body === "" ? fallback : body;
+  return body === "" ? fallback : truncateGraphemes(body, limit);
 }
 
 function safeLabel(
@@ -77,7 +84,7 @@ function safeLabel(
   fallback: string,
   limit = MAX_GROUP_PART_LENGTH,
 ): string {
-  const label = compact(typeof value === "string" ? value : "", limit)
+  const label = truncateGraphemes(compact(typeof value === "string" ? value : ""), limit)
     .toLocaleLowerCase()
     .replace(/[^a-z0-9._-]+/gu, "-")
     .replace(/^-+|-+$/gu, "");
@@ -120,7 +127,7 @@ export function normalizePushMessage(message: PushMessage): NormalizedPushMessag
   const session = safeLabel(message.sessionId ?? message.sessionName, "default");
   const group = `sypi:${category}:${agent}:${session}`;
   return {
-    title: safeBody(message.title, DEFAULT_TITLES[category]).slice(0, MAX_TITLE_LENGTH),
+    title: safeBody(message.title, DEFAULT_TITLES[category], MAX_TITLE_LENGTH),
     body: safeBody(message.body, DEFAULT_BODIES[category]),
     category,
     path: internalPath(message.path),
