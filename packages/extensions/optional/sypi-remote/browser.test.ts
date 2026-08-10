@@ -41,7 +41,8 @@ describe("remote PWA browser quality gates", () => {
       sourceContains(pwaSource.styles, [
         "button {\n  min-height: 44px",
         ".primary {\n  min-height: 48px",
-        ".terminal-key {\n  min-width: 52px;\n  min-height: 44px",
+        ".terminal-key {\n  min-width: 0;\n  min-height: 44px",
+        ".quiet-control {\n  min-height: 44px",
         "button:focus-visible,",
       ]),
     ).toBe(true);

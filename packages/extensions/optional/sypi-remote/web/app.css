@@ -1443,14 +1443,84 @@ select {
   color: var(--sypi-indigo);
 }
 
-.terminal-output {
-  min-height: 54vh;
-  max-height: 65vh;
+.terminal-surface {
+  display: grid;
+  min-height: min(72dvh, 760px);
+  grid-template-rows: auto minmax(260px, 1fr) auto;
+  border: 1px solid var(--sypi-line);
+  background: var(--sypi-paper);
+}
+
+.terminal-head {
+  min-height: 58px;
   margin: 0;
-  border-color: #4f4a8e;
-  background: var(--sypi-ink);
-  color: var(--sypi-paper);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--sypi-line);
+}
+
+.terminal-head > div:first-child {
+  display: grid;
+  gap: 2px;
+}
+
+.terminal-state {
+  color: var(--sypi-ink);
+  font-size: 0.82rem;
+}
+
+.terminal-state[data-state="starting"],
+.terminal-state[data-state="stopping"] {
+  color: var(--sypi-indigo);
+}
+
+.terminal-state[data-state="disconnected"] {
+  color: var(--sypi-danger);
+}
+
+.terminal-mode,
+.terminal-key-hint {
+  color: var(--sypi-muted);
+  font-size: 0.7rem;
+}
+
+.terminal-utility {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.quiet-control {
+  min-height: 44px;
+  padding: 5px 8px;
+  border: 1px solid var(--sypi-line);
+  background: transparent;
+  color: var(--sypi-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.quiet-control[aria-pressed="true"] {
+  border-color: var(--sypi-indigo);
+  color: var(--sypi-indigo);
+}
+
+.terminal-output {
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  border-radius: 0;
+  background: #201d3b;
+  color: #f4f0e8;
+  font-family: var(--font-mono);
+  font-size: clamp(0.72rem, 1vw, 0.82rem);
+  line-height: 1.58;
+  overflow: auto;
+  overscroll-behavior: contain;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -1462,34 +1532,21 @@ select {
 }
 
 .terminal-input-dock {
-  position: sticky;
-  bottom: 0;
-  z-index: 6;
-  padding-top: 10px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--sypi-line);
   background: var(--sypi-paper);
 }
 
 .terminal-controls {
-  margin-top: 10px;
-  border: 1px solid var(--sypi-line);
-  background: var(--sypi-wash);
-}
-
-.terminal-keybar {
-  display: flex;
-  gap: 5px;
-  overflow-x: auto;
-  padding: 5px;
-  scrollbar-width: thin;
+  margin-top: 8px;
 }
 
 .terminal-key {
-  min-width: 52px;
+  min-width: 0;
   min-height: 44px;
-  flex: 0 0 auto;
-  padding: 0 10px;
+  padding: 0 6px;
   border-color: var(--sypi-line);
-  background: var(--sypi-paper);
+  background: var(--sypi-wash);
   font-family: var(--font-mono);
   font-size: 0.72rem;
 }
@@ -1525,17 +1582,21 @@ select {
 
 .terminal-key-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
   gap: 5px;
-  padding: 0 5px 5px;
+  padding: 0 0 6px;
 }
 
 .terminal-key-grid .terminal-key {
   width: 100%;
 }
 
+.terminal-key-primary {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
 .terminal-key-hint {
-  margin: 8px 2px 0;
+  margin: 8px 0 0;
 }
 
 .switch {
@@ -1925,17 +1986,48 @@ select {
     min-height: 46vh;
   }
 
+  .terminal-surface {
+    min-height: calc(100dvh - var(--sypi-topbar-height) - var(--sypi-bottom-nav-height) - 102px);
+    grid-template-rows: auto minmax(220px, 1fr) auto;
+  }
+
+  .terminal-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .terminal-utility {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .quiet-control {
+    min-height: 44px;
+    flex: 1 1 42%;
+  }
+
   .terminal-output {
-    min-height: 40vh;
-    max-height: 48vh;
+    min-height: 0;
+    max-height: none;
+    padding: 12px;
   }
 
   .terminal-input-dock {
-    bottom: calc(
-      var(--sypi-bottom-nav-height) + env(safe-area-inset-bottom) + var(--keyboard-inset)
-    );
-    margin-inline: -4px;
-    padding: 8px 4px 0;
+    padding: 8px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .terminal-form {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  #terminal-paste {
+    grid-column: 1 / -1;
+  }
+
+  .terminal-key-primary {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .sheet {
