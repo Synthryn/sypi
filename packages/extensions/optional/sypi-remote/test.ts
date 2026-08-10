@@ -1,5 +1,5 @@
 import { webcrypto } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,9 +7,10 @@ import { createHarness } from "../../../../test/harness.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import registerRemote from "./src/index.ts";
 import { RemoteEventHub } from "./src/events.ts";
-import { readProjectFile, sensitivePath, writeProjectFile } from "./src/files.ts";
+import { listFiles, readProjectFile, sensitivePath, writeProjectFile } from "./src/files.ts";
 import { signedRoutePath } from "./src/http.ts";
 import { canonicalRequest, createDevice, PairingTickets, RequestVerifier } from "./src/security.ts";
+import { terminalOutputChunks } from "./src/terminal.ts";
 import {
   classifyServePath,
   exposeWithTailscale,
@@ -131,6 +132,35 @@ describe("remote extension", () => {
     expect(() => writeProjectFile(root, ".env", "TOKEN=next\n", secret.etag, false)).toThrow(
       "explicit confirmation",
     );
+    writeFileSync(join(root, "invalid-utf8.txt"), Buffer.from([0xff, 0xfe]));
+    expect(() => readProjectFile(root, "invalid-utf8.txt")).toThrow("binary files");
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "sorts before applying the directory bound and ignores outside symlinks",
+    () => {
+      const root = mkdtempSync(join(tmpdir(), "sypi-remote-files-"));
+      const outside = mkdtempSync(join(tmpdir(), "sypi-remote-outside-"));
+      temporaryRoots.push(root, outside);
+      for (let index = 0; index <= 500; index += 1) {
+        writeFileSync(join(root, `file-${String(index).padStart(3, "0")}.txt`), "ok\n");
+      }
+      symlinkSync(outside, join(root, "outside-link"));
+
+      const rows = listFiles(root, "");
+      expect(rows).toHaveLength(500);
+      expect(rows[0]?.name).toBe("file-000.txt");
+      expect(rows.at(-1)?.name).toBe("file-499.txt");
+      expect(rows.some((row) => row.name === "outside-link")).toBe(false);
+    },
+  );
+
+  it("keeps large and multibyte terminal bursts lossless under event limits", () => {
+    const text = `${"a".repeat(20_000)}${"🚀漢".repeat(5_000)}`;
+    const chunks = terminalOutputChunks(text, 1_024);
+    expect(chunks.join("")).toBe(text);
+    expect(chunks.every((chunk) => Buffer.byteLength(chunk, "utf8") <= 1_024)).toBe(true);
+    expect(chunks.length).toBeGreaterThan(20);
   });
 
   it("never overwrites an unrelated private Serve path", () => {

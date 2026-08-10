@@ -68,11 +68,20 @@ function etag(content: Uint8Array): string {
   return createHash("sha256").update(content).digest("base64url");
 }
 
+function decodeText(bytes: Uint8Array): string {
+  if (bytes.includes(0)) throw new Error("binary files cannot be opened in the mobile editor");
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("binary files cannot be opened in the mobile editor");
+  }
+}
+
 export function listFiles(cwd: string, directory: string): FileRow[] {
   const full = containedPath(cwd, directory, true);
   return readdirSync(full, { withFileTypes: true })
     .filter((entry) => !IGNORED_DIRECTORIES.has(entry.name))
-    .slice(0, MAX_DIRECTORY_ENTRIES)
+    .filter((entry) => !entry.isSymbolicLink())
     .flatMap((entry) => {
       const path = relative(safeRoot(cwd), resolve(full, entry.name)).split(sep).join("/");
       const absolute = containedPath(cwd, path, true);
@@ -95,7 +104,8 @@ export function listFiles(cwd: string, directory: string): FileRow[] {
         : left.kind === "directory"
           ? -1
           : 1,
-    );
+    )
+    .slice(0, MAX_DIRECTORY_ENTRIES);
 }
 
 export function readProjectFile(cwd: string, path: string): FileDocument {
@@ -103,10 +113,9 @@ export function readProjectFile(cwd: string, path: string): FileDocument {
   const bytes = readFileSync(full);
   if (bytes.byteLength > MAX_FILE_BYTES)
     throw new Error("file exceeds the 1 MiB mobile editor limit");
-  if (bytes.includes(0)) throw new Error("binary files cannot be opened in the mobile editor");
   return {
     path,
-    content: bytes.toString("utf8"),
+    content: decodeText(bytes),
     etag: etag(bytes),
     sensitive: sensitivePath(path),
   };
