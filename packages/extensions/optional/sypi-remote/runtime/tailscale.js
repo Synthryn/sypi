@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-function run(command, args) {
+const run = (command, args) => {
   return new Promise((resolve) => {
     execFile(command, [...args], { encoding: "utf8", timeout: 15_000 }, (error, stdout, stderr) => {
       resolve(
@@ -9,13 +9,16 @@ function run(command, args) {
       );
     });
   });
-}
+};
 function dnsName(value) {
   if (typeof value !== "object" || value === null) return undefined;
   const self = value["Self"];
   if (typeof self !== "object" || self === null) return undefined;
   const name = self["DNSName"];
   return typeof name === "string" ? name.replace(/\.$/, "") : undefined;
+}
+function failedStatus(status, error) {
+  return { available: status.available, connected: false, error };
 }
 function object(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : undefined;
@@ -71,9 +74,6 @@ export function classifyServePath(config, port) {
   } catch {
     return "collision";
   }
-}
-function failedStatus(status, error) {
-  return { available: status.available, connected: false, error };
 }
 export async function tailscaleStatus(runner = run) {
   const result = await runner("tailscale", ["status", "--json"]);
