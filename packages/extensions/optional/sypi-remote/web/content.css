@@ -35,7 +35,7 @@
   border-radius: 0.3rem;
   background: #fffdfa;
   color: inherit;
-  min-height: 2rem;
+  min-height: 2.75rem;
   padding: 0.25rem 0.55rem;
 }
 .content-tools button:focus-visible,
@@ -65,7 +65,10 @@
   top: 3rem;
 }
 .content-outline a {
+  align-items: center;
   color: #5d5146;
+  display: flex;
+  min-height: 2.75rem;
   padding-left: calc((var(--level) - 1) * 0.65rem);
   text-decoration: none;
 }
@@ -99,6 +102,9 @@
 .content-body h3 a,
 .content-body h4 a {
   color: inherit;
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
   text-decoration: none;
 }
 .content-body img {
@@ -167,6 +173,8 @@
   border: 0;
   color: #50331e;
   cursor: pointer;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.55rem;
 }
 .content-code pre {
   margin: 0;

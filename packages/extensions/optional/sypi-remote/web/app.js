@@ -177,6 +177,7 @@ const elements = {
   newSession: document.querySelector("#new-session"),
   notifyButton: document.querySelector("#notify-button"),
   installButton: document.querySelector("#install-button"),
+  routeStatus: document.querySelector("#route-status"),
   toasts: document.querySelector("#toast-region"),
 };
 
@@ -1964,7 +1965,7 @@ function renderAgents() {
     .join(";")}`;
   if (root.dataset.signature === signature) return;
   root.dataset.signature = signature;
-  const form = `<form id="spawn-form" class="inline-form"><select id="spawn-name" aria-label="Agent role">${snapshot.availableAgents.map((name) => `<option>${escapeHtml(name)}</option>`).join("")}</select><input id="spawn-task" class="field" required placeholder="What should this agent own?" /><button class="primary">Spawn</button></form>`;
+  const form = `<form id="spawn-form" class="inline-form"><select id="spawn-name" aria-label="Agent role">${snapshot.availableAgents.map((name) => `<option>${escapeHtml(name)}</option>`).join("")}</select><input id="spawn-task" class="field" required aria-label="Agent task" placeholder="What should this agent own?" /><button class="primary">Spawn</button></form>`;
   const rows = snapshot.records.length
     ? `<div class="agent-list">${snapshot.records
         .map(
@@ -2520,7 +2521,7 @@ function renderSettings() {
       <button class="secondary" type="button" data-open-preferences>Open display preferences</button>
       <div id="preferences-module-slot"></div>
     </section>
-    <section class="section-gap"><p class="eyebrow">Approval rules</p><form id="rule-form" class="inline-form"><input id="rule-agent" class="field" placeholder="Agent name or *" value="*" /><input id="rule-contains" class="field" required placeholder="Permission prompt contains" /><select id="rule-action" aria-label="Rule decision"><option value="allow">Allow</option><option value="deny">Deny</option></select><button class="secondary" type="submit">Add rule</button></form><div class="settings-list">${rules.map((rule) => `<div class="setting-row"><span><span class="row-title">${escapeHtml(rule.action)} · ${escapeHtml(rule.agent)}</span><span class="row-meta">contains “${escapeHtml(rule.contains)}”</span></span><button class="danger" type="button" data-remove-rule="${escapeHtml(rule.id)}">Remove</button></div>`).join("") || '<p class="subtle">No automatic approval rules. Requests wait for you.</p>'}</div></section>
+    <section class="section-gap"><p class="eyebrow">Approval rules</p><form id="rule-form" class="inline-form"><input id="rule-agent" class="field" aria-label="Agent name or wildcard" placeholder="Agent name or *" value="*" /><input id="rule-contains" class="field" required aria-label="Permission prompt contains" placeholder="Permission prompt contains" /><select id="rule-action" aria-label="Rule decision"><option value="allow">Allow</option><option value="deny">Deny</option></select><button class="secondary" type="submit">Add rule</button></form><div class="settings-list">${rules.map((rule) => `<div class="setting-row"><span><span class="row-title">${escapeHtml(rule.action)} · ${escapeHtml(rule.agent)}</span><span class="row-meta">contains “${escapeHtml(rule.contains)}”</span></span><button class="danger" type="button" data-remove-rule="${escapeHtml(rule.id)}">Remove</button></div>`).join("") || '<p class="subtle">No automatic approval rules. Requests wait for you.</p>'}</div></section>
     <section class="section-gap"><p class="eyebrow">Paired devices</p><div class="settings-list">${devices.map((device) => `<div class="setting-row"><span><span class="row-title">${escapeHtml(device.name)}</span><span class="row-meta">Last seen ${new Date(device.lastSeenAt).toLocaleString()}</span></span><button class="danger" type="button" data-revoke-device="${escapeHtml(device.id)}">Revoke</button></div>`).join("")}</div></section>`;
   root.querySelector("#settings-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -2620,6 +2621,7 @@ function render() {
   state.activeModuleId = moduleId;
   state.activeModuleRoot = root;
   if (routeChanged) {
+    if (elements.routeStatus) elements.routeStatus.textContent = `${routeAnnouncement()} view`;
     elements.content.replaceChildren(root);
     state.moduleSignatures.delete(moduleId);
     if (document.activeElement === document.body || document.activeElement === elements.content) {
@@ -2629,6 +2631,22 @@ function render() {
     }
   }
   void updateActiveModule(moduleForRoute(moduleId), root);
+}
+
+function routeAnnouncement() {
+  if (state.route === "runs") return "Runs";
+  if (state.route === "more") return "Settings";
+  if (state.route === "project") {
+    return (
+      {
+        changes: "Changes",
+        files: "Files",
+        artifacts: "Output",
+        terminal: "Terminal",
+      }[state.projectTab] ?? "Project"
+    );
+  }
+  return "Work";
 }
 
 function renderNavigation() {

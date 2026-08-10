@@ -435,6 +435,7 @@ function createActionController(options = {}) {
       empty.className = "sypi-command-empty";
       empty.textContent = "No actions match";
       paletteList.append(empty);
+      paletteInput?.removeAttribute("aria-activedescendant");
       return;
     }
     state.paletteIndex = Math.min(state.paletteIndex, available.length - 1);
@@ -444,6 +445,7 @@ function createActionController(options = {}) {
       button.classList.add("sypi-command-item");
       button.setAttribute("role", "option");
       button.setAttribute("aria-selected", String(index === state.paletteIndex));
+      button.id = `sypi-command-option-${index}`;
       button.dataset.sypiPaletteIndex = String(index);
       const description = documentValue.createElement("span");
       description.className = "sypi-command-description";
@@ -451,6 +453,33 @@ function createActionController(options = {}) {
       button.append(description);
       paletteList.append(button);
     });
+    paletteInput?.setAttribute(
+      "aria-activedescendant",
+      `sypi-command-option-${state.paletteIndex}`,
+    );
+  }
+
+  function trapPaletteFocus(event) {
+    if (!palette || event.key !== "Tab") return false;
+    const focusable = [
+      ...palette.querySelectorAll(
+        'button:not([disabled]), input, a[href], [tabindex]:not([tabindex="-1"])',
+      ),
+    ].filter((candidate) => candidate.getClientRects().length > 0);
+    if (focusable.length === 0) return false;
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (event.shiftKey && documentValue.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+      return true;
+    }
+    if (!event.shiftKey && documentValue.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+      return true;
+    }
+    return false;
   }
 
   function render() {
@@ -854,6 +883,7 @@ function createActionController(options = {}) {
       api.closePalette();
       return true;
     }
+    if (state.paletteOpen && trapPaletteFocus(event)) return true;
     if (state.paletteOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       const count = filteredActions().length;
       if (count === 0) return true;
@@ -952,10 +982,11 @@ function createActionController(options = {}) {
     palette.hidden = true;
     palette.setAttribute("role", "dialog");
     palette.setAttribute("aria-modal", "true");
-    palette.setAttribute("aria-label", "Commands");
+    palette.setAttribute("aria-labelledby", "sypi-command-title");
     const paletteHead = documentValue.createElement("div");
     paletteHead.className = "sypi-command-head";
     const title = documentValue.createElement("h2");
+    title.id = "sypi-command-title";
     title.textContent = "Commands";
     const close = documentValue.createElement("button");
     close.type = "button";
@@ -968,8 +999,11 @@ function createActionController(options = {}) {
     paletteInput.className = "sypi-command-input";
     paletteInput.placeholder = "Search commands";
     paletteInput.setAttribute("aria-label", "Search commands");
+    paletteInput.setAttribute("aria-controls", "sypi-command-list");
+    paletteInput.setAttribute("aria-autocomplete", "list");
     paletteList = documentValue.createElement("div");
     paletteList.className = "sypi-command-list";
+    paletteList.id = "sypi-command-list";
     paletteList.setAttribute("role", "listbox");
     palette.append(paletteHead, paletteInput, paletteList);
     photoInput = addFileInput("photos", "image/*");

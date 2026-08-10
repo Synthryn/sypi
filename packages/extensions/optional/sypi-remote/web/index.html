@@ -109,7 +109,7 @@
           </div>
         </header>
 
-        <section id="content" class="content" tabindex="-1" aria-live="polite"></section>
+        <section id="content" class="content" tabindex="-1"></section>
       </main>
 
       <nav id="mobile-nav" class="mobile-nav" aria-label="Primary navigation">
@@ -154,6 +154,13 @@
       <button id="new-session" class="primary" type="button">New session</button>
     </dialog>
 
+    <div
+      id="route-status"
+      class="sr-only"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    ></div>
     <div id="toast-region" class="toast-region" aria-live="assertive"></div>
     <script type="module" src="app.js"></script>
   </body>
