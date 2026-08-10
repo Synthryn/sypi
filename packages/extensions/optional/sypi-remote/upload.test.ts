@@ -1,4 +1,6 @@
+import { Check } from "typebox/value";
 import { describe, expect, it, vi } from "vitest";
+import { MessageRequestSchema } from "./src/protocol.ts";
 import {
   canonicalUploadKind,
   createUploadController,
@@ -8,6 +10,192 @@ import {
 
 function file(name: string, type: string, size: number) {
   return { name, type, size };
+}
+
+type Listener = (event: unknown) => void;
+
+class FakeElement {
+  readonly children: FakeElement[] = [];
+  readonly dataset: Record<string, string> = {};
+  readonly listeners = new Map<string, Set<Listener>>();
+  readonly attributes = new Map<string, string>();
+  parentNode: FakeElement | undefined;
+  className = "";
+  textContent = "";
+  hidden = false;
+  disabled = false;
+  multiple = false;
+  type = "";
+  accept = "";
+  value = "";
+
+  constructor(readonly tagName: string) {}
+
+  addEventListener(name: string, handler: Listener): void {
+    const handlers = this.listeners.get(name) ?? new Set<Listener>();
+    handlers.add(handler);
+    this.listeners.set(name, handlers);
+  }
+
+  removeEventListener(name: string, handler: Listener): void {
+    this.listeners.get(name)?.delete(handler);
+  }
+
+  append(...nodes: unknown[]): void {
+    for (const node of nodes) {
+      if (!(node instanceof FakeElement)) continue;
+      node.parentNode = this;
+      this.children.push(node);
+    }
+  }
+
+  replaceChildren(...nodes: unknown[]): void {
+    for (const child of this.children) child.parentNode = undefined;
+    this.children.length = 0;
+    this.append(...nodes);
+  }
+
+  removeChild(child: FakeElement): void {
+    const index = this.children.indexOf(child);
+    if (index >= 0) this.children.splice(index, 1);
+    child.parentNode = undefined;
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+
+  removeAttribute(name: string): void {
+    this.attributes.delete(name);
+  }
+
+  getAttribute(name: string): string | undefined {
+    return this.attributes.get(name);
+  }
+
+  querySelectorAll(selector: string): FakeElement[] {
+    const matches: FakeElement[] = [];
+    const visit = (node: FakeElement): void => {
+      for (const child of node.children) {
+        if (selectorMatches(child, selector)) matches.push(child);
+        visit(child);
+      }
+    };
+    visit(this);
+    return matches;
+  }
+
+  querySelector(selector: string): FakeElement | undefined {
+    return this.querySelectorAll(selector)[0];
+  }
+
+  closest(selector: string): FakeElement | undefined {
+    return selectorMatches(this, selector) ? this : undefined;
+  }
+
+  click(): void {
+    for (const handler of this.listeners.get("click") ?? []) handler({ target: this });
+  }
+
+  dispatchEvent(event: { type?: string }): boolean {
+    for (const handler of this.listeners.get(event.type ?? "") ?? []) handler(event);
+    return true;
+  }
+}
+
+function selectorMatches(element: FakeElement, selector: string): boolean {
+  if (selector === "[data-upload-action]") return element.dataset.uploadAction !== undefined;
+  if (selector === "[data-upload-remove]") return element.dataset.uploadRemove !== undefined;
+  if (selector === "[data-upload-retry]") return element.dataset.uploadRetry !== undefined;
+  const input = /^\[data-upload-input="([^"]+)"\]$/u.exec(selector);
+  return input?.[1] === element.dataset.uploadInput;
+}
+
+class FakeCanvas extends FakeElement {
+  constructor() {
+    super("canvas");
+  }
+
+  getContext(): { drawImage: () => void } {
+    return { drawImage: () => undefined };
+  }
+
+  toBlob(callback: (blob: { readonly size: number }) => void): void {
+    callback({ size: 1 });
+  }
+}
+
+class FakeDocument {
+  createElement(tag: string): FakeElement {
+    return tag === "canvas" ? new FakeCanvas() : new FakeElement(tag);
+  }
+}
+
+class FakeImage {
+  naturalWidth = 1_600;
+  naturalHeight = 1_200;
+  private source = "";
+  private readonly listeners = new Map<string, Set<() => void>>();
+
+  get src(): string {
+    return this.source;
+  }
+
+  set src(value: string) {
+    this.source = value;
+    for (const listener of this.listeners.get("load") ?? []) listener();
+  }
+
+  addEventListener(name: string, handler: () => void): void {
+    const handlers = this.listeners.get(name) ?? new Set<() => void>();
+    handlers.add(handler);
+    this.listeners.set(name, handlers);
+  }
+}
+
+class ImmediateFileReader {
+  result: unknown = "data:image/jpeg;base64,YQ==";
+  error: unknown;
+  private readonly listeners = new Map<string, Set<(event: unknown) => void>>();
+
+  addEventListener(name: string, handler: (event: unknown) => void): void {
+    const handlers = this.listeners.get(name) ?? new Set<(event: unknown) => void>();
+    handlers.add(handler);
+    this.listeners.set(name, handlers);
+  }
+
+  readAsDataURL(): void {
+    for (const listener of this.listeners.get("load") ?? []) listener({});
+  }
+
+  abort(): void {
+    for (const listener of this.listeners.get("abort") ?? []) listener({});
+  }
+}
+
+class PendingFileReader {
+  static latest: PendingFileReader | undefined;
+  result: unknown = "data:text/plain;base64,YQ==";
+  error: unknown;
+  aborted = false;
+  private readonly listeners = new Map<string, Set<(event: unknown) => void>>();
+
+  constructor() {
+    PendingFileReader.latest = this;
+  }
+
+  addEventListener(name: string, handler: (event: unknown) => void): void {
+    const handlers = this.listeners.get(name) ?? new Set<(event: unknown) => void>();
+    handlers.add(handler);
+    this.listeners.set(name, handlers);
+  }
+
+  readAsDataURL(): void {}
+
+  abort(): void {
+    this.aborted = true;
+    for (const listener of this.listeners.get("abort") ?? []) listener({});
+  }
 }
 
 describe("remote upload controller", () => {
@@ -40,6 +228,65 @@ describe("remote upload controller", () => {
     });
     expect(changes).toHaveLength(1);
     expect(controller.getAttachments()).toEqual(result.attachments);
+    expect(
+      Check(MessageRequestSchema, {
+        content: "",
+        attachments: result.attachments,
+        idempotencyKey: "upload-contract-1",
+      }),
+    ).toBe(true);
+  });
+
+  it("rejects malformed payload data and bounds protocol limits", async () => {
+    const controller = createUploadController({
+      available: true,
+      limits: { maxCount: 20, maxEncodedBytes: 2_000_000 },
+      readFile: async (source) => ({
+        name: `/private/secret/${source.name}`,
+        mediaType: source.type,
+        data: "not-base64",
+      }),
+    });
+    expect(controller.getState().limits).toMatchObject({
+      maxCount: 4,
+      maxEncodedBytes: 1_500_000,
+    });
+    const result = await controller.select("files", [file("notes.md", "text/markdown", 32)]);
+    expect(result).toMatchObject({ ok: false, reason: "read" });
+    expect(controller.getState().items[0]).toMatchObject({
+      name: "notes.md",
+      status: "error",
+      error: "upload: attachment data is not valid base64",
+    });
+    expect(JSON.stringify(controller.getAttachments())).not.toContain("/private/secret");
+  });
+
+  it("converts unsupported mobile image formats before sending them", async () => {
+    const revoked: string[] = [];
+    const created: string[] = [];
+    let sequence = 0;
+    const controller = createUploadController({
+      available: true,
+      document: new FakeDocument(),
+      imageConstructor: FakeImage,
+      fileReader: ImmediateFileReader,
+      url: {
+        createObjectURL: () => {
+          const value = `blob:upload-${++sequence}`;
+          created.push(value);
+          return value;
+        },
+        revokeObjectURL: (value) => revoked.push(value),
+      },
+    });
+    const result = await controller.select("photos", [file("camera.heic", "image/heic", 20)]);
+    expect(result).toMatchObject({
+      ok: true,
+      attachments: [{ name: "camera.jpg", mediaType: "image/jpeg", data: "YQ==" }],
+    });
+    expect(revoked).toContain(created[1]);
+    controller.destroy();
+    expect(revoked).toContain(created[0]);
   });
 
   it("bounds count, input size, and type without pretending rejected files uploaded", async () => {
@@ -139,5 +386,91 @@ describe("remote upload controller", () => {
         kind: "warning",
       }),
     );
+  });
+
+  it("keeps camera capture semantics explicit and touch-safe", () => {
+    const controller = createUploadController({ available: true, document: new FakeDocument() });
+    const target = new FakeElement("div");
+    controller.mount(target);
+    const root = target.children[0];
+    const photo = root?.querySelector('[data-upload-input="photo"]');
+    const camera = root?.querySelector('[data-upload-input="camera"]');
+    const files = root?.querySelector('[data-upload-input="file"]');
+    expect(photo).toMatchObject({ accept: "image/*", multiple: true });
+    expect(camera).toMatchObject({ accept: "image/*", multiple: false });
+    expect(camera?.getAttribute("capture")).toBe("environment");
+    expect(files).toMatchObject({ multiple: true });
+    expect(root?.querySelectorAll("[data-upload-action]")).toHaveLength(3);
+    controller.unmount();
+  });
+
+  it("does not emit a late ready change after pending work is cleared or unmounted", async () => {
+    let finish: ((value: { name: string; mediaType: string; data: string }) => void) | undefined;
+    const changes: string[] = [];
+    const controller = createUploadController({
+      available: true,
+      readFile: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      onChange: (change) => changes.push(change.reason),
+    });
+    const pending = controller.select("files", [file("notes.md", "text/markdown", 32)]);
+    controller.clear();
+    finish?.({ name: "notes.md", mediaType: "text/markdown", data: "YQ==" });
+    await pending;
+    await Promise.resolve();
+    expect(changes).toEqual(["cleared"]);
+
+    finish = undefined;
+    const pendingAfterDestroy = controller.select("files", [file("later.md", "text/markdown", 32)]);
+    controller.destroy();
+    finish?.({ name: "later.md", mediaType: "text/markdown", data: "YQ==" });
+    await pendingAfterDestroy;
+    await Promise.resolve();
+    expect(changes).toEqual(["cleared", "cleared"]);
+    expect(controller.getState().items).toHaveLength(0);
+
+    let finishAfterUnmount:
+      | ((value: { name: string; mediaType: string; data: string }) => void)
+      | undefined;
+    const unmountChanges: string[] = [];
+    const unmountController = createUploadController({
+      available: true,
+      readFile: () =>
+        new Promise((resolve) => {
+          finishAfterUnmount = resolve;
+        }),
+      onChange: (change) => unmountChanges.push(change.reason),
+    });
+    const pendingAfterUnmount = unmountController.select("files", [
+      file("unmounted.md", "text/markdown", 32),
+    ]);
+    unmountController.unmount();
+    finishAfterUnmount?.({ name: "unmounted.md", mediaType: "text/markdown", data: "YQ==" });
+    await pendingAfterUnmount;
+    expect(unmountChanges).toEqual([]);
+    expect(unmountController.getState().items[0]).toMatchObject({
+      name: "unmounted.md",
+      status: "error",
+      error: "upload: preparation was interrupted; retry attachment",
+    });
+  });
+
+  it("aborts a browser reader when a pending item is removed", async () => {
+    const changes: string[] = [];
+    const controller = createUploadController({
+      available: true,
+      fileReader: PendingFileReader,
+      onChange: (change) => changes.push(change.reason),
+    });
+    const pending = controller.select("files", [file("notes.md", "text/markdown", 32)]);
+    const item = controller.getState().items[0];
+    expect(PendingFileReader.latest).toBeDefined();
+    expect(controller.remove(item?.id)).toBe(true);
+    expect(PendingFileReader.latest?.aborted).toBe(true);
+    await pending;
+    expect(changes).toEqual(["removed"]);
+    expect(controller.getAttachments()).toEqual([]);
   });
 });

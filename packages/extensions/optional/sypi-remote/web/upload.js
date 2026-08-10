@@ -5,6 +5,15 @@ const DEFAULT_LIMITS = Object.freeze({
   maxEncodedBytes: 1_400_000,
 });
 
+const MESSAGE_ATTACHMENT_LIMITS = Object.freeze({
+  maxCount: 4,
+  maxNameLength: 255,
+  maxMediaTypeLength: 128,
+  maxEncodedBytes: 1_500_000,
+});
+
+const SUPPORTED_IMAGE_MEDIA_TYPES = new Set(["image/gif", "image/jpeg", "image/png", "image/webp"]);
+
 const DEFAULT_ACCEPT = Object.freeze({
   photo: "image/*",
   camera: "image/*",
@@ -37,7 +46,13 @@ function filesFrom(value) {
 }
 
 function errorText(error, fallback = "attachment could not be prepared") {
-  return error instanceof Error && error.message ? error.message : fallback;
+  if (!(error instanceof Error) || !error.message) return fallback;
+  const message = error.message.replace(/\s+/gu, " ").trim();
+  const safeMessage = message.replace(
+    /(?:[A-Za-z]:[\\/]|\/(?:Users|private|tmp|home|var|etc)\/)[^\s]+/gu,
+    "<path>",
+  );
+  return safeMessage.slice(0, 240) || fallback;
 }
 
 function documentFor(options) {
@@ -56,12 +71,49 @@ function isFileLike(value) {
     typeof value === "object" &&
     typeof value.name === "string" &&
     typeof value.type === "string" &&
-    Number.isFinite(value.size)
+    Number.isFinite(value.size) &&
+    value.size >= 0
   );
 }
 
+function attachmentName(value) {
+  if (typeof value !== "string") return "";
+  const separator = Math.max(value.lastIndexOf("/"), value.lastIndexOf("\\"));
+  return value.slice(separator + 1);
+}
+
+function displayName(value) {
+  return attachmentName(value) || "unnamed attachment";
+}
+
+function inputMediaType(value) {
+  const mediaType =
+    typeof value === "string" && value.length > 0 ? value : "application/octet-stream";
+  return mediaType.toLocaleLowerCase() === "image/jpg" ? "image/jpeg" : mediaType;
+}
+
+function attachmentMediaType(value) {
+  const mediaType = inputMediaType(value);
+  const normalized = mediaType.toLocaleLowerCase();
+  if (normalized === "image/jpg") return "image/jpeg";
+  if (normalized.startsWith("image/") && !SUPPORTED_IMAGE_MEDIA_TYPES.has(normalized))
+    throw new Error("upload: image format is unsupported; use JPEG, PNG, GIF, or WebP");
+  return normalized.startsWith("image/") ? normalized : mediaType;
+}
+
+function validateAttachmentMetadata(name, mediaType) {
+  if (name.length === 0 || name.length > MESSAGE_ATTACHMENT_LIMITS.maxNameLength)
+    throw new Error("upload: attachment filename is invalid");
+  if (mediaType.length === 0 || mediaType.length > MESSAGE_ATTACHMENT_LIMITS.maxMediaTypeLength)
+    throw new Error("upload: attachment media type is invalid");
+}
+
+function validBase64(value) {
+  return /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value);
+}
+
 function extensionOf(name) {
-  const match = /(?:^|\.)([^.]+)$/u.exec(name.toLocaleLowerCase());
+  const match = /(?:^|\.)([^.]+)$/u.exec(attachmentName(name).toLocaleLowerCase());
   return match ? `.${match[1]}` : "";
 }
 
@@ -112,7 +164,10 @@ export function formatUploadBytes(value) {
 function normalizeLimits(value) {
   const source = value && typeof value === "object" ? value : {};
   return Object.freeze({
-    maxCount: Math.max(1, Math.floor(finiteNumber(source.maxCount, DEFAULT_LIMITS.maxCount))),
+    maxCount: Math.min(
+      MESSAGE_ATTACHMENT_LIMITS.maxCount,
+      Math.max(1, Math.floor(finiteNumber(source.maxCount, DEFAULT_LIMITS.maxCount))),
+    ),
     maxInputBytes: Math.max(
       1,
       Math.floor(finiteNumber(source.maxInputBytes, DEFAULT_LIMITS.maxInputBytes)),
@@ -121,9 +176,9 @@ function normalizeLimits(value) {
       1,
       Math.floor(finiteNumber(source.maxPayloadBytes, DEFAULT_LIMITS.maxPayloadBytes)),
     ),
-    maxEncodedBytes: Math.max(
-      1,
-      Math.floor(finiteNumber(source.maxEncodedBytes, DEFAULT_LIMITS.maxEncodedBytes)),
+    maxEncodedBytes: Math.min(
+      MESSAGE_ATTACHMENT_LIMITS.maxEncodedBytes,
+      Math.max(1, Math.floor(finiteNumber(source.maxEncodedBytes, DEFAULT_LIMITS.maxEncodedBytes))),
     ),
   });
 }
@@ -178,16 +233,20 @@ function dataUrlPayload(dataUrl, file, limits) {
   const separator = dataUrl.indexOf(",");
   const data = separator < 0 ? dataUrl : dataUrl.slice(separator + 1);
   if (data === "") throw new Error("upload: attachment is empty");
+  const name = attachmentName(file.name);
+  const mediaType = attachmentMediaType(file.type);
+  validateAttachmentMetadata(name, mediaType);
   if (data.length > limits.maxEncodedBytes)
-    throw new Error(`upload: ${file.name} exceeds the encoded attachment limit`);
+    throw new Error(`upload: ${displayName(name)} exceeds the encoded attachment limit`);
+  if (!validBase64(data)) throw new Error("upload: attachment data is not valid base64");
   return {
-    name: file.name,
-    mediaType: text(file.type, "application/octet-stream"),
+    name,
+    mediaType,
     data,
   };
 }
 
-function readDataUrl(blob, options, onProgress) {
+function readDataUrl(blob, options, onProgress, onReader) {
   return new Promise((resolve, reject) => {
     const Reader = options.fileReader ?? globalThis.FileReader;
     if (typeof Reader !== "function") {
@@ -195,6 +254,7 @@ function readDataUrl(blob, options, onProgress) {
       return;
     }
     const reader = new Reader();
+    onReader?.(reader);
     listener(reader, "progress", (event) => {
       const loaded = finiteNumber(event?.loaded, 0);
       const total = finiteNumber(event?.total, 0);
@@ -203,6 +263,9 @@ function readDataUrl(blob, options, onProgress) {
     listener(reader, "load", () => resolve(reader.result));
     listener(reader, "error", () =>
       reject(reader.error ?? new Error("upload: file reading failed")),
+    );
+    listener(reader, "abort", () =>
+      reject(new Error("upload: attachment preparation was cancelled")),
     );
     try {
       reader.readAsDataURL(blob);
@@ -265,41 +328,51 @@ async function resizedImage(file, options, limits, onProgress) {
       const blob = await canvasBlob(canvas, Math.max(0.46, 0.86 - attempt * 0.08));
       onProgress(0.45 + ((attempt + 1) / 6) * 0.4);
       if (blob.size <= limits.maxPayloadBytes) {
-        return { blob, name: file.name.replace(/\.[^.]+$/u, "") + ".jpg", mediaType: "image/jpeg" };
+        return {
+          blob,
+          name: attachmentName(file.name).replace(/\.[^.]+$/u, "") + ".jpg",
+          mediaType: "image/jpeg",
+        };
       }
       edge = Math.round(edge * 0.82);
     }
     throw new Error(
-      `upload: ${file.name} could not be reduced below ${formatUploadBytes(limits.maxPayloadBytes)}`,
+      `upload: ${displayName(file.name)} could not be reduced below ${formatUploadBytes(limits.maxPayloadBytes)}`,
     );
   } finally {
     if (typeof urlApi.revokeObjectURL === "function") urlApi.revokeObjectURL(sourceUrl);
   }
 }
 
-async function defaultReadAttachment(file, options, limits, onProgress) {
+async function defaultReadAttachment(file, options, limits, onProgress, onReader) {
   const size = finiteNumber(file.size, 0);
+  const name = attachmentName(file.name);
   if (size > limits.maxInputBytes)
     throw new Error(
-      `upload: ${file.name} exceeds the ${formatUploadBytes(limits.maxInputBytes)} input limit`,
+      `upload: ${displayName(name)} exceeds the ${formatUploadBytes(limits.maxInputBytes)} input limit`,
     );
   let source = file;
-  let name = file.name;
-  let mediaType = text(file.type, "application/octet-stream");
-  if (size > limits.maxPayloadBytes) {
-    if (!mediaType.toLocaleLowerCase().startsWith("image/"))
+  let mediaType = inputMediaType(file.type);
+  let preparedName = name;
+  const imageType = mediaType.toLocaleLowerCase().startsWith("image/");
+  const supportedImage = SUPPORTED_IMAGE_MEDIA_TYPES.has(mediaType.toLocaleLowerCase());
+  if (size > limits.maxPayloadBytes || (imageType && !supportedImage)) {
+    if (!imageType)
       throw new Error(
-        `upload: ${file.name} exceeds the ${formatUploadBytes(limits.maxPayloadBytes)} attachment limit`,
+        `upload: ${displayName(name)} exceeds the ${formatUploadBytes(limits.maxPayloadBytes)} attachment limit`,
       );
     const resized = await resizedImage(file, options, limits, onProgress);
     source = resized.blob;
-    name = resized.name;
+    preparedName = resized.name;
     mediaType = resized.mediaType;
   }
-  const dataUrl = await readDataUrl(source, options, (progress) =>
-    onProgress(0.45 + progress * 0.5),
+  const dataUrl = await readDataUrl(
+    source,
+    options,
+    (progress) => onProgress(0.45 + progress * 0.5),
+    onReader,
   );
-  const payload = dataUrlPayload(dataUrl, { ...file, name, type: mediaType }, limits);
+  const payload = dataUrlPayload(dataUrl, { ...file, name: preparedName, type: mediaType }, limits);
   onProgress(1);
   return payload;
 }
@@ -311,11 +384,15 @@ function normalizeReaderResult(result, file, limits) {
   const data = result.data;
   if (typeof data !== "string" || data === "")
     throw new Error("upload: attachment data was unavailable");
+  const name = attachmentName(text(result.name, file.name));
+  const mediaType = attachmentMediaType(text(result.mediaType, file.type));
+  validateAttachmentMetadata(name, mediaType);
   if (data.length > limits.maxEncodedBytes)
-    throw new Error(`upload: ${file.name} exceeds the encoded attachment limit`);
+    throw new Error(`upload: ${displayName(name)} exceeds the encoded attachment limit`);
+  if (!validBase64(data)) throw new Error("upload: attachment data is not valid base64");
   return {
-    name: text(result.name, file.name),
-    mediaType: text(result.mediaType, file.type || "application/octet-stream"),
+    name,
+    mediaType,
     data,
   };
 }
@@ -332,6 +409,12 @@ function publicItem(item) {
     ...(item.previewUrl ? { previewUrl: item.previewUrl } : {}),
     ...(item.error ? { error: item.error } : {}),
   };
+}
+
+function cancelReader(item) {
+  const reader = item.reader;
+  item.reader = undefined;
+  if (reader && typeof reader.abort === "function") reader.abort();
 }
 
 export function createUploadController(options = {}) {
@@ -351,9 +434,10 @@ export function createUploadController(options = {}) {
   let statusNode;
   let listNode;
   let cleanups = [];
+  let lifecycle = 0;
 
   function available(kind) {
-    return state.availability.attachments === true && state.availability[kind] === true;
+    return state.availability.attachments && state.availability[kind];
   }
 
   function readyPayloads() {
@@ -371,7 +455,8 @@ export function createUploadController(options = {}) {
     };
   }
 
-  function setNotice(message, kind = "info") {
+  function setNotice(message, kind = "info", generation = lifecycle) {
+    if (generation !== lifecycle) return;
     state.notice = message ? { message, kind } : undefined;
     const onStatus = typeof config.onStatus === "function" ? config.onStatus : undefined;
     if (onStatus) onStatus({ message, kind, controller: api });
@@ -379,17 +464,20 @@ export function createUploadController(options = {}) {
     dispatch(root, "upload-status", { message, kind, controller: api }, documentValue);
   }
 
-  async function emitChange(reason) {
+  async function emitChange(reason, generation = lifecycle) {
+    if (generation !== lifecycle) return;
     const change = detail(reason);
     const onChange = typeof config.onChange === "function" ? config.onChange : undefined;
     const onAttachments =
       typeof config.onAttachments === "function" ? config.onAttachments : undefined;
     try {
       if (onChange) await onChange(change);
+      if (generation !== lifecycle) return;
       if (onAttachments) await onAttachments(change.attachments, change);
     } catch (error) {
-      setNotice(errorText(error, "upload: attachment callback failed"), "error");
+      setNotice(errorText(error, "upload: attachment callback failed"), "error", generation);
     }
+    if (generation !== lifecycle) return;
     dispatch(root, "upload-change", change, documentValue);
   }
 
@@ -410,8 +498,8 @@ export function createUploadController(options = {}) {
     }
   }
 
-  function itemIsCurrent(item) {
-    return state.items.includes(item) && item.removed !== true;
+  function itemIsCurrent(item, generation = lifecycle) {
+    return generation === lifecycle && state.items.includes(item) && item.removed !== true;
   }
 
   function renderStatus() {
@@ -576,7 +664,7 @@ export function createUploadController(options = {}) {
     addInput("camera", uploadAccept("camera", accepts), "environment");
     addInput("file", uploadAccept("file", accepts));
     const click = (event) => {
-      if (!(event.target instanceof Element)) return;
+      if (!event?.target || typeof event.target.closest !== "function") return;
       const remove = event.target.closest("[data-upload-remove]");
       if (remove) {
         removeAttachment(remove.dataset.uploadRemove);
@@ -594,10 +682,19 @@ export function createUploadController(options = {}) {
   }
 
   function unmount() {
+    lifecycle += 1;
     for (const cleanup of cleanups.splice(0)) cleanup();
     if (root?.parentNode && typeof root.parentNode.removeChild === "function")
       root.parentNode.removeChild(root);
-    for (const item of state.items) releasePreview(item);
+    for (const item of state.items) {
+      cancelReader(item);
+      if (item.status === "reading") {
+        item.status = "error";
+        item.progress = 0;
+        item.error = "upload: preparation was interrupted; retry attachment";
+      }
+      releasePreview(item);
+    }
     root = undefined;
     statusNode = undefined;
     listNode = undefined;
@@ -629,17 +726,21 @@ export function createUploadController(options = {}) {
   }
 
   async function processItem(item) {
+    const generation = lifecycle;
     try {
       const report = (value) => {
-        if (!itemIsCurrent(item)) return;
+        if (!itemIsCurrent(item, generation)) return;
         item.progress = clampProgress(value);
         render();
       };
       const supplied =
         typeof config.readFile === "function"
           ? await config.readFile(item.file, report)
-          : await defaultReadAttachment(item.file, config, limits, report);
-      if (!itemIsCurrent(item)) return;
+          : await defaultReadAttachment(item.file, config, limits, report, (reader) => {
+              item.reader = reader;
+            });
+      item.reader = undefined;
+      if (!itemIsCurrent(item, generation)) return;
       item.payload = normalizeReaderResult(
         supplied,
         { ...item.file, name: item.name, type: item.mediaType },
@@ -652,9 +753,10 @@ export function createUploadController(options = {}) {
       item.error = undefined;
       if (!state.items.some((candidate) => candidate.status === "error")) state.notice = undefined;
       render();
-      await emitChange("ready");
+      await emitChange("ready", generation);
     } catch (error) {
-      if (!itemIsCurrent(item)) return;
+      item.reader = undefined;
+      if (!itemIsCurrent(item, generation)) return;
       item.status = "error";
       item.progress = 0;
       item.error = errorText(error);
@@ -694,29 +796,43 @@ export function createUploadController(options = {}) {
         reason: "count",
         message,
         attachments: readyPayloads(),
-        rejected: files.map((file) => ({ name: file.name, reason: message })),
+        rejected: files.map((file) => ({ name: displayName(file.name), reason: message })),
       };
     }
     const accepted = [];
     for (const file of files) {
+      const name = attachmentName(file.name);
+      const rejectedName = displayName(name);
       if (accepted.length >= slots) {
         rejected.push({
-          name: file.name,
+          name: rejectedName,
           reason: `upload: ${limits.maxCount} attachments is the limit`,
         });
         continue;
       }
+      if (name.length === 0 || name.length > MESSAGE_ATTACHMENT_LIMITS.maxNameLength) {
+        rejected.push({ name: rejectedName, reason: "upload: attachment filename is invalid" });
+        continue;
+      }
+      let mediaType;
+      try {
+        mediaType = inputMediaType(file.type);
+        validateAttachmentMetadata(name, mediaType);
+      } catch (error) {
+        rejected.push({ name: rejectedName, reason: errorText(error) });
+        continue;
+      }
       if (!uploadFileAccepted(file, normalized, accepts)) {
         rejected.push({
-          name: file.name,
-          reason: `upload: ${file.name} is not an accepted ${normalized}`,
+          name: rejectedName,
+          reason: `upload: ${rejectedName} is not an accepted ${normalized}`,
         });
         continue;
       }
       if (file.size > limits.maxInputBytes) {
         rejected.push({
-          name: file.name,
-          reason: `upload: ${file.name} exceeds the ${formatUploadBytes(limits.maxInputBytes)} input limit`,
+          name: rejectedName,
+          reason: `upload: ${rejectedName} exceeds the ${formatUploadBytes(limits.maxInputBytes)} input limit`,
         });
         continue;
       }
@@ -731,8 +847,8 @@ export function createUploadController(options = {}) {
       const item = {
         id: `upload-${state.sequence + 1}`,
         file,
-        name: file.name,
-        mediaType: text(file.type, "application/octet-stream"),
+        name: attachmentName(file.name),
+        mediaType: inputMediaType(file.type),
         size: file.size,
         kind: normalized,
         status: "reading",
@@ -758,11 +874,12 @@ export function createUploadController(options = {}) {
     const item = state.items.find((candidate) => candidate.id === id);
     if (!item) return false;
     item.removed = true;
+    cancelReader(item);
     releasePreview(item);
     state.items = state.items.filter((candidate) => candidate !== item);
     if (!state.items.some((candidate) => candidate.status === "error")) state.notice = undefined;
     render();
-    void emitChange("removed");
+    void emitChange("removed", lifecycle);
     return true;
   }
 
@@ -785,14 +902,16 @@ export function createUploadController(options = {}) {
   }
 
   function clear() {
+    lifecycle += 1;
     for (const item of state.items) {
       item.removed = true;
+      cancelReader(item);
       releasePreview(item);
     }
     state.items = [];
     state.notice = undefined;
     render();
-    void emitChange("cleared");
+    void emitChange("cleared", lifecycle);
   }
 
   function getState() {

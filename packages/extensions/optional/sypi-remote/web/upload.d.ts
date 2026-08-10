@@ -84,6 +84,7 @@ export interface UploadControllerOptions {
     error?: unknown;
     addEventListener(name: string, handler: (event: unknown) => void): void;
     readAsDataURL(value: unknown): void;
+    abort?(): void;
   };
   readonly imageConstructor?: new () => {
     naturalWidth: number;
