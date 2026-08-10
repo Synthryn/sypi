@@ -133,5 +133,12 @@ describe("remote extension", () => {
     expect(classifyServePath("{}", 7337)).toBe("available");
     expect(classifyServePath('{"/sypi":"http://127.0.0.1:7337"}', 7337)).toBe("owned");
     expect(classifyServePath('{"/sypi":"http://127.0.0.1:9000"}', 7337)).toBe("collision");
+    expect(
+      classifyServePath(
+        '{"/sypi":"https://other-host.example","/other":"http://127.0.0.1:7337"}',
+        7337,
+      ),
+    ).toBe("collision");
+    expect(classifyServePath('{"/sypi":', 7337)).toBe("collision");
   });
 });

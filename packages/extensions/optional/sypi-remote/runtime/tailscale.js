@@ -17,12 +17,35 @@ function dnsName(value) {
   const name = self["DNSName"];
   return typeof name === "string" ? name.replace(/\.$/, "") : undefined;
 }
+function object(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : undefined;
+}
+function strings(value) {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap((item) => strings(item));
+  const row = object(value);
+  return row === undefined ? [] : Object.values(row).flatMap((item) => strings(item));
+}
+function pathTargets(value) {
+  const row = object(value);
+  if (row === undefined)
+    return Array.isArray(value) ? value.flatMap((item) => pathTargets(item)) : [];
+  return Object.entries(row).flatMap(([key, child]) =>
+    key === "/sypi" ? strings(child) : pathTargets(child),
+  );
+}
 /** Conservatively preserve an existing Serve handler at the dedicated path. */
 export function classifyServePath(config, port) {
   if (!config.includes('"/sypi"')) return "available";
-  return config.includes(`127.0.0.1:${port}`) || config.includes(`localhost:${port}`)
-    ? "owned"
-    : "collision";
+  try {
+    const targets = pathTargets(JSON.parse(config));
+    const loopback = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`]);
+    return targets.length > 0 && targets.every((target) => loopback.has(target))
+      ? "owned"
+      : "collision";
+  } catch {
+    return "collision";
+  }
 }
 export async function tailscaleStatus() {
   const result = await run("tailscale", ["status", "--json"]);
@@ -66,7 +89,7 @@ export async function exposeWithTailscale(port, mode) {
     "--yes",
     "--set-path",
     "/sypi",
-    String(port),
+    `http://127.0.0.1:${port}`,
   ]);
   return result.ok
     ? { ...status, ...(status.url === undefined ? {} : { url: `${status.url}/sypi/` }) }
