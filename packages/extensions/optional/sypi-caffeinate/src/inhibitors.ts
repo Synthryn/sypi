@@ -129,15 +129,22 @@ export function splitArgv(input: string): string[] | undefined {
   const parts: string[] = [];
   let current = "";
   let quote: '"' | "'" | undefined;
-  let escaping = false;
-  for (const character of input) {
-    if (escaping) {
-      current += character;
-      escaping = false;
-      continue;
-    }
+  const characters = Array.from(input);
+  for (let index = 0; index < characters.length; index += 1) {
+    const character = characters[index];
+    if (character === undefined) continue;
     if (character === "\\") {
-      escaping = true;
+      const next = characters[index + 1];
+      const escapesNext =
+        next !== undefined &&
+        quote !== "'" &&
+        (next === '"' || (quote === undefined && (next === "'" || /\s/u.test(next))));
+      if (escapesNext) {
+        current += next;
+        index += 1;
+      } else {
+        current += character;
+      }
       continue;
     }
     if ((character === '"' || character === "'") && quote === undefined) {
@@ -157,7 +164,6 @@ export function splitArgv(input: string): string[] | undefined {
     }
     current += character;
   }
-  if (escaping) current += "\\";
   if (quote !== undefined) return undefined;
   if (current !== "") parts.push(current);
   return parts;

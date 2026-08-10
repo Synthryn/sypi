@@ -4,7 +4,7 @@ Query a huge JSON/CSV blob or a captured tool response as SQL and get back only
 the rows you want, instead of dumping 20k lines of heavily nested JSON into
 context. The source is ingested once into a normalized relational view stored
 under `~/.sypi` (never the repo, never context); only the queried result set comes
-back. That is the whole token saving — every op re-reads and revalidates that
+back. That is the whole token saving - every op re-reads and revalidates that
 file, so what is saved is context, not disk I/O.
 
 One tool, `plumber`, with behaviors behind `op:`:
