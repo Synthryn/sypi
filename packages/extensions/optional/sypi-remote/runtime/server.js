@@ -1,8 +1,13 @@
 import { createServer } from "node:http";
+import {} from "@synthryn/sypi-coding-agent/extension-api";
 import {
-  listManagedSessions,
-  remoteAgentRegistry,
-} from "@synthryn/sypi-coding-agent/extension-api";
+  CapabilityError,
+  CapabilityRegistry,
+  CapabilityInvocationSchema,
+  createCoreCapabilityModules,
+  emptyMultiAgentAdapter,
+  inspectExtensions,
+} from "./capabilities.js";
 import { RemoteEventHub } from "./events.js";
 import { listFiles, projectDiff, readProjectFile, writeProjectFile } from "./files.js";
 import {
@@ -60,6 +65,8 @@ export class RemoteServer {
   #verifier = new RequestVerifier();
   #push;
   #terminal;
+  #capabilities = new CapabilityRegistry();
+  #multiAgent;
   #pending = new Map();
   #idempotency = new Set();
   #server;
@@ -68,15 +75,18 @@ export class RemoteServer {
   #interactiveStreams = 0;
   #stopResponder;
   #stopRegistry;
-  constructor(api, ctx, store = new RemoteStore()) {
+  constructor(api, ctx, store = new RemoteStore(), options = {}) {
     this.#api = api;
     this.#ctx = ctx;
     this.#store = store;
     this.#push = new PushService(store);
     this.#terminal = new TerminalService(() => this.#ctx.cwd, this.#events);
+    this.#multiAgent = options.multiAgent ?? emptyMultiAgentAdapter;
+    this.#installCapabilities();
   }
   bind(ctx) {
     this.#ctx = ctx;
+    this.#installCapabilities();
     this.#refreshResponder();
     this.#events.publish("session.changed", this.#sessionSummary());
   }
@@ -93,8 +103,8 @@ export class RemoteServer {
       this.#server?.once("error", reject);
       this.#server?.listen(settings.port, "127.0.0.1", () => resolve());
     });
-    this.#stopRegistry = remoteAgentRegistry.subscribe((event) => {
-      this.#events.publish(`agents.${event.type}`, remoteAgentRegistry.snapshots());
+    this.#stopRegistry = this.#multiAgent.subscribe((event) => {
+      this.#events.publish(`agents.${event.type}`, this.#multiAgent.snapshots());
     });
     const tailscale = await exposeWithTailscale(settings.port, settings.exposure);
     const ticket = this.#tickets.issue();
@@ -252,6 +262,23 @@ export class RemoteServer {
       json(response, 200, await this.#snapshot());
       return;
     }
+    if (
+      (pathname === "/api/capabilities" || pathname === "/api/capability") &&
+      request.method === "GET"
+    ) {
+      json(response, 200, this.#capabilities.manifest(REMOTE_PROTOCOL_VERSION));
+      return;
+    }
+    if (pathname.startsWith("/api/capabilities/") && request.method === "GET") {
+      const module = pathname.slice("/api/capabilities/".length);
+      const descriptor = this.#capabilities.module(module);
+      if (descriptor === undefined) {
+        json(response, 404, { error: `unknown capability module: ${module}` });
+        return;
+      }
+      json(response, 200, descriptor);
+      return;
+    }
     if (pathname === "/api/entries" && request.method === "GET") {
       const entries = this.#ctx.sessionManager.getEntries();
       const total = entries.length;
@@ -310,7 +337,7 @@ export class RemoteServer {
         json(response, 400, { error: "invalid agent command" });
         return;
       }
-      const provider = remoteAgentRegistry.provider(this.#ctx.sessionManager.getSessionId());
+      const provider = this.#multiAgent.provider(this.#ctx.sessionManager.getSessionId());
       if (provider === undefined) {
         json(response, 409, { error: "multi-agent manager is not active" });
         return;
@@ -348,7 +375,7 @@ export class RemoteServer {
         json(response, 400, { error: "session path is required" });
         return;
       }
-      const sessions = await listManagedSessions(this.#ctx.sessionManager);
+      const sessions = await this.#listManagedSessions();
       if (!sessions.some((session) => session.path === path)) {
         json(response, 404, { error: "session is not in this project" });
         return;
@@ -463,6 +490,228 @@ export class RemoteServer {
     }
     json(response, 404, { error: "route not found" });
   }
+  #installCapabilities() {
+    this.#capabilities.clear();
+    const extensions = inspectExtensions(this.#api);
+    const modules = createCoreCapabilityModules({
+      multiAgent: this.#multiAgent !== emptyMultiAgentAdapter,
+      terminal: true,
+      notifications: true,
+      projectTrusted: this.#ctx.isProjectTrusted(),
+      extensions,
+    });
+    for (const module of modules) {
+      this.#capabilities.register({
+        module,
+        invoke: (input) => this.#invokeCapabilityAction(module.id, input),
+      });
+    }
+  }
+  async invokeCapability(response, body, route, deviceId) {
+    let parsed;
+    try {
+      parsed = parseJson(body);
+    } catch {
+      json(response, 400, { error: "invalid JSON" });
+      return;
+    }
+    if (route !== undefined) {
+      parsed = { module: route.module, action: route.action, input: parsed };
+    }
+    if (!matches(CapabilityInvocationSchema, parsed)) {
+      json(response, 400, { error: "invalid capability invocation" });
+      return;
+    }
+    try {
+      const data =
+        parsed.module === "notifications" && parsed.action === "subscribe"
+          ? this.#subscribePush(parsed.input, deviceId)
+          : await this.#capabilities.invoke(parsed.module, parsed.action, {
+              action: parsed.action,
+              value: parsed.input,
+            });
+      json(response, 200, {
+        ok: true,
+        module: parsed.module,
+        action: parsed.action,
+        data,
+      });
+    } catch (error) {
+      if (error instanceof CapabilityError) {
+        json(
+          response,
+          error.code === "unknown-module" || error.code === "unknown-action" ? 404 : 409,
+          {
+            ok: false,
+            code: error.code,
+            error: error.message,
+          },
+        );
+        return;
+      }
+      json(response, 400, { ok: false, error: errorText(error) });
+    }
+  }
+  async #invokeCapabilityAction(module, input) {
+    const value = record(input);
+    if (module === "multi-agent") {
+      const action = typeof value?.["action"] === "string" ? value["action"] : undefined;
+      if (action === "command") {
+        const provider = this.#multiAgent.provider(this.#ctx.sessionManager.getSessionId());
+        if (provider === undefined) throw new Error("multi-agent manager is not active");
+        const command = value?.["value"];
+        if (!matches(AgentCommandSchema, command)) throw new Error("invalid agent command");
+        return provider.command(command);
+      }
+      return this.#multiAgent.snapshots();
+    }
+    if (module === "session") {
+      const action = typeof value?.["action"] === "string" ? value["action"] : undefined;
+      if (action === "entries") return this.#entryWindow(value?.["value"]);
+      if (action === "new") {
+        return this.#ctx.newSession({ withSession: async (next) => this.bind(next) });
+      }
+      if (action === "switch") {
+        const path = record(value?.["value"])?.["path"];
+        if (typeof path !== "string") throw new Error("session path is required");
+        const sessions = await this.#listManagedSessions();
+        if (!sessions.some((session) => session.path === path)) {
+          throw new Error("session is not in this project");
+        }
+        return this.#ctx.switchSession(path, { withSession: async (next) => this.bind(next) });
+      }
+      return this.#snapshot();
+    }
+    if (module === "extensions") {
+      const action = typeof value?.["action"] === "string" ? value["action"] : undefined;
+      const metadata = inspectExtensions(this.#api);
+      if (action === "commands") return metadata.commands;
+      if (action === "tools") return metadata.tools;
+      if (action === "command") return this.#invokeExtensionCommand(value?.["value"], metadata);
+      return metadata;
+    }
+    if (module === "files") {
+      const action = typeof value?.["action"] === "string" ? value["action"] : undefined;
+      const request = value?.["value"];
+      if (action === "list") return listFiles(this.#ctx.cwd, this.#inputPath(request));
+      if (action === "read") return readProjectFile(this.#ctx.cwd, this.#inputPath(request));
+      if (action === "write") {
+        if (!this.#ctx.isProjectTrusted()) throw new Error("file writes require a trusted project");
+        if (!matches(FileWriteRequestSchema, request)) throw new Error("invalid file write");
+        return writeProjectFile(
+          this.#ctx.cwd,
+          request.path,
+          request.content,
+          request.expectedEtag,
+          request.acknowledgeSensitive === true,
+        );
+      }
+      return listFiles(this.#ctx.cwd, "");
+    }
+    if (module === "diff") {
+      const request = record(value?.["value"]);
+      const path = request?.["path"];
+      return projectDiff(this.#ctx.cwd, typeof path === "string" ? path : undefined);
+    }
+    if (module === "terminal") {
+      if (!this.#ctx.isProjectTrusted())
+        throw new Error("terminal access requires a trusted project");
+      if (!matches(TerminalCommandSchema, value?.["value"]))
+        throw new Error("invalid terminal command");
+      const command = value["value"];
+      if (command.op === "start") return this.#terminal.start(command.columns, command.rows);
+      const ok =
+        command.op === "write"
+          ? this.#terminal.write(command.id, command.text)
+          : command.op === "resize"
+            ? this.#terminal.resize(command.id, command.columns, command.rows)
+            : this.#terminal.stop(command.id);
+      return { ok };
+    }
+    throw new CapabilityError("unknown-module", module, "", `unknown capability module: ${module}`);
+  }
+  #entryWindow(input) {
+    const values = record(input);
+    const entries = this.#ctx.sessionManager.getEntries();
+    const total = entries.length;
+    const beforeValue = values?.["before"];
+    const limitValue = values?.["limit"];
+    const before = clampedInteger(
+      typeof beforeValue === "number" ? String(beforeValue) : null,
+      total,
+      0,
+      total,
+    );
+    const limit = clampedInteger(
+      typeof limitValue === "number" ? String(limitValue) : null,
+      ENTRY_WINDOW_SIZE,
+      0,
+      ENTRY_WINDOW_SIZE,
+    );
+    const start = Math.max(0, before - limit);
+    return { entries: entries.slice(start, before), start, total };
+  }
+  #inputPath(input) {
+    const path = record(input)?.["path"];
+    return typeof path === "string" ? path : "";
+  }
+  #invokeExtensionCommand(input, metadata) {
+    const value = record(input);
+    const name = value?.["name"];
+    const args = value?.["args"];
+    if (typeof name !== "string" || typeof args !== "string") {
+      throw new Error("extension command name and args are required");
+    }
+    if (!metadata.commands.some((command) => command.name === name)) {
+      throw new Error(`extension command is not enabled: ${name}`);
+    }
+    const suffix = args.trim();
+    this.#api.sendUserMessage(`/${name}${suffix === "" ? "" : ` ${suffix}`}`);
+    return { accepted: true, name };
+  }
+  #subscribePush(input, deviceId) {
+    if (!matches(PushSubscriptionSchema, input)) throw new Error("invalid push subscription");
+    if (deviceId === undefined) throw new Error("device signature required");
+    this.#push.subscribe({ deviceId, ...input });
+    return { accepted: true };
+  }
+  async #listManagedSessions() {
+    const manager = this.#ctx.sessionManager;
+    const listed = await manager.listManagedSessions?.();
+    if (listed !== undefined) {
+      return listed.flatMap((value) => {
+        const row = record(value);
+        const path = row?.["path"];
+        const id = row?.["id"];
+        if (typeof path !== "string" || typeof id !== "string") return [];
+        const name = row?.["name"];
+        return [{ path, id, ...(typeof name === "string" ? { name } : {}) }];
+      });
+    }
+    const path = this.#ctx.sessionManager.getSessionFile();
+    if (path === undefined) return [];
+    const name = this.#ctx.sessionManager.getSessionName();
+    return [
+      {
+        path,
+        id: this.#ctx.sessionManager.getSessionId(),
+        ...(name === undefined ? {} : { name }),
+      },
+    ];
+  }
+  #legacyCapabilities() {
+    const module = (id) => this.#capabilities.module(id);
+    return {
+      multiAgent: module("multi-agent")?.status === "available",
+      notifications: module("notifications")?.status === "available",
+      fileEditor: module("files")?.status !== "unavailable",
+      diffs: module("diff")?.status === "available",
+      voiceInput: true,
+      deviceTts: true,
+      offlineMutations: true,
+      terminal: module("terminal")?.status === "available",
+    };
+  }
   async #snapshot() {
     const entries = this.#ctx.sessionManager.getEntries();
     const total = entries.length;
@@ -473,23 +722,17 @@ export class RemoteServer {
         ...this.#sessionSummary(),
         entries: entries.slice(start),
         entryWindow: { start, total },
-        sessions: await listManagedSessions(this.#ctx.sessionManager),
+        sessions: await this.#listManagedSessions(),
       },
-      agents: remoteAgentRegistry.snapshots(),
+      agents: this.#multiAgent.snapshots(),
       pendingDecisions: [...this.#pending.values()].map((pending) => pending.request),
       devices: this.#store.devices().map(({ publicKey: _publicKey, ...device }) => device),
       settings: this.#store.settings(),
       tailscale: await tailscaleStatus(),
       vapidPublicKey: this.#push.publicKey(),
       capabilities: {
-        multiAgent: true,
-        notifications: true,
-        fileEditor: true,
-        diffs: true,
-        voiceInput: true,
-        deviceTts: true,
-        offlineMutations: true,
-        terminal: this.#ctx.isProjectTrusted(),
+        ...this.#legacyCapabilities(),
+        manifest: this.#capabilities.manifest(REMOTE_PROTOCOL_VERSION),
       },
     };
   }
@@ -512,7 +755,7 @@ export class RemoteServer {
     this.#stopResponder?.();
     this.#stopResponder = undefined;
     if (this.#interactiveStreams === 0) return;
-    this.#stopResponder = remoteAgentRegistry.registerResponder({
+    this.#stopResponder = this.#multiAgent.registerResponder({
       sessionId: this.#ctx.sessionManager.getSessionId(),
       respond: (request) => this.respond(request),
     });
