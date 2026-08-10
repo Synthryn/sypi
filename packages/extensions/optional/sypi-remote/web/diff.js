@@ -5,6 +5,7 @@ const DEFAULT_OPTIONS = Object.freeze({
   mode: "auto",
   renderChunk: 160,
   showWhitespace: false,
+  wrap: true,
   virtualizeAfter: 240,
 });
 
@@ -156,6 +157,10 @@ export function createDiffViewer(options = {}) {
     mode: normalizeMode(settings.mode),
     showWhitespace: settings.showWhitespace,
     lineNumbers: settings.lineNumbers,
+    wrap: settings.wrap ?? true,
+    selectedFile: 0,
+    currentHunkIndex: -1,
+    fileQuery: "",
     root: isElement(options.root) ? options.root : undefined,
     mounted: false,
     destroyed: false,
@@ -163,6 +168,7 @@ export function createDiffViewer(options = {}) {
     fileBodies: new Map(),
     renderCount: 0,
     resizeObserver: undefined,
+    onKeydown: undefined,
   };
 
   const api = {
@@ -173,6 +179,8 @@ export function createDiffViewer(options = {}) {
     getState,
     nextHunk: () => moveHunk(1),
     previousHunk: () => moveHunk(-1),
+    nextFile: () => moveFile(1),
+    previousFile: () => moveFile(-1),
     focusFile,
     copyPath,
     copyHunk,
@@ -187,12 +195,33 @@ export function createDiffViewer(options = {}) {
     if (state.destroyed) throw new Error("diff viewer has been destroyed");
     state.root = target;
     state.mounted = true;
+    state.onKeydown = (event) => {
+      if (
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement ||
+        event.target instanceof HTMLSelectElement ||
+        (event.target instanceof HTMLElement && event.target.isContentEditable)
+      )
+        return;
+      if (event.altKey && event.key === "ArrowLeft") {
+        if (moveFile(-1)) event.preventDefault();
+      } else if (event.altKey && event.key === "ArrowRight") {
+        if (moveFile(1)) event.preventDefault();
+      } else if (event.key === "[") {
+        if (moveHunk(-1)) event.preventDefault();
+      } else if (event.key === "]") {
+        if (moveHunk(1)) event.preventDefault();
+      }
+    };
+    state.root.addEventListener("keydown", state.onKeydown);
     render();
     return api;
   }
 
   function setDiff(input) {
     state.document = parseDiff(input);
+    state.selectedFile = 0;
+    state.currentHunkIndex = -1;
     state.fileBodies.clear();
     state.renderCount = 0;
     if (state.mounted) render();
@@ -203,6 +232,7 @@ export function createDiffViewer(options = {}) {
     if (next.mode !== undefined) state.mode = normalizeMode(next.mode);
     if (next.showWhitespace !== undefined) state.showWhitespace = next.showWhitespace === true;
     if (next.lineNumbers !== undefined) state.lineNumbers = next.lineNumbers !== false;
+    if (next.wrap !== undefined) state.wrap = next.wrap !== false;
     Object.assign(settings, next);
     if (state.mounted) render();
     return api;
@@ -225,6 +255,7 @@ export function createDiffViewer(options = {}) {
 
   function render() {
     if (!state.root) return;
+    state.fileBodies.clear();
     state.root.replaceChildren();
     state.root.classList.add("sypi-diff-viewer");
     state.root.setAttribute("data-diff-mode", effectiveMode());
@@ -236,6 +267,8 @@ export function createDiffViewer(options = {}) {
       return;
     }
 
+    state.selectedFile = clampInteger(state.selectedFile, 0, state.document.files.length - 1, 0);
+    state.root.dataset.wrap = state.wrap ? "wrapped" : "nowrap";
     state.root.append(createToolbar(), createFileIndex(), createFileList());
     installResizeObserver();
   }
@@ -255,8 +288,21 @@ export function createDiffViewer(options = {}) {
     const controls = document.createElement("div");
     controls.className = "sypi-diff-controls";
     controls.append(
+      createModeControl("auto", "Auto"),
       createModeControl("unified", "Unified"),
       createModeControl("split", "Split"),
+      createToolbarButton("Previous file", "data-diff-previous-file", () => moveFile(-1)),
+      createToolbarButton("Next file", "data-diff-next-file", () => moveFile(1)),
+      createToolbarButton("Previous hunk", "data-diff-previous", () => moveHunk(-1)),
+      createToolbarButton("Next hunk", "data-diff-next", () => moveHunk(1)),
+    );
+    const secondary = document.createElement("details");
+    secondary.className = "sypi-diff-secondary";
+    const summary = document.createElement("summary");
+    summary.textContent = "View";
+    const secondaryControls = document.createElement("div");
+    secondaryControls.className = "sypi-diff-secondary-controls";
+    secondaryControls.append(
       createToggle("Whitespace", state.showWhitespace, () => {
         state.showWhitespace = !state.showWhitespace;
         render();
@@ -265,10 +311,26 @@ export function createDiffViewer(options = {}) {
         state.lineNumbers = !state.lineNumbers;
         render();
       }),
-      createToolbarButton("Previous hunk", "data-diff-previous", () => moveHunk(-1)),
-      createToolbarButton("Next hunk", "data-diff-next", () => moveHunk(1)),
+      createToggle(state.wrap ? "Wrap on" : "No wrap", state.wrap, () => {
+        state.wrap = !state.wrap;
+        render();
+      }),
     );
-    toolbar.append(title, controls);
+    secondary.append(summary, secondaryControls);
+    toolbar.append(title, controls, secondary);
+    const fileButtons = controls.querySelectorAll("[data-diff-action$='file']");
+    fileButtons[0]?.toggleAttribute("disabled", state.selectedFile === 0);
+    fileButtons[1]?.toggleAttribute(
+      "disabled",
+      state.selectedFile === state.document.files.length - 1,
+    );
+    const hunkCount = state.document.files[state.selectedFile]?.hunks.length ?? 0;
+    controls
+      .querySelector("[data-diff-action='previous']")
+      ?.toggleAttribute("disabled", state.currentHunkIndex <= 0);
+    controls
+      .querySelector("[data-diff-action='next']")
+      ?.toggleAttribute("disabled", hunkCount === 0 || state.currentHunkIndex >= hunkCount - 1);
     return toolbar;
   }
 
@@ -279,6 +341,10 @@ export function createDiffViewer(options = {}) {
     });
     button.className = "sypi-diff-mode";
     button.setAttribute("aria-pressed", String(state.mode === mode));
+    if (mode === "split" && (state.root?.clientWidth ?? 0) < SPLIT_MIN_WIDTH) {
+      button.disabled = true;
+      button.title = "Split view needs a wider screen";
+    }
     button.dataset.diffMode = mode;
     return button;
   }
@@ -300,11 +366,39 @@ export function createDiffViewer(options = {}) {
     const nav = document.createElement("nav");
     nav.className = "sypi-diff-index";
     nav.setAttribute("aria-label", "Changed files");
+    const search = document.createElement("input");
+    search.className = "sypi-diff-search";
+    search.type = "search";
+    search.placeholder = "Filter files";
+    search.value = state.fileQuery;
+    search.setAttribute("aria-label", "Filter changed files");
+    search.addEventListener("input", () => {
+      state.fileQuery = search.value;
+      const selectionStart = search.selectionStart;
+      const selectionEnd = search.selectionEnd;
+      render();
+      const nextSearch = state.root?.querySelector(".sypi-diff-search");
+      if (nextSearch instanceof HTMLInputElement) {
+        nextSearch.focus();
+        nextSearch.setSelectionRange(selectionStart, selectionEnd);
+      }
+    });
+    nav.append(search);
+    const list = document.createElement("div");
+    list.className = "sypi-diff-index-list";
+    const query = state.fileQuery.toLowerCase();
     for (const [index, file] of state.document.files.entries()) {
-      const link = document.createElement("a");
+      if (
+        query &&
+        !file.path.toLowerCase().includes(query) &&
+        !file.oldPath?.toLowerCase().includes(query)
+      )
+        continue;
+      const link = document.createElement("button");
       link.className = "sypi-diff-index-item";
-      link.href = `#sypi-diff-${index}`;
+      link.type = "button";
       link.dataset.diffFile = String(index);
+      link.setAttribute("aria-current", String(index === state.selectedFile));
       const path = document.createElement("code");
       path.textContent = file.path;
       const meta = document.createElement("span");
@@ -315,8 +409,11 @@ export function createDiffViewer(options = {}) {
         event.preventDefault();
         focusFile(file.path);
       });
-      nav.append(link);
+      list.append(link);
     }
+    if (!list.childElementCount)
+      list.append(createEmptyState("No matching files", "Try a shorter path or clear the filter."));
+    nav.append(list);
     return nav;
   }
 
@@ -324,12 +421,14 @@ export function createDiffViewer(options = {}) {
     const list = document.createElement("div");
     list.className = "sypi-diff-files";
     state.fileRows = [];
-    for (const [index, file] of state.document.files.entries()) {
+    const index = state.selectedFile;
+    const file = state.document.files[index];
+    if (file) {
       const section = document.createElement("section");
       section.className = "sypi-diff-file";
       section.id = `sypi-diff-${index}`;
       section.dataset.diffPath = file.path;
-      section.append(createFileHeader(file, index));
+      section.append(createFileHeader(file));
       const body = createFileBody(file, index);
       section.append(body);
       list.append(section);
@@ -338,28 +437,19 @@ export function createDiffViewer(options = {}) {
     return list;
   }
 
-  function createFileHeader(file, index) {
+  function createFileHeader(file) {
     const header = document.createElement("header");
     header.className = "sypi-diff-file-header";
     const identity = document.createElement("div");
     identity.className = "sypi-diff-file-identity";
-    const collapse = createButton("Collapse file", () => {
-      const section = state.fileRows[index]?.section;
-      const body = state.fileRows[index]?.body;
-      if (!section || !body) return;
-      const collapsed = section.dataset.collapsed === "true";
-      section.dataset.collapsed = String(!collapsed);
-      collapse.setAttribute("aria-expanded", String(collapsed));
-      collapse.textContent = collapsed ? "Collapse file" : "Expand file";
-      body.hidden = !collapsed;
-    });
-    collapse.className = "sypi-diff-collapse";
-    collapse.setAttribute("aria-expanded", "true");
-    collapse.setAttribute("aria-controls", `sypi-diff-body-${index}`);
     const path = document.createElement("code");
     path.className = "sypi-diff-file-path";
     path.textContent = file.path;
-    identity.append(collapse, path);
+    const files = createButton("Files", () => {
+      state.root?.querySelector(".sypi-diff-search")?.focus();
+    });
+    files.className = "sypi-diff-files-button";
+    identity.append(files, path);
     if (file.oldPath && file.oldPath !== file.path) {
       const oldPath = document.createElement("span");
       oldPath.className = "sypi-diff-old-path";
@@ -385,7 +475,6 @@ export function createDiffViewer(options = {}) {
   function createFileBody(file, index) {
     const body = document.createElement("div");
     body.className = "sypi-diff-body";
-    body.id = `sypi-diff-body-${index}`;
     if (file.binary) {
       body.append(createEmptyState("Binary file", "Binary content is not rendered as text."));
       return body;
@@ -416,6 +505,9 @@ export function createDiffViewer(options = {}) {
     lines.className = "sypi-diff-lines";
     lines.dataset.diffRows = String(rows.length);
     lines.dataset.diffFileIndex = String(fileIndex);
+    lines.dataset.diffVirtualized = String(
+      rows.length >= clampInteger(settings.virtualizeAfter, 0, 1000000, 240),
+    );
     lines.style.setProperty("--sypi-diff-row-count", String(rows.length));
     const spacer = document.createElement("div");
     spacer.className = "sypi-diff-spacer";
@@ -585,27 +677,21 @@ export function createDiffViewer(options = {}) {
   }
 
   function moveHunk(direction) {
-    const hunks = state.fileRows.flatMap(({ file, section }) =>
-      file.hunks.map((hunk, hunkIndex) => ({ file, section, hunk, hunkIndex })),
-    );
+    const selected = state.fileRows[0];
+    const hunks = selected
+      ? selected.file.hunks.map((hunk, hunkIndex) => ({ ...selected, hunk, hunkIndex }))
+      : [];
     if (hunks.length === 0) return false;
-    const current = state.root?.querySelector("[data-diff-current-hunk]");
-    const currentIndex = current
-      ? hunks.findIndex(({ hunk }) => hunk.id === current.dataset.diffCurrentHunk)
-      : -1;
-    const nextIndex =
-      currentIndex === -1
-        ? direction > 0
-          ? 0
-          : hunks.length - 1
-        : (currentIndex + direction + hunks.length) % hunks.length;
+    const nextIndex = state.currentHunkIndex + direction;
+    if (nextIndex < 0 || nextIndex >= hunks.length) return false;
     const target = hunks[nextIndex];
     if (!target) return false;
     state.root
       ?.querySelectorAll("[data-diff-current-hunk]")
       .forEach((node) => node.removeAttribute("data-diff-current-hunk"));
     target.section.dataset.diffCurrentHunk = target.hunk.id;
-    const fileIndex = state.fileRows.findIndex(({ section }) => section === target.section);
+    state.currentHunkIndex = nextIndex;
+    const fileIndex = state.selectedFile;
     const body = state.fileBodies.get(fileIndex);
     if (body) {
       const rowIndex = body.rows.findIndex(
@@ -616,18 +702,27 @@ export function createDiffViewer(options = {}) {
         renderVirtualWindow(body);
       }
     }
-    if (typeof target.section.scrollIntoView === "function") {
-      target.section.scrollIntoView({ block: "start" });
-    }
+    render();
+    return true;
+  }
+
+  function moveFile(direction) {
+    const next = state.selectedFile + direction;
+    if (next < 0 || next >= state.document.files.length) return false;
+    state.selectedFile = next;
+    state.currentHunkIndex = -1;
+    render();
     return true;
   }
 
   function focusFile(path) {
-    const target = state.fileRows.find(({ file }) => file.path === path || file.oldPath === path);
-    if (!target) return false;
-    if (typeof target.section.scrollIntoView === "function") {
-      target.section.scrollIntoView({ block: "start" });
-    }
+    const index = state.document.files.findIndex(
+      (file) => file.path === path || file.oldPath === path,
+    );
+    if (index < 0) return false;
+    state.selectedFile = index;
+    state.currentHunkIndex = -1;
+    if (state.mounted) render();
     return true;
   }
 
@@ -648,6 +743,8 @@ export function createDiffViewer(options = {}) {
     state.resizeObserver?.disconnect();
     state.resizeObserver = undefined;
     state.fileBodies.clear();
+    if (state.root && state.onKeydown) state.root.removeEventListener("keydown", state.onKeydown);
+    state.onKeydown = undefined;
     if (state.root) state.root.replaceChildren();
     state.mounted = false;
     state.destroyed = true;

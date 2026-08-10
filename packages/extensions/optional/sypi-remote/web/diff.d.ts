@@ -49,6 +49,24 @@ export function getRenderWindow(
 export function resolveDiffMode(preference?: string, width?: number): string;
 export function createDiffViewer(options?: Record<string, unknown>): {
   getDocument(): ReturnType<typeof parseDiff>;
-  getState(): { readonly mode: string; readonly lineNumbers: boolean; readonly files: number };
+  getState(): {
+    readonly mode: string;
+    readonly modePreference: string;
+    readonly lineNumbers: boolean;
+    readonly showWhitespace: boolean;
+    readonly files: number;
+    readonly renderCount: number;
+    readonly renderedRows: number;
+  };
   mount(target: unknown): void;
+  setDiff(input: unknown): unknown;
+  setOptions(options: Record<string, unknown>): unknown;
+  nextFile(): boolean;
+  previousFile(): boolean;
+  nextHunk(): boolean;
+  previousHunk(): boolean;
+  focusFile(path: string): boolean;
+  copyPath(path: string): Promise<boolean>;
+  copyHunk(path: string, hunkIndex?: number): Promise<boolean>;
+  destroy(): void;
 };
