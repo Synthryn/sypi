@@ -134,6 +134,12 @@ function shellUrl(resource) {
   return new URL(resource, self.registration.scope).href;
 }
 
+function postToClient(client, message) {
+  // ServiceWorker Client.postMessage accepts a message and transfer options, not a target origin.
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- the service-worker API has no targetOrigin overload
+  client.postMessage(message);
+}
+
 async function precacheShell() {
   const cache = await caches.open(CACHE);
   await Promise.all(
@@ -156,17 +162,13 @@ async function activateVersion() {
   await self.clients.claim();
   const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   await Promise.all(
-    clients.map((client) =>
-      client.postMessage({ type: "sypi:sw-updated", cacheName: CACHE }, new URL(client.url).origin),
-    ),
+    clients.map((client) => postToClient(client, { type: "sypi:sw-updated", cacheName: CACHE })),
   );
 }
 
 async function tellClients(message) {
   const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  await Promise.all(
-    clients.map((client) => client.postMessage(message, new URL(client.url).origin)),
-  );
+  await Promise.all(clients.map((client) => postToClient(client, message)));
 }
 
 function protectedRequest(request, url) {
@@ -201,11 +203,7 @@ async function networkFirst(request) {
 
 async function sendToClients(payload) {
   const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  await Promise.all(
-    clients.map((client) =>
-      client.postMessage({ type: "sypi:push", payload }, new URL(client.url).origin),
-    ),
-  );
+  await Promise.all(clients.map((client) => postToClient(client, { type: "sypi:push", payload })));
 }
 
 function readPushPayload(event) {

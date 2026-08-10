@@ -170,10 +170,10 @@ describe("remote service worker", () => {
     expect(worker.skipWaiting).not.toHaveBeenCalled();
     const clients = (await worker.clients.matchAll.mock.results[0]
       ?.value) as readonly WorkerClient[];
-    expect(clients[0]?.postMessage).toHaveBeenCalledWith(
-      { type: "sypi:sw-update-ready", cacheName: "sypi-remote-0.9" },
-      ORIGIN,
-    );
+    expect(clients[0]?.postMessage).toHaveBeenCalledWith({
+      type: "sypi:sw-update-ready",
+      cacheName: "sypi-remote-0.9",
+    });
     await dispatch(worker, "activate", {});
 
     expect(worker.cacheNames()).toEqual(["sypi-remote-0.9"]);
@@ -271,7 +271,6 @@ describe("remote service worker", () => {
       ?.value) as readonly WorkerClient[];
     expect(client[0]?.postMessage).toHaveBeenCalledWith(
       expect.objectContaining({ type: "sypi:push" }),
-      ORIGIN,
     );
   });
 });

@@ -76,6 +76,10 @@ function updateResult(ok, reason) {
   return Object.freeze({ ok, reason });
 }
 
+function promptSupported(windowValue, platform) {
+  return platform !== "ios" && typeof windowValue?.addEventListener === "function";
+}
+
 export function getInstallGuidance(platform) {
   if (platform !== "ios" && platform !== "android") return undefined;
   const guidance = INSTALL_GUIDANCE[platform];
@@ -93,7 +97,7 @@ export function detectInstallCapabilities(options = {}) {
     platform,
     installed,
     online: isOnline(navigatorValue),
-    promptSupported: typeof windowValue?.addEventListener === "function",
+    promptSupported: promptSupported(windowValue, platform),
     guidance,
   };
 }
@@ -136,7 +140,7 @@ export function createInstallController(options = {}) {
       installed,
       installState: installed ? "installed" : installState,
       promptAvailable,
-      promptSupported: typeof windowValue?.addEventListener === "function",
+      promptSupported: promptSupported(windowValue, platform),
       guidance,
       serviceWorker: serviceWorkerState,
       serviceWorkerError,
@@ -282,12 +286,19 @@ export function createInstallController(options = {}) {
     const waiting = registrationValue?.waiting;
     if (!waiting || typeof waiting.postMessage !== "function")
       return updateResult(false, "waiting-worker-missing");
-    waiting.postMessage.call(waiting, { type: "sypi:activate-update", confirmed: true });
-    return updateResult(true, "activation-requested");
+    try {
+      waiting.postMessage.call(waiting, { type: "sypi:activate-update", confirmed: true });
+      return updateResult(true, "activation-requested");
+    } catch (error) {
+      serviceWorkerError = statusText(error);
+      notify();
+      return updateResult(false, serviceWorkerError || "activation-failed");
+    }
   }
 
   if (typeof windowValue?.addEventListener === "function") {
-    windowValue.addEventListener("beforeinstallprompt", onBeforeInstall);
+    if (promptSupported(windowValue, platform))
+      windowValue.addEventListener("beforeinstallprompt", onBeforeInstall);
     windowValue.addEventListener("appinstalled", onInstalled);
     windowValue.addEventListener("online", onOnline);
     windowValue.addEventListener("offline", onOffline);
@@ -316,7 +327,8 @@ export function createInstallController(options = {}) {
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      windowValue?.removeEventListener?.("beforeinstallprompt", onBeforeInstall);
+      if (promptSupported(windowValue, platform))
+        windowValue?.removeEventListener?.("beforeinstallprompt", onBeforeInstall);
       windowValue?.removeEventListener?.("appinstalled", onInstalled);
       windowValue?.removeEventListener?.("online", onOnline);
       windowValue?.removeEventListener?.("offline", onOffline);

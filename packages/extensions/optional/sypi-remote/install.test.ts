@@ -68,7 +68,7 @@ describe("remote PWA install lifecycle", () => {
         },
         window: windowHarness() as unknown as Record<string, unknown>,
       }),
-    ).toMatchObject({ platform: "ios", installed: false, promptSupported: true });
+    ).toMatchObject({ platform: "ios", installed: false, promptSupported: false });
   });
 
   it("keeps the browser install prompt behind an explicit user action", async () => {
@@ -144,6 +144,64 @@ describe("remote PWA install lifecycle", () => {
     expect(controller.getStatus()).toMatchObject({ serviceWorker: "ready", updateReady: false });
     expect(changes).toContain(true);
     expect(changes.at(-1)).toBe(false);
+    controller.destroy();
+  });
+
+  it("does not claim an install prompt on iOS while keeping it available to desktop listeners", () => {
+    const windowValue = windowHarness();
+    expect(
+      detectInstallCapabilities({
+        navigator: {
+          userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
+          platform: "iPhone",
+          onLine: true,
+        },
+        window: windowValue as unknown as Record<string, unknown>,
+      }),
+    ).toMatchObject({ platform: "ios", promptSupported: false });
+    expect(
+      detectInstallCapabilities({
+        navigator: { userAgent: "Mozilla/5.0", platform: "Win32", onLine: true },
+        window: windowValue as unknown as Record<string, unknown>,
+      }),
+    ).toMatchObject({ platform: "desktop", promptSupported: true });
+  });
+
+  it("removes lifecycle listeners when the controller is destroyed", () => {
+    const windowValue = windowHarness();
+    const serviceWorker = new EventTargetHarness();
+    const controller = createInstallController(controllerOptions(windowValue, serviceWorker));
+    expect(windowValue.listeners.get("online")?.size).toBe(1);
+    expect(windowValue.listeners.get("offline")?.size).toBe(1);
+    expect(serviceWorker.listeners.get("message")?.size).toBe(1);
+    controller.destroy();
+    expect(windowValue.listeners.get("online")?.size).toBe(0);
+    expect(windowValue.listeners.get("offline")?.size).toBe(0);
+    expect(serviceWorker.listeners.get("message")?.size).toBe(0);
+    expect(serviceWorker.listeners.get("controllerchange")?.size).toBe(0);
+  });
+
+  it("keeps an update ready when the activation message cannot be delivered", async () => {
+    const windowValue = windowHarness();
+    const waiting = {
+      postMessage: vi.fn<() => void>(() => {
+        throw new Error("worker is gone");
+      }),
+    };
+    const registration = Object.assign(new EventTargetHarness(), { active: {}, waiting });
+    const controller = createInstallController({
+      ...controllerOptions(windowValue),
+      registration: registration as unknown as ServiceWorkerRegistration,
+      hasPendingWork: () => false,
+    });
+    await expect(controller.activateUpdate()).resolves.toEqual({
+      ok: false,
+      reason: "worker is gone",
+    });
+    expect(controller.getStatus()).toMatchObject({
+      updateReady: true,
+      serviceWorkerError: "worker is gone",
+    });
     controller.destroy();
   });
 });
