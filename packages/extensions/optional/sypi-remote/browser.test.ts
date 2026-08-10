@@ -88,6 +88,32 @@ describe("remote PWA browser quality gates", () => {
     ).toBe(true);
   });
 
+  it("renders a compact, protected project browser on every viewport", () => {
+    expect(
+      sourceContains(pwaSource.application, [
+        "function fileBreadcrumbs(path)",
+        'id="file-filter"',
+        'class="files-surface',
+        'class="file-row',
+        "formatFileSize(",
+        "formatFileModified(",
+        "Changed elsewhere",
+        "acknowledgeSensitive",
+        "fileReadFailure(error)",
+      ]),
+    ).toBe(true);
+    expect(
+      sourceContains(pwaSource.styles, [
+        ".file-browser {",
+        "grid-template-columns: minmax(280px, 0.36fr) minmax(0, 1fr)",
+        ".file-row {",
+        "min-height: 48px",
+        ".files-surface.has-selection .file-browser-list {\n    display: none;",
+        ".file-detail .editor {",
+      ]),
+    ).toBe(true);
+  });
+
   it("leaves the pairing screen under explicit user control", () => {
     expect(
       sourceContains(pwaSource.application, [
