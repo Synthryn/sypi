@@ -1446,12 +1446,14 @@ select {
 .terminal-surface {
   display: grid;
   min-height: min(72dvh, 760px);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(260px, 1fr) auto;
   border: 1px solid var(--sypi-line);
   background: var(--sypi-paper);
 }
 
 .terminal-head {
+  min-width: 0;
   min-height: 58px;
   margin: 0;
   padding: 10px 12px;
