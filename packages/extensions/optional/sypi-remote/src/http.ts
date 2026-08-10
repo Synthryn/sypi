@@ -6,6 +6,34 @@ import { fileURLToPath } from "node:url";
 const BODY_LIMIT = 8_000_000;
 const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../web");
 
+const STATIC_FILES = new Map<string, string>([
+  ["/", "index.html"],
+  ["/index.html", "index.html"],
+  ["/app.css", "app.css"],
+  ["/app.js", "app.js"],
+  ["/send-state.js", "send-state.js"],
+  ["/extensions.css", "extensions.css"],
+  ["/extensions.js", "extensions.js"],
+  ["/content.css", "content.css"],
+  ["/content.js", "content.js"],
+  ["/diff.css", "diff.css"],
+  ["/diff.js", "diff.js"],
+  ["/actions.css", "actions.css"],
+  ["/actions.js", "actions.js"],
+  ["/preferences.css", "preferences.css"],
+  ["/preferences.js", "preferences.js"],
+  ["/onboarding.css", "onboarding.css"],
+  ["/onboarding.js", "onboarding.js"],
+  ["/install.js", "install.js"],
+  ["/icon-192.png", "icon-192.png"],
+  ["/icon-512.png", "icon-512.png"],
+  ["/sw.js", "sw.js"],
+  ["/manifest.webmanifest", "manifest.webmanifest"],
+  ["/icon.svg", "icon.svg"],
+]);
+
+const IMMUTABLE_FILES = new Set(["install.js", "icon-192.png", "icon-512.png"]);
+
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -66,29 +94,26 @@ function mime(path: string): string {
       return "application/manifest+json; charset=utf-8";
     case ".svg":
       return "image/svg+xml";
+    case ".png":
+      return "image/png";
     default:
       return "text/html; charset=utf-8";
   }
 }
 
 export function staticFile(pathname: string): string | undefined {
-  const files: Record<string, string> = {
-    "/": "index.html",
-    "/index.html": "index.html",
-    "/app.css": "app.css",
-    "/app.js": "app.js",
-    "/sw.js": "sw.js",
-    "/manifest.webmanifest": "manifest.webmanifest",
-    "/icon.svg": "icon.svg",
-  };
-  return files[pathname];
+  return STATIC_FILES.get(pathname);
 }
 
 export function serveStaticFile(file: string, response: ServerResponse): void {
   const data = readFileSync(join(WEB_ROOT, file));
   response.writeHead(200, {
     "cache-control":
-      file === "sw.js" || file === "index.html" ? "no-cache" : "public, max-age=86400",
+      file === "sw.js" || file === "index.html"
+        ? "no-cache"
+        : IMMUTABLE_FILES.has(file)
+          ? "public, max-age=31536000, immutable"
+          : "public, max-age=86400",
     "content-length": data.byteLength,
     "content-security-policy":
       "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'",
