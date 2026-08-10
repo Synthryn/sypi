@@ -98,8 +98,8 @@ const index = JSON.parse(
   extensions: IndexEntry[];
 };
 
-const BUNDLED_EXTENSION_API_RANGE = ">=0.3 <0.4";
-const NEXT_EXTENSION_API_REVISION = "0.4";
+const BUNDLED_EXTENSION_API_RANGE = ">=0.4 <0.5";
+const NEXT_EXTENSION_API_REVISION = "0.5";
 
 /**
  * Optional commands the documentation may name. Each pair is a proof
@@ -255,7 +255,7 @@ describe("optional example manifests", () => {
       const packageJson = parsed as { pi?: unknown; sypi?: unknown };
       expect(packageJson.pi, relativePath).toBeUndefined();
       expect(packageJson.sypi, relativePath).toEqual({
-        extensionApi: ">=0.3 <0.4",
+        extensionApi: ">=0.4 <0.5",
         extensions: ["./index.ts"],
       });
     }
@@ -290,13 +290,13 @@ describe("the extension index", () => {
     }
   });
 
-  it("keeps the remote entry on its checked next API range", () => {
+  it("keeps the remote entry on the active API range", () => {
     const remote = index.extensions.find((entry) => entry.name === "remote");
     expect(remote).toBeDefined();
     if (remote === undefined) return;
-    expect(remote.extensionApi).toBe(">=0.4 <0.5");
-    expect(satisfiesExtensionApi(NEXT_EXTENSION_API_REVISION, remote.extensionApi)).toBe(true);
-    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, remote.extensionApi)).toBe(false);
+    expect(remote.extensionApi).toBe(BUNDLED_EXTENSION_API_RANGE);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, remote.extensionApi)).toBe(true);
+    expect(satisfiesExtensionApi(NEXT_EXTENSION_API_REVISION, remote.extensionApi)).toBe(false);
   });
 
   it("names each entry's own directory", () => {
@@ -318,7 +318,7 @@ describe("the extension index", () => {
 
 describe("the extension-api range gate", () => {
   it("exports the active version from the stable package SDK", () => {
-    expect(EXTENSION_API_VERSION).toBe("0.3");
+    expect(EXTENSION_API_VERSION).toBe("0.4");
   });
 
   it("gives the bundled kit root a range that admits the build staging it", () => {
