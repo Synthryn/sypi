@@ -12,7 +12,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { CONFIG_DIR_NAME } from "../config.ts";
-import type { GitSource } from "../utils/git.ts";
+import { gitSourceSpec, type GitSource } from "../utils/git.ts";
 import { verifyIntegrity } from "./catalog/index.ts";
 import {
   assertManagedInstallPath,
@@ -31,8 +31,7 @@ import { assertManagedPath } from "./package-resources.ts";
 
 /** The catalog spec a git source is recorded under. */
 function gitCatalogSpec(source: GitSource): string {
-  const ref = source.ref === undefined ? "" : `@${source.ref}`;
-  return `git:${source.host}/${source.path}${ref}`;
+  return gitSourceSpec(source);
 }
 
 /**
@@ -217,14 +216,17 @@ async function installGitDependencies(
   source: GitSource,
   targetDir: string,
 ): Promise<void> {
-  const packageJsonPath = join(targetDir, "package.json");
+  const packageRoot =
+    source.directory === undefined ? targetDir : join(targetDir, source.directory);
+  const installRoot = existsSync(join(targetDir, "package.json")) ? targetDir : packageRoot;
+  const packageJsonPath = join(installRoot, "package.json");
   if (!existsSync(packageJsonPath)) return;
-  assertManagedGitDependencyPaths(targetDir);
+  assertManagedGitDependencyPaths(installRoot);
   await runNpmCommand(
     host,
     getGitDependencyInstallArgs(host, isCatalogVerifiedGitSource(host, source)),
     {
-      cwd: targetDir,
+      cwd: installRoot,
     },
   );
 }

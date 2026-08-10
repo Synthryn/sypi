@@ -42,6 +42,13 @@ The pane names one selected entry:
 
 ## Install by name
 
+Select an available row and press `enter` to choose the install channel:
+
+- `npm install` passes the indexed `npm:` source to the package manager and uses its recorded integrity check. Official packages may return a structured `npm package is not published yet` warning until their release is uploaded.
+- `script install` passes the corresponding `git:` source to the same package manager, including the extension directory when the repository is a monorepo.
+
+Both choices persist the source they actually install and reload the extension after success. The board does not open a command screen or ask you to copy instructions.
+
 ```
 /extensions install scope
 ```
@@ -52,17 +59,19 @@ The catalog pins every official entry to an exact npm version with a sha512 tarb
 
 ## Install from a source
 
-Anything that is not a catalog name is taken as a source and passed through unchanged:
+Anything that is not a catalog name is taken as a source and passed through unchanged. A Git
+source may use `#directory` to select one package inside a monorepo:
 
-| Form       | Example                                     |
-| ---------- | ------------------------------------------- |
-| npm        | `npm:@scope/pkg@1.2.3`                      |
-| git        | `git:github.com/user/repo@v1`               |
-| https      | `https://github.com/user/repo`              |
-| ssh        | `ssh://git@github.com/user/repo`            |
-| local path | `./packages/extensions/optional/sypi-scope` |
+| Form        | Example                                      |
+| ----------- | -------------------------------------------- |
+| npm         | `npm:@scope/pkg@1.2.3`                       |
+| git         | `git:github.com/user/repo@v1`                |
+| git package | `git:github.com/user/repo@main#packages/ext` |
+| https       | `https://github.com/user/repo`               |
+| ssh         | `ssh://git@github.com/user/repo`             |
+| local path  | `./packages/extensions/optional/sypi-scope`  |
 
-An argument that starts with `.`, is an absolute path, or carries one of those schemes is a source. Everything else is looked up as a name.
+An argument that starts with `.`, is an absolute path, or carries one of those schemes is a source. Everything else is looked up as a name. A Git source may use `#directory` to select one package inside a monorepo.
 
 ## Install from the command line
 

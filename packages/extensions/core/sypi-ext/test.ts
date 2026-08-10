@@ -32,10 +32,12 @@ import {
   deriveEntryTags,
   editInstallList,
   entrySource,
+  gitSourceForEntry,
   gateNamesFor,
   installedManifest,
   isInstalled,
   isRemoteSource,
+  installSourceForEntry,
   looksLikeSource,
   readIndex,
   readInstallList,
@@ -161,6 +163,9 @@ function writeRemoteIndex(): void {
           extensionApi: ">=0.3 <0.4",
           source: { kind: "remote", spec: "npm:sypi-extra@0.2.0" },
           requirements: [],
+          homepage:
+            "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-extra",
+          repository: "https://github.com/Synthryn/sypi",
           author: "A. Third Party",
         },
       ],
@@ -235,6 +240,15 @@ const OFFICIAL_NAMES = [
 ];
 
 describe("sypi-ext index", () => {
+  it("offers npm and monorepo git sources for every shipped entry", () => {
+    createHarness();
+    const index = readIndex(process.cwd());
+    for (const entry of index.extensions) {
+      expect(installSourceForEntry(entry, "npm")).toMatch(/^npm:/u);
+      expect(gitSourceForEntry(entry), entry.name).toMatch(/^git:[^#]+#[^#]+/u);
+    }
+  });
+
   it("offers only declared versioned optional sources", () => {
     createHarness();
     const index = readIndex(process.cwd());
@@ -1225,7 +1239,7 @@ describe("sypi-ext command", () => {
     expect(installedSources()).toEqual(["npm:kept@1.0.0"]);
     expect(h.notifications.at(-1)?.level).toBe("warning");
     expect(h.notifications.at(-1)?.message).toBe(
-      "ext install failed for npm:sypi-extra@0.2.0: registry 404",
+      "ext install failed for npm:sypi-extra@0.2.0: npm package is not published yet - choose script install (git:)",
     );
   });
 
@@ -1272,6 +1286,8 @@ function pickerEntry(overrides: Partial<IndexEntry> = {}): IndexEntry {
     author: "unknown",
     source: { kind: "remote", spec: SAMPLE_SOURCE, integrity: "sha512-AAAA" },
     requirements: [],
+    homepage: "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-sample",
+    repository: "https://github.com/Synthryn/sypi",
     ...overrides,
   };
 }
@@ -1455,7 +1471,8 @@ describe("sypi-ext picker", () => {
     // The disclosure wraps across pane lines; the first chunk is contiguous.
     expect(text).toContain("declared external requirements: none");
     expect(text).toContain("integrity: sha512-AAAA");
-    expect(text).toContain("› install now");
+    expect(text).toContain("› npm install");
+    expect(text).toContain("  script install");
     expect(text).toContain("cancel");
     expect(text).toContain("↑↓ choose · enter confirms · esc back");
   });
@@ -1474,7 +1491,7 @@ describe("sypi-ext picker", () => {
       },
     });
     picker.handleInput("\r"); // enter the inline confirm step
-    picker.handleInput("\r"); // accept: install now
+    picker.handleInput("\r"); // accept: npm install
     const text = render().join("\n");
     expect(text).toContain("installing sample");
     expect(text).toContain("60%");
@@ -1495,9 +1512,34 @@ describe("sypi-ext picker", () => {
     picker.handleInput("\r");
     picker.handleInput("\u001b");
     const text = render().join("\n");
-    expect(text).not.toContain("install now");
+    expect(text).not.toContain("npm install");
     expect(text).not.toContain("declared external requirements");
     expect(text).toContain("context cost");
+  });
+
+  it("executes the Git source beside npm instead of showing instructions", async () => {
+    let installedSource: string | undefined;
+    const { picker, render } = makePicker({
+      rows: [availableRow()],
+      performInstall: async (row, onStage) => {
+        installedSource = row.source;
+        onStage("done");
+        return { message: `ext added ${row.source}`, ok: true };
+      },
+    });
+    picker.handleInput("\r");
+    expect(render().join("\n")).toContain("script install");
+    picker.handleInput("\u001b[B");
+    const confirm = render(200).join("\n");
+    expect(confirm).toContain("source");
+    expect(confirm).toContain(
+      "git:github.com/Synthryn/sypi@main#packages/extensions/optional/sypi-sample",
+    );
+    picker.handleInput("\r");
+    await Promise.resolve();
+    expect(installedSource).toBe(
+      "git:github.com/Synthryn/sypi@main#packages/extensions/optional/sypi-sample",
+    );
   });
 
   it("esc from the browse list dismisses the board", () => {
@@ -1937,7 +1979,7 @@ describe("sypi-ext board", () => {
       h,
       (component) => {
         component.handleInput?.("\r"); // open the install confirm
-        component.handleInput?.("\r"); // accept: install now
+        component.handleInput?.("\r"); // accept: npm install
       },
       () => {
         throw new Error("registry 404");
@@ -1952,7 +1994,7 @@ describe("sypi-ext board", () => {
     expect(settings["packages"]).toEqual([]);
     expect(h.notifications.at(-1)?.level).toBe("warning");
     expect(h.notifications.at(-1)?.message).toBe(
-      "ext install failed for npm:sypi-extra@0.2.0: registry 404",
+      "ext install failed for npm:sypi-extra@0.2.0: npm package is not published yet - choose script install (git:)",
     );
   });
 

@@ -154,20 +154,20 @@ function activate(
 describe("Settings extensions surface", () => {
   beforeEach(() => initTheme("dark"));
 
-  it("shows the installed extension registry and package count", () => {
+  it("shows the loaded extension registry and package count", () => {
     const { seam } = extensionsSeam();
     const selector = new SettingsSelectorComponent(
       { ...config(), extensions: seam, settingsDeepLink: "extensions" },
       callbacks(),
     );
     const text = selector.render(80).join("\n");
-    expect(text).toContain("installed extensions");
-    expect(text).toContain("2 installed");
+    expect(text).toContain("loaded extensions");
+    expect(text).toContain("2 loaded");
     expect(text).toContain("extension packages");
     expect(text).toContain("1 package");
   });
 
-  it("lists installed extension names inside the registry submenu", () => {
+  it("lists loaded extension names inside the registry submenu", () => {
     const { seam } = extensionsSeam();
     const selector = new SettingsSelectorComponent(
       { ...config(), extensions: seam, settingsDeepLink: "extensions" },
@@ -199,17 +199,17 @@ describe("Settings extensions surface", () => {
     expect(notices.some((message) => message.includes("saved"))).toBe(true);
   });
 
-  it("keeps the installed registry harmless when no extensions are loaded", () => {
+  it("keeps the loaded registry harmless when no extensions are loaded", () => {
     const { seam } = extensionsSeam({ installed: [] });
     const selector = new SettingsSelectorComponent(
       { ...config(), extensions: seam, settingsDeepLink: "extensions" },
       callbacks(),
     );
     const text = selector.render(80).join("\n");
-    expect(text).toContain("0 installed");
+    expect(text).toContain("0 loaded");
     const regions: RenderedRegion[] = [];
     selector.render(80, context(regions));
     activate(selector, regions, "settings-item-installed-extensions");
-    expect(selector.render(80).join("\n")).toContain("no extensions installed");
+    expect(selector.render(80).join("\n")).toContain("no extensions loaded");
   });
 });

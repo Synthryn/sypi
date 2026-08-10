@@ -9,12 +9,13 @@
  * state is metadata the group header carries. A details pane below the list
  * shows the selected row's facts, and install confirmation lives inside the
  * board: enter on a row switches the pane to an inline confirm step
- * (requirement disclosure and integrity stay visible), and accepting runs
- * the install with a staged progress bar in the pane.
+ * (requirement disclosure and integrity stay visible). The two choices pass
+ * their npm: or git: source into the host package manager with a staged
+ * progress bar.
  */
 import { fillMeter, keyValue, span } from "@synthryn/sypi-coding-agent/extension-api";
 import { getKeybindings, truncateToWidth } from "@synthryn/sypi-tui"; // oxlint-disable-line eslint/no-duplicate-imports, import/no-duplicates -- merge exceeds the oversize ceiling
-import { searchIndex } from "./catalog.js";
+import { installSourceForEntry, searchIndex } from "./catalog.js";
 import {
   authorText,
   comparePickerRows,
@@ -24,6 +25,7 @@ import {
   HEADER_ROWS,
   INSTALL_TICK_MS,
   installStatusLine,
+  installConfirmLines,
   isPresentRow,
   isSearchCharacter,
   keyHint,
@@ -34,12 +36,10 @@ import {
   pickerViewportRows,
   presentGroup,
   removalDisclosure,
-  requirementDisclosure,
   requirementsText,
   rowAction,
   SQ,
   toolsText,
-  trustDisclosure,
   trustLine,
   wrapLegend,
 } from "./picker-support.js";
@@ -64,6 +64,7 @@ export class ExtensionPicker {
   done;
   performInstall;
   performRemove;
+  catalogNote;
   now;
   mode = "browse";
   confirmKind = "install";
@@ -87,6 +88,7 @@ export class ExtensionPicker {
     this.done = options.done;
     this.performInstall = options.performInstall;
     this.performRemove = options.performRemove;
+    this.catalogNote = options.catalogNote;
     this.now = options.now ?? Date.now;
     this.selectedName = "";
     this.rebuildList();
@@ -140,24 +142,25 @@ export class ExtensionPicker {
     const result = this.performRemove(row);
     this.done({ source: row.source, message: result.message, ok: result.ok });
   }
-  async startInstall(row) {
+  async startInstall(row, source) {
+    const installRow = source === row.source ? row : { ...row, source };
     this.mode = "installing";
     this.installStage = "check";
     this.installStartedAt = this.now();
     this.ticker = setInterval(() => this.requestRender(), INSTALL_TICK_MS);
     this.ticker.unref?.();
     try {
-      const result = await this.performInstall(row, (stage) => {
+      const result = await this.performInstall(installRow, (stage) => {
         this.installStage = stage;
         this.requestRender();
       });
       this.stopTicker();
-      this.done({ source: row.source, message: result.message, ok: result.ok });
+      this.done({ source, message: result.message, ok: result.ok });
     } catch (error) {
       this.stopTicker();
       this.done({
-        source: row.source,
-        message: `ext install failed for ${row.source}: ${error instanceof Error ? error.message : String(error)}`,
+        source,
+        message: `ext install failed for ${source}: ${error instanceof Error ? error.message : String(error)}`,
         ok: false,
       });
     }
@@ -187,23 +190,36 @@ export class ExtensionPicker {
       this.mode = "browse";
       return;
     }
-    if (kb.matches(key, "tui.select.up")) {
-      this.confirmAction = 1;
-      return;
-    }
-    if (kb.matches(key, "tui.select.down")) {
-      this.confirmAction = 0;
+    const optionCount = this.confirmKind === "install" ? 3 : 2;
+    if (kb.matches(key, "tui.select.up") || kb.matches(key, "tui.select.down")) {
+      const delta = kb.matches(key, "tui.select.up") ? -1 : 1;
+      const next = (this.confirmAction + delta + optionCount) % optionCount;
+      this.confirmAction = next;
+      this.requestRender();
       return;
     }
     if (kb.matches(key, "tui.select.confirm")) {
       const row = this.selectedRow();
       if (row === undefined) return;
-      if (this.confirmAction !== 0) {
+      if (this.confirmAction === (this.confirmKind === "install" ? 2 : 1)) {
         this.mode = "browse";
+        this.requestRender();
         return;
       }
       if (this.confirmKind === "remove") this.completeRemove(row);
-      else void this.startInstall(row);
+      else {
+        const method = this.confirmAction === 1 ? "git" : "npm";
+        const source = installSourceForEntry(row.entry, method);
+        if (source === undefined) {
+          this.done({
+            source: row.source,
+            message: `ext cannot install ${row.entry.name} - catalog has no ${method}: source`,
+            ok: false,
+          });
+          return;
+        }
+        void this.startInstall(row, source);
+      }
     }
   }
   handleBrowseKey(key) {
@@ -266,7 +282,7 @@ export class ExtensionPicker {
       this.mode === "browse" ? context?.offset(HEADER_ROWS) : undefined,
     );
     return [
-      ...pickerHeader(this.fg, this.searchQuery, this.selectedName, width),
+      ...pickerHeader(this.fg, this.searchQuery, this.selectedName, width, this.catalogNote),
       ...list,
       this.fg("dim", SQ.h.repeat(width)),
       "",
@@ -446,7 +462,7 @@ export class ExtensionPicker {
   renderConfirm(row, width) {
     return this.confirmKind === "remove"
       ? this.renderRemoveConfirm(row, width)
-      : this.renderInstallConfirm(row, width);
+      : installConfirmLines(this.fg, row, width, this.confirmAction);
   }
   renderRemoveConfirm(row, width) {
     return [
@@ -461,37 +477,6 @@ export class ExtensionPicker {
       this.confirmLine("remove now", 0),
       this.confirmLine("cancel", 1),
     ];
-  }
-  renderInstallConfirm(row, width) {
-    const author = authorText(row.entry);
-    const license = licenseText(row.entry);
-    const lines = [this.fg("accent", truncateToWidth(`install ${row.entry.name}`, width, ""))];
-    lines.push("");
-    lines.push(this.fg("dim", trustDisclosure(row.entry)));
-    lines.push(
-      ...keyValue(
-        [
-          ...(author === undefined
-            ? []
-            : [{ label: span("dim", "author"), value: span("dim", author) }]),
-          ...(license === undefined
-            ? []
-            : [{ label: span("dim", "license"), value: span("dim", license) }]),
-          {
-            label: span("dim", "requirements"),
-            value: span("dim", requirementDisclosure(row.source, row.entry.requirements)),
-          },
-        ],
-        this.fg,
-        { gap: 2 },
-      )(width),
-    );
-    const integrity = row.entry.source.kind === "remote" ? row.entry.source.integrity : undefined;
-    if (integrity !== undefined) lines.push(this.fg("dim", `integrity: ${integrity}`));
-    lines.push("");
-    lines.push(this.confirmLine("install now", 0));
-    lines.push(this.confirmLine("cancel", 1));
-    return lines;
   }
   renderInstalling(row, width) {
     const status = installStatusLine(

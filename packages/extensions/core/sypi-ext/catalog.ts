@@ -9,7 +9,7 @@
  * write, the profile gate recording, and the manifest refusals.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 // oxlint-disable-next-line import/named -- oxlint cannot trace this named re-export through the compiled extension-api barrel in a .js file; the export exists at runtime and the .ts source passes
 // oxlint-disable import/named -- oxlint cannot trace these named re-exports through the compiled extension-api barrel in a .js file; the exports exist at runtime and the .ts source passes
 import {
@@ -83,12 +83,14 @@ function readLegacyIndexFile(path: string): unknown {
 }
 
 /** Load the index later-wins: package defaults, global state, project override. */
-export { readIndex };
+export { readIndex, readSeedCatalog };
 
 /** The package-layer source string an index entry installs as. */
 export function entrySource(entry: IndexEntry): string {
   return entry.source.kind === "bundled" ? entry.source.path : entry.source.spec;
 }
+
+export { gitSourceForEntry, installSourceForEntry } from "./source-routes.ts";
 
 /** Is this source fetched rather than read from disk where it already sits? */
 export function isRemoteSource(source: string): boolean {
@@ -108,7 +110,7 @@ export function sourceName(source: string): string {
     return at > 0 ? name.slice(0, at) : name;
   }
   if (source.startsWith("git:")) {
-    const spec = source.slice("git:".length);
+    const spec = source.slice("git:".length).split("#", 1)[0] ?? "";
     const at = spec.lastIndexOf("@");
     const path = at > 0 && !spec.slice(at + 1).includes("/") ? spec.slice(0, at) : spec;
     const leaf = path.split("/").at(-1) ?? path;
@@ -145,12 +147,22 @@ function installedPackageDir(source: string, agentDir: string): string | undefin
     return join(agentDir, "npm", "node_modules", packageName);
   }
   if (source.startsWith("git:")) {
-    const spec = source.slice("git:".length);
+    const fullSpec = source.slice("git:".length);
+    const separator = fullSpec.indexOf("#");
+    const spec = separator < 0 ? fullSpec : fullSpec.slice(0, separator);
+    const directory = separator < 0 ? undefined : fullSpec.slice(separator + 1);
     const at = spec.lastIndexOf("@");
     const path = at > 0 && !spec.slice(at + 1).includes("/") ? spec.slice(0, at) : spec;
     const slash = path.indexOf("/");
     if (slash <= 0) return undefined;
-    return join(agentDir, "git", path.slice(0, slash), path.slice(slash + 1));
+    const root = join(agentDir, "git", path.slice(0, slash), path.slice(slash + 1));
+    if (directory === undefined) return root;
+    const resolvedRoot = resolve(root);
+    const resolvedDirectory = resolve(root, directory);
+    return resolvedDirectory === resolvedRoot ||
+      resolvedDirectory.startsWith(`${resolvedRoot}${sep}`)
+      ? resolvedDirectory
+      : undefined;
   }
   try {
     return resolve(source);

@@ -17,6 +17,8 @@
     "THIRD-PARTY-NOTICES",
     "catalog.ts",
     "catalog.js",
+    "source-routes.ts",
+    "source-routes.js",
     "index.ts",
     "index.js",
     "picker-support.ts",

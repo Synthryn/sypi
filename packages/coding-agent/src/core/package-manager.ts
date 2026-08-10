@@ -8,7 +8,7 @@ import { valid, validRange } from "semver";
 import { CONFIG_DIR_NAME } from "../config.ts";
 import { isValidExtensionApiRange } from "../extension-api.ts";
 import { getEnv, spawnProcess } from "../utils/child-process.ts";
-import { type GitSource, parseGitUrl } from "../utils/git.ts";
+import { gitSourceIdentity, type GitSource, parseGitUrl } from "../utils/git.ts";
 import { canonicalizePath, isLocalPath, resolvePath } from "../utils/paths.ts";
 import { extensionApiRefusal } from "./extension-api-gate.ts";
 import {
@@ -1020,9 +1020,10 @@ export class DefaultPackageManager implements PackageManager {
         ) {
           await this.refreshTemporaryGitSource(parsed, resolvedSource, onMaterialization);
         }
-        metadata.baseDir = installedPath;
-        this.assertIndexedExtensionApiAgreement(installedPath, pkg);
-        this.collectPackageResources(installedPath, accumulator, filter, metadata);
+        const packageRoot = resolve(installedPath, parsed.directory ?? ".");
+        metadata.baseDir = packageRoot;
+        this.assertIndexedExtensionApiAgreement(packageRoot, pkg);
+        this.collectPackageResources(packageRoot, accumulator, filter, metadata);
       }
     }
   }
@@ -1210,7 +1211,7 @@ export class DefaultPackageManager implements PackageManager {
       return `npm:${parsed.name}`;
     }
     if (parsed.type === "git") {
-      return `git:${parsed.host}/${parsed.path}`;
+      return gitSourceIdentity(parsed);
     }
     return `local:${this.resolvePath(parsed.path)}`;
   }
@@ -1221,7 +1222,7 @@ export class DefaultPackageManager implements PackageManager {
       return `npm:${parsed.name}`;
     }
     if (parsed.type === "git") {
-      return `git:${parsed.host}/${parsed.path}`;
+      return gitSourceIdentity(parsed);
     }
     const baseDir = this.getBaseDirForScope(scope);
     return `local:${this.resolvePathFromBase(parsed.path, baseDir)}`;
@@ -1359,8 +1360,7 @@ export class DefaultPackageManager implements PackageManager {
       return `npm:${parsed.name}`;
     }
     if (parsed.type === "git") {
-      // Use host/path for identity to normalize SSH and HTTPS
-      return `git:${parsed.host}/${parsed.path}`;
+      return gitSourceIdentity(parsed);
     }
     if (scope) {
       const baseDir = this.getBaseDirForScope(scope);

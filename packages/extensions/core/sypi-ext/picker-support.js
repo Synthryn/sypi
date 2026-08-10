@@ -11,10 +11,15 @@
 import { estimateTokens } from "@synthryn/sypi-ai/compat";
 // oxlint-disable-next-line import/named -- oxlint cannot trace this named re-export through the compiled extension-api barrel in a .js file; the export exists at runtime and the .ts source passes
 // oxlint-disable import/named -- oxlint cannot trace these named re-exports through the compiled extension-api barrel in a .js file; the exports exist at runtime and the .ts source passes
-import { FRAME_GLYPHS, spinnerFrame } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  FRAME_GLYPHS,
+  keyValue,
+  spinnerFrame,
+  span,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import { resolve } from "node:path";
-import { isRemoteSource } from "./catalog.js";
+import { installSourceForEntry, isRemoteSource } from "./catalog.js";
 export const HEADER_ROWS = 2;
 export const TOOL_NAMES_SHOWN = 6;
 export const INSTALL_TICK_MS = 120;
@@ -103,10 +108,11 @@ export function pickerViewportRows() {
     : 40;
 }
 /** The board's headline: the surface name and the current selection. */
-export function pickerHeader(fg, searchQuery, selectedName, width) {
+export function pickerHeader(fg, searchQuery, selectedName, width, catalogNote) {
   const headline = searchQuery === "" ? selectedName : `search: ${searchQuery}`;
+  const note = catalogNote === undefined ? "" : ` · ${catalogNote}`;
   return [
-    `${fg("accent", "extensions")}${fg("muted", truncateToWidth(` · ${headline}`, Math.max(1, width - 10), ""))}`,
+    `${fg("accent", "extensions")}${fg("muted", truncateToWidth(`${note} · ${headline}`, Math.max(1, width - 10), ""))}`,
     "",
   ];
 }
@@ -119,6 +125,65 @@ export function pickerActionLine(fg, row) {
   const action = rowAction(row);
   if (action === "none") return fg("dim", "  ships in product - nothing to install");
   return fg("dim", `  ${action}`);
+}
+/** The install method chooser, including the indexed trust and integrity facts. */
+export function installConfirmLines(fg, row, width, selectedAction) {
+  const author = authorText(row.entry);
+  const license = licenseText(row.entry);
+  const selectedMethod = selectedAction === 1 ? "git" : "npm";
+  const selectedSource = installSourceForEntry(row.entry, selectedMethod);
+  const requirements =
+    selectedMethod === "git" && row.entry.requirements !== undefined
+      ? row.entry.requirements.some(
+          (requirement) =>
+            requirement.kind === "system-tool" && requirement.name.toLowerCase().includes("git"),
+        )
+        ? row.entry.requirements
+        : [...row.entry.requirements, { kind: "system-tool", name: "git on PATH" }]
+      : row.entry.requirements;
+  const lines = [fg("accent", truncateToWidth(`install ${row.entry.name}`, width, ""))];
+  lines.push("");
+  lines.push(
+    fg(
+      "dim",
+      selectedMethod === "git"
+        ? "repository source selected from indexed metadata - the git ref is not catalog-integrity checked."
+        : trustDisclosure(row.entry),
+    ),
+  );
+  lines.push(
+    ...keyValue(
+      [
+        ...(author === undefined
+          ? []
+          : [{ label: span("dim", "author"), value: span("dim", author) }]),
+        ...(license === undefined
+          ? []
+          : [{ label: span("dim", "license"), value: span("dim", license) }]),
+        {
+          label: span("dim", "requirements"),
+          value: span("dim", requirementDisclosure(selectedSource ?? row.source, requirements)),
+        },
+        ...(selectedSource === undefined
+          ? []
+          : [{ label: span("dim", "source"), value: span("dim", selectedSource) }]),
+      ],
+      fg,
+      { gap: 2 },
+    )(width),
+  );
+  const integrity =
+    selectedMethod === "npm" && row.entry.source.kind === "remote"
+      ? row.entry.source.integrity
+      : undefined;
+  if (integrity !== undefined) lines.push(fg("dim", `integrity: ${integrity}`));
+  lines.push("");
+  const confirmLine = (label, action) =>
+    selectedAction === action ? fg("accent", `› ${label}`) : fg("dim", `  ${label}`);
+  lines.push(confirmLine("npm install", 0));
+  lines.push(confirmLine("script install", 1));
+  lines.push(confirmLine("cancel", 2));
+  return lines;
 }
 /** A printable character appends to the search; control sequences pass on. */
 export function isSearchCharacter(key) {
@@ -212,7 +277,7 @@ function npmPackageName(source) {
 /** The `host/path` of a `git:` source spec, or undefined for a non-git source. */
 function gitSourcePath(source) {
   if (!source.startsWith("git:")) return undefined;
-  const spec = source.slice("git:".length);
+  const spec = source.slice("git:".length).split("#", 1)[0] ?? "";
   const at = spec.lastIndexOf("@");
   const path = at > 0 && !spec.slice(at + 1).includes("/") ? spec.slice(0, at) : spec;
   const slash = path.indexOf("/");

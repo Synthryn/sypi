@@ -2,7 +2,7 @@
 
 Every extension SyPi knows by name, what it does, what it adds to a session, and whether it ships in the box.
 
-The catalog holds 53 entries. Twenty-eight are core and run without any install. Twenty-five are optional and do nothing until you install them, and one of those twenty-five — `mysql` — is refused by this build.
+The installable catalog holds 53 entries: 28 core entries run without an install, and 25 optional entries do nothing until you install them. The source seed carries one additional `mysql` row, but this build withholds it from the installable catalog and refuses direct installs.
 
 Open the same list inside a session with `/extensions`.
 
@@ -76,7 +76,7 @@ Install these before they run. Context cost is the tokens an entry's tools add t
 | `verify`           | verification receipts and trusted configured gates                       | —                              | —                                                                                   | 0            |
 | `view`             | render project markdown as a display-only transcript entry               | `/md`, tool `md`               | —                                                                                   | ~73          |
 
-Every entry also needs `npm`, which the installer uses to fetch a remote source.
+The npm route needs `npm`; the script route needs a cloned package and the `sypi` command.
 
 The `tasks` entry ships inside the core `sypi-plan` package. The task board is already in a default session. Installing `tasks` fetches the same package a second time.
 

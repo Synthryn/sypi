@@ -86,7 +86,7 @@ class InstalledExtensionsSubmenu extends Container {
     this.bottomBorder = new DynamicBorder();
     this.addChild(this.topBorder);
     this.addChild(new Spacer(1));
-    this.titleText = new Text(theme.fg("accent", theme.bold("installed extensions")), 1, 0);
+    this.titleText = new Text(theme.fg("accent", theme.bold("loaded extensions")), 1, 0);
     this.addChild(this.titleText);
     this.addChild(new Spacer(1));
     this.listContainer = new Container();
@@ -135,7 +135,7 @@ class InstalledExtensionsSubmenu extends Container {
   private updateList(): void {
     this.listContainer.clear();
     if (this.items.length === 0) {
-      this.listContainer.addChild(new Text(theme.fg("dim", "no extensions installed"), 1, 0));
+      this.listContainer.addChild(new Text(theme.fg("dim", "no extensions loaded"), 1, 0));
       return;
     }
     this.items.forEach((summary, index) => {
@@ -232,6 +232,17 @@ class ExtensionPackagesSubmenu extends Container {
       undefined,
       extensions.externalEditorCommand,
     );
+    this.addChild(
+      new Text(
+        theme.fg(
+          "dim",
+          'array of strings or objects: "npm:…", "git:…", or a local path; save, then run /reload',
+        ),
+        1,
+        0,
+      ),
+    );
+    this.addChild(new Spacer(1));
     this.addChild(this.editor);
   }
 
@@ -250,9 +261,9 @@ export function extensionSettingRows(
   return [
     {
       id: "installed-extensions",
-      label: "installed extensions",
-      description: "extension packages loaded in this session",
-      currentValue: `${extensions.installed.length} installed`,
+      label: "loaded extensions",
+      description: "extension packages loaded in this session, including bundled core packages",
+      currentValue: `${extensions.installed.length} loaded`,
       submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
         new InstalledExtensionsSubmenu(extensions.installed, () => done()),
     },

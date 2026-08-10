@@ -23,6 +23,7 @@ import {
   declarationRefusal,
   editInstallList,
   entrySource,
+  gitSourceForEntry,
   gateNamesFor,
   type IndexEntry,
   type ExtensionRequirement,
@@ -31,6 +32,7 @@ import {
   type ListEdit,
   looksLikeSource,
   readIndex,
+  readSeedCatalog,
   readInstallList,
   recordChoice,
   seedIndex,
@@ -105,7 +107,14 @@ function installFailure(
   edit: ListEdit,
   indexedExtensionApi: string | undefined,
 ): string {
-  const reason = error instanceof Error ? error.message : String(error);
+  const rawReason = error instanceof Error ? error.message : String(error);
+  const reason =
+    source.startsWith("npm:") && /(?:\b404\b|not found)/iu.test(rawReason)
+      ? "npm package is not published yet - choose script install (git:)"
+      : rawReason
+          .replace(/\s+/gu, " ")
+          .replace(/\/(?:Users|home|private|var)\/\S+/gu, "<local-path>")
+          .trim();
   const residue =
     edit === "added" && undoInstallListAdd(source, indexedExtensionApi) !== "removed"
       ? ` - ${source} is still in the install list, remove it before retrying`
@@ -117,13 +126,20 @@ function rows(cwd: string, projectTrusted: boolean): PickerRow[] | undefined {
   const list = readInstallList();
   if (list === undefined) return undefined;
   const all: PickerRow[] = readIndex(cwd, projectTrusted).extensions.map((entry) => {
-    const source = entrySource(entry);
-    return { entry, source, installed: isInstalled(list, source) };
+    const npmSource = entrySource(entry);
+    const gitSource = gitSourceForEntry(entry);
+    const installedSource = [npmSource, gitSource].find(
+      (source): source is string => source !== undefined && isInstalled(list, source),
+    );
+    const source = installedSource ?? npmSource;
+    return { entry, source, installed: installedSource !== undefined };
   });
   // A source installed straight through the package layer is not in the index;
   // without a synthesized row it would be invisible in the board and could not
   // be removed from it. Refused identities stay out entirely.
-  const covered = new Set(all.map((row) => row.source));
+  const covered = new Set(
+    all.flatMap((row) => [row.source, entrySource(row.entry), gitSourceForEntry(row.entry)]),
+  );
   for (const source of list.sources) {
     if (covered.has(source)) continue;
     if (unshippedSourceRefusal(source) !== undefined) continue;
@@ -283,6 +299,13 @@ async function runBoard(
   }
 
   const tokenFacts = measureTokenFacts(all, getAllTools());
+  const indexed = readIndex(ctx.cwd, projectTrusted);
+  const indexedCount = indexed.extensions.length;
+  const indexedNames = new Set(indexed.extensions.map((entry) => entry.name));
+  const withheldCount = readSeedCatalog().extensions.filter(
+    (entry) => unshippedSourceRefusal(entry.name) !== undefined && !indexedNames.has(entry.name),
+  ).length;
+  const catalogNote = `${indexedCount} available${withheldCount === 0 ? "" : ` · ${withheldCount} withheld`}`;
   const build = (
     done: (value: PickerResult | undefined) => void,
     requestRender: () => void,
@@ -296,6 +319,7 @@ async function runBoard(
       done,
       performInstall: (row, onStage) => installRow(ctx, row, onStage),
       performRemove: (row) => removeRow(ctx, row),
+      catalogNote,
     });
   // The fullscreen frame sizes the board to the terminal, so descriptions
   // wrap at the surface width instead of a centered card's capped column.

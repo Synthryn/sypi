@@ -863,6 +863,40 @@ Content`,
       expect(installParsedSourceSpy).toHaveBeenCalledTimes(1);
     });
 
+    it("should resolve only the selected directory from a git monorepo source", async () => {
+      const source = "git:github.com/example/repo@main#packages/extensions/sample";
+      settingsManager.setPackages([source]);
+      const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+      const parsed = managerWithInternals.parseSource(source);
+      if (parsed.type !== "git") throw new Error("Expected git source");
+      const checkout = managerWithInternals.getGitInstallPath(parsed, "user");
+      const installParsedSourceSpy = vi
+        .spyOn(managerWithInternals, "installParsedSource")
+        .mockImplementation(async () => {
+          const packageRoot = join(checkout, "packages", "extensions", "sample");
+          mkdirSync(packageRoot, { recursive: true });
+          writeFileSync(
+            join(packageRoot, "package.json"),
+            JSON.stringify({
+              name: "sample",
+              sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+            }),
+          );
+          writeFileSync(join(packageRoot, "index.ts"), "export default function() {}");
+          mkdirSync(join(checkout, "other"), { recursive: true });
+          writeFileSync(join(checkout, "other", "ignored.ts"), "export default function() {}");
+        });
+
+      const result = await packageManager.resolve(async (request: MaterializationRequest) =>
+        acceptMaterialization(request),
+      );
+
+      expect(installParsedSourceSpy).toHaveBeenCalledTimes(1);
+      expect(result.extensions.map((resource) => resource.path)).toEqual([
+        join(checkout, "packages", "extensions", "sample", "index.ts"),
+      ]);
+    });
+
     it("should preserve structured skip and error decisions", async () => {
       const managerWithInternals = packageManager as unknown as PackageManagerInternals;
       const installParsedSourceSpy = vi
