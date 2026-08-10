@@ -132,6 +132,23 @@ describe("sypi-remote package", () => {
     expect(styles).toMatch(/\.terminal-key\s*\{[^}]*min-height:\s*44px/su);
   });
 
+  it("keeps a remote turn attributable until it has a terminal outcome", () => {
+    const application = readFileSync(join(PACKAGE_DIR, "web/app.js"), "utf8");
+    const sendState = readFileSync(join(PACKAGE_DIR, "web/send-state.js"), "utf8");
+    const styles = readFileSync(join(PACKAGE_DIR, "web/app.css"), "utf8");
+    expect(application).toContain("baselineIds: baselineIds()");
+    expect(application).toContain('event.type === "message.ended"');
+    expect(sendState).toContain("const claimedUserKeys = new Set()");
+    expect(sendState).toContain("const claimedAssistantKeys = new Set()");
+    expect(application).toContain('send.status = result.queued === true ? "queued" : "sent"');
+    expect(application).toContain("state.composerDraft = content");
+    expect(application).toContain("state.sendStates.clear()");
+    expect(application).toContain("Turn failed");
+    expect(application).not.toContain('toast("Message sent")');
+    expect(styles).toContain(".content.work-content");
+    expect(styles).toContain(".turn-failure");
+  });
+
   it("uses a SyPi Remote mark, restrained brand palette, and automatic pairing", () => {
     const application = readFileSync(join(PACKAGE_DIR, "web/app.js"), "utf8");
     const icon = readFileSync(join(PACKAGE_DIR, "web/icon.svg"), "utf8");

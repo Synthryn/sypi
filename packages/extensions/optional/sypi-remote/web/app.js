@@ -1,3 +1,5 @@
+import { failureForMessage, overlayEventMessages, reconcileSendStates } from "./send-state.js";
+
 const NAV = [
   ["work", "Work", "M4 6.5h16M4 12h16M4 17.5h10"],
   ["runs", "Runs", "M5 5.5h14v13H5z M8 9h8M8 12h5M8 15h3", "multiAgent"],
@@ -80,6 +82,9 @@ const state = {
   terminalWriteChain: Promise.resolve(),
   composerDraft: "",
   attachments: [],
+  sendStates: new Map(),
+  sendSequence: 0,
+  eventMessages: new Map(),
   workView: undefined,
   messageRenderCache: new Map(),
   transcriptSignature: "",
@@ -500,14 +505,62 @@ function contentText(content) {
     .join("\n");
 }
 
-function messages() {
-  return (state.snapshot?.session?.entries ?? [])
+function remoteMessages() {
+  const rows = (state.snapshot?.session?.entries ?? [])
     .filter((entry) => isRecord(entry) && entry.type === "message" && isRecord(entry.message))
-    .map((entry) => ({
+    .map((entry, index) => ({
       ...entry,
+      messageKey: String(entry.id ?? entry.message.id ?? `message-${index}`),
       role: entry.message.role ?? "assistant",
       text: contentText(entry.message.content),
+      errorMessage:
+        typeof entry.message.errorMessage === "string" ? entry.message.errorMessage : undefined,
+      stopReason:
+        typeof entry.message.stopReason === "string" ? entry.message.stopReason : undefined,
     }));
+  return overlayEventMessages(rows, state.eventMessages, (messageKey, message) => ({
+    type: "message",
+    id: messageKey,
+    message,
+    messageKey,
+    role: message.role ?? "assistant",
+    text: contentText(message.content),
+    errorMessage: typeof message.errorMessage === "string" ? message.errorMessage : undefined,
+    stopReason: typeof message.stopReason === "string" ? message.stopReason : undefined,
+  }));
+}
+
+function baselineIds() {
+  return new Set(remoteMessages().map((message) => message.messageKey));
+}
+
+function sendStateForMessage(message) {
+  for (const send of state.sendStates.values()) {
+    if (
+      send.remoteMessageKey === message.messageKey ||
+      send.assistantMessageKey === message.messageKey
+    )
+      return send;
+  }
+  return undefined;
+}
+
+function messages() {
+  const remote = remoteMessages();
+  reconcileSendStates(state.sendStates, remote);
+  const optimistic = [...state.sendStates.values()]
+    .filter((send) => send.remoteMessageKey === undefined)
+    .map((send) => ({
+      id: send.localMessageKey,
+      messageKey: send.localMessageKey,
+      role: "user",
+      text: send.content,
+      local: true,
+      sendState: send,
+    }));
+  return remote
+    .map((message) => ({ ...message, sendState: sendStateForMessage(message) }))
+    .concat(optimistic);
 }
 
 function artifacts() {
@@ -1262,14 +1315,8 @@ function createWorkView() {
         <div id="work-empty">${emptyState("W", "Ready when you are", "Send a task from this device. Replies, tools, and agent activity stay in sync.")}</div>
         <div id="transcript" class="transcript" hidden></div>
         <button id="transcript-latest" class="transcript-history" type="button" hidden>Jump to latest</button>
-      </section>
-      <aside class="operator-column" aria-label="Session controls">
-        <div id="run-summary-slot"></div>
-        <div id="attention-slot"></div>
-        <div id="live-activity-slot"></div>
-        <div id="extension-slot"></div>
-        <div id="action-slot"></div>
         <div class="composer-wrap">
+          <div id="send-status" class="send-status" role="status" aria-live="polite"></div>
           <textarea id="composer" class="composer" rows="2" placeholder="Message SyPi" aria-label="Message SyPi" enterkeyhint="send" inputmode="text" autocapitalize="sentences">${escapeHtml(state.composerDraft)}</textarea>
           <div id="attachment-list" class="attachment-list" aria-label="Attachments" aria-live="polite"></div>
           <div class="composer-actions">
@@ -1292,6 +1339,15 @@ function createWorkView() {
             <button id="send-button" class="primary" type="button">Send</button>
           </div>
         </div>
+      </section>
+      <aside class="operator-column" aria-label="Session controls">
+        <details class="work-secondary"><summary>Session details</summary>
+          <div id="run-summary-slot"></div>
+          <div id="attention-slot"></div>
+          <div id="live-activity-slot"></div>
+          <div id="extension-slot"></div>
+          <div id="action-slot"></div>
+        </details>
       </aside>
     </div>`;
   wireWork(root);
@@ -1304,23 +1360,55 @@ function messageSignature(transcript) {
   return `${state.renderedSessionId}:${state.transcriptWindowStart ?? 0}:${transcript
     .map(
       (message) =>
-        `${String(message.id ?? "")}:${message.role}:${message.text.length}:${message.text.slice(-64)}`,
+        `${String(message.messageKey ?? message.id ?? "")}:${message.role}:${message.text.length}:${message.text.slice(-64)}:${message.errorMessage ?? ""}:${message.stopReason ?? ""}`,
     )
     .join("|")}`;
 }
 
 function createMessageNode(message, index, key) {
   const role = message.role === "user" ? "user" : "assistant";
+  const failure = role === "assistant" ? failureForMessage(message) : undefined;
   const node = document.createElement("article");
-  node.className = `message ${role}`;
+  node.className = `message ${role}${failure ? " failed" : ""}`;
   node.dataset.messageKey = key;
   node.dataset.messageIndex = String(index);
   node.innerHTML = `<div class="message-head"><span class="message-role">${escapeHtml(message.role)}</span>${
     role === "assistant"
       ? `<div class="message-actions"><button type="button" data-speak-key="${escapeHtml(key)}" aria-label="Read aloud">Listen</button><button type="button" data-stop-speech aria-label="Stop reading">Stop</button></div>`
       : ""
-  }</div><div class="markdown">${markdown(message.text)}</div>`;
+  }</div><div class="markdown">${markdown(message.text)}</div>${
+    failure
+      ? `<div class="turn-failure" role="alert"><strong>Turn failed</strong><span>${escapeHtml(failure.detail)}</span><span>${escapeHtml(failure.action)}</span></div>`
+      : ""
+  }`;
   return node;
+}
+
+function latestSendState() {
+  return [...state.sendStates.values()].toSorted(
+    (left, right) => right.sequence - left.sequence,
+  )[0];
+}
+
+function renderSendStatus(root) {
+  const target = root.querySelector("#send-status");
+  if (!target) return;
+  const send = latestSendState();
+  if (!send) {
+    target.textContent = "";
+    target.dataset.state = "";
+    return;
+  }
+  const labels = {
+    sending: "Sending message",
+    queued: "Saved offline; it will send when this device reconnects",
+    sent: "Sent; waiting for SyPi",
+    running: "SyPi is working",
+    completed: "Reply completed",
+    failed: send.errorMessage ? `Turn failed: ${send.errorMessage}` : "Message could not be sent",
+  };
+  target.textContent = labels[send.status] ?? "";
+  target.dataset.state = send.status;
 }
 
 function transcriptAnchor(container) {
@@ -1401,14 +1489,23 @@ function renderTranscript(root, transcript) {
   let cursor = topSpacer.nextElementSibling;
   visible.forEach((message, index) => {
     const absoluteIndex = windowStart + index;
-    const key = String(message.id ?? `message-${absoluteIndex}`);
+    const key = message.messageKey ?? String(message.id ?? `message-${absoluteIndex}`);
     const cached = state.messageRenderCache.get(key);
     const node =
-      cached?.role === message.role && cached.text === message.text
+      cached?.role === message.role &&
+      cached.text === message.text &&
+      cached.errorMessage === message.errorMessage &&
+      cached.stopReason === message.stopReason
         ? cached.node
         : createMessageNode(message, index, key);
     if (node !== cached?.node) {
-      state.messageRenderCache.set(key, { role: message.role, text: message.text, node });
+      state.messageRenderCache.set(key, {
+        role: message.role,
+        text: message.text,
+        errorMessage: message.errorMessage,
+        stopReason: message.stopReason,
+        node,
+      });
     }
     node.dataset.messageIndex = String(absoluteIndex);
     node.querySelector("[data-speak-key]")?.setAttribute("data-speak-key", key);
@@ -1490,6 +1587,7 @@ function renderWork() {
   renderActionController(state.workView);
   void renderExtensionModules(state.workView);
   renderTranscript(state.workView, messages());
+  renderSendStatus(state.workView);
   renderAttachmentList();
 }
 
@@ -1578,6 +1676,10 @@ function showLatestMessages() {
 
 function wireWork(root) {
   root.querySelector("#send-button")?.addEventListener("click", () => void sendComposer());
+  root.querySelector(".work-secondary")?.addEventListener("toggle", (event) => {
+    if (!(event.currentTarget instanceof HTMLDetailsElement)) return;
+    elements.content.classList.toggle("work-details-open", event.currentTarget.open);
+  });
   root.querySelector("#copy-last-button")?.addEventListener("click", () => void copyLastMessage());
   root.querySelector("#paste-button")?.addEventListener("click", () => void pasteClipboard());
   const composer = root.querySelector("#composer");
@@ -1842,9 +1944,24 @@ async function sendComposer() {
   const composer = state.workView?.querySelector("#composer");
   const content = composer?.value.trim() ?? state.composerDraft.trim();
   if (content === "" && state.attachments.length === 0) return;
+  const send = {
+    localMessageKey: `local-${randomToken()}`,
+    content,
+    baselineIds: baselineIds(),
+    sequence: state.sendSequence + 1,
+    status: "sending",
+    errorMessage: undefined,
+  };
+  state.sendSequence = send.sequence;
+  state.sendStates.set(send.localMessageKey, send);
+  state.transcriptFollowBottom = true;
+  state.transcriptSignature = "";
   if (composer) composer.disabled = true;
+  if (composer) composer.value = "";
+  state.composerDraft = "";
+  renderWork();
   try {
-    await request("api/messages", {
+    const result = await request("api/messages", {
       method: "POST",
       body: {
         content,
@@ -1858,14 +1975,25 @@ async function sendComposer() {
       queue: true,
     });
     state.attachments = [];
-    state.composerDraft = "";
-    if (composer) composer.value = "";
+    send.status = result.queued === true ? "queued" : "sent";
     renderAttachmentList();
-    toast("Message sent");
+    state.transcriptSignature = "";
+    renderWork();
+    scheduleRefresh("message-sent", 0);
   } catch (error) {
-    toast(error instanceof Error ? error.message : "Message could not be sent");
+    send.status = "failed";
+    send.errorMessage = error instanceof Error ? error.message : "Message could not be sent";
+    state.composerDraft = content;
+    state.transcriptSignature = "";
+    renderWork();
+    const activeComposer = state.workView?.querySelector("#composer");
+    if (activeComposer) {
+      activeComposer.value = content;
+      activeComposer.focus({ preventScroll: true });
+    }
   } finally {
-    if (composer) composer.disabled = false;
+    const activeComposer = state.workView?.querySelector("#composer");
+    if (activeComposer) activeComposer.disabled = false;
   }
 }
 
@@ -2569,6 +2697,8 @@ function render() {
     elements.sessionName.textContent = state.snapshot.session.name || "Untitled session";
   renderNavigation();
   const moduleId = routeModuleId();
+  elements.content.classList.toggle("work-content", moduleId === "work");
+  if (moduleId !== "work") elements.content.classList.remove("work-details-open");
   const root = moduleRoot(moduleId);
   const routeChanged = state.activeModuleId !== moduleId || state.activeModuleRoot !== root;
   if (routeChanged && state.activeModuleId === "project:changes") destroyDiffViewer();
@@ -2669,6 +2799,9 @@ function adoptSnapshot(next) {
     state.messageRenderCache.clear();
     state.transcriptMetrics.clear();
     state.liveActivity.clear();
+    state.eventMessages.clear();
+    state.sendStates.clear();
+    state.sendSequence = 0;
   }
   if (
     !window ||
@@ -2731,11 +2864,20 @@ function messageFromEventPayload(payload) {
   return message;
 }
 
-function applyMessageDelta(payload) {
+function applyMessageDelta(payload, fallbackKey) {
   const message = messageFromEventPayload(payload);
   if (!message || !state.snapshot?.session) return false;
   const entries = state.loadedEntries;
   const messageId = typeof message.id === "string" ? message.id : undefined;
+  const eventMessageKey = messageId ?? fallbackKey;
+  if (eventMessageKey) {
+    state.eventMessages.set(eventMessageKey, message);
+    while (state.eventMessages.size > 64) {
+      const oldest = state.eventMessages.keys().next().value;
+      if (oldest === undefined) break;
+      state.eventMessages.delete(oldest);
+    }
+  }
   const index = messageId
     ? entries.findIndex(
         (entry) => isRecord(entry) && isRecord(entry.message) && entry.message.id === messageId,
@@ -2745,8 +2887,12 @@ function applyMessageDelta(payload) {
     entries[index] = { ...entries[index], message };
   } else {
     const includesLatest = state.entryWindowStart + entries.length >= state.entryWindowTotal;
-    if (!includesLatest) return false;
-    entries.push({ type: "message", id: messageId ?? `stream-${Date.now()}`, message });
+    if (!includesLatest) {
+      state.transcriptSignature = "";
+      scheduleTransientRender();
+      return true;
+    }
+    entries.push({ type: "message", id: eventMessageKey ?? `stream-${Date.now()}`, message });
     state.entryWindowTotal = Math.max(state.entryWindowTotal + 1, entries.length);
   }
   state.snapshot.session.entries = entries;
@@ -2836,8 +2982,8 @@ function processEventFrame(frame) {
       if (state.route === "project" && state.projectTab === "terminal") renderTerminal();
       return;
     }
-    if (event.type === "message.updated") {
-      applyMessageDelta(event.payload);
+    if (event.type === "message.updated" || event.type === "message.ended") {
+      applyMessageDelta(event.payload, `${event.type}-${event.revision ?? state.eventRevision}`);
       scheduleRefresh("stream", 600);
       return;
     }

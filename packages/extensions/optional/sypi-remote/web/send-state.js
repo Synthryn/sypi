@@ -1,0 +1,80 @@
+export function failureForMessage(message) {
+  if (message.errorMessage) {
+    return {
+      detail: message.errorMessage,
+      action: /authentication|credential|api\s*key|unauthori[sz]ed/iu.test(message.errorMessage)
+        ? "Check the configured provider in SyPi, then retry this turn."
+        : "Retry this turn when the provider is ready.",
+    };
+  }
+  if (message.stopReason === "aborted") {
+    return { detail: "The turn was stopped before it completed.", action: "Retry this turn." };
+  }
+  if (message.stopReason === "error") {
+    return {
+      detail: "The provider could not complete this turn.",
+      action: "Retry this turn when the provider is ready.",
+    };
+  }
+  return undefined;
+}
+
+export function overlayEventMessages(rows, eventMessages, toRow) {
+  const indexes = new Map(rows.map((message, index) => [message.messageKey, index]));
+  for (const [messageKey, message] of eventMessages) {
+    const next = toRow(messageKey, message);
+    const index = indexes.get(messageKey);
+    if (index === undefined) {
+      indexes.set(messageKey, rows.length);
+      rows.push(next);
+    } else {
+      rows[index] = next;
+    }
+  }
+  return rows;
+}
+
+export function reconcileSendStates(sendStates, remote) {
+  const claimedAssistantKeys = new Set();
+  const claimedUserKeys = new Set();
+  const sends = [...sendStates.values()].toSorted((left, right) => left.sequence - right.sequence);
+  for (const send of sends) {
+    if (send.status === "failed" || send.status === "completed") continue;
+    const user = remote.find(
+      (message) =>
+        message.role === "user" &&
+        !send.baselineIds.has(message.messageKey) &&
+        !claimedUserKeys.has(message.messageKey) &&
+        message.text === send.content,
+    );
+    if (user) {
+      claimedUserKeys.add(user.messageKey);
+      send.remoteMessageKey = user.messageKey;
+      if (send.status === "sending" || send.status === "sent" || send.status === "queued") {
+        send.status = "running";
+      }
+    }
+    const assistant = remote.find(
+      (message) =>
+        message.role === "assistant" &&
+        !send.baselineIds.has(message.messageKey) &&
+        !claimedAssistantKeys.has(message.messageKey),
+    );
+    if (!assistant) continue;
+    claimedAssistantKeys.add(assistant.messageKey);
+    send.assistantMessageKey = assistant.messageKey;
+    const failure = failureForMessage(assistant);
+    if (failure) {
+      send.status = "failed";
+      send.errorMessage = failure.detail;
+    } else {
+      send.status = "completed";
+    }
+  }
+  const settled = [...sendStates.values()]
+    .filter((send) => send.status === "failed" || send.status === "completed")
+    .toSorted((left, right) => left.sequence - right.sequence);
+  for (const send of settled.slice(0, Math.max(0, settled.length - 32))) {
+    sendStates.delete(send.localMessageKey);
+  }
+}

@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { overlayEventMessages, reconcileSendStates } from "./web/send-state.js";
+
+function send(key: string, content: string, sequence: number, baselineIds = new Set<string>()) {
+  return {
+    localMessageKey: key,
+    content,
+    baselineIds,
+    sequence,
+    status: "sent",
+    errorMessage: undefined as string | undefined,
+  };
+}
+
+function message(
+  messageKey: string,
+  role: "user" | "assistant",
+  text: string,
+  errorMessage?: string,
+) {
+  return { messageKey, role, text, errorMessage, stopReason: errorMessage ? "error" : undefined };
+}
+
+describe("remote send state", () => {
+  it("does not let an assistant reply that predates a send settle it", () => {
+    const state = new Map([["send-1", send("send-1", "hii", 1, new Set(["assistant-old"]))]]);
+    reconcileSendStates(state, [message("assistant-old", "assistant", "Earlier reply")]);
+    expect(state.get("send-1")?.status).toBe("sent");
+  });
+
+  it("assigns concurrent matching sends to distinct user and assistant messages", () => {
+    const state = new Map([
+      ["send-1", send("send-1", "hii", 1)],
+      ["send-2", send("send-2", "hii", 2)],
+    ]);
+    reconcileSendStates(state, [
+      message("user-1", "user", "hii"),
+      message("user-2", "user", "hii"),
+      message("assistant-1", "assistant", "first reply"),
+      message("assistant-2", "assistant", "second reply"),
+    ]);
+    expect(state.get("send-1")).toMatchObject({
+      remoteMessageKey: "user-1",
+      assistantMessageKey: "assistant-1",
+      status: "completed",
+    });
+    expect(state.get("send-2")).toMatchObject({
+      remoteMessageKey: "user-2",
+      assistantMessageKey: "assistant-2",
+      status: "completed",
+    });
+  });
+
+  it("keeps an empty 401 terminal assistant message visible as a failed turn", () => {
+    const state = new Map([["send-1", send("send-1", "hii", 1)]]);
+    reconcileSendStates(state, [
+      message("user-1", "user", "hii"),
+      message("assistant-401", "assistant", "", "provider.response_failed (401)"),
+    ]);
+    expect(state.get("send-1")).toMatchObject({
+      assistantMessageKey: "assistant-401",
+      status: "failed",
+      errorMessage: "provider.response_failed (401)",
+    });
+  });
+
+  it("retains an SSE-only terminal failure after a snapshot omits it", () => {
+    const snapshot = [message("user-1", "user", "hii")];
+    const events = new Map([
+      [
+        "message.ended-42",
+        message("message.ended-42", "assistant", "", "provider.response_failed (401)"),
+      ],
+    ]);
+    const merged = overlayEventMessages(snapshot, events, (messageKey, event) => ({
+      ...event,
+      messageKey,
+    }));
+    expect(merged).toHaveLength(2);
+    expect(merged[1]).toMatchObject({
+      messageKey: "message.ended-42",
+      errorMessage: "provider.response_failed (401)",
+      text: "",
+    });
+  });
+});
