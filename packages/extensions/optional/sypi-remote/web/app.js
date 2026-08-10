@@ -1,6 +1,6 @@
 const NAV = [
   ["work", "Work", "M4 6.5h16M4 12h16M4 17.5h10"],
-  ["runs", "Runs", "M5 5.5h14v13H5z M8 9h8M8 12h5M8 15h3"],
+  ["runs", "Runs", "M5 5.5h14v13H5z M8 9h8M8 12h5M8 15h3", "multiAgent"],
   ["project", "Project", "M4 7.5h6l1.8 2H20v9H4z"],
   ["more", "More", "M6 12h.01M12 12h.01M18 12h.01"],
 ];
@@ -13,6 +13,46 @@ const PROJECT_TABS = [
 ];
 
 const TRANSCRIPT_WINDOW_SIZE = 160;
+const TRANSCRIPT_ESTIMATED_HEIGHT = 118;
+const TRANSCRIPT_MAX_ACTIVITY = 4;
+const PREFERENCES_KEY = "sypi-remote.preferences.v1";
+const OPTIONAL_MODULES = [
+  "./diff.js",
+  "./actions.js",
+  "./extensions.js",
+  "./content.js",
+  "./preferences.js",
+  "./onboarding.js",
+];
+const DEFAULT_PREFERENCES = {
+  density: "comfortable",
+  theme: "system",
+  panels: {
+    runSummary: true,
+    attention: true,
+    activity: true,
+  },
+};
+const THEME_TOKENS = {
+  light: {
+    paper: "#f7f5f0",
+    ink: "#1b1840",
+    indigo: "#4a4499",
+    mist: "#8783c9",
+    tint: "#efedf7",
+    hairline: "#e6e1d6",
+    quiet: "#625e7f",
+  },
+  dim: {
+    paper: "#17162a",
+    ink: "#f3f0e8",
+    indigo: "#aaa6f0",
+    mist: "#8f8bd5",
+    tint: "#252341",
+    hairline: "#3d395b",
+    quiet: "#b8b4ca",
+  },
+};
 
 const MAX_ATTACHMENTS = 4;
 const MAX_ATTACHMENT_DATA = 1_400_000;
@@ -74,8 +114,45 @@ const state = {
   entriesLoading: false,
   refreshPromise: undefined,
   refreshQueued: false,
+  refreshReasons: new Set(),
   pairingInFlight: false,
   refreshTimer: undefined,
+  refreshDueAt: 0,
+  transientRenderFrame: undefined,
+  activeModuleId: undefined,
+  activeModuleRoot: undefined,
+  moduleRoots: new Map(),
+  mountedModules: new Map(),
+  moduleSignatures: new Map(),
+  moduleRegistry: new Map(),
+  optionalModulesPromise: undefined,
+  extensionController: undefined,
+  extensionManifestSignature: "",
+  actionController: undefined,
+  actionMessageSignature: "",
+  actionConnected: undefined,
+  actionOnline: undefined,
+  diffFactory: undefined,
+  diffViewer: undefined,
+  diffViewerRoot: undefined,
+  contentViewerMount: undefined,
+  contentViewer: undefined,
+  contentViewerTarget: undefined,
+  contentViewerKey: undefined,
+  preferencesEventListener: undefined,
+  preferencesModule: undefined,
+  preferencesController: undefined,
+  onboardingModule: undefined,
+  onboardingController: undefined,
+  liveActivity: new Map(),
+  transcriptMetrics: new Map(),
+  preferences: undefined,
+  preferenceStyle: undefined,
+  actionDialog: undefined,
+  dialogReturnFocus: undefined,
+  dialogResolve: undefined,
+  dialogResult: undefined,
+  dialogKeyHandler: undefined,
 };
 
 const elements = {
@@ -102,6 +179,136 @@ const elements = {
   installButton: document.querySelector("#install-button"),
   toasts: document.querySelector("#toast-region"),
 };
+
+function isRecord(value) {
+  return value !== null && typeof value === "object";
+}
+
+function preferenceValue(value, fallback, allowed) {
+  return typeof value === "string" && allowed.includes(value) ? value : fallback;
+}
+
+function readPreferences() {
+  const fallback = {
+    density: DEFAULT_PREFERENCES.density,
+    theme: DEFAULT_PREFERENCES.theme,
+    panels: { ...DEFAULT_PREFERENCES.panels },
+  };
+  try {
+    const raw = localStorage.getItem(PREFERENCES_KEY);
+    if (!raw) return fallback;
+    const value = JSON.parse(raw);
+    if (!isRecord(value)) return fallback;
+    const panels = isRecord(value.panels) ? value.panels : {};
+    return {
+      density: preferenceValue(value.density, fallback.density, ["compact", "comfortable"]),
+      theme: preferenceValue(value.theme, fallback.theme, ["system", "light", "dim"]),
+      panels: {
+        runSummary: panels.runSummary !== false,
+        attention: panels.attention !== false,
+        activity: panels.activity !== false,
+      },
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function savePreferences(next) {
+  state.preferences = {
+    density: preferenceValue(next.density, DEFAULT_PREFERENCES.density, ["compact", "comfortable"]),
+    theme: preferenceValue(next.theme, DEFAULT_PREFERENCES.theme, ["system", "light", "dim"]),
+    panels: {
+      runSummary: next.panels?.runSummary !== false,
+      attention: next.panels?.attention !== false,
+      activity: next.panels?.activity !== false,
+    },
+  };
+  try {
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify(state.preferences));
+  } catch {
+    toast("Preferences could not be saved on this device");
+  }
+  applyPreferences();
+  state.moduleSignatures.delete("more");
+  if (state.route === "work") renderWork();
+}
+
+function preferenceStyle() {
+  if (state.preferenceStyle) return state.preferenceStyle;
+  const style = document.createElement("style");
+  style.id = "sypi-remote-preference-style";
+  style.textContent = `
+    :root[data-density="compact"] .message { padding-block: 12px 16px; }
+    :root[data-density="compact"] .message.user { margin-block: 8px; padding-block: 12px; }
+    :root[data-density="compact"] .content { padding-top: 22px; }
+    :root[data-density="comfortable"] .content { --module-gap: 1; }
+    :root[data-theme="dim"] { color-scheme: dark; }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="system"] { color-scheme: light dark; }
+    @media (prefers-color-scheme: dark) {
+      :root[data-theme="system"] {
+        --paper: #17162a; --surface: #17162a; --canvas: #17162a;
+        --ink: #f3f0e8; --indigo: #aaa6f0; --mist: #8f8bd5;
+        --tint: #252341; --surface-raised: #252341; --surface-active: #302d4d;
+        --hairline: #3d395b; --line: #3d395b; --quiet: #b8b4ca;
+      }
+    }
+    :root[data-theme="dim"] {
+      --paper: #17162a; --surface: #17162a; --canvas: #17162a;
+      --ink: #f3f0e8; --indigo: #aaa6f0; --mist: #8f8bd5;
+      --tint: #252341; --surface-raised: #252341; --surface-active: #302d4d;
+      --hairline: #3d395b; --line: #3d395b; --quiet: #b8b4ca;
+    }
+    .module-root, .module-root > *, .work-view, .work-layout, .conversation-column, .operator-column,
+    .message, .message > *, .markdown, .row-title, .row-meta, .agent-summary, .file-row,
+    .artifact-row, .session-row, .diff-viewer-slot, .diff-view, .source-view, .terminal-output,
+    .editor { min-width: 0; max-width: 100%; }
+    .row-title, .row-meta, .agent-summary { overflow-wrap: anywhere; }
+    .row-meta, .agent-summary, .run-summary > span:first-child span { white-space: normal; }
+    .composer-more { min-width: 44px; }
+    .composer-more summary { min-height: 44px; display: flex; align-items: center; padding: 0 9px; color: var(--quiet); cursor: pointer; font-size: .72rem; font-weight: 600; }
+    .composer-more .composer-tools { padding-top: 5px; }
+    .work-view .view-head { margin-bottom: 14px; }
+    .work-view .view-head h1 { font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem); }
+    .work-view .empty { min-height: 18vh; padding-block: 18px; }
+  `;
+  document.head.append(style);
+  state.preferenceStyle = style;
+  return style;
+}
+
+function applyPreferences() {
+  const preferences = state.preferences ?? readPreferences();
+  state.preferences = preferences;
+  const root = document.documentElement;
+  root.dataset.density = preferences.density;
+  root.dataset.theme = preferences.theme;
+  const tokens = preferences.theme === "dim" ? THEME_TOKENS.dim : THEME_TOKENS.light;
+  if (preferences.theme === "system") {
+    root.style.removeProperty("--paper");
+    root.style.removeProperty("--ink");
+    root.style.removeProperty("--indigo");
+    root.style.removeProperty("--mist");
+    root.style.removeProperty("--tint");
+    root.style.removeProperty("--hairline");
+    root.style.removeProperty("--quiet");
+  } else {
+    root.style.setProperty("--paper", tokens.paper);
+    root.style.setProperty("--surface", tokens.paper);
+    root.style.setProperty("--canvas", tokens.paper);
+    root.style.setProperty("--ink", tokens.ink);
+    root.style.setProperty("--indigo", tokens.indigo);
+    root.style.setProperty("--mist", tokens.mist);
+    root.style.setProperty("--tint", tokens.tint);
+    root.style.setProperty("--surface-raised", tokens.tint);
+    root.style.setProperty("--surface-active", tokens.tint);
+    root.style.setProperty("--hairline", tokens.hairline);
+    root.style.setProperty("--line", tokens.hairline);
+    root.style.setProperty("--quiet", tokens.quiet);
+  }
+  preferenceStyle();
+}
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -343,7 +550,7 @@ function contentText(content) {
 
 function messages() {
   return (state.snapshot?.session?.entries ?? [])
-    .filter((entry) => entry.type === "message" && entry.message)
+    .filter((entry) => isRecord(entry) && entry.type === "message" && isRecord(entry.message))
     .map((entry) => ({
       ...entry,
       role: entry.message.role ?? "assistant",
@@ -361,6 +568,7 @@ function artifacts() {
       type: "markdown",
     }));
   for (const entry of state.snapshot?.session?.entries ?? []) {
+    if (!isRecord(entry)) continue;
     if (entry.type === "compaction" && typeof entry.summary === "string") {
       rows.push({ id: entry.id, title: "Context summary", text: entry.summary, type: "markdown" });
     }
@@ -370,12 +578,13 @@ function artifacts() {
 
 function currentAgents() {
   const id = state.snapshot?.session?.id;
-  return (
-    state.snapshot?.agents?.find((snapshot) => snapshot.sessionId === id) ?? {
-      records: [],
-      availableAgents: [],
-    }
+  const found = (Array.isArray(state.snapshot?.agents) ? state.snapshot.agents : []).find(
+    (snapshot) => snapshot.sessionId === id,
   );
+  return {
+    records: Array.isArray(found?.records) ? found.records : [],
+    availableAgents: Array.isArray(found?.availableAgents) ? found.availableAgents : [],
+  };
 }
 
 function viewHeading(eyebrow, title, action = "") {
@@ -387,10 +596,608 @@ function emptyState(_mark, title, copy) {
 }
 
 function projectTabs(active) {
-  return `<nav class="local-tabs" aria-label="Project views">${PROJECT_TABS.map(
-    ([route, label]) =>
-      `<a href="#project/${route}" ${active === route ? 'aria-current="page"' : ""}>${escapeHtml(label)}</a>`,
-  ).join("")}</nav>`;
+  const tabs = PROJECT_TABS.filter(([route]) =>
+    capabilityValue(routeCapability(`project:${route}`)),
+  );
+  return `<nav class="local-tabs" aria-label="Project views">${tabs
+    .map(
+      ([route, label]) =>
+        `<a href="#project/${route}" ${active === route ? 'aria-current="page"' : ""}>${escapeHtml(label)}</a>`,
+    )
+    .join("")}</nav>`;
+}
+
+function capabilityValue(name) {
+  if (!name) return true;
+  const capabilities = state.snapshot?.capabilities;
+  if (!isRecord(capabilities) || !(name in capabilities)) return true;
+  return capabilities[name] !== false;
+}
+
+function routeModuleId() {
+  if (state.route === "project") return `project:${state.projectTab}`;
+  return state.route;
+}
+
+function routeCapability(route) {
+  if (route === "runs") return "multiAgent";
+  if (route === "project:terminal") return "terminal";
+  if (route === "project:files") return "fileEditor";
+  if (route === "project:changes") return "diffs";
+  return undefined;
+}
+
+function moduleContext(root) {
+  return {
+    root,
+    snapshot: state.snapshot,
+    capabilities: state.snapshot?.capabilities ?? {},
+    state,
+    request,
+    toast,
+    markdown,
+    escapeHtml,
+    registerModule,
+    registerAction,
+  };
+}
+
+function normalizedModule(value) {
+  if (!isRecord(value)) return undefined;
+  const candidate = isRecord(value.default) ? value.default : value;
+  if (typeof candidate.id !== "string" || candidate.id.trim() === "") return undefined;
+  if (
+    typeof candidate.route !== "string" &&
+    typeof candidate.surface !== "string" &&
+    typeof candidate.matches !== "function" &&
+    typeof candidate.mount !== "function"
+  )
+    return undefined;
+  return typeof candidate.route === "string" || typeof candidate.surface === "string"
+    ? candidate
+    : { ...candidate, surface: "work" };
+}
+
+function registerModule(value) {
+  const module = normalizedModule(value);
+  if (!module) return false;
+  state.moduleRegistry.set(module.id, module);
+  if (state.activeModuleId === module.id) {
+    state.moduleSignatures.delete(module.id);
+    render();
+  }
+  return true;
+}
+
+function registerAction(value) {
+  if (!isRecord(value) || typeof value.id !== "string" || typeof value.run !== "function")
+    return false;
+  const registry = globalThis.SyPiRemoteActions;
+  if (!Array.isArray(registry)) return false;
+  const existing = registry.findIndex((action) => isRecord(action) && action.id === value.id);
+  if (existing === -1) registry.push(value);
+  else registry[existing] = value;
+  return true;
+}
+
+async function runRegisteredAction(id, payload) {
+  const actions = Array.isArray(globalThis.SyPiRemoteActions) ? globalThis.SyPiRemoteActions : [];
+  const action = actions.find((candidate) => isRecord(candidate) && candidate.id === id);
+  if (!action || typeof action.run !== "function") return false;
+  try {
+    await action.run({ ...moduleContext(moduleContent()), payload });
+    return true;
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "Action failed");
+    return false;
+  }
+}
+
+function localStorageAdapter() {
+  return {
+    get(key) {
+      try {
+        return localStorage.getItem(`sypi-remote.${key}`);
+      } catch {
+        return null;
+      }
+    },
+    set(key, value) {
+      try {
+        localStorage.setItem(`sypi-remote.${key}`, String(value));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    remove(key) {
+      try {
+        localStorage.removeItem(`sypi-remote.${key}`);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    getItem(key) {
+      return this.get(key);
+    },
+    setItem(key, value) {
+      return this.set(key, value);
+    },
+    removeItem(key) {
+      return this.remove(key);
+    },
+  };
+}
+
+function installRemoteRegistry() {
+  const current = isRecord(globalThis.SyPiRemote) ? globalThis.SyPiRemote : {};
+  current.registerModule = registerModule;
+  current.registerAction = registerAction;
+  current.moduleContext = moduleContext;
+  globalThis.SyPiRemote = current;
+  if (!Array.isArray(globalThis.SyPiRemoteActions)) globalThis.SyPiRemoteActions = [];
+  const registries = [
+    globalThis.SyPiRemoteModules,
+    isRecord(current) ? current.modules : undefined,
+  ];
+  for (const registry of registries) {
+    if (!Array.isArray(registry)) continue;
+    for (const value of registry) registerModule(value);
+  }
+}
+
+function registerBuiltinModules() {
+  const builtins = [
+    { id: "work", route: "work", update: () => renderWork() },
+    { id: "runs", route: "runs", capability: "multiAgent", update: () => renderAgents() },
+    {
+      id: "project:changes",
+      route: "project:changes",
+      capability: "diffs",
+      update: () => void showDiff(),
+    },
+    {
+      id: "project:files",
+      route: "project:files",
+      capability: "fileEditor",
+      update: () => void renderFiles(),
+    },
+    { id: "project:artifacts", route: "project:artifacts", update: () => renderArtifacts() },
+    {
+      id: "project:terminal",
+      route: "project:terminal",
+      capability: "terminal",
+      update: () => renderTerminal(),
+    },
+    { id: "more", route: "more", update: () => renderSettings() },
+  ];
+  for (const module of builtins) registerModule(module);
+}
+
+function moduleForRoute(moduleId) {
+  const builtin = state.moduleRegistry.get(moduleId);
+  if (builtin) return builtin;
+  for (const module of state.moduleRegistry.values()) {
+    if (
+      module.route === moduleId ||
+      (typeof module.matches === "function" && module.matches(moduleId, state))
+    )
+      return module;
+  }
+  return undefined;
+}
+
+function moduleRoot(moduleId) {
+  if (moduleId === "work") {
+    if (!state.workView) state.workView = createWorkView();
+    return state.workView;
+  }
+  const cached = state.moduleRoots.get(moduleId);
+  if (cached) return cached;
+  const root = document.createElement("div");
+  root.className = "module-root";
+  root.dataset.module = moduleId;
+  state.moduleRoots.set(moduleId, root);
+  return root;
+}
+
+function moduleContent() {
+  return state.activeModuleRoot ?? elements.content;
+}
+
+function moduleFallback(root, module, reason) {
+  if (root.dataset.fallbackReason === reason) return;
+  root.dataset.fallbackReason = reason;
+  root.replaceChildren();
+  const fallback = module?.fallback;
+  if (typeof fallback === "function") {
+    try {
+      const result = fallback(moduleContext(root), reason);
+      if (result instanceof Node) root.append(result);
+      else if (typeof result === "string") root.innerHTML = result;
+      else if (result && typeof result.then === "function") {
+        void result
+          .then((resolved) => {
+            if (!root.isConnected) return undefined;
+            if (resolved instanceof Node) root.replaceChildren(resolved);
+            else if (typeof resolved === "string") root.innerHTML = resolved;
+            return undefined;
+          })
+          .catch((error) =>
+            toast(error instanceof Error ? error.message : "Module fallback failed"),
+          );
+      }
+      return;
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Module fallback failed");
+    }
+  }
+  root.innerHTML = `${viewHeading("Optional surface", "Unavailable")}${emptyState("", "This view is unavailable", reason)}`;
+}
+
+async function mountModule(module, root) {
+  if (state.mountedModules.has(module.id)) return;
+  try {
+    const mounted =
+      typeof module.mount === "function" ? await module.mount(moduleContext(root)) : undefined;
+    if (mounted instanceof Node && mounted !== root && !mounted.isConnected) root.append(mounted);
+    state.mountedModules.set(module.id, typeof mounted === "function" ? mounted : undefined);
+  } catch (error) {
+    state.mountedModules.set(module.id, undefined);
+    moduleFallback(
+      root,
+      module,
+      error instanceof Error ? error.message : "Module could not be mounted",
+    );
+  }
+}
+
+async function updateActiveModule(module, root) {
+  if (!module) {
+    moduleFallback(root, undefined, "No module is installed for this view");
+    return;
+  }
+  const capability = module.capability ?? routeCapability(routeModuleId());
+  if (!capabilityValue(capability)) {
+    moduleFallback(root, module, `This view needs the ${capability} capability`);
+    return;
+  }
+  delete root.dataset.fallbackReason;
+  await mountModule(module, root);
+  const update = module.update ?? module.render;
+  if (typeof update !== "function") return;
+  try {
+    await update(moduleContext(root));
+  } catch (error) {
+    moduleFallback(
+      root,
+      module,
+      error instanceof Error ? error.message : "Module could not be updated",
+    );
+  }
+}
+
+function extensionManifest() {
+  const capabilities = state.snapshot?.capabilities;
+  if (isRecord(capabilities) && isRecord(capabilities.manifest)) return capabilities.manifest;
+  if (Array.isArray(state.snapshot?.extensions)) return { extensions: state.snapshot.extensions };
+  return { modules: [] };
+}
+
+async function dispatchModuleAction(action) {
+  const value = isRecord(action) ? action : { action };
+  const module = typeof value.module === "string" ? value.module : undefined;
+  const actionId = typeof value.action === "string" ? value.action : undefined;
+  const actionName = typeof value.id === "string" ? value.id : undefined;
+  const namedAction = actionName ?? (module ? undefined : actionId);
+  const parsed = namedAction?.lastIndexOf(".") ?? -1;
+  const parsedModule = parsed > 0 ? namedAction.slice(0, parsed) : undefined;
+  const parsedAction = parsed > 0 ? namedAction.slice(parsed + 1) : namedAction;
+  if (module && actionId) {
+    try {
+      await request("api/capabilities/invoke", {
+        method: "POST",
+        body: { module, action: actionId, input: value.input ?? value.values },
+      });
+      await refresh("capability");
+      return true;
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Capability action failed");
+      return false;
+    }
+  }
+  if (parsedModule && parsedAction) {
+    try {
+      await request("api/capabilities/invoke", {
+        method: "POST",
+        body: { module: parsedModule, action: parsedAction, input: value.input ?? value.values },
+      });
+      await refresh("capability");
+      return true;
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Capability action failed");
+      return false;
+    }
+  }
+  if (actionId && !module) return runRegisteredAction(actionId, value.input ?? value.values);
+  if (typeof action === "string") return runRegisteredAction(action);
+  return false;
+}
+
+function extensionMountTarget() {
+  if (!state.workView) state.workView = createWorkView();
+  return state.workView.querySelector("#extension-slot");
+}
+
+function actionMountTarget() {
+  if (!state.workView) state.workView = createWorkView();
+  return state.workView.querySelector("#action-slot");
+}
+
+async function renderExtensionModules(root) {
+  const slot = root.querySelector("#extension-slot");
+  if (!slot) return;
+  if (state.extensionController?.update) {
+    const manifest = extensionManifest();
+    let signature = "";
+    try {
+      signature = JSON.stringify(manifest);
+    } catch {
+      signature = "manifest-unserializable";
+    }
+    if (signature !== state.extensionManifestSignature) {
+      state.extensionManifestSignature = signature;
+      try {
+        await state.extensionController.update(manifest);
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Extension views could not update");
+      }
+    }
+    return;
+  }
+  const modules = [...state.moduleRegistry.values()].filter(
+    (module) => module.id !== "work" && (module.route === "work" || module.surface === "work"),
+  );
+  if (modules.length === 0) {
+    const manifest = extensionManifest();
+    const declared = isRecord(manifest) ? (manifest.extensions ?? manifest.modules) : undefined;
+    const fallback =
+      Array.isArray(declared) && declared.length > 0
+        ? "Enabled extension views are unavailable on this browser."
+        : "";
+    if (slot.dataset.fallback !== fallback) {
+      slot.dataset.fallback = fallback;
+      slot.innerHTML = fallback ? `<p class="subtle">${escapeHtml(fallback)}</p>` : "";
+    }
+    return;
+  }
+  slot.dataset.fallback = "";
+  const activeIds = new Set(modules.map((module) => module.id));
+  for (const child of Array.from(slot.children)) {
+    if (!activeIds.has(child.dataset.extensionModule)) child.remove();
+  }
+  for (const module of modules) {
+    let child = [...slot.children].find(
+      (candidate) => candidate.dataset.extensionModule === module.id,
+    );
+    if (!child) {
+      child = document.createElement("section");
+      child.className = "extension-module";
+      child.dataset.extensionModule = module.id;
+      slot.append(child);
+    }
+    if (!capabilityValue(module.capability)) {
+      moduleFallback(child, module, `This view needs the ${module.capability} capability`);
+      continue;
+    }
+    await mountModule(module, child);
+    const update = module.update ?? module.render;
+    if (typeof update === "function") {
+      try {
+        await update(moduleContext(child));
+      } catch (error) {
+        moduleFallback(
+          child,
+          module,
+          error instanceof Error ? error.message : "Extension view failed",
+        );
+      }
+    }
+  }
+}
+
+async function loadOptionalModules() {
+  if (state.optionalModulesPromise) return state.optionalModulesPromise;
+  state.optionalModulesPromise = Promise.allSettled(
+    OPTIONAL_MODULES.map((path) => import(path)),
+  ).then(async (results) => {
+    for (const result of results) {
+      if (result.status !== "fulfilled") continue;
+      const loaded = result.value;
+      const values = [];
+      let handled = false;
+      if (typeof loaded?.createDiffViewer === "function") {
+        handled = true;
+        state.diffFactory = loaded.createDiffViewer;
+        state.moduleSignatures.delete("project:changes");
+      }
+      if (Array.isArray(loaded?.modules)) values.push(...loaded.modules);
+      if (Array.isArray(loaded?.actions)) {
+        for (const action of loaded.actions) registerAction(action);
+      }
+      if (typeof loaded?.createActionController === "function") {
+        handled = true;
+        try {
+          const controller = loaded.createActionController({
+            root: actionMountTarget(),
+            composer: () => state.workView?.querySelector("#composer"),
+            eventTarget: window,
+            online: navigator.onLine,
+            connected: state.connected,
+            getLastAssistantMessage: () => {
+              const transcript = messages();
+              for (let index = transcript.length - 1; index >= 0; index -= 1) {
+                if (transcript[index].role === "assistant") return transcript[index];
+              }
+              return undefined;
+            },
+            onCopyLast: copyLastMessage,
+            onPaste: pasteClipboard,
+            onFiles: (files) => loadAttachmentFiles(Array.from(files)),
+            onDictationStart: startVoiceInput,
+            onSpeak: (message) => speak(contentText(message?.content ?? message)),
+            onStopSpeaking: () => {
+              if ("speechSynthesis" in window) speechSynthesis.cancel();
+            },
+            onReconnect: () => refresh("action"),
+            onStatus: ({ message }) => toast(message),
+          });
+          if (controller && typeof controller.mount === "function") {
+            state.actionController = controller;
+            state.actionMessageSignature = "";
+            state.actionConnected = undefined;
+            state.actionOnline = undefined;
+          }
+        } catch (error) {
+          toast(error instanceof Error ? error.message : "Actions could not load");
+        }
+      }
+      if (typeof loaded?.createExtensionViews === "function") {
+        handled = true;
+        try {
+          const target = extensionMountTarget();
+          const created = await loaded.createExtensionViews({
+            mount: target,
+            onAction: dispatchModuleAction,
+            storage: localStorageAdapter(),
+            storageKey: "sypi.remote.extension-views.v1",
+          });
+          if (created && typeof created.update === "function") state.extensionController = created;
+        } catch (error) {
+          toast(error instanceof Error ? error.message : "Extension views could not load");
+        }
+      }
+      if (typeof loaded?.mountContentViewer === "function") {
+        handled = true;
+        const contentMount = loaded.mountContentViewer;
+        state.contentViewerMount = contentMount;
+        state.moduleSignatures.delete("project:artifacts");
+        const remote = isRecord(globalThis.SyPiRemote) ? globalThis.SyPiRemote : {};
+        remote.mountContentViewer = (target, options) => {
+          if (!(target instanceof Element) || !isRecord(options) || options.content === undefined)
+            return undefined;
+          return contentMount(target, options);
+        };
+        globalThis.SyPiRemote = remote;
+      }
+      const preferenceApi =
+        typeof loaded?.mountPreferences === "function"
+          ? loaded
+          : isRecord(loaded?.default) && typeof loaded.default.mountPreferences === "function"
+            ? loaded.default
+            : undefined;
+      if (preferenceApi) {
+        handled = true;
+        state.preferencesModule = preferenceApi;
+        state.moduleSignatures.delete("more");
+      }
+      const onboardingApi =
+        typeof loaded?.mountOnboarding === "function"
+          ? loaded
+          : isRecord(loaded?.default) && typeof loaded.default.mountOnboarding === "function"
+            ? loaded.default
+            : undefined;
+      if (onboardingApi) {
+        handled = true;
+        state.onboardingModule = onboardingApi;
+      }
+      if (loaded?.SyPiContentViewer) {
+        handled = true;
+        const viewer = loaded.SyPiContentViewer;
+        if (
+          typeof viewer.mount === "function" &&
+          state.snapshot?.capabilities?.contentViewer === true
+        ) {
+          values.push({ id: "content", route: "content", ...viewer });
+        }
+      }
+      if (values.length === 0 && !handled) values.push(loaded?.default ?? loaded);
+      for (const value of values) {
+        if (typeof value === "function") {
+          try {
+            const created = await value({ registerModule, registerAction, moduleContext });
+            if (Array.isArray(created)) for (const module of created) registerModule(module);
+            else if (created) registerModule(created);
+          } catch (error) {
+            toast(error instanceof Error ? error.message : "Optional module could not load");
+          }
+        } else registerModule(value);
+      }
+    }
+    if (state.snapshot) render();
+    return undefined;
+  });
+  return state.optionalModulesPromise;
+}
+
+function mountOnboardingGate() {
+  const mount = state.onboardingModule?.mountOnboarding;
+  if (
+    typeof mount !== "function" ||
+    state.onboardingController ||
+    state.identity ||
+    pairingTicket ||
+    !elements.unpaired
+  )
+    return;
+  try {
+    state.onboardingController = mount(elements.unpaired, {
+      token: undefined,
+      deviceName: navigator.platform || "browser",
+      saveIdentity: async (identity) => {
+        state.identity = identity;
+        await databasePut("state", identity, "identity");
+      },
+      onPaired: async (identity) => {
+        state.identity = identity;
+        history.replaceState(null, "", `${location.pathname}${location.search}#work`);
+        showApp();
+      },
+    });
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "Onboarding could not load");
+  }
+}
+
+function mountOnboardingPairing() {
+  const mount = state.onboardingModule?.mountOnboarding;
+  if (
+    typeof mount !== "function" ||
+    state.onboardingController ||
+    !elements.pairing ||
+    !/^[A-Za-z0-9_-]{16,256}$/u.test(pairingTicket)
+  )
+    return false;
+  try {
+    state.onboardingController = mount(elements.pairing, {
+      token: pairingTicket || undefined,
+      deviceName: elements.deviceName?.value || navigator.platform || "browser",
+      saveIdentity: async (identity) => {
+        state.identity = identity;
+        await databasePut("state", identity, "identity");
+      },
+      onPaired: async (identity) => {
+        state.identity = identity;
+        history.replaceState(null, "", `${location.pathname}${location.search}#work`);
+        showApp();
+      },
+    });
+    return true;
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "Onboarding could not load");
+    return false;
+  }
 }
 
 function attentionMarkup(decisions) {
@@ -419,10 +1226,121 @@ function runSummaryMarkup() {
   return `<a class="run-summary" href="#runs"><span><strong>${escapeHtml(label)}</strong><span>${escapeHtml(lead.summary || lead.task || lead.name)}</span></span><span aria-hidden="true">View runs</span></a>`;
 }
 
+function activityPreview(value) {
+  if (typeof value === "string") return value;
+  if (value === undefined || value === null) return "working";
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return "working";
+  }
+}
+
+function renderLiveActivity(root) {
+  const slot = root.querySelector("#live-activity-slot");
+  if (!slot) return;
+  const entries = [...state.liveActivity.values()].slice(-TRANSCRIPT_MAX_ACTIVITY);
+  const markup =
+    state.preferences?.panels.activity !== false && entries.length > 0
+      ? `<details class="live-activity" open><summary>Live activity <span>${entries.length}</span></summary><div class="attention-list">${entries
+          .map(
+            (activity) =>
+              `<div class="attention-row"><div><div class="row-title">${escapeHtml(activity.toolName || "Tool")}</div><div class="row-meta">${escapeHtml(activityPreview(activity.preview))}</div></div><span class="row-meta">${escapeHtml(activity.status)}</span></div>`,
+          )
+          .join("")}</div></details>`
+      : "";
+  if (slot.dataset.markup === markup) return;
+  slot.dataset.markup = markup;
+  slot.innerHTML = markup;
+}
+
+function renderActionController(root) {
+  const target = root.querySelector("#action-slot");
+  const controller = state.actionController;
+  if (!target || !controller) return;
+  if (target.dataset.mounted !== "true" && typeof controller.mount === "function") {
+    try {
+      controller.mount(target);
+      target.dataset.mounted = "true";
+    } catch (error) {
+      state.actionController = undefined;
+      toast(error instanceof Error ? error.message : "Actions could not mount");
+      return;
+    }
+  }
+  const signature = messages()
+    .map((message) => `${message.id}:${message.text.length}:${message.text.slice(-24)}`)
+    .join("|");
+  if (signature !== state.actionMessageSignature && typeof controller.setMessages === "function") {
+    try {
+      controller.setMessages(messages());
+      state.actionMessageSignature = signature;
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Actions could not update");
+      return;
+    }
+  }
+  if (state.actionConnected !== state.connected && typeof controller.setConnected === "function") {
+    state.actionConnected = state.connected;
+    try {
+      controller.setConnected(state.connected);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Action connection status failed");
+    }
+  }
+  const online = navigator.onLine;
+  if (state.actionOnline !== online && typeof controller.setOnline === "function") {
+    state.actionOnline = online;
+    try {
+      controller.setOnline(online);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Action network status failed");
+    }
+  }
+}
+
 function createWorkView() {
   const root = document.createElement("div");
   root.className = "work-view";
-  root.innerHTML = `${viewHeading("Live session", "Work")}<div id="run-summary-slot"></div><div id="attention-slot"></div><div id="work-empty">${emptyState("W", "Ready when you are", "Send a task from this device. Replies, tools, and agent activity stay in sync.")}</div><button id="transcript-history" class="transcript-history" type="button" hidden>Earlier messages</button><div id="transcript" class="transcript" hidden></div><button id="transcript-latest" class="transcript-history" type="button" hidden>Jump to latest</button><div class="composer-wrap"><textarea id="composer" class="composer" rows="2" placeholder="Message SyPi" aria-label="Message SyPi">${escapeHtml(state.composerDraft)}</textarea><div id="attachment-list" class="attachment-list" aria-label="Attachments" aria-live="polite"></div><div class="composer-actions"><div class="composer-tools"><button id="copy-last-button" aria-label="Copy last assistant message">Copy last</button><button id="paste-button" aria-label="Paste clipboard into message">Paste</button><button id="voice-button" aria-label="Dictate message">Voice</button><button id="photo-button" aria-label="Choose photos">Photos</button><button id="camera-button" aria-label="Take photo">Camera</button><button id="attach-button" aria-label="Attach text files">Files</button><input id="photo-input" type="file" accept="image/*" multiple hidden /><input id="camera-input" type="file" accept="image/*" capture="environment" hidden /><input id="attachment-input" type="file" accept=".txt,.md,text/plain,text/markdown" multiple hidden /></div><button id="send-button" class="primary">Send</button></div></div>`;
+  root.innerHTML = `${viewHeading("Live session", "Work")}
+    <div class="work-layout">
+      <section class="conversation-column" aria-label="Conversation">
+        <button id="transcript-history" class="transcript-history" type="button" hidden>Earlier messages</button>
+        <div id="work-empty">${emptyState("W", "Ready when you are", "Send a task from this device. Replies, tools, and agent activity stay in sync.")}</div>
+        <div id="transcript" class="transcript" hidden></div>
+        <button id="transcript-latest" class="transcript-history" type="button" hidden>Jump to latest</button>
+      </section>
+      <aside class="operator-column" aria-label="Session controls">
+        <div id="run-summary-slot"></div>
+        <div id="attention-slot"></div>
+        <div id="live-activity-slot"></div>
+        <div id="extension-slot"></div>
+        <div id="action-slot"></div>
+        <div class="composer-wrap">
+          <textarea id="composer" class="composer" rows="2" placeholder="Message SyPi" aria-label="Message SyPi" enterkeyhint="send" inputmode="text" autocapitalize="sentences">${escapeHtml(state.composerDraft)}</textarea>
+          <div id="attachment-list" class="attachment-list" aria-label="Attachments" aria-live="polite"></div>
+          <div class="composer-actions">
+            <div class="composer-tools">
+              <button id="copy-last-button" type="button" aria-label="Copy last assistant message">Copy last</button>
+              <button id="paste-button" type="button" aria-label="Paste clipboard into message">Paste</button>
+              <details class="composer-more">
+                <summary aria-label="More message tools">Tools</summary>
+                <div class="composer-tools">
+                  <button id="voice-button" type="button" aria-label="Dictate message">Voice</button>
+                  <button id="photo-button" type="button" aria-label="Choose photos">Photos</button>
+                  <button id="camera-button" type="button" aria-label="Take photo">Camera</button>
+                  <button id="attach-button" type="button" aria-label="Attach text files">Files</button>
+                </div>
+              </details>
+              <input id="photo-input" type="file" accept="image/*" multiple hidden />
+              <input id="camera-input" type="file" accept="image/*" capture="environment" hidden />
+              <input id="attachment-input" type="file" accept=".txt,.md,text/plain,text/markdown" multiple hidden />
+            </div>
+            <button id="send-button" class="primary" type="button">Send</button>
+          </div>
+        </div>
+      </aside>
+    </div>`;
   wireWork(root);
   return root;
 }
@@ -446,10 +1364,33 @@ function createMessageNode(message, index, key) {
   node.dataset.messageIndex = String(index);
   node.innerHTML = `<div class="message-head"><span class="message-role">${escapeHtml(message.role)}</span>${
     role === "assistant"
-      ? `<div class="message-actions"><button data-speak="${index}" aria-label="Read aloud">Listen</button><button data-stop-speech aria-label="Stop reading">Stop</button></div>`
+      ? `<div class="message-actions"><button type="button" data-speak-key="${escapeHtml(key)}" aria-label="Read aloud">Listen</button><button type="button" data-stop-speech aria-label="Stop reading">Stop</button></div>`
       : ""
   }</div><div class="markdown">${markdown(message.text)}</div>`;
   return node;
+}
+
+function transcriptAnchor(container) {
+  const containerRect = container.getBoundingClientRect();
+  const messagesInView = [...container.querySelectorAll("[data-message-key]")];
+  const node = messagesInView.find((candidate) => {
+    const rect = candidate.getBoundingClientRect();
+    return rect.bottom > containerRect.top + 8;
+  });
+  if (!node) return undefined;
+  const rect = node.getBoundingClientRect();
+  return {
+    key: node.dataset.messageKey,
+    offset: rect.top - containerRect.top,
+    scrollTop: container.scrollTop,
+    atBottom: container.scrollHeight - container.scrollTop - container.clientHeight < 32,
+  };
+}
+
+function transcriptHeightEstimate() {
+  const values = [...state.transcriptMetrics.values()].filter((value) => value > 0);
+  if (values.length === 0) return TRANSCRIPT_ESTIMATED_HEIGHT;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
 function renderTranscript(root, transcript) {
@@ -459,6 +1400,22 @@ function renderTranscript(root, transcript) {
   if (state.transcriptFollowBottom) {
     state.transcriptWindowStart = Math.max(0, transcript.length - TRANSCRIPT_WINDOW_SIZE);
   }
+  const requestedAnchor = state.transcriptRestore?.key;
+  if (requestedAnchor) {
+    const anchorIndex = transcript.findIndex(
+      (message, index) => String(message.id ?? `message-${index}`) === requestedAnchor,
+    );
+    const currentStart = state.transcriptWindowStart ?? 0;
+    if (
+      anchorIndex >= 0 &&
+      (anchorIndex < currentStart || anchorIndex >= currentStart + TRANSCRIPT_WINDOW_SIZE)
+    ) {
+      state.transcriptWindowStart = Math.max(
+        0,
+        Math.min(anchorIndex - 8, Math.max(0, transcript.length - TRANSCRIPT_WINDOW_SIZE)),
+      );
+    }
+  }
   const windowStart = Math.min(state.transcriptWindowStart, Math.max(0, transcript.length - 1));
   const visible = transcript.slice(windowStart, windowStart + TRANSCRIPT_WINDOW_SIZE);
   const signature = messageSignature(visible);
@@ -467,11 +1424,28 @@ function renderTranscript(root, transcript) {
   const history = root.querySelector("#transcript-history");
   const latest = root.querySelector("#transcript-latest");
   const empty = root.querySelector("#work-empty");
-  const restore = state.transcriptRestore;
-  const wasAtBottom = state.transcriptFollowBottom;
-  const previousHeight = container.scrollHeight;
+  if (!container || !history || !latest || !empty) return;
+  const restore = state.transcriptRestore ?? transcriptAnchor(container);
+  const wasAtBottom = state.transcriptFollowBottom || restore?.atBottom === true;
+  const topSpacer =
+    container.querySelector("[data-transcript-anchor=top]") ?? document.createElement("div");
+  topSpacer.dataset.transcriptAnchor = "top";
+  topSpacer.setAttribute("aria-hidden", "true");
+  topSpacer.setAttribute("role", "presentation");
+  topSpacer.className = "transcript-anchor";
+  const bottomSpacer =
+    container.querySelector("[data-transcript-anchor=bottom]") ?? document.createElement("div");
+  bottomSpacer.dataset.transcriptAnchor = "bottom";
+  bottomSpacer.setAttribute("aria-hidden", "true");
+  bottomSpacer.setAttribute("role", "presentation");
+  bottomSpacer.className = "transcript-anchor";
+  const estimate = transcriptHeightEstimate();
+  topSpacer.style.height = `${Math.max(0, windowStart * estimate)}px`;
+  bottomSpacer.style.height = `${Math.max(0, transcript.length - windowStart - visible.length) * estimate}px`;
+  if (topSpacer.parentElement !== container) container.prepend(topSpacer);
+  if (bottomSpacer.parentElement !== container) container.append(bottomSpacer);
   const activeNodes = new Set();
-  let cursor = container.firstElementChild;
+  let cursor = topSpacer.nextElementSibling;
   visible.forEach((message, index) => {
     const absoluteIndex = windowStart + index;
     const key = String(message.id ?? `message-${absoluteIndex}`);
@@ -484,15 +1458,15 @@ function renderTranscript(root, transcript) {
       state.messageRenderCache.set(key, { role: message.role, text: message.text, node });
     }
     node.dataset.messageIndex = String(absoluteIndex);
-    node.querySelector("[data-speak]")?.setAttribute("data-speak", String(absoluteIndex));
+    node.querySelector("[data-speak-key]")?.setAttribute("data-speak-key", key);
     activeNodes.add(node);
     if (node === cursor) cursor = cursor.nextElementSibling;
-    else container.insertBefore(node, cursor);
+    else container.insertBefore(node, cursor ?? bottomSpacer);
   });
   let child = container.firstElementChild;
   while (child) {
     const next = child.nextElementSibling;
-    if (!activeNodes.has(child)) child.remove();
+    if (child !== topSpacer && child !== bottomSpacer && !activeNodes.has(child)) child.remove();
     child = next;
   }
   for (const [key, cached] of state.messageRenderCache) {
@@ -508,11 +1482,24 @@ function renderTranscript(root, transcript) {
   if (latest) latest.hidden = windowStart + visible.length >= transcript.length;
   state.transcriptSignature = signature;
   const restoreScroll = () => {
-    if (restore) {
-      container.scrollTop = restore.scrollTop + (container.scrollHeight - previousHeight);
-      state.transcriptRestore = undefined;
+    const containerRect = container.getBoundingClientRect();
+    const anchor = restore?.key
+      ? [...container.querySelectorAll("[data-message-key]")].find(
+          (candidate) => candidate.dataset.messageKey === restore.key,
+        )
+      : undefined;
+    if (anchor && restore) {
+      const rect = anchor.getBoundingClientRect();
+      container.scrollTop += rect.top - containerRect.top - restore.offset;
+    } else if (restore?.scrollTop !== undefined && !wasAtBottom) {
+      container.scrollTop = restore.scrollTop;
     } else if (wasAtBottom) {
       container.scrollTop = container.scrollHeight;
+    }
+    state.transcriptRestore = undefined;
+    for (const node of activeNodes) {
+      const height = node.getBoundingClientRect().height;
+      if (height > 0) state.transcriptMetrics.set(node.dataset.messageKey, height);
     }
   };
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(restoreScroll);
@@ -536,12 +1523,19 @@ function renderWork() {
     runSummary.innerHTML = nextRunSummary;
     runSummary.dataset.markup = nextRunSummary;
   }
+  if (runSummary)
+    runSummary.hidden = state.preferences?.panels.runSummary === false || nextRunSummary === "";
   const attention = state.workView.querySelector("#attention-slot");
   const nextAttention = attentionMarkup(state.snapshot?.pendingDecisions ?? []);
   if (attention && attention.dataset.markup !== nextAttention) {
     attention.innerHTML = nextAttention;
     attention.dataset.markup = nextAttention;
   }
+  if (attention)
+    attention.hidden = state.preferences?.panels.attention === false || nextAttention === "";
+  renderLiveActivity(state.workView);
+  renderActionController(state.workView);
+  void renderExtensionModules(state.workView);
   renderTranscript(state.workView, messages());
   renderAttachmentList();
 }
@@ -583,9 +1577,7 @@ async function loadPreviousEntries() {
   if (state.entriesLoading || state.entryWindowStart <= 0 || !state.snapshot) return;
   const container = state.workView?.querySelector("#transcript");
   state.entriesLoading = true;
-  state.transcriptRestore = container
-    ? { scrollTop: container.scrollTop, scrollHeight: container.scrollHeight }
-    : undefined;
+  state.transcriptRestore = container ? transcriptAnchor(container) : undefined;
   const before = state.entryWindowStart;
   try {
     const payload = await request(`api/entries?before=${before}&limit=${TRANSCRIPT_WINDOW_SIZE}`);
@@ -640,7 +1632,10 @@ function wireWork(root) {
     state.composerDraft = composer.value;
   });
   composer?.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void sendComposer();
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      void sendComposer();
+    }
   });
   root.querySelector("#voice-button")?.addEventListener("click", startVoiceInput);
   const photoInput = root.querySelector("#photo-input");
@@ -671,16 +1666,23 @@ function wireWork(root) {
       return;
     }
     if (button.dataset.answer) {
-      const value = prompt("Answer this agent");
-      if (value !== null) void resolveDecision(button.dataset.answer, value);
+      void askInput("Answer this agent", "The agent is waiting for a response.", "Answer").then(
+        (value) => {
+          if (typeof value === "string") void resolveDecision(button.dataset.answer, value);
+          return undefined;
+        },
+      );
       return;
     }
-    if (button.dataset.speak !== undefined) {
-      const message = messages()[Number(button.dataset.speak)];
+    if (button.dataset.speakKey !== undefined) {
+      const message = messages().find(
+        (candidate) => String(candidate.id) === button.dataset.speakKey,
+      );
       if (message) speak(message.text);
       return;
     }
-    if (button.hasAttribute("data-stop-speech")) speechSynthesis.cancel();
+    if (button.hasAttribute("data-stop-speech") && "speechSynthesis" in window)
+      speechSynthesis.cancel();
   });
   renderAttachmentList();
 }
@@ -726,11 +1728,14 @@ async function pasteClipboard() {
 }
 
 async function loadAttachments(input) {
-  const files = [...input.files];
+  await loadAttachmentFiles([...input.files]);
+  input.value = "";
+}
+
+async function loadAttachmentFiles(files) {
   const available = MAX_ATTACHMENTS - state.attachments.length;
   if (available === 0) {
     toast(`Remove an attachment before adding another; ${MAX_ATTACHMENTS} is the limit`);
-    input.value = "";
     return;
   }
   if (files.length > available) toast(`Only the first ${available} selected items were added`);
@@ -741,7 +1746,6 @@ async function loadAttachments(input) {
       toast(error instanceof Error ? error.message : "Attachment could not be read");
     }
   }
-  input.value = "";
   renderAttachmentList();
 }
 
@@ -903,7 +1907,7 @@ async function sendComposer() {
     renderAttachmentList();
     toast("Message sent");
   } catch (error) {
-    toast(error.message);
+    toast(error instanceof Error ? error.message : "Message could not be sent");
   } finally {
     if (composer) composer.disabled = false;
   }
@@ -930,7 +1934,7 @@ function startVoiceInput() {
 }
 
 function speak(text) {
-  if (!("speechSynthesis" in window)) {
+  if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance !== "function") {
     toast("Read aloud is not available in this browser");
     return;
   }
@@ -945,12 +1949,21 @@ async function resolveDecision(requestId, value) {
     await request("api/decisions", { method: "POST", body: { requestId, value } });
     await refresh();
   } catch (error) {
-    toast(error.message);
+    toast(error instanceof Error ? error.message : "Decision could not be resolved");
   }
 }
 
 function renderAgents() {
   const snapshot = currentAgents();
+  const root = moduleContent();
+  const signature = `${snapshot.availableAgents.join(",")}|${snapshot.records
+    .map(
+      (agent) =>
+        `${agent.id}:${agent.status}:${agent.summary ?? agent.task}:${agent.toolCalls ?? 0}:${agent.isolated ? 1 : 0}`,
+    )
+    .join(";")}`;
+  if (root.dataset.signature === signature) return;
+  root.dataset.signature = signature;
   const form = `<form id="spawn-form" class="inline-form"><select id="spawn-name" aria-label="Agent role">${snapshot.availableAgents.map((name) => `<option>${escapeHtml(name)}</option>`).join("")}</select><input id="spawn-task" class="field" required placeholder="What should this agent own?" /><button class="primary">Spawn</button></form>`;
   const rows = snapshot.records.length
     ? `<div class="agent-list">${snapshot.records
@@ -970,21 +1983,29 @@ function renderAgents() {
         "No agents in flight",
         "Spawn a focused role here. Each agent remains individually visible and controllable.",
       );
-  elements.content.innerHTML = `${viewHeading("Run control", "Runs")}${form}${rows}`;
-  elements.content.querySelector("#spawn-form")?.addEventListener("submit", (event) => {
+  root.innerHTML = `${viewHeading("Run control", "Runs")}${form}${rows}`;
+  root.querySelector("#spawn-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    const name = elements.content.querySelector("#spawn-name")?.value;
-    const task = elements.content.querySelector("#spawn-task")?.value.trim();
+    const name = root.querySelector("#spawn-name")?.value;
+    const task = root.querySelector("#spawn-task")?.value.trim();
     if (name && task) void agentCommand({ op: "spawn", name, task, worktree: true });
   });
-  elements.content.querySelectorAll("[data-agent-send]").forEach((button) =>
+  root.querySelectorAll("[data-agent-send]").forEach((button) =>
     button.addEventListener("click", () => {
-      const text = prompt("Message this agent");
-      if (text) void agentCommand({ op: "send", agentId: button.dataset.agentSend, text });
+      void askInput(
+        "Message this agent",
+        "Send a focused update to the selected agent.",
+        "Message",
+      ).then((text) => {
+        if (typeof text === "string" && text.trim() !== "") {
+          void agentCommand({ op: "send", agentId: button.dataset.agentSend, text });
+        }
+        return undefined;
+      });
     }),
   );
   for (const operation of ["cancel", "merge", "prune"]) {
-    elements.content.querySelectorAll(`[data-agent-${operation}]`).forEach((button) =>
+    root.querySelectorAll(`[data-agent-${operation}]`).forEach((button) =>
       button.addEventListener(
         "click",
         () =>
@@ -1002,52 +2023,176 @@ async function agentCommand(body) {
     await request("api/agents", { method: "POST", body });
     await refresh();
   } catch (error) {
-    toast(error.message);
+    toast(error instanceof Error ? error.message : "Agent command failed");
   }
+}
+
+function contentViewerFactory() {
+  if (typeof state.contentViewerMount === "function") return state.contentViewerMount;
+  const remote = globalThis.SyPiRemote;
+  if (isRecord(remote) && typeof remote.mountContentViewer === "function") {
+    return remote.mountContentViewer;
+  }
+  const viewer = globalThis.SyPiContentViewer;
+  return isRecord(viewer) && typeof viewer.mount === "function" ? viewer.mount : undefined;
+}
+
+function destroyContentViewer() {
+  if (state.contentViewer && typeof state.contentViewer.destroy === "function") {
+    try {
+      state.contentViewer.destroy();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Content viewer could not close");
+    }
+  }
+  state.contentViewer = undefined;
+  state.contentViewerTarget = undefined;
+  state.contentViewerKey = undefined;
+}
+
+function mountArtifactContent(root, selected) {
+  const target = root.querySelector("#artifact-content-viewer");
+  if (!target) return;
+  const key = `${selected.id}:${selected.text.length}:${selected.text.slice(-64)}`;
+  const factory = contentViewerFactory();
+  if (factory && state.contentViewerTarget === target && state.contentViewerKey === key) return;
+  if (state.contentViewerTarget !== target) destroyContentViewer();
+  if (factory) {
+    try {
+      if (state.contentViewer && typeof state.contentViewer.setContent === "function") {
+        state.contentViewer.setContent(selected.text);
+      } else {
+        state.contentViewer = factory(target, {
+          content: selected.text,
+          title: selected.title,
+          onExport: () => toast("Export is available from the artifact source"),
+        });
+      }
+      state.contentViewerTarget = target;
+      state.contentViewerKey = key;
+      return;
+    } catch (error) {
+      state.contentViewer = undefined;
+      state.contentViewerTarget = undefined;
+      state.contentViewerKey = undefined;
+      toast(error instanceof Error ? error.message : "Content viewer could not mount");
+    }
+  }
+  target.innerHTML = `<div class="markdown">${markdown(selected.text)}</div>`;
+  state.contentViewerTarget = target;
+  state.contentViewerKey = `fallback:${key}`;
 }
 
 function renderArtifacts() {
   const rows = artifacts();
+  const root = moduleContent();
+  const signature = `${state.artifactMode}:${state.selectedArtifact}:${rows
+    .map((row) => `${row.id}:${row.text.length}:${row.text.slice(-32)}`)
+    .join("|")}`;
+  if (root.dataset.signature === signature) {
+    const selected = rows[Math.min(state.selectedArtifact, rows.length - 1)];
+    if (selected && state.artifactMode === "render") mountArtifactContent(root, selected);
+    return;
+  }
+  root.dataset.signature = signature;
   if (rows.length === 0) {
-    elements.content.innerHTML = `${viewHeading("Project output", "Output")}${projectTabs("artifacts")}${emptyState("R", "Nothing collected yet", "Markdown replies and summaries will gather here as the session works.")}`;
+    destroyContentViewer();
+    root.innerHTML = `${viewHeading("Project output", "Output")}${projectTabs("artifacts")}${emptyState("R", "Nothing collected yet", "Markdown replies and summaries will gather here as the session works.")}`;
     return;
   }
   const selected = rows[Math.min(state.selectedArtifact, rows.length - 1)];
   const detail =
     state.artifactMode === "source"
       ? `<pre class="source-view">${escapeHtml(selected.text)}</pre>`
-      : `<div class="markdown">${markdown(selected.text)}</div>`;
-  elements.content.innerHTML = `${viewHeading("Project output", "Output")}${projectTabs("artifacts")}<div class="split-view"><div class="split-index artifact-list">${rows.map((row, index) => `<button class="artifact-row" data-artifact="${index}"><span><span class="row-title">${escapeHtml(row.title)}</span><span class="row-meta">Markdown</span></span><span aria-hidden="true">›</span></button>`).join("")}</div><article class="split-detail"><div class="artifact-head"><span class="eyebrow">${escapeHtml(selected.type)}</span><button id="source-toggle" class="quiet">${state.artifactMode === "source" ? "Rendered" : "Source"}</button></div>${detail}</article></div>`;
-  elements.content.querySelectorAll("[data-artifact]").forEach((button) =>
+      : `<div id="artifact-content-viewer" class="artifact-content-viewer"></div>`;
+  root.innerHTML = `${viewHeading("Project output", "Output")}${projectTabs("artifacts")}<div class="split-view"><div class="split-index artifact-list">${rows.map((row, index) => `<button class="artifact-row" data-artifact="${index}"><span><span class="row-title">${escapeHtml(row.title)}</span><span class="row-meta">Markdown</span></span><span aria-hidden="true">›</span></button>`).join("")}</div><article class="split-detail"><div class="artifact-head"><span class="eyebrow">${escapeHtml(selected.type)}</span><button id="source-toggle" class="quiet">${state.artifactMode === "source" ? "Rendered" : "Source"}</button></div>${detail}</article></div>`;
+  root.querySelectorAll("[data-artifact]").forEach((button) =>
     button.addEventListener("click", () => {
       state.selectedArtifact = Number(button.dataset.artifact);
       renderArtifacts();
     }),
   );
-  elements.content.querySelector("#source-toggle")?.addEventListener("click", () => {
+  root.querySelector("#source-toggle")?.addEventListener("click", () => {
     state.artifactMode = state.artifactMode === "source" ? "render" : "source";
+    if (state.artifactMode === "source") destroyContentViewer();
     renderArtifacts();
   });
+  if (state.artifactMode === "render") mountArtifactContent(root, selected);
+}
+
+function destroyDiffViewer() {
+  if (state.diffViewer && typeof state.diffViewer.destroy === "function") {
+    try {
+      state.diffViewer.destroy();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Diff viewer could not close");
+    }
+  }
+  if (state.diffViewerRoot) {
+    state.diffViewerRoot.dataset.loaded = "false";
+    state.diffViewerRoot.dataset.loading = "false";
+  }
+  state.diffViewer = undefined;
+  state.diffViewerRoot = undefined;
 }
 
 async function showDiff() {
+  const root = moduleContent();
+  if (root.dataset.loaded === "true") return;
+  if (root.dataset.loading === "true") return;
+  root.dataset.loading = "true";
   try {
     const payload = await request("api/diff");
-    const html = payload.diff
-      .split("\n")
-      .map(
-        (line) =>
-          `<span class="diff-line ${line.startsWith("+") && !line.startsWith("+++") ? "add" : line.startsWith("-") && !line.startsWith("---") ? "remove" : line.startsWith("@@") ? "hunk" : ""}">${escapeHtml(line)}</span>`,
-      )
-      .join("");
-    elements.content.innerHTML = `${viewHeading("Working tree", "Changes")}${projectTabs("changes")}<pre class="diff-view">${html || "No changes"}</pre>`;
+    if (!root.isConnected || state.activeModuleRoot !== root) {
+      root.dataset.loading = "false";
+      return;
+    }
+    const target = document.createElement("div");
+    target.className = "diff-viewer-slot";
+    root.innerHTML = `${viewHeading("Working tree", "Changes")}${projectTabs("changes")}`;
+    root.append(target);
+    const factory = state.diffFactory;
+    if (typeof factory === "function") {
+      try {
+        state.diffViewer = factory({
+          diff: typeof payload.diff === "string" ? payload.diff : "",
+          root: target,
+          mode: "auto",
+          showWhitespace: false,
+          lineNumbers: true,
+        });
+        state.diffViewerRoot = root;
+      } catch (error) {
+        state.diffViewer = undefined;
+        state.diffViewerRoot = undefined;
+        toast(error instanceof Error ? error.message : "Diff viewer could not mount");
+      }
+    }
+    if (!state.diffViewer) {
+      const diff = typeof payload.diff === "string" ? payload.diff : "";
+      const html = diff
+        .split("\n")
+        .map(
+          (line) =>
+            `<span class="diff-line ${line.startsWith("+") && !line.startsWith("+++") ? "add" : line.startsWith("-") && !line.startsWith("---") ? "remove" : line.startsWith("@@") ? "hunk" : ""}">${escapeHtml(line)}</span>`,
+        )
+        .join("");
+      target.innerHTML = `<pre class="diff-view">${html || "No changes"}</pre>`;
+    }
+    root.dataset.loaded = "true";
   } catch (error) {
-    toast(error.message);
+    root.dataset.loading = "false";
+    root.innerHTML = `${viewHeading("Working tree", "Changes")}${projectTabs("changes")}${emptyState("", "Changes unavailable", error instanceof Error ? error.message : "Diff could not be read")}`;
   }
 }
 
 async function renderFiles() {
-  elements.content.innerHTML = `${viewHeading("Project files", "Files")}${projectTabs("files")}${emptyState("F", "Loading files", "Reading the trusted project boundary.")}`;
+  const root = moduleContent();
+  const pathKey = state.filePath;
+  if (root.dataset.loaded === "true" && root.dataset.path === pathKey) return;
+  root.dataset.path = pathKey;
+  root.dataset.loaded = "false";
+  root.innerHTML = `${viewHeading("Project files", "Files")}${projectTabs("files")}${emptyState("F", "Loading files", "Reading the trusted project boundary.")}`;
   try {
     const payload = await request(`api/files?path=${encodeURIComponent(state.filePath)}`);
     const parent = state.filePath.includes("/")
@@ -1057,7 +2202,7 @@ async function renderFiles() {
       ...(state.filePath
         ? [{ name: "..", path: parent, kind: "directory", modifiedAt: "", sensitive: false }]
         : []),
-      ...payload.files,
+      ...(Array.isArray(payload.files) ? payload.files : []),
     ];
     const index = rows.length
       ? rows
@@ -1070,8 +2215,9 @@ async function renderFiles() {
     const detail = state.selectedFile
       ? `<div class="editor-head"><div><div class="row-title">${escapeHtml(state.selectedFile.path)}</div><div class="row-meta">${state.selectedFile.sensitive ? "Sensitive file" : state.selectedFile.etag.slice(0, 12)}</div></div><button id="save-file" class="primary">Save</button></div><textarea id="file-editor" class="editor" spellcheck="false">${escapeHtml(state.selectedFile.content)}</textarea>`
       : `<div class="empty"><p class="subtle">Choose a file to read or edit.</p></div>`;
-    elements.content.innerHTML = `${viewHeading("Project files", "Files")}${projectTabs("files")}<div class="split-view"><div class="split-index file-list">${index}</div><div class="split-detail">${detail}</div></div>`;
-    elements.content
+    root.innerHTML = `${viewHeading("Project files", "Files")}${projectTabs("files")}<div class="split-view"><div class="split-index file-list">${index}</div><div class="split-detail">${detail}</div></div>`;
+    root.dataset.loaded = "true";
+    root
       .querySelectorAll("[data-file-path]")
       .forEach((button) =>
         button.addEventListener(
@@ -1079,9 +2225,10 @@ async function renderFiles() {
           () => void openFile(button.dataset.filePath, button.dataset.fileKind),
         ),
       );
-    elements.content.querySelector("#save-file")?.addEventListener("click", () => void saveFile());
+    root.querySelector("#save-file")?.addEventListener("click", () => void saveFile());
   } catch (error) {
-    elements.content.innerHTML = `${viewHeading("Project files", "Files")}${projectTabs("files")}${emptyState("!", "Files unavailable", error.message)}`;
+    root.dataset.loaded = "false";
+    root.innerHTML = `${viewHeading("Project files", "Files")}${projectTabs("files")}${emptyState("!", "Files unavailable", error instanceof Error ? error.message : "Files unavailable")}`;
   }
 }
 
@@ -1089,23 +2236,29 @@ async function openFile(path, kind) {
   if (kind === "directory") {
     state.filePath = path;
     state.selectedFile = undefined;
+    moduleContent().dataset.loaded = "false";
     await renderFiles();
     return;
   }
   try {
     state.selectedFile = await request(`api/file?path=${encodeURIComponent(path)}`);
+    moduleContent().dataset.loaded = "false";
     await renderFiles();
   } catch (error) {
-    toast(error.message);
+    toast(error instanceof Error ? error.message : "File could not be read");
   }
 }
 
 async function saveFile() {
-  const content = elements.content.querySelector("#file-editor")?.value;
+  const content = moduleContent().querySelector("#file-editor")?.value;
   if (!state.selectedFile || content === undefined) return;
   const acknowledgeSensitive =
     !state.selectedFile.sensitive ||
-    confirm("This file may contain credentials or secrets. Save it anyway?");
+    (await askConfirmation(
+      "Save a sensitive file",
+      "This file may contain credentials or secrets.",
+      "Save anyway",
+    ));
   if (!acknowledgeSensitive) return;
   try {
     state.selectedFile = await request("api/file", {
@@ -1119,9 +2272,10 @@ async function saveFile() {
       queue: true,
     });
     toast("File saved");
+    moduleContent().dataset.loaded = "false";
     await renderFiles();
   } catch (error) {
-    toast(error.message);
+    toast(error instanceof Error ? error.message : "File could not be saved");
   }
 }
 
@@ -1135,45 +2289,39 @@ function terminalKeyButtons(secondary) {
 }
 
 function renderTerminal() {
+  const root = moduleContent();
   const trusted = state.snapshot?.session?.trusted;
   if (!trusted) {
-    elements.content.innerHTML = `${viewHeading("Project shell", "Terminal")}${projectTabs("terminal")}${emptyState(">", "Terminal locked", "Remote shell access is available only after this project is trusted in SyPi.")}`;
+    root.innerHTML = `${viewHeading("Project shell", "Terminal")}${projectTabs("terminal")}${emptyState(">", "Terminal locked", "Remote shell access is available only after this project is trusted in SyPi.")}`;
     return;
   }
   const terminalKey = state.terminalId ?? "stopped";
-  if (
-    elements.content.querySelector("#terminal-output") &&
-    elements.content.dataset.terminalId === terminalKey
-  ) {
+  if (root.querySelector("#terminal-output") && root.dataset.terminalId === terminalKey) {
     updateTerminalOutput();
     return;
   }
   const action = state.terminalId
     ? '<button id="stop-terminal" class="danger">Stop</button>'
     : '<button id="start-terminal" class="primary">Start terminal</button>';
-  elements.content.innerHTML = `${viewHeading("Project shell", "Terminal", action)}${projectTabs("terminal")}<div class="terminal-head"><span class="row-meta">Commands run with the same local permissions as SyPi</span><span class="row-meta">${state.terminalId ? (state.terminalPty ? "PTY connected" : "Basic shell connected") : "Stopped"}</span></div><pre id="terminal-output" class="terminal-output" tabindex="0" aria-label="Terminal output; hardware keyboard input is sent to the terminal">${escapeHtml(state.terminalText || "Start a terminal when you need direct shell access.\n")}</pre><div class="terminal-input-dock"><div class="terminal-controls" aria-label="Terminal keys"><div class="terminal-keybar">${terminalKeyButtons(false)}</div><details class="terminal-more"><summary>More keys</summary><div class="terminal-key-grid">${terminalKeyButtons(true)}</div></details></div><form id="terminal-form" class="terminal-form"><input id="terminal-input" class="field mono" type="text" inputmode="text" enterkeyhint="send" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Type a command" aria-label="Terminal command" ${state.terminalId ? "" : "disabled"}/><button class="primary" ${state.terminalId ? "" : "disabled"}>Send</button></form><p class="terminal-key-hint">Touch keys send immediately. Type a command above and tap Send.</p></div>`;
-  elements.content.dataset.terminalId = terminalKey;
-  elements.content
-    .querySelector("#start-terminal")
-    ?.addEventListener("click", () => void startTerminal());
-  elements.content
-    .querySelector("#stop-terminal")
-    ?.addEventListener("click", () => void stopTerminal());
-  elements.content.querySelector("#terminal-form")?.addEventListener("submit", (event) => {
+  root.innerHTML = `${viewHeading("Project shell", "Terminal", action)}${projectTabs("terminal")}<div class="terminal-head"><span class="row-meta">Commands run with the same local permissions as SyPi</span><span class="row-meta">${state.terminalId ? (state.terminalPty ? "PTY connected" : "Basic shell connected") : "Stopped"}</span></div><pre id="terminal-output" class="terminal-output" tabindex="0" aria-label="Terminal output; hardware keyboard input is sent to the terminal">${escapeHtml(state.terminalText || "Start a terminal when you need direct shell access.\n")}</pre><div class="terminal-input-dock"><div class="terminal-controls" aria-label="Terminal keys"><div class="terminal-keybar">${terminalKeyButtons(false)}</div><details class="terminal-more"><summary>More keys</summary><div class="terminal-key-grid">${terminalKeyButtons(true)}</div></details></div><form id="terminal-form" class="terminal-form"><input id="terminal-input" class="field mono" type="text" inputmode="text" enterkeyhint="send" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Type a command" aria-label="Terminal command" ${state.terminalId ? "" : "disabled"}/><button class="primary" type="submit" ${state.terminalId ? "" : "disabled"}>Send</button></form><p class="terminal-key-hint">Touch keys send immediately. Type a command above and tap Send.</p></div>`;
+  root.dataset.terminalId = terminalKey;
+  root.querySelector("#start-terminal")?.addEventListener("click", () => void startTerminal());
+  root.querySelector("#stop-terminal")?.addEventListener("click", () => void stopTerminal());
+  root.querySelector("#terminal-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    const input = elements.content.querySelector("#terminal-input");
+    const input = root.querySelector("#terminal-input");
     if (input?.value && state.terminalId) {
       sendTerminalText(`${input.value}\n`);
       input.value = "";
     }
   });
-  elements.content.querySelectorAll("[data-terminal-key]").forEach((button) => {
+  root.querySelectorAll("[data-terminal-key]").forEach((button) => {
     button.addEventListener("click", () => {
       const key = TERMINAL_KEYS.find((candidate) => candidate.id === button.dataset.terminalKey);
       if (key) sendTerminalText(key.text);
     });
   });
-  const output = elements.content.querySelector("#terminal-output");
+  const output = root.querySelector("#terminal-output");
   if (output) {
     output.scrollTop = output.scrollHeight;
     output.addEventListener("keydown", (event) => {
@@ -1186,7 +2334,7 @@ function renderTerminal() {
 }
 
 function updateTerminalOutput() {
-  const output = elements.content.querySelector("#terminal-output");
+  const output = moduleContent().querySelector("#terminal-output");
   if (!output) return;
   const focused = document.activeElement === output;
   const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 24;
@@ -1249,7 +2397,7 @@ async function startTerminal() {
     state.terminalText = result.pty ? "" : "PTY unavailable; using a basic shell stream.\n";
     renderTerminal();
   } catch (error) {
-    toast(error.message);
+    toast(error instanceof Error ? error.message : "Terminal could not start");
   }
 }
 
@@ -1258,38 +2406,156 @@ async function stopTerminal() {
   await request("api/terminal", {
     method: "POST",
     body: { op: "stop", id: state.terminalId },
-  }).catch((error) => toast(error.message));
+  }).catch((error) => toast(error instanceof Error ? error.message : "Terminal could not stop"));
   state.terminalId = undefined;
   state.terminalPty = false;
   renderTerminal();
 }
 
+function syncModulePreferences(value, persist = true) {
+  if (!isRecord(value)) return;
+  const theme =
+    value.colorScheme === "dark" ? "dim" : value.colorScheme === "light" ? "light" : "system";
+  const next = {
+    ...(state.preferences ?? readPreferences()),
+    density: value.density === "compact" ? "compact" : "comfortable",
+    theme,
+  };
+  if (persist) savePreferences(next);
+  else {
+    state.preferences = next;
+    applyPreferences();
+  }
+}
+
+function mountPreferencesModule(root) {
+  const slot = root.querySelector("#preferences-module-slot");
+  const open = root.querySelector("[data-open-preferences]");
+  const module = state.preferencesModule;
+  if (!slot || !module || typeof module.mountPreferences !== "function") return;
+  if (!state.preferencesController) {
+    const options = {
+      document,
+      eventTarget: window,
+      root: document.documentElement,
+      storage: localStorageAdapter(),
+      target: slot,
+    };
+    try {
+      state.preferencesController = module.mountPreferences(options);
+    } catch (error) {
+      try {
+        state.preferencesController = module.mountPreferences(slot, options);
+      } catch (fallbackError) {
+        toast(
+          fallbackError instanceof Error
+            ? fallbackError.message
+            : error instanceof Error
+              ? error.message
+              : "Preferences module could not mount",
+        );
+      }
+    }
+    if (!state.preferencesEventListener) {
+      state.preferencesEventListener = (event) => {
+        if (event instanceof CustomEvent) syncModulePreferences(event.detail);
+      };
+      window.addEventListener("sypi-preferences-change", state.preferencesEventListener);
+    }
+    let localPreferencesExist = false;
+    try {
+      localPreferencesExist = localStorage.getItem(PREFERENCES_KEY) !== null;
+    } catch {
+      localPreferencesExist = false;
+    }
+    if (localPreferencesExist && typeof state.preferencesController?.update === "function") {
+      state.preferencesController.update({
+        density: state.preferences.density,
+        colorScheme:
+          state.preferences.theme === "dim"
+            ? "dark"
+            : state.preferences.theme === "light"
+              ? "light"
+              : "system",
+      });
+    } else {
+      const initial = state.preferencesController?.get?.();
+      if (initial) syncModulePreferences(initial, false);
+    }
+  }
+  open?.addEventListener("click", () => {
+    if (typeof state.preferencesController?.show === "function") {
+      state.preferencesController.show();
+    } else toast("Display preferences are unavailable");
+  });
+}
+
 function renderSettings() {
-  const settings = state.snapshot.settings;
-  const rules = settings.approvalRules ?? [];
-  const devices = state.snapshot.devices ?? [];
-  elements.content.innerHTML = `${viewHeading("Private host", "Settings")}<form id="settings-form" class="settings-form"><label><span class="field-label">Network</span><select id="setting-exposure"><option value="tailnet" ${settings.exposure === "tailnet" ? "selected" : ""}>Private tailnet</option><option value="local" ${settings.exposure === "local" ? "selected" : ""}>This computer only</option></select></label><label><span class="field-label">Local port</span><input id="setting-port" class="field" type="number" min="1024" max="65535" value="${settings.port}" /></label><label class="setting-row"><span><span class="row-title">Completed-turn notifications</span><span class="row-meta">Use Web Push even when this PWA is closed</span></span><input id="setting-notify" class="switch" type="checkbox" ${settings.notifyCompletedTurns ? "checked" : ""}/></label><button class="primary">Save settings</button></form><section><p class="eyebrow">Approval rules</p><form id="rule-form" class="inline-form"><input id="rule-agent" class="field" placeholder="Agent name or *" value="*" /><input id="rule-contains" class="field" required placeholder="Permission prompt contains" /><select id="rule-action" aria-label="Rule decision"><option value="allow">Allow</option><option value="deny">Deny</option></select><button class="secondary">Add rule</button></form><div class="settings-list">${rules.map((rule) => `<div class="setting-row"><span><span class="row-title">${escapeHtml(rule.action)} · ${escapeHtml(rule.agent)}</span><span class="row-meta">contains “${escapeHtml(rule.contains)}”</span></span><button class="danger" data-remove-rule="${escapeHtml(rule.id)}">Remove</button></div>`).join("") || '<p class="subtle">No automatic approval rules. Requests wait for you.</p>'}</div></section><section class="section-gap"><p class="eyebrow">Paired devices</p><div class="settings-list">${devices.map((device) => `<div class="setting-row"><span><span class="row-title">${escapeHtml(device.name)}</span><span class="row-meta">Last seen ${new Date(device.lastSeenAt).toLocaleString()}</span></span><button class="danger" data-revoke-device="${escapeHtml(device.id)}">Revoke</button></div>`).join("")}</div></section>`;
-  elements.content.querySelector("#settings-form")?.addEventListener("submit", (event) => {
+  const root = moduleContent();
+  const settings = isRecord(state.snapshot.settings) ? state.snapshot.settings : {};
+  const rules = Array.isArray(settings.approvalRules) ? settings.approvalRules : [];
+  const devices = Array.isArray(state.snapshot.devices) ? state.snapshot.devices : [];
+  const preferences = state.preferences ?? readPreferences();
+  const signature = `${settings.exposure}:${settings.port}:${settings.notifyCompletedTurns}:${rules
+    .map((rule) => `${rule.id}:${rule.action}:${rule.agent}:${rule.contains}`)
+    .join(
+      "|",
+    )}:${devices.map((device) => `${device.id}:${device.lastSeenAt}`).join("|")}:${JSON.stringify(preferences)}`;
+  if (root.dataset.signature === signature) return;
+  root.dataset.signature = signature;
+  root.innerHTML = `${viewHeading("Private host", "Settings")}
+    <form id="settings-form" class="settings-form">
+      <label><span class="field-label">Network</span><select id="setting-exposure"><option value="tailnet" ${settings.exposure === "tailnet" ? "selected" : ""}>Private tailnet</option><option value="local" ${settings.exposure === "local" ? "selected" : ""}>This computer only</option></select></label>
+      <label><span class="field-label">Local port</span><input id="setting-port" class="field" type="number" min="1024" max="65535" value="${escapeHtml(settings.port ?? "")}" /></label>
+      <label class="setting-row"><span><span class="row-title">Completed-turn notifications</span><span class="row-meta">Use Web Push even when this PWA is closed</span></span><input id="setting-notify" class="switch" type="checkbox" ${settings.notifyCompletedTurns ? "checked" : ""}/></label>
+      <button class="primary" type="submit">Save settings</button>
+    </form>
+    <section class="section-gap"><p class="eyebrow">Remote preferences</p>
+      <form id="preference-form" class="settings-form">
+        <label class="setting-row"><span><span class="row-title">Run summary</span><span class="row-meta">Keep active work visible above the transcript</span></span><input id="pref-run-summary" class="switch" type="checkbox" ${preferences.panels.runSummary ? "checked" : ""}/></label>
+        <label class="setting-row"><span><span class="row-title">Approval queue</span><span class="row-meta">Show requests that need your decision</span></span><input id="pref-attention" class="switch" type="checkbox" ${preferences.panels.attention ? "checked" : ""}/></label>
+        <label class="setting-row"><span><span class="row-title">Live activity</span><span class="row-meta">Show compact streaming tool status</span></span><input id="pref-activity" class="switch" type="checkbox" ${preferences.panels.activity ? "checked" : ""}/></label>
+        <button class="secondary" type="submit">Save device preferences</button>
+      </form>
+      <button class="secondary" type="button" data-open-preferences>Open display preferences</button>
+      <div id="preferences-module-slot"></div>
+    </section>
+    <section class="section-gap"><p class="eyebrow">Approval rules</p><form id="rule-form" class="inline-form"><input id="rule-agent" class="field" placeholder="Agent name or *" value="*" /><input id="rule-contains" class="field" required placeholder="Permission prompt contains" /><select id="rule-action" aria-label="Rule decision"><option value="allow">Allow</option><option value="deny">Deny</option></select><button class="secondary" type="submit">Add rule</button></form><div class="settings-list">${rules.map((rule) => `<div class="setting-row"><span><span class="row-title">${escapeHtml(rule.action)} · ${escapeHtml(rule.agent)}</span><span class="row-meta">contains “${escapeHtml(rule.contains)}”</span></span><button class="danger" type="button" data-remove-rule="${escapeHtml(rule.id)}">Remove</button></div>`).join("") || '<p class="subtle">No automatic approval rules. Requests wait for you.</p>'}</div></section>
+    <section class="section-gap"><p class="eyebrow">Paired devices</p><div class="settings-list">${devices.map((device) => `<div class="setting-row"><span><span class="row-title">${escapeHtml(device.name)}</span><span class="row-meta">Last seen ${new Date(device.lastSeenAt).toLocaleString()}</span></span><button class="danger" type="button" data-revoke-device="${escapeHtml(device.id)}">Revoke</button></div>`).join("")}</div></section>`;
+  root.querySelector("#settings-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
     void saveSettings({
       ...settings,
-      exposure: elements.content.querySelector("#setting-exposure").value,
-      port: Number(elements.content.querySelector("#setting-port").value),
-      notifyCompletedTurns: elements.content.querySelector("#setting-notify").checked,
+      exposure: root.querySelector("#setting-exposure").value,
+      port: Number(root.querySelector("#setting-port").value),
+      notifyCompletedTurns: root.querySelector("#setting-notify").checked,
     });
   });
-  elements.content.querySelector("#rule-form")?.addEventListener("submit", (event) => {
+  root.querySelector("#preference-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    const agent = elements.content.querySelector("#rule-agent").value.trim();
-    const contains = elements.content.querySelector("#rule-contains").value.trim();
-    const action = elements.content.querySelector("#rule-action").value;
+    savePreferences({
+      density: state.preferences?.density,
+      theme: state.preferences?.theme,
+      panels: {
+        runSummary: root.querySelector("#pref-run-summary").checked,
+        attention: root.querySelector("#pref-attention").checked,
+        activity: root.querySelector("#pref-activity").checked,
+      },
+    });
+    toast("Device preferences saved");
+  });
+  root.querySelector("#rule-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const agent = root.querySelector("#rule-agent").value.trim();
+    const contains = root.querySelector("#rule-contains").value.trim();
+    const action = root.querySelector("#rule-action").value;
     if (contains)
       void saveSettings({
         ...settings,
         approvalRules: [...rules, { id: randomToken(), agent: agent || "*", contains, action }],
       });
   });
-  elements.content.querySelectorAll("[data-remove-rule]").forEach((button) =>
+  root.querySelectorAll("[data-remove-rule]").forEach((button) =>
     button.addEventListener(
       "click",
       () =>
@@ -1299,11 +2565,12 @@ function renderSettings() {
         }),
     ),
   );
-  elements.content
+  root
     .querySelectorAll("[data-revoke-device]")
     .forEach((button) =>
       button.addEventListener("click", () => void revokeDevice(button.dataset.revokeDevice)),
     );
+  mountPreferencesModule(root);
 }
 
 async function saveSettings(settings) {
@@ -1312,12 +2579,17 @@ async function saveSettings(settings) {
     if (result.restartRequired) toast("Port saved; restart /remote to apply it");
     await refresh();
   } catch (error) {
-    toast(error.message);
+    toast(error instanceof Error ? error.message : "Settings could not be saved");
   }
 }
 
 async function revokeDevice(id) {
-  if (!confirm("Revoke this device immediately?")) return;
+  const confirmed = await askConfirmation(
+    "Revoke device",
+    "This device will lose access immediately.",
+    "Revoke",
+  );
+  if (!confirmed) return;
   try {
     await request(`api/devices/${encodeURIComponent(id)}`, { method: "DELETE" });
     if (id === state.identity.device.id) {
@@ -1327,46 +2599,72 @@ async function revokeDevice(id) {
     }
     await refresh();
   } catch (error) {
-    toast(error.message);
+    toast(error instanceof Error ? error.message : "Device could not be revoked");
   }
 }
 
 function render() {
   if (!state.snapshot) return;
   if (elements.workspaceName) {
-    elements.workspaceName.textContent =
-      state.snapshot.session.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? "Workspace";
+    const cwd = typeof state.snapshot.session?.cwd === "string" ? state.snapshot.session.cwd : "";
+    elements.workspaceName.textContent = cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? "Workspace";
   }
   if (elements.sessionName)
     elements.sessionName.textContent = state.snapshot.session.name || "Untitled session";
   renderNavigation();
-  if (state.route === "work") renderWork();
-  else if (state.route === "runs") renderAgents();
-  else if (state.route === "project") {
-    if (state.projectTab === "files") void renderFiles();
-    else if (state.projectTab === "terminal") renderTerminal();
-    else if (state.projectTab === "artifacts") renderArtifacts();
-    else void showDiff();
-  } else renderSettings();
+  const moduleId = routeModuleId();
+  const root = moduleRoot(moduleId);
+  const routeChanged = state.activeModuleId !== moduleId || state.activeModuleRoot !== root;
+  if (routeChanged && state.activeModuleId === "project:changes") destroyDiffViewer();
+  if (routeChanged && state.activeModuleId === "project:artifacts") destroyContentViewer();
+  state.activeModuleId = moduleId;
+  state.activeModuleRoot = root;
+  if (routeChanged) {
+    elements.content.replaceChildren(root);
+    state.moduleSignatures.delete(moduleId);
+    if (document.activeElement === document.body || document.activeElement === elements.content) {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => elements.content.focus({ preventScroll: true }));
+      } else elements.content.focus({ preventScroll: true });
+    }
+  }
+  void updateActiveModule(moduleForRoute(moduleId), root);
 }
 
 function renderNavigation() {
-  const html = NAV.map(
-    ([route, label, path]) =>
-      `<a class="nav-item" href="#${route}" ${state.route === route ? 'aria-current="page"' : ""}><svg class="nav-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/></svg><span>${escapeHtml(label)}</span></a>`,
-  ).join("");
-  if (elements.desktopNav) elements.desktopNav.innerHTML = html;
-  if (elements.mobileNav) elements.mobileNav.innerHTML = html;
+  const available = NAV.filter(([, , , capability]) => capabilityValue(capability));
+  const html = available
+    .map(
+      ([route, label, path]) =>
+        `<a class="nav-item" href="#${route}" ${state.route === route ? 'aria-current="page"' : ""}><svg class="nav-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/></svg><span>${escapeHtml(label)}</span></a>`,
+    )
+    .join("");
+  if (elements.desktopNav && elements.desktopNav.dataset.markup !== html) {
+    elements.desktopNav.innerHTML = html;
+    elements.desktopNav.dataset.markup = html;
+  }
+  if (elements.mobileNav && elements.mobileNav.dataset.markup !== html) {
+    elements.mobileNav.innerHTML = html;
+    elements.mobileNav.dataset.markup = html;
+  }
 }
 
-async function refresh() {
+async function refresh(reason = "manual") {
+  state.refreshReasons.add(reason);
+  if (state.refreshTimer !== undefined) {
+    clearTimeout(state.refreshTimer);
+    state.refreshTimer = undefined;
+  }
   if (state.refreshPromise) {
     state.refreshQueued = true;
     return state.refreshPromise;
   }
+  state.refreshReasons.clear();
   state.refreshPromise = (async () => {
     try {
       const next = await request("api/snapshot");
+      if (!isRecord(next) || !isRecord(next.session))
+        throw new Error("snapshot response was invalid");
       adoptSnapshot(next);
       setConnection(true);
       render();
@@ -1377,7 +2675,7 @@ async function refresh() {
       state.refreshPromise = undefined;
       if (state.refreshQueued) {
         state.refreshQueued = false;
-        void refresh();
+        scheduleRefresh("queued", 0);
       }
     }
   })();
@@ -1396,6 +2694,8 @@ function adoptSnapshot(next) {
     state.transcriptWindowStart = undefined;
     state.transcriptSignature = "";
     state.messageRenderCache.clear();
+    state.transcriptMetrics.clear();
+    state.liveActivity.clear();
   }
   if (
     !window ||
@@ -1413,15 +2713,106 @@ function adoptSnapshot(next) {
   mergeEntryWindow(incoming, window.start, window.total);
 }
 
-function scheduleRefresh() {
-  clearTimeout(state.refreshTimer);
-  state.refreshTimer = setTimeout(() => void refresh(), 120);
+function scheduleRefresh(reason = "event", delay = 120) {
+  state.refreshReasons.add(reason);
+  const nextDue = Date.now() + Math.max(0, delay);
+  if (state.refreshTimer !== undefined && state.refreshDueAt <= nextDue) return;
+  if (state.refreshTimer !== undefined) clearTimeout(state.refreshTimer);
+  state.refreshDueAt = nextDue;
+  state.refreshTimer = setTimeout(
+    () => {
+      state.refreshTimer = undefined;
+      state.refreshDueAt = 0;
+      void refresh(reason);
+    },
+    Math.max(0, delay),
+  );
 }
 
 function setConnection(connected) {
   state.connected = connected;
   elements.connectionDot.className = `connection-dot ${connected ? "live" : "offline"}`;
   elements.connectionLabel.textContent = connected ? "Live" : "Offline";
+}
+
+function scheduleTransientRender() {
+  if (state.transientRenderFrame !== undefined) return;
+  const renderFrame = () => {
+    state.transientRenderFrame = undefined;
+    if (state.route === "work" && state.activeModuleId === "work") {
+      renderWork();
+    } else if (state.route === "runs" && state.activeModuleId === "runs") {
+      renderAgents();
+    }
+  };
+  state.transientRenderFrame =
+    typeof requestAnimationFrame === "function"
+      ? requestAnimationFrame(renderFrame)
+      : setTimeout(renderFrame, 16);
+}
+
+function messageFromEventPayload(payload) {
+  if (!isRecord(payload) || !isRecord(payload.message)) return undefined;
+  const message = payload.message;
+  if (typeof message.role !== "string" || message.content === undefined) return undefined;
+  return message;
+}
+
+function applyMessageDelta(payload) {
+  const message = messageFromEventPayload(payload);
+  if (!message || !state.snapshot?.session) return false;
+  const entries = state.loadedEntries;
+  const messageId = typeof message.id === "string" ? message.id : undefined;
+  const index = messageId
+    ? entries.findIndex(
+        (entry) => isRecord(entry) && isRecord(entry.message) && entry.message.id === messageId,
+      )
+    : -1;
+  if (index >= 0) {
+    entries[index] = { ...entries[index], message };
+  } else {
+    const includesLatest = state.entryWindowStart + entries.length >= state.entryWindowTotal;
+    if (!includesLatest) return false;
+    entries.push({ type: "message", id: messageId ?? `stream-${Date.now()}`, message });
+    state.entryWindowTotal = Math.max(state.entryWindowTotal + 1, entries.length);
+  }
+  state.snapshot.session.entries = entries;
+  state.transcriptSignature = "";
+  scheduleTransientRender();
+  return true;
+}
+
+function applyToolDelta(type, payload) {
+  if (!isRecord(payload)) return;
+  const id = typeof payload.toolCallId === "string" ? payload.toolCallId : "unknown";
+  if (type === "tool.ended") {
+    const current = state.liveActivity.get(id);
+    if (current) {
+      current.status = payload.isError === true ? "failed" : "complete";
+      current.preview = payload.result;
+      scheduleTransientRender();
+      setTimeout(() => {
+        if (state.liveActivity.get(id) === current) {
+          state.liveActivity.delete(id);
+          scheduleTransientRender();
+        }
+      }, 1_800);
+    }
+    return;
+  }
+  const current = state.liveActivity.get(id) ?? {
+    id,
+    toolName: typeof payload.toolName === "string" ? payload.toolName : "Tool",
+    status: "running",
+    preview: undefined,
+  };
+  current.toolName = typeof payload.toolName === "string" ? payload.toolName : current.toolName;
+  current.status = type === "tool.updated" ? "streaming" : "running";
+  current.preview = payload.partialResult ?? payload.args;
+  state.liveActivity.set(id, current);
+  const entries = [...state.liveActivity.entries()];
+  if (entries.length > TRANSCRIPT_MAX_ACTIVITY) state.liveActivity.delete(entries[0][0]);
+  scheduleTransientRender();
 }
 
 async function eventLoop() {
@@ -1472,10 +2863,24 @@ function processEventFrame(frame) {
       if (state.route === "project" && state.projectTab === "terminal") renderTerminal();
       return;
     }
-    if (event.type === "message.updated" || event.type === "tool.updated") return;
-    scheduleRefresh();
+    if (event.type === "message.updated") {
+      applyMessageDelta(event.payload);
+      scheduleRefresh("stream", 600);
+      return;
+    }
+    if (
+      event.type === "tool.started" ||
+      event.type === "tool.updated" ||
+      event.type === "tool.ended"
+    ) {
+      applyToolDelta(event.type, event.payload);
+      if (event.type === "tool.updated") scheduleRefresh("stream", 600);
+      else scheduleRefresh("event", 100);
+      return;
+    }
+    scheduleRefresh("event", 100);
   } catch {
-    scheduleRefresh();
+    scheduleRefresh("event", 100);
   }
 }
 
@@ -1485,6 +2890,111 @@ function toast(message) {
   item.textContent = message;
   elements.toasts.append(item);
   setTimeout(() => item.remove(), 5_000);
+}
+
+function focusableIn(dialog) {
+  return [
+    ...dialog.querySelectorAll(
+      'button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])',
+    ),
+  ].filter((candidate) => !candidate.disabled && candidate.getClientRects().length > 0);
+}
+
+function configureDialog(dialog) {
+  if (!dialog || dialog.dataset.focusReady === "true") return;
+  dialog.dataset.focusReady = "true";
+  dialog.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab") return;
+    const focusable = focusableIn(dialog);
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+  dialog.addEventListener("close", () => {
+    const focusTarget = state.dialogReturnFocus;
+    state.dialogReturnFocus = undefined;
+    if (focusTarget?.isConnected) focusTarget.focus({ preventScroll: true });
+  });
+}
+
+function showAccessibleDialog(dialog) {
+  if (!dialog) return;
+  configureDialog(dialog);
+  state.dialogReturnFocus =
+    document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+  if (!dialog.open) dialog.showModal();
+  const focusable = focusableIn(dialog);
+  if (focusable.length > 0) focusable[0].focus({ preventScroll: true });
+}
+
+function closeAccessibleDialog(dialog) {
+  if (dialog?.open) dialog.close();
+}
+
+function ensureActionDialog() {
+  if (state.actionDialog) return state.actionDialog;
+  const dialog = document.createElement("dialog");
+  dialog.className = "sheet action-dialog";
+  dialog.setAttribute("aria-labelledby", "action-dialog-title");
+  dialog.setAttribute("aria-describedby", "action-dialog-description");
+  dialog.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    const input = form.querySelector("input, textarea");
+    state.dialogResult =
+      input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement
+        ? input.value
+        : true;
+    dialog.close("submit");
+  });
+  dialog.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest("[data-dialog-cancel]")) {
+      state.dialogResult = undefined;
+      dialog.close("cancel");
+    }
+  });
+  dialog.addEventListener("close", () => {
+    const result = dialog.returnValue === "submit" ? state.dialogResult : undefined;
+    const resolve = state.dialogResolve;
+    state.dialogResolve = undefined;
+    state.dialogResult = undefined;
+    resolve?.(result);
+  });
+  document.body.append(dialog);
+  configureDialog(dialog);
+  state.actionDialog = dialog;
+  return dialog;
+}
+
+function askInput(title, description, label, initial = "") {
+  const dialog = ensureActionDialog();
+  closeAccessibleDialog(dialog);
+  dialog.innerHTML = `<div class="sheet-head"><div><h2 id="action-dialog-title">${escapeHtml(title)}</h2><p id="action-dialog-description" class="subtle">${escapeHtml(description)}</p></div><button class="icon-button" type="button" data-dialog-cancel aria-label="Close dialog"><span aria-hidden="true">×</span></button></div><form method="dialog"><label class="field-label" for="action-dialog-input">${escapeHtml(label)}</label><input id="action-dialog-input" class="field" required value="${escapeHtml(initial)}" /><div class="composer-actions"><button class="secondary" type="button" data-dialog-cancel>Cancel</button><button class="primary" type="submit">Continue</button></div></form>`;
+  return new Promise((resolve) => {
+    state.dialogResolve = resolve;
+    showAccessibleDialog(dialog);
+    dialog.querySelector("#action-dialog-input")?.focus({ preventScroll: true });
+  });
+}
+
+function askConfirmation(title, description, confirmLabel = "Confirm") {
+  const dialog = ensureActionDialog();
+  closeAccessibleDialog(dialog);
+  dialog.innerHTML = `<div class="sheet-head"><div><h2 id="action-dialog-title">${escapeHtml(title)}</h2><p id="action-dialog-description" class="subtle">${escapeHtml(description)}</p></div><button class="icon-button" type="button" data-dialog-cancel aria-label="Close dialog"><span aria-hidden="true">×</span></button></div><form method="dialog"><div class="composer-actions"><button class="secondary" type="button" data-dialog-cancel>Cancel</button><button class="primary" type="submit">${escapeHtml(confirmLabel)}</button></div></form>`;
+  return new Promise((resolve) => {
+    state.dialogResolve = (result) => resolve(result === true);
+    state.dialogResult = true;
+    showAccessibleDialog(dialog);
+  });
 }
 
 function pairingFailure(error) {
@@ -1557,6 +3067,7 @@ function showApp() {
   elements.app.hidden = false;
   state.route = routeFromHash();
   renderNavigation();
+  void loadOptionalModules();
   void refresh();
   void eventLoop();
   void flushQueue();
@@ -1600,7 +3111,7 @@ async function switchSession(path) {
     elements.sessionDialog.close();
     await refresh();
   } catch (error) {
-    toast(error.message);
+    toast(error instanceof Error ? error.message : "Session could not be switched");
   }
 }
 
@@ -1636,19 +3147,63 @@ function syncVisualViewport() {
     active instanceof HTMLElement &&
     ["INPUT", "TEXTAREA"].includes(active.tagName)
   ) {
-    requestAnimationFrame(() => active.scrollIntoView({ block: "nearest", inline: "nearest" }));
+    const reveal = () => active.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(reveal);
+    else reveal();
   }
 }
+
+function navigateByOffset(offset) {
+  const routes = NAV.filter(([, , , capability]) => capabilityValue(capability));
+  const currentIndex = routes.findIndex(([route]) => route === state.route);
+  const nextIndex = currentIndex < 0 ? 0 : (currentIndex + offset + routes.length) % routes.length;
+  const nextRoute = routes[nextIndex]?.[0];
+  if (nextRoute) location.hash = `#${nextRoute}`;
+}
+
+function handleGlobalKeyboard(event) {
+  if (event.defaultPrevented || event.key === "Tab") return;
+  if (state.actionDialog?.open || elements.sessionDialog?.open) return;
+  const target = event.target;
+  const editable =
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable);
+  if (editable) return;
+  if (event.altKey && event.key === "ArrowLeft") {
+    event.preventDefault();
+    navigateByOffset(-1);
+  } else if (event.altKey && event.key === "ArrowRight") {
+    event.preventDefault();
+    navigateByOffset(1);
+  }
+}
+
+state.preferences = readPreferences();
+applyPreferences();
+installRemoteRegistry();
+registerBuiltinModules();
 
 syncVisualViewport();
 window.visualViewport?.addEventListener("resize", syncVisualViewport);
 window.visualViewport?.addEventListener("scroll", syncVisualViewport);
 window.addEventListener("resize", syncVisualViewport);
+window.addEventListener("keydown", handleGlobalKeyboard);
+window.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const action = event.target.closest("[data-action]");
+  if (!action) return;
+  const id = action.getAttribute("data-action");
+  if (!id) return;
+  event.preventDefault();
+  void runRegisteredAction(id, action.getAttribute("data-action-payload"));
+});
 
 window.addEventListener("hashchange", () => {
   state.route = routeFromHash();
   render();
-  elements.content?.focus();
+  if (document.activeElement === document.body) elements.content?.focus({ preventScroll: true });
 });
 window.addEventListener("online", () => {
   void flushQueue();
@@ -1671,11 +3226,12 @@ async function installApp() {
 elements.notifyButton.addEventListener("click", () => void enableNotifications());
 elements.sessionButton.addEventListener("click", () => {
   renderSessions();
-  elements.sessionDialog.showModal();
+  showAccessibleDialog(elements.sessionDialog);
 });
+configureDialog(elements.sessionDialog);
 elements.sessionDialog
   .querySelector("[data-close-dialog]")
-  .addEventListener("click", () => elements.sessionDialog.close());
+  .addEventListener("click", () => closeAccessibleDialog(elements.sessionDialog));
 elements.newSession.addEventListener("click", () => void createSession());
 
 async function createSession() {
@@ -1694,17 +3250,32 @@ elements.pairForm?.addEventListener("submit", (event) => {
 
 if ("serviceWorker" in navigator) void navigator.serviceWorker.register("sw.js");
 
-const pairingTicket = new URLSearchParams(location.hash.slice(1)).get("pair") ?? "";
-if (pairingTicket) history.replaceState(null, "", `${location.pathname}${location.search}#pairing`);
+const pairingUrl = new URL(location.href);
+const pairingTicket =
+  new URLSearchParams(pairingUrl.hash.slice(1)).get("pair") ??
+  pairingUrl.searchParams.get("pair") ??
+  "";
+if (pairingTicket) {
+  pairingUrl.searchParams.delete("pair");
+  pairingUrl.hash = "pairing";
+  history.replaceState(null, "", `${pairingUrl.pathname}${pairingUrl.search}${pairingUrl.hash}`);
+}
 state.identity = await databaseGet("state", "identity");
 if (pairingTicket) {
   elements.pairing.hidden = false;
   if (elements.deviceName && elements.deviceName.value === "") {
     elements.deviceName.value = navigator.platform || "browser";
   }
-  void pairDevice();
+  void loadOptionalModules().then(() => {
+    if (!mountOnboardingPairing()) void pairDevice();
+    return undefined;
+  });
 } else if (state.identity) {
   showApp();
 } else {
   elements.unpaired.hidden = false;
+  void loadOptionalModules().then(() => {
+    mountOnboardingGate();
+    return undefined;
+  });
 }
