@@ -1,7 +1,8 @@
 {
-  "name": "SyPi",
+  "id": "./",
+  "name": "SyPi Remote",
   "short_name": "SyPi",
-  "description": "Private mobile workspace for your SyPi sessions",
+  "description": "Private workspace for remote SyPi sessions",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -12,7 +13,7 @@
       "src": "icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any"
+      "purpose": "any maskable"
     }
   ],
   "shortcuts": [

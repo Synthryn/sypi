@@ -132,12 +132,47 @@ describe("sypi-remote package", () => {
     expect(styles).toMatch(/\.terminal-key\s*\{[^}]*min-height:\s*44px/su);
   });
 
-  it("uses the public SyPi mark, restrained brand palette, and automatic pairing", () => {
+  it("uses a SyPi Remote mark, restrained brand palette, and automatic pairing", () => {
     const application = readFileSync(join(PACKAGE_DIR, "web/app.js"), "utf8");
     const icon = readFileSync(join(PACKAGE_DIR, "web/icon.svg"), "utf8");
-    const publicMark = readFileSync(join(ROOT, "site/docs/assets/synthryn-mark.svg"), "utf8");
     const styles = readFileSync(join(PACKAGE_DIR, "web/app.css"), "utf8");
-    expect(icon).toBe(publicMark);
+    const manifest = JSON.parse(
+      readFileSync(join(PACKAGE_DIR, "web/manifest.webmanifest"), "utf8"),
+    ) as {
+      readonly background_color: string;
+      readonly display: string;
+      readonly icons: readonly {
+        readonly purpose: string;
+        readonly sizes: string;
+        readonly src: string;
+        readonly type: string;
+      }[];
+      readonly name: string;
+      readonly scope: string;
+      readonly start_url: string;
+      readonly theme_color: string;
+    };
+    expect(icon).toContain('role="img"');
+    expect(icon).toContain('aria-labelledby="sypi-remote-title"');
+    expect(icon).toContain('<title id="sypi-remote-title">SyPi Remote</title>');
+    expect(icon).toContain('<rect width="200" height="200" fill="#1b1840"/>');
+    expect(icon).toContain('stroke="#e8623d"');
+    expect(icon).toContain('stroke="#f7f5f0"');
+    expect(icon).not.toMatch(/(?:linear|radial)Gradient|<polygon|filter=/iu);
+    expect(manifest).toMatchObject({
+      background_color: "#F7F5F0",
+      display: "standalone",
+      name: "SyPi Remote",
+      scope: "./",
+      start_url: "./",
+      theme_color: "#F7F5F0",
+    });
+    expect(manifest.icons).toContainEqual({
+      purpose: "any maskable",
+      sizes: "any",
+      src: "icon.svg",
+      type: "image/svg+xml",
+    });
     expect(styles).toContain("--ink: #1b1840");
     expect(styles).toContain("--paper: #f7f5f0");
     expect(styles).not.toMatch(/#1e1b2e|#4ae8d5|\bInter\b/iu);
