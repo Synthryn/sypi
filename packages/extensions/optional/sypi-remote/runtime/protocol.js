@@ -64,6 +64,15 @@ export const PushSubscriptionSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+export const RemoteEventSchema = Type.Object(
+  {
+    revision: Type.Integer({ minimum: 1 }),
+    timestamp: Type.String({ minLength: 1, maxLength: 128 }),
+    type: Type.String({ minLength: 1, maxLength: 128 }),
+    payload: Type.Unknown(),
+  },
+  { additionalProperties: false },
+);
 export const AgentCommandSchema = Type.Union([
   Type.Object({
     op: Type.Literal("spawn"),

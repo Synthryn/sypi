@@ -1,22 +1,132 @@
-const EVENT_LIMIT = 1_000;
-const TRANSIENT_EVENTS = new Set(["message.updated", "tool.updated"]);
+export const MAX_EVENT_FRAME_BYTES = 256 * 1024;
+export const MAX_REPLAY_EVENTS = 1_000;
+export const MAX_REPLAY_BYTES = 8 * 1024 * 1024;
+export const MAX_STREAM_QUEUE_BYTES = 512 * 1024;
+const MAX_EVENT_TYPE_BYTES = 128;
+const MAX_PAYLOAD_STRING_BYTES = 16 * 1024;
+const MAX_PAYLOAD_DEPTH = 6;
+const MAX_PAYLOAD_ITEMS = 64;
+const MAX_PAYLOAD_NODES = 512;
+const DEFAULT_HEARTBEAT_MS = 20_000;
+const TRANSIENT_EVENTS = new Set(["message.updated", "tool.updated", "terminal.output"]);
+const TRUNCATED_PAYLOAD = "[event payload truncated]";
+function truncateUtf8(value, maxBytes) {
+  const encoded = Buffer.from(value, "utf8");
+  if (encoded.byteLength <= maxBytes) return value;
+  return encoded.subarray(0, maxBytes).toString("utf8");
+}
+function boundedPayload(
+  value,
+  depth = 0,
+  ancestors = new WeakSet(),
+  budget = { remaining: MAX_PAYLOAD_NODES },
+) {
+  if (budget.remaining <= 0) return TRUNCATED_PAYLOAD;
+  budget.remaining -= 1;
+  if (value === null) return null;
+  if (typeof value === "string") return truncateUtf8(value, MAX_PAYLOAD_STRING_BYTES);
+  if (typeof value === "boolean" || typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "bigint") return `${value}n`;
+  if (typeof value === "undefined") return null;
+  if (typeof value === "function" || typeof value === "symbol") return "[unsupported value]";
+  if (depth >= MAX_PAYLOAD_DEPTH) return TRUNCATED_PAYLOAD;
+  const object = value;
+  if (ancestors.has(object)) return "[circular value]";
+  ancestors.add(object);
+  let result;
+  if (Array.isArray(value)) {
+    const length = Math.min(value.length, MAX_PAYLOAD_ITEMS);
+    const entries = [];
+    for (let index = 0; index < length; index += 1) {
+      entries.push(boundedPayload(value[index], depth + 1, ancestors, budget));
+    }
+    if (value.length > length) entries.push(TRUNCATED_PAYLOAD);
+    result = entries;
+  } else {
+    const record = {};
+    let count = 0;
+    for (const key in value) {
+      if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+      if (count >= MAX_PAYLOAD_ITEMS) {
+        record["_truncated"] = TRUNCATED_PAYLOAD;
+        break;
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      const child =
+        descriptor !== undefined && "value" in descriptor ? descriptor.value : undefined;
+      record[truncateUtf8(key, MAX_PAYLOAD_STRING_BYTES)] =
+        descriptor !== undefined && "value" in descriptor
+          ? boundedPayload(child, depth + 1, ancestors, budget)
+          : "[unavailable value]";
+      count += 1;
+    }
+    result = record;
+  }
+  ancestors.delete(object);
+  return result;
+}
+function frameFor(event, kind) {
+  const type = truncateUtf8(event.type.replace(/[\r\n]/gu, ""), MAX_EVENT_TYPE_BYTES);
+  const timestamp = truncateUtf8(event.timestamp, MAX_EVENT_TYPE_BYTES);
+  const boundedEvent = {
+    revision: event.revision,
+    timestamp,
+    type,
+    payload: boundedPayload(event.payload),
+  };
+  const prefix = `id: ${event.revision}\nevent: ${type}\ndata: `;
+  const suffix = "\n\n";
+  let data = JSON.stringify(boundedEvent);
+  let frame = `${prefix}${data}${suffix}`;
+  if (Buffer.byteLength(frame, "utf8") > MAX_EVENT_FRAME_BYTES) {
+    data = JSON.stringify({
+      revision: event.revision,
+      timestamp,
+      type,
+      payload: TRUNCATED_PAYLOAD,
+    });
+    frame = `${prefix}${data}${suffix}`;
+  }
+  if (Buffer.byteLength(frame, "utf8") > MAX_EVENT_FRAME_BYTES) {
+    const minimal = JSON.stringify({
+      revision: event.revision,
+      timestamp: "",
+      type: "event",
+      payload: null,
+    });
+    frame = `id: ${event.revision}\nevent: event\ndata: ${minimal}\n\n`;
+  }
+  const bytes = Buffer.byteLength(frame, "utf8");
+  return { revision: event.revision, kind, frame, bytes };
+}
+export function classifyRemoteEvent(type) {
+  return TRANSIENT_EVENTS.has(type) ? "transient" : "replayable";
+}
 export class RemoteEventHub {
   #events = [];
   #streams = new Set();
+  #now;
+  #heartbeatMs;
+  #replayStart = 0;
+  #replayCount = 0;
+  #replayBytes = 0;
   #revision = 0;
+  constructor(options = {}) {
+    this.#now = options.now ?? (() => new Date().toISOString());
+    this.#heartbeatMs = options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
+  }
   publish(type, payload) {
     const event = {
       revision: (this.#revision += 1),
-      timestamp: new Date().toISOString(),
+      timestamp: this.#now(),
       type,
       payload,
     };
-    if (!TRANSIENT_EVENTS.has(type)) {
-      this.#events.push(event);
-      if (this.#events.length > EVENT_LIMIT)
-        this.#events.splice(0, this.#events.length - EVENT_LIMIT);
-    }
-    for (const stream of this.#streams) this.#write(stream.response, event);
+    const frame = frameFor(event, classifyRemoteEvent(type));
+    if (frame.kind === "replayable") this.#remember(frame);
+    for (const stream of this.#streams) this.#send(stream, frame);
     return event;
   }
   open(response, deviceId, after) {
@@ -26,44 +136,142 @@ export class RemoteEventHub {
       "content-type": "text/event-stream; charset=utf-8",
       "x-accel-buffering": "no",
     });
-    response.write("retry: 1500\n\n");
-    const oldest = this.#events[0]?.revision ?? this.#revision;
-    if (after > 0 && after < oldest - 1) {
-      this.#write(response, {
-        revision: this.#revision,
-        timestamp: new Date().toISOString(),
-        type: "gap",
-        payload: { oldest, requested: after },
-      });
-    }
-    for (const event of this.#events) if (event.revision > after) this.#write(response, event);
     const stream = {
       response,
       deviceId,
-      heartbeat: setInterval(() => {
-        if (!response.write(": keepalive\n\n")) response.destroy();
-      }, 20_000),
+      heartbeat: undefined,
+      pending: [],
+      pendingBytes: 0,
+      waitingDrain: false,
+      closed: false,
     };
-    stream.heartbeat.unref?.();
-    this.#streams.add(stream);
-    const close = () => {
-      clearInterval(stream.heartbeat);
-      this.#streams.delete(stream);
-    };
+    const close = () => this.#closeStream(stream);
     response.once("close", close);
+    response.once("error", close);
+    this.#streams.add(stream);
+    this.#sendRaw(stream, "retry: 1500\n\n");
+    const oldest = this.#events[this.#replayStart]?.revision ?? this.#revision;
+    if (after > 0 && after < oldest - 1) {
+      this.#send(
+        stream,
+        frameFor(
+          {
+            revision: this.#revision,
+            timestamp: this.#now(),
+            type: "gap",
+            payload: { oldest, requested: after },
+          },
+          "replayable",
+        ),
+      );
+    }
+    for (let index = this.#replayStart; index < this.#events.length; index += 1) {
+      const event = this.#events[index];
+      if (event !== undefined && event.revision > after) this.#send(stream, event);
+    }
+    if (!stream.closed && this.#heartbeatMs > 0) {
+      const heartbeat = setInterval(() => this.#heartbeat(stream), this.#heartbeatMs);
+      heartbeat.unref?.();
+      stream.heartbeat = heartbeat;
+    }
     return close;
   }
   closeDevice(deviceId) {
     for (const stream of this.#streams) {
-      if (stream.deviceId === deviceId) stream.response.destroy();
+      if (stream.deviceId === deviceId) this.#closeStream(stream);
     }
   }
   close() {
-    for (const stream of this.#streams) stream.response.destroy();
-    this.#streams.clear();
+    for (const stream of this.#streams) this.#closeStream(stream);
   }
-  #write(response, event) {
-    const frame = `id: ${event.revision}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
-    if (!response.write(frame)) response.destroy();
+  #remember(frame) {
+    this.#events.push(frame);
+    this.#replayCount += 1;
+    this.#replayBytes += frame.bytes;
+    while (this.#replayCount > MAX_REPLAY_EVENTS || this.#replayBytes > MAX_REPLAY_BYTES) {
+      const oldest = this.#events[this.#replayStart];
+      this.#events[this.#replayStart] = undefined;
+      this.#replayStart += 1;
+      this.#replayCount -= 1;
+      if (oldest !== undefined) this.#replayBytes -= oldest.bytes;
+    }
+    if (this.#replayStart > 256 && this.#replayStart * 2 > this.#events.length) {
+      this.#events.splice(0, this.#replayStart);
+      this.#replayStart = 0;
+    }
   }
+  #heartbeat(stream) {
+    if (stream.closed || stream.waitingDrain || stream.pending.length > 0) return;
+    this.#sendRaw(stream, ": keepalive\n\n");
+  }
+  #send(stream, frame) {
+    if (stream.closed) return;
+    if (stream.waitingDrain || stream.pending.length > 0) {
+      this.#queue(stream, frame);
+      return;
+    }
+    this.#write(stream, frame.frame);
+  }
+  #sendRaw(stream, frame) {
+    if (stream.closed || stream.waitingDrain || stream.pending.length > 0) return;
+    this.#write(stream, frame);
+  }
+  #queue(stream, frame) {
+    if (stream.pendingBytes + frame.bytes > MAX_STREAM_QUEUE_BYTES) {
+      this.#dropTransient(stream);
+    }
+    if (stream.pendingBytes + frame.bytes > MAX_STREAM_QUEUE_BYTES) {
+      if (frame.kind === "transient") return;
+      this.#closeStream(stream);
+      return;
+    }
+    stream.pending.push(frame);
+    stream.pendingBytes += frame.bytes;
+  }
+  #dropTransient(stream) {
+    if (stream.pending.length === 0) return;
+    const retained = [];
+    let bytes = 0;
+    for (const frame of stream.pending) {
+      if (frame.kind === "replayable") {
+        retained.push(frame);
+        bytes += frame.bytes;
+      }
+    }
+    stream.pending.length = 0;
+    stream.pending.push(...retained);
+    stream.pendingBytes = bytes;
+  }
+  #write(stream, frame) {
+    if (stream.closed) return;
+    if (!stream.response.write(frame)) {
+      stream.waitingDrain = true;
+      responseDrain(stream.response, () => {
+        stream.waitingDrain = false;
+        this.#flush(stream);
+      });
+    }
+  }
+  #flush(stream) {
+    if (stream.closed) return;
+    while (stream.pending.length > 0 && !stream.waitingDrain) {
+      const frame = stream.pending.shift();
+      if (frame === undefined) break;
+      stream.pendingBytes -= frame.bytes;
+      this.#write(stream, frame.frame);
+    }
+  }
+  #closeStream(stream) {
+    if (stream.closed) return;
+    stream.closed = true;
+    if (stream.heartbeat !== undefined) clearInterval(stream.heartbeat);
+    stream.pending.length = 0;
+    stream.pendingBytes = 0;
+    stream.waitingDrain = false;
+    this.#streams.delete(stream);
+    stream.response.destroy();
+  }
+}
+function responseDrain(response, callback) {
+  response.once("drain", callback);
 }
