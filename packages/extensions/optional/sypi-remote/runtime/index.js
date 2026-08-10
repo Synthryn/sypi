@@ -1,6 +1,7 @@
 import {} from "@synthryn/sypi-coding-agent/extension-api";
 import { RemoteServer } from "./server.js";
 import { RemoteStore } from "./store.js";
+import { normalizeMessageEndEvent } from "./message-failures.js";
 let server;
 function textContent(value) {
   if (typeof value === "string") return value;
@@ -89,12 +90,14 @@ export default function registerRemote(api) {
   api.on("turn_start", (event) => server?.publish("turn.started", event));
   api.on("message_start", (event) => server?.publish("message.started", event));
   api.on("message_update", (event) => server?.publish("message.updated", event));
-  api.on("message_end", (event) => server?.publish("message.ended", event));
+  api.on("message_end", (event) => {
+    server?.publish("message.ended", normalizeMessageEndEvent(event));
+  });
   api.on("tool_execution_start", (event) => server?.publish("tool.started", event));
   api.on("tool_execution_update", (event) => server?.publish("tool.updated", event));
   api.on("tool_execution_end", (event) => server?.publish("tool.ended", event));
   api.on("turn_end", async (event) => {
-    server?.publish("turn.ended", event);
+    server?.publish("turn.ended", normalizeMessageEndEvent(event));
     const body = messageText(event.message);
     if (server !== undefined)
       await server.notifyCompletedTurn(body === "" ? "turn complete" : body);

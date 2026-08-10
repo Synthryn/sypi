@@ -8,8 +8,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import registerRemote from "./src/index.ts";
 import { RemoteEventHub } from "./src/events.ts";
 import { listFiles, readProjectFile, sensitivePath, writeProjectFile } from "./src/files.ts";
+import { normalizeMessageEndEvent } from "./src/message-failures.ts";
 import { signedRoutePath } from "./src/http.ts";
 import { canonicalRequest, createDevice, PairingTickets, RequestVerifier } from "./src/security.ts";
+import { RemoteRouteService } from "./src/server-routes.ts";
+import type { RemoteRouteHost } from "./src/server-types.ts";
 import { terminalOutputChunks } from "./src/terminal.ts";
 import {
   classifyServePath,
@@ -21,6 +24,43 @@ const temporaryRoots: string[] = [];
 
 function incomingRequest(url: string): IncomingMessage {
   return { url } as IncomingMessage;
+}
+
+class JsonResponse {
+  status = 0;
+  body = "";
+
+  writeHead(status: number): void {
+    this.status = status;
+  }
+
+  end(body?: string): void {
+    this.body = body ?? "";
+  }
+}
+
+function messageRoute(sendUserMessage: () => unknown, published: unknown[]): RemoteRouteService {
+  const host = {
+    api: { sendUserMessage },
+    context: () => ({}),
+    events: { publish: (_type: string, payload: unknown) => (published.push(payload), payload) },
+    hasIdempotency: () => false,
+    rememberIdempotency: () => undefined,
+  } as unknown as RemoteRouteHost;
+  return new RemoteRouteService(host, "0.2");
+}
+
+async function postMessage(route: RemoteRouteService): Promise<JsonResponse> {
+  const response = new JsonResponse();
+  const body = Buffer.from(JSON.stringify({ content: "hii", idempotencyKey: "message-test-key" }));
+  await route.handle(
+    { method: "POST" } as unknown as IncomingMessage,
+    response as unknown as ServerResponse,
+    new URL("http://127.0.0.1/api/messages"),
+    { deviceId: "device", body },
+  );
+  await Promise.resolve();
+  return response;
 }
 
 afterEach(() => {
@@ -75,6 +115,80 @@ describe("remote extension", () => {
     events.publish("tool.updated", { partial: "two" });
     expect(writes.join("")).toContain("tool.updated");
     events.close();
+  });
+
+  it.each([
+    {
+      name: "provider authentication failure",
+      error: new Error("provider.response_failed (401) credential-sentinel"),
+      stopReason: "error",
+      errorMessage: "authentication required; re-authenticate the configured provider",
+      reason: "authentication_required",
+      retryable: false,
+    },
+    {
+      name: "aborted request",
+      error: new Error("Request was aborted"),
+      stopReason: "aborted",
+      errorMessage: "request aborted; retry when ready",
+      reason: "aborted",
+      retryable: true,
+    },
+  ])("settles $name as a safe terminal message event", async (case_) => {
+    const published: unknown[] = [];
+    const route = messageRoute(() => Promise.reject(case_.error), published);
+    const response = await postMessage(route);
+    expect(response.status).toBe(202);
+    expect(published).toHaveLength(1);
+    expect(published[0]).toMatchObject({
+      type: "message_end",
+      message: {
+        stopReason: case_.stopReason,
+        errorMessage: case_.errorMessage,
+        diagnostics: [{ details: { reason: case_.reason, retryable: case_.retryable } }],
+      },
+    });
+    expect(JSON.stringify(published[0])).not.toContain("credential-sentinel");
+  });
+
+  it("accepts a successful message without manufacturing a failure event", async () => {
+    const published: unknown[] = [];
+    const sendUserMessage = vi.fn<() => Promise<void>>(async () => undefined);
+    const response = await postMessage(messageRoute(sendUserMessage, published));
+    expect(response.status).toBe(202);
+    expect(JSON.parse(response.body)).toMatchObject({ accepted: true });
+    expect(sendUserMessage).toHaveBeenCalledOnce();
+    expect(published).toEqual([]);
+  });
+
+  it("normalizes streamed provider failures without exposing provider details", () => {
+    const event = normalizeMessageEndEvent(
+      {
+        type: "message_end",
+        message: {
+          role: "assistant",
+          stopReason: "error",
+          errorMessage: "provider.response_failed (401) secret-sentinel",
+          diagnostics: [{ error: { message: "secret-sentinel" } }],
+        },
+      },
+      123,
+    );
+    expect(event).toMatchObject({
+      type: "message_end",
+      message: {
+        stopReason: "error",
+        errorMessage: "authentication required; re-authenticate the configured provider",
+        diagnostics: [
+          {
+            type: "remote_message_failure",
+            timestamp: 123,
+            details: { reason: "authentication_required", retryable: false, status: 401 },
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(event)).not.toContain("secret-sentinel");
   });
 
   it("accepts one signed request and rejects its replay", async () => {

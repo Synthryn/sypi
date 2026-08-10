@@ -1,5 +1,6 @@
 import { applicationPath, json } from "./http.js";
 import { listFiles, projectDiff, readProjectFile, writeProjectFile } from "./files.js";
+import { failureMessageEndEvent } from "./message-failures.js";
 import {
   AgentCommandSchema,
   DecisionResponseSchema,
@@ -104,12 +105,19 @@ export class RemoteRouteService {
           data: attachment.data,
           mimeType: attachment.mediaType,
         }));
-      this.#host.api.sendUserMessage(
-        imageAttachments.length === 0
-          ? `${value.content}${textAttachments}`
-          : [{ type: "text", text: `${value.content}${textAttachments}` }, ...imageAttachments],
-        value.deliverAs === undefined ? undefined : { deliverAs: value.deliverAs },
-      );
+      try {
+        const result = this.#host.api.sendUserMessage(
+          imageAttachments.length === 0
+            ? `${value.content}${textAttachments}`
+            : [{ type: "text", text: `${value.content}${textAttachments}` }, ...imageAttachments],
+          value.deliverAs === undefined ? undefined : { deliverAs: value.deliverAs },
+        );
+        void Promise.resolve(result).catch((error) => {
+          this.#host.events.publish("message.ended", failureMessageEndEvent(error));
+        });
+      } catch (error) {
+        this.#host.events.publish("message.ended", failureMessageEndEvent(error));
+      }
       json(response, 202, { accepted: true });
       return;
     }
