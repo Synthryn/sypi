@@ -88,4 +88,39 @@ describe("Settings catalog", () => {
     const malformed = [{ ...base, id: "extension_doctor" }] as unknown as SettingsContribution[];
     expect(() => validateSettingsContributions(malformed, new Set())).toThrow("kebab-case");
   });
+
+  it("accepts an integrations-category contribution row", () => {
+    const contribution: SettingsContribution = {
+      id: "extension-external-resources",
+      category: "integrations",
+      label: "External resources",
+      description: "Import skills and MCP servers from other harnesses",
+      currentValue: "open",
+      open: () => {},
+    };
+    const contributions = validateSettingsContributions([contribution], new Set());
+    expect(contributions.size).toBe(1);
+    const ordered = orderSettingsWithCategories(
+      [
+        { id: "quiet-startup", label: "Quiet startup", currentValue: "false" },
+        { id: contribution.id, label: contribution.label, currentValue: contribution.currentValue },
+      ],
+      new Map([...contributions.values()].map((entry) => [entry.id, entry.category])),
+    );
+    expect(ordered.map((item) => item.group)).toEqual(["integrations", "advanced"]);
+  });
+
+  it("rejects a contribution whose category is not a known Settings category", () => {
+    const contribution = {
+      id: "extension-nonsense",
+      category: "nonsense",
+      label: "Nonsense",
+      description: "Not a real category",
+      currentValue: "open",
+      open: () => {},
+    } as unknown as SettingsContribution;
+    expect(() => validateSettingsContributions([contribution], new Set())).toThrow(
+      "unknown category",
+    );
+  });
 });

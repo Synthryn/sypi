@@ -67,8 +67,8 @@
       ]
     },
     "packages.md": {
-      "revision": 41,
-      "hash": "sha256:454d669e8b96bd4e6fc4c19aee0aa20b82c0fcc08927f1cc3b9cca3c203d422d",
+      "revision": 42,
+      "hash": "sha256:37409dd83bbbbe6b495f4f1502c705f00bebce45e450b5f87a136a73cb62cae4",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -89,6 +89,12 @@
           "from": "sha256:0a2c23eb788d1dcaff51e71273447a421504164db359bac38dc6319d5d3eaf15",
           "to": "sha256:a4e4d39b160759aa74bec78b619bd66044c0fa93ef63858ecc3cd3565be9ac59",
           "reason": "normalized package table spacing after adding the caffeinate row"
+        },
+        {
+          "revision": 42,
+          "from": "sha256:454d669e8b96bd4e6fc4c19aee0aa20b82c0fcc08927f1cc3b9cca3c203d422d",
+          "to": "sha256:37409dd83bbbbe6b495f4f1502c705f00bebce45e450b5f87a136a73cb62cae4",
+          "reason": "add the ./discovery subpath export for the external resource registry; additive contract"
         }
       ]
     },

@@ -37,6 +37,9 @@ export const workspaceSourcePaths = {
   codingAgentCredentialStore: fileURLToPath(
     new URL("./packages/coding-agent/src/core/credentials.ts", import.meta.url),
   ),
+  codingAgentDiscovery: fileURLToPath(
+    new URL("./packages/coding-agent/src/core/discovery/external.ts", import.meta.url),
+  ),
   tuiIndex: fileURLToPath(new URL("./packages/tui/src/index.ts", import.meta.url)),
 } as const;
 
@@ -58,6 +61,10 @@ export function workspaceSourceAliases(): Array<{ find: RegExp; replacement: str
     {
       find: /^@synthryn\/sypi-coding-agent\/extension-api$/,
       replacement: workspaceSourcePaths.codingAgentExtensionApi,
+    },
+    {
+      find: /^@synthryn\/sypi-coding-agent\/discovery$/,
+      replacement: workspaceSourcePaths.codingAgentDiscovery,
     },
     {
       find: /^#sypi\/credential-store$/,

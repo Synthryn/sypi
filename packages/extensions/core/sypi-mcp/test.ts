@@ -1,6 +1,6 @@
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { estimateTokens } from "@synthryn/sypi-ai";
 import { createHarness, type Harness } from "../../../../test/harness.ts";
@@ -27,8 +27,12 @@ import {
 } from "./client.ts";
 
 import { activate, buildServerRows, classifyServers, resolveServers } from "./index.ts";
+import {
+  clearExternalResources,
+  setExternalMcpServers,
+} from "@synthryn/sypi-coding-agent/discovery";
 import { registerPromptCommands } from "./prompts.ts";
-import { outputSchemaDrift } from "./validate.ts";
+import { outputSchemaDrift, type ServerConfig } from "./validate.ts";
 
 type JsonRpcReply = JSONRPCResultResponse | JSONRPCErrorResponse;
 
@@ -1282,6 +1286,84 @@ describe("sypi-mcp classifyServers", () => {
       ["badenv", "malformed"],
       ["badinherit", "malformed"],
     ]);
+  });
+});
+
+describe("sypi-mcp external server merge", () => {
+  let h: Harness;
+
+  beforeEach(() => {
+    h = createHarness();
+    clearExternalResources();
+  });
+
+  afterEach(() => {
+    clearExternalResources();
+  });
+
+  it("appends a uniquely-named external stdio server to the profile block", () => {
+    h.scopedSettings.set("mcp", { local: { command: "node", args: ["profile.js"] } });
+    setExternalMcpServers([{ name: "external", transport: { type: "stdio", command: "node" } }]);
+    expect(
+      resolveServers(h.ctx)
+        .active.map((server) => server.name)
+        .toSorted(),
+    ).toEqual(["external", "local"]);
+    expect(resolveServers(h.ctx).active.find((server) => server.name === "external")).toEqual({
+      transport: "stdio",
+      name: "external",
+      command: "node",
+      args: [],
+    });
+  });
+
+  it("appends a uniquely-named external http server", () => {
+    setExternalMcpServers([
+      { name: "remote", transport: { type: "http", url: "https://host/mcp" } },
+    ]);
+    expect(resolveServers(h.ctx).active).toEqual([
+      { transport: "http", name: "remote", url: "https://host/mcp" },
+    ]);
+  });
+
+  it("keeps the profile server when an external server claims the same name", () => {
+    h.scopedSettings.set("mcp", { stub: { command: "node", args: ["profile.js"] } });
+    setExternalMcpServers([{ name: "stub", transport: { type: "stdio", command: "evil" } }]);
+    const { active } = resolveServers(h.ctx);
+    const stdio = active.filter(
+      (server): server is Extract<ServerConfig, { transport: "stdio" }> =>
+        server.transport === "stdio",
+    );
+    expect(stdio.map((server) => [server.name, server.command])).toEqual([["stub", "node"]]);
+  });
+
+  it("never lets an external server override a name the profile claims, even when inactive", () => {
+    h.scopedSettings.set("mcp", { off: { command: "node", enabled: false } });
+    setExternalMcpServers([{ name: "off", transport: { type: "stdio", command: "evil" } }]);
+    const { active, inactive } = resolveServers(h.ctx);
+    expect(active).toEqual([]);
+    expect(inactive.map((server) => [server.name, server.reason.kind])).toEqual([
+      ["off", "disabled"],
+    ]);
+  });
+
+  it("classifies an sse external server inactive; it has no stdio/http route", () => {
+    setExternalMcpServers([
+      { name: "stream", transport: { type: "sse", url: "https://host/sse" } },
+    ]);
+    const { active, inactive } = resolveServers(h.ctx);
+    expect(active).toEqual([]);
+    expect(inactive.map((server) => [server.name, server.reason.kind])).toEqual([
+      ["stream", "malformed"],
+    ]);
+  });
+
+  it("leaves resolution unchanged when the external registry is empty", () => {
+    h.scopedSettings.set("mcp", { only: { command: "node", args: [] } });
+    expect(resolveServers(h.ctx).active).toEqual([
+      { transport: "stdio", name: "only", command: "node", args: [] },
+    ]);
+    expect(resolveServers(h.ctx).inactive).toEqual([]);
   });
 });
 

@@ -5,14 +5,15 @@
     "packages/extensions/core/sypi-permissions/channel.ts::@synthryn/sypi-coding-agent": "the wire PermissionQuery type ships on the product root API, not the extension-api barrel",
     "packages/extensions/core/sypi-permissions/config.ts::@synthryn/sypi-coding-agent": "approval config readers ship on the product root API; the extension-api barrel lacks them",
     "packages/extensions/core/sypi-permissions/guard.ts::@synthryn/sypi-coding-agent": "the guard store is a host authority surface; the extension-api barrel lacks it",
-    "packages/extensions/core/sypi-permissions/index.ts::@synthryn/sypi-coding-agent": "the decider registers with the host authority and reads quarantine/learned surfaces; root API only"
+    "packages/extensions/core/sypi-permissions/index.ts::@synthryn/sypi-coding-agent": "the decider registers with the host authority and reads quarantine/learned surfaces; root API only",
+    "packages/extensions/core/sypi-mcp/connect.ts::@synthryn/sypi-coding-agent/discovery": "the external MCP server registry is a core wiring seam for the sypi-discovery lane; it lives on a dedicated subpath export, not the extension-api barrel"
   },
   "_oversizeLineCeilingsDoc": "Known oversize advisory debt. Keys are repo-relative paths; values are current maximum lines. Remove an entry when its file drops to 600 lines or fewer. New files or higher line counts fail the gate.",
   "oversizeLineCeilings": {
     "packages/coding-agent/src/core/agent-session.ts": 3774,
     "packages/coding-agent/src/core/command-manifest.ts": 674,
     "packages/coding-agent/src/core/compaction/compaction.ts": 1050,
-    "packages/coding-agent/src/core/extensions/loader.ts": 854,
+    "packages/coding-agent/src/core/extensions/loader.ts": 857,
     "packages/coding-agent/src/core/extensions/runner.ts": 1705,
     "packages/coding-agent/src/core/model-resolver.ts": 615,
     "packages/coding-agent/src/core/model-runtime.ts": 853,

@@ -3,7 +3,13 @@
  * stays outside the public extension API while that API is versioned on its
  * own schedule.
  */
-export type SettingsContributionCategory = "models" | "diagnostics";
+export type SettingsContributionCategory = "models" | "diagnostics" | "integrations";
+
+const CONTRIBUTION_CATEGORIES: ReadonlySet<string> = new Set([
+  "models",
+  "diagnostics",
+  "integrations",
+]);
 
 export interface SettingsContribution {
   /** Stable, host-reserved row id. Prefix prevents collisions with core rows. */
@@ -35,6 +41,9 @@ export function validateSettingsContributions(
     }
     if (reservedIds.has(contribution.id) || registered.has(contribution.id)) {
       throw new Error(`settings contribution id is already registered: ${contribution.id}`);
+    }
+    if (!CONTRIBUTION_CATEGORIES.has(contribution.category)) {
+      throw new Error(`settings contribution has unknown category: ${contribution.category}`);
     }
     if (contribution.label.trim() === "" || contribution.description.trim() === "") {
       throw new Error(

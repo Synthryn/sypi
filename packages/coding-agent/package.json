@@ -61,6 +61,10 @@
       "types": "./dist/core/session-usage.d.ts",
       "import": "./dist/core/session-usage.js"
     },
+    "./discovery": {
+      "types": "./dist/core/discovery/external.d.ts",
+      "import": "./dist/core/discovery/external.js"
+    },
     "./rpc-entry": {
       "import": "./dist/rpc-entry.js"
     }

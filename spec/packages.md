@@ -94,7 +94,7 @@ The subpath export map is the contract. A consumer imports a declared
 subpath; anything reachable only by a deep path into the package's internal
 file layout is not a contract and may move in a patch.
 
-Public export-map SHA-256: `sha256:2a92591592456672ea9b6dade2a88f497ce2ddd2d4ecc123c206d238aad3e2cf`.
+Public export-map SHA-256: `sha256:4757c90b38971266641a7cac0a1f55eec9b7143b8ac72cd0348ab6432d339796`.
 
 The digest is over the sorted public subpath keys for every package in the
 release inventory. It binds manifest export additions and removals to this

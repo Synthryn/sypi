@@ -80,6 +80,20 @@ export interface InterfaceSettings {
 
 export type DefaultProjectTrust = "ask" | "always" | "never";
 
+/**
+ * Discovery feature switchboard. Every field is optional; absent fields and
+ * malformed values fail closed to the defaults (see getDiscoverySettings).
+ * `sources` maps a harness source id to which scopes feed it (absent source
+ * or scope = enabled); `kinds` toggles whole resource kinds (absent kind =
+ * enabled).
+ */
+export interface DiscoverySettings {
+  enabled?: boolean; // default: true
+  allowUntrusted?: boolean; // default: false - external resources load without a trust warning
+  sources?: Record<string, { project?: boolean; user?: boolean }>;
+  kinds?: Partial<Record<"skills" | "mcp" | "commands" | "tools", boolean>>;
+}
+
 export type TransportSetting = Transport;
 
 /**
@@ -120,6 +134,7 @@ export interface Settings {
   quietStartup?: boolean;
   updateCheck?: boolean; // default: true - check for a new version once a day at launch
   defaultProjectTrust?: DefaultProjectTrust; // default: "ask"; global setting only
+  discovery?: DiscoverySettings; // discovery feature switchboard (defaults in getDiscoverySettings)
   shellCommandPrefix?: string; // Prefix prepended to every bash command (e.g., "shopt -s expand_aliases" for alias support)
   npmCommand?: string[]; // Command used for npm package lookup/install operations, argv-style (e.g., ["mise", "exec", "node@20", "--", "npm"])
   collapseChangelog?: boolean; // Show condensed changelog after update (use /changelog for full)

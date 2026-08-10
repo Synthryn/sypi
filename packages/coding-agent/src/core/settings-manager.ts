@@ -29,6 +29,7 @@ import { deepMergeSettings, migrateSettings, parseTimeoutSetting } from "./setti
 import type {
   AppearanceMode,
   DefaultProjectTrust,
+  DiscoverySettings,
   MotionLevel,
   PackageSource,
   ProviderRetrySettings,
@@ -1273,6 +1274,57 @@ export class SettingsManager {
     this.markModified("warnings");
     this.save();
   }
+
+  /**
+   * Effective discovery settings. Absent blocks and malformed values fail
+   * closed to the defaults: enabled, no untrusted bypass, every source and
+   * every kind enabled (missing source/kind entries read as enabled by the
+   * consumers). Read-only, like the other optional-block getters: defaults are
+   * never written back to the settings file.
+   */
+  getDiscoverySettings(): DiscoverySettings {
+    const discovery = this.settings.discovery;
+    return {
+      enabled: typeof discovery?.enabled === "boolean" ? discovery.enabled : true,
+      allowUntrusted:
+        typeof discovery?.allowUntrusted === "boolean" ? discovery.allowUntrusted : false,
+      sources: sanitizeDiscoverySources(discovery?.sources),
+      kinds: sanitizeDiscoveryKinds(discovery?.kinds),
+    };
+  }
+}
+
+const DISCOVERY_KIND_NAMES = ["skills", "mcp", "commands", "tools"] as const;
+type DiscoveryKind = (typeof DISCOVERY_KIND_NAMES)[number];
+
+/** Keep only well-formed source entries; anything else stays at the default (enabled). */
+function sanitizeDiscoverySources(
+  sources: unknown,
+): Record<string, { project?: boolean; user?: boolean }> {
+  if (typeof sources !== "object" || sources === null || Array.isArray(sources)) return {};
+  const out: Record<string, { project?: boolean; user?: boolean }> = {};
+  for (const [source, scopes] of Object.entries(sources as Record<string, unknown>)) {
+    if (typeof scopes !== "object" || scopes === null || Array.isArray(scopes)) continue;
+    const record = scopes as Record<string, unknown>;
+    const entry: { project?: boolean; user?: boolean } = {};
+    if (typeof record["project"] === "boolean") entry.project = record["project"];
+    if (typeof record["user"] === "boolean") entry.user = record["user"];
+    out[source] = entry;
+  }
+  return out;
+}
+
+/** Keep only boolean kind toggles for known kind names; everything else stays enabled. */
+function sanitizeDiscoveryKinds(kinds: unknown): Partial<Record<DiscoveryKind, boolean>> {
+  if (typeof kinds !== "object" || kinds === null || Array.isArray(kinds)) return {};
+  const known = new Set<string>(DISCOVERY_KIND_NAMES);
+  const out: Partial<Record<DiscoveryKind, boolean>> = {};
+  for (const [kind, enabled] of Object.entries(kinds as Record<string, unknown>)) {
+    if (known.has(kind) && typeof enabled === "boolean") {
+      out[kind as DiscoveryKind] = enabled;
+    }
+  }
+  return out;
 }
 
 export { FIRST_RUN_SCENE_REVISION } from "./settings-types.ts";
@@ -1280,6 +1332,7 @@ export type {
   BranchSummarySettings,
   CompactionSettings,
   DefaultProjectTrust,
+  DiscoverySettings,
   FirstRunAnswers,
   FirstRunCompletion,
   FirstRunDefaults,
