@@ -258,7 +258,7 @@ describe("the permissions decider", () => {
     // replay it for the session and bury the remedy that names where it can be
     // answered. The ported decider keeps that path correctness-classed.
     const text = readFileSync(
-      join(ROOT, "packages/extensions/core/sypi-permissions/index.ts"),
+      join(ROOT, "packages/extensions/core/sypi-permissions/policy.ts"),
       "utf8",
     );
     expect(text).toContain('gate: "correctness"');
@@ -266,7 +266,7 @@ describe("the permissions decider", () => {
 
   it("never uses a class its source does not actually return", () => {
     const text = readFileSync(
-      join(ROOT, "packages/extensions/core/sypi-permissions/index.ts"),
+      join(ROOT, "packages/extensions/core/sypi-permissions/policy.ts"),
       "utf8",
     );
     const returned = new Set([...text.matchAll(/\bgate:\s*"(\w+)"/g)].map((match) => match[1]));

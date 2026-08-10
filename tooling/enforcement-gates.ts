@@ -170,7 +170,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "runner.tool-call-handler-failure",
     domain: "core",
-    source: "packages/coding-agent/src/core/extensions/runner.ts",
+    source: "packages/coding-agent/src/core/extensions/runner-events.ts",
     seam: "tool_call",
     shape: "block",
     gateClass: "correctness",
@@ -181,7 +181,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "permissions.port-decider",
     domain: "sypi-permissions",
-    source: "packages/extensions/core/sypi-permissions/index.ts",
+    source: "packages/extensions/core/sypi-permissions/policy.ts",
     seam: "authority",
     shape: "reject",
     gateClass: "security",
