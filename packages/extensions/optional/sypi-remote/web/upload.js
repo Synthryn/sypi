@@ -243,8 +243,8 @@ async function resizedImage(file, options, limits, onProgress) {
     throw new Error("upload: photo is too large and resizing is unavailable");
   }
   const sourceUrl = urlApi.createObjectURL(file);
-  const image = new ImageConstructor();
   try {
+    const image = new ImageConstructor();
     await new Promise((resolve, reject) => {
       listener(image, "load", resolve);
       listener(image, "error", () => reject(new Error("upload: photo format is unsupported")));
@@ -760,6 +760,7 @@ export function createUploadController(options = {}) {
     item.removed = true;
     releasePreview(item);
     state.items = state.items.filter((candidate) => candidate !== item);
+    if (!state.items.some((candidate) => candidate.status === "error")) state.notice = undefined;
     render();
     void emitChange("removed");
     return true;

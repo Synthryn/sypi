@@ -64,7 +64,7 @@ export type UploadReaderResult = UploadAttachment | string;
 
 export interface UploadSelectionResult {
   readonly ok: boolean;
-  readonly reason?: "unavailable" | "empty" | "count" | "rejected" | "read";
+  readonly reason?: "unavailable" | "empty" | "count" | "rejected" | "read" | "not-retryable";
   readonly message?: string;
   readonly attachments: readonly UploadAttachment[];
   readonly rejected: readonly { readonly name: string; readonly reason: string }[];
