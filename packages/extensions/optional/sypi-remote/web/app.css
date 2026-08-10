@@ -636,7 +636,7 @@ h3 {
   font-size: 0.66rem;
 }
 
-.message.assistant:has(.markdown:empty) {
+.message.assistant:not(.failed):has(.markdown:empty) {
   display: none;
 }
 
@@ -1929,9 +1929,9 @@ select {
 
 @media (min-width: 761px) and (max-width: 860px) {
   .work-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(184px, 220px);
-    grid-template-rows: minmax(0, 1fr);
-    column-gap: 20px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    column-gap: 0;
   }
 
   .conversation-column {
@@ -1939,7 +1939,7 @@ select {
   }
 
   .operator-column {
-    max-height: none;
+    max-height: min(28dvh, 210px);
   }
 }
 
@@ -1989,6 +1989,10 @@ select {
   .content.work-content.work-details-open .work-layout {
     display: flex;
     flex-direction: column;
+  }
+
+  .content.work-content.work-details-open .operator-column {
+    order: -1;
   }
 
   .content.work-content.work-details-open .conversation-column,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { overlayEventMessages, reconcileSendStates } from "./web/send-state.js";
+import { failureForMessage, overlayEventMessages, reconcileSendStates } from "./web/send-state.js";
 
 function send(key: string, content: string, sequence: number, baselineIds = new Set<string>()) {
   return {
@@ -22,6 +22,12 @@ function message(
 }
 
 describe("remote send state", () => {
+  it("gives a 401 terminal turn an actionable provider recovery", () => {
+    expect(failureForMessage({ errorMessage: "provider.response_failed (401)" })).toMatchObject({
+      action: "Check the configured provider in SyPi, then retry this turn.",
+    });
+  });
+
   it("does not let an assistant reply that predates a send settle it", () => {
     const state = new Map([["send-1", send("send-1", "hii", 1, new Set(["assistant-old"]))]]);
     reconcileSendStates(state, [message("assistant-old", "assistant", "Earlier reply")]);
@@ -64,6 +70,38 @@ describe("remote send state", () => {
     });
   });
 
+  it("does not settle a send from a transient assistant update", () => {
+    const state = new Map([["send-1", send("send-1", "hii", 1)]]);
+    reconcileSendStates(state, [
+      message("user-1", "user", "hii"),
+      { ...message("stream-1", "assistant", "Thinking"), transient: true },
+    ]);
+    expect(state.get("send-1")).toMatchObject({
+      remoteMessageKey: "user-1",
+      status: "running",
+    });
+    reconcileSendStates(state, [
+      message("user-1", "user", "hii"),
+      message("assistant-1", "assistant", "Done"),
+    ]);
+    expect(state.get("send-1")).toMatchObject({
+      assistantMessageKey: "assistant-1",
+      status: "completed",
+    });
+  });
+
+  it("marks only the earliest unmatched concurrent send as running from a transient update", () => {
+    const state = new Map([
+      ["send-1", send("send-1", "first", 1)],
+      ["send-2", send("send-2", "second", 2)],
+    ]);
+    reconcileSendStates(state, [
+      { ...message("stream-1", "assistant", "Thinking"), transient: true },
+    ]);
+    expect(state.get("send-1")?.status).toBe("running");
+    expect(state.get("send-2")?.status).toBe("sent");
+  });
+
   it("retains an SSE-only terminal failure after a snapshot omits it", () => {
     const snapshot = [message("user-1", "user", "hii")];
     const events = new Map([
@@ -82,5 +120,21 @@ describe("remote send state", () => {
       errorMessage: "provider.response_failed (401)",
       text: "",
     });
+  });
+
+  it("does not duplicate a persisted failure once the snapshot catches up", () => {
+    const snapshot = [
+      message("user-1", "user", "hii"),
+      message("assistant-401", "assistant", "", "provider.response_failed (401)"),
+    ];
+    const events = new Map([
+      ["stream-7", message("stream-7", "assistant", "", "provider.response_failed (401)")],
+    ]);
+    const merged = overlayEventMessages(snapshot, events, (messageKey, event) => ({
+      ...event,
+      messageKey,
+    }));
+    expect(merged).toHaveLength(2);
+    expect(merged.filter((entry) => entry.errorMessage)).toHaveLength(1);
   });
 });

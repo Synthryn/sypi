@@ -85,6 +85,9 @@ const state = {
   sendStates: new Map(),
   sendSequence: 0,
   eventMessages: new Map(),
+  streamMessage: undefined,
+  streamMessageKey: undefined,
+  streamMessageEnded: false,
   workView: undefined,
   messageRenderCache: new Map(),
   transcriptSignature: "",
@@ -518,7 +521,7 @@ function remoteMessages() {
       stopReason:
         typeof entry.message.stopReason === "string" ? entry.message.stopReason : undefined,
     }));
-  return overlayEventMessages(rows, state.eventMessages, (messageKey, message) => ({
+  const withFailures = overlayEventMessages(rows, state.eventMessages, (messageKey, message) => ({
     type: "message",
     id: messageKey,
     message,
@@ -528,6 +531,22 @@ function remoteMessages() {
     errorMessage: typeof message.errorMessage === "string" ? message.errorMessage : undefined,
     stopReason: typeof message.stopReason === "string" ? message.stopReason : undefined,
   }));
+  if (!state.streamMessage || !state.streamMessageKey) return withFailures;
+  return overlayEventMessages(
+    withFailures,
+    new Map([[state.streamMessageKey, state.streamMessage]]),
+    (messageKey, message) => ({
+      type: "message",
+      id: messageKey,
+      message,
+      messageKey,
+      role: message.role ?? "assistant",
+      transient: true,
+      text: contentText(message.content),
+      errorMessage: typeof message.errorMessage === "string" ? message.errorMessage : undefined,
+      stopReason: typeof message.stopReason === "string" ? message.stopReason : undefined,
+    }),
+  );
 }
 
 function baselineIds() {
@@ -558,9 +577,16 @@ function messages() {
       local: true,
       sendState: send,
     }));
-  return remote
-    .map((message) => ({ ...message, sendState: sendStateForMessage(message) }))
-    .concat(optimistic);
+  const mapped = remote.map((message) => ({ ...message, sendState: sendStateForMessage(message) }));
+  const deferredFailures = mapped.filter(
+    (message) =>
+      message.role === "assistant" &&
+      failureForMessage(message) !== undefined &&
+      message.sendState?.remoteMessageKey === undefined,
+  );
+  return mapped
+    .filter((message) => !deferredFailures.includes(message))
+    .concat(optimistic, deferredFailures);
 }
 
 function artifacts() {
@@ -1405,7 +1431,7 @@ function renderSendStatus(root) {
     sent: "Sent; waiting for SyPi",
     running: "SyPi is working",
     completed: "Reply completed",
-    failed: send.errorMessage ? `Turn failed: ${send.errorMessage}` : "Message could not be sent",
+    failed: send.assistantMessageKey ? "Turn failed · see reply" : "Message could not be sent",
   };
   target.textContent = labels[send.status] ?? "";
   target.dataset.state = send.status;
@@ -1545,6 +1571,9 @@ function renderTranscript(root, transcript) {
       container.scrollTop = restore.scrollTop;
     } else if (wasAtBottom) {
       container.scrollTop = container.scrollHeight;
+      requestAnimationFrame(() => {
+        container.scrollTop = container.scrollHeight;
+      });
     }
     state.transcriptRestore = undefined;
     for (const node of activeNodes) {
@@ -2800,8 +2829,16 @@ function adoptSnapshot(next) {
     state.transcriptMetrics.clear();
     state.liveActivity.clear();
     state.eventMessages.clear();
+    state.streamMessage = undefined;
+    state.streamMessageKey = undefined;
+    state.streamMessageEnded = false;
     state.sendStates.clear();
     state.sendSequence = 0;
+  }
+  if (state.streamMessageEnded) {
+    state.streamMessage = undefined;
+    state.streamMessageKey = undefined;
+    state.streamMessageEnded = false;
   }
   if (
     !window ||
@@ -2857,6 +2894,15 @@ function scheduleTransientRender() {
       : setTimeout(renderFrame, 16);
 }
 
+function revealLatestTranscript() {
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const transcript = state.workView?.querySelector("#transcript");
+      if (transcript) transcript.scrollTop = transcript.scrollHeight;
+    });
+  });
+}
+
 function messageFromEventPayload(payload) {
   if (!isRecord(payload) || !isRecord(payload.message)) return undefined;
   const message = payload.message;
@@ -2864,40 +2910,35 @@ function messageFromEventPayload(payload) {
   return message;
 }
 
-function applyMessageDelta(payload, fallbackKey) {
+function applyMessageDelta(type, payload, fallbackKey) {
   const message = messageFromEventPayload(payload);
   if (!message || !state.snapshot?.session) return false;
-  const entries = state.loadedEntries;
   const messageId = typeof message.id === "string" ? message.id : undefined;
-  const eventMessageKey = messageId ?? fallbackKey;
-  if (eventMessageKey) {
+  const eventMessageKey =
+    messageId ?? state.streamMessageKey ?? fallbackKey ?? `stream-${state.eventRevision}`;
+  const failure = failureForMessage({
+    errorMessage: typeof message.errorMessage === "string" ? message.errorMessage : undefined,
+    stopReason: typeof message.stopReason === "string" ? message.stopReason : undefined,
+  });
+  if (type === "message.ended" && failure) {
     state.eventMessages.set(eventMessageKey, message);
+    state.streamMessage = undefined;
+    state.streamMessageKey = undefined;
+    state.streamMessageEnded = false;
+    state.transcriptFollowBottom = true;
     while (state.eventMessages.size > 64) {
       const oldest = state.eventMessages.keys().next().value;
       if (oldest === undefined) break;
       state.eventMessages.delete(oldest);
     }
-  }
-  const index = messageId
-    ? entries.findIndex(
-        (entry) => isRecord(entry) && isRecord(entry.message) && entry.message.id === messageId,
-      )
-    : -1;
-  if (index >= 0) {
-    entries[index] = { ...entries[index], message };
   } else {
-    const includesLatest = state.entryWindowStart + entries.length >= state.entryWindowTotal;
-    if (!includesLatest) {
-      state.transcriptSignature = "";
-      scheduleTransientRender();
-      return true;
-    }
-    entries.push({ type: "message", id: eventMessageKey ?? `stream-${Date.now()}`, message });
-    state.entryWindowTotal = Math.max(state.entryWindowTotal + 1, entries.length);
+    state.streamMessageKey = eventMessageKey;
+    state.streamMessage = message;
+    state.streamMessageEnded = type === "message.ended";
   }
-  state.snapshot.session.entries = entries;
   state.transcriptSignature = "";
   scheduleTransientRender();
+  if (type === "message.ended" && failure) revealLatestTranscript();
   return true;
 }
 
@@ -2983,7 +3024,11 @@ function processEventFrame(frame) {
       return;
     }
     if (event.type === "message.updated" || event.type === "message.ended") {
-      applyMessageDelta(event.payload, `${event.type}-${event.revision ?? state.eventRevision}`);
+      applyMessageDelta(
+        event.type,
+        event.payload,
+        `${event.type}-${event.revision ?? state.eventRevision}`,
+      );
       scheduleRefresh("stream", 600);
       return;
     }

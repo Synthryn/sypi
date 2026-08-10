@@ -2,7 +2,9 @@ export function failureForMessage(message) {
   if (message.errorMessage) {
     return {
       detail: message.errorMessage,
-      action: /authentication|credential|api\s*key|unauthori[sz]ed/iu.test(message.errorMessage)
+      action: /authentication|credential|api\s*key|unauthori[sz]ed|\b401\b/iu.test(
+        message.errorMessage,
+      )
         ? "Check the configured provider in SyPi, then retry this turn."
         : "Retry this turn when the provider is ready.",
     };
@@ -24,7 +26,18 @@ export function overlayEventMessages(rows, eventMessages, toRow) {
   for (const [messageKey, message] of eventMessages) {
     const next = toRow(messageKey, message);
     const index = indexes.get(messageKey);
+    const equivalentTerminalFailure = rows.some(
+      (row) =>
+        row.role === "assistant" &&
+        next.role === "assistant" &&
+        typeof row.errorMessage === "string" &&
+        typeof next.errorMessage === "string" &&
+        row.errorMessage === next.errorMessage &&
+        row.stopReason === next.stopReason &&
+        row.text === next.text,
+    );
     if (index === undefined) {
+      if (equivalentTerminalFailure) continue;
       indexes.set(messageKey, rows.length);
       rows.push(next);
     } else {
@@ -36,6 +49,7 @@ export function overlayEventMessages(rows, eventMessages, toRow) {
 
 export function reconcileSendStates(sendStates, remote) {
   const claimedAssistantKeys = new Set();
+  const claimedTransientKeys = new Set();
   const claimedUserKeys = new Set();
   const sends = [...sendStates.values()].toSorted((left, right) => left.sequence - right.sequence);
   for (const send of sends) {
@@ -54,9 +68,20 @@ export function reconcileSendStates(sendStates, remote) {
         send.status = "running";
       }
     }
+    const transientAssistant = remote.find(
+      (message) =>
+        message.role === "assistant" &&
+        message.transient === true &&
+        !claimedTransientKeys.has(message.messageKey),
+    );
+    if (transientAssistant && !send.assistantMessageKey) {
+      claimedTransientKeys.add(transientAssistant.messageKey);
+      send.status = "running";
+    }
     const assistant = remote.find(
       (message) =>
         message.role === "assistant" &&
+        message.transient !== true &&
         !send.baselineIds.has(message.messageKey) &&
         !claimedAssistantKeys.has(message.messageKey),
     );

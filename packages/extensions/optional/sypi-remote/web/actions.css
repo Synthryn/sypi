@@ -5,10 +5,11 @@
 
 .sypi-action-rail {
   max-width: 100%;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
   align-items: stretch;
   gap: 6px;
-  overflow-x: auto;
+  overflow: hidden;
   padding: 5px 0;
   scrollbar-width: thin;
 }
@@ -18,7 +19,7 @@
 .sypi-action-close {
   min-width: 44px;
   min-height: 44px;
-  flex: 0 0 auto;
+  width: 100%;
   padding: 0 11px;
   border: 1px solid var(--hairline, #e6e1d6);
   border-radius: 8px;
@@ -50,9 +51,11 @@
 }
 
 .sypi-key-rail {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
   gap: 5px;
-  margin-left: auto;
+  min-width: 0;
+  margin-left: 0;
 }
 
 .sypi-key {
@@ -195,6 +198,7 @@
 @media (max-width: 560px) {
   .sypi-action-rail {
     padding-inline: 4px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .sypi-key-rail {
