@@ -53,10 +53,8 @@ export class SettingsModelsComponent extends Container {
   constructor(options: SettingsModelsOptions) {
     super();
     this.#source = options.source;
-    // oxlint-disable-next-line typescript/unbound-method -- the referenced method is a plain closure that never relies on `this`; callers already re-invoke it through an arrow or the owning object
-    this.#select = options.select;
-    // oxlint-disable-next-line typescript/unbound-method -- the referenced method is a plain closure that never relies on `this`; callers already re-invoke it through an arrow or the owning object
-    this.#close = options.close;
+    this.#select = (model) => options.select(model);
+    this.#close = () => options.close();
     this.#active = options.active;
     this.#models = options.source.snapshot();
     this.#status =

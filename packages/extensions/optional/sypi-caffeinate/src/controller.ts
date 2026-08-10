@@ -135,6 +135,12 @@ export class CaffeinateController {
             child,
             `${command.description} exited ${this.exitText(code, signal)}`,
           ),
+        {
+          ...(this.discovery.platform === undefined ? {} : { platform: this.discovery.platform }),
+          ...(this.discovery.environment === undefined
+            ? {}
+            : { environment: this.discovery.environment }),
+        },
       );
       this.child = child;
       this.command = command;

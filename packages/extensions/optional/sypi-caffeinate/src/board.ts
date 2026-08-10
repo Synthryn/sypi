@@ -2,13 +2,15 @@ import {
   clampLines,
   SelectList,
   type Component,
+  type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
+  type TuiInputLayer,
 } from "@synthryn/sypi-tui";
 import type { CaffeinateMode } from "./types.ts";
 
-export const BOARD_HINT = "enter apply · s status · q/esc close";
+export const BOARD_HINT = "up/down move · enter apply · s status · q/esc close";
 
 export type CaffeinateBoardAction =
   | { readonly kind: "mode"; readonly mode: CaffeinateMode }
@@ -56,18 +58,30 @@ export function createCaffeinateBoard(
     }
   };
   list.onCancel = (): void => done(undefined);
+  const handleInput = (data: string): void => {
+    if (data === "q" || data === "s") {
+      done(data === "q" ? undefined : { kind: "status" });
+      return;
+    }
+    list.handleInput(data);
+  };
+  const inputLayer: TuiInputLayer = {
+    pointerPolicy: list.inputLayer.pointerPolicy,
+    handleInput: (event): void => {
+      if (event.type === "key") handleInput(event.data);
+      else list.inputLayer.handleInput(event);
+    },
+  };
   return {
-    render(width: number): string[] {
-      const lines = framed ? list.render(width) : [...list.render(width), BOARD_HINT];
+    cancelClaim: list.cancelClaim,
+    inputLayer,
+    render(width: number, context?: RenderContext): string[] {
+      const lines = framed
+        ? list.render(width, context)
+        : [...list.render(width, context), BOARD_HINT];
       return clampLines(lines, width);
     },
-    handleInput(data: string): void {
-      if (data === "q" || data === "s") {
-        done(data === "q" ? undefined : { kind: "status" });
-        return;
-      }
-      list.handleInput(data);
-    },
+    handleInput,
     invalidate(): void {
       list.invalidate();
     },

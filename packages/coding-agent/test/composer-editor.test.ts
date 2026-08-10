@@ -48,9 +48,9 @@ type ReplacementContext = {
   ui: { setFocus: (component: Component) => void; requestRender: () => void };
   editorContainer: { clear: () => void; addChild: (component: Component) => void };
   showWarning: (message: string) => void;
-  captureEditorDraft: unknown;
-  restoreEditorDraft: unknown;
-  configureReplacementEditor: unknown;
+  captureEditorDraft(editor: EditorComponent): unknown;
+  restoreEditorDraft(editor: EditorComponent, snapshot: unknown): void;
+  configureReplacementEditor(editor: EditorComponent, snapshot: unknown): void;
 };
 
 type InteractiveModePrivate = {
@@ -251,8 +251,9 @@ describe("package composer", () => {
       },
       showStatus: (message) => statuses.push(message),
       updatePendingMessagesDisplay: vi.fn<() => void>(),
-      // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-      takeLatestQueuedMessage: interactiveQueuePrototype.takeLatestQueuedMessage,
+      takeLatestQueuedMessage() {
+        return interactiveQueuePrototype.takeLatestQueuedMessage.call(this);
+      },
     };
 
     interactiveQueuePrototype.handleDequeue.call(context);
@@ -274,8 +275,9 @@ describe("package composer", () => {
       session: { removeLastQueuedMessage: () => undefined },
       showStatus: (message) => statuses.push(message),
       updatePendingMessagesDisplay: vi.fn<() => void>(),
-      // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-      takeLatestQueuedMessage: interactiveQueuePrototype.takeLatestQueuedMessage,
+      takeLatestQueuedMessage() {
+        return interactiveQueuePrototype.takeLatestQueuedMessage.call(this);
+      },
     };
 
     interactiveQueuePrototype.handleDiscardQueued.call(context);
@@ -309,12 +311,15 @@ describe("package composer", () => {
         addChild: (component) => children.push(component),
       },
       showWarning: (message) => warnings.push(message),
-      // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-      captureEditorDraft: interactiveModePrototype.captureEditorDraft,
-      // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-      restoreEditorDraft: interactiveModePrototype.restoreEditorDraft,
-      // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-      configureReplacementEditor: interactiveModePrototype.configureReplacementEditor,
+      captureEditorDraft(editor) {
+        return interactiveModePrototype.captureEditorDraft.call(this, editor);
+      },
+      restoreEditorDraft(editor, snapshot) {
+        interactiveModePrototype.restoreEditorDraft.call(this, editor, snapshot);
+      },
+      configureReplacementEditor(editor, snapshot) {
+        interactiveModePrototype.configureReplacementEditor.call(this, editor, snapshot);
+      },
     };
 
     interactiveModePrototype.setCustomEditorComponent.call(context, () => {

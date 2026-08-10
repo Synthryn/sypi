@@ -1,21 +1,13 @@
-/**
- * sypi-ext/picker — the /extensions board content.
- *
- * A fullscreen scan board: rows grouped by install state under a visible
- * header — installed first, core rows before optional, then alphabetical —
- * and each row's name over its summary wrapped at the surface's full width.
- * The description is the payload, so it renders at full strength across the
- * terminal's width rather than a centered card's capped column; the install
- * state is metadata the group header carries. A details pane below the list
- * shows the selected row's facts, and install confirmation lives inside the
- * board: enter on a row switches the pane to an inline confirm step
- * (requirement disclosure and integrity stay visible). The two choices pass
- * their npm: or git: source into the host package manager with a staged
- * progress bar.
- */
+/** /extensions scan board with grouped state, selected details, and inline install progress. */
 import { fillMeter, keyValue, span } from "@synthryn/sypi-coding-agent/extension-api";
-import type { Component, PointerIntent, RenderContext, TuiInputLayer } from "@synthryn/sypi-tui";
-import { getKeybindings, truncateToWidth } from "@synthryn/sypi-tui"; // oxlint-disable-line eslint/no-duplicate-imports, import/no-duplicates -- merge exceeds the oversize ceiling
+import {
+  type Component,
+  getKeybindings,
+  type PointerIntent,
+  type RenderContext,
+  truncateToWidth,
+  type TuiInputLayer,
+} from "@synthryn/sypi-tui";
 
 import { installSourceForEntry, searchIndex } from "./catalog.ts";
 import {
@@ -34,15 +26,19 @@ import {
   keyHint,
   legendSegments,
   licenseText,
+  measureTokenFacts,
   pickerActionLine,
   pickerHeader,
   pickerViewportRows,
   presentGroup,
   removalDisclosure,
+  requirementDisclosure,
   requirementsText,
   rowAction,
   SQ,
   toolsText,
+  toolWireTokens,
+  trustDisclosure,
   trustLine,
   type ExtensionPickerOptions,
   type Fg,
@@ -70,7 +66,7 @@ export {
   type PickerResult,
   type PickerRow,
   type TokenFact,
-} from "./picker-support.ts";
+};
 
 /** Browse/confirm/install state machine; esc walks back a step at a time. */
 export class ExtensionPicker implements Component {

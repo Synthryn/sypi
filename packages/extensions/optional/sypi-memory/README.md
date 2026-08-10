@@ -42,7 +42,7 @@ multiplied by a per-source weight, so project notes edge out the shared
 half-life on project notes. `global` facts are long-lived and undecayed.
 
 On top of that sits a **write-time importance** nudge,
-`+ IMPORTANCE_BONUS·(importance − 0.5)`. The term is additive and centered on
+`+ IMPORTANCE_BONUS·(importance - 0.5)`. The term is additive and centered on
 the neutral default, so a fact rated above neutral is lifted, one below is
 demoted, and an unrated fact contributes exactly zero and keeps its prior
 order. Importance is rated once, at write time, inside the same cheap-LLM
@@ -71,8 +71,8 @@ Before this existed, the store grew only when the model chose to call `op:add`,
 which it rarely did. This is the missing write path.
 
 A rolling buffer records the transcript the `context` hook already assembles
-each turn, at zero extra token cost. At a session boundary — `session_shutdown`
-or `session_before_compact`, extracted BEFORE context is discarded — it runs one
+each turn, at zero extra token cost. At a session boundary - `session_shutdown`
+or `session_before_compact`, extracted BEFORE context is discarded - it runs one
 cheap-LLM pass through the host's bounded query seam (`ctx.cheapQuery`, the
 cheapest currently-authed provider) to distil a bounded list of durable facts:
 project conventions, commands, decisions, stable preferences. It skips
@@ -86,8 +86,8 @@ already-known, so it is skipped, which also catches intra-batch repeats. What
 remains is written through the same bge-small and sqlite-vec store with the
 right project or `global` scope.
 
-Every failure path — no authed provider, a timeout, malformed output, an empty
-transcript — is a safe no-op. Capture never breaks a shutdown or a compaction.
+Every failure path - no authed provider, a timeout, malformed output, an empty
+transcript - is a safe no-op. Capture never breaks a shutdown or a compaction.
 
 ## Dream consolidation (opt-in `memory.dream`)
 
@@ -104,8 +104,8 @@ stale-takeover TTL means two passes never overlap, and a crashed run self-heals.
 
 The one clustering call goes through the host's bounded query seam
 (`ctx.cheapQuery`). Its output is UNTRUSTED: fence-stripped, JSON-parsed,
-Typebox-validated, and hard-bounded — cluster and member caps, in-range fact
-indices, each fact merged at most once, merged length at most 240 — before
+Typebox-validated, and hard-bounded - cluster and member caps, in-range fact
+indices, each fact merged at most once, merged length at most 240 - before
 anything is written.
 
 **No data loss is invariant.** A merged fact is written FORWARD before its
@@ -133,8 +133,8 @@ Alongside durable _facts_, the extension remembers durable _mistakes_. A
 `tool_result` hook logs each tool call's normalized command and whether it
 errored (`isError`). At the same session boundary the capture pass already
 owns, it deterministically pairs each failed command with the fix that followed
-— the next successful call of the same tool — and stores a terse lesson keyed by
-a hash of the failing command in a distinct JSON store (`failures.json`,
+(the next successful call of the same tool) and stores a terse lesson keyed by a
+hash of the failing command in a distinct JSON store (`failures.json`,
 project-namespaced). The vector facts are untouched.
 
 When that exact command recurs in a later session, a `tool_call` hook injects
@@ -149,8 +149,8 @@ best-effort and treats a corrupt store as empty rather than throwing.
 ## Injection-time prompt-injection scan (always on)
 
 Recalled text enters model context, so a poisoned memory is a prompt-injection
-vector. Every recalled entry — the per-turn `context` hook, the post-compaction
-re-search, and `op:search` results — is scanned by `scan.ts` just before
+vector. Every recalled entry - the per-turn `context` hook, the post-compaction
+re-search, and `op:search` results - is scanned by `scan.ts` just before
 rendering, against a small and deliberately tight pattern list:
 instruction-override, role-impersonation, exfil and C2 shapes such as
 curl-pipe-sh and secret-carrying URLs, and unicode obfuscation (bidi controls,
@@ -167,9 +167,9 @@ non-Latin prose pass.
 
 ## Testing and seams
 
-The store and the embedder are dependency-injected, so the whole surface — tool,
+The store and the embedder are dependency-injected, so the whole surface - tool,
 hook, capture pipeline, dream consolidation, gate and lock lifecycle, real
-cosine KNN, provenance and migration, failure pairing and recurrence hints — is
+cosine KNN, provenance and migration, failure pairing and recurrence hints - is
 tested without a model download, using a pure lexical `hashEmbedder` and a fake
 `cheapQuery`. The real model downloads once on first use at runtime.
 

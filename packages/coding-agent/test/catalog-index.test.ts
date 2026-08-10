@@ -99,6 +99,35 @@ describe("product extension catalog", () => {
     ]);
   });
 
+  it("uses one integrity pin for every repeated remote source spec", () => {
+    harness = createHarness();
+    const bySpec = new Map<string, Array<string | undefined>>();
+    for (const entry of readCatalog(harness.cwd).extensions) {
+      if (entry.source.kind !== "remote") continue;
+      const pins = bySpec.get(entry.source.spec) ?? [];
+      pins.push(entry.source.integrity);
+      bySpec.set(entry.source.spec, pins);
+    }
+    const duplicateSpecs = [...bySpec].filter(([, pins]) => pins.length > 1);
+    const inconsistent = duplicateSpecs.filter(([, pins]) => new Set(pins).size !== 1);
+    expect(duplicateSpecs.map(([spec]) => spec)).toContain("npm:@synthryn/sypi-plan@0.5.0");
+    expect(inconsistent).toEqual([]);
+
+    const plan = requireEntry(readCatalog(harness.cwd), "plan");
+    const tasks = requireEntry(readCatalog(harness.cwd), "tasks");
+    expect(plan.source).toEqual(tasks.source);
+  });
+
+  it("discloses every built-in caffeinate system-tool alternative", () => {
+    harness = createHarness();
+    expect(requireEntry(readCatalog(harness.cwd), "caffeinate").requirements).toEqual([
+      { kind: "system-tool", name: "npm" },
+      { kind: "system-tool", name: "caffeinate on macOS" },
+      { kind: "system-tool", name: "systemd-inhibit or caffeinate on Linux" },
+      { kind: "system-tool", name: "PowerShell on Windows and WSL" },
+    ]);
+  });
+
   it("returns undefined for absent, malformed, or schema-violating files", () => {
     harness = createHarness();
     expect(readCatalogFile(testStatePath("absent.json"))).toBeUndefined();

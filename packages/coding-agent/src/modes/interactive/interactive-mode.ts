@@ -220,11 +220,6 @@ import {
   type PresentationPalette,
 } from "./theme/presentation-profile.ts";
 
-/**
- * Interactive mode for the coding agent.
- * Handles TUI rendering and user interaction, delegating business logic to AgentSession.
- */
-
 // Re-export keeps existing settings-seam consumers on this module.
 export { createSettingsStatuslineSeam } from "./components/settings-seams.ts";
 
@@ -547,6 +542,7 @@ export class InteractiveMode {
 
   // Agent subscription unsubscribe function
   private unsubscribe: (() => void) | undefined = undefined;
+  private agentEventQueue: Promise<void> = Promise.resolve();
   private signalCleanupHandlers: Array<() => void> = [];
   /** True while suspended via Ctrl+Z: stands the SIGINT shutdown handler down. */
   private sigintSuspended = false;
@@ -2564,249 +2560,261 @@ export class InteractiveMode {
   }
 
   private setupEditorSubmitHandler(): void {
-    // oxlint-disable-next-line typescript/no-misused-promises -- the returned promise lets awaiting submit callers wait for routing to settle
-    this.defaultEditor.onSubmit = (text) => {
-      return run(text);
-    };
-    const run = async (text: string): Promise<void> => {
-      text = text.trim();
-      if (!text) return;
-      text = resolveBuiltinSlashCommandAlias(text);
-      // Builtin slash commands are recorded here; extension-owned commands
-      // are recorded by the runner's usage binding, so never count twice.
-      const slashCommand = /^\/([a-z0-9_:-]+)(?:\s|$)/.exec(text);
-      if (slashCommand !== null && !this.isExtensionCommand(text))
-        this.options.telemetry?.record({ kind: "command", name: slashCommand[1], count: 1 });
-
-      // Handle commands
-      const settingsMatch = /^\/settings(?:\s+([^\s]+))?$/.exec(text);
-      if (settingsMatch !== null) {
-        this.showSettingsSelector(settingsMatch[1]);
-        this.editor.setText("");
-        return;
-      }
-      const profileMatch = /^\/profile\s+(.+)$/u.exec(text);
-      const profileName = profileMatch?.[1];
-      if (profileName !== undefined) {
-        this.editor.setText("");
-        await this.handleProfileCommand(profileName.trim());
-        return;
-      }
-      // Builtin /theme runs only when no extension owns the command (the
-      // bundled sypi-theme package registers it). The fallthrough below lets
-      // the extension's handler win.
-      const themeMatch = /^\/theme\s+(.+)$/u.exec(text);
-      const themeName = themeMatch?.[1];
-      if (themeName !== undefined) {
-        if (this.session.extensionRunner.getCommand("theme") === undefined) {
-          this.editor.setText("");
-          await this.handleThemeCommand(themeName.trim());
-          return;
-        }
-      }
-      if (text === "/usage" || text.startsWith("/usage ")) {
-        const providerRef = text.slice(6).trim();
-        this.editor.setText("");
-        await this.handleUsageCommand(providerRef);
-        return;
-      }
-      if (text === "/changelog") {
-        this.editor.setText("");
-        this.showStatus(`release notes: ${RELEASE_NOTES_URL}`);
-        return;
-      }
-      if (text === "/presentation") {
-        this.showPresentationProfileSelector();
-        this.editor.setText("");
-        return;
-      }
-      if (text === "/model" || text.startsWith("/model ")) {
-        const searchTerm = text.startsWith("/model ") ? text.slice(7).trim() : undefined;
-        this.editor.setText("");
-        await this.handleModelCommand(searchTerm);
-        return;
-      }
-      if (text === "/export" || text.startsWith("/export ")) {
-        await this.commandHandlers.handleExportCommand(text);
-        this.editor.setText("");
-        return;
-      }
-      if (text === "/import" || text.startsWith("/import ")) {
-        await this.commandHandlers.handleImportCommand(text);
-        this.editor.setText("");
-        return;
-      }
-      if (text === "/name" || text.startsWith("/name ")) {
-        // Cleared first: a bare /name opens a modal, and the composer must not
-        // keep the invocation behind it while the prompt owns the screen.
-        this.editor.setText("");
-        await this.commandHandlers.handleNameCommand(text);
-        return;
-      }
-      if (text === "/session") {
-        this.commandHandlers.handleSessionCommand();
-        this.editor.setText("");
-        return;
-      }
-      if (text === "/fork") {
-        this.showUserMessageSelector();
-        this.editor.setText("");
-        return;
-      }
-      if (text === "/tree") {
-        this.showTreeSelector();
-        this.editor.setText("");
-        return;
-      }
-      if (text === "/trust") {
-        this.showTrustSelector();
-        this.editor.setText("");
-        return;
-      }
-      if (text === "/login" || text.startsWith("/login ")) {
-        const providerRef = text.startsWith("/login ") ? text.slice(7).trim() : undefined;
-        this.editor.setText("");
-        await this.loginFlow.handleLoginCommand(providerRef);
-        return;
-      }
-      if (text === "/logout") {
-        void this.loginFlow.showOAuthSelector("logout");
-        this.editor.setText("");
-        return;
-      }
-      // Builtin /review runs only when no extension owns the command (the
-      // optional sypi-checkpoint package registers it when installed). The
-      // fallthrough below lets the extension's handler win.
-      if (text === "/review" || text.startsWith("/review ")) {
-        const reviewArgs = text.startsWith("/review ") ? text.slice(8).trim() : "";
-        if (this.session.extensionRunner.getCommand("review") === undefined) {
-          this.editor.setText("");
-          await this.commandHandlers.handleReviewCommand(reviewArgs);
-          return;
-        }
-      }
-      // Builtin /effort runs only when no extension owns the command (the
-      // frozen sypi-effort package registers it when installed). The
-      // fallthrough below lets the extension's handler win.
-      if (text === "/effort" || text.startsWith("/effort ")) {
-        const effortArgs = text.startsWith("/effort ") ? text.slice(8).trim() : "";
-        if (this.session.extensionRunner.getCommand("effort") === undefined) {
-          this.editor.setText("");
-          await this.commandHandlers.handleEffortCommand(effortArgs);
-          return;
-        }
-      }
-      if (text === "/new") {
-        this.editor.setText("");
-        await this.commandHandlers.handleClearCommand();
-        return;
-      }
-      if (text === "/compact" || text.startsWith("/compact ")) {
-        const customInstructions = text.startsWith("/compact ") ? text.slice(9).trim() : undefined;
-        this.editor.setText("");
-        await this.commandHandlers.handleCompactCommand(customInstructions);
-        return;
-      }
-      if (text === "/reload") {
-        this.editor.setText("");
-        await this.handleReloadCommand();
-        return;
-      }
-      if (text === "/debug") {
-        this.commandHandlers.handleDebugCommand();
-        this.editor.setText("");
-        return;
-      }
-      if (text === "/arminsayshi") {
-        this.commandHandlers.handleArminSaysHi();
-        this.editor.setText("");
-        return;
-      }
-      if (text === "/resume") {
-        this.showSessionSelector();
-        this.editor.setText("");
-        return;
-      }
-      if (text === "/exit") {
-        this.editor.setText("");
-        await this.shutdown();
-        return;
-      }
-
-      // Handle bash command (! for normal, !! for excluded from context)
-      if (text.startsWith("!")) {
-        const isExcluded = text.startsWith("!!");
-        const command = isExcluded ? text.slice(2).trim() : text.slice(1).trim();
-        if (command) {
-          if (this.session.isBashRunning) {
-            this.showWarning("A bash command is already running. Press Esc to cancel it first.");
-            this.editor.setText(text);
-            return;
-          }
-          this.editor.addToHistory?.(text);
-          await this.commandHandlers.handleBashCommand(command, isExcluded);
-          this.isBashMode = false;
-          this.updateEditorBorderColor();
-          return;
-        }
-      }
-
-      // Expand @file mentions into pinned file context before the prompt
-      // reaches the session. On failure keep the text in the composer and do
-      // not send (missing or unreadable files are surfaced, never dropped).
-      const pinned = await pinFileMentions(
-        text,
-        () => this.sessionManager.getCwd(),
-        (message) => this.showError(message),
+    this.defaultEditor.onSubmit = (text): void => {
+      void this.routeEditorSubmit(text).catch((error: unknown) =>
+        this.showError(error instanceof Error ? error.message : String(error)),
       );
-      if (pinned === undefined) {
-        this.editor.setText(text);
+    };
+  }
+
+  private async routeEditorSubmit(text: string): Promise<void> {
+    text = text.trim();
+    if (!text) return;
+    text = resolveBuiltinSlashCommandAlias(text);
+    // Builtin slash commands are recorded here; extension-owned commands
+    // are recorded by the runner's usage binding, so never count twice.
+    const slashCommand = /^\/([a-z0-9_:-]+)(?:\s|$)/.exec(text);
+    if (slashCommand !== null && !this.isExtensionCommand(text))
+      this.options.telemetry?.record({ kind: "command", name: slashCommand[1], count: 1 });
+
+    // Handle commands
+    const settingsMatch = /^\/settings(?:\s+([^\s]+))?$/.exec(text);
+    if (settingsMatch !== null) {
+      this.showSettingsSelector(settingsMatch[1]);
+      this.editor.setText("");
+      return;
+    }
+    const profileMatch = /^\/profile\s+(.+)$/u.exec(text);
+    const profileName = profileMatch?.[1];
+    if (profileName !== undefined) {
+      this.editor.setText("");
+      await this.handleProfileCommand(profileName.trim());
+      return;
+    }
+    // Builtin /theme runs only when no extension owns the command (the
+    // bundled sypi-theme package registers it). The fallthrough below lets
+    // the extension's handler win.
+    const themeMatch = /^\/theme\s+(.+)$/u.exec(text);
+    const themeName = themeMatch?.[1];
+    if (themeName !== undefined) {
+      if (this.session.extensionRunner.getCommand("theme") === undefined) {
+        this.editor.setText("");
+        await this.handleThemeCommand(themeName.trim());
         return;
       }
+    }
+    if (text === "/usage" || text.startsWith("/usage ")) {
+      const providerRef = text.slice(6).trim();
+      this.editor.setText("");
+      await this.handleUsageCommand(providerRef);
+      return;
+    }
+    if (text === "/changelog") {
+      this.editor.setText("");
+      this.showStatus(`release notes: ${RELEASE_NOTES_URL}`);
+      return;
+    }
+    if (text === "/presentation") {
+      this.showPresentationProfileSelector();
+      this.editor.setText("");
+      return;
+    }
+    if (text === "/model" || text.startsWith("/model ")) {
+      const searchTerm = text.startsWith("/model ") ? text.slice(7).trim() : undefined;
+      this.editor.setText("");
+      await this.handleModelCommand(searchTerm);
+      return;
+    }
+    if (text === "/export" || text.startsWith("/export ")) {
+      await this.commandHandlers.handleExportCommand(text);
+      this.editor.setText("");
+      return;
+    }
+    if (text === "/import" || text.startsWith("/import ")) {
+      await this.commandHandlers.handleImportCommand(text);
+      this.editor.setText("");
+      return;
+    }
+    if (text === "/name" || text.startsWith("/name ")) {
+      // Cleared first: a bare /name opens a modal, and the composer must not
+      // keep the invocation behind it while the prompt owns the screen.
+      this.editor.setText("");
+      await this.commandHandlers.handleNameCommand(text);
+      return;
+    }
+    if (text === "/session") {
+      this.commandHandlers.handleSessionCommand();
+      this.editor.setText("");
+      return;
+    }
+    if (text === "/fork") {
+      this.showUserMessageSelector();
+      this.editor.setText("");
+      return;
+    }
+    if (text === "/tree") {
+      this.showTreeSelector();
+      this.editor.setText("");
+      return;
+    }
+    if (text === "/trust") {
+      this.showTrustSelector();
+      this.editor.setText("");
+      return;
+    }
+    if (text === "/login" || text.startsWith("/login ")) {
+      const providerRef = text.startsWith("/login ") ? text.slice(7).trim() : undefined;
+      this.editor.setText("");
+      await this.loginFlow.handleLoginCommand(providerRef);
+      return;
+    }
+    if (text === "/logout") {
+      void this.loginFlow.showOAuthSelector("logout");
+      this.editor.setText("");
+      return;
+    }
+    // Builtin /review runs only when no extension owns the command (the
+    // optional sypi-checkpoint package registers it when installed). The
+    // fallthrough below lets the extension's handler win.
+    if (text === "/review" || text.startsWith("/review ")) {
+      const reviewArgs = text.startsWith("/review ") ? text.slice(8).trim() : "";
+      if (this.session.extensionRunner.getCommand("review") === undefined) {
+        this.editor.setText("");
+        await this.commandHandlers.handleReviewCommand(reviewArgs);
+        return;
+      }
+    }
+    // Builtin /effort runs only when no extension owns the command (the
+    // frozen sypi-effort package registers it when installed). The
+    // fallthrough below lets the extension's handler win.
+    if (text === "/effort" || text.startsWith("/effort ")) {
+      const effortArgs = text.startsWith("/effort ") ? text.slice(8).trim() : "";
+      if (this.session.extensionRunner.getCommand("effort") === undefined) {
+        this.editor.setText("");
+        await this.commandHandlers.handleEffortCommand(effortArgs);
+        return;
+      }
+    }
+    if (text === "/new") {
+      this.editor.setText("");
+      await this.commandHandlers.handleClearCommand();
+      return;
+    }
+    if (text === "/compact" || text.startsWith("/compact ")) {
+      const customInstructions = text.startsWith("/compact ") ? text.slice(9).trim() : undefined;
+      this.editor.setText("");
+      await this.commandHandlers.handleCompactCommand(customInstructions);
+      return;
+    }
+    if (text === "/reload") {
+      this.editor.setText("");
+      await this.handleReloadCommand();
+      return;
+    }
+    if (text === "/debug") {
+      this.commandHandlers.handleDebugCommand();
+      this.editor.setText("");
+      return;
+    }
+    if (text === "/arminsayshi") {
+      this.commandHandlers.handleArminSaysHi();
+      this.editor.setText("");
+      return;
+    }
+    if (text === "/resume") {
+      this.showSessionSelector();
+      this.editor.setText("");
+      return;
+    }
+    if (text === "/exit") {
+      this.editor.setText("");
+      await this.shutdown();
+      return;
+    }
 
-      // Queue input during compaction (extension commands execute immediately)
-      if (this.session.isCompacting) {
-        if (this.isExtensionCommand(text)) {
-          this.editor.addToHistory?.(text);
-          this.editor.setText("");
-          await this.session.prompt(pinned.text);
-        } else {
-          this.queueCompactionMessage(pinned, text, "steer");
+    // Handle bash command (! for normal, !! for excluded from context)
+    if (text.startsWith("!")) {
+      const isExcluded = text.startsWith("!!");
+      const command = isExcluded ? text.slice(2).trim() : text.slice(1).trim();
+      if (command) {
+        if (this.session.isBashRunning) {
+          this.showWarning("A bash command is already running. Press Esc to cancel it first.");
+          this.editor.setText(text);
+          return;
         }
+        this.editor.addToHistory?.(text);
+        await this.commandHandlers.handleBashCommand(command, isExcluded);
+        this.isBashMode = false;
+        this.updateEditorBorderColor();
         return;
       }
+    }
 
-      // If streaming, use prompt() with steer behavior
-      // This handles extension commands (execute immediately), prompt template expansion, and queueing
-      if (this.session.isStreaming) {
+    // Expand @file mentions into pinned file context before the prompt
+    // reaches the session. On failure keep the text in the composer and do
+    // not send (missing or unreadable files are surfaced, never dropped).
+    const pinned = await pinFileMentions(
+      text,
+      () => this.sessionManager.getCwd(),
+      (message) => this.showError(message),
+    );
+    if (pinned === undefined) {
+      this.editor.setText(text);
+      return;
+    }
+
+    // Queue input during compaction (extension commands execute immediately)
+    if (this.session.isCompacting) {
+      if (this.isExtensionCommand(text)) {
         this.editor.addToHistory?.(text);
         this.editor.setText("");
-        await this.session.prompt(pinned.text, {
-          streamingBehavior: "steer",
-          ...(pinned.images.length > 0 ? { images: pinned.images } : {}),
-        });
-        this.updatePendingMessagesDisplay();
-        this.ui.requestRender();
-        return;
-      }
-
-      // Normal message submission
-      // First, move any pending bash components to chat
-      this.flushPendingBashComponents();
-
-      if (this.onInputCallback) {
-        this.onInputCallback({ text: pinned.text, images: pinned.images });
+        await this.session.prompt(pinned.text);
       } else {
-        this.pendingUserInputs.push({ text: pinned.text, images: pinned.images });
+        this.queueCompactionMessage(pinned, text, "steer");
       }
+      return;
+    }
+
+    // If streaming, use prompt() with steer behavior
+    // This handles extension commands (execute immediately), prompt template expansion, and queueing
+    if (this.session.isStreaming) {
       this.editor.addToHistory?.(text);
-    };
+      this.editor.setText("");
+      await this.session.prompt(pinned.text, {
+        streamingBehavior: "steer",
+        ...(pinned.images.length > 0 ? { images: pinned.images } : {}),
+      });
+      this.updatePendingMessagesDisplay();
+      this.ui.requestRender();
+      return;
+    }
+
+    // Normal message submission
+    // First, move any pending bash components to chat
+    this.flushPendingBashComponents();
+
+    if (this.onInputCallback) {
+      this.onInputCallback({ text: pinned.text, images: pinned.images });
+    } else {
+      this.pendingUserInputs.push({ text: pinned.text, images: pinned.images });
+    }
+    this.editor.addToHistory?.(text);
   }
 
   private subscribeToAgent(): void {
     this.unsubscribe = this.session.subscribe((event) => {
-      void this.handleEvent(event);
+      this.enqueueAgentEvent(event);
     });
+  }
+
+  private enqueueAgentEvent(event: AgentSessionEvent): void {
+    this.agentEventQueue = this.agentEventQueue
+      .then(() => this.handleEvent(event))
+      .catch((error: unknown) => {
+        this.uncaughtCrash(
+          error instanceof Error ? error : new Error(String(error), { cause: error }),
+        );
+      });
   }
 
   private async handleEvent(event: AgentSessionEvent): Promise<void> {
@@ -5138,6 +5146,9 @@ export class InteractiveMode {
         } catch (error) {
           this.showError(error instanceof Error ? error.message : String(error));
         }
+      };
+      selector.onError = (error) => {
+        this.showError(error instanceof Error ? error.message : String(error));
       };
       return { component: selector, focus: selector };
     });

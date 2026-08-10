@@ -41,7 +41,7 @@
     "format:check": "oxfmt --check .",
     "test": "vitest run",
     "bench": "vitest run --config vitest.bench.config.ts",
-    "bench:edit": "vitest run test/edit-benchmark.test.ts",
+    "bench:edit": "vitest run --config vitest.benchmark.config.ts",
     "bench:edit:live": "vitest run --config vitest.bench.config.ts test/bench/edit/edit.bench.ts",
     "bench:isolated": "bash test/bench/isolated-harness/run-all.sh",
     "test:optional-packages": "vitest run --config vitest.optional-packages.config.ts",

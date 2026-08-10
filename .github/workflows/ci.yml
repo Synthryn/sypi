@@ -70,7 +70,11 @@ jobs:
       # Windows runners ship core.autocrlf=true, which rewrites every checked-out
       # line ending and fails `oxfmt --check` on bytes alone. Global config beats
       # the image's system config, and this must precede the checkout it governs.
-      - uses: ./.github/actions/windows-autocrlf
+      - name: preserve LF checkout on Windows
+        if: runner.os == 'Windows'
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
       - uses: actions/checkout@v4
         with:
           # `contents: read` is enough to fetch source. Do not leave its token

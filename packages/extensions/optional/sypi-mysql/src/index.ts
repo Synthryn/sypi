@@ -2,47 +2,61 @@
  * sypi-mysql — read-only MySQL access for the agent.
  *
  * dev/test are usable freely; prod is refused unless the human has unlocked one
- * connection, in-session, with a TTL, via `/mysql` (unreachable by the model). Read-only rests on five layers.
+ * connection, in-session, with a TTL, via `/mysql` (unreachable by the model).
+ * Read-only rests on five independent layers; see gate.ts and db.ts.
  */
-// oxlint-disable eslint/no-duplicate-imports, import/no-duplicates -- merged imports exceed the oversize ceiling for this file
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { Type } from "typebox";
-import type {
-  CredentialStore,
-  ExtensionAPI,
-  ExtensionContext,
-} from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  type CredentialStore,
   CredentialStoreUnavailableError,
+  type ExtensionAPI,
+  type ExtensionContext,
   getSelectListTheme,
   keyringStore,
   mountBoard,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { Component } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
+import { type Component, SelectList } from "@synthryn/sypi-tui";
 import { audit } from "./audit.ts";
-import type { Config, Connection } from "./config.ts";
 import {
+  type Config,
   ConfigError,
+  type Connection,
   getConnection,
+  type MysqlSettingsBlock,
   policyFor,
   readConfig,
   readMysqlSettings,
   schemasFor,
   writeConfig,
 } from "./config.ts";
-import type { MysqlSettingsBlock } from "./config.ts";
-import type { ImportedConnection } from "./import.ts";
-import { mergeImport, parseJdbcText, parseWorkbenchXml, resolveKeyFile } from "./import.ts";
-import type { TunnelAuth } from "./tunnel.ts";
-import { splitSshHost } from "./tunnel.ts";
-import type { QueryOptions, Runner } from "./db.ts";
-import { dispatchingRunner, drivenEngines, runnerFor } from "./db.ts";
-import type { Env, GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
-import { checkSql, envOf, hostLooksProd, isAllowed } from "./gate.ts";
+import {
+  type ImportedConnection,
+  mergeImport,
+  parseJdbcText,
+  parseWorkbenchXml,
+  resolveKeyFile,
+} from "./import.ts";
+import { splitSshHost, type TunnelAuth } from "./tunnel.ts";
+import {
+  dispatchingRunner,
+  drivenEngines,
+  type QueryOptions,
+  type Runner,
+  runnerFor,
+} from "./db.ts";
+import {
+  checkSql,
+  type Env,
+  envOf,
+  type GateContext,
+  hostLooksProd,
+  isAllowed,
+  type ParsedStatement,
+  type ParseFn,
+  type Policy,
+} from "./gate.ts";
 import { dialectFor, supportedEngines, type SqlDialect } from "./dialect.ts";
 import {
   costBudgetMessage,
@@ -51,29 +65,52 @@ import {
   parseExplainTree,
   renderCostTree,
 } from "./explain.ts";
-import type { CommandCtx, ConnAction, MysqlAction } from "./render.ts";
 import {
+  expandTilde,
+  expandedPathExists,
+  fail,
+  isPlainIdent,
+  noopNotify,
+  ok,
+  orderSchemas,
+  quoteIdent,
+  type ToolResult,
+} from "./helpers.ts";
+import {
+  ADD,
   ADD_TABLE,
   BACK,
   CANCEL,
+  type CommandCtx,
   CONNECTION_BOARD_LEGEND,
+  type ConnAction,
   connectionBoardRows,
   createConnectionBoard,
   createMysqlBoard,
   createSchemaBoard,
+  DONE,
   ENV_DEV,
   ENV_PROD,
   ENV_TEST,
+  IMPORT,
   IMPORT_KV,
   IMPORT_XML,
+  KEY_DIR,
+  keyDirLabel,
+  LOCK_ALL,
+  LOCK_ONE,
   MAIN_BOARD_LEGEND,
+  type MysqlAction,
   mysqlCardSpec,
   mainBoardRows,
   PROD_TABLES,
+  REMOVE,
   SCHEMA_BOARD_LEGEND,
   SCHEMA_NONE,
   SET_PASSWORD,
   SET_SCHEMA,
+  TABLES,
+  TEST,
   UNLOCK,
 } from "./render.ts";
 export {
@@ -105,8 +142,10 @@ export {
   TABLES,
   TEST,
   UNLOCK,
-} from "./render.ts";
-export type { ConnAction, MysqlAction } from "./render.ts";
+  type ConnAction,
+  type MysqlAction,
+};
+export { expandTilde, isPlainIdent, orderSchemas, quoteIdent };
 
 /** Credential-store service name. Also the keyring "service" for every entry. */
 const SERVICE = "sypi-mysql";
@@ -166,59 +205,6 @@ async function getParse(dialect: SqlDialect): Promise<ParseFn> {
   parseByDialect.set(dialect.parserDialect, parse);
   return parse;
 }
-
-/** Escape a MySQL identifier for safe interpolation into SHOW/DESCRIBE. */
-export function quoteIdent(name: string): string {
-  return `\`${name.replace(/`/g, "``")}\``;
-}
-
-/** A table name we are willing to interpolate. Anything else is refused. */
-export function isPlainIdent(name: string): boolean {
-  return /^[A-Za-z0-9_$]+$/.test(name);
-}
-
-/** MySQL's server-managed schemas. Real user data never lives here, so the
- * default-schema picker lists them last rather than first. */
-const SYSTEM_SCHEMAS: ReadonlySet<string> = new Set([
-  "information_schema",
-  "performance_schema",
-  "mysql",
-  "sys",
-]);
-
-/** Orders discovered database names for the picker: user schemas first, system
- * schemas last. Matching is case-insensitive (db-name case is filesystem-dependent). */
-export function orderSchemas(dbs: readonly string[]): string[] {
-  const user: string[] = [];
-  const system: string[] = [];
-  for (const db of dbs) (SYSTEM_SCHEMAS.has(db.toLowerCase()) ? system : user).push(db);
-  return [...user, ...system];
-}
-
-/** Expand a leading `~` to the user's home directory. Idempotent on absolute
- * paths, so it is safe to apply to every path crossing the fs boundary. */
-export function expandTilde(path: string): string {
-  if (path === "~") return homedir();
-  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
-  return path;
-}
-
-type ToolResult = {
-  content: { type: "text"; text: string }[];
-  details: unknown;
-  isError?: boolean;
-};
-
-function ok(text: string): ToolResult {
-  return { content: [{ type: "text", text }], details: undefined };
-}
-
-function fail(text: string): ToolResult {
-  return { content: [{ type: "text", text }], details: undefined, isError: true };
-}
-
-/** Default profile-warn sink before a tool call / command captures a real one. */
-const noopNotify = (_message: string): void => {};
 
 /** Session-scoped prod grants. In memory only: a persisted grant could outlive
  * the session and silently re-authorise a later one. */
@@ -1298,14 +1284,7 @@ export default function sypiMysql(api: ExtensionAPI, deps: Deps = {}): void {
     if (imported.length === 0) return c.ui.notify("No connections found in that source.", "info");
 
     const keyDir = config.keyDir === undefined ? undefined : expandTilde(config.keyDir);
-    const exists = (path: string): boolean => {
-      try {
-        return existsSync(expandTilde(path));
-      } catch {
-        return false;
-      }
-    };
-    const preview = mergeImport(config, imported, keyDir, exists);
+    const preview = mergeImport(config, imported, keyDir, expandedPathExists);
 
     if (preview.added.length === 0) {
       const why =

@@ -131,7 +131,7 @@ describe("isolated benchmark harness", () => {
       readonly scripts: Readonly<Record<string, string>>;
     };
 
-    expect(manifest.scripts["bench:edit"]).toBe("vitest run test/edit-benchmark.test.ts");
+    expect(manifest.scripts["bench:edit"]).toBe("vitest run --config vitest.benchmark.config.ts");
     expect(
       Object.values(manifest.scripts).some((script) => /isolated\.ts\s+--run/u.test(script)),
     ).toBe(false);
