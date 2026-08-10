@@ -296,7 +296,7 @@ function expectNoCheckoutPath(stateRoot: string): void {
     }
   };
   if (existsSync(stateRoot)) visit(stateRoot);
-  expect(texts.join("\n")).not.toContain(ROOT);
+  if (texts.join("\n").includes(ROOT)) throw new Error(`state retained checkout path ${ROOT}`);
 }
 
 describe("first-run state inspection", () => {

@@ -62,6 +62,8 @@ describe("benchmarks stay out of CI and out of the gate", () => {
     expect(offending, "`npm run check` must reach only tests, linting and static checks.").toEqual(
       [],
     );
+    const rootConfig = readFileSync(join(ROOT, "vitest.config.ts"), "utf8");
+    expect(rootConfig).toContain('"test/edit-benchmark.test.ts"');
   });
 
   it("still finds the gate, so a rename cannot make this test vacuous", () => {
