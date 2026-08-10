@@ -42,6 +42,7 @@ describe("remote PWA browser quality gates", () => {
         "button {\n  min-height: 44px",
         ".primary {\n  min-height: 48px",
         ".terminal-key {\n  min-width: 0;\n  min-height: 44px",
+        ".terminal-key-hint {\n  margin: 8px 0 0;\n  overflow: visible;\n  overflow-wrap: anywhere;\n  text-overflow: clip;\n  white-space: normal",
         "grid-template-columns: minmax(0, 1fr);\n  grid-template-rows: auto minmax(260px, 1fr) auto",
         ".terminal-head {\n  min-width: 0",
         ".quiet-control {\n  min-height: 44px",

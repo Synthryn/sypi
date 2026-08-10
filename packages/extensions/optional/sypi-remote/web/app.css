@@ -1599,6 +1599,10 @@ select {
 
 .terminal-key-hint {
   margin: 8px 0 0;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
 }
 
 .switch {
