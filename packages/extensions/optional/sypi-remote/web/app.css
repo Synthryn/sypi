@@ -2045,8 +2045,16 @@ select {
   }
 
   .toast-region {
+    top: calc(var(--sypi-topbar-height) + 12px + env(safe-area-inset-top));
     right: max(12px, env(safe-area-inset-right));
-    bottom: calc(var(--sypi-bottom-nav-height) + 12px + env(safe-area-inset-bottom));
+    left: max(12px, env(safe-area-inset-left));
+    bottom: auto;
+    display: block;
+    pointer-events: none;
+  }
+
+  .toast {
+    max-width: none;
   }
 
   .file-browser-head {

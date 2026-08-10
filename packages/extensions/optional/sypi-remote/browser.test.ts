@@ -86,6 +86,36 @@ describe("remote PWA browser quality gates", () => {
     ).toBe(true);
   });
 
+  it("replaces routine notices without covering phone task controls", () => {
+    expect(
+      sourceContains(pwaSource.application, [
+        "let toastTimeout;",
+        "let toastVersion = 0;",
+        "if (toastTimeout !== undefined) clearTimeout(toastTimeout);",
+        "elements.toasts.replaceChildren(item);",
+        "if (version !== toastVersion) return;",
+        "elements.toasts.replaceChildren();",
+      ]),
+    ).toBe(true);
+    expect(
+      sourceContains(pwaSource.document, [
+        'id="toast-region"',
+        'role="status"',
+        'aria-live="polite"',
+        'aria-atomic="true"',
+      ]),
+    ).toBe(true);
+    expect(
+      sourceContains(pwaSource.styles, [
+        ".toast-region {\n    top: calc(var(--sypi-topbar-height) + 12px + env(safe-area-inset-top));",
+        "left: max(12px, env(safe-area-inset-left));",
+        "bottom: auto;",
+        "pointer-events: none;",
+        ".toast {\n    max-width: none;",
+      ]),
+    ).toBe(true);
+  });
+
   it("has deterministic capability gating semantics for rendered modules", () => {
     expect(
       enabledCapabilitiesOnly({

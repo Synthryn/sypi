@@ -181,6 +181,9 @@ const elements = {
   toasts: document.querySelector("#toast-region"),
 };
 
+let toastTimeout;
+let toastVersion = 0;
+
 function isRecord(value) {
   return value !== null && typeof value === "object";
 }
@@ -3439,11 +3442,18 @@ function processEventFrame(frame) {
 }
 
 function toast(message) {
+  toastVersion += 1;
+  const version = toastVersion;
+  if (toastTimeout !== undefined) clearTimeout(toastTimeout);
   const item = document.createElement("div");
   item.className = "toast";
   item.textContent = message;
-  elements.toasts.append(item);
-  setTimeout(() => item.remove(), 5_000);
+  elements.toasts.replaceChildren(item);
+  toastTimeout = setTimeout(() => {
+    if (version !== toastVersion) return;
+    elements.toasts.replaceChildren();
+    toastTimeout = undefined;
+  }, 5_000);
 }
 
 function focusableIn(dialog) {
