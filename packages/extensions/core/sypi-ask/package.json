@@ -15,6 +15,8 @@
   "files": [
     "README.md",
     "THIRD-PARTY-NOTICES",
+    "ask-state.js",
+    "ask-state.ts",
     "btw.ts",
     "btw.js",
     "index.ts",
