@@ -16,25 +16,11 @@ import type { SessionTreeNode } from "../../../core/session-manager.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 import { formatKeyText, keyHint } from "./keybinding-hints.ts";
+import { formatTreeToolCall } from "./tree-tool-call.ts";
 
 /** Collapse newlines and tabs to single spaces for one-line display. */
 function normalizeTreeText(value: string): string {
   return value.replace(/[\n\t]/g, " ").trim();
-}
-
-/** Replace a leading home directory with `~` for compact display. */
-function shortenPath(p: string): string {
-  const home = process.env["HOME"] || process.env["USERPROFILE"] || "";
-  if (home && p.startsWith(home)) return `~${p.slice(home.length)}`;
-  return p;
-}
-
-/** Render a scalar tool argument without invoking an object's default stringifier. */
-function formatToolArgument(value: unknown, fallback = ""): string {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" && Number.isFinite(value)) return `${value}`;
-  if (typeof value === "boolean") return value ? "true" : "false";
-  return fallback;
 }
 
 /** Gutter info: position (displayIndent where connector was) and whether to show │ */
@@ -890,7 +876,7 @@ class TreeList implements Component {
             ? this.toolCallMap.get(toolMsg.toolCallId)
             : undefined;
           if (toolCall) {
-            result = theme.fg("muted", this.formatToolCall(toolCall.name, toolCall.arguments));
+            result = theme.fg("muted", formatTreeToolCall(toolCall.name, toolCall.arguments));
           } else {
             result = theme.fg("muted", `[${toolMsg.toolName ?? "tool"}]`);
           }
@@ -1034,64 +1020,6 @@ class TreeList implements Component {
       }
     }
     return false;
-  }
-
-  private formatToolCall(name: string, args: Record<string, unknown>): string {
-    switch (name) {
-      case "read": {
-        const path = shortenPath(
-          formatToolArgument(args["path"], formatToolArgument(args["file_path"])),
-        );
-        const offset = typeof args["offset"] === "number" ? args["offset"] : undefined;
-        const limit = typeof args["limit"] === "number" ? args["limit"] : undefined;
-        let display = path;
-        if (offset !== undefined || limit !== undefined) {
-          const start = offset ?? 1;
-          const end = limit !== undefined ? start + limit - 1 : "";
-          display += `:${start}${end ? `-${end}` : ""}`;
-        }
-        return `[read: ${display}]`;
-      }
-      case "write": {
-        const path = shortenPath(
-          formatToolArgument(args["path"], formatToolArgument(args["file_path"])),
-        );
-        return `[write: ${path}]`;
-      }
-      case "edit": {
-        const path = shortenPath(
-          formatToolArgument(args["path"], formatToolArgument(args["file_path"])),
-        );
-        return `[edit: ${path}]`;
-      }
-      case "bash": {
-        const rawCmd = formatToolArgument(args["command"]);
-        const cmd = rawCmd
-          .replace(/[\n\t]/g, " ")
-          .trim()
-          .slice(0, 50);
-        return `[bash: ${cmd}${rawCmd.length > 50 ? "..." : ""}]`;
-      }
-      case "grep": {
-        const pattern = formatToolArgument(args["pattern"]);
-        const path = shortenPath(formatToolArgument(args["path"], "."));
-        return `[grep: /${pattern}/ in ${path}]`;
-      }
-      case "find": {
-        const pattern = formatToolArgument(args["pattern"]);
-        const path = shortenPath(formatToolArgument(args["path"], "."));
-        return `[find: ${pattern} in ${path}]`;
-      }
-      case "ls": {
-        const path = shortenPath(formatToolArgument(args["path"], "."));
-        return `[ls: ${path}]`;
-      }
-      default: {
-        // Custom tool - show name and truncated JSON args
-        const argsStr = JSON.stringify(args).slice(0, 40);
-        return `[${name}: ${argsStr}${JSON.stringify(args).length > 40 ? "..." : ""}]`;
-      }
-    }
   }
 
   private runCallback(callback: () => void | Promise<void>): void {

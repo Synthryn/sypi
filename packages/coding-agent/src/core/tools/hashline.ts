@@ -6,11 +6,7 @@ import { Type, type Static } from "typebox";
 import type { ExtensionContext, ToolDefinition, ToolRenderer } from "../extensions/types.ts";
 import type { AuthorizeProjectWriteOptions } from "../project-write-authority.ts";
 import { bindTheme, card, span, toolCardExpandHint, tuiComponent } from "../tui/index.ts";
-import {
-  applyPatchTransaction,
-  type PatchTransactionFs,
-  type PatchTransactionOptions,
-} from "./patch-transaction.ts";
+import * as patchTransaction from "./patch-transaction.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 
 export type HashlineMutationOperation = "replace" | "insert" | "delete";
@@ -414,10 +410,10 @@ export function transformHashlineEdit(
 
 export async function applyHashlineEdit(
   input: HashlineMutationInput,
-  options: PatchTransactionOptions,
+  options: patchTransaction.PatchTransactionOptions,
 ): Promise<HashlineResult> {
   let result: HashlineTransformResult | undefined;
-  await applyPatchTransaction(
+  await patchTransaction.applyPatchTransaction(
     [
       {
         type: "update",
@@ -475,7 +471,7 @@ export interface HashlineToolOptions {
   readonly operations?: HashlineToolOperations;
   /** Optional host boundary for callers that need project-contained writes. */
   readonly projectWrite?: AuthorizeProjectWriteOptions;
-  readonly fs?: PatchTransactionFs;
+  readonly fs?: patchTransaction.PatchTransactionFs;
 }
 
 function contextProjectWrite(context: ExtensionContext): AuthorizeProjectWriteOptions {
