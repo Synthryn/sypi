@@ -287,6 +287,8 @@ export { getSelectListTheme } from "../modes/interactive/theme/theme.ts";
 export { readSessionLedgerHistory } from "../core/session-manager.ts";
 /** Session ledger entry and read-options types. */
 export type { SessionLedgerEntry, SessionLedgerReadOptions } from "../core/session-manager.ts";
+/** List sessions belonging to the supplied project session manager. */
+export { listManagedSessions } from "../core/session-list.ts";
 /** Standing session style rules. */
 export type { SessionStyleRules } from "../core/session-style.ts";
 /** Terse output and minimal-solution standing rules. */

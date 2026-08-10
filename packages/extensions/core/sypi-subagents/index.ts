@@ -68,7 +68,6 @@ import {
   createSubagentCooldownRegistry,
   createSubagentQuirkRegistry,
   DEFAULT_CHILD_TOOLS,
-  describeQuery,
   isSubagentModelCostConfirmed,
   isSubagentRole,
   launchChild,
@@ -113,6 +112,13 @@ import {
   PICKER_HINT,
 } from "./ui.ts";
 import { registerUltracode } from "./ultracode.ts";
+import {
+  confirmRemoteModelSpawn,
+  invalidateRemoteAgents,
+  registerRemoteAgentProvider,
+  requestAgentMessage,
+  requestAgentPermission,
+} from "./remote.ts";
 import { type AgentSettingsInput, agentSettingsSummary, formatToolList } from "./widget.ts";
 
 export {
@@ -510,6 +516,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
   const transactions = createInteractiveToolRegistration();
   const managers = new Map<string, AgentManager>();
   const managerStops = new Map<string, () => void>();
+  const providerStops = new Map<string, () => void>();
   const runtime =
     wiring.runtime?.create({ create: genericToolCard, renderers: toolCardRenderers }, { rule }) ??
     createSubagentAdapterRegistration({
@@ -562,6 +569,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
   // second footer pill keeps a duplicate count/state channel alive.
   const refreshActivity = (_text: string | undefined): void => {
     pokeWidget?.();
+    invalidateRemoteAgents(liveCtx);
   };
   // When a child settles, the orchestrator MODEL learns at its next turn
   // boundary (before_agent_start below), so it never needs to poll op:status.
@@ -575,38 +583,16 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
   // Reads the CURRENT liveCtx at call time (like setPill). Every failure
   // path (no live ctx, stale ctx) FAILS CLOSED: deny.
   const controlHooks: SubagentControlHooks = {
-    onPermissionRequest: async (record, query): Promise<PermDecision> => {
-      emitCard({ kind: "blocked", id: record.id, name: record.name, query: describeQuery(query) });
-      const ctx = liveCtx;
-      if (ctx === undefined) return "deny";
-      try {
-        // Reuse sypi-permissions' 4-choice prompt; "always" collapses to a
-        // one-shot decision.
-        const choice = await ctx.ui.select(
-          `subagent ${record.name} — allow ${describeQuery(query)}?`,
-          ["allow once", "deny once", "always allow", "always deny"],
-        );
-        return choice === "allow once" || choice === "always allow" ? "allow" : "deny";
-      } catch {
-        return "deny";
-      }
-    },
-    onMessage: async (record, message): Promise<string | void> => {
-      const ctx = liveCtx;
-      if (message.kind === "progress") {
-        ctx?.ui.notify(`subagent ${record.name}: ${message.text}`, "info");
-        return;
-      }
-      if (ctx === undefined) return "";
-      try {
-        if (message.kind === "confirm") {
-          return (await ctx.ui.confirm(`subagent ${record.name}`, message.text)) ? "yes" : "no";
-        }
-        return (await ctx.ui.input(`subagent ${record.name}: ${message.text}`)) ?? "";
-      } catch {
-        return "";
-      }
-    },
+    onPermissionRequest: (record, query): Promise<PermDecision> =>
+      requestAgentPermission(
+        record,
+        query,
+        () => liveCtx,
+        (description) =>
+          emitCard({ kind: "blocked", id: record.id, name: record.name, query: description }),
+      ),
+    onMessage: (record, message): Promise<string | void> =>
+      requestAgentMessage(record, message, () => liveCtx),
     // Carries the full result so ctrl+o can expand it inline; collapsed
     // shows its first line.
     onFinish: (record, outcome): void => {
@@ -636,6 +622,16 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
       ctx.isProjectTrusted(),
     );
     managers.set(key, created);
+    providerStops.set(
+      key,
+      registerRemoteAgentProvider({
+        ctx,
+        manager: created,
+        currentContext: () => liveCtx,
+        availableAgents: () => [...wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).keys()],
+        spawn: spawnAgent,
+      }),
+    );
     const stop = lifecycle?.track(key, { cancel: () => created.shutdown() });
     if (stop !== undefined) managerStops.set(key, stop);
     return created;
@@ -724,11 +720,10 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
     if (spawnDef.model !== undefined && requiresSubagentCostConfirmation(spawnDef.model)) {
       const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name;
       if (!isSubagentModelCostConfirmed(profile, spawnDef.model)) {
-        const confirmed = await ctx.ui.confirm(
-          "confirm paid model",
-          `${spawnDef.model} is API-only (~$10 in / $50 out per 1M tokens); spawn anyway?`,
-        );
-        if (!confirmed) return `spawn cancelled: ${spawnDef.model} not confirmed by user`;
+        const prompt = `${spawnDef.model} is API-only (~$10 in / $50 out per 1M tokens); spawn anyway?`;
+        if (!(await confirmRemoteModelSpawn(ctx, name, prompt))) {
+          return `spawn cancelled: ${spawnDef.model} not confirmed by user`;
+        }
         confirmSubagentModelCost(profile, spawnDef.model);
       }
     }
@@ -807,6 +802,8 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
     const replacing = lifecycle !== undefined;
     lifecycle = await runtime.start(`session-${generation}`);
     if (replacing) {
+      for (const stop of providerStops.values()) stop();
+      providerStops.clear();
       managers.clear();
       managerStops.clear();
     } else {
@@ -867,6 +864,8 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
     await transactions.shutdown();
     lifecycle = undefined;
     managers.clear();
+    for (const stop of providerStops.values()) stop();
+    providerStops.clear();
     for (const stop of managerStops.values()) stop();
     managerStops.clear();
   });

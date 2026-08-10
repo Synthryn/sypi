@@ -53,7 +53,6 @@ import {
   createSubagentCooldownRegistry,
   createSubagentQuirkRegistry,
   DEFAULT_CHILD_TOOLS,
-  describeQuery,
   isSubagentModelCostConfirmed,
   isSubagentRole,
   launchChild,
@@ -88,6 +87,13 @@ import { Input } from "@synthryn/sypi-tui";
 import { CARD_ENTRY, renderCard, validateCard } from "./cards.js";
 import { createAgentSplitPicker, createToolsToggle, PICKER_HINT } from "./ui.js";
 import { registerUltracode } from "./ultracode.js";
+import {
+  confirmRemoteModelSpawn,
+  invalidateRemoteAgents,
+  registerRemoteAgentProvider,
+  requestAgentMessage,
+  requestAgentPermission,
+} from "./remote.js";
 import { agentSettingsSummary, formatToolList } from "./widget.js";
 export { createAgentPicker, createToolsToggle, PICKER_HINT, toolsToggleChrome } from "./ui.js";
 /**
@@ -387,6 +393,7 @@ export function registerSubagents(api, wiring) {
   const transactions = createInteractiveToolRegistration();
   const managers = new Map();
   const managerStops = new Map();
+  const providerStops = new Map();
   const runtime =
     wiring.runtime?.create({ create: genericToolCard, renderers: toolCardRenderers }, { rule }) ??
     createSubagentAdapterRegistration({
@@ -438,6 +445,7 @@ export function registerSubagents(api, wiring) {
   // second footer pill keeps a duplicate count/state channel alive.
   const refreshActivity = (_text) => {
     pokeWidget?.();
+    invalidateRemoteAgents(liveCtx);
   };
   // When a child settles, the orchestrator MODEL learns at its next turn
   // boundary (before_agent_start below), so it never needs to poll op:status.
@@ -451,38 +459,15 @@ export function registerSubagents(api, wiring) {
   // Reads the CURRENT liveCtx at call time (like setPill). Every failure
   // path (no live ctx, stale ctx) FAILS CLOSED: deny.
   const controlHooks = {
-    onPermissionRequest: async (record, query) => {
-      emitCard({ kind: "blocked", id: record.id, name: record.name, query: describeQuery(query) });
-      const ctx = liveCtx;
-      if (ctx === undefined) return "deny";
-      try {
-        // Reuse sypi-permissions' 4-choice prompt; "always" collapses to a
-        // one-shot decision.
-        const choice = await ctx.ui.select(
-          `subagent ${record.name} — allow ${describeQuery(query)}?`,
-          ["allow once", "deny once", "always allow", "always deny"],
-        );
-        return choice === "allow once" || choice === "always allow" ? "allow" : "deny";
-      } catch {
-        return "deny";
-      }
-    },
-    onMessage: async (record, message) => {
-      const ctx = liveCtx;
-      if (message.kind === "progress") {
-        ctx?.ui.notify(`subagent ${record.name}: ${message.text}`, "info");
-        return;
-      }
-      if (ctx === undefined) return "";
-      try {
-        if (message.kind === "confirm") {
-          return (await ctx.ui.confirm(`subagent ${record.name}`, message.text)) ? "yes" : "no";
-        }
-        return (await ctx.ui.input(`subagent ${record.name}: ${message.text}`)) ?? "";
-      } catch {
-        return "";
-      }
-    },
+    onPermissionRequest: (record, query) =>
+      requestAgentPermission(
+        record,
+        query,
+        () => liveCtx,
+        (description) =>
+          emitCard({ kind: "blocked", id: record.id, name: record.name, query: description }),
+      ),
+    onMessage: (record, message) => requestAgentMessage(record, message, () => liveCtx),
     // Carries the full result so ctrl+o can expand it inline; collapsed
     // shows its first line.
     onFinish: (record, outcome) => {
@@ -512,6 +497,16 @@ export function registerSubagents(api, wiring) {
       ctx.isProjectTrusted(),
     );
     managers.set(key, created);
+    providerStops.set(
+      key,
+      registerRemoteAgentProvider({
+        ctx,
+        manager: created,
+        currentContext: () => liveCtx,
+        availableAgents: () => [...wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).keys()],
+        spawn: spawnAgent,
+      }),
+    );
     const stop = lifecycle?.track(key, { cancel: () => created.shutdown() });
     if (stop !== undefined) managerStops.set(key, stop);
     return created;
@@ -591,11 +586,10 @@ export function registerSubagents(api, wiring) {
     if (spawnDef.model !== undefined && requiresSubagentCostConfirmation(spawnDef.model)) {
       const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name;
       if (!isSubagentModelCostConfirmed(profile, spawnDef.model)) {
-        const confirmed = await ctx.ui.confirm(
-          "confirm paid model",
-          `${spawnDef.model} is API-only (~$10 in / $50 out per 1M tokens); spawn anyway?`,
-        );
-        if (!confirmed) return `spawn cancelled: ${spawnDef.model} not confirmed by user`;
+        const prompt = `${spawnDef.model} is API-only (~$10 in / $50 out per 1M tokens); spawn anyway?`;
+        if (!(await confirmRemoteModelSpawn(ctx, name, prompt))) {
+          return `spawn cancelled: ${spawnDef.model} not confirmed by user`;
+        }
         confirmSubagentModelCost(profile, spawnDef.model);
       }
     }
@@ -671,6 +665,8 @@ export function registerSubagents(api, wiring) {
     const replacing = lifecycle !== undefined;
     lifecycle = await runtime.start(`session-${generation}`);
     if (replacing) {
+      for (const stop of providerStops.values()) stop();
+      providerStops.clear();
       managers.clear();
       managerStops.clear();
     } else {
@@ -726,6 +722,8 @@ export function registerSubagents(api, wiring) {
     await transactions.shutdown();
     lifecycle = undefined;
     managers.clear();
+    for (const stop of providerStops.values()) stop();
+    providerStops.clear();
     for (const stop of managerStops.values()) stop();
     managerStops.clear();
   });
