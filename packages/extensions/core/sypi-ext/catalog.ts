@@ -10,29 +10,29 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
-// oxlint-disable-next-line import/named -- oxlint cannot trace this named re-export through the compiled extension-api barrel in a .js file; the export exists at runtime and the .ts source passes
-// oxlint-disable import/named -- oxlint cannot trace these named re-exports through the compiled extension-api barrel in a .js file; the exports exist at runtime and the .ts source passes
-import {
+import * as ExtensionApi from "@synthryn/sypi-coding-agent/extension-api";
+
+const {
   EXTENSION_API_VERSION,
+  gateAllows,
   getAgentDir,
   isValidExtensionApiRange,
-  parseSypiPackageManifest,
-  satisfiesExtensionApi,
-  readSeedCatalog,
   migrateIndex,
+  parseSypiPackageManifest,
+  readCatalog: readIndex,
+  readProfileDocument,
+  readSeedCatalog,
+  resolveActiveProfileName,
+  satisfiesExtensionApi,
   searchIndex,
-  readCatalog as readIndex,
+  setGateEntry,
   settingsPath,
   stateDir,
-  type IndexEntry,
-  type ExtensionIndex,
-  type ExtensionRequirement,
-  type SypiExtensionManifest,
-  gateAllows,
-  readProfileDocument,
-  resolveActiveProfileName,
-  setGateEntry,
-} from "@synthryn/sypi-coding-agent/extension-api";
+} = ExtensionApi;
+type ExtensionIndex = ExtensionApi.ExtensionIndex;
+type ExtensionRequirement = ExtensionApi.ExtensionRequirement;
+type IndexEntry = ExtensionApi.IndexEntry;
+type SypiExtensionManifest = ExtensionApi.SypiExtensionManifest;
 
 /** Source specs the package layer accepts verbatim; anything else is a path. */
 const SOURCE_SCHEME = /^(?:npm:|git:|https?:\/\/|ssh:\/\/|git:\/\/)/u;

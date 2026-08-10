@@ -395,6 +395,14 @@ describe("sypi-ext index", () => {
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
     });
+    expect(index.extensions.find((entry) => entry.name === "caffeinate")).toMatchObject({
+      requirements: [
+        { kind: "system-tool", name: "npm" },
+        { kind: "system-tool", name: "caffeinate on macOS" },
+        { kind: "system-tool", name: "systemd-inhibit or caffeinate on Linux" },
+        { kind: "system-tool", name: "PowerShell on Windows and WSL" },
+      ],
+    });
   });
 
   it("returns a declared remote source without resolving a local path", () => {

@@ -1,7 +1,17 @@
 /** Host adapter for the package-owned subagent roster editor. */
-// oxlint-disable-next-line import/named -- oxlint cannot trace this named re-export through the compiled extension-api barrel in a .js file; the export exists at runtime and the .ts source passes
-// oxlint-disable import/named -- oxlint cannot trace these named re-exports through the compiled extension-api barrel in a .js file; the exports exist at runtime and the .ts source passes
+import * as ExtensionApi from "@synthryn/sypi-coding-agent/extension-api";
+import { span, type Fg as Foreground } from "@synthryn/sypi-coding-agent/extension-ui";
 import {
+  SelectList,
+  truncateToWidth,
+  visibleWidth,
+  wrapTextWithAnsi,
+  type Component,
+  type SelectItem,
+  type SelectListTheme,
+} from "@synthryn/sypi-tui";
+
+const {
   createAgentPicker,
   createToolsToggle,
   FRAME_GLYPHS,
@@ -23,25 +33,15 @@ import {
   subagentProviderAuthed,
   toolsToggleChrome,
   updateSubagentRosterPrefs,
-  type AgentAction,
-  type ExtensionContext,
-  type KeyValueRow,
-  type SubagentRoleConfig,
-  type SubagentRosterUiHost,
-  type ToolsEditor,
-  type ToolsPickResult,
-  type ToolsPickScope,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import { span, type Fg as Foreground } from "@synthryn/sypi-coding-agent/extension-ui";
-import {
-  SelectList,
-  truncateToWidth,
-  visibleWidth,
-  wrapTextWithAnsi,
-  type Component,
-  type SelectItem,
-  type SelectListTheme,
-} from "@synthryn/sypi-tui";
+} = ExtensionApi;
+type AgentAction = ExtensionApi.AgentAction;
+type ExtensionContext = ExtensionApi.ExtensionContext;
+type KeyValueRow = ExtensionApi.KeyValueRow;
+type SubagentRoleConfig = ExtensionApi.SubagentRoleConfig;
+type SubagentRosterUiHost = ExtensionApi.SubagentRosterUiHost;
+type ToolsEditor = ExtensionApi.ToolsEditor;
+type ToolsPickResult = ExtensionApi.ToolsPickResult;
+type ToolsPickScope = ExtensionApi.ToolsPickScope;
 
 export {
   createAgentPicker,

@@ -11,42 +11,41 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
+import * as ExtensionApi from "@synthryn/sypi-coding-agent/extension-api";
+
+const {
   getAgentDir,
+  getBundledRosterDir: repoAgentsDir,
+  isSubagentEffortLevel: isEffortLevel,
+  parseSubagentDefinition: parseAgentDef,
+  parseSubagentFallbackRef: parseFallbackRef,
   readAtomicStateObject,
-  updateAtomicStateObject,
-  readProfileDocument,
-  writeProfileDocument,
-  setActiveProfile as setActiveProfileDoc,
-  resolveActiveProfileName,
   readExtConfig,
-  type ConfigCoercer,
-  type Profile,
-  type SubagentAgentDef as AgentDef,
-  type SubagentEffortLevel as EffortLevel,
-  type SubagentFallbackStep as FallbackStep,
-  isSubagentEffortLevel as isEffortLevel,
-  parseSubagentDefinition as parseAgentDef,
-  parseSubagentFallbackRef as parseFallbackRef,
-  getBundledRosterDir as repoAgentsDir,
-  type ToolsSpec,
-  validateSubagentFallbackStep as validateFallbackStep,
-  type SubagentAuthMap as AuthMap,
-  type SubagentCooldownRegistry as CooldownRegistry,
-  type SubagentQuirkRegistry as QuirkRegistry,
-  type SubagentRoutingPolicy as RoutingPolicy,
-  readSubagentAuthMap as readAuthMap,
-  subagentStepAvailability as stepAvailability,
-} from "@synthryn/sypi-coding-agent/extension-api";
+  readProfileDocument,
+  readSubagentAuthMap: readAuthMap,
+  resolveActiveProfileName,
+  setActiveProfile: setActiveProfileDoc,
+  subagentStepAvailability: stepAvailability,
+  updateAtomicStateObject,
+  validateSubagentFallbackStep: validateFallbackStep,
+  writeProfileDocument,
+} = ExtensionApi;
+type AgentDef = ExtensionApi.SubagentAgentDef;
+type AuthMap = ExtensionApi.SubagentAuthMap;
+type ConfigCoercer<T> = ExtensionApi.ConfigCoercer<T>;
+type CooldownRegistry = ExtensionApi.SubagentCooldownRegistry;
+type EffortLevel = ExtensionApi.SubagentEffortLevel;
+type FallbackStep = ExtensionApi.SubagentFallbackStep;
+type Profile = ExtensionApi.Profile;
+type QuirkRegistry = ExtensionApi.SubagentQuirkRegistry;
+type RoutingPolicy = ExtensionApi.SubagentRoutingPolicy;
+type ToolsSpec = ExtensionApi.ToolsSpec;
 
 // ── seed lifecycle re-export (child-process tests import this module by URL) ──
 
 /** Re-exported so tsx child-process tests can drive the seed lifecycle from this module. */
-// oxlint-disable import/named -- oxlint cannot trace these named re-exports through the compiled extension-api barrel in a .js file; the exports exist at runtime and the .ts source passes
-export {
-  markRosterFileEdited,
-  seedSubagentRoster as seedRoster,
-} from "@synthryn/sypi-coding-agent/extension-api";
+export const markRosterFileEdited = ExtensionApi.markRosterFileEdited;
+export const seedRoster = ExtensionApi.seedSubagentRoster;
 
 // ── legacy profile facade (product: readProfileDocument/writeProfileDocument) ──
 
