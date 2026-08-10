@@ -32,8 +32,6 @@ const STATIC_FILES = new Map<string, string>([
   ["/icon.svg", "icon.svg"],
 ]);
 
-const IMMUTABLE_FILES = new Set(["install.js", "icon-192.png", "icon-512.png"]);
-
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -108,12 +106,7 @@ export function staticFile(pathname: string): string | undefined {
 export function serveStaticFile(file: string, response: ServerResponse): void {
   const data = readFileSync(join(WEB_ROOT, file));
   response.writeHead(200, {
-    "cache-control":
-      file === "sw.js" || file === "index.html"
-        ? "no-cache"
-        : IMMUTABLE_FILES.has(file)
-          ? "public, max-age=31536000, immutable"
-          : "public, max-age=86400",
+    "cache-control": "no-cache",
     "content-length": data.byteLength,
     "content-security-policy":
       "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'",

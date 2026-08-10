@@ -42,20 +42,20 @@ describe("remote HTTP static assets", () => {
     }
   });
 
-  it("serves install assets with their safe MIME and cache policy", () => {
+  it("serves install assets with their safe MIME and revalidation policy", () => {
     const cases = [
       {
-        cacheControl: "public, max-age=31536000, immutable",
+        cacheControl: "no-cache",
         contentType: "text/javascript; charset=utf-8",
         file: "install.js",
       },
       {
-        cacheControl: "public, max-age=31536000, immutable",
+        cacheControl: "no-cache",
         contentType: "image/png",
         file: "icon-192.png",
       },
       {
-        cacheControl: "public, max-age=31536000, immutable",
+        cacheControl: "no-cache",
         contentType: "image/png",
         file: "icon-512.png",
       },
@@ -72,8 +72,17 @@ describe("remote HTTP static assets", () => {
     }
   });
 
-  it("revalidates entrypoints and does not map protected or unknown paths", () => {
-    for (const file of ["index.html", "sw.js"] as const) {
+  it("revalidates every mutable shell asset and does not map protected paths", () => {
+    for (const file of [
+      "index.html",
+      "sw.js",
+      "app.js",
+      "app.css",
+      "install.js",
+      "manifest.webmanifest",
+      "icon-192.png",
+      "icon-512.png",
+    ] as const) {
       const response = new ResponseHarness();
       serveStaticFile(file, response as unknown as ServerResponse);
       expect(response.headers["cache-control"]).toBe("no-cache");
