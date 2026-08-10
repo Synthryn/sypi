@@ -76,12 +76,15 @@ user repository.
 
 ## Backend contract
 
-The official PWA uses the same `0.1` HTTP/SSE contract available to another
+The official PWA uses the same `0.2` HTTP/SSE contract available to another
 paired web client:
 
 - `POST api/pair` exchanges a one-time fragment ticket and public JWK
 - `GET api/snapshot` returns session, agents, decisions, devices, and capabilities
 - `GET api/events?after=<revision>` streams resumable SSE envelopes
+- `GET api/capabilities`, `api/capability`, and `api/capabilities/<module>` describe the capability manifest
+- `POST api/capabilities` and `api/capabilities/invoke` invoke a declared capability action
+- `GET api/entries?before=<count>&limit=<count>` reads a bounded transcript window
 - `POST api/messages`, `api/agents`, `api/decisions`, and `api/terminal` mutate live work
 - `GET api/files`, `api/file`, and `api/diff`; `PUT api/file` edits with an etag
 - `POST api/sessions/new` and `api/sessions/switch` control session lifecycle

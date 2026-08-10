@@ -260,6 +260,17 @@ loading, validation, and preference resolution for the roster. An optional
 subagent surface composes these host-owned operations through the extension
 API; it does not read or write roster files itself.
 
+The SDK exposes `listManagedSessions(source)` for project-scoped session
+discovery. The source supplies the host's working directory and session
+directory, and the result is the host's sorted `SessionInfo` list rather than
+an extension-owned session scan. The SDK also exposes the process-local
+`RemoteAgentRegistry` and its `remoteAgentRegistry` singleton. A remote
+surface registers one provider per session, reads immutable snapshots,
+subscribes to provider and activity changes, and registers decision responders;
+`requestDecision` tries the most recently registered responder before calling
+the supplied local fallback. Provider commands are discriminated by `op`
+(`spawn`, `send`, `cancel`, `rename`, `reorder`, `merge`, or `prune`).
+
 The SDK shares the host's skill loader. `loadSkillsFromDir` loads every standard
 skill under a directory with the host's own loader, `formatSkillsForPrompt`
 renders the `<available_skills>` prompt block, and `stripFrontmatter` removes
@@ -291,7 +302,7 @@ A package declares the range of extension-API versions its extensions were
 built against, in the `extensionApi` field of its `sypi` manifest:
 
 ```json
-{ "sypi": { "extensionApi": ">=0.3 <0.4", "extensions": ["index.ts"] } }
+{ "sypi": { "extensionApi": ">=0.4 <0.5", "extensions": ["index.ts"] } }
 ```
 
 The manifest may also declare `tags`, a list of author-chosen search
@@ -309,9 +320,9 @@ version, all of which must hold. The comparators are `=`, `>=`, `>`, `<=`,
 | `>=0.2`      | `0.2` or any later line         |
 | `>=0.2 <2.0` | `0.2` up to but excluding `2.0` |
 
-While the API is provisional, SyPi-owned optional packages and index entries
-use a bounded same-family range: `>=0.3 <0.4`. The upper bound refuses the next
-minor line because a `0.x` minor revision may break this contract.
+While the API is provisional, a package built against the `0.4` line uses a
+bounded same-family range: `>=0.4 <0.5`. The upper bound refuses the next minor
+line because a `0.x` minor revision may break this contract.
 
 The declaration comes from the nearest package manifest at or above the entry
 module. Lookup stops at that manifest whether the field is present or not. An

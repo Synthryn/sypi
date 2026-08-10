@@ -27,6 +27,7 @@ import {
   genericToolCard,
   inspectAgentRoster,
   isValidExtensionApiRange,
+  listManagedSessions,
   MINIMAL_SOLUTION_RULE,
   parseSypiPackageManifest,
   productStateDir,
@@ -34,6 +35,8 @@ import {
   projectStateKey,
   prepareReview,
   readAtomicStateObject,
+  remoteAgentRegistry,
+  RemoteAgentRegistry,
   satisfiesExtensionApi,
   sessionStyleBlocks,
   TERSE_OUTPUT_RULE,
@@ -207,6 +210,11 @@ describe("extension api sdk", () => {
   it("exports the narrow OAuth capability types", () => {
     expect(extensionOAuthHost.credentials).toBe(extensionCredentialHost);
     expect(extensionOAuthTokens.access).toBe("token");
+  });
+
+  it("exports the managed-session and remote-agent seams", () => {
+    expect(listManagedSessions).toBeTypeOf("function");
+    expect(remoteAgentRegistry).toBeInstanceOf(RemoteAgentRegistry);
   });
 
   const roots: string[] = [];

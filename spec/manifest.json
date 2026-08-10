@@ -1,11 +1,11 @@
 {
   "specSet": "0.5",
-  "extensionApi": "0.3",
+  "extensionApi": "0.4",
   "files": {
     "extension-api.md": {
-      "revision": 32,
-      "hash": "sha256:3ccd6160924face41ac320635346508f177f081b919275d34fb402df89ba3d37",
-      "compat": "breaking",
+      "revision": 34,
+      "hash": "sha256:8174a05bf5027ff199cc039e1d8b032869639fc961764ce6f9b7bf039b447e08",
+      "compat": "compatible",
       "status": "provisional",
       "editorial": [
         {
@@ -98,6 +98,20 @@
       "compat": "breaking",
       "status": "provisional",
       "editorial": []
+    },
+    "remote-api.md": {
+      "revision": 1,
+      "hash": "sha256:c878188a3327f0c97b6eac30790ee588bccacfcb81a32f87eab1a4c46ac4cb12",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": [
+        {
+          "revision": 1,
+          "from": "sha256:683035e096f8bcabc6fbab0454a8c25f0c692ebfc16f4fab1c232e1d1e949a87",
+          "to": "sha256:c878188a3327f0c97b6eac30790ee588bccacfcb81a32f87eab1a4c46ac4cb12",
+          "reason": "clarify that pairing is the public API exception"
+        }
+      ]
     },
     "state-layout.md": {
       "revision": 8,
