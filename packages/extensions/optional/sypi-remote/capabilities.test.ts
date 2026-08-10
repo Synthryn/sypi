@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { Check } from "typebox/value";
 import { describe, expect, it } from "vitest";
 import {
@@ -9,6 +10,16 @@ import {
 } from "./src/capabilities.ts";
 
 describe("remote capability contract", () => {
+  it("routes authenticated capability posts through the shared dispatcher", () => {
+    for (const path of ["./src/server.ts", "./runtime/server.js"]) {
+      const source = readFileSync(new URL(path, import.meta.url), "utf8");
+      expect(source).toContain(
+        '(pathname === "/api/capabilities" || pathname === "/api/capabilities/invoke")',
+      );
+      expect(source).toContain("await this.invokeCapability(");
+    }
+  });
+
   it("describes host adapters and trust-gated actions with a strict manifest", () => {
     const modules = createCoreCapabilityModules({
       multiAgent: false,

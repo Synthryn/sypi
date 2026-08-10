@@ -269,6 +269,13 @@ export class RemoteServer {
       json(response, 200, this.#capabilities.manifest(REMOTE_PROTOCOL_VERSION));
       return;
     }
+    if (
+      (pathname === "/api/capabilities" || pathname === "/api/capabilities/invoke") &&
+      request.method === "POST"
+    ) {
+      await this.invokeCapability(response, authenticated.body, undefined, authenticated.deviceId);
+      return;
+    }
     if (pathname.startsWith("/api/capabilities/") && request.method === "GET") {
       const module = pathname.slice("/api/capabilities/".length);
       const descriptor = this.#capabilities.module(module);
