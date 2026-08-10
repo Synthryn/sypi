@@ -62,6 +62,22 @@ describe("remote PWA browser quality gates", () => {
     ).toBe(true);
   });
 
+  it("keeps terminal input honest across reconnects and responsive viewport changes", () => {
+    expect(
+      sourceContains(pwaSource.application, [
+        "function terminalInputAvailable()",
+        'state.terminalStatus === "running"',
+        "function setupTerminalResize(output)",
+        'op: "resize"',
+        "new ResizeObserver(queueResize)",
+        "function teardownTerminalResize()",
+        'state.terminalStatus = "disconnected"',
+        'state.terminalStatus = "running"',
+        "Input will resume when the shell reconnects",
+      ]),
+    ).toBe(true);
+  });
+
   it("has deterministic capability gating semantics for rendered modules", () => {
     expect(
       enabledCapabilitiesOnly({
