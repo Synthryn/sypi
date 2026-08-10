@@ -108,6 +108,7 @@ describe("remote PWA browser quality gates", () => {
     expect(
       sourceContains(pwaSource.styles, [
         ".toast-region {\n    top: calc(var(--sypi-topbar-height) + 12px + env(safe-area-inset-top));",
+        "#app:has(~ .toast-region .toast) .content {\n    padding-top: calc(90px + env(safe-area-inset-top));",
         "left: max(12px, env(safe-area-inset-left));",
         "bottom: auto;",
         "pointer-events: none;",

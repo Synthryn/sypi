@@ -1874,6 +1874,10 @@ select {
       max(14px, env(safe-area-inset-left));
   }
 
+  #app:has(~ .toast-region .toast) .content {
+    padding-top: calc(90px + env(safe-area-inset-top));
+  }
+
   .view-head {
     align-items: flex-start;
     margin-bottom: 22px;
