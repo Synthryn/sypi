@@ -172,12 +172,23 @@ export async function projectDiff(cwd: string, path?: string): Promise<string> {
     args.push("--", path);
   }
   return new Promise((resolvePromise, reject) => {
-    execFile("git", args, { cwd, encoding: "utf8", maxBuffer: 2_000_000 }, (error, stdout) => {
-      if (error !== null && typeof error === "object" && "code" in error && error.code !== 1) {
-        reject(error);
-        return;
-      }
-      resolvePromise(stdout);
-    });
+    execFile(
+      "git",
+      args,
+      { cwd, encoding: "utf8", maxBuffer: 2_000_000 },
+      (error, stdout, stderr) => {
+        const code =
+          error !== null && typeof error === "object" && "code" in error ? error.code : undefined;
+        if (/not a git repository/iu.test(stderr)) {
+          resolvePromise("");
+          return;
+        }
+        if (code !== 1) {
+          reject(error);
+          return;
+        }
+        resolvePromise(stdout);
+      },
+    );
   });
 }
