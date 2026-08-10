@@ -70,6 +70,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-plan`                | `.`                                                              | -         |
 | `@synthryn/sypi-plumber`             | `.`                                                              | -         |
 | `@synthryn/sypi-redact`              | `.`                                                              | -         |
+| `@synthryn/sypi-remote`              | `.`                                                              | -         |
 | `@synthryn/sypi-scratch`             | `.`                                                              | -         |
 | `@synthryn/sypi-scheduler`           | `.`                                                              | -         |
 | `@synthryn/sypi-scope`               | `.`                                                              | -         |
@@ -111,7 +112,7 @@ extension entry points:
 ```json
 {
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "providerAuth": [
       {
         "provider": "example",

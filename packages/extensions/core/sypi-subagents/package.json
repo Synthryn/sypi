@@ -41,7 +41,7 @@
     "node": ">=22.19.0"
   },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

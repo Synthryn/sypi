@@ -116,7 +116,7 @@ describe("sypi-atlassian package", () => {
     const record = catalog.extensions.find((entry) => entry["name"] === "atlassian");
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-atlassian",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-atlassian@0.5.0",

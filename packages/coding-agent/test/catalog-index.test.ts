@@ -43,7 +43,7 @@ describe("product extension catalog", () => {
     expect(swagger).toMatchObject({
       extension: "@synthryn/sypi-swagger",
       summary: "bounded OpenAPI document loading and compact endpoint queries",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       official: true,
     });
     expect(swagger.source).toMatchObject({
@@ -72,7 +72,7 @@ describe("product extension catalog", () => {
       core: false,
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-remote@0.6.0",
+        spec: "npm:@synthryn/sypi-remote@0.5.0",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
     });
@@ -155,7 +155,7 @@ describe("product extension catalog", () => {
       name: "third-party",
       extension: "sypi-third-party",
       summary: "a third-party extension contributed by pull request",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: { kind: "remote", spec: "npm:sypi-third-party@0.1.0" },
       author: "someone",
     };

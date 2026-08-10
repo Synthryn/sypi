@@ -5,7 +5,7 @@
       "name": "swagger",
       "extension": "@synthryn/sypi-swagger",
       "summary": "bounded OpenAPI document loading and compact endpoint queries",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-swagger@0.5.0",
@@ -32,7 +32,7 @@
       "name": "verify",
       "extension": "@synthryn/sypi-verify",
       "summary": "verification receipts and trusted configured gates",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-verify@0.5.0",
@@ -59,7 +59,7 @@
       "name": "survey",
       "extension": "@synthryn/sypi-survey",
       "summary": "deterministic repository maps injected once at session start",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-survey@0.5.0",
@@ -90,7 +90,7 @@
       "name": "plumber",
       "extension": "@synthryn/sypi-plumber",
       "summary": "bounded JSON and CSV SQL queries",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-plumber@0.5.0",
@@ -117,7 +117,7 @@
       "name": "notify",
       "extension": "@synthryn/sypi-notify",
       "summary": "local desktop notifications after long interactive turns",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-notify@0.5.0",
@@ -156,7 +156,7 @@
       "name": "google-oauth",
       "extension": "@synthryn/sypi-google-oauth",
       "summary": "Google subscription providers through host-owned OAuth",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-google-oauth@0.5.0",
@@ -187,7 +187,7 @@
       "name": "kimi-oauth",
       "extension": "@synthryn/sypi-kimi-oauth",
       "summary": "Kimi subscription provider through host-owned device OAuth",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-kimi-oauth@0.5.0",
@@ -218,7 +218,7 @@
       "name": "atlassian",
       "extension": "@synthryn/sypi-atlassian",
       "summary": "host-owned Jira and Confluence access through Atlassian OAuth",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-atlassian@0.5.0",
@@ -249,7 +249,7 @@
       "name": "minimax-provider",
       "extension": "@synthryn/sypi-minimax-provider",
       "summary": "host-owned MiniMax provider login, status, and removal controls",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-minimax-provider@0.5.0",
@@ -280,7 +280,7 @@
       "name": "ast-edit",
       "extension": "@synthryn/sypi-ast-edit",
       "summary": "structural search and project-authorized rewrites with ast-grep",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-ast-edit@0.5.0",
@@ -311,7 +311,7 @@
       "name": "checkpoint",
       "extension": "@synthryn/sypi-checkpoint",
       "summary": "working-tree checkpoints and read-only branch review",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-checkpoint@0.5.0",
@@ -342,7 +342,7 @@
       "name": "hashline",
       "extension": "@synthryn/sypi-hashline",
       "summary": "content-hash anchored edits with host-owned project trust",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-hashline@0.5.0",
@@ -369,7 +369,7 @@
       "name": "code-intel",
       "extension": "@synthryn/sypi-code-intel",
       "summary": "lsp intelligence as one tool - rename, diagnostics, defs, refs, hover",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-code-intel@0.5.0",
@@ -404,7 +404,7 @@
       "name": "context",
       "extension": "@synthryn/sypi-context",
       "summary": "context composition, spend, routing, and cache-savings reports",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-context@0.5.0",
@@ -431,7 +431,7 @@
       "name": "budget",
       "extension": "@synthryn/sypi-budget",
       "summary": "preflight token budgeting and prefix-cache accounting",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-budget@0.5.0",
@@ -458,7 +458,7 @@
       "name": "compaction",
       "extension": "@synthryn/sypi-compaction",
       "summary": "model-requested conversation compaction at a natural task boundary",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-compaction@0.5.0",
@@ -485,7 +485,7 @@
       "name": "codegraph",
       "extension": "@synthryn/sypi-codegraph",
       "summary": "local TypeScript and JavaScript structural code graph",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-codegraph@0.5.0",
@@ -512,7 +512,7 @@
       "name": "goal",
       "extension": "@synthryn/sypi-goal",
       "summary": "one active persistent goal with bounded continuation backstops",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-goal@0.5.0",
@@ -539,7 +539,7 @@
       "name": "loopguard",
       "extension": "@synthryn/sypi-loopguard",
       "summary": "block repeated non-read tool calls and configured session API-spend caps",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-loopguard@0.5.0",
@@ -566,7 +566,7 @@
       "name": "scope",
       "extension": "@synthryn/sypi-scope",
       "summary": "guard unread edits, oversized batches, and declared change scope",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-scope@0.5.0",
@@ -593,7 +593,7 @@
       "name": "redact",
       "extension": "@synthryn/sypi-redact",
       "summary": "mask secret values before model-visible tool results",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-redact@0.5.0",
@@ -620,7 +620,7 @@
       "name": "osc",
       "extension": "@synthryn/sypi-osc",
       "summary": "terminal hyperlinks, shell marks, and taskbar progress when enabled",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-osc@0.5.0",
@@ -647,7 +647,7 @@
       "name": "scratch",
       "extension": "@synthryn/sypi-scratch",
       "summary": "a per-session throwaway workspace outside any repo",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-scratch@0.5.0",
@@ -674,7 +674,7 @@
       "name": "slashguard",
       "extension": "@synthryn/sypi-slashguard",
       "summary": "prevent unknown leading slash-command typos from reaching a model",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-slashguard@0.5.0",
@@ -701,7 +701,7 @@
       "name": "playbook",
       "extension": "@synthryn/sypi-playbook",
       "summary": "deterministic task guidance injected once on matching tool input",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-playbook@0.5.0",
@@ -728,7 +728,7 @@
       "name": "slop",
       "extension": "@synthryn/sypi-slop",
       "summary": "scan a repo or diff for ai-slop tells against editable rules",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-slop@0.5.0",
@@ -759,7 +759,7 @@
       "name": "tasks",
       "extension": "@synthryn/sypi-plan",
       "summary": "local markdown task boards and task tooling (ships with sypi-plan)",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-plan@0.5.0",
@@ -786,7 +786,7 @@
       "name": "plan",
       "extension": "@synthryn/sypi-plan",
       "summary": "reviewed plans that seed the task board",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-plan@0.5.0",
@@ -813,7 +813,7 @@
       "name": "telemetry",
       "extension": "@synthryn/sypi-telemetry",
       "summary": "durable local metrics about sessions, tools and spend",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-telemetry@0.5.0",
@@ -844,7 +844,7 @@
       "name": "digest",
       "extension": "@synthryn/sypi-digest",
       "summary": "session-start recap of commits since this machine last visited a project",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-digest@0.5.0",
@@ -875,7 +875,7 @@
       "name": "drift",
       "extension": "@synthryn/sypi-drift",
       "summary": "ask-before-assume classifier and deterministic detour nudges",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-drift@0.5.0",
@@ -902,7 +902,7 @@
       "name": "stdin",
       "extension": "@synthryn/sypi-stdin",
       "summary": "deliver bounded piped input as the first interactive user turn",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-stdin@0.5.0",
@@ -929,7 +929,7 @@
       "name": "tracker",
       "extension": "@synthryn/sypi-tracker",
       "summary": "GitHub issue tracker behind one profile-scoped tool",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-tracker@0.5.0",
@@ -964,7 +964,7 @@
       "name": "openrouter",
       "extension": "@synthryn/sypi-openrouter",
       "summary": "per-model upstream routing controls for OpenRouter",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-openrouter@0.5.0",
@@ -995,7 +995,7 @@
       "name": "netpeek",
       "extension": "@synthryn/sypi-netpeek",
       "summary": "browser network capture with credential redaction",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-netpeek@0.5.0",
@@ -1022,7 +1022,7 @@
       "name": "caffeinate",
       "extension": "@synthryn/sypi-caffeinate",
       "summary": "optional platform sleep inhibition for long agent runs",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-caffeinate@0.5.0",
@@ -1057,7 +1057,7 @@
       "name": "scheduler",
       "extension": "@synthryn/sypi-scheduler",
       "summary": "persistent scheduled and reusable prompts",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-scheduler@0.5.0",
@@ -1084,7 +1084,7 @@
       "name": "view",
       "extension": "@synthryn/sypi-view",
       "summary": "render project markdown as a display-only transcript entry",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-view@0.5.0",
@@ -1111,7 +1111,7 @@
       "name": "ask",
       "extension": "@synthryn/sypi-ask",
       "summary": "interactive 1-4 question prompt with validated options",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-ask@0.5.0",
@@ -1137,7 +1137,7 @@
       "name": "doctor",
       "extension": "@synthryn/sypi-doctor",
       "summary": "read-only health aggregator surfacing silent failure classes",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-doctor@0.5.0",
@@ -1163,7 +1163,7 @@
       "name": "editor",
       "extension": "@synthryn/sypi-editor",
       "summary": "boxed prompt input with safe repeated-paste expansion",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-editor@0.5.0",
@@ -1189,7 +1189,7 @@
       "name": "ext",
       "extension": "@synthryn/sypi-ext",
       "summary": "install and remove optional extensions through the catalog",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-ext@0.5.0",
@@ -1215,7 +1215,7 @@
       "name": "mcp",
       "extension": "@synthryn/sypi-mcp",
       "summary": "one generic MCP client surfacing every server through one tool",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-mcp@0.5.0",
@@ -1241,7 +1241,7 @@
       "name": "memory",
       "extension": "@synthryn/sypi-memory",
       "summary": "local vector memory with semantic search and auto-capture",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-memory@0.5.0",
@@ -1267,7 +1267,7 @@
       "name": "mysql",
       "extension": "@synthryn/sypi-mysql",
       "summary": "gated read-only SQL access to MySQL and Postgres",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-mysql@0.5.0",
@@ -1293,7 +1293,7 @@
       "name": "permissions",
       "extension": "@synthryn/sypi-permissions",
       "summary": "approval policy source driving the tool-call authority",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-permissions@0.5.0",
@@ -1319,7 +1319,7 @@
       "name": "report",
       "extension": "@synthryn/sypi-report",
       "summary": "on-the-fly bug reports with session context captured",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-report@0.5.0",
@@ -1345,7 +1345,7 @@
       "name": "rtk",
       "extension": "@synthryn/sypi-rtk",
       "summary": "forced rtk token-killer proxy over every bash command",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-rtk@0.5.0",
@@ -1371,7 +1371,7 @@
       "name": "sandbox",
       "extension": "@synthryn/sypi-sandbox",
       "summary": "filesystem-sandbox hook half: wraps bash in seatbelt",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-sandbox@0.5.0",
@@ -1397,7 +1397,7 @@
       "name": "sessions",
       "extension": "@synthryn/sypi-sessions",
       "summary": "automatic session naming after the first turn",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-sessions@0.5.0",
@@ -1423,7 +1423,7 @@
       "name": "skills",
       "extension": "@synthryn/sypi-skills",
       "summary": "pins host skills machinery to the two sypi roots",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-skills@0.5.0",
@@ -1449,7 +1449,7 @@
       "name": "subagents",
       "extension": "@synthryn/sypi-subagents",
       "summary": "background child sessions through one agent tool",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-subagents@0.5.0",
@@ -1475,7 +1475,7 @@
       "name": "theme",
       "extension": "@synthryn/sypi-theme",
       "summary": "shipped theme library, install location, and picker",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-theme@0.5.0",
@@ -1501,7 +1501,7 @@
       "name": "web",
       "extension": "@synthryn/sypi-web",
       "summary": "key-free web fetch and ranked search as one tool",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-web@0.5.0",
@@ -1530,8 +1530,8 @@
       "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-remote@0.6.0",
-        "integrity": "sha512-hZc5RV/RnFHa8Z1o0Ko/IFOODzeinqlQkqAZGq6xuus2J0sGGUBvUpROR3zpdLh0flecMgxZF7lVglO1xpyg0Q=="
+        "spec": "npm:@synthryn/sypi-remote@0.5.0",
+        "integrity": "sha512-KHz8c3BKPAi8oAs/WePbcAQuNRftoAKwe8PCql5ZiLThpmKET31Mi4L0cp8mMqP7qpHRAd0/ae3G4K6jqggVjA=="
       },
       "requirements": [
         {

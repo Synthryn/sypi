@@ -180,7 +180,7 @@ describe("sypi-plan package", () => {
     expect(manifest).toMatchObject({
       name: "@synthryn/sypi-plan",
       main: "./index.js",
-      sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.js", "tasks/index.js"] },
+      sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.js", "tasks/index.js"] },
     });
     expect(manifest).not.toMatchObject({ peerDependencies: { "@synthryn/sypi-tasks": "0.5.0" } });
 

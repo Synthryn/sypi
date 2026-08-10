@@ -47,8 +47,8 @@
       ]
     },
     "extension-index.md": {
-      "revision": 8,
-      "hash": "sha256:27496c91f58126a9cfe5e3f5f004663d717d251910fe42150cca5c3a8e4ae8b7",
+      "revision": 9,
+      "hash": "sha256:e330fd9a78bdbbe1cdc12eed778e42647206331f656b0431998d89a0685affc2",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -67,8 +67,8 @@
       ]
     },
     "packages.md": {
-      "revision": 40,
-      "hash": "sha256:a4e4d39b160759aa74bec78b619bd66044c0fa93ef63858ecc3cd3565be9ac59",
+      "revision": 42,
+      "hash": "sha256:79005e9dc3dbbd8935c320cc4a3fbc68e651e3e92d0887cb4372a4c7c3bb0754",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [

@@ -116,7 +116,7 @@ describe("sypi-kimi-oauth package", () => {
     const record = catalog.extensions.find((entry) => entry["name"] === "kimi-oauth");
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-kimi-oauth",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-kimi-oauth@0.5.0",

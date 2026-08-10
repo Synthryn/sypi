@@ -85,7 +85,7 @@ describe("sypi-remote package", () => {
     });
     expect(record["source"]).toEqual({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-remote@0.6.0",
+      spec: "npm:@synthryn/sypi-remote@0.5.0",
       integrity: archive.integrity,
     });
     expect(manifest.sypi?.extensionApi).toBe(record["extensionApi"]);

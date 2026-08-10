@@ -115,7 +115,7 @@ describe("sypi-mysql package", () => {
     const record = catalog.extensions.find((entry) => entry["name"] === "mysql");
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-mysql",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-mysql@0.5.0",
