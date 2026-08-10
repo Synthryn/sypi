@@ -17,6 +17,8 @@
     "THIRD-PARTY-NOTICES",
     "index.ts",
     "index.js",
+    "skill-policy.ts",
+    "skill-policy.js",
     "inline.js",
     "install.ts",
     "install.js",

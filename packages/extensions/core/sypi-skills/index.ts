@@ -25,15 +25,13 @@
  * every LLM call) strips any expanded skill block whose location falls
  * outside the sypi roots.
  */
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { join } from "node:path";
 import {
   clampLines,
-  formatSkillsForPrompt,
   getAgentDir,
   getSelectListTheme,
-  loadSkillsFromDir,
   mountBoard,
   parseToggleGate,
   pickValue,
@@ -45,7 +43,6 @@ import {
   type ExtensionCommandContext,
   type ExtensionContext,
   type FormStep,
-  type ToggleGate,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   SelectList,
@@ -56,7 +53,6 @@ import {
 } from "@synthryn/sypi-tui";
 import {
   type DiscoveredSkill,
-  type SypiSkill,
   cloneRepo,
   discoverSkills,
   expandHome,
@@ -70,207 +66,25 @@ import {
   seedBundledSkills,
 } from "./install.ts";
 import { registerInlineSkillIdentifier } from "./inline.ts";
+import {
+  buildSkillsPrompt,
+  enabledSkills,
+  formatSkillLine,
+  gateAllows,
+  loadSypiSkills,
+  resetEmittedDescriptions,
+  setGateEntry,
+  skillFlags,
+  skillGate,
+  skillsGloballyOn,
+  skillsHeader,
+  sypiRoots,
+  stripForeignSkillBlocks,
+} from "./skill-policy.ts";
 
 seedBundledSkills(getAgentDir()); // seed bundled skills into the user root (absent-only, never overwrites)
 
-// ── pure gate helpers (host `skills` blocks share the ToggleGate shape) ──
-// These stay local: the barrel's same-named exports are name-based and read
-// the gate themselves, while these take an explicit gate value.
-
-/** Does a gate allow a name? Default (no gate / empty gate): yes. */
-function gateAllows(gate: ToggleGate | undefined, name: string): boolean {
-  if (gate === undefined) return true;
-  if (gate.enabled !== undefined) return gate.enabled.includes(name);
-  if (gate.disabled !== undefined) return !gate.disabled.includes(name);
-  return true;
-}
-
-/** Return a gate with `name` explicitly on/off, preserving the gate's mode. */
-function setGateEntry(gate: ToggleGate | undefined, name: string, enabled: boolean): ToggleGate {
-  if (gate?.enabled !== undefined) {
-    const next = enabled
-      ? [...new Set([...gate.enabled, name])].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-      : gate.enabled.filter((entry) => entry !== name);
-    return { ...gate, enabled: next };
-  }
-  const disabled = new Set(gate?.disabled ?? []);
-  if (enabled) disabled.delete(name);
-  else disabled.add(name);
-  return { ...gate, disabled: [...disabled].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
-}
-
-/** LEGACY per-skill disable list, persisted in sypi global state. */
-function togglePath(): string {
-  return join(getAgentDir(), "skills.json");
-}
-
-function readDisabled(): Set<string> {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(togglePath(), "utf8"));
-    if (typeof parsed === "object" && parsed !== null) {
-      const disabled = (parsed as { disabled?: unknown }).disabled;
-      if (Array.isArray(disabled)) {
-        return new Set(disabled.filter((name): name is string => typeof name === "string"));
-      }
-    }
-  } catch {
-    // missing or corrupt toggle file — nothing disabled
-  }
-  return new Set();
-}
-
-/** Marks the legacy list reconciled: renamed, never deleted outright. */
-function migratedTogglePath(): string {
-  return `${togglePath()}.migrated`;
-}
-
-/**
- * One-time, no-clobber migration off the legacy global skills.json: folds it
- * into the active profile's `skills` block on first read, then renames the
- * legacy file so it's never consulted again — an already-present block is
- * untouched.
- */
-function migrateLegacyToggle(ctx: ExtensionContext): void {
-  const disabled = [...readDisabled()].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  ctx.updateScopedSettings("skills", (current) => current ?? { disabled });
-  try {
-    renameSync(togglePath(), migratedTogglePath());
-  } catch {
-    // best effort — the block write already reconciled the gate for reads
-  }
-}
-
-/** Active profile's `skills` gate (migrating the legacy list in on first read). */
-function skillGate(ctx: ExtensionContext): ToggleGate {
-  const gate = parseToggleGate(ctx.readScopedSettings("skills"));
-  if (gate !== undefined) return gate;
-  if (existsSync(togglePath())) {
-    migrateLegacyToggle(ctx);
-    return parseToggleGate(ctx.readScopedSettings("skills")) ?? {};
-  }
-  return { disabled: [...readDisabled()].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
-}
-
-/** Global switch — host `enableSkillCommands`, read from GLOBAL
- * settings only so a repo can't re-enable skills the user switched off. */
-function skillsGloballyOn(ctx: ExtensionContext): boolean {
-  return SettingsManager.create(ctx.cwd, getAgentDir()).getEnableSkillCommands();
-}
-
-/** The only two skill roots sypi surfaces, project override first (wins on
- * collision); the project root is trust-gated and skipped when untrusted. */
-function sypiRoots(
-  cwd: string,
-  projectTrusted: boolean,
-): Array<{ dir: string; source: SypiSkill["source"] }> {
-  const roots: Array<{ dir: string; source: SypiSkill["source"] }> = [];
-  const override = projectOverrideDir(cwd);
-  if (projectTrusted && override !== undefined) {
-    roots.push({ dir: join(override, "skills"), source: "project" });
-  }
-  roots.push({ dir: join(getAgentDir(), "skills"), source: "user" });
-  return roots;
-}
-
-/** Enumerate SyPi-root skills with host loader; first root wins name collisions. */
-function loadSypiSkills(ctx: ExtensionContext): SypiSkill[] {
-  const byName = new Map<string, SypiSkill>();
-  for (const root of sypiRoots(ctx.cwd, ctx.isProjectTrusted())) {
-    for (const skill of loadSkillsFromDir({ dir: root.dir, source: root.source }).skills) {
-      if (!byName.has(skill.name)) byName.set(skill.name, { skill, source: root.source });
-    }
-  }
-  return [...byName.values()];
-}
-
-/** Enabled sypi skills: global switch on, active profile's gate allows. */
-function enabledSkills(ctx: ExtensionContext): SypiSkill[] {
-  if (!skillsGloballyOn(ctx)) return [];
-  const gate = skillGate(ctx);
-  return loadSypiSkills(ctx).filter((entry) => gateAllows(gate, entry.skill.name));
-}
-
-/**
- * Matches host `<available_skills>` system-prompt block (optional prose
- * preamble + XML block). Anchored on spec-defined tags (agentskills.io), so a
- * host wording change cannot let a skill leak through.
- */
-const NATIVE_SKILLS_BLOCK =
-  /\n*(?:The following skills provide specialized instructions[\s\S]*?)?<available_skills>[\s\S]*?<\/available_skills>/g;
-
-/**
- * One `<skill>…</skill>` entry as `formatSkillsForPrompt` emits it: captures the
- * (already XML-escaped) name and location so an already-seen skill can be
- * re-rendered as a compact self-closing tag without its description.
- */
-const SKILL_ENTRY =
-  /  <skill>\n    <name>([\s\S]*?)<\/name>\n    <description>[\s\S]*?<\/description>\n    <location>([\s\S]*?)<\/location>\n  <\/skill>/g;
-
-/** Names already sent in full this session; after that a skill renders as a
- * bare `<skill name="…" location="…" />` with no description. */
-const emittedDescriptions = new Set<string>();
-/** Resets `emittedDescriptions` whenever the enabled-skills set changes. */
-let lastSkillsSignature: string | undefined;
-
-/** Drop the description from any skill whose name was already emitted this session. */
-function compactEmittedSkills(block: string): string {
-  return block.replace(SKILL_ENTRY, (full: string, name: string, location: string) => {
-    if (emittedDescriptions.has(name)) {
-      return `  <skill name="${name}" location="${location}" />`;
-    }
-    emittedDescriptions.add(name);
-    return full;
-  });
-}
-
-/** Matches an expanded skill block, capturing its `location`. Non-greedy body:
- * a hostile body embedding `</skill>` can only truncate its own block, never
- * swallow adjacent message text. */
-const EXPANDED_SKILL_BLOCK = /<skill name="[^"\n]*" location="([^"\n]*)">[\s\S]*?<\/skill>/g;
-
-const REMOVED_BLOCK_NOTICE =
-  "[sypi-skills removed a skill block whose source is outside the sypi skill roots]";
-
-/**
- * Strip expanded skill blocks whose location is outside the allowed sypi
- * roots. Returns the rewritten text, or undefined when nothing was stripped.
- */
-function stripForeignSkillBlocks(
-  text: string,
-  allowedRoots: readonly string[],
-): string | undefined {
-  let changed = false;
-  const stripped = text.replace(EXPANDED_SKILL_BLOCK, (block: string, location: string) => {
-    if (allowedRoots.some((root) => location.startsWith(root + sep))) return block;
-    changed = true;
-    return REMOVED_BLOCK_NOTICE;
-  });
-  return changed ? stripped : undefined;
-}
-
 const USAGE = "/skills [on|off|enable <name>|disable <name>]";
-
-/** `[source, trust, manual?]` flags shared by the text listing and the picker rows. */
-function skillFlags(entry: SypiSkill, projectTrusted: boolean): string[] {
-  const trust = entry.source === "user" || projectTrusted ? "trusted" : "untrusted";
-  const flags = [entry.source, trust];
-  if (entry.skill.disableModelInvocation) flags.push("manual");
-  return flags;
-}
-
-function formatSkillLine(entry: SypiSkill, gate: ToggleGate, projectTrusted: boolean): string {
-  const state = gateAllows(gate, entry.skill.name) ? "on" : "off";
-  return `${state.padEnd(3)} ${entry.skill.name} — ${entry.skill.description} [${skillFlags(entry, projectTrusted).join(", ")}]`;
-}
-
-/** Bare `/skills` header line: global switch + which profile toggles apply to. */
-function skillsHeader(ctx: ExtensionContext): string {
-  const perProfile = ctx.readScopedSettings("skills") !== undefined;
-  const globalState = skillsGloballyOn(ctx) ? "on" : "off";
-  const active = ctx.activeProfileName ?? "personal";
-  const suffix = perProfile ? ` · toggles: profile "${active}"` : "";
-  return `skills: ${globalState} (global — /skills on|off)${suffix}`;
-}
 
 // ── /skills toggle picker ───────────────────────────────────────────
 
@@ -598,7 +412,7 @@ async function runUpdateFlow(
 
 export default function (api: ExtensionAPI): void {
   registerInlineSkillIdentifier(api);
-  emittedDescriptions.clear();
+  resetEmittedDescriptions();
 
   api.on("resources_discover", async (_event, ctx) => {
     return {
@@ -609,19 +423,7 @@ export default function (api: ExtensionAPI): void {
   api.on("before_agent_start", async (event, ctx) => {
     const current = typeof event.systemPrompt === "string" ? event.systemPrompt : "";
     const skills = enabledSkills(ctx).map((entry) => entry.skill);
-    // Reset the cache when the enabled-skills set changes, so a newly-added
-    // skill's description is emitted in full at least once.
-    const signature = skills
-      .map((skill) => skill.name)
-      .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-      .join("\u0000");
-    if (signature !== lastSkillsSignature) {
-      emittedDescriptions.clear();
-      lastSkillsSignature = signature;
-    }
-    const rebuilt =
-      current.replace(NATIVE_SKILLS_BLOCK, "") +
-      compactEmittedSkills(formatSkillsForPrompt(skills));
+    const rebuilt = buildSkillsPrompt(current, skills);
     if (rebuilt === current) return undefined;
     return { systemPrompt: rebuilt };
   });
