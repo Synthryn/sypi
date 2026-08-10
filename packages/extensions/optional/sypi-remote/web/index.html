@@ -11,6 +11,10 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="extensions.css" />
+    <link rel="stylesheet" href="content.css" />
+    <link rel="stylesheet" href="diff.css" />
+    <link rel="stylesheet" href="actions.css" />
     <title>SyPi Remote</title>
   </head>
   <body>
@@ -69,7 +73,7 @@
       <aside class="rail" aria-label="Primary navigation">
         <a class="brand" href="#work" aria-label="SyPi Remote home">
           <img src="icon.svg" alt="" width="34" height="34" />
-          <span>SyPi</span>
+          <span class="brand-lockup"><strong>SyPi</strong><small>remote</small></span>
         </a>
         <nav id="desktop-nav" class="rail-nav" aria-label="Workspace"></nav>
         <div class="rail-foot" aria-live="polite">
@@ -80,9 +84,9 @@
 
       <main class="main-shell">
         <header id="top-masthead" class="topbar">
-          <div class="masthead-brand">
+          <div class="masthead-brand" aria-hidden="true">
             <img src="icon.svg" alt="" width="28" height="28" />
-            <span>SyPi Remote</span>
+            <span>SyPi</span>
           </div>
           <div class="session-block">
             <span id="workspace-name" class="workspace-name">Workspace</span>
@@ -97,7 +101,7 @@
               <span class="session-chevron" aria-hidden="true">⌄</span>
             </button>
           </div>
-          <div class="top-actions">
+          <div class="top-actions" aria-label="Session actions">
             <button id="install-button" class="quiet" type="button" hidden>Install</button>
             <button id="notify-button" class="quiet" type="button">Notifications</button>
           </div>
