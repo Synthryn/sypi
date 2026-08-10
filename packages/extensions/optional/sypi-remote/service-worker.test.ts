@@ -22,6 +22,7 @@ interface WorkerClient {
 interface WorkerHarness {
   readonly listeners: ReadonlyMap<string, (event: WorkerEvent) => void>;
   readonly cacheNames: () => readonly string[];
+  readonly cacheEntries: (name: string) => readonly string[];
   readonly clients: {
     readonly openWindow: ReturnType<typeof vi.fn>;
     readonly matchAll: ReturnType<typeof vi.fn>;
@@ -40,9 +41,11 @@ function response(body: string): {
   return { ok: true, status: 200, body, clone: () => response(body) };
 }
 
-function harness(): WorkerHarness {
+function harness(initialCacheNames: readonly string[] = []): WorkerHarness {
   const listeners = new Map<string, (event: WorkerEvent) => void>();
-  const entries = new Map<string, Map<string, unknown>>();
+  const entries = new Map<string, Map<string, unknown>>(
+    initialCacheNames.map((name): [string, Map<string, unknown>] => [name, new Map()]),
+  );
   const requestUrl = (request: unknown): string =>
     typeof request === "string"
       ? new URL(request, SCOPE).href
@@ -117,6 +120,7 @@ function harness(): WorkerHarness {
   return {
     listeners,
     cacheNames: () => [...entries.keys()],
+    cacheEntries: (name) => [...(entries.get(name)?.keys() ?? [])],
     clients,
     registration,
     skipWaiting,
@@ -144,15 +148,26 @@ describe("remote service worker", () => {
     const worker = harness();
     await dispatch(worker, "install", {});
     expect(worker.skipWaiting).toHaveBeenCalledOnce();
-    expect(worker.cacheNames()).toContain("sypi-remote-0.6");
+    expect(worker.cacheNames()).toContain("sypi-remote-0.7");
 
     await dispatch(worker, "activate", {});
-    expect(worker.cacheNames()).toEqual(["sypi-remote-0.6"]);
+    expect(worker.cacheNames()).toEqual(["sypi-remote-0.7"]);
     expect(worker.clients.matchAll).toHaveBeenCalledWith({
       type: "window",
       includeUncontrolled: true,
     });
     expect(worker.registration.showNotification).not.toHaveBeenCalled();
+  });
+
+  it("replaces the previous shell cache generation with current app assets", async () => {
+    const worker = harness(["sypi-remote-0.6"]);
+    await dispatch(worker, "install", {});
+    await dispatch(worker, "activate", {});
+
+    expect(worker.cacheNames()).toEqual(["sypi-remote-0.7"]);
+    expect(worker.cacheEntries("sypi-remote-0.7")).toEqual(
+      expect.arrayContaining([new URL("app.css", SCOPE).href, new URL("app.js", SCOPE).href]),
+    );
   });
 
   it("does not intercept authenticated API or user-file requests", () => {
