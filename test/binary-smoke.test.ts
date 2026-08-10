@@ -308,7 +308,7 @@ describe("first-run state inspection", () => {
       expect(() => expectNoCheckoutPath(stateRoot)).not.toThrow();
 
       writeFileSync(join(stateRoot, "settings.json"), JSON.stringify({ cwd: ROOT }), "utf8");
-      expect(() => expectNoCheckoutPath(stateRoot)).toThrow(ROOT);
+      expect(() => expectNoCheckoutPath(stateRoot)).toThrow("not to contain");
     } finally {
       rmSync(stateRoot, { recursive: true, force: true });
     }
@@ -864,7 +864,7 @@ describe("packed npm artifact", { timeout: 300_000 }, () => {
           name: "packed-sdk-optional",
           private: true,
           type: "module",
-          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.ts"] },
         })}\n`,
         "utf8",
       );
@@ -923,7 +923,7 @@ describe("packed npm artifact", { timeout: 300_000 }, () => {
       );
       expect(runtime.status, runtime.stderr).toBe(0);
       expect(runtime.stdout).toContain("--packed-sdk-proof");
-      expect(runtime.stdout).toContain("packed-sdk-0.3");
+      expect(runtime.stdout).toContain("packed-sdk-0.4");
 
       for (const legacyNamespace of ["pi", "piConfig", "sypiConfig"]) {
         writeFileSync(
