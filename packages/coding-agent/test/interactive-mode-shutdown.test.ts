@@ -42,6 +42,11 @@ function createShutdownRecorder() {
           calls.push("dispose");
         },
       },
+      herdrReporter: {
+        dispose: async () => {
+          calls.push("herdr");
+        },
+      },
       sessionManager: { isPersisted: () => false },
     },
   };
@@ -65,7 +70,7 @@ describe("InteractiveMode shutdown", () => {
 
     await expect(shutdownMethod.call(fakeThis)).rejects.toBeInstanceOf(ProcessExit);
 
-    expect(calls).toEqual(["theme", "drain", "stop", "dispose"]);
+    expect(calls).toEqual(["theme", "drain", "stop", "dispose", "herdr"]);
   });
 
   test("signal exit emits shutdown events before touching the terminal", async () => {
@@ -76,7 +81,7 @@ describe("InteractiveMode shutdown", () => {
       ProcessExit,
     );
 
-    expect(calls).toEqual(["dispose", "theme", "drain", "stop"]);
+    expect(calls).toEqual(["dispose", "herdr", "theme", "drain", "stop"]);
   });
 
   test("a shutdown requested during compaction runs when compaction ends", async () => {
@@ -101,6 +106,8 @@ describe("InteractiveMode shutdown", () => {
       showStatus: vi.fn<(message: string) => void>(),
       clearStatusIndicator: vi.fn<() => void>(),
       flushCompactionQueue: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+      herdrReporter: { setAgentActive: vi.fn<(active: boolean) => void>() },
+      session: { isIdle: true },
       settingsManager: { getShowTerminalProgress: () => false },
       ui: {
         requestRender: vi.fn<() => void>(),

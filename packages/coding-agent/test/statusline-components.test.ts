@@ -55,6 +55,32 @@ describe("package-owned statusline components", () => {
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 
+  it("keeps primary footer labels readable without private-use glyphs", () => {
+    const now = Date.UTC(2026, 0, 1);
+    const lines = renderHud(
+      {
+        modelName: "no model · /model",
+        profile: "trusted",
+        usage: [],
+        contextPercent: 0,
+        contextWindow: 200_000,
+        branch: "deepseek/cleanup",
+        unpushed: 33,
+        sessionStartMs: now,
+      },
+      now,
+      160,
+    );
+    const text = lines.map((line) => line.map((span) => span.text).join(""));
+    const allText = text.join("\n");
+
+    expect(text[0]).toContain("context 0% 200k");
+    expect(text[0]).toContain("branch deepseek/cleanup");
+    expect(text[0]).toContain("ahead 33");
+    expect(text[1]).toContain("elapsed under 1m");
+    expect(allText).not.toMatch(/[\uE000-\uF8FF]/);
+  });
+
   it("hints '/model' instead of leaking the unknown-model sentinel", async () => {
     const runner = {
       exec: () => Promise.reject(new Error("probes must be deferred")),

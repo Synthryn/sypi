@@ -56,6 +56,8 @@ describe("InteractiveMode compaction events", () => {
       clearStatusIndicator: vi.fn<() => void>(),
       flushCompactionQueue: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
       checkShutdownRequested: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+      herdrReporter: { setAgentActive: vi.fn<(active: boolean) => void>() },
+      session: { isIdle: true },
       settingsManager: { getShowTerminalProgress: () => false },
       ui: {
         requestRender: vi.fn<() => void>(),

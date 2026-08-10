@@ -195,6 +195,7 @@ function configureStopContext(fixture: SurfaceFixture): ReturnType<typeof vi.spy
     clearStatusIndicator: vi.fn<() => void>(),
     themeController: { disableAutoSync: vi.fn<() => void>() },
     clearExtensionTerminalInputListeners: vi.fn<() => void>(),
+    herdrReporter: { dispose: vi.fn<() => Promise<void>>().mockResolvedValue(undefined) },
     footerDataProvider: { dispose: vi.fn<() => void>() },
     unsubscribe: undefined,
     unregisterSignalHandlers: vi.fn<() => void>(),

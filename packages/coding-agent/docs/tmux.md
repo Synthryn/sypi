@@ -42,6 +42,8 @@ With `extended-keys-format csi-u`, the same keys are forwarded as:
 
 SyPi supports both formats, but `csi-u` is the recommended tmux setup.
 
+At startup, SyPi checks the active tmux version and keyboard options without blocking the UI. It warns when extended keys are off, and recommends `csi-u` only on tmux versions that support it. If tmux cannot be queried, SyPi continues without a diagnostic.
+
 ## What This Fixes
 
 Without tmux extended keys, modified Enter keys collapse to legacy sequences:

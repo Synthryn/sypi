@@ -19,12 +19,13 @@ interface HomeSurfaceHint {
 }
 
 const NARROW_HINTS: readonly HomeSurfaceHint[] = [
-  { action: "commands", label: "/ commands" },
+  { action: "commands", label: "/ palette" },
   { action: "settings", label: "/settings" },
 ];
 
 const WIDE_HINTS: readonly HomeSurfaceHint[] = [
-  ...NARROW_HINTS,
+  { action: "commands", label: "/ command palette" },
+  { action: "settings", label: "/settings" },
   { action: "sessions", label: "/resume" },
 ];
 

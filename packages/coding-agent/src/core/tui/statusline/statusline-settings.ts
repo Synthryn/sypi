@@ -17,7 +17,7 @@ export interface StatuslineSettings {
   latency: boolean;
   /** Show the always-visible usage-limit peak pill. */
   usageLimit: boolean;
-  /** Render the context cell as a fill meter (bar) rather than bare `ctx N%`. */
+  /** Render the context cell as a fill meter (bar) rather than bare `context N%`. */
   contextMeter: boolean;
   /** Show the file:line the agent is currently touching. */
   follow: boolean;

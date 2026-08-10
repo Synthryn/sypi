@@ -184,7 +184,7 @@ Trust decides whether SyPi reads a repository's own files. A project needs a tru
 
 Trusting a project lets it supply settings, extension code, skills, prompts, themes, and system-prompt text. Extension code from a trusted project runs with your user privileges. Treat the decision as running the repository's code.
 
-**Trust does not prompt by default.** The `defaultProjectTrust` setting is global-only and takes `ask`, `always`, or `never`. The stored value only changes the fallback when it is exactly `never`; every other value, including `ask` and an unset one, resolves to `always`. With no saved decision for the folder, a project override loads without asking.
+**Trust prompts by default.** The `defaultProjectTrust` setting is global-only and takes `ask`, `always`, or `never`. An unset or invalid value resolves to `ask`; project resources require an explicit trust decision unless the user chooses `always`.
 
 Change the fallback to `never` in `~/.sypi/settings.json`:
 

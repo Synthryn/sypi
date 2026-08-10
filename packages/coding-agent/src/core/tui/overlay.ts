@@ -156,6 +156,7 @@ export function modalOverlayOptions(
     anchor: "center",
     width: modalOverlayWidth(size, viewport.columns),
     maxHeight: modalOverlayMaxHeight(size, viewport.rows),
+    dimBackground: true,
     ...(size === "fullscreen" ? { fullscreen: true, pointerPolicy: "full" } : {}),
   };
 }

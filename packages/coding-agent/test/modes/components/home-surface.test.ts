@@ -82,7 +82,7 @@ describe("home surface", () => {
       expect(output).toContain("sypi");
       expect(output.split("\n").filter((line) => line.trim() === "sypi")).toHaveLength(1);
       expect(output).toContain("type a request");
-      expect(output).toContain("/ commands");
+      expect(output).toContain(width < 40 ? "/ palette" : "/ command palette");
       expect(output).toContain("/settings");
       expect(output).not.toContain("[Extensions]");
       expect(output).not.toContain("[Themes]");
@@ -128,7 +128,7 @@ describe("home surface", () => {
     );
 
     const output = plain(home.render(80, context));
-    expect(output).toContain("/ commands · /settings · /resume");
+    expect(output).toContain("/ command palette · /settings · /resume");
     expect(regions.map((region) => region.id)).toEqual([
       "home-commands",
       "home-settings",

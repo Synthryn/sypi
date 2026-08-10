@@ -118,7 +118,7 @@ export interface Settings {
   shellPath?: string; // Custom shell path (e.g., for Cygwin users on Windows); supports leading ~ expansion
   quietStartup?: boolean;
   updateCheck?: boolean; // default: true - check for a new version once a day at launch
-  defaultProjectTrust?: DefaultProjectTrust; // default: "always"; global setting only
+  defaultProjectTrust?: DefaultProjectTrust; // default: "ask"; global setting only
   shellCommandPrefix?: string; // Prefix prepended to every bash command (e.g., "shopt -s expand_aliases" for alias support)
   npmCommand?: string[]; // Command used for npm package lookup/install operations, argv-style (e.g., ["mise", "exec", "node@20", "--", "npm"])
   collapseChangelog?: boolean; // Show condensed changelog after update (use /changelog for full)

@@ -34,7 +34,6 @@ import {
   ViewportLayout,
 } from "@synthryn/sypi-tui";
 import chalk from "chalk";
-import { spawn } from "node:child_process";
 import {
   APP_NAME,
   APP_TITLE,
@@ -81,6 +80,9 @@ import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../core/htt
 import { resetToDefaults } from "../../core/settings-reset.ts";
 import { KeybindingsManager } from "../../core/keybindings.ts";
 import { reportCrashAndExit } from "../../core/telemetry-wiring.ts";
+import { HerdrAgentReporter } from "../../core/herdr.ts";
+import { checkTmuxKeyboardSetup } from "../../core/tmux.ts";
+import { UserAttentionTracker } from "../../core/user-attention.ts";
 import { expandFileMentions } from "../../cli/file-processor.ts";
 import { createCompactionSummaryMessage } from "../../core/messages.ts";
 import { execCommand } from "../../core/exec.ts";
@@ -418,41 +420,6 @@ async function pinFileMentions(
   return { text: expansion.text, images: expansion.images };
 }
 
-/**
- * Query a single tmux option via `tmux show -gv`. Resolves undefined on
- * timeout, spawn failure, or non-zero exit so startup never blocks on tmux.
- */
-function runTmuxShow(option: string): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    const proc = spawn("tmux", ["show", "-gv", option], {
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    let stdout = "";
-    let settled = false;
-    const finish = (value: string | undefined): void => {
-      if (settled) return;
-      settled = true;
-      resolve(value);
-    };
-    const timer = setTimeout(() => {
-      proc.kill();
-      finish(undefined);
-    }, 2000);
-
-    proc.stdout?.on("data", (data) => {
-      stdout += data.toString();
-    });
-    proc.on("error", () => {
-      clearTimeout(timer);
-      finish(undefined);
-    });
-    proc.on("close", (code) => {
-      clearTimeout(timer);
-      finish(code === 0 ? stdout.trim() : undefined);
-    });
-  });
-}
-
 /** No-op SIGINT handler while the TUI is suspended in the background. */
 function ignoreSigint(): void {}
 
@@ -641,6 +608,9 @@ export class InteractiveMode {
   private commandHandlers: CommandHandlers;
   private readonly motion: MotionRuntime;
   private readonly now: () => number;
+  private readonly userAttention = new UserAttentionTracker();
+  private readonly herdrReporter = new HerdrAgentReporter();
+  private herdrSessionBound = false;
 
   // Convenience accessors
   private get session(): AgentSession {
@@ -659,6 +629,7 @@ export class InteractiveMode {
   constructor(runtimeHost: AgentSessionRuntime, options: InteractiveModeOptions = {}) {
     this.runtimeHost = runtimeHost;
     this.options = options;
+    this.userAttention.subscribe((state) => this.herdrReporter.setAttention(state));
     this.autoTrustOnReloadCwd = options.autoTrustOnReloadCwd;
     this.runtimeHost.setBeforeSessionInvalidate(() => {
       this.resetExtensionUI();
@@ -1164,7 +1135,7 @@ export class InteractiveMode {
     }
 
     // Check tmux keyboard setup asynchronously
-    void this.checkTmuxKeyboardSetup().then((warning) => {
+    void checkTmuxKeyboardSetup().then((warning) => {
       if (warning) {
         this.setStartupDiagnostic({
           id: "startup:tmux",
@@ -1256,28 +1227,6 @@ export class InteractiveMode {
         this.showError(errorMessage);
       }
     }
-  }
-
-  private async checkTmuxKeyboardSetup(): Promise<string | undefined> {
-    if (!process.env["TMUX"]) return undefined;
-
-    const [extendedKeys, extendedKeysFormat] = await Promise.all([
-      runTmuxShow("extended-keys"),
-      runTmuxShow("extended-keys-format"),
-    ]);
-
-    // If we couldn't query tmux (timeout, sandbox, etc.), don't warn
-    if (extendedKeys === undefined) return undefined;
-
-    if (extendedKeys !== "on" && extendedKeys !== "always") {
-      return "tmux extended-keys is off. Modified Enter keys may not work. Add `set -g extended-keys on` to ~/.tmux.conf and restart tmux.";
-    }
-
-    if (extendedKeysFormat === "xterm") {
-      return "tmux extended-keys-format is xterm. SyPi works best with csi-u. Add `set -g extended-keys-format csi-u` to ~/.tmux.conf and restart tmux.";
-    }
-
-    return undefined;
   }
 
   private getMarkdownThemeWithSettings(): MarkdownTheme {
@@ -1475,6 +1424,16 @@ export class InteractiveMode {
 
   private async rebindCurrentSession(options: { renderBeforeBind?: boolean } = {}): Promise<void> {
     const session = this.session;
+
+    this.herdrReporter.bindSession(
+      {
+        sessionId: session.sessionManager.getSessionId(),
+        ...(session.sessionFile === undefined ? {} : { sessionPath: session.sessionFile }),
+      },
+      !session.isIdle,
+      this.herdrSessionBound ? undefined : "startup",
+    );
+    this.herdrSessionBound = true;
 
     this.unsubscribe?.();
     this.unsubscribe = undefined;
@@ -1879,6 +1838,11 @@ export class InteractiveMode {
     };
   }
 
+  private withUserAttention<T>(message: string, operation: () => Promise<T>): Promise<T> {
+    if (this.session.isIdle) return operation();
+    return this.userAttention.during(message, operation);
+  }
+
   private createExtensionUIContext(): ExtensionUIContext {
     const readUsageSnapshot = createRuntimeUsageSnapshotReader({
       agentDir: this.runtimeHost.services.agentDir,
@@ -1889,12 +1853,24 @@ export class InteractiveMode {
       custom: <T>(
         factory: OverlayFactory<T>,
         options?: OverlayHostOptions & { overlay?: boolean },
-      ) => this.showExtensionCustom<T>(factory, options),
+      ) =>
+        this.withUserAttention("sypi: waiting for input", () =>
+          this.showExtensionCustom<T>(factory, options),
+        ),
     };
     return {
-      select: (title, options, opts) => this.showExtensionSelector(title, options, opts),
-      confirm: (title, message, opts) => this.showExtensionConfirm(title, message, opts),
-      input: (title, placeholder, opts) => this.showExtensionInput(title, placeholder, opts),
+      select: (title, options, opts) =>
+        this.withUserAttention("sypi: waiting for selection", () =>
+          this.showExtensionSelector(title, options, opts),
+        ),
+      confirm: (title, message, opts) =>
+        this.withUserAttention("sypi: waiting for confirmation", () =>
+          this.showExtensionConfirm(title, message, opts),
+        ),
+      input: (title, placeholder, opts) =>
+        this.withUserAttention("sypi: waiting for input", () =>
+          this.showExtensionInput(title, placeholder, opts),
+        ),
       notify: (message, type) => this.showExtensionNotify(message, type),
       onTerminalInput: (handler) => this.addExtensionTerminalInputListener(handler),
       setStatus: (key, text) => this.setExtensionStatus(key, text),
@@ -1911,7 +1887,10 @@ export class InteractiveMode {
       setFooter: (factory) => this.setExtensionFooter(factory),
       setHeader: (factory) => this.setExtensionHeader(factory),
       setTitle: (title) => this.ui.terminal.setTitle(title),
-      custom: (factory, options) => this.showExtensionCustom(factory, options),
+      custom: (factory, options) =>
+        this.withUserAttention("sypi: waiting for input", () =>
+          this.showExtensionCustom(factory, options),
+        ),
       runBoard: (options) =>
         runBoard({
           ...options,
@@ -1922,7 +1901,10 @@ export class InteractiveMode {
       pasteToEditor: (text) => this.editor.handleInput(`\x1b[200~${text}\x1b[201~`),
       setEditorText: (text) => this.editor.setText(text),
       getEditorText: () => this.editor.getExpandedText?.() ?? this.editor.getText(),
-      editor: (title, prefill) => this.showExtensionEditor(title, prefill),
+      editor: (title, prefill) =>
+        this.withUserAttention("sypi: waiting for editor", () =>
+          this.showExtensionEditor(title, prefill),
+        ),
       addAutocompleteProvider: (factory) => {
         this.autocompleteProviderWrappers.push(factory);
         this.setupAutocompleteProvider();
@@ -2834,6 +2816,7 @@ export class InteractiveMode {
 
     switch (event.type) {
       case "agent_start":
+        this.herdrReporter.setAgentActive(true);
         this.defaultEditor.setQueueActive?.(true);
         this.pendingTools.clear();
         if (this.settingsManager.getShowTerminalProgress()) {
@@ -3071,11 +3054,13 @@ export class InteractiveMode {
         break;
 
       case "agent_settled":
+        this.herdrReporter.setAgentActive(false);
         this.defaultEditor.setQueueActive?.(false);
         await this.checkShutdownRequested();
         break;
 
       case "compaction_start": {
+        this.herdrReporter.setAgentActive(true);
         this.defaultEditor.setQueueActive?.(true);
         if (this.settingsManager.getShowTerminalProgress()) {
           this.ui.terminal.setProgress(true);
@@ -3134,6 +3119,7 @@ export class InteractiveMode {
           }
         }
         void this.flushCompactionQueue({ willRetry: event.willRetry });
+        this.herdrReporter.setAgentActive(!this.session.isIdle);
         this.ui.requestRender();
         // A shutdown requested during compaction is deferred until the session
         // is idle again; a compaction with no agent run around it settles here
@@ -3621,6 +3607,7 @@ export class InteractiveMode {
       // which the stdout/stderr error handler turns into emergencyTerminalExit;
       // the render loop is already idle, so this cannot hot-spin (see #4144).
       await this.runtimeHost.dispose();
+      await this.herdrReporter.dispose();
       this.themeController.disableAutoSync();
       await this.ui.terminal.drainInput(1000);
       this.stop();
@@ -3637,6 +3624,7 @@ export class InteractiveMode {
 
     this.stop();
     await this.runtimeHost.dispose();
+    await this.herdrReporter.dispose();
 
     const resumeCommand = formatResumeCommand(this.sessionManager);
     if (resumeCommand) {
@@ -5370,6 +5358,7 @@ export class InteractiveMode {
   stop(): void {
     if (this.isStopped) return;
     this.isStopped = true;
+    void this.herdrReporter.dispose();
     if (this.settingsManager.getShowTerminalProgress()) {
       this.ui.terminal.setProgress(false);
     }

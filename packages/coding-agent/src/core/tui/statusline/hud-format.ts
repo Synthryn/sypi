@@ -42,7 +42,7 @@ export function contextColor(percent: number): ThemeColor {
 }
 
 /** Matches the shared core zones so the meter's color matches the bare
- *  `ctx N%` cell until a profile overrides them. */
+ *  `context N%` cell until a profile overrides them. */
 export const DEFAULT_CONTEXT_THRESHOLDS: Thresholds = { warn: 70, critical: 90 };
 
 /** Reset countdown with a spaced reset icon: `<icon> 2h04` / `<icon> 40m` / `<icon> now`. */
@@ -64,9 +64,9 @@ export function formatTokens(count: number): string {
   return `${(count / 1_000_000).toFixed(1)}M`;
 }
 
-/** Session duration: `<1m` / `23m` / `1h23m`. */
+/** Session duration: `under 1m` / `23m` / `1h23m`. */
 export function formatElapsed(ms: number): string {
-  if (Number.isNaN(ms) || ms < 60_000) return "<1m";
+  if (Number.isNaN(ms) || ms < 60_000) return "under 1m";
   const minutes = Math.floor(ms / 60_000);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;

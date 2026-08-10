@@ -10,6 +10,7 @@ type ShutdownThis = {
   isShuttingDown: boolean;
   unregisterSignalHandlers: () => void;
   runtimeHost: { dispose: () => Promise<void> };
+  herdrReporter: { dispose: () => Promise<void> };
   ui: { terminal: { drainInput: (ms: number) => Promise<void> } };
   themeController: { disableAutoSync: () => void };
   stop: () => void;
@@ -71,6 +72,11 @@ describe("InteractiveMode SIGTERM shutdown with signal-exit (#5724)", () => {
           return dispose.promise;
         }),
       },
+      herdrReporter: {
+        dispose: vi.fn<() => Promise<void>>(async () => {
+          order.push("herdr");
+        }),
+      },
       ui: {
         terminal: {
           drainInput: vi.fn<() => Promise<void>>(async () => {
@@ -93,6 +99,6 @@ describe("InteractiveMode SIGTERM shutdown with signal-exit (#5724)", () => {
     dispose.resolve();
     await shutdownPromise;
 
-    expect(order).toEqual(["dispose", "drainInput", "stop"]);
+    expect(order).toEqual(["dispose", "herdr", "drainInput", "stop"]);
   });
 });

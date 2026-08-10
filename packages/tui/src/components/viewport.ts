@@ -67,7 +67,6 @@ export class ViewportLayout implements Component {
   private readonly leading: Component;
   private readonly elastic: Component;
   private readonly trailing: Component;
-
   constructor(leading: Component, elastic: Component, trailing: Component) {
     this.leading = leading;
     this.elastic = elastic;

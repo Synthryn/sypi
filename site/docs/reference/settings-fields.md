@@ -73,17 +73,17 @@ may override most of them from `<repo>/.sypi/settings.json`. See
 
 ## Trust, privacy, and notices
 
-| Key                            | Type                   | Default  | Changes                                                                                                                                                              |
-| ------------------------------ | ---------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defaultProjectTrust`          | `ask` `always` `never` | `always` | what decides project trust when no saved decision has. **Global only.** SyPi reads any value other than `never` as `always`, so `ask` currently behaves as `always`. |
-| `enableAnalytics`              | boolean                | `false`  | opt in to sharing analytics                                                                                                                                          |
-| `enableInstallTelemetry`       | boolean                | `false`  | send attribution headers to OpenRouter, Cloudflare, and NVIDIA NIM                                                                                                   |
-| `warnings.anthropicExtraUsage` | boolean                | `true`   | show the startup warning `anthropic extra usage is active`                                                                                                           |
-| `showCacheMissNotices`         | boolean                | `false`  | show a transcript notice for a large prompt-cache miss                                                                                                               |
-| `quietStartup`                 | boolean                | `false`  | drop the verbose startup print                                                                                                                                       |
-| `collapseChangelog`            | boolean                | `false`  | show the condensed changelog after an update                                                                                                                         |
-| `lastChangelogVersion`         | string                 | unset    | the version whose changelog you last saw                                                                                                                             |
-| `firstRun`                     | object                 | unset    | the receipt first-run setup writes when it finishes                                                                                                                  |
+| Key                            | Type                   | Default | Changes                                                                    |
+| ------------------------------ | ---------------------- | ------- | -------------------------------------------------------------------------- |
+| `defaultProjectTrust`          | `ask` `always` `never` | `ask`   | what decides project trust when no saved decision exists. **Global only.** |
+| `enableAnalytics`              | boolean                | `false` | opt in to sharing analytics                                                |
+| `enableInstallTelemetry`       | boolean                | `false` | send attribution headers to OpenRouter, Cloudflare, and NVIDIA NIM         |
+| `warnings.anthropicExtraUsage` | boolean                | `true`  | show the startup warning `anthropic extra usage is active`                 |
+| `showCacheMissNotices`         | boolean                | `false` | show a transcript notice for a large prompt-cache miss                     |
+| `quietStartup`                 | boolean                | `false` | drop the verbose startup print                                             |
+| `collapseChangelog`            | boolean                | `false` | show the condensed changelog after an update                               |
+| `lastChangelogVersion`         | string                 | unset   | the version whose changelog you last saw                                   |
+| `firstRun`                     | object                 | unset   | the receipt first-run setup writes when it finishes                        |
 
 ## Nested objects
 

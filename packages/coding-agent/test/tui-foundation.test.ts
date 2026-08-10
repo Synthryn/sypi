@@ -394,6 +394,7 @@ describe("mountFramedOverlay", () => {
           anchor: "center",
           width: expectedWidths[size][index],
           maxHeight: size === "normal" ? "80%" : size === "large" ? "90%" : "100%",
+          dimBackground: true,
           ...(size === "fullscreen" ? { fullscreen: true, pointerPolicy: "full" } : {}),
         });
       }
@@ -403,6 +404,7 @@ describe("mountFramedOverlay", () => {
       anchor: "center",
       width: 20,
       maxHeight: "100%",
+      dimBackground: true,
     });
   });
 
@@ -496,6 +498,7 @@ describe("mountFramedOverlay", () => {
       anchor: "center",
       width: 56,
       maxHeight: "80%",
+      dimBackground: true,
     });
   });
 
@@ -577,7 +580,7 @@ describe("mountFramedOverlay", () => {
       typeof hostOptions?.overlayOptions === "function"
         ? hostOptions.overlayOptions()
         : hostOptions?.overlayOptions,
-    ).toEqual({ anchor: "center", width: 56, maxHeight: "80%" });
+    ).toEqual({ anchor: "center", width: 56, maxHeight: "80%", dimBackground: true });
     const regions: Array<RenderedRegion & { readonly column: number; readonly row: number }> = [];
     const renderContext = (rowOffset = 0, columnOffset = 0): RenderContext => ({
       publish: (region) => {

@@ -1576,11 +1576,12 @@ export function getEditorTheme(): EditorTheme {
 
 export function getSettingsListTheme(): SettingsListTheme {
   return {
-    label: (text: string, selected: boolean) => (selected ? theme.fg("accent", text) : text),
+    label: (text: string, selected: boolean) =>
+      selected ? theme.bold(theme.fg("accent", text)) : text,
     value: (text: string, selected: boolean) =>
-      selected ? theme.fg("accent", text) : theme.fg("muted", text),
+      selected ? theme.bold(theme.fg("accent", text)) : theme.fg("muted", text),
     description: (text: string) => theme.fg("dim", text),
-    cursor: theme.fg("accent", "→ "),
+    cursor: theme.bold(theme.fg("accent", "→ ")),
     hint: (text: string) => theme.fg("dim", text),
   };
 }

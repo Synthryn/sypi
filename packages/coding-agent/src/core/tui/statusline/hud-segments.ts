@@ -161,14 +161,20 @@ export function buildCells(state: HudState, now: number, order?: readonly string
       cells["context"] = [
         {
           spans: [
-            { color: thresholdColor(pct, thresholds), text: `ctx ${bar(pct)} ${pct}%${window}` },
+            {
+              color: thresholdColor(pct, thresholds),
+              text: `context ${bar(pct)} ${pct}%${window}`,
+            },
           ],
           sticky: true,
         },
       ];
     } else {
       cells["context"] = [
-        { spans: [{ color: contextColor(pct), text: `ctx ${pct}%${window}` }], sticky: true },
+        {
+          spans: [{ color: contextColor(pct), text: `context ${pct}%${window}` }],
+          sticky: true,
+        },
       ];
     }
   }
@@ -204,7 +210,7 @@ export function buildCells(state: HudState, now: number, order?: readonly string
   if (state.branch !== undefined) {
     const spans: Span[] = [{ color: "text", text: `${ICONS.branch} ${state.branch}` }];
     if (state.unpushed !== undefined && state.unpushed > 0) {
-      spans.push({ color: "warning", text: ` ↑${state.unpushed}` });
+      spans.push({ color: "warning", text: ` ahead ${state.unpushed}` });
     }
     if (state.diff !== undefined && state.diff.files > 0) {
       spans.push({ color: "dim", text: `  ${state.diff.files}` });

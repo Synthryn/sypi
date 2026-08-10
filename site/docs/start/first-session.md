@@ -103,15 +103,15 @@ After setup, SyPi opens on the home screen:
 
                                 type a request to start
                    personal · mock-model · 0 skills · 2 needs review
-                            / commands · /settings · /resume
+                   / command palette · /settings · /resume
 
 enter send · esc cancel · f2 select text
 
 ╭─ sypi input active ──────────────────────────────────────────────────────╮
 │                                                                          │
 ╰─ enter send  / palette  tab complete  shift+tab plan ────────────────────╯
- Mock medium ▏ ctx ░░░░░ 0% 200k ▏ personal
- <1m · /Users/you/code/my-project
+ Mock medium ▏ context ░░░░░ 0% 200k ▏ personal
+ elapsed under 1m · /Users/you/code/my-project
 ```
 
 The line under the version names the active profile, the model, the skill count, and anything that needs attention. Your screen names the model you selected. The box is the composer. The two lines below it are the statusline.

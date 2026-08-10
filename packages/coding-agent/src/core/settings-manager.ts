@@ -831,7 +831,7 @@ export class SettingsManager {
 
   getDefaultProjectTrust(): DefaultProjectTrust {
     const value = this.globalSettings.defaultProjectTrust;
-    return value === "always" || value === "never" ? value : "always";
+    return value === "always" || value === "never" || value === "ask" ? value : "ask";
   }
 
   setDefaultProjectTrust(defaultProjectTrust: DefaultProjectTrust): void {

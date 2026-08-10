@@ -168,7 +168,7 @@ const SURFACES: ReadonlyArray<{
   },
   {
     path: "../src/modes/interactive/components/settings-extension-rows.ts",
-    mustContain: ['label: "installed extensions",'],
+    mustContain: ['label: "loaded extensions",'],
     mustNotMatch: /label: "Installed extensions"/u,
   },
   {

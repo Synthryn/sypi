@@ -70,8 +70,10 @@ tmux has to be set up for modified keys. SyPi asks tmux at start and raises a st
 tmux extended-keys is off. Modified Enter keys may not work. Add `set -g extended-keys on` to ~/.tmux.conf and restart tmux.
 ```
 
+On tmux 3.5 or later, SyPi also recommends CSI-u when the format still uses the xterm fallback:
+
 ```
-tmux extended-keys-format is xterm. SyPi works best with csi-u. Add `set -g extended-keys-format csi-u` to ~/.tmux.conf and restart tmux.
+tmux extended-keys-format is xterm. SyPi works best with csi-u on tmux 3.5 or later. Add `set -g extended-keys-format csi-u` to ~/.tmux.conf and restart tmux.
 ```
 
 Add both lines, then restart the tmux server:
@@ -79,6 +81,8 @@ Add both lines, then restart the tmux server:
 ```bash
 tmux kill-server
 ```
+
+With tmux 3.2 through 3.4, set only `extended-keys on`. SyPi supports that version range's xterm `modifyOtherKeys` format and does not recommend an unavailable CSI-u option.
 
 SyPi raises nothing when it cannot reach tmux to ask, so no warning is not proof the setup is right.
 

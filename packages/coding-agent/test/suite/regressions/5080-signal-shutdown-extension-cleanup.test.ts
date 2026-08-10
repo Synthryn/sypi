@@ -18,6 +18,7 @@ type ShutdownThis = {
   isShuttingDown: boolean;
   unregisterSignalHandlers: () => void;
   runtimeHost: { dispose: () => Promise<void> };
+  herdrReporter: { dispose: () => Promise<void> };
   ui: { terminal: { drainInput: (ms: number) => Promise<void> } };
   themeController: { disableAutoSync: () => void };
   stop: () => void;
@@ -73,6 +74,11 @@ function createContext(order: string[], sessionManager = createSessionManager())
         order.push("dispose");
       }),
     },
+    herdrReporter: {
+      dispose: vi.fn<() => Promise<void>>(async () => {
+        order.push("herdr");
+      }),
+    },
     ui: {
       terminal: {
         drainInput: vi.fn<() => Promise<void>>(async () => {
@@ -120,7 +126,7 @@ describe("InteractiveMode.shutdown ordering (#5080)", () => {
 
     await callShutdown(context, { fromSignal: true });
 
-    expect(order).toEqual(["dispose", "drainInput", "stop"]);
+    expect(order).toEqual(["dispose", "herdr", "drainInput", "stop"]);
     expect(context.isShuttingDown).toBe(true);
   });
 
@@ -133,7 +139,7 @@ describe("InteractiveMode.shutdown ordering (#5080)", () => {
 
     await callShutdown(context);
 
-    expect(order).toEqual(["drainInput", "stop", "dispose"]);
+    expect(order).toEqual(["drainInput", "stop", "dispose", "herdr"]);
   });
 
   test("interactive quit prints a resume hint for persisted sessions", async () => {
@@ -149,7 +155,7 @@ describe("InteractiveMode.shutdown ordering (#5080)", () => {
 
     await callShutdown(context);
 
-    expect(order).toEqual(["drainInput", "stop", "dispose"]);
+    expect(order).toEqual(["drainInput", "stop", "dispose", "herdr"]);
     expect(stdoutWrite).toHaveBeenCalledWith(
       `${chalk.dim("to resume this session:")} ${APP_NAME} --session test-session\n`,
     );

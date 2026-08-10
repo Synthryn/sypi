@@ -50,6 +50,13 @@ const KITTY_SEQUENCE_PREFIX = "\x1b_G";
 const ESC = "\u{1b}";
 const CELL_SIZE_RESPONSE_PATTERN = new RegExp(`^${ESC}\\[6;(\\d+);(\\d+)t$`);
 
+function dimLine(line: string): string {
+  if (line.length === 0) return line;
+  const dim = `${ESC}[2m`;
+  const reset = `${ESC}[0m`;
+  return `${dim}${line.replaceAll(reset, `${reset}${dim}`)}${ESC}[22m`;
+}
+
 interface KittyImageHeader {
   ids: number[];
   rows: number;
@@ -433,6 +440,8 @@ export interface OverlayOptions {
   visible?: (termWidth: number, termHeight: number) => boolean;
   /** If true, don't capture keyboard focus when shown */
   nonCapturing?: boolean;
+  /** Dim the application frame while this modal is visible. */
+  dimBackground?: boolean;
   /** Terminal pointer mode for this overlay; centered overlays default to click-only. */
   pointerPolicy?: PointerPolicy;
   /** Components allowed to receive semantic cancellation on this overlay's behalf. */
@@ -2093,6 +2102,7 @@ export class TUI extends Container {
       w: number;
       owner: Component;
       nonCapturing: boolean;
+      dimBackground: boolean;
       regions: readonly PublishedPointerRegion[];
     }[] = [];
     let minLinesNeeded = result.length;
@@ -2130,6 +2140,7 @@ export class TUI extends Container {
         w: width,
         owner: component,
         nonCapturing: options?.nonCapturing ?? false,
+        dimBackground: options?.dimBackground === true,
         regions: overlayCollector.snapshot(),
       });
       minLinesNeeded = Math.max(minLinesNeeded, row + overlayLines.length);
@@ -2145,6 +2156,13 @@ export class TUI extends Container {
     // Extend result with empty lines if content is too short for overlay placement or working area
     while (result.length < workingHeight) {
       result.push("");
+    }
+
+    if (rendered.some(({ dimBackground }) => dimBackground)) {
+      for (let i = 0; i < result.length; i += 1) {
+        const line = result[i];
+        if (line !== undefined && !isImageLine(line)) result[i] = dimLine(line);
+      }
     }
 
     // Composite each overlay

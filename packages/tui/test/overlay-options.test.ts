@@ -157,6 +157,28 @@ void describe("TUI overlay options", () => {
       );
       tui.stop();
     });
+
+    void it("dims the application frame when a modal requests it", async () => {
+      const terminal = new RecordingTerminal(40, 10);
+      const tui = new TUI(terminal);
+      tui.addChild(new StaticOverlay(["BASE CONTENT"]));
+      tui.start();
+      await terminal.waitForRender();
+      tui.showOverlay(new StaticOverlay(["DIALOG"]), {
+        width: 12,
+        anchor: "center",
+        dimBackground: true,
+      });
+      await renderAndFlush(tui, terminal);
+      const viewport = terminal.getViewport();
+      const written = terminal.written();
+      assert.ok(
+        written.includes("\x1b[2mBASE CONTENT"),
+        `expected dimmed base line, got ${JSON.stringify(written)}`,
+      );
+      assert.ok(viewport.some((line) => line.includes("DIALOG")));
+      tui.stop();
+    });
   });
   void describe("width overflow protection", () => {
     void it("should truncate overlay lines that exceed declared width", async () => {

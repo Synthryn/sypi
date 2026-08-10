@@ -1,7 +1,7 @@
 import { fauxAssistantMessage } from "@synthryn/sypi-ai/compat";
 import { Container, Text } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
-import type { AgentSessionEvent } from "../../../src/core/agent-session.ts";
+import type { AgentSession, AgentSessionEvent } from "../../../src/core/agent-session.ts";
 import type {
   ExtensionBoardOptions,
   ExtensionUIContext,
@@ -99,6 +99,9 @@ type LoadedResourcesContext = {
 };
 
 type RebindContext = {
+  session: AgentSession;
+  herdrReporter: { bindSession: () => void };
+  herdrSessionBound: boolean;
   unsubscribe?: () => void;
   applyRuntimeSettings: () => void;
   renderCurrentSessionState: () => void;
@@ -344,6 +347,9 @@ describe("regression #5943: session_start transient UI", () => {
 
     try {
       const context: RebindContext = {
+        session: harness.session,
+        herdrReporter: { bindSession: () => {} },
+        herdrSessionBound: false,
         applyRuntimeSettings: () => events.push("apply"),
         renderCurrentSessionState: () => events.push("render"),
         bindCurrentSessionExtensions: async () => {
@@ -385,6 +391,9 @@ describe("regression #5943: session_start transient UI", () => {
 
     try {
       const context: RebindContext = {
+        session: harness.session,
+        herdrReporter: { bindSession: () => {} },
+        herdrSessionBound: false,
         applyRuntimeSettings: () => {},
         renderCurrentSessionState: () => events.push("render"),
         bindCurrentSessionExtensions: async () => {
@@ -437,6 +446,9 @@ describe("regression #5943: session_start transient UI", () => {
 
     try {
       const context: RebindContext = {
+        session: harness.session,
+        herdrReporter: { bindSession: () => {} },
+        herdrSessionBound: false,
         applyRuntimeSettings: () => {},
         renderCurrentSessionState: () => events.push("render"),
         bindCurrentSessionExtensions: async () => {

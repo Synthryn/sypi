@@ -366,7 +366,8 @@ async function proveWorkspace(
     // request"; under contention a partial paint can leave the hint row as a
     // lone "/". Wait for the actual hint text so the assertions below read the
     // fully painted surface, not a mid-paint frame.
-    await terminal.waitForText("/ commands", {
+    const homeHint = initialViewport.columns < 40 ? "/ palette" : "/ command palette";
+    await terminal.waitForText(homeHint, {
       timeoutMs: 25_000,
       message: `${artifact.kind} ${color.name} launch hints`,
     });
@@ -376,7 +377,7 @@ async function proveWorkspace(
       `${artifact.kind} ${color.name}`,
     ).toHaveLength(1);
     expect(terminal.screen()).not.toContain("sypi v");
-    expect(terminal.screen()).toContain("/ commands");
+    expect(terminal.screen()).toContain(homeHint);
     expect(terminal.screen()).toContain("/settings");
     expect(color.valid(terminal.bytes()), `${artifact.kind} ${color.name} launch capability`).toBe(
       true,

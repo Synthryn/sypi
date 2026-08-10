@@ -33,13 +33,12 @@ export interface Segment {
 }
 
 /**
- * Nerd Font glyphs (single-unit BMP private-use codepoints — the user runs an
- * NF-patched terminal). Kept as named constants; exported so tests reference
- * them by name instead of magic characters.
+ * Named HUD prefixes. Persistent branch and elapsed labels stay portable so a
+ * terminal without Nerd Font support never renders a replacement box.
  */
 export const ICONS = {
-  branch: "",
-  elapsed: "",
+  branch: "branch",
+  elapsed: "elapsed",
   reset: "",
   effort: "",
   warning: "",
@@ -84,7 +83,7 @@ export interface HudState {
   modelIcon?: string;
   effort?: string;
   contextPercent?: number;
-  /** Model context-window size in tokens (the "1.0M" after `ctx N%`). */
+  /** Model context-window size in tokens (the "1.0M" after `context N%`). */
   contextWindow?: number;
   tokensUp?: number;
   tokensDown?: number;
@@ -122,7 +121,7 @@ export interface HudState {
   usageThresholds?: Thresholds;
   /** Age past which a reading renders as stale rather than as current. */
   usageFreshnessMs?: number;
-  /** render the context cell as a fill meter (bar) rather than bare `ctx N%`. */
+  /** render the context cell as a fill meter (bar) rather than bare `context N%`. */
   contextMeter?: boolean;
   /** warn/critical thresholds for the context meter (profile-driven). */
   contextThresholds?: Thresholds;
