@@ -1,0 +1,73 @@
+:root {
+  --sypi-density-space: 0.75rem;
+  --sypi-text-size: 1rem;
+  --sypi-code-font-size: 0.9375rem;
+}
+
+:root[data-color-scheme="dark"] {
+  color-scheme: dark;
+}
+:root[data-color-scheme="light"] {
+  color-scheme: light;
+}
+:root[data-reduced-motion="reduce"] *,
+:root[data-reduced-motion="reduce"] *::before,
+:root[data-reduced-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.01ms !important;
+}
+
+.sypi-preferences {
+  background: Canvas;
+  border: 1px solid CanvasText;
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  color: CanvasText;
+  font-size: var(--sypi-text-size);
+  left: 50%;
+  max-height: calc(100dvh - 1.5rem);
+  max-width: min(32rem, calc(100vw - 1.5rem));
+  overflow: auto;
+  padding: var(--sypi-density-space);
+  position: fixed;
+  transform: translateX(-50%);
+  width: 100%;
+  z-index: 20;
+}
+
+.sypi-preferences label {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: var(--sypi-density-space);
+}
+.sypi-preferences select,
+.sypi-preferences button {
+  font: inherit;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+}
+.sypi-preferences-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: calc(var(--sypi-density-space) * 1.5);
+}
+
+code,
+pre {
+  font-size: var(--sypi-code-font-size);
+}
+:root[data-message-wrapping="wrap"] .message-content {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+:root[data-message-wrapping="nowrap"] .message-content {
+  overflow-x: auto;
+  white-space: pre;
+}
+:root[data-diff-mode="split"] .diff-view {
+  grid-template-columns: 1fr 1fr;
+}
+:root[data-diff-whitespace="hide"] .diff-whitespace {
+  display: none;
+}
