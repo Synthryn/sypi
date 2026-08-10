@@ -193,6 +193,7 @@ export function createDiffViewer(options = {}) {
   function mount(target = state.root) {
     if (!isElement(target)) throw new TypeError("diff viewer mount target must be an element");
     if (state.destroyed) throw new Error("diff viewer has been destroyed");
+    if (state.root && state.onKeydown) state.root.removeEventListener("keydown", state.onKeydown);
     state.root = target;
     state.mounted = true;
     state.onKeydown = (event) => {
@@ -245,6 +246,9 @@ export function createDiffViewer(options = {}) {
       showWhitespace: state.showWhitespace,
       lineNumbers: state.lineNumbers,
       files: state.document.files.length,
+      selectedFile: state.selectedFile,
+      currentHunkIndex: state.currentHunkIndex,
+      fileQuery: state.fileQuery,
       renderCount: state.renderCount,
       renderedRows: [...state.fileBodies.values()].reduce(
         (total, body) => total + body.renderedRows,
@@ -271,6 +275,7 @@ export function createDiffViewer(options = {}) {
     state.root.dataset.wrap = state.wrap ? "wrapped" : "nowrap";
     state.root.append(createToolbar(), createFileIndex(), createFileList());
     installResizeObserver();
+    focusCurrentHunk();
   }
 
   function createToolbar() {
@@ -374,8 +379,8 @@ export function createDiffViewer(options = {}) {
     search.setAttribute("aria-label", "Filter changed files");
     search.addEventListener("input", () => {
       state.fileQuery = search.value;
-      const selectionStart = search.selectionStart;
-      const selectionEnd = search.selectionEnd;
+      const selectionStart = search.selectionStart ?? search.value.length;
+      const selectionEnd = search.selectionEnd ?? selectionStart;
       render();
       const nextSearch = state.root?.querySelector(".sypi-diff-search");
       if (nextSearch instanceof HTMLInputElement) {
@@ -428,6 +433,9 @@ export function createDiffViewer(options = {}) {
       section.className = "sypi-diff-file";
       section.id = `sypi-diff-${index}`;
       section.dataset.diffPath = file.path;
+      const currentHunk =
+        index === state.selectedFile ? file.hunks[state.currentHunkIndex] : undefined;
+      if (currentHunk) section.dataset.diffCurrentHunk = currentHunk.id;
       section.append(createFileHeader(file));
       const body = createFileBody(file, index);
       section.append(body);
@@ -494,7 +502,10 @@ export function createDiffViewer(options = {}) {
       return body;
     }
     const rows = buildDiffRows(file, settings);
-    const copy = createButton("Copy hunk", () => void copyHunk(file.path));
+    const copy = createButton(
+      "Copy hunk",
+      () => void copyHunk(file.path, state.currentHunkIndex >= 0 ? state.currentHunkIndex : 0),
+    );
     copy.className = "sypi-diff-copy-hunk";
     body.append(createBodyToolbar(file, copy), createVirtualLines(file, rows, index));
     return body;
@@ -566,6 +577,9 @@ export function createDiffViewer(options = {}) {
     if (row.hunkIndex !== undefined) wrapper.dataset.diffHunk = String(row.hunkIndex);
     if (row.oldLine !== undefined) wrapper.dataset.oldLine = String(row.oldLine);
     if (row.newLine !== undefined) wrapper.dataset.newLine = String(row.newLine);
+    if (row.kind === "hunk" && row.hunkIndex === state.currentHunkIndex) {
+      wrapper.dataset.diffCurrentHunkRow = "true";
+    }
     const marker = document.createElement("span");
     marker.className = "sypi-diff-marker";
     marker.textContent =
@@ -686,24 +700,23 @@ export function createDiffViewer(options = {}) {
     if (nextIndex < 0 || nextIndex >= hunks.length) return false;
     const target = hunks[nextIndex];
     if (!target) return false;
-    state.root
-      ?.querySelectorAll("[data-diff-current-hunk]")
-      .forEach((node) => node.removeAttribute("data-diff-current-hunk"));
-    target.section.dataset.diffCurrentHunk = target.hunk.id;
     state.currentHunkIndex = nextIndex;
-    const fileIndex = state.selectedFile;
-    const body = state.fileBodies.get(fileIndex);
-    if (body) {
-      const rowIndex = body.rows.findIndex(
-        (row) => row.hunkIndex === target.hunkIndex && row.kind === "hunk",
-      );
-      if (rowIndex >= 0) {
-        body.lines.scrollTop = rowIndex * ROW_HEIGHT;
-        renderVirtualWindow(body);
-      }
-    }
     render();
     return true;
+  }
+
+  function focusCurrentHunk() {
+    if (state.currentHunkIndex < 0) return;
+    const body = state.fileBodies.get(state.selectedFile);
+    if (!body) return;
+    const rowIndex = body.rows.findIndex(
+      (row) => row.hunkIndex === state.currentHunkIndex && row.kind === "hunk",
+    );
+    if (rowIndex < 0) return;
+    body.lines.scrollTop = rowIndex * ROW_HEIGHT;
+    renderVirtualWindow(body);
+    const row = body.window.querySelector(`[data-diff-row="${rowIndex}"]`);
+    if (row instanceof HTMLElement) row.dataset.diffCurrentHunkRow = "true";
   }
 
   function moveFile(direction) {
@@ -780,6 +793,7 @@ function parseUnifiedDiffSource(source) {
   };
 
   for (const line of lines) {
+    if (line === "") continue;
     if (line.startsWith("diff --git ")) {
       finishFile();
       const paths = parseGitHeader(line.slice("diff --git ".length));
@@ -872,7 +886,6 @@ function parseUnifiedDiffSource(source) {
       }
       continue;
     }
-    if (line === "") continue;
   }
   finishFile();
   for (const entry of files) finalizeFile(entry);

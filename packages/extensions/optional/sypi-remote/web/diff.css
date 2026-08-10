@@ -229,13 +229,6 @@
   flex: 1 1 auto;
 }
 
-.sypi-diff-index-item code {
-  overflow: visible;
-  overflow-wrap: anywhere;
-  text-overflow: clip;
-  white-space: normal;
-}
-
 .sypi-diff-file-path {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -257,8 +250,7 @@
 }
 
 .sypi-diff-file-header {
-  position: sticky;
-  top: 56px;
+  position: relative;
   z-index: 4;
   display: flex;
   align-items: center;
@@ -362,6 +354,10 @@
   min-width: 100%;
 }
 
+.sypi-diff-viewer[data-wrap="wrapped"] .sypi-diff-row {
+  grid-template-columns: 24px 5.2ch 5.2ch minmax(0, 1fr);
+}
+
 .sypi-diff-viewer[data-wrap="wrapped"] .sypi-diff-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -426,6 +422,11 @@
   color: var(--sypi-diff-hunk);
   background: var(--sypi-diff-muted);
   font-weight: 700;
+}
+
+.sypi-diff-row.hunk[data-diff-current-hunk-row="true"] {
+  box-shadow: inset 4px 0 var(--sypi-diff-hunk);
+  font-weight: 800;
 }
 
 .sypi-diff-row.collapse {
@@ -587,7 +588,6 @@
   }
 
   .sypi-diff-file-header {
-    top: 56px;
     gap: 6px;
     padding-inline: 4px 8px;
   }
@@ -650,6 +650,7 @@
 
   .sypi-diff-lines {
     max-width: 100%;
+    max-height: min(72vh, calc(100dvh - 267px), 960px);
   }
 }
 

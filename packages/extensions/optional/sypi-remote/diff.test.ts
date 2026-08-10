@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   buildDiffRows,
   createDiffViewer,
@@ -7,7 +7,286 @@ import {
   resolveDiffMode,
 } from "./web/diff.js";
 
+type FakeEvent = {
+  readonly type: string;
+  readonly target: FakeElement;
+  readonly key?: string;
+  readonly altKey?: boolean;
+  defaultPrevented: boolean;
+  preventDefault(): void;
+};
+
+type FakeListener = (event: FakeEvent) => void;
+
+class FakeStyle {
+  transform = "";
+  height = "";
+
+  setProperty(name: string, value: string): void {
+    if (name === "transform") this.transform = value;
+    if (name === "height") this.height = value;
+  }
+}
+
+class FakeClassList {
+  constructor(private readonly owner: FakeElement) {}
+
+  add(...tokens: readonly string[]): void {
+    const current = new Set(this.owner.className.split(/\s+/u).filter(Boolean));
+    for (const token of tokens) current.add(token);
+    this.owner.className = [...current].join(" ");
+  }
+
+  remove(...tokens: readonly string[]): void {
+    const current = new Set(this.owner.className.split(/\s+/u).filter(Boolean));
+    for (const token of tokens) current.delete(token);
+    this.owner.className = [...current].join(" ");
+  }
+
+  contains(token: string): boolean {
+    return this.owner.className.split(/\s+/u).includes(token);
+  }
+}
+
+class FakeElement {
+  readonly children: FakeElement[] = [];
+  readonly dataset: Record<string, string> = {};
+  readonly style = new FakeStyle();
+  readonly classList = new FakeClassList(this);
+  readonly listeners = new Map<string, Set<FakeListener>>();
+  readonly attributes = new Map<string, string>();
+  readonly tagName: string;
+  parentElement: FakeElement | undefined;
+  className = "";
+  textContent = "";
+  value = "";
+  type = "";
+  placeholder = "";
+  disabled = false;
+  hidden = false;
+  focused = false;
+  selectionStart: number | null = 0;
+  selectionEnd: number | null = 0;
+  scrollTop = 0;
+  clientHeight = 480;
+  clientWidth = 1000;
+  isContentEditable = false;
+
+  constructor(tagName: string) {
+    this.tagName = tagName.toUpperCase();
+  }
+
+  get firstElementChild(): FakeElement | null {
+    return this.children[0] ?? null;
+  }
+
+  get childElementCount(): number {
+    return this.children.length;
+  }
+
+  append(...nodes: readonly FakeElement[]): void {
+    for (const node of nodes) {
+      node.parentElement = this;
+      this.children.push(node);
+    }
+  }
+
+  replaceChildren(...nodes: readonly FakeElement[]): void {
+    for (const child of this.children) child.parentElement = undefined;
+    this.children.length = 0;
+    this.append(...nodes);
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+    if (name.startsWith("data-")) this.dataset[dataSetKey(name)] = value;
+    if (name === "disabled") this.disabled = true;
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  removeAttribute(name: string): void {
+    this.attributes.delete(name);
+    if (name.startsWith("data-")) Reflect.deleteProperty(this.dataset, dataSetKey(name));
+    if (name === "disabled") this.disabled = false;
+  }
+
+  toggleAttribute(name: string, force?: boolean): boolean {
+    const next = force ?? !this.attributes.has(name);
+    if (next) this.setAttribute(name, "");
+    else this.removeAttribute(name);
+    return next;
+  }
+
+  addEventListener(type: string, listener: FakeListener): void {
+    const listeners = this.listeners.get(type) ?? new Set<FakeListener>();
+    listeners.add(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  removeEventListener(type: string, listener: FakeListener): void {
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  dispatchEvent(event: Omit<FakeEvent, "target" | "defaultPrevented" | "preventDefault">): void {
+    let defaultPrevented = false;
+    const dispatched: FakeEvent = {
+      ...event,
+      target: this,
+      get defaultPrevented() {
+        return defaultPrevented;
+      },
+      set defaultPrevented(value: boolean) {
+        defaultPrevented = value;
+      },
+      preventDefault() {
+        defaultPrevented = true;
+      },
+    };
+    for (const listener of this.listeners.get(event.type) ?? []) listener(dispatched);
+  }
+
+  focus(): void {
+    this.focused = true;
+  }
+
+  setSelectionRange(start: number, end: number): void {
+    this.selectionStart = start;
+    this.selectionEnd = end;
+  }
+
+  querySelector(selector: string): FakeElement | null {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+
+  querySelectorAll(selector: string): FakeElement[] {
+    const matches: FakeElement[] = [];
+    for (const child of this.children) {
+      if (matchesSelector(child, selector)) matches.push(child);
+      matches.push(...child.querySelectorAll(selector));
+    }
+    return matches;
+  }
+
+  listenerCount(type: string): number {
+    return this.listeners.get(type)?.size ?? 0;
+  }
+}
+
+class FakeHTMLElement extends FakeElement {}
+class FakeInputElement extends FakeHTMLElement {}
+class FakeTextAreaElement extends FakeHTMLElement {}
+class FakeSelectElement extends FakeHTMLElement {}
+
+class FakeDocument {
+  createElement(tagName: string): FakeElement {
+    if (tagName === "input") return new FakeInputElement(tagName);
+    if (tagName === "textarea") return new FakeTextAreaElement(tagName);
+    if (tagName === "select") return new FakeSelectElement(tagName);
+    return new FakeHTMLElement(tagName);
+  }
+}
+
+class FakeResizeObserver {
+  disconnect(): void {}
+  observe(_target: FakeElement): void {}
+}
+
+type GlobalSnapshot = Map<string, PropertyDescriptor | undefined>;
+
+function dataSetKey(name: string): string {
+  return name.slice(5).replace(/-([a-z])/gu, (_match, letter: string) => letter.toUpperCase());
+}
+
+function attributeValue(element: FakeElement, name: string): string | undefined {
+  return name.startsWith("data-")
+    ? element.dataset[dataSetKey(name)]
+    : element.attributes.get(name);
+}
+
+function matchesSelector(element: FakeElement, selector: string): boolean {
+  const attributePattern = /\[([^\]=~$]+)(?:([~$]?=)["']?([^"'\]]+)["']?)?\]/gu;
+  let bare = selector;
+  for (const match of selector.matchAll(attributePattern)) {
+    const name = match[1];
+    const operator = match[2];
+    const expected = match[3];
+    const actual = name ? attributeValue(element, name) : undefined;
+    if (actual === undefined) return false;
+    if (!operator) continue;
+    if (operator === "=" && actual !== expected) return false;
+    if (operator === "$=" && !actual.endsWith(expected ?? "")) return false;
+  }
+  bare = bare.replace(attributePattern, "");
+  if (bare.startsWith(".")) return element.classList.contains(bare.slice(1));
+  return bare === "" || bare === "*" || element.tagName.toLowerCase() === bare.toLowerCase();
+}
+
+function installFakeDom(): { readonly root: FakeHTMLElement; readonly restore: () => void } {
+  const globals = globalThis as unknown as Record<string, unknown>;
+  const names = [
+    "document",
+    "HTMLElement",
+    "HTMLInputElement",
+    "HTMLTextAreaElement",
+    "HTMLSelectElement",
+    "ResizeObserver",
+    "window",
+    "navigator",
+  ];
+  const previous: GlobalSnapshot = new Map(
+    names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]),
+  );
+  const root = new FakeHTMLElement("div");
+  const replacements: Record<string, unknown> = {
+    document: new FakeDocument(),
+    HTMLElement: FakeHTMLElement,
+    HTMLInputElement: FakeInputElement,
+    HTMLTextAreaElement: FakeTextAreaElement,
+    HTMLSelectElement: FakeSelectElement,
+    ResizeObserver: FakeResizeObserver,
+    window: { matchMedia: () => ({ matches: false }) },
+    navigator: { clipboard: { writeText: async (_value: string) => {} } },
+  };
+  for (const [name, value] of Object.entries(replacements))
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  return {
+    root,
+    restore: () => {
+      for (const [name, descriptor] of previous) {
+        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+        else Reflect.deleteProperty(globals, name);
+      }
+    },
+  };
+}
+
+function patchWithHunks(path: string, hunkLines: readonly (readonly string[])[]): string {
+  const lines = [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`];
+  for (const [index, hunk] of hunkLines.entries()) {
+    lines.push(`@@ -${index * 100 + 1},1 +${index * 100 + 1},${hunk.length} @@`);
+    lines.push(...hunk);
+  }
+  return lines.join("\n");
+}
+
+let dom: ReturnType<typeof installFakeDom>;
+
+beforeEach(() => {
+  dom = installFakeDom();
+});
+
+afterEach(() => {
+  if (dom) dom.restore();
+});
+
 describe("remote diff viewer model", () => {
+  it("treats an empty patch as no changes", () => {
+    expect(parseDiff("").files).toHaveLength(0);
+  });
+
   it("parses multi-file git patches and preserves review metadata", () => {
     const document = parseDiff(
       [
@@ -149,7 +428,7 @@ describe("remote diff viewer model", () => {
     expect(resolveDiffMode("unified", 1200)).toBe("unified");
   });
 
-  it("keeps the embeddable API usable without a browser global", () => {
+  it("keeps the embeddable API usable before mounting", () => {
     const viewer = createDiffViewer({
       diff: "@@ -1 +1 @@\n-old\n+new",
       mode: "unified",
@@ -159,5 +438,110 @@ describe("remote diff viewer model", () => {
     expect(viewer.getDocument().stats).toMatchObject({ files: 1, additions: 1, deletions: 1 });
     expect(viewer.getState()).toMatchObject({ mode: "unified", lineNumbers: false, files: 1 });
     expect(() => viewer.mount(undefined)).toThrow("mount target");
+  });
+
+  it("preserves file-filter focus and caret while keeping the query across refresh", () => {
+    const viewer = createDiffViewer({
+      diff:
+        patchWithHunks("src/alpha.ts", [["+alpha"]]) +
+        "\n" +
+        patchWithHunks("src/beta.ts", [["+beta"]]),
+      mode: "unified",
+      root: dom.root,
+    });
+    const search = dom.root.querySelector(".sypi-diff-search");
+    expect(search).not.toBeNull();
+    if (!search) return;
+    search.value = "beta";
+    search.selectionStart = 2;
+    search.selectionEnd = 2;
+    search.dispatchEvent({ type: "input" });
+    const nextSearch = dom.root.querySelector(".sypi-diff-search");
+    expect(nextSearch?.value).toBe("beta");
+    expect(nextSearch?.focused).toBe(true);
+    expect(nextSearch?.selectionStart).toBe(2);
+    expect(nextSearch?.selectionEnd).toBe(2);
+    viewer.setDiff("@@ -1 +1 @@\n-old\n+new");
+    expect(dom.root.querySelector(".sypi-diff-search")?.value).toBe("beta");
+  });
+
+  it("keeps selected file and hunk navigation inside document boundaries", () => {
+    const first = patchWithHunks("src/alpha.ts", [["+first"], ["+second"]]);
+    const second = patchWithHunks("src/beta.ts", [["+third"]]);
+    const viewer = createDiffViewer({
+      diff: `${first}\n${second}`,
+      mode: "unified",
+      root: dom.root,
+    });
+
+    expect(viewer.previousHunk()).toBe(false);
+    expect(viewer.nextHunk()).toBe(true);
+    expect(viewer.getState()).toMatchObject({ selectedFile: 0, currentHunkIndex: 0 });
+    expect(viewer.nextHunk()).toBe(true);
+    expect(viewer.nextHunk()).toBe(false);
+    expect(viewer.getState().currentHunkIndex).toBe(1);
+    expect(viewer.previousHunk()).toBe(true);
+    expect(viewer.previousHunk()).toBe(false);
+
+    expect(viewer.nextFile()).toBe(true);
+    expect(viewer.getState()).toMatchObject({ selectedFile: 1, currentHunkIndex: -1 });
+    expect(viewer.nextFile()).toBe(false);
+    expect(viewer.previousFile()).toBe(true);
+    expect(viewer.previousFile()).toBe(false);
+    expect(viewer.focusFile("src/beta.ts")).toBe(true);
+    expect(viewer.getState().selectedFile).toBe(1);
+    expect(viewer.focusFile("src/missing.ts")).toBe(false);
+  });
+
+  it("keeps the active hunk focused after virtualized navigation and copies it", async () => {
+    const firstLines = Array.from({ length: 10_000 }, (_, index) => `+line-${index}`);
+    const patch = patchWithHunks("src/large.ts", [firstLines, ["+active hunk"]]);
+    let copied = "";
+    const navigatorValue = globalThis.navigator as unknown as {
+      clipboard: { writeText(value: string): Promise<void> };
+    };
+    navigatorValue.clipboard.writeText = async (value: string) => {
+      copied = value;
+    };
+    const viewer = createDiffViewer({
+      diff: patch,
+      mode: "unified",
+      root: dom.root,
+      virtualizeAfter: 240,
+    });
+    expect(viewer.getState().renderedRows).toBeLessThan(400);
+    expect(dom.root.querySelectorAll(".sypi-diff-row").length).toBeLessThan(400);
+    expect(viewer.nextHunk()).toBe(true);
+    expect(viewer.nextHunk()).toBe(true);
+    expect(viewer.getState().currentHunkIndex).toBe(1);
+    expect(dom.root.querySelector("[data-diff-current-hunk]")?.dataset.diffCurrentHunk).toBe("0-1");
+    expect(dom.root.querySelector('[data-diff-current-hunk-row="true"]')).not.toBeNull();
+    expect(dom.root.querySelector(".sypi-diff-lines")?.scrollTop).toBeGreaterThan(0);
+    expect(viewer.getState().renderedRows).toBeLessThan(400);
+    const copy = dom.root.querySelector(".sypi-diff-copy-hunk");
+    expect(copy).not.toBeNull();
+    copy?.dispatchEvent({ type: "click" });
+    await Promise.resolve();
+    expect(copied).toContain("@@ -101,1 +101,1 @@");
+    expect(copied).toContain("+active hunk");
+  });
+
+  it("replaces rather than duplicates keyboard listeners across mounts and removes them on destroy", () => {
+    const viewer = createDiffViewer({
+      diff: patchWithHunks("src/alpha.ts", [["+first"], ["+second"]]),
+      mode: "unified",
+    });
+    const otherRoot = new FakeHTMLElement("div");
+    viewer.mount(dom.root);
+    viewer.mount(dom.root);
+    expect(dom.root.listenerCount("keydown")).toBe(1);
+    dom.root.dispatchEvent({ type: "keydown", key: "]" });
+    expect(viewer.getState().currentHunkIndex).toBe(0);
+    viewer.mount(otherRoot);
+    expect(dom.root.listenerCount("keydown")).toBe(0);
+    expect(otherRoot.listenerCount("keydown")).toBe(1);
+    viewer.destroy();
+    expect(otherRoot.listenerCount("keydown")).toBe(0);
+    expect(otherRoot.childElementCount).toBe(0);
   });
 });

@@ -55,6 +55,9 @@ export function createDiffViewer(options?: Record<string, unknown>): {
     readonly lineNumbers: boolean;
     readonly showWhitespace: boolean;
     readonly files: number;
+    readonly selectedFile: number;
+    readonly currentHunkIndex: number;
+    readonly fileQuery: string;
     readonly renderCount: number;
     readonly renderedRows: number;
   };
