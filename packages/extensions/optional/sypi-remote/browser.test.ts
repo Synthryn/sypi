@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import {
+  enabledCapabilitiesOnly,
+  pwaSource,
+  sourceContains,
+  viewportProfiles,
+} from "./test-fixtures/pwa-quality.ts";
+
+describe("remote PWA browser quality gates", () => {
+  it("keeps primary layouts constrained across desktop, tablet, and phone profiles", () => {
+    expect(viewportProfiles.map((profile) => profile.width)).toEqual([1440, 768, 390, 360]);
+    expect(
+      sourceContains(pwaSource.styles, [
+        "body {",
+        "overflow-x: clip",
+        ".main-shell {\n  min-width: 0",
+        "@media (max-width: 700px)",
+        "margin-left: 0",
+        "grid-template-columns: repeat(4, minmax(74px, 1fr))",
+      ]),
+    ).toBe(true);
+  });
+
+  it("keeps primary controls visible, focusable, and at least 44px tall", () => {
+    expect(
+      sourceContains(pwaSource.document, [
+        'id="pair-button"',
+        'id="session-button"',
+        'id="mobile-nav"',
+      ]),
+    ).toBe(true);
+    expect(
+      sourceContains(pwaSource.application, [
+        'id="send-button"',
+        'id="start-terminal"',
+        'id="terminal-input"',
+      ]),
+    ).toBe(true);
+    expect(
+      sourceContains(pwaSource.styles, [
+        "button {\n  min-height: 44px",
+        ".primary {\n  min-height: 48px",
+        ".terminal-key {\n  min-width: 52px;\n  min-height: 44px",
+        "button:focus-visible,",
+      ]),
+    ).toBe(true);
+  });
+
+  it("preserves keyboard navigation for terminal arrows and the composer", () => {
+    expect(
+      sourceContains(pwaSource.application, [
+        'event.key === "Enter" && (event.metaKey || event.ctrlKey)',
+        'ArrowLeft: "\\u001b[D"',
+        'ArrowUp: "\\u001b[A"',
+        'ArrowDown: "\\u001b[B"',
+        'ArrowRight: "\\u001b[C"',
+        "event.preventDefault()",
+        "composer.focus()",
+      ]),
+    ).toBe(true);
+  });
+
+  it("has deterministic capability gating semantics for rendered modules", () => {
+    expect(
+      enabledCapabilitiesOnly({
+        capabilities: { terminal: true, voiceInput: false },
+        rendered: ["terminal"],
+      }),
+    ).toBe(true);
+    expect(
+      enabledCapabilitiesOnly({ capabilities: { terminal: false }, rendered: ["terminal"] }),
+    ).toBe(false);
+  });
+
+  it("keeps session switching, attachments, pairing recovery, and reconnect states reachable", () => {
+    expect(
+      sourceContains(pwaSource.application, [
+        "api/sessions/switch",
+        'id="photo-input"',
+        'capture="environment"',
+        'id="attachment-input"',
+        "MAX_ATTACHMENTS = 4",
+        "function pairingFailure",
+        'window.addEventListener("online"',
+        'window.addEventListener("offline"',
+      ]),
+    ).toBe(true);
+  });
+});
