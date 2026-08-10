@@ -1,10 +1,12 @@
 import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Model } from "@synthryn/sypi-ai";
 import { getModel } from "@synthryn/sypi-ai/compat";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createAgentSession } from "../src/core/sdk.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
+import { SettingsManager } from "../src/core/settings-manager.ts";
 
 /** Resolve the test model, failing the test loudly instead of a non-null assertion. */
 function resolveModel() {
@@ -14,6 +16,22 @@ function resolveModel() {
     throw new Error("getModel('anthropic', 'claude-sonnet-4-5') returned null");
   }
   return model;
+}
+
+function onlyHighThinkingModel(): Model<"openai-completions"> {
+  return {
+    id: "only-high",
+    name: "Only High",
+    api: "openai-completions",
+    provider: "test",
+    baseUrl: "https://example.test/v1",
+    reasoning: true,
+    thinkingLevelMap: { off: null, minimal: null, low: null, medium: null },
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 128_000,
+    maxTokens: 4096,
+  };
 }
 
 describe("createAgentSession session manager defaults", () => {
@@ -142,5 +160,58 @@ describe("createAgentSession session manager defaults", () => {
     ]);
 
     session.dispose();
+  });
+
+  it("keeps fresh, restored-default, and configured defaults from escalating", async () => {
+    const model = onlyHighThinkingModel();
+    const fresh = await createAgentSession({
+      cwd,
+      agentDir,
+      model,
+      sessionManager: SessionManager.inMemory(cwd),
+    });
+
+    const restoredManager = SessionManager.inMemory(cwd);
+    restoredManager.appendMessage({ role: "user", content: "existing", timestamp: 1 });
+    const restored = await createAgentSession({
+      cwd,
+      agentDir,
+      model,
+      sessionManager: restoredManager,
+    });
+
+    const configuredDefault = await createAgentSession({
+      cwd,
+      agentDir,
+      model,
+      sessionManager: SessionManager.inMemory(cwd),
+      settingsManager: SettingsManager.inMemory({ defaultThinkingLevel: "medium" }),
+    });
+
+    try {
+      expect(fresh.session.thinkingLevel).toBe("off");
+      expect(restored.session.thinkingLevel).toBe("off");
+      expect(configuredDefault.session.thinkingLevel).toBe("off");
+    } finally {
+      fresh.session.dispose();
+      restored.session.dispose();
+      configuredDefault.session.dispose();
+    }
+  });
+
+  it("allows an explicit thinking request to clamp upward", async () => {
+    const { session } = await createAgentSession({
+      cwd,
+      agentDir,
+      model: onlyHighThinkingModel(),
+      thinkingLevel: "medium",
+      sessionManager: SessionManager.inMemory(cwd),
+    });
+
+    try {
+      expect(session.thinkingLevel).toBe("high");
+    } finally {
+      session.dispose();
+    }
   });
 });

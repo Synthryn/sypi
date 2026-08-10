@@ -33,10 +33,32 @@ interface PackageCommandOptions {
   acceptRequirements: boolean;
 }
 
-function reportSettingsErrors(settingsManager: SettingsManager, _context: string): void {
+function packageDiagnostic(message: string): string {
+  return `package: ${message}`;
+}
+
+function lowercaseInitial(message: string): string {
+  const normalized =
+    message.length === 0 ? message : `${message.charAt(0).toLowerCase()}${message.slice(1)}`;
+  return normalized.endsWith(".") ? normalized.slice(0, -1) : normalized;
+}
+
+function reportCaughtError(error: unknown, context: string): void {
+  if (error instanceof Error) {
+    process.stderr.write(`${chalk.yellow(error.message)}\n`);
+    return;
+  }
+  process.stderr.write(`${chalk.red(packageDiagnostic(`${context} failed`))}\n`);
+}
+
+function reportSettingsErrors(settingsManager: SettingsManager, context: string): void {
   const errors = settingsManager.drainErrors();
-  for (const { error } of errors) {
-    process.stderr.write(`${chalk.red(`Error: ${error.message}`)}\n`);
+  for (const { error, scope } of errors) {
+    process.stderr.write(
+      `${chalk.yellow(
+        packageDiagnostic(`${context} ${scope} settings warning: ${error.message}`),
+      )}\n`,
+    );
   }
 }
 
@@ -375,14 +397,14 @@ async function refreshModelCatalogs(agentDir: string): Promise<void> {
       signal: controller.signal,
     });
     if (result.aborted) {
-      throw new Error("Model catalog refresh timed out.");
+      throw new Error("model catalog refresh timed out");
     }
     if (result.errors.size > 0) {
       const details = Array.from(
         result.errors,
         ([provider, error]) => `${provider}: ${error.message}`,
       ).join("; ");
-      throw new Error(`Could not refresh model catalogs: ${details}`);
+      throw new Error(`could not refresh model catalogs: ${details}`);
     }
   } finally {
     clearTimeout(timeout);
@@ -405,7 +427,9 @@ function getCommandAppMode(): AppMode {
 
 function reportProjectTrustWarnings(warnings: readonly string[]): void {
   for (const warning of warnings) {
-    process.stderr.write(`${chalk.yellow(`Warning: ${warning}`)}\n`);
+    process.stderr.write(
+      `${chalk.yellow(packageDiagnostic(`project trust warning: ${lowercaseInitial(warning)}`))}\n`,
+    );
   }
 }
 
@@ -448,7 +472,7 @@ async function createCommandSettingsManager(options: {
         }).loadProjectTrustExtensions()
       : undefined;
   for (const error of extensionsResult?.errors ?? []) {
-    projectTrustWarnings.push(`Failed to load extension "${error.path}": ${error.error}`);
+    projectTrustWarnings.push(`failed to load extension "${error.path}": ${error.error}`);
   }
 
   const projectTrusted = await resolveProjectTrusted({
@@ -495,15 +519,17 @@ export async function handleConfigCommand(
     } else if (arg === "-na" || arg === "--no-approve") {
       projectTrustOverride = false;
     } else if (arg.startsWith("-")) {
-      process.stderr.write(`${chalk.red(`Unknown option ${arg} for "config".`)}\n`);
       process.stderr.write(
-        `${chalk.dim(`Use "${APP_NAME} --help" or "${CONFIG_COMMAND_USAGE}".`)}\n`,
+        `${chalk.red(packageDiagnostic(`unknown option ${arg} for "config"`))}\n`,
+      );
+      process.stderr.write(
+        `${chalk.dim(packageDiagnostic(`use "${APP_NAME} --help" or "${CONFIG_COMMAND_USAGE}"`))}\n`,
       );
       process.exitCode = 1;
       return true;
     } else {
-      process.stderr.write(`${chalk.red(`Unexpected argument ${arg}.`)}\n`);
-      process.stderr.write(`${chalk.dim(`Usage: ${CONFIG_COMMAND_USAGE}`)}\n`);
+      process.stderr.write(`${chalk.red(packageDiagnostic(`unexpected argument ${arg}`))}\n`);
+      process.stderr.write(`${chalk.dim(packageDiagnostic(`usage: ${CONFIG_COMMAND_USAGE}`))}\n`);
       process.exitCode = 1;
       return true;
     }
@@ -522,12 +548,14 @@ export async function handleConfigCommand(
   reportProjectTrustWarnings(projectTrustWarnings);
   if (local && !settingsManager.isProjectTrusted()) {
     process.stderr.write(
-      `${chalk.red("Project is not trusted. Use --approve to modify local resource config.")}\n`,
+      `${chalk.red(
+        packageDiagnostic("project is not trusted; use --approve to modify local resource config"),
+      )}\n`,
     );
     process.exitCode = 1;
     return true;
   }
-  reportSettingsErrors(settingsManager, "config command");
+  reportSettingsErrors(settingsManager, "config");
   const globalSettingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
   const globalResolvedPaths = await new DefaultPackageManager({
     cwd,
@@ -564,8 +592,12 @@ export async function handlePresentationCommand(
     return true;
   }
   if (rest.length > 0) {
-    process.stderr.write(`${chalk.red(`Unexpected presentation choice ${rest[0]}.`)}\n`);
-    process.stderr.write(`${chalk.dim(`Usage: ${PRESENTATION_COMMAND_USAGE}`)}\n`);
+    process.stderr.write(
+      `${chalk.red(packageDiagnostic(`unexpected presentation choice ${rest[0]}`))}\n`,
+    );
+    process.stderr.write(
+      `${chalk.dim(packageDiagnostic(`usage: ${PRESENTATION_COMMAND_USAGE}`))}\n`,
+    );
     process.exitCode = 2;
     return true;
   }
@@ -579,7 +611,7 @@ export async function handlePresentationCommand(
       : { extensionFactories: runtimeOptions.extensionFactories }),
   });
   reportProjectTrustWarnings(projectTrustWarnings);
-  reportSettingsErrors(settingsManager, "presentation command");
+  reportSettingsErrors(settingsManager, "presentation");
   await selectPresentationProfile({
     cwd,
     agentDir,
@@ -608,50 +640,76 @@ export async function handlePackageCommand(
 
   if (options.invalidOption) {
     process.stderr.write(
-      `${chalk.red(`Unknown option ${options.invalidOption} for "${options.command}".`)}\n`,
+      `${chalk.red(
+        packageDiagnostic(`unknown option ${options.invalidOption} for "${options.command}"`),
+      )}\n`,
     );
     process.stderr.write(
-      `${chalk.dim(`Use "${APP_NAME} --help" or "${getPackageCommandUsage(options.command)}".`)}\n`,
+      `${chalk.dim(
+        packageDiagnostic(
+          `use "${APP_NAME} --help" or "${getPackageCommandUsage(options.command)}"`,
+        ),
+      )}\n`,
     );
     process.exitCode = 1;
     return true;
   }
 
   if (options.missingOptionValue) {
-    process.stderr.write(`${chalk.red(`Missing value for ${options.missingOptionValue}.`)}\n`);
-    process.stderr.write(`${chalk.dim(`Usage: ${getPackageCommandUsage(options.command)}`)}\n`);
+    process.stderr.write(
+      `${chalk.red(packageDiagnostic(`missing value for ${options.missingOptionValue}`))}\n`,
+    );
+    process.stderr.write(
+      `${chalk.dim(packageDiagnostic(`usage: ${getPackageCommandUsage(options.command)}`))}\n`,
+    );
     process.exitCode = 1;
     return true;
   }
 
   if (options.invalidArgument) {
-    process.stderr.write(`${chalk.red(`Unexpected argument ${options.invalidArgument}.`)}\n`);
-    process.stderr.write(`${chalk.dim(`Usage: ${getPackageCommandUsage(options.command)}`)}\n`);
+    process.stderr.write(
+      `${chalk.red(packageDiagnostic(`unexpected argument ${options.invalidArgument}`))}\n`,
+    );
+    process.stderr.write(
+      `${chalk.dim(packageDiagnostic(`usage: ${getPackageCommandUsage(options.command)}`))}\n`,
+    );
     process.exitCode = 1;
     return true;
   }
 
   if (options.conflictingOptions) {
-    process.stderr.write(`${chalk.red(options.conflictingOptions)}\n`);
-    process.stderr.write(`${chalk.dim(`Usage: ${getPackageCommandUsage(options.command)}`)}\n`);
+    process.stderr.write(
+      `${chalk.red(packageDiagnostic(lowercaseInitial(options.conflictingOptions)))}\n`,
+    );
+    process.stderr.write(
+      `${chalk.dim(packageDiagnostic(`usage: ${getPackageCommandUsage(options.command)}`))}\n`,
+    );
     process.exitCode = 1;
     return true;
   }
 
   const source = options.source;
   if ((options.command === "install" || options.command === "remove") && !source) {
-    process.stderr.write(`${chalk.red(`Missing ${options.command} source.`)}\n`);
-    process.stderr.write(`${chalk.dim(`Usage: ${getPackageCommandUsage(options.command)}`)}\n`);
+    process.stderr.write(`${chalk.red(packageDiagnostic(`missing ${options.command} source`))}\n`);
+    process.stderr.write(
+      `${chalk.dim(packageDiagnostic(`usage: ${getPackageCommandUsage(options.command)}`))}\n`,
+    );
     process.exitCode = 1;
     return true;
   }
   if (options.command === "install" && source !== undefined) {
-    process.stderr.write(`${chalk.yellow(installRequirementsNotice(process.cwd(), source))}\n`);
+    process.stderr.write(
+      `${chalk.yellow(
+        packageDiagnostic(lowercaseInitial(installRequirementsNotice(process.cwd(), source))),
+      )}\n`,
+    );
   }
   if (options.command === "install" && !options.acceptRequirements) {
     process.stderr.write(
       `${chalk.red(
-        "Optional install not confirmed. Review the source, then rerun with --accept-requirements.",
+        packageDiagnostic(
+          "optional install not confirmed; review the source, then rerun with --accept-requirements",
+        ),
       )}\n`,
     );
     process.exitCode = 1;
@@ -662,9 +720,7 @@ export async function handlePackageCommand(
     try {
       await refreshModelCatalogs(getAgentDir());
     } catch (error: unknown) {
-      const message =
-        error instanceof Error ? error.message : "Unknown model catalog refresh error";
-      process.stderr.write(`${chalk.red(`Error: ${message}`)}\n`);
+      reportCaughtError(error, "update models");
       process.exitCode = 1;
     }
     return true;
@@ -688,12 +744,14 @@ export async function handlePackageCommand(
   reportProjectTrustWarnings(projectTrustWarnings);
   if (!settingsManager.isProjectTrusted() && writesProjectPackageConfig) {
     process.stderr.write(
-      `${chalk.red("Project is not trusted. Use --approve to modify local package config.")}\n`,
+      `${chalk.red(
+        packageDiagnostic("project is not trusted; use --approve to modify local package config"),
+      )}\n`,
     );
     process.exitCode = 1;
     return true;
   }
-  reportSettingsErrors(settingsManager, "package command");
+  reportSettingsErrors(settingsManager, options.command);
 
   const packageManager = new DefaultPackageManager({ cwd, agentDir, settingsManager });
 
@@ -706,17 +764,19 @@ export async function handlePackageCommand(
   try {
     switch (options.command) {
       case "install": {
-        if (source === undefined) throw new Error("Missing package source.");
+        if (source === undefined) throw new Error("missing package source");
         await packageManager.installAndPersist(source, { local: options.local });
         process.stdout.write(`${chalk.green(`Installed ${source}`)}\n`);
         return true;
       }
 
       case "remove": {
-        if (source === undefined) throw new Error("Missing package source.");
+        if (source === undefined) throw new Error("missing package source");
         const removed = await packageManager.removeAndPersist(source, { local: options.local });
         if (!removed) {
-          process.stderr.write(`${chalk.red(`No matching package found for ${source}`)}\n`);
+          process.stderr.write(
+            `${chalk.red(packageDiagnostic(`no matching package found for ${source}`))}\n`,
+          );
           process.exitCode = 1;
           return true;
         }
@@ -755,7 +815,7 @@ export async function handlePackageCommand(
       case "update": {
         const target = options.updateTarget;
         if (!target) {
-          throw new Error("Missing update target.");
+          throw new Error("missing update target");
         }
         if (target.type === "extensions") {
           const updateSource = target.source;
@@ -770,8 +830,7 @@ export async function handlePackageCommand(
       }
     }
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Unknown package command error";
-    process.stderr.write(`${chalk.red(`Error: ${message}`)}\n`);
+    reportCaughtError(error, options.command);
     process.exitCode = 1;
     return true;
   }

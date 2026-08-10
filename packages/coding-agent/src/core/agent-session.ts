@@ -167,7 +167,11 @@ import type {
   ProjectWriteAuthority,
   ProjectWriteConsentProvider,
 } from "./project-write-authority.ts";
-import { composeSessionPrompt, readSessionPromptSwitches } from "./session-prompt.ts";
+import {
+  composeSessionPrompt,
+  readProfilePromptGuidelines,
+  readSessionPromptSwitches,
+} from "./session-prompt.ts";
 import { dumpPrompt } from "./prompt-dump.ts";
 import {
   type BranchSummaryEntry,
@@ -1580,6 +1584,11 @@ export class AgentSession {
       loaderAppendSystemPrompt.length > 0 ? loaderAppendSystemPrompt.join("\n\n") : undefined;
     const loadedSkills = this.resourceLoaderValue.getSkills().skills;
     const loadedContextFiles = this.resourceLoaderValue.getAgentsFiles().agentsFiles;
+    const profilePromptGuidelines = readProfilePromptGuidelines({
+      cwd: this.cwd,
+      agentDir: this.agentDir,
+      projectTrusted: this.settingsManager.isProjectTrusted(),
+    });
 
     this.baseSystemPromptOptions = {
       cwd: this.cwd,
@@ -1590,6 +1599,7 @@ export class AgentSession {
       selectedTools: validToolNames,
       toolSnippets,
       promptGuidelines,
+      ...(profilePromptGuidelines === undefined ? {} : { profilePromptGuidelines }),
     };
     return buildSystemPrompt(this.baseSystemPromptOptions);
   }

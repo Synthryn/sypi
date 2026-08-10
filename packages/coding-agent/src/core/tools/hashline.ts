@@ -6,8 +6,11 @@ import { Type, type Static } from "typebox";
 import type { ExtensionContext, ToolDefinition, ToolRenderer } from "../extensions/types.ts";
 import type { AuthorizeProjectWriteOptions } from "../project-write-authority.ts";
 import { bindTheme, card, span, toolCardExpandHint, tuiComponent } from "../tui/index.ts";
-import type { PatchTransactionFs, PatchTransactionOptions } from "./patch-transaction.ts";
-import { applyPatchTransaction } from "./patch-transaction.ts"; // oxlint-disable-line eslint/no-duplicate-imports -- oversize ceiling
+import {
+  applyPatchTransaction,
+  type PatchTransactionFs,
+  type PatchTransactionOptions,
+} from "./patch-transaction.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 
 export type HashlineMutationOperation = "replace" | "insert" | "delete";

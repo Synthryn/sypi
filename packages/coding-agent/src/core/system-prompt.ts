@@ -2,8 +2,6 @@
  * System prompt construction and project context loading
  */
 
-import { getAgentDir } from "../config.ts";
-import { readProfilePromptGuidelines } from "./session-prompt.ts";
 import { formatSkillsForPrompt, type Skill } from "./skills.ts";
 
 /** One profile-owned prompt guideline: its text plus an on/off switch. */
@@ -26,8 +24,6 @@ export interface BuildSystemPromptOptions {
    * Profile-owned guideline entries for the Guidelines section. When present
    * (even empty) they replace the built-in default guidelines; when absent the
    * defaults apply. Tool-sourced `promptGuidelines` still append in both cases.
-   * When omitted here, the active profile is consulted (default agent dir,
-   * global layer only — never the trusted project override).
    */
   profilePromptGuidelines?: readonly PromptGuidelineEntry[];
   appendSystemPrompt?: string;
@@ -63,6 +59,7 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
     selectedTools,
     toolSnippets,
     promptGuidelines,
+    profilePromptGuidelines,
     appendSystemPrompt,
     cwd,
     contextFiles: providedContextFiles,
@@ -82,17 +79,6 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
       customPromptHasRead,
     )}\nCurrent working directory: ${promptCwd}`;
   }
-
-  // Profile guidelines resolve in the builder (not the session, which is
-  // ratcheted for size): default agent dir, global layer only — the trusted
-  // project override is session-scope state the builder cannot see.
-  const profilePromptGuidelines =
-    options.profilePromptGuidelines ??
-    readProfilePromptGuidelines({
-      cwd,
-      agentDir: getAgentDir(),
-      projectTrusted: false,
-    });
 
   // A tool appears in Available tools only when the caller provides a one-line snippet.
   const tools = selectedTools || ["read", "bash", "edit", "write"];

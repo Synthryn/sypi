@@ -11,7 +11,7 @@ import {
   normalizeLlamaServerUrl,
 } from "../src/extensions/llama/client.ts";
 import { findHuggingFaceToken, HuggingFaceClient } from "../src/extensions/llama/huggingface.ts";
-import llamaExtension from "../src/extensions/llama/index.ts";
+import llamaExtension, { formatLlamaActionError } from "../src/extensions/llama/index.ts";
 import { createLlamaProvider, LLAMA_PROVIDER_ID } from "../src/extensions/llama/provider.ts";
 
 const servers: Server[] = [];
@@ -65,6 +65,15 @@ describe("llama.cpp extension", () => {
       "https://example.com/prefix",
     );
     expect(() => normalizeLlamaServerUrl("file:///tmp/llama")).toThrow("http or https");
+  });
+
+  it("renders non-Error action failures without unsafe JSON serialization", () => {
+    const circular: Record<string, unknown> = {};
+    circular["self"] = circular;
+
+    expect(formatLlamaActionError(circular)).toBe("[object Object]");
+    expect(formatLlamaActionError(42n)).toBe("42");
+    expect(formatLlamaActionError(undefined)).toBe("undefined");
   });
 
   it("exposes only loaded models with router metadata", () => {
