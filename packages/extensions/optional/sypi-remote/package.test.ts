@@ -1,8 +1,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
@@ -11,6 +13,7 @@ const temporaryRoots: string[] = [];
 
 interface PackedPackage {
   readonly files: readonly { readonly path: string }[];
+  readonly integrity: string;
 }
 
 function pack(): PackedPackage {
@@ -18,13 +21,25 @@ function pack(): PackedPackage {
   temporaryRoots.push(cache);
   const output = execFileSync(
     "npm",
-    ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline"],
-    { cwd: PACKAGE_DIR, encoding: "utf8", env: { ...process.env, npm_config_cache: cache } },
+    ["pack", "--json", "--ignore-scripts", "--offline", "--pack-destination", cache],
+    {
+      cwd: PACKAGE_DIR,
+      encoding: "utf8",
+      env: { ...process.env, npm_config_cache: cache },
+    },
   );
   const parsed: unknown = JSON.parse(output);
   if (!Array.isArray(parsed) || parsed.length !== 1)
     throw new Error("sypi-remote did not pack once");
-  return parsed[0] as PackedPackage;
+  const report = parsed[0] as { readonly filename?: unknown; readonly files?: unknown };
+  if (typeof report.filename !== "string" || !Array.isArray(report.files))
+    throw new Error("sypi-remote reported an invalid package");
+  return {
+    files: report.files as readonly { readonly path: string }[],
+    integrity: `sha512-${createHash("sha512")
+      .update(gunzipSync(readFileSync(join(cache, report.filename))))
+      .digest("base64")}`,
+  };
 }
 
 afterEach(() => {
@@ -52,16 +67,29 @@ describe("sypi-remote package", () => {
       ]),
     );
     expect(paths.some((path) => path.startsWith("src/"))).toBe(false);
+    const manifest = JSON.parse(readFileSync(join(PACKAGE_DIR, "package.json"), "utf8")) as {
+      readonly sypi?: { readonly extensionApi?: unknown };
+    };
     const catalog = JSON.parse(
       readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
     ) as { readonly extensions: readonly Record<string, unknown>[] };
-    expect(catalog.extensions.find((entry) => entry["name"] === "remote")).toMatchObject({
+    const record = catalog.extensions.find((entry) => entry["name"] === "remote");
+    expect(record).toBeDefined();
+    if (record === undefined) throw new Error("sypi-remote is absent from the catalog");
+    expect(record).toMatchObject({
       extension: "@synthryn/sypi-remote",
       extensionApi: ">=0.4 <0.5",
       official: true,
       core: false,
       requirements: [{ kind: "system-tool", name: "npm" }],
     });
+    expect(record["source"]).toEqual({
+      kind: "remote",
+      spec: "npm:@synthryn/sypi-remote@0.6.0",
+      integrity: archive.integrity,
+    });
+    expect(manifest.sypi?.extensionApi).toBe(record["extensionApi"]);
+    expect(record["requirements"]).toEqual([{ kind: "system-tool", name: "npm" }]);
   });
 
   it("contains no public Tailscale mode in source, runtime, docs, or PWA", () => {

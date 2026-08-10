@@ -34,11 +34,11 @@ describe("product extension catalog", () => {
     harness = undefined;
   });
 
-  it("seeds 53 validated v2 entries from the bundled index.json", () => {
+  it("seeds 54 validated v2 entries from the bundled index.json", () => {
     harness = createHarness();
     const index = readCatalog(harness.cwd);
     expect(index.version).toBe(2);
-    expect(index.extensions).toHaveLength(53);
+    expect(index.extensions).toHaveLength(54);
     const swagger = requireEntry(index, "swagger");
     expect(swagger).toMatchObject({
       extension: "@synthryn/sypi-swagger",
@@ -63,6 +63,21 @@ describe("product extension catalog", () => {
     expect(swagger.license).toBe("MIT");
     expect(swagger.homepage).toMatch(/^https:\/\//);
     expect(swagger.docs).toMatch(/^https:\/\//);
+    const remote = requireEntry(index, "remote");
+    expect(remote).toMatchObject({
+      extension: "@synthryn/sypi-remote",
+      summary: "private authenticated web and mobile control surface for SyPi",
+      extensionApi: ">=0.4 <0.5",
+      official: true,
+      core: false,
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-remote@0.6.0",
+      },
+      requirements: [{ kind: "system-tool", name: "npm" }],
+    });
+    if (remote.source.kind !== "remote") throw new Error("remote source is not remote");
+    expect(remote.source.integrity).toMatch(/^sha512-[A-Za-z0-9+/]+={0,2}$/);
     const core = index.extensions.filter((entry) => entry.core === true);
     // The `core` annotation covers exactly the bundled tier: the 28 packages
     // under packages/extensions/core/. The flag is the listing view of that
@@ -226,7 +241,7 @@ describe("product extension catalog", () => {
     mkdirSync(overrideDir, { recursive: true });
     writeIndexFile(join(overrideDir, "index.json"), { version: 2, extensions: [swagger] });
 
-    expect(readCatalog(harness.cwd).extensions).toHaveLength(53);
+    expect(readCatalog(harness.cwd).extensions).toHaveLength(54);
     expect(readCatalog(harness.cwd, true).extensions).toHaveLength(1);
   });
 });
