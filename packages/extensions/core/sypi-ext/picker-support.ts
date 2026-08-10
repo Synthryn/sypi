@@ -162,10 +162,7 @@ export function comparePickerRows(a: PickerRow, b: PickerRow): number {
   return 0;
 }
 
-/**
- * Rows the fullscreen board may draw: the whole terminal viewport, floored,
- * with a sane fallback for hosts that never report one.
- */
+/** Fullscreen board row fallback. */
 export function pickerViewportRows(): number {
   const rows = process.stdout.rows;
   return typeof rows === "number" && Number.isFinite(rows) && rows > 0
@@ -191,6 +188,8 @@ export function pickerHeader(
     "",
   ];
 }
+
+export { renderSplitPickerBody } from "./picker-layout.ts";
 
 /** What enter does on a row. Core code is already here: there is nothing to fetch. */
 export type RowAction = "install" | "remove" | "none";

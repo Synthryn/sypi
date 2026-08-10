@@ -50,6 +50,7 @@ import {
   type TokenFact,
   wrapLegend,
 } from "./picker-support.ts";
+import { renderPickerSurface } from "./picker-layout.ts";
 
 export {
   authorText,
@@ -115,6 +116,7 @@ export class ExtensionPicker implements Component {
 
   /** Rebuild the visible rows for the current search query, in stable group order. */
   private rebuildList(): void {
+    const previousName = this.selectedName;
     const query = this.searchQuery.trim();
     const entries = searchIndex(
       { version: 2, extensions: this.rows.map((row) => row.entry) },
@@ -122,8 +124,9 @@ export class ExtensionPicker implements Component {
     );
     const matches = new Set(entries.map((entry) => entry.name));
     this.items = this.rows.filter((row) => matches.has(row.entry.name));
-    this.selected = 0;
-    this.selectedName = this.items[0]?.entry.name ?? "";
+    const preservedIndex = this.items.findIndex((row) => row.entry.name === previousName);
+    this.selected = preservedIndex >= 0 ? preservedIndex : 0;
+    this.selectedName = this.items[this.selected]?.entry.name ?? "";
   }
 
   private selectedRow(): PickerRow | undefined {
@@ -299,40 +302,33 @@ export class ExtensionPicker implements Component {
     this.stopTicker();
   }
 
-  /**
-   * The whole-terminal layout: headline, scan list, divider, details pane,
-   * legend. The list and pane share the viewport, so a tall pane shrinks the
-   * list rather than pushing chrome past the last row.
-   */
   render(width: number, context?: RenderContext): string[] {
     const viewport = pickerViewportRows();
     const footer = this.footer(width);
-    const pane = this.renderPane(width);
-    const chrome = HEADER_ROWS + 3 + footer.length; // header, divider, its blank, footer's blank
-    const paneShown = pane.slice(0, Math.max(0, viewport - chrome - 2));
-    const listBudget = Math.max(2, viewport - chrome - paneShown.length);
-    const list = this.renderList(
+    const header = pickerHeader(
+      this.fg,
+      this.searchQuery,
+      this.selectedName,
       width,
-      listBudget,
-      this.mode === "browse" ? context?.offset(HEADER_ROWS) : undefined,
+      this.catalogNote,
     );
-    return [
-      ...pickerHeader(this.fg, this.searchQuery, this.selectedName, width, this.catalogNote),
-      ...list,
-      this.fg("dim", SQ.h.repeat(width)),
-      "",
-      ...paneShown,
-      "",
-      ...footer,
-    ];
+    return renderPickerSurface({
+      width,
+      viewport,
+      headerRows: HEADER_ROWS,
+      splitHeaderRows: header.length,
+      header,
+      footer,
+      divider: SQ.h,
+      fg: this.fg,
+      context,
+      browse: this.mode === "browse",
+      renderList: (listWidth, budget, listContext) =>
+        this.renderList(listWidth, budget, listContext),
+      renderPane: (paneWidth) => this.renderPane(paneWidth),
+    });
   }
 
-  /**
-   * The scan list: group headers and compact name/state rows,
-   * windowed to `budget` lines with the selection kept in view, plus a
-   * scroll indicator when the window clips. The selected summary stays in the
-   * detail pane, so scanning the list never becomes a wall of descriptions.
-   */
   private renderList(width: number, budget: number, context?: RenderContext): string[] {
     const count = this.items.length;
     if (count === 0) {
@@ -507,8 +503,6 @@ export class ExtensionPicker implements Component {
     lines.push(...description.slice(0, descriptionLimit).map((line) => this.fg("text", line)));
     if (description.length > descriptionLimit) lines.push(this.fg("dim", "  …"));
     lines.push("");
-    lines.push(pickerActionLine(this.fg, row));
-    lines.push("");
     lines.push(this.fg("muted", "details"));
     lines.push(
       ...keyValue(
@@ -522,6 +516,8 @@ export class ExtensionPicker implements Component {
     );
     lines.push(this.fg("dim", trustLine(row.entry)));
     lines.push(this.fg("dim", costNote(fact, row.entry)));
+    lines.push("");
+    lines.push(pickerActionLine(this.fg, row));
     return lines;
   }
 
@@ -568,13 +564,6 @@ export class ExtensionPicker implements Component {
       : this.fg("dim", `  ${label}`);
   }
 
-  /**
-   * The board's only legend, derived from the binding table the input goes
-   * through so a rebound key updates its own advertisement, and wrapped to
-   * the surface rather than truncated — the frame's own hint is suppressed
-   * at the mount, so this line is what teaches the keys. Bare `q` is the
-   * picker's hardcoded extra and is advertised as such.
-   */
   private footer(width: number): string[] {
     const kb = getKeybindings();
     const up = keyHint(kb.getKeys("tui.select.up"), "↑");
