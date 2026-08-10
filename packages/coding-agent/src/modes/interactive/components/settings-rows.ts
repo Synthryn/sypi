@@ -272,14 +272,14 @@ export function buildSettingsRowCatalog(
     {
       id: "reset-onboarding",
       label: "reset onboarding",
-      description: "clear first-run state so setup runs again on the next launch",
+      description: "leave settings and start setup again now; other settings stay intact",
       currentValue: "open",
       submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
         new SelectSubmenu(
           "reset onboarding",
-          "first-run setup will run again on the next launch",
+          "leaves settings and starts setup now; other settings stay intact",
           [
-            { value: "reset", label: "reset", description: "clear the first-run state" },
+            { value: "reset", label: "start setup now", description: "clear the first-run state" },
             { value: "keep", label: "keep", description: "leave the current state alone" },
           ],
           "keep",
@@ -294,13 +294,13 @@ export function buildSettingsRowCatalog(
       id: "reset-to-defaults",
       label: "reset to defaults",
       description:
-        "clear settings, profiles, statusline order, and keybindings; stored credentials and permission rules are kept",
+        "clear settings, profiles, statusline order, and keybindings; then start setup now; stored credentials and permission rules stay",
       searchTerms: "reset wipe clear all defaults factory",
       currentValue: "open",
       submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
         new SelectSubmenu(
           "reset to defaults",
-          "clears settings, profiles, statusline order, and keybindings; stored credentials and permission rules are kept; this cannot be undone",
+          "clears settings, profiles, statusline order, and keybindings; then starts setup now; stored credentials and permission rules stay; this cannot be undone",
           [
             {
               value: "reset",

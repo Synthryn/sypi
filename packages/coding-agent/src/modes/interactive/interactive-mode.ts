@@ -77,6 +77,7 @@ import {
   type ToolResolutionStatusProvider,
 } from "../../core/footer-data-provider.ts";
 import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../core/http-dispatcher.ts";
+import { createFirstRunProviderRoute } from "../../core/first-run-provider-route.ts";
 import { resetToDefaults } from "../../core/settings-reset.ts";
 import { KeybindingsManager } from "../../core/keybindings.ts";
 import { reportCrashAndExit } from "../../core/telemetry-wiring.ts";
@@ -126,7 +127,11 @@ import { openSettingsWorkspace } from "../../core/tui/settings-workspace.ts";
 import { createStatuslineLiveHooks } from "../../core/tui/statusline/controller.ts";
 import { formatTokens } from "../../core/tui/statusline/hud-render.ts";
 import type { StatuslineLiveHooks } from "../../core/statusline-live-hooks.ts";
-import { copyToClipboardVerified, readClipboardText } from "../../utils/clipboard.ts";
+import {
+  copyToClipboard,
+  copyToClipboardVerified,
+  readClipboardText,
+} from "../../utils/clipboard.ts";
 import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipboard-image.ts";
 import { parseGitUrl } from "../../utils/git.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
@@ -147,6 +152,10 @@ import { DynamicBorder } from "./components/dynamic-border.ts";
 import { ExtensionEditorComponent } from "./components/extension-editor.ts";
 import { ExtensionInputComponent } from "./components/extension-input.ts";
 import { ExtensionSelectorComponent } from "./components/extension-selector.ts";
+import {
+  FirstTimeSetupComponent,
+  type FirstTimeSetupResult,
+} from "./components/first-time-setup.ts";
 import { HomeSurfaceComponent, type HomeSurfaceAction } from "./components/home-surface.ts";
 import { keyDisplayText, keyText } from "./components/keybinding-hints.ts";
 import { ModelSelectorComponent } from "./components/model-selector.ts";
@@ -4293,6 +4302,7 @@ export class InteractiveMode {
   }
 
   private showSettingsSelector(settingsDeepLink?: string): void {
+    let resetIntent: "onboarding" | "defaults" | undefined;
     const controller = openSettingsWorkspace<void>({
       host: {
         custom: <T>(
@@ -4460,14 +4470,12 @@ export class InteractiveMode {
           {
             onProfilesOpen: () => {},
             onResetOnboarding: () => {
-              this.settingsManager.resetFirstRun();
-              this.showExtensionNotify(
-                "onboarding: first-run setup will run again on the next launch",
-                "info",
-              );
+              resetIntent = "onboarding";
+              done();
             },
             onResetToDefaults: () => {
-              void this.resetToDefaults();
+              resetIntent = "defaults";
+              done();
             },
             onAutoCompactChange: (enabled) => {
               this.session.setAutoCompactionEnabled(enabled);
@@ -4677,9 +4685,14 @@ export class InteractiveMode {
         viewport: () => ({ columns: process.stdout.columns, rows: process.stdout.rows }),
       },
     });
-    void controller.result.catch((error: unknown) => {
-      this.showError(error instanceof Error ? error.message : String(error));
-    });
+    void controller.result
+      .then(async () => {
+        if (resetIntent !== undefined) await this.startFirstRunSetup(resetIntent);
+        return undefined;
+      })
+      .catch((error: unknown) => {
+        this.showError(error instanceof Error ? error.message : String(error));
+      });
   }
 
   private async handleProfileCommand(name: string): Promise<void> {
@@ -5344,26 +5357,72 @@ export class InteractiveMode {
     }
   }
 
-  /**
-   * Reset-to-defaults: wipe global configuration on disk (settings, profiles,
-   * statusline order, keybindings), re-seed the bundled profiles, and reload
-   * the managers so the change applies now. Stored credentials and permission
-   * rulesets are deliberately kept — the confirm text names both.
-   */
-  private async resetToDefaults(): Promise<void> {
-    const result = await resetToDefaults({
-      agentDir: this.runtimeHost.services.agentDir,
-      settingsManager: this.settingsManager,
-      keybindings: this.keybindings,
-      session: this.session,
-      themeController: this.themeController,
-    });
-    this.showExtensionNotify(
-      result.ok
-        ? "settings: reset to defaults — settings, profiles, statusline order, and keybindings cleared; stored credentials and permission rules were kept; permission rulesets re-seed on the next launch"
-        : result.message,
-      result.ok ? "info" : "error",
+  /** Reset the selected settings scope, then restart first-run setup in this terminal. */
+  private async startFirstRunSetup(intent: "onboarding" | "defaults"): Promise<void> {
+    if (intent === "defaults") {
+      const result = await resetToDefaults({
+        agentDir: this.runtimeHost.services.agentDir,
+        settingsManager: this.settingsManager,
+        keybindings: this.keybindings,
+        session: this.session,
+        themeController: this.themeController,
+      });
+      if (!result.ok) {
+        this.showError(result.message);
+        return;
+      }
+    } else {
+      this.settingsManager.resetFirstRun();
+      await this.settingsManager.flush();
+    }
+
+    this.ui.terminal.clearScreen();
+    this.ui.invalidate();
+    this.ui.requestRender(true);
+    const result = await this.showExtensionCustom<FirstTimeSetupResult | undefined>(
+      (_tui, _theme, _keybindings, done) =>
+        new FirstTimeSetupComponent({
+          detectedTheme: this.themeController.getTerminalTheme(),
+          motionLevel: this.settingsManager.getMotionLevel(),
+          providerRoute: createFirstRunProviderRoute(this.session.modelRuntime),
+          copyText: copyToClipboard,
+          openUrl: async (url) => {
+            openBrowser(url);
+          },
+          onThemePreview: (themeName) => this.themeController.preview(themeName),
+          onRequestRender: () => this.ui.requestRender(),
+          onSubmit: (setupResult) => done(setupResult),
+          onCancel: () => done(undefined),
+        }),
+      {
+        overlay: true,
+        overlayOptions: () => ({
+          anchor: "center",
+          width: Math.max(1, Math.floor(process.stdout.columns ?? 0)),
+          maxHeight: "100%",
+          fullscreen: true,
+          pointerPolicy: "full",
+        }),
+      },
     );
+    if (result === undefined) return;
+
+    if (result.kind === "skipped") {
+      this.settingsManager.skipFirstRun(Date.now());
+    } else {
+      this.settingsManager.completeFirstRun(
+        result.theme,
+        result.shareAnalytics,
+        Date.now(),
+        result.modelSelection,
+      );
+    }
+    await this.settingsManager.flush();
+    await this.session.reload();
+    await this.themeController.applyFromSettings();
+    this.ui.terminal.clearScreen();
+    this.ui.invalidate();
+    this.ui.requestRender(true);
   }
 
   stop(): void {

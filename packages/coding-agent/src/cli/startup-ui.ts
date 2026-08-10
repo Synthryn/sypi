@@ -1,8 +1,11 @@
 import { spawn } from "node:child_process";
-import type { AuthInteraction } from "@synthryn/sypi-ai";
 import { ProcessTerminal, setKeybindings, type OverlayHandle, TUI } from "@synthryn/sypi-tui";
 import { APP_NAME, CONFIG_DIR_NAME, getAgentDir, PACKAGE_NAME } from "../config.ts";
 import { KeybindingsManager } from "../core/keybindings.ts";
+import {
+  createFirstRunProviderRoute,
+  type FirstRunProviderRoute,
+} from "../core/first-run-provider-route.ts";
 import { ModelRuntime } from "../core/model-runtime.ts";
 import { DefaultPackageManager, type ResolvedResource } from "../core/package-manager.ts";
 import { type FirstRunCompletion, SettingsManager } from "../core/settings-manager.ts";
@@ -12,9 +15,6 @@ import { ExtensionSelectorComponent } from "../modes/interactive/components/exte
 import { SynthrynLogoComponent } from "../modes/interactive/components/synthryn-logo.ts";
 import {
   FirstTimeSetupComponent,
-  type FirstRunAuthorization,
-  type FirstRunProviderCatalog,
-  type FirstRunProviderRoute,
   type FirstTimeSetupResult,
 } from "../modes/interactive/components/first-time-setup.ts";
 import { copyToClipboard } from "../utils/clipboard.ts";
@@ -38,55 +38,9 @@ const OFFICIAL_CONFIG_DIR_NAME = ".sypi";
 
 type BrowserLauncher = (url: string) => Promise<void>;
 
-function firstRunCatalog(runtime: ModelRuntime): FirstRunProviderCatalog {
-  const availableProviders = new Set(runtime.getAvailableSnapshot().map((model) => model.provider));
-  return {
-    providers: runtime.getProviders().map((provider) => {
-      const authorization: FirstRunAuthorization | undefined = provider.auth.oauth
-        ? "oauth"
-        : provider.auth.apiKey?.login
-          ? "api_key"
-          : undefined;
-      return {
-        id: provider.id,
-        name: provider.name,
-        configured: availableProviders.has(provider.id),
-        ...(authorization === undefined ? {} : { authorization }),
-        models: runtime
-          .getModels(provider.id)
-          .map((model) => ({ provider: model.provider, model: model.id })),
-      };
-    }),
-  };
-}
-
-function createModelRuntimeFirstRunRoute(runtime: ModelRuntime): FirstRunProviderRoute {
-  return {
-    async catalog(allowNetwork) {
-      const refreshed = await runtime.refresh({ allowNetwork });
-      if (allowNetwork && refreshed.errors.size > 0) {
-        throw new Error("provider: optional catalog discovery failed");
-      }
-      return firstRunCatalog(runtime);
-    },
-    async authorize(provider, interaction: AuthInteraction) {
-      const candidate = runtime.getProvider(provider);
-      if (candidate === undefined) throw new Error(`provider: ${provider} is unavailable`);
-      const type = candidate.auth.oauth
-        ? "oauth"
-        : candidate.auth.apiKey?.login
-          ? "api_key"
-          : undefined;
-      if (type === undefined)
-        throw new Error(`provider: ${candidate.name} has no interactive authorization`);
-      await runtime.login(provider, type, interaction);
-    },
-  };
-}
-
-async function createFirstRunProviderRoute(): Promise<FirstRunProviderRoute> {
+async function createStartupFirstRunProviderRoute(): Promise<FirstRunProviderRoute> {
   const runtime = await ModelRuntime.create({ allowModelNetwork: false });
-  return createModelRuntimeFirstRunRoute(runtime);
+  return createFirstRunProviderRoute(runtime);
 }
 
 function launchBrowser(url: string): Promise<void> {
@@ -415,7 +369,7 @@ export async function showFirstTimeSetup(
       let providerRoute = options.providerRoute;
       if (providerRoute === undefined) {
         try {
-          providerRoute = await createFirstRunProviderRoute();
+          providerRoute = await createStartupFirstRunProviderRoute();
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           providerRoute = unavailableFirstRunProviderRoute(

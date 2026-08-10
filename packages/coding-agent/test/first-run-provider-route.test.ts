@@ -1,6 +1,8 @@
 import { setKeybindings, visibleWidth } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
+import { builtinProviders } from "../../ai/src/providers/all.ts";
 import { persistFirstTimeSetup } from "../src/cli/startup-ui.ts";
+import { firstRunProviderCatalog } from "../src/core/first-run-provider-route.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import {
@@ -132,6 +134,32 @@ describe("first-run provider route", () => {
   beforeEach(() => {
     initTheme("dark");
     setKeybindings(new KeybindingsManager());
+  });
+
+  it("offers Anthropic API-key setup from the native catalog before credentials exist", () => {
+    const providers = builtinProviders();
+    const runtime: Parameters<typeof firstRunProviderCatalog>[0] = {
+      getAvailableSnapshot: () => [],
+      getModels: (providerId) =>
+        providers.find((provider) => provider.id === providerId)?.getModels() ?? [],
+      getProvider: (providerId) => providers.find((provider) => provider.id === providerId),
+      getProviders: () => providers,
+      refresh: async () => ({ aborted: false, errors: new Map() }),
+      login: async () => {
+        throw new Error("not called while building the catalog");
+      },
+    };
+
+    const anthropic = firstRunProviderCatalog(runtime).providers.find(
+      (provider) => provider.id === "anthropic",
+    );
+
+    expect(anthropic).toMatchObject({
+      name: "Anthropic",
+      configured: false,
+      authorization: "api_key",
+    });
+    expect(anthropic?.models.some((model) => model.model === "claude-haiku-4-5")).toBe(true);
   });
 
   it("continues offline without a network discovery or default model", async () => {
@@ -398,7 +426,7 @@ describe("first-run provider route", () => {
     });
     await enterProvider(pointer);
     const rendered = pointer.render(20);
-    const row = rendered.findIndex((line) => plain(line).includes("continue offline"));
+    const row = rendered.findIndex((line) => plain(line).includes("continue"));
     if (row < 0) throw new Error("offline row missing");
     pointer.inputLayer.handleInput({
       type: "pointer",
