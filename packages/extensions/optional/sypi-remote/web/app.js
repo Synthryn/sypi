@@ -2392,10 +2392,10 @@ function renderFiles() {
       const detail = state.selectedFile
         ? `<div class="file-detail-toolbar"><button type="button" class="quiet file-back" data-file-back>Back to files</button><div class="file-editor-title"><strong title="${escapeHtml(state.selectedFile.path)}">${escapeHtml(state.selectedFile.path)}</strong><span>${state.selectedFile.sensitive ? "Sensitive file" : "Tracked text file"}</span></div><span id="file-save-state" class="file-save-state" data-state="${state.fileSaveState}">${state.fileSaveState === "dirty" ? "Unsaved changes" : state.fileSaveState === "saving" ? "Saving" : state.fileSaveState === "conflict" ? "Changed elsewhere" : "Saved"}</span><button id="save-file" class="primary" ${state.fileSaveState === "saving" ? "disabled" : ""}>Save</button></div><textarea id="file-editor" class="editor" spellcheck="false" aria-label="Editing ${escapeHtml(state.selectedFile.path)}">${escapeHtml(state.selectedFile.content)}</textarea>`
         : `<div class="file-detail-empty"><span class="file-detail-symbol" aria-hidden="true"></span><strong>Select a file to preview or edit</strong><p>Folders stay on the left. Your project boundary and ignored paths stay protected.</p></div>`;
-      root.innerHTML = `${viewHeading("Project files", "Files")}${projectTabs("files")}<section class="files-surface ${state.selectedFile ? "has-selection" : ""}" aria-label="Project file browser"><div class="file-browser-head"><nav class="file-breadcrumbs" aria-label="Current folder">${fileBreadcrumbs(state.filePath)}</nav><label class="file-search"><span class="sr-only">Filter current folder</span><input id="file-filter" type="search" value="${escapeHtml(state.fileFilter)}" placeholder="Filter this folder" autocomplete="off"/></label></div><div class="file-browser"><div class="file-browser-list"><div class="file-list-summary"><span>${rows.length} ${rows.length === 1 ? "item" : "items"}</span><span>Folders first</span></div><div class="file-list">${index}</div></div><div class="file-detail">${detail}</div></div></section>`;
+      root.innerHTML = `${viewHeading("Project files", "Files")}${projectTabs("files")}<section class="files-surface ${state.selectedFile ? "has-selection" : ""}" aria-label="Project file browser"><div class="file-browser-head"><nav class="file-breadcrumbs" aria-label="Current folder">${fileBreadcrumbs(state.filePath)}</nav><label class="file-search"><span class="sr-only">Filter current folder</span><input id="file-filter" type="search" value="${escapeHtml(state.fileFilter)}" placeholder="Filter this folder" autocomplete="off"/></label></div><div class="file-browser"><div class="file-browser-list"><div class="file-list-summary"><span data-file-count>${rows.length} ${rows.length === 1 ? "item" : "items"}</span><span>Folders first</span></div><div class="file-list">${index}<div class="file-empty file-filter-empty" data-file-no-results hidden><strong>No matching files</strong><span>Try a different name or clear the filter.</span></div></div></div><div class="file-detail">${detail}</div></div></section>`;
       root.dataset.loaded = "true";
       root
-        .querySelectorAll("[data-file-path]")
+        .querySelectorAll(".file-row[data-file-path]")
         .forEach((button) =>
           button.addEventListener(
             "click",
@@ -2416,15 +2416,26 @@ function renderFiles() {
         root.dataset.loaded = "false";
         void renderFiles();
       });
+      const applyFileFilter = (value) => {
+        const query = value.trim().toLowerCase();
+        let visibleRows = 0;
+        root.querySelectorAll(".file-row").forEach((row) => {
+          if (!(row instanceof HTMLElement)) return;
+          const hidden = Boolean(query && !row.dataset.fileName?.includes(query));
+          row.hidden = hidden;
+          if (!hidden) visibleRows += 1;
+        });
+        const count = root.querySelector("[data-file-count]");
+        if (count) count.textContent = `${visibleRows} ${visibleRows === 1 ? "item" : "items"}`;
+        const noResults = root.querySelector("[data-file-no-results]");
+        if (noResults instanceof HTMLElement) noResults.hidden = !query || visibleRows > 0;
+      };
+      applyFileFilter(state.fileFilter);
       root.querySelector("#file-filter")?.addEventListener("input", (event) => {
         const input = event.currentTarget;
         if (!(input instanceof HTMLInputElement)) return;
         state.fileFilter = input.value;
-        const query = input.value.trim().toLowerCase();
-        root.querySelectorAll(".file-row").forEach((row) => {
-          if (!(row instanceof HTMLElement)) return;
-          row.hidden = Boolean(query && !row.dataset.fileName?.includes(query));
-        });
+        applyFileFilter(input.value);
       });
       root.querySelector("#file-editor")?.addEventListener("input", () => {
         state.fileSaveState = "dirty";
@@ -2472,8 +2483,20 @@ async function openFile(path, kind) {
 }
 
 async function saveFile() {
-  const content = moduleContent().querySelector("#file-editor")?.value;
+  if (state.fileSaveState === "saving") return;
+  const editor = moduleContent().querySelector("#file-editor");
+  const content = editor?.value;
   if (!state.selectedFile || content === undefined) return;
+  state.fileSaveState = "saving";
+  const root = moduleContent();
+  const status = root.querySelector("#file-save-state");
+  const save = root.querySelector("#save-file");
+  if (status) {
+    status.dataset.state = "saving";
+    status.textContent = "Saving";
+  }
+  if (save instanceof HTMLButtonElement) save.disabled = true;
+  if (editor instanceof HTMLTextAreaElement) editor.disabled = true;
   const acknowledgeSensitive =
     !state.selectedFile.sensitive ||
     (await askConfirmation(
@@ -2481,14 +2504,17 @@ async function saveFile() {
       "This file may contain credentials or secrets.",
       "Save anyway",
     ));
-  if (!acknowledgeSensitive) return;
-  try {
-    state.fileSaveState = "saving";
-    const status = moduleContent().querySelector("#file-save-state");
+  if (!acknowledgeSensitive) {
+    state.fileSaveState = "dirty";
     if (status) {
-      status.dataset.state = "saving";
-      status.textContent = "Saving";
+      status.dataset.state = "dirty";
+      status.textContent = "Unsaved changes";
     }
+    if (save instanceof HTMLButtonElement) save.disabled = false;
+    if (editor instanceof HTMLTextAreaElement) editor.disabled = false;
+    return;
+  }
+  try {
     state.selectedFile = await request("api/file", {
       method: "PUT",
       body: {
@@ -2508,11 +2534,14 @@ async function saveFile() {
     )
       ? "conflict"
       : "dirty";
-    const status = moduleContent().querySelector("#file-save-state");
-    if (status) {
-      status.dataset.state = state.fileSaveState;
-      status.textContent = state.fileSaveState === "conflict" ? "Changed elsewhere" : "Save failed";
+    const failureStatus = moduleContent().querySelector("#file-save-state");
+    if (failureStatus) {
+      failureStatus.dataset.state = state.fileSaveState;
+      failureStatus.textContent =
+        state.fileSaveState === "conflict" ? "Changed elsewhere" : "Save failed";
     }
+    if (save instanceof HTMLButtonElement) save.disabled = false;
+    if (editor instanceof HTMLTextAreaElement) editor.disabled = false;
     toast(error instanceof Error ? error.message : "File could not be saved");
   }
 }

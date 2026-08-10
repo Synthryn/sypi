@@ -100,6 +100,14 @@ describe("remote PWA browser quality gates", () => {
         "Changed elsewhere",
         "acknowledgeSensitive",
         "fileReadFailure(error)",
+        'querySelectorAll(".file-row[data-file-path]")',
+        "data-file-no-results",
+        "function saveFile()",
+        'if (state.fileSaveState === "saving") return;',
+        "save.disabled = true",
+        "save.disabled = false",
+        "editor.disabled = true",
+        "editor.disabled = false",
       ]),
     ).toBe(true);
     expect(
