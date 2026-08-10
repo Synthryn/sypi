@@ -32,6 +32,47 @@ function moduleId(extension, view, index) {
   return text(view.id, `${slug(extension.id)}-${view.kind}-${index}`);
 }
 
+function actionFor(extension, view) {
+  const id = text(view.id);
+  return list(extension.actions).find((candidate) => text(record(candidate).id) === id);
+}
+
+function metadataItems(metadata, id) {
+  return list(record(metadata)[id]).flatMap((candidate) => {
+    const item = record(candidate);
+    const name = text(item.name, text(item.label));
+    if (!name) return [];
+    return [
+      {
+        label: name,
+        description: text(item.description),
+        source: text(item.source),
+      },
+    ];
+  });
+}
+
+function viewData(extension, view) {
+  const data = record(view.data);
+  const id = text(view.id);
+  if (id !== "commands" && id !== "tools") return data;
+  const items = metadataItems(extension.metadata, id);
+  return items.length === 0 ? data : { ...data, items };
+}
+
+function availableAction(action) {
+  return action !== undefined && record(action).available !== false;
+}
+
+export function extensionInvocation(module, action, input) {
+  const targetModule = text(module.extensionId);
+  const actionId = text(record(action).id, text(action));
+  if (!targetModule || !actionId || !availableAction(action)) return undefined;
+  return input === undefined
+    ? { module: targetModule, action: actionId }
+    : { module: targetModule, action: actionId, input };
+}
+
 function storageFor(candidate) {
   if (
     candidate &&
@@ -97,6 +138,7 @@ export function normalizeExtensionModules(manifest) {
           const view = record(capability);
           if (view.enabled === false || view.available === false) return undefined;
           const kind = text(view.kind, "inspector").toLocaleLowerCase();
+          const action = actionFor(extension, view);
           return {
             ...view,
             id: moduleId({ id: extensionId }, view, index),
@@ -105,6 +147,9 @@ export function normalizeExtensionModules(manifest) {
             kind: VIEW_KINDS.has(kind) ? kind : "inspector",
             title: text(view.title, label),
             description: text(view.description),
+            action,
+            metadata: record(extension.metadata),
+            data: viewData(extension, view),
           };
         })
         .filter((view) => view !== undefined);
@@ -149,13 +194,28 @@ function detailsValue(value) {
 function actionButton(action, label, dispatch, className = "extension-action") {
   const button = node("button", className, label);
   button.type = "button";
-  if (action === undefined) {
+  if (!availableAction(action)) {
     button.disabled = true;
     button.title = "This action is unavailable on the connected host";
   } else {
     button.addEventListener("click", () => dispatch(action));
   }
   return button;
+}
+
+function submitButton(action, label) {
+  const button = node("button", "extension-action primary", label);
+  button.type = "submit";
+  if (!availableAction(action)) {
+    button.disabled = true;
+    button.title = "This action is unavailable on the connected host";
+  }
+  return button;
+}
+
+function dispatchAction(module, action, dispatch, input) {
+  const invocation = extensionInvocation(module, action, input);
+  if (invocation !== undefined) dispatch(invocation);
 }
 
 function renderBody(module, dispatch) {
@@ -180,8 +240,13 @@ function renderBody(module, dispatch) {
         const line = node("li", "extension-list-row");
         line.append(node("strong", "", text(row.label, text(row.title, "Untitled item"))));
         if (text(row.description)) line.append(node("span", "", text(row.description)));
+        if (text(row.source)) line.append(node("span", "extension-item-source", text(row.source)));
         if (row.action !== undefined)
-          line.append(actionButton(row.action, text(row.actionLabel, "Open"), dispatch));
+          line.append(
+            actionButton(row.action, text(row.actionLabel, "Open"), (action) =>
+              dispatchAction(module, action, dispatch),
+            ),
+          );
         rows.append(line);
       }
       body.append(rows);
@@ -189,14 +254,44 @@ function renderBody(module, dispatch) {
   } else if (module.kind === "detail") {
     body.append(detailsValue(data.value ?? module.value ?? data));
   } else if (module.kind === "command") {
-    body.append(
-      actionButton(
-        module.action,
-        text(module.actionLabel, "Run command"),
-        dispatch,
-        "extension-action primary",
-      ),
-    );
+    const commandAction = record(module.action);
+    const properties = record(record(commandAction.input).properties);
+    if ("name" in properties && "args" in properties) {
+      const form = document.createElement("form");
+      form.className = "extension-form extension-command-form";
+      for (const field of ["name", "args"]) {
+        const label = document.createElement("label");
+        label.textContent = field === "name" ? "Command" : "Arguments";
+        const input = document.createElement("input");
+        input.name = field;
+        input.type = "text";
+        input.required = field === "name";
+        input.autocomplete = "off";
+        input.spellcheck = false;
+        label.append(input);
+        form.append(label);
+      }
+      form.append(submitButton(module.action, text(module.actionLabel, "Run command")));
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        dispatchAction(
+          module,
+          module.action,
+          dispatch,
+          Object.fromEntries(new FormData(form).entries()),
+        );
+      });
+      body.append(form);
+    } else {
+      body.append(
+        actionButton(
+          module.action,
+          text(module.actionLabel, "Run command"),
+          (action) => dispatchAction(module, action, dispatch),
+          "extension-action primary",
+        ),
+      );
+    }
   } else if (module.kind === "approval") {
     body.append(
       node("p", "extension-status", text(data.prompt, text(module.prompt, "Approval requested."))),
@@ -205,7 +300,11 @@ function renderBody(module, dispatch) {
     const actions = node("div", "extension-actions");
     for (const choice of choices) {
       const option = record(choice);
-      actions.append(actionButton(option.action, text(option.label, "Respond"), dispatch));
+      actions.append(
+        actionButton(option.action, text(option.label, "Respond"), (action) =>
+          dispatchAction(module, action, dispatch),
+        ),
+      );
     }
     body.append(actions);
   } else if (module.kind === "progress") {
@@ -223,7 +322,11 @@ function renderBody(module, dispatch) {
     body.append(
       node("p", "extension-status", text(data.name, text(module.name, "Artifact ready."))),
     );
-    body.append(actionButton(module.action, text(module.actionLabel, "Open artifact"), dispatch));
+    body.append(
+      actionButton(module.action, text(module.actionLabel, "Open artifact"), (action) =>
+        dispatchAction(module, action, dispatch),
+      ),
+    );
   } else if (module.kind === "form") {
     const form = document.createElement("form");
     form.className = "extension-form";
@@ -241,11 +344,15 @@ function renderBody(module, dispatch) {
       label.append(input);
       form.append(label);
     }
-    form.append(actionButton(module.action, text(module.actionLabel, "Submit"), () => {}));
+    form.append(submitButton(module.action, text(module.actionLabel, "Submit")));
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      if (module.action === undefined) return;
-      dispatch({ action: module.action, values: Object.fromEntries(new FormData(form).entries()) });
+      dispatchAction(
+        module,
+        module.action,
+        dispatch,
+        Object.fromEntries(new FormData(form).entries()),
+      );
     });
     body.append(form);
   } else if (module.kind === "stream") {
