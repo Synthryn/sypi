@@ -94,6 +94,14 @@ describe("subagent authority ceiling", () => {
     expect(publishedCeiling(delegator)["tools"]).toEqual(["read", "agent"]);
   });
 
+  it("gives bundled handoff roles only the parent ping capability", () => {
+    resetToolAuthority();
+    const leaf = def({ tools: ["read"], handoffRequired: true });
+    expect(argvTools(leaf)).toEqual(["read", "agent"]);
+    expect(publishedCeiling(leaf)["tools"]).toEqual(["read", "agent"]);
+    expect(childEnv({}, leaf, "/reply")["SYPI_SUBAGENT_AGENT_OPS"]).toBe("ping");
+  });
+
   it("never passes the bypass down, whatever the parent holds", () => {
     resetToolAuthority();
     expect(authorityCeiling().bypassAllowed).toBe(true); // an unconstrained owner session

@@ -29,7 +29,7 @@ import {
 } from "./subagent-facade.ts";
 import { resolveTools } from "./subagent-roster-policy.ts";
 import { type ChildControl, parseChildControl } from "./subagent-channel.ts";
-import { HANDOFF_INSTRUCTION } from "./subagent-handoff.ts";
+import { HANDOFF_INSTRUCTION, parseHandoff } from "./subagent-handoff.ts";
 import type { AgentHandle } from "./subagent-manager.ts";
 import { extractAssistantText, extractTailLines } from "./subagent-stream.ts";
 import { parseUsageLine } from "./subagent-usage.ts";
@@ -40,15 +40,25 @@ import { parseUsageLine } from "./subagent-usage.ts";
  */
 export const DEFAULT_CHILD_TOOLS: readonly string[] = ["read", "grep", "find", "ls"];
 
+/** Child-only capability marker read by the subagent tool adapter. */
+export const SUBAGENT_AGENT_OPS_ENV = "SYPI_SUBAGENT_AGENT_OPS";
+
 /**
  * A def's effective tool allowlist — shared by `childArgs`, `childEnv` and the
- * live "become" restriction so they can never diverge. `agent` is stripped
- * unless `delegate: true`; an empty result falls back to `DEFAULT_CHILD_TOOLS`.
+ * live "become" restriction so they can never diverge. Bundled roles receive
+ * the parent-channel part of `agent` for status pings; only `delegate: true`
+ * receives the rest of the agent surface. An empty result falls back to the
+ * read-only default.
  */
 export function allowedToolsFor(def: SubagentAgentDef, profile?: string): string[] {
   const resolved = resolveTools(def.tools, profile);
   const declared = resolved !== undefined && resolved.length > 0 ? resolved : DEFAULT_CHILD_TOOLS;
-  const allowed = def.delegate === true ? declared : declared.filter((tool) => tool !== "agent");
+  const declaredWithParentChannel =
+    def.handoffRequired === true && !declared.includes("agent") ? [...declared, "agent"] : declared;
+  const allowed =
+    def.delegate === true || def.handoffRequired === true
+      ? declaredWithParentChannel
+      : declaredWithParentChannel.filter((tool) => tool !== "agent");
   return [...(allowed.length > 0 ? allowed : DEFAULT_CHILD_TOOLS)];
 }
 
@@ -85,6 +95,11 @@ export function childEnv(
     SYPI_SUBAGENT_CHANNEL: "1",
     SYPI_SUBAGENT_REPLY_DIR: replyDir,
     [AUTHORITY_CEILING_ENV]: childCeiling(allowedToolsFor(def, profile)),
+    ...(def.delegate === true
+      ? { [SUBAGENT_AGENT_OPS_ENV]: "all" }
+      : def.handoffRequired === true
+        ? { [SUBAGENT_AGENT_OPS_ENV]: "ping" }
+        : {}),
     ...(def.model !== undefined ? { SYPI_AGENT_MODEL: def.model } : {}),
     ...(def.effort !== undefined ? { SYPI_AGENT_EFFORT: def.effort } : {}),
   };
@@ -139,13 +154,20 @@ export function buildChildPrompt(
     );
   }
   // Only agents holding the `agent` tool can reach op:ask.
-  if (tools.includes("agent")) {
+  if (tools.includes("agent") && def.delegate === true) {
     parts.push(
       "AMBIGUITY: on a genuinely ambiguous fork — the task underspecifies which path to take and " +
         "guessing wrong is costly — do NOT assume. Call the agent tool with op:ask and your ONE " +
         "clarifying question; it routes up to your parent and returns their answer. Ask only for real " +
         "ambiguity you cannot resolve yourself. If op:ask comes back UNRESOLVED, stop that path and " +
         "hand off `blocked` naming the open question — never guess.",
+    );
+  }
+  if (tools.includes("agent") && def.handoffRequired === true) {
+    parts.push(
+      "STATUS PING: when a parent needs an update before you finish, call the agent tool with " +
+        "op:ping and one short message naming the current phase or blocker. Send status only — " +
+        "never a reasoning trace. The final structured result is still required.",
     );
   }
   return parts.join("\n\n");
@@ -249,6 +271,11 @@ export function childFailureReason(
   return tail === "" ? `${where} — (no output — child died at startup)` : `${where} — ${tail}`;
 }
 
+/** Failure recorded when a bundled role exits cleanly without its result block. */
+export function childHandoffFailureReason(name: string): string {
+  return `failed — ${name} ended without a valid structured result`;
+}
+
 /**
  * Launch a real subagent child in its worktree, prompt fed on stdin, running
  * in JSON mode. Replies flow down via a per-child reply dir the child's gate
@@ -335,9 +362,12 @@ export function launchChild(
       const exitedOk = code === 0;
       const result =
         finalText ?? (exitedOk ? undefined : childFailureReason(code, signal, stderrTail));
+      const missingHandoff =
+        exitedOk && def.handoffRequired === true && parseHandoff(finalText ?? "") === undefined;
+      const finalResult = missingHandoff ? childHandoffFailureReason(def.name) : result;
       resolve({
-        ok: exitedOk,
-        ...(result === undefined ? {} : { result }),
+        ok: exitedOk && !missingHandoff,
+        ...(finalResult === undefined ? {} : { result: finalResult }),
         ...(tokens > 0 ? { tokens } : {}),
       });
     });

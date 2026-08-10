@@ -51,50 +51,6 @@ export interface SeedRosterOptions {
   readonly noFollow?: number | null;
 }
 
-/** Known prior bundled FILE-content sha256 hashes per role id, so
- *  `seedSubagentRoster()` can prove a pre-sidecar file is an unedited old bundle and
- *  adopt the current one immediately rather than deferring a run. */
-export const PRIOR_ROSTER_FILE_HASHES: Readonly<Record<string, readonly string[]>> = {
-  general: [
-    "96b4239409969cfde761c9a3e0b884faa84444b18bee0a63eab7e85e42ac7ba0",
-    "6741055327caa285c67df9d4e7c68f8739dfb7c2e5ee6a4f902942da7a4cf84f",
-    "c589492264086480ad1247cb39937a9c1d80629cc5fbb9001a11d3cf3641e9dd",
-  ],
-  bulk: [
-    "7a51c7fe125f9ffd03c2f15ddba80b2bb1f40a9aad02be6c0caa448458575283",
-    "f32d305cf69575b988406d299e93b0ff510728fac1f4987c7efa71fa6a8d6ad1",
-  ],
-  "codebase-search": [
-    "2aee7712110259e0c457b7e40b5fe9fba74fc56b205d5894fa64a486e0fe019e",
-    "5c77cf743e571121e1af57cd2bfc53230bb891ff49c70647aeda3e0e7c97b824",
-  ],
-  "debug-oracle": ["2eefbc8b89031b407f97b4a421dad081aa4f015c064495a00a95854570be86fc"],
-  "deep-backend": [
-    "cb4407a04acaf2e74861dbceb8cf66c3c24cb566334cb9f9a18106cf96800391",
-    "fe5013928f272bd30294e7dcfe2423738cda5c9a67ee9a169391f05edddcddb9",
-  ],
-  "deep-frontend": [
-    "690e0080e930e37635953c0c6802a111d2a7d6f6434937d320e6e8f9bfdd9906",
-    "af5006b198ceb1c127a8f5399a94e5dbca08570596fe7058e04025d5281843a4",
-  ],
-  "docs-research": ["0230bcbcd1709df61e325ee3524d52f23b2976829cda3d212ca3b278623f1523"],
-  execution: [
-    "3b0727a5e8bbdc77853581d8c122f2db44461ca223a0160f2cb446a99c6ea227",
-    "96d603b2170c4fb3ee93bc235c6479f2c3d3e292896bc80db6f04c4604e8c27a",
-  ],
-  orchestrator: ["8578470b7b93e335474ae24df355aa5877497f82df82a3f4588fc831888afcad"],
-  planner: [
-    "ae35b10d2b5080ccdb7a8a41ad963cf3e767847a60f5e34e701d115e3e219605",
-    "6c3966b3ea6bdac6ed94aeae8a80ff4d68eed8cdbb715b1b27fa66b087ed4700",
-  ],
-  quick: ["e83f263f70b3b004fbdfc0baaf48c55d9c37a8a993df1ac7133f75147b6c17b1"],
-  "repo-analyst": [
-    "83d7fb9d4256421aa21b2c5e4090c635c96c1da78e4046fdf6b93e8ae274e771",
-    "0334bb1758b1908caf069674bae2d6f50182fcd0772926b912c0e266bd54d7fc",
-  ],
-  reviewer: ["78378906297e7db4663292896569d107af24bf2481f18bb124d4b11cef2d443e"],
-};
-
 function rosterPaths(
   home: string,
 ): { readonly parent: BoundDirectory; readonly roster: string } | undefined {
@@ -185,10 +141,7 @@ function seedRosterLocked(
     const fileHash = sha256(source.text);
     const recorded = state.hashes[key];
     if (recorded === SEED_EDITED) continue;
-    const knownUnedited =
-      recorded === undefined
-        ? fileHash === bundledHash || (PRIOR_ROSTER_FILE_HASHES[id] ?? []).includes(fileHash)
-        : fileHash === recorded;
+    const knownUnedited = recorded === undefined ? fileHash === bundledHash : fileHash === recorded;
     if (!knownUnedited) {
       state.hashes[key] = SEED_EDITED;
       dirty = true;

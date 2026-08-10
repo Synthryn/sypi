@@ -1428,14 +1428,12 @@ export * from "./core/provider-auth.ts";
 
 // Subagent roster seeding, reviewer rule, and agentdefs helpers
 export {
-  PRIOR_ROSTER_FILE_HASHES,
   SEED_EDITED,
   markRosterFileEdited,
   rewriteRosterFileEdited,
   type SeedRosterOptions,
 } from "./core/subagent-roster-seed.ts";
 export {
-  CLAUDE_COLLAPSE,
   enforceReviewerRule,
   openrouterBackstop,
   pickReviewer,

@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import {
   confirmSubagentModel,
+  confirmSubagentModelSelection,
   isSubagentModelConfirmed,
+  isSubagentModelSelectionConfirmed,
   readSubagentRosterPrefs,
   resolveSubagentRoleOverrides,
   setSubagentRoleOverride,
@@ -25,7 +27,7 @@ describe("subagent roster preferences", () => {
     const agentDir = mkdtempSync(join(tmpdir(), "sypi-roster-override-"));
     setSubagentRoleOverride(
       "personal",
-      "planner",
+      "builder",
       () => ({ model: "openai-codex/gpt-5.6-sol", effort: "high" }),
       agentDir,
     );
@@ -34,7 +36,15 @@ describe("subagent roster preferences", () => {
         "personal",
         { auth: { "openai-codex": { type: "api_key", key: "test" } }, now: 0 },
         agentDir,
-      ).get("planner"),
+      ).get("builder"),
     ).toEqual({ model: { provider: "openai-codex", model: "gpt-5.6-sol" }, effort: "high" });
+  });
+
+  it("persists the one-time orchestrator model selection per profile", () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "sypi-roster-selection-"));
+    expect(isSubagentModelSelectionConfirmed("personal", agentDir)).toBe(false);
+    confirmSubagentModelSelection("personal", agentDir);
+    expect(isSubagentModelSelectionConfirmed("personal", agentDir)).toBe(true);
+    expect(isSubagentModelSelectionConfirmed("other", agentDir)).toBe(false);
   });
 });

@@ -54,6 +54,97 @@ export {
   type ToolsPickScope,
 };
 export const parseModelKey = parseSubagentModelKey;
+
+type OrchestratorModelLevel = "scout" | "builder" | "strong";
+
+export interface OrchestratorModelSelection {
+  readonly scout?: string;
+  readonly builder?: string;
+  readonly strong?: string;
+}
+
+interface AvailableModel {
+  readonly provider: string;
+  readonly id: string;
+}
+
+const KEEP_CURRENT_MODEL = "keep current model";
+const MODEL_LEVELS: readonly {
+  readonly key: OrchestratorModelLevel;
+  readonly label: string;
+  readonly guidance: string;
+  readonly job: string;
+  readonly examples: string;
+  readonly frequency: string;
+}[] = [
+  {
+    key: "scout",
+    label: "scout · fast and efficient",
+    guidance: "sonnet/luna-style · kimi/deepseek/glm fast variants",
+    job: "maps the code; can make tiny safe edits; cheap",
+    examples: "find files · trace a symbol · fix a typo or tiny guard",
+    frequency: "often 0-1 per task; safe to call again for a missing fact",
+  },
+  {
+    key: "builder",
+    label: "builder · strong coding",
+    guidance: "opus/terra-style · choose a capable coding model",
+    job: "makes one focused change and proves it",
+    examples: "fix one bug · add one test · wire one small feature",
+    frequency: "usually one focused lane per change",
+  },
+  {
+    key: "strong",
+    label: "specialist + generalist + orchestrator · strongest",
+    guidance: "fable/sol or opus/terra level · strongest kimi/deepseek/glm variant",
+    job: "specialist solves hard work; generalist owns normal work; orchestrator plans and delegates",
+    examples: "debug a race · implement across files · split and verify parallel work",
+    frequency: "use when the task earns it; commonly 0-2 calls, orchestrator usually once",
+  },
+];
+
+async function availableModels(ctx: ExtensionContext): Promise<string[]> {
+  try {
+    const models = ctx.modelRegistry.getAvailable();
+    return [
+      ...new Set(models.map((model: AvailableModel) => `${model.provider}/${model.id}`)),
+    ].toSorted((left, right) => left.localeCompare(right));
+  } catch (error: unknown) {
+    const detail = error instanceof Error ? error.message : String(error);
+    ctx.ui.notify(`orchestrator: available model lookup failed — ${detail}`, "warning");
+    return [];
+  }
+}
+
+export async function selectOrchestratorModelLevels(
+  ctx: ExtensionContext,
+): Promise<OrchestratorModelSelection | undefined> {
+  const models = await availableModels(ctx);
+  const options = [KEEP_CURRENT_MODEL, ...models];
+  const selected: Partial<Record<OrchestratorModelLevel, string>> = {};
+  const availableNote =
+    models.length === 0
+      ? "no configured models found · keep current uses the session model"
+      : `${models.length} configured model${models.length === 1 ? "" : "s"} shown below`;
+  for (const level of MODEL_LEVELS) {
+    const choice = await ctx.ui.select(
+      [
+        `orchestrator setup · ${level.label}`,
+        `recommended: ${level.guidance}`,
+        `job: ${level.job}`,
+        `examples: ${level.examples}`,
+        `when: ${level.frequency}`,
+        availableNote,
+        "choose any configured model; recommendation is guidance, not a rule",
+      ].join("\n"),
+      options,
+    );
+    if (choice === undefined) return undefined;
+    if (choice !== KEEP_CURRENT_MODEL) selected[level.key] = choice;
+  }
+  return selected;
+}
+
 const host: SubagentRosterUiHost = {
   roleIds: SUBAGENT_ROLE_IDS,
   effortLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
@@ -92,9 +183,13 @@ function withRosterTools(editor: ToolsEditor): ToolsEditor {
 export async function editRole(
   ctx: ExtensionContext,
   profile: string,
-  roleId: (typeof SUBAGENT_ROLE_IDS)[number],
+  roleId: ExtensionApi.SubagentRoleId,
   toolsEditor?: ToolsEditor,
 ): Promise<void> {
+  if (!(SUBAGENT_ROLE_IDS as readonly string[]).includes(roleId)) {
+    ctx.ui.notify(`roster: ${roleId} is a retired role`, "warning");
+    return;
+  }
   await rosterEditor.editRole(
     ctx,
     profile,

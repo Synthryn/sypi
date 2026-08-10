@@ -1216,6 +1216,7 @@ describe("subagents per-profile tools", () => {
       "find",
       "edit",
       "apply_patch",
+      "agent",
     ]);
     expect(toolsOf(childArgs(defs.get("orchestrator") as AgentDef))).toEqual([
       "read",
@@ -1230,22 +1231,6 @@ describe("subagents per-profile tools", () => {
 
 // ── .md roster parity + override chain + malformed diagnostics ───────
 
-const RETIRED_ROLE_IDS = [
-  "general",
-  "planner",
-  "execution",
-  "deep-frontend",
-  "deep-backend",
-  "reviewer",
-  "quick",
-  "bulk",
-  "codebase-search",
-  "repo-analyst",
-  "docs-research",
-  "debug-oracle",
-  "git-glue",
-] as const;
-
 describe("subagents .md parity", () => {
   it("resolves exactly the five bundled roles from the markdown defs", () => {
     createHarness();
@@ -1256,7 +1241,6 @@ describe("subagents .md parity", () => {
       expect(def?.name).toBe(id);
       expect(def?.prompt.length).toBeGreaterThan(0);
     }
-    for (const retiredId of RETIRED_ROLE_IDS) expect(defs.has(retiredId)).toBe(false);
   });
 });
 
@@ -2429,6 +2413,39 @@ describe("subagents spawn resolution wiring", () => {
     expect(captured[0]?.effort).toBe("low");
   });
 
+  it("inherits newly active extension tools without editing the roster", async () => {
+    const h = createHarness();
+    h.tools.set("new_extension_tool", {
+      name: "new_extension_tool",
+      description: "a tool installed by a new extension",
+      parameters: {},
+      execute: async () => ({ content: [] }),
+    });
+    h.tools.set("bash", {
+      name: "bash",
+      description: "a built-in tool already active in the parent",
+      parameters: {},
+      execute: async () => ({ content: [] }),
+    });
+    h.tools.set("agent", {
+      name: "agent",
+      description: "the delegation tool",
+      parameters: {},
+      execute: async () => ({ content: [] }),
+    });
+    const captured: AgentDef[] = [];
+    registerSubagents(h.pi, {
+      ...capturingWiring(captured),
+      loadDefs: () =>
+        new Map([
+          ["builder", { name: "builder", description: "", prompt: "p", tools: ["read", "edit"] }],
+        ]),
+    });
+    const result = await h.callTool("agent", { op: "spawn", name: "builder", task: "t" });
+    expect(result.isError).toBeFalsy();
+    expect(captured[0]?.tools).toEqual(["read", "edit", "new_extension_tool"]);
+  });
+
   it("fails the spawn with a distinct reason when nothing is available", async () => {
     const h = createHarness();
     const captured: AgentDef[] = [];
@@ -2769,7 +2786,7 @@ describe("subagents child invocation", () => {
   // The env-stamping contract is asserted purely via `childEnv` (no real OS
   // child): the marker is unconditional, model/effort conditional. This replaces
   // a real-spawn test that timed out under full-suite parallel load.
-  it("stamps SYPI_SUBAGENT=1 in the child env unconditionally", () => {
+  it("stamps child markers and the bounded agent capability", () => {
     const bare = childEnv({}, { name: "bare", description: "", prompt: "p" }, "/reply");
     expect(bare["SYPI_SUBAGENT"]).toBe("1");
     expect(bare["SYPI_SUBAGENT_CHANNEL"]).toBe("1");
@@ -2777,6 +2794,14 @@ describe("subagents child invocation", () => {
     // Bare def carries no model/effort markers.
     expect(bare["SYPI_AGENT_MODEL"]).toBeUndefined();
     expect(bare["SYPI_AGENT_EFFORT"]).toBeUndefined();
+    expect(bare["SYPI_SUBAGENT_AGENT_OPS"]).toBeUndefined();
+
+    const pingOnly = childEnv(
+      {},
+      { name: "scout", description: "", prompt: "p", handoffRequired: true },
+      "/reply",
+    );
+    expect(pingOnly["SYPI_SUBAGENT_AGENT_OPS"]).toBe("ping");
 
     const full = childEnv(
       { PATH: "/usr/bin" },
@@ -4494,6 +4519,21 @@ describe("subagents op:ping tool", () => {
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain("live parent channel");
   });
+
+  it("does not turn a leaf ping channel into delegation authority", async () => {
+    const previous = process.env.SYPI_SUBAGENT_AGENT_OPS;
+    process.env.SYPI_SUBAGENT_AGENT_OPS = "ping";
+    try {
+      const h = createHarness();
+      registerSubagents(h.pi, askWiring());
+      const result = await h.callTool("agent", { op: "list" });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("not available to this subagent");
+    } finally {
+      if (previous === undefined) delete process.env.SYPI_SUBAGENT_AGENT_OPS;
+      else process.env.SYPI_SUBAGENT_AGENT_OPS = previous;
+    }
+  });
 });
 
 describe("subagents child prompt ambiguity rule", () => {
@@ -4518,6 +4558,16 @@ describe("subagents child prompt ambiguity rule", () => {
     });
     expect(leaf).not.toContain("op:ask");
     expect(leaf).not.toContain("AMBIGUITY");
+
+    const handoffLeaf = buildChildPrompt({
+      name: "scout",
+      description: "",
+      prompt: "find the issue",
+      handoffRequired: true,
+      tools: ["read"],
+    });
+    expect(handoffLeaf).toContain("op:ping");
+    expect(handoffLeaf).not.toContain("op:ask");
   });
 });
 
@@ -5004,7 +5054,7 @@ function toolsOf(args: readonly string[]): string[] {
 }
 
 describe("delegate gate over the real roster", () => {
-  it("generalist: no delegate and no agent tool (still spawn-gated)", () => {
+  it("generalist: no delegate and ping-only parent channel", () => {
     createHarness();
     const defs = rosterAgentDefs();
     const generalist = defs.get("generalist") as AgentDef;
@@ -5018,10 +5068,11 @@ describe("delegate gate over the real roster", () => {
       "bash",
       "edit",
       "apply_patch",
+      "agent",
     ]);
     expect(toolsOf(childArgs(generalist, "focused"))).toEqual(toolsOf(childArgs(generalist)));
-    // Delegation stays gated — `agent` never survives in a non-delegate allowlist.
-    expect(toolsOf(childArgs(generalist, "focused"))).not.toContain("agent");
+    // Delegation stays gated even though the parent ping channel is available.
+    expect(generalist.delegate).not.toBe(true);
   });
 
   it("orchestrator: delegate === true and agent survives in its allowlist", () => {
@@ -5034,7 +5085,7 @@ describe("delegate gate over the real roster", () => {
     expect(toolsOf(childArgs(orchestrator))).toContain("agent");
   });
 
-  it("every bundled role gets an explicit allowlist; only orchestrator's carries agent", () => {
+  it("every bundled role gets an explicit allowlist and parent channel", () => {
     createHarness();
     const defs = rosterAgentDefs();
     for (const id of ROLE_IDS) {
@@ -5044,7 +5095,7 @@ describe("delegate gate over the real roster", () => {
       expect(args).not.toContain("--exclude-tools"); // allowlist-only, never a denylist
       const tools = toolsOf(args);
       expect(tools.length).toBeGreaterThan(0); // --tools always present
-      expect(tools.includes("agent")).toBe(id === "orchestrator");
+      expect(tools.includes("agent")).toBe(true);
     }
   });
 });
@@ -5316,6 +5367,26 @@ describe("subagents become applies the tool allowlist", () => {
       .get("agents")
       ?.handler("", pickerCtx(h, { kind: "use", name: "orchestrator" }));
     expect(calls).toEqual([["read", "agent"]]);
+  });
+
+  it("become bundled roles inherit active extension tools", async () => {
+    const h = createHarness();
+    h.tools.set("new_extension_tool", {
+      name: "new_extension_tool",
+      description: "a tool installed by a new extension",
+      parameters: {},
+      execute: async () => ({ content: [] }),
+    });
+    const calls: string[][] = [];
+    registerSubagents(toolCapturePi(h, calls), {
+      ...becomeWiring(),
+      loadDefs: () =>
+        new Map([
+          ["builder", { name: "builder", description: "", prompt: "p", tools: ["read", "edit"] }],
+        ]),
+    });
+    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "use", name: "builder" }));
+    expect(calls).toEqual([["read", "edit", "new_extension_tool"]]);
   });
 
   it("op:spawn fails with a friendly error after becoming a non-delegate persona", async () => {

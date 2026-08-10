@@ -56,6 +56,8 @@ export interface SubagentAgentDef {
   tools?: ToolsSpec;
   spawns?: string[];
   delegate?: boolean;
+  /** Bundled roles must finish with the validated structured handoff block. */
+  handoffRequired?: boolean;
   model?: string;
   effort?: SubagentEffortLevel;
   fallback?: SubagentFallbackStep[];
@@ -191,18 +193,4 @@ export interface SubagentRoleConfig {
   customModels: string[];
 }
 
-export type SubagentRoleId =
-  | "general"
-  | "orchestrator"
-  | "planner"
-  | "execution"
-  | "deep-frontend"
-  | "deep-backend"
-  | "reviewer"
-  | "quick"
-  | "bulk"
-  | "codebase-search"
-  | "repo-analyst"
-  | "docs-research"
-  | "debug-oracle"
-  | "git-glue";
+export type SubagentRoleId = "scout" | "builder" | "specialist" | "generalist" | "orchestrator";

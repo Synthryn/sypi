@@ -102,6 +102,8 @@ const PICKER_LAYOUT: SelectListLayoutOptions = {
 };
 
 export function describeSubagentStep(step: SubagentFallbackStep): string {
+  if (step.model === "")
+    return step.effort === undefined ? "configured model" : `configured model@${step.effort}`;
   const base = `${step.provider ?? "?"}/${step.model}`;
   return step.effort === undefined ? base : `${base}@${step.effort}`;
 }

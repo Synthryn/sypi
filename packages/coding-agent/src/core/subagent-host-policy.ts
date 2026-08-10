@@ -47,23 +47,6 @@ export {
   waitForSubagentSettle,
 } from "./subagent-status-policy.ts";
 
-/** Names retired when the bundled roster was reduced to the five role lanes. */
-const RETIRED_SUBAGENT_ROLE_IDS: ReadonlySet<string> = new Set([
-  "general",
-  "planner",
-  "execution",
-  "deep-frontend",
-  "deep-backend",
-  "reviewer",
-  "quick",
-  "bulk",
-  "codebase-search",
-  "repo-analyst",
-  "docs-research",
-  "debug-oracle",
-  "git-glue",
-]);
-
 export function isSubagentRole(value: string): value is SubagentRoleId {
   return (SUBAGENT_ROLE_IDS as readonly string[]).includes(value);
 }
@@ -133,6 +116,13 @@ export function parseSubagentDefinition(text: string, fallbackName: string): Sub
     definition.delegate = true;
   if (frontmatter["delegate"] === false || frontmatter["delegate"] === "false")
     definition.delegate = false;
+  if (
+    frontmatter["handoffRequired"] === true ||
+    frontmatter["handoff-required"] === true ||
+    frontmatter["handoffRequired"] === "true" ||
+    frontmatter["handoff-required"] === "true"
+  )
+    definition.handoffRequired = true;
   if (model !== undefined) definition.model = model;
   if (level !== undefined) definition.effort = level;
   if (chain !== undefined && chain.length > 0) definition.fallback = chain;
@@ -217,7 +207,6 @@ export function loadAllSubagentDefinitions(
     project === undefined ? [subagentRosterDir()] : [subagentRosterDir(), project],
   );
   for (const [name, definition] of loaded.defs) {
-    if (RETIRED_SUBAGENT_ROLE_IDS.has(name)) continue;
     const base = merged.get(name);
     if (base === undefined) {
       merged.set(name, definition);
@@ -231,6 +220,7 @@ export function loadAllSubagentDefinitions(
       ...definition,
       ...(base.model === undefined ? {} : { model: base.model }),
       ...(base.delegate === true && definition.delegate === undefined ? { delegate: true } : {}),
+      ...(base.handoffRequired === true ? { handoffRequired: true } : {}),
     });
   }
   return merged;

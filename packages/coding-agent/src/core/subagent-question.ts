@@ -26,6 +26,7 @@ export const ASK_TIMEOUT_MS = 300_000;
 
 /** How often the child re-checks the reply dir for its answer file. */
 const DEFAULT_POLL_MS = 50;
+const PING_MAX = 240;
 
 /** The outcome of an escalated ask. `resolved:false` means fail-closed (timeout
  *  or empty/cancelled answer) — the caller must NOT treat `answer` as a decision. */
@@ -38,6 +39,9 @@ export interface QuestionChannel {
   /** Escalate a clarifying question up to the parent; resolves to the owner's
    *  answer, or `resolved:false` on timeout / empty answer (fail closed). */
   ask: (text: string, signal?: AbortSignal) => Promise<AskResult>;
+  /** Send one compact non-blocking progress ping to the parent. Returns false
+   *  for an empty message. Pings carry status only, never a reasoning trace. */
+  ping?: (text: string) => boolean;
   /** Consume any pending unsolicited parent→child notes (op:send), oldest
    *  first. Only `note-*.json` files are touched, so the ask flow's
    *  `<askId>.json` replies compose over the same dir. Optional for test fakes. */
@@ -158,6 +162,19 @@ export function createQuestionChannel(deps: QuestionChannelDeps): QuestionChanne
 
   return {
     drain,
+    ping: (text: string): boolean => {
+      const trimmed = text.trim();
+      if (trimmed === "") return false;
+      const compact = trimmed.length > PING_MAX ? `${trimmed.slice(0, PING_MAX - 1)}…` : trimmed;
+      const line: ChildMessage = {
+        type: CHILD_MESSAGE,
+        id: nextId(),
+        kind: "progress",
+        text: compact,
+      };
+      deps.write(`${JSON.stringify(line)}\n`);
+      return true;
+    },
     ask: (text: string, signal?: AbortSignal): Promise<AskResult> => {
       const id = nextId();
       const line: ChildMessage = { type: CHILD_MESSAGE, id, kind: "question", text };

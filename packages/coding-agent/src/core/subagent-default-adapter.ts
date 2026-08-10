@@ -115,6 +115,7 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
       run: async (_name, execute, signal) => await execute(signal ?? new AbortController().signal),
     },
     async execute(params, ctx, signal): Promise<SubagentToolResult> {
+      if (params.op === "ping") return fail("op:ping requires a live parent channel");
       if (params.op === "ask") return ok(SUBAGENT_ASK_NO_PARENT, { op: "ask" });
       const manager = managerFor(ctx);
       if (params.op === "list") {
