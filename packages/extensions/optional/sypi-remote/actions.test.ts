@@ -53,9 +53,19 @@ describe("remote action controller", () => {
   it("keeps offline and reconnect actions observable through hooks", async () => {
     const onReconnect = vi.fn<() => Promise<void>>(async () => undefined);
     const onConnection = vi.fn<(online: boolean, detail: unknown) => void>();
-    const controller = createActionController({ onReconnect, onConnection, online: true });
+    const statuses: string[] = [];
+    const controller = createActionController({
+      onReconnect,
+      onConnection,
+      online: true,
+      onStatus: ({ message }: { message: string }) => statuses.push(message),
+    });
+    expect(controller.setOnline(true)).toBe(true);
+    expect(statuses).toEqual([]);
+    expect(onConnection).not.toHaveBeenCalled();
     expect(controller.setOnline(false)).toBe(false);
     expect(controller.state().status?.message).toContain("offline");
+    expect(statuses).toHaveLength(1);
     await expect(controller.run("reconnect")).resolves.toMatchObject({ ok: true });
     expect(onReconnect).toHaveBeenCalledOnce();
     expect(onConnection).toHaveBeenCalledWith(false, expect.anything());

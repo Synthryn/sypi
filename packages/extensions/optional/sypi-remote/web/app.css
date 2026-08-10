@@ -388,6 +388,10 @@ h3 {
   scrollbar-gutter: stable;
 }
 
+.content:focus {
+  outline: none;
+}
+
 .view-head {
   display: flex;
   align-items: baseline;
@@ -451,50 +455,46 @@ h3 {
 }
 
 .work-view {
+  min-width: 0;
+}
+
+.work-view > .view-head {
+  margin-bottom: 26px;
+}
+
+.work-layout {
+  min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(248px, 300px);
   column-gap: clamp(24px, 3.4vw, 50px);
   align-items: start;
 }
 
-.work-view > .view-head {
-  grid-column: 1 / -1;
-  grid-row: 1;
+.conversation-column,
+.operator-column {
+  min-width: 0;
 }
 
-.work-view > #transcript-history {
-  grid-column: 1;
-  grid-row: 2;
+.operator-column {
+  position: sticky;
+  top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
-.work-view > #work-empty {
-  grid-column: 1;
-  grid-row: 2 / span 3;
+.operator-column > .composer-wrap {
+  position: relative;
+  inset: auto;
+  order: -1;
 }
 
-.work-view > #transcript {
-  grid-column: 1;
-  grid-row: 3;
+.operator-column > :empty {
+  display: none;
 }
 
-.work-view > #transcript-latest {
-  grid-column: 1;
-  grid-row: 4;
-}
-
-.work-view > .composer-wrap {
-  grid-column: 2;
-  grid-row: 2;
-}
-
-.work-view > #run-summary-slot {
-  grid-column: 2;
-  grid-row: 3;
-}
-
-.work-view > #attention-slot {
-  grid-column: 2;
-  grid-row: 4;
+.operator-column > [id$="-slot"]:not(:empty) {
+  min-width: 0;
 }
 
 .transcript {
@@ -700,6 +700,55 @@ h3 {
   color: var(--sypi-muted);
   font-family: var(--font-mono);
   font-size: 0.64rem;
+}
+
+.composer-more {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.composer-more > summary {
+  min-width: 52px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  color: var(--sypi-muted);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  list-style: none;
+}
+
+.composer-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.composer-more[open] > summary {
+  background: var(--sypi-wash);
+  color: var(--sypi-ink);
+}
+
+.composer-more > .composer-tools {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 7px);
+  z-index: 8;
+  width: max-content;
+  max-width: min(232px, calc(100vw - 36px));
+  display: grid;
+  grid-template-columns: repeat(2, minmax(76px, 1fr));
+  gap: 2px;
+  overflow: visible;
+  padding: 5px;
+  border: 1px solid var(--sypi-line);
+  background: var(--sypi-paper);
+}
+
+.composer-more > .composer-tools button {
+  width: 100%;
 }
 
 .attachment-list {
@@ -1301,52 +1350,36 @@ select {
     padding-inline: 28px;
   }
 
-  .work-view {
+  .work-layout {
     grid-template-columns: minmax(0, 1fr) minmax(220px, 260px);
     column-gap: 26px;
   }
 }
 
 @media (max-width: 860px) {
-  .work-view {
+  .work-layout {
     display: flex;
     flex-direction: column;
   }
 
-  .work-view > .view-head,
-  .work-view > #work-empty,
-  .work-view > #transcript-history,
-  .work-view > #transcript,
-  .work-view > #transcript-latest,
-  .work-view > .composer-wrap,
-  .work-view > #run-summary-slot,
-  .work-view > #attention-slot {
-    grid-column: auto;
-    grid-row: auto;
-  }
-
-  .work-view > .view-head {
+  .conversation-column {
     order: 1;
   }
 
-  .work-view > #work-empty,
-  .work-view > #transcript-history,
-  .work-view > #transcript,
-  .work-view > #transcript-latest {
-    order: 2;
+  .operator-column {
+    display: contents;
   }
 
-  .work-view > .composer-wrap {
-    order: 3;
+  .operator-column > .composer-wrap {
+    order: 2;
     position: sticky;
     top: auto;
     bottom: 18px;
     margin-top: 18px;
   }
 
-  .work-view > #run-summary-slot,
-  .work-view > #attention-slot {
-    order: 4;
+  .operator-column > [id$="-slot"] {
+    order: 3;
     width: 100%;
   }
 
@@ -1404,14 +1437,14 @@ select {
   }
 
   #notify-button {
-    min-width: 44px;
+    min-width: 54px;
     padding: 0 8px;
     overflow: hidden;
     font-size: 0;
   }
 
   #notify-button::after {
-    content: "N";
+    content: "Alerts";
     font-size: 0.68rem;
   }
 
@@ -1450,7 +1483,7 @@ select {
     padding: 10px;
   }
 
-  .work-view > .composer-wrap {
+  .operator-column > .composer-wrap {
     bottom: calc(
       var(--sypi-bottom-nav-height) + env(safe-area-inset-bottom) + var(--keyboard-inset)
     );

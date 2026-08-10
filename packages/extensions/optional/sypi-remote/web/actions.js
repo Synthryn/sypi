@@ -893,7 +893,12 @@ function createActionController(options = {}) {
   }
 
   function setOnline(value) {
-    state.online = Boolean(value);
+    const online = Boolean(value);
+    if (state.online === online) {
+      renderStatus();
+      return state.online;
+    }
+    state.online = online;
     renderStatus();
     if (state.online) setStatus("actions: connection restored");
     else setStatus("actions: offline; queued work will wait for reconnect", "warning");

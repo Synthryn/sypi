@@ -21,8 +21,8 @@
 }
 
 .extension-module-heading {
-  align-items: flex-start;
-  justify-content: space-between;
+  display: grid;
+  gap: 10px;
   padding: 15px 16px;
   background: var(--surface-raised, #efedf7);
 }
@@ -49,14 +49,16 @@
   font-size: 0.86rem;
 }
 .extension-module-controls {
-  display: flex;
-  flex: 0 0 auto;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
 }
 .extension-module-controls button {
-  min-height: 36px;
-  padding: 4px 8px;
-  font-size: 0.76rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 5px;
+  font-size: 0.68rem;
 }
 .extension-module-body {
   min-width: 0;
@@ -64,7 +66,7 @@
   padding: 16px;
 }
 .extension-action {
-  min-height: 40px;
+  min-height: 44px;
   padding: 7px 12px;
   border-color: var(--line, #e6e1d6);
   background: transparent;
@@ -142,7 +144,7 @@
 }
 .extension-form input {
   min-width: 0;
-  min-height: 42px;
+  min-height: 44px;
   padding: 8px 10px;
   border: 1px solid var(--line, #e6e1d6);
   border-radius: 6px;
@@ -150,13 +152,6 @@
 }
 
 @media (max-width: 420px) {
-  .extension-module-heading {
-    align-items: stretch;
-    flex-direction: column;
-  }
-  .extension-module-controls {
-    justify-content: flex-end;
-  }
   .extension-list-row .extension-action {
     width: 100%;
     margin-left: 0;

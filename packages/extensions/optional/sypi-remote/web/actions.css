@@ -1,8 +1,10 @@
 .sypi-action-controller {
+  min-width: 0;
   position: relative;
 }
 
 .sypi-action-rail {
+  max-width: 100%;
   display: flex;
   align-items: stretch;
   gap: 6px;
@@ -192,7 +194,6 @@
 
 @media (max-width: 560px) {
   .sypi-action-rail {
-    margin-inline: -4px;
     padding-inline: 4px;
   }
 

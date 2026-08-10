@@ -26,13 +26,20 @@ describe("remote PWA performance quality gates", () => {
     ).toBe(true);
   });
 
-  it("publishes a future bounded-diff contract without hiding the baseline implementation gap", () => {
+  it("mounts the bounded virtual diff viewer for large patches", () => {
     const hugePatch = Array.from({ length: 100_000 }, (_, index) => `+line-${index}`);
     expect(
       isBoundedBy(boundedWindow(hugePatch, qualityBudgets.diffLines), qualityBudgets.diffLines),
     ).toBe(true);
     expect(qualityBudgets.diffLines).toBeLessThan(hugePatch.length);
-    expect(pwaSource.application).toContain('request("api/diff")');
+    expect(
+      sourceContains(pwaSource.application, [
+        'request("api/diff")',
+        'typeof loaded?.createDiffViewer === "function"',
+        "state.diffFactory = loaded.createDiffViewer",
+        "state.diffViewer = factory({",
+      ]),
+    ).toBe(true);
   });
 
   it("keeps update work coalesced under basic frame and update budget proxies", () => {
@@ -42,9 +49,10 @@ describe("remote PWA performance quality gates", () => {
       sourceContains(pwaSource.application, [
         "if (state.refreshPromise)",
         "state.refreshQueued = true",
-        "clearTimeout(state.refreshTimer)",
-        "setTimeout(() => void refresh(), 120)",
-        'if (event.type === "message.updated" || event.type === "tool.updated") return',
+        "state.refreshDueAt <= nextDue",
+        "state.refreshTimer = setTimeout(",
+        'if (event.type === "message.updated")',
+        'if (event.type === "tool.updated") scheduleRefresh("stream", 600)',
       ]),
     ).toBe(true);
   });

@@ -178,20 +178,20 @@
   gap: 8px;
 }
 
-.sypi-diff-collapse {
+.sypi-diff-viewer .sypi-diff-collapse {
   flex: 0 0 auto;
   width: 44px;
   padding: 0;
   overflow: hidden;
   color: var(--sypi-diff-hunk);
-  text-indent: -999px;
+  font-size: 0;
   white-space: nowrap;
 }
 
 .sypi-diff-collapse::before {
   display: block;
   content: "⌄";
-  text-indent: 0;
+  font-size: 1rem;
   text-align: center;
 }
 
@@ -261,7 +261,7 @@
   max-height: min(72vh, 960px);
   overflow: auto;
   overscroll-behavior: contain;
-  contain: strict;
+  contain: layout style paint;
   scrollbar-width: thin;
 }
 
@@ -420,21 +420,34 @@
 
 @media (max-width: 839px) {
   .sypi-diff-toolbar {
+    position: relative;
     align-items: flex-start;
     flex-direction: column;
-    gap: 4px;
+    gap: 8px;
   }
 
   .sypi-diff-controls {
-    justify-content: flex-start;
     width: 100%;
-    overflow-x: auto;
-    flex-wrap: nowrap;
-    padding-bottom: 2px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .sypi-diff-controls button {
+    min-width: 0;
+    width: 100%;
+    padding-inline: 5px;
   }
 
   .sypi-diff-file-header {
-    top: 105px;
+    top: 0;
+    gap: 6px;
+    padding-inline: 4px 8px;
+  }
+
+  .sypi-diff-file-summary {
+    flex: 0 0 auto;
+    gap: 4px;
   }
 
   .sypi-diff-old-path {
@@ -442,15 +455,21 @@
   }
 
   .sypi-diff-copy {
-    width: 44px;
+    flex: 0 0 52px;
+    width: 52px;
     overflow: hidden;
-    text-indent: -999px;
+    padding: 0 4px;
+    font-size: 0;
+  }
+
+  .sypi-diff-viewer .sypi-diff-copy {
+    font-size: 0;
   }
 
   .sypi-diff-copy::before {
     display: block;
     content: "Copy";
-    text-indent: 0;
+    font-size: 0.7rem;
   }
 
   .sypi-diff-row {
