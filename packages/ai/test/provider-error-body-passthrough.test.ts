@@ -58,7 +58,9 @@ describe("provider diagnostic bridge", () => {
     const output = await generateImages(model, context, { apiKey: "test" });
 
     expect(output.stopReason).toBe("error");
-    expect(output.errorMessage).toBe("provider.response_failed (403)");
+    expect(output.errorMessage).toBe(
+      "OpenRouter error: provider.response_failed (403) - run /login for this provider, update its API key, or check model access",
+    );
     expect(output.errorMessage).not.toContain("blocked by gateway WAF");
   });
 });

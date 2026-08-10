@@ -203,8 +203,8 @@ export function rowAction(row: PickerRow): RowAction {
 /** The pane's action row: the affordance, or why a shipped row has none. */
 export function pickerActionLine(fg: Fg, row: PickerRow): string {
   const action = rowAction(row);
-  if (action === "none") return fg("dim", "  ships in product - nothing to install");
-  return fg("dim", `  ${action}`);
+  if (action === "none") return fg("dim", "action  ships in product - nothing to install");
+  return fg("dim", `action  enter to ${action}`);
 }
 
 /** The install method chooser, including the indexed trust and integrity facts. */

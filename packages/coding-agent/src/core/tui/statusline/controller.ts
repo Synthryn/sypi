@@ -20,6 +20,7 @@ import {
 } from "./hud-render.ts";
 import {
   buildState,
+  configuredUsageSurface,
   defaultStatuslineSettings,
   extractFollow,
   extractHosts,
@@ -317,7 +318,10 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     const now = Date.now();
     const git = await gitStatus(pi, ctx.cwd, now);
     const diff = await gitDiffStat(pi, ctx.cwd, now);
-    const surface = usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot());
+    const surface = configuredUsageSurface(
+      usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot()),
+      ctx.modelRegistry,
+    );
     if (state === undefined || generation !== sessionGeneration) return;
     if (refreshAtStart !== refreshGeneration) return;
     state = {

@@ -46,8 +46,31 @@ function firstHttpStatus(...values: readonly unknown[]): number | undefined {
   return undefined;
 }
 
-/** Stable native-provider diagnostic. Prefixes are local adapter names only. */
-export function formatProviderError(norm: NormalizedProviderError, prefix?: string): string {
+const SAFE_PROVIDER_ID = /^[a-z0-9][a-z0-9._/-]{0,63}$/iu;
+
+function providerHint(status: number | undefined): string {
+  if (status === undefined)
+    return "check the network and proxy settings, then retry or choose another provider";
+  if (status === 401 || status === 403)
+    return "run /login for this provider, update its API key, or check model access";
+  if (status === 407) return "check the proxy credentials and network settings, then retry";
+  if (status === 408) return "check the network and proxy settings, then retry";
+  if (status === 429) return "wait for the rate-limit reset or choose another available model";
+  if (status >= 500) return "retry shortly or choose another available provider";
+  if (status >= 400) return "check the selected model and provider settings, then retry";
+  return "retry the request or choose another available provider";
+}
+
+/** Stable native-provider diagnostic. Context is local metadata, never remote content. */
+export function formatProviderError(
+  norm: NormalizedProviderError,
+  prefix?: string,
+  providerId?: string,
+): string {
   const status = norm.status === undefined ? "" : ` (${norm.status})`;
-  return `${prefix === undefined ? "" : `${prefix}: `}${norm.diagnostic.code}${status}`;
+  const safeProvider =
+    providerId !== undefined && SAFE_PROVIDER_ID.test(providerId) ? providerId : undefined;
+  const context =
+    prefix ?? (safeProvider === undefined ? "provider error" : `${safeProvider} error`);
+  return `${context}: ${norm.diagnostic.code}${status} - ${providerHint(norm.status)}`;
 }

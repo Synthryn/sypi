@@ -1,8 +1,59 @@
 import { describe, expect, it, vi } from "vitest";
-import { createStatuslineLiveHooks } from "../src/core/tui/statusline/controller.ts";
+import {
+  configuredUsageSurface,
+  createStatuslineLiveHooks,
+} from "../src/core/tui/statusline/controller.ts";
 import type { ExtensionContext, ExtensionUIContext } from "../src/core/extensions/types.ts";
+import type { UsageSurface } from "../src/core/usage-surface.ts";
+
+const USAGE_SURFACE: UsageSurface = {
+  rows: ["anthropic", "openai", "xai"].map((id) => ({
+    id,
+    label: id,
+    icon: "",
+    observedAt: 1,
+    items: [
+      {
+        kind: "window" as const,
+        name: "sevenDay",
+        utilization: 50,
+        stale: false,
+        expired: false,
+      },
+    ],
+  })),
+  thresholds: { warn: 75, critical: 90 },
+  freshnessMs: 60_000,
+};
 
 describe("package-owned statusline HUD", () => {
+  it("shows provider windows only for configured or available providers", () => {
+    const registry = {
+      getAvailable: () => [{ provider: "openai" }],
+      getProviderAuthStatus: (provider: string) => ({ configured: provider === "anthropic" }),
+    } as unknown as Pick<
+      ExtensionContext["modelRegistry"],
+      "getAvailable" | "getProviderAuthStatus"
+    >;
+
+    expect(configuredUsageSurface(USAGE_SURFACE, registry).rows.map((row) => row.id)).toEqual([
+      "anthropic",
+      "openai",
+    ]);
+  });
+
+  it("does not synthesize usage windows when no provider is configured", () => {
+    const registry = {
+      getAvailable: () => [],
+      getProviderAuthStatus: () => ({ configured: false }),
+    } as unknown as Pick<
+      ExtensionContext["modelRegistry"],
+      "getAvailable" | "getProviderAuthStatus"
+    >;
+
+    expect(configuredUsageSurface(USAGE_SURFACE, registry).rows).toEqual([]);
+  });
+
   it("installs and tears down without an optional extension", async () => {
     const setFooter = vi.fn<ExtensionUIContext["setFooter"]>();
     const setWorkingIndicator = vi.fn<ExtensionUIContext["setWorkingIndicator"]>();

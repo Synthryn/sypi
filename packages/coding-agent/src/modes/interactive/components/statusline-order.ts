@@ -68,6 +68,14 @@ const PREVIEW_HUD_STYLE: HudStyle = {
   bg: (bg, text) => theme.bg(bg, text),
 };
 
+const MAX_EDITOR_WIDTH = 132;
+
+function insetLines(lines: readonly string[], inset: number): string[] {
+  if (inset === 0) return [...lines];
+  const padding = " ".repeat(inset);
+  return lines.map((line) => (line === "" ? "" : `${padding}${line}`));
+}
+
 /** Row label for the settings list: `default` when every segment shows. */
 export function statuslineOrderSummary(order: readonly string[]): string {
   const count = effectiveStatuslineOrder(order).length;
@@ -189,6 +197,12 @@ export class StatuslineOrderSubmenu extends Container {
   }
 
   override render(width: number, context?: RenderContext): string[] {
+    const panelWidth = Math.max(1, Math.min(width, MAX_EDITOR_WIDTH));
+    const inset = Math.max(0, Math.floor((width - panelWidth) / 2));
+    return insetLines(this.renderPanel(panelWidth, context?.offset(0, inset)), inset);
+  }
+
+  private renderPanel(width: number, context?: RenderContext): string[] {
     const lines = [
       theme.bold(theme.fg("accent", truncateToWidth(`statusline · ${this.profile}`, width, ""))),
       ...this.headerLines(width),
@@ -203,6 +217,7 @@ export class StatuslineOrderSubmenu extends Container {
       lines.push(this.tabs.render(width)[0] ?? "");
       lines.push("");
     }
+    lines.push(theme.fg("muted", `segments · ${this.view} view`));
     const rows = this.rows();
     this.clampScroll(rows);
     const effective = this.effective();
@@ -226,15 +241,11 @@ export class StatuslineOrderSubmenu extends Container {
       const nameText = selected
         ? theme.bold(theme.fg("text", displayName))
         : theme.fg("text", displayName);
-      const labelText = theme.fg("dim", STATUSLINE_SEGMENT_LABELS[id] ?? "");
-      const markerText = theme.fg(enabled ? "success" : "dim", enabled ? "on" : "off");
-      lines.push(
-        truncateToWidth(
-          `${cursor} ${positionText} ${nameText}  ${labelText}   ${markerText}`,
-          width,
-          "",
-        ),
-      );
+      const marker = enabled ? "shown" : "hidden";
+      const markerText = theme.fg(enabled ? "success" : "dim", marker);
+      const rowLead = `${cursor} ${positionText} ${nameText}`;
+      const gap = " ".repeat(Math.max(2, width - visibleWidth(rowLead) - visibleWidth(marker)));
+      lines.push(truncateToWidth(`${rowLead}${gap}${markerText}`, width, ""));
       context?.publish({
         id: `statusline-item-${id}`,
         column: 0,
@@ -244,9 +255,20 @@ export class StatuslineOrderSubmenu extends Container {
         handlePointer: (intent) => this.handlePointerIntent(id, intent),
       });
     }
+    lines.push("");
+    lines.push(...this.selectedDetailLines(width, effective));
     lines.push(...this.actionLines(width, lines.length, context));
-    lines.push(theme.fg("dim", `  ${this.statusText(effective)}`));
     return lines;
+  }
+
+  /** A fixed-height inspector keeps the row list stable while the selection moves. */
+  private selectedDetailLines(width: number, effective: readonly string[]): readonly string[] {
+    const name = statuslineSegmentDisplayName(this.selectedId);
+    const description = STATUSLINE_SEGMENT_LABELS[this.selectedId] ?? "";
+    return [
+      theme.fg("muted", truncateToWidth(`selected · ${this.statusText(effective)}`, width, "")),
+      truncateToWidth(`  ${name} — ${description}`, width, "…"),
+    ];
   }
 
   /** The two lines under the title: the key legend, a restore-defaults

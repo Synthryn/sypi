@@ -132,7 +132,9 @@ describe("openai-completions provider retries", () => {
     const result = await consume({ maxRetries: 2, maxRetryDelayMs: 1000 });
 
     expect(result.stopReason).toBe("error");
-    expect(result.errorMessage).toBe("provider.transport_failed");
+    expect(result.errorMessage).toBe(
+      "opencode-go error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+    );
     expect(mockState.requestOptions).toEqual([expect.objectContaining({ maxRetries: 0 })]);
   });
 });

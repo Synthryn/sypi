@@ -1404,6 +1404,10 @@ describe("sypi-ext picker", () => {
     const text = render().join("\n");
     expect(text).toContain("  installed");
     expect(text).toContain("→ sample");
+    expect(text).toContain("[installed]");
+    expect(text).toContain("description\n  a sample extension");
+    expect(text).toContain("action  enter to remove");
+    expect(text).toContain("details");
     expect(text).toContain("~152 tok/request");
     expect(text).toContain("always-on tool cost per request; cacheable");
     expect(text).toContain("sample_read, sample_write");
@@ -1415,6 +1419,8 @@ describe("sypi-ext picker", () => {
     const text = render().join("\n");
     expect(text).toContain("  available");
     expect(text).toContain("→ sample");
+    expect(text).toContain("[available]");
+    expect(text).toContain("action  enter to install");
     expect(text).toContain("—");
     expect(text).toContain("not installed - no code to measure");
   });
@@ -1451,24 +1457,41 @@ describe("sypi-ext picker", () => {
     expect(filtered).not.toContain("  gamma");
   });
 
-  it("wraps the description at the surface width instead of a capped column", () => {
+  it("wraps the selected description responsively without repeating summaries in the list", () => {
     const summary = "a very long description ".repeat(30).trim();
-    const { render } = makePicker({ rows: [availableRow(pickerEntry({ summary }))] });
+    const otherSummary = "a different extension summary";
+    const { picker, render } = makePicker({
+      rows: [
+        availableRow(pickerEntry({ name: "alpha", summary })),
+        availableRow(pickerEntry({ name: "beta", summary: otherSummary })),
+      ],
+    });
     for (const width of [200, 40]) {
       const lines = render(width);
-      const desc = lines.filter((line) => line.includes("description"));
+      const descriptionAt = lines.indexOf("description");
+      const desc = lines
+        .slice(descriptionAt + 1)
+        .slice(
+          0,
+          lines.slice(descriptionAt + 1).findIndex((line) => line === ""),
+        )
+        .filter((line) => line.trim() !== "…");
       expect(desc.length, `wrapped at ${width}`).toBeGreaterThan(1);
       for (const line of desc) {
         // Wrapped at word boundaries to the given width, never elided.
         expect(line.length).toBeLessThanOrEqual(width);
         expect(line).not.toContain("…");
       }
-      // Wrapping is lossless at full width; a short viewport elides only at
-      // a line boundary. The shown text is always a verbatim prefix.
+      // The selected detail is a readable wrapped prefix; the compact list
+      // does not repeat either extension's summary under its title.
       const joined = desc.map((line) => line.trim()).join(" ");
       expect(summary.startsWith(joined)).toBe(true);
-      expect(joined.length).toBeGreaterThanOrEqual(200);
+      expect(joined.length).toBeGreaterThanOrEqual(100);
+      expect(lines.filter((line) => line.includes("[available]")).length).toBe(2);
+      expect(lines.join("\n")).not.toContain(otherSummary);
     }
+    picker.handleInput("\u001b[B");
+    expect(render().join("\n")).toContain(`description\n  ${otherSummary}`);
   });
 
   it("enters the inline confirm step with disclosure and integrity on enter", () => {
@@ -1763,9 +1786,9 @@ describe("sypi-ext picker", () => {
     const browsing: RenderedRegion[] = [];
     picker.render(80, regionsAt(browsing, 0));
     expect(browsing.map((region) => region.id)).toEqual(["select-item-0", "select-item-1"]);
-    // Each row sits under the group header and spans its name and summary.
-    expect(browsing.map((region) => region.row)).toEqual([HEADER_ROWS + 1, HEADER_ROWS + 3]);
-    expect(browsing.map((region) => region.height)).toEqual([2, 2]);
+    // Each compact row sits under the group header and occupies one line.
+    expect(browsing.map((region) => region.row)).toEqual([HEADER_ROWS + 1, HEADER_ROWS + 2]);
+    expect(browsing.map((region) => region.height)).toEqual([1, 1]);
 
     // A click on the first row selects and activates it: the confirm step
     // opens for that row, and the regions stop publishing.
@@ -1820,7 +1843,7 @@ describe("sypi-ext picker", () => {
     // the picker's header and the group header shift each row's name below.
     expect(regions.map((region) => [region.id, region.row, region.column])).toEqual([
       ["select-item-0", 1 + HEADER_ROWS + 1, 2],
-      ["select-item-1", 1 + HEADER_ROWS + 3, 2],
+      ["select-item-1", 1 + HEADER_ROWS + 2, 2],
     ]);
   });
 

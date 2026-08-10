@@ -7,6 +7,7 @@ import {
   type RenderContext,
   truncateToWidth,
   type TuiInputLayer,
+  visibleWidth,
 } from "@synthryn/sypi-tui";
 
 import { installSourceForEntry, searchIndex } from "./catalog.ts";
@@ -327,10 +328,10 @@ export class ExtensionPicker implements Component {
   }
 
   /**
-   * The scan list: group headers and rows (name over its wrapped summary),
+   * The scan list: group headers and compact name/state rows,
    * windowed to `budget` lines with the selection kept in view, plus a
-   * scroll indicator when the window clips. Rows publish pointer regions
-   * while browsing, covering the name and summary lines.
+   * scroll indicator when the window clips. The selected summary stays in the
+   * detail pane, so scanning the list never becomes a wall of descriptions.
    */
   private renderList(width: number, budget: number, context?: RenderContext): string[] {
     const count = this.items.length;
@@ -343,15 +344,12 @@ export class ExtensionPicker implements Component {
         this.fg("muted", "esc clears"),
       ];
     }
-    let maxItems = Math.max(1, Math.floor(budget / 2));
+    let maxItems = Math.max(1, budget - 1);
     let start = 0;
     for (;;) {
       start = Math.max(0, Math.min(this.selected - Math.floor(maxItems / 2), count - maxItems));
       const clipped = start > 0 || start + maxItems < count;
-      if (
-        this.estimateLines(start, maxItems, width) + (clipped ? 1 : 0) <= budget ||
-        maxItems === 1
-      ) {
+      if (this.estimateLines(start, maxItems) + (clipped ? 1 : 0) <= budget || maxItems === 1) {
         break;
       }
       maxItems -= 1;
@@ -373,10 +371,7 @@ export class ExtensionPicker implements Component {
       lines.push(this.nameLine(row, index, width));
       remaining -= 1;
       const nameRow = lines.length - 1;
-      const shown = descriptionLines(row, width).slice(0, Math.max(0, remaining));
-      lines.push(...shown.map((line) => this.fg("text", line)));
-      remaining -= shown.length;
-      this.publishRowRegion(context, nameRow, index, 1 + shown.length, width);
+      this.publishRowRegion(context, nameRow, index, 1, width);
     }
     if (start > 0 || start + maxItems < count) {
       if (remaining > 0) lines.push(this.fg("muted", `  (${this.selected + 1}/${count})`));
@@ -384,8 +379,8 @@ export class ExtensionPicker implements Component {
     return lines;
   }
 
-  /** Lines the window needs: group headers, names, and wrapped summaries. */
-  private estimateLines(start: number, count: number, width: number): number {
+  /** Lines the window needs: one per item, plus visible group headers. */
+  private estimateLines(start: number, count: number): number {
     let lines = 0;
     for (let index = start; index < start + count; index += 1) {
       const row = this.items[index];
@@ -398,15 +393,25 @@ export class ExtensionPicker implements Component {
       ) {
         lines += 1;
       }
-      lines += 1 + descriptionLines(row, width).length;
+      lines += 1;
     }
     return lines;
   }
 
-  /** One row's name line: the selection pointer, then the name elided at the surface. */
+  /** One row's scan line: selection, title, and a right-aligned state. */
   private nameLine(row: PickerRow, index: number, width: number): string {
-    const name = truncateToWidth(row.entry.name, Math.max(1, width - 2), "…");
-    return index === this.selected ? this.fg("accent", `→ ${name}`) : this.fg("text", `  ${name}`);
+    const state = `[${presentGroup(row)}]`;
+    const prefix = index === this.selected ? "→ " : "  ";
+    const nameWidth = Math.max(1, width - visibleWidth(prefix) - visibleWidth(state) - 1);
+    const name = truncateToWidth(row.entry.name, nameWidth, "…");
+    const gap = " ".repeat(
+      Math.max(1, width - visibleWidth(prefix) - visibleWidth(name) - visibleWidth(state)),
+    );
+    const title = index === this.selected ? this.fg("accent", name) : this.fg("text", name);
+    return `${this.fg(index === this.selected ? "accent" : "dim", prefix)}${title}${gap}${this.fg(
+      isPresentRow(row) ? "success" : "muted",
+      state,
+    )}`;
   }
 
   private publishRowRegion(
@@ -487,9 +492,24 @@ export class ExtensionPicker implements Component {
     const lines = [
       this.fg(
         "accent",
-        truncateToWidth(`${row.entry.core === true ? "core " : ""}${row.entry.name}`, width, ""),
+        truncateToWidth(
+          `${row.entry.core === true ? "core " : ""}${row.entry.name} · ${
+            isPresentRow(row) ? "installed" : "available"
+          }`,
+          width,
+          "",
+        ),
       ),
     ];
+    lines.push(this.fg("muted", "description"));
+    const description = descriptionLines(row, width);
+    const descriptionLimit = width < 60 ? 5 : 3;
+    lines.push(...description.slice(0, descriptionLimit).map((line) => this.fg("text", line)));
+    if (description.length > descriptionLimit) lines.push(this.fg("dim", "  …"));
+    lines.push("");
+    lines.push(pickerActionLine(this.fg, row));
+    lines.push("");
+    lines.push(this.fg("muted", "details"));
     lines.push(
       ...keyValue(
         fields.map(({ label, value }) => ({
@@ -502,8 +522,6 @@ export class ExtensionPicker implements Component {
     );
     lines.push(this.fg("dim", trustLine(row.entry)));
     lines.push(this.fg("dim", costNote(fact, row.entry)));
-    lines.push("");
-    lines.push(pickerActionLine(this.fg, row));
     return lines;
   }
 

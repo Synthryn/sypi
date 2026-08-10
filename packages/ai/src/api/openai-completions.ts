@@ -673,7 +673,11 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
         delete (block as { streamIndex?: number }).streamIndex;
       }
       output.stopReason = options?.signal?.aborted ? "aborted" : "error";
-      output.errorMessage = formatProviderError(normalizeProviderError(error));
+      output.errorMessage = formatProviderError(
+        normalizeProviderError(error),
+        undefined,
+        model.provider,
+      );
       eventStream.push({ type: "error", reason: output.stopReason, error: output });
       eventStream.end();
     }

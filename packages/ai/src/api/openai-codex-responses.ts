@@ -525,7 +525,11 @@ export const stream: StreamFunction<"openai-codex-responses", OpenAICodexRespons
         delete (block as { customInput?: unknown }).customInput;
       }
       output.stopReason = options?.signal?.aborted ? "aborted" : "error";
-      output.errorMessage = formatProviderError(normalizeProviderError(error));
+      output.errorMessage = formatProviderError(
+        normalizeProviderError(error),
+        undefined,
+        model.provider,
+      );
       if (output.stopReason === "error" && error instanceof CodexApiError) {
         appendAssistantMessageDiagnostic(
           output,

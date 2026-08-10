@@ -113,7 +113,7 @@ export const generateImages: ImagesFunction<"openrouter-images"> = async (
     return output;
   } catch (error) {
     output.stopReason = options?.signal?.aborted ? "aborted" : "error";
-    output.errorMessage = formatProviderError(normalizeProviderError(error));
+    output.errorMessage = formatProviderError(normalizeProviderError(error), "OpenRouter error");
     return output;
   }
 };

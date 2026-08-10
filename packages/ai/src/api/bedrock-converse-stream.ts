@@ -356,7 +356,7 @@ const BEDROCK_ERROR_PREFIXES: Record<string, string> = {
  */
 function formatBedrockError(error: unknown): string {
   const norm = normalizeProviderError(error);
-  const core = formatProviderError(norm);
+  const core = formatProviderError(norm, "Amazon Bedrock error");
   if (error instanceof BedrockRuntimeServiceException) {
     const prefix = BEDROCK_ERROR_PREFIXES[error.name] ?? "Provider response failed";
     return `${prefix}: ${core}`;

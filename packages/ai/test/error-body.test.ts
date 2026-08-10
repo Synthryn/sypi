@@ -43,7 +43,39 @@ describe("provider diagnostic bridge", () => {
       "OpenAI API error",
     );
 
-    expect(formatted).toBe("OpenAI API error: provider.response_failed (503)");
+    expect(formatted).toBe(
+      "OpenAI API error: provider.response_failed (503) - retry shortly or choose another available provider",
+    );
+    expect(formatted).not.toContain("secret");
+  });
+
+  it.each([
+    [401, "run /login for this provider, update its API key, or check model access"],
+    [429, "wait for the rate-limit reset or choose another available model"],
+    [503, "retry shortly or choose another available provider"],
+  ])("adds an actionable hint for HTTP %i without exposing the response", (status, hint) => {
+    const formatted = formatProviderError(
+      normalizeProviderError({ status, body: "access_token=secret", message: "private response" }),
+      undefined,
+      "openai",
+    );
+
+    expect(formatted).toBe(`openai error: provider.response_failed (${status}) - ${hint}`);
+    expect(formatted).not.toContain("secret");
+    expect(formatted).not.toContain("private");
+  });
+
+  it("adds network guidance while rejecting unsafe provider labels", () => {
+    const formatted = formatProviderError(
+      normalizeProviderError(new Error("token=secret")),
+      undefined,
+      "openai\nresponse body: secret",
+    );
+
+    expect(formatted).toBe(
+      "provider error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+    );
+    expect(formatted).not.toContain("response body");
     expect(formatted).not.toContain("secret");
   });
 });

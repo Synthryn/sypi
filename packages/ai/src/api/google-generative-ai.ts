@@ -297,7 +297,11 @@ export const stream: StreamFunction<"google-generative-ai", GoogleOptions> = (
       eventStream.end();
     } catch (error) {
       output.stopReason = options?.signal?.aborted ? "aborted" : "error";
-      output.errorMessage = formatProviderError(normalizeProviderError(error));
+      output.errorMessage = formatProviderError(
+        normalizeProviderError(error),
+        undefined,
+        model.provider,
+      );
       eventStream.push({ type: "error", reason: output.stopReason, error: output });
       eventStream.end();
     }

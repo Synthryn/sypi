@@ -98,6 +98,30 @@ export function usageFields(
   };
 }
 
+type UsageModelRegistry = Pick<
+  ExtensionContext["modelRegistry"],
+  "getAvailable" | "getProviderAuthStatus"
+>;
+
+/**
+ * A stored reading is not proof that its provider is usable now. Keep usage
+ * windows only for providers with configured auth or an available model, and
+ * never invent an empty daily/weekly reading for providers that are absent.
+ */
+export function configuredUsageSurface(
+  surface: UsageSurface,
+  registry: UsageModelRegistry,
+): UsageSurface {
+  if (surface.rows.length === 0) return surface;
+  const available = new Set(registry.getAvailable().map((model) => model.provider));
+  return {
+    ...surface,
+    rows: surface.rows.filter(
+      (row) => available.has(row.id) || registry.getProviderAuthStatus(row.id).configured,
+    ),
+  };
+}
+
 export async function buildState(
   pi: StatuslineCommandRunner,
   ctx: ExtensionContext,
@@ -117,7 +141,12 @@ export async function buildState(
       : "model";
   const defer = live.deferExpensive === true;
 
-  const surface = defer ? undefined : usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot());
+  const surface = defer
+    ? undefined
+    : configuredUsageSurface(
+        usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot()),
+        ctx.modelRegistry,
+      );
 
   const git = defer ? {} : await gitStatus(pi, ctx.cwd, live.now);
   const diff = defer ? undefined : await gitDiffStat(pi, ctx.cwd, live.now);

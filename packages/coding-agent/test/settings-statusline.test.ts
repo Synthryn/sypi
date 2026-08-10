@@ -204,13 +204,17 @@ const KEY_SHIFT_DOWN = `${ESC}[1;2B`;
  *  space in the latter), so the cut point is the last gutter pipe itself
  *  rather than a "pipe followed by a space" delimiter that only one variant
  *  has. */
-function editorLines(selector: SettingsSelectorComponent, width = 80): readonly string[] {
+function rawEditorLines(selector: SettingsSelectorComponent, width = 80): readonly string[] {
   return strip(selector.render(width).join(NEWLINE))
     .split(NEWLINE)
     .map((line) => {
       const gutterEnd = line.lastIndexOf("│");
       return gutterEnd === -1 ? line : line.slice(gutterEnd + 1);
     });
+}
+
+function editorLines(selector: SettingsSelectorComponent, width = 80): readonly string[] {
+  return rawEditorLines(selector, width).map((line) => line.trimStart());
 }
 
 /** Reverses the editor's display-name substitution (`usageLimit` renders as
@@ -253,7 +257,7 @@ function walkEditor(selector: SettingsSelectorComponent): {
   return { ids, lines: [...lines] };
 }
 
-const SEGMENT_ROW = /^(?:→|\s) (\d{2}|--) (\S+)/u;
+const SEGMENT_ROW = /^(?:→ )?(\d{2}|--) (\S+)/u;
 
 /** Segment ids the editor shows with a display position, top to bottom. */
 function positionedRows(selector: SettingsSelectorComponent): readonly string[] {
@@ -469,8 +473,8 @@ describe("statusline segment order editor", () => {
     selector.handleInput("v");
     const { ids, lines } = walkEditor(selector);
     expect(ids.toSorted()).toEqual(STATUSLINE_SEGMENT_IDS.toSorted());
-    expect(lines).toContain("  shown · 2");
-    expect(lines).toContain(`  hidden · ${STATUSLINE_SEGMENT_IDS.length - 2}`);
+    expect(lines).toContain("shown · 2");
+    expect(lines).toContain(`hidden · ${STATUSLINE_SEGMENT_IDS.length - 2}`);
   });
 
   it("shows the built-in default order when the profile order is empty", () => {
@@ -501,6 +505,23 @@ describe("statusline segment order editor", () => {
     expect(editorLines(selector).join(NEWLINE)).toContain("-- blocked");
     selectSegment(selector, "cost");
     expect(editorLines(selector).join(NEWLINE)).toContain("-- cost");
+    expect(editorLines(selector).find((line) => line.startsWith("→ "))).toContain("hidden");
+  });
+
+  it("centers a bounded panel and keeps selection detail stable for keyboard moves", () => {
+    const { seam } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    const before = rawEditorLines(selector, 240);
+    const title = before.find((line) => line.includes("statusline · personal"));
+    expect(title).toMatch(/^ +statusline · personal/u);
+    expect(editorLines(selector, 240).join(NEWLINE)).toContain("selected · model · position 2/");
+    expect(editorLines(selector, 240).join(NEWLINE)).toContain("model — current model");
+
+    selector.handleInput(KEY_DOWN);
+    const after = rawEditorLines(selector, 240);
+    expect(after).toHaveLength(before.length);
+    expect(editorLines(selector, 240).join(NEWLINE)).toContain("selected · tps · position 5/");
   });
 
   it("toggles membership and writes the whitelist", () => {
@@ -974,6 +995,9 @@ describe("statusline segment order editor", () => {
     selector.handleInput("\r");
     // Wide render so the line-2 soft segments survive width degradation.
     const render = (): string => strip(selector.render(160).join("\n"));
+    expect(render()).not.toContain("Anthropic");
+    expect(render()).not.toContain("5h");
+    expect(render()).not.toContain("7d");
     // Everything off: the opt-in segments must not render.
     expect(render()).not.toContain("ttft");
     expect(render()).not.toContain("settings.ts");
