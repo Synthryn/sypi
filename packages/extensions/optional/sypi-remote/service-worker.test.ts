@@ -144,10 +144,10 @@ describe("remote service worker", () => {
     const worker = harness();
     await dispatch(worker, "install", {});
     expect(worker.skipWaiting).toHaveBeenCalledOnce();
-    expect(worker.cacheNames()).toContain("sypi-remote-0.5");
+    expect(worker.cacheNames()).toContain("sypi-remote-0.6");
 
     await dispatch(worker, "activate", {});
-    expect(worker.cacheNames()).toEqual(["sypi-remote-0.5"]);
+    expect(worker.cacheNames()).toEqual(["sypi-remote-0.6"]);
     expect(worker.clients.matchAll).toHaveBeenCalledWith({
       type: "window",
       includeUncontrolled: true,

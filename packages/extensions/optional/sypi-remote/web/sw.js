@@ -1,6 +1,25 @@
 const CACHE_PREFIX = "sypi-remote-";
-const CACHE = "sypi-remote-0.5";
-const SHELL = ["./", "index.html", "app.css", "app.js", "icon.svg", "manifest.webmanifest"];
+const CACHE = "sypi-remote-0.6";
+const SHELL = [
+  "./",
+  "index.html",
+  "app.css",
+  "app.js",
+  "extensions.css",
+  "extensions.js",
+  "content.css",
+  "content.js",
+  "diff.css",
+  "diff.js",
+  "actions.css",
+  "actions.js",
+  "preferences.css",
+  "preferences.js",
+  "onboarding.css",
+  "onboarding.js",
+  "icon.svg",
+  "manifest.webmanifest",
+];
 const DEFAULT_PATH = "./#work";
 const DEFAULT_PAYLOAD = {
   title: "SyPi",

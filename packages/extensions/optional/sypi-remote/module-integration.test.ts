@@ -1,0 +1,76 @@
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
+import { describe, expect, it } from "vitest";
+
+const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
+const WEB_DIR = fileURLToPath(new URL("./web/", import.meta.url));
+const index = readFileSync(new URL("./web/index.html", import.meta.url), "utf8");
+const worker = readFileSync(new URL("./web/sw.js", import.meta.url), "utf8");
+const OPTIONAL_MODULES = ["extensions", "content", "diff", "actions", "preferences", "onboarding"];
+
+type RequestGuard = (request: { readonly method: string }, url: URL) => boolean;
+
+function shellAssets(source: string): readonly string[] {
+  const match = /const SHELL = \[([\s\S]*?)\];/u.exec(source);
+  if (match?.[1] === undefined) throw new Error("service worker shell is missing");
+  return [...match[1].matchAll(/"([^"]+)"/gu)].map((asset) => asset[1] ?? "");
+}
+
+function stylesheetAssets(source: string): readonly string[] {
+  return [...source.matchAll(/<link rel="stylesheet" href="([^"]+)"/gu)].map(
+    (asset) => asset[1] ?? "",
+  );
+}
+
+function requestGuard(source: string): RequestGuard {
+  const context: { protectedRequestExport?: unknown } = {};
+  runInNewContext(`${source}\nglobalThis.protectedRequestExport = protectedRequest;`, {
+    URL,
+    self: {
+      location: { origin: "https://remote.example.test" },
+      registration: { scope: "https://remote.example.test/sypi/" },
+      addEventListener: () => undefined,
+    },
+    globalThis: context,
+  });
+  if (typeof context.protectedRequestExport !== "function") {
+    throw new Error("service worker request guard is missing");
+  }
+  return context.protectedRequestExport as RequestGuard;
+}
+
+describe("remote PWA module integration", () => {
+  it("links every optional module stylesheet and caches each shipped module", () => {
+    const styles = stylesheetAssets(index);
+    const shell = shellAssets(worker);
+
+    for (const module of OPTIONAL_MODULES) {
+      expect(styles).toContain(`${module}.css`);
+      expect(shell).toContain(`${module}.css`);
+      expect(shell).toContain(`${module}.js`);
+      expect(existsSync(`${WEB_DIR}${module}.css`)).toBe(true);
+      expect(existsSync(`${WEB_DIR}${module}.js`)).toBe(true);
+    }
+  });
+
+  it("references only assets that ship with the PWA package", () => {
+    const assets = [...new Set([...stylesheetAssets(index), ...shellAssets(worker)])];
+    for (const asset of assets) {
+      if (asset === "./") continue;
+      expect(existsSync(`${WEB_DIR}${asset}`)).toBe(true);
+    }
+    expect(existsSync(PACKAGE_DIR)).toBe(true);
+  });
+
+  it("excludes authenticated API and user-file routes from the cache", () => {
+    const guard = requestGuard(worker);
+    const request = { method: "GET" };
+    const scope = "https://remote.example.test/sypi/";
+
+    expect(guard(request, new URL("api/sessions", scope))).toBe(true);
+    expect(guard(request, new URL("file?path=.env", scope))).toBe(true);
+    expect(guard(request, new URL("files/private.txt", scope))).toBe(true);
+    expect(guard(request, new URL("app.js", scope))).toBe(false);
+  });
+});
