@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "sypi-remote-";
-const CACHE = "sypi-remote-0.8";
+const CACHE = "sypi-remote-0.9";
 const SHELL = [
   "./",
   "index.html",
@@ -18,6 +18,9 @@ const SHELL = [
   "preferences.js",
   "onboarding.css",
   "onboarding.js",
+  "install.js",
+  "icon-192.png",
+  "icon-512.png",
   "icon.svg",
   "manifest.webmanifest",
 ];
@@ -159,8 +162,16 @@ async function activateVersion() {
   );
 }
 
+async function tellClients(message) {
+  const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  await Promise.all(
+    clients.map((client) => client.postMessage(message, new URL(client.url).origin)),
+  );
+}
+
 function protectedRequest(request, url) {
   if (request.method !== "GET" || url.origin !== self.location.origin) return true;
+  if (url.search !== "" || url.hash !== "") return true;
   const scope = new URL(self.registration.scope);
   const path = url.pathname.slice(scope.pathname.length - 1);
   return /^\/(?:api|file|files)(?:\/|$)/iu.test(path);
@@ -221,7 +232,14 @@ function notificationTarget(path) {
 }
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(precacheShell().then(() => self.skipWaiting()));
+  event.waitUntil(
+    precacheShell().then(async () => {
+      if (!self.registration.active) {
+        return self.skipWaiting();
+      }
+      return tellClients({ type: "sypi:sw-update-ready", cacheName: CACHE });
+    }),
+  );
 });
 
 self.addEventListener("activate", (event) => {
@@ -230,7 +248,9 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
   if (event.data?.type === "sypi:set-quiet") quietMode = event.data.enabled === true;
-  if (event.data?.type === "sypi:activate-update") void self.skipWaiting();
+  if (event.data?.type === "sypi:activate-update" && event.data.confirmed === true) {
+    event.waitUntil?.(self.skipWaiting());
+  }
 });
 
 self.addEventListener("fetch", (event) => {

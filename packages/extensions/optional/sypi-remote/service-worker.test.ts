@@ -27,7 +27,7 @@ interface WorkerHarness {
     readonly openWindow: ReturnType<typeof vi.fn>;
     readonly matchAll: ReturnType<typeof vi.fn>;
   };
-  readonly registration: { showNotification?: ReturnType<typeof vi.fn> };
+  readonly registration: { active?: object; showNotification?: ReturnType<typeof vi.fn> };
   readonly skipWaiting: ReturnType<typeof vi.fn>;
   readonly fetch: ReturnType<typeof vi.fn>;
 }
@@ -83,10 +83,15 @@ function harness(initialCacheNames: readonly string[] = []): WorkerHarness {
     }),
   };
   const skipWaiting = vi.fn<() => Promise<void>>(async () => undefined);
-  const registration: { scope: string; showNotification?: ReturnType<typeof vi.fn> } = {
+  const registration: {
+    scope: string;
+    active?: object;
+    showNotification?: ReturnType<typeof vi.fn>;
+  } = {
     scope: SCOPE,
     showNotification: vi.fn<() => Promise<void>>(async () => undefined),
   };
+  if (initialCacheNames.length > 0) registration.active = {};
   const windowClient: WorkerClient = {
     url: SCOPE,
     focus: vi.fn<() => Promise<WorkerClient>>(async function focus() {
@@ -148,10 +153,10 @@ describe("remote service worker", () => {
     const worker = harness();
     await dispatch(worker, "install", {});
     expect(worker.skipWaiting).toHaveBeenCalledOnce();
-    expect(worker.cacheNames()).toContain("sypi-remote-0.8");
+    expect(worker.cacheNames()).toContain("sypi-remote-0.9");
 
     await dispatch(worker, "activate", {});
-    expect(worker.cacheNames()).toEqual(["sypi-remote-0.8"]);
+    expect(worker.cacheNames()).toEqual(["sypi-remote-0.9"]);
     expect(worker.clients.matchAll).toHaveBeenCalledWith({
       type: "window",
       includeUncontrolled: true,
@@ -162,16 +167,36 @@ describe("remote service worker", () => {
   it("replaces the previous shell cache generation with current app assets", async () => {
     const worker = harness(["sypi-remote-0.6"]);
     await dispatch(worker, "install", {});
+    expect(worker.skipWaiting).not.toHaveBeenCalled();
+    const clients = (await worker.clients.matchAll.mock.results[0]
+      ?.value) as readonly WorkerClient[];
+    expect(clients[0]?.postMessage).toHaveBeenCalledWith(
+      { type: "sypi:sw-update-ready", cacheName: "sypi-remote-0.9" },
+      ORIGIN,
+    );
     await dispatch(worker, "activate", {});
 
-    expect(worker.cacheNames()).toEqual(["sypi-remote-0.8"]);
-    expect(worker.cacheEntries("sypi-remote-0.8")).toEqual(
+    expect(worker.cacheNames()).toEqual(["sypi-remote-0.9"]);
+    expect(worker.cacheEntries("sypi-remote-0.9")).toEqual(
       expect.arrayContaining([
         new URL("app.css", SCOPE).href,
         new URL("app.js", SCOPE).href,
         new URL("send-state.js", SCOPE).href,
+        new URL("install.js", SCOPE).href,
+        new URL("icon-192.png", SCOPE).href,
+        new URL("icon-512.png", SCOPE).href,
       ]),
     );
+  });
+
+  it("requires an explicit update activation message", async () => {
+    const worker = harness(["sypi-remote-0.6"]);
+    await dispatch(worker, "message", { data: { type: "sypi:activate-update" } });
+    expect(worker.skipWaiting).not.toHaveBeenCalled();
+    await dispatch(worker, "message", {
+      data: { type: "sypi:activate-update", confirmed: true },
+    });
+    expect(worker.skipWaiting).toHaveBeenCalledOnce();
   });
 
   it("does not intercept authenticated API or user-file requests", () => {
@@ -185,6 +210,14 @@ describe("remote service worker", () => {
     });
     listener({
       request: { method: "GET", url: `${SCOPE}files/private.txt`, mode: "same-origin" },
+      respondWith,
+    });
+    listener({
+      request: { method: "GET", url: `${SCOPE}?pair=private-ticket`, mode: "navigate" },
+      respondWith,
+    });
+    listener({
+      request: { method: "GET", url: `${SCOPE}index.html?cache-bust=1`, mode: "navigate" },
       respondWith,
     });
     expect(respondWith).not.toHaveBeenCalled();
