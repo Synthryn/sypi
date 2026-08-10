@@ -1,0 +1,161 @@
+.extension-views {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.extension-module {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line, #e6e1d6);
+  border-radius: 10px;
+  background: var(--surface, #f7f5f0);
+}
+
+.extension-module-heading,
+.extension-module-body,
+.extension-list-row,
+.extension-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.extension-module-heading {
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 15px 16px;
+  background: var(--surface-raised, #efedf7);
+}
+
+.extension-module-title {
+  min-width: 0;
+}
+.extension-module-title h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.extension-module-source,
+.extension-module-description,
+.extension-status,
+.extension-empty {
+  margin: 0;
+  color: var(--quiet, #625e7f);
+}
+.extension-module-source {
+  font: 0.68rem/1.3 var(--font-mono, monospace);
+}
+.extension-module-description {
+  margin-top: 4px;
+  font-size: 0.86rem;
+}
+.extension-module-controls {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+.extension-module-controls button {
+  min-height: 36px;
+  padding: 4px 8px;
+  font-size: 0.76rem;
+}
+.extension-module-body {
+  min-width: 0;
+  flex-direction: column;
+  padding: 16px;
+}
+.extension-action {
+  min-height: 40px;
+  padding: 7px 12px;
+  border-color: var(--line, #e6e1d6);
+  background: transparent;
+}
+.extension-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.extension-list-row {
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line, #e6e1d6);
+}
+.extension-list-row strong,
+.extension-list-row span {
+  overflow-wrap: anywhere;
+}
+.extension-list-row span {
+  flex: 1 1 16ch;
+  color: var(--quiet, #625e7f);
+  font-size: 0.86rem;
+}
+.extension-list-row .extension-action {
+  margin-left: auto;
+}
+.extension-progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--indigo, #4a4499);
+}
+.extension-inspector {
+  min-width: 0;
+}
+.extension-inspector-summary {
+  cursor: pointer;
+  color: var(--indigo, #4a4499);
+}
+.extension-inspector-value,
+.extension-stream {
+  max-width: 100%;
+  max-height: 22rem;
+  margin: 10px 0 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--line, #e6e1d6);
+  background: var(--canvas, #f7f5f0);
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.extension-form {
+  display: grid;
+  gap: 12px;
+}
+.extension-form label {
+  display: grid;
+  gap: 5px;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.extension-form input {
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #e6e1d6);
+  border-radius: 6px;
+  background: var(--surface, #f7f5f0);
+}
+
+@media (max-width: 420px) {
+  .extension-module-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .extension-module-controls {
+    justify-content: flex-end;
+  }
+  .extension-list-row .extension-action {
+    width: 100%;
+    margin-left: 0;
+  }
+  .extension-actions {
+    flex-wrap: wrap;
+  }
+  .extension-actions .extension-action {
+    flex: 1 1 10ch;
+  }
+}
