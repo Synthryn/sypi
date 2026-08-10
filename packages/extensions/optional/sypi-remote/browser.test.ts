@@ -88,6 +88,15 @@ describe("remote PWA browser quality gates", () => {
     ).toBe(true);
   });
 
+  it("leaves the pairing screen under explicit user control", () => {
+    expect(
+      sourceContains(pwaSource.application, [
+        "function mountOnboardingPairing()",
+        "autoPair: false",
+      ]),
+    ).toBe(true);
+  });
+
   it("keeps the browser palette in CSS while syncing theme and photo surfaces", () => {
     expect(
       sourceContains(pwaSource.application, [

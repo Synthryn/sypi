@@ -1134,6 +1134,7 @@ function mountOnboardingPairing() {
   try {
     state.onboardingController = mount(elements.pairing, {
       token: pairingTicket || undefined,
+      autoPair: false,
       deviceName: elements.deviceName?.value || navigator.platform || "browser",
       saveIdentity: async (identity) => {
         state.identity = identity;
