@@ -1,22 +1,14 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import {
-  type ExtensionAPI,
-  type ExtensionCommandContext,
+import type {
+  ExtensionAPI,
+  ExtensionCommandContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
-  CapabilityError,
-  CapabilityRegistry,
-  CapabilityInvocationSchema,
-  createCoreCapabilityModules,
   emptyMultiAgentAdapter,
-  inspectExtensions,
-  type ExtensionCapabilityMetadata,
   type RemoteDecisionRequest,
   type RemoteDecisionResponse,
-  type RemoteMultiAgentAdapter,
 } from "./capabilities.ts";
 import { RemoteEventHub } from "./events.ts";
-import { listFiles, projectDiff, readProjectFile, writeProjectFile } from "./files.ts";
 import {
   applicationPath,
   errorText,
@@ -27,83 +19,29 @@ import {
   staticFile,
   urlFor,
 } from "./http.ts";
-import {
-  AgentCommandSchema,
-  DecisionResponseSchema,
-  FileWriteRequestSchema,
-  matches,
-  MessageRequestSchema,
-  PairRequestSchema,
-  parseJson,
-  PushSubscriptionSchema,
-  SettingsSchema,
-  TerminalCommandSchema,
-} from "./protocol.ts";
 import { PushService } from "./push.ts";
 import { createDevice, PairingTickets, RequestVerifier } from "./security.ts";
-import { type ApprovalRule, RemoteStore } from "./store.ts";
-import { exposeWithTailscale, tailscaleStatus, type TailscaleStatus } from "./tailscale.ts";
+import { RemoteStore } from "./store.ts";
+import { exposeWithTailscale, tailscaleStatus } from "./tailscale.ts";
 import { TerminalService } from "./terminal.ts";
+import { matches, PairRequestSchema, parseJson } from "./protocol.ts";
+import { RemoteCapabilityService } from "./server-capabilities.ts";
+import { RemoteRouteService } from "./server-routes.ts";
+import {
+  DECISION_TIMEOUT_MS,
+  type AuthenticatedRequest,
+  ENTRY_WINDOW_SIZE,
+  matchesRule,
+  type ManagedSession,
+  type PendingDecision,
+  record,
+  type RemoteAddress,
+  type RemoteServerOptions,
+} from "./server-types.ts";
+
+export type { RemoteAddress, RemoteServerOptions };
 
 export const REMOTE_PROTOCOL_VERSION = "0.2" as const;
-const DECISION_TIMEOUT_MS = 5 * 60_000;
-const ENTRY_WINDOW_SIZE = 240;
-
-interface PendingDecision {
-  readonly request: RemoteDecisionRequest;
-  readonly resolve: (response: RemoteDecisionResponse | undefined) => void;
-  readonly timeout: ReturnType<typeof setTimeout>;
-}
-
-interface AuthenticatedRequest {
-  readonly deviceId: string;
-  readonly body: Uint8Array;
-}
-
-export interface RemoteAddress {
-  readonly localUrl: string;
-  readonly remoteUrl?: string;
-  readonly pairUrl: string;
-  readonly expiresAt: number;
-  readonly tailscale: TailscaleStatus;
-}
-
-export interface RemoteServerOptions {
-  readonly multiAgent?: RemoteMultiAgentAdapter;
-}
-
-interface ManagedSession {
-  readonly path: string;
-  readonly id: string;
-  readonly name?: string;
-}
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function clampedInteger(
-  value: string | null,
-  fallback: number,
-  minimum: number,
-  maximum: number,
-): number {
-  if (value === null) return fallback;
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.min(maximum, Math.max(minimum, Math.trunc(parsed)));
-}
-
-function matchesRule(rule: ApprovalRule, request: RemoteDecisionRequest): boolean {
-  const agent = rule.agent.trim().toLocaleLowerCase();
-  return (
-    request.kind === "permission" &&
-    (agent === "*" || agent === request.agentName.toLocaleLowerCase()) &&
-    request.prompt.toLocaleLowerCase().includes(rule.contains.toLocaleLowerCase())
-  );
-}
 
 export class RemoteServer {
   readonly #api: ExtensionAPI;
@@ -113,8 +51,9 @@ export class RemoteServer {
   readonly #verifier = new RequestVerifier();
   readonly #push: PushService;
   readonly #terminal: TerminalService;
-  readonly #capabilities = new CapabilityRegistry();
-  readonly #multiAgent: RemoteMultiAgentAdapter;
+  readonly #capabilities: RemoteCapabilityService;
+  readonly #multiAgent: NonNullable<RemoteServerOptions["multiAgent"]>;
+  readonly #routes: RemoteRouteService;
   readonly #pending = new Map<string, PendingDecision>();
   readonly #idempotency = new Set<string>();
   #server: Server | undefined;
@@ -136,6 +75,45 @@ export class RemoteServer {
     this.#push = new PushService(store);
     this.#terminal = new TerminalService(() => this.#ctx.cwd, this.#events);
     this.#multiAgent = options.multiAgent ?? emptyMultiAgentAdapter;
+    this.#capabilities = new RemoteCapabilityService({
+      api: this.#api,
+      push: this.#push,
+      terminal: this.#terminal,
+      multiAgent: this.#multiAgent,
+      context: () => this.#ctx,
+      bind: (next) => this.bind(next),
+      listManagedSessions: () => this.#listManagedSessions(),
+      snapshot: () => this.#snapshot(),
+    });
+    this.#routes = new RemoteRouteService(
+      {
+        api: this.#api,
+        events: this.#events,
+        store: this.#store,
+        verifier: this.#verifier,
+        push: this.#push,
+        terminal: this.#terminal,
+        capabilities: this.#capabilities,
+        multiAgent: this.#multiAgent,
+        pending: this.#pending,
+        context: () => this.#ctx,
+        bind: (next) => this.bind(next),
+        listManagedSessions: () => this.#listManagedSessions(),
+        snapshot: () => this.#snapshot(),
+        refreshResponder: () => this.#refreshResponder(),
+        releasePending: () => this.#releasePending(),
+        interactiveStreams: () => this.#interactiveStreams,
+        incrementInteractiveStreams: () => {
+          this.#interactiveStreams += 1;
+        },
+        decrementInteractiveStreams: () => {
+          this.#interactiveStreams = Math.max(0, this.#interactiveStreams - 1);
+        },
+        hasIdempotency: (key) => this.#idempotency.has(key),
+        rememberIdempotency: (key) => this.#rememberIdempotency(key),
+      },
+      REMOTE_PROTOCOL_VERSION,
+    );
     this.#installCapabilities();
   }
 
@@ -315,34 +293,6 @@ export class RemoteServer {
     authenticated: AuthenticatedRequest,
   ): Promise<void> {
     const pathname = applicationPath(url.pathname);
-    if (pathname === "/api/events" && request.method === "GET") {
-      const after = Number(url.searchParams.get("after") ?? "0");
-      this.#interactiveStreams += 1;
-      this.#refreshResponder();
-      const close = this.#events.open(
-        response,
-        authenticated.deviceId,
-        Number.isFinite(after) ? after : 0,
-      );
-      response.once("close", () => {
-        close();
-        this.#interactiveStreams = Math.max(0, this.#interactiveStreams - 1);
-        this.#refreshResponder();
-        if (this.#interactiveStreams === 0) this.#releasePending();
-      });
-      return;
-    }
-    if (pathname === "/api/snapshot" && request.method === "GET") {
-      json(response, 200, await this.#snapshot());
-      return;
-    }
-    if (
-      (pathname === "/api/capabilities" || pathname === "/api/capability") &&
-      request.method === "GET"
-    ) {
-      json(response, 200, this.#capabilities.manifest(REMOTE_PROTOCOL_VERSION));
-      return;
-    }
     if (
       (pathname === "/api/capabilities" || pathname === "/api/capabilities/invoke") &&
       request.method === "POST"
@@ -350,247 +300,11 @@ export class RemoteServer {
       await this.invokeCapability(response, authenticated.body, undefined, authenticated.deviceId);
       return;
     }
-    if (pathname.startsWith("/api/capabilities/") && request.method === "GET") {
-      const module = pathname.slice("/api/capabilities/".length);
-      const descriptor = this.#capabilities.module(module);
-      if (descriptor === undefined) {
-        json(response, 404, { error: `unknown capability module: ${module}` });
-        return;
-      }
-      json(response, 200, descriptor);
-      return;
-    }
-    if (pathname === "/api/entries" && request.method === "GET") {
-      const entries = this.#ctx.sessionManager.getEntries();
-      const total = entries.length;
-      const before = clampedInteger(url.searchParams.get("before"), total, 0, total);
-      const limit = clampedInteger(
-        url.searchParams.get("limit"),
-        ENTRY_WINDOW_SIZE,
-        0,
-        ENTRY_WINDOW_SIZE,
-      );
-      const start = Math.max(0, before - limit);
-      json(response, 200, { entries: entries.slice(start, before), start, total });
-      return;
-    }
-    if (pathname === "/api/messages" && request.method === "POST") {
-      const value = parseJson(authenticated.body);
-      if (!matches(MessageRequestSchema, value)) {
-        json(response, 400, { error: "invalid message" });
-        return;
-      }
-      if (value.content.trim() === "" && (value.attachments?.length ?? 0) === 0) {
-        json(response, 400, { error: "message text or an attachment is required" });
-        return;
-      }
-      if (this.#idempotency.has(value.idempotencyKey)) {
-        json(response, 200, { accepted: true, duplicate: true });
-        return;
-      }
-      this.#rememberIdempotency(value.idempotencyKey);
-      const textAttachments = (value.attachments ?? [])
-        .filter((attachment) => !attachment.mediaType.startsWith("image/"))
-        .map((attachment) => {
-          const text = Buffer.from(attachment.data, "base64").toString("utf8");
-          return `\n\n<file name="${attachment.name}">\n${text}\n</file>`;
-        })
-        .join("");
-      const imageAttachments = (value.attachments ?? [])
-        .filter((attachment) => attachment.mediaType.startsWith("image/"))
-        .map((attachment) => ({
-          type: "image" as const,
-          data: attachment.data,
-          mimeType: attachment.mediaType,
-        }));
-      this.#api.sendUserMessage(
-        imageAttachments.length === 0
-          ? `${value.content}${textAttachments}`
-          : [
-              { type: "text" as const, text: `${value.content}${textAttachments}` },
-              ...imageAttachments,
-            ],
-        value.deliverAs === undefined ? undefined : { deliverAs: value.deliverAs },
-      );
-      json(response, 202, { accepted: true });
-      return;
-    }
-    if (pathname === "/api/agents" && request.method === "POST") {
-      const value = parseJson(authenticated.body);
-      if (!matches(AgentCommandSchema, value)) {
-        json(response, 400, { error: "invalid agent command" });
-        return;
-      }
-      const provider = this.#multiAgent.provider(this.#ctx.sessionManager.getSessionId());
-      if (provider === undefined) {
-        json(response, 409, { error: "multi-agent manager is not active" });
-        return;
-      }
-      const result = await provider.command(value);
-      json(response, result.ok ? 200 : 409, result);
-      return;
-    }
-    if (pathname === "/api/decisions" && request.method === "POST") {
-      const value = parseJson(authenticated.body);
-      if (!matches(DecisionResponseSchema, value)) {
-        json(response, 400, { error: "invalid decision response" });
-        return;
-      }
-      const pending = this.#pending.get(value.requestId);
-      if (pending === undefined) {
-        json(response, 409, { error: "decision is no longer pending" });
-        return;
-      }
-      clearTimeout(pending.timeout);
-      this.#pending.delete(value.requestId);
-      pending.resolve(value);
-      this.#events.publish("decision.resolved", { requestId: value.requestId });
-      json(response, 200, { accepted: true });
-      return;
-    }
-    if (pathname === "/api/sessions/new" && request.method === "POST") {
-      const result = await this.#ctx.newSession({ withSession: async (next) => this.bind(next) });
-      json(response, result.cancelled ? 409 : 201, result);
-      return;
-    }
-    if (pathname === "/api/sessions/switch" && request.method === "POST") {
-      const path = record(parseJson(authenticated.body))?.["path"];
-      if (typeof path !== "string") {
-        json(response, 400, { error: "session path is required" });
-        return;
-      }
-      const sessions = await this.#listManagedSessions();
-      if (!sessions.some((session) => session.path === path)) {
-        json(response, 404, { error: "session is not in this project" });
-        return;
-      }
-      const result = await this.#ctx.switchSession(path, {
-        withSession: async (next) => this.bind(next),
-      });
-      json(response, result.cancelled ? 409 : 200, result);
-      return;
-    }
-    if (pathname === "/api/files" && request.method === "GET") {
-      json(response, 200, {
-        files: listFiles(this.#ctx.cwd, url.searchParams.get("path") ?? ""),
-      });
-      return;
-    }
-    if (pathname === "/api/file" && request.method === "GET") {
-      const path = url.searchParams.get("path");
-      if (path === null) {
-        json(response, 400, { error: "file path is required" });
-        return;
-      }
-      json(response, 200, readProjectFile(this.#ctx.cwd, path));
-      return;
-    }
-    if (pathname === "/api/file" && request.method === "PUT") {
-      if (!this.#ctx.isProjectTrusted()) {
-        json(response, 403, { error: "file writes require a trusted project" });
-        return;
-      }
-      const value = parseJson(authenticated.body);
-      if (!matches(FileWriteRequestSchema, value)) {
-        json(response, 400, { error: "invalid file write" });
-        return;
-      }
-      json(
-        response,
-        200,
-        writeProjectFile(
-          this.#ctx.cwd,
-          value.path,
-          value.content,
-          value.expectedEtag,
-          value.acknowledgeSensitive === true,
-        ),
-      );
-      return;
-    }
-    if (pathname === "/api/diff" && request.method === "GET") {
-      json(response, 200, {
-        diff: await projectDiff(this.#ctx.cwd, url.searchParams.get("path") ?? undefined),
-      });
-      return;
-    }
-    if (pathname === "/api/terminal" && request.method === "POST") {
-      if (!this.#ctx.isProjectTrusted()) {
-        json(response, 403, { error: "terminal access requires a trusted project" });
-        return;
-      }
-      const value = parseJson(authenticated.body);
-      if (!matches(TerminalCommandSchema, value)) {
-        json(response, 400, { error: "invalid terminal command" });
-        return;
-      }
-      if (value.op === "start") {
-        json(response, 201, await this.#terminal.start(value.columns, value.rows));
-        return;
-      }
-      const ok =
-        value.op === "write"
-          ? this.#terminal.write(value.id, value.text)
-          : value.op === "resize"
-            ? this.#terminal.resize(value.id, value.columns, value.rows)
-            : this.#terminal.stop(value.id);
-      json(response, ok ? 200 : 404, { ok });
-      return;
-    }
-    if (pathname === "/api/push" && request.method === "POST") {
-      const value = parseJson(authenticated.body);
-      if (!matches(PushSubscriptionSchema, value)) {
-        json(response, 400, { error: "invalid push subscription" });
-        return;
-      }
-      this.#push.subscribe({ deviceId: authenticated.deviceId, ...value });
-      json(response, 201, { accepted: true });
-      return;
-    }
-    if (pathname === "/api/settings" && request.method === "PUT") {
-      const value = parseJson(authenticated.body);
-      if (!matches(SettingsSchema, value)) {
-        json(response, 400, { error: "invalid settings" });
-        return;
-      }
-      const previous = this.#store.settings();
-      this.#store.saveSettings(value);
-      if (previous.exposure !== value.exposure) {
-        await exposeWithTailscale(value.port, value.exposure);
-      }
-      json(response, 200, {
-        settings: value,
-        restartRequired: previous.port !== value.port,
-      });
-      return;
-    }
-    if (pathname.startsWith("/api/devices/") && request.method === "DELETE") {
-      const id = decodeURIComponent(pathname.slice("/api/devices/".length));
-      this.#store.revokeDevice(id);
-      this.#verifier.dropDevice(id);
-      this.#events.closeDevice(id);
-      json(response, 200, { revoked: id });
-      return;
-    }
-    json(response, 404, { error: "route not found" });
+    await this.#routes.handle(request, response, url, authenticated);
   }
 
   #installCapabilities(): void {
-    this.#capabilities.clear();
-    const extensions = inspectExtensions(this.#api);
-    const modules = createCoreCapabilityModules({
-      multiAgent: this.#multiAgent !== emptyMultiAgentAdapter,
-      terminal: true,
-      notifications: true,
-      projectTrusted: this.#ctx.isProjectTrusted(),
-      extensions,
-    });
-    for (const module of modules) {
-      this.#capabilities.register({
-        module,
-        invoke: (input) => this.#invokeCapabilityAction(module.id, input),
-      });
-    }
+    this.#capabilities.install();
   }
 
   async invokeCapability(
@@ -599,177 +313,7 @@ export class RemoteServer {
     route?: { readonly module: string; readonly action: string },
     deviceId?: string,
   ): Promise<void> {
-    let parsed: unknown;
-    try {
-      parsed = parseJson(body);
-    } catch {
-      json(response, 400, { error: "invalid JSON" });
-      return;
-    }
-    if (route !== undefined) {
-      parsed = { module: route.module, action: route.action, input: parsed };
-    }
-    if (!matches(CapabilityInvocationSchema, parsed)) {
-      json(response, 400, { error: "invalid capability invocation" });
-      return;
-    }
-    try {
-      const data =
-        parsed.module === "notifications" && parsed.action === "subscribe"
-          ? this.#subscribePush(parsed.input, deviceId)
-          : await this.#capabilities.invoke(parsed.module, parsed.action, {
-              action: parsed.action,
-              value: parsed.input,
-            });
-      json(response, 200, {
-        ok: true,
-        module: parsed.module,
-        action: parsed.action,
-        data,
-      });
-    } catch (error) {
-      if (error instanceof CapabilityError) {
-        json(
-          response,
-          error.code === "unknown-module" || error.code === "unknown-action" ? 404 : 409,
-          {
-            ok: false,
-            code: error.code,
-            error: error.message,
-          },
-        );
-        return;
-      }
-      json(response, 400, { ok: false, error: errorText(error) });
-    }
-  }
-
-  async #invokeCapabilityAction(module: string, input: unknown): Promise<unknown> {
-    const value = record(input);
-    if (module === "multi-agent") {
-      const action = typeof value?.["action"] === "string" ? value["action"] : undefined;
-      if (action === "command") {
-        const provider = this.#multiAgent.provider(this.#ctx.sessionManager.getSessionId());
-        if (provider === undefined) throw new Error("multi-agent manager is not active");
-        const command = value?.["value"];
-        if (!matches(AgentCommandSchema, command)) throw new Error("invalid agent command");
-        return provider.command(command);
-      }
-      return this.#multiAgent.snapshots();
-    }
-    if (module === "session") {
-      const action = typeof value?.["action"] === "string" ? value["action"] : undefined;
-      if (action === "entries") return this.#entryWindow(value?.["value"]);
-      if (action === "new") {
-        return this.#ctx.newSession({ withSession: async (next) => this.bind(next) });
-      }
-      if (action === "switch") {
-        const path = record(value?.["value"])?.["path"];
-        if (typeof path !== "string") throw new Error("session path is required");
-        const sessions = await this.#listManagedSessions();
-        if (!sessions.some((session) => session.path === path)) {
-          throw new Error("session is not in this project");
-        }
-        return this.#ctx.switchSession(path, { withSession: async (next) => this.bind(next) });
-      }
-      return this.#snapshot();
-    }
-    if (module === "extensions") {
-      const action = typeof value?.["action"] === "string" ? value["action"] : undefined;
-      const metadata = inspectExtensions(this.#api);
-      if (action === "commands") return metadata.commands;
-      if (action === "tools") return metadata.tools;
-      if (action === "command") return this.#invokeExtensionCommand(value?.["value"], metadata);
-      return metadata;
-    }
-    if (module === "files") {
-      const action = typeof value?.["action"] === "string" ? value["action"] : undefined;
-      const request = value?.["value"];
-      if (action === "list") return listFiles(this.#ctx.cwd, this.#inputPath(request));
-      if (action === "read") return readProjectFile(this.#ctx.cwd, this.#inputPath(request));
-      if (action === "write") {
-        if (!this.#ctx.isProjectTrusted()) throw new Error("file writes require a trusted project");
-        if (!matches(FileWriteRequestSchema, request)) throw new Error("invalid file write");
-        return writeProjectFile(
-          this.#ctx.cwd,
-          request.path,
-          request.content,
-          request.expectedEtag,
-          request.acknowledgeSensitive === true,
-        );
-      }
-      return listFiles(this.#ctx.cwd, "");
-    }
-    if (module === "diff") {
-      const request = record(value?.["value"]);
-      const path = request?.["path"];
-      return projectDiff(this.#ctx.cwd, typeof path === "string" ? path : undefined);
-    }
-    if (module === "terminal") {
-      if (!this.#ctx.isProjectTrusted())
-        throw new Error("terminal access requires a trusted project");
-      if (!matches(TerminalCommandSchema, value?.["value"]))
-        throw new Error("invalid terminal command");
-      const command = value["value"];
-      if (command.op === "start") return this.#terminal.start(command.columns, command.rows);
-      const ok =
-        command.op === "write"
-          ? this.#terminal.write(command.id, command.text)
-          : command.op === "resize"
-            ? this.#terminal.resize(command.id, command.columns, command.rows)
-            : this.#terminal.stop(command.id);
-      return { ok };
-    }
-    throw new CapabilityError("unknown-module", module, "", `unknown capability module: ${module}`);
-  }
-
-  #entryWindow(input: unknown): unknown {
-    const values = record(input);
-    const entries = this.#ctx.sessionManager.getEntries();
-    const total = entries.length;
-    const beforeValue = values?.["before"];
-    const limitValue = values?.["limit"];
-    const before = clampedInteger(
-      typeof beforeValue === "number" ? String(beforeValue) : null,
-      total,
-      0,
-      total,
-    );
-    const limit = clampedInteger(
-      typeof limitValue === "number" ? String(limitValue) : null,
-      ENTRY_WINDOW_SIZE,
-      0,
-      ENTRY_WINDOW_SIZE,
-    );
-    const start = Math.max(0, before - limit);
-    return { entries: entries.slice(start, before), start, total };
-  }
-
-  #inputPath(input: unknown): string {
-    const path = record(input)?.["path"];
-    return typeof path === "string" ? path : "";
-  }
-
-  #invokeExtensionCommand(input: unknown, metadata: ExtensionCapabilityMetadata): unknown {
-    const value = record(input);
-    const name = value?.["name"];
-    const args = value?.["args"];
-    if (typeof name !== "string" || typeof args !== "string") {
-      throw new Error("extension command name and args are required");
-    }
-    if (!metadata.commands.some((command) => command.name === name)) {
-      throw new Error(`extension command is not enabled: ${name}`);
-    }
-    const suffix = args.trim();
-    this.#api.sendUserMessage(`/${name}${suffix === "" ? "" : ` ${suffix}`}`);
-    return { accepted: true, name };
-  }
-
-  #subscribePush(input: unknown, deviceId: string | undefined): unknown {
-    if (!matches(PushSubscriptionSchema, input)) throw new Error("invalid push subscription");
-    if (deviceId === undefined) throw new Error("device signature required");
-    this.#push.subscribe({ deviceId, ...input });
-    return { accepted: true };
+    await this.#capabilities.invoke(response, body, route, deviceId);
   }
 
   async #listManagedSessions(): Promise<ManagedSession[]> {
