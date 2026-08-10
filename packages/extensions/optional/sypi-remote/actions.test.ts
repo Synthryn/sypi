@@ -22,9 +22,9 @@ describe("remote action controller", () => {
     const writes: string[] = [];
     const clipboard = {
       readText: vi.fn<() => Promise<string>>(async () => "pasted text"),
-      writeText: vi.fn<(value: string) => Promise<void>>(async (value: string) =>
-        writes.push(value),
-      ),
+      writeText: vi.fn<(value: string) => Promise<void>>(async (value: string) => {
+        writes.push(value);
+      }),
     };
     const target = {
       value: "hello",

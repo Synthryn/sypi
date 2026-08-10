@@ -20,8 +20,8 @@ function storage(initial: string | null = null): Storage {
   };
 }
 
-function media(query: string): MediaQueryList {
-  return { matches: query.includes("color-scheme"), media: query } as MediaQueryList;
+function media(query: string): { readonly matches: boolean } {
+  return { matches: query.includes("color-scheme") };
 }
 
 describe("preferences", () => {

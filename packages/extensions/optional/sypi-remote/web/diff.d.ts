@@ -1,0 +1,54 @@
+export interface DiffLine {
+  readonly kind: string;
+  readonly text: string;
+  readonly oldLine?: number;
+  readonly newLine?: number;
+}
+
+export interface DiffHunk {
+  readonly section?: string;
+  readonly lines: readonly DiffLine[];
+}
+
+export interface DiffFile {
+  readonly path: string;
+  readonly status?: string;
+  readonly additions?: number;
+  readonly deletions?: number;
+  readonly binary?: boolean;
+  readonly hunks: readonly DiffHunk[];
+}
+
+export interface DiffRow {
+  readonly kind: string;
+  readonly count?: number;
+  readonly expandable?: boolean;
+  readonly lines?: readonly DiffLine[];
+}
+
+export function parseDiff(input: string): {
+  readonly files: readonly DiffFile[];
+  readonly stats: {
+    readonly files: number;
+    readonly additions: number;
+    readonly deletions: number;
+    readonly binary: number;
+  };
+};
+export const parseUnifiedDiff: typeof parseDiff;
+export function buildDiffRows(
+  file: DiffFile,
+  options?: { readonly contextLines?: number; readonly collapseUnchanged?: boolean },
+): readonly DiffRow[];
+export function getRenderWindow(
+  total: number,
+  scrollTop: number,
+  height: number,
+  lineHeight: number,
+): { readonly start: number; readonly end: number };
+export function resolveDiffMode(preference?: string, width?: number): string;
+export function createDiffViewer(options?: Record<string, unknown>): {
+  getDocument(): ReturnType<typeof parseDiff>;
+  getState(): { readonly mode: string; readonly lineNumbers: boolean; readonly files: number };
+  mount(target: unknown): void;
+};
