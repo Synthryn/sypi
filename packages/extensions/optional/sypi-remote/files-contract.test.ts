@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +12,18 @@ afterEach(() => {
 });
 
 describe("remote file handoff", () => {
+  it("returns the diff for a tracked file that changed", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-remote-diff-"));
+    temporaryRoots.push(root);
+    const file = join(root, "tracked.txt");
+    writeFileSync(file, "before\n");
+    execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
+    execFileSync("git", ["add", "--", "tracked.txt"], { cwd: root, stdio: "ignore" });
+    writeFileSync(file, "after\n");
+
+    await expect(projectDiff(root)).resolves.toContain("-before\n+after\n");
+  });
+
   it("returns an empty diff for a project that is not a git checkout", async () => {
     const root = mkdtempSync(join(tmpdir(), "sypi-remote-diff-"));
     temporaryRoots.push(root);

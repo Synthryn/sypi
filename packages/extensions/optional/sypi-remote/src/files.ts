@@ -183,11 +183,11 @@ export async function projectDiff(cwd: string, path?: string): Promise<string> {
           resolvePromise("");
           return;
         }
-        if (code !== 1) {
-          reject(error);
+        if (error === null || code === 1) {
+          resolvePromise(stdout);
           return;
         }
-        resolvePromise(stdout);
+        reject(error);
       },
     );
   });
