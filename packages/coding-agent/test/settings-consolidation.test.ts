@@ -240,6 +240,8 @@ describe("Settings consolidation", () => {
         callbacks(),
       );
       keyboard.handleInput("\r");
+      keyboard.handleInput("\u001b[B");
+      keyboard.handleInput("\r");
       const keyboardLines = keyboard.render(width);
       expect(keyboardLines.join("\n")).toContain("Unit small");
       expect(keyboardLines.every((line) => visibleWidth(line) <= width)).toBe(true);
@@ -259,6 +261,15 @@ describe("Settings consolidation", () => {
       pointer.render(width, context(settings));
       settings
         .find((region) => region.id === "settings-item-models")
+        ?.handlePointer({
+          kind: "activate",
+          column: 0,
+          row: 0,
+        });
+      const modelControls: RenderedRegion[] = [];
+      pointer.render(width, context(modelControls));
+      modelControls
+        .find((region) => region.id === "settings-item-scope:all")
         ?.handlePointer({
           kind: "activate",
           column: 0,
