@@ -136,7 +136,6 @@ async function loadNodeResolve(): Promise<SafeFetchIO["resolve"]> {
     return unavailableResolve;
   }
   try {
-    // oxlint-disable-next-line typescript/consistent-type-imports -- import() keeps node builtins out of browser bundles
     const dns = await import("node:dns/promises");
     return async (hostname) =>
       (await dns.lookup(hostname, { all: true })).map((record) => record.address);

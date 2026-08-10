@@ -126,7 +126,6 @@ export interface ToolDefinition<
 }
 /* oxlint-enable typescript/no-explicit-any */
 
-// oxlint-disable-next-line typescript/no-explicit-any -- widest renderer type for heterogeneous tool arrays; concrete params break per-tool state assignability.
 type AnyToolDefinition = ToolDefinition;
 
 /**

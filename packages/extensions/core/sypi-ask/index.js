@@ -323,8 +323,7 @@ function renderReviewBody(questions, state, width, style) {
   const rows = questions.map((question, i) => ({
     label: question.header,
     value: answers[question.question] ?? "",
-    // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- optional chain yields boolean | undefined; the comparison narrows it to TabPane.valid's boolean type
-    valid: state.qs[i]?.answered === true,
+    valid: state.qs[i]?.answered ?? false,
   }));
   const w = Math.max(24, width);
   const body = reviewPane(rows, style)(Math.max(1, w - 4));
@@ -405,8 +404,7 @@ export function renderAsk(questions, state, width, style, framed = false) {
   const w = Math.max(24, width);
   const panes = questions.map((question, i) => ({
     label: question.header,
-    // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- optional chain yields boolean | undefined; the comparison narrows it to TabPane.valid's boolean type
-    valid: state.qs[i]?.answered === true,
+    valid: state.qs[i]?.answered ?? false,
     body: (bw) => renderQuestionBody(questions, state, i, bw, style),
   }));
   const showReview = questions.length > 1;

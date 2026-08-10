@@ -149,11 +149,8 @@ export function pinnedRequestOptions(
 /** GET one already-checked address, with the hostname kept for TLS identity. */
 export async function pinnedFetch(request: PinnedFetchRequest): Promise<Response> {
   const [http, https, net] = await Promise.all([
-    // oxlint-disable-next-line typescript/consistent-type-imports -- import() keeps node builtins out of browser bundles
     import("node:http"),
-    // oxlint-disable-next-line typescript/consistent-type-imports -- import() keeps node builtins out of browser bundles
     import("node:https"),
-    // oxlint-disable-next-line typescript/consistent-type-imports -- import() keeps node builtins out of browser bundles
     import("node:net"),
   ]);
   const { url, signal } = request;
