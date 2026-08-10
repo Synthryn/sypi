@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f5f0" />
+    <meta name="color-scheme" content="light" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <base href="./" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="app.css" />
+    <title>SyPi Remote</title>
+  </head>
+  <body>
+    <div id="pairing" class="gate" hidden>
+      <main class="gate-card" aria-labelledby="pairing-title">
+        <h1 id="pairing-title">Pair this device</h1>
+        <div class="gate-brand" aria-hidden="true">
+          <img src="icon.svg" alt="" width="56" height="56" />
+          <span>SyPi Remote</span>
+        </div>
+        <p class="lede">A private link between this browser and your local SyPi host.</p>
+
+        <form id="pair-form" class="pair-form" method="post">
+          <label class="field-label" for="device-name">Device name</label>
+          <input
+            id="device-name"
+            class="field"
+            name="device-name"
+            type="text"
+            enterkeyhint="go"
+            autocomplete="nickname"
+            maxlength="64"
+            required
+          />
+          <p id="pair-status" class="status-text" role="status" aria-live="polite">
+            Ready to connect to your private host.
+          </p>
+          <button id="pair-button" class="primary" type="submit">Pair device</button>
+          <p id="pair-error" class="error-text" role="alert"></p>
+        </form>
+
+        <p class="trust-note">
+          Your device key is created in this browser and sent directly to the private SyPi host. No
+          account, API key, or cloud relay is required.
+        </p>
+      </main>
+    </div>
+
+    <div id="unpaired" class="gate" hidden>
+      <main class="gate-card" aria-labelledby="unpaired-title">
+        <h1 id="unpaired-title">This device is not paired</h1>
+        <div class="gate-brand" aria-hidden="true">
+          <img src="icon.svg" alt="" width="56" height="56" />
+          <span>SyPi Remote</span>
+        </div>
+        <p class="lede">
+          Open a fresh private pairing link from your SyPi host to connect this browser.
+        </p>
+        <p class="recovery-note">
+          In SyPi, run <code>/remote pair</code>, then open the link here.
+        </p>
+      </main>
+    </div>
+
+    <div id="app" class="app-shell" hidden>
+      <aside class="rail" aria-label="Primary navigation">
+        <a class="brand" href="#work" aria-label="SyPi Remote home">
+          <img src="icon.svg" alt="" width="34" height="34" />
+          <span>SyPi</span>
+        </a>
+        <nav id="desktop-nav" class="rail-nav" aria-label="Workspace"></nav>
+        <div class="rail-foot" aria-live="polite">
+          <span id="connection-dot" class="connection-dot" aria-hidden="true"></span>
+          <span id="connection-label">Connecting</span>
+        </div>
+      </aside>
+
+      <main class="main-shell">
+        <header id="top-masthead" class="topbar">
+          <div class="masthead-brand">
+            <img src="icon.svg" alt="" width="28" height="28" />
+            <span>SyPi Remote</span>
+          </div>
+          <div class="session-block">
+            <span id="workspace-name" class="workspace-name">Workspace</span>
+            <button
+              id="session-button"
+              class="session-button"
+              type="button"
+              aria-haspopup="dialog"
+              aria-controls="session-dialog"
+            >
+              <span id="session-name">Session</span>
+              <span class="session-chevron" aria-hidden="true">⌄</span>
+            </button>
+          </div>
+          <div class="top-actions">
+            <button id="install-button" class="quiet" type="button" hidden>Install</button>
+            <button id="notify-button" class="quiet" type="button">Notifications</button>
+          </div>
+        </header>
+
+        <section id="content" class="content" tabindex="-1" aria-live="polite"></section>
+      </main>
+
+      <nav id="mobile-nav" class="mobile-nav" aria-label="Primary navigation">
+        <a class="nav-item" href="#work" aria-current="page">
+          <span class="nav-symbol" aria-hidden="true">W</span><span>Work</span>
+        </a>
+        <a class="nav-item" href="#agents">
+          <span class="nav-symbol" aria-hidden="true">A</span><span>Agents</span>
+        </a>
+        <a class="nav-item" href="#artifacts">
+          <span class="nav-symbol" aria-hidden="true">R</span><span>Artifacts</span>
+        </a>
+        <a class="nav-item" href="#settings">
+          <span class="nav-symbol" aria-hidden="true">S</span><span>Settings</span>
+        </a>
+      </nav>
+    </div>
+
+    <dialog
+      id="session-dialog"
+      class="sheet"
+      aria-labelledby="session-dialog-title"
+      aria-describedby="session-dialog-description"
+    >
+      <div class="sheet-head">
+        <div>
+          <h2 id="session-dialog-title">Sessions</h2>
+          <p id="session-dialog-description" class="subtle">
+            Switch the conversation on this host.
+          </p>
+        </div>
+        <button
+          class="icon-button"
+          type="button"
+          data-close-dialog
+          aria-label="Close session switcher"
+        >
+          <span aria-hidden="true">×</span>
+        </button>
+      </div>
+      <div id="session-list" class="session-list"></div>
+      <button id="new-session" class="primary" type="button">New session</button>
+    </dialog>
+
+    <div id="toast-region" class="toast-region" aria-live="assertive"></div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,119 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+
+const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
+const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
+const temporaryRoots: string[] = [];
+
+interface PackedPackage {
+  readonly files: readonly { readonly path: string }[];
+}
+
+function pack(): PackedPackage {
+  const cache = mkdtempSync(join(tmpdir(), "sypi-remote-npm-"));
+  temporaryRoots.push(cache);
+  const output = execFileSync(
+    "npm",
+    ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline"],
+    { cwd: PACKAGE_DIR, encoding: "utf8", env: { ...process.env, npm_config_cache: cache } },
+  );
+  const parsed: unknown = JSON.parse(output);
+  if (!Array.isArray(parsed) || parsed.length !== 1)
+    throw new Error("sypi-remote did not pack once");
+  return parsed[0] as PackedPackage;
+}
+
+afterEach(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe("sypi-remote package", () => {
+  it("packs the runtime, official PWA, licenses, and catalog record", () => {
+    const archive = pack();
+    const paths = archive.files.map((file) => file.path).toSorted();
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        "LICENSE",
+        "README.md",
+        "THIRD-PARTY-NOTICES",
+        "package.json",
+        "runtime/index.js",
+        "runtime/server.js",
+        "web/index.html",
+        "web/app.css",
+        "web/app.js",
+        "web/sw.js",
+        "web/manifest.webmanifest",
+        "web/icon.svg",
+      ]),
+    );
+    expect(paths.some((path) => path.startsWith("src/"))).toBe(false);
+    const catalog = JSON.parse(
+      readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
+    ) as { readonly extensions: readonly Record<string, unknown>[] };
+    expect(catalog.extensions.find((entry) => entry["name"] === "remote")).toMatchObject({
+      extension: "@synthryn/sypi-remote",
+      extensionApi: ">=0.4 <0.5",
+      official: true,
+      core: false,
+      requirements: [{ kind: "system-tool", name: "npm" }],
+    });
+  });
+
+  it("contains no public Tailscale mode in source, runtime, docs, or PWA", () => {
+    const roots = ["src", "runtime", "web"];
+    for (const root of roots) {
+      const result = spawnSync("rg", ["-i", "funnel", root], {
+        cwd: PACKAGE_DIR,
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(1);
+      expect(result.stdout.trim()).toBe("");
+    }
+    expect(readFileSync(join(PACKAGE_DIR, "README.md"), "utf8")).toContain(
+      "Tailscale Funnel and has no public-network mode",
+    );
+  });
+
+  it("ships tappable mobile terminal keys and photo capture", () => {
+    const application = readFileSync(join(PACKAGE_DIR, "web/app.js"), "utf8");
+    const styles = readFileSync(join(PACKAGE_DIR, "web/app.css"), "utf8");
+    expect(application).toContain('capture="environment"');
+    expect(application).toContain('accept="image/*"');
+    expect(application).toContain("compressImageAttachment");
+    expect(application).toContain("navigator.clipboard.writeText");
+    expect(application).toContain("navigator.clipboard.readText");
+    expect(application).toContain("messageRenderCache");
+    for (const key of [
+      "ArrowLeft",
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowRight",
+      "Ctrl-C",
+      "PageUp",
+      "Backspace",
+    ]) {
+      expect(application).toContain(key);
+    }
+    expect(styles).toContain(".attachment-preview");
+    expect(styles).toMatch(/\.message\s*\{[^}]*content-visibility:\s*auto/su);
+    expect(styles).toMatch(/\.terminal-key\s*\{[^}]*min-height:\s*44px/su);
+  });
+
+  it("uses the public SyPi mark, restrained brand palette, and automatic pairing", () => {
+    const application = readFileSync(join(PACKAGE_DIR, "web/app.js"), "utf8");
+    const icon = readFileSync(join(PACKAGE_DIR, "web/icon.svg"), "utf8");
+    const publicMark = readFileSync(join(ROOT, "site/docs/assets/synthryn-mark.svg"), "utf8");
+    const styles = readFileSync(join(PACKAGE_DIR, "web/app.css"), "utf8");
+    expect(icon).toBe(publicMark);
+    expect(styles).toContain("--ink: #1b1840");
+    expect(styles).toContain("--paper: #f7f5f0");
+    expect(styles).not.toMatch(/#1e1b2e|#4ae8d5|\bInter\b/iu);
+    expect(application).toContain("void pairDevice()");
+    expect(application).toContain('url.pathname.startsWith("/sypi/")');
+  });
+});
