@@ -56,7 +56,7 @@ describe("remote event pressure", () => {
   it("classifies streaming updates and bounds serialized payload frames", () => {
     expect(classifyRemoteEvent("message.updated")).toBe("transient");
     expect(classifyRemoteEvent("tool.updated")).toBe("transient");
-    expect(classifyRemoteEvent("terminal.output")).toBe("transient");
+    expect(classifyRemoteEvent("terminal.output")).toBe("replayable");
     expect(classifyRemoteEvent("agent.ended")).toBe("replayable");
     const events = new RemoteEventHub({
       now: () => "2026-01-01T00:00:00.000Z",
@@ -73,6 +73,21 @@ describe("remote event pressure", () => {
     ).toBeLessThanOrEqual(MAX_EVENT_FRAME_BYTES);
     expect(frames[0]).toContain("message.updated");
     expect(frames[1]).toContain("message.ended");
+    events.close();
+  });
+
+  it("replays terminal output emitted while a device reconnects", () => {
+    const events = new RemoteEventHub({
+      now: () => "2026-01-01T00:00:00.000Z",
+      heartbeatMs: 0,
+    });
+    const checkpoint = events.publish("session.started", { id: "session" });
+    events.publish("terminal.output", { id: "terminal", text: "offline output" });
+    const response = new FakeResponse();
+    open(response, events, checkpoint.revision);
+    expect(eventFrames(response)).toHaveLength(1);
+    expect(eventFrames(response)[0]).toContain('"type":"terminal.output"');
+    expect(eventFrames(response)[0]).toContain("offline output");
     events.close();
   });
 
