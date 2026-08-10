@@ -4381,6 +4381,7 @@ export class InteractiveMode {
             enableSkillCommands: this.settingsManager.getEnableSkillCommands(),
             steeringMode: this.session.steeringMode,
             followUpMode: this.session.followUpMode,
+            workingIndicator: this.settingsManager.getWorkingIndicator(),
             transport: this.settingsManager.getTransport(),
             httpIdleTimeoutMs: this.settingsManager.getHttpIdleTimeoutMs(),
             thinkingLevel: this.session.thinkingLevel,
@@ -4511,6 +4512,9 @@ export class InteractiveMode {
             },
             onFollowUpModeChange: (mode) => {
               this.session.setFollowUpMode(mode);
+            },
+            onWorkingIndicatorChange: (mode) => {
+              this.settingsManager.setWorkingIndicator(mode);
             },
             onTransportChange: (transport) => {
               this.settingsManager.setTransport(transport);

@@ -55,6 +55,7 @@ const CATEGORY_BY_SETTING: Readonly<Record<string, SettingsCategory>> = {
   "autocomplete-max-visible": "interaction",
   "steering-mode": "interaction",
   "follow-up-mode": "interaction",
+  "working-indicator": "interaction",
   "hide-thinking": "interaction",
   "cache-miss-notices": "interaction",
   "double-escape-action": "interaction",

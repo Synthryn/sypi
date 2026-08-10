@@ -185,6 +185,7 @@ import type { StatuslineLiveHooks } from "./statusline-live-hooks.ts";
 import { type BuildSystemPromptOptions, buildSystemPrompt } from "./system-prompt.ts";
 import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
 import {
+  applyWorkingIntent,
   createAllToolDefinitions,
   createAskUserToolDefinition,
   createSubagentToolDefinition,
@@ -2812,20 +2813,22 @@ export class AgentSession {
     ].filter(
       (tool) => isAllowedTool(tool.definition.name) && !isPackageOwnedTool(tool.definition.name),
     );
+    // model-intent mode extends every tool-call schema with the intent phrase.
+    const mode = this.settingsManager.getWorkingIndicator();
     const definitionRegistry = new Map<string, ToolDefinitionEntry>(
       Array.from(this.baseToolDefinitions.entries())
         .filter(([name]) => isAllowedTool(name))
         .map(([name, definition]) => [
           name,
           {
-            definition,
+            definition: applyWorkingIntent(definition, mode),
             sourceInfo: createSyntheticSourceInfo(`<builtin:${name}>`, { source: "builtin" }),
           },
         ]),
     );
     for (const tool of allCustomTools) {
       definitionRegistry.set(tool.definition.name, {
-        definition: tool.definition,
+        definition: applyWorkingIntent(tool.definition, mode),
         sourceInfo: tool.sourceInfo,
       });
     }
@@ -2847,24 +2850,8 @@ export class AgentSession {
         .filter((entry): entry is readonly [string, string[]] => entry !== undefined),
     );
     const runner = this.extensionRunnerValue;
-    const wrappedExtensionTools = wrapRegisteredTools(allCustomTools, runner);
-    const wrappedBuiltInTools = wrapRegisteredTools(
-      Array.from(this.baseToolDefinitions.values())
-        .filter((definition) => isAllowedTool(definition.name))
-        .map((definition) => ({
-          definition,
-          sourceInfo: createSyntheticSourceInfo(`<builtin:${definition.name}>`, {
-            source: "builtin",
-          }),
-        })),
-      runner,
-    );
-
-    const toolRegistry = new Map(wrappedBuiltInTools.map((tool) => [tool.name, tool]));
-    for (const tool of wrappedExtensionTools as AgentTool[]) {
-      toolRegistry.set(tool.name, tool);
-    }
-    this.toolRegistry = toolRegistry;
+    const wrappedTools = wrapRegisteredTools(Array.from(definitionRegistry.values()), runner);
+    this.toolRegistry = new Map(wrappedTools.map((tool) => [tool.name, tool]));
 
     const nextActiveToolNames = (
       options?.activeToolNames ? [...options.activeToolNames] : [...previousActiveToolNames]
@@ -2877,8 +2864,8 @@ export class AgentSession {
         }
       }
     } else if (options?.includeAllExtensionTools) {
-      for (const tool of wrappedExtensionTools) {
-        nextActiveToolNames.push(tool.name);
+      for (const tool of allCustomTools) {
+        nextActiveToolNames.push(tool.definition.name);
       }
     } else if (!options?.activeToolNames) {
       for (const toolName of this.toolRegistry.keys()) {

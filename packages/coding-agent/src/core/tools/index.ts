@@ -166,6 +166,7 @@ export {
   type WriteToolInput,
   type WriteToolOptions,
 } from "./write.ts";
+export { applyWorkingIntent, type WorkingIndicatorMode } from "./tool-definition-wrapper.ts";
 
 export type Tool =
   | ReturnType<typeof createReadTool>

@@ -108,6 +108,7 @@ export interface Settings {
   transport?: TransportSetting; // default: "auto"
   steeringMode?: "all" | "one-at-a-time";
   followUpMode?: "all" | "one-at-a-time";
+  workingIndicator?: "derived" | "model-intent"; // default: "derived"; "model-intent" adds an intent phrase to every tool call
   theme?: string;
   compaction?: CompactionSettings;
   branchSummary?: BranchSummarySettings;

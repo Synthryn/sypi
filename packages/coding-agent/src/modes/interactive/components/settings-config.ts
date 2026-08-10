@@ -45,6 +45,7 @@ export interface SettingsConfig {
   enableSkillCommands: boolean;
   steeringMode: "all" | "one-at-a-time";
   followUpMode: "all" | "one-at-a-time";
+  workingIndicator: "derived" | "model-intent";
   transport: Transport;
   httpIdleTimeoutMs: number;
   thinkingLevel: ThinkingLevel;
@@ -145,6 +146,7 @@ export interface SettingsCallbacks {
   onEnableSkillCommandsChange: (enabled: boolean) => void;
   onSteeringModeChange: (mode: "all" | "one-at-a-time") => void;
   onFollowUpModeChange: (mode: "all" | "one-at-a-time") => void;
+  onWorkingIndicatorChange: (mode: "derived" | "model-intent") => void;
   onTransportChange: (transport: Transport) => void;
   onHttpIdleTimeoutMsChange: (timeoutMs: number) => void;
   onThinkingLevelChange: (level: ThinkingLevel) => void;

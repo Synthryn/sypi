@@ -6,6 +6,7 @@ import type { ScopedSettingsReader } from "./profile.ts";
 import {
   FileSettingsStorage,
   InMemorySettingsStorage,
+  tryLoadFromStorage,
   type SettingsScope,
   type SettingsStorage,
 } from "./settings-storage.ts";
@@ -110,8 +111,8 @@ export class SettingsManager {
       typeof profileTheme === "string"
         ? { theme: profileTheme, shareAnalytics: false }
         : { shareAnalytics: false };
-    const globalLoad = SettingsManager.tryLoadFromStorage(storage, "global");
-    const projectLoad = SettingsManager.tryLoadFromStorage(storage, "project", projectTrusted);
+    const globalLoad = tryLoadFromStorage(storage, "global");
+    const projectLoad = tryLoadFromStorage(storage, "project", projectTrusted);
     const initialErrors: SettingsError[] = [];
     if (globalLoad.error) {
       initialErrors.push({ scope: "global", error: globalLoad.error });
@@ -144,42 +145,6 @@ export class SettingsManager {
     return SettingsManager.fromStorage(storage, options);
   }
 
-  private static readStorageSnapshot(
-    storage: SettingsStorage,
-    scope: SettingsScope,
-    projectTrusted = true,
-  ): string | undefined {
-    if (scope === "project" && !projectTrusted) {
-      return undefined;
-    }
-
-    let content: string | undefined;
-    storage.withLock(scope, (current) => {
-      content = current;
-      return undefined;
-    });
-
-    return content;
-  }
-
-  private static tryLoadFromStorage(
-    storage: SettingsStorage,
-    scope: SettingsScope,
-    projectTrusted = true,
-  ): { settings: Settings; error: Error | null; snapshot: string | undefined } {
-    let snapshot: string | undefined;
-    try {
-      snapshot = SettingsManager.readStorageSnapshot(storage, scope, projectTrusted);
-      return {
-        settings: snapshot ? migrateSettings(JSON.parse(snapshot) as Record<string, unknown>) : {},
-        error: null,
-        snapshot,
-      };
-    } catch (error) {
-      return { settings: {}, error: error as Error, snapshot };
-    }
-  }
-
   getGlobalSettings(): Settings {
     return structuredClone(this.globalSettings);
   }
@@ -208,7 +173,7 @@ export class SettingsManager {
       return;
     }
 
-    const projectLoad = SettingsManager.tryLoadFromStorage(this.storage, "project", trusted);
+    const projectLoad = tryLoadFromStorage(this.storage, "project", trusted);
     this.projectSettings = projectLoad.settings;
     this.projectSettingsLoadError = projectLoad.error;
     if (projectLoad.error) {
@@ -219,7 +184,7 @@ export class SettingsManager {
 
   async reload(): Promise<void> {
     await this.writeQueue;
-    const globalLoad = SettingsManager.tryLoadFromStorage(this.storage, "global");
+    const globalLoad = tryLoadFromStorage(this.storage, "global");
     if (!globalLoad.error) {
       this.globalSettings = globalLoad.settings;
       this.globalSettingsLoadError = null;
@@ -234,11 +199,7 @@ export class SettingsManager {
     this.modifiedProjectFields.clear();
     this.modifiedProjectNestedFields.clear();
 
-    const projectLoad = SettingsManager.tryLoadFromStorage(
-      this.storage,
-      "project",
-      this.projectTrusted,
-    );
+    const projectLoad = tryLoadFromStorage(this.storage, "project", this.projectTrusted);
     if (!projectLoad.error) {
       this.projectSettings = projectLoad.settings;
       this.projectSettingsLoadError = null;
@@ -485,6 +446,16 @@ export class SettingsManager {
   setFollowUpMode(mode: "all" | "one-at-a-time"): void {
     this.globalSettings.followUpMode = mode;
     this.markModified("followUpMode");
+    this.save();
+  }
+
+  getWorkingIndicator(): "derived" | "model-intent" {
+    return this.settings.workingIndicator || "derived";
+  }
+
+  setWorkingIndicator(mode: "derived" | "model-intent"): void {
+    this.globalSettings.workingIndicator = mode;
+    this.markModified("workingIndicator");
     this.save();
   }
 

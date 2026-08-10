@@ -40,11 +40,13 @@ import {
 } from "./statusline-state.ts";
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
 import { loadTempoCache, saveTempoCache } from "./tempo-cache.ts";
+import { createTpsHold } from "./tps-hold.ts";
 
 export * from "./hud-render.ts";
 export * from "./statusline-state.ts";
 export * from "./statusline-order.ts";
 export { loadTempoCache } from "./tempo-cache.ts";
+export { createTpsHold, TPS_HOLD_MS, type TpsHold } from "./tps-hold.ts";
 export {
   DEFAULT_USAGE_THRESHOLDS,
   thresholdColor,
@@ -57,34 +59,6 @@ export {
 const REFRESH_INTERVAL_MS = 1_000;
 const TPS_THROTTLE_MS = 250;
 const WORKING_INTERVAL_MS = 140;
-
-/** How long the last live tok/s stays visible after streaming stops. */
-export const TPS_HOLD_MS = 10_000;
-
-/** Keeps the last live tok/s on screen for {@link TPS_HOLD_MS} after the final
- *  sample, so the segment doesn't vanish the instant streaming stops. Feed it
- *  the tracker's current rate (undefined when idle); it replays the last rate
- *  until the hold window lapses, then returns undefined. */
-export interface TpsHold {
-  value(liveRate: number | undefined, now: number): number | undefined;
-}
-
-export function createTpsHold(holdMs: number = TPS_HOLD_MS): TpsHold {
-  let lastTps: number | undefined;
-  let lastSeenAt = 0;
-  return {
-    value(liveRate: number | undefined, now: number): number | undefined {
-      if (liveRate !== undefined) {
-        lastTps = liveRate;
-        lastSeenAt = now;
-        return liveRate;
-      }
-      if (lastTps !== undefined && now - lastSeenAt <= holdMs) return lastTps;
-      lastTps = undefined;
-      return undefined;
-    },
-  };
-}
 
 /** Cumulative output-token count from a (possibly streaming) assistant message. */
 function messageOutput(message: unknown): number | undefined {
@@ -186,8 +160,11 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     // The card seam reports a call from its first streamed argument, which is
     // earlier than tool_execution_start; the event-driven label is the fallback
     // for a tool that renders through something other than the shared card.
-    const live = toolActivity.current();
-    let label = live !== undefined ? activityMessage(live, WORKING_MAX_COLUMNS) : currentTool;
+    const intentOptions = { others: toolActivity.liveCount() - 1 };
+    let label =
+      toolActivity.current() === undefined
+        ? currentTool
+        : activityMessage(toolActivity.current(), WORKING_MAX_COLUMNS, undefined, intentOptions);
     if (label === undefined) {
       const active =
         known !== undefined

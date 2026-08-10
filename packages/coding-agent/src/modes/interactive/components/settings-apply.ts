@@ -40,6 +40,9 @@ export function applySettingChange(
     case "steering-mode":
       callbacks.onSteeringModeChange(newValue as "all" | "one-at-a-time");
       break;
+    case "working-indicator":
+      callbacks.onWorkingIndicatorChange(newValue as "derived" | "model-intent");
+      break;
     case "follow-up-mode":
       callbacks.onFollowUpModeChange(newValue as "all" | "one-at-a-time");
       break;

@@ -693,4 +693,27 @@ describe("SettingsManager", () => {
       expect(reloaded.getCompactionReserveTokens()).toBe(65_536);
     });
   });
+
+  describe("working indicator", () => {
+    it("defaults to derived", () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+      expect(manager.getWorkingIndicator()).toBe("derived");
+    });
+
+    it("persists model-intent and reloads it", async () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+      manager.setWorkingIndicator("model-intent");
+      await manager.flush();
+
+      const reloaded = SettingsManager.create(projectDir, agentDir);
+      expect(reloaded.getWorkingIndicator()).toBe("model-intent");
+    });
+
+    it("falls back to derived when the setting is absent", async () => {
+      const settingsPath = join(agentDir, "settings.json");
+      writeFileSync(settingsPath, JSON.stringify({ steeringMode: "all" }));
+      const manager = SettingsManager.create(projectDir, agentDir);
+      expect(manager.getWorkingIndicator()).toBe("derived");
+    });
+  });
 });

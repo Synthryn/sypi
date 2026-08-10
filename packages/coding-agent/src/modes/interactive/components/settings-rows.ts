@@ -92,7 +92,11 @@ export function buildSettingsRowCatalog(
               "subscription windows and provider limits from the package-owned usage ledger",
             currentValue: "open",
             submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-              new SettingsUsageComponent({ source: usage, close: () => done() }),
+              new SettingsUsageComponent({
+                source: usage,
+                close: () => done(),
+                isProviderConfigured: usage.isProviderConfigured,
+              }),
           },
         ]),
     ...(models === undefined
@@ -211,6 +215,14 @@ export function buildSettingsRowCatalog(
         "enter while streaming queues steering messages. 'one-at-a-time': deliver one, wait for response. 'all': deliver all at once.",
       currentValue: config.steeringMode,
       values: ["one-at-a-time", "all"],
+    },
+    {
+      id: "working-indicator",
+      label: "working indicator",
+      description:
+        "'derived': label the working status from the running tool, zero extra cost. 'model-intent': the model writes a phrase per tool call; adds tokens to every call.",
+      currentValue: config.workingIndicator,
+      values: ["derived", "model-intent"],
     },
     {
       id: "follow-up-mode",
