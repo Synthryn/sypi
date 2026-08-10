@@ -26,19 +26,44 @@ function strings(value) {
   const row = object(value);
   return row === undefined ? [] : Object.values(row).flatMap((item) => strings(item));
 }
-function pathTargets(value) {
+function isDedicatedServePath(key) {
+  return key === "/sypi" || key === "/sypi/";
+}
+function pathTargetInfo(value) {
+  if (Array.isArray(value)) {
+    return value.reduce(
+      (result, item) => {
+        const next = pathTargetInfo(item);
+        return {
+          found: result.found || next.found,
+          targets: [...result.targets, ...next.targets],
+        };
+      },
+      { found: false, targets: [] },
+    );
+  }
   const row = object(value);
-  if (row === undefined)
-    return Array.isArray(value) ? value.flatMap((item) => pathTargets(item)) : [];
-  return Object.entries(row).flatMap(([key, child]) =>
-    key === "/sypi" ? strings(child) : pathTargets(child),
+  if (row === undefined) return { found: false, targets: [] };
+  return Object.entries(row).reduce(
+    (result, [key, child]) => {
+      if (isDedicatedServePath(key)) {
+        return { found: true, targets: [...result.targets, ...strings(child)] };
+      }
+      const next = pathTargetInfo(child);
+      return {
+        found: result.found || next.found,
+        targets: [...result.targets, ...next.targets],
+      };
+    },
+    { found: false, targets: [] },
   );
 }
 /** Conservatively preserve an existing Serve handler at the dedicated path. */
 export function classifyServePath(config, port) {
-  if (!config.includes('"/sypi"')) return "available";
   try {
-    const targets = pathTargets(JSON.parse(config));
+    const path = pathTargetInfo(JSON.parse(config));
+    if (!path.found) return "available";
+    const targets = path.targets;
     const loopback = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`]);
     return targets.length > 0 && targets.every((target) => loopback.has(target))
       ? "owned"
@@ -47,8 +72,11 @@ export function classifyServePath(config, port) {
     return "collision";
   }
 }
-export async function tailscaleStatus() {
-  const result = await run("tailscale", ["status", "--json"]);
+function failedStatus(status, error) {
+  return { available: status.available, connected: false, error };
+}
+export async function tailscaleStatus(runner = run) {
+  const result = await runner("tailscale", ["status", "--json"]);
   if (!result.ok)
     return { available: false, connected: false, ...(result.error ? { error: result.error } : {}) };
   try {
@@ -67,23 +95,27 @@ export async function tailscaleStatus() {
     };
   }
 }
-export async function exposeWithTailscale(port, mode) {
+export async function exposeWithTailscale(port, mode, runner = run) {
   if (mode === "local") return { available: true, connected: true };
-  const status = await tailscaleStatus();
+  const status = await tailscaleStatus(runner);
   if (!status.connected) return status;
-  const serveConfig = await run("tailscale", ["serve", "status", "--json"]);
-  const pathState = serveConfig.ok ? classifyServePath(serveConfig.stdout, port) : "available";
+  const serveConfig = await runner("tailscale", ["serve", "status", "--json"]);
+  if (!serveConfig.ok) {
+    return failedStatus(
+      status,
+      serveConfig.error === undefined
+        ? "tailscale Serve status unavailable"
+        : `tailscale Serve status unavailable: ${serveConfig.error}`,
+    );
+  }
+  const pathState = classifyServePath(serveConfig.stdout, port);
   if (pathState === "collision") {
-    return {
-      ...status,
-      connected: false,
-      error: "tailscale Serve path /sypi is already owned by another service",
-    };
+    return failedStatus(status, "tailscale Serve path /sypi is already owned by another service");
   }
   if (pathState === "owned") {
     return { ...status, ...(status.url === undefined ? {} : { url: `${status.url}/sypi/` }) };
   }
-  const result = await run("tailscale", [
+  const result = await runner("tailscale", [
     "serve",
     "--bg",
     "--yes",
@@ -93,5 +125,5 @@ export async function exposeWithTailscale(port, mode) {
   ]);
   return result.ok
     ? { ...status, ...(status.url === undefined ? {} : { url: `${status.url}/sypi/` }) }
-    : { ...status, connected: false, ...(result.error ? { error: result.error } : {}) };
+    : failedStatus(status, result.error ?? "tailscale Serve could not publish /sypi");
 }

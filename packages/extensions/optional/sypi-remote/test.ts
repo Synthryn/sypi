@@ -10,7 +10,11 @@ import { RemoteEventHub } from "./src/events.ts";
 import { readProjectFile, sensitivePath, writeProjectFile } from "./src/files.ts";
 import { signedRoutePath } from "./src/http.ts";
 import { canonicalRequest, createDevice, PairingTickets, RequestVerifier } from "./src/security.ts";
-import { classifyServePath } from "./src/tailscale.ts";
+import {
+  classifyServePath,
+  exposeWithTailscale,
+  type TailscaleCommandResult,
+} from "./src/tailscale.ts";
 
 const temporaryRoots: string[] = [];
 
@@ -133,6 +137,7 @@ describe("remote extension", () => {
     expect(classifyServePath("{}", 7337)).toBe("available");
     expect(classifyServePath('{"/sypi":"http://127.0.0.1:7337"}', 7337)).toBe("owned");
     expect(classifyServePath('{"/sypi":"http://127.0.0.1:9000"}', 7337)).toBe("collision");
+    expect(classifyServePath('{"/sypi/":"http://127.0.0.1:9000"}', 7337)).toBe("collision");
     expect(
       classifyServePath(
         '{"/sypi":"https://other-host.example","/other":"http://127.0.0.1:7337"}',
@@ -140,5 +145,75 @@ describe("remote extension", () => {
       ),
     ).toBe("collision");
     expect(classifyServePath('{"/sypi":', 7337)).toBe("collision");
+    expect(classifyServePath('{"\\u002fsypi":null}', 7337)).toBe("collision");
+  });
+
+  it("fails closed when Serve state cannot be inspected", async () => {
+    const calls: string[][] = [];
+    const runner = async (
+      command: string,
+      args: readonly string[],
+    ): Promise<TailscaleCommandResult> => {
+      calls.push([command, ...args]);
+      if (args[0] === "status") {
+        return { ok: true, stdout: '{"Self":{"DNSName":"node.example.ts.net"}}' };
+      }
+      return { ok: false, stdout: "", error: "permission denied" };
+    };
+
+    await expect(exposeWithTailscale(7337, "tailnet", runner)).resolves.toMatchObject({
+      available: true,
+      connected: false,
+      error: "tailscale Serve status unavailable: permission denied",
+    });
+    await expect(
+      exposeWithTailscale(7337, "tailnet", async (_command, args) => {
+        if (args[0] === "status") {
+          return { ok: true, stdout: '{"Self":{"DNSName":"node.example.ts.net"}}' };
+        }
+        return { ok: true, stdout: '{"/sypi":"http://127.0.0.1:9000"}' };
+      }),
+    ).resolves.toEqual({
+      available: true,
+      connected: false,
+      error: "tailscale Serve path /sypi is already owned by another service",
+    });
+    expect(calls).toEqual([
+      ["tailscale", "status", "--json"],
+      ["tailscale", "serve", "status", "--json"],
+    ]);
+    expect(calls.flat()).not.toContain("funnel");
+  });
+
+  it("only adds the dedicated path after inspecting existing Serve state", async () => {
+    const calls: string[][] = [];
+    const runner = async (
+      command: string,
+      args: readonly string[],
+    ): Promise<TailscaleCommandResult> => {
+      calls.push([command, ...args]);
+      if (args[0] === "status") {
+        return { ok: true, stdout: '{"Self":{"DNSName":"node.example.ts.net"}}' };
+      }
+      if (args[0] === "serve" && args[1] === "status") {
+        return { ok: true, stdout: '{"/other":"http://127.0.0.1:9000"}' };
+      }
+      return { ok: true, stdout: "" };
+    };
+
+    await expect(exposeWithTailscale(7337, "tailnet", runner)).resolves.toMatchObject({
+      connected: true,
+      url: "https://node.example.ts.net/sypi/",
+    });
+    expect(calls.at(-1)).toEqual([
+      "tailscale",
+      "serve",
+      "--bg",
+      "--yes",
+      "--set-path",
+      "/sypi",
+      "http://127.0.0.1:7337",
+    ]);
+    expect(calls.flat()).not.toContain("funnel");
   });
 });

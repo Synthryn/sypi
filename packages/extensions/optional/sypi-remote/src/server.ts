@@ -143,7 +143,8 @@ export class RemoteServer {
     const tailscale = await exposeWithTailscale(settings.port, settings.exposure);
     const ticket = this.#tickets.issue();
     const localUrl = `http://127.0.0.1:${settings.port}`;
-    const remoteUrl = settings.exposure === "local" ? undefined : tailscale.url;
+    const remoteUrl =
+      settings.exposure === "local" || !tailscale.connected ? undefined : tailscale.url;
     const base = remoteUrl ?? localUrl;
     this.#address = {
       localUrl,

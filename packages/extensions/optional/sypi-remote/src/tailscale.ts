@@ -1,12 +1,17 @@
 import { execFile } from "node:child_process";
 
-interface ExecResult {
+export interface TailscaleCommandResult {
   readonly ok: boolean;
   readonly stdout: string;
   readonly error?: string;
 }
 
-function run(command: string, args: readonly string[]): Promise<ExecResult> {
+export type TailscaleCommandRunner = (
+  command: string,
+  args: readonly string[],
+) => Promise<TailscaleCommandResult>;
+
+const run: TailscaleCommandRunner = (command, args) => {
   return new Promise((resolve) => {
     execFile(command, [...args], { encoding: "utf8", timeout: 15_000 }, (error, stdout, stderr) => {
       resolve(
@@ -16,7 +21,7 @@ function run(command: string, args: readonly string[]): Promise<ExecResult> {
       );
     });
   });
-}
+};
 
 function dnsName(value: unknown): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
@@ -35,6 +40,10 @@ export interface TailscaleStatus {
 
 export type ServePathState = "available" | "owned" | "collision";
 
+function failedStatus(status: TailscaleStatus, error: string): TailscaleStatus {
+  return { available: status.available, connected: false, error };
+}
+
 function object(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -48,20 +57,51 @@ function strings(value: unknown): string[] {
   return row === undefined ? [] : Object.values(row).flatMap((item) => strings(item));
 }
 
-function pathTargets(value: unknown): string[] {
+interface PathTargetInfo {
+  readonly found: boolean;
+  readonly targets: readonly string[];
+}
+
+function isDedicatedServePath(key: string): boolean {
+  return key === "/sypi" || key === "/sypi/";
+}
+
+function pathTargetInfo(value: unknown): PathTargetInfo {
+  if (Array.isArray(value)) {
+    return value.reduce<PathTargetInfo>(
+      (result, item) => {
+        const next = pathTargetInfo(item);
+        return {
+          found: result.found || next.found,
+          targets: [...result.targets, ...next.targets],
+        };
+      },
+      { found: false, targets: [] },
+    );
+  }
   const row = object(value);
-  if (row === undefined)
-    return Array.isArray(value) ? value.flatMap((item) => pathTargets(item)) : [];
-  return Object.entries(row).flatMap(([key, child]) =>
-    key === "/sypi" ? strings(child) : pathTargets(child),
+  if (row === undefined) return { found: false, targets: [] };
+  return Object.entries(row).reduce<PathTargetInfo>(
+    (result, [key, child]) => {
+      if (isDedicatedServePath(key)) {
+        return { found: true, targets: [...result.targets, ...strings(child)] };
+      }
+      const next = pathTargetInfo(child);
+      return {
+        found: result.found || next.found,
+        targets: [...result.targets, ...next.targets],
+      };
+    },
+    { found: false, targets: [] },
   );
 }
 
 /** Conservatively preserve an existing Serve handler at the dedicated path. */
 export function classifyServePath(config: string, port: number): ServePathState {
-  if (!config.includes('"/sypi"')) return "available";
   try {
-    const targets = pathTargets(JSON.parse(config) as unknown);
+    const path = pathTargetInfo(JSON.parse(config) as unknown);
+    if (!path.found) return "available";
+    const targets = path.targets;
     const loopback = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`]);
     return targets.length > 0 && targets.every((target) => loopback.has(target))
       ? "owned"
@@ -71,8 +111,10 @@ export function classifyServePath(config: string, port: number): ServePathState 
   }
 }
 
-export async function tailscaleStatus(): Promise<TailscaleStatus> {
-  const result = await run("tailscale", ["status", "--json"]);
+export async function tailscaleStatus(
+  runner: TailscaleCommandRunner = run,
+): Promise<TailscaleStatus> {
+  const result = await runner("tailscale", ["status", "--json"]);
   if (!result.ok)
     return { available: false, connected: false, ...(result.error ? { error: result.error } : {}) };
   try {
@@ -95,23 +137,28 @@ export async function tailscaleStatus(): Promise<TailscaleStatus> {
 export async function exposeWithTailscale(
   port: number,
   mode: "local" | "tailnet",
+  runner: TailscaleCommandRunner = run,
 ): Promise<TailscaleStatus> {
   if (mode === "local") return { available: true, connected: true };
-  const status = await tailscaleStatus();
+  const status = await tailscaleStatus(runner);
   if (!status.connected) return status;
-  const serveConfig = await run("tailscale", ["serve", "status", "--json"]);
-  const pathState = serveConfig.ok ? classifyServePath(serveConfig.stdout, port) : "available";
+  const serveConfig = await runner("tailscale", ["serve", "status", "--json"]);
+  if (!serveConfig.ok) {
+    return failedStatus(
+      status,
+      serveConfig.error === undefined
+        ? "tailscale Serve status unavailable"
+        : `tailscale Serve status unavailable: ${serveConfig.error}`,
+    );
+  }
+  const pathState = classifyServePath(serveConfig.stdout, port);
   if (pathState === "collision") {
-    return {
-      ...status,
-      connected: false,
-      error: "tailscale Serve path /sypi is already owned by another service",
-    };
+    return failedStatus(status, "tailscale Serve path /sypi is already owned by another service");
   }
   if (pathState === "owned") {
     return { ...status, ...(status.url === undefined ? {} : { url: `${status.url}/sypi/` }) };
   }
-  const result = await run("tailscale", [
+  const result = await runner("tailscale", [
     "serve",
     "--bg",
     "--yes",
@@ -121,5 +168,5 @@ export async function exposeWithTailscale(
   ]);
   return result.ok
     ? { ...status, ...(status.url === undefined ? {} : { url: `${status.url}/sypi/` }) }
-    : { ...status, connected: false, ...(result.error ? { error: result.error } : {}) };
+    : failedStatus(status, result.error ?? "tailscale Serve could not publish /sypi");
 }
