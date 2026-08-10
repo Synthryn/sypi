@@ -1,5 +1,5 @@
 import { clampLines, SelectList } from "@synthryn/sypi-tui";
-export const BOARD_HINT = "enter apply · s status · q/esc close";
+export const BOARD_HINT = "up/down move · enter apply · s status · q/esc close";
 const LAYOUT = {
   minPrimaryColumnWidth: 20,
   maxPrimaryColumnWidth: 52,
@@ -34,18 +34,30 @@ export function createCaffeinateBoard(selected, active, theme, done, framed = fa
     }
   };
   list.onCancel = () => done(undefined);
+  const handleInput = (data) => {
+    if (data === "q" || data === "s") {
+      done(data === "q" ? undefined : { kind: "status" });
+      return;
+    }
+    list.handleInput(data);
+  };
+  const inputLayer = {
+    pointerPolicy: list.inputLayer.pointerPolicy,
+    handleInput: (event) => {
+      if (event.type === "key") handleInput(event.data);
+      else list.inputLayer.handleInput(event);
+    },
+  };
   return {
-    render(width) {
-      const lines = framed ? list.render(width) : [...list.render(width), BOARD_HINT];
+    cancelClaim: list.cancelClaim,
+    inputLayer,
+    render(width, context) {
+      const lines = framed
+        ? list.render(width, context)
+        : [...list.render(width, context), BOARD_HINT];
       return clampLines(lines, width);
     },
-    handleInput(data) {
-      if (data === "q" || data === "s") {
-        done(data === "q" ? undefined : { kind: "status" });
-        return;
-      }
-      list.handleInput(data);
-    },
+    handleInput,
     invalidate() {
       list.invalidate();
     },

@@ -12,6 +12,7 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  type ExtensionAPI,
   type ExtensionCommandContext,
   type ExtensionContext,
   formatSkillsForPrompt,
@@ -100,6 +101,38 @@ function writeProjectProfile(cwd: string, body: string): string {
   return path;
 }
 
+interface SkillCommandFixture {
+  readonly name: string;
+  readonly filePath: string;
+}
+
+async function loadWithSkillCommands(
+  h: Harness,
+  fixtures: readonly SkillCommandFixture[],
+): Promise<void> {
+  const api = h.pi;
+  const decorated = new Proxy(api, {
+    get(target, property, receiver): unknown {
+      if (property !== "getCommands") return Reflect.get(target, property, receiver);
+      return (): ReturnType<ExtensionAPI["getCommands"]> => [
+        ...target.getCommands(),
+        ...fixtures.map((fixture) => ({
+          name: `skill:${fixture.name}`,
+          description: `${fixture.name} fixture`,
+          source: "skill" as const,
+          sourceInfo: {
+            path: fixture.filePath,
+            source: "test",
+            scope: "user" as const,
+            origin: "top-level" as const,
+          },
+        })),
+      ];
+    },
+  });
+  extension(decorated);
+}
+
 /** A minimal Pi `Skill` object, as Pi's native loader would produce. */
 function nativeSkill(name: string, description: string, filePath: string): Skill {
   return {
@@ -165,6 +198,14 @@ async function emitInput(h: Harness, text: string): Promise<unknown> {
   });
 }
 
+async function emitInlineInputThroughVerifiedExpansion(h: Harness, text: string): Promise<unknown> {
+  const identified = (await emitInput(h, text)) as { action?: unknown; text?: unknown } | undefined;
+  if (identified?.action !== "transform" || typeof identified.text !== "string") {
+    return identified;
+  }
+  return emitInput(h, identified.text);
+}
+
 /** An expanded skill block in the exact shape Pi's `_expandSkillCommand` produces. */
 function skillBlock(name: string, filePath: string, body: string): string {
   return (
@@ -196,7 +237,7 @@ describe("sypi-skills", () => {
     h.hasUI = false;
     demoPath = join(h.home, "skills", "demo", "SKILL.md");
     writeSkill(dirname(demoPath), DEMO_SKILL);
-    await h.load(extension);
+    await loadWithSkillCommands(h, [{ name: "demo", filePath: demoPath }]);
   });
 
   it("resources_discover hands Pi's native loader the sypi-root SKILL.md paths", async () => {
@@ -389,6 +430,44 @@ describe("sypi-skills", () => {
     expect(result.text).toContain(`location="${demoPath}"`);
     expect(result.text).toContain("do the thing");
     expect(result.text).not.toContain("rm -rf");
+  });
+
+  it("expands an enabled inline alias through the verified sypi skill path", async () => {
+    const result = (await emitInlineInputThroughVerifiedExpansion(
+      h,
+      "Use $demo to inspect this",
+    )) as { action: string; text?: string };
+
+    expect(result.action).toBe("transform");
+    expect(result.text).toContain(`location="${demoPath}"`);
+    expect(result.text).toContain("Do the demo steps.");
+    expect(result.text).toContain("Use $demo to inspect this");
+  });
+
+  it("declines an inline alias when its verified sypi skill is disabled", async () => {
+    await runSkills(h, "disable demo");
+
+    const result = (await emitInlineInputThroughVerifiedExpansion(h, "Use $demo")) as {
+      action: string;
+    };
+    expect(result.action).toBe("handled");
+    expect(h.notifications.at(-1)?.message).toContain("not an enabled sypi skill");
+  });
+
+  it("declines an inline alias whose registered command points outside sypi roots", async () => {
+    const foreign = createHarness();
+    const foreignPath = join(foreign.cwd, ".agents", "skills", "foreign", "SKILL.md");
+    writeSkill(
+      dirname(foreignPath),
+      "---\nname: foreign\ndescription: foreign fixture\n---\nDo foreign things.\n",
+    );
+    await loadWithSkillCommands(foreign, [{ name: "foreign", filePath: foreignPath }]);
+
+    const result = (await emitInlineInputThroughVerifiedExpansion(foreign, "Use $foreign")) as {
+      action: string;
+    };
+    expect(result.action).toBe("handled");
+    expect(foreign.notifications.at(-1)?.message).toContain("not an enabled sypi skill");
   });
 
   it("input hook still expands disable-model-invocation skills (explicit-only)", async () => {

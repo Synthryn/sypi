@@ -3,7 +3,6 @@ import { BUILTIN_SLASH_COMMANDS } from "../src/core/slash-commands.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type ShareCommandContext = {
-  defaultEditor: { onSubmit?: (text: string) => void | Promise<void> };
   options: {};
   editor: {
     addToHistory?: (text: string) => void;
@@ -22,7 +21,7 @@ type ShareCommandContext = {
 };
 
 type InteractiveModePrototype = {
-  setupEditorSubmitHandler(this: ShareCommandContext): void;
+  routeEditorSubmit(this: ShareCommandContext, text: string): Promise<void>;
 };
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrototype;
@@ -34,7 +33,6 @@ describe("InteractiveMode /share", () => {
 
   it("does not intercept the removed command", async () => {
     const context: ShareCommandContext = {
-      defaultEditor: {},
       options: {},
       editor: {
         addToHistory: vi.fn<(text: string) => void>(),
@@ -50,9 +48,7 @@ describe("InteractiveMode /share", () => {
       isExtensionCommand: () => false,
       pendingUserInputs: [],
     };
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
-
-    await context.defaultEditor.onSubmit?.("/share");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/share");
 
     expect(context.pendingUserInputs).toEqual([{ text: "/share", images: [] }]);
     expect(context.editor.addToHistory).toHaveBeenCalledWith("/share");

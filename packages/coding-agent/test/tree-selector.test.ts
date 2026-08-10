@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { setKeybindings, visibleWidth } from "@synthryn/sypi-tui";
-import { beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import type {
   ModelChangeEntry,
@@ -59,7 +59,11 @@ function assistantMessage(id: string, parentId: string | null, text: string): Se
 }
 
 // Helper to create a tool-call-only assistant message (filtered out in default mode)
-function toolCallOnlyAssistant(id: string, parentId: string | null): SessionMessageEntry {
+function toolCallOnlyAssistant(
+  id: string,
+  parentId: string | null,
+  toolArguments: Record<string, unknown> = { path: "test.ts" },
+): SessionMessageEntry {
   return {
     type: "message",
     id,
@@ -67,7 +71,7 @@ function toolCallOnlyAssistant(id: string, parentId: string | null): SessionMess
     timestamp: new Date().toISOString(),
     message: {
       role: "assistant",
-      content: [{ type: "toolCall", id: `tc-${id}`, name: "read", arguments: { path: "test.ts" } }],
+      content: [{ type: "toolCall", id: `tc-${id}`, name: "read", arguments: toolArguments }],
       api: "anthropic-messages",
       provider: "anthropic",
       model: "claude-sonnet-4",
@@ -80,6 +84,23 @@ function toolCallOnlyAssistant(id: string, parentId: string | null): SessionMess
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
       },
       stopReason: "toolUse",
+      timestamp: Date.now(),
+    },
+  };
+}
+
+function toolResultMessage(id: string, parentId: string, toolCallId: string): SessionMessageEntry {
+  return {
+    type: "message",
+    id,
+    parentId,
+    timestamp: new Date().toISOString(),
+    message: {
+      role: "toolResult",
+      toolCallId,
+      toolName: "read",
+      content: [{ type: "text", text: "result" }],
+      isError: false,
       timestamp: Date.now(),
     },
   };
@@ -126,6 +147,29 @@ function buildTree(entries: Array<SessionEntry>): SessionTreeNode[] {
 }
 
 describe("TreeSelectorComponent", () => {
+  test("does not stringify structured tool arguments", () => {
+    const tree = buildTree([
+      userMessage("user-1", null, "hello"),
+      toolCallOnlyAssistant("tool-1", "user-1", { path: { nested: "value" } }),
+      toolResultMessage("result-1", "tool-1", "tc-tool-1"),
+    ]);
+    const selector = new TreeSelectorComponent(
+      tree,
+      "result-1",
+      24,
+      () => {},
+      () => {},
+      undefined,
+      undefined,
+      "all",
+    );
+
+    const rendered = selector.getTreeList().render(80).join("\n");
+
+    expect(rendered).toContain("[read: ]");
+    expect(rendered).not.toContain("[object Object]");
+  });
+
   describe("initial selection with metadata entries", () => {
     test("focuses nearest visible ancestor when currentLeafId is a model_change with sibling branch", () => {
       // Tree structure:
@@ -298,6 +342,41 @@ describe("TreeSelectorComponent", () => {
       selector.handleInput("\x18");
 
       expect(copied).toBe(message);
+    });
+
+    test.each([
+      {
+        name: "selection",
+        trigger: (selector: TreeSelectorComponent): void => selector.handleInput("\r"),
+        install: (selector: TreeSelectorComponent, reject: () => Promise<void>): void => {
+          selector.getTreeList().onSelect = reject;
+        },
+      },
+      {
+        name: "copy",
+        trigger: (selector: TreeSelectorComponent): void => selector.handleInput("\x18"),
+        install: (selector: TreeSelectorComponent, reject: () => Promise<void>): void => {
+          selector.onCopy = reject;
+        },
+      },
+    ])("reports rejected $name callbacks to its owned error sink", async ({ trigger, install }) => {
+      const failure = new Error("callback failed");
+      const selector = new TreeSelectorComponent(
+        buildTree([userMessage("user-1", null, "hello")]),
+        "user-1",
+        24,
+        () => {},
+        () => {},
+      );
+      const errors: unknown[] = [];
+      selector.onError = (error) => errors.push(error);
+      install(selector, async () => {
+        throw failure;
+      });
+
+      trigger(selector);
+
+      await vi.waitFor(() => expect(errors).toEqual([failure]));
     });
   });
 

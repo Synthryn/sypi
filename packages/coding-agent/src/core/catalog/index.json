@@ -790,7 +790,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-plan@0.5.0",
-        "integrity": "sha512-VXO3l4BNUyGLez7xE0zMLq3ARaK03V7gs81HAJqJM8xmqFD3LUgxvW9wF/qm2gCVcgbakX0n77rT17+h0T4QCg=="
+        "integrity": "sha512-c6fQ/WGiY0+5gM5wQq//LLzYSjmpakFWFl24G9RiIjHi786F5JCi2vyczkL88nm09biK+OB45t9aRwao+F1b5g=="
       },
       "requirements": [
         {
@@ -1035,7 +1035,11 @@
         },
         {
           "kind": "system-tool",
-          "name": "caffeinate on macOS or Linux"
+          "name": "caffeinate on macOS"
+        },
+        {
+          "kind": "system-tool",
+          "name": "systemd-inhibit or caffeinate on Linux"
         },
         {
           "kind": "system-tool",

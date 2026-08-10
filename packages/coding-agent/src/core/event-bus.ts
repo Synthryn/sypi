@@ -16,10 +16,15 @@ export function createEventBus(): EventBusController {
       emitter.emit(channel, data);
     },
     on: (channel, handler) => {
+      const reportError = (error: unknown): void => {
+        process.stderr.write(`Event handler error (${channel}): ${String(error)}\n`);
+      };
       const safeHandler = (data: unknown): void => {
-        void Promise.resolve(handler(data)).catch((err) => {
-          process.stderr.write(`Event handler error (${channel}): ${String(err)}\n`);
-        });
+        try {
+          void Promise.resolve(handler(data)).catch(reportError);
+        } catch (error: unknown) {
+          reportError(error);
+        }
       };
       emitter.on(channel, safeHandler);
       return () => emitter.off(channel, safeHandler);

@@ -4,7 +4,6 @@ import { BUILTIN_SLASH_COMMANDS } from "../src/core/slash-commands.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type ChangelogCommandContext = {
-  defaultEditor: { onSubmit?: (text: string) => void | Promise<void> };
   options: {};
   editor: {
     addToHistory?: (text: string) => void;
@@ -24,7 +23,7 @@ type ChangelogCommandContext = {
 };
 
 type InteractiveModePrototype = {
-  setupEditorSubmitHandler(this: ChangelogCommandContext): void;
+  routeEditorSubmit(this: ChangelogCommandContext, text: string): Promise<void>;
 };
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrototype;
@@ -42,7 +41,6 @@ describe("InteractiveMode /changelog", () => {
   it("routes the command to the owned release-notes page", async () => {
     const showStatus = vi.fn<(message: string) => void>();
     const context: ChangelogCommandContext = {
-      defaultEditor: {},
       options: {},
       editor: {
         addToHistory: vi.fn<(text: string) => void>(),
@@ -59,9 +57,7 @@ describe("InteractiveMode /changelog", () => {
       pendingUserInputs: [],
       showStatus,
     };
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
-
-    await context.defaultEditor.onSubmit?.("/changelog");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/changelog");
 
     expect(context.pendingUserInputs).toEqual([]);
     expect(context.editor.setText).toHaveBeenCalledWith("");

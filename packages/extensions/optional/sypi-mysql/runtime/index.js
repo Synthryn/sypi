@@ -2,12 +2,10 @@
  * sypi-mysql — read-only MySQL access for the agent.
  *
  * dev/test are usable freely; prod is refused unless the human has unlocked one
- * connection, in-session, with a TTL, via `/mysql` (unreachable by the model). Read-only rests on five layers.
+ * connection, in-session, with a TTL, via `/mysql` (unreachable by the model).
+ * Read-only rests on five independent layers; see gate.ts and db.ts.
  */
-// oxlint-disable eslint/no-duplicate-imports, import/no-duplicates -- merged imports exceed the oversize ceiling for this file
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { Type } from "typebox";
 import {
   CredentialStoreUnavailableError,
@@ -40,6 +38,17 @@ import {
   renderCostTree,
 } from "./explain.js";
 import {
+  expandTilde,
+  expandedPathExists,
+  fail,
+  isPlainIdent,
+  noopNotify,
+  ok,
+  orderSchemas,
+  quoteIdent,
+} from "./helpers.js";
+import {
+  ADD,
   ADD_TABLE,
   BACK,
   CANCEL,
@@ -48,19 +57,28 @@ import {
   createConnectionBoard,
   createMysqlBoard,
   createSchemaBoard,
+  DONE,
   ENV_DEV,
   ENV_PROD,
   ENV_TEST,
+  IMPORT,
   IMPORT_KV,
   IMPORT_XML,
+  KEY_DIR,
+  keyDirLabel,
+  LOCK_ALL,
+  LOCK_ONE,
   MAIN_BOARD_LEGEND,
   mysqlCardSpec,
   mainBoardRows,
   PROD_TABLES,
+  REMOVE,
   SCHEMA_BOARD_LEGEND,
   SCHEMA_NONE,
   SET_PASSWORD,
   SET_SCHEMA,
+  TABLES,
+  TEST,
   UNLOCK,
 } from "./render.js";
 export {
@@ -92,7 +110,8 @@ export {
   TABLES,
   TEST,
   UNLOCK,
-} from "./render.js";
+};
+export { expandTilde, isPlainIdent, orderSchemas, quoteIdent };
 /** Credential-store service name. Also the keyring "service" for every entry. */
 const SERVICE = "sypi-mysql";
 /** Credential-store account for a connection's optional SSH password, distinct
@@ -132,40 +151,6 @@ async function getParse(dialect) {
   parseByDialect.set(dialect.parserDialect, parse);
   return parse;
 }
-/** Escape a MySQL identifier for safe interpolation into SHOW/DESCRIBE. */
-export function quoteIdent(name) {
-  return `\`${name.replace(/`/g, "``")}\``;
-}
-/** A table name we are willing to interpolate. Anything else is refused. */
-export function isPlainIdent(name) {
-  return /^[A-Za-z0-9_$]+$/.test(name);
-}
-/** MySQL's server-managed schemas. Real user data never lives here, so the
- * default-schema picker lists them last rather than first. */
-const SYSTEM_SCHEMAS = new Set(["information_schema", "performance_schema", "mysql", "sys"]);
-/** Orders discovered database names for the picker: user schemas first, system
- * schemas last. Matching is case-insensitive (db-name case is filesystem-dependent). */
-export function orderSchemas(dbs) {
-  const user = [];
-  const system = [];
-  for (const db of dbs) (SYSTEM_SCHEMAS.has(db.toLowerCase()) ? system : user).push(db);
-  return [...user, ...system];
-}
-/** Expand a leading `~` to the user's home directory. Idempotent on absolute
- * paths, so it is safe to apply to every path crossing the fs boundary. */
-export function expandTilde(path) {
-  if (path === "~") return homedir();
-  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
-  return path;
-}
-function ok(text) {
-  return { content: [{ type: "text", text }], details: undefined };
-}
-function fail(text) {
-  return { content: [{ type: "text", text }], details: undefined, isError: true };
-}
-/** Default profile-warn sink before a tool call / command captures a real one. */
-const noopNotify = (_message) => {};
 /** Session-scoped prod grants. In memory only: a persisted grant could outlive
  * the session and silently re-authorise a later one. */
 class Grants {
@@ -1124,14 +1109,7 @@ export default function sypiMysql(api, deps = {}) {
     }
     if (imported.length === 0) return c.ui.notify("No connections found in that source.", "info");
     const keyDir = config.keyDir === undefined ? undefined : expandTilde(config.keyDir);
-    const exists = (path) => {
-      try {
-        return existsSync(expandTilde(path));
-      } catch {
-        return false;
-      }
-    };
-    const preview = mergeImport(config, imported, keyDir, exists);
+    const preview = mergeImport(config, imported, keyDir, expandedPathExists);
     if (preview.added.length === 0) {
       const why =
         preview.skippedDuplicate.length > 0

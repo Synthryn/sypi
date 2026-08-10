@@ -1,6 +1,8 @@
 import type { ChildProcess } from "node:child_process";
 
-export type CaffeinateMode = "sleep" | "display";
+export const CAFFEINATE_MODES = ["sleep", "display"] as const;
+
+export type CaffeinateMode = (typeof CAFFEINATE_MODES)[number];
 
 export interface InhibitorCommand {
   readonly command: string;

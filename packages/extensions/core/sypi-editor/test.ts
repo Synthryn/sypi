@@ -280,11 +280,31 @@ class FakePasteEditor implements PasteEditor {
   acceptPaste(text: string): void {
     this.text += normalizePastedText(text);
   }
+
+  acceptTerminalInput(data: string): void {
+    let remaining = data;
+    while (remaining !== "") {
+      const start = remaining.indexOf(BRACKETED_PASTE_START);
+      if (start === -1) {
+        this.text += remaining;
+        return;
+      }
+      this.text += remaining.slice(0, start);
+      const bodyStart = start + BRACKETED_PASTE_START.length;
+      const end = remaining.indexOf(BRACKETED_PASTE_END, bodyStart);
+      if (end === -1) throw new Error("incomplete bracketed paste reached the editor");
+      this.acceptPaste(remaining.slice(bodyStart, end));
+      remaining = remaining.slice(end + BRACKETED_PASTE_END.length);
+    }
+  }
 }
 
 function doublePasteHarness(): {
   readonly editor: FakePasteEditor;
   readonly deliver: (text: string) => { readonly consume?: boolean } | undefined;
+  readonly deliverTerminal: (
+    data: string,
+  ) => { readonly consume?: boolean; readonly data?: string } | undefined;
   readonly advance: (milliseconds: number) => void;
   readonly warnings: string[];
 } {
@@ -300,15 +320,20 @@ function doublePasteHarness(): {
   const flush = (): void => {
     while (scheduled.length > 0) scheduled.shift()?.();
   };
-  const deliver = (text: string): { readonly consume?: boolean } | undefined => {
-    const result = handler(bracketedPaste(text));
-    if (!result?.consume) editor.acceptPaste(text);
+  const deliverTerminal = (
+    data: string,
+  ): { readonly consume?: boolean; readonly data?: string } | undefined => {
+    const result = handler(data);
+    if (!result?.consume) editor.acceptTerminalInput(result?.data ?? data);
     flush();
     return result;
   };
+  const deliver = (text: string): { readonly consume?: boolean } | undefined =>
+    deliverTerminal(bracketedPaste(text));
   return {
     editor,
     deliver,
+    deliverTerminal,
     advance: (milliseconds) => {
       timestamp += milliseconds;
     },
@@ -347,6 +372,60 @@ describe("double paste expansion", () => {
     expect(different.deliver(first)).toBeUndefined();
     expect(different.deliver(second)).toBeUndefined();
     expect(different.editor.setCalls).toEqual([]);
+  });
+
+  it("frames a double paste split across terminal callbacks", () => {
+    const { deliverTerminal, editor } = doublePasteHarness();
+    const text = longPaste();
+    const frame = bracketedPaste(text);
+    const chunks = [frame.slice(0, 3), frame.slice(3, 19), frame.slice(19, -4), frame.slice(-4)];
+
+    expect(chunks.slice(0, -1).map(deliverTerminal)).toEqual([
+      { consume: true },
+      { consume: true },
+      { consume: true },
+    ]);
+    expect(deliverTerminal(chunks.at(-1) ?? "")).toEqual({ data: frame });
+    expect(editor.text).toBe(text);
+
+    expect(chunks.map(deliverTerminal)).toEqual([
+      { consume: true },
+      { consume: true },
+      { consume: true },
+      { consume: true },
+    ]);
+    expect(editor.text).toBe(text);
+    expect(editor.setCalls).toEqual([text]);
+  });
+
+  it("preserves ordinary input adjacent to framed paste data", () => {
+    const { deliver, deliverTerminal, editor } = doublePasteHarness();
+    const text = longPaste();
+    const data = `before ${bracketedPaste(text)} after`;
+
+    expect(deliverTerminal(data)).toBeUndefined();
+    expect(editor.text).toBe(`before ${text} after`);
+    expect(deliver(text)).toEqual({ consume: true });
+    expect(editor.text).toBe(`before ${text} after`);
+  });
+
+  it("handles two adjacent paste frames coalesced into one callback", () => {
+    const { deliverTerminal, editor } = doublePasteHarness();
+    const text = longPaste();
+    const frame = bracketedPaste(text);
+
+    expect(deliverTerminal(frame + frame)).toEqual({ data: frame });
+    expect(editor.text).toBe(text);
+    expect(editor.setCalls).toEqual([text]);
+  });
+
+  it("passes ordinary input and partial-marker lookalikes through unchanged", () => {
+    const { deliverTerminal, editor } = doublePasteHarness();
+
+    expect(deliverTerminal("ordinary input")).toBeUndefined();
+    expect(deliverTerminal("\x1b[20")).toEqual({ consume: true });
+    expect(deliverTerminal("x tail")).toEqual({ data: "\x1b[20x tail" });
+    expect(editor.text).toBe("ordinary input\x1b[20x tail");
   });
 
   it("fails open and warns once when the expansion write fails", () => {

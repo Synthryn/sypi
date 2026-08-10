@@ -16,6 +16,7 @@ import {
   getEffortThinkingLevelMap,
   type ModelsDevReasoningOption,
 } from "./models-dev-reasoning-options.ts";
+import { getDeepSeekV4ThinkingLevelMap } from "./deepseek-v4-thinking-levels.ts";
 import {
   CLOUDFLARE_AI_GATEWAY_ANTHROPIC_BASE_URL,
   CLOUDFLARE_AI_GATEWAY_COMPAT_BASE_URL,
@@ -287,16 +288,6 @@ const EAGER_TOOL_INPUT_STREAMING_UNSUPPORTED_ANTHROPIC_MODELS = new Set([
   "github-copilot:claude-sonnet-4",
   "github-copilot:claude-sonnet-4.5",
 ]);
-
-// medium is a supported API effort so the product default (medium) is not
-// clamped up to high; high/max remain the opt-in deep levels.
-const DEEPSEEK_V4_THINKING_LEVEL_MAP = {
-  minimal: null,
-  low: null,
-  medium: "medium",
-  high: "high",
-  max: "max",
-} as const;
 
 const KIMI_K3_MAX_TOKENS = 131072;
 const KIMI_K3_COST = {
@@ -880,14 +871,8 @@ function applyThinkingLevelMetadata(model: Model<Api>): void {
   if (model.api === "anthropic-messages" && isAnthropicTemperatureUnsupportedModel(model.id)) {
     mergeAnthropicMessagesCompat(model, { supportsTemperature: false });
   }
-  if (model.api === "openai-completions" && model.id.includes("deepseek-v4")) {
-    mergeThinkingLevelMap(
-      model,
-      model.provider === "openrouter"
-        ? { ...DEEPSEEK_V4_THINKING_LEVEL_MAP, xhigh: "xhigh", max: null }
-        : DEEPSEEK_V4_THINKING_LEVEL_MAP,
-    );
-  }
+  const deepSeekV4ThinkingLevelMap = getDeepSeekV4ThinkingLevelMap(model);
+  if (deepSeekV4ThinkingLevelMap) mergeThinkingLevelMap(model, deepSeekV4ThinkingLevelMap);
   if (isGoogleThinkingApi(model) && isGemini3ProModel(model.id)) {
     mergeThinkingLevelMap(model, {
       off: null,

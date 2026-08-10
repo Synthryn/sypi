@@ -38,6 +38,12 @@ root. It is generated from the source of truth in core and guarded against
 drift by a test, so the committed file and the running code cannot disagree.
 Editors resolve it through the `$schema` key.
 
+Schema SHA-256: `sha256:e44b2311b0df11608fc14a3261b7a3d3d88444855ae0533ded4f49184dc3e616`.
+
+The digest binds that generated artifact to this normative file. Changing the
+schema therefore requires a classified profile-spec revision as well as schema
+regeneration.
+
 Two field categories are normative here:
 
 ### Toggle gates
@@ -64,6 +70,23 @@ Every other top-level key is a domain's configuration block, named for the
 domain that owns it. A domain reads only its own block. A field whose value
 fails coercion is dropped with a diagnostic and the domain's default is
 used; one bad field never invalidates a whole profile.
+
+`promptGuidelines` is an array of objects with a required, non-empty `text`
+string and an optional `enabled` boolean. An entry is included unless
+`enabled` is `false`. When the array is present, including when it is empty, it
+replaces the base prompt's built-in guideline list. When the field is absent,
+the built-in list applies. Tool-owned guidelines and package-owned session
+policy are separate and still append.
+
+This array replaces the pre-0.5 boolean contract and is breaking. Migrate
+`true` by removing the field. There is no behavior-preserving mechanical
+migration for `false`: the old toggle controlled legacy session add-ons, while
+the array owns the base list. Choose absence for the defaults or `[]` for no
+base guidelines. A current array reader treats an old boolean as no custom
+list. An older reader preserves an array but cannot apply its entries and uses
+its own built-in behavior. Profiles that must cross that version boundary can
+be preserved by both versions, but cannot request custom guideline text until
+all readers support the array contract.
 
 ## 3. What is a profile field and what is not
 

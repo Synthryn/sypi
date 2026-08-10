@@ -168,6 +168,8 @@ function interactiveSession(
   childEnv["SYPI_CODING_AGENT_DIR"] = env.agentDir;
   childEnv["SYPI_OFFLINE"] = "1";
   childEnv["TERM"] = "xterm-256color";
+  delete childEnv["COLORTERM"];
+  delete childEnv["NO_COLOR"];
   Object.assign(childEnv, extraEnv);
   const binaryArgs = ["--model", "mock/mock-model", "--no-session", ...extraArgs];
   const command = process.platform === "win32" ? binary : "/bin/sh";
@@ -294,7 +296,7 @@ function expectNoCheckoutPath(stateRoot: string): void {
     }
   };
   if (existsSync(stateRoot)) visit(stateRoot);
-  expect(texts.join("\n")).not.toContain(ROOT);
+  if (texts.join("\n").includes(ROOT)) throw new Error(`state retained checkout path ${ROOT}`);
 }
 
 describe("first-run state inspection", () => {

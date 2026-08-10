@@ -20,6 +20,7 @@ export default defineConfig({
       "**/.claude/**",
       "packages/**",
       "test/natives-smoke.test.ts",
+      "test/edit-benchmark.test.ts",
       // private benchmark workspace (gitignored): harness result trees and
       // fixture clones carry their own test suites — never part of this suite
       "benchmarks/**",

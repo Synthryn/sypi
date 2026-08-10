@@ -70,10 +70,15 @@ async function main() {
     }
 
     isWaiting = true;
-    await client.promptAndWait(line);
-    console.log("\n");
-    isWaiting = false;
-    prompt();
+    try {
+      await client.promptAndWait(line);
+      console.log("\n");
+    } catch (error: unknown) {
+      console.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      isWaiting = false;
+      prompt();
+    }
   }
 
   rl.on("SIGINT", () => {
@@ -90,4 +95,4 @@ async function main() {
   prompt();
 }
 
-main().catch(console.error);
+main().catch((error: unknown) => console.error(error));

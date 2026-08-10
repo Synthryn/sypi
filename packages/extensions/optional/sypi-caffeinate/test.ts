@@ -1,15 +1,24 @@
-import type { ChildProcess } from "node:child_process";
+import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "@synthryn/sypi-coding-agent/extension-api";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
-import { createHarness } from "../../../../test/harness.ts";
+import type { RenderContext, RenderedRegion, SelectListTheme } from "@synthryn/sypi-tui";
+import { cleanupActiveHarnesses, createHarness } from "../../../../test/harness.ts";
 import { BOARD_HINT, createCaffeinateBoard } from "./src/board.ts";
 import { CaffeinateController } from "./src/controller.ts";
 import { getInhibitorCommand, splitArgv, type InhibitorDiscovery } from "./src/inhibitors.ts";
 import { registerCaffeinate } from "./src/index.ts";
-import type { ProcessFactory } from "./src/process.ts";
+import {
+  inhibitorEnvironment,
+  liveProcessFactory,
+  startInhibitor,
+  stopInhibitor,
+  type ProcessFactory,
+} from "./src/process.ts";
 import { SettingsStore } from "./src/settings.ts";
 import type { ProcessHandle } from "./src/types.ts";
 
@@ -38,6 +47,32 @@ function asProcessHandle(child: FakeProcess): ProcessHandle {
   return child as unknown as ProcessHandle;
 }
 
+function pointerContext(regions: RenderedRegion[], rowOffset = 0, columnOffset = 0): RenderContext {
+  return {
+    publish: (region): void => {
+      regions.push({
+        ...region,
+        row: region.row + rowOffset,
+        column: region.column + columnOffset,
+      });
+    },
+    offset: (rows, columns = 0): RenderContext =>
+      pointerContext(regions, rowOffset + rows, columnOffset + columns),
+  };
+}
+
+const realChildren: ChildProcess[] = [];
+const temporaryRoots: string[] = [];
+
+afterEach(cleanupActiveHarnesses);
+
+afterEach(() => {
+  for (const child of realChildren.splice(0)) {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  }
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 describe("inhibitor discovery", () => {
   it("keeps custom argv quoted and never requests a shell", () => {
     expect(splitArgv("helper --label 'SyPi agent' \"two words\"")).toEqual([
@@ -55,6 +90,20 @@ describe("inhibitor discovery", () => {
       args: ["--label", "SyPi agent"],
       custom: true,
     });
+  });
+
+  it("preserves ordinary Windows path separators", () => {
+    expect(
+      splitArgv(String.raw`"C:\Program Files\Awake\awake.exe" --state C:\Temp\awake.json`),
+    ).toEqual([
+      String.raw`C:\Program Files\Awake\awake.exe`,
+      "--state",
+      String.raw`C:\Temp\awake.json`,
+    ]);
+    expect(splitArgv(String.raw`helper C:\Tools\awake.exe`)).toEqual([
+      "helper",
+      String.raw`C:\Tools\awake.exe`,
+    ]);
   });
 
   it("selects native macOS and Linux inhibitors by mode", () => {
@@ -107,6 +156,147 @@ describe("inhibitor discovery", () => {
   });
 });
 
+describe("inhibitor process boundary", () => {
+  it("spawns with an exact minimal environment, safe cwd, and hidden Windows window", () => {
+    const child = new FakeProcess();
+    let options: SpawnOptions | undefined;
+    startInhibitor(
+      { command: "inhibitor", args: ["--hold"], description: "test" },
+      {
+        spawn: (_command, _args, received) => {
+          options = received;
+          return asProcessHandle(child);
+        },
+      },
+      () => {},
+      () => {},
+      {
+        platform: "linux",
+        environment: {
+          PATH: "/usr/bin:/bin",
+          HOME: "/tmp/user",
+          XDG_RUNTIME_DIR: "/run/user/1000",
+          DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+          ANTHROPIC_API_KEY: "provider-secret",
+          OPENAI_API_KEY: "provider-secret",
+          SYPI_MODEL: "private-model",
+          NODE_OPTIONS: "--inspect",
+        },
+      },
+    );
+    expect(options).toEqual({
+      cwd: tmpdir(),
+      detached: false,
+      env: {
+        PATH: "/usr/bin:/bin",
+        HOME: "/tmp/user",
+        XDG_RUNTIME_DIR: "/run/user/1000",
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+      },
+      shell: false,
+      stdio: ["ignore", "ignore", "ignore"],
+      windowsHide: true,
+    });
+  });
+
+  it("keeps only Windows process essentials with case-insensitive source keys", () => {
+    expect(
+      inhibitorEnvironment("win32", {
+        Path: String.raw`C:\Windows\System32`,
+        PathExt: ".EXE;.CMD",
+        SystemRoot: String.raw`C:\Windows`,
+        TEMP: String.raw`C:\Temp`,
+        AZURE_OPENAI_API_KEY: "provider-secret",
+      }),
+    ).toEqual({
+      PATH: String.raw`C:\Windows\System32`,
+      PATHEXT: ".EXE;.CMD",
+      SYSTEMROOT: String.raw`C:\Windows`,
+      TEMP: String.raw`C:\Temp`,
+    });
+  });
+
+  it("drives a real Node CLI process through startup, stdin release, and cleanup", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-caffeinate-process-"));
+    temporaryRoots.push(root);
+    const marker = join(root, "release.txt");
+    const script = [
+      'const fs = require("node:fs")',
+      "const marker = process.argv[1]",
+      'fs.writeFileSync(marker, "started\\n")',
+      "process.stdin.resume()",
+      'process.stdin.once("end", () => fs.appendFileSync(marker, "released\\n"))',
+    ].join(";");
+    const factory: ProcessFactory = {
+      spawn: (command, args, options) => {
+        const child = liveProcessFactory.spawn(command, args, options) as ChildProcess;
+        realChildren.push(child);
+        return child;
+      },
+    };
+    const command = {
+      command: process.execPath,
+      args: ["-e", script, marker],
+      description: "Node stdin inhibitor",
+      releaseOnStdinClose: true,
+    };
+    const child = startInhibitor(
+      command,
+      factory,
+      () => {},
+      () => {},
+    );
+    await vi.waitFor(() => expect(existsSync(marker)).toBe(true), { timeout: 3_000 });
+    stopInhibitor(child, command);
+    await vi.waitFor(() => expect(readFileSync(marker, "utf8")).toContain("released"), {
+      timeout: 3_000,
+    });
+    await vi.waitFor(() => expect((child as ChildProcess).exitCode).toBe(0), { timeout: 3_000 });
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "delivers SIGTERM to a real inhibitor and lets it clean up",
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), "sypi-caffeinate-signal-"));
+      temporaryRoots.push(root);
+      const marker = join(root, "signal.txt");
+      const script = [
+        'const fs = require("node:fs")',
+        "const marker = process.argv[1]",
+        'process.once("SIGTERM", () => { fs.appendFileSync(marker, "signal\\n"); process.exit(0) })',
+        'fs.writeFileSync(marker, "started\\n")',
+        "setInterval(() => {}, 1000)",
+      ].join(";");
+      const factory: ProcessFactory = {
+        spawn: (command, args, options) => {
+          const child = liveProcessFactory.spawn(command, args, options) as ChildProcess;
+          realChildren.push(child);
+          return child;
+        },
+      };
+      const command = {
+        command: process.execPath,
+        args: ["-e", script, marker],
+        description: "Node signal inhibitor",
+      };
+      const child = startInhibitor(
+        command,
+        factory,
+        () => {},
+        () => {},
+      );
+      await vi.waitFor(() => expect(readFileSync(marker, "utf8")).toContain("started"), {
+        timeout: 3_000,
+      });
+      stopInhibitor(child, command);
+      await vi.waitFor(() => expect(readFileSync(marker, "utf8")).toContain("signal"), {
+        timeout: 3_000,
+      });
+      await vi.waitFor(() => expect((child as ChildProcess).exitCode).toBe(0), { timeout: 3_000 });
+    },
+  );
+});
+
 describe("settings store", () => {
   it("loads defaults, rejects malformed state, and atomically saves mode", () => {
     let raw: JsonObject | undefined;
@@ -147,6 +337,33 @@ describe("caffeinate board", () => {
     board.handleInput?.("s");
     board.handleInput?.("q");
     expect(actions).toEqual([{ kind: "status" }, undefined]);
+  });
+
+  it("forwards typed input, cancellation, and shared pointer regions", () => {
+    const actions: unknown[] = [];
+    const regions: RenderedRegion[] = [];
+    const board = createCaffeinateBoard(
+      "display",
+      true,
+      IDENTITY_LIST_THEME,
+      (action) => actions.push(action),
+      true,
+    );
+    board.render(80, pointerContext(regions));
+    expect(board.inputLayer?.pointerPolicy).toBe("full");
+    expect(board.cancelClaim?.isActive()).toBe(true);
+    expect(regions).toHaveLength(4);
+
+    board.inputLayer?.handleInput({ type: "key", data: "s" });
+    regions
+      .find((region) => region.id === "select-item-1")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 1,
+      });
+    board.cancelClaim?.settle({ kind: "keyboard", data: "\x1b" });
+    expect(actions).toEqual([{ kind: "status" }, { kind: "mode", mode: "sleep" }, undefined]);
   });
 });
 

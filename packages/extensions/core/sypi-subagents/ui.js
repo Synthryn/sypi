@@ -1,7 +1,8 @@
 /** Host adapter for the package-owned subagent roster editor. */
-// oxlint-disable-next-line import/named -- oxlint cannot trace this named re-export through the compiled extension-api barrel in a .js file; the export exists at runtime and the .ts source passes
-// oxlint-disable import/named -- oxlint cannot trace these named re-exports through the compiled extension-api barrel in a .js file; the exports exist at runtime and the .ts source passes
-import {
+import * as ExtensionApi from "@synthryn/sypi-coding-agent/extension-api";
+import { span } from "@synthryn/sypi-coding-agent/extension-ui";
+import { SelectList, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
+const {
   createAgentPicker,
   createToolsToggle,
   FRAME_GLYPHS,
@@ -23,9 +24,7 @@ import {
   subagentProviderAuthed,
   toolsToggleChrome,
   updateSubagentRosterPrefs,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import { span } from "@synthryn/sypi-coding-agent/extension-ui";
-import { SelectList, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
+} = ExtensionApi;
 export { createAgentPicker, createToolsToggle, PICKER_HINT, toolsToggleChrome };
 export const parseModelKey = parseSubagentModelKey;
 const host = {
