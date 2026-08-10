@@ -2169,7 +2169,7 @@ Content`,
       writeFileSync(
         join(extensionDir, "package.json"),
         JSON.stringify({
-          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["extensions/index.ts"] },
+          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["extensions/index.ts"] },
         }),
       );
       writeFileSync(extensionPath, "export default function() {}");
@@ -2229,7 +2229,7 @@ Content`,
       symlinkSync(outside, join(extensionDir, "index.ts"));
       writeFileSync(
         join(extensionDir, "package.json"),
-        JSON.stringify({ sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] } }),
+        JSON.stringify({ sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.ts"] } }),
       );
       const persisted = vi.spyOn(settingsManager, "setProjectPackages");
 
