@@ -215,12 +215,15 @@ function actionButton(label, action, agentId, className = "secondary", disabled 
   return `<button class="${className}" type="button" data-run-action="${action}" data-agent-id="${escapeHtml(agentId)}"${disabled ? " disabled" : ""}>${label}</button>`;
 }
 
-function launchMarkup(model) {
+function launchMarkup(model, draft = {}) {
   if (model.availableAgents.length === 0) return "";
   const options = model.availableAgents
-    .map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)
+    .map(
+      (name) =>
+        `<option value="${escapeHtml(name)}"${name === draft.name ? " selected" : ""}>${escapeHtml(name)}</option>`,
+    )
     .join("");
-  return `<form class="runs-launch" data-run-launch><label><span>Agent</span><select name="name" aria-label="Agent role">${options}</select></label><label class="runs-launch-task"><span>Task</span><input name="task" type="text" maxlength="4000" required placeholder="What should this run own?" /></label><label class="runs-worktree"><input name="worktree" type="checkbox" checked /> <span>Isolated workspace</span></label><button class="primary" type="submit">Start run</button></form>`;
+  return `<form class="runs-launch" data-run-launch><label><span>Agent</span><select name="name" aria-label="Agent role">${options}</select></label><label class="runs-launch-task"><span>Task</span><input name="task" type="text" maxlength="4000" required placeholder="What should this run own?" value="${escapeHtml(draft.task ?? "")}" /></label><label class="runs-worktree"><input name="worktree" type="checkbox"${draft.worktree === false ? "" : " checked"} /> <span>Isolated workspace</span></label><button class="primary" type="submit">Start run</button></form>`;
 }
 
 function cardMarkup(run, expanded, steering, pending, steerDraft = "") {
@@ -267,7 +270,7 @@ export function renderRunsMarkup(model, options = {}) {
     filtered.length > visible.length
       ? `<p class="runs-boundary">Showing ${visible.length} of ${filtered.length} matching runs. Search to reach another run.</p>`
       : "";
-  return `<section class="runs-view" data-runs-view><header class="runs-head"><div><h1>Runs</h1><p class="runs-lede">${model.total === 0 ? "No delegated work is in flight." : `${model.active} active · ${model.attention} need your attention · ${model.total} total`}</p></div><div class="runs-head-actions"><span class="runs-count" aria-label="Run count">${model.total}</span><button class="quiet" type="button" data-run-action="refresh">Refresh</button></div></header>${launchMarkup(model)}<div class="runs-toolbar"><label class="runs-search"><span class="sr-only">Search runs</span><input data-run-search type="search" value="${escapeHtml(search)}" placeholder="Search runs" autocomplete="off" /></label><label class="runs-filter"><span class="sr-only">Filter runs</span><select data-run-filter aria-label="Filter runs"><option value="all"${filter === "all" ? " selected" : ""}>All runs</option><option value="active"${filter === "active" ? " selected" : ""}>Active</option><option value="attention"${filter === "attention" ? " selected" : ""}>Needs attention</option><option value="finished"${filter === "finished" ? " selected" : ""}>Finished</option></select></label><span class="runs-filter-count">${filtered.length} shown</span></div>${listMarkup}${capped}</section>`;
+  return `<section class="runs-view" data-runs-view><header class="runs-head"><div><h1>Runs</h1><p class="runs-lede">${model.total === 0 ? "No delegated work is in flight." : `${model.active} active · ${model.attention} need your attention · ${model.total} total`}</p></div><div class="runs-head-actions"><span class="runs-count" aria-label="Run count">${model.total}</span><button class="quiet" type="button" data-run-action="refresh">Refresh</button></div></header>${launchMarkup(model, options.launchDraft)}<div class="runs-toolbar"><label class="runs-search"><span class="sr-only">Search runs</span><input data-run-search type="search" value="${escapeHtml(search)}" placeholder="Search runs" autocomplete="off" /></label><label class="runs-filter"><span class="sr-only">Filter runs</span><select data-run-filter aria-label="Filter runs"><option value="all"${filter === "all" ? " selected" : ""}>All runs</option><option value="active"${filter === "active" ? " selected" : ""}>Active</option><option value="attention"${filter === "attention" ? " selected" : ""}>Needs attention</option><option value="finished"${filter === "finished" ? " selected" : ""}>Finished</option></select></label><span class="runs-filter-count">${filtered.length} shown</span></div>${listMarkup}${capped}</section>`;
 }
 
 function capabilityUnavailable(context, reason) {
@@ -291,7 +294,7 @@ function contextSnapshot(context) {
 function requestError(value) {
   if (value instanceof Error) return value.message;
   const source = record(value);
-  return text(source.error, "The run command was not accepted.");
+  return text(source.error ?? source.reason, "The run command was not accepted.");
 }
 
 function controllerFor(context) {
@@ -317,10 +320,10 @@ async function sendCommand(controller, command, successMessage) {
   const context = controller.context;
   if (typeof context.request !== "function") {
     controller.toast("The connected host does not expose run controls");
-    return;
+    return false;
   }
   const key = `${command.op}:${command.agentId ?? command.name ?? "launch"}`;
-  if (controller.pending.has(key)) return;
+  if (controller.pending.has(key)) return false;
   controller.pending.add(key);
   controller.render();
   try {
@@ -328,8 +331,10 @@ async function sendCommand(controller, command, successMessage) {
     if (record(response).ok === false) throw new Error(requestError(response));
     if (successMessage) controller.toast(successMessage);
     await refreshContext(controller);
+    return true;
   } catch (error) {
     controller.toast(requestError(error));
+    return false;
   } finally {
     controller.pending.delete(key);
     controller.render();
@@ -409,17 +414,16 @@ function wireController(controller) {
       const name = text(data.get("name"));
       const task = text(data.get("task"));
       if (!name || !task) return;
+      controller.launchDraft = { name, task, worktree: data.get("worktree") === "on" };
       void sendCommand(
         controller,
-        {
-          op: "spawn",
-          name,
-          task,
-          worktree: data.get("worktree") === "on",
-        },
+        { op: "spawn", ...controller.launchDraft },
         `${name} started`,
-      );
-      event.target.reset();
+      ).then((accepted) => {
+        if (accepted) controller.launchDraft = {};
+        controller.render();
+        return undefined;
+      });
       return;
     }
     if (!event.target.matches("[data-run-steer]")) return;
@@ -433,14 +437,22 @@ function wireController(controller) {
       controller,
       { op: "send", agentId, text: message },
       run ? `${run.name} updated` : "Run updated",
-    );
-    controller.steerDrafts.delete(agentId);
-    controller.steering.delete(agentId);
+    ).then((accepted) => {
+      if (!accepted) return undefined;
+      controller.steerDrafts.delete(agentId);
+      controller.steering.delete(agentId);
+      controller.render();
+      return undefined;
+    });
   });
   view.addEventListener("input", (event) => {
     if (event.target instanceof HTMLInputElement && event.target.matches("[data-run-search]")) {
       controller.search = event.target.value;
-      controller.render("input[data-run-search]");
+      controller.render(
+        "input[data-run-search]",
+        event.target.selectionStart,
+        event.target.selectionEnd,
+      );
       return;
     }
     if (
@@ -475,6 +487,7 @@ export function createRunsView(options = {}) {
     steering: new Set(),
     steerDrafts: new Map(),
     pending: new Set(),
+    launchDraft: {},
     toast: typeof options.toast === "function" ? options.toast : () => {},
     update(context) {
       this.context = context;
@@ -482,7 +495,7 @@ export function createRunsView(options = {}) {
       this.model = normalizeRunsSnapshot(contextSnapshot(context));
       this.render();
     },
-    render(focusSelector) {
+    render(focusSelector, selectionStart, selectionEnd) {
       this.view.innerHTML = renderRunsMarkup(this.model, {
         search: this.search,
         filter: this.filter,
@@ -490,12 +503,16 @@ export function createRunsView(options = {}) {
         steering: this.steering,
         pending: this.pending,
         steerDrafts: this.steerDrafts,
+        launchDraft: this.launchDraft,
       });
       focusAfterRender(this, focusSelector);
       if (this.search && focusSelector === "input[data-run-search]") {
         const input = this.view.querySelector("input[data-run-search]");
         if (input instanceof HTMLInputElement)
-          input.setSelectionRange(this.search.length, this.search.length);
+          input.setSelectionRange(
+            selectionStart ?? this.search.length,
+            selectionEnd ?? this.search.length,
+          );
       }
     },
     destroy() {

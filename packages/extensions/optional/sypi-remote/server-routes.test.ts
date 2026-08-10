@@ -1,0 +1,66 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { describe, expect, it } from "vitest";
+import { RemoteRouteService } from "./src/server-routes.ts";
+import type { RemoteRouteHost } from "./src/server-types.ts";
+
+class JsonResponse {
+  status = 0;
+  body = "";
+
+  writeHead(status: number): void {
+    this.status = status;
+  }
+
+  end(body?: string): void {
+    this.body = body ?? "";
+  }
+}
+
+function agentRoute(
+  command: () => Promise<{ readonly ok: boolean; readonly reason: string }>,
+): RemoteRouteService {
+  const host = {
+    api: {},
+    context: () => ({ sessionManager: { getSessionId: () => "session" } }),
+    multiAgent: {
+      provider: () => ({ command }),
+      snapshots: () => [],
+      subscribe: () => () => {},
+      registerResponder: () => () => {},
+    },
+  } as unknown as RemoteRouteHost;
+  return new RemoteRouteService(host, "0.2");
+}
+
+async function postAgent(
+  route: RemoteRouteService,
+  command: Record<string, unknown>,
+): Promise<JsonResponse> {
+  const response = new JsonResponse();
+  await route.handle(
+    { method: "POST" } as unknown as IncomingMessage,
+    response as unknown as ServerResponse,
+    new URL("http://127.0.0.1/api/agents"),
+    { deviceId: "device", body: Buffer.from(JSON.stringify(command)) },
+  );
+  return response;
+}
+
+describe("remote agent route", () => {
+  it("returns the provider reason as a safe agent error", async () => {
+    const route = agentRoute(async () => ({ ok: false, reason: "agent capacity is full" }));
+    const response = await postAgent(route, {
+      op: "spawn",
+      name: "coder",
+      task: "Review the pending changes",
+      worktree: true,
+    });
+
+    expect(response.status).toBe(409);
+    expect(JSON.parse(response.body)).toEqual({
+      ok: false,
+      reason: "agent capacity is full",
+      error: "agent capacity is full",
+    });
+  });
+});

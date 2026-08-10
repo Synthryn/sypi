@@ -151,7 +151,11 @@ export class RemoteRouteService {
         return;
       }
       const result = await provider.command(value);
-      json(response, result.ok ? 200 : 409, result);
+      json(
+        response,
+        result.ok ? 200 : 409,
+        result.ok ? result : { ...result, error: result["reason"] },
+      );
       return;
     }
     if (pathname === "/api/decisions" && request.method === "POST") {
