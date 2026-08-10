@@ -44,7 +44,11 @@ jobs:
             || '["ubuntu-latest"]'
           ) }}
     steps:
-      - uses: ./.github/actions/windows-autocrlf
+      - name: preserve LF checkout on Windows
+        if: runner.os == 'Windows'
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
       - uses: actions/checkout@v4
         with:
           # See ci.yml: this job runs repository and dependency code, so the

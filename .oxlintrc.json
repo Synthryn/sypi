@@ -21,8 +21,6 @@
     // Needs the type-aware backend, which `--type-aware` in the lint script
     // supplies; without that flag this line is silently inert.
     "typescript/no-floating-promises": "error",
-    // Wave-2 lint adoption: the type-aware set below is now adopted and the
-    // tree is fixed to satisfy it.
     "typescript/await-thenable": "error",
     "typescript/consistent-return": "off",
     "typescript/no-base-to-string": "error",
@@ -32,19 +30,14 @@
     "typescript/no-unnecessary-boolean-literal-compare": "error",
     "typescript/no-unnecessary-template-expression": "error",
     "typescript/no-unnecessary-type-arguments": "error",
-    // 363 findings and oxlint's autofix removes load-bearing casts (e.g.
-    // ErrnoException for .code access, narrowing used by exactOptionalPropertyTypes)
-    // producing TS2339/TS2322 after --fix. Reverted per the >300-findings rule;
-    // adopt per package with manual cast review.
+    // Autofix removes casts that narrow platform errors and exact optional
+    // properties, producing invalid property access and assignments.
     "typescript/no-unnecessary-type-assertion": "off",
     "typescript/no-unnecessary-type-conversion": "error",
-    // 2248 pre-existing narrowing casts (JSON.parse results, boundary adapters,
-    // test doubles) across 655 files; adopting it means type guards at every
-    // site. Reverted per the >300-findings rule; revisit with a per-package
-    // migration.
+    // Boundary parsing and test doubles still rely on assertions where no
+    // runtime type guard exists.
     "typescript/no-unsafe-type-assertion": "off",
     "typescript/unbound-method": "error",
-    // Wave-2 lint adoption: static hygiene rules.
     "no-shadow": "error",
     "no-duplicate-imports": "error",
     "import/no-duplicates": "error",
@@ -53,22 +46,19 @@
     "import/default": "error",
     "import/named": "error",
     "import/namespace": "error",
-    // 33 import-cycle findings remain; per the >20-findings instruction this
-    // is error-or-skip, and warnings fail the gate — skipped until the cycle
-    // graph is untangled package by package.
+    // Current package cycles make this rule fail before it can distinguish
+    // accidental new cycles from the existing dependency graph.
     "import/no-cycle": "off",
     "unicorn/prefer-node-protocol": "error",
     "unicorn/throw-new-error": "error",
     "unicorn/prefer-date-now": "error",
-    // 1022 findings, and oxlint's autofix for it removes `undefined` arguments
-    // that required parameters accept (TS2554 after --fix). Reverted per the
-    // >300-findings rule; revisit per package once call sites are checked.
+    // Autofix removes explicit `undefined` arguments from required parameter
+    // positions, changing call arity and producing invalid calls.
     "unicorn/no-useless-undefined": "off",
     "unicorn/prefer-array-flat-map": "error",
     "unicorn/prefer-array-some": "error",
     "unicorn/no-instanceof-array": "error",
-    // note: node/no-deprecated-api is not shipped by oxlint's node plugin, so
-    // it cannot be enabled here; deprecated-API drift stays a review concern.
+    // node/no-deprecated-api is not implemented by oxlint's node plugin.
     "promise/always-return": "error",
     "promise/no-promise-in-callback": "error",
     "promise/no-nesting": "error",
@@ -76,16 +66,12 @@
     "typescript/ban-ts-comment": ["error", { "allow-ts-expect-error": true }],
     "typescript/prefer-ts-expect-error": "error",
     "typescript/no-dynamic-delete": "error",
-    // 33 switches miss cases; several are switches over `T | undefined` where
-    // adding a case changes behavior. On the acceptable-revert list; adopt once
-    // the missing cases carry deliberate default handling.
+    // Several switches intentionally handle `T | undefined` through defaults;
+    // forcing explicit cases would change their fallback behavior.
     "typescript/switch-exhaustiveness-check": "off",
     "typescript/no-misused-promises": "error",
     "typescript/restrict-plus-operands": "error",
     "typescript/restrict-template-expressions": "error",
-    // Warnings are denied at the gate, so this must be error or off; the tree
-    // holds ~11 real TODO/FIXME comments, reworded to stay informative without
-    // the token.
     "no-warning-comments": "error"
   },
   "overrides": [

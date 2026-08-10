@@ -6,6 +6,7 @@
  * point of the file.
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -20,6 +21,7 @@ import {
   reachableReleaseTags,
   selectPreviousReleaseTag,
 } from "../scripts/check-spec.ts";
+import { PUBLISHED_PACKAGES } from "../tooling/release/published-packages.ts";
 import {
   bumpBetween,
   checkPublishedPackageContract,
@@ -475,6 +477,43 @@ describe("published package contract", () => {
   it("makes release publishing use the verified inventory", () => {
     const workflow = readFileSync(join(ROOT, ".github", "workflows", "release.yml"), "utf8");
     expect(workflow).toContain("npx tsx scripts/publish-packages.ts");
+  });
+
+  it("binds public export maps to the normative package spec", () => {
+    const entries: Array<readonly [string, readonly string[]]> = [];
+    for (const publishedPackage of PUBLISHED_PACKAGES) {
+      const packageManifest: unknown = JSON.parse(
+        readFileSync(join(ROOT, publishedPackage.path, "package.json"), "utf8"),
+      );
+      if (
+        typeof packageManifest !== "object" ||
+        packageManifest === null ||
+        Array.isArray(packageManifest)
+      ) {
+        throw new Error(`${publishedPackage.path}/package.json is not an object`);
+      }
+      const exportsValue: unknown = Reflect.get(packageManifest, "exports");
+      const subpaths =
+        typeof exportsValue === "object" && exportsValue !== null && !Array.isArray(exportsValue)
+          ? Object.keys(exportsValue)
+              .filter((key) => key === "." || key.startsWith("./"))
+              .toSorted()
+          : [];
+      entries.push([publishedPackage.name, subpaths.length > 0 ? subpaths : ["."]]);
+    }
+    const contract = JSON.stringify(
+      Object.fromEntries(entries.toSorted(([left], [right]) => left.localeCompare(right))),
+    );
+    const digest = createHash("sha256").update(contract).digest("hex");
+    const packagesSpec = readFileSync(join(ROOT, "spec", "packages.md"), "utf8");
+
+    expect(
+      packagesSpec,
+      "package exports changed without updating spec/packages.md and its manifest revision",
+    ).toContain(`Public export-map SHA-256: \`sha256:${digest}\``);
+    expect(packagesSpec).toMatch(
+      /^\| `@synthryn\/sypi-tui`\s+\| `\.`, `\.\/components\/\*`\s+\|/mu,
+    );
   });
 });
 

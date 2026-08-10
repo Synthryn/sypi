@@ -42,6 +42,12 @@ npm install -g --ignore-scripts @synthryn/sypi-coding-agent
 
 `--ignore-scripts` disables dependency lifecycle scripts during install. SyPi does not require install scripts for normal npm installs.
 
+Without `--ignore-scripts`, the optional `node-pty` dependency may run native
+install or build tooling. npm treats it as optional, so a missing or failed
+native build does not block the core install or runtime. Only PTY-backed
+benchmark and native probes become unavailable; the rest of SyPi remains
+available.
+
 Authenticate with an API key:
 
 ```bash

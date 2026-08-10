@@ -83,7 +83,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-verify`              | `.`                                                              | -         |
 | `@synthryn/sypi-tracker`             | `.`                                                              | -         |
 | `@synthryn/sypi-view`                | `.`                                                              | -         |
-| `@synthryn/sypi-tui`                 | package root                                                     | -         |
+| `@synthryn/sypi-tui`                 | `.`, `./components/*`                                            | -         |
 
 Every binary carries this project's name. None is the name of the tree it
 was forked from, and none is a bare word like `server` that any other
@@ -93,6 +93,13 @@ binaries collides with nothing.
 The subpath export map is the contract. A consumer imports a declared
 subpath; anything reachable only by a deep path into the package's internal
 file layout is not a contract and may move in a patch.
+
+Public export-map SHA-256: `sha256:2a92591592456672ea9b6dade2a88f497ce2ddd2d4ecc123c206d238aad3e2cf`.
+
+The digest is over the sorted public subpath keys for every package in the
+release inventory. It binds manifest export additions and removals to this
+normative table, so an export-map change requires a classified packages-spec
+revision.
 
 `./extension-api` is the narrow stable SDK for optional packages. It exports
 the running extension-API version and extension factory/context types. New
