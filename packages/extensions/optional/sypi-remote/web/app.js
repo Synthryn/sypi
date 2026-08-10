@@ -85,6 +85,7 @@ const state = {
   terminalResizeChain: Promise.resolve(),
   terminalResizeObserver: undefined,
   terminalResizeTimer: undefined,
+  terminalResizeFailureKey: undefined,
   terminalSize: undefined,
   terminalStatus: "stopped",
   terminalPaused: false,
@@ -2590,18 +2591,20 @@ function terminalOutputText() {
 }
 
 function renderTerminal() {
-  teardownTerminalResize();
   const root = moduleContent();
   const trusted = state.snapshot?.session?.trusted;
   if (!trusted) {
+    teardownTerminalResize();
     root.innerHTML = `${viewHeading("Project shell", "Terminal")}${projectTabs("terminal")}${emptyState(">", "Terminal locked", "Remote shell access is available only after this project is trusted in SyPi.")}`;
     return;
   }
   const terminalKey = `${state.terminalId ?? "stopped"}:${state.terminalStatus}`;
   if (root.querySelector("#terminal-output") && root.dataset.terminalId === terminalKey) {
+    updateTerminalControls(root);
     updateTerminalOutput();
     return;
   }
+  teardownTerminalResize();
   const active = Boolean(state.terminalId);
   const canSend = terminalInputAvailable();
   const busy = state.terminalActionPending;
@@ -2629,11 +2632,13 @@ function renderTerminal() {
   });
   root.querySelector("#terminal-follow")?.addEventListener("click", () => {
     state.terminalFollow = !state.terminalFollow;
-    renderTerminal();
+    updateTerminalControls(root);
+    updateTerminalOutput(true);
   });
   root.querySelector("#terminal-pause")?.addEventListener("click", () => {
     state.terminalPaused = !state.terminalPaused;
-    renderTerminal();
+    updateTerminalControls(root);
+    if (!state.terminalPaused) updateTerminalOutput(true);
   });
   root.querySelector("#terminal-clear")?.addEventListener("click", () => {
     state.terminalText = "";
@@ -2652,6 +2657,38 @@ function renderTerminal() {
     });
     setupTerminalResize(output);
   }
+}
+
+function updateTerminalControls(root) {
+  const active = Boolean(state.terminalId);
+  const canSend = terminalInputAvailable();
+  const follow = root.querySelector("#terminal-follow");
+  if (follow instanceof HTMLButtonElement) {
+    follow.setAttribute("aria-pressed", String(state.terminalFollow));
+    follow.textContent = state.terminalFollow ? "Following" : "Follow";
+  }
+  const pause = root.querySelector("#terminal-pause");
+  if (pause instanceof HTMLButtonElement) {
+    pause.setAttribute("aria-pressed", String(state.terminalPaused));
+    pause.textContent = state.terminalPaused ? "Resume" : "Pause";
+    pause.disabled = !active;
+  }
+  const input = root.querySelector("#terminal-input");
+  if (input instanceof HTMLInputElement) {
+    input.disabled = !canSend;
+    input.placeholder = canSend
+      ? "Type a command"
+      : active
+        ? "Waiting for shell connection"
+        : "Start a shell to type commands";
+  }
+  const submit = root.querySelector("#terminal-form button[type=submit]");
+  if (submit instanceof HTMLButtonElement) submit.disabled = !canSend;
+  const paste = root.querySelector("#terminal-paste");
+  if (paste instanceof HTMLButtonElement) paste.disabled = !canSend;
+  root.querySelectorAll("[data-terminal-key]").forEach((button) => {
+    if (button instanceof HTMLButtonElement) button.disabled = !canSend;
+  });
 }
 
 function terminalInputAvailable() {
@@ -2693,7 +2730,22 @@ function setupTerminalResize(output) {
         .then(() =>
           request("api/terminal", { method: "POST", body: { op: "resize", id, ...size } }),
         )
-        .catch(() => undefined);
+        .then(() => {
+          state.terminalResizeFailureKey = undefined;
+          return undefined;
+        })
+        .catch((error) => {
+          const failureKey = `${String(id)}:${String(size.columns)}:${String(size.rows)}`;
+          if (state.terminalId === id && state.terminalResizeFailureKey !== failureKey) {
+            state.terminalResizeFailureKey = failureKey;
+            toast(
+              error instanceof Error
+                ? error.message
+                : "Terminal resize failed; the existing shell size remains in use",
+            );
+          }
+          return undefined;
+        });
     }, 120);
   };
   state.terminalResizeObserver = new ResizeObserver(queueResize);
@@ -2799,6 +2851,7 @@ async function startTerminal() {
     state.terminalId = result.id;
     state.terminalPty = result.pty;
     state.terminalSize = undefined;
+    state.terminalResizeFailureKey = undefined;
     state.terminalStatus = "running";
     state.terminalText = result.pty ? "" : "PTY unavailable; using a basic shell stream.\n";
   } catch (error) {
@@ -2822,6 +2875,7 @@ async function stopTerminal() {
       state.terminalId = undefined;
       state.terminalPty = false;
       state.terminalSize = undefined;
+      state.terminalResizeFailureKey = undefined;
       state.terminalStatus = "stopped";
     }
   } catch (error) {
@@ -3040,6 +3094,7 @@ function render() {
   const routeChanged = state.activeModuleId !== moduleId || state.activeModuleRoot !== root;
   if (routeChanged && state.activeModuleId === "project:changes") destroyDiffViewer();
   if (routeChanged && state.activeModuleId === "project:artifacts") destroyContentViewer();
+  if (routeChanged && state.activeModuleId === "project:terminal") teardownTerminalResize();
   state.activeModuleId = moduleId;
   state.activeModuleRoot = root;
   if (routeChanged) {
@@ -3352,6 +3407,7 @@ function processEventFrame(frame) {
       state.terminalId = undefined;
       state.terminalPty = false;
       state.terminalSize = undefined;
+      state.terminalResizeFailureKey = undefined;
       state.terminalStatus = "exited";
       state.terminalActionPending = false;
       if (state.route === "project" && state.projectTab === "terminal") renderTerminal();
