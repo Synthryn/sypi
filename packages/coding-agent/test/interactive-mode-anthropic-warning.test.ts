@@ -20,13 +20,13 @@ type MaybeWarnThis = {
   anthropicSubscriptionWarningShown: boolean;
   settingsManager: ReturnType<typeof createSettingsManager>;
   session: { modelRuntime: ReturnType<typeof createModelRuntime> };
-  setStartupDiagnostic(diagnostic: {
+  setStartupDiagnostic: (diagnostic: {
     id: string;
     severity: "warning";
     summary: string;
     detail: string;
     action: { id: string; label: string };
-  }): void;
+  }) => void;
 };
 
 const interactivePrototype = InteractiveMode.prototype as unknown as {
@@ -53,7 +53,6 @@ describe("InteractiveMode.maybeWarnAboutAnthropicSubscriptionAuth", () => {
       provider: "anthropic",
     });
 
-    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.setStartupDiagnostic).toHaveBeenCalledTimes(1);
     expect(modelRuntime.getAuth).toHaveBeenCalledTimes(1);
   });
@@ -71,7 +70,6 @@ describe("InteractiveMode.maybeWarnAboutAnthropicSubscriptionAuth", () => {
       provider: "anthropic",
     });
 
-    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.setStartupDiagnostic).toHaveBeenCalledTimes(1);
     expect(modelRuntime.getAuth).not.toHaveBeenCalled();
   });
@@ -89,7 +87,6 @@ describe("InteractiveMode.maybeWarnAboutAnthropicSubscriptionAuth", () => {
       provider: "openai",
     });
 
-    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.setStartupDiagnostic).not.toHaveBeenCalled();
     expect(modelRuntime.getAuth).not.toHaveBeenCalled();
   });
@@ -107,7 +104,6 @@ describe("InteractiveMode.maybeWarnAboutAnthropicSubscriptionAuth", () => {
       provider: "anthropic",
     });
 
-    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(fakeThis.setStartupDiagnostic).not.toHaveBeenCalled();
     expect(modelRuntime.checkAuth).not.toHaveBeenCalled();
     expect(modelRuntime.getAuth).not.toHaveBeenCalled();

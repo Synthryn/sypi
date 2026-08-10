@@ -1,4 +1,3 @@
-// oxlint-disable typescript/no-base-to-string -- fixing String(...) calls requires a helper that pushes this file past its recorded oversize ceiling
 import {
   type Component,
   Container,
@@ -28,6 +27,14 @@ function shortenPath(p: string): string {
   const home = process.env["HOME"] || process.env["USERPROFILE"] || "";
   if (home && p.startsWith(home)) return `~${p.slice(home.length)}`;
   return p;
+}
+
+/** Render a scalar tool argument without invoking an object's default stringifier. */
+function formatToolArgument(value: unknown, fallback = ""): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return `${value}`;
+  if (typeof value === "boolean") return value ? "true" : "false";
+  return fallback;
 }
 
 /** Gutter info: position (displayIndent where connector was) and whether to show │ */
@@ -137,6 +144,7 @@ class TreeList implements Component {
   public onCancel?: () => void;
   public onCopy?: (text: string | undefined) => void | Promise<void>;
   public onLabelEdit?: (entryId: string, currentLabel: string | undefined) => void;
+  public onError?: (error: unknown) => void;
 
   constructor(
     tree: SessionTreeNode[],
@@ -687,7 +695,7 @@ class TreeList implements Component {
 
   copySelected(): void {
     const node = this.getSelectedNode();
-    void this.onCopy?.(node ? this.getEntryCopyText(node) : undefined);
+    this.runCallback(() => this.onCopy?.(node ? this.getEntryCopyText(node) : undefined));
   }
 
   updateNodeLabel(entryId: string, label: string | undefined, labelTimestamp?: string): void {
@@ -1031,9 +1039,11 @@ class TreeList implements Component {
   private formatToolCall(name: string, args: Record<string, unknown>): string {
     switch (name) {
       case "read": {
-        const path = shortenPath(String(args["path"] || args["file_path"] || ""));
-        const offset = args["offset"] as number | undefined;
-        const limit = args["limit"] as number | undefined;
+        const path = shortenPath(
+          formatToolArgument(args["path"], formatToolArgument(args["file_path"])),
+        );
+        const offset = typeof args["offset"] === "number" ? args["offset"] : undefined;
+        const limit = typeof args["limit"] === "number" ? args["limit"] : undefined;
         let display = path;
         if (offset !== undefined || limit !== undefined) {
           const start = offset ?? 1;
@@ -1043,15 +1053,19 @@ class TreeList implements Component {
         return `[read: ${display}]`;
       }
       case "write": {
-        const path = shortenPath(String(args["path"] || args["file_path"] || ""));
+        const path = shortenPath(
+          formatToolArgument(args["path"], formatToolArgument(args["file_path"])),
+        );
         return `[write: ${path}]`;
       }
       case "edit": {
-        const path = shortenPath(String(args["path"] || args["file_path"] || ""));
+        const path = shortenPath(
+          formatToolArgument(args["path"], formatToolArgument(args["file_path"])),
+        );
         return `[edit: ${path}]`;
       }
       case "bash": {
-        const rawCmd = String(args["command"] || "");
+        const rawCmd = formatToolArgument(args["command"]);
         const cmd = rawCmd
           .replace(/[\n\t]/g, " ")
           .trim()
@@ -1059,17 +1073,17 @@ class TreeList implements Component {
         return `[bash: ${cmd}${rawCmd.length > 50 ? "..." : ""}]`;
       }
       case "grep": {
-        const pattern = String(args["pattern"] || "");
-        const path = shortenPath(String(args["path"] || "."));
+        const pattern = formatToolArgument(args["pattern"]);
+        const path = shortenPath(formatToolArgument(args["path"], "."));
         return `[grep: /${pattern}/ in ${path}]`;
       }
       case "find": {
-        const pattern = String(args["pattern"] || "");
-        const path = shortenPath(String(args["path"] || "."));
+        const pattern = formatToolArgument(args["pattern"]);
+        const path = shortenPath(formatToolArgument(args["path"], "."));
         return `[find: ${pattern} in ${path}]`;
       }
       case "ls": {
-        const path = shortenPath(String(args["path"] || "."));
+        const path = shortenPath(formatToolArgument(args["path"], "."));
         return `[ls: ${path}]`;
       }
       default: {
@@ -1077,6 +1091,14 @@ class TreeList implements Component {
         const argsStr = JSON.stringify(args).slice(0, 40);
         return `[${name}: ${argsStr}${JSON.stringify(args).length > 40 ? "..." : ""}]`;
       }
+    }
+  }
+
+  private runCallback(callback: () => void | Promise<void>): void {
+    try {
+      void Promise.resolve(callback()).catch((error: unknown) => this.onError?.(error));
+    } catch (error: unknown) {
+      this.onError?.(error);
     }
   }
 
@@ -1122,7 +1144,7 @@ class TreeList implements Component {
     } else if (kb.matches(keyData, "tui.select.confirm")) {
       const selected = this.filteredNodes[this.selectedIndex];
       if (selected && this.onSelect) {
-        void this.onSelect(selected.node.entry.id);
+        this.runCallback(() => this.onSelect?.(selected.node.entry.id));
       }
     } else if (kb.matches(keyData, "app.message.copy")) {
       this.copySelected();
@@ -1446,6 +1468,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
   private treeContainer: Container;
   private onLabelChangeCallback: ((entryId: string, label: string | undefined) => void) | undefined;
   public onCopy?: (text: string | undefined) => void | Promise<void>;
+  public onError?: (error: unknown) => void;
 
   // Focusable implementation - propagate to labelInput when active for IME cursor positioning
   private isFocused = false;
@@ -1485,6 +1508,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
     this.treeList.onSelect = onSelect;
     this.treeList.onCancel = onCancel;
     this.treeList.onCopy = (text) => this.onCopy?.(text);
+    this.treeList.onError = (error) => this.onError?.(error);
     this.treeList.onLabelEdit = (entryId, currentLabel) =>
       this.showLabelInput(entryId, currentLabel);
 

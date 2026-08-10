@@ -6,7 +6,6 @@ import { BUILTIN_SLASH_COMMANDS, getSlashCommandAliasNames } from "../src/core/s
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type CommandContext = {
-  defaultEditor: { onSubmit?: (text: string) => void | Promise<void> };
   options: {};
   editor: {
     addToHistory?: (text: string) => void;
@@ -33,7 +32,7 @@ type CommandContext = {
 };
 
 type InteractiveModePrototype = {
-  setupEditorSubmitHandler(this: CommandContext): void;
+  routeEditorSubmit(this: CommandContext, text: string): Promise<void>;
   handleProfileCommand(this: ProfileCommandContext, name: string): Promise<void>;
   handleThemeCommand(this: ThemeCommandContext, name: string): Promise<void>;
   createBaseAutocompleteProvider(this: ProviderBuildContext): {
@@ -81,7 +80,6 @@ const interactiveModePrototype = InteractiveMode.prototype as unknown as Interac
 
 function createContext(ownedCommands: readonly string[] = []): CommandContext {
   return {
-    defaultEditor: {},
     options: {},
     editor: {
       addToHistory: vi.fn<(text: string) => void>(),
@@ -116,10 +114,9 @@ function createContext(ownedCommands: readonly string[] = []): CommandContext {
 describe("InteractiveMode canonical command aliases", () => {
   it("routes /exit and hidden /quit through one shutdown handler", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/exit");
-    await context.defaultEditor.onSubmit?.("/quit");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/exit");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/quit");
 
     expect(context.shutdown).toHaveBeenCalledTimes(2);
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).toContain("exit");
@@ -128,9 +125,8 @@ describe("InteractiveMode canonical command aliases", () => {
 
   it("routes /models arguments to /model without another palette row", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/models anthropic/sonnet");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/models anthropic/sonnet");
 
     expect(context.handleModelCommand).toHaveBeenCalledWith("anthropic/sonnet");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("models");
@@ -138,9 +134,8 @@ describe("InteractiveMode canonical command aliases", () => {
 
   it("routes hidden /clone through the canonical fork picker", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/clone");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/clone");
 
     expect(context.showUserMessageSelector).toHaveBeenCalledOnce();
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).toContain("fork");
@@ -149,10 +144,9 @@ describe("InteractiveMode canonical command aliases", () => {
 
   it("routes bare and provider usage through the package command handler", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/usage");
-    await context.defaultEditor.onSubmit?.("/usage anthropic");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/usage");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/usage anthropic");
 
     expect(context.handleUsageCommand).toHaveBeenCalledWith("");
     expect(context.handleUsageCommand).toHaveBeenCalledWith("anthropic");
@@ -160,13 +154,12 @@ describe("InteractiveMode canonical command aliases", () => {
 
   it("routes retired customization commands to Settings", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/config");
-    await context.defaultEditor.onSubmit?.("/profile");
-    await context.defaultEditor.onSubmit?.("/theme");
-    await context.defaultEditor.onSubmit?.("/presentation");
-    await context.defaultEditor.onSubmit?.("/provider");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/config");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/profile");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/theme");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/presentation");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/provider");
 
     expect(context.showSettingsSelector).toHaveBeenCalledTimes(5);
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(1, undefined);
@@ -183,9 +176,8 @@ describe("InteractiveMode canonical command aliases", () => {
 
   it("routes a direct profile selection through the core profile route", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/profile work");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/profile work");
 
     expect(context.handleProfileCommand).toHaveBeenCalledWith("work");
     expect(context.showSettingsSelector).not.toHaveBeenCalled();
@@ -193,9 +185,8 @@ describe("InteractiveMode canonical command aliases", () => {
 
   it("routes a direct theme selection through the core theme route", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/theme maple");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/theme maple");
 
     expect(context.handleThemeCommand).toHaveBeenCalledWith("maple");
     expect(context.showSettingsSelector).not.toHaveBeenCalled();
@@ -203,9 +194,8 @@ describe("InteractiveMode canonical command aliases", () => {
 
   it("defers a direct theme selection to the extension that owns /theme", async () => {
     const context = createContext(["theme"]);
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/theme maple");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/theme maple");
 
     expect(context.handleThemeCommand).not.toHaveBeenCalled();
     expect(context.pendingUserInputs).toEqual([{ text: "/theme maple", images: [] }]);
@@ -263,10 +253,9 @@ describe("InteractiveMode canonical command aliases", () => {
 
   it("does not intercept removed /copy and /hotkeys commands", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/copy");
-    await context.defaultEditor.onSubmit?.("/hotkeys");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/copy");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/hotkeys");
 
     expect(context.pendingUserInputs).toEqual([
       { text: "/copy", images: [] },

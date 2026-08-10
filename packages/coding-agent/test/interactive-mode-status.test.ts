@@ -416,6 +416,7 @@ describe("InteractiveMode cancellation claims", () => {
       abortRetry: vi.fn<() => void>(),
     };
     const privatePrototype = InteractiveMode.prototype as unknown as CancellationPrivate;
+    const restoreQueuedMessagesToEditor = vi.fn<() => number>(() => 0);
     const context: CancellationContext = {
       session,
       ui: {
@@ -431,7 +432,7 @@ describe("InteractiveMode cancellation claims", () => {
         matches: (data: string, action: string) => action === "app.interrupt" && data === "cancel",
       },
       defaultEditor: { onEscape },
-      restoreQueuedMessagesToEditor: vi.fn<() => number>(() => 0),
+      restoreQueuedMessagesToEditor,
       abortLiveOperation: () => privatePrototype.abortLiveOperation.call(context),
       isBashMode: false,
       retryEscapeHandler: undefined,
@@ -449,8 +450,7 @@ describe("InteractiveMode cancellation claims", () => {
     live?.settle({ kind: "keyboard", data: "cancel" });
     context.isBashMode = true;
     expect(shell?.isActive()).toBe(true);
-    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-    expect(context.restoreQueuedMessagesToEditor).toHaveBeenCalledWith({ abort: true });
+    expect(restoreQueuedMessagesToEditor).toHaveBeenCalledWith({ abort: true });
     expect(onEscape).not.toHaveBeenCalled();
   });
 
@@ -475,9 +475,10 @@ describe("InteractiveMode cancellation claims", () => {
       abortCompaction: vi.fn<() => void>(),
       abortRetry: vi.fn<() => void>(),
     };
+    const restoreQueuedMessagesToEditor = vi.fn<() => number>(() => 0);
     const context: CancellationContext = {
       session,
-      restoreQueuedMessagesToEditor: vi.fn<() => number>(() => 0),
+      restoreQueuedMessagesToEditor,
       retryEscapeHandler: () => {},
     };
     const privatePrototype = InteractiveMode.prototype as unknown as {
@@ -486,8 +487,7 @@ describe("InteractiveMode cancellation claims", () => {
 
     privatePrototype.abortLiveOperation.call(context);
 
-    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-    expect(context.restoreQueuedMessagesToEditor).toHaveBeenCalledWith({ abort: true });
+    expect(restoreQueuedMessagesToEditor).toHaveBeenCalledWith({ abort: true });
     expect(session.abortBash).toHaveBeenCalledOnce();
     expect(session.abortCompaction).toHaveBeenCalledOnce();
     expect(session.abortRetry).toHaveBeenCalledOnce();
@@ -499,6 +499,7 @@ describe("InteractiveMode.setToolsExpanded", () => {
     const header = { setExpanded: vi.fn<(expanded: boolean) => void>() };
     const loadedResourcesChild = { setExpanded: vi.fn<(expanded: boolean) => void>() };
     const chatChild = { setExpanded: vi.fn<(expanded: boolean) => void>() };
+    const showStatus = vi.fn<(message: string) => void>();
     const fakeThis: SetToolsExpandedThis = {
       toolOutputExpanded: false,
       customHeader: undefined,
@@ -506,7 +507,7 @@ describe("InteractiveMode.setToolsExpanded", () => {
       loadedResourcesContainer: { children: [loadedResourcesChild] },
       chatContainer: { children: [chatChild] },
       ui: { requestRender: vi.fn<() => void>() },
-      showStatus: vi.fn<(message: string) => void>(),
+      showStatus,
     };
 
     interactivePrototype.setToolsExpanded.call(fakeThis, true);
@@ -515,8 +516,7 @@ describe("InteractiveMode.setToolsExpanded", () => {
     expect(header.setExpanded).toHaveBeenCalledWith(true);
     expect(loadedResourcesChild.setExpanded).toHaveBeenCalledWith(true);
     expect(chatChild.setExpanded).toHaveBeenCalledWith(true);
-    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-    expect(fakeThis.showStatus).toHaveBeenCalledWith("tool output: expanded");
+    expect(showStatus).toHaveBeenCalledWith("tool output: expanded");
   });
 });
 
@@ -531,6 +531,11 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
         currentTheme = theme;
       }),
     };
+    const requestRender = vi.fn<() => void>();
+    const setThemeName = vi.fn<(name: string) => { success: boolean; error?: string }>(() => {
+      requestRender();
+      return { success: true };
+    });
     const fakeThis: CreateExtensionUIContextThis = {
       runtimeHost: usageRuntimeHost,
       session: { settingsManager },
@@ -539,12 +544,9 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
         setThemeInstance: vi.fn<(theme: unknown) => { success: boolean; error?: string }>(() => ({
           success: true,
         })),
-        setThemeName: vi.fn<(name: string) => { success: boolean; error?: string }>(() => {
-          fakeThis.ui.requestRender();
-          return { success: true };
-        }),
+        setThemeName,
       },
-      ui: { requestRender: vi.fn<() => void>() },
+      ui: { requestRender },
       profileOptions: fakeProfileOptions,
     };
 
@@ -552,12 +554,10 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
     const result = uiContext.setTheme("light");
 
     expect(result.success).toBe(true);
-    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-    expect(fakeThis.themeController.setThemeName).toHaveBeenCalledWith("light");
+    expect(setThemeName).toHaveBeenCalledWith("light");
     expect(settingsManager.setTheme).toHaveBeenCalledWith("light");
     expect(currentTheme).toBe("light");
-    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-    expect(fakeThis.ui.requestRender).toHaveBeenCalledTimes(1);
+    expect(requestRender).toHaveBeenCalledTimes(1);
   });
 
   test("does not persist invalid theme names", () => {
@@ -567,6 +567,11 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
       getTheme: vi.fn<() => string | undefined>(() => "dark"),
       setTheme: vi.fn<(theme: string) => void>(),
     };
+    const requestRender = vi.fn<() => void>();
+    const setThemeName = vi.fn<(name: string) => { success: boolean; error?: string }>(() => ({
+      success: false,
+      error: "Theme not found",
+    }));
     const fakeThis: CreateExtensionUIContextThis = {
       runtimeHost: usageRuntimeHost,
       session: { settingsManager },
@@ -575,12 +580,9 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
         setThemeInstance: vi.fn<(theme: unknown) => { success: boolean; error?: string }>(() => ({
           success: true,
         })),
-        setThemeName: vi.fn<(name: string) => { success: boolean; error?: string }>(() => ({
-          success: false,
-          error: "Theme not found",
-        })),
+        setThemeName,
       },
-      ui: { requestRender: vi.fn<() => void>() },
+      ui: { requestRender },
       profileOptions: fakeProfileOptions,
     };
 
@@ -588,11 +590,9 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
     const result = uiContext.setTheme("__missing_theme__");
 
     expect(result.success).toBe(false);
-    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-    expect(fakeThis.themeController.setThemeName).toHaveBeenCalledWith("__missing_theme__");
+    expect(setThemeName).toHaveBeenCalledWith("__missing_theme__");
     expect(settingsManager.setTheme).not.toHaveBeenCalled();
-    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-    expect(fakeThis.ui.requestRender).not.toHaveBeenCalled();
+    expect(requestRender).not.toHaveBeenCalled();
   });
 });
 
@@ -679,6 +679,7 @@ describe("InteractiveMode.showExtensionCustom", () => {
 
 describe("InteractiveMode.createExtensionUIContext addAutocompleteProvider", () => {
   test("stores wrapper factories and rebuilds autocomplete immediately", () => {
+    const setupAutocompleteProvider = vi.fn<() => void>();
     const fakeThis: CreateExtensionUIContextThis & {
       autocompleteProviderWrappers: AutocompleteProviderFactory[];
       setupAutocompleteProvider(): void;
@@ -693,15 +694,14 @@ describe("InteractiveMode.createExtensionUIContext addAutocompleteProvider", () 
       ui: { requestRender: vi.fn<() => void>() },
       profileOptions: fakeProfileOptions,
       autocompleteProviderWrappers: [],
-      setupAutocompleteProvider: vi.fn<() => void>(),
+      setupAutocompleteProvider,
     };
 
     const uiContext = interactivePrototype.createExtensionUIContext.call(fakeThis);
     uiContext.addAutocompleteProvider(identityWrapper);
 
     expect(fakeThis.autocompleteProviderWrappers).toEqual([identityWrapper]);
-    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-    expect(fakeThis.setupAutocompleteProvider).toHaveBeenCalledTimes(1);
+    expect(setupAutocompleteProvider).toHaveBeenCalledTimes(1);
   });
 });
 
