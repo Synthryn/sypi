@@ -47,7 +47,6 @@ import {
   type AuthorityDecision,
   type AuthorityRequest,
 } from "../tool-authority.ts";
-import { sanitizeToolPairs } from "../tool-pairs.ts";
 import type {
   BeforeAgentStartEvent,
   BeforeAgentStartEventResult,
@@ -56,7 +55,6 @@ import type {
   CheapQueryHost,
   CompactOptions,
   ContextEvent,
-  ContextEventResult,
   ContextUsage,
   EntryRenderer,
   Extension,
@@ -79,7 +77,6 @@ import type {
   InputSource,
   LoadExtensionsResult,
   MessageEndEvent,
-  MessageEndEventResult,
   MessageRenderer,
   ProjectTrustContext,
   ProjectTrustEvent,
@@ -91,7 +88,6 @@ import type {
   ReplacedSessionContext,
   ResolvedCommand,
   ResourcesDiscoverEvent,
-  ResourcesDiscoverResult,
   SessionBeforeCompactResult,
   SessionBeforeForkResult,
   SessionBeforeSwitchResult,
@@ -108,6 +104,7 @@ import { STALE_EXTENSION_CONTEXT_MESSAGE } from "./runtime-types.ts";
 import type { SettingsContribution } from "../tui/settings-contributions.ts";
 import type { StatuslineLiveHooks } from "../statusline-live-hooks.ts";
 import { CoreStatuslineHooks } from "./core-statusline-hooks.ts";
+import { ExtensionEventDispatcher } from "./runner-events.ts";
 
 type ExtensionErrorInput = Omit<ExtensionError, "stack"> & { stack?: string | undefined };
 
@@ -450,6 +447,7 @@ export class ExtensionRunner {
   private authorityTools = new WeakMap<RegisteredTool, RegisteredTool>();
   private authorityShortcuts = new WeakMap<ExtensionShortcut, ExtensionShortcut>();
   private readonly userHooks: UserHookDispatcher;
+  private readonly eventDispatcher: ExtensionEventDispatcher;
 
   constructor(
     extensions: Extension[],
@@ -476,6 +474,17 @@ export class ExtensionRunner {
       undefined,
       () => this.cwd,
     );
+    this.eventDispatcher = new ExtensionEventDispatcher({
+      extensions: this.extensions,
+      runtime: this.runtime,
+      coreStatuslineHooks: this.coreStatuslineHooks,
+      createContext: () => this.createContext(),
+      emitUserHooks: (event) => this.emitUserHooks(event),
+      emitError: (error) => this.emitError(error),
+      getContextAppendCoordinator: () => this.contextAppendCoordinator,
+      retainContextAppends,
+      assertActive: () => this.assertActive(),
+    });
   }
 
   private async emitUserHooks(event: UserHookEvent): Promise<void> {
@@ -1215,318 +1224,31 @@ export class ExtensionRunner {
   }
 
   async emitMessageEnd(event: MessageEndEvent): Promise<AgentMessage | undefined> {
-    const ctx = this.createContext();
-    this.coreStatuslineHooks.messageEnd(event, ctx);
-    let currentMessage = event.message;
-    let modified = false;
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("message_end");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const currentEvent: MessageEndEvent = { ...event, message: currentMessage };
-          const handlerResult = (await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(currentEvent, ctx),
-          )) as MessageEndEventResult | undefined;
-          if (!handlerResult?.message) continue;
-
-          if (handlerResult.message.role !== currentMessage.role) {
-            this.emitError({
-              extensionPath: ext.path,
-              event: "message_end",
-              error: "message_end handlers must return a message with the same role",
-            });
-            continue;
-          }
-
-          currentMessage = handlerResult.message;
-          modified = true;
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "message_end",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    return modified ? currentMessage : undefined;
+    return this.eventDispatcher.emitMessageEnd(event);
   }
 
   async emitToolResult(event: ToolResultEvent): Promise<ToolResultEventResult | undefined> {
-    const ctx = this.createContext();
-    // Handlers may return an explicit replacement, but must not mutate the
-    // tool-owned result before the package finalizer applies its policy.
-    const currentEvent: ToolResultEvent = structuredClone(event);
-    let modified = false;
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("tool_result");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const handlerResult = (await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(currentEvent, ctx),
-          )) as ToolResultEventResult | undefined;
-          if (!handlerResult) continue;
-
-          if (handlerResult.content !== undefined) {
-            currentEvent.content = handlerResult.content;
-            modified = true;
-          }
-          if (handlerResult.details !== undefined) {
-            currentEvent.details = handlerResult.details;
-            modified = true;
-          }
-          if (handlerResult.isError !== undefined) {
-            currentEvent.isError = handlerResult.isError;
-            modified = true;
-          }
-          if (handlerResult.usage !== undefined) {
-            currentEvent.usage = handlerResult.usage;
-            modified = true;
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "tool_result",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    if (!modified) {
-      return undefined;
-    }
-
-    return {
-      content: currentEvent.content,
-      details: currentEvent.details,
-      isError: currentEvent.isError,
-      ...(currentEvent.usage === undefined ? {} : { usage: currentEvent.usage }),
-    };
+    return this.eventDispatcher.emitToolResult(event);
   }
 
   async emitToolCall(event: ToolCallEvent): Promise<ToolCallEventResult | undefined> {
-    const ctx = this.createContext();
-    let result: ToolCallEventResult | undefined;
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("tool_call");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        let handlerResult: unknown;
-        try {
-          handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          );
-        } catch (err) {
-          // Unlike the sibling emit* methods this one cannot carry on: a tool_call
-          // handler exists to veto a call, so a handler whose verdict is unknown blocks.
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({ extensionPath: ext.path, event: "tool_call", error: message, stack });
-          return {
-            block: true,
-            reason: `extension ${ext.path} failed: ${message}. Repair or disable the failing extension, then retry the call.`,
-          };
-        }
-
-        if (handlerResult) {
-          result = handlerResult as ToolCallEventResult;
-          if (result.block) {
-            return result;
-          }
-        }
-      }
-    }
-
-    return result;
+    return this.eventDispatcher.emitToolCall(event);
   }
 
   async emitUserBash(event: UserBashEvent): Promise<UserBashEventResult | undefined> {
-    const ctx = this.createContext();
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("user_bash");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          );
-          if (handlerResult) {
-            return handlerResult as UserBashEventResult;
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "user_bash",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    return undefined;
+    return this.eventDispatcher.emitUserBash(event);
   }
 
   async emitContext(messages: AgentMessage[]): Promise<AgentMessage[]> {
-    const ctx = this.createContext();
-    let currentMessages = structuredClone(messages);
-    const contextAppends: ContextEventResult["contextAppends"][] = [];
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("context");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const event: ContextEvent = { type: "context", messages: currentMessages };
-          const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          );
-
-          if (handlerResult) {
-            const result = handlerResult as ContextEventResult;
-            if (result.messages) currentMessages = result.messages;
-            if (result.contextAppends) contextAppends.push(result.contextAppends);
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "context",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    const candidates = contextAppends.flatMap((append) => append ?? []);
-    await this.contextAppendCoordinator.reconcile(candidates.map((candidate) => candidate.id));
-    const offeredAppends = await this.contextAppendCoordinator.offerAll(candidates);
-    const reservations: ContextAppendReservation[] = [];
-    const unsettled = new Set<ContextAppendReservation>();
-    try {
-      for (const offered of offeredAppends) {
-        if (!offered.reserved) continue;
-        reservations.push(offered.reservation);
-        unsettled.add(offered.reservation);
-      }
-      for (const [index, offered] of offeredAppends.entries()) {
-        const required = candidates[index]?.required ?? false;
-        if (!offered.reserved) {
-          if (required) throw new Error(`context append refused: ${offered.reason}`);
-        }
-      }
-
-      const retained = retainContextAppends(reservations, currentMessages);
-      for (const reservation of reservations) {
-        if (retained.includes(reservation)) continue;
-        await this.contextAppendCoordinator.discard(reservation);
-        unsettled.delete(reservation);
-      }
-      const result = sanitizeToolPairs([
-        ...retained.map((reservation) => reservation.candidate.content),
-        ...currentMessages,
-      ]);
-      for (const reservation of retained) {
-        await this.contextAppendCoordinator.commit(reservation);
-        unsettled.delete(reservation);
-      }
-      return result;
-    } catch (error) {
-      await Promise.all(
-        [...unsettled].map((reservation) => this.contextAppendCoordinator.discard(reservation)),
-      );
-      throw error;
-    }
+    return this.eventDispatcher.emitContext(messages);
   }
 
   async emitBeforeProviderRequest(payload: unknown): Promise<unknown> {
-    const ctx = this.createContext();
-    let currentPayload = payload;
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("before_provider_request");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const event: BeforeProviderRequestEvent = {
-            type: "before_provider_request",
-            payload: currentPayload,
-          };
-          const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          );
-          if (handlerResult !== undefined) {
-            currentPayload = handlerResult;
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "before_provider_request",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    return currentPayload;
+    return this.eventDispatcher.emitBeforeProviderRequest(payload);
   }
 
   async emitBeforeProviderHeaders(headers: ProviderHeaders): Promise<ProviderHeaders> {
-    const ctx = this.createContext();
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("before_provider_headers");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          // Handlers mutate `headers` in place; the return value is ignored.
-          const event: BeforeProviderHeadersEvent = {
-            type: "before_provider_headers",
-            headers,
-          };
-          await runWithToolAuthority(this.runtime.toolAuthority, () => handler(event, ctx));
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "before_provider_headers",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    return headers;
+    return this.eventDispatcher.emitBeforeProviderHeaders(headers);
   }
 
   async emitBeforeAgentStart(
@@ -1535,66 +1257,12 @@ export class ExtensionRunner {
     systemPrompt: string,
     systemPromptOptions: BuildSystemPromptOptions,
   ): Promise<BeforeAgentStartCombinedResult | undefined> {
-    let currentSystemPrompt = systemPrompt;
-    const ctx = Object.defineProperties(
-      {},
-      Object.getOwnPropertyDescriptors(this.createContext()),
-    ) as ExtensionContext;
-    ctx.getSystemPrompt = () => {
-      this.assertActive();
-      return currentSystemPrompt;
-    };
-    const messages: NonNullable<BeforeAgentStartEventResult["message"]>[] = [];
-    let systemPromptModified = false;
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("before_agent_start");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const event: BeforeAgentStartEvent = {
-            type: "before_agent_start",
-            prompt,
-            ...(images === undefined ? {} : { images }),
-            systemPrompt: currentSystemPrompt,
-            systemPromptOptions,
-          };
-          const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          );
-
-          if (handlerResult) {
-            const result = handlerResult as BeforeAgentStartEventResult;
-            if (result.message) {
-              messages.push(result.message);
-            }
-            if (result.systemPrompt !== undefined) {
-              currentSystemPrompt = result.systemPrompt;
-              systemPromptModified = true;
-            }
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "before_agent_start",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    if (messages.length > 0 || systemPromptModified) {
-      return {
-        ...(messages.length > 0 ? { messages } : {}),
-        ...(systemPromptModified ? { systemPrompt: currentSystemPrompt } : {}),
-      };
-    }
-
-    return undefined;
+    return this.eventDispatcher.emitBeforeAgentStart(
+      prompt,
+      images,
+      systemPrompt,
+      systemPromptOptions,
+    );
   }
 
   async emitResourcesDiscover(
@@ -1605,52 +1273,7 @@ export class ExtensionRunner {
     promptPaths: Array<{ path: string; extensionPath: string }>;
     themePaths: Array<{ path: string; extensionPath: string }>;
   }> {
-    const ctx = this.createContext();
-    const skillPaths: Array<{ path: string; extensionPath: string }> = [];
-    const promptPaths: Array<{ path: string; extensionPath: string }> = [];
-    const themePaths: Array<{ path: string; extensionPath: string }> = [];
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("resources_discover");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const event: ResourcesDiscoverEvent = { type: "resources_discover", cwd, reason };
-          const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          );
-          const result = handlerResult as ResourcesDiscoverResult | undefined;
-
-          if (result?.skillPaths?.length) {
-            skillPaths.push(
-              ...result.skillPaths.map((path) => ({ path, extensionPath: ext.path })),
-            );
-          }
-          if (result?.promptPaths?.length) {
-            promptPaths.push(
-              ...result.promptPaths.map((path) => ({ path, extensionPath: ext.path })),
-            );
-          }
-          if (result?.themePaths?.length) {
-            themePaths.push(
-              ...result.themePaths.map((path) => ({ path, extensionPath: ext.path })),
-            );
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "resources_discover",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    return { skillPaths, promptPaths, themePaths };
+    return this.eventDispatcher.emitResourcesDiscover(cwd, reason);
   }
 
   /** Emit input event. Transforms chain, "handled" short-circuits. */
@@ -1660,45 +1283,6 @@ export class ExtensionRunner {
     source: InputSource,
     streamingBehavior?: "steer" | "followUp",
   ): Promise<InputEventResult> {
-    await this.emitUserHooks("input");
-    const ctx = this.createContext();
-    let currentText = text;
-    let currentImages = images;
-
-    for (const ext of this.extensions) {
-      for (const handler of ext.handlers.get("input") ?? []) {
-        try {
-          const event: InputEvent = {
-            type: "input",
-            text: currentText,
-            ...(currentImages === undefined ? {} : { images: currentImages }),
-            source,
-            ...(streamingBehavior === undefined ? {} : { streamingBehavior }),
-          };
-          const result = (await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          )) as InputEventResult | undefined;
-          if (result?.action === "handled") return result;
-          if (result?.action === "transform") {
-            currentText = result.text;
-            currentImages = result.images ?? currentImages;
-          }
-        } catch (err) {
-          this.emitError({
-            extensionPath: ext.path,
-            event: "input",
-            error: err instanceof Error ? err.message : String(err),
-            stack: err instanceof Error ? err.stack : undefined,
-          });
-        }
-      }
-    }
-    return currentText !== text || currentImages !== images
-      ? {
-          action: "transform",
-          text: currentText,
-          ...(currentImages === undefined ? {} : { images: currentImages }),
-        }
-      : { action: "continue" };
+    return this.eventDispatcher.emitInput(text, images, source, streamingBehavior);
   }
 }
