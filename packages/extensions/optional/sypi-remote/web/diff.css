@@ -349,12 +349,16 @@
   overflow-x: hidden;
 }
 
-.sypi-diff-viewer[data-wrap="wrapped"] .sypi-diff-row,
+.sypi-diff-viewer[data-diff-mode="split"][data-wrap="wrapped"] .sypi-diff-lines {
+  overflow-x: auto;
+}
+
+.sypi-diff-viewer[data-wrap="wrapped"] .sypi-diff-row:not(.split),
 .sypi-diff-viewer[data-wrap="wrapped"] .sypi-diff-window {
   min-width: 100%;
 }
 
-.sypi-diff-viewer[data-wrap="wrapped"] .sypi-diff-row {
+.sypi-diff-viewer[data-wrap="wrapped"] .sypi-diff-row:not(.split) {
   grid-template-columns: 24px 5.2ch 5.2ch minmax(0, 1fr);
 }
 
@@ -367,6 +371,18 @@
   .sypi-diff-lines[data-diff-virtualized="false"]
   .sypi-diff-row {
   height: auto;
+}
+
+.sypi-diff-viewer[data-wrap="wrapped"]
+  .sypi-diff-lines[data-diff-virtualized="false"]
+  .sypi-diff-spacer {
+  display: none;
+}
+
+.sypi-diff-viewer[data-wrap="wrapped"]
+  .sypi-diff-lines[data-diff-virtualized="false"]
+  .sypi-diff-window {
+  position: static;
 }
 
 .sypi-diff-viewer[data-wrap="wrapped"]
@@ -474,12 +490,41 @@
   min-width: 720px;
 }
 
+.sypi-diff-viewer[data-wrap="wrapped"] .sypi-diff-row.split {
+  grid-template-columns: minmax(360px, 1fr) minmax(360px, 1fr);
+  min-width: 720px;
+}
+
+.sypi-diff-viewer[data-wrap="wrapped"]
+  .sypi-diff-lines[data-diff-virtualized="false"]
+  .sypi-diff-row.split {
+  height: auto;
+  min-height: var(--sypi-diff-row-height);
+}
+
 .sypi-diff-split-cell {
   display: grid;
   grid-template-columns: 5.2ch minmax(0, 1fr);
   min-width: 0;
   height: var(--sypi-diff-row-height);
   border-right: 1px solid var(--sypi-diff-line);
+}
+
+.sypi-diff-viewer[data-wrap="wrapped"]
+  .sypi-diff-lines[data-diff-virtualized="false"]
+  .sypi-diff-split-cell,
+.sypi-diff-viewer[data-wrap="wrapped"]
+  .sypi-diff-lines[data-diff-virtualized="false"]
+  .sypi-diff-split-hunk {
+  height: auto;
+  min-height: var(--sypi-diff-row-height);
+}
+
+.sypi-diff-viewer[data-wrap="wrapped"]
+  .sypi-diff-lines[data-diff-virtualized="false"]
+  .sypi-diff-split-hunk {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .sypi-diff-split-cell.add {

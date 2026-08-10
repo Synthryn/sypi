@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   buildDiffRows,
@@ -285,6 +286,20 @@ afterEach(() => {
 describe("remote diff viewer model", () => {
   it("treats an empty patch as no changes", () => {
     expect(parseDiff("").files).toHaveLength(0);
+  });
+
+  it("keeps wrapped split layout mode-aware", () => {
+    const stylesheet = readFileSync(new URL("./web/diff.css", import.meta.url), "utf8");
+    expect(stylesheet).toContain(
+      '.sypi-diff-viewer[data-diff-mode="split"][data-wrap="wrapped"] .sypi-diff-lines',
+    );
+    expect(stylesheet).toContain('.sypi-diff-viewer[data-wrap="wrapped"] .sypi-diff-row.split');
+    expect(stylesheet).toContain(
+      '.sypi-diff-lines[data-diff-virtualized="false"]\n  .sypi-diff-row.split',
+    );
+    expect(stylesheet).toContain(
+      '.sypi-diff-lines[data-diff-virtualized="false"]\n  .sypi-diff-window',
+    );
   });
 
   it("parses multi-file git patches and preserves review metadata", () => {

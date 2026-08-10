@@ -554,7 +554,7 @@ export function createDiffViewer(options = {}) {
     record.renderedRows = visible.end - visible.start;
     state.renderCount += 1;
     window.replaceChildren();
-    window.style.transform = `translateY(${visible.start * ROW_HEIGHT}px)`;
+    window.style.transform = virtualized ? `translateY(${visible.start * ROW_HEIGHT}px)` : "";
     for (let index = visible.start; index < visible.end; index += 1) {
       const row = rows[index];
       if (row) window.append(createRow(row, index));
