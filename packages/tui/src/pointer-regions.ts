@@ -46,6 +46,11 @@ export interface RenderedRegion {
    */
   readonly wheelOnly?: boolean;
   /**
+   * This passive region accepts left-button activation without claiming
+   * hover, wheel, or keyboard ownership.
+   */
+  readonly clickOnly?: boolean;
+  /**
    * Opts into drag capture: while a drag is captured on this region, pointer
    * tracking upgrades so motion-while-held reports keep reaching it (used by
    * text-selection surfaces). Regions without this stay click-only.

@@ -310,16 +310,19 @@ void describe("ViewportLayout", () => {
     );
     tui.start();
     await terminal.waitForRender();
+    assert.deepStrictEqual(terminal.getViewport(), ["five", "six", "seven", "compose", "footer"]);
     // Footer at the bottom row: wheel there scrolls the elastic transcript.
     terminal.sendInput("\x1b[<64;1;5M");
     await terminal.waitForRender();
     assert.strictEqual(elastic.wheelNotches, 1);
     assert.strictEqual(elastic.offset, 1);
+    assert.deepStrictEqual(terminal.getViewport(), ["four", "five", "six", "compose", "footer"]);
     // Wheel down returns toward the live tail.
     terminal.sendInput("\x1b[<65;1;5M");
     await terminal.waitForRender();
     assert.strictEqual(elastic.wheelNotches, 2);
     assert.strictEqual(elastic.offset, 0);
+    assert.deepStrictEqual(terminal.getViewport(), ["five", "six", "seven", "compose", "footer"]);
     // Transcript content at the top row routes the same way.
     terminal.sendInput("\x1b[<64;1;1M");
     await terminal.waitForRender();
@@ -350,7 +353,7 @@ void describe("ViewportLayout", () => {
     tui.stop();
   });
 
-  void it("drags the viewport right edge to the tail and restores click tracking", async () => {
+  void it("maps scrollbar track clicks and thumb drags from oldest content to the tail", async () => {
     const terminal = new RecordingTerminal(20, 5);
     const elastic = new WheelScrollableElastic();
     const editor = new KeyboardOnlyEditor();
@@ -361,6 +364,9 @@ void describe("ViewportLayout", () => {
     tui.start();
     await terminal.waitForRender();
 
+    assert.strictEqual(elastic.offset, 0);
+    assert.deepStrictEqual(terminal.getViewport(), ["five", "six", "seven", "compose", "footer"]);
+
     terminal.sendInput("\x1b[<4;20;1M");
     terminal.sendInput("\x1b[<4;20;1m");
     assert.strictEqual(elastic.offset, 0);
@@ -369,11 +375,27 @@ void describe("ViewportLayout", () => {
     terminal.sendInput("\x1b[<0;20;1M");
     assert.strictEqual(elastic.offset, 4);
     assert.strictEqual(terminal.writes.at(-1), POINTER_TRACKING_FULL);
+    await terminal.waitForRender();
+    assert.deepStrictEqual(terminal.getViewport(), ["one", "two", "three", "compose", "footer"]);
 
-    terminal.sendInput("\x1b[<32;20;5M");
+    terminal.sendInput("\x1b[<32;20;2M");
+    assert.strictEqual(elastic.offset, 2);
+    await terminal.waitForRender();
+    assert.deepStrictEqual(terminal.getViewport(), ["three", "four", "five", "compose", "footer"]);
+
+    terminal.sendInput("\x1b[<32;20;3M");
     assert.strictEqual(elastic.offset, 0);
-    terminal.sendInput("\x1b[<0;20;5m");
+    terminal.sendInput("\x1b[<0;20;3m");
     assert.strictEqual(terminal.writes.at(-1), POINTER_TRACKING_CLICK);
+    await terminal.waitForRender();
+    assert.deepStrictEqual(terminal.getViewport(), ["five", "six", "seven", "compose", "footer"]);
+
+    terminal.sendInput("\x1b[<0;20;1M");
+    terminal.sendInput("\x1b[<0;20;1m");
+    assert.strictEqual(elastic.offset, 4);
+    terminal.sendInput("\x1b[<0;20;3M");
+    terminal.sendInput("\x1b[<0;20;3m");
+    assert.strictEqual(elastic.offset, 0);
 
     elastic.lines.push("eight");
     tui.requestRender(true);

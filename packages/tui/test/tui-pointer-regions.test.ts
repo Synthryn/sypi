@@ -156,6 +156,58 @@ class SelectableSurface implements Component {
   invalidate(): void {}
 }
 
+class LayeredTranscriptSurface implements Component {
+  readonly actionIntents: PointerIntent[] = [];
+  readonly transcriptIntents: PointerIntent[] = [];
+  readonly pointerPolicy = "full" as const;
+
+  render(width: number, context?: RenderContext): string[] {
+    context?.publish({
+      id: "tool-action",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 1,
+      clickOnly: true,
+      handlePointer: (intent) => this.actionIntents.push(intent),
+    });
+    // Published last so the transcript remains visually frontmost. Event-kind
+    // filtering still lets the local action receive a left click.
+    context?.publish({
+      id: "transcript-surface",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 2,
+      wheelOnly: true,
+      supportsDrag: true,
+      handlePointer: (intent) => this.transcriptIntents.push(intent),
+    });
+    return ["tool action", "transcript only"];
+  }
+
+  invalidate(): void {}
+}
+
+class PassiveClickAction implements Component {
+  readonly intents: PointerIntent[] = [];
+
+  render(width: number, context?: RenderContext): string[] {
+    context?.publish({
+      id: "passive-click-action",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 1,
+      clickOnly: true,
+      handlePointer: (intent) => this.intents.push(intent),
+    });
+    return ["click action"];
+  }
+
+  invalidate(): void {}
+}
+
 class FocusTransferTarget implements Component {
   readonly inputLayer = {
     pointerPolicy: "full" as const,
@@ -303,6 +355,66 @@ void describe("TUI rendered pointer regions", () => {
     tui.setFocus(editor);
     await settleFrame();
     assert.ok(terminal.writes.includes(POINTER_TRACKING_OFF));
+    tui.stop();
+  });
+
+  void it("routes local clicks through a frontmost transcript wheel and selection surface", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const transcript = new LayeredTranscriptSurface();
+    const editor = new Editor(tui, defaultEditorTheme);
+    tui.addChild(transcript);
+    tui.addChild(editor);
+    tui.setFocus(editor);
+    tui.start();
+    await settleFrame();
+
+    assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+    terminal.sendInput("\x1b[<64;1;1M");
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+    terminal.sendInput("\x1b[<0;1;2M");
+    terminal.sendInput("\x1b[<0;1;2m");
+    terminal.sendInput("x");
+
+    assert.deepStrictEqual(transcript.actionIntents, [{ kind: "activate", column: 0, row: 0 }]);
+    assert.deepStrictEqual(transcript.transcriptIntents, [
+      { kind: "scroll", column: 0, row: 0, delta: -1 },
+      { kind: "activate", column: 0, row: 1 },
+      { kind: "drag", phase: "end", column: 0, row: 1 },
+    ]);
+    assert.strictEqual(editor.getText(), "x");
+
+    tui.setFocus(transcript);
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+    assert.deepStrictEqual(transcript.actionIntents, [
+      { kind: "activate", column: 0, row: 0 },
+      { kind: "activate", column: 0, row: 0 },
+    ]);
+    tui.stop();
+  });
+
+  void it("lets an explicit passive click region coexist with a keyboard-only owner", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const action = new PassiveClickAction();
+    const editor = new Editor(tui, defaultEditorTheme);
+    tui.addChild(action);
+    tui.addChild(editor);
+    tui.setFocus(editor);
+    tui.start();
+    await settleFrame();
+
+    assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+    terminal.sendInput("\x1b[<4;1;1M");
+    terminal.sendInput("\x1b[<64;1;1M");
+    terminal.sendInput("x");
+
+    assert.deepStrictEqual(action.intents, [{ kind: "activate", column: 0, row: 0 }]);
+    assert.strictEqual(editor.getText(), "x");
     tui.stop();
   });
 
