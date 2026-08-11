@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-code-intel",
   "version": "0.5.0",
-  "description": "Optional language-server intelligence for SyPi",
+  "description": "Optional extension: Use language servers for diagnostics, definitions, references, hover, rename, code actions, workspace symbols, and inlay hints. Use it when a semantic code operation is safer than text search. Primary capability: the code_intel tool; a language server is required for each language you query.",
   "keywords": [
     "code-intel",
     "extension",

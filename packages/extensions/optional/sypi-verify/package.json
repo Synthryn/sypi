@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-verify",
   "version": "0.5.0",
-  "description": "Optional verification receipts and trusted configured gates for SyPi",
+  "description": "Optional extension: Check done claims against recent commands, edits, diagnostics, and configured verification gates. Use it when successful results need deterministic evidence rather than prose. Primary capability: automatic verification hooks and receipts; it registers no model-facing tool and writes no project state.",
   "keywords": [
     "extension",
     "sypi",

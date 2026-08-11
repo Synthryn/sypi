@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-netpeek",
   "version": "0.5.0",
-  "description": "Optional browser network capture for SyPi",
+  "description": "Optional extension: Capture and inspect Chromium Network traffic or imported HAR files with credential redaction. Use it when browser requests or responses are easier to inspect than copied cURL output. Primary capability: the netpeek tool; live capture needs a browser CDP endpoint, while HAR import works without one.",
   "keywords": [
     "extension",
     "netpeek",

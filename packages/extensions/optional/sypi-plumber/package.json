@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-plumber",
   "version": "0.5.0",
-  "description": "Optional bounded JSON and CSV SQL query tool for SyPi",
+  "description": "Optional extension: Load a large JSON or CSV source and query only the rows needed through SQL. Use it when a captured response or file is too large to send wholesale into context. Primary capability: the plumber tool; normalized data stays in SyPi state rather than the repository.",
   "keywords": [
     "extension",
     "plumber",

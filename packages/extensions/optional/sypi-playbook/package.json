@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-playbook",
   "version": "0.5.0",
-  "description": "Optional deterministic task guidance for SyPi",
+  "description": "Optional extension: Inject user-authored task guidance once when tool input matches configured paths or keywords. Use it when repeatable project instructions should appear at the relevant moment without a model call. Primary capability: profile-driven playbook hooks and local playbook state.",
   "keywords": [
     "extension",
     "playbook",

@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-view",
   "version": "0.5.0",
-  "description": "Optional markdown file viewer for SyPi",
+  "description": "Optional extension: Render a project markdown file as a display-only transcript entry while keeping its contents out of later model context. Use it when a human needs to inspect documentation without injecting the whole file into the session. Primary capability: /md and the md tool.",
   "keywords": [
     "extension",
     "sypi",

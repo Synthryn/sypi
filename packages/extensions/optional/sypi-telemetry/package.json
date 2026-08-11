@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-telemetry",
   "version": "0.5.0",
-  "description": "Optional durable local run metrics for SyPi",
+  "description": "Optional extension: Record session, turn, tool-call, provider-request, and usage totals in a local SQLite database. Use it when you need durable run summaries without sending telemetry over the network. Primary capability: display-only local metrics; recording uses Node.js 22.5 or later when SQLite is available.",
   "keywords": [
     "extension",
     "sypi",

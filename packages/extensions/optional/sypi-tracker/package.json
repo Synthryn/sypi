@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-tracker",
   "version": "0.5.0",
-  "description": "Optional profile-scoped GitHub issue tracker for SyPi",
+  "description": "Optional extension: Read and, when explicitly enabled, update GitHub Issues through one profile-scoped tracker tool. Use it when the agent needs issue context without embedding GitHub credentials in SyPi. Primary capability: the tracker tool; gh must be on PATH and authenticated with gh auth login.",
   "keywords": [
     "extension",
     "sypi",

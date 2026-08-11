@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-ast-edit",
   "version": "0.5.0",
-  "description": "Optional structural search and authorized rewrite with ast-grep for SyPi",
+  "description": "Optional extension: Search code structurally and preview or apply project-authorized rewrites through ast-grep. Use it when text search is too loose for a syntax-aware change. Primary capability: the ast_edit tool; ast-grep must be available on PATH before use.",
   "keywords": [
     "ast-edit",
     "extension",

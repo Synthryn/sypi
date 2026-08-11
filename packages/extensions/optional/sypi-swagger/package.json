@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-swagger",
   "version": "0.5.0",
-  "description": "Optional bounded OpenAPI query tool for SyPi",
+  "description": "Optional extension: Load a bounded public OpenAPI document and answer compact endpoint and schema queries. Use it when the agent needs API-contract facts without sending requests to the service. Primary capability: the swagger tool; it needs no account, credential, or external binary.",
   "keywords": [
     "extension",
     "swagger",

@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-openrouter",
   "version": "0.5.0",
-  "description": "Optional per-model OpenRouter provider routing for SyPi",
+  "description": "Optional extension: Pin selected OpenRouter models to a specific upstream provider without changing other model requests. Use it when provider choice must be deterministic for a model. Primary capability: /provider and the provider-routing settings; an OpenRouter account is needed for authenticated catalog refresh or routing.",
   "keywords": [
     "extension",
     "openrouter",

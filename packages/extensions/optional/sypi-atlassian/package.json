@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-atlassian",
   "version": "0.5.0",
-  "description": "Optional hosted Jira and Confluence integration for SyPi",
+  "description": "Optional extension: Read Jira and Confluence through Atlassian's hosted MCP endpoint and host-owned OAuth. Use it when a task needs issue or document context from an Atlassian account. Primary capability: the atlassian tool and /atlassian account board; an Atlassian account is required for access.",
   "keywords": [
     "atlassian",
     "extension",

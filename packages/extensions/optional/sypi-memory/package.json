@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-memory",
   "version": "0.5.0",
-  "description": "Optional local vector memory for SyPi",
+  "description": "Optional extension: Save notes locally, retrieve them by meaning, and auto-inject a bounded set of relevant memories into each turn. Use it when useful project or personal context should survive sessions without leaving the machine. Primary capability: the memory tool plus a context hook; storage and embedding data remain local.",
   "keywords": [
     "extension",
     "memory",

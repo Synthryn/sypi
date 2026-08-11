@@ -1,10 +1,10 @@
 {
-  "name": "@synthryn/sypi-kimi-oauth",
+  "name": "@synthryn/sypi-discovery",
   "version": "0.5.0",
-  "description": "Optional Kimi subscription OAuth provider for SyPi",
+  "description": "Optional extension: Discover skills, MCP servers, markdown commands, and executable tools from supported external harnesses under project-trust controls. Use it when you need to reuse existing harness configuration without executing foreign hooks or extensions. Primary capability: /discovery and its settings board; it needs no account, key, network, or external binary.",
   "keywords": [
+    "discovery",
     "extension",
-    "kimi-oauth",
     "sypi"
   ],
   "homepage": "https://github.com/Synthryn/sypi",
@@ -25,8 +25,9 @@
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
-    "@synthryn/sypi-ai": "0.5.0",
-    "@synthryn/sypi-coding-agent": "0.5.0"
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
+    "typebox": "^1"
   },
   "engines": {
     "node": ">=22.19.0"

@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-caffeinate",
   "version": "0.5.0",
-  "description": "Optional keep-awake controls for SyPi",
+  "description": "Optional extension: Keep the system awake during long agent runs with the platform's native inhibitor. Use it when unattended work must not be interrupted by sleep. Primary capability: /caffeinate; it uses caffeinate, systemd-inhibit, or PowerShell when available and fails open if no inhibitor exists.",
   "keywords": [
     "caffeinate",
     "extension",

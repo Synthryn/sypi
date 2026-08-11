@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-mysql",
   "version": "0.5.0",
-  "description": "Optional read-only SQL access to configured MySQL and Postgres connections for SyPi",
+  "description": "Optional extension: Run gated read-only SQL against configured MySQL and Postgres connections, with production unlocks and rollback-only transactions. Use it when the agent needs bounded database inspection rather than writes. Primary capability: the mysql tool and /mysql connection board; this package is not installable in the current build.",
   "keywords": [
     "extension",
     "mysql",

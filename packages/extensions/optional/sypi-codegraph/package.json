@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-codegraph",
   "version": "0.5.0",
-  "description": "Optional local TypeScript and JavaScript code graph for SyPi",
+  "description": "Optional extension: Build a local TypeScript and JavaScript code graph for symbol search, calls, impact, dead exports, maps, and status. Use it when repository relationships are hard to follow with text search alone. Primary capability: the codegraph tool and its SyPi-state cache.",
   "keywords": [
     "codegraph",
     "extension",
