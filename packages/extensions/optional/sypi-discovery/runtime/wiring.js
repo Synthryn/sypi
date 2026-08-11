@@ -19,14 +19,36 @@ import { dirname } from "node:path";
 import { getBuiltinSlashCommandNames } from "@synthryn/sypi-coding-agent/extension-api";
 import { Type } from "typebox";
 import { readCommandMarkdown } from "./prompt.js";
-import { itemKindEnabled, itemSourceEnabled, normalizeDiscoverySettings } from "./settings.js";
+import {
+  itemKindEnabled,
+  itemSourceEnabled,
+  kindPlural,
+  normalizeDiscoverySettings,
+} from "./settings.js";
 export const TRUST_WARNING =
   "discovery: project not trusted — external skills/commands/mcp not imported; " +
   "trust the project or enable allow untrusted (settings → integrations → discovery)";
+/**
+ * Command names this lane already registered on the host. The host's
+ * getCommands() includes extension-registered commands, so a rescan would
+ * otherwise treat the lane's own previous registrations as collisions and
+ * skip them; re-registering overwrites, so only builtins and other
+ * extensions' names are real collisions. Process-global like the external
+ * registry: the retirement loop below drops names this run did not re-register,
+ * and resetDiscoveredCommands() is the test hook for the clear-after-yourself
+ * rule.
+ */
+const registeredCommandNames = new Set();
+/** Test hook: forget every previously registered discovered command name. */
+export function resetDiscoveredCommands() {
+  registeredCommandNames.clear();
+}
 /** Every discovered command name a builtin or another extension already claims. */
 function claimedCommandNames(api) {
   const claimed = new Set(getBuiltinSlashCommandNames());
-  for (const command of api.getCommands()) claimed.add(command.name);
+  for (const command of api.getCommands()) {
+    if (!registeredCommandNames.has(command.name)) claimed.add(command.name);
+  }
   return claimed;
 }
 /** Bash-style arg split: quotes group words, whitespace splits. */
@@ -192,7 +214,7 @@ export function applyDiscovery(api, ctx, options) {
   const narrowed = resolveCapabilities(narrowScan(scan, settings));
   const kinds = countBy(
     [...narrowed.skills, ...narrowed.mcp, ...narrowed.commands, ...narrowed.tools],
-    (item) => item.kind,
+    (item) => kindPlural(item.kind),
   );
   const sourceCounts = countBy(
     [
@@ -244,13 +266,21 @@ export function applyDiscovery(api, ctx, options) {
   const claimed = claimedCommandNames(api);
   const skippedCommands = [];
   let registeredCommands = 0;
+  const registeredNow = new Set();
   for (const item of commandWinners) {
     if (claimed.has(item.name)) {
       skippedCommands.push(item.name);
       continue;
     }
     registerDiscoveredCommand(api, item);
+    registeredCommandNames.add(item.name);
+    registeredNow.add(item.name);
     registeredCommands += 1;
+  }
+  // A command dropped from the scan no longer shields its name from a later
+  // real collision with a builtin or another extension.
+  for (const name of registeredCommandNames) {
+    if (!registeredNow.has(name)) registeredCommandNames.delete(name);
   }
   let registeredTools = 0;
   for (const item of toolWinners) {

@@ -34,6 +34,19 @@ export const DISCOVERY_KIND_NAMES: readonly DiscoveryKind[] = [
   "tools",
 ];
 
+/** Capability kind → settings/status vocabulary (scanned kinds are singular). */
+const KIND_PLURAL: Readonly<Record<string, DiscoveryKind>> = {
+  skill: "skills",
+  mcp: "mcp",
+  command: "commands",
+  tool: "tools",
+};
+
+/** Normalize a scanned capability kind to the settings/status kind vocabulary. */
+export function kindPlural(kind: string): string {
+  return KIND_PLURAL[kind] ?? kind;
+}
+
 /** Harness source rows in scan order; mcp-json has no user scope (root-only). */
 export const DISCOVERY_SOURCE_IDS: readonly string[] = [
   "claude",
@@ -91,8 +104,9 @@ export function normalizeDiscoverySettings(raw: unknown): DiscoverySettings {
 
 /** A kind toggle filters only the four wired kinds; hooks/extensions are always detected. */
 export function itemKindEnabled(kind: string, kinds: DiscoverySettings["kinds"]): boolean {
-  if (!DISCOVERY_KIND_NAMES.includes(kind as DiscoveryKind)) return true;
-  return kinds[kind as DiscoveryKind] !== false;
+  const name = kindPlural(kind);
+  if (!DISCOVERY_KIND_NAMES.includes(name as DiscoveryKind)) return true;
+  return kinds[name as DiscoveryKind] !== false;
 }
 
 /** A source entry filters per scope; a missing entry keeps the item. */
