@@ -4,6 +4,7 @@ import {
   enabledCapabilitiesOnly,
   pwaSource,
   sourceContains,
+  sourceOrder,
   viewportProfiles,
 } from "./test-fixtures/pwa-quality.ts";
 
@@ -21,6 +22,25 @@ describe("remote PWA browser quality gates", () => {
         '.transcript-anchor[data-transcript-anchor="top"] {\n    display: none;',
       ]),
     ).toBe(true);
+  });
+
+  it("keeps Work mobile order as transcript, composer, then context", () => {
+    expect(
+      sourceOrder(pwaSource.application, [
+        '<section class="conversation-column shell-transcript-slot" data-shell-slot="transcript"',
+        '<div class="composer-slot" data-shell-slot="composer">',
+        '<aside class="operator-column shell-context-slot" aria-label="Session context">',
+        '<div id="action-slot" class="shell-action-slot"></div>',
+      ]),
+    ).toBe(true);
+    expect(
+      sourceContains(pwaSource.styles, [
+        ".shell-layout {\n  grid-template-columns: minmax(0, 1fr) minmax(210px, 258px);",
+        "@media (max-width: 860px) {\n  .shell-layout {\n    grid-template-columns: minmax(0, 1fr);\n    grid-template-rows: minmax(0, 1fr) auto;",
+        ".operator-column {\n    display: flex;",
+      ]),
+    ).toBe(true);
+    expect(pwaSource.styles).not.toContain(".operator-column {\n    display: contents;");
   });
 
   it("keeps primary controls visible, focusable, and at least 44px tall", () => {

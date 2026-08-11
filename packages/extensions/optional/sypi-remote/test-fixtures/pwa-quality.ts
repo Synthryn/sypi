@@ -47,3 +47,13 @@ export function isBoundedBy(entries: { readonly length: number }, limit: number)
 export function sourceContains(source: string, fragments: readonly string[]): boolean {
   return fragments.every((fragment) => source.includes(fragment));
 }
+
+export function sourceOrder(source: string, fragments: readonly string[]): boolean {
+  let offset = 0;
+  for (const fragment of fragments) {
+    const index = source.indexOf(fragment, offset);
+    if (index < 0) return false;
+    offset = index + fragment.length;
+  }
+  return true;
+}

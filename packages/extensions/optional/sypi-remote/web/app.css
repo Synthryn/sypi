@@ -1840,7 +1840,7 @@ select {
   }
 
   .operator-column {
-    display: contents;
+    display: flex;
   }
 
   .operator-column > .composer-wrap {
