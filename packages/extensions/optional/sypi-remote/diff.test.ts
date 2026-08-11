@@ -304,6 +304,14 @@ describe("remote diff viewer model", () => {
     expect(stylesheet).toContain(
       '.sypi-diff-lines[data-diff-virtualized="false"]\n  .sypi-diff-window',
     );
+    expect(stylesheet).toContain("@media (max-width: 430px)");
+    expect(stylesheet).toContain(
+      '.sypi-diff-controls [data-diff-mode="unified"] {\n    flex: 0 0 62px;',
+    );
+    expect(stylesheet).toContain(
+      ".sypi-diff-controls {\n    flex: 0 0 auto;\n    min-width: 0;\n    max-width: min(158px, calc(100% - 6rem));",
+    );
+    expect(stylesheet).toContain("overflow-x: auto;\n    overflow-y: hidden;");
   });
 
   it("parses multi-file git patches and preserves review metadata", () => {

@@ -699,6 +699,27 @@
   }
 }
 
+@media (max-width: 430px) {
+  .sypi-diff-controls {
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: min(158px, calc(100% - 6rem));
+    overflow-x: auto;
+    overflow-y: hidden;
+    justify-content: flex-start;
+  }
+
+  .sypi-diff-controls [data-diff-mode="unified"] {
+    flex: 0 0 62px;
+    width: 62px;
+    min-width: 62px;
+    padding-inline: 4px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-align: center;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sypi-diff-viewer * {
     scroll-behavior: auto !important;

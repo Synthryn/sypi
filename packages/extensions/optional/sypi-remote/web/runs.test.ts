@@ -1,5 +1,6 @@
 import type { BrowserTestGlobals } from "../browser-test-globals.js";
 
+import { readFileSync } from "node:fs";
 import { parseHTML } from "linkedom";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -119,6 +120,13 @@ afterEach(() => {
 });
 
 describe("remote runs surface", () => {
+  it("keeps the tablet launch controls in a readable two-column grid", () => {
+    const stylesheet = readFileSync(new URL("./runs.css", import.meta.url), "utf8");
+    expect(stylesheet).toContain("@media (min-width: 721px) and (max-width: 900px)");
+    expect(stylesheet).toContain("grid-template-columns: minmax(10rem, 1fr) minmax(14rem, 1fr)");
+    expect(stylesheet).toContain(".runs-launch > button {\n    grid-column: 2;");
+  });
+
   it("normalizes the active session into stable, useful rows", () => {
     const model = normalizeRunsSnapshot(
       snapshot([

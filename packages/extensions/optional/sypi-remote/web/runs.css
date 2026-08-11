@@ -391,6 +391,22 @@
   margin: -4px 0 0;
 }
 
+@media (min-width: 721px) and (max-width: 900px) {
+  .runs-launch {
+    grid-template-columns: minmax(10rem, 1fr) minmax(14rem, 1fr);
+  }
+
+  .runs-worktree {
+    grid-column: 1;
+  }
+
+  .runs-launch > button {
+    grid-column: 2;
+    justify-self: end;
+    width: 9rem;
+  }
+}
+
 @media (max-width: 720px) {
   .runs-view {
     gap: 14px;
