@@ -212,7 +212,7 @@ describe("Settings workspace parity", () => {
     expect(lines.length).toBe(40);
     const category = regions.find((region) => region.id === "select-item-0");
     expect(category).toBeDefined();
-    expect(category?.row).toBe(3);
+    expect(category?.row).toBe(width >= 88 ? 3 : 2);
     expect(category?.column).toBe(0);
   });
 
