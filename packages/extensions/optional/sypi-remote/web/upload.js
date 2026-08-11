@@ -489,13 +489,26 @@ export function createUploadController(options = {}) {
   }
 
   function ensurePreview(item) {
-    if (item.previewUrl || !item.mediaType.toLocaleLowerCase().startsWith("image/")) return;
+    if (
+      item.previewUrl ||
+      item.previewFallback ||
+      !item.mediaType.toLocaleLowerCase().startsWith("image/")
+    )
+      return;
     if (!urlApi || typeof urlApi.createObjectURL !== "function") return;
     try {
       item.previewUrl = urlApi.createObjectURL(item.file);
     } catch {
       item.previewUrl = undefined;
     }
+  }
+
+  function handlePreviewError(item, previewUrl) {
+    if (!state.items.includes(item) || item.removed === true || item.previewUrl !== previewUrl)
+      return;
+    releasePreview(item);
+    item.previewFallback = true;
+    render();
   }
 
   function itemIsCurrent(item, generation = lifecycle) {
@@ -534,10 +547,12 @@ export function createUploadController(options = {}) {
     const media = documentValue.createElement("div");
     media.className = "sypi-upload-media";
     if (item.previewUrl) {
+      const previewUrl = item.previewUrl;
       const image = documentValue.createElement("img");
       image.className = "sypi-upload-thumb";
-      image.src = item.previewUrl;
       image.alt = "";
+      listener(image, "error", () => handlePreviewError(item, previewUrl));
+      image.src = previewUrl;
       media.append(image);
     } else {
       const mark = documentValue.createElement("span");

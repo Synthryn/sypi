@@ -27,6 +27,7 @@ class FakeElement {
   multiple = false;
   type = "";
   accept = "";
+  src = "";
   value = "";
 
   constructor(readonly tagName: string) {}
@@ -365,6 +366,40 @@ describe("remote upload controller", () => {
     expect(controller.remove(items[0]?.id)).toBe(true);
     controller.destroy();
     expect(revoked).toEqual(["blob:test-1", "blob:test-2"]);
+  });
+
+  it("keeps valid thumbnails and replaces broken previews with a photo fallback", async () => {
+    const revoked: string[] = [];
+    let sequence = 0;
+    const controller = createUploadController({
+      available: true,
+      document: new FakeDocument(),
+      url: {
+        createObjectURL: () => `blob:preview-${++sequence}`,
+        revokeObjectURL: (value) => revoked.push(value),
+      },
+      readFile: async (source) => ({ name: source.name, mediaType: source.type, data: "YQ==" }),
+    });
+    const target = new FakeElement("div");
+    controller.mount(target);
+    await controller.select("photos", [file("photo.png", "image/png", 20)]);
+
+    const root = target.children[0];
+    const list = root?.children.find((child) => child.className === "sypi-upload-list");
+    expect(list?.children[0]?.children[0]?.children[0]).toMatchObject({
+      className: "sypi-upload-thumb",
+      src: "blob:preview-1",
+    });
+
+    const image = list?.children[0]?.children[0]?.children[0];
+    image?.dispatchEvent({ type: "error" });
+
+    const fallback = list?.children[0]?.children[0]?.children[0];
+    expect(fallback).toMatchObject({ className: "sypi-upload-mark", textContent: "PHOTO" });
+    expect(fallback?.getAttribute("aria-hidden")).toBe("true");
+    expect(revoked).toEqual(["blob:preview-1"]);
+    expect(controller.getState().items[0]).toMatchObject({ status: "ready" });
+    expect(controller.getAttachments()).toHaveLength(1);
   });
 
   it("returns a visible unavailable result instead of opening a fake picker", async () => {
