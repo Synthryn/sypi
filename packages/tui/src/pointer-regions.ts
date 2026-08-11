@@ -41,6 +41,11 @@ export interface RenderedRegion {
   /** Number of terminal rows covered by this region. */
   readonly height: number;
   /**
+   * This fallback region accepts wheel input only and may request wheel
+   * reporting while a keyboard-only component retains focus.
+   */
+  readonly wheelOnly?: boolean;
+  /**
    * Opts into drag capture: while a drag is captured on this region, pointer
    * tracking upgrades so motion-while-held reports keep reaching it (used by
    * text-selection surfaces). Regions without this stay click-only.

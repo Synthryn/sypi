@@ -59,11 +59,6 @@ function clippedContext(
  * transcript growth.
  */
 export class ViewportLayout implements Component {
-  /** Rows reserved for the elastic region before the leading surface gets
-   *  its share, so a streamed transcript stays visible on short viewports
-   *  (20x8) where home + composer + footer would otherwise consume the frame. */
-  private static readonly ELASTIC_MIN_ROWS = 2;
-
   private readonly leading: Component;
   private readonly elastic: Component;
   private readonly trailing: Component;
@@ -90,16 +85,15 @@ export class ViewportLayout implements Component {
     const trailingStart = Math.max(0, trailingLines.length - height);
     const visibleTrailing = trailingLines.slice(trailingStart);
     const elasticLines = this.elastic.render(width);
-    // Reserve rows for real elastic content before the leading surface:
-    // the leading (home) header is informational and may clip, but a
-    // streamed message must stay on screen even on an 8-row viewport.
-    const reserve = this.hasElasticContent
-      ? Math.max(0, Math.min(ViewportLayout.ELASTIC_MIN_ROWS, height - visibleTrailing.length))
-      : 0;
-    const leadingBudget = Math.max(0, height - visibleTrailing.length - reserve);
+    const contentBudget = Math.max(0, height - visibleTrailing.length);
+    // Once the elastic owns real content, satisfy its visible demand before
+    // informational leading chrome. The home surface progressively clips as
+    // chat grows and disappears when the transcript fills the available frame.
+    const elasticDemand = this.hasElasticContent ? Math.min(elasticLines.length, contentBudget) : 0;
+    const leadingBudget = Math.max(0, contentBudget - elasticDemand);
     const leadingLines = this.leading.render(width);
     const visibleLeading = leadingLines.slice(0, leadingBudget);
-    const elasticBudget = Math.max(0, height - visibleLeading.length - visibleTrailing.length);
+    const elasticBudget = Math.max(0, contentBudget - visibleLeading.length);
     const scrollable = this.elastic as Partial<ScrollableElastic>;
     const requested = scrollable.scrollOffset;
     let scrollOffset = 0;
@@ -138,8 +132,13 @@ export class ViewportLayout implements Component {
           row: 0,
           width,
           height: visibleLeading.length + visibleElastic.length + visibleTrailing.length,
+          wheelOnly: true,
           handlePointer: (intent) => {
-            if (intent.kind === "scroll") scrollable.scrollBy?.(intent.delta);
+            // Pointer delta follows screen direction (-1 is wheel up), while
+            // tail-relative offsets grow toward older transcript content.
+            if (intent.kind === "scroll") {
+              scrollable.scrollBy?.(intent.delta === -1 ? 1 : -1);
+            }
           },
         });
       }

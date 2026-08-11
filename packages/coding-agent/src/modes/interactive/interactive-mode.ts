@@ -593,9 +593,9 @@ export class InteractiveMode {
       getExternalEditorCommand: () => this.settingsManager.getExternalEditorCommand(),
       toggleToolOutputExpansion: () => this.toggleToolOutputExpansion(),
     });
-    // Mouse reporting is off while the idle editor holds focus, so wheel
-    // scrolling cannot reach the transcript through pointer intents. Page
-    // keys scroll it instead, while an open autocomplete keeps its own keys.
+    // Page keys remain a keyboard fallback for transcript scrolling. The
+    // viewport leases wheel-only reporting while chat is active, while an
+    // open autocomplete keeps its own navigation keys.
     this.ui.addInputListener((data) => {
       if (this.ui.getFocus() !== this.editor) return undefined;
       if (this.editor.isShowingAutocomplete?.() === true) return undefined;

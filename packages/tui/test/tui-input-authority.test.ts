@@ -66,6 +66,16 @@ class LegacyComponent implements Component {
   invalidate(): void {}
 }
 
+class MutableLine implements Component {
+  text = "collapsed";
+
+  render(): string[] {
+    return [this.text];
+  }
+
+  invalidate(): void {}
+}
+
 class SelectListAdapter implements Component, Focusable {
   focused = false;
   readonly inputLayer: TuiInputLayer;
@@ -423,6 +433,31 @@ void describe("TUI input authority", () => {
 
     assert.deepStrictEqual(dialog.events, [{ type: "key", data: "\x1b" }]);
     assert.strictEqual(listenerCalls, 0);
+    tui.stop();
+  });
+
+  void it("renders state changed by a consumed global listener", async () => {
+    const terminal = new VirtualTerminal(20, 4);
+    const tui = new TUI(terminal);
+    const output = new MutableLine();
+    const editor = new EventComponent("none");
+    tui.setApplicationViewport(true);
+    tui.addChild(output);
+    tui.addChild(editor);
+    tui.setFocus(editor);
+    tui.addInputListener((data) => {
+      if (data !== "\x0f") return undefined;
+      output.text = "expanded";
+      return { consume: true };
+    });
+    tui.start();
+    await terminal.waitForRender();
+
+    terminal.sendInput("\x0f");
+    await terminal.waitForRender();
+
+    assert.ok(terminal.getViewport().includes("expanded"));
+    assert.deepStrictEqual(editor.events, []);
     tui.stop();
   });
 });

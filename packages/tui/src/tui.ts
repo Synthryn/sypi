@@ -155,6 +155,7 @@ interface PublishedPointerRegion {
   readonly row: number;
   readonly width: number;
   readonly height: number;
+  readonly wheelOnly?: boolean;
   readonly supportsDrag?: boolean;
   readonly handlePointer: (intent: PointerIntent) => void;
 }
@@ -170,6 +171,17 @@ interface PointerCoverage {
   readonly row: number;
   readonly width: number;
   readonly height: number;
+}
+
+/** Internal pointer lease; terminals expose button reporting but no wheel-only mode. */
+type EffectivePointerPolicy = PointerPolicy | "wheel-only";
+
+function acceptsEffectivePointer(
+  policy: EffectivePointerPolicy,
+  event: TuiPointerInputEvent,
+): boolean {
+  if (policy !== "wheel-only") return acceptsPointer(policy, event);
+  return event.action === "wheel" && acceptsPointer("click-only", event);
 }
 
 /** Collects one frame's regions while components render, before screen placement. */
@@ -240,6 +252,7 @@ class RegionCollector {
       column: columnOffset + region.column,
       width: region.width,
       height: region.height,
+      wheelOnly: region.wheelOnly === true,
       supportsDrag: region.supportsDrag === true,
       handlePointer: (intent) => region.handlePointer(intent),
     });
@@ -564,7 +577,7 @@ export class TUI extends Container {
   private pointerDragCapture: PointerDragCapture | undefined;
   private pointerRegionsWidth = 0;
   private pointerRegionsHeight = 0;
-  private pointerTrackingPolicy: PointerPolicy = "none";
+  private pointerTrackingPolicy: EffectivePointerPolicy = "none";
   private dragTrackingActive = false;
   private textSelectionMode = false;
   private textSelectionFramePainted = false;
@@ -1156,7 +1169,7 @@ export class TUI extends Container {
     this.pointerRegionsHeight = 0;
   }
 
-  private getPointerPolicy(owner: Component | null): PointerPolicy {
+  private getPointerPolicy(owner: Component | null): EffectivePointerPolicy {
     // Text selection mode outranks every surface's own lease: the terminal
     // cannot start a native selection while any tracking mode is armed.
     if (this.textSelectionMode) return "none";
@@ -1182,9 +1195,13 @@ export class TUI extends Container {
       );
     }
     if (this.hasReachableNonCapturingFullPointerOverlay()) return "full";
-    // Tracking is owner-driven: a "none" owner keeps the mouse released for
-    // native terminal selection even while background regions are reachable.
-    return owner.inputLayer?.pointerPolicy ?? owner.pointerPolicy ?? "none";
+    const ownerPolicy = owner.inputLayer?.pointerPolicy ?? owner.pointerPolicy ?? "none";
+    if (ownerPolicy !== "none") return ownerPolicy;
+    // A keyboard-only owner still retains clicks. A rendered wheel fallback
+    // may lease button reporting, but routePointer filters every non-wheel
+    // report before hit testing; Shift-click and explicit selection mode stay
+    // terminal-owned.
+    return this.hasReachableWheelOnlyRegion() ? "wheel-only" : "none";
   }
 
   /** A visible passive overlay may opt into hover and wheel without taking keyboard focus. */
@@ -1205,6 +1222,16 @@ export class TUI extends Container {
     const capturingOverlay = this.getTopmostVisibleOverlay();
     return this.pointerRegions.some(
       (region) =>
+        (capturingOverlay === undefined || region.owner === capturingOverlay.component) &&
+        !this.isPointerRegionFullyCovered(region),
+    );
+  }
+
+  private hasReachableWheelOnlyRegion(): boolean {
+    const capturingOverlay = this.getTopmostVisibleOverlay();
+    return this.pointerRegions.some(
+      (region) =>
+        region.wheelOnly === true &&
         (capturingOverlay === undefined || region.owner === capturingOverlay.component) &&
         !this.isPointerRegionFullyCovered(region),
     );
@@ -1257,9 +1284,9 @@ export class TUI extends Container {
         ? POINTER_TRACKING_OFF
         : dragActive
           ? POINTER_TRACKING_DRAG
-          : policy === "click-only"
-            ? POINTER_TRACKING_CLICK
-            : POINTER_TRACKING_FULL;
+          : policy === "full"
+            ? POINTER_TRACKING_FULL
+            : POINTER_TRACKING_CLICK;
     this.terminal.write(sequence);
     this.pointerTrackingPolicy = policy;
     this.dragTrackingActive = dragActive;
@@ -1283,7 +1310,7 @@ export class TUI extends Container {
   private routePointer(event: TuiPointerInputEvent): InputDispatchResult {
     const owner = this.inputAuthority.owner;
     const policy = this.getPointerPolicy(owner);
-    if (!acceptsPointer(policy, event)) {
+    if (!acceptsEffectivePointer(policy, event)) {
       // Shift-click is reserved for terminal selection. Its release still
       // ends an earlier application drag, but must not reach the component.
       if (event.action === "release" && event.button === 0) this.pointerDragCapture = undefined;
@@ -1313,15 +1340,15 @@ export class TUI extends Container {
       this.pointerRegionsWidth !== this.terminal.columns ||
       this.pointerRegionsHeight !== this.terminal.rows
     ) {
-      if (directPointer) {
+      if (directPointer && policy !== "wheel-only") {
         return this.inputAuthority.dispatchPointer(event, policy);
       }
       return "filtered";
     }
 
-    const region = this.findPointerRegion(event.column, event.row);
+    const region = this.findPointerRegion(event.column, event.row, policy === "wheel-only");
     if (region === undefined) {
-      if (directPointer) {
+      if (directPointer && policy !== "wheel-only") {
         return this.inputAuthority.dispatchPointer(event, policy);
       }
       return "filtered";
@@ -1375,12 +1402,17 @@ export class TUI extends Container {
     };
   }
 
-  private findPointerRegion(column: number, row: number): PublishedPointerRegion | undefined {
+  private findPointerRegion(
+    column: number,
+    row: number,
+    wheelOnly = false,
+  ): PublishedPointerRegion | undefined {
     const capturingOverlay = this.getTopmostVisibleOverlay();
     for (let index = this.pointerRegions.length - 1; index >= 0; index -= 1) {
       const region = this.pointerRegions[index];
       if (
         region === undefined ||
+        (wheelOnly && region.wheelOnly !== true) ||
         (capturingOverlay !== undefined && region.owner !== capturingOverlay.component) ||
         column < region.column ||
         row < region.row ||
@@ -1757,6 +1789,8 @@ export class TUI extends Container {
       for (const listener of this.inputListeners) {
         const result = listener(current);
         if (result?.consume) {
+          this.syncPointerTracking();
+          this.requestRender();
           return;
         }
         if (result?.data !== undefined) {
