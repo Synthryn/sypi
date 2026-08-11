@@ -306,8 +306,12 @@ const elements = {
   pairButton: document.querySelector("#pair-button"),
   pairError: document.querySelector("#pair-error"),
   deviceName: document.querySelector("#device-name"),
+  commandPaletteEntry: document.querySelector("#command-palette-entry"),
+  mobileCommandPaletteEntry: document.querySelector("#mobile-command-palette-entry"),
   desktopNav: document.querySelector("#desktop-nav"),
   mobileNav: document.querySelector("#mobile-nav"),
+  sessionRailList: document.querySelector("#session-rail-list"),
+  railNewSession: document.querySelector("#rail-new-session"),
   content: document.querySelector("#content"),
   connectionDot: document.querySelector("#connection-dot"),
   connectionLabel: document.querySelector("#connection-label"),
@@ -1824,43 +1828,63 @@ function renderActionController(root) {
   }
 }
 
+function openCommandPalette() {
+  const controller = state.actionController;
+  if (controller && typeof controller.openPalette === "function") {
+    controller.openPalette();
+    return;
+  }
+  toast("commands: still loading");
+}
+
 function createWorkView() {
   const root = document.createElement("div");
-  root.className = "work-view";
-  root.innerHTML = `${viewHeading("Live session", "Work")}
-    <div class="work-layout">
-      <section class="conversation-column" aria-label="Conversation">
+  root.className = "work-view shell-frame";
+  root.innerHTML = `<header class="view-head shell-header">
+      <div class="shell-title">
+        <span class="shell-prompt" aria-hidden="true">&gt;</span>
+        <h1>Work</h1>
+        <span id="shell-state" class="shell-state">idle</span>
+      </div>
+      <span class="eyebrow">private session</span>
+    </header>
+    <div class="work-layout shell-layout">
+      <section class="conversation-column shell-transcript-slot" data-shell-slot="transcript" aria-label="Transcript">
         <button id="transcript-history" class="transcript-history" type="button" hidden>Earlier messages</button>
         <div id="work-empty">${emptyState("W", "Ready when you are", "Send a task from this device. Replies, tools, and agent activity stay in sync.")}</div>
         <div id="transcript" class="transcript" hidden></div>
         <button id="transcript-latest" class="transcript-history" type="button" hidden>Jump to latest</button>
-        <div class="composer-wrap">
-          <div id="send-status" class="send-status" role="status" aria-live="polite"></div>
-          <textarea id="composer" class="composer" rows="2" placeholder="Message SyPi" aria-label="Message SyPi" enterkeyhint="send" inputmode="text" autocapitalize="sentences">${escapeHtml(state.composerDraft)}</textarea>
-          <div id="upload-slot"></div>
-          <div class="composer-actions">
-            <div class="composer-tools">
-              <button id="copy-last-button" type="button" aria-label="Copy last assistant message">Copy last</button>
-              <button id="paste-button" type="button" aria-label="Paste clipboard into message">Paste</button>
-              <details class="composer-more">
-                <summary aria-label="More message tools">Tools</summary>
-                <div class="composer-tools">
-                  <button id="voice-button" type="button" aria-label="Dictate message">Voice</button>
-                </div>
-              </details>
+        <div class="composer-slot" data-shell-slot="composer">
+          <div class="composer-wrap">
+            <div class="composer-label"><span>Input</span><span>Ctrl Enter to send</span></div>
+            <div id="send-status" class="send-status" role="status" aria-live="polite"></div>
+            <textarea id="composer" class="composer" rows="2" placeholder="Message SyPi" aria-label="Message SyPi" enterkeyhint="send" inputmode="text" autocapitalize="sentences">${escapeHtml(state.composerDraft)}</textarea>
+            <div id="upload-slot"></div>
+            <div class="composer-actions">
+              <div class="composer-tools">
+                <button id="copy-last-button" type="button" aria-label="Copy last assistant message">Copy last</button>
+                <button id="paste-button" type="button" aria-label="Paste clipboard into message">Paste</button>
+                <details class="composer-more">
+                  <summary aria-label="More message tools">Tools</summary>
+                  <div class="composer-tools">
+                    <button id="voice-button" type="button" aria-label="Dictate message">Voice</button>
+                  </div>
+                </details>
+              </div>
+              <button id="send-button" class="primary" type="button">Send</button>
             </div>
-            <button id="send-button" class="primary" type="button">Send</button>
           </div>
         </div>
       </section>
-      <aside class="operator-column" aria-label="Session controls">
+      <aside class="operator-column shell-context-slot" aria-label="Session context">
+        <div class="shell-context-head"><span>Context</span><span class="shell-context-key">C</span></div>
         <details class="work-secondary"><summary>Session details</summary>
           <div id="run-summary-slot"></div>
           <div id="attention-slot"></div>
           <div id="live-activity-slot"></div>
           <div id="extension-slot"></div>
-          <div id="action-slot"></div>
         </details>
+        <div id="action-slot" class="shell-action-slot"></div>
       </aside>
     </div>`;
   wireWork(root);
@@ -2120,6 +2144,8 @@ function renderWork() {
   if (!state.workView.isConnected) elements.content.replaceChildren(state.workView);
   const title = state.workView.querySelector(".view-head h1");
   if (title) title.textContent = state.snapshot?.session?.idle ? "Work" : "Working";
+  const shellState = state.workView.querySelector("#shell-state");
+  if (shellState) shellState.textContent = state.snapshot?.session?.idle ? "idle" : "streaming";
   const runSummary = state.workView.querySelector("#run-summary-slot");
   const nextRunSummary = runSummaryMarkup();
   if (runSummary && runSummary.dataset.markup !== nextRunSummary) {
@@ -3713,6 +3739,7 @@ function render() {
   }
   if (elements.sessionName)
     elements.sessionName.textContent = state.snapshot.session.name || "Untitled session";
+  renderSessions();
   renderNavigation();
   const moduleId = routeModuleId();
   elements.content.classList.toggle("work-content", moduleId === "work");
@@ -4345,21 +4372,31 @@ function routeFromHash() {
   return NAV.some(([route]) => route === value) ? value : "work";
 }
 
-function renderSessions() {
+function renderSessionRows(target, compact) {
   const sessions = state.snapshot?.session?.sessions ?? [];
-  elements.sessionList.innerHTML = sessions.length
+  if (!target) return;
+  const markup = sessions.length
     ? sessions
         .map((session) => {
           const indicators = sessionIndicators(session.id);
-          return `<button class="session-row" data-session-path="${escapeHtml(session.path)}"><span class="session-row-copy"><span class="row-title">${escapeHtml(sessionTitle(session))}</span><span class="row-meta">${escapeHtml(sessionMetadata(session))}</span>${indicators}</span><span aria-hidden="true">›</span></button>`;
+          const active = session.id === state.snapshot?.session?.id;
+          return `<button class="session-row${compact ? " session-rail-row" : ""}${active ? " is-active" : ""}" type="button" data-session-path="${escapeHtml(session.path)}" aria-pressed="${active}"><span class="session-row-copy"><span class="row-title">${escapeHtml(sessionTitle(session))}</span><span class="row-meta">${escapeHtml(sessionMetadata(session))}</span>${indicators}</span><span class="session-row-arrow" aria-hidden="true">&gt;</span></button>`;
         })
         .join("")
-    : '<p class="subtle">No other sessions in this project.</p>';
-  elements.sessionList
+    : `<p class="subtle${compact ? " session-rail-empty" : ""}">${compact ? "No sessions" : "No other sessions in this project."}</p>`;
+  if (target.dataset.markup === markup) return;
+  target.innerHTML = markup;
+  target.dataset.markup = markup;
+  target
     .querySelectorAll("[data-session-path]")
     .forEach((button) =>
       button.addEventListener("click", () => void switchSession(button.dataset.sessionPath)),
     );
+}
+
+function renderSessions() {
+  renderSessionRows(elements.sessionList, false);
+  renderSessionRows(elements.sessionRailList, true);
 }
 
 function sessionIndicators(id) {
@@ -4495,6 +4532,9 @@ async function installApp() {
   }
 }
 
+elements.commandPaletteEntry?.addEventListener("click", openCommandPalette);
+elements.mobileCommandPaletteEntry?.addEventListener("click", openCommandPalette);
+elements.railNewSession?.addEventListener("click", () => void createSession());
 elements.notifyButton.addEventListener("click", () => void togglePushAlerts());
 elements.sessionButton.addEventListener("click", () => {
   renderSessions();

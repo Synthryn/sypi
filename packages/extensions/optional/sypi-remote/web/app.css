@@ -3142,3 +3142,296 @@ select {
     flex-basis: 32vw;
   }
 }
+
+/* The shell keeps navigation, transcript, and input visible as one console frame. */
+.command-entry {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 16px 4px 0;
+  padding: 0 9px;
+  border: 1px solid var(--sypi-line);
+  background: transparent;
+  color: var(--sypi-muted);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  text-align: left;
+}
+
+.command-entry kbd {
+  flex: 0 0 auto;
+  padding: 2px 4px;
+  border: 1px solid var(--sypi-line);
+  color: var(--sypi-indigo);
+  font: inherit;
+  font-size: 0.56rem;
+}
+
+.command-entry-mobile {
+  display: none;
+}
+
+.session-rail {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  margin-top: 22px;
+  padding-top: 13px;
+  border-top: 1px solid var(--sypi-line);
+}
+
+.rail-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 8px;
+  color: var(--sypi-muted);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rail-add {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 1px solid var(--sypi-line);
+  background: transparent;
+  color: var(--sypi-indigo);
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.session-rail-list {
+  min-width: 0;
+  max-height: min(42dvh, 360px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.session-rail-list .session-row {
+  min-height: 52px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  padding: 8px;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-bottom: 1px solid var(--sypi-line);
+  color: var(--sypi-muted);
+}
+
+.session-rail-list .session-row.is-active {
+  border-left-color: var(--sypi-coral);
+  background: var(--sypi-wash);
+  color: var(--sypi-ink);
+}
+
+.session-rail-list .row-title,
+.session-rail-list .row-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-rail-list .row-title {
+  margin-bottom: 2px;
+  font-size: 0.67rem;
+}
+
+.session-rail-list .row-meta {
+  font-size: 0.57rem;
+}
+
+.session-rail-list .session-indicators {
+  display: none;
+}
+
+.session-row-arrow {
+  color: var(--sypi-indigo);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.session-rail-empty {
+  margin: 0;
+  padding: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+}
+
+.shell-header {
+  align-items: center;
+}
+
+.shell-title {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.shell-prompt {
+  color: var(--sypi-coral);
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.shell-state,
+.shell-context-key {
+  color: var(--sypi-indigo);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.shell-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(210px, 258px);
+  column-gap: 0;
+  border: 1px solid var(--sypi-line);
+  background: var(--sypi-paper);
+}
+
+.shell-transcript-slot {
+  min-width: 0;
+  padding: 12px 14px 14px;
+  border-right: 1px solid var(--sypi-line);
+}
+
+.shell-transcript-slot .transcript {
+  width: 100%;
+  max-width: none;
+}
+
+.composer-slot {
+  min-width: 0;
+  margin-top: auto;
+}
+
+.shell-transcript-slot .composer-wrap {
+  margin-top: 10px;
+  border-color: var(--sypi-ink);
+}
+
+.composer-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+  color: var(--sypi-muted);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.shell-context-slot {
+  min-width: 0;
+  padding: 12px;
+  background: var(--surface-raised);
+}
+
+.shell-context-head {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--sypi-line);
+  color: var(--sypi-muted);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.shell-context-slot .work-secondary {
+  border-top: 0;
+}
+
+.shell-context-slot .work-secondary > summary {
+  color: var(--sypi-ink);
+}
+
+.shell-action-slot {
+  min-width: 0;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--sypi-line);
+}
+
+@media (max-width: 860px) {
+  .shell-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .shell-transcript-slot {
+    border-right: 0;
+  }
+
+  .shell-context-slot {
+    border-top: 1px solid var(--sypi-line);
+  }
+}
+
+@media (max-width: 760px) {
+  .command-entry {
+    min-width: 40px;
+    width: 40px;
+    justify-content: center;
+    margin: 0;
+    padding: 0 4px;
+  }
+
+  .command-entry-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .command-entry-mobile {
+    display: flex;
+    flex: 0 0 40px;
+  }
+
+  .command-entry-mobile kbd {
+    border: 0;
+    padding: 0;
+  }
+
+  .rail .command-entry,
+  .session-rail {
+    display: none;
+  }
+
+  .shell-transcript-slot {
+    padding: 8px 0 10px;
+  }
+
+  .shell-context-slot {
+    padding: 8px 0 0;
+    background: transparent;
+  }
+
+  .shell-context-head {
+    padding-inline: 2px;
+  }
+
+  .composer-label {
+    font-size: 0.56rem;
+  }
+}

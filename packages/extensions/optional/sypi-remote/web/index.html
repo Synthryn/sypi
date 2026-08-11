@@ -79,7 +79,25 @@
           <img src="icon.svg" alt="" width="34" height="34" />
           <span class="brand-lockup"><strong>SyPi</strong><small>remote</small></span>
         </a>
+        <button
+          id="command-palette-entry"
+          class="command-entry"
+          type="button"
+          aria-label="Open command palette"
+        >
+          <span class="command-entry-label">Command palette</span>
+          <kbd>Ctrl K</kbd>
+        </button>
         <nav id="desktop-nav" class="rail-nav" aria-label="Workspace"></nav>
+        <section class="session-rail" aria-labelledby="session-rail-title">
+          <div class="rail-section-head">
+            <span id="session-rail-title">Sessions</span>
+            <button id="rail-new-session" class="rail-add" type="button" aria-label="New session">
+              +
+            </button>
+          </div>
+          <div id="session-rail-list" class="session-rail-list" aria-live="polite"></div>
+        </section>
         <div class="rail-foot" aria-live="polite">
           <span id="connection-dot" class="connection-dot" aria-hidden="true"></span>
           <span id="connection-label">Connecting</span>
@@ -92,6 +110,15 @@
             <img src="icon.svg" alt="" width="28" height="28" />
             <span>SyPi</span>
           </div>
+          <button
+            id="mobile-command-palette-entry"
+            class="command-entry command-entry-mobile"
+            type="button"
+            aria-label="Open command palette"
+          >
+            <span class="command-entry-label">Commands</span>
+            <kbd>Ctrl K</kbd>
+          </button>
           <div class="session-block">
             <span id="workspace-name" class="workspace-name">Workspace</span>
             <button
