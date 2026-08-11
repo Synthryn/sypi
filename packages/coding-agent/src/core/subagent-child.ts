@@ -43,6 +43,65 @@ export const DEFAULT_CHILD_TOOLS: readonly string[] = ["read", "grep", "find", "
 /** Child-only capability marker read by the subagent tool adapter. */
 export const SUBAGENT_AGENT_OPS_ENV = "SYPI_SUBAGENT_AGENT_OPS";
 
+/** Non-secret profile snapshot handed to a child and its descendants. */
+export const SUBAGENT_PROFILE_IDENTITY_ENV = "SYPI_SUBAGENT_PROFILE_IDENTITY";
+
+/**
+ * Identity attached to a profile-bound child runtime. It deliberately carries
+ * routing metadata only: credentials, permissions, and tool grants stay out
+ * of this boundary and remain governed by the authority ceiling.
+ */
+export interface SubagentProfileIdentity {
+  readonly name: string;
+  readonly revision: number;
+  readonly runtimeGeneration: number;
+}
+
+function validProfileIdentity(value: unknown): SubagentProfileIdentity | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const candidate = value as {
+    readonly name?: unknown;
+    readonly revision?: unknown;
+    readonly runtimeGeneration?: unknown;
+  };
+  if (
+    typeof candidate.name !== "string" ||
+    candidate.name.length === 0 ||
+    !Number.isSafeInteger(candidate.revision) ||
+    candidate.revision < 0 ||
+    !Number.isSafeInteger(candidate.runtimeGeneration) ||
+    candidate.runtimeGeneration < 0
+  ) {
+    return undefined;
+  }
+  return {
+    name: candidate.name,
+    revision: candidate.revision,
+    runtimeGeneration: candidate.runtimeGeneration,
+  };
+}
+
+function inheritedProfileIdentity(baseEnv: NodeJS.ProcessEnv): SubagentProfileIdentity | undefined {
+  const encoded = baseEnv[SUBAGENT_PROFILE_IDENTITY_ENV];
+  if (encoded === undefined) return undefined;
+  try {
+    return validProfileIdentity(JSON.parse(encoded));
+  } catch {
+    return undefined;
+  }
+}
+
+function profileIdentityEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  identity: SubagentProfileIdentity | undefined,
+): NodeJS.ProcessEnv {
+  const resolved =
+    identity === undefined ? inheritedProfileIdentity(baseEnv) : validProfileIdentity(identity);
+  return resolved === undefined
+    ? {}
+    : { [SUBAGENT_PROFILE_IDENTITY_ENV]: JSON.stringify(resolved) };
+}
+
 /**
  * A def's effective tool allowlist — shared by `childArgs`, `childEnv` and the
  * live "become" restriction so they can never diverge. Bundled roles receive
@@ -78,7 +137,9 @@ export function childArgs(def: SubagentAgentDef, profile?: string): string[] {
 /**
  * The child process environment: parent env plus subagent markers.
  * `SYPI_SUBAGENT` lets the approval policy fail an unanswerable ask closed; the
- * channel markers wire the ask-escalation reply dir.
+ * channel markers wire the ask-escalation reply dir. A profile identity is
+ * optional and non-secret; an unmodified nested child re-publishes the
+ * validated identity it inherited.
  *
  * The ceiling is the authority half of `--tools`, and it is the same list — see
  * the module header for why both sides exist.
@@ -88,9 +149,11 @@ export function childEnv(
   def: SubagentAgentDef,
   replyDir: string,
   profile?: string,
+  identity?: SubagentProfileIdentity,
 ): NodeJS.ProcessEnv {
+  const { [SUBAGENT_PROFILE_IDENTITY_ENV]: _inheritedIdentity, ...safeBaseEnv } = baseEnv;
   return {
-    ...baseEnv,
+    ...safeBaseEnv,
     SYPI_SUBAGENT: "1",
     SYPI_SUBAGENT_CHANNEL: "1",
     SYPI_SUBAGENT_REPLY_DIR: replyDir,
@@ -102,6 +165,7 @@ export function childEnv(
         : {}),
     ...(def.model !== undefined ? { SYPI_AGENT_MODEL: def.model } : {}),
     ...(def.effort !== undefined ? { SYPI_AGENT_EFFORT: def.effort } : {}),
+    ...profileIdentityEnv(baseEnv, identity),
   };
 }
 
@@ -297,6 +361,7 @@ export function launchChild(
   profile?: string,
   defs?: ReadonlyMap<string, SubagentAgentDef>,
   effectiveProfile?: SubagentProfile,
+  identity?: SubagentProfileIdentity,
 ): ChildHandle {
   const command = process.env["SYPI_SUBAGENT_CMD"] ?? "sypi";
   const prompt = buildChildPrompt(def, profile, defs, effectiveProfile);
@@ -307,7 +372,7 @@ export function launchChild(
   const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def, profile)], {
     cwd: record.worktree,
     stdio: ["pipe", "pipe", "pipe"],
-    env: childEnv(process.env, def, replyDir, profile),
+    env: childEnv(process.env, def, replyDir, profile, identity),
   });
   // A child that dies while we write its stdin EPIPEs the pipe; an unhandled
   // 'error' on a writable stream would take the host down with it.

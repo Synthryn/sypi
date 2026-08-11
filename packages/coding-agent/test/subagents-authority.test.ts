@@ -16,6 +16,8 @@ import {
   childArgs,
   childEnv,
   DEFAULT_CHILD_TOOLS,
+  SUBAGENT_PROFILE_IDENTITY_ENV,
+  type SubagentProfileIdentity,
 } from "../src/core/subagent-child.ts";
 import type { SubagentAgentDef as AgentDef } from "../src/core/subagent-facade.ts";
 import {
@@ -38,6 +40,17 @@ function argvTools(agent: AgentDef, profile?: string): string[] {
 function publishedCeiling(agent: AgentDef, profile?: string): Record<string, unknown> {
   const env = childEnv({}, agent, "/reply", profile);
   return JSON.parse(env[AUTHORITY_CEILING_ENV] ?? "") as Record<string, unknown>;
+}
+
+function publishedProfileIdentity(
+  baseEnv: NodeJS.ProcessEnv,
+  agent: AgentDef,
+  identity?: SubagentProfileIdentity,
+): Record<string, unknown> | undefined {
+  const encoded = childEnv(baseEnv, agent, "/reply", undefined, identity)[
+    SUBAGENT_PROFILE_IDENTITY_ENV
+  ];
+  return encoded === undefined ? undefined : (JSON.parse(encoded) as Record<string, unknown>);
 }
 
 function def(over: Partial<AgentDef>): AgentDef {
@@ -83,6 +96,21 @@ describe("subagent authority ceiling", () => {
     expect(argvTools(def({}))).toEqual([...DEFAULT_CHILD_TOOLS]);
   });
 
+  it("leaves child argv and environment unchanged without a profile identity", () => {
+    const d = def({ tools: ["read"] });
+    expect(childArgs(d)).toEqual(["--tools", "read"]);
+    expect(childEnv({}, d, "/reply")[SUBAGENT_PROFILE_IDENTITY_ENV]).toBeUndefined();
+  });
+
+  it("publishes only an explicit non-secret profile identity", () => {
+    const identity: SubagentProfileIdentity = {
+      name: "work-safe",
+      revision: 7,
+      runtimeGeneration: 12,
+    };
+    expect(publishedProfileIdentity({}, def({ tools: ["read"] }), identity)).toEqual(identity);
+  });
+
   it("strips the agent tool from both halves unless the def may delegate", () => {
     resetToolAuthority();
     const leaf = def({ tools: ["read", "agent"] });
@@ -119,6 +147,33 @@ describe("subagent authority ceiling", () => {
     // The def asks for more than this process was granted; only the overlap survives.
     const ceiling = publishedCeiling(def({ tools: ["read", "bash", "write"] }));
     expect(ceiling["tools"]).toEqual(["read"]);
+  });
+
+  it("inherits a nested profile identity without letting it widen the ceiling", () => {
+    process.env[SUBAGENT_ENV] = "1";
+    process.env[AUTHORITY_CEILING_ENV] = JSON.stringify({
+      bypassAllowed: false,
+      posture: "suggest",
+      tools: ["read"],
+    });
+    resetToolAuthority();
+    const inherited: SubagentProfileIdentity = {
+      name: "work-safe",
+      revision: 7,
+      runtimeGeneration: 12,
+    };
+    const nestedBase = {
+      [SUBAGENT_PROFILE_IDENTITY_ENV]: JSON.stringify(inherited),
+    };
+    const child = def({ tools: ["read", "bash"], delegate: true });
+
+    expect(publishedProfileIdentity(nestedBase, child)).toEqual(inherited);
+    expect(
+      JSON.parse(childEnv(nestedBase, child, "/reply")[AUTHORITY_CEILING_ENV] ?? ""),
+    ).toMatchObject({
+      tools: ["read"],
+      bypassAllowed: false,
+    });
   });
 
   it("hands a child the least when the parent's own grant is malformed", () => {
