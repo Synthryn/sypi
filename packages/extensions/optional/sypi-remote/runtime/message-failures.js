@@ -93,10 +93,11 @@ export function normalizeMessageEndEvent(event, now = Date.now()) {
     },
   };
 }
-export function failureMessageEndEvent(thrown, now = Date.now()) {
+export function failureMessageEndEvent(thrown, now = Date.now(), sessionId) {
   const summary = classifyMessageFailure(undefined, thrown);
   return {
     type: "message_end",
+    ...(sessionId === undefined ? {} : { sessionId }),
     message: {
       role: "assistant",
       content: [],

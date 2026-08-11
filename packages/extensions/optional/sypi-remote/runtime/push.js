@@ -1,95 +1,40 @@
 import webpush from "web-push";
-const DEDUPE_WINDOW_MS = 5_000;
-const MAX_TITLE_LENGTH = 80;
-const MAX_BODY_LENGTH = 180;
-const MAX_GROUP_PART_LENGTH = 32;
-const graphemeSegmenter = new Intl.Segmenter("und", { granularity: "grapheme" });
-const DEFAULT_PATH = "./#work";
+export const MAX_SUBSCRIPTIONS_PER_DEVICE = 4;
+export const MAX_SUBSCRIPTIONS_TOTAL = 64;
+const MAX_SEND_ATTEMPTS = 2;
 const DEFAULT_TITLES = {
   completion: "SyPi finished",
   approval: "SyPi needs approval",
   error: "SyPi encountered an error",
+  info: "SyPi has an update",
 };
 const DEFAULT_BODIES = {
   completion: "An agent finished a task",
   approval: "An agent needs your approval",
   error: "An agent encountered an error",
+  info: "An agent has an update",
 };
-function compact(value) {
-  return value
-    .replace(/\p{Cc}/gu, "")
-    .replace(/\s+/gu, " ")
-    .trim();
-}
-function truncateGraphemes(value, limit) {
-  let truncated = "";
-  let count = 0;
-  for (const { segment } of graphemeSegmenter.segment(value)) {
-    if (count === limit) break;
-    truncated += segment;
-    count++;
-  }
-  return truncated;
-}
-function safeBody(value, fallback, limit = MAX_BODY_LENGTH) {
-  if (typeof value !== "string") return fallback;
-  let body = compact(value);
-  if (body === "") return fallback;
-  body = body
-    .replace(
-      /\b(authorization|bearer|password|passphrase|secret|token|api[_ -]?key|private key)\s*[:=]\s*\S+/giu,
-      "$1: [redacted]",
-    )
-    .replace(/\bhttps?:\/\/\S+/giu, "[link]")
-    .replace(/(?:\/Users\/|\/home\/|\/private\/|[A-Za-z]:\\)[^\s"'`]+/gu, "[path]");
-  return body === "" ? fallback : truncateGraphemes(body, limit);
-}
-function safeLabel(value, fallback, limit = MAX_GROUP_PART_LENGTH) {
-  const label = truncateGraphemes(compact(typeof value === "string" ? value : ""), limit)
-    .toLocaleLowerCase()
-    .replace(/[^a-z0-9._-]+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
-  return label === "" ? fallback : label;
-}
-function inferredAgent(title) {
-  const match = title?.match(/^(.+?)\s+needs?\s+you$/iu);
-  return match?.[1];
-}
 function categoryFor(message) {
   if (
     message.category === "completion" ||
     message.category === "approval" ||
-    message.category === "error"
+    message.category === "error" ||
+    message.category === "info"
   )
     return message.category;
-  const hint = `${message.title ?? ""} ${message.tag ?? ""}`.toLocaleLowerCase();
+  const hint =
+    `${message.title ?? ""} ${message.tag ?? ""} ${message.body ?? ""}`.toLocaleLowerCase();
   if (/approval|permission|needs? you|confirm|allow|input/iu.test(hint)) return "approval";
   if (/error|failed|failure|blocked|unable/iu.test(hint)) return "error";
+  if (/info|update|notice/iu.test(hint)) return "info";
   return "completion";
-}
-function internalPath(value) {
-  if (typeof value !== "string" || value.trim() === "") return DEFAULT_PATH;
-  const path = value.trim();
-  if (!path.startsWith("#") && !path.startsWith("./#")) return DEFAULT_PATH;
-  const hash = path.startsWith("#") ? path.slice(1) : path.slice(3);
-  if (!/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/iu.test(hash)) return DEFAULT_PATH;
-  return path.startsWith("#") ? `./${path}` : path;
 }
 export function normalizePushMessage(message) {
   const category = categoryFor(message);
-  const agent = safeLabel(
-    message.agentId ?? message.agentName ?? inferredAgent(message.title),
-    "all",
-  );
-  const session = safeLabel(message.sessionId ?? message.sessionName, "default");
-  const group = `sypi:${category}:${agent}:${session}`;
   return {
-    title: safeBody(message.title, DEFAULT_TITLES[category], MAX_TITLE_LENGTH),
-    body: safeBody(message.body, DEFAULT_BODIES[category]),
+    title: DEFAULT_TITLES[category],
+    body: DEFAULT_BODIES[category],
     category,
-    path: internalPath(message.path),
-    tag: group,
-    group,
     quiet: message.quiet === true,
   };
 }
@@ -97,7 +42,8 @@ export class PushService {
   #store;
   #keys;
   #now;
-  #recent = new Map();
+  #subscriptionOrder = new Map();
+  #nextSubscriptionOrder = 0;
   constructor(store, options = {}) {
     this.#store = store;
     this.#now = options.now ?? Date.now;
@@ -109,46 +55,130 @@ export class PushService {
       this.#keys.publicKey,
       this.#keys.privateKey,
     );
+    for (const subscription of store.subscriptions())
+      this.#rememberSubscription(subscription.endpoint);
   }
   publicKey() {
     return this.#keys.publicKey;
   }
   subscribe(subscription) {
+    if (!subscription.endpoint.startsWith("https://"))
+      throw new Error("push subscription endpoint must use HTTPS");
+    if (subscription.expirationTime !== null && subscription.expirationTime <= this.#now()) {
+      this.unsubscribe(subscription.endpoint);
+      return;
+    }
+    this.#touchSubscription(subscription.endpoint);
     this.#store.saveSubscription(subscription);
+    this.#trimSubscriptions(subscription.endpoint, subscription.deviceId);
+  }
+  unsubscribe(endpoint, deviceId) {
+    const owner = this.#store.subscriptions().find((row) => row.endpoint === endpoint)?.deviceId;
+    if (deviceId !== undefined && owner !== undefined && owner !== deviceId) return;
+    this.#subscriptionOrder.delete(endpoint);
+    this.#store.removeSubscription(endpoint);
+  }
+  revokeDevice(deviceId) {
+    for (const subscription of this.#store.subscriptions()) {
+      if (subscription.deviceId === deviceId) this.#subscriptionOrder.delete(subscription.endpoint);
+    }
+    this.#store.revokeDevice(deviceId);
   }
   async send(message) {
-    const subscriptions = this.#store.subscriptions();
+    const now = this.#now();
+    const subscriptions = this.#activeSubscriptions(now);
     if (subscriptions.length === 0) return;
     const payload = normalizePushMessage(message);
-    const now = this.#now();
-    const dedupeKey = `${payload.tag}:${payload.title}:${payload.body}`;
-    const previous = this.#recent.get(dedupeKey);
-    if (previous !== undefined && now - previous < DEDUPE_WINDOW_MS) return;
-    this.#recent.set(dedupeKey, now);
-    for (const [key, timestamp] of this.#recent) {
-      if (now - timestamp >= DEDUPE_WINDOW_MS) this.#recent.delete(key);
-    }
     await Promise.all(
       subscriptions.map(async (subscription) => {
-        try {
-          await webpush.sendNotification(
-            {
-              endpoint: subscription.endpoint,
-              expirationTime: subscription.expirationTime,
-              keys: subscription.keys,
-            },
-            JSON.stringify(payload),
-            { TTL: 300, urgency: payload.category === "completion" ? "normal" : "high" },
-          );
-        } catch (error) {
-          const status =
-            typeof error === "object" && error !== null && "statusCode" in error
-              ? error.statusCode
-              : undefined;
-          if (status === 404 || status === 410)
-            this.#store.removeSubscription(subscription.endpoint);
-        }
+        return this.#sendSubscription(subscription, JSON.stringify(payload), {
+          TTL: 300,
+          urgency: payload.category === "completion" ? "normal" : "high",
+        });
       }),
     );
+  }
+  #activeSubscriptions(now) {
+    const active = [];
+    for (const subscription of this.#store.subscriptions()) {
+      if (subscription.expirationTime !== null && subscription.expirationTime <= now) {
+        this.unsubscribe(subscription.endpoint);
+      } else {
+        active.push(subscription);
+      }
+    }
+    const overflow = active.length - MAX_SUBSCRIPTIONS_TOTAL;
+    for (const row of this.#oldest(active).slice(0, Math.max(0, overflow)))
+      this.unsubscribe(row.endpoint);
+    return overflow > 0 ? this.#newest(active).slice(0, MAX_SUBSCRIPTIONS_TOTAL) : active;
+  }
+  #trimSubscriptions(endpoint, deviceId) {
+    // RemoteStore has no timestamp; persisted row order is the stable fallback, and touched rows are newest.
+    const rows = this.#store.subscriptions();
+    const deviceRows = rows
+      .filter((row) => row.deviceId === deviceId && row.endpoint !== endpoint)
+      .toSorted((left, right) => this.#orderOf(left.endpoint) - this.#orderOf(right.endpoint));
+    for (const row of deviceRows.slice(
+      0,
+      Math.max(0, deviceRows.length + 1 - MAX_SUBSCRIPTIONS_PER_DEVICE),
+    ))
+      this.unsubscribe(row.endpoint);
+    const remaining = this.#store
+      .subscriptions()
+      .filter((row) => row.endpoint !== endpoint)
+      .toSorted((left, right) => this.#orderOf(left.endpoint) - this.#orderOf(right.endpoint));
+    for (const row of remaining.slice(
+      0,
+      Math.max(0, remaining.length + 1 - MAX_SUBSCRIPTIONS_TOTAL),
+    ))
+      this.unsubscribe(row.endpoint);
+  }
+  async #sendSubscription(subscription, payload, options) {
+    for (let attempt = 0; attempt < MAX_SEND_ATTEMPTS; attempt++) {
+      try {
+        await webpush.sendNotification(
+          {
+            endpoint: subscription.endpoint,
+            expirationTime: subscription.expirationTime,
+            keys: subscription.keys,
+          },
+          payload,
+          options,
+        );
+        return true;
+      } catch (error) {
+        const status =
+          typeof error === "object" && error !== null && "statusCode" in error
+            ? error.statusCode
+            : undefined;
+        if (status === 404 || status === 410) {
+          this.unsubscribe(subscription.endpoint);
+          return false;
+        }
+        const retryable = status === undefined;
+        if (!retryable || attempt + 1 >= MAX_SEND_ATTEMPTS) return false;
+      }
+    }
+    return false;
+  }
+  #rememberSubscription(endpoint) {
+    if (this.#subscriptionOrder.has(endpoint)) return;
+    this.#touchSubscription(endpoint);
+  }
+  #touchSubscription(endpoint) {
+    this.#subscriptionOrder.set(endpoint, this.#nextSubscriptionOrder);
+    this.#nextSubscriptionOrder += 1;
+  }
+  #orderOf(endpoint) {
+    this.#rememberSubscription(endpoint);
+    return this.#subscriptionOrder.get(endpoint) ?? 0;
+  }
+  #oldest(rows) {
+    return rows.toSorted(
+      (left, right) => this.#orderOf(left.endpoint) - this.#orderOf(right.endpoint),
+    );
+  }
+  #newest(rows) {
+    return this.#oldest(rows).toReversed();
   }
 }

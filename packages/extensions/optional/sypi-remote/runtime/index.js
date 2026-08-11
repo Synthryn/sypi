@@ -18,6 +18,12 @@ function messageText(value) {
   if (typeof value !== "object" || value === null) return "";
   return textContent(value["content"]);
 }
+function sessionEventPayload(value, ctx) {
+  const sessionId = ctx.sessionManager.getSessionId();
+  if (typeof value === "object" && value !== null && !Array.isArray(value))
+    return { ...value, sessionId };
+  return { value, sessionId };
+}
 async function startServer(api, ctx) {
   server ??= new RemoteServer(api, ctx);
   server.bind(ctx);
@@ -81,23 +87,42 @@ export default function registerRemote(api) {
     server?.publish("session.started", {
       reason: event.reason,
       id: ctx.sessionManager.getSessionId(),
+      sessionId: ctx.sessionManager.getSessionId(),
       cwd: ctx.cwd,
     });
   });
-  api.on("session_info_changed", (event) => server?.publish("session.info", event));
-  api.on("agent_start", (event) => server?.publish("agent.started", event));
-  api.on("agent_end", (event) => server?.publish("agent.ended", event));
-  api.on("turn_start", (event) => server?.publish("turn.started", event));
-  api.on("message_start", (event) => server?.publish("message.started", event));
-  api.on("message_update", (event) => server?.publish("message.updated", event));
-  api.on("message_end", (event) => {
-    server?.publish("message.ended", normalizeMessageEndEvent(event));
+  api.on("session_info_changed", (event, ctx) =>
+    server?.publish("session.info", sessionEventPayload(event, ctx)),
+  );
+  api.on("agent_start", (event, ctx) =>
+    server?.publish("agent.started", sessionEventPayload(event, ctx)),
+  );
+  api.on("agent_end", (event, ctx) =>
+    server?.publish("agent.ended", sessionEventPayload(event, ctx)),
+  );
+  api.on("turn_start", (event, ctx) =>
+    server?.publish("turn.started", sessionEventPayload(event, ctx)),
+  );
+  api.on("message_start", (event, ctx) =>
+    server?.publish("message.started", sessionEventPayload(event, ctx)),
+  );
+  api.on("message_update", (event, ctx) =>
+    server?.publish("message.updated", sessionEventPayload(event, ctx)),
+  );
+  api.on("message_end", (event, ctx) => {
+    server?.publish("message.ended", sessionEventPayload(normalizeMessageEndEvent(event), ctx));
   });
-  api.on("tool_execution_start", (event) => server?.publish("tool.started", event));
-  api.on("tool_execution_update", (event) => server?.publish("tool.updated", event));
-  api.on("tool_execution_end", (event) => server?.publish("tool.ended", event));
-  api.on("turn_end", async (event) => {
-    server?.publish("turn.ended", normalizeMessageEndEvent(event));
+  api.on("tool_execution_start", (event, ctx) =>
+    server?.publish("tool.started", sessionEventPayload(event, ctx)),
+  );
+  api.on("tool_execution_update", (event, ctx) =>
+    server?.publish("tool.updated", sessionEventPayload(event, ctx)),
+  );
+  api.on("tool_execution_end", (event, ctx) =>
+    server?.publish("tool.ended", sessionEventPayload(event, ctx)),
+  );
+  api.on("turn_end", async (event, ctx) => {
+    server?.publish("turn.ended", sessionEventPayload(normalizeMessageEndEvent(event), ctx));
     const body = messageText(event.message);
     if (server !== undefined)
       await server.notifyCompletedTurn(body === "" ? "turn complete" : body);

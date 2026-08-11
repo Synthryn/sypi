@@ -46,11 +46,19 @@ export function sensitivePath(path) {
 function etag(content) {
   return createHash("sha256").update(content).digest("base64url");
 }
+function decodeText(bytes) {
+  if (bytes.includes(0)) throw new Error("binary files cannot be opened in the mobile editor");
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("binary files cannot be opened in the mobile editor");
+  }
+}
 export function listFiles(cwd, directory) {
   const full = containedPath(cwd, directory, true);
   return readdirSync(full, { withFileTypes: true })
     .filter((entry) => !IGNORED_DIRECTORIES.has(entry.name))
-    .slice(0, MAX_DIRECTORY_ENTRIES)
+    .filter((entry) => !entry.isSymbolicLink())
     .flatMap((entry) => {
       const path = relative(safeRoot(cwd), resolve(full, entry.name)).split(sep).join("/");
       const absolute = containedPath(cwd, path, true);
@@ -73,17 +81,17 @@ export function listFiles(cwd, directory) {
         : left.kind === "directory"
           ? -1
           : 1,
-    );
+    )
+    .slice(0, MAX_DIRECTORY_ENTRIES);
 }
 export function readProjectFile(cwd, path) {
   const full = containedPath(cwd, path, true);
   const bytes = readFileSync(full);
   if (bytes.byteLength > MAX_FILE_BYTES)
     throw new Error("file exceeds the 1 MiB mobile editor limit");
-  if (bytes.includes(0)) throw new Error("binary files cannot be opened in the mobile editor");
   return {
     path,
-    content: bytes.toString("utf8"),
+    content: decodeText(bytes),
     etag: etag(bytes),
     sensitive: sensitivePath(path),
   };
@@ -132,12 +140,23 @@ export async function projectDiff(cwd, path) {
     args.push("--", path);
   }
   return new Promise((resolvePromise, reject) => {
-    execFile("git", args, { cwd, encoding: "utf8", maxBuffer: 2_000_000 }, (error, stdout) => {
-      if (error !== null && typeof error === "object" && "code" in error && error.code !== 1) {
+    execFile(
+      "git",
+      args,
+      { cwd, encoding: "utf8", maxBuffer: 2_000_000 },
+      (error, stdout, stderr) => {
+        const code =
+          error !== null && typeof error === "object" && "code" in error ? error.code : undefined;
+        if (/not a git repository/iu.test(stderr)) {
+          resolvePromise("");
+          return;
+        }
+        if (error === null || code === 1) {
+          resolvePromise(stdout);
+          return;
+        }
         reject(error);
-        return;
-      }
-      resolvePromise(stdout);
-    });
+      },
+    );
   });
 }

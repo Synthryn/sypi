@@ -20,6 +20,9 @@ function dnsName(value) {
 function failedStatus(status, error) {
   return { available: status.available, connected: false, error };
 }
+function mountedStatus(status) {
+  return { ...status, ...(status.url === undefined ? {} : { url: `${status.url}/sypi/` }) };
+}
 function object(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : undefined;
 }
@@ -96,25 +99,35 @@ export async function tailscaleStatus(runner = run) {
   }
 }
 export async function exposeWithTailscale(port, mode, runner = run) {
-  if (mode === "local") return { available: true, connected: true };
+  return (await prepareTailscale(port, mode, runner)).status;
+}
+export async function prepareTailscale(port, mode, runner = run) {
+  if (mode === "local") return { status: { available: true, connected: true }, ownsPath: false };
   const status = await tailscaleStatus(runner);
-  if (!status.connected) return status;
+  if (!status.connected) return { status, ownsPath: false };
   const serveConfig = await runner("tailscale", ["serve", "status", "--json"]);
   if (!serveConfig.ok) {
-    return failedStatus(
-      status,
-      serveConfig.error === undefined
-        ? "tailscale Serve status unavailable"
-        : `tailscale Serve status unavailable: ${serveConfig.error}`,
-    );
+    return {
+      status: failedStatus(
+        status,
+        serveConfig.error === undefined
+          ? "tailscale Serve status unavailable"
+          : `tailscale Serve status unavailable: ${serveConfig.error}`,
+      ),
+      ownsPath: false,
+    };
   }
   const pathState = classifyServePath(serveConfig.stdout, port);
   if (pathState === "collision") {
-    return failedStatus(status, "tailscale Serve path /sypi is already owned by another service");
+    return {
+      status: failedStatus(
+        status,
+        "tailscale Serve path /sypi is already owned by another service",
+      ),
+      ownsPath: false,
+    };
   }
-  if (pathState === "owned") {
-    return { ...status, ...(status.url === undefined ? {} : { url: `${status.url}/sypi/` }) };
-  }
+  if (pathState === "owned") return { status: mountedStatus(status), ownsPath: false };
   const result = await runner("tailscale", [
     "serve",
     "--bg",
@@ -123,7 +136,25 @@ export async function exposeWithTailscale(port, mode, runner = run) {
     "/sypi",
     `http://127.0.0.1:${port}`,
   ]);
-  return result.ok
-    ? { ...status, ...(status.url === undefined ? {} : { url: `${status.url}/sypi/` }) }
-    : failedStatus(status, result.error ?? "tailscale Serve could not publish /sypi");
+  if (result.ok) return { status: mountedStatus(status), ownsPath: true };
+  await removeOwnedPath(port, runner);
+  return {
+    status: failedStatus(status, result.error ?? "tailscale Serve could not publish /sypi"),
+    ownsPath: false,
+  };
+}
+async function removeOwnedPath(port, runner) {
+  const serveConfig = await runner("tailscale", ["serve", "status", "--json"]);
+  if (!serveConfig.ok || classifyServePath(serveConfig.stdout, port) !== "owned") return false;
+  const result = await runner("tailscale", ["serve", "--https=443", "--set-path", "/sypi", "off"]);
+  return result.ok;
+}
+export async function unexposeWithTailscale(port, mode, ownsPath, runner = run) {
+  if (mode === "local" || !ownsPath) return { available: true, connected: false };
+  const status = await tailscaleStatus(runner);
+  if (!status.connected) return status;
+  const removed = await removeOwnedPath(port, runner);
+  return removed
+    ? { ...status, connected: false }
+    : failedStatus(status, "tailscale Serve path /sypi could not be removed safely");
 }

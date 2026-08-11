@@ -21,7 +21,7 @@ export class PairingTickets {
   consume(value, now = Date.now()) {
     const expiresAt = this.#tickets.get(value);
     this.#tickets.delete(value);
-    return expiresAt !== undefined && expiresAt >= now;
+    return expiresAt !== undefined && expiresAt > now;
   }
 }
 export class RequestVerifier {
@@ -43,7 +43,7 @@ export class RequestVerifier {
     if (!Number.isFinite(timestamp) || Math.abs(now - timestamp) > SIGNATURE_WINDOW_MS)
       return undefined;
     const device = devices.find((candidate) => candidate.id === deviceId);
-    if (device === undefined || !this.#acceptNonce(deviceId, nonce, now)) return undefined;
+    if (device === undefined || !/^[A-Za-z0-9_-]{12,128}$/.test(nonce)) return undefined;
     try {
       const key = await webcrypto.subtle.importKey(
         "jwk",
@@ -61,7 +61,8 @@ export class RequestVerifier {
           "utf8",
         ),
       );
-      return valid ? { device, timestamp } : undefined;
+      if (!valid || !this.#acceptNonce(deviceId, nonce, now)) return undefined;
+      return { device, timestamp };
     } catch {
       return undefined;
     }

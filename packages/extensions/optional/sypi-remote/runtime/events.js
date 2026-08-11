@@ -8,7 +8,7 @@ const MAX_PAYLOAD_DEPTH = 6;
 const MAX_PAYLOAD_ITEMS = 64;
 const MAX_PAYLOAD_NODES = 512;
 const DEFAULT_HEARTBEAT_MS = 20_000;
-const TRANSIENT_EVENTS = new Set(["message.updated", "tool.updated", "terminal.output"]);
+const TRANSIENT_EVENTS = new Set(["message.updated", "tool.updated"]);
 const TRUNCATED_PAYLOAD = "[event payload truncated]";
 function truncateUtf8(value, maxBytes) {
   const encoded = Buffer.from(value, "utf8");

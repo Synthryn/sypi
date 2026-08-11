@@ -3,6 +3,41 @@ import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const BODY_LIMIT = 8_000_000;
 const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../web");
+const STATIC_FILES = new Map([
+  ["/", "index.html"],
+  ["/index.html", "index.html"],
+  ["/app.css", "app.css"],
+  ["/app.js", "app.js"],
+  ["/offline-queue.js", "offline-queue.js"],
+  ["/send-state.js", "send-state.js"],
+  ["/session-state.js", "session-state.js"],
+  ["/session-picker.js", "session-picker.js"],
+  ["/transcript-window.js", "transcript-window.js"],
+  ["/extensions.css", "extensions.css"],
+  ["/extensions.js", "extensions.js"],
+  ["/content.css", "content.css"],
+  ["/content.js", "content.js"],
+  ["/diff.css", "diff.css"],
+  ["/diff.js", "diff.js"],
+  ["/actions.css", "actions.css"],
+  ["/actions.js", "actions.js"],
+  ["/preferences.css", "preferences.css"],
+  ["/preferences.js", "preferences.js"],
+  ["/push.js", "push.js"],
+  ["/upload.css", "upload.css"],
+  ["/upload.js", "upload.js"],
+  ["/error-copy.js", "error-copy.js"],
+  ["/runs.css", "runs.css"],
+  ["/runs.js", "runs.js"],
+  ["/onboarding.css", "onboarding.css"],
+  ["/onboarding.js", "onboarding.js"],
+  ["/install.js", "install.js"],
+  ["/icon-192.png", "icon-192.png"],
+  ["/icon-512.png", "icon-512.png"],
+  ["/sw.js", "sw.js"],
+  ["/manifest.webmanifest", "manifest.webmanifest"],
+  ["/icon.svg", "icon.svg"],
+]);
 export function errorText(error) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -56,27 +91,19 @@ function mime(path) {
       return "application/manifest+json; charset=utf-8";
     case ".svg":
       return "image/svg+xml";
+    case ".png":
+      return "image/png";
     default:
       return "text/html; charset=utf-8";
   }
 }
 export function staticFile(pathname) {
-  const files = {
-    "/": "index.html",
-    "/index.html": "index.html",
-    "/app.css": "app.css",
-    "/app.js": "app.js",
-    "/sw.js": "sw.js",
-    "/manifest.webmanifest": "manifest.webmanifest",
-    "/icon.svg": "icon.svg",
-  };
-  return files[pathname];
+  return STATIC_FILES.get(pathname);
 }
 export function serveStaticFile(file, response) {
   const data = readFileSync(join(WEB_ROOT, file));
   response.writeHead(200, {
-    "cache-control":
-      file === "sw.js" || file === "index.html" ? "no-cache" : "public, max-age=86400",
+    "cache-control": "no-cache",
     "content-length": data.byteLength,
     "content-security-policy":
       "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'",
