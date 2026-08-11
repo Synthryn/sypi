@@ -287,4 +287,18 @@ describe("remote PWA browser quality gates", () => {
       ]),
     ).toBe(true);
   });
+
+  it("keeps the model picker centered with one bounded phone scroll owner", () => {
+    expect(pwaSource.styles).toMatch(
+      /\.model-sheet\[open\]\s*\{[\s\S]*?display:\s*flex;[\s\S]*?overflow:\s*hidden;/u,
+    );
+    expect(pwaSource.styles).toMatch(
+      /\.model-sheet\[open\]\s+\.model-list\s*\{[\s\S]*?min-height:\s*0;[\s\S]*?max-height:\s*none;[\s\S]*?overflow-y:\s*auto;/u,
+    );
+    expect(pwaSource.styles).toContain("width: min(640px, calc(100% - 24px));");
+    expect(pwaSource.styles).toContain("margin: auto;");
+    expect(pwaSource.styles).toContain(".top-actions {\n    display: none;");
+    expect(pwaSource.styles).toContain(".top-actions .quiet {\n  white-space: nowrap;");
+    expect(pwaSource.styles).toContain("var(--visual-viewport-height, 100dvh)");
+  });
 });
