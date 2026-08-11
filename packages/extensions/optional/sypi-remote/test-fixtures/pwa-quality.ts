@@ -5,6 +5,8 @@ const PACKAGE_DIR = fileURLToPath(new URL("..", import.meta.url));
 
 export const pwaSource = {
   application: readFileSync(new URL("../web/app.js", import.meta.url), "utf8"),
+  extensions: readFileSync(new URL("../web/extensions.js", import.meta.url), "utf8"),
+  extensionStyles: readFileSync(new URL("../web/extensions.css", import.meta.url), "utf8"),
   document: readFileSync(new URL("../web/index.html", import.meta.url), "utf8"),
   styles: readFileSync(new URL("../web/app.css", import.meta.url), "utf8"),
   packageDir: PACKAGE_DIR,

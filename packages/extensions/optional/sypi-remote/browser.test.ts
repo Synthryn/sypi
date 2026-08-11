@@ -138,6 +138,8 @@ describe("remote PWA browser quality gates", () => {
         "state.uploadController",
         "getAttachments",
         "function sessionIndicators(id)",
+        'class="session-row-copy"',
+        'send.status !== "failed"',
         'class="session-indicator running"',
         "sessionMetadata(session)",
         "MAX_ATTACHMENTS = 4",
@@ -149,9 +151,16 @@ describe("remote PWA browser quality gates", () => {
     expect(
       sourceContains(pwaSource.styles, [
         ".session-indicators {",
+        ".session-row-copy {",
         ".session-indicator.unread {",
         ".session-indicator.error {",
       ]),
+    ).toBe(true);
+    expect(
+      sourceContains(pwaSource.extensions, ["extension-description-toggle", "has-long-summary"]),
+    ).toBe(true);
+    expect(
+      sourceContains(pwaSource.extensionStyles, ["-webkit-line-clamp: 3", "-webkit-line-clamp: 2"]),
     ).toBe(true);
   });
 

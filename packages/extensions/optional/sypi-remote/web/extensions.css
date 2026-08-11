@@ -201,6 +201,29 @@
   overflow-wrap: anywhere;
 }
 
+.extension-module.has-long-summary:not(.is-description-expanded) .extension-module-title h4,
+.extension-module.has-long-summary:not(.is-description-expanded) .extension-module-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.extension-description-toggle {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  align-self: start;
+  justify-content: center;
+  padding: 6px 9px;
+  border: 1px solid var(--sypi-line, #ded9cf);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--sypi-ink, #1b1840);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.64rem;
+}
+
 .extension-module-reason {
   color: var(--sypi-danger, #a23e2c);
 }
@@ -450,6 +473,11 @@
 }
 
 @media (max-width: 420px) {
+  .extension-module.has-long-summary:not(.is-description-expanded) .extension-module-title h4,
+  .extension-module.has-long-summary:not(.is-description-expanded) .extension-module-description {
+    -webkit-line-clamp: 2;
+  }
+
   .extension-module-heading {
     grid-template-columns: minmax(0, 1fr);
   }

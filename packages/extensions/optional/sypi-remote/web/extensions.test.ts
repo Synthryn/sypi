@@ -185,6 +185,31 @@ describe("extension capability surface", () => {
     ).toHaveLength(64);
   });
 
+  it("keeps a giant summary bounded until its explicit detail control is used", () => {
+    const { document, Element, Event } = parseHTML("<div></div>");
+    const previousDocument = globalThis.document;
+    const previousElement = globalThis.Element;
+    globalThis.document = document;
+    globalThis.Element = Element;
+    try {
+      const mount = document.querySelector("div");
+      if (mount === null) throw new Error("test mount is missing");
+      const controller = createExtensionViews({ mount });
+      controller.update({ modules: [{ id: "long", label: "Long", description: "x".repeat(512) }] });
+      const toggle = mount.querySelector('button[aria-label="Show full extension description"]');
+      const card = mount.querySelector('[data-module-id="long"]');
+      if (toggle === null || card === null) throw new Error("description control is missing");
+      toggle.dispatchEvent(new Event("click"));
+      expect(card.classList.contains("is-description-expanded")).toBe(true);
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      controller.update({ modules: [{ id: "short", label: "Short", description: "Brief" }] });
+      expect(mount.querySelector(".extension-description-toggle")).toBeNull();
+    } finally {
+      globalThis.document = previousDocument;
+      globalThis.Element = previousElement;
+    }
+  });
+
   it("caps oversized stored preferences before ordering and persistence", () => {
     const { document, Element, Event } = parseHTML("<div></div>");
     const previousDocument = globalThis.document;

@@ -951,6 +951,8 @@ function createModuleCard(module, preferences, dispatch, render, query) {
   card.dataset.moduleId = module.id;
   card.dataset.status = module.status;
   if (!module.available) card.classList.add("is-unavailable");
+  const longSummary = module.title.length + module.description.length > 240;
+  if (longSummary) card.classList.add("has-long-summary");
 
   const heading = node("header", "extension-module-heading");
   const title = node("div", "extension-module-title");
@@ -959,11 +961,26 @@ function createModuleCard(module, preferences, dispatch, render, query) {
     node("span", "extension-kind", module.kind === "core" ? "Core" : "Optional"),
     statusChip(module.status),
   );
-  title.append(
-    meta,
-    node("h4", "", module.title),
-    node("p", "extension-module-description", module.description),
+  const description = node("p", "extension-module-description", module.description);
+  const descriptionToggle = labelled(
+    "button",
+    "extension-description-toggle",
+    "Show full extension description",
+    "More",
   );
+  descriptionToggle.type = "button";
+  descriptionToggle.setAttribute("aria-expanded", "false");
+  descriptionToggle.addEventListener("click", () => {
+    const expanded = card.classList.toggle("is-description-expanded");
+    descriptionToggle.setAttribute("aria-expanded", String(expanded));
+    descriptionToggle.setAttribute(
+      "aria-label",
+      expanded ? "Show shorter extension description" : "Show full extension description",
+    );
+    descriptionToggle.textContent = expanded ? "Less" : "More";
+  });
+  title.append(meta, node("h4", "", module.title), description);
+  if (longSummary) title.append(descriptionToggle);
   if (module.reason) title.append(node("p", "extension-module-reason", module.reason));
   const controls = node("div", "extension-module-controls");
   const pin = labelled(

@@ -887,6 +887,18 @@ h3 {
   text-transform: uppercase;
 }
 
+.session-row-copy {
+  min-width: 0;
+  display: grid;
+}
+
+.session-row-copy .row-meta {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .session-indicator {
   padding: 3px 5px;
   border: 1px solid var(--sypi-line);

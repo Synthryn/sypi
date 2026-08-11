@@ -736,7 +736,7 @@ function messages() {
   reconcileSendStates(state.sendStates, remote);
   markSessionRead(activeSessionState());
   const optimistic = [...state.sendStates.values()]
-    .filter((send) => send.remoteMessageKey === undefined)
+    .filter((send) => send.remoteMessageKey === undefined && send.status !== "failed")
     .map((send) => ({
       id: send.localMessageKey,
       messageKey: send.localMessageKey,
@@ -3995,7 +3995,7 @@ function renderSessions() {
     ? sessions
         .map((session) => {
           const indicators = sessionIndicators(session.id);
-          return `<button class="session-row" data-session-path="${escapeHtml(session.path)}"><span><span class="row-title">${escapeHtml(sessionTitle(session))}</span><span class="row-meta">${escapeHtml(sessionMetadata(session))}</span>${indicators}</span><span aria-hidden="true">›</span></button>`;
+          return `<button class="session-row" data-session-path="${escapeHtml(session.path)}"><span class="session-row-copy"><span class="row-title">${escapeHtml(sessionTitle(session))}</span><span class="row-meta">${escapeHtml(sessionMetadata(session))}</span>${indicators}</span><span aria-hidden="true">›</span></button>`;
         })
         .join("")
     : '<p class="subtle">No other sessions in this project.</p>';
