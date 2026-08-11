@@ -12,7 +12,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extensionStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import libraryData from "./library.json" with { type: "json" };
-import { generatedThemeAccessibility, generatedThemeSpecs } from "./recipes.js";
 import { ThemeError, readTheme } from "./theme-file.js";
 /** Where the bundled library lives inside this domain. */
 const BUNDLE = fileURLToPath(new URL(".", import.meta.url));
@@ -25,35 +24,18 @@ const GALLERY_FILE = "gallery.json";
  */
 export const THEME_STATE_SUBDIR = "themes";
 export const DEFAULT_THEME = libraryData.default;
-/** Built-ins are authored SyPi work; this records provenance without borrowing palette identity. */
+/** Built-ins are authored SyPi work; this records palette provenance without borrowing code. */
 export const BUILTIN_THEME_PROVENANCE = {
   owner: "SyPi",
-  method: "semantic LCh recipe derivation and local accessibility audit",
-  externalPaletteInput: false,
+  method:
+    "semantic dark recipes grounded in canonical Synthryn tokens and local accessibility audit",
+  externalPaletteInput: true,
 };
 /** Number of user-selectable built-in visual identities, independent of runtime variants. */
-export const BUILTIN_THEME_IDENTITY_COUNT = 28;
+export const BUILTIN_THEME_IDENTITY_COUNT = 15;
 const bundledThemes = libraryData.themes.filter((spec) => spec.family === "dark");
-function familyBackgrounds() {
-  const base = bundledThemes.find((spec) => spec.name === DEFAULT_THEME);
-  if (base === undefined) throw new Error("missing dark theme backgrounds");
-  return base.backgrounds;
-}
-function generatedThemes() {
-  const accessibility = generatedThemeAccessibility();
-  return generatedThemeSpecs().map((spec) => ({
-    name: spec.name,
-    file: `themes/${spec.name}.json`,
-    family: spec.family,
-    depth: "truecolor",
-    backgrounds: familyBackgrounds(),
-    label: spec.label,
-    summary: spec.summary,
-    accessibility,
-  }));
-}
 export function libraryThemes() {
-  return [...bundledThemes, ...generatedThemes()];
+  return bundledThemes;
 }
 function identityName(name) {
   const withoutDepth = name.replace(/-(?:16|256)$/u, "");

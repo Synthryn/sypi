@@ -3,25 +3,25 @@
   "name": "synthryn-256",
   "canvas": "dark",
   "vars": {
-    "ink": 188,
-    "inkSoft": 181,
-    "muted": 145,
-    "dim": 102,
+    "ink": 255,
+    "inkSoft": 182,
+    "muted": 146,
+    "dim": 103,
     "edge": 60,
     "edgeSoft": 59,
-    "accent": 209,
-    "accentSoft": 217,
-    "signal": 147,
-    "signalSoft": 140,
-    "ok": 80,
+    "accent": 167,
+    "accentSoft": 209,
+    "signal": 104,
+    "signalSoft": 146,
+    "ok": 121,
     "warn": 221,
-    "danger": 204,
+    "danger": 203,
     "surfaceBase": 17,
     "surfaceLift": 17,
-    "surfaceSelect": 59,
-    "surfacePending": 53,
+    "surfaceSelect": 60,
+    "surfacePending": 17,
     "surfaceOk": 23,
-    "surfaceDanger": 52
+    "surfaceDanger": 53
   },
   "colors": {
     "accent": "accent",
@@ -55,7 +55,7 @@
     "toolDiffContext": "muted",
     "syntaxComment": "dim",
     "syntaxKeyword": "signal",
-    "syntaxFunction": "warn",
+    "syntaxFunction": "accentSoft",
     "syntaxVariable": "ink",
     "syntaxString": "ok",
     "syntaxNumber": "accentSoft",
@@ -67,7 +67,7 @@
     "thinkingLow": "signalSoft",
     "thinkingMedium": "signal",
     "thinkingHigh": "accent",
-    "thinkingXhigh": "warn",
+    "thinkingXhigh": "accentSoft",
     "thinkingMax": "danger",
     "bashMode": "ok",
     "selectedBg": "surfaceSelect",
@@ -78,8 +78,8 @@
     "toolErrorBg": "surfaceDanger"
   },
   "export": {
-    "pageBg": 16,
+    "pageBg": 17,
     "cardBg": 17,
-    "infoBg": 53
+    "infoBg": 17
   }
 }

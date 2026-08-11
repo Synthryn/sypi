@@ -1,28 +1,13 @@
 /**
- * sypi-theme/recipes — the shipped library as data.
+ * The shipped dark theme recipes.
  *
- * A truecolour theme is a dark lightness plan over the derived brand hues
- * (see `derive.ts`). A palette-index theme is that same theme quantized the way
- * the host quantizes it, shipped explicitly for terminals that claim 24-bit
- * colour and then mangle it. A 16-colour theme is a slot map: at that depth the
- * palette belongs to the terminal, so a role can only pick which of the
- * terminal's sixteen colours carries it.
+ * Each identity has its own terminal palette. The role map is shared so every
+ * theme answers the same semantic vocabulary, while the stop values make the
+ * identities visibly different instead of applying one hue shift repeatedly.
  */
 import { COLOR_VISIONS, deltaE, fromLch, parseHex, quantizeTo256, simulate } from "./color.js";
-import {
-  deriveTheme,
-  canvasForThemeName,
-  SCHEMA_REF,
-  STOPS,
-  stopChroma,
-  stopHue,
-} from "./derive.js";
+import { SCHEMA_REF, STOPS, stopChroma, stopHue } from "./derive.js";
 import { FOREGROUND_ROLES, SURFACE_ROLES } from "./roles.js";
-/**
- * Dark plans keep every primary role above L* 64: that is the lightness a
- * colour needs to clear 4.5:1 against the lightest background this family
- * promises, and the reason the brand's own web values had to move.
- */
 const DARK = {
   stops: {
     ink: 89,
@@ -47,105 +32,463 @@ const DARK = {
   },
   export: { pageBg: 11, cardBg: 15, infoBg: 20 },
 };
-const DARK_CONTRAST = {
-  stops: {
-    ink: 97,
-    inkSoft: 92,
-    muted: 82,
-    dim: 72,
-    edge: 56,
-    edgeSoft: 46,
-    accent: 80,
-    accentSoft: 90,
-    signal: 84,
-    signalSoft: 76,
-    ok: 92,
-    warn: 97,
-    danger: 72,
-    surfaceBase: 10,
-    surfaceLift: 13,
-    surfaceSelect: 24,
-    surfacePending: 14,
-    surfaceOk: 16,
-    surfaceDanger: 17,
-  },
-  export: { pageBg: 7, cardBg: 10, infoBg: 14 },
+function paletteFromSeed(seed) {
+  return {
+    ink: seed.text,
+    inkSoft: seed.textSoft,
+    muted: seed.muted,
+    dim: seed.dim,
+    edge: seed.edge,
+    edgeSoft: seed.edgeSoft,
+    accent: seed.accent,
+    accentSoft: seed.accentSoft,
+    signal: seed.signal,
+    signalSoft: seed.signalSoft,
+    ok: seed.ok,
+    warn: seed.warn,
+    danger: seed.danger,
+    surfaceBase: seed.surfaceBase,
+    surfaceLift: seed.surfaceLift,
+    surfaceSelect: seed.surfaceSelect,
+    surfacePending: seed.surfacePending,
+    surfaceOk: seed.surfaceOk,
+    surfaceDanger: seed.surfaceDanger,
+  };
+}
+/** Canonical dark translations of the published Synthryn brand tokens. */
+const SYNTHRYN_BRAND = {
+  ink: "#1B1840",
+  indigo: "#4A4499",
+  mist: "#8783C9",
+  deep: "#2E2A6B",
+  coral: "#E8623D",
+  coralStrong: "#C24F2E",
+  paper: "#F7F5F0",
+  onDeepSoft: "#C7C3E6",
+  onDeepFaint: "#8B86B8",
+  hairlineDeep: "#4F4A8E",
 };
-/** The truecolour themes, in library order. */
+const SYNTHRYN = {
+  text: SYNTHRYN_BRAND.paper,
+  textSoft: SYNTHRYN_BRAND.onDeepSoft,
+  muted: "#A8A4C6",
+  dim: SYNTHRYN_BRAND.onDeepFaint,
+  edge: SYNTHRYN_BRAND.hairlineDeep,
+  edgeSoft: "#363267",
+  accent: SYNTHRYN_BRAND.coral,
+  accentSoft: "#FF9A73",
+  signal: SYNTHRYN_BRAND.mist,
+  signalSoft: "#A7A4E2",
+  ok: "#79F2C0",
+  warn: "#FFD166",
+  danger: "#F97068",
+  surfaceBase: SYNTHRYN_BRAND.ink,
+  surfaceLift: SYNTHRYN_BRAND.deep,
+  surfaceSelect: SYNTHRYN_BRAND.indigo,
+  surfacePending: "#28245E",
+  surfaceOk: "#193F3A",
+  surfaceDanger: "#4C2630",
+};
+const SYNTHRYN_CONTRAST = {
+  text: SYNTHRYN_BRAND.paper,
+  textSoft: "#E6E1D6",
+  muted: SYNTHRYN_BRAND.onDeepSoft,
+  dim: "#A7A4E2",
+  edge: SYNTHRYN_BRAND.mist,
+  edgeSoft: SYNTHRYN_BRAND.indigo,
+  accent: "#FF8A66",
+  accentSoft: "#FFB39B",
+  signal: "#B9B4FF",
+  signalSoft: "#A7A4E2",
+  ok: "#79F2C0",
+  warn: "#FFD166",
+  danger: "#FF6B6B",
+  surfaceBase: "#11101D",
+  surfaceLift: "#1D1931",
+  surfaceSelect: "#3A3274",
+  surfacePending: "#252044",
+  surfaceOk: "#163A35",
+  surfaceDanger: "#4A1F2A",
+};
+const MAPLE = {
+  text: "#DFE1D5",
+  textSoft: "#C3C5B5",
+  muted: "#A99DAB",
+  dim: "#8B808D",
+  edge: "#68596B",
+  edgeSoft: "#514553",
+  accent: "#E59B52",
+  accentSoft: "#F3BC8B",
+  signal: "#CFA5D8",
+  signalSoft: "#B891BA",
+  ok: "#67E3EF",
+  warn: "#D7DE72",
+  danger: "#EC805A",
+  surfaceBase: "#302431",
+  surfaceLift: "#3A283C",
+  surfaceSelect: "#523653",
+  surfacePending: "#3E293F",
+  surfaceOk: "#0A3B3F",
+  surfaceDanger: "#4F2F23",
+};
+const SLATE = {
+  text: "#E6EDF3",
+  textSoft: "#C9D1D9",
+  muted: "#9AA4B2",
+  dim: "#7C8798",
+  edge: "#596579",
+  edgeSoft: "#3E4654",
+  accent: "#9AA7FF",
+  accentSoft: "#BAC3FF",
+  signal: "#6ED6FF",
+  signalSoft: "#B79CFF",
+  ok: "#6EE7F9",
+  warn: "#FFD166",
+  danger: "#F97068",
+  surfaceBase: "#20232D",
+  surfaceLift: "#292E3A",
+  surfaceSelect: "#3A4660",
+  surfacePending: "#2E3442",
+  surfaceOk: "#203A35",
+  surfaceDanger: "#442A35",
+};
+const DRACULA = {
+  text: "#F8F8F2",
+  textSoft: "#D7D7D2",
+  muted: "#A6B2D9",
+  dim: "#8F9AC0",
+  edge: "#6272A4",
+  edgeSoft: "#44475A",
+  accent: "#FF79C6",
+  accentSoft: "#FFB3DE",
+  signal: "#8BE9FD",
+  signalSoft: "#BD93F9",
+  ok: "#79F2C0",
+  warn: "#F1FA8C",
+  danger: "#F97068",
+  surfaceBase: "#282A36",
+  surfaceLift: "#343746",
+  surfaceSelect: "#44475A",
+  surfacePending: "#343746",
+  surfaceOk: "#1E4732",
+  surfaceDanger: "#4A252D",
+};
+const ONE_DARK = {
+  text: "#ABB2BF",
+  textSoft: "#C8CCD4",
+  muted: "#9DA5B4",
+  dim: "#7F8794",
+  edge: "#5C6370",
+  edgeSoft: "#3E4451",
+  accent: "#61AFEF",
+  accentSoft: "#56B6C2",
+  signal: "#C678DD",
+  signalSoft: "#98C379",
+  ok: "#56D4C9",
+  warn: "#FFD166",
+  danger: "#F97068",
+  surfaceBase: "#282C34",
+  surfaceLift: "#313640",
+  surfaceSelect: "#3E4451",
+  surfacePending: "#313640",
+  surfaceOk: "#203B2B",
+  surfaceDanger: "#48272C",
+};
+const GRUVBOX_DARK = {
+  text: "#EBDBB2",
+  textSoft: "#D5C4A1",
+  muted: "#BDAE93",
+  dim: "#A89984",
+  edge: "#665C54",
+  edgeSoft: "#504945",
+  accent: "#FE8019",
+  accentSoft: "#FABD2F",
+  signal: "#83A598",
+  signalSoft: "#D3869B",
+  ok: "#6EE7F9",
+  warn: "#FABD2F",
+  danger: "#FF6B5B",
+  surfaceBase: "#282828",
+  surfaceLift: "#3C3836",
+  surfaceSelect: "#504945",
+  surfacePending: "#3C3836",
+  surfaceOk: "#263B2A",
+  surfaceDanger: "#4A2824",
+};
+const NORD = {
+  text: "#D8DEE9",
+  textSoft: "#E5E9F0",
+  muted: "#B8C2D0",
+  dim: "#A9B4C4",
+  edge: "#4C566A",
+  edgeSoft: "#434C5E",
+  accent: "#88C0D0",
+  accentSoft: "#81A1C1",
+  signal: "#D8B4D0",
+  signalSoft: "#9DCFE0",
+  ok: "#6EE7F9",
+  warn: "#FFD166",
+  danger: "#FF6B6B",
+  surfaceBase: "#2E3440",
+  surfaceLift: "#3B4252",
+  surfaceSelect: "#434C5E",
+  surfacePending: "#3B4252",
+  surfaceOk: "#2A3A32",
+  surfaceDanger: "#432A32",
+};
+const TOKYO_NIGHT = {
+  text: "#C0CAF5",
+  textSoft: "#A9B1D6",
+  muted: "#8B95B8",
+  dim: "#7983A5",
+  edge: "#565F89",
+  edgeSoft: "#3B4261",
+  accent: "#7AA2F7",
+  accentSoft: "#7DCFFF",
+  signal: "#BB9AF7",
+  signalSoft: "#73DACA",
+  ok: "#9ECE6A",
+  warn: "#E0AF68",
+  danger: "#FF6B8A",
+  surfaceBase: "#1A1B26",
+  surfaceLift: "#24283B",
+  surfaceSelect: "#33467C",
+  surfacePending: "#292E42",
+  surfaceOk: "#263A2C",
+  surfaceDanger: "#482A36",
+};
+const CATPPUCCIN_MOCHA = {
+  text: "#CDD6F4",
+  textSoft: "#BAC2DE",
+  muted: "#A6ADC8",
+  dim: "#9399B2",
+  edge: "#6C7086",
+  edgeSoft: "#585B70",
+  accent: "#CBA6F7",
+  accentSoft: "#F5C2E7",
+  signal: "#89B4FA",
+  signalSoft: "#74C7EC",
+  ok: "#6EE7F9",
+  warn: "#F9E2AF",
+  danger: "#F38BA8",
+  surfaceBase: "#1E1E2E",
+  surfaceLift: "#313244",
+  surfaceSelect: "#45475A",
+  surfacePending: "#313244",
+  surfaceOk: "#24402F",
+  surfaceDanger: "#482A39",
+};
+const ROSE_PINE = {
+  text: "#E0DEF4",
+  textSoft: "#C4C0D8",
+  muted: "#A9A3C2",
+  dim: "#908CAA",
+  edge: "#6E6A86",
+  edgeSoft: "#524F67",
+  accent: "#EB6F92",
+  accentSoft: "#F6C177",
+  signal: "#C4A7E7",
+  signalSoft: "#9CCFD8",
+  ok: "#9CCFD8",
+  warn: "#F6C177",
+  danger: "#EB6F92",
+  surfaceBase: "#191724",
+  surfaceLift: "#1F1D2E",
+  surfaceSelect: "#403D52",
+  surfacePending: "#26233A",
+  surfaceOk: "#203C3E",
+  surfaceDanger: "#462835",
+};
+const SOLARIZED_DARK = {
+  text: "#EEE8D5",
+  textSoft: "#93A1A1",
+  muted: "#839496",
+  dim: "#657B83",
+  edge: "#586E75",
+  edgeSoft: "#3C5A60",
+  accent: "#5AB0E8",
+  accentSoft: "#2AA198",
+  signal: "#A5A9FF",
+  signalSoft: "#F06DB0",
+  ok: "#5CE1E6",
+  warn: "#FFD166",
+  danger: "#FF6B6B",
+  surfaceBase: "#002B36",
+  surfaceLift: "#073642",
+  surfaceSelect: "#0B4B59",
+  surfacePending: "#073642",
+  surfaceOk: "#173B35",
+  surfaceDanger: "#4A292B",
+};
+const MONOKAI = {
+  text: "#F8F8F2",
+  textSoft: "#E6E6DF",
+  muted: "#A8A89B",
+  dim: "#96968A",
+  edge: "#75715E",
+  edgeSoft: "#5A594F",
+  accent: "#FF4D89",
+  accentSoft: "#FD971F",
+  signal: "#66D9EF",
+  signalSoft: "#AE81FF",
+  ok: "#79F2C0",
+  warn: "#E6DB74",
+  danger: "#FF6B7A",
+  surfaceBase: "#272822",
+  surfaceLift: "#3E3D32",
+  surfaceSelect: "#49483E",
+  surfacePending: "#3E3D32",
+  surfaceOk: "#2C3F22",
+  surfaceDanger: "#4A2635",
+};
+const GITHUB_DARK = {
+  text: "#E6EDF3",
+  textSoft: "#C9D1D9",
+  muted: "#8B949E",
+  dim: "#768390",
+  edge: "#484F58",
+  edgeSoft: "#30363D",
+  accent: "#58A6FF",
+  accentSoft: "#79C0FF",
+  signal: "#BC8CFF",
+  signalSoft: "#D2A8FF",
+  ok: "#56D4C7",
+  warn: "#FFD166",
+  danger: "#FF6B6B",
+  surfaceBase: "#0D1117",
+  surfaceLift: "#161B22",
+  surfaceSelect: "#21262D",
+  surfacePending: "#161B22",
+  surfaceOk: "#17321F",
+  surfaceDanger: "#3D1F24",
+};
+const AYU_MIRAGE = {
+  text: "#CBCCC6",
+  textSoft: "#B8B9B0",
+  muted: "#9DA5B2",
+  dim: "#858B99",
+  edge: "#5C6773",
+  edgeSoft: "#3E4654",
+  accent: "#FFAD66",
+  accentSoft: "#FFD580",
+  signal: "#5CCFE6",
+  signalSoft: "#D4BFFF",
+  ok: "#95E6CB",
+  warn: "#FFD580",
+  danger: "#FF7B8A",
+  surfaceBase: "#1F2430",
+  surfaceLift: "#242936",
+  surfaceSelect: "#33415C",
+  surfacePending: "#2B3040",
+  surfaceOk: "#2C3C2C",
+  surfaceDanger: "#452A31",
+};
+/** One role map for every identity; warning yellow is not syntax or thinking text. */
+const ROLE_STOPS = {
+  text: "ink",
+  thinkingText: "dim",
+  muted: "muted",
+  dim: "dim",
+  accent: "accent",
+  border: "edge",
+  borderAccent: "accent",
+  borderMuted: "edgeSoft",
+  success: "ok",
+  error: "danger",
+  warning: "warn",
+  userMessageText: "ink",
+  customMessageText: "ink",
+  customMessageLabel: "signal",
+  toolTitle: "inkSoft",
+  toolOutput: "muted",
+  mdHeading: "accent",
+  mdLink: "signal",
+  mdLinkUrl: "dim",
+  mdCode: "accentSoft",
+  mdCodeBlock: "inkSoft",
+  mdCodeBlockBorder: "edgeSoft",
+  mdQuote: "inkSoft",
+  mdQuoteBorder: "edge",
+  mdHr: "edgeSoft",
+  mdListBullet: "accent",
+  toolDiffAdded: "ok",
+  toolDiffRemoved: "danger",
+  toolDiffContext: "muted",
+  syntaxComment: "dim",
+  syntaxKeyword: "signal",
+  syntaxFunction: "accentSoft",
+  syntaxVariable: "ink",
+  syntaxString: "ok",
+  syntaxNumber: "accentSoft",
+  syntaxType: "signalSoft",
+  syntaxOperator: "inkSoft",
+  syntaxPunctuation: "muted",
+  thinkingOff: "edgeSoft",
+  thinkingMinimal: "muted",
+  thinkingLow: "signalSoft",
+  thinkingMedium: "signal",
+  thinkingHigh: "accent",
+  thinkingXhigh: "accentSoft",
+  thinkingMax: "danger",
+  bashMode: "ok",
+  selectedBg: "surfaceSelect",
+  userMessageBg: "surfaceLift",
+  customMessageBg: "surfaceBase",
+  toolPendingBg: "surfacePending",
+  toolSuccessBg: "surfaceOk",
+  toolErrorBg: "surfaceDanger",
+};
+/** Familiar dark identities, authored as palettes rather than hue-shift clones. */
 export const TRUECOLOR_RECIPES = [
-  { name: "synthryn", plan: DARK },
-  { name: "synthryn-contrast", plan: DARK_CONTRAST },
-  { name: "slate", plan: DARK, chromaScale: 0.45 },
-  { name: "maple", plan: DARK, hueShift: 24, chromaScale: 0.78 },
+  { name: "synthryn", plan: DARK, palette: paletteFromSeed(SYNTHRYN) },
+  { name: "synthryn-contrast", plan: DARK, palette: paletteFromSeed(SYNTHRYN_CONTRAST) },
+  { name: "maple", plan: DARK, palette: paletteFromSeed(MAPLE) },
+  { name: "slate", plan: DARK, palette: paletteFromSeed(SLATE) },
+  { name: "dracula", plan: DARK, palette: paletteFromSeed(DRACULA) },
+  { name: "one-dark", plan: DARK, palette: paletteFromSeed(ONE_DARK) },
+  { name: "gruvbox-dark", plan: DARK, palette: paletteFromSeed(GRUVBOX_DARK) },
+  { name: "nord", plan: DARK, palette: paletteFromSeed(NORD) },
+  { name: "tokyo-night", plan: DARK, palette: paletteFromSeed(TOKYO_NIGHT) },
+  { name: "catppuccin-mocha", plan: DARK, palette: paletteFromSeed(CATPPUCCIN_MOCHA) },
+  { name: "rose-pine", plan: DARK, palette: paletteFromSeed(ROSE_PINE) },
+  { name: "solarized-dark", plan: DARK, palette: paletteFromSeed(SOLARIZED_DARK) },
+  { name: "monokai", plan: DARK, palette: paletteFromSeed(MONOKAI) },
+  { name: "github-dark", plan: DARK, palette: paletteFromSeed(GITHUB_DARK) },
+  { name: "ayu-mirage", plan: DARK, palette: paletteFromSeed(AYU_MIRAGE) },
 ];
-/**
- * The owned SyPi palettes, built from measured dark recipes.
- * Each (hueShift, chromaScale) tuple appears exactly once: a repeated tuple
- * would re-solve to a palette-identical theme under the same plan, which is
- * how the near-duplicate second batch arose. Kept slugs are the established
- * first names; `tide` was dropped because it resolved to the builtin `slate`.
- */
-const GENERATED_BATCH = [
-  ["axis", "Axis", -120, 0.8],
-  ["boreal", "Boreal", -120, 0.85],
-  ["cinder", "Cinder", -120, 0.9],
-  ["drift", "Drift", -120, 0.95],
-  ["emberline", "Emberline", -120, 1],
-  ["fathom", "Fathom", -90, 0.45],
-  ["grove", "Grove", -90, 0.55],
-  ["halcyon", "Halcyon", -90, 0.65],
-  ["ion", "Ion", -90, 0.75],
-  ["juniper", "Juniper", -90, 0.85],
-  ["keystone", "Keystone", -90, 0.95],
-  ["lumen", "Lumen", -75, 0.65],
-  ["meridian", "Meridian", -75, 0.75],
-  ["northstar", "Northstar", -75, 0.85],
-  ["ochre", "Ochre", -75, 0.95],
-  ["prairie", "Prairie", -60, 0.8],
-  ["quartz", "Quartz", -45, 0.55],
-  ["ripple", "Ripple", -45, 0.65],
-  ["solstice", "Solstice", -45, 0.75],
-  ["upland", "Upland", 15, 0.5],
-  ["verge", "Verge", 45, 0.95],
-  ["wayfinder", "Wayfinder", 60, 0.45],
-  ["zenith", "Zenith", 75, 0.6],
-  ["umbra", "Umbra", -45, 0.85],
+function rolesForPalette() {
+  const colors = {};
+  for (const role of [...FOREGROUND_ROLES, ...SURFACE_ROLES]) {
+    colors[role] = ROLE_STOPS[role];
+  }
+  return colors;
+}
+function themeFromRecipe(recipe) {
+  const vars = {};
+  for (const stop of STOPS) {
+    const value = recipe.palette[stop];
+    if (value === undefined) throw new Error(`${recipe.name} has no ${stop} stop`);
+    vars[stop] = value;
+  }
+  return {
+    $schema: SCHEMA_REF,
+    name: recipe.name,
+    canvas: "dark",
+    vars,
+    colors: rolesForPalette(),
+    export: {
+      pageBg: vars["surfaceBase"] ?? "",
+      cardBg: vars["surfaceLift"] ?? "",
+      infoBg: vars["surfacePending"] ?? "",
+    },
+  };
+}
+/** Truecolour themes that also ship a palette-index twin. */
+export const QUANTIZED_TWINS = [
+  ["synthryn", "synthryn-256"],
+  ["maple", "maple-256"],
 ];
-const GENERATED_ACCESSIBILITY = {
-  contrast: "audited contrast range",
-  colorVision: "audited signal separation",
-  nonColorCues: ["labels", "cursor", "diff markers"],
-};
-/** Twenty-four owned palettes, built from measured dark recipes. */
-export function generatedThemeSpecs() {
-  return GENERATED_BATCH.map(([slug, label, hueShift, chromaScale]) => ({
-    name: `sypi-${slug}`,
-    label: `SyPi ${label}`,
-    family: "dark",
-    summary: `SyPi ${label} dark, measured for terminal work`,
-    hueShift,
-    chromaScale,
-  }));
-}
-/** Accessibility facts are generated beside every owned palette, never inferred by UI. */
-export function generatedThemeAccessibility() {
-  return GENERATED_ACCESSIBILITY;
-}
-function generatedRecipes() {
-  return generatedThemeSpecs().map((spec) => ({
-    name: spec.name,
-    plan: DARK,
-    hueShift: spec.hueShift,
-    chromaScale: spec.chromaScale,
-  }));
-}
-/** Truecolour themes that also ship a palette-index twin, and the twin's name. */
-export const QUANTIZED_TWINS = [["synthryn", "synthryn-256"]];
-/**
- * Slot maps for the 16-colour themes. Roles collide here on purpose - sixteen
- * colours cannot carry nineteen stops - but never inside a pair a reader has to
- * tell apart, which is what the suite checks instead of a contrast number.
- */
+/** The 16-colour fallback keeps status pairs in separate terminal slots. */
 const ANSI_DARK = {
   ink: 15,
   inkSoft: 7,
@@ -153,11 +496,11 @@ const ANSI_DARK = {
   dim: 8,
   edge: 8,
   edgeSoft: 8,
-  accent: 9,
+  accent: 13,
   accentSoft: 11,
-  signal: 13,
-  signalSoft: 5,
-  ok: 14,
+  signal: 14,
+  signalSoft: 12,
+  ok: 10,
   warn: 11,
   danger: 9,
   surfaceBase: 0,
@@ -168,40 +511,7 @@ const ANSI_DARK = {
   surfaceDanger: 1,
 };
 export const ANSI_RECIPES = [["synthryn-16", ANSI_DARK]];
-/** Smallest CIE76 distance between two colours across normal and dichromat vision. */
-function worstCaseDistance(a, b) {
-  return COLOR_VISIONS.reduce(
-    (least, vision) => Math.min(least, deltaE(simulate(a, vision), simulate(b, vision))),
-    deltaE(a, b),
-  );
-}
-/**
- * Re-solve the success hue against the dark plan: the rotation off the brand's
- * violet whose worst-case distance from both `danger` and `signal` is largest.
- * Exported so the suite can prove {@link SUCCESS_HUE_SHIFT} is still the answer
- * rather than a number someone liked.
- */
-export function solveSuccessHueShift() {
-  const violetHue = stopHue("signal");
-  const danger = fromLch(DARK.stops.danger, stopChroma("danger"), stopHue("danger"));
-  const signal = fromLch(DARK.stops.signal, stopChroma("signal"), stopHue("signal"));
-  let bestShift = 0;
-  let bestScore = -1;
-  for (let shift = -180; shift <= 0; shift += 1) {
-    const candidate = fromLch(DARK.stops.ok, stopChroma("ok"), violetHue + shift);
-    const score = Math.min(
-      worstCaseDistance(candidate, danger),
-      worstCaseDistance(candidate, signal),
-    );
-    if (score > bestScore) {
-      bestScore = score;
-      bestShift = shift;
-    }
-  }
-  return bestShift;
-}
-/** Quantize a truecolour theme's vars to palette indices, roles untouched. */
-export function quantizeTheme(source, name) {
+function quantizeTheme(source, name) {
   const vars = {};
   for (const [stop, hex] of Object.entries(source.vars)) {
     vars[stop] = quantizeTo256(parseHex(String(hex)));
@@ -222,17 +532,12 @@ export function quantizeTheme(source, name) {
 function ansiTheme(name, slots) {
   const vars = {};
   for (const stop of STOPS) vars[stop] = slots[stop];
-  const template = deriveTheme({ name, plan: DARK });
-  const colors = {};
-  for (const role of [...FOREGROUND_ROLES, ...SURFACE_ROLES]) {
-    colors[role] = template.colors[role] ?? "";
-  }
   return {
     $schema: SCHEMA_REF,
     name,
-    canvas: canvasForThemeName(name),
+    canvas: "dark",
     vars,
-    colors,
+    colors: rolesForPalette(),
     export: {
       pageBg: slots.surfaceBase,
       cardBg: slots.surfaceLift,
@@ -240,14 +545,37 @@ function ansiTheme(name, slots) {
     },
   };
 }
-/**
- * Every shipped theme, built from its recipe. The suite compares this against
- * the files on disk, so an edited theme file is a failure rather than a drift.
- */
+/** Smallest CIE76 distance between two colours across normal and dichromat vision. */
+function worstCaseDistance(a, b) {
+  return COLOR_VISIONS.reduce(
+    (least, vision) => Math.min(least, deltaE(simulate(a, vision), simulate(b, vision))),
+    deltaE(a, b),
+  );
+}
+/** Re-solve the success hue used by the original derivation contract. */
+export function solveSuccessHueShift() {
+  const violetHue = stopHue("signal");
+  const danger = fromLch(DARK.stops.danger, stopChroma("danger"), stopHue("danger"));
+  const signal = fromLch(DARK.stops.signal, stopChroma("signal"), stopHue("signal"));
+  let bestShift = 0;
+  let bestScore = -1;
+  for (let shift = -180; shift <= 0; shift += 1) {
+    const candidate = fromLch(DARK.stops.ok, stopChroma("ok"), violetHue + shift);
+    const score = Math.min(
+      worstCaseDistance(candidate, danger),
+      worstCaseDistance(candidate, signal),
+    );
+    if (score > bestScore) {
+      bestScore = score;
+      bestShift = shift;
+    }
+  }
+  return bestShift;
+}
+/** Build every source recipe and its reduced-colour runtime variants. */
 export function buildLibrary() {
   const built = new Map();
-  for (const recipe of TRUECOLOR_RECIPES) built.set(recipe.name, deriveTheme(recipe));
-  for (const recipe of generatedRecipes()) built.set(recipe.name, deriveTheme(recipe));
+  for (const recipe of TRUECOLOR_RECIPES) built.set(recipe.name, themeFromRecipe(recipe));
   for (const [source, name] of QUANTIZED_TWINS) {
     const base = built.get(source);
     if (base === undefined) throw new Error(`quantized twin has no source theme: ${source}`);

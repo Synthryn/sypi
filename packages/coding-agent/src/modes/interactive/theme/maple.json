@@ -3,25 +3,25 @@
   "name": "maple",
   "canvas": "dark",
   "vars": {
-    "ink": "#dfe1d5",
-    "inkSoft": "#c3c5b5",
-    "muted": "#a99dab",
-    "dim": "#8b808d",
-    "edge": "#68596b",
+    "ink": "#DFE1D5",
+    "inkSoft": "#C3C5B5",
+    "muted": "#A99DAB",
+    "dim": "#8B808D",
+    "edge": "#68596B",
     "edgeSoft": "#514553",
-    "accent": "#e59b52",
-    "accentSoft": "#f3bc8b",
-    "signal": "#cfa5d8",
-    "signalSoft": "#b891ba",
-    "ok": "#67e3ef",
-    "warn": "#d7de72",
-    "danger": "#ec805a",
+    "accent": "#E59B52",
+    "accentSoft": "#F3BC8B",
+    "signal": "#CFA5D8",
+    "signalSoft": "#B891BA",
+    "ok": "#67E3EF",
+    "warn": "#D7DE72",
+    "danger": "#EC805A",
     "surfaceBase": "#302431",
-    "surfaceLift": "#3a283c",
+    "surfaceLift": "#3A283C",
     "surfaceSelect": "#523653",
-    "surfacePending": "#3e293f",
-    "surfaceOk": "#0a3b3f",
-    "surfaceDanger": "#4f2f23"
+    "surfacePending": "#3E293F",
+    "surfaceOk": "#0A3B3F",
+    "surfaceDanger": "#4F2F23"
   },
   "colors": {
     "accent": "accent",
@@ -55,7 +55,7 @@
     "toolDiffContext": "muted",
     "syntaxComment": "dim",
     "syntaxKeyword": "signal",
-    "syntaxFunction": "warn",
+    "syntaxFunction": "accentSoft",
     "syntaxVariable": "ink",
     "syntaxString": "ok",
     "syntaxNumber": "accentSoft",
@@ -67,7 +67,7 @@
     "thinkingLow": "signalSoft",
     "thinkingMedium": "signal",
     "thinkingHigh": "accent",
-    "thinkingXhigh": "warn",
+    "thinkingXhigh": "accentSoft",
     "thinkingMax": "danger",
     "bashMode": "ok",
     "selectedBg": "surfaceSelect",
@@ -78,8 +78,8 @@
     "toolErrorBg": "surfaceDanger"
   },
   "export": {
-    "pageBg": "#261926",
-    "cardBg": "#2e222f",
-    "infoBg": "#3e293f"
+    "pageBg": "#302431",
+    "cardBg": "#3A283C",
+    "infoBg": "#3E293F"
   }
 }
