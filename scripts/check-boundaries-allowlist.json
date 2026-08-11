@@ -26,7 +26,6 @@
     "packages/coding-agent/src/modes/interactive/interactive-mode.ts": 5404,
     "packages/coding-agent/src/package-manager-cli.ts": 784,
     "packages/extensions/core/sypi-subagents/index.ts": 1230,
-    "packages/extensions/optional/sypi-mysql/src/index.ts": 1450,
-    "packages/extensions/optional/sypi-verify/src/index.ts": 712
+    "packages/extensions/optional/sypi-mysql/src/index.ts": 1450
   }
 }
