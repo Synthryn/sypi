@@ -153,10 +153,10 @@ describe("remote service worker", () => {
     const worker = harness();
     await dispatch(worker, "install", {});
     expect(worker.skipWaiting).toHaveBeenCalledOnce();
-    expect(worker.cacheNames()).toContain("sypi-remote-1.1");
+    expect(worker.cacheNames()).toContain("sypi-remote-1.2");
 
     await dispatch(worker, "activate", {});
-    expect(worker.cacheNames()).toEqual(["sypi-remote-1.1"]);
+    expect(worker.cacheNames()).toEqual(["sypi-remote-1.2"]);
     expect(worker.clients.matchAll).toHaveBeenCalledWith({
       type: "window",
       includeUncontrolled: true,
@@ -172,15 +172,16 @@ describe("remote service worker", () => {
       ?.value) as readonly WorkerClient[];
     expect(clients[0]?.postMessage).toHaveBeenCalledWith({
       type: "sypi:sw-update-ready",
-      cacheName: "sypi-remote-1.1",
+      cacheName: "sypi-remote-1.2",
     });
     await dispatch(worker, "activate", {});
 
-    expect(worker.cacheNames()).toEqual(["sypi-remote-1.1"]);
-    expect(worker.cacheEntries("sypi-remote-1.1")).toEqual(
+    expect(worker.cacheNames()).toEqual(["sypi-remote-1.2"]);
+    expect(worker.cacheEntries("sypi-remote-1.2")).toEqual(
       expect.arrayContaining([
         new URL("app.css", SCOPE).href,
         new URL("app.js", SCOPE).href,
+        new URL("offline-queue.js", SCOPE).href,
         new URL("send-state.js", SCOPE).href,
         new URL("install.js", SCOPE).href,
         new URL("push.js", SCOPE).href,
