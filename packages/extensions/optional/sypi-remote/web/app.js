@@ -1,8 +1,10 @@
 import {
+  consumeFailedSendDraft,
   failureForMessage,
   matchesPersistedStreamMessage,
   overlayEventMessages,
   reconcileSendStates,
+  terminalFailureEventKey,
 } from "./send-state.js";
 import { createSerializedQueueFlusher } from "./offline-queue.js";
 import {
@@ -1006,6 +1008,28 @@ function sendStateForMessage(message) {
   return undefined;
 }
 
+function restoreFailedSendDraft(session, send) {
+  const draft = consumeFailedSendDraft(send);
+  if (draft === undefined) return false;
+  session.composerDraft = draft.content;
+  session.attachments = draft.attachments.map((attachment) => ({ ...attachment }));
+  const controller = uploadControllerStore.get(session.id);
+  controller?.restore?.(draft.attachments);
+  if (!isActiveSession(session.id)) return true;
+  state.composerDraft = draft.content;
+  state.attachments = draft.attachments.map((attachment) => ({ ...attachment }));
+  state.transcriptSignature = "";
+  return true;
+}
+
+function restoreFailedSendDrafts(session) {
+  let restored = false;
+  for (const send of session.sendStates.values()) {
+    if (restoreFailedSendDraft(session, send)) restored = true;
+  }
+  return restored;
+}
+
 function messages() {
   if (
     state.messageProjectionSource === state.loadedEntries &&
@@ -1015,6 +1039,7 @@ function messages() {
     return state.messageProjection;
   const remote = remoteMessages();
   reconcileSendStates(state.sendStates, remote);
+  restoreFailedSendDrafts(activeSessionState());
   markSessionRead(activeSessionState());
   const optimistic = [...state.sendStates.values()]
     .filter((send) => send.remoteMessageKey === undefined && send.status !== "failed")
@@ -2546,6 +2571,7 @@ async function sendComposer() {
     sequence: state.sendSequence + 1,
     status: "sending",
     errorMessage: undefined,
+    attachments: attachments.map((attachment) => ({ ...attachment })),
   };
   state.sendSequence = send.sequence;
   session.sendStates.set(send.localMessageKey, send);
@@ -2567,9 +2593,11 @@ async function sendComposer() {
       },
       queue: true,
     });
-    state.uploadController?.clear?.();
-    session.attachments = [];
-    send.status = result.queued === true ? "queued" : "sent";
+    if (send.status !== "failed") {
+      state.uploadController?.clear?.();
+      session.attachments = [];
+      send.status = result.queued === true ? "queued" : "sent";
+    }
     invalidateSessionMessageProjection(session);
     if (isActiveSession(sessionId)) {
       state.transcriptSignature = "";
@@ -2580,8 +2608,8 @@ async function sendComposer() {
     send.status = "failed";
     send.errorMessage = error instanceof Error ? error.message : "Message could not be sent";
     send.unread = true;
+    restoreFailedSendDraft(session, send);
     invalidateSessionMessageProjection(session);
-    session.composerDraft = content;
     if (isActiveSession(sessionId)) {
       state.composerDraft = content;
       state.transcriptSignature = "";
@@ -3925,12 +3953,20 @@ function applyMessageDelta(type, payload, fallbackKey, sessionId = sessionStateS
   const session = sessionStateFor(sessionId);
   if (session === undefined) return false;
   const messageId = typeof message.id === "string" ? message.id : undefined;
-  const eventMessageKey =
-    messageId ?? session.streamMessageKey ?? fallbackKey ?? `stream-${state.eventRevision}`;
   const failure = failureForMessage({
     errorMessage: typeof message.errorMessage === "string" ? message.errorMessage : undefined,
     stopReason: typeof message.stopReason === "string" ? message.stopReason : undefined,
   });
+  const eventMessageKey =
+    messageId ??
+    (type === "message.ended" && failure
+      ? terminalFailureEventKey(
+          session.eventMessages,
+          session.sendStates,
+          message,
+          fallbackKey ?? `stream-${state.eventRevision}`,
+        )
+      : (session.streamMessageKey ?? fallbackKey ?? `stream-${state.eventRevision}`));
   if (type === "message.ended" && failure) {
     session.eventMessages.set(eventMessageKey, message);
     session.streamMessage = undefined;
@@ -3959,6 +3995,7 @@ function applyMessageDelta(type, payload, fallbackKey, sessionId = sessionStateS
         stopReason: typeof message.stopReason === "string" ? message.stopReason : undefined,
       },
     ]);
+    if (failure) restoreFailedSendDrafts(session);
   }
   invalidateSessionMessageProjection(session);
   session.transcriptSignature = "";

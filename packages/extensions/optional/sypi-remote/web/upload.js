@@ -980,6 +980,49 @@ export function createUploadController(options = {}) {
     void emitChange("cleared", lifecycle);
   }
 
+  function restore(attachments) {
+    if (!Array.isArray(attachments)) return false;
+    lifecycle += 1;
+    for (const item of state.items) {
+      item.removed = true;
+      cancelReader(item);
+      releasePreview(item);
+    }
+    state.items = attachments
+      .filter(
+        (attachment) =>
+          attachment &&
+          typeof attachment === "object" &&
+          typeof attachment.name === "string" &&
+          typeof attachment.mediaType === "string" &&
+          typeof attachment.data === "string",
+      )
+      .slice(0, limits.maxCount)
+      .map((attachment, index) => ({
+        id: `upload-${state.sequence + index + 1}`,
+        file: undefined,
+        name: attachment.name,
+        mediaType: attachment.mediaType,
+        size: Math.floor((attachment.data.length * 3) / 4),
+        kind: attachment.mediaType.toLocaleLowerCase().startsWith("image/") ? "photo" : "file",
+        status: "ready",
+        progress: 1,
+        payload: {
+          name: attachment.name,
+          mediaType: attachment.mediaType,
+          data: attachment.data,
+        },
+        previewUrl: undefined,
+        error: undefined,
+        removed: false,
+      }));
+    state.sequence += state.items.length;
+    state.notice = undefined;
+    render();
+    void emitChange("restored", lifecycle);
+    return true;
+  }
+
   function getState() {
     return {
       availability: { ...state.availability },
@@ -1001,6 +1044,7 @@ export function createUploadController(options = {}) {
     remove: removeAttachment,
     retry: retryAttachment,
     clear,
+    restore,
     setAvailability,
     getState,
     getAttachments: readyPayloads,

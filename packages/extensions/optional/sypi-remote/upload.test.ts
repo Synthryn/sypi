@@ -249,6 +249,10 @@ describe("remote upload controller", () => {
     });
     expect(changes).toHaveLength(1);
     expect(controller.getAttachments()).toEqual(result.attachments);
+    controller.clear();
+    expect(controller.restore(result.attachments)).toBe(true);
+    expect(controller.getAttachments()).toEqual(result.attachments);
+    expect(changes.at(-1)).toMatchObject({ reason: "restored" });
     expect(
       Check(MessageRequestSchema, {
         content: "",

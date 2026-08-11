@@ -42,7 +42,7 @@ export interface UploadItem {
 }
 
 export interface UploadChange {
-  readonly reason: "ready" | "removed" | "cleared";
+  readonly reason: "ready" | "removed" | "cleared" | "restored";
   readonly attachments: readonly UploadAttachment[];
   readonly items: readonly UploadItem[];
   readonly controller: UploadController;
@@ -133,6 +133,7 @@ export interface UploadController {
   remove(id: string | undefined): boolean;
   retry(id: string | undefined): Promise<UploadSelectionResult>;
   clear(): void;
+  restore(attachments: readonly UploadAttachment[]): boolean;
   setAvailability(value: boolean | Partial<UploadAvailability>): UploadAvailability;
   getState(): {
     readonly availability: UploadAvailability;

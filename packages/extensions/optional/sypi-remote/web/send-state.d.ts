@@ -8,6 +8,12 @@ export interface SendState {
   assistantMessageKey?: string;
   unread?: boolean;
   errorMessage?: string;
+  attachments?: readonly {
+    readonly name: string;
+    readonly mediaType: string;
+    readonly data: string;
+  }[];
+  draftRestored?: boolean;
 }
 
 interface MessageFailureInput {
@@ -43,6 +49,22 @@ export interface MessageFailure {
 }
 
 export function failureForMessage(message: MessageFailureInput): MessageFailure | undefined;
+export function consumeFailedSendDraft(send: SendState):
+  | {
+      readonly content: string;
+      readonly attachments: readonly {
+        readonly name: string;
+        readonly mediaType: string;
+        readonly data: string;
+      }[];
+    }
+  | undefined;
+export function terminalFailureEventKey(
+  eventMessages: ReadonlyMap<string, MessageFailureInput>,
+  sendStates: ReadonlyMap<string, SendState>,
+  message: MessageFailureInput,
+  fallbackKey: string,
+): string | undefined;
 export function overlayEventMessages<TMessage>(
   rows: TMessage[],
   eventMessages: ReadonlyMap<string, TMessage>,
