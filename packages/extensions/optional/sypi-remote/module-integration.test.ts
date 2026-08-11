@@ -98,6 +98,26 @@ describe("remote PWA module integration", () => {
     expect(application).not.toContain('notifyCompletedTurns: status.status !== "subscribed"');
   });
 
+  it("keeps browser-native read aloud explicit, cancellable, and contained", () => {
+    const application = readFileSync(new URL("./web/app.js", import.meta.url), "utf8");
+    expect(application).toContain('typeof SpeechSynthesisUtterance !== "function"');
+    expect(application).toContain("speechSynthesis.cancel();");
+    expect(application).toContain('utterance.addEventListener("error"');
+    expect(application).toContain("async function switchSession(path) {\n  stopSpeaking();");
+    expect(application).toContain(
+      'window.addEventListener("hashchange", () => {\n  stopSpeaking();',
+    );
+    expect(application).not.toMatch(/fetch\([^)]*(?:speech|voice|tts)/iu);
+  });
+
+  it("keeps escaped markdown code blocks horizontally scrollable", () => {
+    const application = readFileSync(new URL("./web/app.js", import.meta.url), "utf8");
+    const styles = readFileSync(new URL("./web/app.css", import.meta.url), "utf8");
+    expect(application).toContain("<pre><code>${escapeHtml(code.join");
+    expect(styles).toMatch(/\.markdown pre,[\s\S]*?overflow:\s*auto;/u);
+    expect(styles).toContain(".markdown pre code");
+  });
+
   it("uses honest alert guidance and hides protocol errors from Settings", () => {
     const application = readFileSync(new URL("./web/app.js", import.meta.url), "utf8");
     expect(application).toContain('return "How to allow"');

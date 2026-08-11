@@ -1250,9 +1250,7 @@ async function loadOptionalModules() {
             onFiles: (files) => loadAttachmentFiles(Array.from(files)),
             onDictationStart: startVoiceInput,
             onSpeak: (message) => speak(contentText(message?.content ?? message)),
-            onStopSpeaking: () => {
-              if ("speechSynthesis" in window) speechSynthesis.cancel();
-            },
+            onStopSpeaking: () => stopSpeaking(),
             onReconnect: () => refresh("action"),
             onStatus: ({ message }) => toast(message),
           });
@@ -2180,8 +2178,7 @@ function wireWork(root) {
       if (message) speak(message.text);
       return;
     }
-    if (button.hasAttribute("data-stop-speech") && "speechSynthesis" in window)
-      speechSynthesis.cancel();
+    if (button.hasAttribute("data-stop-speech")) stopSpeaking();
   });
 }
 
@@ -2328,10 +2325,29 @@ function speak(text) {
     toast("Read aloud is not available in this browser");
     return;
   }
-  speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.rate = 1;
-  speechSynthesis.speak(utterance);
+  const content = String(text ?? "").trim();
+  if (content === "") {
+    toast("There is no reply to read aloud");
+    return;
+  }
+  try {
+    speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(content);
+    utterance.rate = 1;
+    utterance.addEventListener("error", () => toast("Read aloud stopped"), { once: true });
+    speechSynthesis.speak(utterance);
+  } catch {
+    toast("Read aloud could not start");
+  }
+}
+
+function stopSpeaking() {
+  if (!("speechSynthesis" in window)) return;
+  try {
+    speechSynthesis.cancel();
+  } catch {
+    toast("Read aloud could not stop");
+  }
 }
 
 async function resolveDecision(requestId, value) {
@@ -4003,6 +4019,7 @@ function sessionIndicators(id) {
 }
 
 async function switchSession(path) {
+  stopSpeaking();
   try {
     const result = await request("api/sessions/switch", { method: "POST", body: { path } });
     if (typeof result.sessionId === "string") state.pendingSessionId = result.sessionId;
@@ -4085,6 +4102,7 @@ window.addEventListener("click", (event) => {
 });
 
 window.addEventListener("hashchange", () => {
+  stopSpeaking();
   state.route = routeFromHash();
   render();
   if (document.activeElement === document.body) elements.content?.focus({ preventScroll: true });
