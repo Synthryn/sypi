@@ -26,7 +26,7 @@ import {
   renderSweep,
   type MotionSchedule,
 } from "./first-time-setup-motion.ts";
-import { SynthrynLogoComponent } from "./synthryn-logo.ts";
+import { SyPiLogoComponent } from "./sypi-logo.ts";
 
 export type FirstTimeSetupResult =
   | {
@@ -144,7 +144,7 @@ export class FirstTimeSetupComponent implements Component {
   private exitIndex = 0;
   private readonly motion: FirstTimeSetupMotion;
   private readonly authorization: FirstTimeSetupAuthorization;
-  private readonly logo = new SynthrynLogoComponent();
+  private readonly logo = new SyPiLogoComponent();
   private disposed = false;
   private catalog: FirstRunProviderCatalog = { providers: [] };
   private catalogLoaded = false;

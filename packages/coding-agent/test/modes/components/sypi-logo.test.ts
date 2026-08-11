@@ -6,10 +6,10 @@ import {
 } from "@synthryn/sypi-tui";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  getSynthrynLogoPng,
-  preloadSynthrynLogo,
-} from "../../../src/modes/interactive/assets/synthryn-logo.ts";
-import { SynthrynLogoComponent } from "../../../src/modes/interactive/components/synthryn-logo.ts";
+  getSyPiLogoPng,
+  preloadSyPiLogo,
+} from "../../../src/modes/interactive/assets/sypi-logo.ts";
+import { SyPiLogoComponent } from "../../../src/modes/interactive/components/sypi-logo.ts";
 
 afterEach(() => {
   resetCapabilitiesCache();
@@ -19,9 +19,9 @@ function decodedPngHeader(base64: string): Buffer {
   return Buffer.from(base64, "base64");
 }
 
-describe("synthryn logo asset", () => {
+describe("sypi logo asset", () => {
   it("loads the bundled gem mark as base64 png", () => {
-    const image = getSynthrynLogoPng();
+    const image = getSyPiLogoPng();
 
     expect(image).toBeDefined();
     expect(image?.mimeType).toBe("image/png");
@@ -30,7 +30,7 @@ describe("synthryn logo asset", () => {
   });
 
   it("reports the mark's raster dimensions", () => {
-    const image = getSynthrynLogoPng();
+    const image = getSyPiLogoPng();
 
     expect(getImageDimensions(image?.base64 ?? "", "image/png")).toEqual({
       widthPx: 448,
@@ -39,18 +39,18 @@ describe("synthryn logo asset", () => {
   });
 
   it("preloads idempotently and agrees with the sync read", async () => {
-    const preloaded = await preloadSynthrynLogo();
-    await preloadSynthrynLogo();
+    const preloaded = await preloadSyPiLogo();
+    await preloadSyPiLogo();
 
-    expect(preloaded?.base64).toBe(getSynthrynLogoPng()?.base64);
+    expect(preloaded?.base64).toBe(getSyPiLogoPng()?.base64);
   });
 });
 
-describe("synthryn logo component", () => {
+describe("sypi logo component", () => {
   const ANSI_SGR_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu");
 
   it("draws the ASCII gem without terminal image support", () => {
-    const component = new SynthrynLogoComponent();
+    const component = new SyPiLogoComponent();
 
     const lines = component.render(80);
     expect(lines.length).toBe(12);
@@ -62,7 +62,7 @@ describe("synthryn logo component", () => {
   });
 
   it("stays absent when the surface is narrower than the mark", () => {
-    const component = new SynthrynLogoComponent();
+    const component = new SyPiLogoComponent();
 
     expect(component.render(20)).toEqual([]);
   });
@@ -71,7 +71,7 @@ describe("synthryn logo component", () => {
     const previous = process.env.NO_COLOR;
     process.env.NO_COLOR = "1";
     try {
-      const component = new SynthrynLogoComponent();
+      const component = new SyPiLogoComponent();
       const lines = component.render(80);
       const art = lines.join("\n");
 
@@ -90,7 +90,7 @@ describe("synthryn logo component", () => {
 
   it("animates the logo during live frames before settling to the image", () => {
     setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
-    const component = new SynthrynLogoComponent();
+    const component = new SyPiLogoComponent();
 
     const first = component.render(80, 0);
     const next = component.render(80, 1);
@@ -105,7 +105,7 @@ describe("synthryn logo component", () => {
 
   it("draws a centered kitty sequence with reserved rows", () => {
     setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
-    const component = new SynthrynLogoComponent();
+    const component = new SyPiLogoComponent();
 
     const lines = component.render(80);
     expect(lines.length).toBeGreaterThan(1);
@@ -116,7 +116,7 @@ describe("synthryn logo component", () => {
 
   it("reserves rows before the iterm2 sequence", () => {
     setCapabilities({ images: "iterm2", trueColor: true, hyperlinks: true });
-    const component = new SynthrynLogoComponent();
+    const component = new SyPiLogoComponent();
 
     const lines = component.render(80);
     expect(lines.length).toBeGreaterThan(1);
@@ -127,7 +127,7 @@ describe("synthryn logo component", () => {
 
   it("keeps its cached output for the same width", () => {
     setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
-    const component = new SynthrynLogoComponent();
+    const component = new SyPiLogoComponent();
 
     const first = component.render(80);
     expect(component.render(80)).toBe(first);

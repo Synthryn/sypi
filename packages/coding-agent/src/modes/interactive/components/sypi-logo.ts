@@ -1,10 +1,10 @@
 /**
- * The Synthryn gem mark. On terminals with image support the PNG mark is
+ * The SyPi gem mark. On terminals with image support the PNG mark is
  * drawn through the terminal image protocol; everywhere else a crisp 6-facet
  * ASCII gem (the same silhouette, in the brand palette when truecolor/256
  * color is available) stands in, so the brand moment never depends on image
  * support. `renderGemMark` is the shared entry point for surfaces that want
- * the mark inline (startup, home, `/new`); `SynthrynLogoComponent` wraps it
+ * the mark inline (startup, home, `/new`); `SyPiLogoComponent` wraps it
  * with per-width caching for components.
  *
  * Mirrors the TUI `Image` component's per-protocol line accounting so the
@@ -19,7 +19,7 @@ import {
   renderImage,
   type RenderContext,
 } from "@synthryn/sypi-tui";
-import { getSynthrynLogoPng, type SynthrynLogoImage } from "../assets/synthryn-logo.ts";
+import { getSyPiLogoPng, type SyPiLogoImage } from "../assets/sypi-logo.ts";
 import { BRAND } from "../theme/fixed-palette.ts";
 
 /** Widest the mark is drawn on a startup surface, in cells. */
@@ -28,7 +28,7 @@ const MAX_WIDTH_CELLS = 28;
 // ---------------------------------------------------------------------------
 // ASCII gem
 //
-// Rasterized from the Synthryn mark (synthryn-mark.svg, 6 facets): top-left
+// Rasterized from the SyPi mark (6 facets): top-left
 // purple, top-right orange, mid-left deep indigo, mid-right purple,
 // bottom-left lavender, bottom-right deep indigo. Each row is 22 cells of
 // facet keys ("P" purple, "O" orange, "D" deep, "L" lavender, " " empty);
@@ -156,7 +156,7 @@ function renderAsciiGem(columns: number, frame?: number): string[] {
 }
 
 function cellSize(
-  image: SynthrynLogoImage,
+  image: SyPiLogoImage,
   maxWidthCells: number,
   maxHeightCells: number,
 ): { columns: number; rows: number } {
@@ -181,7 +181,7 @@ function renderImageMark(width: number, frame?: number): string[] | undefined {
   // Image protocols cannot tint an individual cell, so live frames use the
   // equivalent ASCII mark and return to the static asset when settled.
   if (frame !== undefined) return undefined;
-  const image = getSynthrynLogoPng();
+  const image = getSyPiLogoPng();
   const caps = getCapabilities();
   if (image === undefined || !caps.images) return undefined;
 
@@ -218,7 +218,7 @@ function renderImageMark(width: number, frame?: number): string[] | undefined {
 }
 
 /**
- * Render the Synthryn gem mark: PNG through the image protocol when the
+ * Render the SyPi gem mark: PNG through the image protocol when the
  * terminal supports it, otherwise the ASCII gem. Empty only when the surface
  * is narrower than the mark.
  */
@@ -230,7 +230,7 @@ export function renderGemMark(width: number, frame?: number): string[] {
 }
 
 /** Cached wrapper around {@link renderGemMark} for components. */
-export class SynthrynLogoComponent implements Component {
+export class SyPiLogoComponent implements Component {
   private cachedLines?: string[];
   private cachedWidth?: number;
   private cachedFrame?: number;

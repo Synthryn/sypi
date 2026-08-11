@@ -82,8 +82,8 @@ const INTERACTIVE_IMAGE_ASSETS = [
     source: ["src", "modes", "interactive", "assets", "clankolas.png"],
   },
   {
-    name: "startup-synthryn-logo-png.asset",
-    source: ["src", "modes", "interactive", "assets", "synthryn-logo.png"],
+    name: "startup-sypi-logo-png.asset",
+    source: ["src", "modes", "interactive", "assets", "sypi-logo.png"],
   },
 ] as const;
 

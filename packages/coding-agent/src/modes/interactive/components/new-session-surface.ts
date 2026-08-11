@@ -10,7 +10,7 @@ import { type Component, truncateToWidth, visibleWidth } from "@synthryn/sypi-tu
 
 import { theme } from "../theme/theme.ts";
 import { renderSessionHint, type SessionHint } from "./session-hints.ts";
-import { SynthrynLogoComponent } from "./synthryn-logo.ts";
+import { SyPiLogoComponent } from "./sypi-logo.ts";
 
 const MAX_LOGO_WIDTH = 28;
 const PROMPT_STARTER = "Ask anything, edit files, run tools";
@@ -24,7 +24,7 @@ function center(value: string, width: number): string {
  *  terminals (the ASCII gem renders instead), so the text surface stands
  *  alone. One rotating session hint takes the trailing line. */
 export class NewSessionComponent implements Component {
-  private readonly logo = new SynthrynLogoComponent();
+  private readonly logo = new SyPiLogoComponent();
   private readonly hint: SessionHint;
 
   constructor(hint: SessionHint) {

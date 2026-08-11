@@ -9,10 +9,10 @@ import {
 import { ModelRuntime } from "../core/model-runtime.ts";
 import { DefaultPackageManager, type ResolvedResource } from "../core/package-manager.ts";
 import { type FirstRunCompletion, SettingsManager } from "../core/settings-manager.ts";
-import { preloadSynthrynLogo } from "../modes/interactive/assets/synthryn-logo.ts";
+import { preloadSyPiLogo } from "../modes/interactive/assets/sypi-logo.ts";
 import { ExtensionInputComponent } from "../modes/interactive/components/extension-input.ts";
 import { ExtensionSelectorComponent } from "../modes/interactive/components/extension-selector.ts";
-import { SynthrynLogoComponent } from "../modes/interactive/components/synthryn-logo.ts";
+import { SyPiLogoComponent } from "../modes/interactive/components/sypi-logo.ts";
 import {
   FirstTimeSetupComponent,
   type FirstTimeSetupResult,
@@ -121,7 +121,7 @@ export async function createStartupTui(settingsManager: SettingsManager): Promis
   setRegisteredThemes(await loadStartupThemes(settingsManager));
   // The gem mark may ride inside the compiled binary; load it before the
   // first surface renders so the startup selector shows it immediately.
-  await preloadSynthrynLogo();
+  await preloadSyPiLogo();
   const terminalTheme = detectTerminalBackgroundFromEnv().theme;
   initTheme(resolveStartupTheme(settingsManager, terminalTheme));
   setKeybindings(KeybindingsManager.create());
@@ -253,7 +253,7 @@ export async function showStartupSelector<T>(
       () => void finish(undefined),
       { tui: ui },
     );
-    ui.addChild(new SynthrynLogoComponent());
+    ui.addChild(new SyPiLogoComponent());
     ui.addChild(selector);
     ui.setFocus(selector);
     startStartupTui(ui, settingsManager);

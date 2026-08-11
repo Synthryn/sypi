@@ -117,7 +117,7 @@ import { readClipboardText } from "../../utils/clipboard.ts";
 import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipboard-image.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
-import { preloadSynthrynLogo } from "./assets/synthryn-logo.ts";
+import { preloadSyPiLogo } from "./assets/sypi-logo.ts";
 import { createInteractiveAutocompleteProvider } from "./autocomplete-provider.ts";
 import { CommandHandlers } from "./command-handlers.ts";
 import {
@@ -763,7 +763,7 @@ export class InteractiveMode {
     const [fdPath, rgPath] = await Promise.all([
       ensureTool("fd", true),
       ensureTool("rg", true),
-      preloadSynthrynLogo(),
+      preloadSyPiLogo(),
     ]);
     this.fdPath = fdPath;
 

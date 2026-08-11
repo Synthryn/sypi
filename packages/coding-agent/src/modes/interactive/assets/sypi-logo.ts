@@ -1,5 +1,5 @@
 /**
- * Loads the Synthryn gem mark for terminal image rendering. The mark ships in
+ * Loads the SyPi gem mark for terminal image rendering. The mark ships in
  * two layouts: alongside the package (dev/`dist`, and the `assets/` directory
  * a compiled binary is distributed with) and embedded inside the compiled
  * binary under a stable staged name (`scripts/build-binaries.ts`). Bundled
@@ -9,12 +9,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { getBundledInteractiveAssetPath } from "../../../config.ts";
 
-const LOGO_FILENAME = "synthryn-logo.png";
+const LOGO_FILENAME = "sypi-logo.png";
 
 /** Compiled binaries embed the mark under this staged name (scripts/build-binaries.ts). */
-const EMBEDDED_PREFIX = "startup-synthryn-logo-png";
+const EMBEDDED_PREFIX = "startup-sypi-logo-png";
 
-export interface SynthrynLogoImage {
+export interface SyPiLogoImage {
   readonly base64: string;
   readonly mimeType: "image/png";
 }
@@ -25,15 +25,15 @@ interface EmbeddedBlob {
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
-let cached: SynthrynLogoImage | undefined;
+let cached: SyPiLogoImage | undefined;
 
-function remember(bytes: Uint8Array): SynthrynLogoImage {
+function remember(bytes: Uint8Array): SyPiLogoImage {
   cached = { base64: Buffer.from(bytes).toString("base64"), mimeType: "image/png" };
   return cached;
 }
 
 /** Read the mark from the package layout: source, `dist/`, or next to a compiled binary. */
-function readBundled(): SynthrynLogoImage | undefined {
+function readBundled(): SyPiLogoImage | undefined {
   try {
     const path = getBundledInteractiveAssetPath(LOGO_FILENAME);
     if (!existsSync(path)) return undefined;
@@ -48,7 +48,7 @@ function readBundled(): SynthrynLogoImage | undefined {
  * on-disk copy; a compiled binary without its `assets/` directory falls back
  * to the embedded blob. Idempotent and never rejects.
  */
-export async function preloadSynthrynLogo(): Promise<SynthrynLogoImage | undefined> {
+export async function preloadSyPiLogo(): Promise<SyPiLogoImage | undefined> {
   if (cached !== undefined) return cached;
   const bundled = readBundled();
   if (bundled !== undefined) return bundled;
@@ -65,7 +65,7 @@ export async function preloadSynthrynLogo(): Promise<SynthrynLogoImage | undefin
 }
 
 /** Synchronous access for render paths; undefined when the mark is not on disk yet. */
-export function getSynthrynLogoPng(): SynthrynLogoImage | undefined {
+export function getSyPiLogoPng(): SyPiLogoImage | undefined {
   if (cached !== undefined) return cached;
   return readBundled();
 }

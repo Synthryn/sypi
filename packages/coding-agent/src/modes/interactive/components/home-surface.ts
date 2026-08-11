@@ -9,7 +9,7 @@ import type { StarInviteNotice } from "../../../core/star-invite.ts";
 import { isPrereleaseVersion } from "../../../core/update-check.ts";
 import { theme } from "../theme/theme.ts";
 import { renderSessionHint, type SessionHint } from "./session-hints.ts";
-import { SynthrynLogoComponent } from "./synthryn-logo.ts";
+import { SyPiLogoComponent } from "./sypi-logo.ts";
 
 export type HomeSurfaceAction = "commands" | "settings" | "sessions" | "dismissStar" | "openStar";
 
@@ -65,7 +65,7 @@ function skillLabel(count: number): string {
 export class HomeSurfaceComponent implements Component {
   private facts: HomeSurfaceFacts;
   private readonly onAction: ((action: HomeSurfaceAction) => void) | undefined;
-  private readonly logo = new SynthrynLogoComponent();
+  private readonly logo = new SyPiLogoComponent();
 
   constructor(facts: HomeSurfaceFacts, onAction?: (action: HomeSurfaceAction) => void) {
     this.facts = facts;
