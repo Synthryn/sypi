@@ -512,7 +512,7 @@ describe("an optional extension installed by path", () => {
   );
 });
 
-const EXPECTED_COMMAND_COUNT = 17;
+const EXPECTED_COMMAND_COUNT = 16;
 const EXPECTED_TOOL_COUNT = 11;
 
 describe("absorbed core ownership", () => {
@@ -582,20 +582,15 @@ describe("the bundled core tier", () => {
     // The core tier IS the set: every registry command whose package the tier
     // stages must be covered by loading the tier (the legacy kit was the
     // subset; the tier now is the whole bundled set).
-    const declaredCommands = [
-      ...registry.commands
-        .filter(
-          (command) =>
-            command.surface.startsWith("packages/extensions/core/") &&
-            kitNames.includes(command.surface.split("/").at(-1) ?? "") &&
-            command.kind !== "rejected",
-        )
-        .map((command) => command.name),
-      // The tier ships sypi-checkpoint, whose /review overrides the builtin
-      // fallback; the registry attributes the command to the builtin it folds
-      // into, so the loaded surface carries it instead.
-      "review",
-    ].toSorted();
+    const declaredCommands = registry.commands
+      .filter(
+        (command) =>
+          command.surface.startsWith("packages/extensions/core/") &&
+          kitNames.includes(command.surface.split("/").at(-1) ?? "") &&
+          command.kind !== "rejected",
+      )
+      .map((command) => command.name)
+      .toSorted();
     expect(registeredCommands).toEqual(declaredCommands);
   }, 120_000);
 });

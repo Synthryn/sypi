@@ -137,7 +137,7 @@ export interface Settings {
   discovery?: DiscoverySettings; // discovery feature switchboard (defaults in getDiscoverySettings)
   shellCommandPrefix?: string; // Prefix prepended to every bash command (e.g., "shopt -s expand_aliases" for alias support)
   npmCommand?: string[]; // Command used for npm package lookup/install operations, argv-style (e.g., ["mise", "exec", "node@20", "--", "npm"])
-  collapseChangelog?: boolean; // Show condensed changelog after update (use /changelog for full)
+  collapseChangelog?: boolean; // Show condensed changelog after update
   enableInstallTelemetry?: boolean; // default: false - provider attribution headers on OpenRouter, Cloudflare, and NVIDIA NIM requests
   enableAnalytics?: boolean; // default: false - opt-in analytics data sharing
   firstRun?: FirstRunCompletion;

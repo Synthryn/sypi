@@ -19,9 +19,9 @@ const {
   isValidExtensionApiRange,
   migrateIndex,
   parseSypiPackageManifest,
-  readCatalog: readIndex,
+  readCatalog: readProductCatalog,
   readProfileDocument,
-  readSeedCatalog,
+  readSeedCatalog: readProductSeedCatalog,
   resolveActiveProfileName,
   satisfiesExtensionApi,
   searchIndex,
@@ -40,14 +40,31 @@ const INDEX_FILE = "index.json";
 const DOMAIN = "ext";
 const UNSHIPPED_NAMES = new Set(["mysql", "sypi-mysql"]);
 const UNSHIPPED_PACKAGES = new Set(["sypi-mysql"]);
+const BUILT_IN_NAMES = new Set(["ext", "google-oauth", "stdin"]);
+const BUILT_IN_PACKAGES = new Set([
+  "@synthryn/sypi-ext",
+  "@synthryn/sypi-google-oauth",
+  "@synthryn/sypi-stdin",
+]);
 
 function isUnavailableEntry(entry: IndexEntry): boolean {
-  if (UNSHIPPED_NAMES.has(entry.name) || UNSHIPPED_PACKAGES.has(entry.extension)) return true;
+  if (
+    UNSHIPPED_NAMES.has(entry.name) ||
+    UNSHIPPED_PACKAGES.has(entry.extension) ||
+    BUILT_IN_NAMES.has(entry.name) ||
+    BUILT_IN_PACKAGES.has(entry.extension)
+  )
+    return true;
   return false;
 }
 
 function installableIndex(index: ExtensionIndex): ExtensionIndex {
   return { ...index, extensions: index.extensions.filter((entry) => !isUnavailableEntry(entry)) };
+}
+
+/** Product-owned surfaces are runtime capabilities, not extension installs. */
+export function readIndex(cwd: string, projectTrusted = false): ExtensionIndex {
+  return installableIndex(readProductCatalog(cwd, projectTrusted));
 }
 
 /**
@@ -69,7 +86,7 @@ export function seedIndex(): void {
   }
   // An empty read means the seed is absent or malformed in this layout;
   // seeding an empty copy would shadow a later good seed in the layered read.
-  const defaults = readSeedCatalog();
+  const defaults = readProductSeedCatalog();
   if (defaults.extensions.length === 0) return;
   writeFileSync(target, `${JSON.stringify(installableIndex(defaults), null, 2)}\n`);
 }
@@ -83,7 +100,9 @@ function readLegacyIndexFile(path: string): unknown {
 }
 
 /** Load the index later-wins: package defaults, global state, project override. */
-export { readIndex, readSeedCatalog };
+export function readSeedCatalog(): ExtensionIndex {
+  return readProductSeedCatalog();
+}
 
 /** The package-layer source string an index entry installs as. */
 export function entrySource(entry: IndexEntry): string {

@@ -38,7 +38,7 @@ Open the file at `~/.sypi/profiles/<name>.json`. Remove the name from `disabled`
 
 The gate matches the directory that holds the extension's entry file, not the npm package name. For the core set that is the package directory:
 
-`sypi-ask`, `sypi-budget`, `sypi-checkpoint`, `sypi-compaction`, `sypi-context`, `sypi-editor`, `sypi-ext`, `sypi-goal`, `sypi-hashline`, `sypi-loopguard`, `sypi-mcp`, `sypi-notify`, `sypi-osc`, `sypi-permissions`, `sypi-plan`, `sypi-redact`, `sypi-report`, `sypi-rtk`, `sypi-sandbox`, `sypi-scratch`, `sypi-sessions`, `sypi-skills`, `sypi-slashguard`, `sypi-stdin`, `sypi-subagents`, `sypi-theme`, `sypi-web`.
+`sypi-ask`, `sypi-budget`, `sypi-checkpoint`, `sypi-compaction`, `sypi-context`, `sypi-editor`, `sypi-ext`, `sypi-goal`, `sypi-hashline`, `sypi-loopguard`, `sypi-mcp`, `sypi-notify`, `sypi-osc`, `sypi-permissions`, `sypi-plan`, `sypi-redact`, `sypi-report`, `sypi-rtk`, `sypi-sandbox`, `sypi-scratch`, `sypi-sessions`, `sypi-skills`, `sypi-slashguard`, `sypi-subagents`, `sypi-theme`, `sypi-web`.
 
 Two entries do not follow the package name:
 

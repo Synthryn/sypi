@@ -307,10 +307,9 @@ export class SettingsSelectorComponent extends Container {
     const header = [
       theme.bold(theme.fg("accent", truncateToWidth(title, width, ""))),
       theme.fg("dim", "─".repeat(width)),
-      "",
     ];
     const footer = this.settingsFooterLines(width);
-    const bodyRows = Math.max(1, viewportRows - header.length - footer.length - 1);
+    const bodyRows = Math.max(1, viewportRows - header.length - footer.length);
     this.setSettingsViewport(bodyRows, width);
     const contentContext =
       context === undefined
@@ -326,7 +325,7 @@ export class SettingsSelectorComponent extends Container {
     for (let index = 0; index < bodyRows; index += 1) {
       body.push(lines[index] ?? "");
     }
-    return [...header, ...body, "", ...footer];
+    return [...header, ...body, ...footer];
   }
 
   /**

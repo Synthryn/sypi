@@ -137,7 +137,7 @@
     {
       "formerRoot": "sypi-google-oauth",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/optional/sypi-google-oauth"]
+      "survivors": ["packages/extensions/core/sypi-google-oauth"]
     },
     {
       "formerRoot": "sypi-hashline",
@@ -332,8 +332,8 @@
     },
     {
       "formerRoot": "sypi-stdin",
-      "outcome": "optional-package",
-      "survivors": ["packages/extensions/core/sypi-stdin"]
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/cli/piped-stdin.ts"]
     },
     {
       "formerRoot": "sypi-subagents",

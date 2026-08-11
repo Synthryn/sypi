@@ -71,7 +71,6 @@ const CORE_EXTENSIONS = [
   "sypi-sessions",
   "sypi-skills",
   "sypi-slashguard",
-  "sypi-stdin",
   "sypi-subagents",
   "sypi-theme",
   "sypi-web",

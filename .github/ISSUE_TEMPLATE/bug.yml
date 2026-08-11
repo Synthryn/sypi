@@ -51,7 +51,6 @@ body:
         - skills
         - slashguard
         - slop
-        - stdin
         - subagents
         - survey
         - swagger

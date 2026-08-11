@@ -190,7 +190,6 @@ const OFFICIAL_NAMES = [
   "survey",
   "plumber",
   "notify",
-  "google-oauth",
   "atlassian",
   "ast-edit",
   "checkpoint",
@@ -215,7 +214,6 @@ const OFFICIAL_NAMES = [
   "digest",
   "drift",
   "discovery",
-  "stdin",
   "tracker",
   "openrouter",
   "netpeek",
@@ -225,7 +223,6 @@ const OFFICIAL_NAMES = [
   "ask",
   "doctor",
   "editor",
-  "ext",
   "mcp",
   "memory",
   "permissions",
@@ -253,6 +250,9 @@ describe("sypi-ext index", () => {
     createHarness();
     const index = readIndex(process.cwd());
     expect(index.extensions).toHaveLength(OFFICIAL_NAMES.length);
+    expect(index.extensions.map((entry) => entry.name)).not.toEqual(
+      expect.arrayContaining(["ext", "google-oauth", "stdin"]),
+    );
     expect(index.extensions.find((entry) => entry.name === "notify")).toMatchObject({
       name: "notify",
       extension: "@synthryn/sypi-notify",
@@ -345,17 +345,6 @@ describe("sypi-ext index", () => {
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
     });
-    expect(index.extensions.find((entry) => entry.name === "stdin")).toMatchObject({
-      name: "stdin",
-      extension: "@synthryn/sypi-stdin",
-      extensionApi: ">=0.3 <0.4",
-      source: {
-        kind: "remote",
-        spec: "npm:@synthryn/sypi-stdin@0.5.0",
-      },
-      requirements: [{ kind: "system-tool", name: "npm" }],
-      official: true,
-    });
     expect(index.extensions.find((entry) => entry.name === "slop")).toMatchObject({
       name: "slop",
       extension: "@synthryn/sypi-slop",
@@ -435,14 +424,16 @@ describe("sypi-ext index", () => {
   // The seed is read through the extension API's readSeedCatalog, which
   // resolves next to the product catalog module in every layout (source
   // checkout, bundled kit, dist) — never against a repo checkout path.
-  it("seeds exactly the product seed the extension api serves, minus unshipped entries", () => {
+  it("seeds exactly the installable product catalog", () => {
     createHarness();
     seedIndex();
     const seeded: unknown = JSON.parse(readFileSync(testStatePath("ext", "index.json"), "utf8"));
     const seed = readSeedCatalog();
     expect(seeded).toEqual({
       version: 2,
-      extensions: seed.extensions.filter((entry) => entry.name !== "mysql"),
+      extensions: seed.extensions.filter(
+        (entry) => !["mysql", "ext", "google-oauth", "stdin"].includes(entry.name),
+      ),
     });
   });
 

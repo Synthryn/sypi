@@ -5162,7 +5162,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         async (command: string, args: string[]) => {
           calls.push({ command, args });
           if (command === "git" && args[0] === "clone") {
-            const target = args[2] ?? "";
+            const target = args.at(-1) ?? "";
             mkdirSync(target, { recursive: true });
             writeFileSync(
               join(target, "package.json"),

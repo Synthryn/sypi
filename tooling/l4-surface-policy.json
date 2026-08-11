@@ -28,12 +28,11 @@
       "sypi-sessions/index.js",
       "sypi-skills/index.js",
       "sypi-slashguard/index.js",
-      "sypi-stdin/index.js",
       "sypi-subagents/index.js",
       "sypi-theme/index.js",
       "sypi-web/index.js"
     ],
-    "model-provider": [],
+    "model-provider": ["sypi-google-oauth/runtime/index.js"],
     "optional-account": [],
     "product-owned": []
   },
@@ -78,7 +77,6 @@
       "skills",
       "slashguard",
       "slop",
-      "stdin",
       "subagents",
       "survey",
       "swagger",

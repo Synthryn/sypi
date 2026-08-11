@@ -197,7 +197,7 @@ SyPi ships 38 providers. `id` is the name you pass to `sypi auth login` and `/lo
 
 Seven providers offer a subscription sign-in. Anthropic, OpenRouter, and OpenAI Codex use browser flows; GitHub Copilot, Kimi For Coding, and xAI use device codes; Radius signs in against its gateway.
 
-The optional `sypi-google-oauth` extension adds Gemini CLI and Antigravity. Its credentials go to the same store as the built-in providers.
+The built-in Google provider adds Gemini CLI and Antigravity. Its credentials go to the same store as the other built-in providers.
 
 ### Anthropic
 
