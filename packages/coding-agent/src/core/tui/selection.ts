@@ -5,6 +5,7 @@ import {
   type SelectListTheme,
   Input,
   SelectList,
+  wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
 
 import { getSelectListTheme } from "../../modes/interactive/theme/theme.ts";
@@ -213,6 +214,56 @@ function pickerComponent(
   list.onSelect = (item): void => done(item.value);
   list.onCancel = (): void => done(undefined);
   return list;
+}
+
+const PERMISSION_BOARD_LEGEND = "up/down move · enter/click select · esc close";
+
+/** Show an authority prompt in the same centered board family as other choices. */
+export function permissionRequestBoard(
+  ctx: Pick<ExtensionContext, "ui">,
+  title: string,
+  options: readonly string[],
+): Promise<string | undefined> {
+  return mountBoard<string | undefined>(
+    ctx,
+    (done, host) => {
+      const list = new SelectList(
+        options.map((value) => ({ value, label: value })),
+        Math.min(Math.max(options.length, 1), 12),
+        {
+          selectedPrefix: (text: string): string => host.fg("accent", text),
+          selectedText: (text: string): string => host.fg("accent", text),
+          description: (text: string): string => host.fg("muted", text),
+          scrollInfo: (text: string): string => host.fg("muted", text),
+          noMatch: (text: string): string => host.fg("muted", text),
+        },
+      );
+      list.onSelect = (item): void => done(item.value);
+      list.onCancel = (): void => done(undefined);
+      return {
+        render: (width: number, context?: RenderContext): string[] => {
+          const message = title
+            .split(/\r?\n/u)
+            .flatMap((line) => (line === "" ? [""] : wrapTextWithAnsi(line, Math.max(1, width))));
+          return [
+            ...message.map((line) => host.fg("text", line)),
+            "",
+            ...list.render(width, context?.offset(0, message.length + 1)),
+          ];
+        },
+        invalidate: (): void => list.invalidate(),
+        handleInput: (data: string): void => list.handleInput(data),
+        cancelClaim: list.cancelClaim,
+        inputLayer: list.inputLayer,
+      };
+    },
+    {
+      height: "centered",
+      title: "tool request",
+      legend: (): string[] => [PERMISSION_BOARD_LEGEND],
+      cancelValue: (): string | undefined => undefined,
+    },
+  );
 }
 
 /** Select one item with the same selection semantics for mouse and keyboard. */

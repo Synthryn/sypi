@@ -48,6 +48,18 @@ describe("permission ruleset store", () => {
     expect(() => unreadable.list()).toThrow(PermissionRulesetError);
   });
 
+  it("rejects malformed writes before they reach persistent state", () => {
+    const writes: string[] = [];
+    const store = new PermissionRulesetStore({
+      directory: () => "/state/permissions",
+      writeText: (_path, text) => writes.push(text),
+    });
+    const malformed = { action: "allow", tool: "bash", unexpected: true } as const;
+
+    expect(() => store.write("personal", [malformed])).toThrow(PermissionRulesetError);
+    expect(writes).toEqual([]);
+  });
+
   describe("same-granule rewrite", () => {
     beforeEach(() => {
       vi.useFakeTimers();

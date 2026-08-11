@@ -101,6 +101,8 @@ interface AuthorityState {
   compatibilityDeciders: Set<AuthorityDecider>;
 }
 
+type PermissionPromptMode = "allow" | "deny" | "forward";
+
 const authorityStates = new WeakMap<ToolAuthority, AuthorityState>();
 
 function stateOf(authority: ToolAuthority): AuthorityState {
@@ -249,7 +251,8 @@ export class ToolAuthority {
       decide: async (request) =>
         await service.decide(
           request,
-          this.permissionApprovalHostFor(request) ?? service.dependencies().approvalHost,
+          this.permissionApprovalHostFor(request, service.dependencies().approvalHost) ??
+            service.dependencies().approvalHost,
         ),
     };
     if (existing === -1) state.mandatoryFloor.push(decider);
@@ -261,14 +264,26 @@ export class ToolAuthority {
   }
 
   /** Private bridge for mandatory policy. Extensions receive neither UI nor ledger access. */
-  permissionApprovalHostFor(request: AuthorityRequest): PermissionApprovalHost | undefined {
-    const host = stateOf(this).permissionApprovalHost;
-    return host === undefined
-      ? undefined
-      : bindPermissionApprovalRequest(host, {
-          ...(request.prompt === undefined ? {} : { prompt: request.prompt }),
-          clearLedger: (reason) => this.clearLedger(reason),
-        });
+  permissionApprovalHostFor(
+    request: AuthorityRequest,
+    fallback?: PermissionApprovalHost,
+  ): PermissionApprovalHost | undefined {
+    const host = stateOf(this).permissionApprovalHost ?? fallback;
+    if (host === undefined) return undefined;
+    const bound = bindPermissionApprovalRequest(host, {
+      ...(request.prompt === undefined ? {} : { prompt: request.prompt }),
+      clearLedger: (reason) => this.clearLedger(reason),
+    });
+    const mode = permissionPromptMode(this, request.tool);
+    if (mode === "forward") return bound;
+    return {
+      operate: async (operation) =>
+        operation.op === "prompt"
+          ? mode === "allow"
+            ? { op: "prompt", choice: "allow once" }
+            : { op: "prompt" }
+          : await bound.operate(operation),
+    };
   }
 }
 
@@ -393,6 +408,23 @@ function ceilingRejection(
   };
 }
 
+function permissionPromptMode(authority: ToolAuthority, tool: string): PermissionPromptMode {
+  // Delegation is an internal capability: explicit rules and safety floors still decide first,
+  // but an unmatched `agent` call never needs user consent. A child may not escalate any other
+  // unmatched tool call because its parent already fixed the child's grant in the ceiling.
+  if (tool === "agent") return "allow";
+  return authority.ceiling().tools === undefined ? "forward" : "deny";
+}
+
+function requestForPolicy(authority: ToolAuthority, request: AuthorityRequest): AuthorityRequest {
+  if (request.prompt === undefined || permissionPromptMode(authority, request.tool) === "forward") {
+    return request;
+  }
+  const promptless: AuthorityRequest = { ...request };
+  Reflect.deleteProperty(promptless, "prompt");
+  return promptless;
+}
+
 /**
  * Ask about one rejection at a time, and apply the answer where it was asked. A call that arrives
  * while the same question is already open joins that answer instead of raising a second prompt: one
@@ -455,6 +487,8 @@ async function authorizeWith(
     return { authorized: false, reason: text };
   }
 
+  const policyRequest = requestForPolicy(authority, request);
+
   // Plan (read-only) mode is a user-imposed session mode, so it gates before
   // the policy deciders, the retry ledger, and even a session bypass: the
   // read-only promise holds until the user toggles the mode off. Rejected here
@@ -514,7 +548,7 @@ async function authorizeWith(
       const outcome = await escalateOnce(
         state,
         { exact: key, coarse: coarseKey },
-        request,
+        policyRequest,
         recorded,
       );
       if (outcome === "lifted") {
@@ -546,7 +580,7 @@ async function authorizeWith(
     for (const decider of group) {
       let verdict: AuthorityVerdict;
       try {
-        verdict = await decider.decide(request);
+        verdict = await decider.decide(policyRequest);
       } catch (error) {
         const failure = deciderFailureVerdict(decider.name, error);
         const text = rejectionText(failure.reason, failure.remedy);

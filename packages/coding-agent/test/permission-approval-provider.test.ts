@@ -80,6 +80,36 @@ it("creates the host session construction binds, with live host trust", async ()
   });
 });
 
+it("does not persist an approval into a ruleset changed while prompting", async () => {
+  mkdirSync(join(agentDir, "profiles"), { recursive: true });
+  writeFileSync(
+    join(agentDir, "profiles", "trusted.json"),
+    JSON.stringify({ permissions: "global" }),
+  );
+  mkdirSync(join(cwd, ".sypi"), { recursive: true });
+  writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ permissions: "project" }));
+  let trusted = false;
+  const remembered: string[] = [];
+  const host = createPermissionApprovalHost({
+    cwd,
+    agentDir,
+    isProjectTrusted: () => trusted,
+    remember: async (operation) => {
+      remembered.push(operation.ruleset);
+      return true;
+    },
+  });
+
+  expect(await host.operate({ op: "resolve", cwd, projectTrusted: false })).toMatchObject({
+    ruleset: "global",
+  });
+  trusted = true;
+  await expect(
+    host.operate({ op: "remember", ruleset: "global", rule: { action: "allow", tool: "bash" } }),
+  ).resolves.toEqual({ op: "remember", written: false });
+  expect(remembered).toEqual([]);
+});
+
 it("routes approval callbacks and rejects malformed callback results", async () => {
   const calls: string[] = [];
   const host = createPermissionApprovalHost({
@@ -114,7 +144,7 @@ it("routes approval callbacks and rejects malformed callback results", async () 
     }),
   ).toEqual({ op: "prompt" });
   expect(
-    await host.operate({ op: "remember", ruleset: "personal", rule: { action: "allow" } }),
+    await host.operate({ op: "remember", ruleset: "trusted", rule: { action: "allow" } }),
   ).toEqual({ op: "remember", written: true });
   expect(await host.operate({ op: "clearLedger", reason: "rearmed" })).toEqual({
     op: "clearLedger",

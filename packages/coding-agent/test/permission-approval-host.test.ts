@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  AUTHORITY_CEILING_ENV,
   corePermissionQuarantineState,
+  authorizeToolCall,
   rearmCorePermissionQuarantine,
   registerCompatibilityAuthorityDecider,
   runWithToolAuthority,
@@ -156,6 +158,138 @@ describe("permission approval host binding", () => {
       authority.authorize(request({ prompt: async () => "allow once" })),
     ).resolves.toEqual({ authorized: true });
     expect(basePromptCalls).toBe(0);
+  });
+
+  it("never prompts for the canonical agent tool through direct or compatibility authority", async () => {
+    let basePromptCalls = 0;
+    let requestPromptCalls = 0;
+    const host: PermissionApprovalHost = {
+      operate: async (operation) => {
+        if (operation.op === "resolve")
+          return { op: "resolve", posture: "suggest", ruleset: "personal" };
+        if (operation.op === "autoApprove") return { op: "autoApprove", allowed: false };
+        if (operation.op === "prompt") {
+          basePromptCalls += 1;
+          return { op: "prompt" };
+        }
+        if (operation.op === "remember") return { op: "remember", written: true };
+        return { op: "clearLedger" };
+      },
+    };
+    const authority = new ToolAuthority();
+    authority.bindPermissionAuthorityService(policyService(host));
+    const agentRequest = request({
+      tool: "agent",
+      args: { op: "spawn", name: "generalist", task: "inspect" },
+      prompt: async () => {
+        requestPromptCalls += 1;
+        return "deny once";
+      },
+    });
+
+    await expect(authority.authorize(agentRequest)).resolves.toEqual({ authorized: true });
+    await expect(
+      runWithToolAuthority(authority, () =>
+        authorizeToolCall({ ...agentRequest, toolCallId: "compatibility-call" }),
+      ),
+    ).resolves.toEqual({ authorized: true });
+    expect(basePromptCalls).toBe(0);
+    expect(requestPromptCalls).toBe(0);
+
+    const compatibility = new ToolAuthority();
+    let compatibilitySawPrompt = true;
+    await expect(
+      runWithToolAuthority(compatibility, async () => {
+        registerCompatibilityAuthorityDecider({
+          name: "legacy-agent-policy",
+          decide: async (liveRequest) => {
+            compatibilitySawPrompt = liveRequest.prompt !== undefined;
+            return { outcome: "allow" };
+          },
+        });
+        return await authorizeToolCall({ ...agentRequest, toolCallId: "legacy-call" });
+      }),
+    ).resolves.toEqual({ authorized: true });
+    expect(compatibilitySawPrompt).toBe(false);
+
+    const denied = new ToolAuthority();
+    denied.bindPermissionAuthorityService(
+      policyService(host, JSON.stringify({ action: "deny", tool: "agent" })),
+    );
+    await expect(denied.authorize(agentRequest)).resolves.toMatchObject({ authorized: false });
+    expect(basePromptCalls).toBe(0);
+    expect(requestPromptCalls).toBe(0);
+  });
+
+  it("never forwards a child tool request to a user prompt", async () => {
+    const priorCeiling = process.env[AUTHORITY_CEILING_ENV];
+    const priorSubagent = process.env["SYPI_SUBAGENT"];
+    process.env["SYPI_SUBAGENT"] = "1";
+    process.env[AUTHORITY_CEILING_ENV] = JSON.stringify({
+      tools: ["bash", "agent"],
+      bypassAllowed: false,
+      posture: "suggest",
+    });
+    let hostOperations = 0;
+    let basePromptCalls = 0;
+    let requestPromptCalls = 0;
+    try {
+      const host: PermissionApprovalHost = {
+        operate: async (operation) => {
+          hostOperations += 1;
+          if (operation.op === "resolve")
+            return { op: "resolve", posture: "suggest", ruleset: "personal" };
+          if (operation.op === "autoApprove") return { op: "autoApprove", allowed: false };
+          if (operation.op === "prompt") {
+            basePromptCalls += 1;
+            return { op: "prompt" };
+          }
+          if (operation.op === "remember") return { op: "remember", written: true };
+          return { op: "clearLedger" };
+        },
+      };
+      const authority = new ToolAuthority();
+      authority.bindPermissionAuthorityService(policyService(host));
+      let optionalSawPrompt = true;
+      authority.registerDecider({
+        name: "child-optional-policy",
+        decide: async (liveRequest) => {
+          optionalSawPrompt = liveRequest.prompt !== undefined;
+          return { outcome: "allow" };
+        },
+      });
+      const childRequest = (tool: string, args: Record<string, unknown>): AuthorityRequest =>
+        request({
+          tool,
+          args,
+          prompt: async () => {
+            requestPromptCalls += 1;
+            return "allow once";
+          },
+        });
+
+      await expect(
+        authority.authorize(childRequest("bash", { command: "git status" })),
+      ).resolves.toMatchObject({ authorized: false });
+      await expect(
+        authority.authorize(
+          childRequest("agent", { op: "spawn", name: "generalist", task: "inspect" }),
+        ),
+      ).resolves.toEqual({ authorized: true });
+      const operationsBeforeCeilingRejection = hostOperations;
+      await expect(
+        authority.authorize(childRequest("write", { path: "outside.txt" })),
+      ).resolves.toMatchObject({ authorized: false });
+      expect(hostOperations).toBe(operationsBeforeCeilingRejection);
+      expect(basePromptCalls).toBe(0);
+      expect(requestPromptCalls).toBe(0);
+      expect(optionalSawPrompt).toBe(false);
+    } finally {
+      if (priorCeiling === undefined) Reflect.deleteProperty(process.env, AUTHORITY_CEILING_ENV);
+      else process.env[AUTHORITY_CEILING_ENV] = priorCeiling;
+      if (priorSubagent === undefined) Reflect.deleteProperty(process.env, "SYPI_SUBAGENT");
+      else process.env["SYPI_SUBAGENT"] = priorSubagent;
+    }
   });
 
   it("exposes only core-owned quarantine state to the compatibility adapter", () => {

@@ -81,6 +81,7 @@ import {
 } from "./context-turn-policy.ts";
 import { installLoopGuard } from "./loop-guard.ts";
 import type { PermissionAuthorityService } from "./permission-authority-service.ts";
+import { permissionRequestBoard } from "./tui/selection.ts";
 import { CheckpointLifecycle, type CheckpointLifecycleHost } from "./checkpoint-lifecycle.ts";
 import { CHECKPOINT_SESSION_ENTRY_TYPE, lastSessionEntryId } from "./checkpoint-session.ts";
 import { deriveIntentLabel } from "./checkpoint-store.ts";
@@ -773,7 +774,7 @@ export class AgentSession {
         cwd: ctx.cwd,
         projectTrusted: ctx.isProjectTrusted(),
         ...(interactive
-          ? { prompt: async (title, options) => await ctx.ui.select(title, [...options]) }
+          ? { prompt: async (title, options) => await permissionRequestBoard(ctx, title, options) }
           : {}),
         notify: (message, level) => {
           if (interactive) ctx.ui.notify(message, level);

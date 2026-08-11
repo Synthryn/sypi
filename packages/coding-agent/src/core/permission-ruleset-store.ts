@@ -137,6 +137,8 @@ export class PermissionRulesetStore {
 
   /** Replace one ruleset and invalidate cached authorization state. */
   write(name: string, rules: readonly PermissionRule[]): void {
+    if (!rules.every((rule) => Check(PERMISSION_RULE_SCHEMA, rule)))
+      throw new PermissionRulesetError("permission rule is invalid");
     const body = rules.map((rule) => JSON.stringify(rule)).join("\n");
     this.#writeText(this.path(name), rules.length === 0 ? "" : `${body}\n`);
     this.reset();
