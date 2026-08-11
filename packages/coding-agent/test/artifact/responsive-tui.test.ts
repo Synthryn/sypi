@@ -36,9 +36,8 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
       // hints and titles truncate at 20 columns).
       const pickerHint = "enter or click open";
       const editorHint = "profile ·";
-      // The settings return control uses the current categories-focus footer
-      // at wide widths; the narrow board title is the stable return anchor.
-      const settingsReturn = wide ? "enter/click/→ open" : "settings · categories";
+      // The source and compiled artifact use equivalent settings-footer copy;
+      // the narrow board title remains the stable return anchor.
       for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
         await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
           await waitForText(terminal, "input active", `${artifact.kind} profile route composer`);
@@ -97,12 +96,27 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
           );
           await settleBoard(terminal, `${artifact.kind} profile route picker return`);
           terminal.press("escape");
-          await waitForText(
-            terminal,
-            settingsReturn,
-            `${artifact.kind} profile route return`,
-            PROFILE_BOARD_WAIT_MS,
-          );
+          if (wide) {
+            await terminal.waitFor(
+              (screen) => {
+                const footer = screen.toLowerCase();
+                return (
+                  footer.includes("enter/click/→ open") || footer.includes("enter/→ open category")
+                );
+              },
+              {
+                timeoutMs: PROFILE_BOARD_WAIT_MS,
+                message: `${artifact.kind} profile route return`,
+              },
+            );
+          } else {
+            await waitForText(
+              terminal,
+              "settings · categorie",
+              `${artifact.kind} profile route return`,
+              PROFILE_BOARD_WAIT_MS,
+            );
+          }
           await settleBoard(terminal, `${artifact.kind} profile route return`);
           terminal.press("escape");
           await waitForText(terminal, "input active", `${artifact.kind} profile route restore`);
