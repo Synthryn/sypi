@@ -34,6 +34,52 @@ Use `/remote tailnet` to restore private-tailnet mode. `/remote pair` creates a
 fresh link, `/remote status` reports the current address, and `/remote stop`
 stops the local host.
 
+### Private Serve deployment checklist
+
+Run these read-only preflight commands on the SyPi host before changing the
+remote mode:
+
+```sh
+tailscale version
+tailscale status --json
+tailscale serve status --json
+```
+
+Record the existing Serve handlers from the JSON, including `/`, `/notes`, and
+any other site-specific paths. Do not proceed if another service owns `/sypi`.
+SyPi must remain bound to `http://127.0.0.1:<port>` and, in tailnet mode, its
+reported address must be `https://<node-dns-name>/sypi/`. A local-mode address
+must remain `http://127.0.0.1:<port>`.
+
+Use this command lifecycle for a controlled restart:
+
+```text
+/remote status
+/remote stop
+/remote tailnet
+/remote
+/remote status
+/remote pair
+```
+
+After start, run `tailscale serve status --json` again and confirm every
+unrelated handler is unchanged. Confirm the pair link is fresh, is shown only
+to the intended device, and is not reused after its ten-minute lifetime. A
+localhost-only deployment can use `/remote local` instead of `/remote tailnet`.
+
+Prefer `/remote stop` for rollback. If a stopped SyPi process leaves a mapping,
+first run `tailscale serve status --json` and continue only when `/sypi` points
+exactly to the SyPi loopback port created by this run. Remove only that endpoint
+with the matching Serve command, then verify the unrelated handlers again:
+
+```sh
+tailscale serve --https=443 --set-path /sypi off
+tailscale serve status --json
+```
+
+Never use `tailscale serve reset`, Funnel, route, DNS, or prefs commands for
+this deployment; they exceed the SyPi-owned mapping boundary.
+
 ## What the PWA includes
 
 - resumable live transcript and durable attention queue

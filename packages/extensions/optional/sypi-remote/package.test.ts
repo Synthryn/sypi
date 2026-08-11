@@ -114,6 +114,14 @@ describe("sypi-remote package", () => {
     );
   });
 
+  it("documents read-only Serve preflight and scoped rollback", () => {
+    const readme = readFileSync(join(PACKAGE_DIR, "README.md"), "utf8");
+    expect(readme).toContain("tailscale status --json");
+    expect(readme).toContain("tailscale serve status --json");
+    expect(readme).toContain("tailscale serve --https=443 --set-path /sypi off");
+    expect(readme).toContain("Never use `tailscale serve reset`");
+  });
+
   it("ships tappable mobile terminal keys and photo capture", () => {
     const application = readFileSync(join(PACKAGE_DIR, "web/app.js"), "utf8");
     const styles = readFileSync(join(PACKAGE_DIR, "web/app.css"), "utf8");
