@@ -111,7 +111,7 @@ describe("responsive transcript", () => {
     expectWidthBound(short, 20);
 
     const narrow = transcript.renderViewport(20, 3);
-    expect(narrow.join("\n")).toContain(" |");
+    expect(narrow.join("\n")).toMatch(/[│█]/u);
     expectWidthBound(narrow, 20);
     expect(narrow.length).toBe(3);
   });

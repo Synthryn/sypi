@@ -16,7 +16,16 @@ import type {
 } from "../../../core/extensions/types.ts";
 import { createBuiltInRendererDefinitions, type ToolName } from "../../../core/tools/index.ts";
 import { getTextOutput as getRenderedTextOutput } from "../../../core/tools/render-utils.ts";
-import { toolActivity, type ActivityDeclaration } from "../../../core/tui/activity.ts";
+import {
+  ActivityService,
+  toolActivity,
+  type ActivityDeclaration,
+} from "../../../core/tui/activity.ts";
+import {
+  genericToolCard,
+  toolCardRenderers,
+  type ToolCardRenderers,
+} from "../../../core/tui/tool-card.ts";
 import { convertToPng } from "../../../utils/image-convert.ts";
 import { theme } from "../theme/theme.ts";
 
@@ -33,6 +42,52 @@ export interface ToolExecutionOptions {
 
 /** Bound renderer-owned image payloads; newest images retain inline priority. */
 export const MAX_INLINE_IMAGE_BYTES = 4 * 1024 * 1024;
+
+const GENERIC_TARGET_KEYS = [
+  "path",
+  "file_path",
+  "command",
+  "query",
+  "url",
+  "op",
+  "name",
+  "input",
+] as const;
+
+function genericToolTarget(args: unknown): string {
+  if (typeof args === "string") return args.replace(/\s+/gu, " ").trim();
+  if (typeof args !== "object" || args === null || Array.isArray(args)) {
+    if (args === undefined || args === null) return "";
+    if (typeof args === "number" || typeof args === "boolean" || typeof args === "bigint") {
+      return String(args);
+    }
+    return Array.isArray(args) ? `${args.length} values` : "";
+  }
+
+  const record = args as Record<string, unknown>;
+  const fields: string[] = [];
+  for (const key of GENERIC_TARGET_KEYS) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim() !== "") {
+      fields.push(value.replace(/\s+/gu, " ").trim());
+    } else if (typeof value === "number" || typeof value === "boolean") {
+      fields.push(String(value));
+    }
+  }
+  if (fields.length > 0) return fields.join(" · ");
+
+  const fallback = Object.entries(record)
+    .slice(0, 3)
+    .map(([key, value]) => {
+      if (typeof value === "string") return `${key}=${value.replace(/\s+/gu, " ").trim()}`;
+      if (typeof value === "number" || typeof value === "boolean") {
+        return `${key}=${String(value)}`;
+      }
+      return key;
+    })
+    .filter((value) => value !== "");
+  return fallback.join(" · ");
+}
 
 export class ToolExecutionComponent extends Container {
   private contentBox: Box;
@@ -53,6 +108,7 @@ export class ToolExecutionComponent extends Container {
   private isPartial = true;
   private toolDefinition: AnyErasedToolDefinition | undefined;
   private builtInToolDefinition: AnyErasedToolDefinition | undefined;
+  private genericCardRenderers: ToolCardRenderers | undefined;
   private ui: TUI;
   private cwd: string;
   private executionStarted = false;
@@ -82,6 +138,13 @@ export class ToolExecutionComponent extends Container {
     this.args = args;
     this.toolDefinition = toolDefinition;
     this.builtInToolDefinition = createBuiltInRendererDefinitions(cwd)[toolName as ToolName];
+    if (this.getCallRenderer() === undefined && this.getResultRenderer() === undefined) {
+      this.genericCardRenderers = toolCardRenderers(
+        toolName,
+        genericToolCard({ target: genericToolTarget }),
+        new ActivityService(),
+      );
+    }
     this.showImages = options.showImages ?? true;
     this.imageWidthCells = options.imageWidthCells ?? 60;
     this.imageMemoryBudgetBytes = Math.max(
@@ -100,7 +163,9 @@ export class ToolExecutionComponent extends Container {
     this.contentText = new Text("", 1, 1, (text: string) => theme.bg("toolPendingBg", text));
     this.selfRenderContainer = new Container();
 
-    if (this.hasRendererDefinition()) {
+    if (this.genericCardRenderers !== undefined) {
+      this.addChild(this.selfRenderContainer);
+    } else if (this.hasRendererDefinition()) {
       this.addChild(this.getRenderShell() === "self" ? this.selfRenderContainer : this.contentBox);
     } else {
       this.addChild(this.contentText);
@@ -127,7 +192,13 @@ export class ToolExecutionComponent extends Container {
   }
 
   private getActivity(): ActivityDeclaration | undefined {
-    return this.toolDefinition?.activity ?? this.builtInToolDefinition?.activity;
+    return (
+      this.toolDefinition?.activity ??
+      this.builtInToolDefinition?.activity ??
+      (this.genericCardRenderers === undefined
+        ? undefined
+        : { verb: "running", subject: genericToolTarget })
+    );
   }
 
   private beginActivity(): void {
@@ -269,7 +340,10 @@ export class ToolExecutionComponent extends Container {
       return [];
     }
 
-    if (this.hasRendererDefinition() && this.getRenderShell() === "self") {
+    if (
+      this.genericCardRenderers !== undefined ||
+      (this.hasRendererDefinition() && this.getRenderShell() === "self")
+    ) {
       const contentLines = this.selfRenderContainer.render(width);
       if (contentLines.length === 0 && this.imageComponents.length === 0) {
         return [];
@@ -305,7 +379,34 @@ export class ToolExecutionComponent extends Container {
 
     let hasContent = false;
     this.hideComponent = false;
-    if (this.hasRendererDefinition()) {
+    if (this.genericCardRenderers !== undefined) {
+      const renderContainer = this.selfRenderContainer;
+      renderContainer.clear();
+      const callRenderer = this.genericCardRenderers.renderCall;
+      const callComponent = callRenderer(
+        this.args,
+        theme,
+        this.getRenderContext(this.callRendererComponent),
+      );
+      this.callRendererComponent = callComponent;
+      renderContainer.addChild(callComponent);
+      hasContent = true;
+
+      if (this.result) {
+        const resultComponent = this.genericCardRenderers.renderResult(
+          {
+            content: this.result.content as unknown as AgentToolResult<unknown>["content"],
+            details: this.result.details,
+          },
+          { expanded: this.expanded, isPartial: this.isPartial },
+          theme,
+          this.getRenderContext(this.resultRendererComponent),
+        );
+        this.resultRendererComponent = resultComponent;
+        renderContainer.addChild(resultComponent);
+        hasContent = true;
+      }
+    } else if (this.hasRendererDefinition()) {
       const renderContainer =
         this.getRenderShell() === "self" ? this.selfRenderContainer : this.contentBox;
       if (renderContainer instanceof Box) {

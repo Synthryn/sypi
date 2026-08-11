@@ -53,6 +53,12 @@ export {
   type SelectListTruncatePrimaryContext,
 } from "./components/select-list.ts";
 export {
+  ScrollView,
+  type ScrollbarMode,
+  type ScrollViewOptions,
+  type ScrollViewTheme,
+} from "./components/scroll-view.ts";
+export {
   type SettingItem,
   SettingsList,
   type SettingsListTheme,

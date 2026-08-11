@@ -5,6 +5,104 @@ import { getMarkdownTheme, theme } from "../theme/theme.ts";
 const OSC133_ZONE_START = "\x1b]133;A\x07";
 const OSC133_ZONE_END = "\x1b]133;B\x07";
 const OSC133_ZONE_FINAL = "\x1b]133;C\x07";
+const TOOL_PREVIEW_KEYS = ["command", "path", "file_path", "query", "url", "input"] as const;
+
+type AssistantToolCall = Extract<AssistantMessage["content"][number], { type: "toolCall" }>;
+
+function compactToolPreview(value: string): string {
+  return value.replace(/\s+/gu, " ").trim();
+}
+
+function toolCallPreviews(content: readonly AssistantMessage["content"][number][]): Set<string> {
+  const previews = new Set<string>();
+  for (const block of content) {
+    if (block.type !== "toolCall") continue;
+    const toolCall = block as AssistantToolCall;
+    if (typeof toolCall.arguments === "string") {
+      const preview = compactToolPreview(toolCall.arguments);
+      if (preview !== "") {
+        previews.add(preview);
+        previews.add(`$ ${preview}`);
+      }
+      continue;
+    }
+    if (typeof toolCall.arguments !== "object" || toolCall.arguments === null) continue;
+    const args = toolCall.arguments as Record<string, unknown>;
+    for (const key of TOOL_PREVIEW_KEYS) {
+      const value = args[key];
+      if (typeof value !== "string") continue;
+      const preview = compactToolPreview(value);
+      if (preview !== "") {
+        previews.add(preview);
+        previews.add(`$ ${preview}`);
+      }
+    }
+  }
+  return previews;
+}
+
+function isToolDuplicate(text: string, previews: ReadonlySet<string>): boolean {
+  const normalized = compactToolPreview(text).replace(/^```(?:\w+)?\s*|\s*```$/gu, "");
+  return previews.has(normalized);
+}
+
+function hasVisibleAssistantContent(
+  content: AssistantMessage["content"][number],
+  previews: ReadonlySet<string>,
+): boolean {
+  return (
+    (content.type === "text" &&
+      content.text.trim() !== "" &&
+      !isToolDuplicate(content.text, previews)) ||
+    (content.type === "thinking" && content.thinking.trim() !== "")
+  );
+}
+
+export interface AssistantToolTimeline {
+  readonly beforeTools: AssistantMessage;
+  readonly afterToolCalls: ReadonlyMap<string, AssistantMessage>;
+  readonly hasToolCalls: boolean;
+}
+
+/** Keep assistant prose after a tool call below that call's result. */
+export function splitAssistantToolTimeline(message: AssistantMessage): AssistantToolTimeline {
+  const beforeTools: AssistantMessage["content"] = [];
+  const afterToolCalls = new Map<string, AssistantMessage>();
+  let pendingAfterTool: AssistantMessage["content"] = [];
+  let lastToolCallId: string | undefined;
+  let hasToolCalls = false;
+
+  const segment = (content: AssistantMessage["content"]): AssistantMessage => ({
+    ...message,
+    content,
+    stopReason: "stop",
+    errorMessage: undefined,
+  });
+  const flush = (): void => {
+    if (lastToolCallId === undefined || pendingAfterTool.length === 0) return;
+    afterToolCalls.set(lastToolCallId, segment(pendingAfterTool));
+    pendingAfterTool = [];
+  };
+
+  for (const content of message.content) {
+    if (content.type === "toolCall") {
+      flush();
+      hasToolCalls = true;
+      lastToolCallId = content.id;
+    } else if (hasToolCalls) {
+      pendingAfterTool.push(content);
+    } else {
+      beforeTools.push(content);
+    }
+  }
+  flush();
+
+  return {
+    beforeTools: hasToolCalls ? segment(beforeTools) : message,
+    afterToolCalls,
+    hasToolCalls,
+  };
+}
 
 /**
  * Component that renders a complete assistant message
@@ -82,12 +180,13 @@ export class AssistantMessageComponent extends Container {
 
   updateContent(message: AssistantMessage): void {
     this.lastMessage = message;
+    const previews = toolCallPreviews(message.content);
 
     // Clear content container
     this.contentContainer.clear();
 
-    const hasVisibleContent = message.content.some(
-      (c) => (c.type === "text" && c.text.trim()) || (c.type === "thinking" && c.thinking.trim()),
+    const hasVisibleContent = message.content.some((content) =>
+      hasVisibleAssistantContent(content, previews),
     );
 
     if (hasVisibleContent) {
@@ -100,7 +199,11 @@ export class AssistantMessageComponent extends Container {
       if (!content) {
         continue;
       }
-      if (content.type === "text" && content.text.trim()) {
+      if (
+        content.type === "text" &&
+        content.text.trim() &&
+        !isToolDuplicate(content.text, previews)
+      ) {
         // Assistant text messages with no background - trim the text
         // Set paddingY=0 to avoid extra spacing before tool executions
         this.contentContainer.addChild(
@@ -128,10 +231,7 @@ export class AssistantMessageComponent extends Container {
         // This avoids a superfluous blank line before separately-rendered tool execution blocks.
         const hasVisibleContentAfter = message.content
           .slice(i + 1)
-          .some(
-            (c) =>
-              (c.type === "text" && c.text.trim()) || (c.type === "thinking" && c.thinking.trim()),
-          );
+          .some((c) => hasVisibleAssistantContent(c, previews));
 
         if (this.hideThinkingBlock) {
           // Show one static label for each run of thinking blocks when hidden.

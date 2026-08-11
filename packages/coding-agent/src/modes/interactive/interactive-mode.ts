@@ -137,7 +137,10 @@ import {
   type InteractiveSessionNavigationHost,
 } from "./interactive-session-navigation.ts";
 import { routeInteractiveSubmit } from "./interactive-submit-router.ts";
-import { AssistantMessageComponent } from "./components/assistant-message.ts";
+import {
+  AssistantMessageComponent,
+  splitAssistantToolTimeline,
+} from "./components/assistant-message.ts";
 import { BashExecutionComponent } from "./components/bash-execution.ts";
 import { BranchSummaryMessageComponent } from "./components/branch-summary-message.ts";
 import { CompactionSummaryMessageComponent } from "./components/compaction-summary-message.ts";
@@ -174,6 +177,14 @@ import {
   WorkingStatusIndicator,
 } from "./components/status-indicator.ts";
 import { ToolExecutionComponent } from "./components/tool-execution.ts";
+import {
+  claimToolCallOwner,
+  createToolCallPresentation,
+  matchesToolCallPresentation,
+  updateToolCallPresentation,
+  type ToolCallPresentation,
+  type ToolCallPresentationUpdate,
+} from "./components/tool-call-presentation.ts";
 import { TrustSelectorComponent } from "./components/trust-selector.ts";
 import { TranscriptComponent, type TranscriptOutcome } from "./components/transcript.ts";
 import { UserMessageComponent } from "./components/user-message.ts";
@@ -181,6 +192,7 @@ import { editInExternalEditor } from "./external-editor.ts";
 import { isUnknownModel, LoginFlow } from "./login-flow.ts";
 import {
   appendTranscriptLateResult,
+  appendTranscriptAfter,
   appendTranscriptLive,
   completeTranscriptLateResult,
   finalizeTranscript,
@@ -420,6 +432,9 @@ export class InteractiveMode {
 
   // Tool execution tracking: toolCallId -> component
   private pendingTools = new Map<string, ToolExecutionComponent>();
+  private pendingToolFollowups = new Map<string, AssistantMessage>();
+  /** Session-local ledger prevents cumulative stream snapshots from duplicating cards. */
+  private toolCallPresentations = new Map<string, ToolCallPresentation>();
 
   // Tool output expansion state
   private toolOutputExpanded = false;
@@ -593,6 +608,14 @@ export class InteractiveMode {
         return { consume: true };
       }
       return undefined;
+    });
+    // Tool expansion belongs to the transcript, not the composer focus. Keep
+    // it reachable while an approval or custom input surface owns the editor.
+    this.ui.addInputListener((data) => {
+      if (!this.keybindings.matches(data, "app.tools.expand")) return undefined;
+      if (this.ui.hasOverlay()) return undefined;
+      this.toggleToolOutputExpansion();
+      return { consume: true };
     });
     // The star-invite banner keys are consumed only while the idle home
     // surface shows the banner and the composer is empty, so 'd' and 's'
@@ -1844,7 +1867,6 @@ export class InteractiveMode {
     // Global debug handler on TUI (works regardless of focus)
     this.ui.onDebug = () => this.commandHandlers.handleDebugCommand();
     this.defaultEditor.onAction("app.model.select", () => this.showModelSelector());
-    this.defaultEditor.onAction("app.tools.expand", () => this.toggleToolOutputExpansion());
     this.defaultEditor.onAction("app.thinking.toggle", () => this.toggleThinkingBlockVisibility());
     this.defaultEditor.onAction("app.editor.external", () => void this.handleOpenExternalEditor());
     this.defaultEditor.onAction(
@@ -1984,6 +2006,51 @@ export class InteractiveMode {
       });
   }
 
+  private findToolCallPresentation(
+    callId: string,
+  ): { readonly key: string; readonly value: ToolCallPresentation } | undefined {
+    for (const [key, value] of this.toolCallPresentations) {
+      if (matchesToolCallPresentation(value, { callId })) return { key, value };
+    }
+    return undefined;
+  }
+
+  /** Claim the one visual owner for a call before creating its component. */
+  private claimToolCallPresentation(
+    callId: string,
+    toolName: string,
+    args: Record<string, unknown>,
+  ): boolean {
+    const ownerId = `tool-execution:${callId}`;
+    const existing = this.findToolCallPresentation(callId);
+    if (existing !== undefined) {
+      if (existing.value.phase === "completed" || existing.value.phase === "error") return false;
+      return claimToolCallOwner(existing.value, ownerId).shouldRender;
+    }
+
+    this.toolCallPresentations.set(
+      callId,
+      createToolCallPresentation({
+        presentationId: `tool:${callId}`,
+        callId,
+        toolName,
+        ownerId,
+        arguments: args,
+      }),
+    );
+    return true;
+  }
+
+  private updateToolCallPresentation(
+    callId: string,
+    update: ToolCallPresentationUpdate<unknown>,
+  ): void {
+    const existing = this.findToolCallPresentation(callId);
+    if (existing === undefined) return;
+    const next = updateToolCallPresentation(existing.value, update);
+    if (next !== existing.value) this.toolCallPresentations.set(existing.key, next);
+  }
+
   private async handleEvent(event: AgentSessionEvent): Promise<void> {
     if (!this.isInitialized) {
       await this.init();
@@ -1994,6 +2061,8 @@ export class InteractiveMode {
         this.herdrReporter.setAgentActive(true);
         this.defaultEditor.setQueueActive?.(true);
         this.pendingTools.clear();
+        this.pendingToolFollowups.clear();
+        this.toolCallPresentations.clear();
         if (this.settingsManager.getShowTerminalProgress()) {
           this.ui.terminal.setProgress(true);
         }
@@ -2071,7 +2140,9 @@ export class InteractiveMode {
           );
           this.streamingMessage = event.message;
           appendTranscriptLive(this.chatContainer, this.streamingComponent);
-          this.streamingComponent.updateContent(this.streamingMessage);
+          this.streamingComponent.updateContent(
+            splitAssistantToolTimeline(this.streamingMessage).beforeTools,
+          );
           this.ui.requestRender();
         }
         break;
@@ -2079,11 +2150,17 @@ export class InteractiveMode {
       case "message_update":
         if (this.streamingComponent && event.message.role === "assistant") {
           this.streamingMessage = event.message;
-          this.streamingComponent.updateContent(this.streamingMessage);
+          const timeline = splitAssistantToolTimeline(this.streamingMessage);
+          this.streamingComponent.updateContent(timeline.beforeTools);
 
           for (const content of this.streamingMessage.content) {
             if (content.type === "toolCall") {
+              const followup = timeline.afterToolCalls.get(content.id);
+              if (followup !== undefined) this.pendingToolFollowups.set(content.id, followup);
               if (!this.pendingTools.has(content.id)) {
+                if (!this.claimToolCallPresentation(content.id, content.name, content.arguments)) {
+                  continue;
+                }
                 const component = new ToolExecutionComponent(
                   content.name,
                   content.id,
@@ -2105,6 +2182,10 @@ export class InteractiveMode {
                   component.updateArgs(content.arguments);
                 }
               }
+              this.updateToolCallPresentation(content.id, {
+                type: "arguments",
+                arguments: content.arguments,
+              });
             }
           }
           this.ui.requestRender();
@@ -2124,7 +2205,8 @@ export class InteractiveMode {
                 : "Operation aborted";
             this.streamingMessage.errorMessage = errorMessage;
           }
-          this.streamingComponent.updateContent(this.streamingMessage);
+          const timeline = splitAssistantToolTimeline(this.streamingMessage);
+          this.streamingComponent.updateContent(timeline.beforeTools);
           const outcome: TranscriptOutcome =
             this.streamingMessage.stopReason === "aborted"
               ? "interrupted"
@@ -2140,13 +2222,18 @@ export class InteractiveMode {
             if (!errorMessage) {
               errorMessage = this.streamingMessage.errorMessage || "Error";
             }
-            for (const [, component] of this.pendingTools.entries()) {
+            for (const [toolCallId, component] of this.pendingTools.entries()) {
               component.updateResult({
                 content: [{ type: "text", text: errorMessage }],
                 isError: true,
               });
+              this.updateToolCallPresentation(toolCallId, {
+                type: "error",
+                result: { content: [{ type: "text", text: errorMessage }] },
+              });
             }
             this.pendingTools.clear();
+            this.pendingToolFollowups.clear();
           } else {
             // Args are now complete - trigger diff computation for edit tools
             for (const [, component] of this.pendingTools.entries()) {
@@ -2167,6 +2254,9 @@ export class InteractiveMode {
       case "tool_execution_start": {
         let component = this.pendingTools.get(event.toolCallId);
         if (!component) {
+          if (!this.claimToolCallPresentation(event.toolCallId, event.toolName, event.args)) {
+            break;
+          }
           component = new ToolExecutionComponent(
             event.toolName,
             event.toolCallId,
@@ -2183,6 +2273,10 @@ export class InteractiveMode {
           appendTranscriptLive(this.chatContainer, component);
           this.pendingTools.set(event.toolCallId, component);
         }
+        this.updateToolCallPresentation(event.toolCallId, {
+          type: "execution-started",
+          arguments: event.args,
+        });
         component.markExecutionStarted();
         this.ui.requestRender();
         break;
@@ -2192,6 +2286,10 @@ export class InteractiveMode {
         const component = this.pendingTools.get(event.toolCallId);
         if (component) {
           component.updateResult({ ...event.partialResult, isError: false }, true);
+          this.updateToolCallPresentation(event.toolCallId, {
+            type: "partial-result",
+            result: event.partialResult,
+          });
           this.ui.requestRender();
         }
         break;
@@ -2201,11 +2299,27 @@ export class InteractiveMode {
         const component = this.pendingTools.get(event.toolCallId);
         if (component) {
           component.updateResult({ ...event.result, isError: event.isError });
+          this.updateToolCallPresentation(event.toolCallId, {
+            type: event.isError ? "error" : "completed",
+            result: event.result,
+          });
           completeTranscriptLateResult(
             this.chatContainer,
             component,
             event.isError ? "failed" : "complete",
           );
+          const followup = this.pendingToolFollowups.get(event.toolCallId);
+          if (followup !== undefined) {
+            const followupComponent = new AssistantMessageComponent(
+              followup,
+              this.hideThinkingBlock,
+              this.getMarkdownThemeWithSettings(),
+              this.hiddenThinkingLabel,
+              this.outputPad,
+            );
+            appendTranscriptAfter(this.chatContainer, component, followupComponent);
+            this.pendingToolFollowups.delete(event.toolCallId);
+          }
           this.pendingTools.delete(event.toolCallId);
           this.ui.requestRender();
         }
@@ -2213,6 +2327,7 @@ export class InteractiveMode {
       }
 
       case "agent_end":
+        this.pendingToolFollowups.clear();
         if (this.settingsManager.getShowTerminalProgress()) {
           this.ui.terminal.setProgress(false);
         }
@@ -2549,7 +2664,10 @@ export class InteractiveMode {
     options: { updateChrome?: boolean; populateHistory?: boolean } = {},
   ): void {
     this.pendingTools.clear();
+    this.pendingToolFollowups.clear();
+    this.toolCallPresentations.clear();
     const renderedPendingTools = new Map<string, ToolExecutionComponent>();
+    const pendingToolFollowups = new Map<string, AssistantMessage>();
     // Cache-miss notices are not persisted; re-derive them from the full entry
     // list and re-inject them after the assistant messages that paid for them.
     const cacheMisses = this.settingsManager.getShowCacheMissNotices()
@@ -2569,10 +2687,16 @@ export class InteractiveMode {
       const message = item;
       // Assistant messages need special handling for tool calls
       if (message.role === "assistant") {
-        this.addMessageToChat(message);
+        const timeline = splitAssistantToolTimeline(message);
+        this.addMessageToChat(timeline.beforeTools);
         // Render tool call components
         for (const content of message.content) {
           if (content.type === "toolCall") {
+            if (!this.claimToolCallPresentation(content.id, content.name, content.arguments)) {
+              continue;
+            }
+            const followup = timeline.afterToolCalls.get(content.id);
+            if (followup !== undefined) pendingToolFollowups.set(content.id, followup);
             const component = new ToolExecutionComponent(
               content.name,
               content.id,
@@ -2603,6 +2727,10 @@ export class InteractiveMode {
                 content: [{ type: "text", text: errorMessage }],
                 isError: true,
               });
+              this.updateToolCallPresentation(content.id, {
+                type: "error",
+                result: { content: [{ type: "text", text: errorMessage }] },
+              });
             } else {
               renderedPendingTools.set(content.id, component);
             }
@@ -2617,7 +2745,16 @@ export class InteractiveMode {
         const component = renderedPendingTools.get(message.toolCallId);
         if (component) {
           component.updateResult(message);
+          this.updateToolCallPresentation(message.toolCallId, {
+            type: message.isError ? "error" : "completed",
+            result: message,
+          });
           renderedPendingTools.delete(message.toolCallId);
+        }
+        const followup = pendingToolFollowups.get(message.toolCallId);
+        if (followup !== undefined) {
+          this.addMessageToChat(followup);
+          pendingToolFollowups.delete(message.toolCallId);
         }
       } else {
         // All other messages use standard rendering

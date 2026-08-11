@@ -1,5 +1,6 @@
 import {
   Container,
+  ScrollView,
   Spacer,
   Text,
   type CancelClaim,
@@ -31,8 +32,6 @@ export interface TranscriptOpenRequest {
   readonly index: number;
   readonly row: TranscriptRow;
 }
-
-const SCROLLBAR_COLUMNS = 2;
 
 const EMPTY_TRANSCRIPT = "no messages yet — type a request and press enter";
 
@@ -156,10 +155,6 @@ function applySelectionToLine(
   return applySelectionSpan(line, start, end);
 }
 
-function padForScrollbar(line: string, width: number): string {
-  return `${line}${" ".repeat(Math.max(0, width - visibleWidth(line)))} |`;
-}
-
 /**
  * Package transcript seam. Settled rows are never reopened; only the live
  * tail may repaint until its producer reaches a final state.
@@ -275,6 +270,22 @@ export class TranscriptComponent extends Container {
     this.children.splice(index, 0, component);
   }
 
+  /** Insert a follow-up directly after the tool row that produced it. */
+  appendAfter(
+    anchor: Component,
+    component: Component,
+    outcome: TranscriptOutcome = "complete",
+  ): void {
+    const anchorIndex = this.rows.findIndex((row) => row.component === anchor);
+    if (anchorIndex === -1) {
+      this.appendLateResult(component, outcome);
+      return;
+    }
+    const index = anchorIndex + 1;
+    this.rows.splice(index, 0, { component, state: "late-result", outcome });
+    this.children.splice(index, 0, component);
+  }
+
   interruptLive(): void {
     for (let index = 0; index < this.rows.length; index += 1) {
       const row = this.rows[index];
@@ -297,6 +308,7 @@ export class TranscriptComponent extends Container {
 
   override clear(): void {
     this.rows = [];
+    this.scroll = 0;
     super.clear();
   }
 
@@ -323,10 +335,26 @@ export class TranscriptComponent extends Container {
     const columns = columnsFor(width);
     const budget = rowsFor(rows);
     const full = this.paint(this.renderRows(columns), columns);
-    if (full.length <= budget) return full;
-    const contentColumns = Math.max(1, columns - SCROLLBAR_COLUMNS);
+    if (full.length <= budget) {
+      this.scroll = 0;
+      return full;
+    }
+    const contentColumns = Math.max(1, columns - 1);
     const reflowed = this.renderRows(contentColumns);
-    const lines = reflowed.slice(0, budget).map((line) => padForScrollbar(line, contentColumns));
+    const padded = reflowed.map(
+      (line) => `${line}${" ".repeat(Math.max(0, contentColumns - visibleWidth(line)))}`,
+    );
+    const scrollView = new ScrollView(padded, {
+      height: budget,
+      scrollbar: "always",
+      theme: {
+        track: (text) => theme.fg("dim", text),
+        thumb: (text) => theme.fg("accent", text),
+      },
+    });
+    scrollView.setScrollOffset(this.scroll);
+    const lines = scrollView.render(columns);
+    this.scroll = scrollView.scrollOffset;
     return this.paint(clampLines(lines, columns), columns);
   }
 

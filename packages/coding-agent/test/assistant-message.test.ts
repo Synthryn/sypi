@@ -1,6 +1,9 @@
 import type { AssistantMessage } from "@synthryn/sypi-ai";
 import { describe, expect, test } from "vitest";
-import { AssistantMessageComponent } from "../src/modes/interactive/components/assistant-message.ts";
+import {
+  AssistantMessageComponent,
+  splitAssistantToolTimeline,
+} from "../src/modes/interactive/components/assistant-message.ts";
 import { UserMessageComponent } from "../src/modes/interactive/components/user-message.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
@@ -60,6 +63,36 @@ describe("AssistantMessageComponent", () => {
     expect(rendered.includes(OSC133_ZONE_START)).toBe(false);
     expect(rendered.includes(OSC133_ZONE_END)).toBe(false);
     expect(rendered.includes(OSC133_ZONE_FINAL)).toBe(false);
+  });
+
+  test("removes command text duplicated by a structured tool call", () => {
+    initTheme("dark");
+
+    const component = new AssistantMessageComponent(
+      createAssistantMessage([
+        { type: "text", text: "$ ls -la" },
+        { type: "toolCall", id: "tool-1", name: "scratch", arguments: { command: "ls -la" } },
+      ]),
+    );
+
+    expect(stripAnsi(component.render(60).join("\n"))).not.toContain("ls -la");
+  });
+
+  test("keeps prose after a tool call for the result boundary", () => {
+    initTheme("dark");
+
+    const message = createAssistantMessage([
+      { type: "text", text: "before" },
+      { type: "toolCall", id: "tool-1", name: "scratch", arguments: { op: "path" } },
+      { type: "text", text: "after" },
+    ]);
+    const timeline = splitAssistantToolTimeline(message);
+
+    expect(timeline.hasToolCalls).toBe(true);
+    expect(timeline.beforeTools.content).toEqual([{ type: "text", text: "before" }]);
+    expect(timeline.afterToolCalls.get("tool-1")?.content).toEqual([
+      { type: "text", text: "after" },
+    ]);
   });
 
   test("renders length stops as visible errors", () => {

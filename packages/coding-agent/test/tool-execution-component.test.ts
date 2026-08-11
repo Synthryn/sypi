@@ -581,7 +581,9 @@ describe("ToolExecutionComponent parity", () => {
     );
     const rendered = stripAnsi(component.render(120).join("\n"));
     expect(rendered).toContain("custom_tool");
-    expect(rendered).toContain("done");
+    expect(rendered).toContain("1 line");
+    expect(rendered).toContain("ctrl+o expand");
+    expect(rendered).not.toContain('"foo"');
   });
 
   test("trims trailing blank display lines from write previews", () => {

@@ -102,20 +102,29 @@ export class ViewportLayout implements Component {
     const elasticBudget = Math.max(0, height - visibleLeading.length - visibleTrailing.length);
     const scrollable = this.elastic as Partial<ScrollableElastic>;
     const requested = scrollable.scrollOffset;
-    const scrollOffset =
-      requested === undefined
-        ? 0
-        : Math.max(
-            0,
-            Math.min(Math.floor(requested), Math.max(0, elasticLines.length - elasticBudget)),
-          );
-    // Reconcile the stored offset so the next wheel notch continues from the
-    // clamped position; a no-op when the offset already fits its window.
-    if (scrollOffset !== requested && typeof scrollable.setScrollOffset === "function") {
-      scrollable.setScrollOffset(scrollOffset);
+    let scrollOffset = 0;
+    let elasticStart = 0;
+    let visibleElastic: string[];
+    if (typeof this.elastic.renderViewport === "function" && elasticBudget > 0) {
+      visibleElastic = this.elastic.renderViewport(width, elasticBudget);
+      scrollOffset = scrollable.scrollOffset ?? 0;
+      elasticStart = Math.max(0, elasticLines.length - visibleElastic.length - scrollOffset);
+    } else {
+      scrollOffset =
+        requested === undefined
+          ? 0
+          : Math.max(
+              0,
+              Math.min(Math.floor(requested), Math.max(0, elasticLines.length - elasticBudget)),
+            );
+      // Reconcile the stored offset so the next wheel notch continues from the
+      // clamped position; a no-op when the offset already fits its window.
+      if (scrollOffset !== requested && typeof scrollable.setScrollOffset === "function") {
+        scrollable.setScrollOffset(scrollOffset);
+      }
+      elasticStart = Math.max(0, elasticLines.length - elasticBudget - scrollOffset);
+      visibleElastic = elasticLines.slice(elasticStart, elasticStart + elasticBudget);
     }
-    const elasticStart = Math.max(0, elasticLines.length - elasticBudget - scrollOffset);
-    const visibleElastic = elasticLines.slice(elasticStart, elasticStart + elasticBudget);
 
     if (context !== undefined) {
       // Full-frame wheel surface: header, footer, and composer rows route
