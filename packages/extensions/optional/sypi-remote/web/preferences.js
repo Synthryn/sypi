@@ -42,6 +42,12 @@ const displayKeys = Object.freeze([
   "diffWhitespace",
 ]);
 
+const preferenceSections = Object.freeze([
+  { key: "display", label: "Display" },
+  { key: "notifications", label: "Notifications" },
+  { key: "read-aloud", label: "Read aloud" },
+]);
+
 const rateChoices = Object.freeze([0.75, 0.9, 1, 1.1, 1.25]);
 const cssValues = Object.freeze({
   density: { compact: "0.5rem", comfortable: "0.75rem", spacious: "1rem" },
@@ -213,7 +219,14 @@ export function applyPreferences(values, options = {}) {
 }
 
 function optionLabel(value) {
-  return value.replace(/([a-z])([A-Z])/gu, "$1 $2").replaceAll("-", " ");
+  return value
+    .replace(/([a-z])([A-Z])/gu, "$1 $2")
+    .replaceAll("-", " ")
+    .replace(/\b\w/gu, (letter) => letter.toUpperCase());
+}
+
+function sectionKey(value) {
+  return preferenceSections.some(({ key }) => key === value) ? value : "display";
 }
 
 function nextMode(mode) {
@@ -261,19 +274,49 @@ export function mountPreferences(options = {}) {
   heading.textContent = "Preferences";
   sheet.append(heading);
 
+  const navigation = documentValue.createElement("nav");
+  navigation.className = "sypi-preferences-nav";
+  navigation.setAttribute("aria-label", "Preference sections");
+  navigation.setAttribute("role", "tablist");
+  const sectionButtons = new Map();
+  let activeSection = "display";
+  for (const { key, label } of preferenceSections) {
+    const button = documentValue.createElement("button");
+    button.type = "button";
+    button.className = "sypi-preferences-nav-button";
+    button.id = `sypi-preferences-tab-${key}`;
+    button.textContent = label;
+    button.dataset.section = key;
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-controls", `sypi-preferences-panel-${key}`);
+    button.addEventListener("click", () => selectSection(key, true));
+    navigation.append(button);
+    sectionButtons.set(key, button);
+  }
+  sheet.append(navigation);
+
   const controls = new Map();
 
-  function group(title) {
+  const panels = documentValue.createElement("div");
+  panels.className = "sypi-preferences-panels";
+  const displayFields = documentValue.createElement("div");
+  displayFields.className = "sypi-preferences-display-fields";
+
+  function group(title, key) {
     const section = documentValue.createElement("section");
-    section.className = "sypi-preferences-group";
+    section.className = "sypi-preferences-group sypi-preferences-panel";
+    section.id = `sypi-preferences-panel-${key}`;
+    section.dataset.section = key;
+    section.setAttribute("role", "tabpanel");
+    section.setAttribute("aria-labelledby", `sypi-preferences-tab-${key}`);
     const headingNode = documentValue.createElement("h3");
     headingNode.textContent = title;
     section.append(headingNode);
-    sheet.append(section);
     return section;
   }
 
-  const displayGroup = group("Display");
+  const displayGroup = group("Display", "display");
+  displayGroup.append(displayFields);
   for (const key of displayKeys) {
     const label = documentValue.createElement("label");
     label.className = "sypi-preferences-field";
@@ -291,11 +334,14 @@ export function mountPreferences(options = {}) {
     select.value = values[key];
     select.addEventListener("change", () => update({ [key]: select.value }));
     label.append(labelText, select);
-    displayGroup.append(label);
+    displayFields.append(label);
     controls.set(key, select);
   }
 
-  const notificationGroup = group("Notifications");
+  const sidePanels = documentValue.createElement("div");
+  sidePanels.className = "sypi-preferences-side-panels";
+
+  const notificationGroup = group("Notifications", "notifications");
   const notificationDescription = documentValue.createElement("p");
   notificationDescription.className = "sypi-preferences-description";
   notificationDescription.textContent = "Completed turns · all agents on this paired device";
@@ -323,8 +369,9 @@ export function mountPreferences(options = {}) {
   notificationRequest.className = "secondary sypi-preferences-action";
   notificationRequest.addEventListener("click", () => void requestNotifications());
   notificationGroup.append(notificationRequest);
+  sidePanels.append(notificationGroup);
 
-  const ttsGroup = group("Read aloud");
+  const ttsGroup = group("Read aloud", "read-aloud");
   const ttsDescription = documentValue.createElement("p");
   ttsDescription.className = "sypi-preferences-description";
   ttsDescription.textContent = "Speech stays on this device. Preview is always explicit.";
@@ -385,6 +432,15 @@ export function mountPreferences(options = {}) {
   stop.addEventListener("click", () => stopSpeech());
   ttsActions.append(preview, stop);
   ttsGroup.append(ttsActions);
+  sidePanels.append(ttsGroup);
+
+  panels.append(displayGroup, sidePanels);
+  sheet.append(panels);
+  const sectionPanels = new Map([
+    ["display", displayGroup],
+    ["notifications", notificationGroup],
+    ["read-aloud", ttsGroup],
+  ]);
 
   const statusNode = documentValue.createElement("p");
   statusNode.className = "sypi-preferences-status sypi-preferences-status-global";
@@ -443,6 +499,20 @@ export function mountPreferences(options = {}) {
       root?.dataset.muted === "true" ||
       root?.dataset.privacyMode === "true"
     );
+  }
+
+  function selectSection(next, focus = false) {
+    activeSection = sectionKey(next);
+    for (const { key } of preferenceSections) {
+      const button = sectionButtons.get(key);
+      const panel = sectionPanels.get(key);
+      const active = key === activeSection;
+      button?.setAttribute("aria-selected", String(active));
+      if (button) button.tabIndex = active ? 0 : -1;
+      if (panel) panel.dataset.active = String(active);
+    }
+    if (focus) sectionButtons.get(activeSection)?.focus();
+    return activeSection;
   }
 
   function setStatus(message, kind = "info") {
@@ -555,6 +625,7 @@ export function mountPreferences(options = {}) {
       speech.cancel();
       speech.speak(utterance);
       speaking = true;
+      render();
       setStatus("preferences: reading the voice preview");
       return { ok: true, voice: values.ttsVoice, rate: values.ttsRate };
     } catch (error) {
@@ -573,8 +644,8 @@ export function mountPreferences(options = {}) {
     try {
       speech.cancel();
       speaking = false;
+      render();
       if (!stopOptions.silent) setStatus("preferences: stopped reading");
-      else render();
       return { ok: true };
     } catch (error) {
       if (!stopOptions.silent)
@@ -603,6 +674,7 @@ export function mountPreferences(options = {}) {
   }
 
   function render() {
+    selectSection(activeSection);
     for (const [key, control] of controls) control.value = values[key];
     renderVoiceOptions();
     const notificationsReady = notificationAvailable();
@@ -653,12 +725,13 @@ export function mountPreferences(options = {}) {
     speech.addEventListener("voiceschanged", voicesChanged);
   render();
 
-  function show() {
+  function show(initialSection = activeSection) {
     returnFocus = config.returnFocus ?? documentValue.activeElement;
     sheet.hidden = false;
+    selectSection(initialSection);
     refreshNotificationPermission();
     refreshVoices();
-    controls.values().next().value?.focus();
+    sectionButtons.get(activeSection)?.focus();
   }
 
   function hide() {
@@ -676,6 +749,7 @@ export function mountPreferences(options = {}) {
       permission,
     }),
     getVoices: () => voices.map(({ id, name, lang }) => ({ id, name, lang })),
+    getSection: () => activeSection,
     update,
     show,
     hide,

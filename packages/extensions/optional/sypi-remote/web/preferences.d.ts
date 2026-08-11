@@ -1,5 +1,6 @@
 export type PreferenceMode = "default" | "on" | "off";
 export type NotificationPermission = "default" | "granted" | "denied" | "unavailable";
+export type PreferenceSection = "display" | "notifications" | "read-aloud";
 
 export interface Preferences {
   readonly density: string;
@@ -93,8 +94,9 @@ export interface PreferencesController {
     readonly permission: NotificationPermission;
   };
   getVoices(): readonly { readonly id: string; readonly name: string; readonly lang: string }[];
+  getSection(): PreferenceSection;
   update(patch: unknown): Preferences;
-  show(): void;
+  show(initialSection?: PreferenceSection): void;
   hide(): void;
   requestNotifications(): Promise<{ readonly ok: boolean; readonly reason?: string }>;
   previewSpeech(): { readonly ok: boolean; readonly reason?: string };

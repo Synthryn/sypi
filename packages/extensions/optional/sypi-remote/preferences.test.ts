@@ -217,6 +217,38 @@ describe("preferences", () => {
     expect(properties.get("--sypi-density-space")).toBe("0.5rem");
   });
 
+  it("navigates compact sections and focuses the requested section", () => {
+    const documentValue = new FakeDocument();
+    const controller = mountPreferences({
+      document: documentValue,
+      eventTarget: eventTarget([]),
+      storage: storage(),
+    });
+    const navigation = controller.element.querySelectorAll(".sypi-preferences-nav-button");
+    expect(navigation.map((button) => button.textContent)).toEqual([
+      "Display",
+      "Notifications",
+      "Read aloud",
+    ]);
+    expect(documentValue.body.querySelector('[aria-label="Code Font Size"]')).toBeDefined();
+
+    controller.show("read-aloud");
+    expect(controller.getSection()).toBe("read-aloud");
+    expect(navigation.find((button) => button.dataset.section === "read-aloud")?.focused).toBe(
+      true,
+    );
+    expect(
+      controller.element
+        .querySelectorAll(".sypi-preferences-panel")
+        .find((panel) => panel.dataset.section === "read-aloud")?.dataset.active,
+    ).toBe("true");
+
+    const notifications = navigation.find((button) => button.dataset.section === "notifications");
+    notifications?.click();
+    expect(controller.getSection()).toBe("notifications");
+    expect(notifications?.focused).toBe(true);
+  });
+
   it("keeps notification and speech permission actions explicit and batched", async () => {
     const documentValue = new FakeDocument();
     const events: FakeCustomEvent[] = [];
@@ -292,8 +324,10 @@ describe("preferences", () => {
     const stop = controller.element
       .querySelectorAll("button")
       .find((button) => button.textContent === "Stop");
+    expect(stop?.disabled).toBe(false);
     stop?.click();
     expect(speech.cancel).toHaveBeenCalled();
+    expect(stop?.disabled).toBe(true);
     expect(controller.get().ttsRate).toBe(1.25);
     expect(controller.get().ttsVoice).toBe("ava-en");
   });
