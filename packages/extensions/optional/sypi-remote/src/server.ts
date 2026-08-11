@@ -22,7 +22,12 @@ import {
 import { PushService } from "./push.ts";
 import { createDevice, PairingTickets, RequestVerifier } from "./security.ts";
 import { RemoteStore } from "./store.ts";
-import { exposeWithTailscale, tailscaleStatus } from "./tailscale.ts";
+import {
+  prepareTailscale,
+  tailscaleStatus,
+  unexposeWithTailscale,
+  type TailscaleCommandRunner,
+} from "./tailscale.ts";
 import { TerminalService } from "./terminal.ts";
 import { matches, PairRequestSchema, parseJson } from "./protocol.ts";
 import { RemoteCapabilityService } from "./server-capabilities.ts";
@@ -62,6 +67,9 @@ export class RemoteServer {
   #interactiveStreams = 0;
   #stopResponder: (() => void) | undefined;
   #stopRegistry: (() => void) | undefined;
+  readonly #tailscaleCommandRunner: TailscaleCommandRunner | undefined;
+  #tailscalePathPort: number | undefined;
+  #tailscalePathOwned = false;
 
   constructor(
     api: ExtensionAPI,
@@ -71,6 +79,7 @@ export class RemoteServer {
   ) {
     this.#api = api;
     this.#ctx = ctx;
+    this.#tailscaleCommandRunner = options.tailscaleCommandRunner;
     this.#store = store;
     this.#push = new PushService(store);
     this.#terminal = new TerminalService(() => this.#ctx.cwd, this.#events);
@@ -140,18 +149,24 @@ export class RemoteServer {
     this.#stopRegistry = this.#multiAgent.subscribe((event) => {
       this.#events.publish(`agents.${event.type}`, this.#multiAgent.snapshots());
     });
-    const tailscale = await exposeWithTailscale(settings.port, settings.exposure);
+    const exposure = await prepareTailscale(
+      settings.port,
+      settings.exposure,
+      this.#tailscaleCommandRunner,
+    );
+    this.#tailscalePathPort = exposure.ownsPath ? settings.port : undefined;
+    this.#tailscalePathOwned = exposure.ownsPath;
     const ticket = this.#tickets.issue();
     const localUrl = `http://127.0.0.1:${settings.port}`;
     const remoteUrl =
-      settings.exposure === "local" || !tailscale.connected ? undefined : tailscale.url;
+      settings.exposure === "local" || !exposure.status.connected ? undefined : exposure.status.url;
     const base = remoteUrl ?? localUrl;
     this.#address = {
       localUrl,
       ...(remoteUrl === undefined ? {} : { remoteUrl }),
       pairUrl: `${base}#pair=${ticket.value}`,
       expiresAt: ticket.expiresAt,
-      tailscale,
+      tailscale: exposure.status,
     };
     return this.#address;
   }
@@ -198,6 +213,16 @@ export class RemoteServer {
       this.#server.close(() => resolve());
       this.#server.closeAllConnections();
     });
+    if (this.#tailscalePathPort !== undefined) {
+      await unexposeWithTailscale(
+        this.#tailscalePathPort,
+        "tailnet",
+        this.#tailscalePathOwned,
+        this.#tailscaleCommandRunner,
+      );
+    }
+    this.#tailscalePathPort = undefined;
+    this.#tailscalePathOwned = false;
     this.#server = undefined;
     this.#address = undefined;
   }

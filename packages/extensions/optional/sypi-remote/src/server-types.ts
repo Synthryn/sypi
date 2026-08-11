@@ -12,7 +12,7 @@ import type { PushService } from "./push.ts";
 import type { RemoteCapabilityService } from "./server-capabilities.ts";
 import type { RequestVerifier } from "./security.ts";
 import type { ApprovalRule, RemoteStore } from "./store.ts";
-import type { TailscaleStatus } from "./tailscale.ts";
+import type { TailscaleCommandRunner, TailscaleStatus } from "./tailscale.ts";
 import type { TerminalService } from "./terminal.ts";
 
 export const DECISION_TIMEOUT_MS = 5 * 60_000;
@@ -45,6 +45,7 @@ export interface RemoteAddress {
 
 export interface RemoteServerOptions {
   readonly multiAgent?: RemoteMultiAgentAdapter;
+  readonly tailscaleCommandRunner?: TailscaleCommandRunner;
 }
 
 export interface RemoteRouteHost {
