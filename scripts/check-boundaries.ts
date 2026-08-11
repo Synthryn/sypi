@@ -46,6 +46,10 @@ const PUBLIC_EXTENSION_SDK = new Set([
   "@synthryn/sypi-coding-agent/extension-api",
   "@synthryn/sypi-coding-agent/extension-ui",
   "@synthryn/sypi-coding-agent/extension-report",
+  // The external-capability discovery lane (sypi-discovery) scans harness
+  // dirs and feeds the process registry through this dedicated subpath; it is
+  // a documented capability surface like extension-report, not a deep import.
+  "@synthryn/sypi-coding-agent/discovery",
 ]);
 // Host packages and their documented subpaths; anything else under
 // @synthryn/ is product-internal (main barrel, deep paths, other extensions).

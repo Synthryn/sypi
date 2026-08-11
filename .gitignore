@@ -67,6 +67,8 @@ opencode.jsonc
 test/bench/*
 !test/bench/harness/
 !test/bench/parity.ts
+# Token-overhead reports are generated measurement output; keep them local.
+packages/coding-agent/test/bench/token-overhead/results/
 # The tracked edit-benchmark gate (test/edit-benchmark.test.ts) imports this
 # deterministic six-module chain, so it ships; the corpus fixtures, recorded
 # results, and live-run drivers beside it stay internal per the policy above.

@@ -8,10 +8,7 @@
     "packages/extensions/core/*",
     "packages/extensions/optional/*",
     "packages/storage/*",
-    "packages/coding-agent/examples/extensions/with-deps",
-    "packages/coding-agent/examples/extensions/custom-provider-anthropic",
-    "packages/coding-agent/examples/extensions/custom-provider-gitlab-duo",
-    "packages/coding-agent/examples/extensions/sandbox"
+    "packages/coding-agent/test/fixtures/extensions/with-deps"
   ],
   "files": [
     "THIRD-PARTY-NOTICES"
@@ -56,12 +53,12 @@
     "boundaries": "tsx scripts/check-boundaries.ts",
     "commands": "tsx tooling/commands/scan.ts",
     "spec:check": "tsx scripts/check-spec.ts",
-    "bump:version": "tsx scripts/bump-version.ts",
-    "verify:published": "tsx scripts/verify-published.ts",
+    "bump:version": "tsx scripts/release/bump-version.ts",
+    "verify:published": "tsx scripts/release/verify-published.ts",
     "profile:readers": "tsx tooling/check-profile-readers.ts",
     "package-gate-policy": "tsx tooling/check-package-gate-policy.ts",
     "color-literals": "tsx tooling/check-color-literals.ts",
-    "spec:relock": "tsx scripts/spec-relock.ts",
+    "spec:relock": "tsx scripts/release/spec-relock.ts",
     "model-data": "node scripts/model-data.ts",
     "check": "npm run build:packages && npm run check:extensions && npm run check:static && npm run check:tests",
     "ci:local": "docker build -q -t sypi-local-ci - < scripts/local-ci-runner.Dockerfile && act push -W .github/workflows/ci.yml -j check",

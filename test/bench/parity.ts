@@ -409,7 +409,7 @@ export const PARITY_LIST: readonly ParityFeature[] = [
   {
     id: "minimax-oauth",
     capability: "MiniMax coding-plan OAuth with endpoint switch",
-    carrier: "sypi-minimax-oauth",
+    carrier: "core",
     tool: null,
     prefix: "none",
   },

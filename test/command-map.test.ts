@@ -66,13 +66,13 @@ describe("command map", () => {
     expect(registry.commands.some((command) => command.name === "usage")).toBe(false);
   });
 
-  it.each([
-    ["minimax", "packages/extensions/optional/sypi-minimax-provider"],
-    ["ast-edit", "packages/extensions/optional/sypi-ast-edit"],
-  ])("records optional command /%s under its package surface", (name, surface) => {
-    expect(discovered.commands.get(name)).toBe(surface);
-    expect(row(name)).toMatchObject({ kind: "command", optional: true, surface, bar: FULL_BAR });
-  });
+  it.each([["ast-edit", "packages/extensions/optional/sypi-ast-edit"]])(
+    "records optional command /%s under its package surface",
+    (name, surface) => {
+      expect(discovered.commands.get(name)).toBe(surface);
+      expect(row(name)).toMatchObject({ kind: "command", optional: true, surface, bar: FULL_BAR });
+    },
+  );
 });
 
 describe("tool map", () => {

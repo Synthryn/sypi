@@ -144,7 +144,7 @@ jobs:
       # tag, no specSet/baseline change - those are release-only), then build
       # and publish the whole roster under that version.
       - name: bump manifests to the nightly version
-        run: npx tsx scripts/bump-version.ts "${{ needs.nightly.outputs.version }}"
+        run: npx tsx scripts/release/bump-version.ts "${{ needs.nightly.outputs.version }}"
       - run: npm run build:packages
       - name: require npm publisher credential
         env:
@@ -157,6 +157,6 @@ jobs:
       - name: publish the whole roster under the beta dist-tag
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npx tsx scripts/publish-packages.ts --tag=beta
+        run: npx tsx scripts/release/publish-packages.ts --tag=beta
       - name: verify every package landed at the nightly version
-        run: npx tsx scripts/verify-published.ts "${{ needs.nightly.outputs.version }}"
+        run: npx tsx scripts/release/verify-published.ts "${{ needs.nightly.outputs.version }}"

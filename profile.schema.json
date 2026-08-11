@@ -330,6 +330,14 @@
               {
                 "type": "string",
                 "const": "dir"
+              },
+              {
+                "type": "string",
+                "const": "plan"
+              },
+              {
+                "type": "string",
+                "const": "none"
               }
             ]
           },
@@ -1102,15 +1110,6 @@
     "providers": {
       "type": "object",
       "properties": {
-        "kimi": {
-          "type": "object",
-          "properties": {
-            "home": {
-              "type": "string",
-              "description": "API home"
-            }
-          }
-        },
         "google": {
           "type": "object",
           "properties": {

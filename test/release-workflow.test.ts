@@ -56,13 +56,17 @@ describe("release workflow", () => {
     expect(workflow).toContain('--target "$commit"');
   });
 
-  it("ships npm, the tap, the binaries and the installer as one unit", () => {
+  it("ships npm, the Homebrew formula, the binaries and the installer as one unit", () => {
     expect(workflow).not.toContain("inputs.publish_npm");
     expect(workflow).not.toContain("inputs.update_tap");
     expect(workflow).toContain("releases come from master");
     expect(workflow).toContain(
-      "NPM_TOKEN and TAP_TOKEN are both required - npm, the Homebrew tap, the binaries and the installer ship as one unit",
+      "NPM_TOKEN is required - npm, the Homebrew formula, the binaries and the installer ship as one unit",
     );
+    expect(workflow).not.toContain("TAP_TOKEN");
+    expect(workflow).toContain("mkdir -p Formula");
+    expect(workflow).toContain("cp artifacts/sypi.rb Formula/sypi.rb");
+    expect(workflow).toContain('git push origin "HEAD:${GITHUB_REF_NAME}"');
     expect(workflow).toContain("git diff --cached --quiet");
     expect(workflow).toContain("Homebrew formula already matches");
   });

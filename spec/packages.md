@@ -55,13 +55,12 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-ai`                  | `.`, `./compat`, `./providers/*`, `./api/*`, `./oauth`, and more | `sypi-ai` |
 | `@synthryn/sypi-coding-agent`        | `.`, `./extension-api`, `./rpc-entry`                            | `sypi`    |
 | `@synthryn/sypi-digest`              | `.`                                                              | -         |
+| `@synthryn/sypi-discovery`           | `.`                                                              | -         |
 | `@synthryn/sypi-drift`               | `.`                                                              | -         |
 | `@synthryn/sypi-goal`                | `.`                                                              | -         |
 | `@synthryn/sypi-google-oauth`        | `.`                                                              | -         |
 | `@synthryn/sypi-hashline`            | `.`                                                              | -         |
-| `@synthryn/sypi-kimi-oauth`          | `.`                                                              | -         |
 | `@synthryn/sypi-loopguard`           | `.`                                                              | -         |
-| `@synthryn/sypi-minimax-provider`    | `.`                                                              | -         |
 | `@synthryn/sypi-netpeek`             | `.`                                                              | -         |
 | `@synthryn/sypi-notify`              | `.`                                                              | -         |
 | `@synthryn/sypi-openrouter`          | `.`                                                              | -         |
@@ -94,7 +93,7 @@ The subpath export map is the contract. A consumer imports a declared
 subpath; anything reachable only by a deep path into the package's internal
 file layout is not a contract and may move in a patch.
 
-Public export-map SHA-256: `sha256:4757c90b38971266641a7cac0a1f55eec9b7143b8ac72cd0348ab6432d339796`.
+Public export-map SHA-256: `sha256:1e9d5a81eeb3ec03505c8262d57a2fdf5f11878965ebe9ad52c900711967cb0f`.
 
 The digest is over the sorted public subpath keys for every package in the
 release inventory. It binds manifest export additions and removals to this

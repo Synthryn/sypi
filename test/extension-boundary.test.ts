@@ -78,9 +78,9 @@ function isOptionalManifest(
 const productManifest = readSypi(join(ROOT, "package.json"));
 
 const exampleOptionalManifests = [
-  "packages/coding-agent/examples/extensions/custom-provider-anthropic/package.json",
-  "packages/coding-agent/examples/extensions/custom-provider-gitlab-duo/package.json",
-  "packages/coding-agent/examples/extensions/sandbox/package.json",
+  "site/docs/extend/extension-examples/custom-provider-anthropic/package.json",
+  "site/docs/extend/extension-examples/custom-provider-gitlab-duo/package.json",
+  "site/docs/extend/extension-examples/sandbox/package.json",
 ] as const;
 
 interface IndexEntry {
@@ -96,6 +96,11 @@ const index = JSON.parse(
   version: number;
   extensions: IndexEntry[];
 };
+
+const DOCUMENTATION_EXAMPLE_SOURCE_DIRECTORIES = new Set([
+  join(ROOT, "site/docs/build/sdk-examples"),
+  join(ROOT, "site/docs/extend/extension-examples"),
+]);
 
 const BUNDLED_EXTENSION_API_RANGE = ">=0.3 <0.4";
 const NEXT_EXTENSION_API_REVISION = "0.4";
@@ -114,7 +119,6 @@ const PUBLIC_OPTIONAL_COMMANDS = [
   ["mcp", "mcp"],
   ["md", "view"],
   ["memory", "memory"],
-  ["minimax", "minimax-provider"],
   ["mysql", "mysql"],
   ["plan", "plan"],
   ["skills", "skills"],
@@ -125,6 +129,7 @@ const PUBLIC_OPTIONAL_COMMANDS = [
 ] as const;
 
 function markdownFiles(dir: string): string[] {
+  if (DOCUMENTATION_EXAMPLE_SOURCE_DIRECTORIES.has(dir)) return [];
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return markdownFiles(path);

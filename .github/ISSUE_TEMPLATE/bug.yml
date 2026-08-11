@@ -20,6 +20,7 @@ body:
         - compaction
         - context
         - digest
+        - discovery
         - doctor
         - drift
         - editor
@@ -27,11 +28,9 @@ body:
         - goal
         - google-oauth
         - hashline
-        - kimi-oauth
         - loopguard
         - mcp
         - memory
-        - minimax-provider
         - mysql
         - netpeek
         - notify

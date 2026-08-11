@@ -70,7 +70,10 @@ function extensionPackages(args) {
   for (const tier of ["core", "optional"]) {
     const tierDir = join(ROOT, "packages", "extensions", tier);
     for (const entry of readdirSync(tierDir, { withFileTypes: true })) {
-      if (entry.isDirectory()) dirs.push(join(tierDir, entry.name));
+      const packageDir = join(tierDir, entry.name);
+      if (entry.isDirectory() && existsSync(join(packageDir, "package.json"))) {
+        dirs.push(packageDir);
+      }
     }
   }
   return dirs;

@@ -476,7 +476,7 @@ describe("published package contract", () => {
 
   it("makes release publishing use the verified inventory", () => {
     const workflow = readFileSync(join(ROOT, ".github", "workflows", "release.yml"), "utf8");
-    expect(workflow).toContain("npx tsx scripts/publish-packages.ts");
+    expect(workflow).toContain("npx tsx scripts/release/publish-packages.ts");
   });
 
   it("binds public export maps to the normative package spec", () => {

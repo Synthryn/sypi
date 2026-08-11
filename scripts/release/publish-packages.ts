@@ -3,9 +3,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PUBLISHED_PACKAGES } from "../tooling/release/published-packages.ts";
+import { PUBLISHED_PACKAGES } from "../../tooling/release/published-packages.ts";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 
 const dryRun = process.argv.includes("--dry-run");

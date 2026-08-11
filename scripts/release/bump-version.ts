@@ -15,12 +15,12 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const LOCKFILE = join(ROOT, "package-lock.json");
 const SPEC_MANIFEST = join(ROOT, "spec", "manifest.json");
 const RELEASE_BASELINE = join(ROOT, "tooling", "release", "release-baseline.ts");
 /** Vendored upstream fixtures that happen to be workspace members (see check-spec). */
-const VENDORED_MEMBERS = "packages/coding-agent/examples/";
+const VENDORED_MEMBERS = "packages/coding-agent/test/fixtures/";
 
 const RELEASE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 /** The dated nightly prerelease: next minor + `-beta.YYYYMMDD.<sha8>`. */

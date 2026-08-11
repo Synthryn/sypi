@@ -156,8 +156,11 @@
     },
     {
       "formerRoot": "sypi-kimi-oauth",
-      "outcome": "optional-package",
-      "survivors": ["packages/extensions/optional/sypi-kimi-oauth"]
+      "outcome": "merge-survivor",
+      "survivors": [
+        "packages/ai/src/auth/oauth/kimi-coding.ts",
+        "packages/ai/src/providers/kimi-coding.ts"
+      ]
     },
     {
       "formerRoot": "sypi-loopguard",
@@ -176,8 +179,11 @@
     },
     {
       "formerRoot": "sypi-minimax-oauth",
-      "outcome": "optional-package",
-      "survivors": ["packages/extensions/optional/sypi-minimax-provider"]
+      "outcome": "merge-survivor",
+      "survivors": [
+        "packages/ai/src/providers/minimax.ts",
+        "packages/ai/src/providers/minimax.models.ts"
+      ]
     },
     {
       "formerRoot": "sypi-mysql",

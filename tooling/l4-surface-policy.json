@@ -49,6 +49,7 @@
       "compaction",
       "context",
       "digest",
+      "discovery",
       "doctor",
       "drift",
       "editor",
@@ -88,7 +89,7 @@
       "view",
       "web"
     ],
-    "model-provider": ["google-oauth", "kimi-oauth", "minimax-provider", "openrouter"],
+    "model-provider": ["google-oauth", "openrouter"],
     "optional-account": ["atlassian", "tracker"],
     "product-owned": []
   }

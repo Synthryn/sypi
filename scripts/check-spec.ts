@@ -39,7 +39,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
  * upstream's version numbers and are never published by us, so neither the
  * lockstep rule nor the private-package rule applies to them.
  */
-const VENDORED_MEMBERS = "packages/coding-agent/examples/";
+const VENDORED_MEMBERS = "packages/coding-agent/test/fixtures/";
 
 const RELEASE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 

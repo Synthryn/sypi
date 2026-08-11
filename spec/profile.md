@@ -38,7 +38,7 @@ root. It is generated from the source of truth in core and guarded against
 drift by a test, so the committed file and the running code cannot disagree.
 Editors resolve it through the `$schema` key.
 
-Schema SHA-256: `sha256:e44b2311b0df11608fc14a3261b7a3d3d88444855ae0533ded4f49184dc3e616`.
+Schema SHA-256: `sha256:17f298ca961f4b1d344c57eac204c7e67c47aa8061361399ab5a522f8dbbd123`.
 
 The digest binds that generated artifact to this normative file. Changing the
 schema therefore requires a classified profile-spec revision as well as schema

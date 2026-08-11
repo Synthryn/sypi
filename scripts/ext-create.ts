@@ -6,7 +6,7 @@
  *   npm run ext:create -- <name> [target]
  *   npx tsx scripts/ext-create.ts <name> [target]
  *
- * Copies packages/coding-agent/examples/extensions/ext-template into
+ * Copies site/docs/extend/extension-examples/ext-template into
  * ./<name>/ (or <target>), replaces the {{name}} and {{command}} placeholders,
  * validates the package name, and prints next steps.
  */
@@ -22,14 +22,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const TEMPLATE_DIR = join(
-  ROOT,
-  "packages",
-  "coding-agent",
-  "examples",
-  "extensions",
-  "ext-template",
-);
+const TEMPLATE_DIR = join(ROOT, "site", "docs", "extend", "extension-examples", "ext-template");
 
 const MAX_NAME_LENGTH = 214;
 const RESERVED_NAMES = new Set(["node_modules", "favicon.ico"]);

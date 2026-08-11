@@ -67,8 +67,8 @@
       ]
     },
     "packages.md": {
-      "revision": 42,
-      "hash": "sha256:37409dd83bbbbe6b495f4f1502c705f00bebce45e450b5f87a136a73cb62cae4",
+      "revision": 44,
+      "hash": "sha256:83bae8cc47f5d6f14b0478dee96873aa3b0ad0de390b080bdd066372b3b4ad5c",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -92,16 +92,28 @@
         },
         {
           "revision": 42,
-          "from": "sha256:454d669e8b96bd4e6fc4c19aee0aa20b82c0fcc08927f1cc3b9cca3c203d422d",
-          "to": "sha256:37409dd83bbbbe6b495f4f1502c705f00bebce45e450b5f87a136a73cb62cae4",
+          "from": "sha256:0d63b38efa16a09180907a43f9a08d8e21e56a630ccc7e159bfd03ee59d0e4bc",
+          "to": "sha256:f0d71f67de70458dee6106ff8197f0695fb42347e466684a727480a37d195d87",
+          "reason": "refresh export-map digest after provider packages moved into core"
+        },
+        {
+          "revision": 43,
+          "from": "sha256:f0d71f67de70458dee6106ff8197f0695fb42347e466684a727480a37d195d87",
+          "to": "sha256:06ed8b4894a3cb2e10e370b27c32bf7d0beb535dcce7ece6d9d8bdf995252571",
           "reason": "add the ./discovery subpath export for the external resource registry; additive contract"
+        },
+        {
+          "revision": 43,
+          "from": "sha256:06ed8b4894a3cb2e10e370b27c32bf7d0beb535dcce7ece6d9d8bdf995252571",
+          "to": "sha256:844d866a55532833d5e4290618886851207434b00ec525fda8009275fe25139e",
+          "reason": "Added the optional discovery package to the published package table."
         }
       ]
     },
     "profile.md": {
-      "revision": 3,
-      "hash": "sha256:e0c7766972323259a2b6befb04ba83376b4a4ee50ecaed49094f6a65eec759b1",
-      "compat": "breaking",
+      "revision": 5,
+      "hash": "sha256:76e2f455d10174b807735e6b59343ed3832c7ff246e1805fd01a02fe58a002c3",
+      "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },

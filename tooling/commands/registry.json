@@ -100,18 +100,6 @@
       "why": "A compatibility spelling that routes to the canonical settings surface without another palette concept."
     },
     {
-      "name": "changelog",
-      "kind": "command",
-      "surface": "builtin",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Release history is a human-facing destination; the command opens the owned release-notes page without assuming adjacent files exist."
-    },
-    {
       "name": "model",
       "kind": "command",
       "surface": "builtin",
@@ -377,19 +365,6 @@
       "why": "Installing the optional ast-grep binary requires a person's consent; model ast_edit operations can only use an already available tool."
     },
     {
-      "name": "minimax",
-      "kind": "command",
-      "optional": true,
-      "surface": "packages/extensions/optional/sypi-minimax-provider",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Optional MiniMax authentication and status are decisions a person makes, with login and logout receipts under the provider's familiar name."
-    },
-    {
       "name": "review",
       "kind": "command",
       "surface": "builtin",
@@ -399,7 +374,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "Reading a diff before trusting it is the human half of the checkpoint domain; the tool half never shows a diff to a person. Builtin fallback so /review works without the optional checkpoint package; the package overrides it when installed."
+      "why": "Reading a diff before trusting it is a core review concern. It neither depends on nor alters checkpoint state."
     },
     {
       "name": "undo",
@@ -446,6 +421,19 @@
         "b4": true
       },
       "why": "The read-only health aggregator a user runs when something is wrong, and the word is standard across developer tooling."
+    },
+    {
+      "name": "discovery",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-discovery",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "A person reruns external-harness discovery and reads its trust-gated status; discovery is the established name for that action."
     },
     {
       "name": "effort",
@@ -778,6 +766,14 @@
       "domain": "codegraph",
       "surface": "packages/extensions/optional/sypi-codegraph",
       "why": "Callers, callees and impact are questions the model asks while working, at a rate no person would."
+    },
+    {
+      "name": "discovery",
+      "domain": "discovery",
+      "optional": true,
+      "dynamic": true,
+      "surface": "packages/extensions/optional/sypi-discovery",
+      "why": "The extension exposes discovered executable tools under names found in external harness directories; one dynamic registry entry records that bounded optional domain."
     },
     {
       "name": "compact",

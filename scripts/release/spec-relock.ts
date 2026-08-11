@@ -16,9 +16,9 @@ import {
   type SpecFileRecord,
   type SpecManifest,
   type SpecStatus,
-} from "../tooling/spec/manifest.ts";
+} from "../../tooling/spec/manifest.ts";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const USAGE = `usage:
   spec-relock <file.md> --compatible          bump the revision, additive change
