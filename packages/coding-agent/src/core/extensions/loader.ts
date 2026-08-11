@@ -7,22 +7,10 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Provider } from "@synthryn/sypi-ai";
-import type { KeyId } from "@synthryn/sypi-tui";
 import { createJiti } from "jiti/static";
 import { CONFIG_DIR_NAME, getAgentDir, isBunBinary } from "../../config.ts";
 import { resolvePath } from "../../utils/paths.ts";
-import {
-  auditExec,
-  auditExecError,
-  auditExecResult,
-  auditProviderHook,
-  auditProviderRegister,
-  auditProviderUnregister,
-  PROVIDER_TRAFFIC_EVENTS,
-} from "../audit-log.ts";
 import { createEventBus, type EventBus } from "../event-bus.ts";
-import { execCommand, type ExecOptions } from "../exec.ts";
 import { clearExtensionApiCache, extensionApiRefusal } from "../extension-api-gate.ts";
 import { parseSypiPackageManifest, type SypiExtensionManifest } from "../package-manifest.ts";
 import { extensionGateName } from "../profile.ts";
@@ -30,20 +18,13 @@ import { createSyntheticSourceInfo } from "../source-info.ts";
 import { time } from "../timings.ts";
 import { runWithToolAuthority, ToolAuthority } from "../tool-authority.ts";
 import type {
-  EntryRenderer,
   Extension,
-  ExtensionAPI,
-  ExtensionContext,
   ExtensionFactory,
   ExtensionRuntime,
   LoadExtensionsResult,
-  MessageRenderer,
-  ProviderConfig,
-  RegisteredCommand,
-  SettingsRouteRegistration,
-  ToolDefinition,
 } from "./types.ts";
 import { BUNDLED_EXTENSION_MODULES } from "./bundled-modules.ts";
+import { createExtensionAPI } from "./loader-api.ts";
 import { STALE_EXTENSION_CONTEXT_MESSAGE } from "./runtime-types.ts";
 
 const require = createRequire(import.meta.url);
@@ -108,8 +89,6 @@ function getAliases(): Record<string, string> {
 
   return aliasesCache;
 }
-
-type HandlerFn = (...args: unknown[]) => Promise<unknown>;
 
 let extensionCacheCwd: string | undefined;
 let extensionCacheGeneration = 0;
@@ -205,215 +184,6 @@ export function createExtensionRuntime(
   };
 
   return runtime;
-}
-
-/**
- * Create the ExtensionAPI for an extension.
- * Registration methods write to the extension object.
- * Action methods delegate to the shared runtime.
- */
-function createExtensionAPI(
-  extension: Extension,
-  runtime: ExtensionRuntime,
-  cwd: string,
-  eventBus: EventBus,
-): ExtensionAPI {
-  const api = {
-    readRegistrationScopedSettings(name: string): Readonly<Record<string, unknown>> | undefined {
-      runtime.assertActive();
-      return runtime.readRegistrationScopedSettings(name);
-    },
-
-    // Registration methods - write to extension
-    on(event: string, handler: HandlerFn): void {
-      runtime.assertActive();
-      if (PROVIDER_TRAFFIC_EVENTS.includes(event)) {
-        auditProviderHook(extension.path, event);
-      }
-      const list = extension.handlers.get(event) ?? [];
-      list.push(handler);
-      extension.handlers.set(event, list);
-    },
-
-    registerTool(tool: ToolDefinition): void {
-      runtime.assertActive();
-      extension.tools.set(tool.name, {
-        definition: tool,
-        sourceInfo: extension.sourceInfo,
-      });
-      runtime.refreshTools();
-    },
-
-    registerCommand(name: string, options: Omit<RegisteredCommand, "name" | "sourceInfo">): void {
-      runtime.assertActive();
-      extension.commands.set(name, {
-        name,
-        sourceInfo: extension.sourceInfo,
-        ...options,
-      });
-    },
-
-    registerSettingsRoute(route: SettingsRouteRegistration): void {
-      runtime.assertActive();
-      extension.settingsRoutes.set(route.id, route);
-    },
-
-    registerShortcut(
-      shortcut: KeyId,
-      options: {
-        description?: string;
-        handler: (ctx: ExtensionContext) => Promise<void> | void;
-      },
-    ): void {
-      runtime.assertActive();
-      extension.shortcuts.set(shortcut, { shortcut, extensionPath: extension.path, ...options });
-    },
-
-    registerFlag(
-      name: string,
-      options: { description?: string; type: "boolean" | "string"; default?: boolean | string },
-    ): void {
-      runtime.assertActive();
-      extension.flags.set(name, { name, extensionPath: extension.path, ...options });
-      if (options.default !== undefined && !runtime.flagValues.has(name)) {
-        runtime.flagValues.set(name, options.default);
-      }
-    },
-
-    registerMessageRenderer<T>(customType: string, renderer: MessageRenderer<T>): void {
-      runtime.assertActive();
-      extension.messageRenderers.set(customType, renderer as MessageRenderer);
-    },
-
-    registerEntryRenderer<T>(customType: string, renderer: EntryRenderer<T>): void {
-      runtime.assertActive();
-      extension.entryRenderers ??= new Map();
-      extension.entryRenderers.set(customType, renderer as EntryRenderer);
-    },
-
-    // Flag access - checks extension registered it, reads from runtime
-    getFlag(name: string): boolean | string | undefined {
-      runtime.assertActive();
-      if (!extension.flags.has(name)) return undefined;
-      return runtime.flagValues.get(name);
-    },
-
-    // Action methods - delegate to shared runtime
-    sendMessage(message, options): void {
-      runtime.assertActive();
-      runtime.sendMessage(message, options);
-    },
-
-    sendUserMessage(content, options): void {
-      runtime.assertActive();
-      runtime.sendUserMessage(content, options);
-    },
-
-    appendEntry(customType: string, data?: unknown): void {
-      runtime.assertActive();
-      runtime.appendEntry(customType, data);
-    },
-
-    setSessionName(name: string): void {
-      runtime.assertActive();
-      runtime.setSessionName(name);
-    },
-
-    getSessionName(): string | undefined {
-      runtime.assertActive();
-      return runtime.getSessionName();
-    },
-
-    setLabel(entryId: string, label: string | undefined): void {
-      runtime.assertActive();
-      runtime.setLabel(entryId, label);
-    },
-
-    exec(command: string, args: string[], options?: ExecOptions) {
-      runtime.assertActive();
-      // Recorded here because api.exec is not a tool call: no tool_call event
-      // exists to hook, and modelling it as one would misreport it.
-      const dir = options?.cwd ?? cwd;
-      const call = auditExec(extension.path, command, args, dir);
-      const started = Date.now();
-      return execCommand(command, args, dir, options).then(
-        (result) => {
-          auditExecResult(extension.path, call, result, Date.now() - started);
-          return result;
-        },
-        (error: unknown) => {
-          auditExecError(extension.path, call, error, Date.now() - started);
-          throw error;
-        },
-      );
-    },
-
-    getActiveTools(): string[] {
-      runtime.assertActive();
-      return runtime.getActiveTools();
-    },
-
-    getAllTools() {
-      runtime.assertActive();
-      return runtime.getAllTools();
-    },
-
-    setActiveTools(toolNames: string[]): void {
-      runtime.assertActive();
-      runtime.setActiveTools(toolNames);
-    },
-
-    getCommands() {
-      runtime.assertActive();
-      return runtime.getCommands();
-    },
-
-    setModel(model) {
-      runtime.assertActive();
-      return runtime.setModel(model);
-    },
-
-    getThinkingLevel() {
-      runtime.assertActive();
-      return runtime.getThinkingLevel();
-    },
-
-    setThinkingLevel(level) {
-      runtime.assertActive();
-      runtime.setThinkingLevel(level);
-    },
-
-    registerProvider(providerOrName: Provider | string, config?: ProviderConfig) {
-      runtime.assertActive();
-      if (typeof providerOrName === "string") {
-        if (!config) throw new Error("Provider config is required when registering by name");
-        auditProviderRegister(extension.path, {
-          name: providerOrName,
-          native: false,
-          baseUrl: config.baseUrl,
-          configKeys: Object.keys(config),
-        });
-        runtime.registerProvider(providerOrName, config, extension.path);
-        return;
-      }
-      auditProviderRegister(extension.path, {
-        name: providerOrName.id,
-        native: true,
-        baseUrl: providerOrName.baseUrl,
-      });
-      runtime.registerNativeProvider(providerOrName, extension.path);
-    },
-
-    unregisterProvider(name: string) {
-      runtime.assertActive();
-      auditProviderUnregister(extension.path, name);
-      runtime.unregisterProvider(name, extension.path);
-    },
-
-    events: eventBus,
-  } as ExtensionAPI;
-
-  return api;
 }
 
 function isCurrentCacheToken(
