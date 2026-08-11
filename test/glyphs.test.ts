@@ -39,6 +39,7 @@ const NERD_FONT = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/u
  * the same boundary the linter and formatter already draw.
  */
 const INHERITED = "packages/";
+const DOCUMENTATION_EXAMPLES = "site/docs/extend/extension-examples/";
 
 /**
  * The tokenizer's calibration corpus. The estimator charges non-Latin
@@ -57,6 +58,7 @@ function tracked(extension: string): string[] {
       (file) =>
         file.endsWith(extension) &&
         !file.startsWith(INHERITED) &&
+        !file.startsWith(DOCUMENTATION_EXAMPLES) &&
         file !== MEASUREMENT_CORPUS &&
         existsSync(file),
     );
