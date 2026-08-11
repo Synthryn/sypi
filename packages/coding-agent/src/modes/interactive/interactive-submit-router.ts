@@ -33,6 +33,7 @@ interface InteractiveSubmitHost {
   isExtensionCommand(text: string): boolean;
   isStreaming(): boolean;
   pinFileMentions(text: string): Promise<InteractiveSubmitPrompt | undefined>;
+  confirmPromptCacheIdle?(): Promise<boolean>;
   queueCompactionMessage(
     prompt: InteractiveSubmitPrompt,
     originalText: string,
@@ -233,6 +234,14 @@ export async function routeInteractiveSubmit(
   if (pinned === undefined) {
     host.editor.setText(text);
     return;
+  }
+
+  if (!host.isCompacting() && !host.isStreaming()) {
+    const confirmed = await host.confirmPromptCacheIdle?.();
+    if (confirmed === false) {
+      host.editor.setText(text);
+      return;
+    }
   }
 
   if (host.isCompacting()) {

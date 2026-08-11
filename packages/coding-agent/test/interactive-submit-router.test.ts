@@ -1,0 +1,81 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  routeInteractiveSubmit,
+  type InteractiveSubmitPrompt,
+} from "../src/modes/interactive/interactive-submit-router.ts";
+
+type SubmitHost = Parameters<typeof routeInteractiveSubmit>[0];
+
+function createHost(): {
+  host: SubmitHost;
+  state: { editorText: string; queued: InteractiveSubmitPrompt | undefined };
+} {
+  const state = { editorText: "", queued: undefined as InteractiveSubmitPrompt | undefined };
+  const host: SubmitHost = {
+    editor: {
+      setText: (text) => {
+        state.editorText = text;
+      },
+    },
+    commandHandlers: {} as SubmitHost["commandHandlers"],
+    isBashRunning: () => false,
+    isCompacting: () => false,
+    isExtensionCommand: () => false,
+    isStreaming: () => false,
+    pinFileMentions: async (text) => ({ text, images: [] }),
+    queueCompactionMessage: () => {},
+    queueInput: (prompt) => {
+      state.queued = prompt;
+    },
+    requestRender: () => {},
+    sendPrompt: async () => {},
+    setBashMode: () => {},
+    showOAuthSelector: () => {},
+    flushPendingBashComponents: () => {},
+    handleLoginCommand: async () => {},
+    handleModelCommand: async () => {},
+    handleProfileCommand: async () => {},
+    handleReloadCommand: async () => {},
+    handleThemeCommand: async () => {},
+    handleUsageCommand: async () => {},
+    hasExtensionCommand: () => false,
+    recordBuiltinCommand: () => {},
+    showPresentationProfileSelector: () => {},
+    showSessionSelector: () => {},
+    showSettingsSelector: () => {},
+    showStatus: () => {},
+    showTrustSelector: () => {},
+    showUserMessageSelector: () => {},
+    showTreeSelector: () => {},
+    showWarning: () => {},
+    shutdown: async () => {},
+    updateEditorBorderColor: () => {},
+    updatePendingMessagesDisplay: () => {},
+  };
+  return { host, state };
+}
+
+describe("routeInteractiveSubmit prompt-cache confirmation", () => {
+  it("restores the prompt when an idle-cache warning is declined", async () => {
+    const { host, state } = createHost();
+    const confirm = vi.fn<() => Promise<boolean>>(async () => false);
+    host.confirmPromptCacheIdle = confirm;
+
+    await routeInteractiveSubmit(host, "keep this prompt");
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(state.editorText).toBe("keep this prompt");
+    expect(state.queued).toBeUndefined();
+  });
+
+  it("queues the prompt after an idle-cache warning is accepted", async () => {
+    const { host, state } = createHost();
+    const confirm = vi.fn<() => Promise<boolean>>(async () => true);
+    host.confirmPromptCacheIdle = confirm;
+
+    await routeInteractiveSubmit(host, "send this prompt");
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(state.queued?.text).toBe("send this prompt");
+  });
+});

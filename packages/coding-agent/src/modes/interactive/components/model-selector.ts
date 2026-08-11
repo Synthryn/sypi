@@ -25,6 +25,8 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+type ModelSelectionResult = boolean | void | Promise<boolean | void>;
+
 /**
  * Component that renders a model selector with search
  */
@@ -47,7 +49,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
   private currentModel: Model<Api> | undefined;
   private settingsManager: SettingsManager;
   private modelRuntime: ModelRuntime;
-  private onSelectCallback: (model: Model<Api>) => void | Promise<void>;
+  private onSelectCallback: (model: Model<Api>) => ModelSelectionResult;
   private onCancelCallback: () => void;
   private errorMessage: string | undefined;
   private refreshStatusMessage = "Refreshing model catalogs…";
@@ -62,7 +64,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
     currentModel: Model<Api> | undefined,
     settingsManager: SettingsManager,
     modelRuntime: ModelRuntime,
-    onSelect: (model: Model<Api>) => void | Promise<void>,
+    onSelect: (model: Model<Api>) => ModelSelectionResult,
     onCancel: () => void,
     initialSearchInput?: string,
     framed = false,
@@ -331,8 +333,16 @@ export class ModelSelectorComponent extends Container implements Focusable {
 
   private handleSelect(model: Model<Api>): void {
     this.close();
-    // Save as new default
-    this.settingsManager.setDefaultModelAndProvider(model.provider, model.id);
-    void this.onSelectCallback(model);
+    const result = this.onSelectCallback(model);
+    const saveSelection = (accepted: boolean | void): void => {
+      if (accepted !== false) {
+        this.settingsManager.setDefaultModelAndProvider(model.provider, model.id);
+      }
+    };
+    if (result instanceof Promise) {
+      void result.then(saveSelection);
+    } else {
+      saveSelection(result);
+    }
   }
 }

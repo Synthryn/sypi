@@ -29,6 +29,12 @@ export interface CacheWasteTotals {
   missCount: number;
 }
 
+/** A recent assistant turn with direct evidence that the prompt cache was used. */
+export interface PromptCacheActivity {
+  modelKey: string;
+  timestamp: number;
+}
+
 /** Minimal pricing lookup, satisfied by ModelRuntime. Cost is $/million tokens. */
 export interface ModelPriceSource {
   getModel(provider: string, modelId: string): { cost: { cacheRead: number } } | undefined;
@@ -111,6 +117,34 @@ function asPreviousRequest(
 /** These entries replace prompt context, so prior cache residency no longer applies. */
 function invalidatesPromptCache(entry: SessionEntry): boolean {
   return entry.type === "compaction" || entry.type === "branch_summary";
+}
+
+/**
+ * Find the most recent observed cache activity in the active context.
+ * A turn without cache-read or cache-write usage is treated as a miss, so
+ * stale activity cannot make a later model or idle warning look certain.
+ */
+export function getLastPromptCacheActivity(
+  entries: readonly SessionEntry[],
+): PromptCacheActivity | undefined {
+  let activity: PromptCacheActivity | undefined;
+
+  for (const entry of entries) {
+    if (invalidatesPromptCache(entry)) {
+      activity = undefined;
+      continue;
+    }
+    if (entry.type !== "message" || entry.message.role !== "assistant") continue;
+
+    const message = entry.message;
+    const cacheTokens = message.usage.cacheRead + message.usage.cacheWrite;
+    activity =
+      cacheTokens > 0
+        ? { modelKey: `${message.provider}/${message.model}`, timestamp: message.timestamp }
+        : undefined;
+  }
+
+  return activity;
 }
 
 function scan(

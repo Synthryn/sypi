@@ -4,6 +4,7 @@ import {
   collectCacheMisses,
   computeCacheWaste,
   detectCacheMiss,
+  getLastPromptCacheActivity,
   type ModelPriceSource,
 } from "../src/core/cache-stats.ts";
 import type { SessionEntry } from "../src/core/session-manager.ts";
@@ -167,5 +168,34 @@ describe("detectCacheMiss", () => {
 
   it("returns undefined for the first turn of a session", () => {
     expect(detectCacheMiss([], turn1, models)).toBeUndefined();
+  });
+});
+
+describe("getLastPromptCacheActivity", () => {
+  it("returns the latest cache-using assistant turn", () => {
+    const activity = getLastPromptCacheActivity([entry(turn1), entry(turn2)]);
+
+    expect(activity).toEqual({ modelKey: "test/test-model", timestamp: 60_000 });
+  });
+
+  it("clears activity after a context reset or cache-free turn", () => {
+    const reset = { type: "compaction", id: "c", parentId: null, timestamp: "" } as SessionEntry;
+    const cacheFree = assistant({ input: 20_000, timestamp: 120_000 });
+
+    expect(getLastPromptCacheActivity([entry(turn1), reset])).toBeUndefined();
+    expect(getLastPromptCacheActivity([entry(turn1), entry(cacheFree)])).toBeUndefined();
+  });
+
+  it("tracks cache activity for the model that produced it", () => {
+    const otherModel = assistant({
+      cacheRead: 100_000,
+      model: "other-model",
+      timestamp: 120_000,
+    });
+
+    expect(getLastPromptCacheActivity([entry(turn1), entry(otherModel)])).toEqual({
+      modelKey: "test/other-model",
+      timestamp: 120_000,
+    });
   });
 });

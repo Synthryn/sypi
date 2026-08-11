@@ -50,6 +50,7 @@ import {
   type CacheMiss,
   collectCacheMisses,
   detectCacheMiss,
+  getLastPromptCacheActivity,
 } from "../../core/cache-stats.ts";
 import type {
   AutocompleteProviderFactory,
@@ -1941,6 +1942,7 @@ export class InteractiveMode {
         isCompacting: () => this.session.isCompacting,
         isExtensionCommand: (input) => this.isExtensionCommand(input),
         isStreaming: () => this.session.isStreaming,
+        confirmPromptCacheIdle: () => this.confirmPromptCacheIdle(),
         pinFileMentions: (input) =>
           pinFileMentions(
             input,
@@ -3190,6 +3192,26 @@ export class InteractiveMode {
 
   private async cycleModel(direction: "forward" | "backward"): Promise<void> {
     try {
+      const availableModels = await this.session.modelRuntime.getAvailable();
+      if (availableModels.length <= 1) {
+        this.showStatus("Only one model available");
+        return;
+      }
+
+      const currentModel = this.session.model;
+      let currentIndex = availableModels.findIndex(
+        (model) => model.provider === currentModel?.provider && model.id === currentModel?.id,
+      );
+      if (currentIndex === -1) currentIndex = 0;
+      const nextIndex =
+        direction === "forward"
+          ? (currentIndex + 1) % availableModels.length
+          : (currentIndex - 1 + availableModels.length) % availableModels.length;
+      const nextModel = availableModels[nextIndex];
+      if (nextModel !== undefined && !(await this.confirmPromptCacheModelChange(nextModel))) {
+        return;
+      }
+
       const result = await this.session.cycleModel(direction);
       if (result === undefined) {
         this.showStatus("Only one model available");
@@ -3205,6 +3227,48 @@ export class InteractiveMode {
     } catch (error) {
       this.showError(error instanceof Error ? error.message : String(error));
     }
+  }
+
+  private promptCacheActivity() {
+    return getLastPromptCacheActivity(this.sessionManager.buildContextEntries());
+  }
+
+  private async confirmPromptCacheModelChange(nextModel?: Model<Api>): Promise<boolean> {
+    const currentModel = this.session.model;
+    const activity = this.promptCacheActivity();
+    if (currentModel === undefined || activity === undefined) return true;
+    if (activity.modelKey !== `${currentModel.provider}/${currentModel.id}`) return true;
+    if (
+      nextModel !== undefined &&
+      nextModel.provider === currentModel.provider &&
+      nextModel.id === currentModel.id
+    ) {
+      return true;
+    }
+
+    const nextLabel =
+      nextModel === undefined ? "another model" : `${nextModel.provider}/${nextModel.id}`;
+    const message =
+      nextModel === undefined
+        ? "switching models may discard the active prompt cache; continue?"
+        : `switching from ${currentModel.provider}/${currentModel.id} to ${nextLabel} may discard the active prompt cache; continue?`;
+    return this.showExtensionConfirm("prompt cache", message);
+  }
+
+  private async confirmPromptCacheIdle(): Promise<boolean> {
+    const currentModel = this.session.model;
+    const activity = this.promptCacheActivity();
+    if (currentModel === undefined || activity === undefined) return true;
+    if (activity.modelKey !== `${currentModel.provider}/${currentModel.id}`) return true;
+
+    const idleMs = Math.max(0, this.now() - activity.timestamp);
+    if (idleMs < CACHE_TTL_MS) return true;
+
+    const idleMinutes = Math.max(1, Math.round(idleMs / 60_000));
+    return this.showExtensionConfirm(
+      "prompt cache",
+      `the prompt cache may have expired after ${idleMinutes}m idle; continue?`,
+    );
   }
 
   private toggleToolOutputExpansion(): void {
@@ -3708,6 +3772,7 @@ export class InteractiveMode {
     const { model, refreshError } = await this.findExactModelMatch(searchTerm);
     if (model) {
       try {
+        if (!(await this.confirmPromptCacheModelChange(model))) return;
         await this.session.setModel(model);
         this.updateEditorBorderColor();
         this.showStatus(`Model: ${model.id}`);
@@ -3856,15 +3921,17 @@ export class InteractiveMode {
           this.settingsManager,
           this.session.modelRuntime,
           async (model) => {
+            done(undefined);
             try {
+              if (!(await this.confirmPromptCacheModelChange(model))) return false;
               await this.session.setModel(model);
               this.updateEditorBorderColor();
-              done(undefined);
               this.showStatus(`Model: ${model.id}`);
               void this.maybeWarnAboutAnthropicSubscriptionAuth(model);
+              return true;
             } catch (error) {
-              done(undefined);
               this.showError(error instanceof Error ? error.message : String(error));
+              return false;
             }
           },
           () => done(undefined),
