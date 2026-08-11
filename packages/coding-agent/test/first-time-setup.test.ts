@@ -577,16 +577,60 @@ describe("first-time setup analytics default", () => {
     setKeybindings(new KeybindingsManager());
   });
 
-  it("does not enable analytics when the user confirms through every step", () => {
+  it("selects anonymous diagnostics first and keeps local diagnostics last", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+
+    component.handleInput(CONFIRM);
+    component.handleInput(CONFIRM);
+    const lines = component.render(80).map(plain);
+    const shareIndex = lines.findIndex((line) => line.includes("share anonymous diagnostics"));
+    const localIndex = lines.findIndex((line) => line.includes("keep diagnostics local"));
+
+    expect(shareIndex).toBeGreaterThan(-1);
+    expect(lines[shareIndex]?.trimStart()).toBe("> share anonymous diagnostics");
+    expect(localIndex).toBeGreaterThan(shareIndex);
+    expect(lines[localIndex]?.trimStart()).toBe("keep diagnostics local");
+  });
+
+  it("enables analytics when the user confirms through every step", () => {
     const result = runSetup([CONFIRM, CONFIRM, CONFIRM]);
+
+    expect(result).toMatchObject({ kind: "completed", shareAnalytics: true });
+  });
+
+  it("keeps analytics local after the user moves to the bottom option", () => {
+    const result = runSetup([CONFIRM, CONFIRM, DOWN, CONFIRM]);
 
     expect(result).toMatchObject({ kind: "completed", shareAnalytics: false });
   });
 
-  it("enables analytics only after the user moves off the default option", () => {
-    const result = runSetup([CONFIRM, CONFIRM, DOWN, CONFIRM]);
+  it("keeps persistence off until the selected opt-in is confirmed", () => {
+    const manager = SettingsManager.inMemory();
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: (result) => persistFirstTimeSetup(manager, result, () => 123),
+      onCancel: () => undefined,
+    });
 
-    expect(result).toMatchObject({ kind: "completed", shareAnalytics: true });
+    component.handleInput(CONFIRM);
+    component.handleInput(CONFIRM);
+    expect(manager.getEnableAnalytics()).toBe(false);
+    expect(manager.getFirstRunCompletion()).toBeUndefined();
+
+    component.handleInput(CONFIRM);
+    expect(manager.getEnableAnalytics()).toBe(true);
+    expect(manager.getFirstRunCompletion()).toMatchObject({
+      outcome: "completed",
+      answers: { shareAnalytics: true },
+    });
   });
 
   it("requires confirmation before skip and can leave setup pending", () => {

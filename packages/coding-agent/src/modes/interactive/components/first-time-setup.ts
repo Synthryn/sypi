@@ -72,9 +72,10 @@ const THEME_OPTIONS: ReadonlyArray<{ value: TerminalTheme; label: string }> = [
 ];
 
 const ANALYTICS_OPTIONS: ReadonlyArray<{ value: boolean; label: string }> = [
-  { value: false, label: "keep diagnostics local" },
   { value: true, label: "share anonymous diagnostics" },
+  { value: false, label: "keep diagnostics local" },
 ];
+const DEFAULT_ANALYTICS_INDEX = 0;
 
 const PROVIDER_OPTIONS = [
   "use configured provider",
@@ -139,7 +140,7 @@ export class FirstTimeSetupComponent implements Component {
   private sceneBeforeExit: Exclude<SetupScene, "exit"> = "intro";
   private selectionBeforeExit = 0;
   private themeIndex: number;
-  private analyticsIndex = 0;
+  private analyticsIndex = DEFAULT_ANALYTICS_INDEX;
   private selectionIndex = 0;
   private exitIndex = 0;
   private readonly motion: FirstTimeSetupMotion;
