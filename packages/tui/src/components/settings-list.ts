@@ -35,6 +35,10 @@ export interface SettingsListTheme {
 export interface SettingsListOptions {
   enableSearch?: boolean;
   initialItemId?: string;
+  /** Hide the selected item's detail block when the host renders its own inspector. */
+  showDescription?: boolean;
+  /** Hide the generic keyboard hint when a parent surface owns the footer. */
+  showHint?: boolean;
 }
 
 export class SettingsList implements Component {
@@ -47,6 +51,8 @@ export class SettingsList implements Component {
   private onCancel: () => void;
   private searchInput?: Input;
   private searchEnabled: boolean;
+  private readonly showDescription: boolean;
+  private readonly showHint: boolean;
 
   // Submenu state
   private submenuComponent: Component | null = null;
@@ -67,6 +73,8 @@ export class SettingsList implements Component {
     this.onChange = onChange;
     this.onCancel = onCancel;
     this.searchEnabled = options.enableSearch ?? false;
+    this.showDescription = options.showDescription ?? true;
+    this.showHint = options.showHint ?? true;
     if (this.searchEnabled) {
       this.searchInput = new Input();
     }
@@ -126,7 +134,7 @@ export class SettingsList implements Component {
 
     if (this.items.length === 0) {
       lines.push(this.theme.hint("  no settings available"));
-      if (this.searchEnabled) {
+      if (this.searchEnabled && this.showHint) {
         this.addHintLine(lines, width);
       }
       return lines;
@@ -135,7 +143,7 @@ export class SettingsList implements Component {
     const displayItems = this.searchEnabled ? this.filteredItems : this.items;
     if (displayItems.length === 0) {
       lines.push(truncateToWidth(this.theme.hint("  no matching settings"), width));
-      this.addHintLine(lines, width);
+      if (this.showHint) this.addHintLine(lines, width);
       return lines;
     }
 
@@ -150,8 +158,11 @@ export class SettingsList implements Component {
     const endIndex = Math.min(startIndex + this.maxVisible, displayItems.length);
 
     // Calculate max label width for alignment
+    // Keep a useful value/detail column in split settings panes. A fixed
+    // 30-column label makes a 45–55-column pane look like a clipped table.
     const maxLabelWidth = Math.min(
       30,
+      Math.max(12, Math.floor(width * 0.48)),
       Math.max(...this.items.map((item) => visibleWidth(item.label))),
     );
 
@@ -202,7 +213,7 @@ export class SettingsList implements Component {
 
     // Add description for selected item
     const selectedItem = displayItems[this.selectedIndex];
-    if (selectedItem?.description) {
+    if (this.showDescription && selectedItem?.description) {
       lines.push("");
       const wrappedDesc = wrapTextWithAnsi(selectedItem.description, width - 4);
       for (const line of wrappedDesc) {
@@ -211,7 +222,7 @@ export class SettingsList implements Component {
     }
 
     // Add hint
-    this.addHintLine(lines, width);
+    if (this.showHint) this.addHintLine(lines, width);
 
     return lines;
   }

@@ -83,4 +83,14 @@ void describe("SettingsList", () => {
     // selection under the submenu is unchanged, so a rebuilt host list can keep it
     assert.equal(list.selectedItemId(), "b");
   });
+
+  void it("lets a split host own the detail and footer rows", () => {
+    const list = makeList(
+      [{ id: "a", label: "Alpha", currentValue: "on", description: "selected detail" }],
+      { showDescription: false, showHint: false },
+    );
+    const lines = list.render(60).join("\n");
+    assert.ok(!lines.includes("selected detail"));
+    assert.ok(!lines.includes("type to search"));
+  });
 });

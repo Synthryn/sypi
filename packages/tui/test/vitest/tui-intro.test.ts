@@ -27,7 +27,7 @@ describe("Intro", () => {
     expect(first.trim()).toBe("s");
     expect(middle.trim().length).toBeGreaterThan(first.trim().length);
     expect(middle).not.toBe(last);
-    expect(last.trim()).toBe(ONBOARDING_MOTION.still);
+    expect(last.trim().toLowerCase()).toBe(ONBOARDING_MOTION.still);
   });
 
   it("grows its rule as the wordmark arrives", () => {
@@ -40,6 +40,55 @@ describe("Intro", () => {
     const settled = reveal.render(60)[1] ?? "";
     expect(early.trim().length).toBeLessThan(settled.trim().length);
     expect(settled.trim().length).toBe(ONBOARDING_MOTION.still.length);
+  });
+
+  it("adds moving rain and smoke lanes only when the frame has room", () => {
+    const clock = { now: 0 };
+    const reveal = intro("full", clock);
+    reveal.start();
+    const first = reveal.render(60);
+    clock.now = ONBOARDING_MOTION.periodMs;
+    const next = reveal.render(60);
+
+    expect(first).toHaveLength(6);
+    expect(next).toHaveLength(6);
+    expect(first.slice(2).join("\n")).not.toBe(next.slice(2).join("\n"));
+    expect(reveal.render(20)).toHaveLength(2);
+  });
+
+  it("keeps the atmosphere and wordmark highlight moving after the reveal", () => {
+    const clock = { now: 0 };
+    const roles: string[] = [];
+    const reveal = new Intro({
+      level: "full",
+      foreground: (role, text) => {
+        roles.push(role);
+        return text;
+      },
+      now: () => clock.now,
+    });
+    reveal.start();
+    clock.now = ONBOARDING_MOTION.durationMs === "sustained" ? 0 : ONBOARDING_MOTION.durationMs;
+    const afterReveal = reveal.render(60);
+    clock.now += ONBOARDING_MOTION.periodMs;
+    const next = reveal.render(60);
+
+    expect(afterReveal.slice(2).join("\n")).not.toBe(next.slice(2).join("\n"));
+    expect(roles).toContain("text");
+  });
+
+  it("keeps a narrow no-color wordmark visibly moving after the reveal", () => {
+    const clock = { now: 0 };
+    const reveal = intro("full", clock);
+    reveal.start();
+    clock.now = 2_000;
+    const first = reveal.render(20)[0] ?? "";
+    clock.now += ONBOARDING_MOTION.periodMs;
+    const next = reveal.render(20)[0] ?? "";
+
+    expect(first).not.toBe(next);
+    expect(first.toLowerCase().trim()).toBe(ONBOARDING_MOTION.still);
+    expect(next.toLowerCase().trim()).toBe(ONBOARDING_MOTION.still);
   });
 
   it("shows the settled frame immediately when motion is reduced or off", () => {
@@ -87,6 +136,6 @@ describe("Intro", () => {
     const clock = { now: 0 };
     const reveal = intro("full", clock);
     expect(reveal.done).toBe(true);
-    expect(reveal.stateKey()).toBe("9");
+    expect(reveal.stateKey()).toBe("9:0");
   });
 });

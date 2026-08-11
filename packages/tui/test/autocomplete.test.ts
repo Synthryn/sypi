@@ -515,9 +515,9 @@ void describe("CombinedAutocompleteProvider", () => {
       mkdirSync(queryInPathBaseDir, { recursive: true });
 
       const structure = {
-        dirs: ["packages/coding-agent/examples/extensions/plan-mode"],
+        dirs: ["packages/coding-agent/test/fixtures/extensions/plan-mode"],
         files: {
-          "packages/coding-agent/examples/extensions/plan-mode/README.md": "readme",
+          "packages/coding-agent/test/fixtures/extensions/plan-mode/README.md": "readme",
           "packages/tui/docs/plan.md": "plan",
         },
       };
@@ -541,7 +541,7 @@ void describe("CombinedAutocompleteProvider", () => {
       );
       assert.ok(
         normalizeSuggestions(normalResult).includes(
-          "plan-mode/ :: packages/coding-agent/examples/extensions/plan-mode",
+          "plan-mode/ :: packages/coding-agent/test/fixtures/extensions/plan-mode",
         ),
       );
       assert.ok(

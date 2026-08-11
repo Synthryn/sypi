@@ -90,6 +90,36 @@ void describe("Loader motion", () => {
     assert.strictEqual(renders.length, beforeStop);
   });
 
+  void it("lets a caller animate the message without changing its layout", () => {
+    const scheduler = new FakeScheduler();
+    const { loader } = createLoader(scheduler, 320);
+
+    loader.setMessageRenderer((message, frame) => `${message}:${frame}`);
+    assert.deepStrictEqual(loader.render(20), ["", " a working:0".padEnd(20)]);
+    scheduler.tick();
+    assert.deepStrictEqual(loader.render(20), ["", " b working:1".padEnd(20)]);
+    loader.dispose();
+  });
+
+  void it("keeps message motion alive when the indicator is hidden", () => {
+    const scheduler = new FakeScheduler();
+    const tui = { requestRender: () => {} } as unknown as TUI;
+    const loader = new Loader(
+      tui,
+      (text) => text,
+      (text) => text,
+      "working",
+      { frames: [] },
+      { periodMs: 320, scheduler },
+    );
+
+    loader.setMessageRenderer((message, frame) => `${message}:${frame}`);
+    assert.strictEqual(scheduler.count, 1);
+    scheduler.tick();
+    assert.deepStrictEqual(loader.render(20), ["", " working:1".padEnd(20)]);
+    loader.dispose();
+  });
+
   void it("releases its repaint timer when the host disposes the component tree", () => {
     const scheduler = new FakeScheduler();
     const { loader } = createLoader(scheduler, 320);

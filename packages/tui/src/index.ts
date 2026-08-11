@@ -35,6 +35,7 @@ export { Input } from "./components/input.ts";
 export {
   Loader,
   type LoaderIndicatorOptions,
+  type LoaderMessageRenderer,
   type LoaderMotion,
   type LoaderScheduler,
 } from "./components/loader.ts";
