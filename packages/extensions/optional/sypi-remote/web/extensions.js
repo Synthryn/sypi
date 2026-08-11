@@ -8,64 +8,227 @@ const VIEW_KINDS = new Set([
   "artifact",
   "form",
   "stream",
+  "inspector",
 ]);
+
+const MODULE_KINDS = new Set(["core", "extension"]);
+const STATUSES = new Set(["available", "degraded", "unavailable"]);
+const MAX_VISIBLE_ACTIONS = 12;
+const MAX_VISIBLE_RESOURCES = 12;
+const MAX_VISIBLE_VIEWS = 12;
+const MAX_SAFE_DEPTH = 4;
+const MAX_SAFE_ITEMS = 24;
+const SENSITIVE_KEY = /pass(word)?|secret|token|key(?:$|[-_A-Z])|credential|authorization|cookie/i;
 
 function record(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
 }
 
 function text(value, fallback = "") {
-  return typeof value === "string" && value.trim() !== "" ? value : fallback;
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : fallback;
 }
 
 function list(value) {
   return Array.isArray(value) ? value : [];
 }
 
+function boundedList(value, limit = MAX_SAFE_ITEMS) {
+  return list(value).slice(0, limit);
+}
+
 function slug(value) {
-  return text(value, "extension")
+  return text(value, "module")
     .toLocaleLowerCase()
-    .replaceAll(/[^a-z0-9_-]/g, "-");
+    .replaceAll(/[^a-z0-9_-]/g, "-")
+    .replaceAll(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 72);
 }
 
-function moduleId(extension, view, index) {
-  return text(view.id, `${slug(extension.id)}-${view.kind}-${index}`);
+function humanize(value, fallback = "Action") {
+  const source = text(value, fallback).replaceAll(/[_:.-]+/g, " ");
+  return source.replace(/\b\w/g, (character) => character.toLocaleUpperCase());
 }
 
-function actionFor(extension, view) {
-  const id = text(view.id);
-  return list(extension.actions).find((candidate) => text(record(candidate).id) === id);
+function moduleId(candidate, index) {
+  const explicit = text(candidate.id);
+  return explicit || `${slug(text(candidate.name, text(candidate.label, "module")))}-${index + 1}`;
 }
 
-function metadataItems(metadata, id) {
-  return list(record(metadata)[id]).flatMap((candidate) => {
+function safeValue(value, depth = 0) {
+  if (depth > MAX_SAFE_DEPTH) return "…";
+  if (value === null || typeof value === "boolean" || typeof value === "number") return value;
+  if (typeof value === "string") return value.length > 320 ? `${value.slice(0, 317)}…` : value;
+  if (Array.isArray(value))
+    return value.slice(0, MAX_SAFE_ITEMS).map((item) => safeValue(item, depth + 1));
+  if (typeof value !== "object") return undefined;
+  const output = {};
+  for (const [key, item] of Object.entries(value).slice(0, MAX_SAFE_ITEMS)) {
+    output[key] = SENSITIVE_KEY.test(key) ? "[redacted]" : safeValue(item, depth + 1);
+  }
+  return output;
+}
+
+function safeJson(value) {
+  try {
+    return JSON.stringify(safeValue(value), null, 2);
+  } catch {
+    return "This extension supplied data that cannot be displayed.";
+  }
+}
+
+function moduleStatus(candidate) {
+  const explicit = text(candidate.status).toLocaleLowerCase();
+  if (!candidate.enabled || candidate.available === false || explicit === "unavailable")
+    return "unavailable";
+  if (STATUSES.has(explicit)) return explicit;
+  return "available";
+}
+
+function moduleReason(candidate, status) {
+  const explicit = text(candidate.reason);
+  if (explicit) return explicit;
+  if (candidate.enabled === false) return "This extension is disabled on the connected host.";
+  if (candidate.available === false || status === "unavailable")
+    return "This capability is unavailable on the connected host.";
+  if (status === "degraded") return "Some capabilities are unavailable on the connected host.";
+  return "";
+}
+
+function actionAvailable(action, module) {
+  return module.enabled && module.available && action.available !== false;
+}
+
+function actionReason(action, module) {
+  if (!module.enabled) return module.reason || "The extension is disabled on the connected host.";
+  if (!module.available)
+    return module.reason || "The extension is unavailable on the connected host.";
+  return text(action.reason, "This action is unavailable on the connected host.");
+}
+
+function normalizeAction(candidate, index, module) {
+  const action = record(candidate);
+  const id = text(action.id, `action-${index + 1}`);
+  return {
+    ...action,
+    id,
+    label: text(action.label, humanize(id)),
+    method: text(action.method).toLocaleUpperCase(),
+    description: text(action.description, "No description supplied by this extension."),
+    available: actionAvailable(action, module),
+    reason: actionReason(action, module),
+  };
+}
+
+function normalizeView(candidate, index, module) {
+  const view = record(candidate);
+  const kind = text(view.kind, "inspector").toLocaleLowerCase();
+  const id = text(view.id, `${module.id}-view-${index + 1}`);
+  return {
+    ...view,
+    id,
+    kind: VIEW_KINDS.has(kind) ? kind : "inspector",
+    title: text(view.title, humanize(id)),
+    description: text(view.description, "No description supplied by this extension."),
+    enabled: module.enabled && view.enabled !== false,
+    available: module.available && view.available !== false,
+    reason: module.available
+      ? text(
+          view.reason,
+          view.available === false ? "This view is unavailable on the connected host." : "",
+        )
+      : module.reason,
+    data: record(view.data),
+  };
+}
+
+function metadataItems(module, kind) {
+  return boundedList(record(module.metadata)[kind]).flatMap((candidate, index) => {
     const item = record(candidate);
-    const name = text(item.name, text(item.label));
+    const name = text(item.name, text(item.label, text(item.title)));
     if (!name) return [];
     return [
       {
-        label: name,
-        description: text(item.description),
+        id: `${module.id}-${kind}-${index + 1}`,
+        name,
+        description: text(item.description, "No description supplied by this extension."),
         source: text(item.source),
+        kind,
       },
     ];
   });
 }
 
-function viewData(extension, view) {
-  const data = record(view.data);
-  const id = text(view.id);
-  if (id !== "commands" && id !== "tools") return data;
-  const items = metadataItems(extension.metadata, id);
-  return items.length === 0 ? data : { ...data, items };
+function normalizeModule(candidate, index) {
+  const source = record(candidate);
+  const id = moduleId(source, index);
+  const hasId = text(source.id) !== "";
+  const status = hasId
+    ? moduleStatus({ ...source, enabled: source.enabled !== false })
+    : "unavailable";
+  const module = {
+    ...source,
+    id,
+    extensionId: id,
+    extensionLabel: text(source.label, text(source.name, humanize(id))),
+    title: text(source.label, text(source.name, humanize(id))),
+    description: text(source.description, "No description supplied by this capability."),
+    kind: MODULE_KINDS.has(text(source.kind).toLocaleLowerCase())
+      ? text(source.kind).toLocaleLowerCase()
+      : "extension",
+    status,
+    enabled: hasId && source.enabled !== false,
+    available: hasId && source.available !== false && status !== "unavailable",
+    reason: hasId
+      ? moduleReason(source, status)
+      : "The host returned a capability without an identifier.",
+    features: boundedList(source.features, MAX_SAFE_ITEMS).filter(
+      (item) => typeof item === "string",
+    ),
+    metadata: record(source.metadata),
+  };
+  const actions = boundedList(source.actions, MAX_SAFE_ITEMS).map((action, actionIndex) =>
+    normalizeAction(action, actionIndex, module),
+  );
+  const declaredViews = Array.isArray(source.views) ? source.views : list(source.capabilities);
+  const views = declaredViews.map((view, viewIndex) => normalizeView(view, viewIndex, module));
+  return {
+    ...module,
+    actions,
+    views,
+    resources: [...metadataItems(module, "commands"), ...metadataItems(module, "tools")],
+  };
+}
+
+export function normalizeExtensionModules(manifest) {
+  const source = record(manifest);
+  const declared = Array.isArray(source.modules) ? source.modules : list(source.extensions);
+  return declared.map((candidate, index) => normalizeModule(candidate, index));
+}
+
+export function orderExtensionModules(modules, preferences = {}) {
+  const pinned = preferences.pinned instanceof Set ? preferences.pinned : new Set();
+  const order = Array.isArray(preferences.order) ? preferences.order : [];
+  const position = new Map(order.map((id, index) => [id, index]));
+  return modules.toSorted((left, right) => {
+    const pin = Number(pinned.has(right.id)) - Number(pinned.has(left.id));
+    if (pin !== 0) return pin;
+    const leftPosition = position.get(left.id) ?? Number.MAX_SAFE_INTEGER;
+    const rightPosition = position.get(right.id) ?? Number.MAX_SAFE_INTEGER;
+    return (
+      leftPosition - rightPosition ||
+      left.title.localeCompare(right.title) ||
+      left.id.localeCompare(right.id)
+    );
+  });
 }
 
 function availableAction(action) {
-  return action !== undefined && record(action).available !== false;
+  return action !== undefined && action.available === true;
 }
 
 export function extensionInvocation(module, action, input) {
-  const targetModule = text(module.extensionId);
+  const targetModule = text(module?.extensionId, text(module?.id));
   const actionId = text(record(action).id, text(action));
   if (!targetModule || !actionId || !availableAction(action)) return undefined;
   return input === undefined
@@ -114,61 +277,9 @@ function savePreferences(storage, key, preferences) {
       }),
     );
   } catch {
-    // Local preferences are optional: a full or unavailable store must not block the view.
+    return false;
   }
-}
-
-export function normalizeExtensionModules(manifest) {
-  const source = record(manifest);
-  const extensions = list(source.extensions ?? source.modules);
-  return extensions
-    .filter((candidate) => {
-      const extension = record(candidate);
-      return extension.enabled !== false && extension.available !== false;
-    })
-    .flatMap((candidate) => {
-      const extension = record(candidate);
-      const extensionId = text(extension.id, text(extension.name, "extension"));
-      const label = text(extension.label, text(extension.name, extensionId));
-      const declared = list(extension.capabilities ?? extension.views);
-      const capabilities =
-        declared.length === 0 ? [{ kind: "inspector", data: extension }] : declared;
-      return capabilities
-        .map((capability, index) => {
-          const view = record(capability);
-          if (view.enabled === false || view.available === false) return undefined;
-          const kind = text(view.kind, "inspector").toLocaleLowerCase();
-          const action = actionFor(extension, view);
-          return {
-            ...view,
-            id: moduleId({ id: extensionId }, view, index),
-            extensionId,
-            extensionLabel: label,
-            kind: VIEW_KINDS.has(kind) ? kind : "inspector",
-            title: text(view.title, label),
-            description: text(view.description),
-            action,
-            metadata: record(extension.metadata),
-            data: viewData(extension, view),
-          };
-        })
-        .filter((view) => view !== undefined);
-    });
-}
-
-export function orderExtensionModules(modules, preferences) {
-  const position = new Map(preferences.order.map((id, index) => [id, index]));
-  return modules.toSorted((left, right) => {
-    const pin = Number(preferences.pinned.has(right.id)) - Number(preferences.pinned.has(left.id));
-    if (pin !== 0) return pin;
-    const leftPosition = position.get(left.id) ?? Number.MAX_SAFE_INTEGER;
-    const rightPosition = position.get(right.id) ?? Number.MAX_SAFE_INTEGER;
-    return (
-      leftPosition - rightPosition ||
-      left.title.localeCompare(right.title) ||
-      left.id.localeCompare(right.id)
-    );
-  });
+  return true;
 }
 
 function node(tag, className, value) {
@@ -178,191 +289,422 @@ function node(tag, className, value) {
   return element;
 }
 
-function detailsValue(value) {
+function labelled(tag, className, label, value) {
+  const element = node(tag, className, value);
+  element.setAttribute("aria-label", label);
+  return element;
+}
+
+function statusChip(status) {
+  return node("span", `extension-status-chip extension-status-${status}`, humanize(status));
+}
+
+function safeDetails(value, label = "View supplied data") {
   const details = node("details", "extension-inspector");
-  const summary = node("summary", "extension-inspector-summary", "View data");
-  const pre = node("pre", "extension-inspector-value");
-  try {
-    pre.textContent = JSON.stringify(value, null, 2);
-  } catch {
-    pre.textContent = "This extension supplied data that cannot be displayed.";
-  }
+  const summary = node("summary", "extension-inspector-summary", label);
+  const pre = node("pre", "extension-inspector-value", safeJson(value));
   details.append(summary, pre);
   return details;
 }
 
-function actionButton(action, label, dispatch, className = "extension-action") {
-  const button = node("button", className, label);
+function actionFor(module, id) {
+  return module.actions.find((action) => action.id === id);
+}
+
+function actionButton(action, label, dispatch, options = {}) {
+  const button = node("button", options.className ?? "extension-action", label);
   button.type = "button";
-  if (!availableAction(action)) {
+  const available = options.available ?? availableAction(action);
+  if (!available) {
+    button.textContent = "Unavailable";
     button.disabled = true;
-    button.title = "This action is unavailable on the connected host";
+    button.title =
+      options.reason ?? text(action?.reason, "This action is unavailable on the connected host.");
   } else {
-    button.addEventListener("click", () => dispatch(action));
+    button.addEventListener("click", () => dispatch(action, options.input));
   }
   return button;
 }
 
-function submitButton(action, label) {
-  const button = node("button", "extension-action primary", label);
-  button.type = "submit";
-  if (!availableAction(action)) {
-    button.disabled = true;
-    button.title = "This action is unavailable on the connected host";
-  }
-  return button;
-}
-
-function dispatchAction(module, action, dispatch, input) {
+function dispatchInvocation(module, action, dispatch, input) {
   const invocation = extensionInvocation(module, action, input);
   if (invocation !== undefined) dispatch(invocation);
 }
 
-function renderBody(module, dispatch) {
-  const body = node("div", "extension-module-body");
-  const data = record(module.data);
-  if (module.kind === "status") {
-    body.append(
-      node(
-        "p",
-        "extension-status",
-        text(data.message, text(module.message, "No status reported.")),
+function actionInputFields(action) {
+  const properties = record(record(action?.input).properties);
+  return Object.entries(properties)
+    .filter(([, value]) => record(value).type !== "object" && record(value).type !== "array")
+    .slice(0, 4)
+    .map(([name, value]) => ({
+      name,
+      label: humanize(name),
+      sensitive: SENSITIVE_KEY.test(name),
+      type: ["email", "number", "password", "text"].includes(text(record(value).type))
+        ? text(record(value).type)
+        : "text",
+      maxLength: 512,
+      required: name === "name" || record(value).required === true,
+    }));
+}
+
+function formValues(form, fields) {
+  const values = Object.fromEntries(new FormData(form).entries());
+  return Object.fromEntries(
+    fields.map((field) => {
+      const value = values[field.name];
+      return [field.name, typeof value === "string" ? value.slice(0, field.maxLength) : value];
+    }),
+  );
+}
+
+function renderActionControl(module, action, dispatch) {
+  const fields = actionInputFields(action);
+  if (fields.length === 0)
+    return actionButton(action, "Run", (selected) =>
+      dispatchInvocation(module, selected, dispatch),
+    );
+  const form = document.createElement("form");
+  form.className = "extension-action-form";
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    dispatchInvocation(module, action, dispatch, formValues(form, fields));
+  });
+  for (const field of fields) {
+    const label = document.createElement("label");
+    label.className = "extension-action-field";
+    label.textContent = field.label;
+    const input = document.createElement("input");
+    input.name = field.name;
+    input.type = field.type;
+    if (field.sensitive) input.type = "password";
+    input.maxLength = field.maxLength;
+    input.required = field.required;
+    input.autocomplete = field.sensitive ? "new-password" : "off";
+    input.spellcheck = false;
+    label.append(input);
+    form.append(label);
+  }
+  form.append(
+    actionButton(action, "Run", (selected) => dispatchInvocation(module, selected, dispatch), {
+      className: "extension-action primary",
+    }),
+  );
+  return form;
+}
+
+function renderActionRow(module, action, dispatch) {
+  const row = node("li", "extension-action-row");
+  const copy = node("div", "extension-action-copy");
+  const title = node("strong", "extension-action-title", action.label);
+  const meta = node(
+    "span",
+    "extension-action-meta",
+    [action.method, action.available ? "Ready" : "Unavailable"].filter(Boolean).join(" · "),
+  );
+  const description = node("span", "extension-action-description", action.description);
+  copy.append(title, meta, description);
+  row.append(copy, renderActionControl(module, action, dispatch));
+  return row;
+}
+
+function renderResourceRow(module, resource, commandAction, dispatch) {
+  const row = node("li", "extension-resource-row");
+  const copy = node("div", "extension-resource-copy");
+  copy.append(
+    node("strong", "extension-resource-name", resource.name),
+    node("span", "extension-resource-kind", resource.kind === "commands" ? "Command" : "Tool"),
+    node("span", "extension-resource-description", resource.description),
+  );
+  if (resource.source) copy.append(node("span", "extension-item-source", resource.source));
+  if (resource.kind === "commands") {
+    const input = { name: resource.name, args: "" };
+    row.append(
+      copy,
+      actionButton(commandAction, "Run", (action) =>
+        dispatchInvocation(module, action, dispatch, input),
       ),
     );
-  } else if (module.kind === "list") {
-    const items = list(data.items ?? module.items);
-    if (items.length === 0)
-      body.append(node("p", "extension-empty", text(data.empty, "Nothing to show.")));
-    else {
-      const rows = node("ul", "extension-list");
-      for (const item of items) {
-        const row = record(item);
-        const line = node("li", "extension-list-row");
-        line.append(node("strong", "", text(row.label, text(row.title, "Untitled item"))));
-        if (text(row.description)) line.append(node("span", "", text(row.description)));
-        if (text(row.source)) line.append(node("span", "extension-item-source", text(row.source)));
-        if (row.action !== undefined)
-          line.append(
-            actionButton(row.action, text(row.actionLabel, "Open"), (action) =>
-              dispatchAction(module, action, dispatch),
-            ),
-          );
-        rows.append(line);
-      }
-      body.append(rows);
-    }
-  } else if (module.kind === "detail") {
-    body.append(detailsValue(data.value ?? module.value ?? data));
-  } else if (module.kind === "command") {
-    const commandAction = record(module.action);
-    const properties = record(record(commandAction.input).properties);
-    if ("name" in properties && "args" in properties) {
-      const form = document.createElement("form");
-      form.className = "extension-form extension-command-form";
-      for (const field of ["name", "args"]) {
-        const label = document.createElement("label");
-        label.textContent = field === "name" ? "Command" : "Arguments";
-        const input = document.createElement("input");
-        input.name = field;
-        input.type = "text";
-        input.required = field === "name";
-        input.autocomplete = "off";
-        input.spellcheck = false;
-        label.append(input);
-        form.append(label);
-      }
-      form.append(submitButton(module.action, text(module.actionLabel, "Run command")));
-      form.addEventListener("submit", (event) => {
-        event.preventDefault();
-        dispatchAction(
-          module,
-          module.action,
-          dispatch,
-          Object.fromEntries(new FormData(form).entries()),
-        );
-      });
-      body.append(form);
-    } else {
-      body.append(
-        actionButton(
-          module.action,
-          text(module.actionLabel, "Run command"),
-          (action) => dispatchAction(module, action, dispatch),
-          "extension-action primary",
-        ),
-      );
-    }
-  } else if (module.kind === "approval") {
-    body.append(
-      node("p", "extension-status", text(data.prompt, text(module.prompt, "Approval requested."))),
+  } else {
+    row.append(copy, node("span", "extension-resource-state", "Listed"));
+  }
+  return row;
+}
+
+function renderViewRow(module, view) {
+  const row = node("li", "extension-view-row");
+  const copy = node("div", "extension-view-copy");
+  copy.append(
+    node("strong", "extension-view-title", view.title),
+    node("span", "extension-view-description", view.description),
+  );
+  row.append(
+    copy,
+    statusChip(view.available ? (view.enabled ? "available" : "degraded") : "unavailable"),
+  );
+  return row;
+}
+
+function renderViewData(view) {
+  const data = record(view.data);
+  if (view.kind === "status" || view.kind === "stream") {
+    return node(
+      "p",
+      "extension-status",
+      text(data.message, text(data.text, "No status reported.")),
     );
-    const choices = list(data.choices ?? module.choices);
-    const actions = node("div", "extension-actions");
-    for (const choice of choices) {
-      const option = record(choice);
-      actions.append(
-        actionButton(option.action, text(option.label, "Respond"), (action) =>
-          dispatchAction(module, action, dispatch),
-        ),
-      );
-    }
-    body.append(actions);
-  } else if (module.kind === "progress") {
-    const value = Math.max(0, Math.min(100, Number(data.value ?? module.value) || 0));
+  }
+  if (view.kind === "progress") {
+    const value = Math.max(0, Math.min(100, Number(data.value) || 0));
     const progress = document.createElement("progress");
     progress.className = "extension-progress";
     progress.max = 100;
     progress.value = value;
-    progress.setAttribute("aria-label", text(data.label, `${module.title} progress`));
-    body.append(
+    progress.setAttribute("aria-label", text(data.label, `${view.title} progress`));
+    const progressWrap = node("div", "extension-progress-wrap");
+    progressWrap.append(
       progress,
-      node("p", "extension-status", text(data.message, `${Math.round(value)}% complete`)),
+      node("span", "extension-progress-label", `${Math.round(value)}%`),
     );
-  } else if (module.kind === "artifact") {
-    body.append(
-      node("p", "extension-status", text(data.name, text(module.name, "Artifact ready."))),
-    );
-    body.append(
-      actionButton(module.action, text(module.actionLabel, "Open artifact"), (action) =>
-        dispatchAction(module, action, dispatch),
-      ),
-    );
-  } else if (module.kind === "form") {
-    const form = document.createElement("form");
-    form.className = "extension-form";
-    for (const field of list(data.fields ?? module.fields)) {
-      const config = record(field);
-      const label = document.createElement("label");
-      label.textContent = text(config.label, text(config.name, "Field"));
-      const input = document.createElement("input");
-      input.name = text(config.name, "value");
-      input.type = ["email", "number", "password", "text"].includes(text(config.type))
-        ? config.type
-        : "text";
-      input.required = config.required === true;
-      input.value = text(config.value);
-      label.append(input);
-      form.append(label);
-    }
-    form.append(submitButton(module.action, text(module.actionLabel, "Submit")));
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      dispatchAction(
-        module,
-        module.action,
-        dispatch,
-        Object.fromEntries(new FormData(form).entries()),
-      );
-    });
-    body.append(form);
-  } else if (module.kind === "stream") {
-    body.append(
-      node("pre", "extension-stream", text(data.text, text(module.text, "Waiting for updates…"))),
-    );
-  } else {
-    body.append(detailsValue(module.data ?? module));
+    return progressWrap;
   }
-  return body;
+  if (view.kind === "detail" || view.kind === "inspector") return safeDetails(data.value ?? data);
+  if (view.kind === "list") {
+    const items = boundedList(data.items);
+    if (items.length === 0)
+      return node("p", "extension-empty", text(data.empty, "Nothing to show."));
+    const listNode = node("ul", "extension-view-items");
+    for (const item of items) {
+      const row = record(item);
+      const line = node(
+        "li",
+        "extension-view-item",
+        text(row.label, text(row.title, "Untitled item")),
+      );
+      if (text(row.description))
+        line.append(node("span", "extension-view-item-description", row.description));
+      listNode.append(line);
+    }
+    return listNode;
+  }
+  return undefined;
+}
+
+function matchesText(values, query) {
+  return values.filter(Boolean).join(" ").toLocaleLowerCase().includes(query);
+}
+
+function moduleMatchesQuery(module, query) {
+  if (!query) return true;
+  return matchesText(
+    [
+      module.title,
+      module.description,
+      module.extensionLabel,
+      ...module.features,
+      ...module.actions.flatMap((action) => [action.id, action.label, action.description]),
+      ...module.resources.flatMap((resource) => [
+        resource.name,
+        resource.description,
+        resource.source,
+      ]),
+      ...module.views.flatMap((view) => [view.id, view.title, view.description]),
+    ],
+    query,
+  );
+}
+
+function moduleHeaderMatchesQuery(module, query) {
+  if (!query) return true;
+  return matchesText(
+    [module.title, module.description, module.extensionLabel, ...module.features],
+    query,
+  );
+}
+
+function filterModule(module, query, filter) {
+  const normalizedQuery = query.toLocaleLowerCase();
+  if (filter === "available" && !module.available) return false;
+  if (filter === "unavailable" && module.available) return false;
+  return !normalizedQuery || moduleMatchesQuery(module, normalizedQuery);
+}
+
+function groupLabel(kind) {
+  if (kind === "core") return "SyPi capabilities";
+  if (kind === "extension") return "Optional extensions";
+  return "Other capabilities";
+}
+
+function createGroup(kind, modules, renderModules) {
+  const group = node("section", "extension-group");
+  const heading = node("div", "extension-group-heading");
+  heading.append(
+    node("h3", "extension-group-title", groupLabel(kind)),
+    node("span", "extension-group-count", String(modules.length)),
+  );
+  group.append(heading, ...modules.map(renderModules));
+  return group;
+}
+
+function createModuleCard(module, preferences, dispatch, render, query) {
+  const card = node("article", "extension-module");
+  card.dataset.extensionId = module.extensionId;
+  card.dataset.moduleId = module.id;
+  card.dataset.status = module.status;
+  if (!module.available) card.classList.add("is-unavailable");
+
+  const heading = node("header", "extension-module-heading");
+  const title = node("div", "extension-module-title");
+  const meta = node("div", "extension-module-meta");
+  meta.append(
+    node("span", "extension-kind", module.kind === "core" ? "Core" : "Optional"),
+    statusChip(module.status),
+  );
+  title.append(
+    meta,
+    node("h4", "", module.title),
+    node("p", "extension-module-description", module.description),
+  );
+  if (module.reason) title.append(node("p", "extension-module-reason", module.reason));
+  const controls = node("div", "extension-module-controls");
+  const pin = labelled(
+    "button",
+    "extension-module-control",
+    "Pin extension",
+    preferences.pinned.has(module.id) ? "Pinned" : "Pin",
+  );
+  pin.type = "button";
+  pin.setAttribute("aria-pressed", String(preferences.pinned.has(module.id)));
+  pin.addEventListener("click", () => {
+    if (preferences.pinned.has(module.id)) preferences.pinned.delete(module.id);
+    else preferences.pinned.add(module.id);
+    savePreferences(preferences.storage, preferences.storageKey, preferences);
+    render();
+  });
+  const collapsed = !query && preferences.collapsed.has(module.id);
+  const toggle = labelled(
+    "button",
+    "extension-module-control",
+    collapsed ? "Show extension details" : "Hide extension details",
+    collapsed ? "Show" : "Hide",
+  );
+  toggle.type = "button";
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+  toggle.addEventListener("click", () => {
+    if (preferences.collapsed.has(module.id)) preferences.collapsed.delete(module.id);
+    else preferences.collapsed.add(module.id);
+    savePreferences(preferences.storage, preferences.storageKey, preferences);
+    render();
+  });
+  controls.append(pin, toggle);
+  heading.append(title, controls);
+  card.append(heading);
+  if (collapsed) return card;
+
+  const body = node("div", "extension-module-body");
+  const moduleMatch = moduleHeaderMatchesQuery(module, query);
+  const resources = moduleMatch
+    ? module.resources
+    : module.resources.filter((resource) =>
+        matchesText([resource.name, resource.description, resource.source], query),
+      );
+  const actions = moduleMatch
+    ? module.actions
+    : module.actions.filter((action) =>
+        matchesText([action.id, action.label, action.description], query),
+      );
+  const views = moduleMatch
+    ? module.views
+    : module.views.filter((view) => matchesText([view.id, view.title, view.description], query));
+  if (!module.available) {
+    const unavailable = node("div", "extension-unavailable");
+    unavailable.append(
+      node("strong", "", "Unavailable"),
+      node("span", "", module.reason || "This capability is unavailable on the connected host."),
+    );
+    body.append(unavailable);
+  }
+
+  const resourceSection = node("section", "extension-resource-section");
+  const commandAction = actionFor(module, "command");
+  if (resources.length > 0) {
+    const resourceHeading = node("div", "extension-section-heading");
+    resourceHeading.append(
+      node("h5", "", "Commands and tools"),
+      node("span", "extension-section-count", String(resources.length)),
+    );
+    resourceSection.append(resourceHeading);
+    const resourceList = node("ul", "extension-resource-list");
+    for (const resource of resources.slice(0, MAX_VISIBLE_RESOURCES))
+      resourceList.append(renderResourceRow(module, resource, commandAction, dispatch));
+    if (resources.length > MAX_VISIBLE_RESOURCES)
+      resourceList.append(
+        node(
+          "li",
+          "extension-more",
+          `Search to find the other ${resources.length - MAX_VISIBLE_RESOURCES} items.`,
+        ),
+      );
+    resourceSection.append(resourceList);
+    body.append(resourceSection);
+  }
+
+  if (actions.length > 0) {
+    const actionSection = node("section", "extension-action-section");
+    const actionHeading = node("div", "extension-section-heading");
+    actionHeading.append(
+      node("h5", "", "Actions"),
+      node("span", "extension-section-count", String(actions.length)),
+    );
+    actionSection.append(actionHeading);
+    const actionList = node("ul", "extension-action-list");
+    for (const action of actions.slice(0, MAX_VISIBLE_ACTIONS))
+      actionList.append(renderActionRow(module, action, dispatch));
+    if (actions.length > MAX_VISIBLE_ACTIONS)
+      actionList.append(
+        node(
+          "li",
+          "extension-more",
+          `Search to find the other ${actions.length - MAX_VISIBLE_ACTIONS} actions.`,
+        ),
+      );
+    actionSection.append(actionList);
+    body.append(actionSection);
+  }
+
+  if (views.length > 0) {
+    const viewDetails = node("details", "extension-capability-details");
+    const summary = node(
+      "summary",
+      "extension-inspector-summary",
+      `Capabilities (${views.length})`,
+    );
+    const viewList = node("ul", "extension-view-list");
+    for (const view of views.slice(0, MAX_VISIBLE_VIEWS)) {
+      const row = renderViewRow(module, view);
+      const data = renderViewData(view);
+      if (data !== undefined) row.append(data);
+      viewList.append(row);
+    }
+    if (views.length > MAX_VISIBLE_VIEWS)
+      viewList.append(
+        node(
+          "li",
+          "extension-more",
+          `Search to find the other ${views.length - MAX_VISIBLE_VIEWS} capabilities.`,
+        ),
+      );
+    viewDetails.append(summary, viewList);
+    body.append(viewDetails);
+  }
+
+  if (actions.length === 0 && resources.length === 0 && views.length === 0) {
+    body.append(
+      node("p", "extension-empty", "This extension did not report any actions or views."),
+    );
+  }
+  card.append(body);
+  return card;
 }
 
 export function createExtensionViews(options) {
@@ -371,79 +713,95 @@ export function createExtensionViews(options) {
   const storage = storageFor(options?.storage);
   const storageKey = text(options?.storageKey, "sypi.remote.extension-views.v1");
   const preferences = readPreferences(storage, storageKey);
-  const dispatch = (action) => options?.onAction?.(action);
+  preferences.storage = storage;
+  preferences.storageKey = storageKey;
+  const dispatch = typeof options?.onAction === "function" ? options.onAction : () => {};
   let modules = [];
+  let query = "";
+  let filter = "all";
+
+  mount.classList.add("extension-views");
 
   function render() {
     mount.replaceChildren();
     const ordered = orderExtensionModules(modules, preferences);
-    if (ordered.length === 0) {
+    const visible = ordered.filter((module) => filterModule(module, query, filter));
+    const header = node("header", "extension-views-header");
+    const heading = node("div", "extension-views-title");
+    heading.append(
+      node("h3", "", "Extensions"),
+      node(
+        "p",
+        "extension-views-summary",
+        `${modules.filter((module) => module.available).length} available · ${modules.length} reported`,
+      ),
+    );
+    const search = document.createElement("input");
+    search.className = "extension-search";
+    search.type = "search";
+    search.placeholder = "Search extensions and actions";
+    search.setAttribute("aria-label", "Search extensions and actions");
+    search.value = query;
+    search.addEventListener("input", () => {
+      query = search.value;
+      render();
+      const next = mount.querySelector(".extension-search");
+      if (next instanceof HTMLInputElement) {
+        next.focus();
+        next.setSelectionRange(query.length, query.length);
+      }
+    });
+    const filters = node("div", "extension-filters");
+    for (const option of ["all", "available", "unavailable"]) {
+      const button = node(
+        "button",
+        `extension-filter${filter === option ? " is-active" : ""}`,
+        humanize(option),
+      );
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(filter === option));
+      button.addEventListener("click", () => {
+        filter = option;
+        render();
+      });
+      filters.append(button);
+    }
+    heading.append(search, filters);
+    header.append(heading);
+    mount.append(header);
+
+    if (modules.length === 0) {
       mount.append(
-        node("p", "extension-empty", "No enabled extensions are available on this host."),
+        node("p", "extension-empty", "No extension capabilities were reported by this host."),
       );
       return;
     }
-    for (const module of ordered) {
-      const card = node("section", "extension-module");
-      card.dataset.extensionId = module.extensionId;
-      card.dataset.moduleId = module.id;
-      const heading = node("div", "extension-module-heading");
-      const title = node("div", "extension-module-title");
-      title.append(
-        node("p", "extension-module-source", module.extensionLabel),
-        node("h3", "", module.title),
+    if (visible.length === 0) {
+      mount.append(
+        node(
+          "p",
+          "extension-empty",
+          query ? "No capabilities match this search." : "No capabilities match this filter.",
+        ),
       );
-      if (module.description)
-        title.append(node("p", "extension-module-description", module.description));
-      const controls = node("div", "extension-module-controls");
-      const move = (direction, label) => {
-        const button = actionButton(undefined, label, () => {});
-        button.disabled = false;
-        button.title = `Move module ${direction < 0 ? "earlier" : "later"}`;
-        button.addEventListener("click", () => {
-          const current = preferences.order.indexOf(module.id);
-          const next = current + direction;
-          if (current < 0 || next < 0 || next >= preferences.order.length) return;
-          [preferences.order[current], preferences.order[next]] = [
-            preferences.order[next],
-            preferences.order[current],
-          ];
-          savePreferences(storage, storageKey, preferences);
-          render();
-        });
-        return button;
-      };
-      const pin = actionButton(
-        undefined,
-        preferences.pinned.has(module.id) ? "Unpin" : "Pin",
-        () => {},
-      );
-      pin.disabled = false;
-      pin.title = preferences.pinned.has(module.id) ? "Unpin module" : "Pin module";
-      pin.addEventListener("click", () => {
-        if (preferences.pinned.has(module.id)) preferences.pinned.delete(module.id);
-        else preferences.pinned.add(module.id);
-        savePreferences(storage, storageKey, preferences);
-        render();
-      });
-      const collapse = actionButton(
-        undefined,
-        preferences.collapsed.has(module.id) ? "Expand" : "Collapse",
-        () => {},
-      );
-      collapse.disabled = false;
-      collapse.setAttribute("aria-expanded", String(!preferences.collapsed.has(module.id)));
-      collapse.addEventListener("click", () => {
-        if (preferences.collapsed.has(module.id)) preferences.collapsed.delete(module.id);
-        else preferences.collapsed.add(module.id);
-        savePreferences(storage, storageKey, preferences);
-        render();
-      });
-      controls.append(move(-1, "Earlier"), move(1, "Later"), pin, collapse);
-      heading.append(title, controls);
-      card.append(heading);
-      if (!preferences.collapsed.has(module.id)) card.append(renderBody(module, dispatch));
-      mount.append(card);
+      return;
+    }
+
+    const groups = new Map();
+    for (const module of visible) {
+      const kind = MODULE_KINDS.has(module.kind) ? module.kind : "other";
+      const group = groups.get(kind) ?? [];
+      group.push(module);
+      groups.set(kind, group);
+    }
+    for (const kind of ["extension", "core", "other"]) {
+      const group = groups.get(kind);
+      if (group?.length)
+        mount.append(
+          createGroup(kind, group, (module) =>
+            createModuleCard(module, preferences, dispatch, render, query),
+          ),
+        );
     }
   }
 
@@ -455,9 +813,12 @@ export function createExtensionViews(options) {
         ...preferences.order.filter((id) => ids.has(id)),
         ...modules.map((module) => module.id).filter((id) => !preferences.order.includes(id)),
       ];
+      preferences.pinned = new Set([...preferences.pinned].filter((id) => ids.has(id)));
+      preferences.collapsed = new Set([...preferences.collapsed].filter((id) => ids.has(id)));
       render();
     },
     destroy() {
+      mount.classList.remove("extension-views");
       mount.replaceChildren();
     },
   };
