@@ -75,9 +75,10 @@ to `system`, `dark`, or `light`.
 
 ## Write your own theme
 
-Every colour SyPi paints is a **role** — `accent`, `error`, `toolDiffAdded`, `syntaxKeyword`, and 48
-more. A theme answers each role. Nothing in the interface names a colour, so writing a theme is
-authoring rather than programming.
+Every colour SyPi paints is a **role**: `accent`, `error`, `toolDiffAdded`,
+`syntaxKeyword`, and 48 more. A theme answers each role. Nothing in the
+interface names a colour, so writing a theme is authoring rather than
+programming.
 
 Drop a `.json` file into `~/.sypi/themes/`:
 
@@ -120,12 +121,12 @@ Point your editor's `$schema` at it for completion while you write.
 Every theme in the shipped set declares the darkest and lightest terminal background it promises to
 be readable on, and the test suite holds it to that:
 
-- **Contrast** against both ends of that range — 4.5:1 for text you have to read, 3:1 for
+- **Contrast** against both ends of that range: 4.5:1 for readable text, 3:1 for
   deliberately quiet text and for glyphs whose colour carries the meaning.
 - **Colour-blind separation** for the pairs you must tell apart, such as added against removed, and
   attention against danger. Each pair is simulated under protanopia, deuteranopia and tritanopia,
   and must differ in brightness as well, so the distinction survives a monochrome terminal.
-- **Honest degradation** — each pair is re-checked after the 256-colour quantisation a terminal
+- **Honest degradation:** each pair is re-checked after the 256-colour quantisation a terminal
   applies, so a palette that only works at 24-bit does not ship.
 
 Your own themes are held to none of this. The checks live in
@@ -170,6 +171,6 @@ seeding failure means it could not write `~/.sypi/themes/`.
 
 ## Next
 
-- [The terminal looks wrong](../fix/the-terminal-looks-wrong.md) — images, links, motion, and spacing
-- [Change a setting](change-a-setting.md) — the `theme` and `ui.appearance` keys, and where they live
-- [Settings fields](../reference/settings-fields.md) — every key `settings.json` accepts
+- [The terminal looks wrong](../fix/the-terminal-looks-wrong.md): images, links, motion, and spacing
+- [Change a setting](change-a-setting.md): the `theme` and `ui.appearance` keys, and where they live
+- [Settings fields](../reference/settings-fields.md): every key `settings.json` accepts

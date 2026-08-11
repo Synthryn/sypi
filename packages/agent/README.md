@@ -65,7 +65,7 @@ AgentMessage[] → transformContext() → AgentMessage[] → convertToLlm() → 
 
 ## Event Flow
 
-The agent emits events for UI updates. Understanding the event sequence helps build responsive interfaces.
+The agent emits events for UI updates. The event sequence defines the update points for an interface.
 
 ### prompt() Event Sequence
 
@@ -75,7 +75,7 @@ When you call `prompt("Hello")`:
 prompt("Hello")
 ├─ agent_start
 ├─ turn_start
-├─ message_start   { message: userMessage }      // Your prompt
+├─ message_start   { message: userMessage }      // User prompt
 ├─ message_end     { message: userMessage }
 ├─ message_start   { message: assistantMessage } // LLM starts responding
 ├─ message_update  { message: partial... }       // Streaming chunks

@@ -76,7 +76,7 @@ async function shutdown(): Promise<void> {
   }
 }
 
-// In raw mode Ctrl+C doesn't send SIGINT — intercept it here to allow exit
+// Raw mode does not send SIGINT for Ctrl+C. Intercept it to allow exit.
 tui.addInputListener((data) => {
   if (matchesKey(data, "ctrl+c")) {
     void shutdown();
@@ -229,7 +229,12 @@ When a `Focusable` component has focus, TUI:
 3. Positions the hardware terminal cursor at that location
 4. Shows the hardware cursor only when `showHardwareCursor` is enabled
 
-The cursor remains hidden by default. This keeps the fake cursor rendering, while still positioning the hardware cursor for terminals that track IME candidate windows with hidden cursors. Some terminals require a visible hardware cursor for IME positioning; enable it with the `TUI` constructor option, `setShowHardwareCursor(true)`, or `SYPI_HARDWARE_CURSOR=1`. The `Editor` and `Input` built-in components already implement this interface.
+The cursor remains hidden by default. The fake cursor remains visible while the
+hardware cursor is positioned for terminals that track IME candidate windows.
+Some terminals require a visible hardware cursor for IME positioning. Enable it
+with the `TUI` constructor option, `setShowHardwareCursor(true)`, or
+`SYPI_HARDWARE_CURSOR=1`. The built-in `Editor` and `Input` components already
+implement this interface.
 
 **Container components with embedded inputs:** When a container component (dialog, selector, etc.) contains an `Input` or `Editor` child, the container must implement `Focusable` and propagate the focus state to the child:
 
@@ -819,8 +824,8 @@ class CachedComponent implements Component {
 
 ## Example
 
-A minimal runnable chat interface from the public API — the same parts the Quick Start wires
-together, with an editor, a response line, and a Ctrl+C exit:
+A minimal runnable chat interface from the public API uses the same parts as the
+Quick Start: an editor, a response line, and a Ctrl+C exit.
 
 ```typescript
 import { styleText } from "node:util";
@@ -889,8 +894,8 @@ Save it as `chat.ts` and run it from this package:
 npx tsx chat.ts
 ```
 
-The Markdown, Loader, and Spacer components render the same way — `addChild` any component and the
-TUI draws it.
+The Markdown, Loader, and Spacer components use the same rendering path. Add
+any component with `addChild` and the TUI draws it.
 
 ## Development
 

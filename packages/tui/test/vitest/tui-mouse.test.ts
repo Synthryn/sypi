@@ -177,7 +177,7 @@ describe("mountSurface input bridge", () => {
       throw boom;
     };
     expect(() => mountSurface(populated("click"), { terminal, onTerminalInput })).toThrow(boom);
-    // ON was written, then rolled back to OFF — never left on.
+    // ON was written, then rolled back to OFF. It was never left on.
     expect(writes).toEqual([LIST_SURFACE_MOUSE_ON_CLICK, LIST_SURFACE_MOUSE_OFF_CLICK]);
   });
 

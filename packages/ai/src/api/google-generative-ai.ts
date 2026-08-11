@@ -48,8 +48,8 @@ export interface GoogleOptions extends StreamOptions {
   };
 }
 
-// Synthesised tool call ids must stay unique across every response in a conversation,
-// not just within one, so the counter outlives the request that reads it.
+// Synthesised tool call ids must stay unique across every response in a
+// conversation. The counter therefore outlives the request that reads it.
 let toolCallCounter = 0;
 
 export const stream: StreamFunction<"google-generative-ai", GoogleOptions> = (

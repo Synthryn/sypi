@@ -67,7 +67,7 @@ function centeredCtx(): {
 }
 
 interface FakeOpts {
-  /** Queued `ctx.ui.input` results — a string submits, undefined is escape. */
+  /** Queued `ctx.ui.input` results. A string submits; undefined is escape. */
   readonly inputs?: (string | undefined)[];
   /** Queued drivers for each `ctx.ui.custom` mount (pick/confirm steps). */
   readonly drives?: ((component: Component) => void)[];
@@ -225,7 +225,7 @@ describe("core/tui/form runForm centered", () => {
     await Promise.resolve();
     const component = h.mounted();
     component.handleInput?.("x");
-    component.handleInput?.("\r"); // rejected — stays mounted, asks for a redraw
+    component.handleInput?.("\r"); // Rejected. Stays mounted and requests a redraw.
     expect(seen).toEqual(["x"]);
     expect(h.renders()).toBeGreaterThan(0);
     component.handleInput?.("\x1b"); // esc aborts the whole flow

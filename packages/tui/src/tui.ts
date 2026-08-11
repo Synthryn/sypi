@@ -719,8 +719,8 @@ export class TUI extends Container {
 
   /**
    * Hand the mouse back to the terminal so its native selection works over the
-   * whole screen — transcript, panes, chrome and all — instead of being
-   * swallowed by SGR tracking. Application keyboard input keeps working; only
+   * whole screen, including the transcript, panes, and chrome, instead of being
+   * swallowed by SGR tracking. Application keyboard input keeps working. Only
    * pointer reports stop.
    */
   setTextSelectionMode(active: boolean): void {
@@ -1081,7 +1081,7 @@ export class TUI extends Container {
 
   /**
    * Overlay traffic outranks the selection-mode freeze: a held frame would
-   * leave the overlay — or the content it uncovers — unpainted. An overlay that
+   * leave the overlay or the content it uncovers unpainted. An overlay that
    * also takes the keyboard means the user has moved on, so the mode ends
    * outright and the first escape reaches that overlay's own cancel claim
    * instead of being spent on the way out of the mode.
@@ -2086,7 +2086,7 @@ export class TUI extends Container {
     // Only the owned application frame is bottom-anchored (transcript and
     // editor pinned to the bottom of the terminal). The plain frame streams
     // top-anchored and must keep that layout, so overlays there never pad
-    // the head. Padding goes ABOVE a short app frame — never below — so a
+    // the head. Padding goes above a short app frame so a
     // centered overlay cannot shift the frame up (jump-to-top on modal open).
     const framePad = this.applicationViewport ? Math.max(0, termHeight - frameHeight) : 0;
     if (framePad > 0) {

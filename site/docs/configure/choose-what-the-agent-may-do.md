@@ -23,7 +23,9 @@ SyPi reads the profile on the next tool call. No Settings row and no command cha
 | `copilot`               | Skip the prompt.                                                  | Always prompt.                                                               |
 | `autopilot`             | Skip the prompt.                                                  | Skip the prompt when every segment of the command is on the allowlist below. |
 
-The posture only applies to a call your permission rules leave at `ask`. It never touches a call a rule already allows or denies. A ruleset that allows everything — which is what a fresh install uses — never reaches the posture at all.
+The posture only applies to a call that permission rules leave at `ask`. It
+does not affect calls that a rule allows or denies. A fresh install uses a
+ruleset that allows everything, so calls do not reach the posture.
 
 An edit or write outside your working directory always prompts, whatever the posture. SyPi resolves symlinks on both sides before it decides, so a link inside the folder that points out of it counts as outside.
 
@@ -46,7 +48,8 @@ Anything not on the list prompts. That is the design: `curl`, `wget`, `gh`, `aws
 
 ## autoApprove path globs
 
-`approval.autoApprove` holds path globs. They apply to `edit` and `write` only — never to a shell command, never to a read.
+`approval.autoApprove` holds path globs. They apply only to `edit` and `write`,
+not to shell commands or reads.
 
 ```json
 { "approval": { "autoApprove": ["src/**", "test/*.ts"] } }
@@ -89,6 +92,6 @@ Raise the posture, add an allow rule, or run the work interactively.
 
 ## Next
 
-- [Write a permission rule](write-a-permission-rule.md) — allow or deny an exact pattern instead of tuning the posture
-- [Approve or deny a tool call](../session/approve-or-deny-a-tool-call.md) — what each prompt answer does and how long it lasts
-- [Security](../about/security.md) — the filesystem sandbox, project trust, and what no posture can lift
+- [Write a permission rule](write-a-permission-rule.md): allow or deny an exact pattern instead of tuning the posture
+- [Approve or deny a tool call](../session/approve-or-deny-a-tool-call.md): what each prompt answer does and how long it lasts
+- [Security](../about/security.md): the filesystem sandbox, project trust, and what no posture can lift

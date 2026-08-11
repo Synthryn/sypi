@@ -336,8 +336,8 @@ export class AgentHarness<
     });
     this.runPromise = promise;
     return () => {
-      // phase returns to "idle" during agent_end handling, before this cleanup
-      // runs; a run started in that window owns runPromise now — leave it.
+      // The phase returns to "idle" during agent_end handling before cleanup
+      // runs. A run started in that window owns runPromise, so leave it set.
       if (this.runPromise === promise) this.runPromise = undefined;
       finish();
     };
@@ -685,8 +685,8 @@ export class AgentHarness<
       try {
         await this.flushPendingSessionWrites();
       } finally {
-        // Same window as startRunPromise: a run started while agent_end hooks
-        // ran owns runAbortController now — abort() must keep targeting it.
+        // A run started while agent_end hooks ran owns runAbortController.
+        // abort() must continue targeting that controller.
         if (this.runAbortController === abortController) this.runAbortController = undefined;
       }
     }

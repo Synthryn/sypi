@@ -123,6 +123,6 @@ unknown command /comapct - did you mean /compact?
 
 ## Next
 
-- [A command or extension is missing](../fix/an-extension-or-command-is-missing.md) — why a command you expect is not registered
-- [Extension catalog](extension-catalog.md) — every extension and the commands it adds
-- [Keyboard shortcuts](../session/keyboard-shortcuts.md) — the keys that reach a surface without a command
+- [A command or extension is missing](../fix/an-extension-or-command-is-missing.md): why an expected command is not registered
+- [Extension catalog](extension-catalog.md): every extension and the commands it adds
+- [Keyboard shortcuts](../session/keyboard-shortcuts.md): the keys that reach a surface without a command

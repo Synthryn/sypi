@@ -16,7 +16,7 @@ import { builtinProviders } from "../src/providers/all.ts";
 
 /**
  * Honours the same agent-home override the product does, and otherwise names a
- * per-process path under the system temp directory — never the user's home.
+ * per-process path under the system temp directory. It never uses the user's home.
  * The fallback is deliberately not created here: a missing file reads as no
  * credentials, so an unconfigured live run resolves nothing, its provider cases
  * skip, and nothing is written anywhere.

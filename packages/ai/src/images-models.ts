@@ -69,7 +69,8 @@ export interface ImagesModels {
   /**
    * Ask dynamic providers to re-fetch their model lists. With a provider id,
    * rejects with `ModelsError` ("model_source") on that provider's fetch
-   * failure; without one, refreshes all providers concurrently best-effort.
+   * failure. Without one, refreshes all providers concurrently and omits
+   * providers whose refresh fails.
    * Static providers (no `refreshModels`) are no-ops.
    */
   refresh(provider?: string): Promise<void>;
@@ -255,7 +256,7 @@ export interface CreateImagesProviderOptions {
   id: string;
   /** Display name. Default: `id`. */
   name?: string;
-  /** Required — every provider has auth semantics, even ambient/keyless ones. */
+  /** Required. Every provider has auth semantics, including ambient and keyless providers. */
   auth: ProviderAuth;
   /** Initial model list (empty for purely dynamic providers). */
   models: readonly ImagesModel<ImagesApi>[];

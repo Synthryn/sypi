@@ -153,6 +153,6 @@ No provider is reachable. Sign in with `/login`.
 
 ## Next
 
-- [Connect a model provider](../start/connect-a-model.md) — the 38 providers and how each one signs in
-- [Change how hard the model thinks](change-the-effort.md) — the seven effort levels, and which models take them
-- [The model will not answer](../fix/the-model-will-not-answer.md) — expired credentials, rate limits, and retries
+- [Connect a model provider](../start/connect-a-model.md): the 38 providers and how each one signs in
+- [Change how hard the model thinks](change-the-effort.md): the seven effort levels and which models take them
+- [The model will not answer](../fix/the-model-will-not-answer.md): expired credentials, rate limits, and retries

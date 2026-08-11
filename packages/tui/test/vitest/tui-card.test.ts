@@ -4,7 +4,7 @@ import { card, frameCard } from "../../../coding-agent/src/core/tui/card.ts";
 import { tuiComponent } from "../../../coding-agent/src/core/tui/component.ts";
 import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 
-/** Identity colouring — geometry is what these tests assert. */
+/** Identity colouring. These tests assert geometry. */
 const fg: Fg = (_color, text) => text;
 const theme = { fg, bg: (_color: string, text: string): string => text };
 
@@ -79,7 +79,7 @@ describe("core/tui/card card", () => {
     for (const line of lines) {
       expect(line.startsWith(open)).toBe(true); // panel bg armed at the line start
       expect(line.endsWith(close)).toBe(true); // and closed at the line end
-      expect(visibleWidth(line)).toBe(50); // pure SGR — geometry untouched
+      expect(visibleWidth(line)).toBe(50); // pure SGR; geometry is untouched
     }
   });
 });

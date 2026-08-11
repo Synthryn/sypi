@@ -87,9 +87,8 @@ const NON_OVERFLOW_PATTERNS = [
  * MiMo reports it after truncating the input to fit.
  *
  * The last two are only detectable when the caller passes `contextWindow`.
- * A provider that truncates silently and reports plausible usage — some Ollama
- * deployments — is not detectable here at all, since the expected token count
- * is unknown.
+ * Silent truncation with plausible usage is not detectable here. Some Ollama
+ * deployments behave this way because the expected token count is unknown.
  */
 export function isContextOverflow(message: AssistantMessage, contextWindow?: number): boolean {
   // Case 1: Check error message patterns

@@ -145,6 +145,6 @@ level when you turn it off. Run `/agents ultra status` to see whether it is on.
 
 ## Next
 
-- [Change the model](change-the-model.md) — pick the model, and see which effort levels it takes
-- [Run work in subagents](../extend/run-work-in-subagents.md) — each subagent carries its own effort
-- [Profile fields](../reference/profile-fields.md) — the `effort` field and everything beside it
+- [Change the model](change-the-model.md): pick the model and see which effort levels it takes
+- [Run work in subagents](../extend/run-work-in-subagents.md): each subagent carries its own effort
+- [Profile fields](../reference/profile-fields.md): the `effort` field and related fields

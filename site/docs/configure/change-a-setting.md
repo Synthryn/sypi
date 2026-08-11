@@ -134,6 +134,6 @@ Fix the JSON in `~/.sypi/settings.json`, then start SyPi again. To run setup fro
 
 ## Next
 
-- [Settings fields](../reference/settings-fields.md) — every key in `settings.json` and its default
-- [Change a profile setting](edit-a-profile.md) — the other configuration file, and how it layers
-- [Where SyPi keeps your files](where-sypi-keeps-your-files.md) — every path SyPi reads or writes
+- [Settings fields](../reference/settings-fields.md): every key in `settings.json` and its default
+- [Change a profile setting](edit-a-profile.md): the other configuration file, and how it layers
+- [Where SyPi keeps your files](where-sypi-keeps-your-files.md): every path SyPi reads or writes

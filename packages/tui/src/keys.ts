@@ -689,7 +689,7 @@ function matchesKittySequence(
   if (normalizedCodepoint === normalizedExpectedCodepoint) return true;
 
   // Alternate match: use base layout key for non-Latin keyboard layouts.
-  // This allows Ctrl+С (Cyrillic) to match Ctrl+c (Latin) when terminal reports
+  // This lets Ctrl+С (Cyrillic) match Ctrl+c (Latin) when the terminal reports
   // the base layout key (the key in standard PC-101 layout).
   //
   // Only fall back to base layout key when the codepoint is NOT already a

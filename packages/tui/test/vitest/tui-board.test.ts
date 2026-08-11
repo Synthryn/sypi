@@ -35,7 +35,7 @@ const IDENTITY_THEME = {
 const PANEL_OPEN = "\x1b[48;5;236m";
 const BG_RESET = "\x1b[49m";
 
-/** Like IDENTITY_THEME but with a real (non-identity) surface — fg stays
+/** Like IDENTITY_THEME but with a real (non-identity) surface. fg stays
  * verbatim so frame glyphs read plainly, while surface wraps text in a
  * distinct panel colour. */
 const PANEL_THEME = {
@@ -59,7 +59,7 @@ describe("core/tui/board rowBudget", () => {
 
   it("shrinks below 12 on a short terminal (rows minus 5 chrome)", () => {
     expect(rowBudget(15)).toBe(10); // 15 - 5
-    expect(rowBudget(12)).toBe(7); // 12 - 5 — an iPhone portrait viewport
+    expect(rowBudget(12)).toBe(7); // 12 - 5, an iPhone portrait viewport
   });
 
   it("floors at 3 on a pathologically short terminal", () => {
@@ -77,7 +77,7 @@ describe("core/tui/overlay centered sizing", () => {
 
   it("keeps the historical modal on a wide terminal (byte-identical desktop)", () => {
     expect(modalOverlayWidth("normal", 60)).toBe(42); // floor(60 * 0.7)
-    expect(modalOverlayWidth("normal", 90)).toBe(62); // floor(90 * 0.7) — 62.999… in IEEE754
+    expect(modalOverlayWidth("normal", 90)).toBe(62); // floor(90 * 0.7), 62.999… in IEEE754
     expect(modalOverlayWidth("normal", 200)).toBe(90); // capped at 90
   });
 
@@ -322,7 +322,7 @@ describe("core/tui/board centered overlay", () => {
     );
     await result;
 
-    // Every frame line — top rule, body, bottom rule — opens on the panel bg and
+    // Every frame line, including the top rule, body, and bottom rule, opens on the panel bg and
     // closes it, so the whole card is one solid block over the transcript.
     expect(framed.length).toBeGreaterThan(0);
     for (const line of framed) {
@@ -349,7 +349,7 @@ describe("core/tui/board centered overlay", () => {
     );
     await result;
 
-    // An identity theme without a `surface` yields no panel arming at all — the
+    // An identity theme without a `surface` yields no panel arming. The
     // frame is exactly the plain card, so no line carries the panel-open SGR.
     for (const line of h.framed()) expect(line.includes(PANEL_OPEN)).toBe(false);
     expect(h.framed()[0]).toContain("agents");

@@ -83,8 +83,8 @@ export interface Provider<TApi extends Api = Api> {
 
   /**
    * Required: at least one of `apiKey`/`oauth`. Every provider has auth
-   * semantics — even providers with only ambient credentials (env vars, AWS
-   * profiles, ADC files) and keyless local servers provide `apiKey` auth
+   * semantics. Providers with only ambient credentials (env vars, AWS profiles,
+   * ADC files) and keyless local servers provide `apiKey` auth
    * whose `resolve()` reports whether the provider is configured.
    * `Models.getAuth()` returns undefined when the provider is unconfigured.
    */
@@ -342,7 +342,7 @@ class ModelsImpl implements MutableModels {
               signal: options.signal,
             });
           } catch {
-            // Preserve the original auth/network error; cache restoration is best-effort here.
+            // Preserve the original auth/network error. Cache restoration can fail here.
           }
         }
       }),
@@ -586,7 +586,7 @@ export interface CreateProviderOptions<TApi extends Api = Api> {
   name?: string;
   baseUrl?: string;
   headers?: ProviderHeaders;
-  /** Required — every provider has auth semantics, even ambient/keyless ones. */
+  /** Required. Every provider has auth semantics, including ambient and keyless providers. */
   auth: ProviderAuth;
   /** Static baseline model list (empty for purely dynamic providers). */
   models: readonly Model<TApi>[];

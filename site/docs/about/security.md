@@ -1,6 +1,8 @@
 # Security
 
-SyPi runs an agent that reads your files and runs commands on your machine with your own privileges. This page states what stops it, what does not, and what leaves the machine.
+SyPi runs an agent that reads files and runs commands on the host with the
+current user's privileges. This page states what stops it, what does not, and
+what leaves the machine.
 
 The approval system decides which tool calls the agent may make. It is not a sandbox. It does not make untrusted code safe, and it does not contain a command, an extension, or an MCP server once that code is running.
 
@@ -12,11 +14,19 @@ The approval system decides which tool calls the agent may make. It is not a san
 
 ## What SyPi trusts
 
-- **You.** An approval you give is final for as long as the rule you saved lives.
-- **Code you install.** Extensions, MCP servers, and skills run with your user privileges. They can read your files, your credentials, and your network. The approval system does not gate them.
+- **The approver.** An approval is final for as long as its saved rule exists.
+- **Installed code.** Extensions, MCP servers, and skills run with the user's privileges. They can read files, credentials, and the network. The approval system does not gate them.
 - **The host.** SyPi does not defend against a compromised machine, a hostile OS credential store, or another process reading your state directory.
 
-Extension code runs in this process at your own user id, and it reaches `node:child_process` and the network directly. A gate in front of it would stop nothing. What exists instead is a record. `~/.sypi/audit/audit.jsonl` gets one line for every `api.exec` call and its exit status, every provider registration with its base URL, and every subscription to the hooks that see provider traffic, each attributed to the extension that acted. The same log records every decision the tool-call authority made. Argument values that look like credentials are masked before the line is written, and no output is ever recorded. Read it, do not rely on it: it is evidence after the fact, not enforcement.
+Extension code runs in this process at the current user's id. It reaches
+`node:child_process` and the network directly. A gate in front of it would
+stop nothing. SyPi records its activity instead. `~/.sypi/audit/audit.jsonl`
+gets one line for every `api.exec` call and its exit status, every provider
+registration with its base URL, and every subscription to hooks that see
+provider traffic. Each line names the extension that acted. The same log
+records every decision made by the tool-call authority. Argument values that
+look like credentials are masked before the line is written. No output is
+recorded. The log is evidence after the fact, not enforcement.
 
 A tool call the model makes is a different path. Extension hooks that rewrite a command run before the authority sees it, and the authority decides on a frozen copy of the arguments it was shown. That copy is what executes, so a hook cannot rewrite a command into something else after the approval.
 
@@ -79,17 +89,21 @@ Some commands are refused even when a rule allows them. The refusal reads `Block
 | Disk destruction                                            | `mkfs*`, `wipefs`, `dd of=/dev/*`, destructive `diskutil` subcommands, `shred` on a device.                                 |
 | Running a download                                          | `curl … \| sh`, `$(curl …)`, and the same shapes through `wget`, `python`, `perl`, `ruby`, and `node`.                      |
 
-The write floor reads the destination out of the command, whichever way the command spells it. A shell redirect (`>`, `>>`) counts. So does a destination named as an argument: `tee`, `sponge`, `truncate`, the last operand of `cp`, `mv`, `install`, `ln`, and `rsync`, a `-t` target directory, `dd of=`, `sed -i`, `curl -o`, and `wget -O`. Appending your key to `~/.ssh/authorized_keys` gets the same answer through `tee -a` as through `>>`.
+The write floor reads the destination out of the command, whichever way the command spells it. A shell redirect (`>`, `>>`) counts. So does a destination named as an argument: `tee`, `sponge`, `truncate`, the last operand of `cp`, `mv`, `install`, `ln`, and `rsync`, a `-t` target directory, `dd of=`, `sed -i`, `curl -o`, and `wget -O`. Appending a key to `~/.ssh/authorized_keys` gets the same answer through `tee -a` as through `>>`.
 
 One shape stays invisible to it. A destination that arrives on standard input, such as a path piped into `xargs`, is not in the command text and is not read.
 
 An allow rule cannot switch the floor off. That check runs with an empty configuration, so a profile that disables a guard pattern still gets the floor on any command a rule allows.
 
-Know the limit of that. The floor turns an allow into a refusal. With no rule in play, the same pattern reaches the approval prompt titled `DANGEROUS` with the reason in it, and you can still choose to allow it once. The floor stops a broad allow rule from waving a destructive command through. It does not stop you from approving one.
+The limit is precise. The floor turns an allow into a refusal. With no rule in
+play, the same pattern reaches the approval prompt titled `DANGEROUS` with the
+reason in it. An operator can still allow it once. The floor stops a broad
+allow rule from waving a destructive command through. It does not stop a
+one-time approval.
 
 Two more patterns warn rather than block in every case: a command whose name is produced at runtime, and `rm -rf` on a top-level folder inside your home directory.
 
-A deny rule you wrote wins over everything. The floor never turns a deny into an allow.
+A deny rule wins over everything. The floor never turns a deny into an allow.
 
 ## The untrusted-content quarantine
 
@@ -99,7 +113,7 @@ What arms it:
 
 - any result from the `web` tool;
 - any result from the `mcp` tool, including listings and schemas;
-- a file read in a project you did not trust.
+- a file read in an untrusted project.
 
 What it blocks once armed:
 
@@ -132,12 +146,17 @@ What it refuses:
 
 `Authorization`, `Cookie`, and `Proxy-Authorization` are dropped when a redirect crosses to another origin.
 
-Know what the DNS check is worth. SyPi resolves the hostname, refuses if any answer is a blocked address, and then connects by hostname. The connection resolves the name a second time, and SyPi does not pin the address it checked. A name that answers with a public address for the check and a private one for the connection is not stopped. The guard raises the cost of reaching your loopback and your metadata service; it does not close the race.
+The DNS check has a defined limit. SyPi resolves the hostname, refuses if any
+answer is a blocked address, and then connects by hostname. The connection
+resolves the name a second time, and SyPi does not pin the checked address. A
+name that answers with a public address for the check and a private one for the
+connection is not stopped. The guard raises the cost of reaching the local
+loopback and metadata service. It does not close the race.
 
 Three legs sit outside it, by design:
 
 - the provider-native search backend, whose base URL comes from the model registry and never from the model;
-- a self-hosted SearXNG instance, whose URL you put in your own profile;
+- a self-hosted SearXNG instance, whose URL is configured in the profile;
 - the optional headless-browser tier, which is checked once before the URL is handed over. Redirects are then followed inside the browser, where they cannot be checked again.
 
 ## Secret masking in tool results
@@ -151,7 +170,12 @@ What it catches:
 - high-entropy tokens between 20 and 256 characters that mix letters and digits;
 - any value already masked once in this session, wherever it appears again.
 
-Values from a trusted project's `.env` and `.env.local` are masked in shell output as well, and the marker is turned back into a shell variable reference when the model quotes it in a later command. That substitution happens after the approval, so the command you approved and the command that runs differ by exactly that: a `[redacted:…]` marker becomes `${NAME}`, and the value reaches the shell through the environment.
+Values from a trusted project's `.env` and `.env.local` are masked in shell
+output as well. When the model quotes a marker in a later command, SyPi turns
+it back into a shell variable reference. That substitution happens after the
+approval. The approved command and the executed command differ only because a
+`[redacted:…]` marker becomes `${NAME}` and the value reaches the shell through
+the environment.
 
 Add exceptions in `~/.sypi/redact-allowlist.json`:
 
@@ -165,8 +189,8 @@ The limits are real. Masking runs over text result blocks only, and it is patter
 
 The filesystem sandbox is off unless a profile turns it on, and it exists on one platform.
 
-- **macOS** — a kernel-enforced boundary through `sandbox-exec`. Apple has deprecated `sandbox-exec` since 10.10. It works today and could be removed.
-- **Linux, Windows, everything else** — no filesystem sandbox. The extension registers no hook rather than shipping a no-op that would read as coverage.
+- **macOS:** a kernel-enforced boundary through `sandbox-exec`. Apple has deprecated `sandbox-exec` since 10.10. It works today and could be removed.
+- **Linux, Windows, everything else:** no filesystem sandbox. The extension registers no hook rather than shipping a no-op that would read as coverage.
 
 Where it does work, it covers processes SyPi launches. It does not constrain SyPi itself, and it does not constrain extension code, which runs inside SyPi. It applies to `bash` only, and to writes only. Reads and network are not restricted.
 
@@ -182,7 +206,10 @@ Trust decides whether SyPi reads a repository's own files. A project needs a tru
 
 `<cwd>/.sypi/settings.json`, `<cwd>/.sypi/extensions`, `<cwd>/.sypi/skills`, `<cwd>/.sypi/prompts`, `<cwd>/.sypi/themes`, `<cwd>/.sypi/SYSTEM.md`, `<cwd>/.sypi/APPEND_SYSTEM.md`, or a `.agents/skills` directory in the working directory or an ancestor of it.
 
-Trusting a project lets it supply settings, extension code, skills, prompts, themes, and system-prompt text. Extension code from a trusted project runs with your user privileges. Treat the decision as running the repository's code.
+Trusting a project lets it supply settings, extension code, skills, prompts,
+themes, and system-prompt text. Extension code from a trusted project runs
+with the user's privileges. Treat the decision as running the repository's
+code.
 
 **Trust prompts by default.** The `defaultProjectTrust` setting is global-only and takes `ask`, `always`, or `never`. An unset or invalid value resolves to `ask`; project resources require an explicit trust decision unless the user chooses `always`.
 
@@ -219,7 +246,7 @@ Profiles hold configuration, not secrets. Keep tokens out of profiles, prompts, 
 
 | What                                                             | Where it goes                                                                  | When                                           |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------- |
-| Your prompts, the file contents the agent reads, and tool output | The model provider you signed in to                                            | Every turn                                     |
+| User prompts, the file contents the agent reads, and tool output | The configured model provider                                                  | Every turn                                     |
 | A model list request                                             | The providers you hold credentials for                                         | Session start, unless offline                  |
 | Provider attribution headers                                     | OpenRouter, NVIDIA NIM, Cloudflare only                                        | Only when you turn them on                     |
 | Page fetches and searches                                        | Whatever host the `web` tool is pointed at                                     | When the agent calls the tool                  |
@@ -238,11 +265,21 @@ The published model index and the models.dev index are consulted only when the a
 
 ## Product telemetry
 
-"SyPi sends nothing unless you turn it on" is enforced in code, not by policy. SyPi ships with a default PostHog project key — an ingest key, public by design, not a credential — and product telemetry stays inert until you opt in: without opt-in no event is queued, no timer starts, and no network request is made. When `SYPI_OFFLINE` is set, telemetry does nothing regardless of configuration.
+"SyPi sends nothing unless telemetry is enabled" is enforced in code, not by
+policy. SyPi ships with a default PostHog project key. It is a public ingest
+key, not a credential. Product telemetry stays inert until opt-in: no event is
+queued, no timer starts, and no network request is made. When `SYPI_OFFLINE` is
+set, telemetry does nothing regardless of configuration.
 
 The shipped project key sends to the SyPi PostHog project; set the `SYPI_TELEMETRY_KEY` environment variable to use your own project instead. To turn it on, set `enableAnalytics` to `true` in `~/.sypi/settings.json` (the first-run setup asks the same question). The opt-in is the only gate: a key alone sends nothing, and without opt-in nothing is sent. This is separate from the provider attribution headers above, which `enableInstallTelemetry` and `SYPI_TELEMETRY` control.
 
-Events are held in memory only, never written to disk. They are fire-and-forget into a bounded queue of 512 events; the oldest event is dropped when the queue overflows. The queue is sent in batches to the PostHog batch endpoint at `https://us.i.posthog.com/batch/`, every 10 seconds while events are queued, and once more before the process dies on an uncaught exception. A telemetry failure — network error, refusal, timeout — is silent: it never surfaces to the user and never fails a command.
+Events are held in memory only and never written to disk. They are sent to a
+bounded queue of 512 events. The oldest event is dropped when the queue
+overflows. The queue is sent in batches to the PostHog batch endpoint at
+`https://us.i.posthog.com/batch/` every 10 seconds while events are queued. A
+final batch is attempted before the process exits on an uncaught exception. A
+telemetry failure, such as a network error, refusal, or timeout, is silent. It
+does not surface to the user or fail a command.
 
 Every event carries exactly these fields:
 
@@ -264,10 +301,10 @@ Never included, in any event: source code, file contents, file paths, prompts, m
 
 The events:
 
-- **command invoked** — the command name only, never arguments. Built-in slash commands and extension commands are reported.
-- **extension activated** — the extension package name, only for the product's known bundled and optional packages.
-- **tool invoked** — the tool name only, never arguments. Built-in tools and the well-known extension tools are reported.
-- **unhandled error and crash** — when the interactive session's last-resort handler catches an uncaught exception: the error type and the error's own message (scrubbed), plus the projected stack above. Caught and surfaced errors are never reported.
+- **command invoked:** the command name only, never arguments. Built-in slash commands and extension commands are reported.
+- **extension activated:** the extension package name, only for the product's known bundled and optional packages.
+- **tool invoked:** the tool name only, never arguments. Built-in tools and the well-known extension tools are reported.
+- **unhandled error and crash:** when the interactive session's last-resort handler catches an uncaught exception: the error type and the error's own message (scrubbed), plus the projected stack above. Caught and surfaced errors are never reported.
 
 `/report` writes to `~/.sypi/reports/reports.jsonl` and sends nothing anywhere. The optional telemetry extension writes to `~/.sypi/telemetry/telemetry.db` and sends nothing anywhere. Sessions, checkpoints, and caches stay under the state directory.
 
@@ -295,6 +332,6 @@ Include a minimal reproduction. Redact credentials, tokens, and personal data be
 
 ## Next
 
-- [Approve or deny a tool call](../session/approve-or-deny-a-tool-call.md) — what the prompt shows and what each choice saves.
-- [Choose what the agent may do](../configure/choose-what-the-agent-may-do.md) — pick the posture for a repository.
-- [Write a permission rule](../configure/write-a-permission-rule.md) — allow or deny one exact pattern.
+- [Approve or deny a tool call](../session/approve-or-deny-a-tool-call.md): what the prompt shows and what each choice saves.
+- [Choose what the agent may do](../configure/choose-what-the-agent-may-do.md): pick the posture for a repository.
+- [Write a permission rule](../configure/write-a-permission-rule.md): allow or deny one exact pattern.

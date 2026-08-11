@@ -73,7 +73,7 @@ function hasVertexAdcCredentials(env?: ProviderEnv): boolean {
       const isNode =
         typeof process !== "undefined" && (process.versions?.node || process.versions?.bun);
       if (!isNode) {
-        // Definitively in a browser — safe to cache false permanently
+        // This is a browser, so false is safe to cache permanently.
         cachedVertexAdcCredentialsExists = false;
       }
       return false;
@@ -169,9 +169,9 @@ export function findEnvKeys(provider: string, env?: ProviderEnv): string[] | und
  * What the environment can offer for a provider.
  *
  * `ambient` means the provider authenticates from credentials outside the
- * environment — Google Application Default Credentials, an AWS profile or role
- * — which the provider SDK reads for itself. There is no key to pass along, and
- * no caller may substitute one.
+ * environment. Examples include Google Application Default Credentials and an
+ * AWS profile or role. The provider SDK reads these credentials directly.
+ * No key is passed to the caller, and callers must not substitute one.
  */
 export type EnvAuth =
   | { readonly kind: "api-key"; readonly apiKey: string }

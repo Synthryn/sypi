@@ -446,7 +446,7 @@ async function streamAssistantResponse(
 /**
  * Fail all tool calls from an assistant message that was truncated by the
  * output token limit. Streamed tool-call arguments are finalized with a
- * best-effort JSON salvage parser, so a truncated message can yield tool calls
+ * JSON salvage parser. A truncated message can yield tool calls
  * whose arguments parse and validate but are silently incomplete. None of them
  * are safe to execute; report each as an error so the model can re-issue them.
  */

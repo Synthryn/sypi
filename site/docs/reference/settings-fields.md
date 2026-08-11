@@ -135,6 +135,6 @@ install the extension package and use the profile gate instead.
 
 ## Next
 
-- [Change a setting](../configure/change-a-setting.md) — the Settings screen and the two files
-- [Profile fields](profile-fields.md) — the per-profile configuration file
-- [Where SyPi keeps your files](../configure/where-sypi-keeps-your-files.md) — every path SyPi reads or writes
+- [Change a setting](../configure/change-a-setting.md): the Settings screen and the two files
+- [Profile fields](profile-fields.md): the per-profile configuration file
+- [Where SyPi keeps your files](../configure/where-sypi-keeps-your-files.md): every path SyPi reads or writes

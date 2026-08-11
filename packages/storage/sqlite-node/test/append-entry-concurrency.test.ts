@@ -23,9 +23,9 @@ function createDeferred<T>(): Deferred<T> {
   return { promise, resolve };
 }
 
-/** Drains the microtask queue until `predicate` holds, instead of a sleep —
- *  deterministic since it only waits on work already queued by settled
- *  deferreds, capped so a wrong assertion fails fast rather than hanging. */
+/** Drains the microtask queue until `predicate` holds. This avoids a sleep.
+ *  The function waits on queued work, with a cap so a wrong assertion fails
+ *  fast rather than hanging. */
 async function flushUntil(predicate: () => boolean, maxTicks = 50): Promise<void> {
   for (let i = 0; i < maxTicks && !predicate(); i += 1) await Promise.resolve();
 }

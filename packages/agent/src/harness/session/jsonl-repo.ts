@@ -194,9 +194,8 @@ export class JsonlSessionRepo implements JsonlSessionRepoApi {
         } catch (error) {
           const cause = toError(error);
           if (!(cause instanceof SessionError) || cause.code !== "invalid_session") throw cause;
-          // Corrupt/truncated header: surface the session as damaged instead
-          // of dropping it silently — the user needs to know it exists but
-          // can't be read, not believe it's gone.
+          // Surface a corrupt or truncated session as damaged. The listing
+          // must distinguish it from a session that no longer exists.
           sessions.push(damagedSessionMetadata(file, options.cwd, cause.message));
         }
       }

@@ -353,7 +353,7 @@ export interface FileSystem {
     abortSignal?: AbortSignal;
   }): Promise<Result<string, FileError>>;
 
-  /** Release filesystem resources. Must be best-effort and must not throw or reject. */
+  /** Release filesystem resources. Must not throw or reject. */
   cleanup(): Promise<void>;
 }
 
@@ -382,7 +382,7 @@ export interface Shell {
     command: string,
     options?: ShellExecOptions,
   ): Promise<Result<{ stdout: string; stderr: string; exitCode: number }, ExecutionError>>;
-  /** Release shell resources. Must be best-effort and must not throw or reject. */
+  /** Release shell resources. Must not throw or reject. */
   cleanup(): Promise<void>;
 }
 
@@ -506,9 +506,9 @@ export interface JsonlSessionMetadata extends SessionMetadata {
   parentSessionPath?: string;
   metadata?: Record<string, unknown>;
   /** Set when the session file exists but its header couldn't be read
-   *  (corrupt/truncated JSONL) — the diagnostic message, so a listing can
-   *  surface the session as damaged instead of silently dropping it. `id`
-   *  and `createdAt` are then best-effort, recovered from the filename/mtime. */
+   *  (corrupt/truncated JSONL) and the diagnostic message. A listing can then
+   *  surface the session as damaged instead of silently dropping it. `id` and
+   *  `createdAt` are recovered from the filename and modification time. */
   damaged?: string;
 }
 

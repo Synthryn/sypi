@@ -385,7 +385,7 @@ export class ProcessTerminal implements Terminal {
         }
       }
     } catch {
-      // Native helper not available — Shift+Tab won't be distinguishable from Tab.
+      // The native helper is unavailable. Shift+Tab will match Tab.
     }
   }
 

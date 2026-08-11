@@ -16,9 +16,8 @@ export interface EditorDraftSnapshot {
 /**
  * Interface for custom editor components.
  *
- * This allows extensions to provide their own editor implementation
- * (e.g., vim mode, emacs mode, custom keybindings) while maintaining
- * compatibility with the core application.
+ * Extensions can provide custom editor implementations, such as vim mode,
+ * emacs mode, or custom keybindings, while retaining core compatibility.
  */
 export interface EditorComponent extends Component {
   getText(): string;

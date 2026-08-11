@@ -218,7 +218,7 @@ void describe("StdinBuffer", () => {
     });
 
     void it("should still emit ESC+ESC as a single sequence when not followed by a new escape", () => {
-      // \x1b\x1b alone (no following CSI) stays as-is — e.g. ctrl+alt+[
+      // \x1b\x1b alone (no following CSI) stays as-is, such as ctrl+alt+[
       processInput("\x1b\x1b");
       assert.deepStrictEqual(emittedSequences, ["\x1b\x1b"]);
     });

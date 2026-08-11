@@ -4,7 +4,7 @@ import baseConfig from "../../vitest.base.ts";
 /**
  * Suites that reach a real provider. They gate their cases on provider API keys
  * in the environment and on stored credentials, so with either present they
- * issue live, billed requests — network and wall clock both, which keeps them
+ * issue live, billed requests. Network and wall clock are both involved, which keeps them
  * out of the default gate and under `npm run test:packages:live` (vitest
  * `--mode live`) alone.
  *

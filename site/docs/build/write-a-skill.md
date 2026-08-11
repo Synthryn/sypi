@@ -149,6 +149,6 @@ Two skills resolved to the same name. Rename one directory, or set an explicit `
 
 ## Next
 
-- [Add a skill](../extend/add-a-skill.md) — install, enable, and run skills
-- [Write a subagent](write-a-subagent.md) — move a whole job to a background child session instead
-- [Slash commands](../reference/slash-commands.md) — every command you can type, including `/skill:<name>`
+- [Add a skill](../extend/add-a-skill.md): install, enable, and run skills
+- [Write a subagent](write-a-subagent.md): move a whole job to a background child session
+- [Slash commands](../reference/slash-commands.md): every command available, including `/skill:<name>`

@@ -188,6 +188,6 @@ exist.
 
 ## Next
 
-- [Change a profile setting](../configure/edit-a-profile.md) — edit these fields
-- [Switch profiles](../configure/switch-profiles.md) — what the four seeded profiles set
-- [Settings fields](settings-fields.md) — the other configuration file
+- [Change a profile setting](../configure/edit-a-profile.md): edit these fields
+- [Switch profiles](../configure/switch-profiles.md): what the four seeded profiles set
+- [Settings fields](settings-fields.md): the other configuration file

@@ -33,7 +33,7 @@ export interface OAuthCredential extends OAuthCredentials {
   type: "oauth";
 }
 
-/** One type-tagged credential per provider — the shape of today's auth.json. */
+/** One type-tagged credential per provider, matching today's auth.json shape. */
 export type Credential = ApiKeyCredential | OAuthCredential;
 
 /** Non-secret credential metadata for account/status enumeration. */
@@ -71,9 +71,9 @@ export interface CredentialStore {
   list(): Promise<readonly CredentialInfo[]>;
 
   /**
-   * Serialized write — the only write path. `fn` sees the current credential
-   * because correct writes (refresh, login-during-refresh) depend on it;
-   * return the new credential, or undefined to leave the entry unchanged.
+   * Serialized write is the only write path. `fn` sees the current credential
+   * because refresh and login-during-refresh depend on it. Return the new
+   * credential, or undefined to leave the entry unchanged.
    * Mutual exclusion per provider id, cross-process too where the backing
    * store supports it (e.g. a file lock). Resolves with the post-write
    * credential. Rejections from `fn` propagate.

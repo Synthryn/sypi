@@ -372,7 +372,7 @@ describe("Tool Results with Images", () => {
         expect(await handleToolWithImageResult(llm)).toBe(true);
       });
 
-      // Xiaomi limitation: see the API-billing block above — same multimodal-fusion
+      // Xiaomi limitation: see the API-billing block above. The same multimodal-fusion
       // limitation applies to Token Plan endpoints (same model behind both).
       it.skipIf(!xiaomiMultimodalFusionFixed)(
         "should handle tool result with text and image",
@@ -393,7 +393,7 @@ describe("Tool Results with Images", () => {
         expect(await handleToolWithImageResult(llm)).toBe(true);
       });
 
-      // Xiaomi limitation: see the API-billing block above — same multimodal-fusion
+      // Xiaomi limitation: see the API-billing block above. The same multimodal-fusion
       // limitation applies to Token Plan endpoints (same model behind both).
       it.skipIf(!xiaomiMultimodalFusionFixed)(
         "should handle tool result with text and image",
@@ -414,7 +414,7 @@ describe("Tool Results with Images", () => {
         expect(await handleToolWithImageResult(llm)).toBe(true);
       });
 
-      // Xiaomi limitation: see the API-billing block above — same multimodal-fusion
+      // Xiaomi limitation: see the API-billing block above. The same multimodal-fusion
       // limitation applies to Token Plan endpoints (same model behind both).
       it.skipIf(!xiaomiMultimodalFusionFixed)(
         "should handle tool result with text and image",

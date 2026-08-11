@@ -6,7 +6,7 @@
 // Focused input authority
 // Fuzzy matching
 // Keybindings
-// Keyboard input handling — the legacy parse/matches model; new code should
+// Keyboard input handling. This is the legacy parse/matches model; new code should
 // use the InputAuthority/Tui* event set above. @deprecated
 // Input buffering for batch splitting
 // Terminal interface and implementations

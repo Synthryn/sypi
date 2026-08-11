@@ -278,7 +278,7 @@ void describe("TUI overlay non-capturing", () => {
             resolve();
           };
           timerHandle = tui.showOverlay(timer, { nonCapturing: true });
-          // queueMicrotask runs as a microtask — same timing as showExtensionCustom
+          // queueMicrotask runs as a microtask, with the same timing as showExtensionCustom
           queueMicrotask(() => {
             tui.showOverlay(controller);
           });

@@ -1130,9 +1130,8 @@ function scheduleSessionWebSocketExpiry(sessionId: string, entry: CachedWebSocke
   entry.idleTimer = setTimeout(() => {
     if (entry.busy) return;
     closeWebSocketSilently(entry.socket, 1000, "idle_timeout");
-    // Only evict the cache slot if it still holds THIS entry — a superseded
-    // entry's own delayed expiry must never delete a newer live one keyed to
-    // the same sessionId.
+    // Evict the cache slot only when it still holds this entry. A superseded
+    // entry's delayed expiry must not delete a newer entry for the same sessionId.
     if (websocketSessionCache.get(sessionId) === entry) {
       websocketSessionCache.delete(sessionId);
     }
@@ -1283,9 +1282,8 @@ export async function acquireWebSocket(
     }
   }
 
-  // Someone else is already connecting this (currently cache-empty) session —
-  // treat it like a busy cached entry: dial a private, uncached connection
-  // rather than racing that connect to also populate the cache slot.
+  // Another request is connecting this cache-empty session. Treat it as a busy
+  // cached entry and use a private connection instead of racing to fill the slot.
   if (websocketConnectingSessions.has(sessionId)) {
     const socket = await connectWebSocket(url, headers, signal, connectTimeoutMs, env);
     return {

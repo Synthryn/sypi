@@ -204,8 +204,8 @@ export function wordWrapLine(
       // Single atomic segment wider than maxWidth (e.g. paste marker
       // in a narrow terminal). Re-wrap it at grapheme granularity.
 
-      // The segment remains logically atomic for cursor
-      // movement / editing — the split is purely visual for word-wrap layout.
+      // The segment remains logically atomic for cursor movement and editing.
+      // The split is purely visual for word-wrap layout.
       const subChunks = wordWrapLine(grapheme, maxWidth);
       for (let j = 0; j < subChunks.length - 1; j++) {
         const sc = subChunks[j];
@@ -2175,8 +2175,8 @@ export class Editor implements Component, Focusable {
     // Keep an open autocomplete picker in sync with the new cursor
     // position: cursor movement changes the text before the cursor, so a
     // picker computed for the old position is stale. Re-query so it
-    // refreshes — or closes when the new position yields no suggestions —
-    // mirroring insertCharacter()/handleBackspace(). Without this, arrowing
+    // refreshes or closes when the new position yields no suggestions. This
+    // mirrors insertCharacter()/handleBackspace(). Without this, arrowing
     // left from `/cmd ` back into the command name leaves the argument
     // picker showing against a `/cmd` prefix (and a Tab there would
     // concatenate the stale suggestion onto the partial command name).

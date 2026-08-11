@@ -117,6 +117,6 @@ This build is extension API `0.3`. Every shipped package declares the range `>=0
 
 ## Next
 
-- [Install an extension](../extend/install-an-extension.md) — the board, the source forms, and what an install records.
-- [A command or extension is missing](../fix/an-extension-or-command-is-missing.md) — why an installed extension does not run.
-- [Slash commands](slash-commands.md) — every command you can type, and which extension owns it.
+- [Install an extension](../extend/install-an-extension.md): the board, the source forms, and what an install records.
+- [A command or extension is missing](../fix/an-extension-or-command-is-missing.md): why an installed extension does not run.
+- [Slash commands](slash-commands.md): every command available, and which extension owns it.

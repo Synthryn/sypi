@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getModel, streamSimple } from "../src/compat.ts";
 
-// Empty tools arrays must NOT be serialized as `tools: []` — some OpenAI-compatible
+// Empty tools arrays must NOT be serialized as `tools: []`. Some OpenAI-compatible
 // backends (e.g. DashScope / Aliyun Qwen via compatible-mode) reject the request with
 // `"[] is too short - 'tools'"` (HTTP 400) when `--no-tools` produces an empty array.
 // Regression for https://github.com/earendil-works/pi-mono/issues/<issue-number>

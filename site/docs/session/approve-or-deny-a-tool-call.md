@@ -2,7 +2,8 @@
 
 SyPi asks before it runs a tool call your permission rules leave undecided, and each answer you give lasts a different length of time.
 
-The prompt titles itself with the action — ``Allow `npm test --watch`?`` — and offers four answers in this order:
+The prompt titles itself with the action, such as ``Allow `npm test --watch`?``.
+It offers four answers in this order:
 
 - `allow once`
 - `deny once`
@@ -178,6 +179,6 @@ SyPi replays a settled refusal for the rest of the session instead of asking twi
 
 ## Next
 
-- [Choose what the agent may do](../configure/choose-what-the-agent-may-do.md) — set how much SyPi decides for you before it asks
-- [Write a permission rule](../configure/write-a-permission-rule.md) — allow or deny one exact pattern and stop the prompt returning
-- [Security](../about/security.md) — project trust, the filesystem sandbox, and what leaves your machine
+- [Choose what the agent may do](../configure/choose-what-the-agent-may-do.md): set how much SyPi decides before it asks
+- [Write a permission rule](../configure/write-a-permission-rule.md): allow or deny one exact pattern and stop the prompt returning
+- [Security](../about/security.md): project trust, the filesystem sandbox, and what leaves the machine

@@ -67,7 +67,9 @@ Blank lines and lines starting with `#` are ignored, so you can annotate a rules
 
 The first rule that matches wins. Put the narrow rules above the broad ones. When no rule matches, SyPi asks you.
 
-Command globs are not path-aware: `*` and `**` both cross `/`. A command glob also matches as a prefix — `"command":"npm test"` matches `npm test`, `npm test --watch`, and `npm testfoo`. Write the pattern you mean.
+Command globs are not path-aware: `*` and `**` both cross `/`. A command glob
+also matches as a prefix. `"command":"npm test"` matches `npm test`,
+`npm test --watch`, and `npm testfoo`. Write the intended pattern.
 
 Path globs are anchored at both ends. `*` stops at a `/`; `**` crosses it. The glob is matched against the path text the agent wrote, not against a resolved absolute path, so a rule for `src/**` does not match a call that names `/home/me/project/src/app.ts`.
 
@@ -89,7 +91,13 @@ SyPi writes both on the first session and never overwrites a file you have edite
 
 `personal` is a blanket allow. Ordinary work runs with no prompts, and the safety floor is what stops disasters.
 
-`work` is the strict one. It denies every history-changing or tree-changing `git` verb — `commit`, `push`, `pull`, `merge`, `rebase`, `reset`, `checkout`, `switch`, `cherry-pick`, `stash`, `tag`, `clean`, `fetch`, `add`, `rm`, `restore`, `branch`, `revert`, `worktree` — and the database clients `mysql*`, `psql`, `pg_dump`, `pg_restore`, `dropdb`, `createdb`, `sqlite3`, `mongo*`, `redis-cli`, `cqlsh`, and `clickhouse*`. A trailing allow lets everything else through with no prompt.
+`work` is the strict one. It denies every history-changing or tree-changing
+`git` verb: `commit`, `push`, `pull`, `merge`, `rebase`, `reset`, `checkout`,
+`switch`, `cherry-pick`, `stash`, `tag`, `clean`, `fetch`, `add`, `rm`,
+`restore`, `branch`, `revert`, and `worktree`. It also denies the database
+clients `mysql*`, `psql`, `pg_dump`, `pg_restore`, `dropdb`, `createdb`,
+`sqlite3`, `mongo*`, `redis-cli`, `cqlsh`, and `clickhouse*`. A trailing allow
+lets all other calls through without a prompt.
 
 To use it, point a profile at it with `"permissions": "work"`.
 
@@ -111,7 +119,10 @@ Open the permissions category:
 /settings permissions
 ```
 
-Each ruleset gets a row showing its rule count. Open one and you can cycle a rule between `allow`, `deny`, and `ask`, or remove it — removal asks you to confirm, because it weakens the ruleset. The `add permission rule` row creates rules scoped to a path glob; a command rule has to be typed into the file.
+Each ruleset gets a row showing its rule count. Open one to cycle a rule
+between `allow`, `deny`, and `ask`, or remove it. Removal asks for confirmation
+because it weakens the ruleset. The `add permission rule` row creates rules
+scoped to a path glob. A command rule must be typed into the file.
 
 ## Standing denies SyPi writes for you
 
@@ -138,7 +149,8 @@ There is no Settings row and no command for this today. Some refusal messages po
 }
 ```
 
-A `custom` pattern is a command glob, and a hit on one denies the command outright — you wrote it down, so SyPi treats it as a decision.
+A `custom` pattern is a command glob. A match denies the command outright
+because the pattern is an explicit decision.
 
 A `disabled` id only quietens the prompt. It cannot switch off the safety floor on a command an allow rule passes. It does affect the approval posture's fast path, which requires the guard to report nothing, so disabling an id can let a command through unattended under `autopilot`. Leave the built-in ids enabled.
 
@@ -151,10 +163,11 @@ sypi permissions: permission ruleset "/Users/me/.sypi/permissions/work.jsonl" li
 expected valid JSON - fix or remove the line - fix or remove the malformed permission policy, then retry
 ```
 
-Fix or delete the line. Deleting the whole file makes the ruleset empty, which means every call asks — it does not mean every call is allowed.
+Fix or delete the line. Deleting the whole file makes the ruleset empty, so
+every call asks. An empty ruleset does not allow every call.
 
 ## Next
 
-- [Choose what the agent may do](choose-what-the-agent-may-do.md) — set the approval posture that decides what never reaches a rule
-- [Approve or deny a tool call](../session/approve-or-deny-a-tool-call.md) — what each prompt answer saves, and the safety floor a rule cannot lift
-- [Extension catalog](../reference/extension-catalog.md) — the tool each extension registers, which is what a rule's `tool` key names
+- [Choose what the agent may do](choose-what-the-agent-may-do.md): set the approval posture that decides what never reaches a rule
+- [Approve or deny a tool call](../session/approve-or-deny-a-tool-call.md): what each prompt answer saves, and the safety floor a rule cannot lift
+- [Extension catalog](../reference/extension-catalog.md): the tool each extension registers, which is what a rule's `tool` key names

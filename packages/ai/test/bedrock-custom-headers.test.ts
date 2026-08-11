@@ -75,8 +75,8 @@ function getModelFixture(): Model<"bedrock-converse-stream"> {
 
 /**
  * Drive a stream to completion so the middleware (registered before `client.send`)
- * is captured even though the mocked `send()` rejects. Errors are swallowed because
- * the rejecting mock is expected — we only care about the recorded registrations.
+ * is captured even though the mocked `send()` rejects. The rejecting mock is
+ * expected, so only the recorded registrations matter.
  */
 async function driveBedrock(options: BedrockOptions): Promise<void> {
   await streamBedrock(getModelFixture(), context, options)

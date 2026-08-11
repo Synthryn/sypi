@@ -11,9 +11,9 @@ afterEach(() => {
   resetOpenAICodexWebSocketDebugStats();
 });
 
-/** A WebSocket whose `open` event fires only when the test calls `.open()`,
- *  so two concurrent connects can be held mid-flight at the same time —
- *  driving the race deterministically instead of racing real timers. */
+/** A WebSocket whose `open` event fires only when the test calls `.open()`.
+ *  Two concurrent connects can then remain in flight while the test controls
+ *  the race without real timers. */
 class DeferredMockWebSocket {
   static instances: DeferredMockWebSocket[] = [];
   readyState = 0;

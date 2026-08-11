@@ -1,6 +1,6 @@
 /**
  * The input pipeline: one table, two decoders. The parity assertions are the
- * point — a capability reachable by one device only is a defect the table
+ * point. A capability reachable by one device only is a defect the table
  * itself reports, not something review has to notice.
  */
 import { describe, expect, it } from "vitest";
