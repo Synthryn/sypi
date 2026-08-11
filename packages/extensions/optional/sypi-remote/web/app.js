@@ -16,6 +16,7 @@ const PROJECT_TABS = [
 
 const TRANSCRIPT_WINDOW_SIZE = 160;
 const TRANSCRIPT_ESTIMATED_HEIGHT = 118;
+const TRANSCRIPT_METRIC_LIMIT = 512;
 const TRANSCRIPT_MAX_ACTIVITY = 4;
 const PREFERENCES_KEY = "sypi-remote.preferences.v1";
 const OPTIONAL_MODULES = [
@@ -102,11 +103,18 @@ const state = {
   streamMessageEnded: false,
   workView: undefined,
   messageRenderCache: new Map(),
+  remoteMessageRows: undefined,
+  remoteMessageRowsSource: undefined,
+  messageProjection: undefined,
+  messageProjectionSource: undefined,
+  messageProjectionRevision: 0,
+  messageProjectionCacheRevision: -1,
   transcriptSignature: "",
   renderedSessionId: undefined,
   loadedEntries: [],
   entryWindowStart: 0,
   entryWindowTotal: 0,
+  detachedEntryWindow: undefined,
   transcriptWindowStart: undefined,
   transcriptFollowBottom: true,
   transcriptRestore: undefined,
@@ -523,19 +531,49 @@ function contentText(content) {
     .join("\n");
 }
 
+function invalidateMessageProjection() {
+  state.messageProjectionRevision += 1;
+}
+
+function messageEntryEquivalent(left, right) {
+  if (left === right) return true;
+  if (!isRecord(left) || !isRecord(right) || left.type !== right.type || left.id !== right.id)
+    return false;
+  if (left.type === "message" && isRecord(left.message) && isRecord(right.message)) {
+    return (
+      left.message.role === right.message.role &&
+      contentText(left.message.content) === contentText(right.message.content) &&
+      left.message.errorMessage === right.message.errorMessage &&
+      left.message.stopReason === right.message.stopReason
+    );
+  }
+  try {
+    return JSON.stringify(left) === JSON.stringify(right);
+  } catch {
+    return false;
+  }
+}
+
 function remoteMessages() {
-  const rows = (state.snapshot?.session?.entries ?? [])
-    .filter((entry) => isRecord(entry) && entry.type === "message" && isRecord(entry.message))
-    .map((entry, index) => ({
-      ...entry,
-      messageKey: String(entry.id ?? entry.message.id ?? `message-${index}`),
-      role: entry.message.role ?? "assistant",
-      text: contentText(entry.message.content),
-      errorMessage:
-        typeof entry.message.errorMessage === "string" ? entry.message.errorMessage : undefined,
-      stopReason:
-        typeof entry.message.stopReason === "string" ? entry.message.stopReason : undefined,
-    }));
+  if (state.remoteMessageRowsSource !== state.loadedEntries) {
+    state.remoteMessageRows = state.loadedEntries
+      .filter((entry) => isRecord(entry) && entry.type === "message" && isRecord(entry.message))
+      .map((entry, index) => ({
+        ...entry,
+        messageKey: String(entry.id ?? entry.message.id ?? `message-${index}`),
+        role: entry.message.role ?? "assistant",
+        text: contentText(entry.message.content),
+        errorMessage:
+          typeof entry.message.errorMessage === "string" ? entry.message.errorMessage : undefined,
+        stopReason:
+          typeof entry.message.stopReason === "string" ? entry.message.stopReason : undefined,
+      }));
+    state.remoteMessageRowsSource = state.loadedEntries;
+  }
+  const baseRows = state.remoteMessageRows ?? [];
+  if (state.eventMessages.size === 0 && (!state.streamMessage || !state.streamMessageKey))
+    return baseRows;
+  const rows = [...baseRows];
   const withFailures = overlayEventMessages(rows, state.eventMessages, (messageKey, message) => ({
     type: "message",
     id: messageKey,
@@ -580,6 +618,12 @@ function sendStateForMessage(message) {
 }
 
 function messages() {
+  if (
+    state.messageProjectionSource === state.loadedEntries &&
+    state.messageProjectionCacheRevision === state.messageProjectionRevision &&
+    state.messageProjection
+  )
+    return state.messageProjection;
   const remote = remoteMessages();
   reconcileSendStates(state.sendStates, remote);
   const optimistic = [...state.sendStates.values()]
@@ -599,9 +643,13 @@ function messages() {
       failureForMessage(message) !== undefined &&
       message.sendState?.remoteMessageKey === undefined,
   );
-  return mapped
+  const projection = mapped
     .filter((message) => !deferredFailures.includes(message))
     .concat(optimistic, deferredFailures);
+  state.messageProjection = projection;
+  state.messageProjectionSource = state.loadedEntries;
+  state.messageProjectionCacheRevision = state.messageProjectionRevision;
+  return projection;
 }
 
 function artifacts() {
@@ -1470,9 +1518,35 @@ function transcriptAnchor(container) {
 }
 
 function transcriptHeightEstimate() {
-  const values = [...state.transcriptMetrics.values()].filter((value) => value > 0);
-  if (values.length === 0) return TRANSCRIPT_ESTIMATED_HEIGHT;
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
+  let total = 0;
+  let count = 0;
+  for (const value of state.transcriptMetrics.values()) {
+    if (value > 0) {
+      total += value;
+      count += 1;
+    }
+  }
+  return count === 0 ? TRANSCRIPT_ESTIMATED_HEIGHT : total / count;
+}
+
+function recordTranscriptMetric(key, height) {
+  if (!key || height <= 0) return;
+  state.transcriptMetrics.delete(key);
+  state.transcriptMetrics.set(key, height);
+  while (state.transcriptMetrics.size > TRANSCRIPT_METRIC_LIMIT) {
+    const oldest = state.transcriptMetrics.keys().next().value;
+    if (oldest === undefined) break;
+    state.transcriptMetrics.delete(oldest);
+  }
+}
+
+function transcriptWindowBounds(total, requestedStart) {
+  const length = Math.max(0, total);
+  const start = Math.min(
+    Number.isInteger(requestedStart) ? Math.max(0, requestedStart) : 0,
+    Math.max(0, length - 1),
+  );
+  return { start, end: Math.min(length, start + TRANSCRIPT_WINDOW_SIZE) };
 }
 
 function renderTranscript(root, transcript) {
@@ -1498,8 +1572,9 @@ function renderTranscript(root, transcript) {
       );
     }
   }
-  const windowStart = Math.min(state.transcriptWindowStart, Math.max(0, transcript.length - 1));
-  const visible = transcript.slice(windowStart, windowStart + TRANSCRIPT_WINDOW_SIZE);
+  const window = transcriptWindowBounds(transcript.length, state.transcriptWindowStart);
+  const windowStart = window.start;
+  const visible = transcript.slice(windowStart, window.end);
   const signature = messageSignature(visible);
   if (signature === state.transcriptSignature) return;
   const container = root.querySelector("#transcript");
@@ -1570,7 +1645,9 @@ function renderTranscript(root, transcript) {
     history.disabled = state.entriesLoading;
     history.textContent = state.entriesLoading ? "Loading earlier messages" : "Earlier messages";
   }
-  if (latest) latest.hidden = windowStart + visible.length >= transcript.length;
+  if (latest)
+    latest.hidden =
+      state.detachedEntryWindow === undefined && windowStart + visible.length >= transcript.length;
   state.transcriptSignature = signature;
   const restoreScroll = () => {
     const containerRect = container.getBoundingClientRect();
@@ -1593,7 +1670,7 @@ function renderTranscript(root, transcript) {
     state.transcriptRestore = undefined;
     for (const node of activeNodes) {
       const height = node.getBoundingClientRect().height;
-      if (height > 0) state.transcriptMetrics.set(node.dataset.messageKey, height);
+      recordTranscriptMetric(node.dataset.messageKey, height);
     }
   };
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(restoreScroll);
@@ -1643,6 +1720,7 @@ function setSessionEntries(entries, start, total) {
   state.entryWindowTotal = total;
   session.entries = entries;
   if (session.entryWindow) session.entryWindow = { start, total };
+  invalidateMessageProjection();
 }
 
 function mergeEntryWindow(entries, start, total) {
@@ -1652,6 +1730,38 @@ function mergeEntryWindow(entries, start, total) {
     return;
   }
   const currentStart = state.entryWindowStart;
+  const currentEnd = currentStart + existing.length;
+  const incomingEnd = start + entries.length;
+  if (incomingEnd < currentStart || start > currentEnd) {
+    if (state.transcriptFollowBottom) {
+      state.detachedEntryWindow = undefined;
+      setSessionEntries(entries, start, total);
+    } else {
+      state.detachedEntryWindow = { entries, start, total };
+      const session = state.snapshot?.session;
+      state.entryWindowTotal = total;
+      if (session) {
+        session.entries = existing;
+        if (session.entryWindow) session.entryWindow = { start: currentStart, total };
+      }
+    }
+    return;
+  }
+  const existingOffset = start - currentStart;
+  if (
+    total === state.entryWindowTotal &&
+    existingOffset >= 0 &&
+    start + entries.length <= currentStart + existing.length &&
+    entries.every((entry, index) => messageEntryEquivalent(entry, existing[existingOffset + index]))
+  ) {
+    const session = state.snapshot?.session;
+    if (session) {
+      session.entries = existing;
+      if (session.entryWindow)
+        session.entryWindow = { start: state.entryWindowStart, total: state.entryWindowTotal };
+    }
+    return;
+  }
   const mergedStart = Math.min(currentStart, start);
   const mergedEnd = Math.max(currentStart + existing.length, start + entries.length);
   const merged = Array.from({ length: mergedEnd - mergedStart });
@@ -1703,7 +1813,15 @@ async function showEarlierMessages() {
   const current = state.transcriptWindowStart ?? 0;
   state.transcriptFollowBottom = false;
   if (current > 0) {
-    state.transcriptWindowStart = Math.max(0, current - TRANSCRIPT_WINDOW_SIZE);
+    const nextStart = Math.max(0, current - TRANSCRIPT_WINDOW_SIZE);
+    state.transcriptWindowStart = nextStart;
+    const target = messages()[nextStart];
+    state.transcriptRestore = target
+      ? {
+          key: String(target.messageKey ?? target.id ?? `message-${nextStart}`),
+          offset: 8,
+        }
+      : undefined;
     state.transcriptSignature = "";
     renderWork();
     return;
@@ -1712,10 +1830,19 @@ async function showEarlierMessages() {
 }
 
 function showLatestMessages() {
+  adoptDetachedLatest();
   state.transcriptFollowBottom = true;
   state.transcriptWindowStart = undefined;
   state.transcriptSignature = "";
   renderWork();
+}
+
+function adoptDetachedLatest() {
+  const detached = state.detachedEntryWindow;
+  if (!detached) return false;
+  state.detachedEntryWindow = undefined;
+  setSessionEntries(detached.entries, detached.start, detached.total);
+  return true;
 }
 
 function wireWork(root) {
@@ -1998,6 +2125,7 @@ async function sendComposer() {
   };
   state.sendSequence = send.sequence;
   state.sendStates.set(send.localMessageKey, send);
+  invalidateMessageProjection();
   state.transcriptFollowBottom = true;
   state.transcriptSignature = "";
   if (composer) composer.disabled = true;
@@ -2020,6 +2148,7 @@ async function sendComposer() {
     });
     state.attachments = [];
     send.status = result.queued === true ? "queued" : "sent";
+    invalidateMessageProjection();
     renderAttachmentList();
     state.transcriptSignature = "";
     renderWork();
@@ -2027,6 +2156,7 @@ async function sendComposer() {
   } catch (error) {
     send.status = "failed";
     send.errorMessage = error instanceof Error ? error.message : "Message could not be sent";
+    invalidateMessageProjection();
     state.composerDraft = content;
     state.transcriptSignature = "";
     renderWork();
@@ -3190,6 +3320,7 @@ function adoptSnapshot(next) {
   if (sessionChanged) {
     state.loadedEntries = [];
     state.transcriptWindowStart = undefined;
+    state.detachedEntryWindow = undefined;
     state.transcriptSignature = "";
     state.messageRenderCache.clear();
     state.transcriptMetrics.clear();
@@ -3198,6 +3329,11 @@ function adoptSnapshot(next) {
     state.streamMessage = undefined;
     state.streamMessageKey = undefined;
     state.streamMessageEnded = false;
+    state.remoteMessageRows = undefined;
+    state.remoteMessageRowsSource = undefined;
+    state.messageProjection = undefined;
+    state.messageProjectionSource = undefined;
+    state.messageProjectionCacheRevision = -1;
     state.sendStates.clear();
     state.sendSequence = 0;
   }
@@ -3205,6 +3341,7 @@ function adoptSnapshot(next) {
     state.streamMessage = undefined;
     state.streamMessageKey = undefined;
     state.streamMessageEnded = false;
+    invalidateMessageProjection();
   }
   if (
     !window ||
@@ -3316,6 +3453,7 @@ function applyMessageDelta(type, payload, fallbackKey) {
     state.streamMessage = message;
     state.streamMessageEnded = type === "message.ended";
   }
+  invalidateMessageProjection();
   state.transcriptSignature = "";
   scheduleTransientRender();
   if (type === "message.ended" && failure) revealLatestTranscript();
