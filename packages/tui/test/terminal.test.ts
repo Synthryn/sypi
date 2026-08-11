@@ -11,6 +11,15 @@ void describe("normalizeAppleTerminalInput", () => {
     assert.equal(normalizeAppleTerminalInput("\r", true, true), "\x1b[13;2u");
   });
 
+  void it("rewrites legacy Option+Enter to CSI-u Alt+Enter", () => {
+    assert.equal(normalizeAppleTerminalInput("\x1b\r", false, false, true), "\x1b[13;3u");
+  });
+
+  void it("keeps legacy Shift+Enter distinct from Option+Enter", () => {
+    assert.equal(normalizeAppleTerminalInput("\x1b\r", false, true, false), "\x1b\r");
+    assert.equal(normalizeAppleTerminalInput("\x1b\r", false, true, true), "\x1b\r");
+  });
+
   void it("leaves Apple Terminal Return unchanged when Shift is not pressed", () => {
     assert.equal(normalizeAppleTerminalInput("\r", true, false), "\r");
   });

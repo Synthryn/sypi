@@ -12,6 +12,7 @@ const TERMINAL_PROGRESS_KEEPALIVE_MS = 1000;
 const TERMINAL_PROGRESS_ACTIVE_SEQUENCE = "\x1b]9;4;3\x07";
 const TERMINAL_PROGRESS_CLEAR_SEQUENCE = "\x1b]9;4;0;\x07";
 const APPLE_TERMINAL_SHIFT_ENTER_SEQUENCE = "\x1b[13;2u";
+const OPTION_ENTER_SEQUENCE = "\x1b[13;3u";
 const DESIRED_KITTY_KEYBOARD_PROTOCOL_FLAGS = 7;
 const KEYBOARD_PROTOCOL_RESPONSE_FRAGMENT_TIMEOUT_MS = 150;
 const KITTY_KEYBOARD_PROTOCOL_QUERY = `\x1b[>${DESIRED_KITTY_KEYBOARD_PROTOCOL_FLAGS}u\x1b[?u\x1b[c`;
@@ -54,7 +55,12 @@ export function normalizeAppleTerminalInput(
   data: string,
   isAppleTerminal: boolean,
   isShiftPressed: boolean,
+  isOptionPressed = false,
 ): string {
+  // Some macOS terminals keep sending the legacy ESC+Return form for
+  // Option+Enter after Kitty negotiation. Native modifier state disambiguates
+  // it from the configured Shift+Enter mapping.
+  if (data === "\x1b\r" && isOptionPressed && !isShiftPressed) return OPTION_ENTER_SEQUENCE;
   if (isAppleTerminal && data === "\r" && isShiftPressed)
     return APPLE_TERMINAL_SHIFT_ENTER_SEQUENCE;
   return data;
@@ -327,10 +333,14 @@ export class ProcessTerminal implements Terminal {
   private forwardInputSequence(sequence: string): void {
     if (!this.inputHandler) return;
     const isAppleTerminal = sequence === "\r" && isAppleTerminalSession();
+    const isModifierEnter = sequence === "\r" || sequence === "\x1b\r";
+    const isShiftPressed = isModifierEnter && isNativeModifierPressed("shift");
+    const isOptionPressed = sequence === "\x1b\r" && isNativeModifierPressed("option");
     const input = normalizeAppleTerminalInput(
       sequence,
       isAppleTerminal,
-      isAppleTerminal && isNativeModifierPressed("shift"),
+      isShiftPressed,
+      isOptionPressed,
     );
     this.inputHandler(input);
   }
