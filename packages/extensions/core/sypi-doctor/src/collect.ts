@@ -1,9 +1,9 @@
 /**
- * sypi-doctor/collect — the impure seams `/doctor` reads the real world
- * through, kept out of `probes.ts` so the aggregation stays pure and testable.
- * All three filesystem probes are strictly read-only and bounded: an executable
- * lookup across PATH (no subprocess), a single-file parse check, and a scratch
- * walk with a hard node cap. Nothing is written anywhere.
+ * Impure seams used by `/doctor` to read the filesystem.
+ *
+ * The probes stay separate from `probes.ts`, so aggregation remains pure and
+ * testable. Filesystem reads are bounded and read-only. PATH lookup starts no
+ * subprocess, parse checks read one file, and scratch walks use a node cap.
  */
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";

@@ -1,6 +1,6 @@
 /**
- * sypi-checkpoint/config — tunables resolved from the active profile. Missing
- * values use opinionated defaults; invalid values warn once and use defaults.
+ * Tunables resolved from the active profile. Missing or invalid values use the
+ * defaults. Invalid values produce one warning.
  */
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
 

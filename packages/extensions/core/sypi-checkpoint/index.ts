@@ -1,12 +1,10 @@
 /**
- * sypi-checkpoint — the surface half of the core checkpoint subsystem.
- * Package core owns the shadow repo (the project repo is never touched) and
- * the automatic snapshots the agent session takes around each turn and
- * successful tool result; this file owns the tool, `/undo`, and the session
- * entries that map a snapshot back to a point in the conversation. Every
- * snapshot taken here is `manual`.
+ * Surface half of the core checkpoint subsystem.
  *
- * Conversation restore rewinds to the session entry the checkpoint was taken at.
+ * Core owns the shadow repository and automatic snapshots. This file owns the
+ * tool, `/undo`, and session entries that map snapshots to conversation points.
+ * Snapshots taken here are `manual`. Conversation restore rewinds to the
+ * session entry where the checkpoint was taken.
  */
 import { Type } from "typebox";
 import {

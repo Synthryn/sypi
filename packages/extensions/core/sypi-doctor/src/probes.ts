@@ -1,12 +1,10 @@
 /**
- * sypi-doctor/probes — deterministic, read-only health probes behind
- * `/doctor`, aggregated by the pure `buildReport`. Impure filesystem reads
- * live in `collect.ts`, injected as seams, so every probe here is pure.
+ * Deterministic, read-only probes behind `/doctor`.
  *
- * The probes themselves live in sibling `probes-*.ts` modules split by what
- * they inspect (auth/credentials, environment/runtime, network, storage,
- * natives); this file re-exports their public surface, adds the tiny
- * config-validation wrapper, and owns the seam contract and aggregation.
+ * Filesystem reads live in `collect.ts` and enter through injected seams. The
+ * sibling `probes-*.ts` modules cover auth, environment, network, storage, and
+ * native features. This file defines the seam contract, config wrapper, and
+ * report aggregation.
  */
 import {
   PROFILE_DOC_SCHEMA,

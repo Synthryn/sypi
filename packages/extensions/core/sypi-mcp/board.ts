@@ -1,12 +1,10 @@
 /**
- * sypi-mcp/board — the `/mcp` Convention-A board.
+ * The `/mcp` Convention-A board.
  *
- * One row per configured server (active / inactive / failed), a status glyph
- * per row, and a hovered-row detail panel showing the full tool count / error
- * / inactive reason (wrapped, never truncated). Enter drills in by requesting a
- * reconnect of the hovered server; Esc closes. Mirrors
- * `sypi-subagents/drilldown.ts`'s shape (SelectList + detail panel below),
- * but scoped locally — no cross-extension import.
+ * Lists configured servers as active, inactive, or failed. The detail panel
+ * shows the full tool count, error, or inactive reason without truncation.
+ * Enter requests a reconnect. Esc closes the board. The implementation uses
+ * a local SelectList and detail panel without cross-extension imports.
  */
 import {
   clampLines,

@@ -1,8 +1,7 @@
 /**
- * sypi-doctor/render — turns a {@link DoctorReport} into the plain-text block
- * `/doctor` shows via `ctx.ui.notify`.
- * Status icons are Nerd Font glyphs written as `\u` escapes so the glyph-policy
- * gate (which bans literal pictographs) stays green.
+ * Turns a {@link DoctorReport} into the plain-text block shown by `/doctor`
+ * through `ctx.ui.notify`. Status icons use Nerd Font glyphs written as `\u`
+ * escapes to satisfy the glyph policy.
  */
 import type { DoctorReport, Health, ProbeResult } from "./probes.ts";
 
@@ -14,8 +13,7 @@ export const GLYPH: Record<Health, string> = {
 
 /**
  * Render a report as a glyph-prefixed block. Healthy probes are folded into
- * four scan groups, preserving runtime facts without flooding a clean report;
- * warn/fail probes keep their full title + detail lines.
+ * four scan groups. Warning and failure probes retain their title and details.
  */
 export function renderReport(report: DoctorReport): string {
   const lines: string[] = [

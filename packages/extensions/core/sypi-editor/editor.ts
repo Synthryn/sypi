@@ -1,9 +1,8 @@
 /**
- * sypi-editor/editor — the boxed prompt editor and its pure renderer.
+ * Boxed prompt editor and pure renderer.
  *
- * {@link makeBoxedEditorClass} takes the host's `CustomEditor` as a *parameter*,
- * never a top-level `extends`, so a SyPi build lacking the class can no-op
- * instead of throwing at module load.
+ * {@link makeBoxedEditorClass} receives the host's `CustomEditor` as a
+ * parameter. A SyPi build without that class can then no-op at module load.
  */
 import {
   FRAME_GLYPHS,

@@ -5,7 +5,7 @@ the `/tasks` board; it is not a second task system. Both slash commands, both
 model tools (`plan`, `tasks`), and the Markdown task store ship in this one
 package. The former sypi-tasks runtime is inlined under `tasks/`.
 
-## `/plan` — draft a task group
+## `/plan`: draft a task group
 
 For multi-step work, `plan op:draft` writes a reviewed task-group draft but no
 task files. The user edits the steps inline with `/plan` (edit/add/delete),
@@ -17,17 +17,18 @@ user action through `/plan`.
 
 `/plan clear` discards an unapproved draft. Plan state and the token meter stay
 in session entries and retain the existing resume behavior. Older entries
-without a task group continue to load; their group tag is assigned only when
-the draft is approved. Existing task files are unchanged.
+without a task group continue to load. Their group tag is assigned when the
+draft is approved. Existing task files are unchanged.
 
-## `/tasks` — the shared Markdown board
+## `/tasks`: the shared Markdown board
 
-The repo-agnostic store interops with an existing in-repo `.ordna`/`tasks`
-source when present, else keeps per-repo state under `~/.sypi`. One `tasks`
-tool (`op: list|show|create|move|assign|commit|reconcile`) plus `/tasks`: bare
-`/tasks` opens the editable board, `/tasks board` renders the read-only
-Kanban, and the remaining subcommands keep the flag grammar. Standalone tasks
-and approved `/plan` groups use the same store and board.
+The repo-agnostic store uses an existing in-repo `.ordna`/`tasks` source when
+present. Otherwise it keeps per-repo state under `~/.sypi`. One `tasks` tool
+(`op: list|show|create|move|assign|commit|reconcile`) and `/tasks` use the same
+store. Bare `/tasks` opens the editable board. `/tasks board` renders the
+read-only Kanban. Other subcommands keep the existing flag grammar.
+
+Standalone tasks and approved `/plan` groups use the same store and board.
 
 Tasks land in the repo's task dir when one exists, else a per-repo store under
 `~/.sypi/tasks/`. Neither this package nor any other is required by a

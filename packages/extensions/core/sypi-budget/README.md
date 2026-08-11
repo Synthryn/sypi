@@ -1,26 +1,51 @@
 # sypi-budget
 
-Preflight token budgeting and prompt-cache accounting. `/budget` is the only surface; **no model-facing tool** — a tool schema here would spend prefix tokens on every request forever to expose accounting the model never calls. This is machinery for the human and for the loop.
+Preflight token budgeting and prompt-cache accounting. `/budget` is the only
+surface. It has **no model-facing tool**, so it adds no tool schema to the
+request prefix. The board serves the human and the agent loop.
 
 ## Why budgeting at injection time, never by eviction
 
-Prompt caching keys on an **exact prefix match**. Evicting or reordering injected content changes the prefix bytes, so every subsequent turn is a cache miss: at Anthropic's published multipliers a rewritten token costs `1.25×` the base input rate against the `0.1×` it would have cost to read, so trimming the prefix to save `N` tokens can cost more than `10×N` of savings back on the very next request. Budgeting therefore happens once, at session start, and what does not fit is never injected.
+Prompt caching uses an **exact prefix match**. Evicting or reordering injected
+content changes the prefix bytes and makes every later turn a cache miss. At
+Anthropic's published multipliers, a rewritten token costs `1.25×` the base
+input rate instead of `0.1×` for a cache read. Trimming `N` tokens can therefore
+cost more than `10×N` in the next request. Budgeting runs once at session start;
+content that does not fit is never injected.
 
 ## Two budgets, deliberately different shapes
 
-**Prefix budget** (`budget.ts` → `planPrefix`) is spent once. Sources declare a cost and a value, get ranked by **value per worst-case token**, and fill the budget greedily — skipping (not stopping at) a source that does not fit, so one large low-density source cannot block every smaller one behind it. Every source gets a logged decision with a reason, admitted or not. Ranking is deterministic: density, then declared value, then id.
+**Prefix budget** (`budget.ts` → `planPrefix`) is spent once. Sources declare a
+cost and value. The planner ranks them by **value per worst-case token** and
+fills the budget greedily. A source that does not fit is skipped, so a large
+low-density source cannot block smaller sources. Each source receives a
+decision and reason. Ranking is deterministic: density, declared value, then
+id.
 
-**Conversation budget** (`ConversationLedger`) is **cumulative over the live window, not a per-turn append cap**. A per-turn cap bounds the growth _rate_; it does not bound the spend, because every prior tool result and memory block is re-sent in full on every later request until compaction releases it. The ledger tracks what is _resident_, so a 500-token append is refused once the window is full even though the same append passes any per-turn cap — the suite asserts exactly that divergence. Compaction is the release valve (`release(ids)`), and `ranked()` names what to release first.
+**Conversation budget** (`ConversationLedger`) is **cumulative over the live
+window**. It is not a per-turn append cap. A per-turn cap limits growth rate,
+but prior tool results and memory blocks are resent until compaction releases
+them. The ledger tracks resident content. A 500-token append is refused when
+the window is full, even if it passes the per-turn cap. The suite asserts this
+case. Compaction is the release valve (`release(ids)`), and `ranked()` names
+what to release first.
 
 ## Exceeding the budget is impossible, not discouraged
 
-Admission spends `worstCase`, never the point estimate: `worstCaseTokens(estimate, family) = ceil(estimate × (1 + bound))`. The cap therefore holds at the estimator's _stated error bound_ rather than at its average accuracy. `planPrefix` cannot return `spent > budget`; the one escape is required sources whose floor already exceeds the configured budget, which is reported as `overflow` and surfaced as a configuration error rather than a silent overrun.
+Admission uses `worstCase`, not the point estimate:
+`worstCaseTokens(estimate, family) = ceil(estimate × (1 + bound))`. The cap
+therefore includes the estimator's _stated error bound_. `planPrefix` cannot
+return `spent > budget`. Required sources whose minimum already exceeds the
+configured budget are reported as `overflow` and surfaced as a configuration
+error.
 
 Scope honesty: the planner is authoritative for anything assembled through it. At runtime the host has already registered its tools by the time the `context` hook can see them and exposes no unregister seam, so the session-start plan reports what it _would not_ have admitted rather than removing it. That advisory half shrinks as prefix assembly moves behind this planner.
 
 ## Counting: provider first, tokenizer next, estimate last
 
-The count itself is **not this domain's** — it lives in `core/tokens.ts`, because five separate `chars/4` estimators disagreeing about the same bytes is worse than any one of them being wrong. `countTokens` resolves three tiers in order and always reports which one answered:
+The count lives in `core/tokens.ts`. Multiple `chars/4` estimators for the same
+bytes would make the result less reliable. `countTokens` resolves three tiers
+in order and reports which tier answered:
 
 | tier        | when                                  | bound                        |
 | ----------- | ------------------------------------- | ---------------------------- |

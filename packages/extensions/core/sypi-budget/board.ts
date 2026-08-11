@@ -1,11 +1,9 @@
 /**
- * The `/budget` report: where the tokens went, what the window holds, what the
- * cache did, and how far the estimate can be trusted.
+ * The `/budget` report for prefix tokens, conversation capacity, cache state,
+ * and estimator drift.
  *
- * One report, built once as data and rendered twice — the board and the
- * headless fallback read the same rows, so a surface with no terminal cannot
- * drift from the one with one. Rows carry a summary that stands alone and a
- * detail that only costs rendering when the cursor is on it.
+ * The board and headless fallback render the same rows. Each row has a summary
+ * and detail that renders when the row receives focus.
  */
 import type { Component } from "@synthryn/sypi-tui";
 import { describeCount, PREFIX_AGGREGATE_BOUND, type TokenCount } from "@synthryn/sypi-ai";

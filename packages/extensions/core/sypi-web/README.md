@@ -1,19 +1,99 @@
 # @synthryn/sypi-web
 
-Key-free web access for SyPi as ONE `web` tool: `op:fetch` turns a URL into readability-cleaned, boilerplate-stripped, length-capped markdown (HTML via `@extractus/article-extractor` plus a tiny built-in markdown serializer, PDF via `unpdf`), and `op:search` returns ranked results from an ordered **chain** of backends. **No API keys exist anywhere in this extension**, the default path is zero-config, and the only alternatives are local self-hosted backends (SearXNG, or Crawl4AI) selected by _name_ in the active profile's `web` section (`fetchBackend`, `searchBackend`, `searchChain`, `searxngUrl`: selection and local URLs only, never credentials).
+Key-free web access for SyPi through one `web` tool. `op:fetch` converts a URL
+to readability-cleaned, boilerplate-stripped, length-capped Markdown. HTML uses
+`@extractus/article-extractor` and a built-in Markdown serializer. PDF uses
+`unpdf`. `op:search` returns ranked results from an ordered **chain** of
+backends.
 
-**The search chain.** The default order is `native` → `ddg` → `ddg-lite` → `mojeek`. The first leg that returns results wins; a leg that throws _and_ a leg that returns nothing are both misses, because an endpoint answering 200 with an empty list is the ordinary shape of a soft block. When every leg misses the tool returns an error naming each backend and its reason — never a bare "no results", which would leave a genuinely empty query indistinguishable from three blocked endpoints. A zero-result page carrying an anti-bot marker is reported as a refusal rather than as an empty result; the markers are only consulted on a zero-result page, so a search _for_ the word "captcha" is not mistaken for a challenge. `web.searchChain` states the whole order; `web.searchBackend` names one backend and pins the chain to it alone, since a user who chose an engine did not ask to fall through to a public endpoint they declined. The self-hosted backends are deliberately absent from the default chain: they need a service the user runs, so they are opted into, never assumed.
+**No API keys exist in this extension.** The default path needs no
+configuration. Local self-hosted backends (SearXNG and Crawl4AI) are selected
+by _name_ in the active profile's `web` section. `fetchBackend`,
+`searchBackend`, `searchChain`, and `searxngUrl` contain selection or local URL
+values, never credentials.
 
-**The `native` leg** asks the active model's provider to run its own server-side search, where the provider has one (currently three provider rows, each matched on both the provider id and the model's API shape, so an OpenAI-compatible proxy answering on a provider's name is never asked for a tool it does not have). It collects **no credential of its own**: it reuses the model credential already configured, which is the only credential this project ever asks a user for. A subscription OAuth token is never used here — those requests are bound to a first-party client identity belonging to the interactive session, and a side request carrying it would misrepresent who is calling. Most providers offer nothing of the kind, so the native leg is a leg and not the design: the keyless scrape legs behind it are what actually has to work, and they are the whole path on any provider without a native search. A native row that has drifted from its provider's wire format fails closed into the next leg. The scrape parsers are structural (anchor class, heading shape), so a markup change degrades to "this leg found nothing" and never to a wrong result; two independent indexes are scraped rather than one, since a block on one endpoint is not a block on all three.
+**The search chain.** The default order is `native` → `ddg` → `ddg-lite` →
+`mojeek`. The first backend that returns results wins. A thrown request and an
+empty result are both misses because a soft block can return HTTP 200 with no
+results.
 
-**The network boundary.** Every real fetch flows through the host's fail-closed SafeHttp guard (`ctx.safeHttpGet`), which refuses non-http(s) schemes, loopback, RFC-1918, link-local (incl. the 169.254.169.254 cloud-metadata endpoint), multicast, unique-local and v4-mapped IPv6, re-validates after DNS resolution and on every redirect hop, and bounds every response body. The parity suite pins the guard to the frozen legacy SSRF policy over a full decision matrix. Two documented exemptions survive unchanged: the provider-native leg (base URL from the host's model registry, never the model) and the self-hosted SearXNG instance (base URL from the user's own profile settings) talk directly to a raw transport — the same reasoning the legacy extension carried. URLs handed to the optional Crawl4AI headless-browser tier are pre-flight-checked through a local mirror of the guard, because redirects followed inside the browser cannot be re-validated per hop; that is why Crawl4AI stays opt-in. All traffic carries an honest `sypi-web/…` User-Agent that identifies the tool truthfully and impersonates nobody.
+When every backend misses, the tool returns each backend and its reason. It
+does not return a bare "no results", which would hide blocked endpoints. A
+zero-result page with an anti-bot marker is a refusal. Markers are checked only
+on zero-result pages, so a search for "captcha" is not treated as a challenge.
+
+`web.searchChain` sets the full order. `web.searchBackend` selects one backend
+and disables fallback. Self-hosted backends are absent from the default chain
+because they require a service managed by the user.
+
+**The `native` leg** asks the active model provider to run server-side search
+when that provider supports it. Three provider rows are currently matched by
+provider id and model API shape. An OpenAI-compatible proxy is not asked for a
+tool it does not provide.
+
+The leg collects **no credential of its own**. It reuses the configured model
+credential. Subscription OAuth is excluded because those requests use the
+interactive session's first-party client identity. A side request would
+misrepresent its caller. Providers without native search use the keyless scrape
+legs. A native row with a stale wire format fails closed into the next leg.
+Structural scrape parsers treat markup changes as an empty result, never as a
+wrong result. Two independent indexes are scraped so a block on one endpoint
+does not block the other.
+
+**The network boundary.** Every real fetch uses the host's fail-closed SafeHttp
+guard (`ctx.safeHttpGet`). The guard refuses non-http(s) schemes, loopback,
+RFC-1918, link-local, multicast, unique-local, and v4-mapped IPv6 addresses. It
+also refuses the 169.254.169.254 cloud-metadata endpoint, re-validates after
+DNS resolution and every redirect, and bounds each response body. The parity
+suite checks the frozen legacy SSRF policy across its full decision matrix.
+
+Two exemptions use a raw transport: the provider-native leg gets its base URL
+from the host model registry, and self-hosted SearXNG gets its base URL from the
+profile. Crawl4AI URLs pass through a local guard mirror before the browser
+starts because browser redirects cannot be checked per hop. Crawl4AI therefore
+remains opt-in. All traffic uses an honest `sypi-web/…` User-Agent.
 
 **The optional Crawl4AI power tier** (JS-heavy / anti-bot pages, Crawl4AI-driven SERP) has no managed installer: SyPi does not create a venv or download Python packages or Chromium until an approved versioned, integrity-checked input manifest exists. A configured unavailable backend gives the plain-backend remedy; a user-managed local environment may be used on supported POSIX platforms. There is no `/crawl4ai-install` command. The crawler process spawns lazily only when that configured backend is available, is reaped after an idle TTL and on `session_shutdown`, and the default tier never provisions or launches it.
 
 Beyond the two base ops, the tool adds three usage-shaped behaviors, all token-lean and still key-free. **`op:research`** is a search-then-extract combo: it runs the configured search backend, then fetches the full content of the top-_k_ hits (`topK`, default 3, cap 5) in one call, appending the remaining hits as plain snippets. **Tiered fetch escalation** makes the default `op:fetch` plain-HTTP-first: only when the response carries SPA/anti-bot markers (an empty JS shell, a Cloudflare-style "just a moment" / "enable JavaScript" challenge) does it escalate to the headless-browser tier, and only when Crawl4AI is already provisioned, so a plain fetch never silently kicks off the install (if markers appear with no browser available it returns the plain page plus a note). Domains that needed the browser are remembered under the product state dir (`<state>/web/spa-domains.json`, never the repo), so the next fetch on that host escalates directly and skips the wasted plain hop; the detection mechanism is reimplemented from its description, not copied from any AGPL source. **The llms.txt preference** means a root-URL `op:fetch` first probes `<origin>/llms.txt` and, when a site publishes that curated agent manifest, returns it instead of scraping the rendered homepage (`llmsTxt: false` forces the raw page; soft-404 HTML and missing files fall through silently). **`op:map`** (lower priority) inventories a site's URLs from its sitemap, discovered via an explicit sitemap URL, `Sitemap:` lines in `robots.txt`, or the conventional `/sitemap.xml`, following one level of `<sitemapindex>` nesting, returning a bounded, deduped list (`limit` default 50, cap 200) without fetching any of the pages themselves.
 
-**Self-hosted backends: SearXNG.** The SearXNG leg is a plain key-free HTTP JSON API, enabled by naming `searxng` in `web.searchChain` or pinning it with `web.searchBackend` and pointing `web.searxngUrl` at an instance's base URL (e.g. `http://localhost:8080`, a URL never a credential). The leg calls `GET /search?q=…&format=json` directly — no API key, no client library — and two `settings.yml` gates decide whether that works. `search.formats` must include `json` (the default is `html` only; a request for a disabled format comes back HTTP 403, and the tool names this exact fix: add `json` to `search.formats` and restart). `server.limiter` defaults to `false`, which is correct for a local single-agent instance and should stay off there: when enabled, the JSON API (`format=json`) is windowed to about 4 requests/hour per IP and the tool maps the resulting HTTP 429 to that limiter fact, while the HTML UI keeps its normal budget. A one-line Docker install keeps the config on a named volume: `docker run -d --name searxng -p 8080:8080 -e SEARXNG_BASE_URL=http://localhost:8080 -e SEARXNG_SECRET=$(openssl rand -hex 32) -v searxng-data:/etc/searxng searxng/searxng` — then edit `search.formats` and `server.limiter` in the mounted `/etc/searxng/settings.yml` and restart the container. Public SearXNG instances are not a reliable backend: most operators disable `format=json`, so this leg is meant for an instance you control.
+**Self-hosted backends: SearXNG.** The SearXNG leg is a key-free HTTP JSON API.
+Enable it with `web.searchChain: searxng` or `web.searchBackend: searxng`, then
+set `web.searxngUrl` to the instance base URL, such as
+`http://localhost:8080`. The URL is not a credential.
 
-**Self-hosted backends: Crawl4AI.** Crawl4AI is the headless-browser power tier, driven here through a user-managed local install (Python venv + the `crawl4ai` package + a Playwright Chromium, POSIX only) that SyPi provisions only after explicit consent and never creates, downloads, or updates on its own; the crawler process spawns lazily on the first Crawl4AI-tier call and is reaped on idle or `session_shutdown`. Upstream also ships a REST server image (`docker run -d -p 11235:11235 unclecode/crawl4ai`) and an official Node SDK, but this extension talks to a local crawl4ai Python process over stdio — it does not consume the REST port — so the Docker image is not a supported deployment here yet.
+The leg calls `GET /search?q=…&format=json` directly. `search.formats` must
+include `json`; the default is `html`, and a disabled format returns HTTP 403.
+The remedy is to add `json` to `search.formats` and restart. `server.limiter`
+defaults to `false`, which suits a local single-agent instance. When enabled,
+the JSON API allows about four requests per hour per IP and maps HTTP 429 to
+that limiter state. The HTML UI keeps its normal budget.
 
-**Crawl4AI contract.** Crawl4AI is optional and never part of the default web path. SyPi does not create a Python environment, download Python packages, download browser binaries, or automatically update any of them: no versioned, integrity-checked external-input manifest has been approved yet. A configured but unavailable Crawl4AI backend refuses with a plain-backend remedy; an already user-managed local environment may be used on supported POSIX platforms. The exact disclosure remains required before any injected or future managed provisioner can take a material action, and decline or altered consent makes no state, process, notification, or install call.
+A named-volume Docker install is available:
+`docker run -d --name searxng -p 8080:8080 -e SEARXNG_BASE_URL=http://localhost:8080 -e SEARXNG_SECRET=$(openssl rand -hex 32) -v searxng-data:/etc/searxng searxng/searxng`.
+Edit `search.formats` and `server.limiter` in the mounted
+`/etc/searxng/settings.yml`, then restart. Public instances are unreliable
+because most operators disable `format=json`; this leg targets an instance
+under local control.
+
+**Self-hosted backends: Crawl4AI.** Crawl4AI is the headless-browser tier. It
+uses a user-managed POSIX install with a Python virtual environment, the
+`crawl4ai` package, and Playwright Chromium. SyPi provisions none of these
+without explicit consent. The crawler starts on the first Crawl4AI call and is
+reaped on idle or `session_shutdown`.
+
+Upstream also provides a REST image (`docker run -d -p 11235:11235
+unclecode/crawl4ai`) and a Node SDK. This extension uses a local crawl4ai
+Python process over stdio, not the REST port. The Docker image is not a
+supported deployment.
+
+**Crawl4AI contract.** Crawl4AI is optional and absent from the default web
+path. SyPi does not create a Python environment, download Python packages or
+browser binaries, or update them automatically. No versioned,
+integrity-checked external-input manifest has been approved.
+
+A configured but unavailable backend refuses with a plain-backend remedy. An
+existing user-managed environment can run on supported POSIX platforms. The
+exact disclosure is required before an injected or future managed provisioner
+takes a material action. Declined or altered consent produces no state,
+process, notification, or install call.

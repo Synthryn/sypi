@@ -1,21 +1,15 @@
 /**
- * sypi-permissions/channel — the child side of the line protocol.
+ * Child side of the permission line protocol.
  *
- * Inside a subagent child there's no interactive UI, but there is a side
- * channel to the spawning session: the child writes a `sypi.perm.request`
- * line to stdout, and the owner's decision comes back as a `<id>.json` file
- * dropped into a per-child REPLY DIR. The gate polls that dir and resolves.
+ * A child writes a `sypi.perm.request` line to stdout. The owner's decision
+ * returns as a `<id>.json` file in the per-child reply directory. The gate
+ * polls that directory. It cannot use stdin because `sypi --mode json -p`
+ * builds the child prompt after stdin reaches EOF.
  *
- * Reply is a FILE, not stdin: `sypi --mode json -p` builds the child's prompt
- * only after stdin reaches EOF, so a reply over stdin would hang the child
- * at startup.
- *
- * SECURITY — fail closed: an unanswered request times out to `deny`, and a
- * malformed reply file is ignored (so it too ends in the timeout deny).
- *
- * This extension can't import sypi-subagents, so the wire `type` strings
- * are duplicated by convention — keep them byte-identical to that side. The
- * fs reader and both timers are injected so tests avoid a real process/dir/sleep.
+ * The protocol fails closed. An unanswered request times out to `deny`, and a
+ * malformed reply is ignored and reaches the same denial. Wire `type` strings
+ * are duplicated because this extension cannot import sypi-subagents; they must
+ * remain byte-identical. Filesystem access and timers are injected for tests.
  */
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
