@@ -133,9 +133,10 @@ describe("remote PWA browser quality gates", () => {
     expect(
       sourceContains(pwaSource.application, [
         "api/sessions/switch",
-        'id="photo-input"',
-        'capture="environment"',
-        'id="attachment-input"',
+        'id="upload-slot"',
+        '"./upload.js"',
+        "state.uploadController",
+        "getAttachments",
         "MAX_ATTACHMENTS = 4",
         "function pairingFailure",
         'window.addEventListener("online"',
@@ -192,7 +193,6 @@ describe("remote PWA browser quality gates", () => {
       sourceContains(pwaSource.application, [
         'meta[name="theme-color"]',
         'getPropertyValue("--paper")',
-        'getPropertyValue("--image-canvas")',
         "root.dataset.theme = preferences.theme",
       ]),
     ).toBe(true);

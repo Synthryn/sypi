@@ -27,6 +27,8 @@ const OPTIONAL_MODULES = [
   "./preferences.js",
   "./runs.js",
   "./onboarding.js",
+  "./upload.js",
+  "./install.js",
 ];
 const DEFAULT_PREFERENCES = {
   density: "comfortable",
@@ -38,9 +40,6 @@ const DEFAULT_PREFERENCES = {
   },
 };
 const MAX_ATTACHMENTS = 4;
-const MAX_ATTACHMENT_DATA = 1_400_000;
-const MAX_IMAGE_BYTES = 1_000_000;
-const MAX_IMAGE_EDGE = 1_920;
 const TERMINAL_KEYS = [
   { id: "escape", label: "Esc", name: "Escape", text: "\u001b" },
   { id: "tab", label: "Tab", name: "Tab", text: "\t" },
@@ -73,7 +72,9 @@ const state = {
   projectTab: "changes",
   connected: false,
   eventRevision: 0,
-  installPrompt: undefined,
+  installController: undefined,
+  installFactory: undefined,
+  installStatus: undefined,
   selectedArtifact: 0,
   artifactMode: "render",
   filePath: "",
@@ -95,7 +96,8 @@ const state = {
   terminalActionPending: false,
   terminalOutputRevisions: new Set(),
   composerDraft: "",
-  attachments: [],
+  uploadController: undefined,
+  uploadFactory: undefined,
   sendStates: new Map(),
   sendSequence: 0,
   eventMessages: new Map(),
@@ -256,11 +258,12 @@ function preferenceStyle() {
     :root[data-density="compact"] .message.user { margin-block: 8px; padding-block: 12px; }
     :root[data-density="compact"] .content { padding-top: 22px; }
     :root[data-density="comfortable"] .content { --module-gap: 1; }
-    .module-root, .module-root > *, .work-view, .work-layout, .conversation-column, .operator-column,
-    .message, .message > *, .markdown, .row-title, .row-meta, .agent-summary, .file-row,
-    .artifact-row, .session-row, .diff-viewer-slot, .diff-view, .source-view, .terminal-output,
-    .editor { min-width: 0; max-width: 100%; }
-    .row-title, .row-meta, .agent-summary { overflow-wrap: anywhere; }
+     .module-root, .module-root > *, .work-view, .work-layout, .conversation-column, .operator-column,
+     .message, .message > *, .markdown, .row-title, .row-meta, .agent-summary, .file-row,
+     .artifact-row, .session-row, .diff-viewer-slot, .diff-view, .source-view, .terminal-output,
+     .editor { min-width: 0; max-width: 100%; }
+     .module-root > .settings-grid { max-width: 900px; }
+     .row-title, .row-meta, .agent-summary { overflow-wrap: anywhere; }
     .row-meta, .agent-summary, .run-summary > span:first-child span { white-space: normal; }
     .composer-more { min-width: 44px; }
     .composer-more summary { min-height: 44px; display: flex; align-items: center; padding: 0 9px; color: var(--quiet); cursor: pointer; font-size: .72rem; font-weight: 600; }
@@ -1197,6 +1200,16 @@ async function loadOptionalModules() {
         state.preferencesModule = preferenceApi;
         state.moduleSignatures.delete("more");
       }
+      if (typeof loaded?.createUploadController === "function") {
+        handled = true;
+        state.uploadFactory = loaded.createUploadController;
+        if (state.workView) mountUploadModule(state.workView);
+      }
+      if (typeof loaded?.createInstallController === "function") {
+        handled = true;
+        state.installFactory = loaded.createInstallController;
+        mountInstallController();
+      }
       const onboardingApi =
         typeof loaded?.mountOnboarding === "function"
           ? loaded
@@ -1408,7 +1421,7 @@ function createWorkView() {
         <div class="composer-wrap">
           <div id="send-status" class="send-status" role="status" aria-live="polite"></div>
           <textarea id="composer" class="composer" rows="2" placeholder="Message SyPi" aria-label="Message SyPi" enterkeyhint="send" inputmode="text" autocapitalize="sentences">${escapeHtml(state.composerDraft)}</textarea>
-          <div id="attachment-list" class="attachment-list" aria-label="Attachments" aria-live="polite"></div>
+          <div id="upload-slot"></div>
           <div class="composer-actions">
             <div class="composer-tools">
               <button id="copy-last-button" type="button" aria-label="Copy last assistant message">Copy last</button>
@@ -1417,14 +1430,8 @@ function createWorkView() {
                 <summary aria-label="More message tools">Tools</summary>
                 <div class="composer-tools">
                   <button id="voice-button" type="button" aria-label="Dictate message">Voice</button>
-                  <button id="photo-button" type="button" aria-label="Choose photos">Photos</button>
-                  <button id="camera-button" type="button" aria-label="Take photo">Camera</button>
-                  <button id="attach-button" type="button" aria-label="Attach text files">Files</button>
                 </div>
               </details>
-              <input id="photo-input" type="file" accept="image/*" multiple hidden />
-              <input id="camera-input" type="file" accept="image/*" capture="environment" hidden />
-              <input id="attachment-input" type="file" accept=".txt,.md,text/plain,text/markdown" multiple hidden />
             </div>
             <button id="send-button" class="primary" type="button">Send</button>
           </div>
@@ -1441,6 +1448,7 @@ function createWorkView() {
       </aside>
     </div>`;
   wireWork(root);
+  mountUploadModule(root);
   return root;
 }
 
@@ -1710,7 +1718,7 @@ function renderWork() {
   void renderExtensionModules(state.workView);
   renderTranscript(state.workView, messages());
   renderSendStatus(state.workView);
-  renderAttachmentList();
+  mountUploadModule(state.workView);
 }
 
 function setSessionEntries(entries, start, total) {
@@ -1846,6 +1854,69 @@ function adoptDetachedLatest() {
   return true;
 }
 
+function mountUploadModule(root) {
+  const slot = root.querySelector("#upload-slot");
+  const factory = state.uploadFactory;
+  if (!slot || typeof factory !== "function" || state.uploadController) return;
+  try {
+    const controller = factory({
+      document,
+      limits: { maxCount: MAX_ATTACHMENTS },
+      onStatus: ({ message, kind }) => {
+        if (kind === "error" || kind === "warning") toast(message);
+      },
+    });
+    if (!controller || typeof controller.mount !== "function") {
+      toast("Attachments are unavailable in this browser");
+      return;
+    }
+    controller.mount(slot);
+    state.uploadController = controller;
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "Attachments could not load");
+  }
+}
+
+function mountInstallController() {
+  const factory = state.installFactory;
+  if (typeof factory !== "function" || state.installController) return;
+  try {
+    const controller = factory({
+      document,
+      navigator,
+      window,
+      serviceWorker: navigator.serviceWorker,
+      hasPendingWork: () =>
+        [...state.sendStates.values()].some((send) =>
+          ["sending", "queued", "sent", "running"].includes(send.status),
+        ),
+    });
+    if (!controller || typeof controller.getStatus !== "function") return;
+    state.installController = controller;
+    const update = (status) => {
+      state.installStatus = status;
+      renderInstallButton();
+      if (state.route === "more") {
+        state.moduleSignatures.delete("more");
+        renderSettings();
+      }
+    };
+    if (typeof controller.subscribe === "function") controller.subscribe(update);
+    else update(controller.getStatus());
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "Install status is unavailable");
+  }
+}
+
+function renderInstallButton() {
+  const button = elements.installButton;
+  const status = state.installStatus;
+  if (!button || !status) return;
+  button.hidden = status.installed === true;
+  button.textContent = status.updateReady ? "Update" : "Install";
+  button.setAttribute("aria-label", status.updateReady ? "Update SyPi" : "Install SyPi");
+}
+
 function wireWork(root) {
   root.querySelector("#send-button")?.addEventListener("click", () => void sendComposer());
   root.querySelector(".work-secondary")?.addEventListener("toggle", (event) => {
@@ -1865,12 +1936,6 @@ function wireWork(root) {
     }
   });
   root.querySelector("#voice-button")?.addEventListener("click", startVoiceInput);
-  const photoInput = root.querySelector("#photo-input");
-  const cameraInput = root.querySelector("#camera-input");
-  const attachmentInput = root.querySelector("#attachment-input");
-  root.querySelector("#photo-button")?.addEventListener("click", () => photoInput?.click());
-  root.querySelector("#camera-button")?.addEventListener("click", () => cameraInput?.click());
-  root.querySelector("#attach-button")?.addEventListener("click", () => attachmentInput?.click());
   const transcript = root.querySelector("#transcript");
   transcript?.addEventListener("scroll", () => {
     state.transcriptFollowBottom =
@@ -1881,9 +1946,6 @@ function wireWork(root) {
     .querySelector("#transcript-history")
     ?.addEventListener("click", () => void showEarlierMessages());
   root.querySelector("#transcript-latest")?.addEventListener("click", showLatestMessages);
-  photoInput?.addEventListener("change", () => void loadAttachments(photoInput));
-  cameraInput?.addEventListener("change", () => void loadAttachments(cameraInput));
-  attachmentInput?.addEventListener("change", () => void loadAttachments(attachmentInput));
   root.addEventListener("click", (event) => {
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest("button");
@@ -1911,7 +1973,6 @@ function wireWork(root) {
     if (button.hasAttribute("data-stop-speech") && "speechSynthesis" in window)
       speechSynthesis.cancel();
   });
-  renderAttachmentList();
 }
 
 async function copyLastMessage() {
@@ -1954,168 +2015,20 @@ async function pasteClipboard() {
   }
 }
 
-async function loadAttachments(input) {
-  await loadAttachmentFiles([...input.files]);
-  input.value = "";
-}
-
 async function loadAttachmentFiles(files) {
-  const available = MAX_ATTACHMENTS - state.attachments.length;
-  if (available === 0) {
-    toast(`Remove an attachment before adding another; ${MAX_ATTACHMENTS} is the limit`);
+  const controller = state.uploadController;
+  if (!controller || typeof controller.select !== "function") {
+    toast("Attachments are still loading");
     return;
   }
-  if (files.length > available) toast(`Only the first ${available} selected items were added`);
-  for (const file of files.slice(0, available)) {
-    try {
-      state.attachments.push(await readAttachment(file));
-    } catch (error) {
-      toast(error instanceof Error ? error.message : "Attachment could not be read");
-    }
-  }
-  renderAttachmentList();
-}
-
-function renderAttachmentList() {
-  const list = state.workView?.querySelector("#attachment-list");
-  if (!list) return;
-  list.replaceChildren();
-  list.hidden = state.attachments.length === 0;
-  state.attachments.forEach((attachment, index) => {
-    const item = document.createElement("div");
-    item.className = "attachment-item";
-    if (attachment.mediaType.startsWith("image/")) {
-      const preview = document.createElement("img");
-      preview.className = "attachment-preview";
-      preview.src = `data:${attachment.mediaType};base64,${attachment.data}`;
-      preview.alt = "";
-      item.append(preview);
-    } else {
-      const mark = document.createElement("span");
-      mark.className = "attachment-mark";
-      mark.textContent = "TXT";
-      item.append(mark);
-    }
-    const copy = document.createElement("span");
-    copy.className = "attachment-copy";
-    const name = document.createElement("span");
-    name.className = "attachment-name";
-    name.textContent = attachment.name;
-    const size = document.createElement("span");
-    size.className = "attachment-size";
-    size.textContent = formatBytes(attachment.size);
-    copy.append(name, size);
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "attachment-remove";
-    remove.setAttribute("aria-label", `Remove ${attachment.name}`);
-    remove.textContent = "Remove";
-    remove.addEventListener("click", () => {
-      state.attachments.splice(index, 1);
-      renderAttachmentList();
-    });
-    item.append(copy, remove);
-    list.append(item);
-  });
-}
-
-function formatBytes(bytes) {
-  if (bytes < 1_000) return `${bytes} B`;
-  if (bytes < 1_000_000) return `${Math.round(bytes / 1_000)} KB`;
-  return `${(bytes / 1_000_000).toFixed(1)} MB`;
-}
-
-async function readAttachment(file) {
-  const directlySupported = ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(
-    file.type,
-  );
-  if (file.type.startsWith("image/") && (!directlySupported || file.size > MAX_IMAGE_BYTES)) {
-    return compressImageAttachment(file);
-  }
-  return readBlobAttachment(file, file.name, file.type || "text/plain");
-}
-
-function readBlobAttachment(blob, name, mediaType) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.addEventListener("load", () => {
-      if (typeof reader.result !== "string") {
-        reject(new Error("attachment could not be read"));
-        return;
-      }
-      const data = reader.result.split(",")[1] ?? "";
-      if (data.length > MAX_ATTACHMENT_DATA) {
-        reject(new Error(`${name} is too large; choose a file under 1 MB`));
-        return;
-      }
-      resolve({ name, mediaType, data, size: blob.size });
-    });
-    reader.addEventListener("error", () => reject(reader.error));
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function compressImageAttachment(file) {
-  const objectUrl = URL.createObjectURL(file);
-  const image = new Image();
-  try {
-    await new Promise((resolve, reject) => {
-      image.addEventListener("load", resolve, { once: true });
-      image.addEventListener(
-        "error",
-        () => reject(new Error(`${file.name} is not a supported photo format`)),
-        { once: true },
-      );
-      image.src = objectUrl;
-    });
-    const sourceWidth = image.naturalWidth;
-    const sourceHeight = image.naturalHeight;
-    if (sourceWidth === 0 || sourceHeight === 0) throw new Error(`${file.name} is empty`);
-    let edge = MAX_IMAGE_EDGE;
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      const scale = Math.min(1, edge / Math.max(sourceWidth, sourceHeight));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(sourceWidth * scale));
-      canvas.height = Math.max(1, Math.round(sourceHeight * scale));
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("This browser cannot resize photos");
-      const imageCanvas = getComputedStyle(document.documentElement)
-        .getPropertyValue("--image-canvas")
-        .trim();
-      if (imageCanvas !== "") context.fillStyle = imageCanvas;
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const quality = Math.max(0.46, 0.86 - attempt * 0.08);
-      const blob = await canvasBlob(canvas, quality);
-      if (blob.size <= MAX_IMAGE_BYTES) {
-        const base = file.name.replace(/\.[^.]+$/u, "") || "photo";
-        return readBlobAttachment(blob, `${base}.jpg`, "image/jpeg");
-      }
-      edge = Math.round(edge * 0.82);
-    }
-    throw new Error(`${file.name} could not be reduced below 1 MB`);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
-function canvasBlob(canvas, quality) {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (blob) resolve(blob);
-        else reject(new Error("Photo could not be encoded"));
-      },
-      "image/jpeg",
-      quality,
-    );
-  });
+  await controller.select("file", files);
 }
 
 async function sendComposer() {
   const composer = state.workView?.querySelector("#composer");
   const content = composer?.value.trim() ?? state.composerDraft.trim();
-  if (content === "" && state.attachments.length === 0) return;
+  const attachments = state.uploadController?.getAttachments?.() ?? [];
+  if (content === "" && attachments.length === 0) return;
   const send = {
     localMessageKey: `local-${randomToken()}`,
     content,
@@ -2138,19 +2051,14 @@ async function sendComposer() {
       method: "POST",
       body: {
         content,
-        attachments: state.attachments.map(({ name, mediaType, data }) => ({
-          name,
-          mediaType,
-          data,
-        })),
+        attachments,
         idempotencyKey: randomToken(),
       },
       queue: true,
     });
-    state.attachments = [];
+    state.uploadController?.clear?.();
     send.status = result.queued === true ? "queued" : "sent";
     invalidateMessageProjection();
-    renderAttachmentList();
     state.transcriptSignature = "";
     renderWork();
     scheduleRefresh("message-sent", 0);
@@ -3039,7 +2947,7 @@ function syncModulePreferences(value, persist = true) {
 
 function mountPreferencesModule(root) {
   const slot = root.querySelector("#preferences-module-slot");
-  const open = root.querySelector("[data-open-preferences]");
+  const opens = root.querySelectorAll("[data-open-preferences]");
   const module = state.preferencesModule;
   if (!slot || !module || typeof module.mountPreferences !== "function") return;
   if (!state.preferencesController) {
@@ -3092,11 +3000,13 @@ function mountPreferencesModule(root) {
       if (initial) syncModulePreferences(initial, false);
     }
   }
-  open?.addEventListener("click", () => {
-    if (typeof state.preferencesController?.show === "function") {
-      state.preferencesController.show();
-    } else toast("Display preferences are unavailable");
-  });
+  opens.forEach((open) =>
+    open.addEventListener("click", () => {
+      if (typeof state.preferencesController?.show === "function") {
+        state.preferencesController.show(open.dataset.openPreferences || "display");
+      } else toast("Preferences are unavailable");
+    }),
+  );
 }
 
 function renderSettings() {
@@ -3105,32 +3015,39 @@ function renderSettings() {
   const rules = Array.isArray(settings.approvalRules) ? settings.approvalRules : [];
   const devices = Array.isArray(state.snapshot.devices) ? state.snapshot.devices : [];
   const preferences = state.preferences ?? readPreferences();
+  const install = state.installStatus;
   const signature = `${settings.exposure}:${settings.port}:${settings.notifyCompletedTurns}:${rules
     .map((rule) => `${rule.id}:${rule.action}:${rule.agent}:${rule.contains}`)
     .join(
       "|",
-    )}:${devices.map((device) => `${device.id}:${device.lastSeenAt}`).join("|")}:${JSON.stringify(preferences)}`;
+    )}:${devices.map((device) => `${device.id}:${device.lastSeenAt}`).join("|")}:${JSON.stringify(preferences)}:${JSON.stringify(install)}`;
   if (root.dataset.signature === signature) return;
   root.dataset.signature = signature;
+  const installLabel = install?.installed
+    ? "Installed on this device"
+    : install?.updateReady
+      ? "An update is ready"
+      : install?.platform === "ios"
+        ? "Use Share then Add to Home Screen"
+        : install?.promptAvailable
+          ? "Ready to install from this browser"
+          : "Install from your browser menu when available";
+  const offlineLabel =
+    install?.serviceWorker === "error"
+      ? "Offline support needs attention"
+      : install?.offlineReady
+        ? "Offline shell ready"
+        : "Preparing offline shell";
   root.innerHTML = `${viewHeading("Private host", "Settings")}
-    <form id="settings-form" class="settings-form">
-      <label><span class="field-label">Network</span><select id="setting-exposure"><option value="tailnet" ${settings.exposure === "tailnet" ? "selected" : ""}>Private tailnet</option><option value="local" ${settings.exposure === "local" ? "selected" : ""}>This computer only</option></select></label>
-      <label><span class="field-label">Local port</span><input id="setting-port" class="field" type="number" min="1024" max="65535" value="${escapeHtml(settings.port ?? "")}" /></label>
-      <label class="setting-row"><span><span class="row-title">Completed-turn notifications</span><span class="row-meta">Use Web Push even when this PWA is closed</span></span><input id="setting-notify" class="switch" type="checkbox" ${settings.notifyCompletedTurns ? "checked" : ""}/></label>
-      <button class="primary" type="submit">Save settings</button>
-    </form>
-    <section class="section-gap"><p class="eyebrow">Remote preferences</p>
-      <form id="preference-form" class="settings-form">
-        <label class="setting-row"><span><span class="row-title">Run summary</span><span class="row-meta">Keep active work visible above the transcript</span></span><input id="pref-run-summary" class="switch" type="checkbox" ${preferences.panels.runSummary ? "checked" : ""}/></label>
-        <label class="setting-row"><span><span class="row-title">Approval queue</span><span class="row-meta">Show requests that need your decision</span></span><input id="pref-attention" class="switch" type="checkbox" ${preferences.panels.attention ? "checked" : ""}/></label>
-        <label class="setting-row"><span><span class="row-title">Live activity</span><span class="row-meta">Show compact streaming tool status</span></span><input id="pref-activity" class="switch" type="checkbox" ${preferences.panels.activity ? "checked" : ""}/></label>
-        <button class="secondary" type="submit">Save device preferences</button>
-      </form>
-      <button class="secondary" type="button" data-open-preferences>Open display preferences</button>
-      <div id="preferences-module-slot"></div>
-    </section>
-    <section class="section-gap"><p class="eyebrow">Approval rules</p><form id="rule-form" class="inline-form"><input id="rule-agent" class="field" aria-label="Agent name or wildcard" placeholder="Agent name or *" value="*" /><input id="rule-contains" class="field" required aria-label="Permission prompt contains" placeholder="Permission prompt contains" /><select id="rule-action" aria-label="Rule decision"><option value="allow">Allow</option><option value="deny">Deny</option></select><button class="secondary" type="submit">Add rule</button></form><div class="settings-list">${rules.map((rule) => `<div class="setting-row"><span><span class="row-title">${escapeHtml(rule.action)} · ${escapeHtml(rule.agent)}</span><span class="row-meta">contains “${escapeHtml(rule.contains)}”</span></span><button class="danger" type="button" data-remove-rule="${escapeHtml(rule.id)}">Remove</button></div>`).join("") || '<p class="subtle">No automatic approval rules. Requests wait for you.</p>'}</div></section>
-    <section class="section-gap"><p class="eyebrow">Paired devices</p><div class="settings-list">${devices.map((device) => `<div class="setting-row"><span><span class="row-title">${escapeHtml(device.name)}</span><span class="row-meta">Last seen ${new Date(device.lastSeenAt).toLocaleString()}</span></span><button class="danger" type="button" data-revoke-device="${escapeHtml(device.id)}">Revoke</button></div>`).join("")}</div></section>`;
+    <div class="settings-grid">
+      <section class="settings-section" aria-labelledby="host-title"><div class="settings-section-head"><div><p class="eyebrow">Host</p><h2 id="host-title">Private connection</h2></div><span class="settings-status">${settings.exposure === "tailnet" ? "Tailnet only" : "Local only"}</span></div>
+        <form id="settings-form" class="settings-group"><label class="settings-row"><span><span class="row-title">Network exposure</span><span class="row-meta">Never public; choose who can reach this host</span></span><select id="setting-exposure"><option value="tailnet" ${settings.exposure === "tailnet" ? "selected" : ""}>Private tailnet</option><option value="local" ${settings.exposure === "local" ? "selected" : ""}>This computer only</option></select></label><label class="settings-row"><span><span class="row-title">Local port</span><span class="row-meta">Restart SyPi after changing the port</span></span><input id="setting-port" class="field settings-value" type="number" min="1024" max="65535" value="${escapeHtml(settings.port ?? "")}" /></label><label class="settings-row"><span><span class="row-title">Completed-turn alerts</span><span class="row-meta">Allow Web Push when this PWA is closed</span></span><input id="setting-notify" class="switch" type="checkbox" ${settings.notifyCompletedTurns ? "checked" : ""}/></label><div class="settings-actions"><button class="primary" type="submit">Save host settings</button><span class="settings-note">${settings.exposure === "tailnet" ? "Private Tailscale access" : "Loopback access only"}</span></div></form>
+      </section>
+      <section class="settings-section" aria-labelledby="install-title"><div class="settings-section-head"><div><p class="eyebrow">App</p><h2 id="install-title">Install & updates</h2></div><span class="settings-status">${install?.installed ? "Installed" : "Browser"}</span></div><div class="settings-group"><div class="settings-row"><span><span class="row-title">${installLabel}</span><span class="row-meta">${offlineLabel}${install?.online === false ? " · offline" : ""}</span></span><button class="secondary" type="button" data-install-action>${install?.updateReady ? "Update" : install?.installed ? "Installed" : "Install"}</button></div></div></section>
+      <section class="settings-section" aria-labelledby="display-title"><div class="settings-section-head"><div><p class="eyebrow">Device</p><h2 id="display-title">Shortcuts</h2></div><span class="settings-status">On this device</span></div><form id="preference-form" class="settings-group"><label class="settings-row"><span><span class="row-title">Run summary</span><span class="row-meta">Keep active work visible above the transcript</span></span><input id="pref-run-summary" class="switch" type="checkbox" ${preferences.panels.runSummary ? "checked" : ""}/></label><label class="settings-row"><span><span class="row-title">Approval queue</span><span class="row-meta">Keep requests that need your decision in view</span></span><input id="pref-attention" class="switch" type="checkbox" ${preferences.panels.attention ? "checked" : ""}/></label><label class="settings-row"><span><span class="row-title">Live activity</span><span class="row-meta">Show compact streaming tool status</span></span><input id="pref-activity" class="switch" type="checkbox" ${preferences.panels.activity ? "checked" : ""}/></label><div class="settings-actions"><button class="secondary" type="submit">Save panel preferences</button></div></form><div class="settings-links" aria-label="Device preferences"><button class="settings-link" type="button" data-open-preferences="display">Display</button><button class="settings-link" type="button" data-open-preferences="notifications">Notifications</button><button class="settings-link" type="button" data-open-preferences="read-aloud">Read aloud</button></div><div id="preferences-module-slot"></div></section>
+      <section class="settings-section" aria-labelledby="rules-title"><div class="settings-section-head"><div><p class="eyebrow">Safety</p><h2 id="rules-title">Approval rules</h2></div><span class="settings-status">${rules.length} configured</span></div><form id="rule-form" class="settings-group settings-rule-form"><label><span class="field-label">Agent</span><input id="rule-agent" class="field" aria-label="Agent name or wildcard" placeholder="Agent name or *" value="*" /></label><label><span class="field-label">Prompt contains</span><input id="rule-contains" class="field" required aria-label="Permission prompt contains" placeholder="Permission prompt contains" /></label><label><span class="field-label">Decision</span><select id="rule-action" aria-label="Rule decision"><option value="allow">Allow</option><option value="deny">Deny</option></select></label><button class="secondary" type="submit">Add rule</button></form><div class="settings-group settings-list">${rules.map((rule) => `<div class="settings-row"><span><span class="row-title">${escapeHtml(rule.action)} · ${escapeHtml(rule.agent)}</span><span class="row-meta">contains “${escapeHtml(rule.contains)}”</span></span><button class="danger" type="button" data-remove-rule="${escapeHtml(rule.id)}">Remove</button></div>`).join("") || '<p class="subtle settings-empty">No automatic rules. Requests wait for you.</p>'}</div></section>
+      <section class="settings-section" aria-labelledby="devices-title"><div class="settings-section-head"><div><p class="eyebrow">Access</p><h2 id="devices-title">Paired devices</h2></div><span class="settings-status">${devices.length} paired</span></div><div class="settings-group settings-list">${devices.map((device) => `<div class="settings-row"><span><span class="row-title">${escapeHtml(device.name)}</span><span class="row-meta">Last seen ${new Date(device.lastSeenAt).toLocaleString()}</span></span><button class="danger" type="button" data-revoke-device="${escapeHtml(device.id)}">Revoke</button></div>`).join("") || '<p class="subtle settings-empty">No other devices are paired.</p>'}</div></section>
+    </div>`;
   root.querySelector("#settings-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
     void saveSettings({
@@ -3179,6 +3096,7 @@ function renderSettings() {
     .forEach((button) =>
       button.addEventListener("click", () => void revokeDevice(button.dataset.revokeDevice)),
     );
+  root.querySelector("[data-install-action]")?.addEventListener("click", () => void installApp());
   mountPreferencesModule(root);
 }
 
@@ -3913,17 +3831,30 @@ window.addEventListener("online", () => {
   void refresh();
 });
 window.addEventListener("offline", () => setConnection(false));
-window.addEventListener("beforeinstallprompt", (event) => {
-  event.preventDefault();
-  state.installPrompt = event;
-  elements.installButton.hidden = false;
-});
 elements.installButton.addEventListener("click", () => void installApp());
 
 async function installApp() {
-  await state.installPrompt?.prompt();
-  state.installPrompt = undefined;
-  elements.installButton.hidden = true;
+  const controller = state.installController;
+  if (!controller) {
+    toast("Install status is still loading");
+    return;
+  }
+  if (state.installStatus?.updateReady) {
+    const result = await controller.activateUpdate();
+    if (!result.ok)
+      toast(
+        result.reason === "pending-work"
+          ? "Finish the current turn before updating"
+          : "Update is not ready",
+      );
+    return;
+  }
+  const result = await controller.install();
+  if (result.reason === "ios-guidance") {
+    toast("On iPhone or iPad, use Share then Add to Home Screen");
+  } else if (result.reason === "install-unavailable") {
+    toast("Use your browser menu to install SyPi");
+  }
 }
 
 elements.notifyButton.addEventListener("click", () => void enableNotifications());
@@ -3950,8 +3881,6 @@ elements.pairForm?.addEventListener("submit", (event) => {
   event.preventDefault();
   void pairDevice();
 });
-
-if ("serviceWorker" in navigator) void navigator.serviceWorker.register("sw.js");
 
 const pairingUrl = new URL(location.href);
 const pairingTicket =

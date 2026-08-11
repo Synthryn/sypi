@@ -7,7 +7,16 @@ const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
 const WEB_DIR = fileURLToPath(new URL("./web/", import.meta.url));
 const index = readFileSync(new URL("./web/index.html", import.meta.url), "utf8");
 const worker = readFileSync(new URL("./web/sw.js", import.meta.url), "utf8");
-const OPTIONAL_MODULES = ["extensions", "content", "diff", "actions", "preferences", "onboarding"];
+const OPTIONAL_MODULES = [
+  "extensions",
+  "content",
+  "diff",
+  "actions",
+  "preferences",
+  "runs",
+  "upload",
+  "onboarding",
+];
 
 type RequestGuard = (request: { readonly method: string }, url: URL) => boolean;
 

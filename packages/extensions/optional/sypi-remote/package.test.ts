@@ -61,6 +61,8 @@ describe("sypi-remote package", () => {
         "web/index.html",
         "web/app.css",
         "web/app.js",
+        "web/upload.css",
+        "web/upload.js",
         "web/sw.js",
         "web/manifest.webmanifest",
         "web/icon.svg",
@@ -110,9 +112,17 @@ describe("sypi-remote package", () => {
   it("ships tappable mobile terminal keys and photo capture", () => {
     const application = readFileSync(join(PACKAGE_DIR, "web/app.js"), "utf8");
     const styles = readFileSync(join(PACKAGE_DIR, "web/app.css"), "utf8");
-    expect(application).toContain('capture="environment"');
-    expect(application).toContain('accept="image/*"');
-    expect(application).toContain("compressImageAttachment");
+    const upload = readFileSync(join(PACKAGE_DIR, "web/upload.js"), "utf8");
+    const uploadStyles = readFileSync(join(PACKAGE_DIR, "web/upload.css"), "utf8");
+    expect(application).toContain('id="upload-slot"');
+    expect(application).toContain('"./upload.js"');
+    expect(application).toContain("state.uploadController");
+    expect(application).toContain("getAttachments");
+    expect(upload).toContain('photo: "image/*"');
+    expect(upload).toContain('camera: "image/*"');
+    expect(upload).toContain('addInput("camera", uploadAccept("camera", accepts), "environment")');
+    expect(upload).toContain("async function resizedImage");
+    expect(upload).toContain("maxPayloadBytes");
     expect(application).toContain("navigator.clipboard.writeText");
     expect(application).toContain("navigator.clipboard.readText");
     expect(application).toContain("messageRenderCache");
@@ -127,7 +137,7 @@ describe("sypi-remote package", () => {
     ]) {
       expect(application).toContain(key);
     }
-    expect(styles).toContain(".attachment-preview");
+    expect(uploadStyles).toContain(".sypi-upload-thumb");
     expect(styles).toMatch(/\.message\s*\{[^}]*content-visibility:\s*auto/su);
     expect(styles).toMatch(/\.terminal-key\s*\{[^}]*min-height:\s*44px/su);
   });
