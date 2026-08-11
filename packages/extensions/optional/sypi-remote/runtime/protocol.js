@@ -37,6 +37,15 @@ export const MessageRequestSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+/** Select an already configured host model for the currently bound session. */
+export const ModelSelectionRequestSchema = Type.Object(
+  {
+    sessionId: Type.String({ minLength: 1, maxLength: 512 }),
+    provider: Type.String({ minLength: 1, maxLength: 256 }),
+    id: Type.String({ minLength: 1, maxLength: 512 }),
+  },
+  { additionalProperties: false },
+);
 export const FileWriteRequestSchema = Type.Object(
   {
     path: Type.String({ minLength: 1, maxLength: 2_000 }),

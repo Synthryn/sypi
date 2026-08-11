@@ -5,6 +5,7 @@ import {
   AgentCommandSchema,
   DecisionResponseSchema,
   FileWriteRequestSchema,
+  ModelSelectionRequestSchema,
   matches,
   MessageRequestSchema,
   PushSubscriptionSchema,
@@ -62,6 +63,14 @@ export class RemoteRouteService {
       return;
     }
     const context = this.#host.context();
+    if (pathname === "/api/models" && request.method === "GET") {
+      json(response, 200, modelCatalog(context));
+      return;
+    }
+    if (pathname === "/api/models/select" && request.method === "POST") {
+      await this.selectModel(response, authenticated.body, context);
+      return;
+    }
     if (pathname === "/api/entries" && request.method === "GET") {
       const entries = context.sessionManager.getEntries();
       const total = entries.length;
@@ -321,4 +330,91 @@ export class RemoteRouteService {
     }
     json(response, 404, { error: "route not found" });
   }
+  async selectModel(response, body, context) {
+    let value;
+    try {
+      value = parseJson(body);
+    } catch {
+      json(response, 400, { error: "invalid model selection" });
+      return;
+    }
+    if (!matches(ModelSelectionRequestSchema, value)) {
+      json(response, 400, { error: "invalid model selection" });
+      return;
+    }
+    if (value.sessionId !== context.sessionManager.getSessionId()) {
+      json(response, 409, { error: "session changed; refresh models and retry" });
+      return;
+    }
+    const candidate = context.modelRegistry
+      .getAvailable()
+      .find((model) => model.provider === value.provider && model.id === value.id);
+    if (
+      candidate === undefined ||
+      !context.modelRegistry.getProviderAuthStatus(value.provider).configured
+    ) {
+      json(response, 409, { error: "model is not configured on host" });
+      return;
+    }
+    try {
+      if (!(await this.#host.api.setModel(candidate))) {
+        json(response, 409, { error: "model is not available on host" });
+        return;
+      }
+    } catch {
+      json(response, 409, { error: "model is not available on host" });
+      return;
+    }
+    json(response, 200, {
+      sessionId: value.sessionId,
+      active: { provider: candidate.provider, id: candidate.id },
+    });
+  }
+}
+function modelCatalog(context) {
+  const allModels = context.modelRegistry.getAll();
+  const configured = new Set(
+    allModels
+      .map((model) => model.provider)
+      .filter((provider) => context.modelRegistry.getProviderAuthStatus(provider).configured),
+  );
+  const available = new Set(context.modelRegistry.getAvailable().map(modelKey));
+  const providers = [...new Set(allModels.map((model) => model.provider))]
+    .toSorted((left, right) => left.localeCompare(right))
+    .map((provider) => {
+      const models = allModels
+        .filter((model) => model.provider === provider)
+        .map((model) => ({ ...remoteModel(model), available: available.has(modelKey(model)) }))
+        .toSorted((left, right) => left.id.localeCompare(right.id));
+      const providerConfigured = configured.has(provider);
+      const providerAvailable = models.some((model) => model.available);
+      return {
+        id: provider,
+        name: context.modelRegistry.getProviderDisplayName(provider),
+        configured: providerConfigured,
+        available: providerAvailable,
+        reason: !providerConfigured
+          ? "configure on host"
+          : providerAvailable
+            ? "available"
+            : "unavailable on host",
+        models,
+      };
+    });
+  const active = context.model;
+  return {
+    sessionId: context.sessionManager.getSessionId(),
+    active: active === undefined ? undefined : { provider: active.provider, id: active.id },
+    providers,
+  };
+}
+function remoteModel(model) {
+  return {
+    id: model.id,
+    name: model.name,
+    input: [...model.input],
+  };
+}
+function modelKey(model) {
+  return `${model.provider}\u0000${model.id}`;
 }

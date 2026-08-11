@@ -12,7 +12,9 @@ const STATIC_FILES = new Map([
   ["/send-state.js", "send-state.js"],
   ["/session-state.js", "session-state.js"],
   ["/session-picker.js", "session-picker.js"],
+  ["/model-picker.js", "model-picker.js"],
   ["/transcript-window.js", "transcript-window.js"],
+  ["/dynamic-style.js", "dynamic-style.js"],
   ["/extensions.css", "extensions.css"],
   ["/extensions.js", "extensions.js"],
   ["/content.css", "content.css"],
@@ -106,7 +108,7 @@ export function serveStaticFile(file, response) {
     "cache-control": "no-cache",
     "content-length": data.byteLength,
     "content-security-policy":
-      "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'",
+      "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self'; style-src-elem 'self'; style-src-attr 'none'; script-src 'self'; worker-src 'self'; manifest-src 'self'",
     "content-type": mime(file),
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
