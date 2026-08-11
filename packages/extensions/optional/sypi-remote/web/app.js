@@ -19,6 +19,7 @@ import {
   transcriptLayoutSignature,
   transcriptWindowBounds,
 } from "./transcript-window.js";
+import { setExternalStyle } from "./dynamic-style.js";
 
 const NAV = [
   ["work", "Work", "M4 6.5h16M4 12h16M4 17.5h10"],
@@ -182,7 +183,6 @@ const state = {
   liveActivity: new Map(),
   transcriptMetrics: new Map(),
   preferences: undefined,
-  preferenceStyle: undefined,
   themeMediaQuery: undefined,
   actionDialog: undefined,
   dialogReturnFocus: undefined,
@@ -362,34 +362,6 @@ function savePreferences(next) {
   if (state.route === "work") renderWork();
 }
 
-function preferenceStyle() {
-  if (state.preferenceStyle) return state.preferenceStyle;
-  const style = document.createElement("style");
-  style.id = "sypi-remote-preference-style";
-  style.textContent = `
-    :root[data-density="compact"] .message { padding-block: 12px 16px; }
-    :root[data-density="compact"] .message.user { margin-block: 8px; padding-block: 12px; }
-    :root[data-density="compact"] .content { padding-top: 22px; }
-    :root[data-density="comfortable"] .content { --module-gap: 1; }
-     .module-root, .module-root > *, .work-view, .work-layout, .conversation-column, .operator-column,
-     .message, .message > *, .markdown, .row-title, .row-meta, .agent-summary, .file-row,
-     .artifact-row, .session-row, .diff-viewer-slot, .diff-view, .source-view, .terminal-output,
-     .editor { min-width: 0; max-width: 100%; }
-     .module-root > .settings-grid { max-width: 900px; }
-     .row-title, .row-meta, .agent-summary { overflow-wrap: anywhere; }
-    .row-meta, .agent-summary, .run-summary > span:first-child span { white-space: normal; }
-    .composer-more { min-width: 44px; }
-    .composer-more summary { min-height: 44px; display: flex; align-items: center; padding: 0 9px; color: var(--quiet); cursor: pointer; font-size: .72rem; font-weight: 600; }
-    .composer-more .composer-tools { padding-top: 5px; }
-    .work-view .view-head { margin-bottom: 14px; }
-    .work-view .view-head h1 { font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem); }
-    .work-view .empty { min-height: 18vh; padding-block: 18px; }
-  `;
-  document.head.append(style);
-  state.preferenceStyle = style;
-  return style;
-}
-
 function applyPreferences() {
   const preferences = state.preferences ?? readPreferences();
   state.preferences = preferences;
@@ -401,7 +373,6 @@ function applyPreferences() {
     state.themeMediaQuery.addEventListener("change", syncThemeColorMeta);
   }
   syncThemeColorMeta();
-  preferenceStyle();
 }
 
 function syncThemeColorMeta() {
@@ -1723,8 +1694,18 @@ function renderTranscript(root, transcript) {
   bottomSpacer.setAttribute("role", "presentation");
   bottomSpacer.className = "transcript-anchor";
   const estimate = transcriptHeightEstimate();
-  topSpacer.style.height = `${Math.max(0, windowStart * estimate)}px`;
-  bottomSpacer.style.height = `${Math.max(0, transcript.length - windowStart - visible.length) * estimate}px`;
+  setExternalStyle(
+    topSpacer,
+    "height",
+    `${Math.max(0, windowStart * estimate)}px`,
+    "transcript-top",
+  );
+  setExternalStyle(
+    bottomSpacer,
+    "height",
+    `${Math.max(0, transcript.length - windowStart - visible.length) * estimate}px`,
+    "transcript-bottom",
+  );
   if (topSpacer.parentElement !== container) container.prepend(topSpacer);
   if (bottomSpacer.parentElement !== container) container.append(bottomSpacer);
   const activeNodes = new Set();
@@ -4071,8 +4052,8 @@ function syncVisualViewport() {
   const viewport = window.visualViewport;
   const height = viewport?.height ?? window.innerHeight;
   const keyboardInset = Math.max(0, window.innerHeight - height - (viewport?.offsetTop ?? 0));
-  document.documentElement.style.setProperty("--visual-viewport-height", `${height}px`);
-  document.documentElement.style.setProperty("--keyboard-inset", `${keyboardInset}px`);
+  setExternalStyle(document.documentElement, "--visual-viewport-height", `${height}px`, "viewport");
+  setExternalStyle(document.documentElement, "--keyboard-inset", `${keyboardInset}px`, "viewport");
   document.documentElement.dataset.keyboard = keyboardInset > 0 ? "open" : "closed";
   const active = document.activeElement;
   if (

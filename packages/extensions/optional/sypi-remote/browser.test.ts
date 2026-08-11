@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   enabledCapabilitiesOnly,
@@ -242,5 +243,35 @@ describe("remote PWA browser quality gates", () => {
         "--paper: #17162a",
       ]),
     ).toBe(true);
+  });
+
+  it("keeps layout rules in external CSS while allowing runtime viewport attributes", () => {
+    expect(pwaSource.application).not.toContain('document.createElement("style")');
+    expect(pwaSource.application).toContain("setExternalStyle(");
+    expect(pwaSource.application).not.toMatch(/(?:\.style(?:\.|\s*=)|style\s*=)/u);
+    expect(
+      sourceContains(pwaSource.styles, [
+        ':root[data-density="compact"] .message {',
+        ".module-root,",
+        ".composer-more summary {",
+      ]),
+    ).toBe(true);
+  });
+
+  it("keeps every runtime style write behind the bounded external stylesheet bridge", () => {
+    for (const source of [
+      pwaSource.application,
+      readFileSync(new URL("./web/content.js", import.meta.url), "utf8"),
+      readFileSync(new URL("./web/diff.js", import.meta.url), "utf8"),
+      readFileSync(new URL("./web/preferences.js", import.meta.url), "utf8"),
+    ]) {
+      expect(source).not.toMatch(/\.style(?:\.|\s*=)/u);
+      expect(source).not.toMatch(/\bstyle\s*=/u);
+    }
+    const bridge = readFileSync(new URL("./web/dynamic-style.js", import.meta.url), "utf8");
+    expect(bridge).toContain("insertRule");
+    expect(bridge).toContain('"--keyboard-inset"');
+    expect(bridge).toContain('"--visual-viewport-height"');
+    expect(bridge).not.toContain("unsafe-inline");
   });
 });

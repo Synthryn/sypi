@@ -1,3 +1,5 @@
+import { setExternalStyle } from "./dynamic-style.js";
+
 const DEFAULT_OPTIONS = Object.freeze({
   collapseUnchanged: true,
   contextLines: 3,
@@ -519,7 +521,6 @@ export function createDiffViewer(options = {}) {
     lines.dataset.diffVirtualized = String(
       rows.length >= clampInteger(settings.virtualizeAfter, 0, 1000000, 240),
     );
-    lines.style.setProperty("--sypi-diff-row-count", String(rows.length));
     const spacer = document.createElement("div");
     spacer.className = "sypi-diff-spacer";
     spacer.setAttribute("aria-hidden", "true");
@@ -554,13 +555,24 @@ export function createDiffViewer(options = {}) {
     record.renderedRows = visible.end - visible.start;
     state.renderCount += 1;
     window.replaceChildren();
-    window.style.transform = virtualized ? `translateY(${visible.start * ROW_HEIGHT}px)` : "";
+    setExternalStyle(
+      window,
+      "transform",
+      virtualized ? `translateY(${visible.start * ROW_HEIGHT}px)` : undefined,
+      `diff-window-${record.file.path.replace(/[^a-z0-9_-]/giu, "-").slice(0, 48)}`,
+    );
     for (let index = visible.start; index < visible.end; index += 1) {
       const row = rows[index];
       if (row) window.append(createRow(row, index));
     }
     const spacer = lines.firstElementChild;
-    if (spacer) spacer.style.height = `${rows.length * ROW_HEIGHT}px`;
+    if (spacer)
+      setExternalStyle(
+        spacer,
+        "height",
+        `${rows.length * ROW_HEIGHT}px`,
+        `diff-spacer-${record.file.path.replace(/[^a-z0-9_-]/giu, "-").slice(0, 48)}`,
+      );
   }
 
   function visibleWindow(lines, total) {
@@ -651,7 +663,6 @@ export function createDiffViewer(options = {}) {
           if (position < 0) return;
           body.rows.splice(position, 1, ...row.lines);
           body.lines.dataset.diffRows = String(body.rows.length);
-          body.lines.style.setProperty("--sypi-diff-row-count", String(body.rows.length));
           body.start = -1;
           body.end = -1;
           renderVirtualWindow(body);

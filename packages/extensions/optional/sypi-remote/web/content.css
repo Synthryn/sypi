@@ -69,8 +69,28 @@
   color: #5d5146;
   display: flex;
   min-height: 2.75rem;
-  padding-left: calc((var(--level) - 1) * 0.65rem);
+  padding-left: 0.3rem;
   text-decoration: none;
+}
+
+.content-outline a[data-outline-level="2"] {
+  padding-left: 0.95rem;
+}
+
+.content-outline a[data-outline-level="3"] {
+  padding-left: 1.6rem;
+}
+
+.content-outline a[data-outline-level="4"] {
+  padding-left: 2.25rem;
+}
+
+.content-outline a[data-outline-level="5"] {
+  padding-left: 2.9rem;
+}
+
+.content-outline a[data-outline-level="6"] {
+  padding-left: 3.55rem;
 }
 .content-body {
   max-width: var(--content-width);

@@ -51,12 +51,6 @@ const preferenceSections = Object.freeze([
 ]);
 
 const rateChoices = Object.freeze([0.75, 0.9, 1, 1.1, 1.25]);
-const cssValues = Object.freeze({
-  density: { compact: "0.5rem", comfortable: "0.75rem", spacious: "1rem" },
-  textSize: { small: "0.875rem", medium: "1rem", large: "1.125rem" },
-  codeFontSize: { small: "0.8125rem", medium: "0.9375rem", large: "1.0625rem" },
-});
-
 function mediaMatches(query, media) {
   return Boolean(media?.(query).matches);
 }
@@ -209,9 +203,9 @@ export function applyPreferences(values, options = {}) {
   root.dataset.diffWhitespace = preferences.diffWhitespace;
   root.dataset.notifications = preferences.notifications;
   root.dataset.tts = preferences.tts;
-  root.style.setProperty("--sypi-density-space", cssValues.density[preferences.density]);
-  root.style.setProperty("--sypi-text-size", cssValues.textSize[preferences.textSize]);
-  root.style.setProperty("--sypi-code-font-size", cssValues.codeFontSize[preferences.codeFontSize]);
+  root.dataset.density = preferences.density;
+  root.dataset.textSize = preferences.textSize;
+  root.dataset.codeFontSize = preferences.codeFontSize;
   return preferences;
 }
 

@@ -111,4 +111,12 @@ describe("remote HTTP static assets", () => {
       expect(staticFile(pathname), pathname).toBeUndefined();
     }
   });
+
+  it("keeps styles external and disallows inline styles and scripts", () => {
+    const response = new ResponseHarness();
+    serveStaticFile("index.html", response as unknown as ServerResponse);
+    expect(response.headers["content-security-policy"]).toBe(
+      "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self'; style-src-elem 'self'; style-src-attr 'none'; script-src 'self'; worker-src 'self'; manifest-src 'self'",
+    );
+  });
 });

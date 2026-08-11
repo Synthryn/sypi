@@ -229,7 +229,7 @@ export function mountContentViewer(target, options = {}) {
     outline.innerHTML = result.outline
       .map(
         (item) =>
-          `<a href="#${item.id}" style="--level:${item.level}">${escapeHtml(item.title)}</a>`,
+          `<a href="#${item.id}" data-outline-level="${item.level}">${escapeHtml(item.title)}</a>`,
       )
       .join("");
     restoreAnchor();

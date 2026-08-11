@@ -114,6 +114,95 @@ body {
   display: none !important;
 }
 
+:root[data-density="compact"] .message {
+  padding-block: 12px 16px;
+}
+
+:root[data-density="compact"] .message.user {
+  margin-block: 8px;
+  padding-block: 12px;
+}
+
+:root[data-density="compact"] .content {
+  padding-top: 22px;
+}
+
+:root[data-density="comfortable"] .content {
+  --module-gap: 1;
+}
+
+.module-root,
+.module-root > *,
+.work-view,
+.work-layout,
+.conversation-column,
+.operator-column,
+.message,
+.message > *,
+.markdown,
+.row-title,
+.row-meta,
+.agent-summary,
+.file-row,
+.artifact-row,
+.session-row,
+.diff-viewer-slot,
+.diff-view,
+.source-view,
+.terminal-output,
+.editor {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.module-root > .settings-grid {
+  max-width: 900px;
+}
+
+.row-title,
+.row-meta,
+.agent-summary {
+  overflow-wrap: anywhere;
+}
+
+.row-meta,
+.agent-summary,
+.run-summary > span:first-child span {
+  white-space: normal;
+}
+
+.composer-more {
+  min-width: 44px;
+}
+
+.composer-more summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 9px;
+  color: var(--quiet);
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.composer-more .composer-tools {
+  padding-top: 5px;
+}
+
+.work-view .view-head {
+  margin-bottom: 14px;
+}
+
+.work-view .view-head h1 {
+  font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem);
+}
+
+.work-view .empty {
+  min-height: 18vh;
+  padding-block: 18px;
+}
+
 .sr-only {
   position: absolute;
   width: 0;

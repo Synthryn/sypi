@@ -4,6 +4,30 @@
   --sypi-code-font-size: 0.9375rem;
 }
 
+:root[data-density="compact"] {
+  --sypi-density-space: 0.5rem;
+}
+
+:root[data-density="spacious"] {
+  --sypi-density-space: 1rem;
+}
+
+:root[data-text-size="small"] {
+  --sypi-text-size: 0.875rem;
+}
+
+:root[data-text-size="large"] {
+  --sypi-text-size: 1.125rem;
+}
+
+:root[data-code-font-size="small"] {
+  --sypi-code-font-size: 0.8125rem;
+}
+
+:root[data-code-font-size="large"] {
+  --sypi-code-font-size: 1.0625rem;
+}
+
 :root[data-color-scheme="dark"] {
   color-scheme: dark;
 }

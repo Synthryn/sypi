@@ -209,11 +209,9 @@ describe("preferences", () => {
     expect(preferences.ttsRate).toBe(1);
   });
 
-  it("uses only fixed CSS values and resolves system preferences", () => {
-    const properties = new Map<string, string>();
+  it("uses fixed data attributes and resolves system preferences", () => {
     const root = {
       dataset: {},
-      style: { setProperty: (key: string, value: string) => properties.set(key, value) },
     };
     const result = applyPreferences(
       { density: "compact", colorScheme: "system", reducedMotion: "system", tts: "bad" },
@@ -221,8 +219,13 @@ describe("preferences", () => {
     );
 
     expect(result.tts).toBe("default");
-    expect(root.dataset).toMatchObject({ colorScheme: "dark", reducedMotion: "normal" });
-    expect(properties.get("--sypi-density-space")).toBe("0.5rem");
+    expect(root.dataset).toMatchObject({
+      colorScheme: "dark",
+      reducedMotion: "normal",
+      density: "compact",
+      textSize: "medium",
+      codeFontSize: "medium",
+    });
   });
 
   it("navigates compact sections and focuses the requested section", () => {

@@ -69,6 +69,7 @@ describe("sypi-remote package", () => {
         "web/session-state.js",
         "web/session-picker.js",
         "web/transcript-window.js",
+        "web/dynamic-style.js",
         "web/sw.js",
         "web/manifest.webmanifest",
         "web/icon.svg",

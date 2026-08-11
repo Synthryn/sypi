@@ -24,7 +24,6 @@ export interface PreferenceStorage {
 
 export interface PreferenceRoot {
   readonly dataset: Record<string, string>;
-  readonly style: { setProperty(key: string, value: string): void };
 }
 
 export interface PreferenceNotificationApi {

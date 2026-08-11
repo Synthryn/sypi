@@ -97,6 +97,15 @@ describe("remote PWA module integration", () => {
     );
   });
 
+  it("ships the bounded external stylesheet bridge with the authenticated shell", () => {
+    const shell = shellAssets(worker);
+    expect(shell).toContain("dynamic-style.js");
+    expect(existsSync(`${WEB_DIR}dynamic-style.js`)).toBe(true);
+    expect(readFileSync(new URL("./web/app.js", import.meta.url), "utf8")).toContain(
+      'from "./dynamic-style.js"',
+    );
+  });
+
   it("ships the shared safe user-facing error copy helper", () => {
     const shell = shellAssets(worker);
     const application = readFileSync(new URL("./web/actions.js", import.meta.url), "utf8");
