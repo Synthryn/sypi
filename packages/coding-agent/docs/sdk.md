@@ -1,8 +1,10 @@
-> sypi can help you use the SDK. Ask it to build an integration for your use case.
+> Use the SDK to embed SyPi or build an integration.
 
 # SDK
 
-The SDK provides programmatic access to sypi's agent capabilities. Use it to embed sypi in other applications, build custom interfaces, or integrate with automated workflows.
+The SDK provides programmatic access to SyPi's agent capabilities. It supports
+embedding SyPi in other applications, building custom interfaces, and
+integrating with automated workflows.
 
 **Example use cases:**
 

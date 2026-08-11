@@ -4,8 +4,8 @@
  * Splits `&&`/`||`/`;`/`|`/`&` chains, removes quoting tricks (including ANSI-C
  * `$'\x72\x6d'`), and records the bodies of `$(…)`/backtick command
  * substitutions and `<(…)`/`>(…)` process substitutions so the guard can
- * analyze each as a command in its own right. Lexical only: it decides where
- * one command ends and the next begins, never what any of them mean —
+ * analyze each as a command in its own right. This is lexical analysis. It
+ * finds command boundaries and does not interpret commands.
  * permission-command-guard.ts owns that.
  */
 
@@ -14,7 +14,7 @@ export type Connector = "start" | "&&" | "||" | ";" | "|" | "&" | "sub";
 
 export interface Token {
   text: string;
-  /** Token begins with a command substitution — its value is dynamic. */
+  /** Token begins with a command substitution, so its value is dynamic. */
   sub: boolean;
 }
 
@@ -134,7 +134,7 @@ export function splitSegments(input: string): RawSegment[] {
     connector = next;
   };
   const takeSubstitution = (i: number): number => {
-    // `$(…)` / `<(…)` / `>(…)` — record the inner command and keep the
+    // Record the inner command for `$(…)`, `<(…)`, or `>(…)` and keep the
     // literal text in the token.
     if (cur === "") curSub = true;
     started = true;
@@ -219,7 +219,7 @@ export function splitSegments(input: string): RawSegment[] {
       i = takeSubstitution(i);
       continue;
     }
-    // Process substitution `<(…)` / `>(…)` — the body runs, so treat it like
+    // Process substitution `<(…)` or `>(…)` runs its body, so treat it like
     // a command substitution (otherwise dropRedirects would eat `<` + command).
     if ((ch === "<" || ch === ">") && input[i + 1] === "(") {
       i = takeSubstitution(i);
@@ -247,14 +247,14 @@ export function splitSegments(input: string): RawSegment[] {
         continue;
       }
       if (input[i + 1] === ">") {
-        // `&>`/`&>>` redirect — keep in the token for the redirect filter.
+        // Keep `&>` and `&>>` in the token for the redirect filter.
         cur += "&";
         started = true;
         i += 1;
         continue;
       }
       if (cur.endsWith(">") || cur.endsWith("<")) {
-        // `2>&1`, `>&2` — part of a redirect token, not a control operator.
+        // `2>&1` and `>&2` are redirect tokens, not control operators.
         cur += "&";
         i += 1;
         continue;
@@ -279,7 +279,7 @@ export function splitSegments(input: string): RawSegment[] {
       continue;
     }
     if (ch === "(") {
-      // Subshell open — only meaningful at a command boundary; drop the paren.
+      // A subshell open is meaningful at a command boundary. Drop the paren.
       pushToken();
       i += 1;
       continue;

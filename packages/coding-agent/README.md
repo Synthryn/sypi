@@ -62,7 +62,10 @@ sypi
 /login  # Then select provider
 ```
 
-Then talk to SyPi. By default, SyPi gives the model four tools: `read`, `write`, `edit`, and `bash`. The model uses these to fulfill your requests. Add capabilities via [skills](#skills), [prompt templates](#prompt-templates), [extensions](#extensions), or [packages](#sypi-packages).
+The default model has four tools: `read`, `write`, `edit`, and `bash`. It uses
+these tools to complete requests. Add capabilities with [skills](#skills),
+[prompt templates](#prompt-templates), [extensions](#extensions), or
+[packages](#sypi-packages).
 
 **Platform notes:** [Windows](docs/windows.md) | [Termux (Android)](docs/termux.md) | [tmux](docs/tmux.md) | [Herdr](docs/herdr.md) | [Terminal setup](docs/terminal-setup.md) | [Shell aliases](docs/shell-aliases.md)
 
@@ -126,8 +129,8 @@ See [docs/providers.md](docs/providers.md) for other provider setup instructions
 The interface from top to bottom:
 
 - **Startup header** - Shows focused shortcuts, loaded AGENTS.md files, prompt templates, skills, and extensions
-- **Messages** - Your messages, assistant responses, tool calls and results, notifications, errors, and extension UI
-- **Editor** - Where you type; border color indicates thinking level
+- **Messages** - User messages, assistant responses, tool calls and results, notifications, errors, and extension UI
+- **Editor** - Input area; border color indicates the thinking level
 - **Footer** - Working directory, session name, total token/cache usage (`↑` input, `↓` output, `R` cache read, `W` cache write, `CH` latest cache hit rate), cost, context usage, current model. Totals include assistant responses, usage reported by tools, and summary generation.
 
 The editor can be temporarily replaced by other UI, like built-in `/settings` or custom UI from extensions (e.g., a Q&A tool that lets the user answer model questions in a structured format). [Extensions](#extensions) can also replace the editor, add widgets above/below it, a status line, custom footer, or overlays.
@@ -362,7 +365,7 @@ The default export can also be `async`. SyPi waits for async extension factories
 - SSH and sandbox execution
 - MCP server integration
 - Customize SyPi appearance and behavior
-- ...anything you can dream up
+- Other extension capabilities
 
 Place in `~/.sypi/extensions/`, `.sypi/extensions/`, or a [SyPi package](#sypi-packages) to share with others. See [docs/extensions.md](docs/extensions.md) and the [extension examples](https://synthryn.com/sypi/extend/extension-examples/).
 
@@ -465,17 +468,24 @@ See [docs/rpc.md](docs/rpc.md) for the protocol.
 
 ## Philosophy
 
-SyPi is aggressively extensible so it doesn't have to dictate your workflow. Features that other tools bake in can be built with [extensions](#extensions), [skills](#skills), or installed from third-party [SyPi packages](#sypi-packages). This keeps the core minimal while letting you shape SyPi to fit how you work.
+SyPi is extensible and does not impose a workflow. Features that other tools
+provide can be built with [extensions](#extensions), [skills](#skills), or
+installed from third-party [SyPi packages](#sypi-packages). The core remains
+minimal while supporting additional workflows.
 
 **No MCP.** Build CLI tools with READMEs (see [Skills](#skills)), or build an extension that adds MCP support.
 
-**No sub-agents.** There are many ways to do this. Spawn SyPi instances via tmux, or build your own with [extensions](#extensions), or install a package that does it your way.
+**No sub-agents.** Spawn SyPi instances with tmux, add sub-agent support with
+[extensions](#extensions), or install a package that provides it.
 
-**No permission popups.** Run in a container, or build your own confirmation flow with [extensions](#extensions) inline with your environment and security requirements.
+**No permission popups.** Run in a container or add a confirmation flow with
+[extensions](#extensions) that matches the environment and security
+requirements.
 
 **No plan mode.** Write plans to files, or build it with [extensions](#extensions), or install a package.
 
-**No built-in to-dos.** They confuse models. Use a TODO.md file, or build your own with [extensions](#extensions).
+**No built-in to-dos.** A `TODO.md` file or an [extension](#extensions) can
+provide task tracking.
 
 **No background bash.** Use tmux. Full observability, direct interaction.
 

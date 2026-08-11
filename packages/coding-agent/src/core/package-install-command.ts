@@ -1,5 +1,5 @@
 /**
- * The command run behind `PackageInstallHost.runCommand` — npm and git
+ * The command run behind `PackageInstallHost.runCommand`. npm and git
  * installs share this one non-capturing spawn. Stdout is handed straight to
  * the real terminal exactly as before (raw fd inheritance, or the takeover
  * fd during an interactive session), so live install/clone progress looks
@@ -13,7 +13,7 @@ import { getEnv, spawnProcess, waitForChildProcess } from "../utils/child-proces
 import { isStdoutTakenOver } from "./output-guard.ts";
 
 // Bounds memory while the command runs, independent of how much of that
-// ends up displayed (below) — a chatty but ultimately successful command
+// ends up displayed below. A chatty but successful command
 // must not grow this without limit.
 const MAX_CAPTURED_STDERR_CHARS = 65536;
 // A failure notice is not a log viewer: keep only enough of the tail to
@@ -28,7 +28,7 @@ const MAX_REASON_CHARS = 2000;
 // rather than a reuse of core/tool-result-redaction.ts's ToolResultRedactor:
 // that redactor is session-owned (a persistent secret memory and marker map
 // keyed by agentDir) built to keep secrets out of model-visible tool
-// output across a whole session — a different, heavier contract than a
+// output across a whole session. This differs from the
 // one-shot, human-facing failure message that must never round-trip back
 // through a "restore the real value" map.
 const NPMRC_TOKEN_ASSIGNMENT = /(\/\/\S*\/:_(?:authToken|password|auth)=)\S+/gi;
@@ -51,7 +51,7 @@ function describeFailure(capturedStderr: string): string | undefined {
 }
 
 /**
- * Run one command to completion with no output captured for the caller —
+ * Run one command to completion without capturing output for the caller.
  * npm and git both write their own progress straight through, exactly as a
  * direct shell invocation would. Rejects on a non-zero exit (or a spawn
  * error) with the command's own stderr appended when it said anything.

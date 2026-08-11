@@ -1,8 +1,10 @@
-> sypi can help you create sypi packages. Ask it to bundle your extensions, skills, prompt templates, or themes.
+> SyPi can create packages that bundle extensions, skills, prompt templates, or themes.
 
 # SyPi Packages
 
-SyPi packages bundle extensions, skills, prompt templates, and themes so you can share them through npm or git. A package can declare resources in `package.json` under the `sypi` key, or use conventional directories.
+SyPi packages bundle extensions, skills, prompt templates, and themes for
+distribution through npm or git. A package can declare resources in
+`package.json` under the `sypi` key or use conventional directories.
 
 ## Table of Contents
 

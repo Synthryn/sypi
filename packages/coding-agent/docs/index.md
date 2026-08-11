@@ -1,6 +1,7 @@
 # SyPi Documentation
 
-SyPi is a minimal terminal coding harness. It is designed to stay small at the core while being extended through TypeScript extensions, skills, prompt templates, themes, and packages.
+SyPi is a minimal terminal coding harness. The core stays small and supports
+TypeScript extensions, skills, prompt templates, themes, and packages.
 
 ## Quick start
 

@@ -1,9 +1,9 @@
 /**
- * sypi-core/sqlite — one SQLite handle across both runtimes this product ships on.
+ * SyPi SQLite support. Provides one SQLite handle across the supported runtimes.
  *
  * Node exposes `node:sqlite`, whose statically linked build already permits
- * loadable extensions. Bun has no `node:sqlite` at all, so it must use
- * `bun:sqlite` — and on macOS that binds Apple's system library, which is
+ * loadable extensions. Bun has no `node:sqlite`, so it uses
+ * `bun:sqlite`. On macOS, that module binds Apple's system library, which is
  * compiled without extension support. The remedy is a vanilla libsqlite3
  * shipped with the product and installed through `setCustomSQLite` before the
  * first connection opens; absent it, `extensions` reports false and the caller
@@ -96,8 +96,8 @@ function embeddedFiles(): readonly EmbeddedBlob[] | undefined {
 
 /**
  * Write an embedded library into the state directory and return its path, or
- * undefined when this build embeds none. Extraction is write-once and atomic —
- * a unique temp file renamed over the destination — so two processes starting
+ * undefined when this build embeds none. Extraction is write-once and atomic.
+ * A unique temporary file is renamed over the destination, so two processes starting
  * together can both win the race without either seeing a half-written file.
  */
 async function extractEmbeddedLibrary(name: string): Promise<string | undefined> {

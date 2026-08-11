@@ -1,4 +1,4 @@
-> SyPi can create themes. Ask it to build one for your setup.
+> SyPi can create themes for a specific setup.
 
 # Themes
 
@@ -120,7 +120,7 @@ vim ~/.sypi/themes/my-theme.json
 
 3. Select the theme via `/settings`.
 
-**Hot reload:** When you edit the currently active custom theme file, SyPi reloads it automatically for immediate visual feedback.
+**Hot reload:** SyPi reloads the active custom theme file after an edit.
 
 ## Theme Format
 

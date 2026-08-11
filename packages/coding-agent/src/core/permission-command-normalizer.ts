@@ -10,7 +10,7 @@ import { splitSegments, type Connector, type Token } from "./permission-command-
 export interface SimpleCommand {
   /** Wrapper-stripped argv with quotes removed. */
   argv: string[];
-  /** argv joined with single spaces — the string permission globs match. */
+  /** argv joined with single spaces, which is the string permission globs match. */
   text: string;
   connector: Connector;
   /**
@@ -21,10 +21,10 @@ export interface SimpleCommand {
   dynamicCommand: boolean;
   /** The dynamic command is the output of a network download (`$(curl …)`). */
   downloadExec: boolean;
-  /** Arguments arrive via stdin (`xargs`) — targets unknown statically. */
+  /** Arguments arrive via stdin (`xargs`), so targets are unknown statically. */
   viaXargs: boolean;
   /**
-   * Normalization gave up on this segment before reaching a real argv — nesting
+   * Normalization gave up on this segment before reaching a real argv. Nesting
    * or wrapper chaining past the analysis caps, or a host wrapper whose real
    * command could not be located. The segment is a placeholder for something
    * unread, never a command.
@@ -52,14 +52,14 @@ const REDIRECT_OPERATOR = /^(?:(\d*(?:>{1,2}|<{1,3}))|(&>{1,2}))(.*)$/;
 
 interface Redirected {
   tokens: Token[];
-  /** File targets of WRITE redirects only — a read redirect destroys nothing. */
+  /** File targets of WRITE redirects. A read redirect destroys nothing. */
   writeTargets: string[];
 }
 
 /**
  * Drop redirection tokens from a token list, keeping the targets of write
- * redirects. The argv the patterns match must not contain `> file`, but the
- * target itself is evidence — `>> ~/.ssh/authorized_keys` is the whole attack,
+ * redirects. The argv matched by patterns must not contain `> file`, but the
+ * target itself is evidence. `>> ~/.ssh/authorized_keys` is the whole attack,
  * and discarding it (as this did) left no pattern anything could match.
  */
 function dropRedirects(tokens: readonly Token[]): Redirected {
@@ -70,7 +70,7 @@ function dropRedirects(tokens: readonly Token[]): Redirected {
     if (t === undefined) continue;
     const text = t.text;
     if (text === "{" || text === "}" || text === "!") continue;
-    if (/^\d*(>{1,2}|<{1,3})&\d*$/.test(text)) continue; // 2>&1, >&2 — no file target
+    if (/^\d*(>{1,2}|<{1,3})&\d*$/.test(text)) continue; // 2>&1 and >&2 have no file target
     const match = REDIRECT_OPERATOR.exec(text);
     if (match === null) {
       out.push(t);

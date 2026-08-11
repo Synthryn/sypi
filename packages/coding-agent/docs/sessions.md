@@ -1,6 +1,7 @@
 # Sessions
 
-SyPi saves conversations as sessions so you can continue work, branch from earlier turns, and revisit previous paths.
+SyPi saves conversations as sessions. Sessions support continued work,
+branching from earlier turns, and navigation through previous paths.
 
 ## Session Storage
 
@@ -38,7 +39,7 @@ For the JSONL file format and SessionManager API, see [Session Format](session-f
 
 `/resume` opens an interactive session picker for the current project. `sypi -r` opens the same picker at startup.
 
-In the picker you can:
+The picker supports these actions:
 
 - search by typing
 - toggle path display with Ctrl+P
@@ -124,7 +125,8 @@ Selecting the root user message resets the leaf to an empty conversation and pla
 | Typical use | Explore alternatives in place | Start a new session from an earlier prompt | Duplicate current work before continuing |
 | Summary     | Optional branch summary       | None                                       | None                                     |
 
-Use `/tree` when you want to keep alternatives together. Use `/fork` or `/clone` when you want a separate session file.
+Use `/tree` to keep alternatives together. Use `/fork` or `/clone` for a
+separate session file.
 
 ## Branch Summaries
 

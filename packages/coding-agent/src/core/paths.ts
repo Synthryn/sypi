@@ -15,7 +15,7 @@ import {
 
 const DAY_MS = 86_400_000;
 
-/** The shipped binary — what a child session is launched with. */
+/** The shipped binary used to launch a child session. */
 const HOST_BINARY = "sypi";
 
 /** The command that re-launches this harness for a headless child session. */
@@ -179,7 +179,7 @@ export function sweepTranspileCache(maxMb: number): string[] {
       entries.push({ name, size: stat.size, mtimeMs: stat.mtimeMs });
       total += stat.size;
     } catch {
-      // vanished or unreadable entry — skip it, keep measuring the rest
+      // Skip vanished or unreadable entries and continue measuring.
     }
   }
   const budget = maxMb * MB;
@@ -192,15 +192,15 @@ export function sweepTranspileCache(maxMb: number): string[] {
       total -= entry.size;
       removed.push(entry.name);
     } catch {
-      // unreadable entry — leave it, the next sweep tries again
+      // Leave unreadable entries for the next sweep.
     }
   }
   return removed;
 }
 
 /**
- * Explicit user-created project override dir (`<cwd>/.sypi`) — the ONE
- * in-repo path sypi honors. Returns undefined when absent; never creates it.
+ * Explicit user-created project override dir (`<cwd>/.sypi`). This is the only
+ * in-repo path SyPi honors. Returns undefined when absent; never creates it.
  */
 export function projectOverrideDir(cwd: string): string | undefined {
   const dir = join(cwd, ".sypi");

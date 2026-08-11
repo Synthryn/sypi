@@ -1,4 +1,4 @@
-> sypi can create TUI components. Ask it to build one for your use case.
+> SyPi can create TUI components for a specific workflow.
 
 # TUI Components
 

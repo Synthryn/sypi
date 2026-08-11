@@ -134,8 +134,8 @@ export interface SessionInfo {
   messageCount: number;
   firstMessage: string;
   /**
-   * Full message text, for content search only. Listing never populates this —
-   * holding every message of every session would grow with total history — so
+   * Full message text for content search. Listing does not populate this field.
+   * Holding every message of every session would grow with total history, so
    * it is absent until `loadSessionSearchText` hydrates the sessions on show.
    */
   allMessagesText?: string;

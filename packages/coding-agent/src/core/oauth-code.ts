@@ -1,5 +1,5 @@
 /**
- * sypi-core/oauth-code — RFC-6749 authorization-code flow with PKCE, for
+ * SyPi OAuth authorization-code flow with PKCE, for
  * providers that only offer the browser grant. Redirect is captured by a local
  * loopback HTTP server, or pasted back by hand when no browser can reach it
  * (both injectable, so tests run fully offline).
@@ -13,7 +13,7 @@ import { num, OAuthError, postForm, str, TOKEN_REQUEST_TIMEOUT_MS } from "./oaut
  * Loopback redirect on an ephemeral port, for clients that bind a fresh port
  * per login rather than a registered fixed one. The port is discovered by
  * binding zero and releasing, so the value can be put in the authorize URL
- * before the waiter binds it for real — a fixed port would instead fail login
+ * before the waiter binds it for real. A fixed port would fail login
  * outright whenever something else already holds it.
  */
 export function loopbackRedirectUri(path: string, hostname = "127.0.0.1"): Promise<string> {
@@ -82,7 +82,7 @@ export interface AuthCodeLoginConfig {
   now?: () => number;
   random?: (size: number) => Buffer;
   waitForCallback?: AuthCodeCallbackWaiter;
-  /** Paste fallback for a login with no browser on this machine — a headless box,
+  /** Paste fallback for a login with no browser on this machine. This includes a headless box,
    * an SSH session, a container. Raced against the loopback capture, so a
    * redirect that does arrive still finishes the login with nothing typed. */
   promptForCode?: AuthCodePasteReader;
@@ -206,8 +206,8 @@ function waitOnLoopback(
   });
 }
 
-/** Races the loopback capture against a pasted redirect. A loopback failure — an
- *  unbindable port in a container, or the timeout — never decides the login by
+/** Races the loopback capture against a pasted redirect. A loopback failure, such as an
+ *  unbindable port in a container or a timeout, never decides the login by
  *  itself, because those are the machines the paste path exists for. */
 async function waitForFirstCallback(
   redirectUri: string,

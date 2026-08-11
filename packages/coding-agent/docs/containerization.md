@@ -1,8 +1,9 @@
 # Containerization
 
-SyPi runs with all permissions by default, but in some cases, you will want to have more control over what directories SyPi can write to and which accesses it has.
+SyPi runs with all permissions by default. A container or sandbox can limit
+writable directories and other access.
 
-There are two general options. You can either
+There are two options:
 
 1. run the whole `sypi` process inside an isolated environment, or
 2. run `sypi` on the host and route tool execution into an isolated environment.
@@ -46,9 +47,12 @@ docker run --rm -it \
   sypi-sandbox
 ```
 
-The `-v "$PWD:/workspace"` mounts your current directory into the container at /workspace, so reads and writes there directly affect your host files.
+The `-v "$PWD:/workspace"` option mounts the current directory at `/workspace`.
+Reads and writes there affect the host files directly.
 
-Use a named volume for `/root/.sypi` if you want container-local settings and sessions. Mounting your host `~/.sypi` exposes host auth and session files to the container.
+Use a named volume for `/root/.sypi` for container-local settings and sessions.
+Mounting the host `~/.sypi` exposes host authentication and session files to
+the container.
 
 ## OpenShell
 

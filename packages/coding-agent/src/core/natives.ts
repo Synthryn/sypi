@@ -1,14 +1,14 @@
 /**
- * coding-agent/natives — probes native dependencies by behavior and declares fallbacks.
+ * SyPi native dependency probes. Each probe declares its fallback.
  * Import success is not evidence: a well-known N-API SQLite binding imported
  * cleanly under Bun and then aborted the process on its first query. So every
  * entry here carries a probe that performs the dependency's actual job, and
  * every probe records the behaviour it ran rather than the module it loaded.
  *
- * Three outcomes, and the distinction is the point. `ok` means the dependency
- * did the work. `degraded` means the dependency is fine but the host cannot
- * supply what it needs — a headless session has no keychain to unlock, a
- * sandbox has no pty to allocate — and the declared fallback takes over.
+ * The probe has three outcomes. `ok` means the dependency
+ * did the work. `degraded` means the dependency is available but the host
+ * cannot provide a required capability. A headless session may have no
+ * keychain, and a sandbox may have no pty, so the declared fallback takes over.
  * `failed` means the dependency itself did not work on this runtime.
  */
 import { platform } from "node:os";
@@ -125,8 +125,8 @@ export function degradationNotice(probe: NativeProbe): string | undefined {
 /**
  * Store, read back and delete a throwaway secret. macOS refuses the keychain
  * outright without a GUI login session and Linux without a running Secret
- * Service, which is the host's answer rather than the binding's — hence
- * degraded, and hence the delete runs even when the read did not.
+ * Service. This is a host limitation, so the result is degraded. The delete
+ * runs even when the read fails.
  */
 async function probeKeyring(): Promise<NativeProbe> {
   const id = "keyring";
@@ -185,8 +185,7 @@ function blob(values: readonly number[]): Uint8Array {
   return new Uint8Array(Float32Array.from(values).buffer);
 }
 
-/** Two orthogonal vectors, then a nearest-neighbour query that must rank the
- * matching one first — the extension is doing the distance work, not JavaScript. */
+/** Index two orthogonal vectors and verify nearest-neighbour ranking. */
 export async function probeSqliteVec(): Promise<NativeProbe> {
   const id = "sqlite-vec";
   const exercised = "loaded vec0, indexed two vectors and ranked a nearest-neighbour query";
@@ -396,8 +395,8 @@ interface PtyModule {
 
 /**
  * Allocate a pty and read a child's output back through it. A sandbox that
- * refuses `posix_spawn` is the host's restriction, not the addon's, so that
- * answer is degraded — the harness this powers is not part of the product.
+ * refuses `posix_spawn` is a host restriction, so the result is degraded.
+ * The harness that uses this dependency is not part of the product.
  */
 async function probeNodePty(): Promise<NativeProbe> {
   const id = "node-pty";

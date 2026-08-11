@@ -31,9 +31,9 @@ const MCP_INBOUND_OPS = new Set(["list", "schema", "resources"]);
 const NETWORK_URI = /^(?:https?|ftps?|wss?|gopher):/i;
 
 /**
- * The one resource scheme that names something on this machine. Every other scheme - including the
- * server-defined ones MCP resources are free to invent - is a destination we cannot vouch for, and
- * the URI itself is model-authored text that would travel to it.
+ * The one resource scheme that names something on this machine. Other schemes,
+ * including server-defined MCP schemes, name destinations outside this
+ * process. The URI is model-authored text that would travel to that destination.
  */
 const LOCAL_URI = /^file:/i;
 
@@ -138,9 +138,9 @@ export function isUntrustedSource(tool: string, context?: UntrustedSourceContext
 /** Session-only taint owner. New instances always start clean; nothing persists to disk. */
 export class SessionQuarantine {
   /**
-   * Every source whose output is in context, not just the one that armed first.
+   * Track every source whose output is in context, including sources after the first.
    * The model is told to run `op:list` before anything else and that operation
-   * names no server, so first-writer-wins would attribute nearly every session to
+   * names no server, so first-writer-wins would attribute most sessions to
    * a bare "mcp" and no later call could ever refine it - while the results of
    * three different servers sat in the same context.
    */
@@ -277,8 +277,8 @@ const MCP_EGRESS_VERBS = new Set([
  * allowed to run on a tainted session, and any name containing none of them is gated the way an
  * unrecognized binary is - `create_gist`, `add_comment`, `execute_sql`, `browser_navigate`.
  *
- * A word anywhere in the name counts, not just the first, because remote tools are commonly named
- * for their subject before their verb (`repo_get_contents`, `issues_list`). That is deliberately
+ * A word anywhere in the name counts because remote tools are commonly named
+ * for their subject before their verb (`repo_get_contents`, `issues_list`). This is deliberately
  * more generous than matching the leading word: a gate hit here is a hard block that only a human
  * re-arming the quarantine can clear, so a false block costs the session, while a false pass still
  * has to get past the egress words above, the ruleset, and the approval prompt.
