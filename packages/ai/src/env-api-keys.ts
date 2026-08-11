@@ -123,6 +123,8 @@ function getApiKeyEnvVars(provider: string): readonly string[] | undefined {
     mistral: "MISTRAL_API_KEY",
     minimax: "MINIMAX_API_KEY",
     "minimax-cn": "MINIMAX_CN_API_KEY",
+    "minimax-code": "MINIMAX_CODE_API_KEY",
+    "minimax-code-cn": "MINIMAX_CODE_CN_API_KEY",
     moonshotai: "MOONSHOT_API_KEY",
     // A key is issued by one endpoint and is not valid at the other, so the
     // China provider reads its own variable and never falls back to the

@@ -222,7 +222,7 @@ describe("Anthropic raw SSE parsing", () => {
 
     expect(result.stopReason).toBe("error");
     expect(result.errorMessage).toBe(
-      "Anthropic API error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+      "Anthropic API error: network request failed — check the network and proxy settings, then retry or choose another provider",
     );
     expect(result.errorMessage).not.toContain(explanation);
   });

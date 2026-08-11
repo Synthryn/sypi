@@ -126,7 +126,7 @@ describe("openrouter images", () => {
     });
     expect(output.stopReason).toBe("aborted");
     expect(output.errorMessage).toBe(
-      "OpenRouter error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+      "OpenRouter error: network request failed — check the network and proxy settings, then retry or choose another provider",
     );
     expect(mockState.lastRequestOptions).toMatchObject({ signal: controller.signal });
   });

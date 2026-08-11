@@ -125,10 +125,10 @@ describe("fetch stream option", () => {
     }).result();
 
     expect(google.errorMessage).toBe(
-      "test-provider error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+      "test-provider error: network request failed — check the network and proxy settings, then retry or choose another provider",
     );
     expect(vertex.errorMessage).toBe(
-      "test-provider error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+      "test-provider error: network request failed — check the network and proxy settings, then retry or choose another provider",
     );
     expect(custom).not.toHaveBeenCalled();
     expect(fallback).not.toHaveBeenCalled();

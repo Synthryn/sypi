@@ -99,8 +99,9 @@ function getPromptCacheRetention(
   return cacheRetention === "long" && compat.supportsLongCacheRetention ? "24h" : undefined;
 }
 
-function formatOpenAIResponsesError(error: unknown): string {
-  return formatProviderError(normalizeProviderError(error), "OpenAI API error");
+function formatOpenAIResponsesError(error: unknown, provider: string): string {
+  const label = provider === "openai" ? "OpenAI API error" : `${provider} API error`;
+  return formatProviderError(normalizeProviderError(error), label, provider);
 }
 
 // OpenAI Responses-specific options
@@ -207,7 +208,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
         delete (block as { customInput?: unknown }).customInput;
       }
       output.stopReason = options?.signal?.aborted ? "aborted" : "error";
-      output.errorMessage = formatOpenAIResponsesError(error);
+      output.errorMessage = formatOpenAIResponsesError(error, model.provider);
       eventStream.push({ type: "error", reason: output.stopReason, error: output });
       eventStream.end();
     }

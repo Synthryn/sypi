@@ -60,8 +60,8 @@ function resolveDeploymentName(
   return mappedDeployment || model.id;
 }
 
-function formatAzureOpenAIError(error: unknown): string {
-  return formatProviderError(normalizeProviderError(error), "Azure OpenAI API error");
+function formatAzureOpenAIError(error: unknown, providerId: string): string {
+  return formatProviderError(normalizeProviderError(error), "Azure OpenAI API error", providerId);
 }
 
 // Azure OpenAI Responses-specific options
@@ -161,7 +161,7 @@ export const stream: StreamFunction<"azure-openai-responses", AzureOpenAIRespons
         delete (block as { customInput?: unknown }).customInput;
       }
       output.stopReason = options?.signal?.aborted ? "aborted" : "error";
-      output.errorMessage = formatAzureOpenAIError(error);
+      output.errorMessage = formatAzureOpenAIError(error, model.provider);
       eventStream.push({ type: "error", reason: output.stopReason, error: output });
       eventStream.end();
     }

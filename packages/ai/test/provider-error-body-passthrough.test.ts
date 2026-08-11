@@ -59,7 +59,7 @@ describe("provider diagnostic bridge", () => {
 
     expect(output.stopReason).toBe("error");
     expect(output.errorMessage).toBe(
-      "OpenRouter error: provider.response_failed (403) - run /login for this provider, update its API key, or check model access",
+      "OpenRouter error: access denied (403) — check that this account can use the selected model",
     );
     expect(output.errorMessage).not.toContain("blocked by gateway WAF");
   });

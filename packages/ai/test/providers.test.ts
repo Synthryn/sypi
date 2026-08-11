@@ -11,6 +11,8 @@ import { cloudflareWorkersAIProvider } from "../src/providers/cloudflare-workers
 import { cerebrasProvider } from "../src/providers/cerebras.ts";
 import { fauxAssistantMessage, fauxProvider } from "../src/providers/faux.ts";
 import { googleVertexProvider } from "../src/providers/google-vertex.ts";
+import { minimaxCodeCnProvider } from "../src/providers/minimax-code-cn.ts";
+import { minimaxCodeProvider } from "../src/providers/minimax-code.ts";
 import type { Api, Context, Model, ProviderStreams } from "../src/types.ts";
 import { AssistantMessageEventStream } from "../src/utils/event-stream.ts";
 
@@ -108,6 +110,12 @@ describe("builtin providers", () => {
       auth: { headers: { Authorization: "Bearer auth-token" } },
       source: "ANTHROPIC_AUTH_TOKEN",
     });
+  });
+
+  it("offers native Anthropic subscription sign-in alongside API keys", () => {
+    const auth = anthropicProvider().auth;
+    expect(auth.oauth?.name).toBe("Anthropic (Claude Pro/Max)");
+    expect(auth.oauth?.loginLabel).toBe("Sign in with Claude Pro/Max");
   });
 
   it("uses Anthropic API keys when legacy OAuth environment state is present", async () => {
@@ -300,6 +308,47 @@ describe("builtin providers", () => {
     });
     keyed.setProvider(googleVertexProvider());
     expect((await keyed.getAuth(model.provider))?.auth.apiKey).toBe("vertex-key");
+  });
+
+  it("registers regional MiniMax Token Plan auth and model catalogs", async () => {
+    const events: AuthEvent[] = [];
+    const auth = minimaxCodeProvider().auth.apiKey;
+    if (!auth) throw new Error("Expected MiniMax Token Plan API-key auth");
+
+    const credential = await auth.login?.({
+      prompt: async (prompt) => {
+        expect(prompt).toMatchObject({
+          type: "secret",
+          message: "minimax: paste your MiniMax Token Plan API key",
+          placeholder: "sk-...",
+        });
+        return "minimax-key";
+      },
+      notify: (event) => events.push(event),
+    });
+
+    expect(credential).toEqual({ type: "api_key", key: "minimax-key" });
+    expect(events).toEqual([
+      {
+        type: "info",
+        message: "minimax: subscribe to Token Plan and copy your MiniMax API key",
+        links: [
+          {
+            url: "https://platform.minimax.io/subscribe/token-plan",
+            label: "open MiniMax Token Plan",
+          },
+        ],
+      },
+    ]);
+
+    const models = createModels({
+      authContext: fakeAuthContext({ MINIMAX_CODE_CN_API_KEY: "cn-key" }),
+    });
+    models.setProvider(minimaxCodeCnProvider());
+    expect(models.getModel("minimax-code-cn", "MiniMax-M3")?.baseUrl).toBe(
+      "https://api.minimaxi.com/v1",
+    );
+    expect((await models.getAuth("minimax-code-cn"))?.source).toBe("MINIMAX_CODE_CN_API_KEY");
   });
 });
 

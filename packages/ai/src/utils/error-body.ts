@@ -48,17 +48,34 @@ function firstHttpStatus(...values: readonly unknown[]): number | undefined {
 
 const SAFE_PROVIDER_ID = /^[a-z0-9][a-z0-9._/-]{0,63}$/iu;
 
-function providerHint(status: number | undefined): string {
+function providerRemedy(status: number | undefined, providerId?: string): string {
   if (status === undefined)
     return "check the network and proxy settings, then retry or choose another provider";
-  if (status === 401 || status === 403)
-    return "run /login for this provider, update its API key, or check model access";
+  if (status === 401)
+    return providerId === undefined
+      ? "sign in again, update the API key, or check model access"
+      : `run /login ${providerId} or update its API key`;
+  if (status === 403) return "check that this account can use the selected model";
   if (status === 407) return "check the proxy credentials and network settings, then retry";
   if (status === 408) return "check the network and proxy settings, then retry";
   if (status === 429) return "wait for the rate-limit reset or choose another available model";
+  if (status === 404) return "check the model name and provider endpoint, then retry";
   if (status >= 500) return "retry shortly or choose another available provider";
   if (status >= 400) return "check the selected model and provider settings, then retry";
   return "retry the request or choose another available provider";
+}
+
+function providerReason(status: number | undefined): string {
+  if (status === undefined) return "network request failed";
+  if (status === 401) return "authentication failed";
+  if (status === 403) return "access denied";
+  if (status === 407) return "proxy authentication failed";
+  if (status === 408) return "request timed out";
+  if (status === 429) return "rate limit reached";
+  if (status === 404) return "model or endpoint not found";
+  if (status >= 500) return "provider unavailable";
+  if (status >= 400) return "provider rejected the request";
+  return "provider request failed";
 }
 
 /** Stable native-provider diagnostic. Context is local metadata, never remote content. */
@@ -72,5 +89,5 @@ export function formatProviderError(
     providerId !== undefined && SAFE_PROVIDER_ID.test(providerId) ? providerId : undefined;
   const context =
     prefix ?? (safeProvider === undefined ? "provider error" : `${safeProvider} error`);
-  return `${context}: ${norm.diagnostic.code}${status} - ${providerHint(norm.status)}`;
+  return `${context}: ${providerReason(norm.status)}${status} — ${providerRemedy(norm.status, safeProvider)}`;
 }

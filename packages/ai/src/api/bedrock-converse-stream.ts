@@ -324,7 +324,7 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
         delete (block as Block).partialJson;
       }
       output.stopReason = options.signal?.aborted ? "aborted" : "error";
-      output.errorMessage = formatBedrockError(error);
+      output.errorMessage = formatBedrockError(error, model.provider);
       eventStream.push({ type: "error", reason: output.stopReason, error: output });
       eventStream.end();
     }
@@ -354,9 +354,9 @@ const BEDROCK_ERROR_PREFIXES: Record<string, string> = {
  * human-readable prefix so downstream consumers (retry logic, context-overflow
  * detection) can distinguish error categories via simple string matching.
  */
-function formatBedrockError(error: unknown): string {
+function formatBedrockError(error: unknown, providerId: string): string {
   const norm = normalizeProviderError(error);
-  const core = formatProviderError(norm, "Amazon Bedrock error");
+  const core = formatProviderError(norm, "Amazon Bedrock error", providerId);
   if (error instanceof BedrockRuntimeServiceException) {
     const prefix = BEDROCK_ERROR_PREFIXES[error.name] ?? "Provider response failed";
     return `${prefix}: ${core}`;

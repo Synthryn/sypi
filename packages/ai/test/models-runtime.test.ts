@@ -710,7 +710,7 @@ describe("Models runtime", () => {
     );
 
     await expect(models.getAuth("p1")).rejects.toThrow(
-      "OAuth refresh failed for p1: provider error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+      "OAuth refresh failed for p1: provider error: network request failed — check the network and proxy settings, then retry or choose another provider",
     );
   });
 

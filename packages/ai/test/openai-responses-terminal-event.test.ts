@@ -249,7 +249,7 @@ describe("OpenAI Responses terminal event handling", () => {
     expect(lastEvent?.type).toBe("error");
     expect(result.stopReason).toBe("error");
     expect(result.errorMessage).toBe(
-      "OpenAI API error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+      "OpenAI API error: network request failed — check the network and proxy settings, then retry or choose another provider",
     );
   });
 

@@ -595,7 +595,7 @@ describe("openai-completions tool_choice", () => {
 
     expect(response.stopReason).toBe("error");
     expect(response.errorMessage).toBe(
-      "zai error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+      "zai error: network request failed — check the network and proxy settings, then retry or choose another provider",
     );
   });
 
@@ -671,7 +671,7 @@ describe("openai-completions tool_choice", () => {
 
     expect(response.stopReason).toBe("error");
     expect(response.errorMessage).toBe(
-      "openai error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+      "openai error: network request failed — check the network and proxy settings, then retry or choose another provider",
     );
   });
 

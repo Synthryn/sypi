@@ -115,6 +115,7 @@ const toCanonicalToolName = (name: string): string =>
 /** Anthropic subscription OAuth tokens use the `sk-ant-oat` prefix. */
 const isSubscriptionOAuthToken = (apiKey: string | undefined): boolean =>
   typeof apiKey === "string" && apiKey.startsWith("sk-ant-oat");
+const OAUTH_BETA_HEADER = "oauth-2025-04-20";
 
 /**
  * Convert content blocks to Anthropic API format
@@ -461,6 +462,7 @@ async function* iterateSseMessages(
 async function* iterateAnthropicEvents(
   response: Response,
   signal?: AbortSignal,
+  providerId = "anthropic",
 ): AsyncGenerator<RawMessageStreamEvent> {
   if (!response.body) {
     throw new Error("Attempted to iterate over an Anthropic response with no body");
@@ -472,7 +474,7 @@ async function* iterateAnthropicEvents(
   for await (const sse of iterateSseMessages(response.body, signal)) {
     if (sse.event === "error") {
       throw new Error(
-        formatProviderError(normalizeProviderError(undefined), "Anthropic API error"),
+        formatProviderError(normalizeProviderError(undefined), "Anthropic API error", providerId),
       );
     }
 
@@ -490,7 +492,7 @@ async function* iterateAnthropicEvents(
       yield event;
     } catch {
       throw new Error(
-        formatProviderError(normalizeProviderError(undefined), "Anthropic API error"),
+        formatProviderError(normalizeProviderError(undefined), "Anthropic API error", providerId),
       );
     }
   }
@@ -587,7 +589,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
       };
       const blocks = output.content as Block[];
 
-      for await (const event of iterateAnthropicEvents(response, options?.signal)) {
+      for await (const event of iterateAnthropicEvents(response, options?.signal, model.provider)) {
         if (event.type === "message_start") {
           output.responseId = event.message.id;
           // Capture initial token usage from message_start event
@@ -809,9 +811,11 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
         delete (block as { partialJson?: string }).partialJson;
       }
       output.stopReason = options?.signal?.aborted ? "aborted" : "error";
+      const providerLabel = model.provider === "anthropic" ? "Anthropic" : model.provider;
       output.errorMessage = formatProviderError(
         normalizeProviderError(error),
-        "Anthropic API error",
+        `${providerLabel} API error`,
+        model.provider,
       );
       eventStream.push({ type: "error", reason: output.stopReason, error: output });
       eventStream.end();
@@ -929,6 +933,27 @@ function createClient(
     });
 
     return client;
+  }
+
+  if (model.provider === "anthropic" && isSubscriptionOAuthToken(apiKey)) {
+    const defaultHeaders = mergeHeaders(
+      {
+        accept: "application/json",
+        "anthropic-dangerous-direct-browser-access": "true",
+        "anthropic-beta": [OAUTH_BETA_HEADER, ...betaFeatures].join(","),
+        "x-app": "cli",
+      },
+      model.headers,
+      optionsHeaders,
+    );
+    return new Anthropic({
+      apiKey: null,
+      authToken: apiKey,
+      baseURL: model.baseUrl,
+      dangerouslyAllowBrowser: true,
+      fetch,
+      defaultHeaders,
+    });
   }
 
   // API key or header-owned auth.

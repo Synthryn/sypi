@@ -402,7 +402,7 @@ describe("openai-codex streaming", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.stopReason).toBe("error");
     expect(result.errorMessage).toBe(
-      "openai-codex error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+      "openai-codex error: network request failed — check the network and proxy settings, then retry or choose another provider",
     );
   });
 
@@ -520,7 +520,7 @@ describe("openai-codex streaming", () => {
     const result = await resultStream.result();
     expect(result.stopReason).toBe("aborted");
     expect(result.errorMessage).toBe(
-      "openai-codex error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+      "openai-codex error: network request failed — check the network and proxy settings, then retry or choose another provider",
     );
     expect(events).toContain("text_delta:one");
     expect(events).not.toContain("text_delta:two");
@@ -1874,7 +1874,7 @@ describe("openai-codex streaming", () => {
     const result = await resultPromise;
     expect(result.stopReason).toBe("error");
     expect(result.errorMessage).toBe(
-      "openai-codex error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+      "openai-codex error: network request failed — check the network and proxy settings, then retry or choose another provider",
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -2535,7 +2535,7 @@ describe("openai-codex streaming", () => {
 
       expect(result.stopReason).toBe("error");
       expect(result.errorMessage).toBe(
-        "openai-codex error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+        "openai-codex error: network request failed — check the network and proxy settings, then retry or choose another provider",
       );
       expect(fetchMock).toHaveBeenCalledTimes(1);
     },
@@ -2583,7 +2583,7 @@ describe("openai-codex streaming", () => {
 
     expect(result.stopReason).toBe("error");
     expect(result.errorMessage).toBe(
-      "openai-codex error: provider.response_failed (400) - check the selected model and provider settings, then retry",
+      "openai-codex error: provider rejected the request (400) — check the selected model and provider settings, then retry",
     );
     expect(result.diagnostics).toEqual([
       expect.objectContaining({
@@ -2640,7 +2640,7 @@ describe("openai-codex streaming", () => {
 
     expect(result.stopReason).toBe("error");
     expect(result.errorMessage).toBe(
-      "openai-codex error: provider.transport_failed - check the network and proxy settings, then retry or choose another provider",
+      "openai-codex error: network request failed — check the network and proxy settings, then retry or choose another provider",
     );
     expect(result.diagnostics?.[0]).toMatchObject({
       type: "codex_response_failure",
