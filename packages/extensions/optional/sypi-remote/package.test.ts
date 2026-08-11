@@ -179,10 +179,11 @@ describe("sypi-remote package", () => {
   it("uses a SyPi Remote mark, restrained brand palette, and automatic pairing", () => {
     const application = readFileSync(join(PACKAGE_DIR, "web/app.js"), "utf8");
     const icon = readFileSync(join(PACKAGE_DIR, "web/icon.svg"), "utf8");
+    const index = readFileSync(join(PACKAGE_DIR, "web/index.html"), "utf8");
+    const manifestSource = readFileSync(join(PACKAGE_DIR, "web/manifest.webmanifest"), "utf8");
+    const publicMark = readFileSync(join(ROOT, "site/docs/assets/synthryn-mark.svg"), "utf8");
     const styles = readFileSync(join(PACKAGE_DIR, "web/app.css"), "utf8");
-    const manifest = JSON.parse(
-      readFileSync(join(PACKAGE_DIR, "web/manifest.webmanifest"), "utf8"),
-    ) as {
+    const manifest = JSON.parse(manifestSource) as {
       readonly background_color: string;
       readonly display: string;
       readonly icons: readonly {
@@ -196,13 +197,12 @@ describe("sypi-remote package", () => {
       readonly start_url: string;
       readonly theme_color: string;
     };
-    expect(icon).toContain('role="img"');
-    expect(icon).toContain('aria-labelledby="sypi-remote-title"');
-    expect(icon).toContain('<title id="sypi-remote-title">SyPi Remote</title>');
-    expect(icon).toContain('<rect width="200" height="200" fill="#1b1840"/>');
-    expect(icon).toContain('stroke="#e8623d"');
-    expect(icon).toContain('stroke="#f7f5f0"');
-    expect(icon).not.toMatch(/(?:linear|radial)Gradient|<polygon|filter=/iu);
+    expect(icon).toBe(publicMark);
+    expect(index).toContain('<link rel="manifest" href="manifest.webmanifest" />');
+    expect(index).toContain('<link rel="icon" href="icon.svg" type="image/svg+xml" />');
+    expect(index).toContain("<title>SyPi Remote</title>");
+    for (const source of [icon, index, manifestSource])
+      expect(source).not.toMatch(/livecraft|pi[- ]glyph/iu);
     expect(manifest).toMatchObject({
       background_color: "#F7F5F0",
       display: "standalone",
@@ -212,7 +212,7 @@ describe("sypi-remote package", () => {
       theme_color: "#F7F5F0",
     });
     expect(manifest.icons).toContainEqual({
-      purpose: "any maskable",
+      purpose: "any",
       sizes: "any",
       src: "icon.svg",
       type: "image/svg+xml",
