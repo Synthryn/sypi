@@ -34,12 +34,11 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
       // The Profiles category pane renders the profile workspace directly, so
       // the workspace hints and board titles anchor each step (width-aware:
       // hints and titles truncate at 20 columns).
-      const pickerHint = wide ? "enter or click open" : "enter or clic";
-      const editorHint = wide ? "enter or click choose" : "profile ·";
-      // The wide board title is a plain "settings" header above a pane-labels
-      // row (the category suffix was dropped as redundant), so the return
-      // anchor is the categories-focus footer hint instead of the old title.
-      const settingsReturn = wide ? "enter/→ open category" : "settings · cat";
+      const pickerHint = "enter or click open";
+      const editorHint = "profile ·";
+      // The settings return control uses the current categories-focus footer
+      // at wide widths; the narrow board title is the stable return anchor.
+      const settingsReturn = wide ? "enter/click/→ open" : "settings · categories";
       for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
         await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
           await waitForText(terminal, "input active", `${artifact.kind} profile route composer`);
