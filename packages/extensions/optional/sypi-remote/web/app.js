@@ -25,6 +25,7 @@ const OPTIONAL_MODULES = [
   "./extensions.js",
   "./content.js",
   "./preferences.js",
+  "./runs.js",
   "./onboarding.js",
 ];
 const DEFAULT_PREFERENCES = {
