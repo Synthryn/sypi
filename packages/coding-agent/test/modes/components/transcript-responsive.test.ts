@@ -116,6 +116,28 @@ describe("responsive transcript", () => {
     expect(narrow.length).toBe(3);
   });
 
+  it("anchors the viewport to the live tail and follows new content there", () => {
+    const transcript = new TranscriptComponent();
+    for (let index = 0; index < 6; index += 1) {
+      transcript.appendSettled(text(`row ${index}`));
+    }
+
+    const tail = transcript.renderViewport(20, 3).join("\n");
+    expect(tail).toContain("row 5");
+    expect(tail).not.toContain("row 0");
+    expect(transcript.scrollOffset).toBe(0);
+
+    transcript.appendLive(text("row 6"));
+    const followedTail = transcript.renderViewport(20, 3).join("\n");
+    expect(followedTail).toContain("row 6");
+    expect(followedTail).not.toContain("row 1");
+
+    transcript.setScrollOffset(2);
+    const older = transcript.renderViewport(20, 3).join("\n");
+    expect(older).toContain("row 3");
+    expect(older).not.toContain("row 6");
+  });
+
   it("renders useful empty guidance without taking input focus", () => {
     const transcript = new TranscriptComponent();
     const lines = transcript.render(20);

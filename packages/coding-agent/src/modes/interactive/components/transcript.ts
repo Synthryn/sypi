@@ -352,9 +352,13 @@ export class TranscriptComponent extends Container {
         thumb: (text) => theme.fg("accent", text),
       },
     });
-    scrollView.setScrollOffset(this.scroll);
+    // Transcript offsets are measured from the live tail, while ScrollView
+    // offsets are measured from the oldest row. Convert at this seam so zero
+    // always follows the newest content.
+    const maxScrollOffset = scrollView.maxScrollOffset;
+    scrollView.setScrollOffset(maxScrollOffset - this.scroll);
     const lines = scrollView.render(columns);
-    this.scroll = scrollView.scrollOffset;
+    this.scroll = maxScrollOffset - scrollView.scrollOffset;
     return this.paint(clampLines(lines, columns), columns);
   }
 
