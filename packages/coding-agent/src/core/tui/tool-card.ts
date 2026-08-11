@@ -16,7 +16,7 @@ const GUTTER = "┊";
 const RUNNING = "";
 const OK = "";
 const FAIL = "";
-const TOOL_SECTION_MAX_WIDTH = 72;
+const TOOL_SECTION_MAX_WIDTH = 120;
 const TOOL_SECTION_MIN_WIDTH = 20;
 
 /**
@@ -111,15 +111,7 @@ export function genericToolCard(overrides: Partial<ToolCardSpec> = {}): ToolCard
         if (count === 0) return theme.fg("success", "done");
         return theme.fg("success", `${count} ${count === 1 ? "line" : "lines"}`);
       }),
-    collapse:
-      overrides.collapse ??
-      ((view, _target, _width, theme) => {
-        const firstLine = view.text
-          .split("\n")
-          .map((line) => line.trim())
-          .find((line) => line !== "");
-        return firstLine === undefined ? [] : [theme.fg("toolOutput", firstLine)];
-      }),
+    ...(overrides.collapse === undefined ? {} : { collapse: overrides.collapse }),
     expand:
       overrides.expand ??
       ((view, _target, _width, theme) =>
@@ -131,6 +123,20 @@ export function genericToolCard(overrides: Partial<ToolCardSpec> = {}): ToolCard
               .map((line) => theme.fg("toolOutput", line))),
     ...(overrides.activity === undefined ? {} : { activity: overrides.activity }),
   };
+}
+
+/** Show one useful line for tools without a specialized compact renderer. */
+export function genericToolResultPreview(
+  view: ToolCardResultView,
+  _target: string,
+  _width: number,
+  theme: BoundTheme,
+): string[] {
+  const firstLine = view.text
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => line !== "");
+  return firstLine === undefined ? [] : [theme.fg("toolOutput", firstLine)];
 }
 
 export interface ToolCardInput {

@@ -23,6 +23,7 @@ import {
 } from "../../../core/tui/activity.ts";
 import {
   genericToolCard,
+  genericToolResultPreview,
   toolCardRenderers,
   type ToolCardRenderers,
 } from "../../../core/tui/tool-card.ts";
@@ -141,7 +142,11 @@ export class ToolExecutionComponent extends Container {
     if (this.getCallRenderer() === undefined && this.getResultRenderer() === undefined) {
       this.genericCardRenderers = toolCardRenderers(
         toolName,
-        genericToolCard({ target: genericToolTarget, alwaysShowExpandHint: true }),
+        genericToolCard({
+          target: genericToolTarget,
+          alwaysShowExpandHint: true,
+          collapse: genericToolResultPreview,
+        }),
         new ActivityService(),
       );
     }
