@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { failureForMessage, overlayEventMessages, reconcileSendStates } from "./web/send-state.js";
+import {
+  failureForMessage,
+  matchesPersistedStreamMessage,
+  overlayEventMessages,
+  reconcileSendStates,
+} from "./web/send-state.js";
 
 function send(key: string, content: string, sequence: number, baselineIds = new Set<string>()) {
   return {
@@ -136,5 +141,19 @@ describe("remote send state", () => {
     }));
     expect(merged).toHaveLength(2);
     expect(merged.filter((entry) => entry.errorMessage)).toHaveLength(1);
+  });
+
+  it("reconciles an id-less terminal stream only with a post-send snapshot entry", () => {
+    const streamMessage = {
+      role: "assistant",
+      content: [{ type: "text", text: "done" }],
+      stopReason: "stop",
+    };
+    const baseline = new Set(["assistant-old"]);
+    const oldEntry = { type: "message", id: "assistant-old", message: streamMessage };
+    const newEntry = { type: "message", id: "assistant-new", message: streamMessage };
+
+    expect(matchesPersistedStreamMessage(streamMessage, oldEntry, baseline)).toBe(false);
+    expect(matchesPersistedStreamMessage(streamMessage, newEntry, baseline)).toBe(true);
   });
 });

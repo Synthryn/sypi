@@ -47,6 +47,32 @@ export function overlayEventMessages(rows, eventMessages, toRow) {
   return rows;
 }
 
+function serializedContent(value) {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Assistant messages do not carry a session-entry id. Match a terminal SSE
+ * message to a later snapshot entry only when that entry was created after
+ * the send baseline, so an older identical reply cannot hide a live reply.
+ */
+export function matchesPersistedStreamMessage(streamMessage, entry, baselineIds) {
+  if (!streamMessage || !entry || entry.type !== "message" || !entry.message) return false;
+  const entryKey = String(entry.id ?? entry.message.id ?? "");
+  if (entryKey !== "" && baselineIds?.has(entryKey)) return false;
+  const persisted = entry.message;
+  return (
+    persisted.role === streamMessage.role &&
+    persisted.stopReason === streamMessage.stopReason &&
+    persisted.errorMessage === streamMessage.errorMessage &&
+    serializedContent(persisted.content) === serializedContent(streamMessage.content)
+  );
+}
+
 export function reconcileSendStates(sendStates, remote) {
   const claimedAssistantKeys = new Set();
   const claimedTransientKeys = new Set();

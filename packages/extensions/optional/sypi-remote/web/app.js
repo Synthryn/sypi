@@ -1,4 +1,9 @@
-import { failureForMessage, overlayEventMessages, reconcileSendStates } from "./send-state.js";
+import {
+  failureForMessage,
+  matchesPersistedStreamMessage,
+  overlayEventMessages,
+  reconcileSendStates,
+} from "./send-state.js";
 import { createSerializedQueueFlusher } from "./offline-queue.js";
 import {
   createSessionControllerStore,
@@ -3513,9 +3518,19 @@ function adoptSnapshot(next) {
   state.snapshot = next;
   if (state.pendingSessionId === nextId) state.pendingSessionId = undefined;
   const streamKey = state.streamMessageKey;
+  const streamSend =
+    streamKey === undefined
+      ? undefined
+      : [...state.sendStates.values()].find((send) => send.assistantMessageKey === streamKey);
   const streamPersisted =
     streamKey !== undefined &&
-    incoming.some((entry) => isRecord(entry) && String(entry.id ?? "") === streamKey);
+    (incoming.some((entry) => isRecord(entry) && String(entry.id ?? "") === streamKey) ||
+      (state.streamMessageEnded &&
+        state.streamMessage !== undefined &&
+        streamSend !== undefined &&
+        incoming.some((entry) =>
+          matchesPersistedStreamMessage(state.streamMessage, entry, streamSend.baselineIds),
+        )));
   if (state.streamMessageEnded && streamPersisted) {
     state.streamMessage = undefined;
     state.streamMessageKey = undefined;
