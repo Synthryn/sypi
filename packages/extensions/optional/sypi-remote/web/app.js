@@ -8,6 +8,12 @@ import {
   sessionIndicator,
 } from "./session-state.js";
 import { sessionMetadata, sessionTitle } from "./session-picker.js";
+import {
+  boundEntryWindow,
+  TRANSCRIPT_RETAINED_ENTRY_LIMIT,
+  transcriptLayoutSignature,
+  transcriptWindowBounds,
+} from "./transcript-window.js";
 
 const NAV = [
   ["work", "Work", "M4 6.5h16M4 12h16M4 17.5h10"],
@@ -1561,13 +1567,19 @@ function createWorkView() {
   return root;
 }
 
-function messageSignature(transcript) {
-  if (transcript.length === 0)
-    return `${state.renderedSessionId}:0:${state.transcriptWindowStart ?? 0}`;
-  return `${state.renderedSessionId}:${state.transcriptWindowStart ?? 0}:${transcript
+function messageSignature(transcript, window) {
+  const windowSignature = transcriptLayoutSignature(
+    window,
+    transcript.length,
+    state.entryWindowStart,
+    state.entryWindowTotal,
+    state.detachedEntryWindow,
+  );
+  if (transcript.length === 0) return `${state.renderedSessionId}:${windowSignature}`;
+  return `${state.renderedSessionId}:${windowSignature}:${transcript
     .map(
       (message) =>
-        `${String(message.messageKey ?? message.id ?? "")}:${message.role}:${message.text.length}:${message.text.slice(-64)}:${message.errorMessage ?? ""}:${message.stopReason ?? ""}`,
+        `${String(message.messageKey ?? message.id ?? "")}:${message.role}:${message.text.length}:${message.text.slice(0, 64)}:${message.text.slice(-64)}:${message.errorMessage ?? ""}:${message.stopReason ?? ""}`,
     )
     .join("|")}`;
 }
@@ -1658,15 +1670,6 @@ function recordTranscriptMetric(key, height) {
   }
 }
 
-function transcriptWindowBounds(total, requestedStart) {
-  const length = Math.max(0, total);
-  const start = Math.min(
-    Number.isInteger(requestedStart) ? Math.max(0, requestedStart) : 0,
-    Math.max(0, length - 1),
-  );
-  return { start, end: Math.min(length, start + TRANSCRIPT_WINDOW_SIZE) };
-}
-
 function renderTranscript(root, transcript) {
   if (state.transcriptWindowStart === undefined) {
     state.transcriptWindowStart = Math.max(0, transcript.length - TRANSCRIPT_WINDOW_SIZE);
@@ -1693,7 +1696,7 @@ function renderTranscript(root, transcript) {
   const window = transcriptWindowBounds(transcript.length, state.transcriptWindowStart);
   const windowStart = window.start;
   const visible = transcript.slice(windowStart, window.end);
-  const signature = messageSignature(visible);
+  const signature = messageSignature(visible, window);
   if (signature === state.transcriptSignature) return;
   const container = root.querySelector("#transcript");
   const history = root.querySelector("#transcript-history");
@@ -1839,11 +1842,20 @@ function renderWork() {
 function setSessionEntries(entries, start, total) {
   const session = state.snapshot?.session;
   if (!session) return;
-  state.loadedEntries = entries;
-  state.entryWindowStart = start;
-  state.entryWindowTotal = total;
-  session.entries = entries;
-  if (session.entryWindow) session.entryWindow = { start, total };
+  const bounded = boundEntryWindow(
+    entries,
+    start,
+    total,
+    TRANSCRIPT_RETAINED_ENTRY_LIMIT,
+    state.transcriptFollowBottom ? "latest" : "start",
+  );
+  if (bounded.latest && state.detachedEntryWindow === undefined)
+    state.detachedEntryWindow = bounded.latest;
+  state.loadedEntries = bounded.entries;
+  state.entryWindowStart = bounded.start;
+  state.entryWindowTotal = bounded.total;
+  session.entries = bounded.entries;
+  if (session.entryWindow) session.entryWindow = { start: bounded.start, total: bounded.total };
   invalidateMessageProjection();
 }
 
@@ -1895,11 +1907,15 @@ function mergeEntryWindow(entries, start, total) {
   entries.forEach((entry, index) => {
     merged[start - mergedStart + index] = entry;
   });
-  setSessionEntries(
+  const bounded = boundEntryWindow(
     merged.filter((entry) => entry !== undefined),
     mergedStart,
     Math.max(state.entryWindowTotal, total, mergedEnd),
+    TRANSCRIPT_RETAINED_ENTRY_LIMIT,
   );
+  if (bounded.latest && state.detachedEntryWindow === undefined)
+    state.detachedEntryWindow = bounded.latest;
+  setSessionEntries(bounded.entries, bounded.start, bounded.total);
 }
 
 async function loadPreviousEntries() {

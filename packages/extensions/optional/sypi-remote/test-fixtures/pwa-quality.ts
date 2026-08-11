@@ -22,6 +22,7 @@ export const viewportProfiles = [
 export const qualityBudgets = {
   diffLines: 400,
   frameWorkMs: 16.7,
+  transcriptRetainedEntries: 320,
   transcriptNodes: 160,
   updateWorkMs: 8,
 } as const;

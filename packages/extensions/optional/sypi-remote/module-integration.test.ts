@@ -76,11 +76,15 @@ describe("remote PWA module integration", () => {
     const shell = shellAssets(worker);
     expect(shell).toContain("session-state.js");
     expect(shell).toContain("session-picker.js");
+    expect(shell).toContain("transcript-window.js");
     expect(readFileSync(new URL("./web/app.js", import.meta.url), "utf8")).toContain(
       'from "./session-state.js"',
     );
     expect(readFileSync(new URL("./web/app.js", import.meta.url), "utf8")).toContain(
       'from "./session-picker.js"',
+    );
+    expect(readFileSync(new URL("./web/app.js", import.meta.url), "utf8")).toContain(
+      'from "./transcript-window.js"',
     );
   });
 

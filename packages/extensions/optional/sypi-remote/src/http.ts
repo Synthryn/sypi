@@ -15,6 +15,7 @@ const STATIC_FILES = new Map<string, string>([
   ["/send-state.js", "send-state.js"],
   ["/session-state.js", "session-state.js"],
   ["/session-picker.js", "session-picker.js"],
+  ["/transcript-window.js", "transcript-window.js"],
   ["/extensions.css", "extensions.css"],
   ["/extensions.js", "extensions.js"],
   ["/content.css", "content.css"],
