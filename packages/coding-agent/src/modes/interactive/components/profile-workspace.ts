@@ -334,9 +334,22 @@ export class ProfileWorkspaceComponent implements Component {
       return;
     }
     if (value === "duplicate") {
-      const copy = nextProfileName(name, listProfileNames(this.options.agentDir));
       const body = readProfileDocument(this.options.agentDir, name);
-      if (body === undefined) return;
+      if (body === undefined) {
+        this.options.onNotice(
+          `profile: cannot duplicate ${name}; repair its JSON before trying again`,
+          "error",
+        );
+        return;
+      }
+      const copy = nextProfileName(name, listProfileNames(this.options.agentDir));
+      if (listProfileNames(this.options.agentDir).includes(copy)) {
+        this.options.onNotice(
+          `profile: cannot duplicate ${name}; ${copy} already exists, choose again`,
+          "warning",
+        );
+        return;
+      }
       writeProfileDocument(this.options.agentDir, copy, body);
       this.selected = copy;
       this.options.onNotice(`profile: duplicated ${name} to ${copy}`, "info");

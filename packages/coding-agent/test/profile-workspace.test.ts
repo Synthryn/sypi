@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
@@ -187,6 +187,74 @@ describe("ProfileWorkspaceComponent", () => {
     expect(
       readdirSync(join(agentDir, "profiles")).some((entry) => entry.startsWith("work-2.json.bak-")),
     ).toBe(true);
+  });
+
+  it("skips duplicate collisions and preserves unknown profile fields", () => {
+    writeProfileDocument(agentDir, "personal-2", { existing: true });
+    writeProfileDocument(agentDir, "personal", {
+      model: "provider/personal",
+      unknownSetting: { enabled: true },
+    });
+    const component = workspace();
+    component.handleInput("\r");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+
+    expect(readdirSync(join(agentDir, "profiles"))).toContain("personal-3.json");
+    expect(readProfileDocument(agentDir, "personal-2")).toEqual({ existing: true });
+    expect(readProfileDocument(agentDir, "personal-3")).toEqual({
+      model: "provider/personal",
+      unknownSetting: { enabled: true },
+    });
+  });
+
+  it("rejects create collisions without changing the existing profile", () => {
+    writeProfileDocument(agentDir, "work", { model: "provider/work", unknown: "kept" });
+    const onNotice = vi.fn<(message: string, level: "info" | "warning" | "error") => void>();
+    const component = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => "personal",
+      onUse: () => {},
+      onNotice,
+      onClose: () => {},
+    });
+
+    component.handleInput("\u001b[B");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+    for (const character of "work") component.handleInput(character);
+    component.handleInput("\r");
+
+    expect(readProfileDocument(agentDir, "work")).toEqual({
+      model: "provider/work",
+      unknown: "kept",
+    });
+    expect(onNotice).toHaveBeenCalledWith(
+      "profile: use a unique name with letters, digits, dot, dash, or underscore",
+      "warning",
+    );
+  });
+
+  it("reports malformed duplicate sources without creating a profile", () => {
+    writeFileSync(join(agentDir, "profiles", "personal.json"), "{ malformed", "utf8");
+    const onNotice = vi.fn<(message: string, level: "info" | "warning" | "error") => void>();
+    const component = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => "personal",
+      onUse: () => {},
+      onNotice,
+      onClose: () => {},
+    });
+
+    component.handleInput("\r");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+
+    expect(readdirSync(join(agentDir, "profiles"))).toEqual(["personal.json"]);
+    expect(onNotice).toHaveBeenCalledWith(
+      "profile: cannot duplicate personal; repair its JSON before trying again",
+      "error",
+    );
   });
 
   it("duplicates and retires profiles through pointer actions", async () => {
