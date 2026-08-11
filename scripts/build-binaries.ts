@@ -6,9 +6,9 @@
  * Named `sypi-<platform>-<arch>` so a release can carry all five side by side,
  * with `process.platform`/`process.arch` as the naming vocabulary an installer
  * already speaks. Pass target names to build a subset; pass `--release` to
- * make a missing vendored tool fatal instead of a warning. Set
- * `SYPI_BUILD_VERSION` to build under a version other than the manifest's —
- * the nightly workflow uses it, so dev binaries can never report a stable
+ * make a missing vendored tool fatal instead of a warning. The nightly workflow
+ * uses `SYPI_BUILD_VERSION` to build under a version other than the manifest's,
+ * so development binaries cannot report a stable
  * version.
  */
 import { execFileSync } from "node:child_process";

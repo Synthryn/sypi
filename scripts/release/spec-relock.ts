@@ -1,5 +1,5 @@
 /**
- * spec-relock — the only supported way to move a spec file's recorded hash.
+ * spec-relock: the only supported way to move a spec file's recorded hash.
  * A normative edit bumps the revision and states its classification; a
  * typo-only edit re-locks the hash with a mandatory reason, appended to that
  * file's audit trail. Refuses when the caller has not made that call.

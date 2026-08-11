@@ -4,8 +4,8 @@
  *
  * The extension workspaces commit their compiled `.js` beside the `.ts`
  * source: tests import the source, while the bundled kit and npm tarballs
- * ship the compiled files. Nothing else rebuilds them — build-packages.mjs
- * deliberately omits the extension workspaces — so an edited `.ts` without
+ * ship the compiled files. Nothing else rebuilds them. build-packages.mjs
+ * deliberately omits the extension workspaces. An edited `.ts` without
  * the manual rebuild would ship stale runtime green. This step reruns every
  * extension build and fails when any tracked runtime file (`.js`, plus
  * build-copied `.json` data) comes out different from the tree as it stood
@@ -15,9 +15,9 @@
  * extension tiers are cache inputs to the coding-agent package build, and a
  * no-op rebuild must not force build-packages to rebuild it on the next run.
  *
- * Local runs skip the rebuilds when a digest over every tracked input — the
+ * Local runs skip rebuilds when a digest over every tracked input matches
  * package trees plus the shared tsconfigs and the lockfile that pins the
- * toolchain — matches the digest recorded by the last fully green run. CI
+ * the digest recorded by the last fully green run. CI
  * (`CI` set) never trusts the cache; a failing run never writes it.
  *
  * Packages WITHOUT a build script hand-maintain their committed runtime, so
@@ -114,8 +114,8 @@ const RELATIVE_IMPORT_RE =
  * hand-maintained, where the rebuild comparison above cannot run.
  *
  * A file can be git-tracked (so `trackedFiles` lists it) yet absent from the
- * working tree — deleted without `git rm`, or mid-edit by a concurrent
- * agent — or unreadable (permissions). Either turns into a failure line here
+ * working tree. A file deleted without `git rm`, edited by another agent, or
+ * unreadable due to permissions produces a failure line here
  * instead of an uncaught exception: this check exists to report exactly
  * this kind of drift, so it must not crash on the condition it detects.
  */

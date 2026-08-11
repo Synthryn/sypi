@@ -1,5 +1,5 @@
 /**
- * ext-create — scaffold a minimal sypi extension package from the official
+ * ext-create: scaffold a minimal sypi extension package from the official
  * template.
  *
  * Usage:

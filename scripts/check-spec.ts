@@ -1,5 +1,5 @@
 /**
- * check-spec — verifies the spec manifest against the tree
+ * check-spec: verifies the spec manifest against the tree
  * (coverage, hash freshness, editorial-relock audit trail), against the
  * product version and the runtime constants, against package lockstep, and
  * in both directions against the previous release tag. Offline: the only

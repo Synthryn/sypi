@@ -1,5 +1,5 @@
 /**
- * check-package-gate-policy — fails the gate when packages/UPSTREAM.md still
+ * check-package-gate-policy: fails the gate when packages/UPSTREAM.md still
  * lists a permanently-excluded package, declares no gate-covered packages, or
  * the formatter/linter configuration ignores a package root the policy
  * claims is covered.

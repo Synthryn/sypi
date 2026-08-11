@@ -1,7 +1,7 @@
 /**
  * The coding-agent package and its installer lockfile root carry identical
- * `overrides` blocks. They are intentionally duplicated — the installer must
- * resolve the same dependency graph the published package gets — so a
+ * `overrides` blocks. They are intentionally duplicated. The installer must
+ * resolve the same dependency graph as the published package. A
  * divergence between them is a deliberate decision, never an accident. If one
  * block legitimately needs to differ, change both knowingly and record why.
  */

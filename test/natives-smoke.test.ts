@@ -6,8 +6,8 @@
  * release can do; the first two answer what a checkout can do.
  *
  * A probe result of `failed` is a regression and fails the suite. A result of
- * `degraded` is the host declining to supply something — no keychain to unlock
- * on a headless runner, no pty in a sandbox — and is allowed, because the
+ * `degraded` is the host declining to supply something. A headless runner may
+ * lack a keychain or pty, and that state is allowed because the
  * declared fallback covers it.
  *
  * The Bun legs are skipped when Bun is not installed, so a Node-only checkout

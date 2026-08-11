@@ -1,5 +1,5 @@
 /**
- * bump-version — the one action that cuts a release version.
+ * bump-version: the one action that cuts a release version.
  *
  * Sets the product version on the root manifest, on every workspace package
  * that must agree (the same set check-spec locks: everything except the

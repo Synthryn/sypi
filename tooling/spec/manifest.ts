@@ -1,5 +1,5 @@
 /**
- * spec/manifest.json — schema, parsing, and the tree-local checks (coverage,
+ * spec/manifest.json contains the schema, parsing, and tree-local checks (coverage,
  * hash freshness, editorial-relock chains). Pure: no git, no process exit, no
  * output. `scripts/check-spec.ts` drives it and owns every side effect.
  */
@@ -37,9 +37,9 @@ export interface SpecFileRecord {
 }
 
 export interface SpecManifest {
-  /** `major.minor` — the immutable spec set this manifest describes. */
+  /** `major.minor` identifies the immutable spec set this manifest describes. */
   readonly specSet: string;
-  /** `major.minor` — the extension API's own line, coupled one way to the product. */
+  /** `major.minor` identifies the extension API line coupled to the product. */
   readonly extensionApi: string;
   readonly files: Readonly<Record<string, SpecFileRecord>>;
 }

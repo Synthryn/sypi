@@ -1,13 +1,13 @@
 /**
- * test/bench/harness/mock-model — a deterministic local model server.
+ * test/bench/harness/mock-model is a deterministic local model server.
  *
  * Speaks the Anthropic Messages wire protocol (`POST /v1/messages`, SSE stream)
  * so the pi session under test can be pointed at it via a `models.json` custom
  * provider (`api: "anthropic-messages"`, `baseUrl: <this server>`). Every reply
- * is canned — no network, no nondeterminism — so the mock-tier harness never
+ * is canned. It uses no network or nondeterminism, so the mock-tier harness never
  * depends on a live model.
  *
- * HARD BOUNDARY: like `driver.ts`, this file imports ZERO project code — only
+ * HARD BOUNDARY: like `driver.ts`, this file imports ZERO project code. It imports only
  * Node builtins. It previously lived under the (now-removed) e2e user tier and
  * was ported here verbatim since the bench tier (`test/bench`) is its only
  * remaining consumer.

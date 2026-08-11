@@ -52,13 +52,13 @@ const count = (text) => ({
  * Read the checked-in corpus without importing TypeScript. Fields are matched
  * one at a time rather than as one entry-shaped pattern, because the formatter
  * is free to rewrap the file and a whole-entry pattern silently drops the
- * samples it stops matching — which loses corpus with no error.
+ * samples it stops matching. That behavior loses corpus with no error.
  */
 function fieldPattern(name) {
   return new RegExp(`\\n\\s*${name}:\\s*('(?:[^'\\\\]|\\\\.)*'|"(?:[^"\\\\]|\\\\.)*"),`, "gu");
 }
 
-/** Decode either quote style — the formatter re-quotes strings containing `"`. */
+/** Decode either quote style. The formatter re-quotes strings containing `"`. */
 function decodeLiteral(literal) {
   if (literal.startsWith('"')) return JSON.parse(literal);
   const body = literal.slice(1, -1);

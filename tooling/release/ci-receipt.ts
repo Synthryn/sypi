@@ -1,10 +1,10 @@
 /**
- * ci-receipt — the release's evidence that the required CI run succeeded at
+ * ci-receipt records the release's evidence that the required CI run succeeded at
  * the commit being released.
  *
  * The receipt is caller-supplied, so its own fields prove nothing: anyone who
  * can dispatch the release workflow can write JSON. Structure is checked here,
- * and the run it names is then read back from the GitHub API — the run must
+ * and the run it names is then read back from the GitHub API. The run must
  * belong to this repository, be a completed success, and carry the release
  * commit as its head. `gh` missing or unauthenticated is a failure, not a
  * skip; this is a release preflight, never part of the offline local gate.

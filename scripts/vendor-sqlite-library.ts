@@ -3,7 +3,7 @@
  *
  * `libsqlite3` is compiled here from the published amalgamation rather than
  * taken from the machine: macOS ships a library built without extension
- * support. Only the macOS targets need it — every other platform links a build
+ * support. Only the macOS targets need it: every other platform links a build
  * that already loads extensions. Its absence never blocks a core release.
  *
  * `vec0` is copied out of whichever platform packages are installed. It serves

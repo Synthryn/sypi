@@ -1,8 +1,8 @@
 /**
- * check-color-literals — fails when shipped source outside a theme file
+ * check-color-literals: fails when shipped source outside a theme file
  * hardcodes a colour: a hex literal, a CSS colour function, or a raw SGR
  * escape. Every colour belongs in a theme file or this domain's own data
- * (see sypi-theme/literals.ts) — one hex in a component and every other
+ * (see sypi-theme/literals.ts): one hex in a component and every other
  * theme becomes a hack.
  */
 import { fileURLToPath } from "node:url";

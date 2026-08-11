@@ -7,7 +7,7 @@
  *
  * The three classes and their degradation contracts live in the tool-call
  * authority package; this module says which class each gate is. The
- * separation matters — the authority OWNS what a class does, and a gate only
+ * separation matters. The authority OWNS what a class does, and a gate only
  * gets to say which one it is. A gate cannot invent a fourth behaviour by
  * describing itself differently.
  *
@@ -22,7 +22,7 @@
  * the dependency the first paragraph describes.
  */
 /**
- * Where a gate sits. The seam decides what a refusal can even mean — a
+ * Where a gate sits. The seam decides what a refusal can mean. A
  * `tool_call` block stops one call, an `input` refusal cancels a user turn, and
  * a `turn_end` correction refuses to let a claim stand.
  */
@@ -55,7 +55,7 @@ export type RemedyEvidence = readonly [string, ...string[]];
  * A gate whose class contract sets `requiresRemedy` cannot be declared without
  * naming the remedy it gives. `AuthorityVerdict` already makes this a compile
  * error for refusals decided at the authority; the seams the authority never
- * sees — a `tool_call` block, an `input` cancellation, a forced turn — return
+ * sees. A `tool_call` block, an `input` cancellation, or a forced turn returns
  * plain strings it cannot type-check, so the obligation is carried here instead.
  * Same contract, enforced at the only point that sees every gate.
  */

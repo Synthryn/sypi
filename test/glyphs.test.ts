@@ -1,5 +1,5 @@
 /**
- * Glyph policy, enforced: terminal icons are Nerd Font glyphs only — no
+ * Glyph policy, enforced: terminal icons are Nerd Font glyphs only: no
  * emoji, dingbats, or geometric shapes. The mixed set this repo had (U+2713,
  * U+2717, U+25C8, U+25C7, U+25C6, U+25CE, U+25B8, U+26A0, U+276F) rendered
  * inconsistently across terminals. Named by codepoint, not shown: this file
@@ -14,7 +14,7 @@
  *  - Arrows (→ ↑ ↓): 334 of them, almost all prose ("1200 → 1.2k").
  *  - Box drawing (─ │ ┊ ╭): the standard for TUI frames; NF has no substitute.
  *
- * Markdown bans only emoji — it renders on GitHub, where NF private-use
+ * Markdown bans only emoji: it renders on GitHub, where NF private-use
  * codepoints show as tofu, so docs use ASCII (`[x]`, `-`) instead.
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -22,7 +22,7 @@ import { execSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 
 // U+FE0F (the emoji-presentation selector) is a combining mark, so it is
-// alternated rather than put in the character class — inside one it trips
+// alternated rather than put in the character class: inside one it trips
 // no-misleading-character-class, and rightly so.
 /** Emoji, Misc Symbols, Dingbats, Geometric Shapes, and emoji-presentation. */
 const BANNED_IN_SOURCE =

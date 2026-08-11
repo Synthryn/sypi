@@ -1,6 +1,6 @@
 export interface EditFormatRun {
   readonly format: string;
-  /** Every edit call reported ok — a weaker bar than landing the expected tree. */
+  /** Every edit call reported ok: a weaker bar than landing the expected tree. */
   readonly succeeded: boolean;
   readonly exact: boolean;
   readonly calls: number;

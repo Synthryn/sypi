@@ -1,5 +1,5 @@
 /**
- * verify-published — the loud check that the npm channel shipped as one unit.
+ * verify-published: the loud check that the npm channel shipped as one unit.
  *
  * npm publish is sequential, so a mid-flight failure can leave part of the
  * channel published. The release workflow runs this after publish-packages:

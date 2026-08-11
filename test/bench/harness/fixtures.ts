@@ -1,9 +1,9 @@
 /**
- * test/bench/harness/fixtures — the project glue that stands a real SyPi
+ * test/bench/harness/fixtures provides the project glue that stands a real SyPi
  * session up against the {@link TerminalSession} driver.
  *
  * This is the only file in the harness that knows sypi's on-disk layout, and
- * it knows it as plain paths and JSON — it imports NO project code, so the
+ * it knows the layout as plain paths and JSON. It imports NO project code, so the
  * driver/mock kit stays extraction-clean while the seeding stays here.
  *
  * A session runs entirely inside a throwaway `SYPI_CODING_AGENT_DIR`: the
@@ -14,9 +14,9 @@
  * Teardown kills every spawned session (SIGKILL fallback) and removes both
  * temp trees.
  *
- * Trimmed to what the bench tier (`test/bench`) actually calls — no task
- * seeding, no artifact dumping, no real-model `models.json` builder — bench's
- * live harnesses drive the compiled binary directly (see `../harnesses.ts`),
+ * Trimmed to what the bench tier (`test/bench`) actually calls. It omits task
+ * seeding, artifact dumping, and the real-model `models.json` builder. Live
+ * bench harnesses drive the compiled binary directly (see `../harnesses.ts`),
  * they don't need a custom provider pointed at a seeded config.
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";

@@ -7,7 +7,7 @@
  * source-carrying artifacts, so a config regression (maps back in `files`)
  * fails here rather than at publish time. The source guard only covers compiled
  * packages (main entry under `dist/`), whose `files` lists ship compiled
- * `.js`/`.d.ts` and no `.ts` sources; extensions are exempt by construction —
+ * `.js`/`.d.ts` and no `.ts` sources; extensions are exempt by construction.
  * their main entry lives outside `dist/`, so they only carry the universal
  * no-maps invariant.
  */

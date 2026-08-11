@@ -1,7 +1,7 @@
 /**
  * Attribution files (L1). The inherited tree's copyright notice must exist in
  * both attribution files verbatim, stay a separate grant from this project's
- * own, and be listed for publication — and every published package must carry
+ * own and be listed for publication. Every published package must carry
  * both files in its tarball, so the grant cannot be silently dropped.
  */
 import { execFileSync } from "node:child_process";

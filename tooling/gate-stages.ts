@@ -1,8 +1,8 @@
 /**
  * The named stages of `npm run check`, and the walker that finds them in a
- * package manifest. Two suites assert against both — one that every stage
+ * package manifest. Two suites assert against both. One verifies that every stage
  * stays reachable from `check`, one that the commit hook's gate is a strict
- * subset of it — and a copy held in either would drift from the other without
+ * subset of it. A copy held in either would drift from the other without
  * anything failing.
  */
 

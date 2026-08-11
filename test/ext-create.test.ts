@@ -1,5 +1,5 @@
 /**
- * ext-create scaffolder — hermetic. Scaffolds the official template into a
+ * ext-create scaffolder: hermetic. Scaffolds the official template into a
  * temp dir and asserts name validation, command derivation, placeholder
  * replacement, and output structure. No network, no real user state.
  */

@@ -2,7 +2,7 @@
  * CLI smoke test for the compiled binary: it is named after this product, it
  * starts, and it completes a session end to end against the local mock model.
  *
- * Only the binary for THIS platform can be executed here — the other four
+ * Only the binary for THIS platform can be executed here: the other four
  * targets `npm run build:binaries` emits are cross-compiled and unrunnable on
  * a single machine, so this proves the shape of one and the naming of all.
  * Skipped entirely when nothing has been compiled, since the gate does not
