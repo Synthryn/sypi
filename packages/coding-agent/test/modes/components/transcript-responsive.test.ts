@@ -369,11 +369,12 @@ describe("responsive transcript", () => {
 
     transcript.render(20, context);
     expect(transcript.scrollOffset).toBe(0);
-    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
-    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    // Raw pointer deltas use screen direction: -1 is wheel-up/older content.
+    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
     expect(transcript.scrollOffset).toBe(2);
     // Scrolling never opens a row, and the live tail is the floor.
-    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
     expect(transcript.scrollOffset).toBe(1);
     expect(opened).toEqual([]);
     // The viewport reconciles an out-of-window offset back into range.

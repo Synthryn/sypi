@@ -448,7 +448,9 @@ export class TranscriptComponent extends Container {
   private handleSurfacePointer(intent: PointerIntent): void {
     switch (intent.kind) {
       case "scroll":
-        this.scrollBy(intent.delta);
+        // Pointer wheel deltas follow screen direction; transcript offsets grow
+        // away from the live tail toward older content.
+        this.scrollBy(intent.delta === -1 ? 1 : -1);
         break;
       case "activate":
         this.beginPress(intent.row, intent.column);
