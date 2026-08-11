@@ -12,7 +12,7 @@ the product. There is no independent per-package version line. A consumer
 reading a version number learns which spec set every package in the set
 implements, without cross-referencing a compatibility table.
 
-Internal dependencies between these packages are pinned exactly — no range
+Internal dependencies between these packages are pinned exactly. No range
 operator. A range would let a resolver assemble a set spanning two spec
 sets, which is precisely what lockstep versioning exists to prevent.
 
@@ -145,8 +145,8 @@ remain host-owned through the AI provider contract.
 The behavior behind these entry points is inherited work under `packages/`,
 a third party's MIT-licensed code, credited in the license file, the
 third-party notice file, and the built binary's attribution surface. This
-project owns the packaging and versioning of that tree; it does not own —
-and does not publish as its own contract — the API shapes inside it.
+project owns the packaging and versioning of that tree. It does not own or
+publish the API shapes inside it as its own contract.
 
 That distinction is the reason this file stops at names, entry points, and
 versions. It does not enumerate exported symbols.
@@ -156,5 +156,5 @@ versions. It does not enumerate exported symbols.
 The package boundaries themselves are owned by the core-absorption work.
 Packages may merge, split, or become private as that lands, and section 2's
 table changes with them. The lockstep rule and the exact-pin rule in
-section 1 are not expected to move — they are the reason the version number
+section 1 are not expected to move. They give the version number
 means anything.

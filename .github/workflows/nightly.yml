@@ -5,8 +5,9 @@ name: Nightly
 # stable installer (`releases/latest` excludes prereleases) and to the
 # launch-time update check (a beta version always compares newer than the
 # latest stable, so it never nags and never reads as a downgrade). The nightly
-# version is the next minor off the dev manifest — `0.5.0-beta.YYYYMMDD.<sha8>`
-# after a 0.4.x line — a semver prerelease that can never equal a stable vX.Y.Z
+# version is the next minor off the dev manifest:
+# `0.5.0-beta.YYYYMMDD.<sha8>` after a 0.4.x line. It is a semver prerelease
+# that can never equal a stable vX.Y.Z
 # and carries the beta marker in every user-facing version display.
 on:
   push:

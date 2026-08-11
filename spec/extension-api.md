@@ -9,7 +9,7 @@ extension-API version it needs, and how it is installed and removed.
 The extension API carries its own two-part version line, `extensionApi` in
 `manifest.json`, exported at runtime as `EXTENSION_API_VERSION`. The
 coupling runs one way: a major or minor bump of the extension API forces a
-bump of the product's `major.minor`. The converse does not hold — the
+bump of the product's `major.minor`. The converse does not hold. The
 product may bump for a reason the extension API does not share.
 
 ## 1. Declaration
@@ -28,9 +28,9 @@ runtime seam.
 
 An extension directory is named for the extension and contains at minimum:
 
-- `index.ts` — the entry module, described below.
-- `README.md` — a one-paragraph description of the domain.
-- `test.ts` — a mock-loop assertion of the extension's tool and hook
+- `index.ts`: the entry module, described below.
+- `README.md`: a one-paragraph description of the domain.
+- `test.ts`: a mock-loop assertion of the extension's tool and hook
   behavior, built on the shared test harness.
 
 ## 2. Entry module
@@ -48,8 +48,8 @@ from the resolved set, so a disabled extension's module is never imported
 and never transpiled. The name a profile gates by is the extension
 directory's name, or the file's stem for a single-file extension.
 
-A gate that is absent, empty, or unreadable means enabled — the gate fails
-open, because a malformed profile must not silently strip a user's tooling.
+A gate that is absent, empty, or unreadable means enabled. The gate fails
+open because a malformed profile must not silently strip a user's tooling.
 The profile editor is core and therefore never enters this gate.
 
 The gate covers turning off an installed extension. It is not how the
@@ -401,23 +401,24 @@ among what exists, and only ever subtracts.
 A gate written as an allowlist is frozen against the names that existed when
 it was written. Once installing is the normal way to add an extension, that
 list cannot know about anything installed afterwards, and an install would
-land disabled with no explanation — which reads as a broken install rather
+land disabled with no explanation, which reads as a broken install rather
 than as configuration.
 
 Installing therefore records the choice in the active profile's gate: the
 name is added to an allowlist, or cleared from a blocklist. This changes
 nothing about what a gate means. It is the install writing down what the
 user just asked for, in the place that decides what runs, and the receipt
-says it happened. A profile carrying no gate is left alone — absent already
+says it happened. A profile carrying no gate is left alone. An absent gate already
 means enabled.
 
 Removing forgets the name rather than disabling it. An entry naming
 something no longer installed is residue, and a blocklist entry left behind
 would silently disable the extension again on reinstall.
 
-An install performed any other way — a hand-edited settings file, the host's
-own installer, a project settings entry — misses that bookkeeping. Those are
-reported at session start, naming what is installed but not running and why.
+An install performed any other way, such as through a hand-edited settings
+file, the host's own installer, or a project settings entry, misses that
+bookkeeping. The session-start diagnostic reports those installs, naming what
+is installed but not running and why.
 The rule this serves is that an extension a user installed is never
 missing without a reason they can read.
 

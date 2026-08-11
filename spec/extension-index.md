@@ -5,8 +5,8 @@ Status: provisional.
 The document behind the discoverable install path: the index of optional
 extensions this project publishes. This file owns the document's format,
 where copies of it live, how they layer, how a name resolves through it,
-and what being listed does and does not mean. The install flow itself —
-what an install writes and the refusals it states — is owned by
+and what being listed does and does not mean. The install flow itself, including
+what an install writes and the refusals it states, is owned by
 `extension-api.md` §5; the direct-source path specified there never
 consults this document at all.
 
@@ -48,7 +48,7 @@ An index is a single JSON object:
 `version` is the document's own on-disk shape integer, currently `2`. A
 reader accepts exactly the versions it knows how to read; any other value
 makes the copy malformed (§3). Changing the document's shape bumps the
-integer, and migration branches on it — never on the product version — as
+integer, and migration branches on it, never on the product version, as
 `state-layout.md` §5 requires of every on-disk artifact. A version 1 copy
 is an unknown version to a v2 reader; the seeder migrates it to v2 in
 place, preserving every v1 field, so a state copy seeded by an older
@@ -75,7 +75,7 @@ product survives the bump with its edits intact.
 | `author`       | package author disclosure                                                                  | no       |
 | `license`      | package license disclosure                                                                 | no       |
 
-An entry listed outside the index — a source installed directly — derives
+An entry listed outside the index, meaning a source installed directly, derives
 its tags from the package's declared `sypi.tags` and npm keywords when the
 board synthesizes its row.
 
@@ -83,7 +83,7 @@ Constraints:
 
 - **`name`** is unique within a document; a reader resolving a duplicate
   takes the first entry carrying it. A name must not be source-shaped
-  under §4's classification — a name that starts with `.`, is an absolute
+  under §4's classification. A name that starts with `.`, is an absolute
   path, or carries a scheme would classify as a source and be unreachable
   by lookup.
 - **`extension`** is the name the profile gate runs the extension under
@@ -92,23 +92,23 @@ Constraints:
 - **`extensionApi`** uses the range grammar of `extension-api.md` §4. It
   is recorded here so a listing can state compatibility without fetching
   anything, and it must agree with the range in the installed package's
-  own manifest — the two are checked to agree, per that section.
+  own manifest. The two are checked to agree, per that section.
 - **`source`** takes one of two shapes:
-  - `{ "kind": "bundled", "path": "<relative path>" }` — a path resolved
+  - `{ "kind": "bundled", "path": "<relative path>" }`: a path resolved
     against the product's own install root. The entry installs code that
     already shipped with the product; nothing is fetched.
-  - `{ "kind": "remote", "spec": "<source spec>", "integrity": "<hash>" }` —
+  - `{ "kind": "remote", "spec": "<source spec>", "integrity": "<hash>" }`:
     a source string handed to the package layer, in any form the
     direct-source path accepts (`extension-api.md` §5). `spec` is either
     `npm:<name>@<exact>` or `git:<host>/<path>@<ref>`. `integrity`
-    records, for an npm source, the sha512 of the decompressed tarball —
+    records, for an npm source, the sha512 of the decompressed tarball.
     the tar stream, whose bytes are platform-stable where the gzip
-    wrapper is not — or the 40-hex commit sha a git ref must resolve
+    wrapper is not, or the 40-hex commit sha a git ref must resolve
     to, and is verified at install: the fetch result must match,
     failing closed on any mismatch.
 - **`requirements[]`** entries are `{ "kind", "name" }`. Kinds:
   `external-account`, `api-key`, `token`, `password`, `system-tool`, and
-  `runtime` — the last covers a node version, a native binary, or an MCP
+  `runtime`: the last covers a node version, a native binary, or an MCP
   server the entry needs.
 - **`official: true`** is the release contract: an exact npm spec with a
   sha512 integrity, or a git spec with a ref and a full commit sha, a
@@ -118,11 +118,11 @@ Constraints:
   `tags`; every whitespace-separated query term must appear in at least
   one of those fields, case-insensitively.
 
-Behavior that is core in the `extension-api.md` §6 sense — compiled into a
-product package — never lists here. Extension packages that ship in the
+Behavior that is core in the `extension-api.md` §6 sense, compiled into a
+product package, never lists here. Extension packages that ship in the
 product's bundled default tier may list: `core: true` marks such an entry
 so the shipped set is discoverable from the same document. The flag is a
-listing annotation, not the selector — the product build stages the
+listing annotation, not the selector. The product build stages the
 bundled tier from its own package tier, and that staging alone decides
 what ships and loads. The annotation is one-directional: an entry without
 it makes no claim either way, so a reader must not present a bare entry
@@ -137,7 +137,7 @@ At most three copies exist, read in order, later-wins:
 3. `<project override>/ext/index.json`, trust-gated
 
 Roots and the override directory are as `state-layout.md` §1 and §3 name
-them. A later readable copy replaces the whole document — layering never
+them. A later readable copy replaces the whole document. Layering never
 merges entries, because a merge would let a stale global copy resurrect an
 entry a later copy deliberately dropped.
 
@@ -152,7 +152,7 @@ word all hold unchanged.
 A copy that is absent, unreadable, not valid JSON, not matching §1's
 shape, or carrying an unknown `version` contributes nothing, and the other
 layers answer. This is never fatal and fails open deliberately: the index
-is a discovery surface, not a safety registry — a broken copy degrades
+is a discovery surface, not a safety registry. A broken copy degrades
 discovery, never the session, and never widens what runs. A version 1
 copy is an unknown version here; migrating it is the seeder's job (§1),
 not the reader's.
@@ -166,7 +166,7 @@ is a source, taken verbatim; the index is never consulted. Anything else
 is a name, looked up in the resolved document of §2.
 
 A hit installs the entry's `source` through the flow `extension-api.md`
-§5 specifies, exactly as if the user had typed that source themselves —
+§5 specifies, exactly as if the user had typed that source themselves,
 the index contributes the name-to-source resolution, the gate name, and the
 exact `extensionApi` range persisted for later agreement checks. A miss is a
 stated refusal naming the argument; it is never treated as a guess at a source.
@@ -175,8 +175,8 @@ stated refusal naming the argument; it is never treated as a guess at a source.
 
 Installing an extension runs its code with the user's full privileges,
 and the approval gate has no jurisdiction over extension code. That holds
-identically for both install paths. An entry in this index is curated —
-chosen, summarized, and pointed at a source — not audited: listing is not
+identically for both install paths. An entry in this index is curated,
+chosen, summarized, and pointed at a source. It is not audited: listing is not
 a safety guarantee, and no install surface may present it as one. Any
 surface that describes an entry's provenance says what the index actually
 did, no more. `integrity` narrows but does not close that gap: it pins the
@@ -185,8 +185,8 @@ inside it.
 
 ## 6. What moves
 
-Hosting — where a published copy lives, how a refresh fetches it, and how
-it is authenticated — is undecided and deliberately outside this file;
+Hosting, including where a published copy lives, how a refresh fetches it, and
+how it is authenticated, is undecided and deliberately outside this file;
 when it lands, it writes the global copy of §2 and adds no new layer.
 Which entries the index carries is curation, not contract. The document
 format (§1), the layering (§2), the fail-open rule (§3), and the

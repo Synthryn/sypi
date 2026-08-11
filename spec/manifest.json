@@ -3,9 +3,9 @@
   "extensionApi": "0.3",
   "files": {
     "extension-api.md": {
-      "revision": 32,
-      "hash": "sha256:3ccd6160924face41ac320635346508f177f081b919275d34fb402df89ba3d37",
-      "compat": "breaking",
+      "revision": 33,
+      "hash": "sha256:cf0d17e27295f771c7484f4b4680dfdb59bb987a7d73692015daffd94ae4920c",
+      "compat": "compatible",
       "status": "provisional",
       "editorial": [
         {
@@ -43,12 +43,18 @@
           "from": "sha256:0f98ffee62a46563f70f7da9ec785e3b4bd23c796e1eb20f3145694ef89dfd98",
           "to": "sha256:3ccd6160924face41ac320635346508f177f081b919275d34fb402df89ba3d37",
           "reason": "document the optional sypi.tags manifest field and its derivation into entry tags; additive grammar description, no change to existing declarations"
+        },
+        {
+          "revision": 33,
+          "from": "sha256:3c57680fb4d5c4bb7bacf939ea15511f9912f4c691bcac872a6eee9ec734c543",
+          "to": "sha256:cf0d17e27295f771c7484f4b4680dfdb59bb987a7d73692015daffd94ae4920c",
+          "reason": "clarified the install bookkeeping diagnostic wording"
         }
       ]
     },
     "extension-index.md": {
-      "revision": 8,
-      "hash": "sha256:27496c91f58126a9cfe5e3f5f004663d717d251910fe42150cca5c3a8e4ae8b7",
+      "revision": 9,
+      "hash": "sha256:d4b9daeb9e934767b8abca5433ac407da042dba256adfe6aaa7a2c8b4c48f139",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -68,7 +74,7 @@
     },
     "packages.md": {
       "revision": 45,
-      "hash": "sha256:b832a60038f90f0730ad32da6666f7e39961e8f04460eaf0c0fd1e4f6ea5b637",
+      "hash": "sha256:bc25104ebef186b50c073801a43094d0fb95836f8ea6f055258ef1d91cae58f2",
       "compat": "breaking",
       "status": "provisional",
       "editorial": [
@@ -107,12 +113,18 @@
           "from": "sha256:06ed8b4894a3cb2e10e370b27c32bf7d0beb535dcce7ece6d9d8bdf995252571",
           "to": "sha256:844d866a55532833d5e4290618886851207434b00ec525fda8009275fe25139e",
           "reason": "Added the optional discovery package to the published package table."
+        },
+        {
+          "revision": 45,
+          "from": "sha256:b832a60038f90f0730ad32da6666f7e39961e8f04460eaf0c0fd1e4f6ea5b637",
+          "to": "sha256:bc25104ebef186b50c073801a43094d0fb95836f8ea6f055258ef1d91cae58f2",
+          "reason": "rewrote editorial prose for direct technical wording"
         }
       ]
     },
     "profile.md": {
       "revision": 5,
-      "hash": "sha256:13dfb1a837a1289de15ae145ff25ad679e39ab78cd3628847271cc6f0e9d7675",
+      "hash": "sha256:b93c795ca187900df806eec5d730a937039b52f4222931edd66d8aa8a985eabc",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -121,15 +133,28 @@
           "from": "sha256:76e2f455d10174b807735e6b59343ed3832c7ff246e1805fd01a02fe58a002c3",
           "to": "sha256:13dfb1a837a1289de15ae145ff25ad679e39ab78cd3628847271cc6f0e9d7675",
           "reason": "refresh generated profile schema digest after the concurrent schema migration; no prose contract change"
+        },
+        {
+          "revision": 5,
+          "from": "sha256:13dfb1a837a1289de15ae145ff25ad679e39ab78cd3628847271cc6f0e9d7675",
+          "to": "sha256:b93c795ca187900df806eec5d730a937039b52f4222931edd66d8aa8a985eabc",
+          "reason": "rewrote editorial prose for direct technical wording"
         }
       ]
     },
     "state-layout.md": {
       "revision": 8,
-      "hash": "sha256:37e56479d400d284faa83aba01cde186a67cff97441a53a908d56fa9cbf58dfd",
+      "hash": "sha256:3db328ca6a35139b51e1b4a005879ad3f97f62a9a3484ab821b9b0f03961c4c8",
       "compat": "compatible",
       "status": "provisional",
-      "editorial": []
+      "editorial": [
+        {
+          "revision": 8,
+          "from": "sha256:37e56479d400d284faa83aba01cde186a67cff97441a53a908d56fa9cbf58dfd",
+          "to": "sha256:3db328ca6a35139b51e1b4a005879ad3f97f62a9a3484ab821b9b0f03961c4c8",
+          "reason": "rewrote editorial prose for direct technical wording"
+        }
+      ]
     }
   }
 }

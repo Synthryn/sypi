@@ -31,15 +31,15 @@ under service `sypi`, account `auth`, and `auth.json` is left holding `{}`.
 An existing `auth.json` is moved into the store on first use rather than
 copied into it. The file is blanked only after the store has been read back
 and confirmed to hold the document, so a store that accepts a write and drops
-it cannot lose a login. A machine with no reachable store — ssh, cron, a
-headless box with no secret service — keeps using the 0600 file it always
-used, and so does any run pointed at an auth path other than the product state
-root: one entry holds one document, so a caller naming some other file gets
-that file.
+it cannot lose a login. A machine with no reachable store, such as ssh, cron,
+or a headless box with no secret service, keeps using the 0600 file it always
+used. A run pointed at an auth path other than the product state root also
+uses that file. One entry holds one document, so a caller naming some other
+file gets that file.
 
 Global `settings.json` selects with `credentialStore`: `auto` (default, store
 where reachable), `keyring` (refuse the plaintext fallback), `file` (never
-consult the store). Project settings are deliberately not consulted — a
+consult the store). Project settings are not consulted because a
 checked-out repository must not be able to talk the credential store down to a
 plaintext file. `SYPI_CREDENTIAL_STORE` takes the same three values and
 overrides the setting for one run, for a non-interactive context that cannot
@@ -70,7 +70,7 @@ Per-project directories are named:
 
 The basename has every character outside `[A-Za-z0-9._-]` replaced with `_`.
 The hash is taken over the resolved absolute path, so two checkouts of the
-same repository at different paths get different slugs — deliberately. This
+same repository at different paths get different slugs. This is deliberate. This
 is a contract because a user's accumulated per-project state is addressed by
 it: changing the hash length, the hash function, or the sanitization set
 strands every existing project directory.
@@ -81,7 +81,7 @@ strands every existing project directory.
 session component is reduced to a single path segment before use, so a
 caller can never escape the scratch root; an empty or dot-only name becomes
 `default`. Scratch directories older than a configured age are swept.
-Symlinks are skipped during the sweep — a sweep never follows a link out of
+Symlinks are skipped during the sweep. The sweep never follows a link out of
 the scratch root.
 
 Scratch is exempt from migration obligations. It is defined as disposable,
@@ -96,7 +96,7 @@ under its plain name.
 
 Like scratch, it is exempt from migration obligations: every file in it is a
 copy of something the binary already contains, so deleting the directory costs
-one extraction and never any state. Nothing else may write here — a library a
+one extraction and never any state. Nothing else may write here. A library a
 user supplied would be loaded in place of the one that shipped.
 
 ### Transpile cache
@@ -117,8 +117,8 @@ started rather than during one.
 
 ### Session summaries
 
-`<root>/cache/sessions.json` holds one summary per session file — the header
-fields, the message count, the first message, and the last activity time —
+`<root>/cache/sessions.json` holds one summary per session file. The summary
+contains the header fields, message count, first message, and last activity time,
 keyed by the file's path, size, and modification time. Listing sessions
 otherwise reads every byte of every session file to count messages; a file
 whose size and mtime are unchanged is not read again.

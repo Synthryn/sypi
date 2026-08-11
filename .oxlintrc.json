@@ -14,7 +14,7 @@
     "eqeqeq": "error",
     "no-console": "error",
     "typescript/consistent-type-imports": "error",
-    // catch-or-return is the syntactic slice of no-floating-promises — every
+    // catch-or-return is the syntactic slice of no-floating-promises. Every
     // .then chain must be returned or end in a catch. It stays on because it
     // covers files the type-aware backend does not resolve.
     "promise/catch-or-return": "error",

@@ -5,9 +5,9 @@ Install the sypi CLI from a published release.
 .DESCRIPTION
 irm https://synthryn.com/sypi/install.ps1 | iex
 
-Writes exactly one file, named sypi.exe, into the install directory - nothing
-else on the machine is touched and no elevation is asked for. Uninstalling is
-deleting that one file.
+Writes exactly one file named sypi.exe into the install directory. It does not
+touch other machine files or request elevation. Uninstall by deleting that
+file.
 
 .PARAMETER Version
 Release tag to install. Defaults to the latest release.

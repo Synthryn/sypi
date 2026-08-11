@@ -15,8 +15,8 @@ deliberate release that freezes the extension API with every spec active.
 
 A file earns a place when all three hold:
 
-- Something outside this repository can observe it — an extension author,
-  a file already written into a user's home, a script parsing our output,
+- Something outside this repository can observe it: an extension author,
+  a file already written into a user's home, a script parsing project output,
   or a package installed from the registry.
 - It exists today, or shipping behavior requires it. Speculative contracts
   for subsystems that have not been built do not get a file.
@@ -30,7 +30,7 @@ A file earns a place when all three hold:
   user-facing, but no script drives it; it is documented on the docs site.
 - Anything owned by an inherited package under `packages/` beyond its
   published package surface. Its internals carry a third party's copyright,
-  credited under its own license, and are not our contract to make.
+  credited under its own license, and are not this project's contract to make.
 - A standalone CLI contract. `scripts/build-binaries.ts` builds a `sypi`
   executable, but no release has shipped one and its flags have never been
   frozen. A `cli.md` gets written when a script can depend on that surface,
@@ -48,7 +48,7 @@ A file earns a place when all three hold:
 
 `provisional` is honest, not decorative. Every file in the initial set was
 derived from what the tree observably does today plus current shipping
-behavior — not from a designed system. The core-absorption
+behavior. They are not speculative designs. The core-absorption
 work redraws several of these boundaries, and each provisional file says in
 its own text which parts are expected to move. A short truthful spec set
 beats a long speculative one.
@@ -74,8 +74,8 @@ so locking first and formatting second leaves every hash stale.
 
 ## Editorial re-lock
 
-A typo fix, a reflow, a broken link, a clarification that changes no
-normative meaning — these change the bytes without changing the contract.
+A typo fix, a reflow, a broken link, or a clarification that changes no
+normative meaning changes the bytes without changing the contract.
 Bumping `revision` for them would lie to a downstream reader who diffs
 revisions to find real changes.
 
@@ -89,8 +89,8 @@ The reason is mandatory and is appended to that file's `editorial` array
 along with the exact `from` and `to` hashes. The chain is contiguous: each
 entry's `from` must be the previous entry's `to`, and the last entry's `to`
 must be the file's current hash. The checker verifies this, so an editorial
-re-lock can never be used to smuggle a normative change past review — the
-diff and its stated reason sit permanently next to each other.
+re-lock cannot hide a normative change from review. The diff and its stated
+reason remain next to each other.
 
 ## Checking
 

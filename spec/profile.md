@@ -17,7 +17,7 @@ Profiles live at:
 
 The active profile is resolved in this order, first hit wins:
 
-1. `<cwd>/.sypi/profile` — a user-created project pin, whose trimmed contents name a
+1. `<cwd>/.sypi/profile`: a user-created project pin whose trimmed contents name a
    profile. An empty or unreadable pin falls through rather than failing.
 2. `activeProfile` in the global state file.
 3. `personal`, the default name.
@@ -56,7 +56,7 @@ Two field categories are normative here:
 
 An `enabled` allowlist wins over a `disabled` blocklist when both are
 present. A gate that is absent, empty, mistyped, or unreadable means
-everything is enabled — gates fail open, so a malformed profile degrades a
+everything is enabled. Gates fail open, so a malformed profile degrades a
 user's configuration rather than removing their tooling.
 
 The extension gate applies only to installed optional packages. Required
@@ -91,7 +91,7 @@ all readers support the array contract.
 ## 3. What is a profile field and what is not
 
 Profile fields carry differences a user legitimately holds between
-contexts — a work setup and a personal setup. Global tunables, registries,
+contexts: a work setup and a personal setup. Global tunables, registries,
 live selections, and protected data belong in the global state file, not in
 a profile: they are not per-context, and duplicating them across profiles
 makes them drift.
@@ -103,7 +103,7 @@ shut.
 ## 4. What moves
 
 Domain blocks are added and reshaped as domains change; the block set is
-not frozen and is not enumerated in this file — the committed schema
+not frozen and is not enumerated in this file. The committed schema
 enumerates it, and the schema is the artifact to diff. What this file fixes
 is the resolution order in section 1, the fail-open gate semantics, the
 unknown-field preservation rule, and the per-field coercion behavior.

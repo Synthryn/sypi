@@ -3,9 +3,9 @@
 #
 #   curl -fsSL https://synthryn.com/sypi/install | sh
 #
-# Writes exactly one file, named sypi, into the install directory - nothing
-# else on the machine is touched, no shell profile is edited, and no privilege
-# is asked for. Uninstalling is deleting that one file.
+# Writes exactly one file named sypi into the install directory. It does not
+# touch other machine files, edit a shell profile, or request privilege.
+# Uninstall by deleting that file.
 #
 # SYPI_VERSION       release tag to install (default: the latest release)
 # SYPI_INSTALL_DIR   where the binary lands (default: $HOME/.local/bin)

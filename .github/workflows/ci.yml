@@ -42,7 +42,7 @@ jobs:
     # gets the most headroom and is the cheapest to waste: it runs on every
     # push, a real run has been measured as high as 14m52s against the old
     # uniform 20, and a false timeout there costs a re-run of everything.
-    # macOS and Windows stay at 20 deliberately — no full-matrix run has ever
+    # macOS and Windows stay at 20 deliberately. No full-matrix run has ever
     # happened, so there is no measured slowest run to size them against, and
     # guessing low on a 10x leg risks a false red that doubles its cost.
     # Worst case for one wedged run: 30*1 + 20*10 + 20*2 = 270 billed minutes.
@@ -105,12 +105,12 @@ jobs:
       # The binary-smoke suites replay the packed-artifact install with
       # `npm install --offline` against this runner's npm cache. `npm ci`
       # caches only the lockfile's tarballs, never the registry packuments
-      # offline resolution needs, so prime them here — the one place network
-      # is already expected — and keep the tests themselves offline.
+      # offline resolution needs. Prime them here, where network access is
+      # already expected, and keep the tests themselves offline.
       - run: node scripts/prime-offline-cache.mjs
       # The whole gate is one command, identical to local development.
-      # Scope — including which parts of the vendored packages/ tree are in the
-      # gate yet — is decided by the tool configs this command reads, so
+      # Scope, including which parts of the vendored packages/ tree are in the
+      # gate, is decided by the tool configs this command reads, so
       # progressive adoption never touches this workflow.
       - run: npm run check
         env:

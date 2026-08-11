@@ -1,8 +1,8 @@
 name: Release
 
-# Owner-dispatched only, from master. The four channels — npm, the Homebrew
-# formula, the binaries and the install-script target — ship as one unit: every
-# publish job runs, none can be opted out of, and each fails loudly when its
+# Owner-dispatched only, from master. The four channels are npm, the Homebrew
+# formula, the binaries, and the install-script target. They ship as one unit.
+# All publish jobs run, none can be opted out of, and each fails loudly when its
 # token or registry is missing. The GitHub release stays a draft so the owner
 # reads the notes and the asset list before anything goes live.
 on:

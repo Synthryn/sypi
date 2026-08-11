@@ -9,7 +9,7 @@ export default defineConfig({
     setupFiles: ["./test/harness.setup.ts"],
     include: ["**/*.test.ts"],
     // Peer-agent worktrees carry stale test copies that read the main tree's
-    // files (schema-sync etc.) — never part of this checkout's suite.
+    // files (schema-sync etc.). They are never part of this checkout's suite.
     // packages/** is the vendored upstream tree: its suites run under
     // their own per-package configs via `npm run test:packages`, and
     // packages/extensions/** under `npm run test:optional-packages`, both of
@@ -22,7 +22,7 @@ export default defineConfig({
       "test/natives-smoke.test.ts",
       "test/edit-benchmark.test.ts",
       // private benchmark workspace (gitignored): harness result trees and
-      // fixture clones carry their own test suites — never part of this suite
+      // fixture clones carry their own test suites. They are never part of this suite
       "benchmarks/**",
     ],
     // Native embedding (fastembed/sqlite-vec) and real child-process spawn
