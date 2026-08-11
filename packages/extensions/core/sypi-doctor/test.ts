@@ -46,6 +46,7 @@ import {
   probeGate,
   probeMcp,
   probeProfiles,
+  probePromptCacheAudit,
   probeRoster,
   probeRtk,
   probeRuntime,
@@ -569,6 +570,44 @@ describe("runtime, extension, roster, and tool facts", () => {
   });
 });
 
+describe("prompt cache audit", () => {
+  it("reports byte-free causes and the inspection path", () => {
+    const result = probePromptCacheAudit({
+      turn: 4,
+      findings: 2,
+      high: 1,
+      medium: 0,
+      advisory: 1,
+      worst: "high",
+      issues: [
+        {
+          severity: "high",
+          message:
+            "system prompt contains a calendar date; it can change between turns and reduce prefix-cache reuse",
+        },
+        {
+          severity: "advisory",
+          message:
+            "tool definitions are not name-sorted; serialization order changes cache-prefix bytes",
+        },
+      ],
+    });
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("2 findings on turn 4");
+    expect(result.detail).toContain(
+      "system prompt contains a calendar date; it can change between turns and reduce prefix-cache reuse",
+    );
+    expect(result.detail.at(-1)).toContain("run /tokens");
+  });
+
+  it("gives a useful next action before the first audit", () => {
+    const result = probePromptCacheAudit(undefined);
+    expect(result.health).toBe("ok");
+    expect(result.summary).toBe("not checked this session");
+    expect(result.detail[0]).toContain("run a command");
+  });
+});
+
 describe("buildReport + renderReport (acceptance scenarios)", () => {
   it("surfaces a missing rtk, an expired token, and an unreachable MCP in one report", () => {
     const report = buildReport(
@@ -594,7 +633,7 @@ describe("buildReport + renderReport (acceptance scenarios)", () => {
     // both the auth probe and the cheap-provider catalog, so every probe is ok.
     const report = buildReport(makeSeams());
     expect(report.overall).toBe("ok");
-    expect(report.probes).toHaveLength(14);
+    expect(report.probes).toHaveLength(15);
     const text = renderReport(report);
     expect(text.startsWith(`${GLYPH.ok} sypi doctor — OK`)).toBe(true);
     expect(text).toContain(`${GLYPH.ok} runtime: sypi 0.2.0`);

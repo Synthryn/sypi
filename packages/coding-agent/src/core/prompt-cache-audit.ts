@@ -2,6 +2,12 @@ import type { AgentMessage } from "@synthryn/sypi-agent-core";
 
 export type PromptCacheAuditSeverity = "high" | "medium" | "advisory";
 
+export interface PromptCacheAuditIssue {
+  readonly severity: PromptCacheAuditSeverity;
+  /** Byte-free explanation of the unstable prefix input and its cache impact. */
+  readonly message: string;
+}
+
 export interface PromptCacheAuditSummary {
   readonly turn: number;
   readonly findings: number;
@@ -9,6 +15,7 @@ export interface PromptCacheAuditSummary {
   readonly medium: number;
   readonly advisory: number;
   readonly worst: PromptCacheAuditSeverity | undefined;
+  readonly issues: readonly PromptCacheAuditIssue[];
 }
 
 export interface PromptCacheAuditResult {
@@ -20,7 +27,11 @@ export interface PromptCacheAuditResult {
 /** Give the interactive warning a direct inspection path and likely remedies. */
 export function formatPromptCacheAuditWarning(summary: PromptCacheAuditSummary): string {
   const itemLabel = summary.high === 1 ? "item" : "items";
-  return `cache audit: ${summary.high} high-severity volatile stable-prefix ${itemLabel} · run /tokens to inspect the prompt and remove dates, times, ids, or mode labels`;
+  const firstIssue = summary.issues[0]?.message ?? "inspect /tokens for details";
+  const remaining = summary.issues.length - 1;
+  const otherCauses =
+    remaining > 0 ? `; ${remaining} other cause${remaining === 1 ? "" : "s"}` : "";
+  return `cache audit: ${summary.high} high-severity ${itemLabel} - ${firstIssue}${otherCauses} - run /tokens for the full breakdown`;
 }
 
 interface PromptCacheAuditTool {
@@ -36,15 +47,62 @@ interface AuditInput {
   readonly messages: readonly AgentMessage[];
 }
 
-const DETECTORS: readonly [PromptCacheAuditSeverity, RegExp][] = [
-  ["high", /\b\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/g],
-  ["high", /\b\d{1,2}:[0-5]\d(?::[0-5]\d|\s?[AaPp][Mm]|\s?(?:UTC|GMT|Z|[ECMP][SD]T))\b/g],
-  ["high", /\b1[6-9]\d{8}(?:\d{3})?\b/g],
-  ["high", /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi],
-  ["high", /\b(?:mode|thinking[ _-]?(?:level|budget|effort))\s*[:=]/gi],
-  ["advisory", /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g],
-  ["advisory", /(?:\/Users\/|\/home\/)[A-Za-z0-9._-]+/g],
-  ["advisory", /\b[0-9a-f]{32,}\b/gi],
+interface Detector {
+  readonly severity: PromptCacheAuditSeverity;
+  readonly pattern: RegExp;
+  readonly label: string;
+  readonly impact: string;
+}
+
+const DETECTORS: readonly Detector[] = [
+  {
+    severity: "high",
+    pattern: /\b\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/g,
+    label: "a calendar date",
+    impact: "it can change between turns and reduce prefix-cache reuse",
+  },
+  {
+    severity: "high",
+    pattern: /\b\d{1,2}:[0-5]\d(?::[0-5]\d|\s?[AaPp][Mm]|\s?(?:UTC|GMT|Z|[ECMP][SD]T))\b/g,
+    label: "a clock time",
+    impact: "it can change between turns and reduce prefix-cache reuse",
+  },
+  {
+    severity: "high",
+    pattern: /\b1[6-9]\d{8}(?:\d{3})?\b/g,
+    label: "a Unix timestamp",
+    impact: "it changes between turns and breaks prefix-cache reuse",
+  },
+  {
+    severity: "high",
+    pattern: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+    label: "a UUID",
+    impact: "it changes between turns and breaks prefix-cache reuse",
+  },
+  {
+    severity: "high",
+    pattern: /\b(?:mode|thinking[ _-]?(?:level|budget|effort))\s*[:=]/gi,
+    label: "a mode or effort label",
+    impact: "it changes the cached prefix when the setting changes",
+  },
+  {
+    severity: "advisory",
+    pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+    label: "an email address",
+    impact: "it can differ between environments and reduce prefix-cache reuse",
+  },
+  {
+    severity: "advisory",
+    pattern: /(?:\/Users\/|\/home\/)[A-Za-z0-9._-]+/g,
+    label: "an absolute user path",
+    impact: "it can differ between environments and reduce prefix-cache reuse",
+  },
+  {
+    severity: "advisory",
+    pattern: /\b[0-9a-f]{32,}\b/gi,
+    label: "a long hexadecimal id",
+    impact: "it can differ between runs and reduce prefix-cache reuse",
+  },
 ];
 
 const SEVERITY_RANK: Readonly<Record<PromptCacheAuditSeverity, number>> = {
@@ -104,23 +162,57 @@ function canonicalJson(value: unknown): string | undefined {
   }
 }
 
-function addTextFindings(counts: Record<PromptCacheAuditSeverity, number>, text: string): void {
-  for (const [severity, pattern] of DETECTORS) counts[severity] += countMatches(text, pattern);
+function addTextFindings(
+  counts: Record<PromptCacheAuditSeverity, number>,
+  issues: PromptCacheAuditIssue[],
+  text: string,
+  source: string,
+): void {
+  for (const detector of DETECTORS) {
+    const matches = countMatches(text, detector.pattern);
+    counts[detector.severity] += matches;
+    if (matches > 0) {
+      issues.push({
+        severity: detector.severity,
+        message: `${source} contains ${detector.label}; ${detector.impact}`,
+      });
+    }
+  }
 }
 
 function summarize(input: AuditInput, turn: number): PromptCacheAuditSummary {
   const counts: Record<PromptCacheAuditSeverity, number> = { high: 0, medium: 0, advisory: 0 };
-  addTextFindings(counts, input.systemPrompt);
-  if (input.tools.length > 1 && !stableNames(input.tools)) counts.advisory += 1;
+  const issues: PromptCacheAuditIssue[] = [];
+  addTextFindings(counts, issues, input.systemPrompt, "system prompt");
+  if (input.tools.length > 1 && !stableNames(input.tools)) {
+    counts.advisory += 1;
+    issues.push({
+      severity: "advisory",
+      message:
+        "tool definitions are not name-sorted; serialization order changes cache-prefix bytes",
+    });
+  }
   for (const tool of input.tools) {
-    addTextFindings(counts, [tool.description ?? "", ...(tool.promptGuidelines ?? [])].join("\n"));
+    addTextFindings(
+      counts,
+      issues,
+      [tool.description ?? "", ...(tool.promptGuidelines ?? [])].join("\n"),
+      `tool "${tool.name}" definition`,
+    );
     if (tool.parameters !== undefined) {
       const canonical = canonicalJson(tool.parameters);
-      if (canonical !== undefined && canonical !== JSON.stringify(tool.parameters))
+      if (canonical !== undefined && canonical !== JSON.stringify(tool.parameters)) {
         counts.advisory += 1;
+        issues.push({
+          severity: "advisory",
+          message: `tool "${tool.name}" parameters use non-canonical key order; serialization changes cache-prefix bytes`,
+        });
+      }
     }
   }
-  for (const message of input.messages.slice(0, -1)) addTextFindings(counts, messageText(message));
+  for (const message of input.messages.slice(0, -1)) {
+    addTextFindings(counts, issues, messageText(message), "cached message history");
+  }
   const worst = (Object.keys(SEVERITY_RANK) as PromptCacheAuditSeverity[]).find(
     (severity) => counts[severity] > 0,
   );
@@ -131,6 +223,7 @@ function summarize(input: AuditInput, turn: number): PromptCacheAuditSummary {
     medium: counts.medium,
     advisory: counts.advisory,
     worst,
+    issues: Object.freeze(issues),
   });
 }
 

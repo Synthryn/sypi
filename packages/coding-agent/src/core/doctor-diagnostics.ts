@@ -55,7 +55,7 @@ const GROUPS: readonly {
     label: "connectivity",
     probes: ["auth", "cheap-query", "cheap-failures", "mcp"],
   },
-  { id: "workspace", label: "workspace", probes: ["gate", "scratch", "codegraph", "roster"] },
+  { id: "workspace", label: "workspace", probes: ["gate", "scratch", "codegraph", "roster", "prompt-cache-audit"] },
   { id: "optional", label: "optional features", probes: ["extensions", "rtk"] },
 ];
 

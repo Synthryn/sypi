@@ -3,8 +3,8 @@
   "extensionApi": "0.3",
   "files": {
     "extension-api.md": {
-      "revision": 33,
-      "hash": "sha256:cf0d17e27295f771c7484f4b4680dfdb59bb987a7d73692015daffd94ae4920c",
+      "revision": 34,
+      "hash": "sha256:9ef6924d043c40322d8f6832f1eac88bbf025cc50ba7ab2ae4569bac073445e8",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -49,6 +49,12 @@
           "from": "sha256:3c57680fb4d5c4bb7bacf939ea15511f9912f4c691bcac872a6eee9ec734c543",
           "to": "sha256:cf0d17e27295f771c7484f4b4680dfdb59bb987a7d73692015daffd94ae4920c",
           "reason": "clarified the install bookkeeping diagnostic wording"
+        },
+        {
+          "revision": 34,
+          "from": "sha256:cf0d17e27295f771c7484f4b4680dfdb59bb987a7d73692015daffd94ae4920c",
+          "to": "sha256:9ef6924d043c40322d8f6832f1eac88bbf025cc50ba7ab2ae4569bac073445e8",
+          "reason": "document byte-free prompt-cache audit facts in the context snapshot"
         }
       ]
     },

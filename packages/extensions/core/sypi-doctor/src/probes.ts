@@ -13,6 +13,7 @@ import {
   type CheapQueryFailure,
   type GateDescriptor,
   type Profile,
+  type PromptCacheAuditSummary,
   type SandboxResolution,
   type SandboxSupport,
 } from "@synthryn/sypi-coding-agent/extension-api";
@@ -35,6 +36,7 @@ import {
 } from "./probes-environment.ts";
 import { mcpRows, probeMcp, type McpRow, type McpState } from "./probes-mcp.ts";
 import { probeRtk, probeSandbox } from "./probes-natives.ts";
+import { probePromptCacheAudit } from "./probes-cache.ts";
 import {
   formatBytes,
   formatDuration,
@@ -62,6 +64,7 @@ export type { RosterSnapshot, RuntimeFacts };
 export { mcpRows, probeMcp };
 export type { McpRow, McpState };
 export { probeRtk, probeSandbox };
+export { probePromptCacheAudit };
 export { probeCodegraph, probeScratch, CODEGRAPH_STALE_MS, SCRATCH_WARN_BYTES };
 export type { CodegraphSnapshot, ScratchUsage };
 
@@ -125,6 +128,8 @@ export interface DoctorSeams {
   extensionNames: readonly string[] | undefined;
   /** Read-only roster diagnostics plus host live-tool inventory. */
   roster: RosterSnapshot;
+  /** Last session-local prompt-cache audit; prompt bytes never cross the seam. */
+  promptCacheAudit?: PromptCacheAuditSummary;
 }
 
 /**
@@ -148,6 +153,7 @@ export function buildReport(seams: DoctorSeams): DoctorReport {
     probeGate(seams.gate),
     probeScratch(seams.scratch),
     probeCodegraph(seams.codegraph, now),
+    probePromptCacheAudit(seams.promptCacheAudit),
   ];
   return { generatedAt: now, overall: rollup(probes.map((p) => p.health)), probes };
 }

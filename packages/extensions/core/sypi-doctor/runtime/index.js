@@ -34,7 +34,10 @@ export function registerDoctor(api, seamsFor = realSeams) {
       "open settings diagnostics: read-only health facts for auth, runtime, workspace, and optional features",
     handler: (_args, ctx) => {
       const toolNames = liveToolNames(api);
-      const readReport = () => buildReport(seamsFor(ctx.cwd, toolNames));
+      const readReport = () =>
+        buildReport(
+          seamsFor(ctx.cwd, toolNames, ctx.getContextRuntimeSnapshot()?.promptCacheAudit),
+        );
       return openDiagnosticsWorkspace(ctx, {
         readWorkspace: () => diagnosticsWorkspace(readReport()),
         showReport: async () => {

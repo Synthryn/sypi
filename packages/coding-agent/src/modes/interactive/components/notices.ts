@@ -21,10 +21,10 @@ function sanitizeStatusText(text: string): string {
 }
 
 /**
- * The core and extension notices row: native/search fallbacks, the prompt-cache
- * audit, and whatever extensions publish through `ctx.ui.setStatus`. None of it
- * has a HUD statusline equivalent. Renders no lines at all when there is nothing
- * to say, so the HUD stays the only permanent bottom chrome.
+ * The core and extension notices row: native/search fallbacks and whatever
+ * extensions publish through `ctx.ui.setStatus`. None of it has a HUD
+ * statusline equivalent. Renders no lines at all when there is nothing to say,
+ * so the HUD stays the only permanent bottom chrome.
  */
 export class NoticesComponent implements Component {
   private readonly footerData: ReadonlyFooterDataProvider;

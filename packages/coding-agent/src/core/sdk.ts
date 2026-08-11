@@ -479,7 +479,7 @@ export async function createAgentSession(
         auditTurn,
       );
       if (audit.published) session?.publishPromptCacheAudit(audit.summary, audit.notify);
-      session?.captureContextRuntimeSnapshot(transformed);
+      session?.captureContextRuntimeSnapshot(transformed, audit.summary);
       return transformed;
     },
     steeringMode: settingsManager.getSteeringMode(),

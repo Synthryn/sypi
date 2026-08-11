@@ -34,14 +34,21 @@ function liveToolNames(api: ExtensionAPI): readonly string[] | undefined {
  */
 export function registerDoctor(
   api: ExtensionAPI,
-  seamsFor: (cwd: string, toolNames?: readonly string[]) => DoctorSeams = realSeams,
+  seamsFor: (
+    cwd: string,
+    toolNames?: readonly string[],
+    promptCacheAudit?: DoctorSeams["promptCacheAudit"],
+  ) => DoctorSeams = realSeams,
 ): void {
   api.registerCommand("doctor", {
     description:
       "open settings diagnostics: read-only health facts for auth, runtime, workspace, and optional features",
     handler: (_args: string, ctx: ExtensionCommandContext): Promise<void> => {
       const toolNames = liveToolNames(api);
-      const readReport = () => buildReport(seamsFor(ctx.cwd, toolNames));
+      const readReport = () =>
+        buildReport(
+          seamsFor(ctx.cwd, toolNames, ctx.getContextRuntimeSnapshot()?.promptCacheAudit),
+        );
       return openDiagnosticsWorkspace(ctx, {
         readWorkspace: () => diagnosticsWorkspace(readReport()),
         showReport: async (): Promise<void> => {

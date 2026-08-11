@@ -2094,11 +2094,6 @@ export class InteractiveMode {
 
       case "prompt_cache_audit": {
         const { summary } = event;
-        const status =
-          summary.findings === 0
-            ? "cache audit: stable prefix"
-            : `cache audit: ${summary.high} high, ${summary.medium} medium, ${summary.advisory} advisory`;
-        this.footerDataProvider.setCoreStatus("cache-audit", status);
         if (event.notify) {
           this.showWarning(formatPromptCacheAuditWarning(summary));
         }

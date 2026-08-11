@@ -24,9 +24,16 @@ describe("prompt cache audit", () => {
         medium: 0,
         advisory: 16,
         worst: "high",
+        issues: [
+          {
+            severity: "high",
+            message:
+              "system prompt contains a calendar date; it can change between turns and reduce prefix-cache reuse",
+          },
+        ],
       }),
     ).toBe(
-      "cache audit: 1 high-severity volatile stable-prefix item · run /tokens to inspect the prompt and remove dates, times, ids, or mode labels",
+      "cache audit: 1 high-severity item - system prompt contains a calendar date; it can change between turns and reduce prefix-cache reuse - run /tokens for the full breakdown",
     );
   });
 
@@ -53,6 +60,12 @@ describe("prompt cache audit", () => {
       worst: "high",
       turn: 2,
     });
+    expect(audit(service, finalMessages).summary.issues).toEqual([
+      expect.objectContaining({
+        severity: "high",
+        message: expect.stringContaining("cached message history contains a calendar date"),
+      }),
+    ]);
   });
 
   it("notifies once and cannot regress its last published summary", () => {

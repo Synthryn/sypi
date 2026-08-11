@@ -28,7 +28,7 @@ export function renderReport(report: DoctorReport): string {
     { label: "runtime", ids: ["runtime", "profiles", "config", "sandbox"] },
     { label: "capabilities", ids: ["extensions", "roster", "rtk", "mcp"] },
     { label: "providers", ids: ["auth", "cheap-query", "cheap-failures"] },
-    { label: "workspace", ids: ["gate", "scratch", "codegraph"] },
+    { label: "workspace", ids: ["gate", "scratch", "codegraph", "prompt-cache-audit"] },
   ];
   for (const group of groups) {
     const summaries = report.probes

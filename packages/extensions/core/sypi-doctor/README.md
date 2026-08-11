@@ -4,7 +4,8 @@
 active profile and state path, loaded extensions, tool availability, roster
 names, provider authentication, OAuth expiry, cheap-provider reachability,
 rtk availability, MCP reachability, profile and state parse health, profile
-configuration, the verification gate, and scratch-directory growth.
+configuration, prompt-cache stability, the verification gate, and
+scratch-directory growth.
 
 Every probe is deterministic, bounded, and read-only. `/doctor` does not mutate
 state or issue an LLM call. Healthy facts use compact runtime, capability,
@@ -42,6 +43,9 @@ action. Severity (`info`, `warning`, or `error`) follows the worst probe.
 - `gate` -- reports the verification gate found by `core/discoverGate`.
 - `scratch` -- reports the size and session-directory count of the bounded
   per-session scratch walk.
+- `prompt-cache-audit` -- reports the last session-local audit's causes and
+  explains how changing prompt bytes reduce prefix-cache reuse. It never
+  exposes matched prompt values.
 
 ## Design
 

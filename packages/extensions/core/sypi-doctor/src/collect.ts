@@ -348,7 +348,11 @@ export function inspectRoster(
 }
 
 /** Gather the live seams for the current working directory. Read-only. */
-export function realSeams(cwd: string, toolNames?: readonly string[]): DoctorSeams {
+export function realSeams(
+  cwd: string,
+  toolNames?: readonly string[],
+  promptCacheAudit?: DoctorSeams["promptCacheAudit"],
+): DoctorSeams {
   const activeProfileName = resolveActiveProfileName(cwd);
   const profile = readProfileReadOnly(activeProfileName);
   const profileNames = listProfilesReadOnly();
@@ -388,5 +392,6 @@ export function realSeams(cwd: string, toolNames?: readonly string[]): DoctorSea
     },
     extensionNames: extensions,
     roster: inspectRoster(activeProfileName, profileNames, toolNames),
+    ...(promptCacheAudit === undefined ? {} : { promptCacheAudit }),
   };
 }

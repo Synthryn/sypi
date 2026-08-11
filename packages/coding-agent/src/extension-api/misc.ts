@@ -205,6 +205,12 @@ export type {
 
 // ── doctor diagnostics ──
 
+/** Byte-free prompt-cache audit facts available to read-only diagnostics. */
+export type {
+  PromptCacheAuditIssue,
+  PromptCacheAuditSeverity,
+  PromptCacheAuditSummary,
+} from "../core/prompt-cache-audit.ts";
 /** Doctor diagnostic health, probe, and report types. */
 export type {
   DoctorDiagnosticHealth,

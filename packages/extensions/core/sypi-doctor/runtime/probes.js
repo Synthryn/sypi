@@ -20,6 +20,7 @@ import {
 } from "./probes-environment.js";
 import { mcpRows, probeMcp } from "./probes-mcp.js";
 import { probeRtk, probeSandbox } from "./probes-natives.js";
+import { probePromptCacheAudit } from "./probes-cache.js";
 import { formatBytes, formatDuration, rollup } from "./probes-shared.js";
 import {
   probeCodegraph,
@@ -32,6 +33,7 @@ export { authRows, probeAuth, probeCheapFailures, probeCheapQuery };
 export { probeExtensions, probeGate, probeProfiles, probeRoster, probeRuntime };
 export { mcpRows, probeMcp };
 export { probeRtk, probeSandbox };
+export { probePromptCacheAudit };
 export { probeCodegraph, probeScratch, CODEGRAPH_STALE_MS, SCRATCH_WARN_BYTES };
 const KNOWN_PROFILE_KEYS = new Set([
   ...Object.keys(PROFILE_DOC_SCHEMA.properties),
@@ -63,6 +65,7 @@ export function buildReport(seams) {
     probeGate(seams.gate),
     probeScratch(seams.scratch),
     probeCodegraph(seams.codegraph, now),
+    probePromptCacheAudit(seams.promptCacheAudit),
   ];
   return { generatedAt: now, overall: rollup(probes.map((p) => p.health)), probes };
 }

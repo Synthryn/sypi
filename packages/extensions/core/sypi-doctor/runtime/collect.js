@@ -306,7 +306,7 @@ export function inspectRoster(activeProfileName, profileNames, toolNames) {
   return { ...roster, toolNames };
 }
 /** Gather the live seams for the current working directory. Read-only. */
-export function realSeams(cwd, toolNames) {
+export function realSeams(cwd, toolNames, promptCacheAudit) {
   const activeProfileName = resolveActiveProfileName(cwd);
   const profile = readProfileReadOnly(activeProfileName);
   const profileNames = listProfilesReadOnly();
@@ -346,5 +346,6 @@ export function realSeams(cwd, toolNames) {
     },
     extensionNames: extensions,
     roster: inspectRoster(activeProfileName, profileNames, toolNames),
+    ...(promptCacheAudit === undefined ? {} : { promptCacheAudit }),
   };
 }

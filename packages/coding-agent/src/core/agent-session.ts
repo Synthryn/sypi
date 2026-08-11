@@ -615,11 +615,17 @@ export class AgentSession {
   }
 
   /** SDK context assembly calls this only after extension transforms and pair sanitization. */
-  captureContextRuntimeSnapshot(messages: readonly AgentMessage[]): void {
+  captureContextRuntimeSnapshot(
+    messages: readonly AgentMessage[],
+    promptCacheAudit?: PromptCacheAuditSummary,
+  ): void {
     this.contextRuntimeSnapshot = freezeContextRuntimeValue({
       systemPrompt: this.agent.state.systemPrompt,
       systemPromptOptions: structuredClone(this.baseSystemPromptOptions),
       messages: structuredClone(messages),
+      ...(promptCacheAudit === undefined
+        ? {}
+        : { promptCacheAudit: structuredClone(promptCacheAudit) }),
     });
   }
 

@@ -196,7 +196,9 @@ endpoints, and credential material do not cross the boundary.
 assembled for the active model request. Before assembly it returns `undefined`.
 After assembly it returns a deeply frozen snapshot containing the final effective
 system prompt, its build options, and the provider-bound messages after extension
-transforms and tool-pair sanitization. The host clones these values before
+transforms and tool-pair sanitization. It also includes byte-free prompt-cache
+audit counts and cause descriptions when the host has audited that request; it
+never includes the matched prompt values. The host clones these values before
 exposure, so an extension cannot mutate the active request or later readers.
 
 `ExtensionContext.safeHttpGet(request)` is the only public network primitive
