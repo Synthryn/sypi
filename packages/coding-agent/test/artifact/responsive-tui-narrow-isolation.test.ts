@@ -84,7 +84,7 @@ describe(
           terminal.press("escape");
           // The settings board hides the home surface; its return is the only
           // proof the board closed before the abort run types into the composer.
-          await waitForText(terminal, "type a request", `${artifact.kind} picker cancel`);
+          await waitForText(terminal, "Ask anything", `${artifact.kind} picker cancel`);
 
           terminal.run("abort proof");
           await waitForText(terminal, "working", `${artifact.kind} live operation`);

@@ -7,6 +7,8 @@ import {
   type TuiInputEvent,
   type TuiInputLayer,
   truncateToWidth,
+  visibleWidth,
+  wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
 import { getSelectListTheme, getSettingsListTheme, theme } from "../theme/theme.ts";
 import { padVisible } from "./profile-inspector.ts";
@@ -26,8 +28,12 @@ import { applySettingChange } from "./settings-apply.ts";
 
 export type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
 
-const SETTINGS_SIDEBAR_MIN_COLUMNS = 56;
+// Keep the split only when the content pane can carry a readable label,
+// value, and description. At smaller widths the single-pane route preserves
+// hierarchy instead of squeezing two unrelated columns together.
+const SETTINGS_SIDEBAR_MIN_COLUMNS = 88;
 const SETTINGS_SIDEBAR_COLUMNS = 26;
+const SETTINGS_LIST_CHROME_ROWS = 2;
 
 type SettingsFocus = "categories" | "settings";
 
@@ -125,6 +131,20 @@ export class SettingsSelectorComponent extends Container {
     if (event.type === "key") this.handleInput(event.data);
   }
 
+  private paneContext(context: RenderContext, focus: SettingsFocus): RenderContext {
+    return {
+      publish: (region) =>
+        context.publish({
+          ...region,
+          handlePointer: (intent) => {
+            this.focus = focus;
+            region.handlePointer(intent);
+          },
+        }),
+      offset: (rows, columns = 0) => this.paneContext(context.offset(rows, columns), focus),
+    };
+  }
+
   private createCategoryList(callbacks: SettingsCallbacks): SelectList {
     const list = new SelectList(
       settingsCategories().map((category) => ({
@@ -160,7 +180,12 @@ export class SettingsSelectorComponent extends Container {
       () => {
         this.focus = "categories";
       },
-      { enableSearch: true, ...(initialItemId === undefined ? {} : { initialItemId }) },
+      {
+        enableSearch: true,
+        showDescription: false,
+        showHint: false,
+        ...(initialItemId === undefined ? {} : { initialItemId }),
+      },
     );
   }
 
@@ -196,7 +221,39 @@ export class SettingsSelectorComponent extends Container {
     if (this.activeCategory === "profiles" && this.profilesWorkspace !== undefined) {
       return this.profilesWorkspace.render(width, context);
     }
-    return this.settingsList.render(width, context);
+    const lines = this.settingsList.render(width, context);
+    return [...lines, ...this.settingsDetailLines(width)];
+  }
+
+  private selectedSetting(): SettingItem | undefined {
+    const selectedId = this.settingsList.selectedItemId();
+    return selectedId === undefined
+      ? undefined
+      : this.allItems.find((item) => item.id === selectedId);
+  }
+
+  private settingsDetailLines(width: number): string[] {
+    if (this.focus !== "settings" || this.settingsList.isSubmenuOpen()) return [];
+    const selected = this.selectedSetting();
+    if (selected === undefined) return [];
+
+    const safeWidth = Math.max(1, Math.floor(width));
+    const description = selected.description ?? "no additional details";
+    const title = truncateToWidth(
+      theme.bold(theme.fg("accent", `${selected.label}  ${selected.currentValue}`)),
+      safeWidth,
+      "…",
+    );
+    const descriptionLines = wrapTextWithAnsi(description, Math.max(1, safeWidth - 2)).map((line) =>
+      truncateToWidth(theme.fg("dim", `  ${line}`), safeWidth, "…"),
+    );
+    return ["", theme.fg("borderMuted", "─".repeat(safeWidth)), title, ...descriptionLines];
+  }
+
+  private setSettingsViewport(bodyRows: number, width: number): void {
+    const detailRows = this.settingsDetailLines(width).length;
+    const reservedRows = detailRows === 0 ? 0 : detailRows + SETTINGS_LIST_CHROME_ROWS;
+    this.settingsList.setMaxVisible(Math.max(1, bodyRows - reservedRows));
   }
 
   private renderWide(width: number, context?: RenderContext): string[] {
@@ -210,11 +267,18 @@ export class SettingsSelectorComponent extends Container {
       "",
     ];
     const bodyRows = Math.max(1, viewportRows - header.length - 2);
-    this.settingsList.setMaxVisible(bodyRows - 4);
-    const categories = this.categoryList.render(sidebarWidth, context?.offset(header.length, 0));
+    this.setSettingsViewport(bodyRows, contentWidth);
+    const categories = this.categoryList.render(
+      sidebarWidth,
+      context === undefined
+        ? undefined
+        : this.paneContext(context.offset(header.length, 0), "categories"),
+    );
     const settings = this.settingsContent(
       contentWidth,
-      context?.offset(header.length, sidebarWidth + 3),
+      context === undefined
+        ? undefined
+        : this.paneContext(context.offset(header.length, sidebarWidth + 3), "settings"),
     );
     // The gutter thickens against whichever pane is focused: a colour swap
     // alone leans on SGR faint (`faintPaneLine`), which some terminals render
@@ -231,12 +295,7 @@ export class SettingsSelectorComponent extends Container {
         : (settings[index] ?? "");
       body.push(`${padVisible(left, sidebarWidth)}${gutter}${right}`);
     }
-    return [
-      ...header,
-      ...body,
-      "",
-      theme.fg("dim", truncateToWidth(this.settingsFooterHint(), width, "")),
-    ];
+    return [...header, ...body, "", ...this.settingsFooterLines(width)];
   }
 
   private renderNarrow(width: number, context?: RenderContext): string[] {
@@ -245,28 +304,29 @@ export class SettingsSelectorComponent extends Container {
     const title = inCategories
       ? "settings · categories"
       : `settings · ${settingsCategoryLabel(this.activeCategory)}`;
-    const hint = inCategories
-      ? "enter/→ open category  esc close"
-      : "tab/← categories  type to search  esc close";
-    const content =
-      !inCategories && this.activeCategory === "profiles" && this.profilesWorkspace !== undefined
-        ? this.profilesWorkspace
-        : inCategories
-          ? this.categoryList
-          : this.settingsList;
     const header = [
       theme.bold(theme.fg("accent", truncateToWidth(title, width, ""))),
       theme.fg("dim", "─".repeat(width)),
       "",
     ];
-    const bodyRows = Math.max(1, viewportRows - header.length - 2);
-    this.settingsList.setMaxVisible(bodyRows - 4);
-    const lines = content.render(width, context?.offset(header.length, 0));
+    const footer = this.settingsFooterLines(width);
+    const bodyRows = Math.max(1, viewportRows - header.length - footer.length - 1);
+    this.setSettingsViewport(bodyRows, width);
+    const contentContext =
+      context === undefined
+        ? undefined
+        : this.paneContext(
+            context.offset(header.length, 0),
+            inCategories ? "categories" : "settings",
+          );
+    const lines = inCategories
+      ? this.categoryList.render(width, contentContext)
+      : this.settingsContent(width, contentContext);
     const body: string[] = [];
     for (let index = 0; index < bodyRows; index += 1) {
       body.push(lines[index] ?? "");
     }
-    return [...header, ...body, "", theme.fg("dim", truncateToWidth(hint, width, ""))];
+    return [...header, ...body, "", ...footer];
   }
 
   /**
@@ -300,12 +360,30 @@ export class SettingsSelectorComponent extends Container {
     return `\x1b[2m${rearmed}\x1b[22m`;
   }
 
-  /** Legend pinned to the bottom of the fullscreen surface, per focus. */
-  private settingsFooterHint(): string {
-    if (this.focus === "categories") {
-      return "enter/→ open category  tab switch pane  esc close";
+  /** Pack complete action groups into as many terminal-width rows as needed. */
+  private settingsFooterLines(width: number): string[] {
+    const actions = this.footerActions();
+    const safeWidth = Math.max(1, Math.floor(width));
+    const lines: string[] = [];
+    for (const action of actions) {
+      const shown = truncateToWidth(action, safeWidth, "…");
+      const previous = lines[lines.length - 1];
+      if (previous !== undefined && visibleWidth(previous) + 2 + visibleWidth(shown) <= safeWidth) {
+        lines[lines.length - 1] = `${previous}  ${shown}`;
+      } else {
+        lines.push(shown);
+      }
     }
-    return "enter/click change  type to search  tab/← categories  esc close";
+    return lines.map((line) => theme.fg("dim", line));
+  }
+
+  private footerActions(): readonly string[] {
+    if (this.focus === "categories") return ["enter/click/→ open", "tab switch", "esc close"];
+    if (this.activeCategory === "profiles" && this.profilesWorkspace !== undefined) {
+      return ["enter/click choose", "tab/← categories", "esc back"];
+    }
+    if (this.settingsList.isSubmenuOpen()) return ["enter/click change", "esc back"];
+    return ["enter/click change", "type to search", "tab/← categories", "esc back"];
   }
 }
 

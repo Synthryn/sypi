@@ -33,7 +33,7 @@ describe(
         for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
           await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
             await waitForText(terminal, "input active", `${artifact.kind} composer`);
-            await waitForText(terminal, "type a request", `${artifact.kind} home surface`);
+            await waitForText(terminal, "Ask anything", `${artifact.kind} home surface`);
             await openSettingsPalette(terminal, `${artifact.kind} slash palette`);
             await waitForText(terminal, "tab choose", `${artifact.kind} slash palette legend`);
             assertViewport(terminal, viewport.columns);
@@ -45,7 +45,7 @@ describe(
               `${artifact.kind} pointer-selected settings board`,
             );
             terminal.press("escape");
-            await waitForText(terminal, "type a request", `${artifact.kind} settings cancel`);
+            await waitForText(terminal, "Ask anything", `${artifact.kind} settings cancel`);
             await openSettingsPalette(terminal, `${artifact.kind} reopened slash palette`);
             await waitForText(terminal, "tab choose", `${artifact.kind} reopened slash palette`);
             terminal.press("escape");
@@ -79,7 +79,7 @@ describe(
             terminal.press("escape");
             await waitForText(
               terminal,
-              "type a request",
+              "Ask anything",
               `${artifact.kind} settings keyboard cancel`,
             );
 
@@ -93,11 +93,7 @@ describe(
             );
             assertViewport(terminal, viewport.columns);
             terminal.press("escape");
-            await waitForText(
-              terminal,
-              "type a request",
-              `${artifact.kind} settings pointer cancel`,
-            );
+            await waitForText(terminal, "Ask anything", `${artifact.kind} settings pointer cancel`);
           });
         }
       },

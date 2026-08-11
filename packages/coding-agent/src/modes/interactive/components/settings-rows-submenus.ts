@@ -106,7 +106,7 @@ export function autocompactSettingRow(
 }
 
 export function warningsSettingRow(
-  config: SettingsConfig,
+  _config: SettingsConfig,
   callbacks: SettingsCallbacks,
   snapshots: SettingsRowSnapshots,
 ): SettingItem {
@@ -242,7 +242,7 @@ export function externalEditorSettingRow(config: SettingsConfig): SettingItem {
 }
 
 export function branchSummarySettingRow(
-  config: SettingsConfig,
+  _config: SettingsConfig,
   callbacks: SettingsCallbacks,
   snapshots: SettingsRowSnapshots,
 ): SettingItem {
@@ -295,7 +295,7 @@ export function branchSummarySettingRow(
 }
 
 export function retrySettingRow(
-  config: SettingsConfig,
+  _config: SettingsConfig,
   callbacks: SettingsCallbacks,
   snapshots: SettingsRowSnapshots,
 ): SettingItem {
@@ -404,7 +404,7 @@ export function retrySettingRow(
 }
 
 export function shellSettingRow(
-  config: SettingsConfig,
+  _config: SettingsConfig,
   callbacks: SettingsCallbacks,
   snapshots: SettingsRowSnapshots,
 ): SettingItem {
@@ -500,7 +500,7 @@ export function shellSettingRow(
 }
 
 export function thinkingBudgetsSettingRow(
-  config: SettingsConfig,
+  _config: SettingsConfig,
   callbacks: SettingsCallbacks,
   snapshots: SettingsRowSnapshots,
 ): SettingItem {

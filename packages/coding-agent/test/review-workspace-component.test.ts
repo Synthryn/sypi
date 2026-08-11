@@ -1,4 +1,4 @@
-import { type RenderContext, type RenderedRegion } from "@synthryn/sypi-tui";
+import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import {
   ReviewWorkspaceComponent,
@@ -62,9 +62,10 @@ describe("review workspace component", () => {
     component.handleInput("\r");
     component.handleInput("\r");
     expect(result).toEqual({ destination: "main", source: "feature/review", ticket: "PROJ-12" });
-    const compact = component.render(20).join("\n");
-    expect(compact).toContain("tab switches to source");
-    expect(compact).toContain("diff preview is capped");
+    const compact = component.renderViewport(20, 40).join("\n");
+    expect(compact).toContain("tab → source");
+    expect(compact).toContain("diff preview is");
+    expect(compact).toContain("capped");
     expect(component.render(80).join("\n")).toContain(" │ ");
     expect(component.render(160).join("\n")).toContain("diff overview");
   });
@@ -91,8 +92,10 @@ describe("review workspace component", () => {
       onDone: () => {},
     });
     const view = component.render(20).join("\n");
-    expect(view).toContain("choose a destination branch");
-    expect(view).toContain("no matching branches");
+    expect(view).toContain("choose a");
+    expect(view).toContain("destination");
+    expect(view).toContain("no matching");
+    expect(view).toContain("branches");
     expect(view).toContain("esc close");
   });
 
@@ -105,7 +108,9 @@ describe("review workspace component", () => {
     });
     for (const character of "zzz") component.handleInput(character);
     const view = component.render(80).join("\n");
-    expect(view).toContain('no matching branches — backspace to clear "zzz"');
+    expect(view).toContain("no matching branches");
+    expect(view).toContain("backspace");
+    expect(view).toContain('to clear "zzz"');
   });
 
   it("advertises no key the selector handler does not bind (legend-vs-handler agreement)", () => {
@@ -194,7 +199,8 @@ describe("review workspace component", () => {
     component.handleInput("\u001b[B");
     component.handleInput("\u001b[B");
     component.handleInput("\r");
-    expect(component.render(20).join("\n")).toContain("updating selected comparison");
+    expect(component.render(20).join("\n")).toContain("updating selected");
+    expect(component.render(20).join("\n")).toContain("comparison");
     await Promise.resolve();
     await Promise.resolve();
     expect(requested).toEqual(["main...release/next"]);
@@ -227,7 +233,8 @@ describe("review workspace component", () => {
     component.handleInput("\u001b[B"); // cursor -> feature/review
     component.handleInput("\u001b[B"); // cursor -> release/next
     component.handleInput("\r"); // select release/next: main...release/next (in flight, never settles)
-    expect(component.render(20).join("\n")).toContain("updating selected comparison");
+    expect(component.render(20).join("\n")).toContain("updating selected");
+    expect(component.render(20).join("\n")).toContain("comparison");
 
     // Re-select the original, already-committed comparison while that load
     // is still pending.
@@ -256,7 +263,7 @@ describe("review workspace component", () => {
       onDone: () => {},
     });
     const narrow = component.render(20).join("\n");
-    expect(narrow).toContain("destination\na:main...\nm:source\na:feature/review");
+    expect(narrow).toContain("a:main...\na:feature/review");
     expect(narrow).toContain("3 files\n+15 -8");
     expect(narrow).toContain("+12");
     expect(narrow).toContain("-3");
@@ -265,5 +272,78 @@ describe("review workspace component", () => {
     const wide = component.render(160).join("\n");
     expect(wide).toContain("very-long-component-name.ts");
     expect(wide).toContain("third.ts");
+  });
+
+  it("uses viewport height for diff content and pins a complete legend", () => {
+    const component = new ReviewWorkspaceComponent({
+      branches,
+      overview: {
+        files: [
+          { path: "src/one.ts", additions: 1, deletions: 0 },
+          { path: "src/two.ts", additions: 2, deletions: 1 },
+          { path: "src/three.ts", additions: 3, deletions: 2 },
+          { path: "src/four.ts", additions: 4, deletions: 3 },
+          { path: "src/five.ts", additions: 5, deletions: 4 },
+        ],
+        capped: false,
+      },
+      theme,
+      onDone: () => {},
+    });
+
+    const short = component.renderViewport(80, 14);
+    const tall = component.renderViewport(80, 28);
+    expect(short).toHaveLength(14);
+    expect(tall).toHaveLength(28);
+    expect(short.join("\n")).toContain("esc close");
+    expect(tall.join("\n")).toContain("? help");
+    expect(tall.at(-1)).toContain("esc close");
+    expect(tall.join("\n")).toContain("src/five.ts");
+    expect(tall.length).toBeGreaterThan(short.length);
+  });
+
+  it("keeps the board within narrow rows and gives mouse cancel the same safe result", () => {
+    let keyboardResult: unknown = "pending";
+    const keyboard = new ReviewWorkspaceComponent({
+      branches,
+      overview: { files: [], capped: false },
+      theme,
+      onDone: (value) => {
+        keyboardResult = value;
+      },
+    });
+    keyboard.handleInput("\u001b");
+    expect(keyboardResult).toBeUndefined();
+
+    let pointerResult: unknown = "pending";
+    const pointer = new ReviewWorkspaceComponent({
+      branches,
+      overview: { files: [], capped: false },
+      theme,
+      onDone: (value) => {
+        pointerResult = value;
+      },
+    });
+    const regions: RenderedRegion[] = [];
+    const lines = pointer.renderViewport(20, 8, pointerContext(regions));
+    expect(lines).toHaveLength(8);
+    for (const line of lines) expect(visibleWidth(line), line).toBeLessThanOrEqual(20);
+    const cancel = regions.find((region) => region.id === "review-cancel-surface");
+    expect(cancel).toBeDefined();
+    cancel?.handlePointer({ kind: "dismiss", column: 19, row: 7 });
+    expect(pointerResult).toBeUndefined();
+  });
+
+  it("applies the shared review panel surface without changing semantic content", () => {
+    const surfaced = new ReviewWorkspaceComponent({
+      branches,
+      overview: { files: [{ path: "src/a.ts", additions: 4, deletions: 2 }], capped: false },
+      theme: { ...theme, surface: (text, width) => `p${width}:${text}` },
+      onDone: () => {},
+    });
+    const view = surfaced.renderViewport(80, 20).join("\n");
+    expect(view).toContain("p80:");
+    expect(view).toContain("src/a.ts");
+    expect(view).toContain("diff overview");
   });
 });

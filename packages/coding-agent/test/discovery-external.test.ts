@@ -7,6 +7,7 @@ import {
   effectiveProjectTrust,
   getExternalMcpServers,
   getExternalSkillRoots,
+  scanExternalCapabilities,
   setExternalMcpServers,
   setExternalSkillRoots,
   type ExternalMcpServer,
@@ -62,6 +63,15 @@ describe("external resource registry", () => {
     clearExternalResources();
     expect(getExternalSkillRoots()).toEqual([]);
     expect(getExternalMcpServers()).toEqual([]);
+  });
+
+  it("re-exports the pure discovery module as the extension subpath surface", () => {
+    // The `@synthryn/sypi-coding-agent/discovery` subpath resolves to this
+    // file, so the scan helpers an extension needs must be visible here.
+    expect(typeof scanExternalCapabilities).toBe("function");
+    const scan = scanExternalCapabilities({ cwd: tmpdir(), homeDir: tmpdir() });
+    expect(scan.skills).toEqual([]);
+    expect(scan.issues).toEqual([]);
   });
 });
 
@@ -122,9 +132,9 @@ describe("effectiveProjectTrust", () => {
     expect(effectiveProjectTrust({ cwd, agentDir })).toBe("trusted");
   });
 
-  it("resolves to trusted with no entry and default never", () => {
+  it("resolves to untrusted with no entry and default never (discovery is opt-in)", () => {
     writeDefaultTrust("never");
-    expect(effectiveProjectTrust({ cwd, agentDir })).toBe("trusted");
+    expect(effectiveProjectTrust({ cwd, agentDir })).toBe("untrusted");
   });
 
   it("resolves to unknown with no entry and default ask (the prompting default)", () => {

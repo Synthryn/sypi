@@ -1,12 +1,16 @@
 /**
- * Process-lifetime registry for external resources an extension feeds in at
- * factory time (the sypi-discovery lane) plus a read-only effective-trust
- * helper that extension uses to decide how loudly to warn.
+ * The extension-facing discovery surface (`@synthryn/sypi-coding-agent/
+ * discovery`): the pure scan/dedupe module re-exported, plus the
+ * process-lifetime registry an extension feeds at factory time (the
+ * sypi-discovery lane) and the read-only effective-trust helper that lane
+ * uses to decide how loudly to warn.
  *
  * The registry is deliberately NOT part of the pure discovery module barrel
  * (index.ts): it holds mutable process-global state, while that barrel is
  * documented as pure and read-only. The sypi-discovery extension is the only
  * intended writer; the feeds below (skills loader, sypi-mcp) are the readers.
+ * This file IS the subpath an extension sees, so it re-exports the pure
+ * barrel for scanning without pulling mutable state into it.
  *
  * SESSION-LOCALITY: the registry is process-global, so it survives across
  * sessions and across test files that share one worker process. Hermetic
@@ -16,6 +20,7 @@
 import { ProjectTrustStore } from "../trust-manager.ts";
 import { SettingsManager } from "../settings-manager.ts";
 import type { McpTransport } from "./types.ts";
+export * from "./index.ts";
 
 /** One external MCP server the extension wants sypi-mcp to connect. */
 export interface ExternalMcpServer {
@@ -63,9 +68,10 @@ export type EffectiveProjectTrust = "trusted" | "untrusted" | "unknown";
  * the prompt: an explicit store entry decides; otherwise a non-"ask" default
  * resolves deterministically (both "always" and "never" mean the user has a
  * standing decision, so no prompt would fire) and "ask" — the only value that
- * WOULD have prompted — resolves to "unknown". The extension treats "unknown"
- * as untrusted with a warning, matching the product rule that untrusted dirs
- * are opt-in.
+ * WOULD have prompted — resolves to "unknown". "never" means the user has
+ * decided NOT to trust by default, so discovery must be opt-in: it resolves
+ * to "untrusted". The extension treats "unknown" as untrusted with a warning,
+ * matching the product rule that untrusted dirs are opt-in.
  *
  * `homeDir` is accepted for the extension contract's uniform options shape;
  * the trust store and the global setting both live under `agentDir`, so it is
@@ -85,7 +91,7 @@ export function effectiveProjectTrust(options: {
     case "always":
       return "trusted";
     case "never":
-      return "trusted";
+      return "untrusted";
     case "ask":
       return "unknown";
   }

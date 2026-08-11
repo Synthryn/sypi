@@ -216,7 +216,7 @@ export interface ExtensionAPI {
   ): void;
 
   /** Append a custom entry to the session for state persistence (not sent to LLM). */
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- T types the custom payload; extension callers pass explicit type arguments (see examples/extensions).
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- T types the custom payload; extension callers pass explicit type arguments (see the extension examples guide).
   appendEntry<T = unknown>(customType: string, data?: T): void;
 
   // =========================================================================

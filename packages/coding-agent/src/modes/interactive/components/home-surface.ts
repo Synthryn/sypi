@@ -28,6 +28,7 @@ const WIDE_HINTS: readonly HomeSurfaceHint[] = [
   { action: "settings", label: "/settings" },
   { action: "sessions", label: "/resume" },
 ];
+const PROMPT_STARTER = "Ask anything, edit files, run tools";
 
 export interface HomeSurfaceFacts {
   readonly version: string;
@@ -120,7 +121,7 @@ export class HomeSurfaceComponent implements Component {
       ? [
           theme.bold(theme.fg("accent", "sypi")),
           theme.fg("muted", truncateToWidth(status, columns, "…")),
-          theme.fg("text", "type a request"),
+          theme.fg("text", PROMPT_STARTER),
           theme.fg("dim", hintLine),
           renderSessionHint(facts.hint),
         ]
@@ -129,7 +130,7 @@ export class HomeSurfaceComponent implements Component {
           center(theme.fg("muted", versionText), columns),
           ...noticeRows,
           "",
-          center(theme.fg("text", "type a request to start"), columns),
+          center(theme.fg("text", PROMPT_STARTER), columns),
           center(theme.fg("muted", status), columns),
           theme.fg("dim", hintLine),
           center(renderSessionHint(facts.hint), columns),

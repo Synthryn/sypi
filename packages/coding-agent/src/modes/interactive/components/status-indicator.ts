@@ -7,6 +7,38 @@ import { MotionRuntime, RETRY_COUNTDOWN_MOTION, STATUS_MOTION } from "../motion-
 
 export type StatusIndicatorKind = "working" | "retry" | "compaction" | "branchSummary";
 
+const WORKING_HIGHLIGHT_WIDTH = 3;
+
+function renderWorkingMessage(message: string, frame: number): string {
+  const characters = Array.from(message);
+  if (characters.length === 0) return theme.fg("muted", message);
+  const travel = characters.length + WORKING_HIGHLIGHT_WIDTH + 2;
+  const cycle = Math.max(2, (travel - 1) * 2);
+  const phase = ((frame % cycle) + cycle) % cycle;
+  const distance = phase <= travel - 1 ? phase : cycle - phase;
+  const start = distance - WORKING_HIGHLIGHT_WIDTH;
+  let rendered = "";
+  let index = 0;
+  while (index < characters.length) {
+    const highlighted = index >= start && index < start + WORKING_HIGHLIGHT_WIDTH;
+    let end = index + 1;
+    while (
+      end < characters.length &&
+      (end >= start && end < start + WORKING_HIGHLIGHT_WIDTH) === highlighted
+    ) {
+      end += 1;
+    }
+    const chunk = characters.slice(index, end).join("");
+    rendered += highlighted
+      ? theme.getColorMode() === "none"
+        ? chunk.toUpperCase()
+        : theme.inverse(theme.bold(theme.fg("text", chunk.toUpperCase())))
+      : theme.fg("muted", chunk);
+    index = end;
+  }
+  return rendered;
+}
+
 export class StatusIndicator extends Loader {
   readonly kind: StatusIndicatorKind;
   protected readonly motionRuntime: MotionRuntime;
@@ -46,6 +78,7 @@ export class WorkingStatusIndicator extends StatusIndicator {
       indicator,
       motion,
     );
+    this.setMessageRenderer(renderWorkingMessage);
   }
 }
 

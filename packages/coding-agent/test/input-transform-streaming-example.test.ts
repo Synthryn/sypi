@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import inputTransformStreaming from "../examples/extensions/input-transform-streaming.ts";
+import inputTransformStreaming from "../../../site/docs/extend/extension-examples/input-transform-streaming.ts";
 import type {
   ExecResult,
   ExtensionAPI,

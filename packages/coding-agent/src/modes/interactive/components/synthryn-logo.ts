@@ -17,6 +17,7 @@ import {
   getCellDimensions,
   getImageDimensions,
   renderImage,
+  type RenderContext,
 } from "@synthryn/sypi-tui";
 import { getSynthrynLogoPng, type SynthrynLogoImage } from "../assets/synthryn-logo.ts";
 import { BRAND } from "../theme/fixed-palette.ts";
@@ -36,6 +37,8 @@ const MAX_WIDTH_CELLS = 28;
 // ---------------------------------------------------------------------------
 
 const GEM_WIDTH = 22;
+const GEM_HIGHLIGHT_WIDTH = 3;
+const GEM_HIGHLIGHT_TRAVEL = GEM_WIDTH + GEM_HIGHLIGHT_WIDTH - 1;
 
 const GEM_ROWS: readonly string[] = [
   "          PO          ",
@@ -108,10 +111,16 @@ function rgbTo256({ r, g, b }: { r: number; g: number; b: number }): number {
   return 16 + 36 * nearestCubeIndex(r) + 6 * nearestCubeIndex(g) + nearestCubeIndex(b);
 }
 
-function coloredCell(hex: string, mode: Exclude<GemColorMode, "none">): string {
-  const { r, g, b } = hexToRgb(hex);
+function coloredCell(
+  hex: string,
+  mode: Exclude<GemColorMode, "none">,
+  highlighted: boolean,
+): string {
+  const { r, g, b } = hexToRgb(highlighted ? BRAND.violetLift : hex);
   const code = mode === "truecolor" ? `38;2;${r};${g};${b}` : `38;5;${rgbTo256({ r, g, b })}`;
-  return `\x1b[${code}m█\x1b[39m`;
+  // Keep the sweep legible when a terminal collapses inverse/bold styling.
+  const cell = `\x1b[${code}m${highlighted ? "@" : "█"}\x1b[39m`;
+  return highlighted ? `\x1b[7m\x1b[1m${cell}\x1b[22m\x1b[27m` : cell;
 }
 
 function facetOf(key: string): GemFacet | undefined {
@@ -120,16 +129,27 @@ function facetOf(key: string): GemFacet | undefined {
 }
 
 /** The 22-cell gem centered in `columns`; empty when the surface is too narrow. */
-function renderAsciiGem(columns: number): string[] {
+function renderAsciiGem(columns: number, frame?: number): string[] {
   if (columns < GEM_WIDTH) return [];
   const mode = gemColorMode();
   const pad = " ".repeat(Math.max(0, Math.floor((columns - GEM_WIDTH) / 2)));
-  return GEM_ROWS.map((row) => {
-    const cells = Array.from(row).map((key) => {
+  return GEM_ROWS.map((row, rowIndex) => {
+    const cells = Array.from(row).map((key, columnIndex) => {
       const facet = facetOf(key);
       if (facet === undefined) return " ";
-      if (mode === "none") return GEM_ASCII_SHADE[facet];
-      return coloredCell(GEM_FACET_COLORS[facet], mode);
+      const sweepStart = (() => {
+        if (frame === undefined) return -GEM_HIGHLIGHT_WIDTH;
+        const cycle = GEM_HIGHLIGHT_TRAVEL * 2;
+        const phase = (frame + rowIndex * 2) % cycle;
+        const distance = phase <= GEM_HIGHLIGHT_TRAVEL ? phase : cycle - phase;
+        return distance - GEM_HIGHLIGHT_WIDTH;
+      })();
+      const highlighted =
+        frame !== undefined &&
+        columnIndex >= sweepStart &&
+        columnIndex < sweepStart + GEM_HIGHLIGHT_WIDTH;
+      if (mode === "none") return highlighted ? "@" : GEM_ASCII_SHADE[facet];
+      return coloredCell(GEM_FACET_COLORS[facet], mode, highlighted);
     });
     return pad + cells.join("");
   });
@@ -157,7 +177,10 @@ function cellSize(
 let imageId: number | undefined;
 
 /** The PNG mark through the terminal image protocol; undefined when unsupported. */
-function renderImageMark(width: number): string[] | undefined {
+function renderImageMark(width: number, frame?: number): string[] | undefined {
+  // Image protocols cannot tint an individual cell, so live frames use the
+  // equivalent ASCII mark and return to the static asset when settled.
+  if (frame !== undefined) return undefined;
   const image = getSynthrynLogoPng();
   const caps = getCapabilities();
   if (image === undefined || !caps.images) return undefined;
@@ -199,31 +222,41 @@ function renderImageMark(width: number): string[] | undefined {
  * terminal supports it, otherwise the ASCII gem. Empty only when the surface
  * is narrower than the mark.
  */
-export function renderGemMark(width: number): string[] {
+export function renderGemMark(width: number, frame?: number): string[] {
   const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-  const imageLines = renderImageMark(columns);
+  const imageLines = renderImageMark(columns, frame);
   if (imageLines !== undefined) return imageLines;
-  return renderAsciiGem(columns);
+  return renderAsciiGem(columns, frame);
 }
 
 /** Cached wrapper around {@link renderGemMark} for components. */
 export class SynthrynLogoComponent implements Component {
   private cachedLines?: string[];
   private cachedWidth?: number;
+  private cachedFrame?: number;
 
   invalidate(): void {
     this.cachedLines = undefined;
     this.cachedWidth = undefined;
+    this.cachedFrame = undefined;
   }
 
-  render(width: number): string[] {
+  render(width: number, contextOrFrame?: RenderContext | number): string[] {
     const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-    if (this.cachedLines !== undefined && this.cachedWidth === columns) {
+    const frame = typeof contextOrFrame === "number" ? contextOrFrame : undefined;
+    const normalizedFrame =
+      typeof frame === "number" && Number.isFinite(frame) ? Math.floor(frame) : undefined;
+    if (
+      this.cachedLines !== undefined &&
+      this.cachedWidth === columns &&
+      this.cachedFrame === normalizedFrame
+    ) {
       return this.cachedLines;
     }
-    const lines = renderGemMark(columns);
+    const lines = renderGemMark(columns, normalizedFrame);
     this.cachedLines = lines;
     this.cachedWidth = columns;
+    this.cachedFrame = normalizedFrame;
     return lines;
   }
 }

@@ -149,7 +149,9 @@ export function orderSettingsWithCategories(
   return ordered.map(({ item, category }) => ({
     ...item,
     group: settingsCategoryLabel(category),
-    searchTerms: `${settingsCategoryLabel(category)} ${item.id}`,
+    searchTerms: [settingsCategoryLabel(category), item.id, item.searchTerms]
+      .filter((term): term is string => term !== undefined && term.length > 0)
+      .join(" "),
   }));
 }
 

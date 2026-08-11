@@ -22,12 +22,10 @@ import { processFileArguments } from "./cli/file-processor.ts";
 import { printHelp } from "./cli/help-text.ts";
 import { buildInitialMessage, type InitialMessageResult } from "./cli/initial-message.ts";
 import { listModels } from "./cli/list-models.ts";
-import { runMcpServeCommand } from "./cli/mcp-serve.ts";
 import { formatInteractivePipedStdin, readInteractivePipedStdin } from "./cli/piped-stdin.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
-import { resolveRunCommand } from "./cli/run-command.ts";
-import { runSessionCommand } from "./cli/session-commands.ts";
 import { selectSession } from "./cli/session-picker.ts";
+import { routeStartupCommand } from "./cli/startup-command.ts";
 import {
   resolveFirstTimeSetupLaunch,
   shouldRunFirstTimeSetup,
@@ -46,7 +44,6 @@ import {
   createAgentSessionServices,
 } from "./core/agent-session-services.ts";
 import { formatNoModelsAvailableMessage } from "./core/auth-guidance.ts";
-import { formatCommandHelp, resolveCommandInvocation } from "./core/command-manifest.ts";
 import type {
   NativeSelectionStatusProvider,
   ToolResolutionStatusProvider,
@@ -630,63 +627,9 @@ export interface MainOptions {
 
 export async function main(args: string[], options?: MainOptions): Promise<void> {
   resetTimings();
-  const runCommand = resolveRunCommand(args);
-  if (runCommand.kind === "error") {
-    process.stderr.write(`${chalk.red(`Error: ${runCommand.message}`)}\n`);
-    process.exitCode = 2;
-    return;
-  }
-  if (runCommand.kind === "success") {
-    if (runCommand.command.cwd !== undefined) {
-      try {
-        process.chdir(runCommand.command.cwd);
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Unable to change working directory";
-        process.stderr.write(`${chalk.red(`Error: ${message}`)}\n`);
-        process.exitCode = 2;
-        return;
-      }
-    }
-    args = runCommand.command.args;
-  }
-  const invocation = resolveCommandInvocation(args);
-  if (invocation.kind === "help") {
-    const help = formatCommandHelp(invocation.path, invocation.format);
-    if (help !== undefined) process.stdout.write(`${help}\n`);
-    return;
-  }
-  if (invocation.kind === "error") {
-    process.stderr.write(`${chalk.red(`Error: ${invocation.message}`)}\n`);
-    process.exitCode = 2;
-    return;
-  }
-  if (invocation.kind === "delegate") {
-    if (invocation.handler === "session") {
-      // Match startup session lookup precedence: --session-dir > env > settings.
-      const settingsSessionDir = SettingsManager.create(process.cwd(), getAgentDir(), {
-        projectTrusted: false,
-      }).getSessionDir();
-      const result = await runSessionCommand(invocation.args, {
-        cwd: process.cwd(),
-        ...(settingsSessionDir === undefined ? {} : { settingsSessionDir }),
-      });
-      process.exitCode = result.exitCode ?? 0;
-      return;
-    }
-    if (invocation.handler === "mcp") {
-      try {
-        const exitCode = await runMcpServeCommand(invocation.args);
-        process.exitCode = exitCode;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "mcp-serve failed";
-        process.stderr.write(`${chalk.red(`Error: ${message}`)}\n`);
-        process.exitCode = 1;
-      }
-      return;
-    }
-  }
-  args = invocation.args;
+  const startupCommand = await routeStartupCommand(args);
+  if (startupCommand.kind === "handled") return;
+  args = startupCommand.args;
   const parsed = parseArgs(args);
 
   // Metadata is always safe to inspect. In particular, it must not trust or

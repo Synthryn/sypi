@@ -7,6 +7,7 @@ import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 import { FirstTimeSetupComponent } from "../src/modes/interactive/components/first-time-setup.ts";
 
 type SettingsBoardMode = {
+  readonly ui: { readonly terminal: { readonly columns?: number; readonly rows?: number } };
   showExtensionCustom<T>(
     factory: OverlayFactory<T>,
     options?: OverlayHostOptions & { readonly overlay?: boolean },
@@ -50,6 +51,7 @@ type FirstRunSetupMode = {
     factory: (tui: never, theme: never, keybindings: never, done: (result: T) => void) => unknown,
     options?: unknown,
   ): Promise<T>;
+  showStatus(message: string): void;
   showError(message: string): void;
 };
 
@@ -72,6 +74,8 @@ function firstRunSetupMode(): {
   readonly requestRender: ReturnType<typeof vi.fn>;
   readonly resetFirstRun: ReturnType<typeof vi.fn>;
   readonly settingsReload: ReturnType<typeof vi.fn>;
+  readonly showStatus: ReturnType<typeof vi.fn>;
+  readonly showError: ReturnType<typeof vi.fn>;
   readonly showExtensionCustomCalls: () => number;
   component: unknown;
 } {
@@ -82,6 +86,8 @@ function firstRunSetupMode(): {
   const requestRender = vi.fn<(force?: boolean) => void>();
   const resetFirstRun = vi.fn<() => void>();
   const settingsReload = vi.fn<() => Promise<void>>(async () => {});
+  const showStatus = vi.fn<(message: string) => void>();
+  const showError = vi.fn<(message: string) => void>();
   let component: unknown;
   let showExtensionCustomCalls = 0;
   const showExtensionCustom: FirstRunSetupMode["showExtensionCustom"] = async <T>(
@@ -112,13 +118,16 @@ function firstRunSetupMode(): {
         applyFromSettings: async () => {},
       },
       showExtensionCustom,
-      showError: () => {},
+      showStatus,
+      showError,
     },
     clearScreen,
     invalidate,
     requestRender,
     resetFirstRun,
     settingsReload,
+    showStatus,
+    showError,
     showExtensionCustomCalls: () => showExtensionCustomCalls,
     get component() {
       return component;
@@ -130,6 +139,7 @@ describe("InteractiveMode /settings board", () => {
   it("mounts settings in a fullscreen shared workspace", () => {
     let options: (OverlayHostOptions & { readonly overlay?: boolean }) | undefined;
     const mode: SettingsBoardMode = {
+      ui: { terminal: { columns: 100, rows: 40 } },
       showExtensionCustom: <T>(
         _factory: OverlayFactory<T>,
         next?: OverlayHostOptions & { readonly overlay?: boolean },
@@ -171,4 +181,34 @@ describe("InteractiveMode /settings board", () => {
       expect(fixture.settingsReload).toHaveBeenCalledTimes(intent === "defaults" ? 1 : 0);
     },
   );
+
+  it("leaves a visible recovery error when defaults reset cannot reload", async () => {
+    const fixture = firstRunSetupMode();
+    fixture.settingsReload.mockRejectedValueOnce(new Error("settings file is locked"));
+
+    await firstRunSetupMethod.startFirstRunSetup.call(fixture.mode, "defaults");
+
+    expect(fixture.showExtensionCustomCalls()).toBe(1);
+    expect(fixture.showError).toHaveBeenCalledWith(
+      expect.stringContaining("settings: reset failed during reload settings"),
+    );
+    expect(fixture.requestRender).toHaveBeenLastCalledWith(true);
+  });
+
+  it("mounts onboarding before a defaults reset finishes", async () => {
+    const fixture = firstRunSetupMode();
+    let resolveReload: (() => void) | undefined;
+    const pendingReload = new Promise<void>((resolve) => {
+      resolveReload = resolve;
+    });
+    fixture.settingsReload.mockReturnValueOnce(pendingReload);
+
+    const run = firstRunSetupMethod.startFirstRunSetup.call(fixture.mode, "defaults");
+    await Promise.resolve();
+
+    expect(fixture.showExtensionCustomCalls()).toBe(1);
+    expect(fixture.component).toBeInstanceOf(FirstTimeSetupComponent);
+    resolveReload?.();
+    await run;
+  });
 });

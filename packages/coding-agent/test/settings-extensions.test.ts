@@ -127,7 +127,8 @@ function extensionsSeam(overrides: Partial<NonNullable<SettingsConfig["extension
       {
         path: "/tmp/first",
         name: "first-extension",
-        description: "first description",
+        description:
+          "first description. Use it when checking loaded package state. Primary capability: package registry.",
         source: "npm:first",
       },
       { path: "/tmp/second", name: "second-extension", description: "", source: "npm:second" },
@@ -181,7 +182,8 @@ describe("Settings extensions surface", () => {
     const text = selector.render(80).join("\n");
     expect(text).toContain("first-extension");
     expect(text).toContain("second-extension");
-    expect(text).toContain("first description · npm:first");
+    expect(text).toContain("first description");
+    expect(text).toContain("capability: package registry");
     expect(text).not.toContain("/tmp/first");
     expect(text).not.toContain("/tmp/second");
   });

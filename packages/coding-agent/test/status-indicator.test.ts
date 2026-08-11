@@ -48,7 +48,7 @@ describe("status indicators", () => {
     vi.advanceTimersByTime(STATUS_MOTION.periodMs * 2);
     const next = indicator.render(40)[1] ?? "";
 
-    expect(next).toContain(theme.fg("text", "wo"));
+    expect(next).toContain(theme.fg("text", "WO"));
     expect(next).not.toBe(first);
     for (let elapsed = STATUS_MOTION.periodMs; elapsed < 4_000; elapsed += STATUS_MOTION.periodMs) {
       vi.advanceTimersByTime(STATUS_MOTION.periodMs);

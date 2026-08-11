@@ -2,14 +2,35 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
+    "target": "ES2024",
+    "lib": ["ES2024"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
     "paths": {
       "@synthryn/sypi-coding-agent": ["./src/index.ts"],
+      "@synthryn/sypi-coding-agent/*": ["./src/*"],
       "@synthryn/sypi-tui": ["../tui/src/index.ts"],
+      "@synthryn/sypi-tui/*": ["../tui/src/*"],
       "@synthryn/sypi-ai": ["../ai/src/index.ts"],
+      "@synthryn/sypi-ai/*": ["../ai/src/*.ts", "../ai/src/providers/*.ts"],
+      "@synthryn/sypi-agent-core": ["../agent/src/index.ts"],
+      "@synthryn/sypi-agent-core/*": ["../agent/src/*"],
       "typebox": ["../../node_modules/typebox"]
     },
     "skipLibCheck": true
   },
-  "include": ["examples/**/*.ts"],
-  "exclude": ["node_modules", "dist"]
+  "include": [
+    "../../site/docs/build/sdk-examples/**/*.ts",
+    "../../site/docs/extend/extension-examples/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    // Standalone packages resolve their own dependencies after a user copies them.
+    "../../site/docs/extend/extension-examples/custom-provider-anthropic/**",
+    "../../site/docs/extend/extension-examples/custom-provider-gitlab-duo/**",
+    "../../site/docs/extend/extension-examples/sandbox/**",
+    // The scaffold test's harness import becomes valid only after it is copied.
+    "../../site/docs/extend/extension-examples/ext-template/test.ts"
+  ]
 }

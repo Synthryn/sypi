@@ -46,7 +46,11 @@ export function stripJsonc(input: string): string {
     if (ch === ",") {
       // A comma whose next non-space token is a closing bracket is trailing.
       let lookahead = index + 1;
-      while (lookahead < input.length && /\s/.test(input[lookahead])) lookahead += 1;
+      while (lookahead < input.length) {
+        const lookaheadChar = input[lookahead];
+        if (lookaheadChar === undefined || !/\s/.test(lookaheadChar)) break;
+        lookahead += 1;
+      }
       if (input[lookahead] === "}" || input[lookahead] === "]") {
         index += 1;
         continue;

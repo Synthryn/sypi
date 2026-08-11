@@ -34,15 +34,16 @@ describe("product extension catalog", () => {
     harness = undefined;
   });
 
-  it("seeds 53 validated v2 entries from the bundled index.json", () => {
+  it("seeds 52 validated v2 entries from the bundled index.json", () => {
     harness = createHarness();
     const index = readCatalog(harness.cwd);
     expect(index.version).toBe(2);
-    expect(index.extensions).toHaveLength(53);
+    expect(index.extensions).toHaveLength(52);
     const swagger = requireEntry(index, "swagger");
     expect(swagger).toMatchObject({
       extension: "@synthryn/sypi-swagger",
-      summary: "bounded OpenAPI document loading and compact endpoint queries",
+      summary:
+        "Optional extension: Load a bounded public OpenAPI document and answer compact endpoint and schema queries. Use it when the agent needs API-contract facts without sending requests to the service. Primary capability: the swagger tool; it needs no account, credential, or external binary.",
       extensionApi: ">=0.3 <0.4",
       official: true,
     });
@@ -97,6 +98,20 @@ describe("product extension catalog", () => {
       "theme",
       "web",
     ]);
+  });
+
+  it("keeps every shipped description actionable and optional status explicit", () => {
+    harness = createHarness();
+    const entries = readCatalog(harness.cwd).extensions;
+    expect(entries).toHaveLength(52);
+    for (const entry of entries) {
+      expect(entry.summary).toContain("Use it when");
+      expect(entry.summary).toContain("Primary capability:");
+    }
+    for (const entry of entries.filter((candidate) => candidate.core !== true)) {
+      if (entry.name === "tasks") continue;
+      expect(entry.summary).toMatch(/^Optional extension:/u);
+    }
   });
 
   it("uses one integrity pin for every repeated remote source spec", () => {
@@ -255,7 +270,7 @@ describe("product extension catalog", () => {
     mkdirSync(overrideDir, { recursive: true });
     writeIndexFile(join(overrideDir, "index.json"), { version: 2, extensions: [swagger] });
 
-    expect(readCatalog(harness.cwd).extensions).toHaveLength(53);
+    expect(readCatalog(harness.cwd).extensions).toHaveLength(52);
     expect(readCatalog(harness.cwd, true).extensions).toHaveLength(1);
   });
 });

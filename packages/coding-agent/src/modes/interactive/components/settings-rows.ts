@@ -111,7 +111,14 @@ export function buildSettingsRowCatalog(
                 ? "unset"
                 : `${models.active.provider}/${models.active.id}`,
             submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-              new SettingsModelsComponent({ ...models, close: () => done() }),
+              new SettingsModelsComponent({
+                ...models,
+                close: () => done(),
+                loginProvider: (providerId) => {
+                  callbacks.onLoginProvider?.(providerId);
+                  done();
+                },
+              }),
           },
         ]),
     ...(supportsImages
@@ -296,8 +303,8 @@ export function buildSettingsRowCatalog(
           ],
           "keep",
           (value) => {
-            if (value === "reset") callbacks.onResetOnboarding();
             done();
+            if (value === "reset") callbacks.onResetOnboarding();
           },
           () => done(),
         ),
@@ -327,8 +334,8 @@ export function buildSettingsRowCatalog(
           ],
           "keep",
           (value) => {
-            if (value === "reset") callbacks.onResetToDefaults();
             done();
+            if (value === "reset") callbacks.onResetToDefaults();
           },
           () => done(),
         ),

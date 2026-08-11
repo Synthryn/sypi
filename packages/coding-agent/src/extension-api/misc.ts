@@ -46,6 +46,13 @@ export { statePath } from "../core/paths.ts";
 /** Detect the stale-context guard error a captured API/ctx throws after replacement. */
 export { isStaleContextError } from "../core/stale.ts";
 
+// ── slash command surface ──
+
+/** Built-in slash command names; an extension must never shadow one. */
+export { getBuiltinSlashCommandNames } from "../core/command-manifest.ts";
+/** Built-in slash aliases and their canonical routing (name + route + bare flag). */
+export { getBuiltinSlashCommandAliases } from "../core/command-manifest.ts";
+
 // ── statusline live hooks ──
 
 /** Register the ordered live session event chain used by the terminal HUD. */
@@ -277,7 +284,8 @@ export { sessionCost } from "../core/session-usage.ts";
 // ── theme ──
 
 /** Theme and its color token type. */
-export type { Theme, ThemeColor } from "../modes/interactive/theme/theme.ts";
+export type { Theme } from "../modes/interactive/theme/theme-model.ts";
+export type { ThemeColor } from "../modes/interactive/theme/theme-palette.ts";
 /** Resolve the select-list theme used by package boards. */
 export { getSelectListTheme } from "../modes/interactive/theme/theme.ts";
 

@@ -1,5 +1,6 @@
 import {
   getKeybindings,
+  CURSOR_MARKER,
   truncateToWidth,
   visibleWidth,
   type EditorOptions,
@@ -29,6 +30,7 @@ const RAIL_PAD = 2;
  * absent, never half-drawn.
  */
 const FRAME_MIN_COLUMNS = RAIL_COLUMNS + 1;
+const PROMPT_STARTER = "Ask anything, edit files, run tools";
 
 function padToWidth(value: string, width: number): string {
   const clipped = truncateToWidth(value, width, "");
@@ -85,6 +87,12 @@ export class ComposerEditor extends CustomEditor {
     const lines = super.render(inner, context?.offset(0, RAIL_PAD));
     if (lines.length === 0) return [];
 
+    if (this.getText() === "") {
+      const first = lines[0];
+      const bodyRow = first !== undefined && isEditorRule(first) ? 1 : 0;
+      if (lines[bodyRow] !== undefined) lines[bodyRow] = this.renderPromptStarter(inner);
+    }
+
     // The base editor's own rules become the box edges, which carry the status
     // and the legend. A rule replaced by a scroll indicator is content, not an
     // edge: it stays inside the box so the hidden-line count survives.
@@ -133,6 +141,18 @@ export class ComposerEditor extends CustomEditor {
           ? "plan: read-only  shift+tab normal"
           : this.idleHint();
     return this.edge(this.composerTheme.hint(text), width, BL, BR);
+  }
+
+  private renderPromptStarter(width: number): string {
+    const maxPadding = Math.max(0, Math.floor((width - 1) / 2));
+    const paddingX = Math.min(this.getPaddingX(), maxPadding);
+    const contentWidth = Math.max(1, width - paddingX * 2);
+    const cursor = this.focused ? `${CURSOR_MARKER}\x1b[7m \x1b[0m` : "";
+    const available = Math.max(0, contentWidth - visibleWidth(cursor));
+    const starter = theme.fg("muted", truncateToWidth(PROMPT_STARTER, available, ""));
+    return `${" ".repeat(paddingX)}${cursor}${starter}${" ".repeat(
+      Math.max(0, contentWidth - visibleWidth(cursor) - visibleWidth(starter)),
+    )}${" ".repeat(paddingX)}`;
   }
 
   /**

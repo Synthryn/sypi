@@ -88,6 +88,21 @@ describe("synthryn logo component", () => {
     }
   });
 
+  it("animates the logo during live frames before settling to the image", () => {
+    setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
+    const component = new SynthrynLogoComponent();
+
+    const first = component.render(80, 0);
+    const next = component.render(80, 1);
+    const kittyPrefix = `${String.fromCharCode(27)}_G`;
+    expect(first).not.toEqual(next);
+    expect(first.join("\n").replace(ANSI_SGR_RE, "")).not.toBe(
+      next.join("\n").replace(ANSI_SGR_RE, ""),
+    );
+    expect(first.join("\n")).not.toContain(kittyPrefix);
+    expect(component.render(80)[0]).toContain(kittyPrefix);
+  });
+
   it("draws a centered kitty sequence with reserved rows", () => {
     setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
     const component = new SynthrynLogoComponent();

@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import triggerCompactExtension from "../examples/extensions/trigger-compact.ts";
+import triggerCompactExtension from "../../../site/docs/extend/extension-examples/trigger-compact.ts";
 import type {
   ExtensionAPI,
   ExtensionCommandContext,

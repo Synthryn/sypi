@@ -52,7 +52,6 @@ Type `/` in the editor to open command completion. Extensions can register custo
 | `/export [file]`         | Export session to HTML or JSONL                                            |
 | `/import <file>`         | Import and resume a session from a JSONL file                              |
 | `/reload`                | Reload keybindings, extensions, skills, prompts, themes, and context files |
-| `/changelog`             | Display version history                                                    |
 | `/exit`                  | Exit SyPi (`/quit` is a compatibility alias)                               |
 
 ## Message Queue

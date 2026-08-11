@@ -136,7 +136,7 @@ describe("first-run provider route", () => {
     setKeybindings(new KeybindingsManager());
   });
 
-  it("offers Anthropic API-key setup from the native catalog before credentials exist", () => {
+  it("offers Anthropic subscription setup from the native catalog before credentials exist", () => {
     const providers = builtinProviders();
     const runtime: Parameters<typeof firstRunProviderCatalog>[0] = {
       getAvailableSnapshot: () => [],
@@ -157,7 +157,7 @@ describe("first-run provider route", () => {
     expect(anthropic).toMatchObject({
       name: "Anthropic",
       configured: false,
-      authorization: "api_key",
+      authorization: "oauth",
     });
     expect(anthropic?.models.some((model) => model.model === "claude-haiku-4-5")).toBe(true);
   });

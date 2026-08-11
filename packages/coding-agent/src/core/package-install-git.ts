@@ -117,16 +117,37 @@ export async function installGit(
   mkdirSync(dirname(targetDir), { recursive: true });
 
   try {
-    await host.runCommand("git", ["clone", source.repo, targetDir]);
-    if (source.ref) {
-      await host.runCommand("git", ["checkout", source.ref], { cwd: targetDir });
-    }
+    await host.runCommand("git", [
+      "clone",
+      ...(source.ref === undefined ? [] : ["--no-checkout"]),
+      source.repo,
+      targetDir,
+    ]);
+    await checkoutRequestedGitRef(host, source, targetDir);
     await verifyInstalledGitIntegrity(host, source, targetDir);
     await installGitDependencies(host, source, targetDir);
   } catch (error) {
     rmSync(targetDir, { recursive: true, force: true });
     pruneEmptyGitParents(targetDir, gitRoot);
     throw error;
+  }
+}
+
+async function checkoutRequestedGitRef(
+  host: PackageInstallHost,
+  source: GitSource,
+  targetDir: string,
+): Promise<void> {
+  if (source.ref === undefined) return;
+  try {
+    await host.runCommand("git", ["fetch", "origin", source.ref], { cwd: targetDir });
+    await host.runCommand("git", ["checkout", "--detach", "FETCH_HEAD"], { cwd: targetDir });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `unable to check out git ref "${source.ref}" from ${gitSourceSpec(source)} - verify the ref exists and is accessible: ${reason}`,
+      { cause: error },
+    );
   }
 }
 
@@ -358,18 +379,20 @@ export async function getLocalGitUpdateTarget(
         cwd: installedPath,
       })
       .catch(() => {});
-    const head = await host.runCommandCapture("git", ["rev-parse", "origin/HEAD"], {
-      cwd: installedPath,
-      timeoutMs: NETWORK_TIMEOUT_MS,
-    });
+    const head = await host
+      .runCommandCapture("git", ["rev-parse", "origin/HEAD"], {
+        cwd: installedPath,
+        timeoutMs: NETWORK_TIMEOUT_MS,
+      })
+      .catch(() => "");
     const originHeadRef = await host
       .runCommandCapture("git", ["symbolic-ref", "refs/remotes/origin/HEAD"], {
         cwd: installedPath,
         timeoutMs: NETWORK_TIMEOUT_MS,
       })
       .catch(() => "");
-    const branch = originHeadRef.trim().replace(/^refs\/remotes\/origin\//, "");
-    if (branch) {
+    const originBranch = originHeadRef.trim().replace(/^refs\/remotes\/origin\//, "");
+    if (originBranch) {
       return {
         ref: "origin/HEAD",
         head,
@@ -378,15 +401,44 @@ export async function getLocalGitUpdateTarget(
           "--prune",
           "--no-tags",
           "origin",
-          `+refs/heads/${branch}:refs/remotes/origin/${branch}`,
+          `+refs/heads/${originBranch}:refs/remotes/origin/${originBranch}`,
         ],
       };
     }
-    return {
-      ref: "origin/HEAD",
-      head,
-      fetchArgs: ["fetch", "--prune", "--no-tags", "origin", "+HEAD:refs/remotes/origin/HEAD"],
-    };
+    const currentBranch = await host
+      .runCommandCapture("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], {
+        cwd: installedPath,
+        timeoutMs: NETWORK_TIMEOUT_MS,
+      })
+      .catch(() => "");
+    const currentBranchName = currentBranch.trim();
+    if (currentBranchName && currentBranchName !== "HEAD") {
+      const currentHead = await host.runCommandCapture("git", ["rev-parse", "HEAD"], {
+        cwd: installedPath,
+        timeoutMs: NETWORK_TIMEOUT_MS,
+      });
+      return {
+        ref: `origin/${currentBranchName}`,
+        head: currentHead,
+        fetchArgs: [
+          "fetch",
+          "--prune",
+          "--no-tags",
+          "origin",
+          `+refs/heads/${currentBranchName}:refs/remotes/origin/${currentBranchName}`,
+        ],
+      };
+    }
+    if (head.trim()) {
+      return {
+        ref: "origin/HEAD",
+        head,
+        fetchArgs: ["fetch", "--prune", "--no-tags", "origin", "+HEAD:refs/remotes/origin/HEAD"],
+      };
+    }
+    throw new Error(
+      "unable to determine git default branch from origin/HEAD or current checkout; specify a ref explicitly",
+    );
   }
 }
 

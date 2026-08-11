@@ -79,7 +79,7 @@ function scanGeminiExtensions(
       scope: origin.scope,
       priority: origin.priority,
       path: full,
-      manifest,
+      ...(manifest === undefined ? {} : { manifest }),
     });
   }
   return result;

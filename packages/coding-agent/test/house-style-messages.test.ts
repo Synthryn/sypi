@@ -178,8 +178,8 @@ const SURFACES: ReadonlyArray<{
   },
   {
     path: "../src/modes/interactive/components/settings-models.ts",
-    mustContain: ['label: "refresh models",'],
-    mustNotMatch: /label: "Refresh models"/u,
+    mustContain: ['label: "refresh catalog",'],
+    mustNotMatch: /label: "Refresh catalog"/u,
   },
   {
     path: "../src/modes/interactive/components/settings-usage.ts",

@@ -4619,10 +4619,16 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       ).resolves.toBeUndefined();
       expect(runCommandSpy).toHaveBeenCalledWith("git", [
         "clone",
+        "--no-checkout",
         "https://example.invalid/user/repo",
         targetDir,
       ]);
-      expect(runCommandSpy).toHaveBeenCalledWith("git", ["checkout", COMMIT], { cwd: targetDir });
+      expect(runCommandSpy).toHaveBeenCalledWith("git", ["fetch", "origin", COMMIT], {
+        cwd: targetDir,
+      });
+      expect(runCommandSpy).toHaveBeenCalledWith("git", ["checkout", "--detach", "FETCH_HEAD"], {
+        cwd: targetDir,
+      });
       expect(runCommandSpy).toHaveBeenCalledWith("npm", ["install", "--omit=dev"], {
         cwd: targetDir,
       });

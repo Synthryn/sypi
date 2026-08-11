@@ -53,7 +53,7 @@ export function scanSkillsDir(
       scope: origin.scope,
       priority: origin.priority,
       path: skillFile,
-      description,
+      ...(description === undefined ? {} : { description }),
       frontmatter,
     });
   }
@@ -254,7 +254,7 @@ export function scanExtensionDir(
         scope: origin.scope,
         priority: origin.priority,
         path: full,
-        manifest,
+        ...(manifest === undefined ? {} : { manifest }),
       });
     }
   }

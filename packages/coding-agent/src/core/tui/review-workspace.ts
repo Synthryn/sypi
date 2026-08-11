@@ -7,6 +7,7 @@ import {
   type TuiInputLayer,
   truncateToWidth,
   visibleWidth,
+  wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
 import {
   createReviewWorkspaceState,
@@ -22,10 +23,11 @@ import {
 } from "../review-workspace.ts";
 
 const MAX_BRANCH_ROWS = 8;
-const MAX_OVERVIEW_ROWS = 5;
+const MAX_OVERVIEW_ROWS = 8;
+const NARROW_OVERVIEW_ROWS = 2;
+const DEFAULT_VIEWPORT_ROWS = 40;
 const FULLSCREEN_FRAME_COLUMNS = 6;
 const NARROW_COLUMNS = 80 - FULLSCREEN_FRAME_COLUMNS;
-const WIDE_COLUMNS = 160 - FULLSCREEN_FRAME_COLUMNS;
 
 export interface ReviewWorkspaceTheme {
   readonly accent: (text: string) => string;
@@ -34,6 +36,8 @@ export interface ReviewWorkspaceTheme {
   readonly added: (text: string) => string;
   readonly removed: (text: string) => string;
   readonly warning: (text: string) => string;
+  /** Paint review data on the shared panel surface when the host provides it. */
+  readonly surface?: (text: string, width: number) => string;
 }
 
 export interface ReviewWorkspaceResult {
@@ -108,9 +112,16 @@ export class ReviewWorkspaceComponent implements Component {
   invalidate(): void {}
 
   render(width: number, context?: RenderContext): string[] {
+    return this.renderViewport(width, DEFAULT_VIEWPORT_ROWS, context);
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
     const available = Math.max(1, Math.floor(width));
+    const height = Number.isFinite(rows) ? Math.max(1, Math.floor(rows)) : DEFAULT_VIEWPORT_ROWS;
     const projection = this.projection();
-    const heading = this.options.theme.accent("review · select destination and source");
+    const heading = this.options.theme.accent(
+      available < NARROW_COLUMNS ? "review · comparison" : "review · select destination and source",
+    );
     const summary = this.comparisonSummary(
       available,
       projection.comparison,
@@ -128,28 +139,61 @@ export class ReviewWorkspaceComponent implements Component {
       query: this.state.source.query,
       rows: projection.source,
     };
+    const footer = this.legend(available);
+    this.publishCancelSurface(context, available, height);
     if (this.showHelp) {
-      return [
-        heading,
-        this.options.theme.muted("tab or shift+tab focus · type filters branch selectors"),
-        this.options.theme.muted("↑↓/wheel move · enter or click selects"),
-        this.options.theme.muted("esc close · ? returns to workspace"),
-      ];
+      return this.fitViewport(
+        [
+          heading,
+          this.sectionHeading("keyboard & pointer", available),
+          this.options.theme.muted("tab or shift+tab focus · type filters branch selectors"),
+          this.options.theme.muted("↑↓/wheel move · enter or click selects"),
+          this.options.theme.muted("esc close · ? returns to workspace"),
+        ],
+        footer,
+        available,
+        height,
+      );
     }
-    const bodyContext = context?.offset(summary.length + 2);
-    const body =
-      available < NARROW_COLUMNS
-        ? this.renderNarrow(available, bodyContext, destination, source)
-        : this.renderColumns(available, bodyContext, destination, source);
-    const overview = this.overviewLines(available, projection);
-    const layout = available >= WIDE_COLUMNS ? "wide" : "compact";
-    const footer = this.options.theme.muted(
-      // the way out and the way to the key map are the last rungs to cut
-      layout === "wide"
-        ? "tab focus  type filter  ↑↓ move  enter select  esc close  ? help"
-        : "tab focus  enter select  esc close  ? help",
+
+    const action = this.actionLines(available, projection);
+    const branchHeading = this.sectionHeading("branches", available);
+    const diffHeading = this.sectionHeading("diff overview", available);
+    const actionHeading = this.sectionHeading("review action", available);
+    const minBranchBody = this.renderBranches(available, undefined, destination, source, 1);
+    const minimumDiffRows = available < NARROW_COLUMNS ? 2 : 1;
+    const fixedRows =
+      1 +
+      summary.length +
+      1 +
+      minBranchBody.length +
+      1 +
+      minimumDiffRows +
+      1 +
+      action.length +
+      footer.length;
+    const flexibleRows = Math.max(0, height - fixedRows);
+    const branchRows = Math.min(MAX_BRANCH_ROWS, 1 + Math.floor(flexibleRows / 2));
+    const header = [heading, ...summary];
+    const branchStart = header.length + 1;
+    const branchBody = this.renderBranches(
+      available,
+      context?.offset(branchStart),
+      destination,
+      source,
+      branchRows,
     );
-    return [heading, ...summary, "", ...body, "", ...overview, "", footer];
+    const diffBudget = Math.max(
+      1,
+      height - header.length - 1 - branchBody.length - 1 - 1 - action.length - footer.length,
+    );
+    const diffBody = this.overviewLines(available, projection, diffBudget);
+    return this.fitViewport(
+      [...header, branchHeading, ...branchBody, diffHeading, ...diffBody, actionHeading, ...action],
+      footer,
+      available,
+      height,
+    );
   }
 
   private comparisonSummary(
@@ -158,18 +202,120 @@ export class ReviewWorkspaceComponent implements Component {
     validation: string,
   ): string[] {
     if (comparison === undefined)
-      return [this.options.theme.warning(validationMessage(validation))];
+      return wrapTextWithAnsi(this.options.theme.warning(validationMessage(validation)), width);
     if (width >= NARROW_COLUMNS) return [this.options.theme.accent(`comparison  ${comparison}`)];
     const separator = comparison.indexOf("...");
     if (separator < 0) return [this.options.theme.accent(truncateToWidth(comparison, width, ""))];
     const destination = comparison.slice(0, separator);
     const source = comparison.slice(separator + 3);
     return [
-      this.options.theme.muted("destination"),
       this.options.theme.accent(truncateToWidth(`${destination}...`, width, "")),
-      this.options.theme.muted("source"),
       this.options.theme.accent(truncateToWidth(source, width, "")),
     ];
+  }
+
+  private sectionHeading(label: string, width: number): string {
+    return this.options.theme.accent(truncateToWidth(label, width, ""));
+  }
+
+  private legend(width: number): string[] {
+    const hints = [
+      "tab focus",
+      "type filter",
+      "↑↓/wheel move",
+      "enter/click select",
+      "? help",
+      "esc close",
+    ];
+    const lines: string[] = [];
+    let current = "";
+    for (const hint of hints) {
+      const candidate = current === "" ? hint : `${current} · ${hint}`;
+      if (current !== "" && candidate.length > width) {
+        lines.push(this.options.theme.muted(current));
+        current = hint;
+      } else {
+        current = candidate;
+      }
+    }
+    if (current !== "") lines.push(this.options.theme.muted(current));
+    return lines.length > 0 ? lines : [this.options.theme.muted("esc close")];
+  }
+
+  private fitViewport(
+    content: readonly string[],
+    footer: readonly string[],
+    width: number,
+    height: number,
+  ): string[] {
+    const footerRows = Math.min(height, footer.length);
+    const visibleFooter = footer
+      .slice(footer.length - footerRows)
+      .map((line) => truncateToWidth(line, width, "…"));
+    const contentRows = Math.max(0, height - visibleFooter.length);
+    const visibleContent = content.slice(0, contentRows).map((line) => {
+      const clipped = truncateToWidth(line, width, "…");
+      return clipped;
+    });
+    while (visibleContent.length < contentRows) visibleContent.push("");
+    return [...visibleContent, ...visibleFooter];
+  }
+
+  private panel(line: string, width: number): string {
+    const clipped = truncateToWidth(line, width, "");
+    return this.options.theme.surface?.(clipped, width) ?? clipped;
+  }
+
+  private panelLines(line: string, width: number): string[] {
+    return wrapTextWithAnsi(line, width).map((part) => this.panel(part, width));
+  }
+
+  private publishCancelSurface(
+    context: RenderContext | undefined,
+    width: number,
+    height: number,
+  ): void {
+    context?.publish({
+      id: "review-cancel-surface",
+      column: 0,
+      row: 0,
+      width,
+      height,
+      handlePointer: (intent) => {
+        if (intent.kind === "dismiss") this.options.onDone(undefined);
+      },
+    });
+  }
+
+  private actionLines(width: number, projection: ReviewWorkspaceProjection): string[] {
+    const ticket = projection.ticket.available
+      ? `ticket: ${this.state.ticket?.trim() || "optional"}`
+      : projection.ticket.message;
+    const ticketLine =
+      this.state.focus === "ticket"
+        ? this.options.theme.selected(`> ${ticket}`)
+        : this.options.theme.muted(`  ${ticket}`);
+    const lines = this.panelLines(ticketLine, width);
+    if (width >= NARROW_COLUMNS) {
+      const status =
+        projection.validation.kind === "ready"
+          ? "ready · enter/click review"
+          : `pending · ${validationMessage(projection.validation.kind)}`;
+      lines.push(this.options.theme.muted(truncateToWidth(status, width, "")));
+    }
+    return lines;
+  }
+
+  private renderBranches(
+    width: number,
+    context: RenderContext | undefined,
+    destination: SelectorRows,
+    source: SelectorRows,
+    maxRows: number,
+  ): string[] {
+    return width < NARROW_COLUMNS
+      ? this.renderNarrow(width, context, destination, source, maxRows)
+      : this.renderColumns(width, context, destination, source, maxRows);
   }
 
   handleInput(data: string): void {
@@ -245,12 +391,13 @@ export class ReviewWorkspaceComponent implements Component {
     context: RenderContext | undefined,
     destination: SelectorRows,
     source: SelectorRows,
+    maxRows: number,
   ): string[] {
     const active = this.state.focus === "source" ? source : destination;
     const hidden = active.focus === "source" ? destination : source;
     return [
-      this.options.theme.muted(`tab switches to ${hidden.label}`),
-      ...this.renderSelector(active, width, 0, context?.offset(1)),
+      this.options.theme.muted(`tab → ${hidden.label}`),
+      ...this.renderSelector(active, width, 0, context?.offset(1), maxRows),
     ];
   }
 
@@ -259,11 +406,12 @@ export class ReviewWorkspaceComponent implements Component {
     context: RenderContext | undefined,
     destination: SelectorRows,
     source: SelectorRows,
+    maxRows: number,
   ): string[] {
     const leftWidth = Math.max(20, Math.floor((width - 3) / 2));
     const rightWidth = Math.max(20, width - leftWidth - 3);
-    const left = this.renderSelector(destination, leftWidth, 0, context);
-    const right = this.renderSelector(source, rightWidth, leftWidth + 3, context);
+    const left = this.renderSelector(destination, leftWidth, 0, context, maxRows);
+    const right = this.renderSelector(source, rightWidth, leftWidth + 3, context, maxRows);
     const lines: string[] = [];
     for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
       const leftLine = left[index] ?? "";
@@ -278,32 +426,57 @@ export class ReviewWorkspaceComponent implements Component {
     width: number,
     column: number,
     context: RenderContext | undefined,
+    maxRows: number,
   ): string[] {
     const active = this.state.focus === selector.focus;
     const title = `${active ? "[" : " "}${selector.label}${active ? "]" : " "}  filter: ${selector.query || "all"}`;
-    const lines = [this.options.theme.muted(truncateToWidth(title, width, ""))];
-    const shown = selector.rows.slice(0, MAX_BRANCH_ROWS);
-    if (shown.length === 0) {
+    const lines = [this.panel(this.options.theme.muted(truncateToWidth(title, width, "")), width)];
+    const shownLimit = Math.max(1, Math.floor(maxRows));
+    if (selector.rows.length === 0) {
       const empty =
         selector.query === ""
           ? "no matching branches"
           : `no matching branches — backspace to clear "${selector.query}"`;
-      lines.push(this.options.theme.warning(`  ${empty}`));
+      lines.push(...this.panelLines(this.options.theme.warning(`  ${empty}`), width));
       return lines;
     }
-    for (const [index, branch] of shown.entries()) {
-      const selected = active && this.cursor(selector.focus) === index;
+    const itemLimit = Math.max(
+      1,
+      Math.min(
+        selector.rows.length,
+        selector.rows.length > shownLimit ? shownLimit - 1 : shownLimit,
+      ),
+    );
+    const cursor = this.cursor(selector.focus);
+    const start = Math.min(
+      Math.max(0, cursor - itemLimit + 1),
+      Math.max(0, selector.rows.length - itemLimit),
+    );
+    const shown = selector.rows.slice(start, start + itemLimit);
+    for (const [offset, branch] of shown.entries()) {
+      const index = start + offset;
+      const selected = active && cursor === index;
       const mark = branch.default ? "base" : branch.current ? "head" : "    ";
       const text = truncateToWidth(`${selected ? ">" : " "} ${branch.ref}  ${mark}`, width, "");
-      lines.push(selected ? this.options.theme.selected(text) : text);
+      lines.push(this.panel(selected ? this.options.theme.selected(text) : text, width));
       context?.publish({
         id: `review-${selector.focus}-${branch.ref}`,
         column,
         row: lines.length - 1,
         width: Math.max(1, width),
         height: 1,
-        handlePointer: (intent) => this.handlePointer(selector.focus, index, shown, intent),
+        handlePointer: (intent) => this.handlePointer(selector.focus, index, selector.rows, intent),
       });
+    }
+    if (itemLimit < selector.rows.length) {
+      lines.push(
+        this.panel(
+          this.options.theme.muted(
+            `  ${start + 1}-${start + itemLimit} of ${selector.rows.length}`,
+          ),
+          width,
+        ),
+      );
     }
     return lines;
   }
@@ -357,54 +530,67 @@ export class ReviewWorkspaceComponent implements Component {
     this.setCursor(focus, (this.cursor(focus) + delta + count) % count);
   }
 
-  private overviewLines(width: number, projection: ReviewWorkspaceProjection): string[] {
-    const ticket = projection.ticket.available
-      ? `ticket: ${this.state.ticket ?? ""}`
-      : projection.ticket.message;
+  private overviewLines(
+    width: number,
+    projection: ReviewWorkspaceProjection,
+    maxRows: number,
+  ): string[] {
+    const limit = Math.max(1, Math.floor(maxRows));
     if (this.overviewLoading) {
-      return [
-        this.options.theme.accent("diff overview"),
+      return this.panelLines(
         this.options.theme.muted("updating selected comparison …"),
-        this.options.theme.muted(truncateToWidth(ticket, width, "")),
-      ];
+        width,
+      ).slice(0, limit);
     }
     if (this.overviewError !== undefined) {
       return [
-        this.options.theme.accent("diff overview"),
-        this.options.theme.warning(truncateToWidth(this.overviewError, width, "")),
-        this.options.theme.muted("change a branch or retry selection to refresh"),
-        this.options.theme.muted(truncateToWidth(ticket, width, "")),
-      ];
+        ...this.panelLines(this.options.theme.warning(this.overviewError), width),
+        ...this.panelLines(
+          this.options.theme.muted("change a branch or retry selection to refresh"),
+          width,
+        ),
+      ].slice(0, limit);
     }
-    const filePreview = projection.overview.files
-      .slice(0, Math.min(MAX_OVERVIEW_ROWS, width < NARROW_COLUMNS ? 2 : MAX_OVERVIEW_ROWS))
-      .map((file) => this.fileOverviewLine(file, width));
-    const hiddenFiles = projection.overview.files.length - filePreview.length;
-    const totals =
-      width < NARROW_COLUMNS
-        ? [
-            `${projection.overview.filesChanged} files`,
-            `+${projection.overview.additions} -${projection.overview.deletions}`,
-          ]
-        : [
-            `${projection.overview.filesChanged} files  ${projection.overview.additions} additions  ${projection.overview.deletions} deletions`,
-          ];
-    return [
-      this.options.theme.accent("diff overview"),
-      ...totals.map((line) => truncateToWidth(line, width, "")),
-      ...filePreview,
-      ...(hiddenFiles > 0
-        ? [this.options.theme.muted(`and ${hiddenFiles} more changed files`)]
-        : []),
-      this.options.theme.muted(truncateToWidth(ticket, width, "")),
-      ...(projection.overview.capped
-        ? [
-            this.options.theme.warning(
-              "diff preview is capped; review uses complete changed-file list",
-            ),
-          ]
-        : []),
-    ];
+    const compact = width < NARROW_COLUMNS;
+    const totals = compact
+      ? [
+          `${projection.overview.filesChanged} files`,
+          `+${projection.overview.additions} -${projection.overview.deletions}`,
+        ]
+      : [
+          `${projection.overview.filesChanged} files  ${projection.overview.additions} additions  ${projection.overview.deletions} deletions`,
+        ];
+    const lines = totals.map((line) => this.panel(truncateToWidth(line, width, ""), width));
+    if (lines.length >= limit) return lines.slice(0, limit);
+    const fileLimit = compact ? NARROW_OVERVIEW_ROWS : MAX_OVERVIEW_ROWS;
+    const previewCount = Math.min(
+      fileLimit,
+      projection.overview.files.length,
+      Math.max(0, limit - lines.length),
+    );
+    for (const file of projection.overview.files.slice(0, previewCount)) {
+      lines.push(this.panel(this.fileOverviewLine(file, width), width));
+    }
+    const hiddenFiles = projection.overview.files.length - previewCount;
+    if (hiddenFiles > 0 && lines.length < limit) {
+      lines.push(
+        ...this.panelLines(
+          this.options.theme.muted(`and ${hiddenFiles} more changed files`),
+          width,
+        ),
+      );
+    }
+    if (projection.overview.capped && lines.length < limit) {
+      lines.push(
+        ...this.panelLines(
+          this.options.theme.warning(
+            "diff preview is capped; review uses complete changed-file list",
+          ),
+          width,
+        ),
+      );
+    }
+    return lines.slice(0, limit);
   }
 
   private fileOverviewLine(file: ReviewFileStat, width: number): string {

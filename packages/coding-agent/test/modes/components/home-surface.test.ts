@@ -81,12 +81,13 @@ describe("home surface", () => {
       const output = plain(lines);
       expect(output).toContain("sypi");
       expect(output.split("\n").filter((line) => line.trim() === "sypi")).toHaveLength(1);
-      expect(output).toContain("type a request");
+      expect(output).toContain("Ask anything");
       expect(output).toContain(width < 40 ? "/ palette" : "/ command palette");
       expect(output).toContain("/settings");
       expect(output).not.toContain("[Extensions]");
       expect(output).not.toContain("[Themes]");
     }
+    expect(plain(home.render(80))).toContain("Ask anything, edit files, run tools");
     for (const width of [80, 160]) {
       expect(plain(home.render(width))).toContain("/resume");
       expect(plain(home.render(width))).toContain(stripAnsi(renderSessionHint(SESSION_HINTS[0])));

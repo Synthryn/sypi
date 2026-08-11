@@ -81,9 +81,10 @@ function scanOpencodeConfig(
   if (mcp === undefined) return [];
   const result: McpCapability[] = [];
   const pushEntry = (name: string, config: Readonly<Record<string, unknown>>): void => {
+    const transportType = opencodeTransport(config);
     const capability = normalizeMcpEntry(name, config, origin, ctx, {
       configFile: file,
-      transportType: opencodeTransport(config),
+      ...(transportType === undefined ? {} : { transportType }),
       urlInfer: "http",
     });
     if (capability !== undefined) result.push(capability);

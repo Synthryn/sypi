@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import type { AssistantMessage } from "@synthryn/sypi-ai";
 import { describe, expect, it, vi } from "vitest";
-import planModeExtension from "../examples/extensions/plan-mode/index.ts";
+import planModeExtension from "../../../site/docs/extend/extension-examples/plan-mode/index.ts";
 import type { ExtensionAPI, ExtensionContext } from "../src/core/extensions/index.ts";
 
 type CommandHandler = (args: string, ctx: ExtensionContext) => Promise<void> | void;

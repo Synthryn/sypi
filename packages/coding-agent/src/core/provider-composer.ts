@@ -27,30 +27,24 @@ import type {
 } from "./model-config.ts";
 import { AUTH_HEADER_REQUIRES_API_KEY } from "./auth-guidance.ts";
 import { withTextVerbosity } from "./model-verbosity.ts";
+import { configuredHeaders } from "./provider-composer-compat.ts";
 import type { ExtensionOAuthConfig, ProviderConfigInput } from "./provider-composer-types.ts";
 import { RADIUS_PROVIDER_ID } from "./radius.ts";
 import {
   clearConfigValueCache,
   getConfigValueEnvVarNames,
   isCommandConfigValue,
-  isConfigValueConfigured,
   resolveConfigValueOrThrow,
   resolveHeadersOrThrow,
 } from "./resolve-config-value.ts";
 
 export type { ExtensionOAuthConfig, ProviderConfigInput } from "./provider-composer-types.ts";
-
-export type AuthStatus = {
-  configured: boolean;
-  source?:
-    | "stored"
-    | "runtime"
-    | "environment"
-    | "fallback"
-    | "models_json_key"
-    | "models_json_command";
-  label?: string;
-};
+export {
+  configuredRequestAuthStatus,
+  resolveCompatibilityRequestConfig,
+  resolveConfiguredModelHeaders,
+} from "./provider-composer-compat.ts";
+export type { AuthStatus, CompatibilityRequestConfig } from "./provider-composer-compat.ts";
 
 export const clearApiKeyCache = clearConfigValueCache;
 
@@ -313,14 +307,6 @@ function apiKeyAuthResult(
   return result;
 }
 
-function configuredHeaders(
-  config: ModelsJsonProvider | undefined,
-  extension: ProviderConfigInput | undefined,
-): Record<string, string> | undefined {
-  if (!config?.headers && !extension?.headers) return undefined;
-  return { ...config?.headers, ...extension?.headers };
-}
-
 async function configContextEnv(
   values: readonly string[],
   ctx: AuthContext,
@@ -428,21 +414,6 @@ function composeOAuthAuth(
       return withConfiguredAuth(auth, headers, authHeader);
     },
   };
-}
-
-function rawModelHeaders(
-  model: Model<Api>,
-  config: ModelsJsonProvider | undefined,
-  extension: ProviderConfigInput | undefined,
-): Record<string, string> | undefined {
-  const definition = config?.models?.find((entry) => entry.id === model.id);
-  const extensionModel = extension?.models?.find((entry) => entry.id === model.id);
-  const headers = {
-    ...config?.modelOverrides?.[model.id]?.headers,
-    ...definition?.headers,
-    ...extensionModel?.headers,
-  };
-  return Object.keys(headers).length > 0 ? headers : undefined;
 }
 
 export function validateExtensionProvider(
@@ -558,57 +529,4 @@ export function composeModelProvider(
       filterModels(models, credential);
   }
   return provider;
-}
-
-export function resolveConfiguredModelHeaders(
-  model: Model<Api>,
-  config: ModelsJsonProvider | undefined,
-  extension: ProviderConfigInput | undefined,
-  env?: Record<string, string>,
-): Record<string, string> | undefined {
-  return resolveHeadersOrThrow(
-    rawModelHeaders(model, config, extension),
-    `model "${model.provider}/${model.id}"`,
-    env,
-  );
-}
-
-export interface CompatibilityRequestConfig {
-  headers?: ProviderHeaders;
-  authHeader: boolean;
-}
-
-export function resolveCompatibilityRequestConfig(
-  model: Model<Api>,
-  config: ModelsJsonProvider | undefined,
-  extension: ProviderConfigInput | undefined,
-): CompatibilityRequestConfig {
-  const configured = resolveHeadersOrThrow(
-    { ...configuredHeaders(config, extension), ...rawModelHeaders(model, config, extension) },
-    `model "${model.provider}/${model.id}"`,
-  );
-  const requestConfig: CompatibilityRequestConfig = {
-    authHeader: extension?.authHeader ?? config?.authHeader ?? false,
-  };
-  if (model.headers || configured) requestConfig.headers = { ...model.headers, ...configured };
-  return requestConfig;
-}
-
-export function configuredRequestAuthStatus(
-  config: ModelsJsonProvider | undefined,
-  extension: ProviderConfigInput | undefined,
-): AuthStatus | undefined {
-  const value = configuredApiKey(config, extension);
-  if (value === undefined) return undefined;
-  if (isCommandConfigValue(value)) return { configured: true, source: "models_json_command" };
-  const names = getConfigValueEnvVarNames(value);
-  if (names.length > 0) {
-    return isConfigValueConfigured(value)
-      ? { configured: true, source: "environment", label: names.join(", ") }
-      : { configured: false };
-  }
-  return {
-    configured: true,
-    source: extension?.apiKey !== undefined ? "fallback" : "models_json_key",
-  };
 }

@@ -1,7 +1,7 @@
 import type { LineBuilder } from "./component.ts";
 import type { BoundTheme } from "./span.ts";
 import { fitLine } from "./layout.ts";
-import type { RenderContext } from "@synthryn/sypi-tui";
+import { visibleWidth, type RenderContext } from "@synthryn/sypi-tui";
 
 const KEY_LEFT = "\u001b[D";
 const KEY_RIGHT = "\u001b[C";
@@ -28,6 +28,8 @@ export interface TabsOptions {
   readonly reviewLabel?: string;
   readonly legend?: string;
   readonly showLegend?: boolean;
+  /** Prefix used for the optional pointer regions published by the strip. */
+  readonly pointerPrefix?: string;
 }
 
 export type TabsSignal = "cancel" | "moved" | "ignored";
@@ -53,6 +55,7 @@ export class Tabs {
   private readonly reviewLabel: string;
   private readonly legend: string;
   private readonly showLegend: boolean;
+  private readonly pointerPrefix: string;
 
   constructor(panes: readonly TabPane[], options: TabsOptions) {
     this.panes = panes;
@@ -60,6 +63,7 @@ export class Tabs {
     this.reviewLabel = options.reviewLabel ?? "review";
     this.legend = options.legend ?? "←→/tab switch · esc close";
     this.showLegend = options.showLegend ?? true;
+    this.pointerPrefix = options.pointerPrefix ?? "tabs";
   }
 
   private get count(): number {
@@ -118,7 +122,7 @@ export class Tabs {
     return this.options.theme.fg(valid ? "success" : "dim", text);
   }
 
-  private strip(width: number): string {
+  private strip(width: number, context?: RenderContext): string {
     const chips = this.panes.map((pane, index) =>
       this.chip(pane.label, pane.valid, index === this.active),
     );
@@ -131,11 +135,30 @@ export class Tabs {
         ),
       );
     }
-    return fitLine(chips.join(this.options.theme.fg("dim", " · ")), width);
+    const separator = this.options.theme.fg("dim", " · ");
+    let column = 0;
+    chips.forEach((chip, index) => {
+      const chipWidth = visibleWidth(chip);
+      if (column + chipWidth <= width) {
+        context?.publish({
+          id: `${this.pointerPrefix}-tab-${index}`,
+          column,
+          row: 0,
+          width: Math.max(1, chipWidth),
+          height: 1,
+          handlePointer: (intent) => {
+            if (intent.kind === "hover" || intent.kind === "activate") this.setActive(index);
+          },
+        });
+      }
+      column += chipWidth;
+      if (index < chips.length - 1) column += visibleWidth(separator);
+    });
+    return fitLine(chips.join(separator), width);
   }
 
   render(width: number, context?: RenderContext): string[] {
-    const lines = [this.strip(width), ""];
+    const lines = [this.strip(width, context), ""];
     const body =
       this.onReview && this.options.review !== undefined
         ? this.options.review(width, context)

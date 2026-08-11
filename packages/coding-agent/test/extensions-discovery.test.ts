@@ -455,7 +455,7 @@ export default function() {}`,
 
   it("resolves dependencies from extension's own node_modules", async () => {
     // Load extension that has its own package.json and node_modules with 'ms' package
-    const extPath = path.resolve(testDir, "../examples/extensions/with-deps");
+    const extPath = path.resolve(testDir, "fixtures/extensions/with-deps");
 
     const result = await discoverAndLoadExtensions([extPath], tempDir, tempDir);
 

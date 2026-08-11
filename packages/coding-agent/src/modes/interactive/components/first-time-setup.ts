@@ -1,4 +1,3 @@
-import type { AuthEvent, AuthInteraction, AuthPrompt } from "@synthryn/sypi-ai";
 import {
   type Component,
   getKeybindings,
@@ -11,18 +10,23 @@ import {
   wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
 import { APP_NAME } from "../../../config.ts";
+import type {
+  FirstRunProvider,
+  FirstRunProviderCatalog,
+  FirstRunProviderModel,
+  FirstRunProviderRoute,
+} from "../../../core/first-run-provider-route.ts";
 import type { FirstRunModelSelection } from "../../../core/settings-manager.ts";
-import { Intro, type MotionLevel } from "../../../core/tui/index.ts";
+import type { MotionLevel } from "../../../core/tui/index.ts";
 import { type TerminalTheme, theme } from "../theme/theme.ts";
 import { authorizationFailedNotice, authorizedNotice, conciseError } from "./first-run-notices.ts";
+import { FirstTimeSetupAuthorization } from "./first-time-setup-auth.ts";
+import {
+  FirstTimeSetupMotion,
+  renderSweep,
+  type MotionSchedule,
+} from "./first-time-setup-motion.ts";
 import { SynthrynLogoComponent } from "./synthryn-logo.ts";
-
-// Control characters via their char codes so none appear literally in the
-// regex source (no-control-regex); built once, not per keystroke.
-const PRINTABLE_INPUT = new RegExp(
-  `^[^${String.fromCharCode(0)}-${String.fromCharCode(31)}${String.fromCharCode(127)}]+$`,
-  "u",
-);
 
 export type FirstTimeSetupResult =
   | {
@@ -33,38 +37,26 @@ export type FirstTimeSetupResult =
     }
   | { readonly kind: "skipped" };
 
-export type MotionSchedule = (periodMs: number, callback: () => void) => () => void;
-
-export type FirstRunAuthorization = "oauth" | "api_key";
-
-export interface FirstRunProviderModel {
-  readonly provider: string;
-  readonly model: string;
-}
-
-export interface FirstRunProvider {
-  readonly id: string;
-  readonly name: string;
-  readonly configured: boolean;
-  readonly authorization?: FirstRunAuthorization;
-  readonly models: readonly FirstRunProviderModel[];
-}
-
-export interface FirstRunProviderCatalog {
-  readonly providers: readonly FirstRunProvider[];
-}
-
-/** Provider catalog and login boundary used by first-run setup. */
-export interface FirstRunProviderRoute {
-  catalog(allowNetwork: boolean): Promise<FirstRunProviderCatalog>;
-  authorize(provider: string, interaction: AuthInteraction): Promise<void>;
-}
+export type { MotionSchedule } from "./first-time-setup-motion.ts";
+export type {
+  FirstRunAuthorization,
+  FirstRunProvider,
+  FirstRunProviderCatalog,
+  FirstRunProviderModel,
+  FirstRunProviderRoute,
+} from "../../../core/first-run-provider-route.ts";
 
 export interface FirstTimeSetupOptions {
   readonly detectedTheme: TerminalTheme;
   readonly motionLevel?: MotionLevel;
   readonly now?: () => number;
   readonly schedule?: MotionSchedule;
+  /** Optional host-owned readiness gate used while settings are being restored. */
+  readonly isReady?: () => boolean;
+  /** Status shown on the intro while the host-owned readiness gate is closed. */
+  readonly readinessMessage?: () => string | undefined;
+  /** Live terminal height; injected so fullscreen centering follows the TUI viewport. */
+  readonly viewportRows?: () => number;
   readonly providerRoute?: FirstRunProviderRoute;
   readonly copyText?: (text: string) => Promise<void>;
   readonly openUrl?: (url: string) => Promise<void>;
@@ -116,7 +108,6 @@ const SETUP_STEPS: readonly SetupScene[] = [
 
 /** Below this width the step indicator collapses from dots to "n/N". */
 const STEP_DOTS_MIN_COLUMNS = 28;
-
 interface RenderEntry {
   readonly text: string;
   readonly option?: number;
@@ -130,18 +121,6 @@ interface RenderEntry {
   readonly fit?: boolean;
   /** Full-width dim rule under the scene title. */
   readonly rule?: boolean;
-}
-
-interface PendingAuthPrompt {
-  readonly prompt: AuthPrompt;
-  resolve(value: string): void;
-  reject(error: Error): void;
-}
-
-function scheduleInterval(periodMs: number, callback: () => void): () => void {
-  const interval = setInterval(callback, periodMs);
-  interval.unref();
-  return () => clearInterval(interval);
 }
 
 function unavailableRoute(): FirstRunProviderRoute {
@@ -163,22 +142,16 @@ export class FirstTimeSetupComponent implements Component {
   private analyticsIndex = 0;
   private selectionIndex = 0;
   private exitIndex = 0;
-  private readonly intro: Intro;
+  private readonly motion: FirstTimeSetupMotion;
+  private readonly authorization: FirstTimeSetupAuthorization;
   private readonly logo = new SynthrynLogoComponent();
-  private stopMotion: (() => void) | undefined;
   private disposed = false;
   private catalog: FirstRunProviderCatalog = { providers: [] };
   private catalogLoaded = false;
   private providerListKind: ProviderListKind = "available";
   private providerCandidates: readonly FirstRunProvider[] = [];
   private modelCandidates: readonly FirstRunProviderModel[] = [];
-  private activeProvider: FirstRunProvider | undefined;
   private notice: string | undefined;
-  private authUrl: string | undefined;
-  private authDeviceCode: string | undefined;
-  private authInput = "";
-  private pendingAuthPrompt: PendingAuthPrompt | undefined;
-  private authAbort: AbortController | undefined;
   private readonly pointerRows = new Map<number, number>();
   /** Viewport height from the last render; intro hit region covers the full screen. */
   private lastViewportRows = 40;
@@ -197,29 +170,32 @@ export class FirstTimeSetupComponent implements Component {
       0,
       THEME_OPTIONS.findIndex((option) => option.value === options.detectedTheme),
     );
-    this.intro = new Intro({
+    this.motion = new FirstTimeSetupMotion({
       level: options.motionLevel ?? "full",
       foreground: (color, text) => theme.fg(color, text),
-      ...(options.now === undefined ? {} : { now: options.now }),
+      now: options.now ?? Date.now,
+      schedule: options.schedule,
+      onRequestRender: options.onRequestRender,
     });
-    this.intro.start();
-    const periodMs = this.intro.periodMs;
-    if (periodMs > 0) {
-      this.stopMotion = (options.schedule ?? scheduleInterval)(periodMs, () => {
-        if (this.disposed) return;
-        if (this.intro.done) this.stopIntroMotion();
-        this.requestRender();
-      });
-    }
+    this.authorization = new FirstTimeSetupAuthorization({
+      providerRoute: this.providerRoute,
+      copyText: options.copyText,
+      openUrl: options.openUrl,
+      onAuthorized: (provider) => this.finishAuthorization(provider),
+      onFailed: (error) => this.failAuthorization(error),
+      onCancelled: (notice) => this.cancelAuthorization(notice),
+      onRequestRender: () => this.requestRender(),
+    });
+    this.motion.start();
   }
 
   invalidate(): void {}
 
   render(width: number, context?: RenderContext): string[] {
     const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-    const viewportRows = Math.max(8, process.stdout.rows ?? 40);
+    const viewportRows = Math.max(8, this.options.viewportRows?.() ?? process.stdout.rows ?? 40);
     this.lastViewportRows = viewportRows;
-    const body = this.renderBody(columns);
+    const body = this.renderBody(columns, viewportRows);
     const lines = this.layoutScene(body, columns, viewportRows);
     this.publishRegions(context, columns);
     return lines;
@@ -241,7 +217,8 @@ export class FirstTimeSetupComponent implements Component {
     // The gem mark leads the intro scene; image-capable terminals draw the
     // PNG mark, others the ASCII gem, so the brand moment never depends on
     // image support. Surfaces narrower than the mark keep their text frame.
-    const leading = this.scene === "intro" ? this.logo.render(columns) : [];
+    const leading =
+      this.scene === "intro" ? this.logo.render(columns, this.motion.animationFrame()) : [];
     let content = this.renderEntries(contentEntries, columns, leading);
     const footer = this.renderEntries(footerEntries, columns);
     if (
@@ -349,16 +326,20 @@ export class FirstTimeSetupComponent implements Component {
         continue;
       }
       if (entry.fit === true) {
-        lines.push(truncateToWidth(entry.text, columns, ""));
+        const fitted = truncateToWidth(entry.text, columns, "");
+        lines.push(entry.center === true ? this.centerLine(fitted, columns) : fitted);
         if (entry.option !== undefined) this.pointerRows.set(row, entry.option);
         row += 1;
         continue;
       }
       const wrapped =
         entry.text === "" ? [""] : wrapTextWithAnsi(entry.text, Math.max(1, columns - 2));
-      const centered = entry.center === true && wrapped.length === 1;
       for (const line of wrapped) {
-        lines.push(centered ? this.centerLine(line, columns) : truncateToWidth(line, columns, ""));
+        lines.push(
+          entry.center === true
+            ? this.centerLine(line, columns)
+            : truncateToWidth(line, columns, ""),
+        );
         if (entry.option !== undefined) this.pointerRows.set(row, entry.option);
         row += 1;
       }
@@ -404,9 +385,12 @@ export class FirstTimeSetupComponent implements Component {
 
   private handleIntroPointer(intent: PointerIntent): void {
     if (intent.kind !== "activate" || this.scene !== "intro") return;
-    this.intro.settle();
-    this.stopIntroMotion();
-    this.scene = "theme";
+    if (!this.isReady()) {
+      this.requestRender();
+      return;
+    }
+    this.motion.settleIntro();
+    this.enterScene("theme");
     this.selectionIndex = this.themeIndex;
     this.requestRender();
   }
@@ -424,12 +408,16 @@ export class FirstTimeSetupComponent implements Component {
 
   handleInput(keyData: string): void {
     if (this.disposed) return;
-    if (this.scene === "auth") {
-      this.handleAuthInput(keyData);
-      return;
-    }
     const keybindings = getKeybindings();
     const cancel = keybindings.matches(keyData, "tui.select.cancel");
+    if (!this.isReady() && !cancel) {
+      this.requestRender();
+      return;
+    }
+    if (this.scene === "auth") {
+      this.authorization.handleInput(keyData);
+      return;
+    }
     if (this.scene === "exit") {
       this.handleExitInput(keyData, cancel);
       return;
@@ -438,7 +426,7 @@ export class FirstTimeSetupComponent implements Component {
       if (this.scene === "providers" || this.scene === "models") {
         // Sub-lists return to the model-access hub, as their "esc back"
         // hint promises; only hub scenes open the setup options menu.
-        this.scene = "provider";
+        this.enterScene("provider");
         this.selectionIndex = 0;
         this.notice = undefined;
         this.requestRender();
@@ -446,20 +434,19 @@ export class FirstTimeSetupComponent implements Component {
       }
       this.sceneBeforeExit = this.scene;
       this.selectionBeforeExit = this.selectionIndex;
-      this.scene = "exit";
+      this.enterScene("exit");
       this.exitIndex = 0;
       this.selectionIndex = 0;
       this.requestRender();
       return;
     }
     if (this.scene === "intro") {
-      const wasMoving = !this.intro.done;
+      const wasMoving = !this.motion.intro.done;
       if (wasMoving) {
-        this.intro.settle();
-        this.stopIntroMotion();
+        this.motion.settleIntro();
       }
       if (keybindings.matches(keyData, "tui.select.confirm") || keyData === "\n") {
-        this.scene = "theme";
+        this.enterScene("theme");
         this.selectionIndex = this.themeIndex;
         this.requestRender();
       } else if (wasMoving) {
@@ -487,8 +474,8 @@ export class FirstTimeSetupComponent implements Component {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.stopIntroMotion();
-    this.cancelAuthorization();
+    this.motion.dispose();
+    this.authorization.dispose();
   }
 
   private handleTuiInput(event: TuiInputEvent): void {
@@ -507,25 +494,44 @@ export class FirstTimeSetupComponent implements Component {
     this.handleOptionPointer(this.scene, option, intent);
   }
 
-  private renderBody(width: number): RenderEntry[] {
+  private renderBody(width: number, viewportRows: number): RenderEntry[] {
     if (this.scene === "intro") {
+      const readinessMessage = this.options.readinessMessage?.();
       return [
-        ...this.intro.render(width).map((text) => ({ text, center: true })),
+        ...this.motion.intro
+          .render(width, viewportRows >= 28 ? 4 : viewportRows >= 20 ? 2 : 0)
+          .map((text) => ({ text, center: true })),
         { text: "" },
         { text: theme.bold(theme.fg("text", `welcome to ${APP_NAME}`)), center: true },
         {
           text:
-            width >= 28 ? theme.fg("muted", "your code stays yours; choices stay reversible") : "",
+            width >= 28 && viewportRows >= 20
+              ? theme.fg("muted", "your code stays yours; choices stay reversible")
+              : "",
           center: true,
         },
         {
           text:
-            width >= 44
+            width >= 44 && viewportRows >= 28
               ? theme.fg("muted", "edit choices in /settings; replay with sypi --setup")
               : "",
           center: true,
         },
-        { text: theme.fg("dim", "enter begin  esc setup options"), center: true, footer: true },
+        {
+          text:
+            width >= 48 && viewportRows >= 28
+              ? theme.fg("muted", "type $<skill> to launch skills; / opens commands")
+              : "",
+          center: true,
+        },
+        ...(readinessMessage === undefined
+          ? []
+          : [{ text: theme.fg("warning", readinessMessage), center: true, detail: true }]),
+        {
+          text: theme.fg("dim", this.compactHint("enter begin  esc setup options", width)),
+          center: true,
+          footer: true,
+        },
       ];
     }
     if (this.scene === "theme") {
@@ -564,7 +570,7 @@ export class FirstTimeSetupComponent implements Component {
       const detail =
         this.providerListKind === "available"
           ? "select access already configured for this machine"
-          : "credentials come from the provider's own credential store";
+          : "pick a provider to sign in — you can connect more than one";
       return this.choiceBody(
         title,
         detail,
@@ -601,20 +607,63 @@ export class FirstTimeSetupComponent implements Component {
   ): RenderEntry[] {
     const indicator = this.stepIndicator(columns);
     const entries: RenderEntry[] = [
-      { text: theme.bold(theme.fg("accent", title)), fit: true },
+      { text: this.animatedBrand(), center: true, fit: true },
+      { text: this.animatedTitle(title), center: true, fit: true },
       { text: "", rule: true },
-      { text: theme.fg("muted", detail), detail: true },
+      { text: theme.fg("muted", detail), center: true, detail: true },
       ...labels.map((label, index) => ({
         text: this.optionLine(label, index),
+        center: true,
         option: index,
         fit: true,
       })),
     ];
     // The step indicator pins just above the legend so the position in the
     // flow is legible without crowding the key hint.
-    if (indicator !== "") entries.push({ text: theme.fg("dim", indicator), footer: true });
-    entries.push({ text: theme.fg("dim", hint), footer: true });
+    if (indicator !== "") {
+      entries.push({ text: theme.fg("dim", indicator), center: true, footer: true });
+    }
+    entries.push({
+      text: theme.fg("dim", this.compactHint(hint, columns)),
+      center: true,
+      footer: true,
+    });
     return entries;
+  }
+
+  private animatedTitle(title: string): string {
+    return renderSweep(
+      title,
+      this.motion.frame(),
+      (text) => theme.fg("accent", text),
+      (text) =>
+        theme.getColorMode() === "none"
+          ? text.toUpperCase()
+          : theme.inverse(theme.bold(theme.fg("text", text.toUpperCase()))),
+    );
+  }
+
+  /** Keep the small brand thread visible after the intro mark leaves the scene. */
+  private animatedBrand(): string {
+    return renderSweep(
+      APP_NAME,
+      this.motion.frame(),
+      (text) => theme.fg("dim", text),
+      (text) =>
+        theme.getColorMode() === "none"
+          ? theme.fg("accent", text.toUpperCase())
+          : theme.inverse(theme.bold(theme.fg("accent", text.toUpperCase()))),
+    );
+  }
+
+  /** Preserve the primary action in the eight-row recovery viewport. */
+  private compactHint(hint: string, columns: number): string {
+    if (columns > 20) return hint;
+    if (hint.includes("begin")) return "enter begin  esc";
+    if (hint.includes("continue")) return "enter continue  esc";
+    if (hint.includes("submit")) return "enter submit  esc";
+    if (hint.includes("choose")) return "enter choose  esc";
+    return "enter  esc";
   }
 
   /** Which position in the choice sequence the current scene holds; the exit menu reports the scene it overlays. */
@@ -634,70 +683,92 @@ export class FirstTimeSetupComponent implements Component {
   }
 
   private authBody(width: number): RenderEntry[] {
-    const prompt = this.pendingAuthPrompt?.prompt;
+    const prompt = this.authorization.prompt;
     const indicator = this.stepIndicator(width);
     const entries: RenderEntry[] = [
+      { text: this.animatedBrand(), center: true, fit: true },
       {
-        text: theme.bold(
-          theme.fg("accent", `setup · connect ${this.activeProvider?.name ?? "provider"}`),
+        text: this.animatedTitle(
+          `setup · connect ${this.authorization.provider?.name ?? "provider"}`,
         ),
+        center: true,
         fit: true,
       },
       { text: "", rule: true },
       {
-        text: theme.fg("muted", this.notice ?? "waiting for provider authorization"),
+        text: theme.fg("muted", this.authorization.notice ?? "waiting for provider authorization"),
+        center: true,
         detail: true,
       },
     ];
-    if (this.authUrl !== undefined)
-      entries.push({ text: theme.fg("text", this.authUrl), detail: true });
-    if (this.authDeviceCode !== undefined)
-      entries.push({ text: theme.fg("warning", `code: ${this.authDeviceCode}`) });
+    if (this.authorization.url !== undefined)
+      entries.push({ text: theme.fg("text", this.authorization.url), center: true, detail: true });
+    if (this.authorization.deviceCode !== undefined)
+      entries.push({
+        text: theme.fg("warning", `code: ${this.authorization.deviceCode}`),
+        center: true,
+      });
     if (prompt?.type === "select") {
       entries.push(
         ...prompt.options.map((option, index) => ({
-          text: this.optionLine(option.label, index),
+          text: this.optionLine(option.label, index, this.authorization.selectedIndex),
           option: index,
           fit: true,
+          center: true,
         })),
       );
-      if (indicator !== "") entries.push({ text: theme.fg("dim", indicator), footer: true });
+      if (indicator !== "") {
+        entries.push({ text: theme.fg("dim", indicator), center: true, footer: true });
+      }
       entries.push({
-        text: theme.fg("dim", "up/down move  enter choose  esc close"),
+        text: theme.fg("dim", this.compactHint("up/down move  enter choose  esc close", width)),
+        center: true,
         footer: true,
       });
       return entries;
     }
     if (prompt !== undefined) {
-      entries.push({ text: theme.fg("text", prompt.message), detail: true });
-      if (prompt.placeholder) entries.push({ text: theme.fg("muted", prompt.placeholder) });
+      entries.push({ text: theme.fg("text", prompt.message), center: true, detail: true });
+      if (prompt.placeholder)
+        entries.push({ text: theme.fg("muted", prompt.placeholder), center: true });
       // Secrets (API keys) never reach the frame verbatim; scrollback and
       // captures would retain them.
       const shown =
-        prompt.type === "secret" ? "•".repeat(Array.from(this.authInput).length) : this.authInput;
-      entries.push({ text: theme.fg("accent", `> ${shown}`) });
-      if (indicator !== "") entries.push({ text: theme.fg("dim", indicator), footer: true });
+        prompt.type === "secret"
+          ? "•".repeat(Array.from(this.authorization.input).length)
+          : this.authorization.input;
+      entries.push({ text: theme.fg("accent", `> ${shown}`), center: true });
+      if (indicator !== "") {
+        entries.push({ text: theme.fg("dim", indicator), center: true, footer: true });
+      }
       entries.push({
         text: theme.fg(
           "dim",
-          this.authUrl === undefined
-            ? "enter submit  esc close"
-            : "ctrl+c copy URL  enter submit  esc close",
+          this.compactHint(
+            this.authorization.url === undefined
+              ? "enter submit  esc close"
+              : "ctrl+c copy URL  enter submit  esc close",
+            width,
+          ),
         ),
+        center: true,
         footer: true,
       });
       return entries;
     }
-    if (indicator !== "") entries.push({ text: theme.fg("dim", indicator), footer: true });
+    if (indicator !== "") {
+      entries.push({ text: theme.fg("dim", indicator), center: true, footer: true });
+    }
     entries.push({
-      text: theme.fg("dim", "b open browser  c copy URL  esc close"),
+      text: theme.fg("dim", this.compactHint("b open browser  c copy URL  esc close", width)),
+      center: true,
       footer: true,
     });
     return entries;
   }
 
-  private optionLine(label: string, index: number): string {
-    if (index === this.selectionIndex) {
+  private optionLine(label: string, index: number, selectedIndex = this.selectionIndex): string {
+    if (index === selectedIndex) {
       return theme.bold(theme.fg("accent", `> ${label}`));
     }
     return theme.fg("muted", `  ${label}`);
@@ -725,15 +796,18 @@ export class FirstTimeSetupComponent implements Component {
       case "exit":
         return EXIT_OPTIONS.length;
       case "auth":
-        return this.pendingAuthPrompt?.prompt.type === "select"
-          ? this.pendingAuthPrompt.prompt.options.length
-          : 0;
+        return this.authorization.selectionCount();
       default:
         return 0;
     }
   }
 
   private setSelection(index: number): void {
+    if (this.scene === "auth") {
+      this.authorization.setSelection(index);
+      this.requestRender();
+      return;
+    }
     const count = this.selectionCount();
     if (count === 0) return;
     this.selectionIndex = Math.max(0, Math.min(count - 1, index));
@@ -751,7 +825,7 @@ export class FirstTimeSetupComponent implements Component {
   private confirmSelection(): void {
     if (this.scene === "theme") {
       this.themeIndex = this.selectionIndex;
-      this.scene = "analytics";
+      this.enterScene("analytics");
       this.selectionIndex = this.analyticsIndex;
       this.requestRender();
       return;
@@ -762,7 +836,7 @@ export class FirstTimeSetupComponent implements Component {
         this.complete(undefined);
         return;
       }
-      this.scene = "provider";
+      this.enterScene("provider");
       this.selectionIndex = 0;
       this.notice = undefined;
       void this.loadCatalog(false);
@@ -788,9 +862,8 @@ export class FirstTimeSetupComponent implements Component {
       if (selection !== undefined && this.isKnownModel(selection)) this.complete(selection);
       return;
     }
-    if (this.scene === "auth" && this.pendingAuthPrompt?.prompt.type === "select") {
-      const option = this.pendingAuthPrompt.prompt.options[this.selectionIndex];
-      if (option !== undefined) this.resolveAuthPrompt(option.id);
+    if (this.scene === "auth") {
+      this.authorization.confirmSelection();
     }
   }
 
@@ -807,7 +880,7 @@ export class FirstTimeSetupComponent implements Component {
           this.requestRender();
           return;
         }
-        this.scene = "providers";
+        this.enterScene("providers");
         this.selectionIndex = 0;
         this.requestRender();
         return;
@@ -822,7 +895,7 @@ export class FirstTimeSetupComponent implements Component {
           this.requestRender();
           return;
         }
-        this.scene = "providers";
+        this.enterScene("providers");
         this.selectionIndex = 0;
         this.requestRender();
         return;
@@ -841,14 +914,14 @@ export class FirstTimeSetupComponent implements Component {
   private showModels(models: readonly FirstRunProviderModel[], notice: string): void {
     this.modelCandidates = models.filter((model) => this.isKnownModel(model));
     if (this.modelCandidates.length === 0) {
-      this.scene = "provider";
+      this.enterScene("provider");
       this.selectionIndex = 0;
       this.notice =
         "provider: no bundled models for this choice; retry catalog or continue offline";
       this.requestRender();
       return;
     }
-    this.scene = "models";
+    this.enterScene("models");
     this.selectionIndex = 0;
     this.notice = notice;
     this.requestRender();
@@ -878,211 +951,37 @@ export class FirstTimeSetupComponent implements Component {
   }
 
   private startAuthorization(provider: FirstRunProvider): void {
-    this.activeProvider = provider;
-    this.authUrl = undefined;
-    this.authDeviceCode = undefined;
-    this.authInput = "";
-    this.pendingAuthPrompt = undefined;
-    this.authAbort = new AbortController();
-    this.scene = "auth";
-    this.selectionIndex = 0;
-    this.notice = "starting provider authorization";
-    this.requestRender();
-    const interaction: AuthInteraction = {
-      signal: this.authAbort.signal,
-      prompt: (prompt) => this.waitForAuthPrompt(prompt),
-      notify: (event) => this.handleAuthEvent(event),
-    };
-    void this.providerRoute.authorize(provider.id, interaction).then(
-      () => void this.finishAuthorization(provider),
-      (error: unknown) => this.failAuthorization(error),
-    );
+    this.enterScene("auth");
+    this.authorization.start(provider);
   }
 
   private async finishAuthorization(provider: FirstRunProvider): Promise<void> {
     if (this.disposed || this.scene !== "auth") return;
-    this.pendingAuthPrompt = undefined;
-    this.authAbort = undefined;
-    try {
-      await this.loadCatalog(false);
-      const updated =
-        this.catalog.providers.find((candidate) => candidate.id === provider.id) ?? provider;
-      this.showModels(updated.models, authorizedNotice(updated));
-    } catch (error) {
-      this.failAuthorization(error);
-    }
+    await this.loadCatalog(false);
+    const updated =
+      this.catalog.providers.find((candidate) => candidate.id === provider.id) ?? provider;
+    this.showModels(updated.models, authorizedNotice(updated));
   }
 
   private failAuthorization(error: unknown): void {
     if (this.disposed || this.scene !== "auth") return;
-    this.rejectAuthPrompt(new Error("provider: authorization cancelled"));
-    this.authAbort = undefined;
-    this.scene = "provider";
+    this.enterScene("provider");
     this.selectionIndex = 0;
     this.notice = authorizationFailedNotice(error);
     this.requestRender();
   }
 
-  private handleAuthEvent(event: AuthEvent): void {
-    if (this.disposed || this.scene !== "auth") return;
-    switch (event.type) {
-      case "auth_url":
-        this.authUrl = event.url;
-        this.notice =
-          event.instructions ?? "open or copy this full URL, then use manual code if needed";
-        break;
-      case "device_code":
-        this.authUrl = event.verificationUri;
-        this.authDeviceCode = event.userCode;
-        this.notice = "open or copy this full URL, then enter the displayed code";
-        break;
-      case "info":
-        this.notice = event.message;
-        break;
-      case "progress":
-        this.notice = event.message;
-        break;
-    }
+  private cancelAuthorization(notice: string): void {
+    if (this.disposed) return;
+    this.enterScene("provider");
+    this.selectionIndex = 0;
+    this.notice = notice;
     this.requestRender();
-  }
-
-  private waitForAuthPrompt(prompt: AuthPrompt): Promise<string> {
-    return new Promise((resolve, reject) => {
-      if (this.disposed || this.scene !== "auth") {
-        reject(new Error("provider: authorization cancelled"));
-        return;
-      }
-      const rejectCancelled = (): void => reject(new Error("provider: authorization cancelled"));
-      if (prompt.signal?.aborted) {
-        rejectCancelled();
-        return;
-      }
-      const signal = prompt.signal;
-      const onAbort = (): void => rejectCancelled();
-      signal?.addEventListener("abort", onAbort, { once: true });
-      this.pendingAuthPrompt = {
-        prompt,
-        resolve: (value) => {
-          signal?.removeEventListener("abort", onAbort);
-          resolve(value);
-        },
-        reject: (error) => {
-          signal?.removeEventListener("abort", onAbort);
-          reject(error);
-        },
-      };
-      this.selectionIndex = 0;
-      this.authInput = "";
-      this.requestRender();
-    });
-  }
-
-  private handleAuthInput(keyData: string): void {
-    const keybindings = getKeybindings();
-    if (keybindings.matches(keyData, "tui.select.cancel")) {
-      this.cancelAuthorization();
-      this.scene = "provider";
-      this.selectionIndex = 0;
-      this.notice = "provider: authorization cancelled; choose another route";
-      this.requestRender();
-      return;
-    }
-    const prompt = this.pendingAuthPrompt?.prompt;
-    if (prompt?.type === "select") {
-      const delta = this.selectionDelta(keyData);
-      if (delta !== 0) {
-        this.moveSelection(delta);
-        return;
-      }
-      if (keybindings.matches(keyData, "tui.select.confirm") || keyData === "\n")
-        this.confirmSelection();
-      return;
-    }
-    if (prompt !== undefined) {
-      if (keyData === "\u0003") {
-        void this.copyAuthorizationUrl();
-        return;
-      }
-      if (keybindings.matches(keyData, "tui.select.confirm") || keyData === "\n") {
-        this.resolveAuthPrompt(this.authInput);
-        return;
-      }
-      if (keyData === "\u007f" || keyData === "\b") {
-        this.authInput = this.authInput.slice(0, -1);
-        this.requestRender();
-        return;
-      }
-      if (PRINTABLE_INPUT.test(keyData)) {
-        this.authInput += keyData;
-        this.requestRender();
-      }
-      return;
-    }
-    if (keyData.toLowerCase() === "b") {
-      void this.openAuthorizationBrowser();
-      return;
-    }
-    if (keyData.toLowerCase() === "c") {
-      void this.copyAuthorizationUrl();
-    }
-  }
-
-  private async openAuthorizationBrowser(): Promise<void> {
-    if (this.authUrl === undefined || this.options.openUrl === undefined) {
-      this.notice = "provider: browser unavailable; copy the URL or use manual code";
-      this.requestRender();
-      return;
-    }
-    try {
-      await this.options.openUrl(this.authUrl);
-      this.notice = "provider: browser opened; return here to finish authorization";
-    } catch (error) {
-      this.cancelAuthorization();
-      this.scene = "provider";
-      this.selectionIndex = 0;
-      this.notice = `provider: browser unavailable: ${conciseError(error)}; copy the URL or use manual code`;
-    }
-    this.requestRender();
-  }
-
-  private async copyAuthorizationUrl(): Promise<void> {
-    if (this.authUrl === undefined || this.options.copyText === undefined) {
-      this.notice = "provider: copy unavailable; URL remains visible for manual use";
-      this.requestRender();
-      return;
-    }
-    try {
-      await this.options.copyText(this.authUrl);
-      this.notice = "provider: URL copied; complete authorization, then return here";
-    } catch (error) {
-      this.notice = `provider: copy failed: ${conciseError(error)}; URL remains visible for manual use`;
-    }
-    this.requestRender();
-  }
-
-  private resolveAuthPrompt(value: string): void {
-    const pending = this.pendingAuthPrompt;
-    this.pendingAuthPrompt = undefined;
-    this.authInput = "";
-    pending?.resolve(value);
-    this.requestRender();
-  }
-
-  private rejectAuthPrompt(error: Error): void {
-    const pending = this.pendingAuthPrompt;
-    this.pendingAuthPrompt = undefined;
-    pending?.reject(error);
-  }
-
-  private cancelAuthorization(): void {
-    this.rejectAuthPrompt(new Error("provider: authorization cancelled"));
-    this.authAbort?.abort();
-    this.authAbort = undefined;
   }
 
   private handleExitInput(keyData: string, cancel: boolean): void {
     if (cancel) {
-      this.scene = this.sceneBeforeExit;
+      this.enterScene(this.sceneBeforeExit);
       this.selectionIndex = this.selectionBeforeExit;
       this.requestRender();
       return;
@@ -1097,7 +996,7 @@ export class FirstTimeSetupComponent implements Component {
     const keybindings = getKeybindings();
     if (!keybindings.matches(keyData, "tui.select.confirm") && keyData !== "\n") return;
     if (this.exitIndex === 0) {
-      this.scene = this.sceneBeforeExit;
+      this.enterScene(this.sceneBeforeExit);
       this.selectionIndex = this.selectionBeforeExit;
       this.requestRender();
     } else if (this.exitIndex === 1) {
@@ -1121,13 +1020,16 @@ export class FirstTimeSetupComponent implements Component {
     });
   }
 
+  private enterScene(scene: SetupScene): void {
+    this.scene = scene;
+    this.motion.enterScene(scene === "intro");
+  }
+
   private requestRender(): void {
     this.options.onRequestRender?.();
   }
 
-  private stopIntroMotion(): void {
-    const stop = this.stopMotion;
-    this.stopMotion = undefined;
-    stop?.();
+  private isReady(): boolean {
+    return this.options.isReady?.() ?? true;
   }
 }

@@ -25,7 +25,7 @@ describe("NewSessionComponent (the /new slate surface)", () => {
     const text = strip(lines.join("\n"));
     expect(text).toContain("sypi");
     expect(text).toContain("✓ new session started");
-    expect(text).toContain("type a request to start");
+    expect(text).toContain("Ask anything, edit files, run tools");
     expect(text).toContain(strip(renderSessionHint(SESSION_HINTS[0])));
   });
 

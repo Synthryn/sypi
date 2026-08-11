@@ -4,10 +4,10 @@ import { selectConfig } from "./cli/config-selector.ts";
 import { selectPresentationProfile } from "./cli/presentation-profile-selector.ts";
 import { installRequirementsNotice } from "./cli/install-requirements.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
-import { APP_NAME, CONFIG_DIR_NAME, getAgentDir } from "./config.ts";
+import { APP_NAME, getAgentDir } from "./config.ts";
 import type { InlineExtension } from "./core/extensions/types.ts";
 import { ModelRuntime } from "./core/model-runtime.ts";
-import { DefaultPackageManager, type ConfiguredPackage } from "./core/package-manager.ts";
+import { DefaultPackageManager } from "./core/package-manager.ts";
 import { type AppMode, resolveProjectTrusted } from "./core/project-trust.ts";
 import { DefaultResourceLoader } from "./core/resource-loader.ts";
 import { SettingsManager } from "./core/settings-manager.ts";
@@ -21,14 +21,25 @@ import {
   writePackageHint,
   writePackageWarning,
 } from "./package-manager-diagnostics.ts";
+import {
+  CONFIG_COMMAND_USAGE,
+  formatPackage,
+  getPackageCommandUsage,
+  printConfigCommandHelp,
+  printPackageCommandHelp,
+  printPresentationCommandHelp,
+  PRESENTATION_COMMAND_USAGE,
+  type PackageCommand,
+} from "./package-manager-cli-formatting.ts";
 
-export type PackageCommand = "install" | "remove" | "update" | "list";
+export type { PackageCommand } from "./package-manager-cli-formatting.ts";
 
 type UpdateTarget = { type: "extensions"; source?: string } | { type: "models" };
 
 interface PackageCommandOptions {
   command: PackageCommand;
   source: string | undefined;
+  sources: string[];
   updateTarget: UpdateTarget | undefined;
   local: boolean;
   projectTrustOverride: boolean | undefined;
@@ -39,115 +50,6 @@ interface PackageCommandOptions {
   conflictingOptions: string | undefined;
   selfUpdateRequested: boolean;
   acceptRequirements: boolean;
-}
-
-function getPackageCommandUsage(command: PackageCommand): string {
-  switch (command) {
-    case "install":
-      return `${APP_NAME} install <source> [-l] --accept-requirements [--approve|--no-approve]`;
-    case "remove":
-      return `${APP_NAME} remove <source> [-l] [--approve|--no-approve]`;
-    case "update":
-      return `${APP_NAME} update [source] [--extensions|--models|--extension <source>] [--approve|--no-approve]`;
-    case "list":
-      return `${APP_NAME} list [--approve|--no-approve]`;
-  }
-}
-
-const CONFIG_COMMAND_USAGE = `${APP_NAME} config [-l] [--approve|--no-approve]`;
-const PRESENTATION_COMMAND_USAGE = `${APP_NAME} presentation`;
-
-function printConfigCommandHelp(): void {
-  process.stdout.write(`${chalk.bold("Usage:")}
-  ${CONFIG_COMMAND_USAGE}
-
-Open the resource configuration TUI to enable or disable package resources.
-Without -l, starts in global settings (~/${CONFIG_DIR_NAME}/agent/settings.json).
-Press Tab in the TUI to switch between global and project-local modes.
-
-Options:
-  -l, --local       Edit project overrides (${CONFIG_DIR_NAME}/settings.json)
-  -a, --approve     Trust project-local files for this command with -l
-  -na, --no-approve Ignore project-local files for this command with -l
-`);
-}
-
-function printPackageCommandHelp(command: PackageCommand): void {
-  switch (command) {
-    case "install":
-      process.stdout.write(`${chalk.bold("Usage:")}
-  ${getPackageCommandUsage("install")}
-
-Install a package and add it to settings.
-
-Options:
-  -l, --local       Install project-locally (${CONFIG_DIR_NAME}/settings.json)
-  --accept-requirements
-                     Confirm this optional install may download and run third-party code
-  -a, --approve     Trust project-local files for this command
-  -na, --no-approve Ignore project-local files for this command
-
-Examples:
-  ${APP_NAME} install npm:@foo/bar --accept-requirements
-  ${APP_NAME} install git:github.com/user/repo --accept-requirements
-  ${APP_NAME} install git:git@github.com:user/repo --accept-requirements
-  ${APP_NAME} install https://github.com/user/repo --accept-requirements
-  ${APP_NAME} install ssh://git@github.com/user/repo --accept-requirements
-  ${APP_NAME} install ./local/path --accept-requirements
-`);
-      return;
-
-    case "remove":
-      process.stdout.write(`${chalk.bold("Usage:")}
-  ${getPackageCommandUsage("remove")}
-
-Remove a package and its source from settings.
-Alias: ${APP_NAME} uninstall <source> [-l]
-
-Options:
-  -l, --local       Remove from project settings (${CONFIG_DIR_NAME}/settings.json)
-  -a, --approve     Trust project-local files for this command
-  -na, --no-approve Ignore project-local files for this command
-
-Examples:
-  ${APP_NAME} remove npm:@foo/bar
-  ${APP_NAME} uninstall npm:@foo/bar
-`);
-      return;
-
-    case "update":
-      process.stdout.write(`${chalk.bold("Usage:")}
-  ${getPackageCommandUsage("update")}
-
-Update installed packages or model catalogs.
-With no target, updates the sypi install itself.
-
-Options:
-  --extensions            Update installed packages only
-  --models                Refresh model catalogs only
-  --extension <source>    Update one package only
-  -a, --approve           Trust project-local files for this command
-  -na, --no-approve       Ignore project-local files for this command
-
-Short forms:
-  ${APP_NAME} update --models       Refresh model catalogs only
-  ${APP_NAME} update --extensions   Update all installed packages
-  ${APP_NAME} update <source>       Update one package
-`);
-      return;
-
-    case "list":
-      process.stdout.write(`${chalk.bold("Usage:")}
-  ${getPackageCommandUsage("list")}
-
-List installed packages from user and project settings.
-
-Options:
-  -a, --approve      Trust project-local files for this command
-  -na, --no-approve  Ignore project-local files for this command
-`);
-      return;
-  }
 }
 
 function parsePackageCommand(args: string[]): PackageCommandOptions | undefined {
@@ -175,6 +77,7 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
   let missingOptionValue: string | undefined;
   let conflictingOptions: string | undefined;
   let source: string | undefined;
+  const sources: string[] = [];
   let selfFlag = false;
   let acceptRequirements = false;
   let extensionsFlag = false;
@@ -278,7 +181,10 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
       continue;
     }
 
-    if (!source) {
+    if (command === "install") {
+      sources.push(arg);
+      source ??= arg;
+    } else if (!source) {
       source = arg;
     } else {
       invalidArgument = invalidArgument ?? arg;
@@ -348,6 +254,7 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
   return {
     command,
     source,
+    sources,
     updateTarget,
     local,
     projectTrustOverride,
@@ -410,12 +317,43 @@ function reportProjectTrustWarnings(warnings: readonly string[]): void {
   }
 }
 
-function formatPackage(pkg: ConfiguredPackage): void {
-  const display = pkg.filtered ? `${pkg.source} (filtered)` : pkg.source;
-  process.stdout.write(`  ${display}\n`);
-  if (pkg.installedPath) {
-    process.stdout.write(`${chalk.dim(`    ${pkg.installedPath}`)}\n`);
+interface PackageInstallFailure {
+  source: string;
+  error: unknown;
+}
+
+interface PackageInstallResult {
+  installed: string[];
+  failures: PackageInstallFailure[];
+}
+
+async function installPackageSources(
+  packageManager: DefaultPackageManager,
+  sources: readonly string[],
+  local: boolean,
+): Promise<PackageInstallResult> {
+  const installed: string[] = [];
+  const failures: PackageInstallFailure[] = [];
+  for (const source of sources) {
+    try {
+      await packageManager.installAndPersist(source, { local });
+      installed.push(source);
+    } catch (error: unknown) {
+      failures.push({ source, error });
+    }
   }
+  return { installed, failures };
+}
+
+function packageInstallErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message || "unknown error";
+  }
+  return String(error);
+}
+
+function packageCount(count: number): string {
+  return String(count) + " package" + (count === 1 ? "" : "s");
 }
 
 async function createCommandSettingsManager(options: {
@@ -555,9 +493,7 @@ export async function handlePresentationCommand(
   const [command, ...rest] = args;
   if (command !== "--presentation") return false;
   if (rest.includes("-h") || rest.includes("--help")) {
-    process.stdout.write(
-      `${chalk.bold("Usage:")}\n  ${PRESENTATION_COMMAND_USAGE}\n\nChoose terminal presentation settings.\n\n`,
-    );
+    printPresentationCommandHelp();
     return true;
   }
   if (rest.length > 0) {
@@ -632,14 +568,24 @@ export async function handlePackageCommand(
   }
 
   const source = options.source;
-  if ((options.command === "install" || options.command === "remove") && !source) {
+  if (options.command === "install" && options.sources.length === 0) {
+    writePackageError("missing install source");
+    writePackageHint("usage: " + getPackageCommandUsage(options.command));
+    process.exitCode = 1;
+    return true;
+  }
+  if (options.command === "remove" && !source) {
     writePackageError(`missing ${options.command} source`);
     writePackageHint(`usage: ${getPackageCommandUsage(options.command)}`);
     process.exitCode = 1;
     return true;
   }
-  if (options.command === "install" && source !== undefined) {
-    writePackageWarning(lowercasePackageMessage(installRequirementsNotice(process.cwd(), source)));
+  if (options.command === "install") {
+    for (const installSource of options.sources) {
+      writePackageWarning(
+        lowercasePackageMessage(installRequirementsNotice(process.cwd(), installSource)),
+      );
+    }
   }
   if (options.command === "install" && !options.acceptRequirements) {
     writePackageError(
@@ -694,8 +640,34 @@ export async function handlePackageCommand(
     switch (options.command) {
       case "install": {
         if (source === undefined) throw new Error("missing package source");
-        await packageManager.installAndPersist(source, { local: options.local });
-        process.stdout.write(`${chalk.green(`Installed ${source}`)}\n`);
+        const result = await installPackageSources(packageManager, options.sources, options.local);
+        if (options.sources.length === 1) {
+          const failure = result.failures[0];
+          if (failure !== undefined) {
+            reportCaughtPackageError(failure.error, options.command);
+            process.exitCode = 1;
+            return true;
+          }
+          process.stdout.write(`${chalk.green(`Installed ${options.sources[0]}`)}\n`);
+          return true;
+        }
+        if (result.installed.length > 0) {
+          process.stdout.write(
+            `${chalk.green(`Installed ${packageCount(result.installed.length)}: ${result.installed.join(", ")}`)}\n`,
+          );
+        }
+        if (result.failures.length > 0) {
+          const details = result.failures
+            .map(
+              ({ source: failedSource, error }) =>
+                `${failedSource}: ${packageInstallErrorMessage(error)}`,
+            )
+            .join("; ");
+          writePackageError(
+            `failed to install ${packageCount(result.failures.length)}: ${details}`,
+          );
+          process.exitCode = 1;
+        }
         return true;
       }
 

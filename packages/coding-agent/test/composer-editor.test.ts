@@ -123,6 +123,20 @@ describe("package composer", () => {
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 
+  it("shows a useful prompt starter until the first character is typed", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(80, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.focused = true;
+
+    expect(composer.render(80).join("\n")).toContain("Ask anything, edit files, run tools");
+    composer.handleInput("x");
+    expect(composer.render(80).join("\n")).not.toContain("Ask anything, edit files, run tools");
+  });
+
   it("draws a fully bordered field, sides included, at every realistic width", () => {
     initTheme("dark");
     const composer = new ComposerEditor(

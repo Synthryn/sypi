@@ -139,7 +139,11 @@ export function parseToml(input: string): Record<string, TomlValue> {
   const parseNumber = (): number => {
     const start = index;
     if (peek() === "+" || peek() === "-") index += 1;
-    while (index < length && /[0-9_.eE+-]/.test(input[index])) index += 1;
+    while (index < length) {
+      const ch = input[index];
+      if (ch === undefined || !/[0-9_.eE+-]/.test(ch)) break;
+      index += 1;
+    }
     const raw = input.slice(start, index);
     const value = Number(raw);
     if (Number.isNaN(value)) syntaxError(`invalid number ${raw}`);
@@ -227,7 +231,11 @@ export function parseToml(input: string): Record<string, TomlValue> {
     const ch = peek();
     if (ch === '"' || ch === "'") return parseString();
     const start = index;
-    while (index < length && /[A-Za-z0-9_-]/.test(input[index])) index += 1;
+    while (index < length) {
+      const keyChar = input[index];
+      if (keyChar === undefined || !/[A-Za-z0-9_-]/.test(keyChar)) break;
+      index += 1;
+    }
     if (start === index) syntaxError("expected key");
     return input.slice(start, index);
   };

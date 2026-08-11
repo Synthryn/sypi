@@ -380,6 +380,7 @@ export async function showFirstTimeSetup(
       component = new FirstTimeSetupComponent({
         detectedTheme: resolveStartupChoiceTheme(settingsManager, detectedTheme),
         motionLevel: settingsManager.getMotionLevel(),
+        viewportRows: () => ui.terminal.rows,
         providerRoute,
         copyText: options.copyText ?? copyToClipboard,
         openUrl: options.openUrl ?? launchBrowser,
@@ -396,7 +397,7 @@ export async function showFirstTimeSetup(
       // component, and routes input until the handle hides it.
       overlayHandle = ui.showOverlay(component, {
         anchor: "center",
-        width: Math.max(1, Math.floor(process.stdout.columns ?? 0)),
+        width: Math.max(1, Math.floor(ui.terminal.columns ?? process.stdout.columns ?? 80)),
         maxHeight: "100%",
         fullscreen: true,
         pointerPolicy: "full",

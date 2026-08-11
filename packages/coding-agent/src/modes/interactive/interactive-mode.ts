@@ -10,17 +10,11 @@ import * as path from "node:path";
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import type { Api, AssistantMessage, ImageContent, Message, Model } from "@synthryn/sypi-ai/compat";
 import {
-  type AutocompleteItem,
   type AutocompleteProvider,
   type EditorDraftSnapshot,
   type EditorComponent,
   type KeyId,
   type MarkdownTheme,
-  type OverlayHandle,
-  type OverlayOptions,
-  type PaletteSlashCommand,
-  CombinedAutocompleteProvider,
-  adaptTuiEventAuthority,
   type Component,
   Container,
   Loader,
@@ -39,7 +33,6 @@ import {
   APP_TITLE,
   CONFIG_DIR_NAME,
   getAgentDir,
-  RELEASE_NOTES_URL,
   STAR_REPO_URL,
   VERSION,
 } from "../../config.ts";
@@ -76,9 +69,7 @@ import {
   type ReadonlyFooterDataProvider,
   type ToolResolutionStatusProvider,
 } from "../../core/footer-data-provider.ts";
-import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../core/http-dispatcher.ts";
-import { createFirstRunProviderRoute } from "../../core/first-run-provider-route.ts";
-import { resetToDefaults } from "../../core/settings-reset.ts";
+import { configureHttpDispatcher } from "../../core/http-dispatcher.ts";
 import { KeybindingsManager } from "../../core/keybindings.ts";
 import { reportCrashAndExit } from "../../core/telemetry-wiring.ts";
 import { HerdrAgentReporter } from "../../core/herdr.ts";
@@ -88,20 +79,16 @@ import { expandFileMentions } from "../../cli/file-processor.ts";
 import { createCompactionSummaryMessage } from "../../core/messages.ts";
 import { execCommand } from "../../core/exec.ts";
 import { findExactModelReferenceMatch } from "../../core/model-resolver.ts";
-import { formatMissingSessionCwdPrompt, MissingSessionCwdError } from "../../core/session-cwd.ts";
+import {
+  formatMissingSessionCwdPrompt,
+  type MissingSessionCwdError,
+} from "../../core/session-cwd.ts";
 import { formatPromptCacheAuditWarning } from "../../core/prompt-cache-audit.ts";
 import {
   type SessionEntry,
-  SessionManager,
+  type SessionManager,
   sessionEntryToContextMessages,
 } from "../../core/session-manager.ts";
-import {
-  BUILTIN_SLASH_COMMAND_ALIASES,
-  BUILTIN_SLASH_COMMANDS,
-  getSlashCommandAliasNames,
-  resolveBuiltinSlashCommandAlias,
-} from "../../core/slash-commands.ts";
-import type { SourceInfo } from "../../core/source-info.ts";
 import type { TruncationResult } from "../../core/tools/truncate.ts";
 import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../core/trust-manager.ts";
 import {
@@ -123,22 +110,33 @@ import {
 } from "../../core/tui/overlay.ts";
 import { isPlanMode, setPlanMode } from "../../core/plan-mode.ts";
 import { FooterSlot } from "../../core/tui/footer-slot.ts";
-import { openSettingsWorkspace } from "../../core/tui/settings-workspace.ts";
 import { createStatuslineLiveHooks } from "../../core/tui/statusline/controller.ts";
 import { formatTokens } from "../../core/tui/statusline/hud-render.ts";
 import type { StatuslineLiveHooks } from "../../core/statusline-live-hooks.ts";
-import {
-  copyToClipboard,
-  copyToClipboardVerified,
-  readClipboardText,
-} from "../../utils/clipboard.ts";
+import { readClipboardText } from "../../utils/clipboard.ts";
 import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipboard-image.ts";
-import { parseGitUrl } from "../../utils/git.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
 import { preloadSynthrynLogo } from "./assets/synthryn-logo.ts";
+import { createInteractiveAutocompleteProvider } from "./autocomplete-provider.ts";
 import { CommandHandlers } from "./command-handlers.ts";
-import { effortArgumentCompletions } from "../../core/effort-command.ts";
+import {
+  cancelInteractiveCustomSurfaces,
+  showInteractiveCustomSurface,
+  type InteractiveCustomSurfaceFactory,
+  type InteractiveCustomSurfaceHost,
+  type InteractiveCustomSurfaceOptions,
+} from "./interactive-custom-surface.ts";
+import { InteractiveExtensionDialogs } from "./interactive-extension-dialogs.ts";
+import { showInteractiveSettings, type InteractiveSettingsHost } from "./interactive-settings.ts";
+import {
+  resumeInteractiveSession,
+  showInteractiveSessionSelector,
+  showInteractiveTreeSelector,
+  showInteractiveUserMessageSelector,
+  type InteractiveSessionNavigationHost,
+} from "./interactive-session-navigation.ts";
+import { routeInteractiveSubmit } from "./interactive-submit-router.ts";
 import { AssistantMessageComponent } from "./components/assistant-message.ts";
 import { BashExecutionComponent } from "./components/bash-execution.ts";
 import { BranchSummaryMessageComponent } from "./components/branch-summary-message.ts";
@@ -149,13 +147,7 @@ import { CustomMessageComponent } from "./components/custom-message.ts";
 import { LOADER_MOTION, MotionRuntime } from "./motion-runtime.ts";
 import { isDeadTerminalError } from "./terminal-error.ts";
 import { DynamicBorder } from "./components/dynamic-border.ts";
-import { ExtensionEditorComponent } from "./components/extension-editor.ts";
-import { ExtensionInputComponent } from "./components/extension-input.ts";
-import { ExtensionSelectorComponent } from "./components/extension-selector.ts";
-import {
-  FirstTimeSetupComponent,
-  type FirstTimeSetupResult,
-} from "./components/first-time-setup.ts";
+import { runFirstRunSetup } from "./first-run-setup-runner.ts";
 import { HomeSurfaceComponent, type HomeSurfaceAction } from "./components/home-surface.ts";
 import { keyDisplayText, keyText } from "./components/keybinding-hints.ts";
 import { ModelSelectorComponent } from "./components/model-selector.ts";
@@ -167,12 +159,6 @@ import {
 } from "./components/resource-diagnostics.ts";
 import { NoticesComponent } from "./components/notices.ts";
 import { PendingQueueHintsComponent } from "./components/pending-queue-hints.ts";
-import { SessionSelectorComponent } from "./components/session-selector.ts";
-import { SettingsSelectorComponent } from "./components/settings-selector.ts";
-import {
-  createSettingsPermissionsSeam,
-  createSettingsStatuslineSeam,
-} from "./components/settings-seams.ts";
 import { PresentationProfileSelectorComponent } from "./components/presentation-profile-selector.ts";
 import { SkillInvocationMessageComponent } from "./components/skill-invocation-message.ts";
 import {
@@ -188,11 +174,9 @@ import {
   WorkingStatusIndicator,
 } from "./components/status-indicator.ts";
 import { ToolExecutionComponent } from "./components/tool-execution.ts";
-import { TreeSelectorComponent } from "./components/tree-selector.ts";
 import { TrustSelectorComponent } from "./components/trust-selector.ts";
 import { TranscriptComponent, type TranscriptOutcome } from "./components/transcript.ts";
 import { UserMessageComponent } from "./components/user-message.ts";
-import { UserMessageSelectorComponent } from "./components/user-message-selector.ts";
 import { editInExternalEditor } from "./external-editor.ts";
 import { isUnknownModel, LoginFlow } from "./login-flow.ts";
 import {
@@ -204,14 +188,6 @@ import {
   isExpandable,
 } from "./interactive-transcript.ts";
 import {
-  createFuzzyAutocompleteItems,
-  formatLoginProviderCompletionDescription,
-  getLoginProviderCompletionOptions,
-  getLoginProviderSearchText,
-} from "./login-provider-completions.ts";
-import { getModelSearchText } from "./model-search.ts";
-import {
-  getAvailableThemes,
   getAvailableThemesWithPaths,
   getEditorTheme,
   getMarkdownTheme,
@@ -271,60 +247,6 @@ type CompactionQueuedMessage = {
   originalText: string;
   images: ImageContent[];
   mode: "steer" | "followUp";
-};
-
-type CustomSurfaceSettlement = "pending" | "resolved" | "rejected";
-
-type CustomSurfaceEditorSnapshot = {
-  readonly editor: EditorComponent;
-  readonly draft: EditorDraftSnapshot;
-  readonly children: readonly Component[];
-  readonly focus: Component;
-};
-
-type CustomSurfaceMount = {
-  readonly overlay: boolean;
-  readonly editorSnapshot: CustomSurfaceEditorSnapshot;
-  readonly editorRestoreSnapshot: CustomSurfaceEditorSnapshot;
-  readonly previousEditorSurface: CustomSurfaceMount | undefined;
-  readonly resolve: (result: unknown) => void;
-  readonly reject: (reason: unknown) => void;
-  component: Component | undefined;
-  overlayHandle: OverlayHandle | undefined;
-  settlement: CustomSurfaceSettlement;
-  cleanupStarted: boolean;
-  componentDisposed: boolean;
-};
-
-type CustomSurfaceOptions = {
-  overlay?: boolean;
-  overlayOptions?: OverlayOptions | (() => OverlayOptions);
-  onHandle?: (handle: OverlayHandle) => void;
-};
-
-type CustomSurfaceTransactionMethods = {
-  getCustomSurfaceMounts(this: InteractiveMode): Set<CustomSurfaceMount>;
-  captureCustomSurfaceEditorSnapshot(this: InteractiveMode): CustomSurfaceEditorSnapshot;
-  restoreCustomSurfaceEditor(
-    this: InteractiveMode,
-    mount: CustomSurfaceMount,
-    failures: unknown[],
-  ): void;
-  disposeCustomSurfaceComponent(
-    this: InteractiveMode,
-    mount: CustomSurfaceMount,
-    failures: unknown[],
-  ): void;
-  cleanupCustomSurface(this: InteractiveMode, mount: CustomSurfaceMount): unknown[];
-  reportCustomSurfaceCleanupFailures(this: InteractiveMode, failures: readonly unknown[]): void;
-  resolveCustomSurface(this: InteractiveMode, mount: CustomSurfaceMount, result: unknown): void;
-  rejectCustomSurface(this: InteractiveMode, mount: CustomSurfaceMount, reason: unknown): void;
-  attachCustomSurface(
-    this: InteractiveMode,
-    mount: CustomSurfaceMount,
-    component: Component,
-    options: CustomSurfaceOptions | undefined,
-  ): void;
 };
 
 type RenderSessionItem = AgentMessage | Extract<SessionEntry, { type: "custom" }>;
@@ -433,46 +355,6 @@ function borderColor(s: string): string {
 }
 
 export class InteractiveMode {
-  /**
-   * The custom-surface transaction resolves each step through the prototype
-   * rather than through `this`, so the whole chain runs when a caller invokes
-   * `InteractiveMode.prototype.showExtensionCustom.call(host)` with a
-   * duck-typed host instead of a constructed mode. Calling `this.step()`
-   * directly binds the lookup to the receiver and breaks that entry point.
-   */
-  private static customSurfaceTransactions(): CustomSurfaceTransactionMethods {
-    const prototype = InteractiveMode.prototype;
-    return {
-      getCustomSurfaceMounts() {
-        return prototype.getCustomSurfaceMounts.call(this);
-      },
-      captureCustomSurfaceEditorSnapshot() {
-        return prototype.captureCustomSurfaceEditorSnapshot.call(this);
-      },
-      restoreCustomSurfaceEditor(mount, failures) {
-        prototype.restoreCustomSurfaceEditor.call(this, mount, failures);
-      },
-      disposeCustomSurfaceComponent(mount, failures) {
-        prototype.disposeCustomSurfaceComponent.call(this, mount, failures);
-      },
-      cleanupCustomSurface(mount) {
-        return prototype.cleanupCustomSurface.call(this, mount);
-      },
-      reportCustomSurfaceCleanupFailures(failures) {
-        prototype.reportCustomSurfaceCleanupFailures.call(this, failures);
-      },
-      resolveCustomSurface(mount, result) {
-        prototype.resolveCustomSurface.call(this, mount, result);
-      },
-      rejectCustomSurface(mount, reason) {
-        prototype.rejectCustomSurface.call(this, mount, reason);
-      },
-      attachCustomSurface(mount, component, options) {
-        prototype.attachCustomSurface.call(this, mount, component, options);
-      },
-    };
-  }
-
   private runtimeHost: AgentSessionRuntime;
   private ui: TUI;
   private viewport: ViewportLayout;
@@ -577,11 +459,7 @@ export class InteractiveMode {
   private shutdownRequested = false;
 
   // Extension UI state
-  private extensionSelector: ExtensionSelectorComponent | undefined = undefined;
-  private extensionInput: ExtensionInputComponent | undefined = undefined;
-  private extensionEditor: ExtensionEditorComponent | undefined = undefined;
-  private extensionTerminalInputUnsubscribers = new Set<() => void>();
-  private activeCustomEditorSurface: CustomSurfaceMount | undefined = undefined;
+  private extensionDialogs: InteractiveExtensionDialogs;
 
   // Extension widgets (components rendered above/below the editor)
   private extensionWidgetsAbove = new Map<string, Component & { dispose?(): void }>();
@@ -692,6 +570,14 @@ export class InteractiveMode {
     this.editor = this.defaultEditor;
     this.editorContainer = new Container();
     this.editorContainer.addChild(this.editor as Component);
+    this.extensionDialogs = new InteractiveExtensionDialogs({
+      ui: this.ui,
+      keybindings: this.keybindings,
+      editorContainer: this.editorContainer,
+      getEditor: () => this.editor,
+      getExternalEditorCommand: () => this.settingsManager.getExternalEditorCommand(),
+      toggleToolOutputExpansion: () => this.toggleToolOutputExpansion(),
+    });
     // Mouse reporting is off while the idle editor holds focus, so wheel
     // scrolling cannot reach the transcript through pointer intents. Page
     // keys scroll it instead, while an open autocomplete keeps its own keys.
@@ -832,198 +718,19 @@ export class InteractiveMode {
     if (this.retryEscapeHandler !== undefined) this.session.abortRetry();
   }
 
-  private getAutocompleteSourceTag(sourceInfo?: SourceInfo): string | undefined {
-    if (!sourceInfo) {
-      return undefined;
-    }
-
-    const scopePrefix =
-      sourceInfo.scope === "user" ? "u" : sourceInfo.scope === "project" ? "p" : "t";
-    const source = sourceInfo.source.trim();
-
-    if (source === "auto" || source === "local" || source === "cli") {
-      return scopePrefix;
-    }
-
-    if (source.startsWith("npm:")) {
-      return `${scopePrefix}:${source}`;
-    }
-
-    const gitSource = parseGitUrl(source);
-    if (gitSource) {
-      const ref = gitSource.ref ? `@${gitSource.ref}` : "";
-      return `${scopePrefix}:git:${gitSource.host}/${gitSource.path}${ref}`;
-    }
-
-    return scopePrefix;
-  }
-
   private createBaseAutocompleteProvider(): AutocompleteProvider {
-    // Define commands for autocomplete
-    const slashCommands: PaletteSlashCommand[] = BUILTIN_SLASH_COMMANDS.map((command) => {
-      const aliases = getSlashCommandAliasNames(command.name);
-      return {
-        candidate: {
-          kind: "command",
-          id: `core:${command.name}`,
-          displayLabel: command.name,
-          invocationText: command.name,
-          source: "core",
-          ...(aliases.length === 0 ? {} : { aliases }),
-          ...(command.argumentHint ? { argumentHint: command.argumentHint } : {}),
-          ...(command.description ? { inlineHint: command.description } : {}),
-        },
-      };
+    return createInteractiveAutocompleteProvider({
+      getModels: () => this.session.modelRuntime.getAvailable(),
+      getLoginProviderOptions: () => this.loginFlow.getLoginProviderOptions(),
+      getProfileNames: () => listProfileNames(this.runtimeHost.services.agentDir),
+      promptTemplates: this.session.promptTemplates,
+      extensionCommands: this.session.extensionRunner.getRegisteredCommands(),
+      skills: this.session.resourceLoader.getSkills().skills,
+      enableSkillCommands: this.settingsManager.getEnableSkillCommands(),
+      skillCommands: this.skillCommands,
+      cwd: this.sessionManager.getCwd(),
+      fdPath: this.fdPath,
     });
-
-    const modelCommand = slashCommands.find(
-      (command) => command.candidate.invocationText === "model",
-    );
-    if (modelCommand) {
-      modelCommand.getArgumentCompletions = async (
-        prefix: string,
-      ): Promise<AutocompleteItem[] | null> => {
-        const models = await this.session.modelRuntime.getAvailable();
-
-        if (models.length === 0) return null;
-
-        // Create items with provider/id format
-        const items = models.map((m) => ({
-          id: m.id,
-          provider: m.provider,
-          name: m.name,
-          label: `${m.provider}/${m.id}`,
-        }));
-
-        return createFuzzyAutocompleteItems(items, prefix, getModelSearchText, (item) => ({
-          value: item.label,
-          label: item.id,
-          description: item.provider,
-        }));
-      };
-    }
-
-    const loginCommand = slashCommands.find(
-      (command) => command.candidate.invocationText === "login",
-    );
-    if (loginCommand) {
-      loginCommand.getArgumentCompletions = (prefix: string): AutocompleteItem[] | null => {
-        const providers = getLoginProviderCompletionOptions(
-          this.loginFlow.getLoginProviderOptions(),
-        );
-        return createFuzzyAutocompleteItems(
-          providers,
-          prefix,
-          getLoginProviderSearchText,
-          (provider) => ({
-            value: provider.id,
-            label: provider.id,
-            description: formatLoginProviderCompletionDescription(provider),
-          }),
-        );
-      };
-    }
-
-    const effortCommand = slashCommands.find(
-      (command) => command.candidate.invocationText === "effort",
-    );
-    if (effortCommand) {
-      effortCommand.getArgumentCompletions = (prefix: string): AutocompleteItem[] | null =>
-        effortArgumentCompletions(prefix);
-    }
-
-    const profileRoute: PaletteSlashCommand = {
-      candidate: {
-        kind: "command",
-        id: "core:profile-route",
-        displayLabel: "profile",
-        invocationText: "profile",
-        source: "core",
-        argumentHint: "<name>",
-      },
-      hiddenFromCommandPalette: true,
-      getArgumentCompletions: (prefix: string): AutocompleteItem[] | null => {
-        const names = listProfileNames(this.runtimeHost.services.agentDir)
-          .filter((name) => name.startsWith(prefix))
-          .map((name) => ({
-            value: name,
-            label: name,
-            description: "switch profile and reload",
-          }));
-        return names.length === 0 ? null : names;
-      },
-    };
-
-    // Convert prompt templates to SlashCommand format for autocomplete
-    const templateCommands: PaletteSlashCommand[] = this.session.promptTemplates.map((cmd) => ({
-      candidate: {
-        kind: "command",
-        id: `template:${cmd.name}`,
-        displayLabel: cmd.name,
-        invocationText: cmd.name,
-        source: this.getAutocompleteSourceTag(cmd.sourceInfo) ?? "template",
-        ...(cmd.argumentHint ? { argumentHint: cmd.argumentHint } : {}),
-        ...(cmd.description ? { inlineHint: cmd.description } : {}),
-      },
-    }));
-
-    // Convert extension commands to SlashCommand format
-    const builtinCommandNames = new Set([
-      ...slashCommands.map((command) => command.candidate.invocationText),
-      profileRoute.candidate.invocationText,
-      ...BUILTIN_SLASH_COMMAND_ALIASES.map((command) => command.name),
-    ]);
-    const extensionCommands: PaletteSlashCommand[] = this.session.extensionRunner
-      .getRegisteredCommands()
-      .filter((cmd) => !builtinCommandNames.has(cmd.name) && cmd.name !== "provider")
-      .map((cmd) => ({
-        candidate: {
-          kind: "extension",
-          id: `extension:${cmd.sourceInfo.path}:${cmd.invocationName}`,
-          displayLabel: cmd.invocationName,
-          invocationText: cmd.invocationName,
-          source: this.getAutocompleteSourceTag(cmd.sourceInfo) ?? "extension",
-          ...(cmd.disabled ? { disabled: true } : {}),
-          ...(cmd.disabledRemedy ? { disabledRemedy: cmd.disabledRemedy } : {}),
-          ...(cmd.description ? { inlineHint: cmd.description } : {}),
-        },
-        ...(cmd.hidden === true ? { hiddenFromCommandPalette: true } : {}),
-        ...(cmd.getArgumentCompletions === undefined
-          ? {}
-          : { getArgumentCompletions: cmd.getArgumentCompletions }),
-      }));
-
-    // Build skill commands from session.skills (if enabled)
-    this.skillCommands.clear();
-    const skillCommandList: PaletteSlashCommand[] = [];
-    if (this.settingsManager.getEnableSkillCommands()) {
-      for (const skill of this.session.resourceLoader.getSkills().skills) {
-        const commandName = `skill:${skill.name}`;
-        this.skillCommands.set(commandName, skill.filePath);
-        skillCommandList.push({
-          candidate: {
-            kind: "extension",
-            id: `skill:${skill.filePath}`,
-            displayLabel: commandName,
-            invocationText: commandName,
-            source: this.getAutocompleteSourceTag(skill.sourceInfo) ?? "skill",
-            ...(skill.description ? { inlineHint: skill.description } : {}),
-          },
-        });
-      }
-    }
-
-    return new CombinedAutocompleteProvider(
-      [
-        ...slashCommands,
-        profileRoute,
-        ...templateCommands,
-        ...extensionCommands,
-        ...skillCommandList,
-      ],
-      this.sessionManager.getCwd(),
-      this.fdPath,
-    );
   }
 
   private setupAutocompleteProvider(): void {
@@ -1658,16 +1365,11 @@ export class InteractiveMode {
 
   private resetExtensionUI(): void {
     this.cancelCustomSurfaceMounts();
-    if (this.extensionSelector) {
-      this.hideExtensionSelector();
+    if (this.extensionDialogs !== undefined) {
+      this.extensionDialogs.reset();
+    } else {
+      this.clearExtensionTerminalInputListeners();
     }
-    if (this.extensionInput) {
-      this.hideExtensionInput();
-    }
-    if (this.extensionEditor) {
-      this.hideExtensionEditor();
-    }
-    this.clearExtensionTerminalInputListeners();
     this.clearExtensionFooter();
     this.setExtensionHeader(undefined);
     this.clearExtensionWidgets();
@@ -1802,19 +1504,11 @@ export class InteractiveMode {
   private addExtensionTerminalInputListener(
     handler: (data: string) => { consume?: boolean; data?: string } | undefined,
   ): () => void {
-    const unsubscribe = this.ui.addInputListener(handler);
-    this.extensionTerminalInputUnsubscribers.add(unsubscribe);
-    return () => {
-      unsubscribe();
-      this.extensionTerminalInputUnsubscribers.delete(unsubscribe);
-    };
+    return this.extensionDialogs.addTerminalInputListener(handler);
   }
 
   private clearExtensionTerminalInputListeners(): void {
-    for (const unsubscribe of this.extensionTerminalInputUnsubscribers) {
-      unsubscribe();
-    }
-    this.extensionTerminalInputUnsubscribers.clear();
+    this.extensionDialogs.clearTerminalInputListeners();
   }
 
   /**
@@ -1938,75 +1632,20 @@ export class InteractiveMode {
     };
   }
 
-  /**
-   * Show a selector for extensions.
-   */
   private showExtensionSelector(
     title: string,
     options: string[],
     opts?: ExtensionUIDialogOptions,
   ): Promise<string | undefined> {
-    return new Promise((resolve) => {
-      if (opts?.signal?.aborted) {
-        resolve(undefined);
-        return;
-      }
-
-      const onAbort = () => {
-        this.hideExtensionSelector();
-        resolve(undefined);
-      };
-      opts?.signal?.addEventListener("abort", onAbort, { once: true });
-
-      this.extensionSelector = new ExtensionSelectorComponent(
-        title,
-        options,
-        (option) => {
-          opts?.signal?.removeEventListener("abort", onAbort);
-          this.hideExtensionSelector();
-          resolve(option);
-        },
-        () => {
-          opts?.signal?.removeEventListener("abort", onAbort);
-          this.hideExtensionSelector();
-          resolve(undefined);
-        },
-        {
-          tui: this.ui,
-          ...(opts?.timeout === undefined ? {} : { timeout: opts.timeout }),
-          onToggleToolsExpanded: () => this.toggleToolOutputExpansion(),
-        },
-      );
-
-      this.editorContainer.clear();
-      this.editorContainer.addChild(this.extensionSelector);
-      this.ui.setFocus(this.extensionSelector);
-      this.ui.requestRender();
-    });
+    return this.extensionDialogs.showSelector(title, options, opts);
   }
 
-  /**
-   * Hide the extension selector.
-   */
-  private hideExtensionSelector(): void {
-    this.extensionSelector?.dispose();
-    this.editorContainer.clear();
-    this.editorContainer.addChild(this.editor);
-    this.extensionSelector = undefined;
-    this.ui.setFocus(this.editor);
-    this.ui.requestRender();
-  }
-
-  /**
-   * Show a confirmation dialog for extensions.
-   */
   private async showExtensionConfirm(
     title: string,
     message: string,
     opts?: ExtensionUIDialogOptions,
   ): Promise<boolean> {
-    const result = await this.showExtensionSelector(`${title}\n${message}`, ["Yes", "No"], opts);
-    return result === "Yes";
+    return this.extensionDialogs.showConfirm(title, message, opts);
   }
 
   private async promptForMissingSessionCwd(
@@ -2019,99 +1658,16 @@ export class InteractiveMode {
     return confirmed ? error.issue.fallbackCwd : undefined;
   }
 
-  /**
-   * Show a text input for extensions.
-   */
   private showExtensionInput(
     title: string,
     placeholder?: string,
     opts?: ExtensionUIDialogOptions,
   ): Promise<string | undefined> {
-    return new Promise((resolve) => {
-      if (opts?.signal?.aborted) {
-        resolve(undefined);
-        return;
-      }
-
-      const onAbort = () => {
-        this.hideExtensionInput();
-        resolve(undefined);
-      };
-      opts?.signal?.addEventListener("abort", onAbort, { once: true });
-
-      this.extensionInput = new ExtensionInputComponent(
-        title,
-        placeholder,
-        (value) => {
-          opts?.signal?.removeEventListener("abort", onAbort);
-          this.hideExtensionInput();
-          resolve(value);
-        },
-        () => {
-          opts?.signal?.removeEventListener("abort", onAbort);
-          this.hideExtensionInput();
-          resolve(undefined);
-        },
-        { tui: this.ui, ...(opts?.timeout === undefined ? {} : { timeout: opts.timeout }) },
-      );
-
-      this.editorContainer.clear();
-      this.editorContainer.addChild(this.extensionInput);
-      this.ui.setFocus(this.extensionInput);
-      this.ui.requestRender();
-    });
+    return this.extensionDialogs.showInput(title, placeholder, opts);
   }
 
-  /**
-   * Hide the extension input.
-   */
-  private hideExtensionInput(): void {
-    this.extensionInput?.dispose();
-    this.editorContainer.clear();
-    this.editorContainer.addChild(this.editor);
-    this.extensionInput = undefined;
-    this.ui.setFocus(this.editor);
-    this.ui.requestRender();
-  }
-
-  /**
-   * Show a multi-line editor for extensions (with Ctrl+G support).
-   */
   private showExtensionEditor(title: string, prefill?: string): Promise<string | undefined> {
-    return new Promise((resolve) => {
-      this.extensionEditor = new ExtensionEditorComponent(
-        this.ui,
-        this.keybindings,
-        title,
-        prefill,
-        (value) => {
-          this.hideExtensionEditor();
-          resolve(value);
-        },
-        () => {
-          this.hideExtensionEditor();
-          resolve(undefined);
-        },
-        undefined,
-        this.settingsManager.getExternalEditorCommand(),
-      );
-
-      this.editorContainer.clear();
-      this.editorContainer.addChild(this.extensionEditor);
-      this.ui.setFocus(this.extensionEditor);
-      this.ui.requestRender();
-    });
-  }
-
-  /**
-   * Hide the extension editor.
-   */
-  private hideExtensionEditor(): void {
-    this.editorContainer.clear();
-    this.editorContainer.addChild(this.editor);
-    this.extensionEditor = undefined;
-    this.ui.setFocus(this.editor);
-    this.ui.requestRender();
+    return this.extensionDialogs.showEditor(title, prefill);
   }
 
   /**
@@ -2224,242 +1780,20 @@ export class InteractiveMode {
     }
   }
 
-  /** Lazily attached, not declared, so a duck-typed `this` also gets the set. */
-  private getCustomSurfaceMounts(): Set<CustomSurfaceMount> {
-    const state = this as unknown as { customSurfaceMounts?: Set<CustomSurfaceMount> };
-    state.customSurfaceMounts ??= new Set<CustomSurfaceMount>();
-    return state.customSurfaceMounts;
-  }
-
-  private captureCustomSurfaceEditorSnapshot(): CustomSurfaceEditorSnapshot {
-    const children = [...this.editorContainer.children];
-    const activeComponent = this.activeCustomEditorSurface?.component;
-    const capturedDraft = this.editor.captureDraftSnapshot?.();
-    const editorText = this.editor.getText();
-    return {
-      editor: this.editor,
-      draft:
-        capturedDraft ??
-        Object.freeze({
-          text: editorText,
-          expandedText: this.editor.getExpandedText?.() ?? editorText,
-          cursor: Object.freeze({ line: 0, col: editorText.length }),
-          pasteReferences: Object.freeze([]),
-        }),
-      children,
-      focus: activeComponent ?? children.at(-1) ?? (this.editor as Component),
-    };
-  }
-
-  private restoreCustomSurfaceEditor(mount: CustomSurfaceMount, failures: unknown[]): void {
-    if (this.activeCustomEditorSurface !== mount) return;
-
-    let previous = mount.previousEditorSurface;
-    while (previous !== undefined && previous.settlement !== "pending") {
-      previous = previous.previousEditorSurface;
-    }
-
-    if (previous?.component) {
-      this.activeCustomEditorSurface = previous;
-      try {
-        this.editorContainer.clear();
-        this.editorContainer.addChild(previous.component);
-        this.ui.setFocus(previous.component);
-        this.ui.requestRender();
-      } catch (error: unknown) {
-        failures.push(error);
-      }
-      return;
-    }
-
-    this.activeCustomEditorSurface = undefined;
-    try {
-      this.editorContainer.clear();
-      for (const child of mount.editorRestoreSnapshot.children) {
-        this.editorContainer.addChild(child);
-      }
-      if (mount.editorRestoreSnapshot.children.length === 0) {
-        this.editorContainer.addChild(this.editor as Component);
-      }
-      if (this.editor === mount.editorRestoreSnapshot.editor) {
-        const onChange = this.editor.onChange;
-        delete this.editor.onChange;
-        try {
-          if (this.editor.restoreDraftSnapshot) {
-            this.editor.restoreDraftSnapshot(mount.editorRestoreSnapshot.draft);
-          } else {
-            this.editor.setText(mount.editorRestoreSnapshot.draft.expandedText);
-          }
-        } finally {
-          if (onChange === undefined) delete this.editor.onChange;
-          else this.editor.onChange = onChange;
-        }
-      }
-      this.ui.setFocus(mount.editorRestoreSnapshot.focus);
-      this.ui.requestRender();
-    } catch (error: unknown) {
-      failures.push(error);
-    }
-  }
-
-  private disposeCustomSurfaceComponent(mount: CustomSurfaceMount, failures: unknown[]): void {
-    if (mount.componentDisposed || !mount.component) return;
-    mount.componentDisposed = true;
-    try {
-      mount.component.dispose?.();
-    } catch (error: unknown) {
-      failures.push(error);
-    }
-  }
-
-  private cleanupCustomSurface(mount: CustomSurfaceMount): unknown[] {
-    const failures: unknown[] = [];
-    if (mount.cleanupStarted) {
-      InteractiveMode.customSurfaceTransactions().disposeCustomSurfaceComponent.call(
-        this,
-        mount,
-        failures,
-      );
-      return failures;
-    }
-
-    mount.cleanupStarted = true;
-    InteractiveMode.customSurfaceTransactions().getCustomSurfaceMounts.call(this).delete(mount);
-    if (mount.overlayHandle) {
-      try {
-        mount.overlayHandle.hide();
-      } catch (error: unknown) {
-        failures.push(error);
-      }
-    }
-    if (!mount.overlay) {
-      InteractiveMode.customSurfaceTransactions().restoreCustomSurfaceEditor.call(
-        this,
-        mount,
-        failures,
-      );
-    }
-    InteractiveMode.customSurfaceTransactions().disposeCustomSurfaceComponent.call(
-      this,
-      mount,
-      failures,
-    );
-    return failures;
-  }
-
-  private reportCustomSurfaceCleanupFailures(failures: readonly unknown[]): void {
-    for (const failure of failures) {
-      const message = failure instanceof Error ? failure.message : String(failure);
-      this.showWarning(`extension ui: custom surface cleanup failed: ${message}`);
-    }
-  }
-
-  private resolveCustomSurface(mount: CustomSurfaceMount, result: unknown): void {
-    if (mount.settlement !== "pending") return;
-    mount.settlement = "resolved";
-    const transactions = InteractiveMode.customSurfaceTransactions();
-    const failures = transactions.cleanupCustomSurface.call(this, mount);
-    mount.resolve(result);
-    transactions.reportCustomSurfaceCleanupFailures.call(this, failures);
-  }
-
-  private rejectCustomSurface(mount: CustomSurfaceMount, reason: unknown): void {
-    if (mount.settlement !== "pending") return;
-    mount.settlement = "rejected";
-    const transactions = InteractiveMode.customSurfaceTransactions();
-    const failures = transactions.cleanupCustomSurface.call(this, mount);
-    mount.reject(reason);
-    transactions.reportCustomSurfaceCleanupFailures.call(this, failures);
-  }
-
   private cancelCustomSurfaceMounts(): void {
-    const transactions = InteractiveMode.customSurfaceTransactions();
-    for (const mount of Array.from(transactions.getCustomSurfaceMounts.call(this))) {
-      transactions.resolveCustomSurface.call(this, mount, undefined);
-    }
-  }
-
-  private attachCustomSurface(
-    mount: CustomSurfaceMount,
-    component: Component,
-    options: CustomSurfaceOptions | undefined,
-  ): void {
-    // The package adapter implements Component, but its legacy declaration exposes optional accessors as undefined.
-    const mountedComponent = adaptTuiEventAuthority(component) as unknown as Component;
-    mount.component = mountedComponent;
-    if (mount.settlement !== "pending") {
-      const transactions = InteractiveMode.customSurfaceTransactions();
-      transactions.reportCustomSurfaceCleanupFailures.call(
-        this,
-        transactions.cleanupCustomSurface.call(this, mount),
-      );
-      return;
-    }
-
-    try {
-      if (mount.overlay) {
-        const resolveOptions = (): OverlayOptions | undefined => {
-          if (options?.overlayOptions) {
-            return typeof options.overlayOptions === "function"
-              ? options.overlayOptions()
-              : options.overlayOptions;
-          }
-          const width = (component as { width?: number }).width;
-          return width ? { width } : undefined;
-        };
-        const handle = this.ui.showOverlay(mountedComponent, resolveOptions());
-        mount.overlayHandle = handle;
-        options?.onHandle?.(handle);
-      } else {
-        this.activeCustomEditorSurface = mount;
-        this.editorContainer.clear();
-        this.editorContainer.addChild(mountedComponent);
-        this.ui.setFocus(mountedComponent);
-        this.ui.requestRender();
-      }
-    } catch (error: unknown) {
-      InteractiveMode.customSurfaceTransactions().rejectCustomSurface.call(this, mount, error);
-    }
+    cancelInteractiveCustomSurfaces(this as unknown as InteractiveCustomSurfaceHost);
   }
 
   /** Show a custom component with keyboard focus. Overlay mode renders on top of existing content. */
   private showExtensionCustom<T>(
-    factory: (
-      tui: TUI,
-      theme: Theme,
-      keybindings: KeybindingsManager,
-      done: (result: T) => void,
-    ) => Component | Promise<Component>,
-    options?: CustomSurfaceOptions,
+    factory: InteractiveCustomSurfaceFactory<T>,
+    options?: InteractiveCustomSurfaceOptions,
   ): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-      const transactions = InteractiveMode.customSurfaceTransactions();
-      const editorSnapshot = transactions.captureCustomSurfaceEditorSnapshot.call(this);
-      const previousEditorSurface = this.activeCustomEditorSurface;
-      const mount: CustomSurfaceMount = {
-        overlay: options?.overlay ?? false,
-        editorSnapshot,
-        editorRestoreSnapshot: previousEditorSurface?.editorRestoreSnapshot ?? editorSnapshot,
-        previousEditorSurface,
-        resolve: (result) => resolve(result as T),
-        reject,
-        component: undefined,
-        overlayHandle: undefined,
-        settlement: "pending",
-        cleanupStarted: false,
-        componentDisposed: false,
-      };
-      transactions.getCustomSurfaceMounts.call(this).add(mount);
-
-      Promise.resolve()
-        .then(() =>
-          factory(this.ui, theme, this.keybindings, (result) =>
-            transactions.resolveCustomSurface.call(this, mount, result),
-          ),
-        )
-        .then((component) => transactions.attachCustomSurface.call(this, mount, component, options))
-        .catch((error: unknown) => transactions.rejectCustomSurface.call(this, mount, error));
-    });
+    return showInteractiveCustomSurface(
+      this as unknown as InteractiveCustomSurfaceHost,
+      factory,
+      options,
+    );
   }
 
   /**
@@ -2576,238 +1910,62 @@ export class InteractiveMode {
     };
   }
 
-  private async routeEditorSubmit(text: string): Promise<void> {
-    text = text.trim();
-    if (!text) return;
-    text = resolveBuiltinSlashCommandAlias(text);
-    // Builtin slash commands are recorded here; extension-owned commands
-    // are recorded by the runner's usage binding, so never count twice.
-    const slashCommand = /^\/([a-z0-9_:-]+)(?:\s|$)/.exec(text);
-    if (slashCommand !== null && !this.isExtensionCommand(text))
-      this.options.telemetry?.record({ kind: "command", name: slashCommand[1], count: 1 });
-
-    // Handle commands
-    const settingsMatch = /^\/settings(?:\s+([^\s]+))?$/.exec(text);
-    if (settingsMatch !== null) {
-      this.showSettingsSelector(settingsMatch[1]);
-      this.editor.setText("");
-      return;
-    }
-    const profileMatch = /^\/profile\s+(.+)$/u.exec(text);
-    const profileName = profileMatch?.[1];
-    if (profileName !== undefined) {
-      this.editor.setText("");
-      await this.handleProfileCommand(profileName.trim());
-      return;
-    }
-    // Builtin /theme runs only when no extension owns the command (the
-    // bundled sypi-theme package registers it). The fallthrough below lets
-    // the extension's handler win.
-    const themeMatch = /^\/theme\s+(.+)$/u.exec(text);
-    const themeName = themeMatch?.[1];
-    if (themeName !== undefined) {
-      if (this.session.extensionRunner.getCommand("theme") === undefined) {
-        this.editor.setText("");
-        await this.handleThemeCommand(themeName.trim());
-        return;
-      }
-    }
-    if (text === "/usage" || text.startsWith("/usage ")) {
-      const providerRef = text.slice(6).trim();
-      this.editor.setText("");
-      await this.handleUsageCommand(providerRef);
-      return;
-    }
-    if (text === "/changelog") {
-      this.editor.setText("");
-      this.showStatus(`release notes: ${RELEASE_NOTES_URL}`);
-      return;
-    }
-    if (text === "/presentation") {
-      this.showPresentationProfileSelector();
-      this.editor.setText("");
-      return;
-    }
-    if (text === "/model" || text.startsWith("/model ")) {
-      const searchTerm = text.startsWith("/model ") ? text.slice(7).trim() : undefined;
-      this.editor.setText("");
-      await this.handleModelCommand(searchTerm);
-      return;
-    }
-    if (text === "/export" || text.startsWith("/export ")) {
-      await this.commandHandlers.handleExportCommand(text);
-      this.editor.setText("");
-      return;
-    }
-    if (text === "/import" || text.startsWith("/import ")) {
-      await this.commandHandlers.handleImportCommand(text);
-      this.editor.setText("");
-      return;
-    }
-    if (text === "/name" || text.startsWith("/name ")) {
-      // Cleared first: a bare /name opens a modal, and the composer must not
-      // keep the invocation behind it while the prompt owns the screen.
-      this.editor.setText("");
-      await this.commandHandlers.handleNameCommand(text);
-      return;
-    }
-    if (text === "/session") {
-      this.commandHandlers.handleSessionCommand();
-      this.editor.setText("");
-      return;
-    }
-    if (text === "/fork") {
-      this.showUserMessageSelector();
-      this.editor.setText("");
-      return;
-    }
-    if (text === "/tree") {
-      this.showTreeSelector();
-      this.editor.setText("");
-      return;
-    }
-    if (text === "/trust") {
-      this.showTrustSelector();
-      this.editor.setText("");
-      return;
-    }
-    if (text === "/login" || text.startsWith("/login ")) {
-      const providerRef = text.startsWith("/login ") ? text.slice(7).trim() : undefined;
-      this.editor.setText("");
-      await this.loginFlow.handleLoginCommand(providerRef);
-      return;
-    }
-    if (text === "/logout") {
-      void this.loginFlow.showOAuthSelector("logout");
-      this.editor.setText("");
-      return;
-    }
-    // Builtin /review runs only when no extension owns the command (the
-    // optional sypi-checkpoint package registers it when installed). The
-    // fallthrough below lets the extension's handler win.
-    if (text === "/review" || text.startsWith("/review ")) {
-      const reviewArgs = text.startsWith("/review ") ? text.slice(8).trim() : "";
-      if (this.session.extensionRunner.getCommand("review") === undefined) {
-        this.editor.setText("");
-        await this.commandHandlers.handleReviewCommand(reviewArgs);
-        return;
-      }
-    }
-    // Builtin /effort runs only when no extension owns the command (the
-    // frozen sypi-effort package registers it when installed). The
-    // fallthrough below lets the extension's handler win.
-    if (text === "/effort" || text.startsWith("/effort ")) {
-      const effortArgs = text.startsWith("/effort ") ? text.slice(8).trim() : "";
-      if (this.session.extensionRunner.getCommand("effort") === undefined) {
-        this.editor.setText("");
-        await this.commandHandlers.handleEffortCommand(effortArgs);
-        return;
-      }
-    }
-    if (text === "/new") {
-      this.editor.setText("");
-      await this.commandHandlers.handleClearCommand();
-      return;
-    }
-    if (text === "/compact" || text.startsWith("/compact ")) {
-      const customInstructions = text.startsWith("/compact ") ? text.slice(9).trim() : undefined;
-      this.editor.setText("");
-      await this.commandHandlers.handleCompactCommand(customInstructions);
-      return;
-    }
-    if (text === "/reload") {
-      this.editor.setText("");
-      await this.handleReloadCommand();
-      return;
-    }
-    if (text === "/debug") {
-      this.commandHandlers.handleDebugCommand();
-      this.editor.setText("");
-      return;
-    }
-    if (text === "/arminsayshi") {
-      this.commandHandlers.handleArminSaysHi();
-      this.editor.setText("");
-      return;
-    }
-    if (text === "/resume") {
-      this.showSessionSelector();
-      this.editor.setText("");
-      return;
-    }
-    if (text === "/exit") {
-      this.editor.setText("");
-      await this.shutdown();
-      return;
-    }
-
-    // Handle bash command (! for normal, !! for excluded from context)
-    if (text.startsWith("!")) {
-      const isExcluded = text.startsWith("!!");
-      const command = isExcluded ? text.slice(2).trim() : text.slice(1).trim();
-      if (command) {
-        if (this.session.isBashRunning) {
-          this.showWarning("A bash command is already running. Press Esc to cancel it first.");
-          this.editor.setText(text);
-          return;
-        }
-        this.editor.addToHistory?.(text);
-        await this.commandHandlers.handleBashCommand(command, isExcluded);
-        this.isBashMode = false;
-        this.updateEditorBorderColor();
-        return;
-      }
-    }
-
-    // Expand @file mentions into pinned file context before the prompt
-    // reaches the session. On failure keep the text in the composer and do
-    // not send (missing or unreadable files are surfaced, never dropped).
-    const pinned = await pinFileMentions(
+  private routeEditorSubmit(text: string): Promise<void> {
+    return routeInteractiveSubmit(
+      {
+        editor: this.editor,
+        commandHandlers: this.commandHandlers,
+        isBashRunning: () => this.session.isBashRunning,
+        isCompacting: () => this.session.isCompacting,
+        isExtensionCommand: (input) => this.isExtensionCommand(input),
+        isStreaming: () => this.session.isStreaming,
+        pinFileMentions: (input) =>
+          pinFileMentions(
+            input,
+            () => this.sessionManager.getCwd(),
+            (message) => this.showError(message),
+          ),
+        queueCompactionMessage: (prompt, originalText, mode) =>
+          this.queueCompactionMessage(prompt, originalText, mode),
+        queueInput: (prompt) => {
+          if (this.onInputCallback) {
+            this.onInputCallback(prompt);
+          } else {
+            this.pendingUserInputs.push(prompt);
+          }
+        },
+        requestRender: () => this.ui.requestRender(),
+        sendPrompt: (input, options) => this.session.prompt(input, options),
+        setBashMode: (value) => {
+          this.isBashMode = value;
+        },
+        showOAuthSelector: () => {
+          void this.loginFlow.showOAuthSelector("logout");
+        },
+        flushPendingBashComponents: () => this.flushPendingBashComponents(),
+        handleLoginCommand: (providerRef) => this.loginFlow.handleLoginCommand(providerRef),
+        handleModelCommand: (searchTerm) => this.handleModelCommand(searchTerm),
+        handleProfileCommand: (profileName) => this.handleProfileCommand(profileName),
+        handleReloadCommand: () => this.handleReloadCommand(),
+        handleThemeCommand: (themeName) => this.handleThemeCommand(themeName),
+        handleUsageCommand: (providerRef) => this.handleUsageCommand(providerRef),
+        hasExtensionCommand: (name) => this.session.extensionRunner.getCommand(name) !== undefined,
+        recordBuiltinCommand: (name) =>
+          this.options.telemetry?.record({ kind: "command", name, count: 1 }),
+        showPresentationProfileSelector: () => this.showPresentationProfileSelector(),
+        showSessionSelector: () => this.showSessionSelector(),
+        showSettingsSelector: (initialSection) => this.showSettingsSelector(initialSection),
+        showStatus: (message) => this.showStatus(message),
+        showTrustSelector: () => this.showTrustSelector(),
+        showUserMessageSelector: () => this.showUserMessageSelector(),
+        showTreeSelector: () => this.showTreeSelector(),
+        showWarning: (message) => this.showWarning(message),
+        shutdown: () => this.shutdown(),
+        updateEditorBorderColor: () => this.updateEditorBorderColor(),
+        updatePendingMessagesDisplay: () => this.updatePendingMessagesDisplay(),
+      },
       text,
-      () => this.sessionManager.getCwd(),
-      (message) => this.showError(message),
     );
-    if (pinned === undefined) {
-      this.editor.setText(text);
-      return;
-    }
-
-    // Queue input during compaction (extension commands execute immediately)
-    if (this.session.isCompacting) {
-      if (this.isExtensionCommand(text)) {
-        this.editor.addToHistory?.(text);
-        this.editor.setText("");
-        await this.session.prompt(pinned.text);
-      } else {
-        this.queueCompactionMessage(pinned, text, "steer");
-      }
-      return;
-    }
-
-    // If streaming, use prompt() with steer behavior
-    // This handles extension commands (execute immediately), prompt template expansion, and queueing
-    if (this.session.isStreaming) {
-      this.editor.addToHistory?.(text);
-      this.editor.setText("");
-      await this.session.prompt(pinned.text, {
-        streamingBehavior: "steer",
-        ...(pinned.images.length > 0 ? { images: pinned.images } : {}),
-      });
-      this.updatePendingMessagesDisplay();
-      this.ui.requestRender();
-      return;
-    }
-
-    // Normal message submission
-    // First, move any pending bash components to chat
-    this.flushPendingBashComponents();
-
-    if (this.onInputCallback) {
-      this.onInputCallback({ text: pinned.text, images: pinned.images });
-    } else {
-      this.pendingUserInputs.push({ text: pinned.text, images: pinned.images });
-    }
-    this.editor.addToHistory?.(text);
   }
 
   private subscribeToAgent(): void {
@@ -4302,401 +3460,7 @@ export class InteractiveMode {
   }
 
   private showSettingsSelector(settingsDeepLink?: string): void {
-    let resetIntent: "onboarding" | "defaults" | undefined;
-    const controller = openSettingsWorkspace<void>({
-      host: {
-        custom: <T>(
-          factory: OverlayFactory<T>,
-          options?: OverlayHostOptions & { overlay?: boolean },
-        ) => this.showExtensionCustom<T>(factory, options),
-        notify: (message) => this.showWarning(message),
-      },
-      factory: (_tui, _theme, _keybindings, done) => {
-        const usageReader = createRuntimeUsageSnapshotReader({
-          agentDir: this.runtimeHost.services.agentDir,
-          modelRuntime: this.runtimeHost.services.modelRuntime,
-          profile: this.profileOptions(),
-        });
-        const settingsHttpProxy = this.settingsManager.getHttpProxy();
-        const settingsWebSocketConnectTimeoutMs =
-          this.settingsManager.getWebSocketConnectTimeoutMs();
-        const settingsShellPath = this.settingsManager.getShellPath();
-        const settingsShellCommandPrefix = this.settingsManager.getShellCommandPrefix();
-        const settingsNpmCommand = this.settingsManager.getNpmCommand();
-        const settingsSessionDir = this.settingsManager.getSessionDir();
-        const selector = new SettingsSelectorComponent(
-          {
-            ...(settingsDeepLink === undefined ? {} : { settingsDeepLink }),
-            presentation: {
-              currentValue: this.presentationSettingSummary(),
-              open: (finish) => this.createPresentationProfileSelector(finish),
-            },
-            usage: {
-              read: usageReader,
-            },
-            models: {
-              ...(this.session.model === undefined
-                ? {}
-                : { active: { provider: this.session.model.provider, id: this.session.model.id } }),
-              source: {
-                snapshot: () =>
-                  this.session.modelRuntime.getAvailableSnapshot().map((model) => ({
-                    provider: model.provider,
-                    id: model.id,
-                    label: model.name || model.id,
-                  })),
-                refresh: async ({ signal }) => {
-                  const result = await this.session.modelRuntime.refresh({ signal });
-                  const errors = [...result.errors]
-                    .map(
-                      ([provider, error]) =>
-                        `${provider}: ${error instanceof Error ? error.message : String(error)}`,
-                    )
-                    .join("; ");
-                  return {
-                    models: this.session.modelRuntime.getAvailableSnapshot().map((model) => ({
-                      provider: model.provider,
-                      id: model.id,
-                      label: model.name || model.id,
-                    })),
-                    ...(errors ? { error: errors } : {}),
-                  };
-                },
-              },
-              select: async ({ provider, id }) => {
-                const model = this.session.modelRuntime
-                  .getAvailableSnapshot()
-                  .find((candidate) => candidate.provider === provider && candidate.id === id);
-                if (model === undefined)
-                  throw new Error("model is no longer available; refresh models and retry");
-                await this.session.setModel(model);
-                this.updateEditorBorderColor();
-              },
-            },
-            autoCompact: this.session.autoCompactionEnabled,
-            showImages: this.settingsManager.getShowImages(),
-            imageWidthCells: this.settingsManager.getImageWidthCells(),
-            autoResizeImages: this.settingsManager.getImageAutoResize(),
-            blockImages: this.settingsManager.getBlockImages(),
-            enableSkillCommands: this.settingsManager.getEnableSkillCommands(),
-            steeringMode: this.session.steeringMode,
-            followUpMode: this.session.followUpMode,
-            workingIndicator: this.settingsManager.getWorkingIndicator(),
-            transport: this.settingsManager.getTransport(),
-            httpIdleTimeoutMs: this.settingsManager.getHttpIdleTimeoutMs(),
-            thinkingLevel: this.session.thinkingLevel,
-            availableThinkingLevels: this.session.getAvailableThinkingLevels(),
-            currentTheme: this.settingsManager.getThemeSetting() || "dark",
-            appearance: this.settingsManager.getAppearanceMode(),
-            terminalTheme: this.themeController.getTerminalTheme(),
-            availableThemes: getAvailableThemes(),
-            hideThinkingBlock: this.hideThinkingBlock,
-            collapseChangelog: this.settingsManager.getCollapseChangelog(),
-            enableInstallTelemetry: this.settingsManager.getEnableInstallTelemetry(),
-            treeFilterMode: this.settingsManager.getTreeFilterMode(),
-            showHardwareCursor: this.settingsManager.getShowHardwareCursor(),
-            showCacheMissNotices: this.settingsManager.getShowCacheMissNotices(),
-            defaultProjectTrust: this.settingsManager.getDefaultProjectTrust(),
-            editorPaddingX: this.settingsManager.getEditorPaddingX(),
-            outputPad: this.settingsManager.getOutputPad(),
-            autocompleteMaxVisible: this.settingsManager.getAutocompleteMaxVisible(),
-            quietStartup: this.settingsManager.getQuietStartup(),
-            updateCheck: this.settingsManager.getUpdateCheckEnabled(),
-            clearOnShrink: this.settingsManager.getClearOnShrink(),
-            showTerminalProgress: this.settingsManager.getShowTerminalProgress(),
-            warnings: this.settingsManager.getWarnings(),
-            doubleEscapeAction: this.settingsManager.getDoubleEscapeAction(),
-            enableAnalytics: this.settingsManager.getEnableAnalytics(),
-            retry: {
-              enabled: this.settingsManager.getRetryEnabled(),
-              maxRetries: this.settingsManager.getRetrySettings().maxRetries,
-              baseDelayMs: this.settingsManager.getRetrySettings().baseDelayMs,
-              providerTimeoutMs: this.settingsManager.getProviderRetrySettings().timeoutMs,
-              providerMaxRetries: this.settingsManager.getProviderRetrySettings().maxRetries,
-              providerMaxRetryDelayMs:
-                this.settingsManager.getProviderRetrySettings().maxRetryDelayMs,
-            },
-            ...(settingsHttpProxy === undefined ? {} : { httpProxy: settingsHttpProxy }),
-            ...(settingsWebSocketConnectTimeoutMs === undefined
-              ? {}
-              : { websocketConnectTimeoutMs: settingsWebSocketConnectTimeoutMs }),
-            externalEditorCommand: this.settingsManager.getExternalEditorCommand(),
-            shell: {
-              ...(settingsShellPath === undefined ? {} : { shellPath: settingsShellPath }),
-              ...(settingsShellCommandPrefix === undefined
-                ? {}
-                : { shellCommandPrefix: settingsShellCommandPrefix }),
-              ...(settingsNpmCommand === undefined
-                ? {}
-                : { npmCommand: settingsNpmCommand.join(" ") }),
-            },
-            ...(settingsSessionDir === undefined ? {} : { sessionDir: settingsSessionDir }),
-            codeBlockIndent: this.settingsManager.getCodeBlockIndent(),
-            thinkingBudgets: this.settingsManager.getThinkingBudgets() ?? {},
-            branchSummary: this.settingsManager.getBranchSummarySettings(),
-            compactionTokens: {
-              reserveTokens: this.settingsManager.getCompactionReserveTokens(),
-              keepRecentTokens: this.settingsManager.getCompactionKeepRecentTokens(),
-            },
-            profiles: {
-              agentDir: this.runtimeHost.services.agentDir,
-              activeProfile: () => this.session.getActiveProfileName(),
-              onUse: async () => {
-                await this.session.reload();
-                await this.themeController.applyFromSettings();
-              },
-              onNotice: (message, level) => this.showExtensionNotify(message, level),
-            },
-            statusline: createSettingsStatuslineSeam(
-              this.runtimeHost.services.agentDir,
-              () => this.sessionManager.getCwd(),
-              () => this.settingsManager.isProjectTrusted(),
-              () => this.statuslineHooks?.refreshSettings?.(),
-            ),
-            permissions: createSettingsPermissionsSeam(
-              this.runtimeHost.services.agentDir,
-              (message, level) => this.showExtensionNotify(message, level),
-            ),
-            extensions: {
-              installed: this.session.extensionRunner.getExtensionSummaries(),
-              packages: () => this.settingsManager.getPackages(),
-              setPackages: (packages) => this.settingsManager.setPackages([...packages]),
-              tui: this.ui,
-              keybindings: this.keybindings,
-              externalEditorCommand: this.settingsManager.getExternalEditorCommand(),
-              onNotice: (message, level) => this.showExtensionNotify(message, level),
-            },
-            contributions: this.session.extensionRunner.getSettingsContributions(),
-          },
-          {
-            onProfilesOpen: () => {},
-            onResetOnboarding: () => {
-              resetIntent = "onboarding";
-              done();
-            },
-            onResetToDefaults: () => {
-              resetIntent = "defaults";
-              done();
-            },
-            onAutoCompactChange: (enabled) => {
-              this.session.setAutoCompactionEnabled(enabled);
-            },
-            onShowImagesChange: (enabled) => {
-              this.settingsManager.setShowImages(enabled);
-              for (const child of this.chatContainer.children) {
-                if (child instanceof ToolExecutionComponent) {
-                  child.setShowImages(enabled);
-                }
-              }
-            },
-            onImageWidthCellsChange: (width) => {
-              this.settingsManager.setImageWidthCells(width);
-              for (const child of this.chatContainer.children) {
-                if (child instanceof ToolExecutionComponent) {
-                  child.setImageWidthCells(width);
-                }
-              }
-            },
-            onAutoResizeImagesChange: (enabled) => {
-              this.settingsManager.setImageAutoResize(enabled);
-            },
-            onBlockImagesChange: (blocked) => {
-              this.settingsManager.setBlockImages(blocked);
-            },
-            onEnableSkillCommandsChange: (enabled) => {
-              this.settingsManager.setEnableSkillCommands(enabled);
-              this.setupAutocompleteProvider();
-            },
-            onSteeringModeChange: (mode) => {
-              this.session.setSteeringMode(mode);
-            },
-            onFollowUpModeChange: (mode) => {
-              this.session.setFollowUpMode(mode);
-            },
-            onWorkingIndicatorChange: (mode) => {
-              this.settingsManager.setWorkingIndicator(mode);
-            },
-            onTransportChange: (transport) => {
-              this.settingsManager.setTransport(transport);
-              this.session.agent.transport = transport;
-            },
-            onHttpIdleTimeoutMsChange: (timeoutMs) => {
-              this.settingsManager.setHttpIdleTimeoutMs(timeoutMs);
-              configureHttpDispatcher(timeoutMs);
-              this.showStatus(`HTTP idle timeout: ${formatHttpIdleTimeoutMs(timeoutMs)}`);
-            },
-            onThinkingLevelChange: (level) => {
-              this.session.setPreferredThinkingLevel(level);
-              this.updateEditorBorderColor();
-            },
-            onThemeChange: (themeSetting) => {
-              this.settingsManager.setTheme(themeSetting);
-              void this.themeController.applyFromSettings();
-            },
-            onAppearanceChange: (appearance) => {
-              this.settingsManager.setAppearanceMode(appearance);
-              void this.themeController.applyFromSettings();
-            },
-            onThemePreview: (themeName) => this.themeController.preview(themeName),
-            onHideThinkingBlockChange: (hidden) => {
-              this.hideThinkingBlock = hidden;
-              this.settingsManager.setHideThinkingBlock(hidden);
-              for (const child of this.chatContainer.children) {
-                if (child instanceof AssistantMessageComponent) {
-                  child.setHideThinkingBlock(hidden);
-                }
-              }
-              this.chatContainer.clear();
-              this.rebuildChatFromMessages();
-            },
-            onShowCacheMissNoticesChange: (shown) => {
-              this.settingsManager.setShowCacheMissNotices(shown);
-              this.rebuildChatFromMessages();
-            },
-            onCollapseChangelogChange: (collapsed) => {
-              this.settingsManager.setCollapseChangelog(collapsed);
-            },
-            onEnableInstallTelemetryChange: (enabled) => {
-              this.settingsManager.setEnableInstallTelemetry(enabled);
-            },
-            onQuietStartupChange: (enabled) => {
-              this.settingsManager.setQuietStartup(enabled);
-            },
-            onUpdateCheckChange: (enabled) => {
-              this.settingsManager.setUpdateCheckEnabled(enabled);
-            },
-            onDefaultProjectTrustChange: (defaultProjectTrust) => {
-              this.settingsManager.setDefaultProjectTrust(defaultProjectTrust);
-            },
-            onTreeFilterModeChange: (mode) => {
-              this.settingsManager.setTreeFilterMode(mode);
-            },
-            onShowHardwareCursorChange: (enabled) => {
-              this.settingsManager.setShowHardwareCursor(enabled);
-              this.ui.setShowHardwareCursor(enabled);
-            },
-            onEditorPaddingXChange: (padding) => {
-              this.settingsManager.setEditorPaddingX(padding);
-              this.defaultEditor.setPaddingX(padding);
-              if (this.editor !== this.defaultEditor && this.editor.setPaddingX !== undefined) {
-                this.editor.setPaddingX(padding);
-              }
-            },
-            onOutputPadChange: (padding) => {
-              this.settingsManager.setOutputPad(padding);
-              this.outputPad = padding;
-              if (this.streamingComponent || this.session.isStreaming) {
-                for (const child of this.chatContainer.children) {
-                  if (
-                    child instanceof AssistantMessageComponent ||
-                    child instanceof CustomMessageComponent ||
-                    child instanceof UserMessageComponent
-                  ) {
-                    child.setOutputPad(padding);
-                  }
-                }
-                if (this.streamingComponent) {
-                  this.streamingComponent.setOutputPad(padding);
-                }
-                this.ui.requestRender();
-                return;
-              }
-              this.rebuildChatFromMessages();
-            },
-            onAutocompleteMaxVisibleChange: (maxVisible) => {
-              this.settingsManager.setAutocompleteMaxVisible(maxVisible);
-              this.defaultEditor.setAutocompleteMaxVisible(maxVisible);
-              if (
-                this.editor !== this.defaultEditor &&
-                this.editor.setAutocompleteMaxVisible !== undefined
-              ) {
-                this.editor.setAutocompleteMaxVisible(maxVisible);
-              }
-            },
-            onClearOnShrinkChange: (enabled) => {
-              this.settingsManager.setClearOnShrink(enabled);
-              this.ui.setClearOnShrink(enabled);
-              if (!enabled && !this.activeStatusIndicator) {
-                this.statusContainer.clear();
-              }
-            },
-            onShowTerminalProgressChange: (enabled) => {
-              this.settingsManager.setShowTerminalProgress(enabled);
-            },
-            onWarningsChange: (warnings) => {
-              this.settingsManager.setWarnings(warnings);
-            },
-            onDoubleEscapeActionChange: (action) => {
-              this.settingsManager.setDoubleEscapeAction(action);
-            },
-            onEnableAnalyticsChange: (enabled) => {
-              this.settingsManager.setEnableAnalytics(enabled);
-            },
-            onRetryChange: (next) => {
-              this.settingsManager.setRetryEnabled(next.enabled);
-              this.settingsManager.setRetryMaxRetries(next.maxRetries);
-              this.settingsManager.setRetryBaseDelayMs(next.baseDelayMs);
-              this.settingsManager.setProviderRetryTimeoutMs(next.providerTimeoutMs);
-              this.settingsManager.setProviderRetryMaxRetries(next.providerMaxRetries);
-              this.settingsManager.setProviderRetryMaxRetryDelayMs(next.providerMaxRetryDelayMs);
-            },
-            onHttpProxyChange: (proxy) => {
-              this.settingsManager.setHttpProxy(proxy);
-            },
-            onWebSocketConnectTimeoutMsChange: (timeoutMs) => {
-              this.settingsManager.setWebSocketConnectTimeoutMs(timeoutMs);
-            },
-            onExternalEditorChange: (command) => {
-              this.settingsManager.setExternalEditorCommand(command);
-            },
-            onShellChange: (next) => {
-              this.settingsManager.setShellPath(next.shellPath);
-              this.settingsManager.setShellCommandPrefix(next.shellCommandPrefix);
-              this.settingsManager.setNpmCommand(
-                next.npmCommand === undefined
-                  ? undefined
-                  : next.npmCommand.split(/\s+/u).filter(Boolean),
-              );
-            },
-            onSessionDirChange: (dir) => {
-              this.settingsManager.setSessionDir(dir);
-            },
-            onCodeBlockIndentChange: (indent) => {
-              this.settingsManager.setCodeBlockIndent(indent);
-            },
-            onThinkingBudgetsChange: (budgets) => {
-              this.settingsManager.setThinkingBudgets(budgets);
-            },
-            onBranchSummaryChange: (next) => {
-              this.settingsManager.setBranchSummarySkipPrompt(next.skipPrompt);
-              this.settingsManager.setBranchSummaryReserveTokens(next.reserveTokens);
-            },
-            onCompactionTokensChange: (next) => {
-              this.settingsManager.setCompactionReserveTokens(next.reserveTokens);
-              this.settingsManager.setCompactionKeepRecentTokens(next.keepRecentTokens);
-            },
-            onCancel: () => {
-              done();
-            },
-          },
-        );
-        return selector;
-      },
-      frame: {
-        title: "Settings",
-        legend: () => ["↑↓ move · enter select · esc close"],
-        cancelValue: () => undefined,
-        viewport: () => ({ columns: process.stdout.columns, rows: process.stdout.rows }),
-      },
-    });
-    void controller.result
-      .then(async () => {
-        if (resetIntent !== undefined) await this.startFirstRunSetup(resetIntent);
-        return undefined;
-      })
-      .catch((error: unknown) => {
-        this.showError(error instanceof Error ? error.message : String(error));
-      });
+    showInteractiveSettings(this as unknown as InteractiveSettingsHost, settingsDeepLink);
   }
 
   private async handleProfileCommand(name: string): Promise<void> {
@@ -4735,6 +3499,11 @@ export class InteractiveMode {
       return;
     }
     try {
+      const auth = await this.runtimeHost.services.modelRuntime.checkAuth(providerId);
+      if (auth === undefined) {
+        this.showWarning(`usage: ${providerId} is not configured - run /login ${providerId} first`);
+        return;
+      }
       const usageReader = createRuntimeUsageSnapshotReader({
         agentDir: this.runtimeHost.services.agentDir,
         modelRuntime: this.runtimeHost.services.modelRuntime,
@@ -4982,272 +3751,52 @@ export class InteractiveMode {
     });
   }
 
+  private sessionNavigationHost(): InteractiveSessionNavigationHost {
+    return {
+      ui: this.ui,
+      keybindings: this.keybindings,
+      defaultEditor: this.defaultEditor,
+      chatContainer: this.chatContainer,
+      motion: this.motion,
+      getEditor: () => this.editor,
+      getRuntimeHost: () => this.runtimeHost,
+      getSession: () => this.session,
+      getSessionManager: () => this.sessionManager,
+      getSettingsManager: () => this.settingsManager,
+      showSelector: (create) => this.showSelector(create),
+      showExtensionEditor: (title, prefill) => this.showExtensionEditor(title, prefill),
+      showExtensionSelector: (title, options) => this.showExtensionSelector(title, options),
+      showStatus: (message) => this.showStatus(message),
+      showError: (message) => this.showError(message),
+      restoreQueuedMessagesToEditor: () => this.restoreQueuedMessagesToEditor(),
+      showStatusIndicator: (indicator) => this.showStatusIndicator(indicator),
+      clearStatusIndicator: (kind) => this.clearStatusIndicator(kind),
+      renderInitialMessages: () => this.renderInitialMessages(),
+      flushCompactionQueue: (options) => this.flushCompactionQueue(options),
+      shutdown: () => this.shutdown(),
+      promptForMissingSessionCwd: (error) => this.promptForMissingSessionCwd(error),
+      createProjectTrustContext: (cwd) => this.createProjectTrustContext(cwd),
+      handleFatalRuntimeError: (prefix, error) => this.handleFatalRuntimeError(prefix, error),
+    };
+  }
+
   private showUserMessageSelector(): void {
-    const userMessages = this.session.getUserMessagesForForking();
-
-    if (userMessages.length === 0) {
-      this.showStatus("No messages to fork from");
-      return;
-    }
-
-    const initialSelectedId = userMessages[userMessages.length - 1]?.entryId;
-
-    this.showSelector((done) => {
-      const selector = new UserMessageSelectorComponent(
-        userMessages.map((m) => ({ id: m.entryId, text: m.text })),
-        async (entryId) => {
-          done();
-          try {
-            const result = await this.runtimeHost.fork(entryId);
-            if (result.cancelled) {
-              this.ui.requestRender();
-              return;
-            }
-
-            this.editor.setText(result.selectedText ?? "");
-            this.showStatus("Forked to new session");
-          } catch (error: unknown) {
-            this.showError(error instanceof Error ? error.message : String(error));
-          }
-        },
-        () => {
-          done();
-          this.ui.requestRender();
-        },
-        initialSelectedId,
-      );
-      return { component: selector, focus: selector.getMessageList() };
-    });
+    showInteractiveUserMessageSelector(this.sessionNavigationHost());
   }
 
   private showTreeSelector(initialSelectedId?: string): void {
-    const tree = this.sessionManager.getTree();
-    const realLeafId = this.sessionManager.getLeafId();
-    const initialFilterMode = this.settingsManager.getTreeFilterMode();
-
-    if (tree.length === 0) {
-      this.showStatus("No entries in session");
-      return;
-    }
-
-    this.showSelector((done) => {
-      const selector = new TreeSelectorComponent(
-        tree,
-        realLeafId,
-        this.ui.terminal.rows,
-        async (entryId) => {
-          // Selecting the current leaf is a no-op (already there)
-          if (entryId === this.sessionManager.getLeafId()) {
-            done();
-            this.showStatus("Already at this point");
-            return;
-          }
-
-          // Ask about summarization
-          done(); // Close selector first
-
-          // Loop until user makes a complete choice or cancels to tree
-          let wantsSummary = false;
-          let customInstructions: string | undefined;
-
-          // Check if we should skip the prompt (user preference to always default to no summary)
-          if (!this.settingsManager.getBranchSummarySkipPrompt()) {
-            while (true) {
-              const summaryChoice = await this.showExtensionSelector("Summarize branch?", [
-                "No summary",
-                "Summarize",
-                "Summarize with custom prompt",
-              ]);
-
-              if (summaryChoice === undefined) {
-                // User pressed escape - re-show tree selector with same selection
-                this.showTreeSelector(entryId);
-                return;
-              }
-
-              wantsSummary = summaryChoice !== "No summary";
-
-              if (summaryChoice === "Summarize with custom prompt") {
-                customInstructions = await this.showExtensionEditor(
-                  "Custom summarization instructions",
-                );
-                if (customInstructions === undefined) {
-                  // User cancelled - loop back to summary selector
-                  continue;
-                }
-              }
-
-              // User made a complete choice
-              break;
-            }
-          }
-
-          // The user committed to navigating: stop the active response first.
-          if (this.session.isStreaming) {
-            this.restoreQueuedMessagesToEditor();
-            await this.session.abort();
-          }
-
-          // Set up escape handler and status indicator if summarizing
-          let showingSummaryIndicator = false;
-          const originalOnEscape = this.defaultEditor.onEscape;
-
-          if (wantsSummary) {
-            this.defaultEditor.onEscape = () => {
-              this.session.abortBranchSummary();
-            };
-            this.chatContainer.addChild(new Spacer(1));
-            this.showStatusIndicator(new BranchSummaryStatusIndicator(this.ui, this.motion));
-            showingSummaryIndicator = true;
-            this.ui.requestRender();
-          }
-
-          try {
-            const result = await this.session.navigateTree(entryId, {
-              summarize: wantsSummary,
-              ...(customInstructions === undefined ? {} : { customInstructions }),
-            });
-
-            if (result.aborted) {
-              // Summarization aborted - re-show tree selector with same selection
-              this.showStatus("Branch summarization cancelled");
-              this.showTreeSelector(entryId);
-              return;
-            }
-            if (result.cancelled) {
-              this.showStatus("Navigation cancelled");
-              return;
-            }
-
-            // Update UI
-            this.chatContainer.clear();
-            this.renderInitialMessages();
-            if (result.editorText && !this.editor.getText().trim()) {
-              this.editor.setText(result.editorText);
-            }
-            this.showStatus("Navigated to selected point");
-            void this.flushCompactionQueue({ willRetry: false });
-          } catch (error) {
-            this.showError(error instanceof Error ? error.message : String(error));
-          } finally {
-            if (showingSummaryIndicator) {
-              this.clearStatusIndicator("branchSummary");
-            }
-            if (originalOnEscape === undefined) delete this.defaultEditor.onEscape;
-            else this.defaultEditor.onEscape = originalOnEscape;
-          }
-        },
-        () => {
-          done();
-          this.ui.requestRender();
-        },
-        (entryId, label) => {
-          this.sessionManager.appendLabelChange(entryId, label);
-          this.ui.requestRender();
-        },
-        initialSelectedId,
-        initialFilterMode,
-      );
-      selector.onCopy = async (text) => {
-        if (!text) {
-          this.showError("Selected entry has no text to copy");
-          return;
-        }
-        try {
-          const verified = await copyToClipboardVerified(text);
-          this.showStatus(
-            verified
-              ? "Copied selected message to clipboard"
-              : "sent selected message to the terminal clipboard; your terminal may need OSC 52 enabled",
-          );
-        } catch (error) {
-          this.showError(error instanceof Error ? error.message : String(error));
-        }
-      };
-      selector.onError = (error) => {
-        this.showError(error instanceof Error ? error.message : String(error));
-      };
-      return { component: selector, focus: selector };
-    });
+    showInteractiveTreeSelector(this.sessionNavigationHost(), initialSelectedId);
   }
 
   private showSessionSelector(): void {
-    this.showSelector((done) => {
-      const selector = new SessionSelectorComponent(
-        (onProgress) =>
-          SessionManager.list(
-            this.sessionManager.getCwd(),
-            this.sessionManager.getSessionDir(),
-            onProgress,
-          ),
-        (onProgress) =>
-          this.sessionManager.usesDefaultSessionDir()
-            ? SessionManager.listAll(onProgress)
-            : SessionManager.listAll(this.sessionManager.getSessionDir(), onProgress),
-        async (sessionPath) => {
-          done();
-          await this.handleResumeSession(sessionPath);
-        },
-        () => {
-          done();
-          this.ui.requestRender();
-        },
-        () => {
-          void this.shutdown();
-        },
-        () => this.ui.requestRender(),
-        {
-          renameSession: async (sessionFilePath: string, nextName: string | undefined) => {
-            const next = (nextName ?? "").trim();
-            if (!next) return;
-            const mgr = SessionManager.open(sessionFilePath);
-            mgr.appendSessionInfo(next);
-          },
-          showRenameHint: true,
-          keybindings: this.keybindings,
-        },
-
-        this.sessionManager.getSessionFile(),
-      );
-      return { component: selector, focus: selector };
-    });
+    showInteractiveSessionSelector(this.sessionNavigationHost());
   }
 
   private async handleResumeSession(
     sessionPath: string,
     options?: Parameters<ExtensionCommandContext["switchSession"]>[1],
   ): Promise<{ cancelled: boolean }> {
-    this.clearStatusIndicator();
-    try {
-      const result = await this.runtimeHost.switchSession(sessionPath, {
-        ...(options?.withSession === undefined ? {} : { withSession: options.withSession }),
-        projectTrustContextFactory: (cwd) => this.createProjectTrustContext(cwd),
-      });
-      if (result.cancelled) {
-        return result;
-      }
-      this.showStatus("Resumed session");
-      return result;
-    } catch (error: unknown) {
-      if (error instanceof MissingSessionCwdError) {
-        const selectedCwd = await this.promptForMissingSessionCwd(error);
-        if (!selectedCwd) {
-          this.showStatus("Resume cancelled");
-          return { cancelled: true };
-        }
-        const result = await this.runtimeHost.switchSession(sessionPath, {
-          cwdOverride: selectedCwd,
-          ...(options?.withSession === undefined ? {} : { withSession: options.withSession }),
-          projectTrustContextFactory: (cwd) => this.createProjectTrustContext(cwd),
-        });
-        if (result.cancelled) {
-          return result;
-        }
-        this.showStatus("Resumed session in current cwd");
-        return result;
-      }
-      return this.handleFatalRuntimeError("Failed to resume session", error);
-    }
+    return resumeInteractiveSession(this.sessionNavigationHost(), sessionPath, options);
   }
 
   private async handleReloadCommand(): Promise<void> {
@@ -5363,70 +3912,20 @@ export class InteractiveMode {
 
   /** Reset the selected settings scope, then restart first-run setup in this terminal. */
   private async startFirstRunSetup(intent: "onboarding" | "defaults"): Promise<void> {
-    if (intent === "defaults") {
-      const result = await resetToDefaults({
-        agentDir: this.runtimeHost.services.agentDir,
+    await runFirstRunSetup(
+      {
+        ui: this.ui,
+        runtimeHost: this.runtimeHost,
         settingsManager: this.settingsManager,
         keybindings: this.keybindings,
         session: this.session,
         themeController: this.themeController,
-      });
-      if (!result.ok) {
-        this.showError(result.message);
-        return;
-      }
-    } else {
-      this.settingsManager.resetFirstRun();
-      await this.settingsManager.flush();
-    }
-
-    this.ui.terminal.clearScreen();
-    this.ui.invalidate();
-    this.ui.requestRender(true);
-    const result = await this.showExtensionCustom<FirstTimeSetupResult | undefined>(
-      (_tui, _theme, _keybindings, done) =>
-        new FirstTimeSetupComponent({
-          detectedTheme: this.themeController.getTerminalTheme(),
-          motionLevel: this.settingsManager.getMotionLevel(),
-          providerRoute: createFirstRunProviderRoute(this.session.modelRuntime),
-          copyText: copyToClipboard,
-          openUrl: async (url) => {
-            openBrowser(url);
-          },
-          onThemePreview: (themeName) => this.themeController.preview(themeName),
-          onRequestRender: () => this.ui.requestRender(),
-          onSubmit: (setupResult) => done(setupResult),
-          onCancel: () => done(undefined),
-        }),
-      {
-        overlay: true,
-        overlayOptions: () => ({
-          anchor: "center",
-          width: Math.max(1, Math.floor(process.stdout.columns ?? 0)),
-          maxHeight: "100%",
-          fullscreen: true,
-          pointerPolicy: "full",
-        }),
+        showExtensionCustom: (factory, options) => this.showExtensionCustom(factory, options),
+        showStatus: (message) => this.showStatus(message),
+        showError: (message) => this.showError(message),
       },
+      intent,
     );
-    if (result === undefined) return;
-
-    if (result.kind === "skipped") {
-      this.settingsManager.skipFirstRun(Date.now());
-    } else {
-      this.settingsManager.completeFirstRun(
-        result.theme,
-        result.shareAnalytics,
-        Date.now(),
-        result.modelSelection,
-      );
-    }
-    await this.settingsManager.flush();
-    await this.session.reload();
-    await this.themeController.applyFromSettings();
-    this.ui.terminal.clearScreen();
-    this.ui.invalidate();
-    this.ui.requestRender(true);
   }
 
   stop(): void {

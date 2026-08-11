@@ -13,6 +13,7 @@ import { renderSessionHint, type SessionHint } from "./session-hints.ts";
 import { SynthrynLogoComponent } from "./synthryn-logo.ts";
 
 const MAX_LOGO_WIDTH = 28;
+const PROMPT_STARTER = "Ask anything, edit files, run tools";
 
 function center(value: string, width: number): string {
   const clipped = truncateToWidth(value, width, "");
@@ -41,7 +42,7 @@ export class NewSessionComponent implements Component {
       .map((line) => center(line, columns));
     const wordmark = center(theme.bold(theme.fg("accent", "sypi")), columns);
     const confirmation = center(theme.fg("success", "✓ new session started"), columns);
-    const hint = center(theme.fg("muted", "type a request to start"), columns);
+    const hint = center(theme.fg("muted", PROMPT_STARTER), columns);
     const tip = center(renderSessionHint(this.hint), columns);
     const logoRowCount = centeredLogo.length;
     const body =

@@ -15,6 +15,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { platform } from "node:os";
 import { openSqlite, sqliteVecLibrary } from "./sqlite.ts";
 import { CredentialStoreUnavailableError, keyringStore } from "./credentials.ts";
+import { createNativeSelector } from "./native-selection.ts";
 
 /** How a dependency reaches the machine. */
 export type NativeKind = "addon" | "loadable-library" | "runtime-builtin" | "pure-js";
@@ -578,21 +579,11 @@ export interface NativeSelection {
   readonly notice?: string;
 }
 
-const selections = new Map<string, Promise<NativeSelection>>();
-
-function runSelection(id: string, runProbe: NativeProbeRunner): Promise<NativeSelection> {
-  return (async (): Promise<NativeSelection> => {
-    let probe: NativeProbe;
-    try {
-      probe = await runProbe(id);
-    } catch (error) {
-      probe = { id, status: "failed", exercised: "the probe itself", detail: message(error) };
-    }
-    if (probe.status === "ok") return { probe, available: true };
-    const notice = degradationNotice(probe);
-    return notice === undefined ? { probe, available: false } : { probe, available: false, notice };
-  })();
-}
+const nativeSelector = createNativeSelector({
+  isRegistered: (id) => nativeDependency(id) !== undefined,
+  probeNative,
+  degradationNotice,
+});
 
 /**
  * Probe once per process and remember the answer, so every caller choosing
@@ -604,19 +595,10 @@ export function selectNative(
   id: string,
   runProbe: NativeProbeRunner = probeNative,
 ): Promise<NativeSelection> {
-  if (nativeDependency(id) === undefined) {
-    throw new Error(`no native dependency is registered as '${id}'`);
-  }
-  if (runProbe !== probeNative) return runSelection(id, runProbe);
-  let selection = selections.get(id);
-  if (selection === undefined) {
-    selection = runSelection(id, probeNative);
-    selections.set(id, selection);
-  }
-  return selection;
+  return nativeSelector.selectNative(id, runProbe);
 }
 
 /** Forget remembered selections, so tests can re-probe under changed conditions. */
 export function resetNativeSelections(): void {
-  selections.clear();
+  nativeSelector.resetNativeSelections();
 }

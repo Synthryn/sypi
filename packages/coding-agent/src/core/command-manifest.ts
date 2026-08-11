@@ -1,4 +1,8 @@
 import { APP_NAME } from "../config.ts";
+import {
+  getBuiltinSlashCommandAliases as deriveBuiltinSlashCommandAliases,
+  type BuiltinCommandAlias,
+} from "./command-manifest-aliases.ts";
 
 export type CommandOutputMode = "text" | "json" | "rpc" | "interactive";
 
@@ -271,11 +275,6 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
     },
   },
   {
-    id: "release-notes",
-    description: "show release notes",
-    slash: { name: "changelog" },
-  },
-  {
     id: "presentation",
     description: "choose terminal presentation",
     cli: {
@@ -422,45 +421,10 @@ const BUILTIN_SLASH_ORDER = [
   "exit",
 ] as const;
 
-export interface BuiltinCommandAlias {
-  name: string;
-  canonicalName: string;
-  bare?: boolean;
-  route?: string;
-}
+export type { BuiltinCommandAlias };
 
 export function getBuiltinSlashCommandAliases(): readonly BuiltinCommandAlias[] {
-  const canonicalNames = new Set<string>();
-  for (const command of COMMAND_MANIFEST) {
-    if (command.slash === undefined) continue;
-    if (canonicalNames.has(command.slash.name)) {
-      throw new Error(`Duplicate built-in slash command: /${command.slash.name}`);
-    }
-    canonicalNames.add(command.slash.name);
-  }
-
-  const aliasNames = new Set<string>();
-  const aliases: BuiltinCommandAlias[] = [];
-  for (const command of COMMAND_MANIFEST) {
-    if (command.slash === undefined) continue;
-    for (const entry of command.slash.aliases ?? []) {
-      const alias = typeof entry === "string" ? { name: entry } : entry;
-      if (canonicalNames.has(alias.name)) {
-        throw new Error(`Built-in slash alias /${alias.name} conflicts with a canonical command`);
-      }
-      if (aliasNames.has(alias.name)) {
-        throw new Error(`Duplicate built-in slash alias: /${alias.name}`);
-      }
-      aliasNames.add(alias.name);
-      aliases.push({
-        name: alias.name,
-        canonicalName: command.slash.name,
-        ...(alias.bare === true ? { bare: true } : {}),
-        ...(alias.route === undefined ? {} : { route: alias.route }),
-      });
-    }
-  }
-  return aliases;
+  return deriveBuiltinSlashCommandAliases(COMMAND_MANIFEST);
 }
 
 export function getBuiltinSlashCommands(): readonly BuiltinCommandMetadata[] {

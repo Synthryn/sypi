@@ -358,7 +358,7 @@ async function proveWorkspace(
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`${message}\n${terminal.bytes()}`, { cause: error });
     }
-    await terminal.waitForText("type a request", {
+    await terminal.waitForText("Ask anything", {
       timeoutMs: 25_000,
       message: `${artifact.kind} ${color.name} launch surface`,
     });
@@ -425,7 +425,7 @@ async function proveWorkspace(
       .join(",");
     expect(color.valid(reviewBytes), `${artifact.kind} ${color.name}: ${sgrEvidence}`).toBe(true);
     terminal.press("escape");
-    await terminal.waitForText("type a request to start", {
+    await terminal.waitForText("Ask anything", {
       timeoutMs: 25_000,
       message: `${artifact.kind} review cancel`,
     });

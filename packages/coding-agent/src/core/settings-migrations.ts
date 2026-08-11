@@ -1,4 +1,3 @@
-import { parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
 import {
   FIRST_RUN_SCENE_REVISION,
   createFirstRunAnswers,
@@ -7,7 +6,7 @@ import {
   isNonBlankString,
   isRecord,
 } from "./first-run.ts";
-import type { Settings } from "./settings-manager.ts";
+import type { Settings } from "./settings-types.ts";
 
 /** Deep merge settings: project/overrides take precedence, nested objects merge recursively */
 export function deepMergeSettings(base: Settings, overrides: Settings): Settings {
@@ -38,19 +37,6 @@ export function deepMergeSettings(base: Settings, overrides: Settings): Settings
   }
 
   return result;
-}
-
-export function parseTimeoutSetting(value: unknown, settingName: string): number | undefined {
-  const timeoutMs = parseHttpIdleTimeoutMs(value);
-  if (timeoutMs !== undefined) {
-    return timeoutMs;
-  }
-  if (value !== undefined) {
-    throw new Error(
-      `settings: invalid ${settingName} - ${typeof value === "string" ? value : JSON.stringify(value)}`,
-    );
-  }
-  return undefined;
 }
 
 /** Migrate old settings format to new format */

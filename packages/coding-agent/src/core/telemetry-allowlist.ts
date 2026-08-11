@@ -85,9 +85,7 @@ const OPTIONAL_EXTENSIONS = [
   "sypi-digest",
   "sypi-drift",
   "sypi-google-oauth",
-  "sypi-kimi-oauth",
   "sypi-memory",
-  "sypi-minimax-provider",
   "sypi-mysql",
   "sypi-netpeek",
   "sypi-openrouter",
@@ -122,7 +120,6 @@ const EXTENSION_TOOLS = ["web", "mcp", "memory", "mysql"] as const;
 
 const BUILTIN_COMMANDS = [
   "arminsayshi",
-  "changelog",
   "compact",
   "config",
   "debug",

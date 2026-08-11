@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { RELEASE_NOTES_URL } from "../src/config.ts";
 import { BUILTIN_SLASH_COMMANDS } from "../src/core/slash-commands.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
@@ -18,7 +17,7 @@ type ChangelogCommandContext = {
   flushPendingBashComponents: () => void;
   isExtensionCommand: (text: string) => boolean;
   onInputCallback?: (text: string) => void;
-  pendingUserInputs: string[];
+  pendingUserInputs: Array<{ text: string; images: unknown[] }>;
   showStatus: (message: string) => void;
 };
 
@@ -29,16 +28,12 @@ type InteractiveModePrototype = {
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrototype;
 
 describe("InteractiveMode /changelog", () => {
-  it("advertises owned release notes without restoring local changelog readers", () => {
-    expect(BUILTIN_SLASH_COMMANDS).toContainEqual({
-      name: "changelog",
-      description: "show release notes",
-    });
+  it("does not advertise or intercept the retired command", async () => {
+    const commandNames = BUILTIN_SLASH_COMMANDS.map((command) => command.name);
+    expect(commandNames).not.toContain("changelog");
+    expect(commandNames).toEqual(expect.arrayContaining(["exit", "review", "effort"]));
     expect("handleChangelogCommand" in InteractiveMode.prototype).toBe(false);
     expect("getChangelogForDisplay" in InteractiveMode.prototype).toBe(false);
-  });
-
-  it("routes the command to the owned release-notes page", async () => {
     const showStatus = vi.fn<(message: string) => void>();
     const context: ChangelogCommandContext = {
       options: {},
@@ -59,8 +54,8 @@ describe("InteractiveMode /changelog", () => {
     };
     await interactiveModePrototype.routeEditorSubmit.call(context, "/changelog");
 
-    expect(context.pendingUserInputs).toEqual([]);
-    expect(context.editor.setText).toHaveBeenCalledWith("");
-    expect(showStatus).toHaveBeenCalledWith(`release notes: ${RELEASE_NOTES_URL}`);
+    expect(context.pendingUserInputs).toEqual([{ text: "/changelog", images: [] }]);
+    expect(context.editor.setText).not.toHaveBeenCalled();
+    expect(showStatus).not.toHaveBeenCalled();
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   configuredUsageSurface,
   createStatuslineLiveHooks,
+  createTpsHold,
 } from "../src/core/tui/statusline/controller.ts";
 import type { ExtensionContext, ExtensionUIContext } from "../src/core/extensions/types.ts";
 import type { UsageSurface } from "../src/core/usage-surface.ts";
@@ -27,6 +28,14 @@ const USAGE_SURFACE: UsageSurface = {
 };
 
 describe("package-owned statusline HUD", () => {
+  it("holds the last live token rate through the configured window", () => {
+    const hold = createTpsHold(100);
+
+    expect(hold.value(12, 0)).toBe(12);
+    expect(hold.value(undefined, 100)).toBe(12);
+    expect(hold.value(undefined, 101)).toBeUndefined();
+  });
+
   it("shows provider windows only for configured or available providers", () => {
     const registry = {
       getAvailable: () => [{ provider: "openai" }],

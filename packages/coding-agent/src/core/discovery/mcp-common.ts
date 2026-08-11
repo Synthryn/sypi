@@ -95,7 +95,7 @@ export function normalizeMcpEntry(
     path: options.configFile,
     configFile: options.configFile,
     transport,
-    enabled: typeof enabled === "boolean" ? enabled : undefined,
+    ...(typeof enabled === "boolean" ? { enabled } : {}),
   };
 }
 
@@ -111,19 +111,28 @@ function collectCommand(
   if (Array.isArray(rawCommand)) {
     const parts = rawCommand.filter((part): part is string => typeof part === "string").map(expand);
     if (parts.length === 0) {
-      return { args: collectStringArray(raw["args"], expand) };
+      const args = collectStringArray(raw["args"], expand);
+      return args === undefined ? {} : { args };
     }
     const extraArgs = collectStringArray(raw["args"], expand) ?? [];
-    const rest = parts.length > 1 ? parts.slice(1) : [];
+    const command = parts[0];
+    if (command === undefined) return extraArgs.length === 0 ? {} : { args: extraArgs };
+    const rest = parts.slice(1);
+    const args = rest.length > 0 || extraArgs.length > 0 ? [...rest, ...extraArgs] : undefined;
     return {
-      command: parts[0],
-      args: rest.length > 0 || extraArgs.length > 0 ? [...rest, ...extraArgs] : undefined,
+      command,
+      ...(args === undefined ? {} : { args }),
     };
   }
   if (typeof rawCommand === "string") {
-    return { command: expand(rawCommand), args: collectStringArray(raw["args"], expand) };
+    const args = collectStringArray(raw["args"], expand);
+    return {
+      command: expand(rawCommand),
+      ...(args === undefined ? {} : { args }),
+    };
   }
-  return { args: collectStringArray(raw["args"], expand) };
+  const args = collectStringArray(raw["args"], expand);
+  return args === undefined ? {} : { args };
 }
 
 function collectStringArray(

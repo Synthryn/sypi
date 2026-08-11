@@ -3,6 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { BUILTIN_SLASH_COMMANDS, getSlashCommandAliasNames } from "../src/core/slash-commands.ts";
+import type { SourceInfo } from "../src/core/source-info.ts";
+import {
+  createInteractiveAutocompleteProvider,
+  type InteractiveAutocompleteProviderOptions,
+} from "../src/modes/interactive/autocomplete-provider.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type CommandContext = {
@@ -35,30 +40,6 @@ type InteractiveModePrototype = {
   routeEditorSubmit(this: CommandContext, text: string): Promise<void>;
   handleProfileCommand(this: ProfileCommandContext, name: string): Promise<void>;
   handleThemeCommand(this: ThemeCommandContext, name: string): Promise<void>;
-  createBaseAutocompleteProvider(this: ProviderBuildContext): {
-    getSuggestions(
-      lines: readonly string[],
-      cursorLine: number,
-      cursorCol: number,
-      options: { signal: AbortSignal; force?: boolean },
-    ): Promise<{
-      items: Array<{ value: string; label: string; description?: string }>;
-      prefix: string;
-    } | null>;
-  };
-};
-
-type ProviderBuildContext = {
-  skillCommands: Map<string, string>;
-  session: {
-    promptTemplates: unknown[];
-    extensionRunner: { getRegisteredCommands: () => unknown[] };
-    resourceLoader: { getSkills: () => { skills: unknown[] } };
-  };
-  settingsManager: { getEnableSkillCommands: () => boolean };
-  sessionManager: { getCwd: () => string };
-  fdPath: null;
-  getAutocompleteSourceTag?: (sourceInfo?: unknown) => string | undefined;
 };
 
 type ProfileCommandContext = {
@@ -77,6 +58,24 @@ type ThemeCommandContext = {
 };
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrototype;
+
+function createAutocompleteProviderOptions(
+  overrides: Partial<InteractiveAutocompleteProviderOptions> = {},
+): InteractiveAutocompleteProviderOptions {
+  return {
+    getModels: async () => [],
+    getLoginProviderOptions: () => [],
+    getProfileNames: () => [],
+    promptTemplates: [],
+    extensionCommands: [],
+    skills: [],
+    enableSkillCommands: false,
+    skillCommands: new Map(),
+    cwd: "/tmp",
+    fdPath: undefined,
+    ...overrides,
+  };
+}
 
 function createContext(ownedCommands: readonly string[] = []): CommandContext {
   return {
@@ -280,19 +279,7 @@ describe("InteractiveMode canonical command aliases", () => {
   });
 
   it("shows the canonical name in the slash palette while typing an alias", async () => {
-    const context: ProviderBuildContext = {
-      skillCommands: new Map(),
-      session: {
-        promptTemplates: [],
-        extensionRunner: { getRegisteredCommands: () => [] },
-        resourceLoader: { getSkills: () => ({ skills: [] }) },
-      },
-      settingsManager: { getEnableSkillCommands: () => false },
-      sessionManager: { getCwd: () => "/tmp" },
-      fdPath: null,
-    };
-
-    const provider = interactiveModePrototype.createBaseAutocompleteProvider.call(context);
+    const provider = createInteractiveAutocompleteProvider(createAutocompleteProviderOptions());
     const suggestions = await provider.getSuggestions(["/quit"], 0, 5, {
       signal: new AbortController().signal,
       force: false,
@@ -310,37 +297,26 @@ describe("InteractiveMode canonical command aliases", () => {
       source: "local",
       scope: "user",
       origin: "package",
-    };
-    const context: ProviderBuildContext = {
-      skillCommands: new Map(),
-      session: {
-        promptTemplates: [],
-        extensionRunner: {
-          getRegisteredCommands: () => [
-            {
-              name: "extensions",
-              invocationName: "extensions",
-              description: "Install or remove optional extensions, by name or by source",
-              sourceInfo,
-            },
-            {
-              name: "ext",
-              invocationName: "ext",
-              description: "Install or remove optional extensions, by name or by source",
-              hidden: true,
-              sourceInfo,
-            },
-          ],
-        },
-        resourceLoader: { getSkills: () => ({ skills: [] }) },
-      },
-      settingsManager: { getEnableSkillCommands: () => false },
-      sessionManager: { getCwd: () => "/tmp" },
-      fdPath: null,
-      getAutocompleteSourceTag: () => "u",
-    };
-
-    const provider = interactiveModePrototype.createBaseAutocompleteProvider.call(context);
+    } satisfies SourceInfo;
+    const provider = createInteractiveAutocompleteProvider(
+      createAutocompleteProviderOptions({
+        extensionCommands: [
+          {
+            name: "extensions",
+            invocationName: "extensions",
+            description: "Install or remove optional extensions, by name or by source",
+            sourceInfo,
+          },
+          {
+            name: "ext",
+            invocationName: "ext",
+            description: "Install or remove optional extensions, by name or by source",
+            hidden: true,
+            sourceInfo,
+          },
+        ],
+      }),
+    );
     const suggestions = await provider.getSuggestions(["/"], 0, 1, {
       signal: new AbortController().signal,
       force: false,

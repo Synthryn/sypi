@@ -318,7 +318,6 @@ describe("command manifest", () => {
       "resume",
       "reload",
       "exit",
-      "changelog",
       "review",
       "effort",
     ]);

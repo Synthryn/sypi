@@ -76,8 +76,20 @@ describe("settings usage", () => {
     });
     await settled();
     expect(component.render(80).join("\n")).toContain("no usage recorded yet");
-    component.handleInput("r");
+    component.handleInput("\r");
     await settled();
     expect(reads).toEqual([undefined, { refresh: true }]);
+  });
+
+  it("hides cached providers that are no longer configured", async () => {
+    const component = new SettingsUsageComponent({
+      source: { read: async () => snapshot },
+      close: () => undefined,
+      isProviderConfigured: () => false,
+    });
+    await settled();
+    const text = component.render(80).join("\n");
+    expect(text).not.toContain("Anthropic");
+    expect(text).toContain("no configured provider usage");
   });
 });

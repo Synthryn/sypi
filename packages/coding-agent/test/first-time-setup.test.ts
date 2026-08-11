@@ -1,4 +1,4 @@
-import { setKeybindings, visibleWidth } from "@synthryn/sypi-tui";
+import { setKeybindings, TUI, visibleWidth } from "@synthryn/sypi-tui";
 import {
   existsSync,
   mkdirSync,
@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   firstRunStartupAction,
   persistFirstTimeSetup,
@@ -25,11 +25,13 @@ import { createScopedSettingsReader } from "../src/core/profile.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { InMemorySettingsStorage } from "../src/core/settings-storage.ts";
 import { bootstrapStartupSettings } from "../src/core/startup-bootstrap.ts";
+import { ONBOARDING_MOTION } from "../src/core/tui/motion.ts";
 import {
   FirstTimeSetupComponent,
   type FirstTimeSetupResult,
 } from "../src/modes/interactive/components/first-time-setup.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
+import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
 
 const ESC = "\u{1b}";
 const ANSI_SGR = new RegExp(`${ESC}\\[[0-9;]*m`, "gu");
@@ -51,6 +53,21 @@ function runSetup(keys: readonly string[]): FirstTimeSetupResult | undefined {
   });
   for (const key of keys) component.handleInput(key);
   return submitted;
+}
+
+function createSetupAtRows(rows: number): FirstTimeSetupComponent {
+  return new FirstTimeSetupComponent({
+    detectedTheme: "dark",
+    motionLevel: "none",
+    viewportRows: () => rows,
+    onThemePreview: () => undefined,
+    onSubmit: () => undefined,
+    onCancel: () => undefined,
+  });
+}
+
+function firstContentLine(lines: readonly string[]): number {
+  return lines.findIndex((line) => line.trim() !== "");
 }
 
 describe("shouldRunFirstTimeSetup", () => {
@@ -727,6 +744,9 @@ describe("first-time setup analytics default", () => {
     expect(component.render(80).join("\n")).toContain(
       "edit choices in /settings; replay with sypi --setup",
     );
+    expect(component.render(80).join("\n")).toContain(
+      "type $<skill> to launch skills; / opens commands",
+    );
     component.handleInput(CONFIRM);
     expect(component.render(80).join("\n")).toContain("/settings");
     component.handleInput(CONFIRM);
@@ -781,6 +801,199 @@ describe("first-time setup analytics default", () => {
     expect(renderRequests).toBe(1);
     component.dispose();
     expect(stopped).toBe(1);
+  });
+
+  it("keeps setup title highlights moving without delaying keyboard input", () => {
+    const clock = { now: 0 };
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "full",
+      now: () => clock.now,
+      schedule: () => () => undefined,
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+
+    component.handleInput(CONFIRM);
+    const first = component.render(80).join("\n");
+    clock.now = ONBOARDING_MOTION.periodMs;
+    const next = component.render(80).join("\n");
+    clock.now = 2_080;
+    const longRunning = component.render(80).join("\n");
+    clock.now += ONBOARDING_MOTION.periodMs;
+    const later = component.render(80).join("\n");
+
+    const brandLine = (frame: string): string | undefined =>
+      frame
+        .split("\n")
+        .map(plain)
+        .find((line) => line.trim().toLowerCase() === "sypi");
+
+    expect(next).not.toBe(first);
+    expect(longRunning).not.toBe(next);
+    expect(later).not.toBe(longRunning);
+    expect(brandLine(first)).toBeDefined();
+    expect(brandLine(next)).not.toBe(brandLine(first));
+    expect(component.render(80).join("\n")).toBe(later);
+    component.dispose();
+  });
+
+  it("keeps the intro atmosphere live and disposes its timer", () => {
+    const clock = { now: 0 };
+    let tick: (() => void) | undefined;
+    let renders = 0;
+    let stopped = 0;
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "full",
+      now: () => clock.now,
+      schedule: (_periodMs, callback) => {
+        tick = callback;
+        return () => {
+          stopped += 1;
+        };
+      },
+      onRequestRender: () => {
+        renders += 1;
+      },
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+
+    clock.now = ONBOARDING_MOTION.durationMs === "sustained" ? 0 : ONBOARDING_MOTION.durationMs;
+    const beforeReveal = component.render(80).join("\n");
+    tick?.();
+    clock.now += ONBOARDING_MOTION.periodMs;
+    tick?.();
+    const afterReveal = component.render(80).join("\n");
+
+    expect(renders).toBe(2);
+    expect(afterReveal).not.toBe(beforeReveal);
+    component.dispose();
+    expect(stopped).toBe(1);
+    tick?.();
+    expect(renders).toBe(2);
+  });
+
+  it("repaints a mounted fullscreen setup after the reveal and across live phases", async () => {
+    initTheme("dark");
+    const clock = { now: 0 };
+    let tick: (() => void) | undefined;
+    let stopped = 0;
+    const terminal = new VirtualTerminal(80, 24);
+    const tui = new TUI(terminal);
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "full",
+      now: () => clock.now,
+      viewportRows: () => terminal.rows,
+      schedule: (_periodMs, callback) => {
+        tick = callback;
+        return () => {
+          stopped += 1;
+        };
+      },
+      onThemePreview: () => undefined,
+      onRequestRender: () => tui.requestRender(),
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+    const overlay = tui.showOverlay(component, { fullscreen: true, pointerPolicy: "full" });
+
+    tui.start();
+    await terminal.waitForRender();
+    const first = terminal.getViewport().join("\n");
+
+    clock.now = 4_000;
+    tick?.();
+    await tui.waitForRenderForTest();
+    await terminal.flush();
+    const afterTwoSeconds = terminal.getViewport().join("\n");
+
+    clock.now = 4_080;
+    tick?.();
+    await tui.waitForRenderForTest();
+    await terminal.flush();
+    const later = terminal.getViewport().join("\n");
+
+    expect(afterTwoSeconds).not.toBe(first);
+    expect(later).not.toBe(afterTwoSeconds);
+    expect(stopped).toBe(0);
+    component.dispose();
+    overlay.hide();
+    tui.stop();
+    expect(stopped).toBe(1);
+  });
+
+  it("keeps the production timer requesting repaints after the reveal", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    let renderRequests = 0;
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "full",
+      onThemePreview: () => undefined,
+      onRequestRender: () => {
+        renderRequests += 1;
+      },
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+
+    try {
+      const first = component.render(80).join("\n");
+
+      await vi.advanceTimersByTimeAsync(4_000);
+      const afterLongRun = component.render(80).join("\n");
+
+      await vi.advanceTimersByTimeAsync(80);
+      const later = component.render(80).join("\n");
+
+      expect(renderRequests).toBeGreaterThan(40);
+      expect(afterLongRun).not.toBe(first);
+      expect(later).not.toBe(afterLongRun);
+    } finally {
+      component.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("centers choice titles, details, and options at wide and narrow widths", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+    component.handleInput(CONFIRM);
+
+    const wideOption = component
+      .render(80)
+      .map(plain)
+      .find((line) => line.includes("> dark terminal palette"));
+    const narrowOption = component
+      .render(20)
+      .map(plain)
+      .find((line) => line.includes("> dark terminal"));
+
+    expect(wideOption?.startsWith(" ")).toBe(true);
+    expect(narrowOption).toBeDefined();
+    component.dispose();
+  });
+
+  it("centers the fullscreen scene against the injected TUI height", () => {
+    const short = createSetupAtRows(24);
+    const tall = createSetupAtRows(40);
+    const shortLines = short.render(80).map(plain);
+    const tallLines = tall.render(80).map(plain);
+
+    expect(shortLines).toHaveLength(24);
+    expect(tallLines).toHaveLength(40);
+    expect(firstContentLine(tallLines)).toBeGreaterThan(firstContentLine(shortLines));
+    short.dispose();
+    tall.dispose();
   });
 
   it("lets first keyboard confirm or pointer press settle and begin together", () => {

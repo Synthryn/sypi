@@ -17,7 +17,6 @@ import {
   type Model,
   type Models,
   type ModelsApiStreamOptions,
-  ModelsError,
   type ModelsRefreshOptions,
   type ModelsRefreshResult,
   type ModelsSimpleStreamOptions,
@@ -25,7 +24,6 @@ import {
   type ModelsStreamTransforms,
   type MutableModels,
   type Provider,
-  type ProviderHeaders,
   type SimpleStreamOptions,
   type StreamOptions,
 } from "@synthryn/sypi-ai";
@@ -46,12 +44,18 @@ import {
   composeModelProvider,
   configuredRequestAuthStatus,
   type ProviderConfigInput,
-  resolveCompatibilityRequestConfig,
-  resolveConfiguredModelHeaders,
   validateExtensionProvider,
 } from "./provider-composer.ts";
+import {
+  prepareModelRuntimeRequest,
+  resolveModelRuntimeAuth,
+  resolveModelRuntimeCompatibilityRequestConfig,
+  type ModelRuntimeAuthOverrides,
+} from "./model-runtime-auth-options.ts";
 import { createProtectedAuthStore } from "./protected-auth-store.ts";
 import { RuntimeCredentials } from "./runtime-credentials.ts";
+
+export type { ModelRuntimeAuthOverrides } from "./model-runtime-auth-options.ts";
 
 interface ModelRuntimeSnapshot {
   all: readonly Model<Api>[];
@@ -72,13 +76,6 @@ export interface CreateModelRuntimeOptions {
   allowModelNetwork?: boolean;
   /** Timeout for the create-time network model refresh. */
   modelRefreshTimeoutMs?: number;
-}
-
-export interface ModelRuntimeAuthOverrides {
-  apiKey?: string;
-  env?: Record<string, string>;
-  /** Require this much remaining OAuth-token validity; defaults to five minutes. */
-  minOAuthValidityMs?: number;
 }
 
 export interface ModelProviderAuthHostOptions {
@@ -270,22 +267,6 @@ export function createInteractiveModelProviderAuthHost(
     catalog: providerAuthCatalogFromRuntime(runtime),
     interaction: (provider, method) => createProviderAuthInteraction(ui, provider, method),
   });
-}
-
-function mergeHeaders(
-  base: ProviderHeaders | undefined,
-  override: ProviderHeaders | undefined,
-): ProviderHeaders | undefined {
-  if (!base && !override) return undefined;
-  const merged = { ...base };
-  for (const [name, value] of Object.entries(override ?? {})) {
-    const lowerName = name.toLowerCase();
-    for (const existingName of Object.keys(merged)) {
-      if (existingName.toLowerCase() === lowerName) Reflect.deleteProperty(merged, existingName);
-    }
-    merged[name] = value;
-  }
-  return merged;
 }
 
 /** Configured sypi-ai Models collection used by coding-agent and SDK consumers. */
@@ -565,10 +546,10 @@ export class ModelRuntime implements Models {
 
   /** @internal Compatibility fallback for ModelRegistry when provider auth is unconfigured. */
   getCompatibilityRequestConfig(model: Model<Api>): CompatibilityRequestConfig {
-    return resolveCompatibilityRequestConfig(
+    return resolveModelRuntimeCompatibilityRequestConfig(
       model,
-      this.config.getProvider(model.provider),
-      this.extensionProviders.get(model.provider),
+      this.config,
+      this.extensionProviders,
     );
   }
 
@@ -592,22 +573,13 @@ export class ModelRuntime implements Models {
     providerOrModel: string | Model<Api>,
     overrides: ModelRuntimeAuthOverrides = {},
   ): Promise<AuthResult | undefined> {
-    if (typeof providerOrModel === "string") return this.models.getAuth(providerOrModel, overrides);
-    const resolution = await this.models.getAuth(providerOrModel, overrides);
-    if (!resolution) return undefined;
-    const configuredHeaders = resolveConfiguredModelHeaders(
+    return resolveModelRuntimeAuth(
+      this.models,
+      this.config,
+      this.extensionProviders,
       providerOrModel,
-      this.config.getProvider(providerOrModel.provider),
-      this.extensionProviders.get(providerOrModel.provider),
-      { ...resolution.env, ...overrides.env },
+      overrides,
     );
-    const headers = mergeHeaders(resolution.auth.headers, configuredHeaders);
-    const auth = { ...resolution.auth };
-    if (headers !== undefined) auth.headers = headers;
-    return {
-      ...resolution,
-      auth,
-    };
   }
 
   async setRuntimeApiKey(
@@ -660,33 +632,15 @@ export class ModelRuntime implements Models {
 
   private async prepareRequest(
     model: Model<Api>,
-    options: (StreamOptions & ModelsStreamTransforms) | undefined,
-  ): Promise<{ provider: Provider; model: Model<Api>; options: StreamOptions }> {
-    const provider = this.models.getProvider(model.provider);
-    if (!provider) throw new ModelsError("provider", `Unknown provider: ${model.provider}`);
-    const authOverrides: ModelRuntimeAuthOverrides = {};
-    if (options?.apiKey !== undefined) authOverrides.apiKey = options.apiKey;
-    if (options?.env !== undefined) authOverrides.env = options.env;
-    const resolution = await this.getAuth(model, authOverrides);
-    if (!resolution) throw new ModelsError("auth", `Provider is not configured: ${model.provider}`);
-
-    const { transformHeaders, ...providerOptions } = options ?? {};
-    let headers = mergeHeaders(resolution.auth.headers, providerOptions.headers);
-    if (transformHeaders) headers = await transformHeaders(headers ?? {});
-    const env =
-      resolution.env || providerOptions.env
-        ? { ...resolution.env, ...providerOptions.env }
-        : undefined;
-    const requestOptions: StreamOptions = { ...providerOptions };
-    const apiKey = providerOptions.apiKey ?? resolution.auth.apiKey;
-    if (apiKey !== undefined) requestOptions.apiKey = apiKey;
-    if (headers !== undefined) requestOptions.headers = headers;
-    if (env !== undefined) requestOptions.env = env;
-    return {
-      provider,
-      model: resolution.auth.baseUrl ? { ...model, baseUrl: resolution.auth.baseUrl } : model,
-      options: requestOptions,
-    };
+    options: Parameters<typeof prepareModelRuntimeRequest>[4],
+  ): ReturnType<typeof prepareModelRuntimeRequest> {
+    return prepareModelRuntimeRequest(
+      this.models,
+      this.config,
+      this.extensionProviders,
+      model,
+      options,
+    );
   }
 
   stream<TApi extends Api>(

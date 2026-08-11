@@ -5,7 +5,7 @@ surfaces. Extend it with TypeScript [extensions](#extensions), [skills](#skills)
 [prompt templates](#prompt-templates), [themes](#themes), and optional packages.
 
 [Documentation](https://synthryn.com/sypi/) |
-[Examples](https://github.com/Synthryn/sypi/tree/dev/examples) |
+[Examples](https://synthryn.com/sypi/extend/extension-examples/) |
 [Release notes](https://synthryn.com/sypi/releases/)
 
 ## Table of Contents
@@ -167,7 +167,6 @@ Type `/` in the editor to trigger commands. [Extensions](#extensions) can regist
 | `/export [file]`              | Export session to HTML or JSONL file                                       |
 | `/import <file>`              | Import and resume a session from a JSONL file                              |
 | `/reload`                     | Reload keybindings, extensions, skills, prompts, themes, and context files |
-| `/changelog`                  | Show the owned release-notes URL                                           |
 | `/exit`                       | Exit SyPi (`/quit` is a compatibility alias)                               |
 
 ### Keyboard Shortcuts
@@ -365,7 +364,7 @@ The default export can also be `async`. SyPi waits for async extension factories
 - Customize SyPi appearance and behavior
 - ...anything you can dream up
 
-Place in `~/.sypi/extensions/`, `.sypi/extensions/`, or a [SyPi package](#sypi-packages) to share with others. See [docs/extensions.md](docs/extensions.md) and [examples/extensions/](examples/extensions/).
+Place in `~/.sypi/extensions/`, `.sypi/extensions/`, or a [SyPi package](#sypi-packages) to share with others. See [docs/extensions.md](docs/extensions.md) and the [extension examples](https://synthryn.com/sypi/extend/extension-examples/).
 
 ### Themes
 
@@ -448,7 +447,7 @@ await session.prompt("What files are in the current directory?");
 
 For advanced multi-session runtime replacement, use `createAgentSessionRuntime()` and `AgentSessionRuntime`.
 
-See [docs/sdk.md](docs/sdk.md) and [examples/sdk/](examples/sdk/).
+See [docs/sdk.md](docs/sdk.md) and the [SDK examples](https://synthryn.com/sypi/build/sdk-examples/).
 
 ### RPC Mode
 

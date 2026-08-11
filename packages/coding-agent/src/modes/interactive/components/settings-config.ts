@@ -13,8 +13,12 @@ import type { PermissionRule } from "../../../core/permission-rules.ts";
 import type { ExtensionSummary } from "../../../core/extensions/runner.ts";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
 import type { TerminalTheme } from "../theme/theme.ts";
-import type { SettingsModelFact, SettingsModelsSource } from "./settings-models.ts";
-import type { SettingsUsageSource } from "./settings-usage.ts";
+import type {
+  SettingsModelFact,
+  SettingsModelsSource,
+  SettingsProviderFact,
+} from "./settings-models.ts";
+import type { SettingsUsageOptions, SettingsUsageSource } from "./settings-usage.ts";
 import type { ProfileWorkspaceOptions } from "./profile-workspace.ts";
 import type { StatuslineSettings } from "../../../core/tui/statusline/statusline-state.ts";
 import type { PresentationProfileSelectorComponent } from "./presentation-profile-selector.ts";
@@ -84,9 +88,11 @@ export interface SettingsConfig {
   models?: {
     readonly source: SettingsModelsSource;
     readonly active?: { readonly provider: string; readonly id: string };
+    readonly providers?: readonly SettingsProviderFact[];
+    readonly loginProvider?: (providerId: string) => void;
     select(model: SettingsModelFact): Promise<void>;
   };
-  usage?: SettingsUsageSource;
+  usage?: SettingsUsageSource & Pick<SettingsUsageOptions, "isProviderConfigured">;
   presentation?: {
     readonly currentValue: string;
     open(done: () => void): PresentationProfileSelectorComponent;
@@ -136,6 +142,7 @@ export interface SettingsConfig {
 export interface SettingsCallbacks {
   onProfilesOpen: () => void;
   onResetOnboarding: () => void;
+  onLoginProvider?: (providerId: string) => void;
   /** Wipe global configuration (settings, profiles, statusline order, keybindings) and re-seed bundled defaults. */
   onResetToDefaults: () => void;
   onAutoCompactChange: (enabled: boolean) => void;

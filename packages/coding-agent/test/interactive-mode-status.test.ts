@@ -13,7 +13,10 @@ import type {
 } from "../src/core/extensions/types.ts";
 import type { EffectiveProfileOptions } from "../src/core/profile.ts";
 import type { ResourceDiagnostic } from "../src/core/resource-loader.ts";
-import type { AuthSelectorProvider } from "../src/modes/interactive/components/oauth-selector.ts";
+import {
+  createInteractiveAutocompleteProvider,
+  type InteractiveAutocompleteProviderOptions,
+} from "../src/modes/interactive/autocomplete-provider.ts";
 import { HomeSurfaceComponent } from "../src/modes/interactive/components/home-surface.ts";
 import { SESSION_HINTS } from "../src/modes/interactive/components/session-hints.ts";
 import {
@@ -796,48 +799,33 @@ describe("InteractiveMode.setupAutocompleteProvider", () => {
   });
 });
 
-describe("InteractiveMode.createBaseAutocompleteProvider", () => {
-  test("matches model command arguments across provider/model order", async () => {
-    type TestModel = { id: string; provider: string; name: string };
-    type FakeInteractiveMode = {
-      session: {
-        modelRuntime: { getAvailable: () => TestModel[] };
-        promptTemplates: [];
-        extensionRunner: { getRegisteredCommands: () => [] };
-        resourceLoader: { getSkills: () => { skills: [] } };
-      };
-      settingsManager: { getEnableSkillCommands: () => boolean };
-      skillCommands: Map<string, string>;
-      sessionManager: { getCwd: () => string };
-      fdPath: null;
-    };
+function createAutocompleteProviderOptions(
+  overrides: Partial<InteractiveAutocompleteProviderOptions> = {},
+): InteractiveAutocompleteProviderOptions {
+  return {
+    getModels: async () => [],
+    getLoginProviderOptions: () => [],
+    getProfileNames: () => [],
+    promptTemplates: [],
+    extensionCommands: [],
+    skills: [],
+    enableSkillCommands: false,
+    skillCommands: new Map(),
+    cwd: "/tmp",
+    fdPath: undefined,
+    ...overrides,
+  };
+}
 
-    // oxlint-disable-next-line typescript/unbound-method -- prototype method invoked via .call(fakeThis); reference must stay unbound
-    const createBaseAutocompleteProvider = (
-      InteractiveMode as unknown as {
-        prototype: {
-          createBaseAutocompleteProvider(this: FakeInteractiveMode): AutocompleteProvider;
-        };
-      }
-    ).prototype.createBaseAutocompleteProvider;
+describe("createInteractiveAutocompleteProvider", () => {
+  test("matches model command arguments across provider/model order", async () => {
     const models = [
       { id: "gpt-5.2-codex", provider: "github-copilot", name: "GPT-5.2 Codex" },
       { id: "gpt-5.5", provider: "openai-codex", name: "GPT-5.5" },
     ];
-    const fakeThis: FakeInteractiveMode = {
-      session: {
-        modelRuntime: { getAvailable: () => models },
-        promptTemplates: [],
-        extensionRunner: { getRegisteredCommands: () => [] },
-        resourceLoader: { getSkills: () => ({ skills: [] }) },
-      },
-      settingsManager: { getEnableSkillCommands: () => false },
-      skillCommands: new Map(),
-      sessionManager: { getCwd: () => "/tmp" },
-      fdPath: null,
-    };
-
-    const provider = createBaseAutocompleteProvider.call(fakeThis);
+    const provider = createInteractiveAutocompleteProvider(
+      createAutocompleteProviderOptions({ getModels: async () => models }),
+    );
     const line = "/model codexgpt";
     const suggestions = await provider.getSuggestions([line], 0, line.length, {
       signal: new AbortController().signal,
@@ -850,49 +838,15 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
   });
 
   test("matches login command arguments by provider id and name", async () => {
-    type FakeInteractiveMode = {
-      session: {
-        modelRuntime: { getAvailable: () => [] };
-        promptTemplates: [];
-        extensionRunner: { getRegisteredCommands: () => [] };
-        resourceLoader: { getSkills: () => { skills: [] } };
-      };
-      settingsManager: { getEnableSkillCommands: () => boolean };
-      skillCommands: Map<string, string>;
-      sessionManager: { getCwd: () => string };
-      fdPath: null;
-      loginFlow: { getLoginProviderOptions: () => AuthSelectorProvider[] };
-    };
-
-    // oxlint-disable-next-line typescript/unbound-method -- prototype method invoked via .call(fakeThis); reference must stay unbound
-    const createBaseAutocompleteProvider = (
-      InteractiveMode as unknown as {
-        prototype: {
-          createBaseAutocompleteProvider(this: FakeInteractiveMode): AutocompleteProvider;
-        };
-      }
-    ).prototype.createBaseAutocompleteProvider;
-    const fakeThis: FakeInteractiveMode = {
-      session: {
-        modelRuntime: { getAvailable: () => [] },
-        promptTemplates: [],
-        extensionRunner: { getRegisteredCommands: () => [] },
-        resourceLoader: { getSkills: () => ({ skills: [] }) },
-      },
-      settingsManager: { getEnableSkillCommands: () => false },
-      skillCommands: new Map(),
-      sessionManager: { getCwd: () => "/tmp" },
-      fdPath: null,
-      loginFlow: {
+    const provider = createInteractiveAutocompleteProvider(
+      createAutocompleteProviderOptions({
         getLoginProviderOptions: () => [
           { id: "anthropic", name: "Anthropic", authType: "oauth" },
           { id: "anthropic", name: "Anthropic", authType: "api_key" },
           { id: "openai", name: "OpenAI", authType: "api_key" },
         ],
-      },
-    };
-
-    const provider = createBaseAutocompleteProvider.call(fakeThis);
+      }),
+    );
     const line = "/login subscription anthrop";
     const suggestions = await provider.getSuggestions([line], 0, line.length, {
       signal: new AbortController().signal,
@@ -912,5 +866,57 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
         },
       },
     ]);
+  });
+
+  test("keeps skills out of the slash palette and routes them through $", async () => {
+    const provider = createInteractiveAutocompleteProvider(
+      createAutocompleteProviderOptions({
+        enableSkillCommands: true,
+        skills: [
+          {
+            name: "review-code",
+            description: "review code changes",
+            filePath: "/tmp/review-code/SKILL.md",
+            sourceInfo: {
+              path: "/tmp/review-code/SKILL.md",
+              source: "npm:@sypi/review@1.0.0",
+              scope: "project",
+              origin: "package",
+            },
+          },
+        ],
+      }),
+    );
+    const signal = new AbortController().signal;
+
+    expect(provider.triggerCharacters).toEqual(["$"]);
+    const slash = await provider.getSuggestions(["/skill"], 0, 6, { signal });
+    expect(slash?.items.some((item) => item.value === "skill:review-code") ?? false).toBe(false);
+    const slashArgument = "/model $review";
+    const slashArgumentSuggestions = await provider.getSuggestions(
+      [slashArgument],
+      0,
+      slashArgument.length,
+      { signal },
+    );
+    expect(
+      slashArgumentSuggestions?.items.some((item) => item.value === "review-code") ?? false,
+    ).toBe(false);
+
+    const launcher = await provider.getSuggestions(["$review"], 0, 7, { signal });
+    expect(launcher?.items[0]).toMatchObject({
+      value: "review-code",
+      label: "review-code",
+      description: "review code changes",
+      candidate: {
+        source: "p:npm:@sypi/review@1.0.0",
+      },
+    });
+    const item = launcher?.items[0];
+    if (item === undefined || launcher === null)
+      throw new Error("skill launcher suggestion missing");
+    expect(provider.applyCompletion(["$review"], 0, 7, item, launcher.prefix).lines[0]).toBe(
+      "$review-code",
+    );
   });
 });

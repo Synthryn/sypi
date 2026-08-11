@@ -7,40 +7,10 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-// @modelcontextprotocol/sdk: sypi-mcp's client is built on it, and a compiled
-// binary resolves extension imports only through the virtual module map below.
-import * as _bundledMcpClient from "@modelcontextprotocol/sdk/client/index.js";
-import * as _bundledMcpStdio from "@modelcontextprotocol/sdk/client/stdio.js";
-import * as _bundledMcpHttp from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import * as _bundledMcpTypes from "@modelcontextprotocol/sdk/types.js";
-import * as _bundledPiAgentCore from "@synthryn/sypi-agent-core";
 import type { Provider } from "@synthryn/sypi-ai";
-import * as _bundledPiAiGoogleShared from "@synthryn/sypi-ai/api/google-shared";
-import * as _bundledPiAiCompat from "@synthryn/sypi-ai/compat";
-import * as _bundledPiAiOauth from "@synthryn/sypi-ai/oauth";
-import * as _bundledPiAiProviders from "@synthryn/sypi-ai/providers/all";
 import type { KeyId } from "@synthryn/sypi-tui";
-import * as _bundledPiTui from "@synthryn/sypi-tui";
 import { createJiti } from "jiti/static";
-// Static imports of packages that extensions may use.
-// These MUST be static so Bun bundles them into the compiled binary.
-// The virtualModules option then makes them available to extensions.
-import * as _bundledTypebox from "typebox";
-import * as _bundledTypeboxCompile from "typebox/compile";
-import * as _bundledTypeboxValue from "typebox/value";
-// unpdf: sypi-web's entry imports it statically; a compiled binary has no
-// node_modules to resolve it from, so it rides in the virtual module map like
-// the other extension-visible packages (the bundle-extensions staging also
-// copies the package beside the kit for node-layout deployments).
-import * as _bundledUnpdf from "unpdf";
 import { CONFIG_DIR_NAME, getAgentDir, isBunBinary } from "../../config.ts";
-// NOTE: This import works because loader.ts exports are NOT re-exported from index.ts,
-// avoiding a circular dependency. Extensions can import from @synthryn/sypi-coding-agent.
-import * as _bundledPiCodingAgent from "../../index.ts";
-import * as _bundledExtensionApi from "../../extension-api.ts";
-import * as _bundledExtensionReport from "../../extension-report.ts";
-import * as _bundledExtensionUi from "../../extension-ui.ts";
-import * as _bundledSessionUsage from "../session-usage.ts";
 import { resolvePath } from "../../utils/paths.ts";
 import {
   auditExec,
@@ -73,37 +43,8 @@ import type {
   SettingsRouteRegistration,
   ToolDefinition,
 } from "./types.ts";
+import { BUNDLED_EXTENSION_MODULES } from "./bundled-modules.ts";
 import { STALE_EXTENSION_CONTEXT_MESSAGE } from "./runtime-types.ts";
-
-/** Modules available to extensions via virtualModules (for compiled Bun binary) */
-const VIRTUAL_MODULES: Record<string, unknown> = {
-  typebox: _bundledTypebox,
-  "typebox/compile": _bundledTypeboxCompile,
-  "typebox/value": _bundledTypeboxValue,
-  "@sinclair/typebox": _bundledTypebox,
-  "@sinclair/typebox/compile": _bundledTypeboxCompile,
-  "@sinclair/typebox/value": _bundledTypeboxValue,
-  "@synthryn/sypi-agent-core": _bundledPiAgentCore,
-  "@synthryn/sypi-tui": _bundledPiTui,
-  // Extensions resolve the SyPi AI root to the compat entrypoint (a strict
-  // superset of the core entrypoint): existing extensions using the old
-  // global API keep working at runtime until compat is removed.
-  "@synthryn/sypi-ai": _bundledPiAiCompat,
-  "@synthryn/sypi-ai/api/google-shared": _bundledPiAiGoogleShared,
-  "@synthryn/sypi-ai/compat": _bundledPiAiCompat,
-  "@synthryn/sypi-ai/oauth": _bundledPiAiOauth,
-  "@synthryn/sypi-ai/providers/all": _bundledPiAiProviders,
-  "@synthryn/sypi-coding-agent": _bundledPiCodingAgent,
-  "@synthryn/sypi-coding-agent/extension-api": _bundledExtensionApi,
-  "@synthryn/sypi-coding-agent/extension-report": _bundledExtensionReport,
-  "@synthryn/sypi-coding-agent/extension-ui": _bundledExtensionUi,
-  "@synthryn/sypi-coding-agent/session-usage": _bundledSessionUsage,
-  unpdf: _bundledUnpdf,
-  "@modelcontextprotocol/sdk/client/index.js": _bundledMcpClient,
-  "@modelcontextprotocol/sdk/client/stdio.js": _bundledMcpStdio,
-  "@modelcontextprotocol/sdk/client/streamableHttp.js": _bundledMcpHttp,
-  "@modelcontextprotocol/sdk/types.js": _bundledMcpTypes,
-};
 
 const require = createRequire(import.meta.url);
 
@@ -120,6 +61,7 @@ function getAliases(): Record<string, string> {
   const packageIndex = path.resolve(dir, "../..", "index.js");
   const extensionApiEntry = path.resolve(dir, "../..", "extension-api.js");
   const sessionUsageEntry = path.resolve(dir, "..", "session-usage.js");
+  const discoveryEntry = path.resolve(dir, "..", "discovery", "external.js");
 
   const typeboxEntry = require.resolve("typebox");
   const typeboxCompileEntry = require.resolve("typebox/compile");
@@ -148,6 +90,7 @@ function getAliases(): Record<string, string> {
     ),
     "@synthryn/sypi-coding-agent/extension-ui": path.resolve(dir, "../..", "extension-ui.js"),
     "@synthryn/sypi-coding-agent/session-usage": sessionUsageEntry,
+    "@synthryn/sypi-coding-agent/discovery": discoveryEntry,
     "@synthryn/sypi-agent-core": piAgentCoreEntry,
     "@synthryn/sypi-tui": piTuiEntry,
     "@synthryn/sypi-ai/api/google-shared": piAiGoogleSharedEntry,
@@ -509,7 +452,7 @@ function createExtensionJiti(): ReturnType<typeof createJiti> {
     // Also disable tryNative so jiti handles ALL imports (not just the entry point)
     // In Node.js/dev: use aliases to resolve to node_modules paths
     ...(isBunBinary
-      ? { virtualModules: VIRTUAL_MODULES, tryNative: false }
+      ? { virtualModules: BUNDLED_EXTENSION_MODULES, tryNative: false }
       : { alias: getAliases() }),
   });
 }

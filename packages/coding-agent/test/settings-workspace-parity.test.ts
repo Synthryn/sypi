@@ -216,7 +216,7 @@ describe("Settings workspace parity", () => {
     expect(category?.column).toBe(0);
   });
 
-  it.each(widths.filter((entry) => entry >= 80))(
+  it.each(widths.filter((entry) => entry >= 88))(
     "publishes settings pointer regions alongside the sidebar at %i columns",
     (width) => {
       const selector = new SettingsSelectorComponent(config(), callbacks([]));
@@ -230,6 +230,45 @@ describe("Settings workspace parity", () => {
       expect(settingsRow?.column).toBe(sidebarWidth + 3);
     },
   );
+
+  it("expands the focused pane and keeps every narrow legend action visible", () => {
+    const callbacksForBoard = callbacks([]);
+    let closes = 0;
+    callbacksForBoard.onCancel = () => {
+      closes += 1;
+    };
+
+    const selector = new SettingsSelectorComponent(config(), callbacksForBoard);
+    const initial = selector.render(160).join("\n");
+    expect(initial).not.toContain("switchable context policy");
+
+    const regions: RenderedRegion[] = [];
+    selector.render(160, context(regions));
+    regions
+      .find((region) => region.id === "settings-item-profiles")
+      ?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    expect(selector.render(160).join("\n")).toContain("switchable context policy");
+
+    const keyboard = new SettingsSelectorComponent(config(), callbacksForBoard);
+    keyboard.handleInput("\t");
+    expect(keyboard.render(160).join("\n")).toContain("switchable context policy");
+    keyboard.handleInput("\u001b");
+    expect(keyboard.render(160).join("\n")).toContain("esc close");
+    keyboard.handleInput("\u001b");
+    expect(closes).toBe(1);
+
+    const narrow = new SettingsSelectorComponent(
+      { ...config(), settingsDeepLink: "permissions" },
+      callbacks([]),
+    ).render(20);
+    const narrowText = narrow.join("\n");
+    expect(narrow).toHaveLength(40);
+    expect(narrow.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(narrowText).toContain("enter/click change");
+    expect(narrowText).toContain("type to search");
+    expect(narrowText).toContain("tab/← categories");
+    expect(narrowText).toContain("esc back");
+  });
 
   it.each(widths)(
     "gives keyboard and pointer activation the same setting result at %i columns",
@@ -461,7 +500,7 @@ describe("Settings workspace parity", () => {
       // back to category focus: the editor actions surface renders faint-wrapped
       selector.handleInput("\t");
       const regions: RenderedRegion[] = [];
-      const lines = selector.render(80, context(regions));
+      const lines = selector.render(160, context(regions));
       const faintLines = lines.filter(
         (line) => line.includes("\x1b[2m") && line.includes("\x1b[0m"),
       );

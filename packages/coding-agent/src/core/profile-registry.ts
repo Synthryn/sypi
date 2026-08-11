@@ -207,6 +207,8 @@ export const PROFILE_FIELDS = {
               Type.Literal("tempo"),
               Type.Literal("goal"),
               Type.Literal("dir"),
+              Type.Literal("plan"),
+              Type.Literal("none"),
             ]),
             {
               description:
@@ -442,7 +444,6 @@ export const PROFILE_FIELDS = {
   providers: Type.Optional(
     Type.Object(
       {
-        kimi: Type.Optional(Type.Object({ home: optStr("API home") })),
         google: Type.Optional(
           Type.Object({
             geminiCliVersion: optStr("pin the CLI version reported in the identity headers"),

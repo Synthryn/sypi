@@ -226,11 +226,13 @@ describe("AgentSession prompt characterization", () => {
       },
     ]);
 
-    await harness.session.prompt("/skill:test explain this");
+    for (const invocation of ["/skill:test", "$test"]) {
+      await harness.session.prompt(`${invocation} explain this`);
 
-    expect(expandedPrompt).toContain('<skill name="test" location="');
-    expect(expandedPrompt).toContain("Use the skill body.");
-    expect(expandedPrompt).toContain("explain this");
+      expect(expandedPrompt).toContain('<skill name="test" location="');
+      expect(expandedPrompt).toContain("Use the skill body.");
+      expect(expandedPrompt).toContain("explain this");
+    }
   });
 
   it("expands prompt templates before sending the prompt", async () => {
