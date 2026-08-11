@@ -82,6 +82,17 @@ export function modelCatalogMatchesSession(catalog, sessionId) {
   return catalog.sessionId !== "" && catalog.sessionId === sessionId;
 }
 
+export function modelCatalogMatchesActive(catalog, active) {
+  const catalogActive = catalog.active;
+  const activeSource = record(active);
+  const activeProvider = text(activeSource?.provider);
+  const activeId = text(activeSource?.id);
+  const nextActive =
+    activeProvider !== "" && activeId !== "" ? modelRef(activeProvider, activeId) : undefined;
+  if (catalogActive === undefined || nextActive === undefined) return catalogActive === nextActive;
+  return catalogActive.provider === nextActive.provider && catalogActive.id === nextActive.id;
+}
+
 export function modelInputLabel(input) {
   return input.length === 0 ? "text" : input.join(" · ");
 }

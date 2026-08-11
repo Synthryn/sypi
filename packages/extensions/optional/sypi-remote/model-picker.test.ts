@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   filterModelCatalog,
+  modelCatalogMatchesActive,
   modelCatalogMatchesSession,
   modelFor,
   modelInputLabel,
@@ -95,6 +96,32 @@ describe("remote model picker catalog", () => {
         },
       ],
     });
+  });
+
+  it("detects an active model changed by the host without trusting malformed refs", () => {
+    const catalog = normalizeModelCatalog({
+      sessionId: "session-4",
+      active: { provider: "openrouter", id: "deepseek/deepseek-chat" },
+      providers: [],
+    });
+
+    expect(
+      modelCatalogMatchesActive(catalog, {
+        provider: "openrouter",
+        id: "deepseek/deepseek-chat",
+      }),
+    ).toBe(true);
+    expect(
+      modelCatalogMatchesActive(catalog, {
+        provider: "deepseek",
+        id: "deepseek-chat",
+      }),
+    ).toBe(false);
+    expect(modelCatalogMatchesActive(catalog, undefined)).toBe(false);
+
+    const empty = normalizeModelCatalog({ sessionId: "session-4" });
+    expect(modelCatalogMatchesActive(empty, undefined)).toBe(true);
+    expect(modelCatalogMatchesActive(empty, { provider: "", id: "secret" })).toBe(true);
   });
 
   it("filters many models by provider or model text while keeping list work bounded", () => {

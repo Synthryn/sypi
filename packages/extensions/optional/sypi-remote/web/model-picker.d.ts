@@ -27,6 +27,7 @@ export interface ModelCatalog {
 export function normalizeModelCatalog(value: unknown): ModelCatalog;
 export function modelKey(provider: string, id: string): string;
 export function modelCatalogMatchesSession(catalog: ModelCatalog, sessionId: string): boolean;
+export function modelCatalogMatchesActive(catalog: ModelCatalog, active: unknown): boolean;
 export function modelInputLabel(input: readonly string[]): string;
 export function filterModelCatalog(catalog: ModelCatalog, query: string): readonly ModelProvider[];
 export function modelFor(

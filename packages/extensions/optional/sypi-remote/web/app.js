@@ -25,6 +25,7 @@ import {
 import { setExternalStyle } from "./dynamic-style.js";
 import {
   filterModelCatalog,
+  modelCatalogMatchesActive,
   modelCatalogMatchesSession,
   modelFor,
   modelInputLabel,
@@ -733,7 +734,9 @@ async function loadModelCatalog(force = false) {
   if (
     !force &&
     state.modelCatalogSessionId === sessionId &&
-    (state.modelCatalogStatus === "ready" || state.modelCatalogStatus === "error")
+    (state.modelCatalogStatus === "ready" || state.modelCatalogStatus === "error") &&
+    (state.modelCatalog === undefined ||
+      modelCatalogMatchesActive(state.modelCatalog, state.snapshot?.session?.model))
   ) {
     renderModelControl();
     return;
@@ -2443,7 +2446,7 @@ function workSessionBusy() {
   const session = state.snapshot?.session;
   return (
     session?.idle === false ||
-    (state.streamMessage !== undefined && state.streamMessageEnded !== true) ||
+    (state.streamMessage !== undefined && !state.streamMessageEnded) ||
     [...state.liveActivity.values()].some((activity) =>
       ["running", "streaming"].includes(activity.status),
     )
@@ -5051,7 +5054,7 @@ elements.modelButton.addEventListener("click", () => {
   state.modelSelectionError = undefined;
   renderModelPicker();
   showAccessibleDialog(elements.modelDialog);
-  void loadModelCatalog();
+  void loadModelCatalog(true);
 });
 configureDialog(elements.modelDialog);
 elements.modelDialog
