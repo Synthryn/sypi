@@ -80,7 +80,6 @@ const productManifest = readSypi(join(ROOT, "package.json"));
 const exampleOptionalManifests = [
   "packages/coding-agent/examples/extensions/custom-provider-anthropic/package.json",
   "packages/coding-agent/examples/extensions/custom-provider-gitlab-duo/package.json",
-  "packages/coding-agent/examples/extensions/gondolin/package.json",
   "packages/coding-agent/examples/extensions/sandbox/package.json",
 ] as const;
 
