@@ -11,7 +11,6 @@
   "_oversizeLineCeilingsDoc": "Known oversize advisory debt. Keys are repo-relative paths; values are current maximum lines. Remove an entry when its file drops to 600 lines or fewer. New files or higher line counts fail the gate.",
   "oversizeLineCeilings": {
     "packages/coding-agent/src/core/agent-session.ts": 3774,
-    "packages/coding-agent/src/core/extensions/loader.ts": 857,
     "packages/coding-agent/src/core/extensions/runner.ts": 1705,
     "packages/coding-agent/src/core/model-runtime.ts": 853,
     "packages/coding-agent/src/core/package-manager.ts": 2024,
