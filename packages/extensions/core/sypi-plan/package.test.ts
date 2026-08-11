@@ -27,6 +27,7 @@ const TASK_MODULES = [
   "config",
   "frontmatter",
   "index",
+  "interactive",
   "reconcile",
   "store",
   "task-id",

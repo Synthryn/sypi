@@ -29,6 +29,8 @@
     "tasks/frontmatter.ts",
     "tasks/index.js",
     "tasks/index.ts",
+    "tasks/interactive.js",
+    "tasks/interactive.ts",
     "tasks/reconcile.js",
     "tasks/reconcile.ts",
     "tasks/store.js",
