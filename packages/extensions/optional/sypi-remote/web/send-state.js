@@ -88,6 +88,7 @@ export function reconcileSendStates(sendStates, remote) {
     if (!assistant) continue;
     claimedAssistantKeys.add(assistant.messageKey);
     send.assistantMessageKey = assistant.messageKey;
+    const wasSettled = send.status === "failed" || send.status === "completed";
     const failure = failureForMessage(assistant);
     if (failure) {
       send.status = "failed";
@@ -95,6 +96,7 @@ export function reconcileSendStates(sendStates, remote) {
     } else {
       send.status = "completed";
     }
+    if (!wasSettled) send.unread = true;
   }
   const settled = [...sendStates.values()]
     .filter((send) => send.status === "failed" || send.status === "completed")

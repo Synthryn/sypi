@@ -875,6 +875,39 @@ h3 {
   border-bottom: 1px solid var(--sypi-line);
 }
 
+.session-indicators {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.session-indicator {
+  padding: 3px 5px;
+  border: 1px solid var(--sypi-line);
+  color: var(--sypi-muted);
+}
+
+.session-indicator.running {
+  border-color: var(--sypi-indigo);
+  color: var(--sypi-indigo);
+}
+
+.session-indicator.unread {
+  border-color: var(--sypi-coral);
+  color: var(--sypi-coral-dark);
+}
+
+.session-indicator.error {
+  border-color: var(--sypi-danger);
+  color: var(--sypi-danger);
+}
+
 .attention-row {
   grid-template-columns: minmax(0, 1fr);
 }

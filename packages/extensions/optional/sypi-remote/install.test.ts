@@ -4,6 +4,7 @@ import {
   detectInstallCapabilities,
   getInstallGuidance,
 } from "./web/install.js";
+import { createSessionState, sessionHasPendingWork } from "./web/session-state.js";
 
 type Listener = (event: unknown) => void;
 
@@ -124,6 +125,29 @@ describe("remote PWA install lifecycle", () => {
       type: "sypi:activate-update",
       confirmed: true,
     });
+    controller.destroy();
+  });
+
+  it("blocks updates for pending work in a background session", async () => {
+    const windowValue = windowHarness();
+    const serviceWorker = new EventTargetHarness();
+    const waiting = { postMessage: vi.fn<(message: unknown) => void>() };
+    const registration = Object.assign(new EventTargetHarness(), { active: {}, waiting });
+    const active = createSessionState("active");
+    const background = createSessionState("background");
+    background.composerDraft = "draft kept for another session";
+    const controller = createInstallController({
+      ...controllerOptions(windowValue, serviceWorker),
+      registration: registration as unknown as ServiceWorkerRegistration,
+      hasPendingWork: () => [active, background].some(sessionHasPendingWork),
+    });
+
+    expect(controller.getStatus()).toMatchObject({ updateReady: true, updateBlocked: true });
+    await expect(controller.activateUpdate()).resolves.toEqual({
+      ok: false,
+      reason: "pending-work",
+    });
+    expect(waiting.postMessage).not.toHaveBeenCalled();
     controller.destroy();
   });
 

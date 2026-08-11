@@ -40,6 +40,30 @@ function pushRoute(unsubscribe: (endpoint: string, deviceId: string) => void): R
   return new RemoteRouteService(host, "0.2");
 }
 
+function sessionRoute(): RemoteRouteService {
+  let current = {
+    sessionManager: { getSessionId: () => "session-old" },
+    switchSession: async (
+      _path: string,
+      options: { withSession: (next: typeof current) => Promise<void> },
+    ) => {
+      await options.withSession({
+        sessionManager: { getSessionId: () => "session-target" },
+        switchSession: current.switchSession,
+      });
+      return { cancelled: false };
+    },
+  };
+  const host = {
+    context: () => current,
+    bind: (next: typeof current) => {
+      current = next;
+    },
+    listManagedSessions: async () => [{ path: "/tmp/target.jsonl", id: "session-target" }],
+  } as unknown as RemoteRouteHost;
+  return new RemoteRouteService(host, "0.2");
+}
+
 async function postAgent(
   route: RemoteRouteService,
   command: Record<string, unknown>,
@@ -64,6 +88,17 @@ async function deletePush(
     response as unknown as ServerResponse,
     new URL("http://127.0.0.1/api/push"),
     { deviceId: "device", body: Buffer.from(JSON.stringify(body)) },
+  );
+  return response;
+}
+
+async function switchSession(route: RemoteRouteService, path: string): Promise<JsonResponse> {
+  const response = new JsonResponse();
+  await route.handle(
+    { method: "POST" } as unknown as IncomingMessage,
+    response as unknown as ServerResponse,
+    new URL("http://127.0.0.1/api/sessions/switch"),
+    { deviceId: "device", body: Buffer.from(JSON.stringify({ path })) },
   );
   return response;
 }
@@ -117,5 +152,12 @@ describe("remote routes", () => {
     expect(response.status).toBe(200);
     expect(JSON.parse(response.body)).toEqual({ revoked: true });
     expect(unsubscribe).toHaveBeenCalledWith("https://push.example.test/another-device", "device");
+  });
+
+  it("returns the switched session id for client-side state handoff", async () => {
+    const response = await switchSession(sessionRoute(), "/tmp/target.jsonl");
+
+    expect(response.status).toBe(200);
+    expect(JSON.parse(response.body)).toEqual({ cancelled: false, sessionId: "session-target" });
   });
 });

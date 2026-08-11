@@ -137,10 +137,20 @@ describe("remote PWA browser quality gates", () => {
         '"./upload.js"',
         "state.uploadController",
         "getAttachments",
+        "function sessionIndicators(id)",
+        'class="session-indicator running"',
+        "sessionMetadata(session)",
         "MAX_ATTACHMENTS = 4",
         "function pairingFailure",
         'window.addEventListener("online"',
         'window.addEventListener("offline"',
+      ]),
+    ).toBe(true);
+    expect(
+      sourceContains(pwaSource.styles, [
+        ".session-indicators {",
+        ".session-indicator.unread {",
+        ".session-indicator.error {",
       ]),
     ).toBe(true);
   });

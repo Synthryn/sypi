@@ -72,6 +72,18 @@ describe("remote PWA module integration", () => {
     expect(existsSync(PACKAGE_DIR)).toBe(true);
   });
 
+  it("preloads session state modules required by the application", () => {
+    const shell = shellAssets(worker);
+    expect(shell).toContain("session-state.js");
+    expect(shell).toContain("session-picker.js");
+    expect(readFileSync(new URL("./web/app.js", import.meta.url), "utf8")).toContain(
+      'from "./session-state.js"',
+    );
+    expect(readFileSync(new URL("./web/app.js", import.meta.url), "utf8")).toContain(
+      'from "./session-picker.js"',
+    );
+  });
+
   it("excludes authenticated API and user-file routes from the cache", () => {
     const guard = requestGuard(worker);
     const request = { method: "GET" };

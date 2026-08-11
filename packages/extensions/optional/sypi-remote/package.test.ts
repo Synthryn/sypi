@@ -63,6 +63,8 @@ describe("sypi-remote package", () => {
         "web/app.js",
         "web/upload.css",
         "web/upload.js",
+        "web/session-state.js",
+        "web/session-picker.js",
         "web/sw.js",
         "web/manifest.webmanifest",
         "web/icon.svg",
@@ -152,7 +154,8 @@ describe("sypi-remote package", () => {
     expect(sendState).toContain("const claimedAssistantKeys = new Set()");
     expect(application).toContain('send.status = result.queued === true ? "queued" : "sent"');
     expect(application).toContain("state.composerDraft = content");
-    expect(application).toContain("state.sendStates.clear()");
+    expect(application).toContain("activateSessionState(nextId)");
+    expect(application).not.toContain("state.sendStates.clear()");
     expect(application).toContain("Turn failed");
     expect(application).not.toContain('toast("Message sent")');
     expect(styles).toContain(".content.work-content");

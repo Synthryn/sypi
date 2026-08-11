@@ -121,6 +121,7 @@ export class RemoteRouteService {
           mimeType: attachment.mediaType,
         }));
       try {
+        const sessionId = context.sessionManager.getSessionId();
         const result = this.#host.api.sendUserMessage(
           imageAttachments.length === 0
             ? `${value.content}${textAttachments}`
@@ -131,10 +132,16 @@ export class RemoteRouteService {
           value.deliverAs === undefined ? undefined : { deliverAs: value.deliverAs },
         );
         void Promise.resolve(result).catch((error: unknown) => {
-          this.#host.events.publish("message.ended", failureMessageEndEvent(error));
+          this.#host.events.publish(
+            "message.ended",
+            failureMessageEndEvent(error, Date.now(), sessionId),
+          );
         });
       } catch (error: unknown) {
-        this.#host.events.publish("message.ended", failureMessageEndEvent(error));
+        this.#host.events.publish(
+          "message.ended",
+          failureMessageEndEvent(error, Date.now(), context.sessionManager.getSessionId()),
+        );
       }
       json(response, 202, { accepted: true });
       return;
@@ -177,10 +184,17 @@ export class RemoteRouteService {
       return;
     }
     if (pathname === "/api/sessions/new" && request.method === "POST") {
+      let sessionId = context.sessionManager.getSessionId();
       const result = await context.newSession({
-        withSession: async (next) => this.#host.bind(next),
+        withSession: async (next) => {
+          sessionId = next.sessionManager.getSessionId();
+          this.#host.bind(next);
+        },
       });
-      json(response, result.cancelled ? 409 : 201, result);
+      json(response, result.cancelled ? 409 : 201, {
+        ...result,
+        sessionId,
+      });
       return;
     }
     if (pathname === "/api/sessions/switch" && request.method === "POST") {
@@ -194,10 +208,17 @@ export class RemoteRouteService {
         json(response, 404, { error: "session is not in this project" });
         return;
       }
+      let sessionId = context.sessionManager.getSessionId();
       const result = await context.switchSession(path, {
-        withSession: async (next) => this.#host.bind(next),
+        withSession: async (next) => {
+          sessionId = next.sessionManager.getSessionId();
+          this.#host.bind(next);
+        },
       });
-      json(response, result.cancelled ? 409 : 200, result);
+      json(response, result.cancelled ? 409 : 200, {
+        ...result,
+        sessionId,
+      });
       return;
     }
     if (pathname === "/api/files" && request.method === "GET") {

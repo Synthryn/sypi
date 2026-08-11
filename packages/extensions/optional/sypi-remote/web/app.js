@@ -1,4 +1,12 @@
 import { failureForMessage, overlayEventMessages, reconcileSendStates } from "./send-state.js";
+import {
+  createSessionControllerStore,
+  createSessionStateStore,
+  markSessionRead,
+  sessionHasPendingWork,
+  sessionIndicator,
+} from "./session-state.js";
+import { sessionMetadata, sessionTitle } from "./session-picker.js";
 
 const NAV = [
   ["work", "Work", "M4 6.5h16M4 12h16M4 17.5h10"],
@@ -124,6 +132,7 @@ const state = {
   entriesLoading: false,
   refreshPromise: undefined,
   refreshQueued: false,
+  pendingSessionId: undefined,
   refreshReasons: new Set(),
   pairingInFlight: false,
   refreshTimer: undefined,
@@ -165,6 +174,93 @@ const state = {
   dialogResult: undefined,
   dialogKeyHandler: undefined,
 };
+
+const uploadControllerStore = createSessionControllerStore((sessionId) => {
+  const factory = state.uploadFactory;
+  if (typeof factory !== "function") return undefined;
+  return factory({
+    document,
+    limits: { maxCount: MAX_ATTACHMENTS },
+    onChange: ({ attachments }) => {
+      const session = existingSessionStateFor(sessionId);
+      if (session === undefined) return;
+      session.attachments = attachments.map(({ name, mediaType, data }) => ({
+        name,
+        mediaType,
+        data,
+      }));
+    },
+    onStatus: ({ message, kind }) => {
+      if (kind === "error" || kind === "warning") toast(message);
+    },
+  });
+});
+const sessionStateStore = createSessionStateStore(undefined, (session) => {
+  const controller = uploadControllerStore.evict(session.id);
+  if (state.uploadController === controller) {
+    state.uploadController = undefined;
+  }
+});
+const SESSION_STATE_KEYS = [
+  "composerDraft",
+  "attachments",
+  "pendingRequests",
+  "sendStates",
+  "sendSequence",
+  "eventMessages",
+  "streamMessage",
+  "streamMessageKey",
+  "streamMessageEnded",
+  "messageRenderCache",
+  "remoteMessageRows",
+  "remoteMessageRowsSource",
+  "messageProjection",
+  "messageProjectionSource",
+  "messageProjectionRevision",
+  "messageProjectionCacheRevision",
+  "transcriptSignature",
+  "loadedEntries",
+  "entryWindowStart",
+  "entryWindowTotal",
+  "detachedEntryWindow",
+  "transcriptWindowStart",
+  "transcriptFollowBottom",
+  "transcriptRestore",
+  "entriesLoading",
+  "liveActivity",
+  "transcriptMetrics",
+];
+
+function activeSessionState() {
+  return sessionStateStore.get(sessionStateStore.activeId() ?? "__pending__");
+}
+
+function sessionStateFor(id) {
+  return sessionStateStore.get(id);
+}
+
+function existingSessionStateFor(id) {
+  return sessionStateStore.peek(id);
+}
+
+function activateSessionState(id) {
+  return sessionStateStore.activate(id);
+}
+
+function isActiveSession(id) {
+  return sessionStateStore.activeId() === id;
+}
+
+for (const key of SESSION_STATE_KEYS) {
+  Object.defineProperty(state, key, {
+    configurable: true,
+    enumerable: true,
+    get: () => activeSessionState()[key],
+    set: (value) => {
+      activeSessionState()[key] = value;
+    },
+  });
+}
 
 const elements = {
   app: document.querySelector("#app"),
@@ -536,7 +632,11 @@ function contentText(content) {
 }
 
 function invalidateMessageProjection() {
-  state.messageProjectionRevision += 1;
+  invalidateSessionMessageProjection(activeSessionState());
+}
+
+function invalidateSessionMessageProjection(session) {
+  session.messageProjectionRevision += 1;
 }
 
 function messageEntryEquivalent(left, right) {
@@ -630,6 +730,7 @@ function messages() {
     return state.messageProjection;
   const remote = remoteMessages();
   reconcileSendStates(state.sendStates, remote);
+  markSessionRead(activeSessionState());
   const optimistic = [...state.sendStates.values()]
     .filter((send) => send.remoteMessageKey === undefined)
     .map((send) => ({
@@ -1713,6 +1814,12 @@ function renderWork() {
   }
   if (attention)
     attention.hidden = state.preferences?.panels.attention === false || nextAttention === "";
+  const composer = state.workView.querySelector("#composer");
+  if (composer instanceof HTMLTextAreaElement) {
+    if (document.activeElement !== composer && composer.value !== state.composerDraft)
+      composer.value = state.composerDraft;
+    composer.disabled = state.pendingRequests > 0;
+  }
   renderLiveActivity(state.workView);
   renderActionController(state.workView);
   void renderExtensionModules(state.workView);
@@ -1856,21 +1963,14 @@ function adoptDetachedLatest() {
 
 function mountUploadModule(root) {
   const slot = root.querySelector("#upload-slot");
-  const factory = state.uploadFactory;
-  if (!slot || typeof factory !== "function" || state.uploadController) return;
+  const sessionId = sessionStateStore.activeId() ?? "__pending__";
+  if (!slot || typeof state.uploadFactory !== "function") return;
   try {
-    const controller = factory({
-      document,
-      limits: { maxCount: MAX_ATTACHMENTS },
-      onStatus: ({ message, kind }) => {
-        if (kind === "error" || kind === "warning") toast(message);
-      },
-    });
-    if (!controller || typeof controller.mount !== "function") {
+    const controller = uploadControllerStore.activate(sessionId, slot);
+    if (controller === undefined) {
       toast("Attachments are unavailable in this browser");
       return;
     }
-    controller.mount(slot);
     state.uploadController = controller;
   } catch (error) {
     toast(error instanceof Error ? error.message : "Attachments could not load");
@@ -1886,10 +1986,7 @@ function mountInstallController() {
       navigator,
       window,
       serviceWorker: navigator.serviceWorker,
-      hasPendingWork: () =>
-        [...state.sendStates.values()].some((send) =>
-          ["sending", "queued", "sent", "running"].includes(send.status),
-        ),
+      hasPendingWork: () => sessionStateStore.values().some(sessionHasPendingWork),
     });
     if (!controller || typeof controller.getStatus !== "function") return;
     state.installController = controller;
@@ -2027,7 +2124,9 @@ async function loadAttachmentFiles(files) {
 async function sendComposer() {
   const composer = state.workView?.querySelector("#composer");
   const content = composer?.value.trim() ?? state.composerDraft.trim();
-  const attachments = state.uploadController?.getAttachments?.() ?? [];
+  const sessionId = state.snapshot?.session?.id ?? "__pending__";
+  const session = sessionStateFor(sessionId) ?? activeSessionState();
+  const attachments = state.uploadController?.getAttachments?.() ?? session.attachments;
   if (content === "" && attachments.length === 0) return;
   const send = {
     localMessageKey: `local-${randomToken()}`,
@@ -2038,8 +2137,9 @@ async function sendComposer() {
     errorMessage: undefined,
   };
   state.sendSequence = send.sequence;
-  state.sendStates.set(send.localMessageKey, send);
-  invalidateMessageProjection();
+  session.sendStates.set(send.localMessageKey, send);
+  session.pendingRequests += 1;
+  invalidateSessionMessageProjection(session);
   state.transcriptFollowBottom = true;
   state.transcriptSignature = "";
   if (composer) composer.disabled = true;
@@ -2057,26 +2157,36 @@ async function sendComposer() {
       queue: true,
     });
     state.uploadController?.clear?.();
+    session.attachments = [];
     send.status = result.queued === true ? "queued" : "sent";
-    invalidateMessageProjection();
-    state.transcriptSignature = "";
-    renderWork();
-    scheduleRefresh("message-sent", 0);
+    invalidateSessionMessageProjection(session);
+    if (isActiveSession(sessionId)) {
+      state.transcriptSignature = "";
+      renderWork();
+      scheduleRefresh("message-sent", 0);
+    }
   } catch (error) {
     send.status = "failed";
     send.errorMessage = error instanceof Error ? error.message : "Message could not be sent";
-    invalidateMessageProjection();
-    state.composerDraft = content;
-    state.transcriptSignature = "";
-    renderWork();
-    const activeComposer = state.workView?.querySelector("#composer");
-    if (activeComposer) {
-      activeComposer.value = content;
-      activeComposer.focus({ preventScroll: true });
+    send.unread = true;
+    invalidateSessionMessageProjection(session);
+    session.composerDraft = content;
+    if (isActiveSession(sessionId)) {
+      state.composerDraft = content;
+      state.transcriptSignature = "";
+      renderWork();
+      const activeComposer = state.workView?.querySelector("#composer");
+      if (activeComposer) {
+        activeComposer.value = content;
+        activeComposer.focus({ preventScroll: true });
+      }
     }
   } finally {
-    const activeComposer = state.workView?.querySelector("#composer");
-    if (activeComposer) activeComposer.disabled = false;
+    session.pendingRequests = Math.max(0, session.pendingRequests - 1);
+    if (isActiveSession(sessionId)) {
+      const activeComposer = state.workView?.querySelector("#composer");
+      if (activeComposer) activeComposer.disabled = session.pendingRequests > 0;
+    }
   }
 }
 
@@ -3212,7 +3322,8 @@ async function refresh(reason = "manual") {
       const next = await request("api/snapshot");
       if (!isRecord(next) || !isRecord(next.session))
         throw new Error("snapshot response was invalid");
-      adoptSnapshot(next);
+      const adopted = adoptSnapshot(next);
+      if (!adopted) return;
       setConnection(true);
       render();
     } catch (error) {
@@ -3231,32 +3342,30 @@ async function refresh(reason = "manual") {
 
 function adoptSnapshot(next) {
   const nextSession = next.session;
-  const nextId = nextSession?.id;
-  const sessionChanged = state.snapshot?.session?.id !== nextId;
+  const nextId = typeof nextSession?.id === "string" ? nextSession.id : "__pending__";
+  if (state.pendingSessionId !== undefined && state.pendingSessionId !== nextId) return false;
+  const previousId = state.snapshot?.session?.id;
+  const sessionChanged = previousId !== nextId;
   const incoming = Array.isArray(nextSession?.entries) ? nextSession.entries : [];
   const window = nextSession?.entryWindow;
-  state.snapshot = next;
   if (sessionChanged) {
-    state.loadedEntries = [];
-    state.transcriptWindowStart = undefined;
-    state.detachedEntryWindow = undefined;
+    if (activateSessionState(nextId) === undefined) {
+      toast("Finish another active session before switching to this one");
+      return false;
+    }
+    state.uploadController = uploadControllerStore.activate(nextId);
     state.transcriptSignature = "";
     state.messageRenderCache.clear();
-    state.transcriptMetrics.clear();
-    state.liveActivity.clear();
-    state.eventMessages.clear();
-    state.streamMessage = undefined;
-    state.streamMessageKey = undefined;
-    state.streamMessageEnded = false;
-    state.remoteMessageRows = undefined;
-    state.remoteMessageRowsSource = undefined;
-    state.messageProjection = undefined;
-    state.messageProjectionSource = undefined;
-    state.messageProjectionCacheRevision = -1;
-    state.sendStates.clear();
-    state.sendSequence = 0;
+  } else if (sessionStateStore.activeId() === undefined) {
+    activateSessionState(nextId);
   }
-  if (state.streamMessageEnded) {
+  state.snapshot = next;
+  if (state.pendingSessionId === nextId) state.pendingSessionId = undefined;
+  const streamKey = state.streamMessageKey;
+  const streamPersisted =
+    streamKey !== undefined &&
+    incoming.some((entry) => isRecord(entry) && String(entry.id ?? "") === streamKey);
+  if (state.streamMessageEnded && streamPersisted) {
     state.streamMessage = undefined;
     state.streamMessageKey = undefined;
     state.streamMessageEnded = false;
@@ -3266,16 +3375,18 @@ function adoptSnapshot(next) {
     !window ||
     !Number.isInteger(window.start) ||
     !Number.isInteger(window.total) ||
-    sessionChanged
+    sessionChanged ||
+    state.loadedEntries.length === 0
   ) {
     setSessionEntries(
       incoming,
       Number.isInteger(window?.start) ? window.start : 0,
       Number.isInteger(window?.total) ? window.total : incoming.length,
     );
-    return;
+    return true;
   }
   mergeEntryWindow(incoming, window.start, window.total);
+  return true;
 }
 
 function scheduleRefresh(reason = "event", delay = 120) {
@@ -3314,7 +3425,8 @@ function setConnection(connected) {
   }
 }
 
-function scheduleTransientRender() {
+function scheduleTransientRender(sessionId = sessionStateStore.activeId()) {
+  if (sessionId !== sessionStateStore.activeId()) return;
   if (state.transientRenderFrame !== undefined) return;
   const renderFrame = () => {
     state.transientRenderFrame = undefined;
@@ -3346,58 +3458,84 @@ function messageFromEventPayload(payload) {
   return message;
 }
 
-function applyMessageDelta(type, payload, fallbackKey) {
+function eventSessionId(event) {
+  const payload = isRecord(event?.payload) ? event.payload : undefined;
+  const message = isRecord(payload?.message) ? payload.message : undefined;
+  const candidates = [payload?.sessionId, payload?.session?.id, message?.sessionId];
+  return candidates.find((value) => typeof value === "string" && value !== "");
+}
+
+function applyMessageDelta(type, payload, fallbackKey, sessionId = sessionStateStore.activeId()) {
   const message = messageFromEventPayload(payload);
-  if (!message || !state.snapshot?.session) return false;
+  if (!message || sessionId === undefined) return false;
+  const session = sessionStateFor(sessionId);
+  if (session === undefined) return false;
   const messageId = typeof message.id === "string" ? message.id : undefined;
   const eventMessageKey =
-    messageId ?? state.streamMessageKey ?? fallbackKey ?? `stream-${state.eventRevision}`;
+    messageId ?? session.streamMessageKey ?? fallbackKey ?? `stream-${state.eventRevision}`;
   const failure = failureForMessage({
     errorMessage: typeof message.errorMessage === "string" ? message.errorMessage : undefined,
     stopReason: typeof message.stopReason === "string" ? message.stopReason : undefined,
   });
   if (type === "message.ended" && failure) {
-    state.eventMessages.set(eventMessageKey, message);
-    state.streamMessage = undefined;
-    state.streamMessageKey = undefined;
-    state.streamMessageEnded = false;
-    state.transcriptFollowBottom = true;
-    while (state.eventMessages.size > 64) {
-      const oldest = state.eventMessages.keys().next().value;
+    session.eventMessages.set(eventMessageKey, message);
+    session.streamMessage = undefined;
+    session.streamMessageKey = undefined;
+    session.streamMessageEnded = false;
+    session.transcriptFollowBottom = true;
+    while (session.eventMessages.size > 64) {
+      const oldest = session.eventMessages.keys().next().value;
       if (oldest === undefined) break;
-      state.eventMessages.delete(oldest);
+      session.eventMessages.delete(oldest);
     }
   } else {
-    state.streamMessageKey = eventMessageKey;
-    state.streamMessage = message;
-    state.streamMessageEnded = type === "message.ended";
+    session.streamMessageKey = eventMessageKey;
+    session.streamMessage = message;
+    session.streamMessageEnded = type === "message.ended";
   }
-  invalidateMessageProjection();
-  state.transcriptSignature = "";
-  scheduleTransientRender();
-  if (type === "message.ended" && failure) revealLatestTranscript();
+  if (type === "message.ended") {
+    reconcileSendStates(session.sendStates, [
+      ...(session.remoteMessageRows ?? []),
+      {
+        messageKey: eventMessageKey,
+        role: message.role ?? "assistant",
+        text: contentText(message.content),
+        transient: false,
+        errorMessage: typeof message.errorMessage === "string" ? message.errorMessage : undefined,
+        stopReason: typeof message.stopReason === "string" ? message.stopReason : undefined,
+      },
+    ]);
+  }
+  invalidateSessionMessageProjection(session);
+  session.transcriptSignature = "";
+  scheduleTransientRender(sessionId);
+  if (type === "message.ended" && failure && sessionId === sessionStateStore.activeId())
+    revealLatestTranscript();
   return true;
 }
 
-function applyToolDelta(type, payload) {
+function applyToolDelta(type, payload, sessionId = sessionStateStore.activeId()) {
   if (!isRecord(payload)) return;
+  if (sessionId === undefined) return;
+  const session = sessionStateFor(sessionId);
+  if (session === undefined) return;
   const id = typeof payload.toolCallId === "string" ? payload.toolCallId : "unknown";
   if (type === "tool.ended") {
-    const current = state.liveActivity.get(id);
+    const current = session.liveActivity.get(id);
     if (current) {
       current.status = payload.isError === true ? "failed" : "complete";
       current.preview = payload.result;
-      scheduleTransientRender();
+      scheduleTransientRender(sessionId);
       setTimeout(() => {
-        if (state.liveActivity.get(id) === current) {
-          state.liveActivity.delete(id);
-          scheduleTransientRender();
+        if (session.liveActivity.get(id) === current) {
+          session.liveActivity.delete(id);
+          scheduleTransientRender(sessionId);
         }
       }, 1_800);
     }
     return;
   }
-  const current = state.liveActivity.get(id) ?? {
+  const current = session.liveActivity.get(id) ?? {
     id,
     toolName: typeof payload.toolName === "string" ? payload.toolName : "Tool",
     status: "running",
@@ -3406,10 +3544,10 @@ function applyToolDelta(type, payload) {
   current.toolName = typeof payload.toolName === "string" ? payload.toolName : current.toolName;
   current.status = type === "tool.updated" ? "streaming" : "running";
   current.preview = payload.partialResult ?? payload.args;
-  state.liveActivity.set(id, current);
-  const entries = [...state.liveActivity.entries()];
-  if (entries.length > TRANSCRIPT_MAX_ACTIVITY) state.liveActivity.delete(entries[0][0]);
-  scheduleTransientRender();
+  session.liveActivity.set(id, current);
+  const entries = [...session.liveActivity.entries()];
+  if (entries.length > TRANSCRIPT_MAX_ACTIVITY) session.liveActivity.delete(entries[0][0]);
+  scheduleTransientRender(sessionId);
 }
 
 async function eventLoop() {
@@ -3474,12 +3612,16 @@ function processEventFrame(frame) {
       return;
     }
     if (event.type === "message.updated" || event.type === "message.ended") {
-      applyMessageDelta(
-        event.type,
-        event.payload,
-        `${event.type}-${event.revision ?? state.eventRevision}`,
-      );
-      scheduleRefresh("stream", 600);
+      const sessionId = eventSessionId(event);
+      if (sessionId !== undefined) {
+        applyMessageDelta(
+          event.type,
+          event.payload,
+          `${event.type}-${event.revision ?? state.eventRevision}`,
+          sessionId,
+        );
+        if (sessionId === state.snapshot?.session?.id) scheduleRefresh("stream", 600);
+      } else scheduleRefresh("stream", 600);
       return;
     }
     if (
@@ -3487,9 +3629,12 @@ function processEventFrame(frame) {
       event.type === "tool.updated" ||
       event.type === "tool.ended"
     ) {
-      applyToolDelta(event.type, event.payload);
-      if (event.type === "tool.updated") scheduleRefresh("stream", 600);
-      else scheduleRefresh("event", 100);
+      const sessionId = eventSessionId(event);
+      if (sessionId !== undefined) applyToolDelta(event.type, event.payload, sessionId);
+      if (sessionId === state.snapshot?.session?.id) {
+        if (event.type === "tool.updated") scheduleRefresh("stream", 600);
+        else scheduleRefresh("event", 100);
+      } else if (sessionId === undefined) scheduleRefresh("event", 100);
       return;
     }
     scheduleRefresh("event", 100);
@@ -3713,10 +3858,10 @@ function renderSessions() {
   const sessions = state.snapshot?.session?.sessions ?? [];
   elements.sessionList.innerHTML = sessions.length
     ? sessions
-        .map(
-          (session) =>
-            `<button class="session-row" data-session-path="${escapeHtml(session.path)}"><span><span class="row-title">${escapeHtml(session.name || session.firstMessage || "Untitled session")}</span><span class="row-meta">${new Date(session.modified).toLocaleString()} · ${session.messageCount} messages</span></span><span aria-hidden="true">›</span></button>`,
-        )
+        .map((session) => {
+          const indicators = sessionIndicators(session.id);
+          return `<button class="session-row" data-session-path="${escapeHtml(session.path)}"><span><span class="row-title">${escapeHtml(sessionTitle(session))}</span><span class="row-meta">${escapeHtml(sessionMetadata(session))}</span>${indicators}</span><span aria-hidden="true">›</span></button>`;
+        })
         .join("")
     : '<p class="subtle">No other sessions in this project.</p>';
   elements.sessionList
@@ -3726,11 +3871,30 @@ function renderSessions() {
     );
 }
 
+function sessionIndicators(id) {
+  const session = existingSessionStateFor(id);
+  if (!session) return "";
+  const { unread, running, error } = sessionIndicator(session);
+  const labels = [
+    ...(running ? ['<span class="session-indicator running">Running</span>'] : []),
+    ...(unread > 0 ? [`<span class="session-indicator unread">${unread} unread</span>`] : []),
+    ...(error ? ['<span class="session-indicator error">Error</span>'] : []),
+  ];
+  return labels.length ? `<span class="session-indicators">${labels.join("")}</span>` : "";
+}
+
 async function switchSession(path) {
   try {
-    await request("api/sessions/switch", { method: "POST", body: { path } });
+    const result = await request("api/sessions/switch", { method: "POST", body: { path } });
+    if (typeof result.sessionId === "string") state.pendingSessionId = result.sessionId;
     elements.sessionDialog.close();
-    await refresh();
+    await refresh("session-switch");
+    if (
+      state.pendingSessionId !== undefined &&
+      state.snapshot?.session?.id !== state.pendingSessionId
+    ) {
+      await refresh("session-switch-confirm");
+    }
   } catch (error) {
     toast(error instanceof Error ? error.message : "Session could not be switched");
   }
@@ -3870,9 +4034,16 @@ elements.newSession.addEventListener("click", () => void createSession());
 
 async function createSession() {
   try {
-    await request("api/sessions/new", { method: "POST", body: {} });
+    const result = await request("api/sessions/new", { method: "POST", body: {} });
+    if (typeof result.sessionId === "string") state.pendingSessionId = result.sessionId;
     elements.sessionDialog.close();
-    await refresh();
+    await refresh("session-new");
+    if (
+      state.pendingSessionId !== undefined &&
+      state.snapshot?.session?.id !== state.pendingSessionId
+    ) {
+      await refresh("session-new-confirm");
+    }
   } catch (error) {
     toast(error.message);
   }
