@@ -1,6 +1,7 @@
 import {
   type ExtensionAPI,
   type ExtensionCommandContext,
+  type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { RemoteServer } from "./server.ts";
 import { RemoteStore } from "./store.ts";
@@ -25,7 +26,7 @@ function messageText(value: unknown): string {
   return textContent((value as Record<string, unknown>)["content"]);
 }
 
-function sessionEventPayload(value: unknown, ctx: ExtensionCommandContext): unknown {
+function sessionEventPayload(value: unknown, ctx: ExtensionContext): unknown {
   const sessionId = ctx.sessionManager.getSessionId();
   if (typeof value === "object" && value !== null && !Array.isArray(value))
     return { ...(value as Record<string, unknown>), sessionId };

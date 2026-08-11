@@ -42,7 +42,7 @@ class JsonResponse {
 function messageRoute(sendUserMessage: () => unknown, published: unknown[]): RemoteRouteService {
   const host = {
     api: { sendUserMessage },
-    context: () => ({}),
+    context: () => ({ sessionManager: { getSessionId: () => "session-test" } }),
     events: { publish: (_type: string, payload: unknown) => (published.push(payload), payload) },
     hasIdempotency: () => false,
     rememberIdempotency: () => undefined,
