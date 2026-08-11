@@ -38,4 +38,18 @@ describe("learned permission denials", () => {
   it("rejects a ruleset path escape", () => {
     expect(() => learnedStorePath("../outside", root)).toThrow("invalid permission ruleset name");
   });
+
+  it("keeps learned denials in the same profile namespace as rulesets", () => {
+    const profile = { agentDir: root, profile: "work" };
+    const query = { tool: "bash", command: "git push" };
+
+    expect(recordDenial("strict", query, { profile }).learned).toBe(false);
+    expect(recordDenial("strict", query, { profile }).learned).toBe(true);
+    expect(learnedStorePath("strict", { profile })).toBe(
+      join(root, "profiles", "work", "permissions", "strict.learned.json"),
+    );
+    expect(loadLearnedDenies("strict", { profile })).toEqual([
+      { action: "deny", tool: "bash", command: "git push" },
+    ]);
+  });
 });

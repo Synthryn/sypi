@@ -2,12 +2,16 @@
  * Learned permission denials are a deny-only safety registry. Corrupt state
  * fails closed; only an explicit reset may replace it.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { getAgentDir } from "../config.ts";
 import { type PermissionQuery, type PermissionRule } from "./permission-rules.ts";
+import {
+  profilePermissionDirectory,
+  type ProfilePermissionDirectoryOptions,
+} from "./permission-ruleset-store.ts";
 
 export const DENIAL_LEARN_THRESHOLD = 2;
 
@@ -15,6 +19,18 @@ export interface LearnedStore {
   denies: PermissionRule[];
   counts: Record<string, number>;
 }
+
+/**
+ * Profile-aware learned-deny storage. The string form keeps existing callers
+ * on their legacy `<agentDir>/permissions` location until they opt in.
+ */
+export interface LearnedStoreOptions {
+  readonly agentDir?: string;
+  readonly directory?: () => string;
+  readonly profile?: ProfilePermissionDirectoryOptions;
+}
+
+export type LearnedStoreLocation = string | LearnedStoreOptions | undefined;
 
 const RULESET_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
 
@@ -53,10 +69,20 @@ function requireRulesetName(ruleset: string): string {
   return ruleset;
 }
 
-/** State file for one ruleset. `agentDir` is injected by tests and host services. */
-export function learnedStorePath(ruleset: string, agentDir = getAgentDir()): string {
-  const directory = join(agentDir, "permissions");
+function learnedDirectory(location: LearnedStoreLocation): string {
+  if (typeof location === "string") return join(location, "permissions");
+  if (location?.directory !== undefined && location.profile !== undefined)
+    throw new Error("learned permission directory and profile cannot both be configured");
+  if (location?.directory !== undefined) return location.directory();
+  if (location?.profile !== undefined) return profilePermissionDirectory(location.profile);
+  return join(location?.agentDir ?? getAgentDir(), "permissions");
+}
+
+/** State file for one ruleset. `agentDir` remains supported for existing callers. */
+export function learnedStorePath(ruleset: string, location?: LearnedStoreLocation): string {
+  const directory = learnedDirectory(location);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
+  chmodSync(directory, 0o700);
   return join(directory, `${requireRulesetName(ruleset)}.learned.json`);
 }
 
@@ -64,8 +90,8 @@ function emptyStore(): LearnedStore {
   return { denies: [], counts: {} };
 }
 
-export function loadLearnedStore(ruleset: string, agentDir?: string): LearnedStore {
-  const path = learnedStorePath(ruleset, agentDir);
+export function loadLearnedStore(ruleset: string, location?: LearnedStoreLocation): LearnedStore {
+  const path = learnedStorePath(ruleset, location);
   let raw: string;
   try {
     raw = readFileSync(path, "utf8");
@@ -94,12 +120,19 @@ export function loadLearnedStore(ruleset: string, agentDir?: string): LearnedSto
   return { denies: [...parsed.denies], counts: { ...parsed.counts } };
 }
 
-export function loadLearnedDenies(ruleset: string, agentDir?: string): PermissionRule[] {
-  return loadLearnedStore(ruleset, agentDir).denies.filter((rule) => rule.action === "deny");
+export function loadLearnedDenies(
+  ruleset: string,
+  location?: LearnedStoreLocation,
+): PermissionRule[] {
+  return loadLearnedStore(ruleset, location).denies.filter((rule) => rule.action === "deny");
 }
 
-function saveLearnedStore(ruleset: string, store: LearnedStore, agentDir?: string): void {
-  writeFileSync(learnedStorePath(ruleset, agentDir), `${JSON.stringify(store, null, 2)}\n`);
+function saveLearnedStore(
+  ruleset: string,
+  store: LearnedStore,
+  location?: LearnedStoreLocation,
+): void {
+  writeFileSync(learnedStorePath(ruleset, location), `${JSON.stringify(store, null, 2)}\n`);
 }
 
 export function learnedRuleFor(query: PermissionQuery): PermissionRule {
@@ -112,9 +145,9 @@ export function learnedRuleFor(query: PermissionQuery): PermissionRule {
 export function recordDenial(
   ruleset: string,
   query: PermissionQuery,
-  agentDir?: string,
+  location?: LearnedStoreLocation,
 ): { learned: boolean; rule: PermissionRule } {
-  const store = loadLearnedStore(ruleset, agentDir);
+  const store = loadLearnedStore(ruleset, location);
   const rule = learnedRuleFor(query);
   const signature = JSON.stringify(rule);
   if (store.denies.some((existing) => JSON.stringify(existing) === signature))
@@ -123,26 +156,26 @@ export function recordDenial(
   if (next >= DENIAL_LEARN_THRESHOLD) {
     Reflect.deleteProperty(store.counts, signature);
     store.denies.push(rule);
-    saveLearnedStore(ruleset, store, agentDir);
+    saveLearnedStore(ruleset, store, location);
     return { learned: true, rule };
   }
   store.counts[signature] = next;
-  saveLearnedStore(ruleset, store, agentDir);
+  saveLearnedStore(ruleset, store, location);
   return { learned: false, rule };
 }
 
 /** Explicit recovery is only path allowed to replace malformed learned state. */
-export function clearLearned(ruleset: string, agentDir?: string): number {
+export function clearLearned(ruleset: string, location?: LearnedStoreLocation): number {
   let store: LearnedStore;
   try {
-    store = loadLearnedStore(ruleset, agentDir);
+    store = loadLearnedStore(ruleset, location);
   } catch (error) {
     if (!(error instanceof LearnedStoreError)) throw error;
-    saveLearnedStore(ruleset, emptyStore(), agentDir);
+    saveLearnedStore(ruleset, emptyStore(), location);
     return 0;
   }
   const removed = store.denies.length;
   if (removed > 0 || Object.keys(store.counts).length > 0)
-    saveLearnedStore(ruleset, emptyStore(), agentDir);
+    saveLearnedStore(ruleset, emptyStore(), location);
   return removed;
 }

@@ -1,11 +1,24 @@
 /** Persisted JSONL permission rules behind injectable state and file reads. */
-import { appendFileSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { Check } from "typebox/value";
 import { extensionStateDir } from "./state-paths.ts";
 import { PERMISSION_RULE_SCHEMA, type PermissionRule } from "./permission-rules.ts";
 
 const NAME = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
+
+export interface ProfilePermissionDirectoryOptions {
+  readonly agentDir: string;
+  readonly profile: string;
+}
 
 /**
  * How far a filesystem timestamp may lag the write that set it. Kernels stamp
@@ -23,6 +36,7 @@ export class PermissionRulesetError extends Error {
 
 export interface PermissionRulesetStoreOptions {
   readonly directory?: () => string;
+  readonly profile?: ProfilePermissionDirectoryOptions;
   readonly readText?: (path: string) => string;
   readonly mtimeMs?: (path: string) => number;
   readonly ctimeMs?: (path: string) => number;
@@ -34,6 +48,31 @@ export interface PermissionRulesetStoreOptions {
 function requireName(name: string): string {
   if (!NAME.test(name)) throw new Error(`invalid permission ruleset name ${JSON.stringify(name)}`);
   return name;
+}
+
+function requireProfileName(profile: string): string {
+  if (!NAME.test(profile)) throw new Error(`invalid profile name ${JSON.stringify(profile)}`);
+  return profile;
+}
+
+/**
+ * Lazily create the owner-only permission directory for one validated profile.
+ * Callers that inject `directory` retain full control for tests and legacy hosts.
+ */
+export function profilePermissionDirectory(options: ProfilePermissionDirectoryOptions): string {
+  if (!isAbsolute(options.agentDir))
+    throw new Error(
+      `profile permission agent directory must be absolute: ${JSON.stringify(options.agentDir)}`,
+    );
+  const directory = join(
+    options.agentDir,
+    "profiles",
+    requireProfileName(options.profile),
+    "permissions",
+  );
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  chmodSync(directory, 0o700);
+  return directory;
 }
 
 function defaultDirectory(): string {
@@ -84,7 +123,13 @@ export class PermissionRulesetStore {
   >();
 
   constructor(options: PermissionRulesetStoreOptions = {}) {
-    this.#directory = options.directory ?? defaultDirectory;
+    if (options.directory !== undefined && options.profile !== undefined)
+      throw new Error("permission ruleset directory and profile cannot both be configured");
+    this.#directory =
+      options.directory ??
+      (options.profile === undefined
+        ? defaultDirectory
+        : () => profilePermissionDirectory(options.profile));
     this.#readText = options.readText ?? ((path) => readFileSync(path, "utf8"));
     this.#mtimeMs = options.mtimeMs ?? ((path) => statSync(path).mtimeMs);
     // Collapsing the pair onto an injected mtime only reaches a caller that stubs the clock
