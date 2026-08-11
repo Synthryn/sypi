@@ -229,4 +229,263 @@ describe("extension capability surface", () => {
       globalThis.Element = previousElement;
     }
   });
+
+  it("clips every retained descriptor string before search or rendering", () => {
+    const giant = "x".repeat(20_000);
+    const modules = normalizeExtensionModules({
+      modules: [
+        {
+          id: giant,
+          label: giant,
+          description: giant,
+          features: [giant],
+          actions: [
+            {
+              id: giant,
+              label: giant,
+              description: giant,
+              reason: giant,
+              method: giant,
+              available: false,
+            },
+          ],
+          metadata: {
+            commands: [{ name: giant, description: giant, source: giant }],
+          },
+          views: [{ id: giant, title: giant, description: giant, reason: giant }],
+        },
+      ],
+    });
+    const module = modules[0];
+    if (module === undefined) throw new Error("normalized module is missing");
+    expect(module.id.length).toBeLessThanOrEqual(128);
+    expect(module.title.length).toBeLessThanOrEqual(512);
+    expect(module.description.length).toBeLessThanOrEqual(512);
+    expect(module.features[0]?.length).toBeLessThanOrEqual(512);
+    expect(module.actions[0]?.description.length).toBeLessThanOrEqual(512);
+    expect(module.resources[0]?.source.length).toBeLessThanOrEqual(512);
+    expect(module.views[0]?.description.length).toBeLessThanOrEqual(512);
+    expect(JSON.stringify(modules).length).toBeLessThan(40_000);
+  });
+
+  it("fails closed when a contract descriptor omits availability fields", () => {
+    const modules = normalizeExtensionModules({
+      contract: { id: "sypi.remote.capabilities", version: "1.0" },
+      protocolVersion: "0.2",
+      modules: [
+        {
+          id: "strict-action",
+          name: "Strict action",
+          label: "Strict action",
+          version: "1.0",
+          kind: "extension",
+          status: "available",
+          enabled: true,
+          available: true,
+          description: "Strict action descriptor",
+          features: [],
+          actions: [{ id: "run", method: "POST", description: "Run" }],
+          views: [],
+        },
+        {
+          id: "strict-module",
+          name: "Strict module",
+          label: "Strict module",
+          version: "1.0",
+          kind: "extension",
+          status: "available",
+          description: "Strict module descriptor",
+          features: [],
+          actions: [],
+          views: [],
+        },
+      ],
+    });
+    const module = modules[0];
+    if (module === undefined) throw new Error("normalized module is missing");
+    expect(module).toMatchObject({
+      enabled: true,
+      available: true,
+      status: "available",
+    });
+    expect(module.actions[0]).toMatchObject({
+      available: false,
+      reason: "The host returned an action without a valid availability decision.",
+    });
+    expect(extensionInvocation(module, module.actions[0])).toBeUndefined();
+    expect(modules[1]).toMatchObject({
+      enabled: false,
+      available: false,
+      status: "unavailable",
+      reason: "The host returned a capability without a valid availability decision.",
+    });
+  });
+
+  it("shows an actionable unsupported state for incompatible contracts", () => {
+    const { document, Element } = parseHTML("<div></div>");
+    const previousDocument = globalThis.document;
+    const previousElement = globalThis.Element;
+    globalThis.document = document;
+    globalThis.Element = Element;
+    try {
+      const mount = document.querySelector("div");
+      if (mount === null) throw new Error("test mount is missing");
+      const controller = createExtensionViews({ mount });
+      controller.update({
+        contract: { id: "other.capabilities", version: "9.0" },
+        protocolVersion: "0.2",
+        modules: [],
+      });
+      expect(mount.querySelector(".extension-error")?.textContent).toContain("Unsupported");
+      expect(mount.textContent).not.toContain("No extension capabilities were reported");
+    } finally {
+      globalThis.document = previousDocument;
+      globalThis.Element = previousElement;
+    }
+  });
+
+  it("rejects oversized preference bytes before parsing and retaining IDs", () => {
+    const { document, Element, Event } = parseHTML("<div></div>");
+    const previousDocument = globalThis.document;
+    const previousElement = globalThis.Element;
+    globalThis.document = document;
+    globalThis.Element = Element;
+    let saved = "";
+    const storage: Storage = {
+      length: 0,
+      clear: () => {},
+      getItem: () => `{"collapsed":["${"x".repeat(100_000)}"]}`,
+      key: () => null,
+      removeItem: () => {},
+      setItem: (_key: string, value: string) => {
+        saved = value;
+      },
+    };
+    try {
+      const mount = document.querySelector("div");
+      if (mount === null) throw new Error("test mount is missing");
+      const controller = createExtensionViews({ mount, storage });
+      controller.update({ modules: [{ id: "module-0" }] });
+      const pin = mount.querySelector('button[aria-label="Pin extension"]');
+      if (pin === null) throw new Error("pin control is missing");
+      pin.dispatchEvent(new Event("click"));
+      expect(new TextEncoder().encode(saved).byteLength).toBeLessThanOrEqual(64 * 1024);
+      expect(saved).not.toContain("x".repeat(100));
+    } finally {
+      globalThis.document = previousDocument;
+      globalThis.Element = previousElement;
+    }
+  });
+
+  it("disables actions with unsupported input schemas", () => {
+    const modules = normalizeExtensionModules({
+      modules: [
+        {
+          id: "input",
+          actions: [
+            { id: "array", available: true, input: { type: "array" } },
+            { id: "primitive", available: true, input: "string" },
+            { id: "object", available: true, input: { type: "object", properties: [] } },
+          ],
+        },
+      ],
+    });
+    const actions = modules[0]?.actions;
+    if (actions === undefined) throw new Error("normalized actions are missing");
+    expect(actions.every((action) => !action.available)).toBe(true);
+    expect(actions.every((action) => action.reason).toString()).toBe("true");
+    expect(actions.every((action) => extensionInvocation(modules[0], action) === undefined)).toBe(
+      true,
+    );
+  });
+
+  it("renders bounded details for view kinds without full controls", () => {
+    const { document, Element } = parseHTML("<div></div>");
+    const previousDocument = globalThis.document;
+    const previousElement = globalThis.Element;
+    globalThis.document = document;
+    globalThis.Element = Element;
+    try {
+      const mount = document.querySelector("div");
+      if (mount === null) throw new Error("test mount is missing");
+      const controller = createExtensionViews({ mount });
+      controller.update({
+        modules: [
+          {
+            id: "views",
+            views: [
+              { id: "command", kind: "command", data: { message: "run" } },
+              { id: "approval", kind: "approval", data: { message: "approve" } },
+              { id: "artifact", kind: "artifact", data: { message: "file" } },
+              { id: "form", kind: "form", data: { message: "fill" } },
+            ],
+          },
+        ],
+      });
+      expect(mount.querySelectorAll(".extension-inspector")).toHaveLength(4);
+      expect(mount.textContent).toContain("interactive controls unavailable");
+    } finally {
+      globalThis.document = previousDocument;
+      globalThis.Element = previousElement;
+    }
+  });
+
+  it("preserves search selection and control focus across rerenders", () => {
+    const { document, Element, Event } = parseHTML("<div></div>");
+    const previousDocument = globalThis.document;
+    const previousElement = globalThis.Element;
+    const previousCreateElement = document.createElement.bind(document);
+    let active: ReturnType<typeof document.createElement> | undefined;
+    document.createElement = (tagName: string) => {
+      const element = previousCreateElement(tagName);
+      element.focus = () => {
+        active = element;
+      };
+      return element;
+    };
+    Object.defineProperty(document, "activeElement", {
+      configurable: true,
+      get: () => active,
+    });
+    globalThis.document = document;
+    globalThis.Element = Element;
+    try {
+      const mount = document.querySelector("div");
+      if (mount === null) throw new Error("test mount is missing");
+      const controller = createExtensionViews({ mount });
+      controller.update({ modules: [{ id: "focus", title: "Focus" }] });
+      const search = mount.querySelector<HTMLInputElement>(".extension-search");
+      if (search === null) throw new Error("search control is missing");
+      search.value = "focus";
+      search.focus();
+      if (typeof search.setSelectionRange === "function") search.setSelectionRange(1, 4);
+      else {
+        search.selectionStart = 1;
+        search.selectionEnd = 4;
+      }
+      search.dispatchEvent(new Event("input"));
+      const nextSearch = mount.querySelector<HTMLInputElement>(".extension-search");
+      expect(nextSearch).toBe(document.activeElement);
+      expect(nextSearch?.selectionStart).toBe(1);
+      expect(nextSearch?.selectionEnd).toBe(4);
+
+      const pin = mount.querySelector<HTMLButtonElement>('button[aria-label="Pin extension"]');
+      if (pin === null) throw new Error("pin control is missing");
+      pin.focus();
+      pin.dispatchEvent(new Event("click"));
+      expect((document.activeElement as HTMLElement | undefined)?.dataset.extensionControl).toBe(
+        "pin",
+      );
+
+      const filter = mount.querySelector<HTMLButtonElement>('[data-filter="available"]');
+      if (filter === null) throw new Error("filter control is missing");
+      filter.focus();
+      filter.dispatchEvent(new Event("click"));
+      expect((document.activeElement as HTMLElement | undefined)?.dataset.filter).toBe("available");
+    } finally {
+      document.createElement = previousCreateElement;
+      globalThis.document = previousDocument;
+      globalThis.Element = previousElement;
+    }
+  });
 });

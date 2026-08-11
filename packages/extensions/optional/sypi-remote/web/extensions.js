@@ -20,14 +20,41 @@ const MAX_SAFE_MODULES = 64;
 const MAX_SAFE_DEPTH = 4;
 const MAX_SAFE_ITEMS = 24;
 const MAX_SAFE_PREFERENCES = 64;
+const MAX_SAFE_TEXT = 512;
+const MAX_SAFE_ID = 128;
+const MAX_SAFE_QUERY = 256;
+const MAX_SAFE_INPUT_FIELDS = 4;
+const MAX_STORAGE_BYTES = 64 * 1024;
+const CAPABILITY_CONTRACT_ID = "sypi.remote.capabilities";
+const CAPABILITY_CONTRACT_VERSION = "1.0";
+const CONTRACT_RANGE_TERM = /^(>=|<=|>|<|=)?(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
+const INPUT_TYPES = new Set(["object", "array", "string", "number", "boolean", "unknown"]);
+const ACTION_METHODS = new Set(["GET", "POST", "PUT", "DELETE"]);
+const DESCRIPTOR_ID = /^[a-zA-Z0-9._:-]+$/u;
 const SENSITIVE_KEY = /pass(word)?|secret|token|key(?:$|[-_A-Z])|credential|authorization|cookie/i;
 
 function record(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
 }
 
-function text(value, fallback = "") {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : fallback;
+function clipped(value, limit) {
+  if (value.length <= limit) return value;
+  return `${value.slice(0, Math.max(0, limit - 1))}…`;
+}
+
+function text(value, fallback = "", limit = MAX_SAFE_TEXT) {
+  if (typeof value !== "string") return fallback;
+  const candidate = clipped(value, limit).trim();
+  if (candidate === "") return fallback;
+  return candidate;
+}
+
+function idText(value, fallback = "") {
+  return text(value, fallback, MAX_SAFE_ID);
+}
+
+function hasOwn(value, key) {
+  return Object.prototype.hasOwnProperty.call(value, key);
 }
 
 function list(value) {
@@ -52,7 +79,8 @@ function boundedStrings(value, limit = MAX_SAFE_PREFERENCES) {
   const values = [];
   for (const item of value) {
     if (values.length >= limit) break;
-    if (typeof item === "string") values.push(item);
+    const bounded = idText(item);
+    if (bounded) values.push(bounded);
   }
   return values;
 }
@@ -66,7 +94,7 @@ function withCollectionMeta(items, total, truncated = total > items.length) {
 }
 
 function slug(value) {
-  return text(value, "module")
+  return idText(value, "module")
     .toLocaleLowerCase()
     .replaceAll(/[^a-z0-9_-]/g, "-")
     .replaceAll(/-+/g, "-")
@@ -80,25 +108,26 @@ function humanize(value, fallback = "Action") {
 }
 
 function moduleId(candidate, index) {
-  const explicit = text(candidate.id);
+  const explicit = idText(candidate.id);
   return explicit || `${slug(text(candidate.name, text(candidate.label, "module")))}-${index + 1}`;
 }
 
 function safeValue(value, depth = 0) {
   if (depth > MAX_SAFE_DEPTH) return "…";
   if (value === null || typeof value === "boolean" || typeof value === "number") return value;
-  if (typeof value === "string") return value.length > 320 ? `${value.slice(0, 317)}…` : value;
+  if (typeof value === "string") return clipped(value, 320);
   if (Array.isArray(value))
     return value.slice(0, MAX_SAFE_ITEMS).map((item) => safeValue(item, depth + 1));
   if (typeof value !== "object") return undefined;
   const output = {};
   let count = 0;
   for (const key in value) {
-    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    if (!hasOwn(value, key)) continue;
     if (count >= MAX_SAFE_ITEMS) break;
     count += 1;
     const item = value[key];
-    output[key] = SENSITIVE_KEY.test(key) ? "[redacted]" : safeValue(item, depth + 1);
+    const boundedKey = clipped(key, MAX_SAFE_ID);
+    output[boundedKey] = SENSITIVE_KEY.test(boundedKey) ? "[redacted]" : safeValue(item, depth + 1);
   }
   return output;
 }
@@ -111,8 +140,200 @@ function safeJson(value) {
   }
 }
 
+function contractVersionCompatible(value) {
+  if (typeof value !== "string") return false;
+  const bounded = text(value, "", MAX_SAFE_TEXT);
+  if (bounded === CAPABILITY_CONTRACT_VERSION) return true;
+  const terms = bounded.split(/\s+/u).filter(Boolean);
+  if (terms.length === 0) return false;
+  const target = [1, 0];
+  return terms.every((term) => {
+    const match = CONTRACT_RANGE_TERM.exec(term);
+    const major = match?.[2];
+    const minor = match?.[3];
+    if (major === undefined || minor === undefined) return false;
+    const order = Number(major) - target[0] || Number(minor) - target[1];
+    switch (match?.[1] ?? "=") {
+      case ">=":
+        return order <= 0;
+      case "<=":
+        return order >= 0;
+      case ">":
+        return order < 0;
+      case "<":
+        return order > 0;
+      default:
+        return order === 0;
+    }
+  });
+}
+
+function manifestContract(manifest) {
+  if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest))
+    return { error: "Unsupported extension capability manifest: expected an object." };
+  const source = manifest;
+  if (!hasOwn(source, "contract")) {
+    if (Array.isArray(source.modules)) return { strict: false, modules: source.modules };
+    if (Array.isArray(source.extensions)) return { strict: false, modules: source.extensions };
+    if (hasOwn(source, "modules") || hasOwn(source, "extensions"))
+      return {
+        error:
+          "Unsupported extension capability manifest: modules must be an array returned by the host.",
+      };
+    return { error: "Unsupported extension capability manifest: no module list was returned." };
+  }
+  const contract = record(source.contract);
+  if (
+    !hasOwn(source, "contract") ||
+    typeof source.contract !== "object" ||
+    source.contract === null ||
+    Array.isArray(source.contract) ||
+    contract.id !== CAPABILITY_CONTRACT_ID ||
+    !contractVersionCompatible(contract.version) ||
+    (hasOwn(contract, "range") && !contractVersionCompatible(contract.range))
+  ) {
+    return {
+      error: `Unsupported extension capability contract: expected ${CAPABILITY_CONTRACT_ID} ${CAPABILITY_CONTRACT_VERSION}.`,
+    };
+  }
+  if (typeof source.protocolVersion !== "string" || text(source.protocolVersion) === "")
+    return {
+      error: "Unsupported extension capability manifest: protocol version is missing or invalid.",
+    };
+  if (!Array.isArray(source.modules))
+    return {
+      error:
+        "Unsupported extension capability manifest: modules must be an array returned by the host.",
+    };
+  return { strict: true, modules: source.modules };
+}
+
+function manifestError(message) {
+  const modules = withCollectionMeta([], 0, false);
+  Object.defineProperties(modules, {
+    error: { configurable: false, enumerable: false, value: message },
+    unsupported: { configurable: false, enumerable: false, value: true },
+  });
+  return modules;
+}
+
+function moduleDescriptorReason(source, strict) {
+  const hasId =
+    typeof source.id === "string" &&
+    source.id.length > 0 &&
+    source.id.length <= MAX_SAFE_ID &&
+    source.id.trim() !== "";
+  if (!hasId)
+    return strict ? "The host returned a capability without a valid identifier." : undefined;
+  if (source.id.length > MAX_SAFE_ID || !DESCRIPTOR_ID.test(source.id))
+    return "The host returned a capability with an invalid identifier.";
+  const booleans = ["enabled", "available"];
+  const statusValid =
+    !hasOwn(source, "status") ||
+    (typeof source.status === "string" &&
+      source.status.length <= MAX_SAFE_TEXT &&
+      STATUSES.has(source.status.toLocaleLowerCase()));
+  if (!statusValid) return "The host returned a capability with an invalid status.";
+  for (const key of booleans) {
+    if (hasOwn(source, key) && typeof source[key] !== "boolean")
+      return "The host returned a capability with an invalid availability decision.";
+  }
+  if (strict) {
+    const requiredStrings = ["name", "label", "version", "kind", "description"];
+    for (const key of requiredStrings) {
+      if (
+        typeof source[key] !== "string" ||
+        source[key].length === 0 ||
+        source[key].length > MAX_SAFE_TEXT ||
+        source[key].trim() === ""
+      )
+        return "The host returned an incomplete capability descriptor.";
+    }
+    if (source.version !== CAPABILITY_CONTRACT_VERSION)
+      return "This capability uses an unsupported descriptor version.";
+    if (
+      typeof source.kind !== "string" ||
+      source.kind.length > 16 ||
+      !MODULE_KINDS.has(source.kind)
+    )
+      return "The host returned an invalid capability kind.";
+    if (typeof source.enabled !== "boolean" || typeof source.available !== "boolean")
+      return "The host returned a capability without a valid availability decision.";
+    if (!STATUSES.has(source.status))
+      return "The host returned a capability without a valid status.";
+    if (
+      !Array.isArray(source.features) ||
+      !Array.isArray(source.actions) ||
+      !Array.isArray(source.views)
+    )
+      return "The host returned an incomplete capability descriptor.";
+  }
+  return undefined;
+}
+
+function actionDescriptorReason(candidate, strict) {
+  const action = record(candidate);
+  if (
+    typeof action.id !== "string" ||
+    action.id.length === 0 ||
+    action.id.length > MAX_SAFE_ID ||
+    action.id.trim() === ""
+  )
+    return strict ? "The host returned an action without a valid identifier." : undefined;
+  if (!DESCRIPTOR_ID.test(action.id))
+    return "The host returned an action with an invalid identifier.";
+  if (typeof action.available !== "boolean")
+    return "The host returned an action without a valid availability decision.";
+  if (strict) {
+    if (
+      typeof action.method !== "string" ||
+      action.method.length > 16 ||
+      !ACTION_METHODS.has(action.method)
+    )
+      return "The host returned an action with an invalid method.";
+    if (
+      typeof action.description !== "string" ||
+      action.description.length === 0 ||
+      action.description.length > MAX_SAFE_TEXT ||
+      action.description.trim() === ""
+    )
+      return "The host returned an incomplete action descriptor.";
+  }
+  const inputReason = inputSchemaReason(action.input);
+  return inputReason;
+}
+
+function inputSchemaReason(input) {
+  if (input === undefined) return undefined;
+  if (typeof input !== "object" || input === null || Array.isArray(input))
+    return "This action uses an unsupported input schema.";
+  if (input.type !== "object" || !INPUT_TYPES.has(input.type))
+    return "This action uses an unsupported input schema.";
+  if (!hasOwn(input, "properties")) return undefined;
+  if (
+    typeof input.properties !== "object" ||
+    input.properties === null ||
+    Array.isArray(input.properties)
+  )
+    return "This action uses an unsupported input schema.";
+  let count = 0;
+  for (const key in input.properties) {
+    if (!hasOwn(input.properties, key)) continue;
+    count += 1;
+    if (count > MAX_SAFE_INPUT_FIELDS) return "This action uses an unsupported input schema.";
+    const descriptor = input.properties[key];
+    if (typeof descriptor !== "object" || descriptor === null || Array.isArray(descriptor))
+      return "This action uses an unsupported input schema.";
+    if (descriptor.type === "object" || descriptor.type === "array")
+      return "This action uses an unsupported input schema.";
+    if (typeof descriptor.type !== "string" || !INPUT_TYPES.has(descriptor.type))
+      return "This action uses an unsupported input schema.";
+  }
+  return undefined;
+}
+
 function moduleStatus(candidate) {
-  const explicit = text(candidate.status).toLocaleLowerCase();
+  const explicit = typeof candidate.status === "string" ? candidate.status.toLocaleLowerCase() : "";
   if (!candidate.enabled || candidate.available === false || explicit === "unavailable")
     return "unavailable";
   if (STATUSES.has(explicit)) return explicit;
@@ -129,50 +350,94 @@ function moduleReason(candidate, status) {
   return "";
 }
 
-function actionAvailable(action, module) {
-  return module.enabled && module.available && action.available !== false;
+function actionAvailable(action, module, descriptorReason) {
+  return (
+    module.enabled === true &&
+    module.available === true &&
+    action.available === true &&
+    descriptorReason === undefined &&
+    inputSchemaReason(action.input) === undefined
+  );
 }
 
-function actionReason(action, module) {
+function actionReason(action, module, descriptorReason) {
   if (!module.enabled) return module.reason || "The extension is disabled on the connected host.";
   if (!module.available)
     return module.reason || "The extension is unavailable on the connected host.";
-  return text(action.reason, "This action is unavailable on the connected host.");
+  if (descriptorReason !== undefined) return descriptorReason;
+  if (typeof action.available !== "boolean")
+    return "The host returned an action without a valid availability decision.";
+  if (action.available !== true)
+    return text(action.reason, "This action is unavailable on the connected host.");
+  const inputReason = inputSchemaReason(action.input);
+  if (inputReason !== undefined) return inputReason;
+  return text(action.reason);
 }
 
-function normalizeAction(candidate, index, module) {
+function normalizeAction(candidate, index, module, strict) {
   const action = record(candidate);
-  const id = text(action.id, `action-${index + 1}`);
+  const descriptorReason = actionDescriptorReason(candidate, strict);
+  const id = idText(action.id, `action-${index + 1}`);
   const input = safeValue(action.input);
   return {
     id,
-    label: text(action.label, humanize(id)),
-    method: text(action.method).toLocaleUpperCase(),
+    label: text(action.label, humanize(id), MAX_SAFE_TEXT),
+    method: text(action.method, "", 16).toLocaleUpperCase(),
     description: text(action.description, "No description supplied by this extension."),
-    available: actionAvailable(action, module),
-    reason: actionReason(action, module),
+    available: actionAvailable(action, module, descriptorReason),
+    reason: actionReason(action, module, descriptorReason),
     ...(input === undefined ? {} : { input }),
   };
 }
 
-function normalizeView(candidate, index, module) {
+function normalizeView(candidate, index, module, strict) {
   const view = record(candidate);
   const kind = text(view.kind, "inspector").toLocaleLowerCase();
-  const id = text(view.id, `${module.id}-view-${index + 1}`);
+  const id = idText(view.id, `${module.id}-view-${index + 1}`);
+  const malformed =
+    (hasOwn(view, "id") &&
+      (typeof view.id !== "string" ||
+        view.id.length === 0 ||
+        view.id.length > MAX_SAFE_ID ||
+        view.id.trim() === "" ||
+        !DESCRIPTOR_ID.test(view.id))) ||
+    (hasOwn(view, "enabled") && typeof view.enabled !== "boolean") ||
+    (hasOwn(view, "available") && typeof view.available !== "boolean") ||
+    (strict &&
+      (typeof view.id !== "string" ||
+        view.id.length === 0 ||
+        view.id.length > MAX_SAFE_ID ||
+        view.id.trim() === "" ||
+        !DESCRIPTOR_ID.test(view.id) ||
+        typeof view.kind !== "string" ||
+        view.kind.length > 16 ||
+        !VIEW_KINDS.has(view.kind) ||
+        typeof view.title !== "string" ||
+        view.title.length === 0 ||
+        view.title.length > MAX_SAFE_TEXT ||
+        view.title.trim() === "" ||
+        typeof view.description !== "string" ||
+        view.description.length === 0 ||
+        view.description.length > MAX_SAFE_TEXT ||
+        view.description.trim() === "" ||
+        typeof view.enabled !== "boolean" ||
+        typeof view.available !== "boolean"));
   const data = safeValue(view.data);
   return {
     id,
     kind: VIEW_KINDS.has(kind) ? kind : "inspector",
     title: text(view.title, humanize(id)),
     description: text(view.description, "No description supplied by this extension."),
-    enabled: module.enabled && view.enabled !== false,
-    available: module.available && view.available !== false,
-    reason: module.available
-      ? text(
-          view.reason,
-          view.available === false ? "This view is unavailable on the connected host." : "",
-        )
-      : module.reason,
+    enabled: !malformed && module.enabled && view.enabled !== false,
+    available: !malformed && module.available && view.available !== false,
+    reason: malformed
+      ? "The host returned an invalid capability view."
+      : module.available
+        ? text(
+            view.reason,
+            view.available === false ? "This view is unavailable on the connected host." : "",
+          )
+        : module.reason,
     data: record(data),
   };
 }
@@ -181,14 +446,14 @@ function metadataItems(module, kind) {
   const candidates = boundedCollection(record(module.metadata)[kind], MAX_SAFE_ITEMS);
   const items = candidates.items.flatMap((candidate, index) => {
     const item = record(candidate);
-    const name = text(item.name, text(item.label, text(item.title)));
+    const name = text(item.name, text(item.label, text(item.title)), MAX_SAFE_TEXT);
     if (!name) return [];
     return [
       {
-        id: `${module.id}-${kind}-${index + 1}`,
+        id: idText(`${module.id}-${kind}-${index + 1}`),
         name,
         description: text(item.description, "No description supplied by this extension."),
-        source: text(item.source),
+        source: text(item.source, "", MAX_SAFE_TEXT),
         kind,
       },
     ];
@@ -196,17 +461,19 @@ function metadataItems(module, kind) {
   return withCollectionMeta(items, candidates.total, candidates.truncated);
 }
 
-function normalizeModule(candidate, index) {
+function normalizeModule(candidate, index, strict) {
   const source = record(candidate);
   const id = moduleId(source, index);
-  const hasId = text(source.id) !== "";
-  const status = hasId
-    ? moduleStatus({
-        available: source.available,
-        enabled: source.enabled !== false,
-        status: source.status,
-      })
-    : "unavailable";
+  const descriptorReason = moduleDescriptorReason(source, strict);
+  const hasId = idText(source.id) !== "";
+  const status =
+    !descriptorReason && hasId
+      ? moduleStatus({
+          available: source.available,
+          enabled: source.enabled !== false,
+          status: source.status,
+        })
+      : "unavailable";
   const module = {
     id,
     extensionId: id,
@@ -217,20 +484,22 @@ function normalizeModule(candidate, index) {
       ? text(source.kind).toLocaleLowerCase()
       : "extension",
     status,
-    enabled: hasId && source.enabled !== false,
-    available: hasId && source.available !== false && status !== "unavailable",
-    reason: hasId
-      ? moduleReason(source, status)
-      : "The host returned a capability without an identifier.",
-    features: boundedList(source.features, MAX_SAFE_ITEMS).filter(
-      (item) => typeof item === "string",
-    ),
+    enabled: !descriptorReason && hasId && source.enabled !== false,
+    available: !descriptorReason && hasId && source.available !== false && status !== "unavailable",
+    reason:
+      descriptorReason ??
+      (hasId
+        ? moduleReason(source, status)
+        : "The host returned a capability without an identifier."),
+    features: boundedList(source.features, MAX_SAFE_ITEMS)
+      .map((item) => text(item, "", MAX_SAFE_TEXT))
+      .filter(Boolean),
     metadata: record(safeValue(source.metadata)),
   };
   const actionCandidates = boundedCollection(source.actions, MAX_SAFE_ITEMS);
   const actions = withCollectionMeta(
     actionCandidates.items.map((action, actionIndex) =>
-      normalizeAction(action, actionIndex, module),
+      normalizeAction(action, actionIndex, module, strict),
     ),
     actionCandidates.total,
     actionCandidates.truncated,
@@ -238,7 +507,7 @@ function normalizeModule(candidate, index) {
   const declaredViews = Array.isArray(source.views) ? source.views : list(source.capabilities);
   const viewCandidates = boundedCollection(declaredViews, MAX_SAFE_ITEMS);
   const views = withCollectionMeta(
-    viewCandidates.items.map((view, viewIndex) => normalizeView(view, viewIndex, module)),
+    viewCandidates.items.map((view, viewIndex) => normalizeView(view, viewIndex, module, strict)),
     viewCandidates.total,
     viewCandidates.truncated,
   );
@@ -269,11 +538,12 @@ function normalizeModule(candidate, index) {
 }
 
 export function normalizeExtensionModules(manifest) {
-  const source = record(manifest);
-  const declared = Array.isArray(source.modules) ? source.modules : list(source.extensions);
+  const contract = manifestContract(manifest);
+  if ("error" in contract) return manifestError(contract.error);
+  const declared = contract.modules;
   const candidates = boundedCollection(declared, MAX_SAFE_MODULES);
   return withCollectionMeta(
-    candidates.items.map((candidate, index) => normalizeModule(candidate, index)),
+    candidates.items.map((candidate, index) => normalizeModule(candidate, index, contract.strict)),
     candidates.total,
     candidates.truncated,
   );
@@ -298,16 +568,21 @@ export function orderExtensionModules(modules, preferences = {}) {
 }
 
 function availableAction(action) {
-  return action !== undefined && action.available === true;
+  return (
+    action !== undefined &&
+    action.available === true &&
+    inputSchemaReason(action.input) === undefined
+  );
 }
 
 export function extensionInvocation(module, action, input) {
-  const targetModule = text(module?.extensionId, text(module?.id));
-  const actionId = text(record(action).id, text(action));
+  const targetModule = idText(module?.extensionId, idText(module?.id));
+  const actionId = idText(record(action).id, idText(action));
   if (!targetModule || !actionId || !availableAction(action)) return undefined;
-  return input === undefined
-    ? { module: targetModule, action: actionId }
-    : { module: targetModule, action: actionId, input };
+  if (input === undefined) return { module: targetModule, action: actionId };
+  const boundedInput = safeValue(input);
+  if (boundedInput === undefined) return undefined;
+  return { module: targetModule, action: actionId, input: boundedInput };
 }
 
 function storageFor(candidate) {
@@ -325,9 +600,20 @@ function storageFor(candidate) {
   }
 }
 
+function fitsStorageBytes(value) {
+  if (typeof value !== "string" || value.length > MAX_STORAGE_BYTES) return false;
+  try {
+    return new TextEncoder().encode(value).byteLength <= MAX_STORAGE_BYTES;
+  } catch {
+    return value.length <= MAX_STORAGE_BYTES;
+  }
+}
+
 function readPreferences(storage, key) {
   try {
     const value = storage?.getItem(key);
+    if (value !== null && value !== undefined && !fitsStorageBytes(value))
+      return { collapsed: new Set(), pinned: new Set(), order: [] };
     const parsed = value === null || value === undefined ? {} : JSON.parse(value);
     const preferences = record(parsed);
     return {
@@ -341,15 +627,18 @@ function readPreferences(storage, key) {
 }
 
 function savePreferences(storage, key, preferences) {
+  const value = {
+    collapsed: boundedStrings(preferences.collapsed),
+    pinned: boundedStrings(preferences.pinned),
+    order: boundedStrings(preferences.order),
+  };
   try {
-    storage?.setItem(
-      key,
-      JSON.stringify({
-        collapsed: boundedStrings(preferences.collapsed),
-        pinned: boundedStrings(preferences.pinned),
-        order: boundedStrings(preferences.order),
-      }),
-    );
+    const serialized = JSON.stringify(value);
+    const fallback = fitsStorageBytes(serialized)
+      ? serialized
+      : JSON.stringify({ collapsed: [], pinned: [], order: [] });
+    if (!fitsStorageBytes(fallback)) return false;
+    storage?.setItem(key, fallback);
   } catch {
     return false;
   }
@@ -359,7 +648,7 @@ function savePreferences(storage, key, preferences) {
 function node(tag, className, value) {
   const element = document.createElement(tag);
   if (className) element.className = className;
-  if (value !== undefined) element.textContent = String(value);
+  if (value !== undefined) element.textContent = clipped(String(value), MAX_SAFE_TEXT);
   return element;
 }
 
@@ -409,17 +698,21 @@ function actionInputFields(action) {
   const properties = record(record(action?.input).properties);
   return Object.entries(properties)
     .filter(([, value]) => record(value).type !== "object" && record(value).type !== "array")
-    .slice(0, 4)
-    .map(([name, value]) => ({
-      name,
-      label: humanize(name),
-      sensitive: SENSITIVE_KEY.test(name),
-      type: ["email", "number", "password", "text"].includes(text(record(value).type))
-        ? text(record(value).type)
-        : "text",
-      maxLength: 512,
-      required: name === "name" || record(value).required === true,
-    }));
+    .slice(0, MAX_SAFE_INPUT_FIELDS)
+    .map(([rawName, value]) => {
+      const name = idText(rawName);
+      return {
+        name,
+        label: humanize(name),
+        sensitive: SENSITIVE_KEY.test(name),
+        type: ["email", "number", "password", "text"].includes(text(record(value).type, "", 16))
+          ? text(record(value).type, "", 16)
+          : "text",
+        maxLength: 512,
+        required: name === "name" || record(value).required === true,
+      };
+    })
+    .filter((field) => field.name !== "");
 }
 
 function formValues(form, fields) {
@@ -561,11 +854,23 @@ function renderViewData(view) {
     }
     return listNode;
   }
+  if (["command", "approval", "artifact", "form"].includes(view.kind)) {
+    return safeDetails(data, `${humanize(view.kind)} details (interactive controls unavailable)`);
+  }
   return undefined;
 }
 
 function matchesText(values, query) {
-  return values.filter(Boolean).join(" ").toLocaleLowerCase().includes(query);
+  const normalizedQuery = clipped(String(query), MAX_SAFE_QUERY).toLocaleLowerCase();
+  if (!normalizedQuery) return true;
+  const haystack = values
+    .slice(0, MAX_SAFE_ITEMS)
+    .map((value) => (typeof value === "string" ? clipped(value, MAX_SAFE_TEXT) : ""))
+    .filter(Boolean)
+    .join(" ");
+  return clipped(haystack, MAX_SAFE_TEXT * MAX_SAFE_ITEMS)
+    .toLocaleLowerCase()
+    .includes(normalizedQuery);
 }
 
 function moduleMatchesQuery(module, query) {
@@ -597,7 +902,7 @@ function moduleHeaderMatchesQuery(module, query) {
 }
 
 function filterModule(module, query, filter) {
-  const normalizedQuery = query.toLocaleLowerCase();
+  const normalizedQuery = clipped(query, MAX_SAFE_QUERY).toLocaleLowerCase();
   if (filter === "available" && !module.available) return false;
   if (filter === "unavailable" && module.available) return false;
   return !normalizedQuery || moduleMatchesQuery(module, normalizedQuery);
@@ -668,6 +973,7 @@ function createModuleCard(module, preferences, dispatch, render, query) {
     preferences.pinned.has(module.id) ? "Pinned" : "Pin",
   );
   pin.type = "button";
+  pin.dataset.extensionControl = "pin";
   pin.setAttribute("aria-pressed", String(preferences.pinned.has(module.id)));
   pin.addEventListener("click", () => {
     if (preferences.pinned.has(module.id)) preferences.pinned.delete(module.id);
@@ -683,6 +989,7 @@ function createModuleCard(module, preferences, dispatch, render, query) {
     collapsed ? "Show" : "Hide",
   );
   toggle.type = "button";
+  toggle.dataset.extensionControl = "collapse";
   toggle.setAttribute("aria-expanded", String(!collapsed));
   toggle.addEventListener("click", () => {
     if (preferences.collapsed.has(module.id)) preferences.collapsed.delete(module.id);
@@ -795,7 +1102,7 @@ export function createExtensionViews(options) {
   const mount = options?.mount;
   if (!(mount instanceof Element)) throw new TypeError("extension views require a mount element");
   const storage = storageFor(options?.storage);
-  const storageKey = text(options?.storageKey, "sypi.remote.extension-views.v1");
+  const storageKey = idText(options?.storageKey, "sypi.remote.extension-views.v1");
   const preferences = readPreferences(storage, storageKey);
   preferences.storage = storage;
   preferences.storageKey = storageKey;
@@ -806,7 +1113,64 @@ export function createExtensionViews(options) {
 
   mount.classList.add("extension-views");
 
+  function focusedControl() {
+    const active = document.activeElement;
+    if (!(active instanceof Element) || !mount.contains(active)) return undefined;
+    if (active.classList.contains("extension-search")) {
+      return {
+        kind: "search",
+        start: typeof active.selectionStart === "number" ? active.selectionStart : query.length,
+        end: typeof active.selectionEnd === "number" ? active.selectionEnd : query.length,
+      };
+    }
+    if (active.classList.contains("extension-filter"))
+      return { kind: "filter", option: active.dataset.filter };
+    if (active.classList.contains("extension-module-control")) {
+      const card = active.closest(".extension-module");
+      return card instanceof Element
+        ? {
+            kind: "module",
+            moduleId: idText(card.dataset.moduleId),
+            control: active.dataset.extensionControl,
+          }
+        : undefined;
+    }
+    return undefined;
+  }
+
+  function restoreFocus(focus) {
+    if (focus === undefined) return;
+    let target;
+    if (focus.kind === "search") target = mount.querySelector(".extension-search");
+    else if (focus.kind === "filter") {
+      target = [...mount.querySelectorAll(".extension-filter")].find(
+        (candidate) => candidate.dataset.filter === focus.option,
+      );
+    } else if (focus.kind === "module") {
+      const card = [...mount.querySelectorAll(".extension-module")].find(
+        (candidate) => candidate.dataset.moduleId === focus.moduleId,
+      );
+      if (card instanceof Element)
+        target = [...card.querySelectorAll(".extension-module-control")].find(
+          (candidate) => candidate.dataset.extensionControl === focus.control,
+        );
+    }
+    if (!(target instanceof Element) || typeof target.focus !== "function") return;
+    target.focus();
+    if (focus.kind === "search") {
+      const length = target.value.length;
+      const start = Math.min(focus.start ?? length, length);
+      const end = Math.min(focus.end ?? start, length);
+      if (typeof target.setSelectionRange === "function") target.setSelectionRange(start, end);
+      else {
+        target.selectionStart = start;
+        target.selectionEnd = end;
+      }
+    }
+  }
+
   function render() {
+    const focus = focusedControl();
     mount.replaceChildren();
     const ordered = orderExtensionModules(modules, preferences);
     const visible = ordered.filter((module) => filterModule(module, query, filter));
@@ -817,11 +1181,13 @@ export function createExtensionViews(options) {
       node(
         "p",
         "extension-views-summary",
-        `${modules.filter((module) => module.available).length} available · ${
-          modules.truncated === true
-            ? `${modules.length} of ${modules.total} reported`
-            : `${modules.length} reported`
-        }`,
+        modules.error
+          ? modules.error
+          : `${modules.filter((module) => module.available).length} available · ${
+              modules.truncated === true
+                ? `${modules.length} of ${modules.total} reported`
+                : `${modules.length} reported`
+            }`,
       ),
     );
     const search = document.createElement("input");
@@ -831,13 +1197,8 @@ export function createExtensionViews(options) {
     search.setAttribute("aria-label", "Search extensions and actions");
     search.value = query;
     search.addEventListener("input", () => {
-      query = search.value;
+      query = clipped(search.value, MAX_SAFE_QUERY);
       render();
-      const next = mount.querySelector(".extension-search");
-      if (next instanceof HTMLInputElement) {
-        next.focus();
-        next.setSelectionRange(query.length, query.length);
-      }
     });
     const filters = node("div", "extension-filters");
     for (const option of ["all", "available", "unavailable"]) {
@@ -847,6 +1208,7 @@ export function createExtensionViews(options) {
         humanize(option),
       );
       button.type = "button";
+      button.dataset.filter = option;
       button.setAttribute("aria-pressed", String(filter === option));
       button.addEventListener("click", () => {
         filter = option;
@@ -858,10 +1220,16 @@ export function createExtensionViews(options) {
     header.append(heading);
     mount.append(header);
 
+    if (modules.error) {
+      mount.append(node("p", "extension-error", modules.error));
+      restoreFocus(focus);
+      return;
+    }
     if (modules.length === 0) {
       mount.append(
         node("p", "extension-empty", "No extension capabilities were reported by this host."),
       );
+      restoreFocus(focus);
       return;
     }
     if (visible.length === 0) {
@@ -872,6 +1240,7 @@ export function createExtensionViews(options) {
           query ? "No capabilities match this search." : "No capabilities match this filter.",
         ),
       );
+      restoreFocus(focus);
       return;
     }
 
@@ -891,6 +1260,7 @@ export function createExtensionViews(options) {
           ),
         );
     }
+    restoreFocus(focus);
   }
 
   return {
