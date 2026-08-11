@@ -2,6 +2,7 @@
  * Declarative profile field registry. Every profile key starts here.
  */
 import { Type } from "typebox";
+import { PROFILE_MEMORY_FIELD } from "./profile-registry-memory.ts";
 import { PROFILE_TAIL_FIELDS } from "./profile-registry-tail.ts";
 
 // Fresh Typebox nodes per call (never a shared reference across many properties).
@@ -127,45 +128,7 @@ export const PROFILE_FIELDS = {
       { description: "read-tool structural summary threshold (coding-agent)" },
     ),
   ),
-  memory: Type.Optional(
-    Type.Object(
-      {
-        aggressiveness: Type.Optional(
-          Type.Union(
-            [
-              Type.Literal("low"),
-              Type.Literal("default"),
-              Type.Literal("high"),
-              Type.Literal("max"),
-            ],
-            {
-              description:
-                "memory policy: low, default, high, or max; explicit memory switches override the selected level",
-            },
-          ),
-        ),
-        reSearch: optBool("re-run memory search after a compaction"),
-        autoCapture: optBool("grow the store from transcript facts"),
-        dream: optBool("gated consolidation pass over the store"),
-        localEmbedder: Type.Optional(
-          Type.Union(
-            [
-              Type.Boolean(),
-              Type.Object({
-                module: optStr("module id of the embedder to import"),
-                footprintMb: optNum("resident footprint to budget for, in MiB"),
-              }),
-            ],
-            {
-              description:
-                "offline local embedder: true for the defaults, or the module and footprint to use; absent or too large for free memory falls back to fastembed",
-            },
-          ),
-        ),
-      },
-      { description: "memory tunables (sypi-memory)" },
-    ),
-  ),
+  memory: PROFILE_MEMORY_FIELD,
   rtk: Type.Optional(
     Type.Object(
       {
