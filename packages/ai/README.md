@@ -757,11 +757,13 @@ for (const block of result.output) {
 }
 ```
 
-The collection can be built from parts: `createImagesModels({ credentials?,
-authContext? })`, the `openrouterImagesProvider()` factory from
-`@synthryn/sypi-ai/providers/openrouter-images`, and
-`createImagesProvider({ id, auth, models, refreshModels?, api })` for custom
-image providers. Use `imagesModels.refresh(provider?)` for dynamic lists.
+The collection can be built from these parts:
+
+- `createImagesModels({ credentials?, authContext? })`
+- `openrouterImagesProvider()` from `@synthryn/sypi-ai/providers/openrouter-images`
+- `createImagesProvider({ id, auth, models, refreshModels?, api })` for custom image providers
+
+Use `imagesModels.refresh(provider?)` for dynamic lists.
 Failures resolve to an `AssistantImages` with `stopReason: "error"`.
 The collection's provider-scoped `getAuth(providerId)` follows the chat-side
 contract.
