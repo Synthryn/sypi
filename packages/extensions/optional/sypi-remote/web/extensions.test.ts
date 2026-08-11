@@ -73,7 +73,8 @@ describe("extension capability surface", () => {
   });
 
   it("bounds oversized modules and view declarations before normalization", () => {
-    const views = Array.from({ length: 40 }, (_, index) => ({ id: `view-${index}` }));
+    const views = Array.from({ length: 39 }, (_, index) => ({ id: `view-${index}` }));
+    views.push({ id: "view-tail-sentinel" });
     const capabilities = Array.from({ length: 40 }, (_, index) => ({ id: `capability-${index}` }));
     const declaredModules = Array.from({ length: 96 }, (_, index) => ({
       id: `module-${index}`,
@@ -89,9 +90,37 @@ describe("extension capability surface", () => {
     expect(modules[0]?.views).toHaveLength(24);
     expect(modules[0]?.views.total).toBe(40);
     expect(modules[0]?.views.truncated).toBe(true);
+    expect(JSON.stringify(modules)).not.toContain("view-tail-sentinel");
     expect(modules[1]?.views).toHaveLength(24);
     expect(modules[1]?.views.total).toBe(40);
     expect(modules[1]?.views.truncated).toBe(true);
+  });
+
+  it("does not retain untrusted tails in normalized module state", () => {
+    const tail = "tail-sentinel";
+    const oversized = Object.fromEntries(
+      Array.from({ length: 40 }, (_, index) => [`field-${index}`, `value-${index}`]),
+    );
+    oversized.tail = tail;
+    const modules = normalizeExtensionModules({
+      modules: [
+        {
+          id: "bounded",
+          metadata: { oversized },
+          actions: [{ id: "run", input: { properties: oversized }, raw: tail }],
+          views: [{ id: "details", data: { oversized }, raw: tail }],
+          raw: tail,
+        },
+      ],
+    });
+
+    const module = modules[0];
+    if (module === undefined) throw new Error("normalized module is missing");
+    expect(JSON.stringify(modules)).not.toContain(tail);
+    expect(module).not.toHaveProperty("raw");
+    expect(module.actions[0]).not.toHaveProperty("raw");
+    expect(module.views[0]).not.toHaveProperty("raw");
+    expect(Object.keys(module.metadata)).toHaveLength(1);
   });
 
   it("falls back to the alternate manifest field when the primary field is malformed", () => {

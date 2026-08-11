@@ -143,14 +143,15 @@ function actionReason(action, module) {
 function normalizeAction(candidate, index, module) {
   const action = record(candidate);
   const id = text(action.id, `action-${index + 1}`);
+  const input = safeValue(action.input);
   return {
-    ...action,
     id,
     label: text(action.label, humanize(id)),
     method: text(action.method).toLocaleUpperCase(),
     description: text(action.description, "No description supplied by this extension."),
     available: actionAvailable(action, module),
     reason: actionReason(action, module),
+    ...(input === undefined ? {} : { input }),
   };
 }
 
@@ -158,8 +159,8 @@ function normalizeView(candidate, index, module) {
   const view = record(candidate);
   const kind = text(view.kind, "inspector").toLocaleLowerCase();
   const id = text(view.id, `${module.id}-view-${index + 1}`);
+  const data = safeValue(view.data);
   return {
-    ...view,
     id,
     kind: VIEW_KINDS.has(kind) ? kind : "inspector",
     title: text(view.title, humanize(id)),
@@ -172,7 +173,7 @@ function normalizeView(candidate, index, module) {
           view.available === false ? "This view is unavailable on the connected host." : "",
         )
       : module.reason,
-    data: record(view.data),
+    data: record(data),
   };
 }
 
@@ -200,10 +201,13 @@ function normalizeModule(candidate, index) {
   const id = moduleId(source, index);
   const hasId = text(source.id) !== "";
   const status = hasId
-    ? moduleStatus({ ...source, enabled: source.enabled !== false })
+    ? moduleStatus({
+        available: source.available,
+        enabled: source.enabled !== false,
+        status: source.status,
+      })
     : "unavailable";
   const module = {
-    ...source,
     id,
     extensionId: id,
     extensionLabel: text(source.label, text(source.name, humanize(id))),
@@ -221,7 +225,7 @@ function normalizeModule(candidate, index) {
     features: boundedList(source.features, MAX_SAFE_ITEMS).filter(
       (item) => typeof item === "string",
     ),
-    metadata: record(source.metadata),
+    metadata: record(safeValue(source.metadata)),
   };
   const actionCandidates = boundedCollection(source.actions, MAX_SAFE_ITEMS);
   const actions = withCollectionMeta(
@@ -246,7 +250,18 @@ function normalizeModule(candidate, index) {
     commands.truncated || tools.truncated,
   );
   return {
-    ...module,
+    id: module.id,
+    extensionId: module.extensionId,
+    extensionLabel: module.extensionLabel,
+    title: module.title,
+    description: module.description,
+    kind: module.kind,
+    status: module.status,
+    enabled: module.enabled,
+    available: module.available,
+    reason: module.reason,
+    features: module.features,
+    metadata: module.metadata,
     actions,
     views,
     resources,
