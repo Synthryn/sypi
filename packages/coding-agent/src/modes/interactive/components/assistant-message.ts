@@ -1,11 +1,13 @@
 import type { AssistantMessage } from "@synthryn/sypi-ai";
 import { Container, Markdown, type MarkdownTheme, Spacer, Text } from "@synthryn/sypi-tui";
 import { getMarkdownTheme, theme } from "../theme/theme.ts";
+import { TranscriptSection } from "./transcript-section.ts";
 
 const OSC133_ZONE_START = "\x1b]133;A\x07";
 const OSC133_ZONE_END = "\x1b]133;B\x07";
 const OSC133_ZONE_FINAL = "\x1b]133;C\x07";
 const TOOL_PREVIEW_KEYS = ["command", "path", "file_path", "query", "url", "input"] as const;
+const TRANSCRIPT_SECTION_PREVIEW_WIDTH = 68;
 
 type AssistantToolCall = Extract<AssistantMessage["content"][number], { type: "toolCall" }>;
 
@@ -234,20 +236,36 @@ export class AssistantMessageComponent extends Container {
           .some((c) => hasVisibleAssistantContent(c, previews));
 
         if (this.hideThinkingBlock) {
-          // Show one static label for each run of thinking blocks when hidden.
           this.contentContainer.addChild(
-            new Text(
-              theme.italic(theme.fg("thinkingText", this.hiddenThinkingLabel)),
-              this.outputPad,
-              0,
-            ),
+            new TranscriptSection({
+              label: "thinking",
+              lines: [
+                `${" ".repeat(Math.max(0, this.outputPad))}${theme.italic(theme.fg("thinkingText", this.hiddenThinkingLabel))}`,
+              ],
+              borderColor: "thinkingText",
+              maxWidth: TRANSCRIPT_SECTION_PREVIEW_WIDTH + 4,
+            }),
           );
         } else {
-          // Render each run of thinking blocks as one Markdown section.
-          this.contentContainer.addChild(
-            new Markdown(thinkingBlocks.join("\n\n"), this.outputPad, 0, this.markdownTheme, {
+          const thinkingMarkdown = new Markdown(
+            thinkingBlocks.join("\n\n"),
+            0,
+            0,
+            this.markdownTheme,
+            {
               color: (text: string) => theme.fg("thinkingText", text),
               italic: true,
+            },
+          );
+          const thinkingLines = thinkingMarkdown
+            .render(TRANSCRIPT_SECTION_PREVIEW_WIDTH)
+            .map((line) => `${" ".repeat(Math.max(0, this.outputPad))}${line.trimEnd()}`);
+          this.contentContainer.addChild(
+            new TranscriptSection({
+              label: "thinking",
+              lines: thinkingLines,
+              borderColor: "thinkingText",
+              maxWidth: TRANSCRIPT_SECTION_PREVIEW_WIDTH + 4,
             }),
           );
         }

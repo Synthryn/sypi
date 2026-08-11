@@ -150,7 +150,7 @@ describe("AssistantMessageComponent", () => {
     component.setOutputPad(0);
     const updatedLines = component.render(80).map((line) => stripAnsi(line));
     expect(updatedLines.some((line) => line.startsWith("hello"))).toBe(true);
-    expect(updatedLines.some((line) => line.startsWith("reasoning"))).toBe(true);
+    expect(updatedLines.some((line) => line.includes("│ reasoning"))).toBe(true);
   });
 
   test("uses configured output padding for user messages", () => {
@@ -158,10 +158,10 @@ describe("AssistantMessageComponent", () => {
 
     const paddedComponent = new UserMessageComponent("hello", undefined, 1);
     const paddedLines = paddedComponent.render(40).map((line) => stripAnsi(line));
-    expect(paddedLines.some((line) => line.startsWith(" hello"))).toBe(true);
+    expect(paddedLines.some((line) => line.includes("│  hello"))).toBe(true);
 
     const unpaddedComponent = new UserMessageComponent("hello", undefined, 0);
     const unpaddedLines = unpaddedComponent.render(40).map((line) => stripAnsi(line));
-    expect(unpaddedLines.some((line) => line.startsWith("hello"))).toBe(true);
+    expect(unpaddedLines.some((line) => line.includes("│ hello"))).toBe(true);
   });
 });

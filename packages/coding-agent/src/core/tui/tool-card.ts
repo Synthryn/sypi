@@ -1,4 +1,4 @@
-import type { Component } from "@synthryn/sypi-tui";
+import { visibleWidth, wrapTextWithAnsi, type Component } from "@synthryn/sypi-tui";
 import type { AgentToolResult, ToolRenderResultOptions } from "../extensions/types.ts";
 import type { Theme, ThemeColor } from "../../modes/interactive/theme/theme.ts";
 import { keyText } from "../../modes/interactive/components/keybinding-hints.ts";
@@ -8,7 +8,7 @@ import {
   toolActivity,
   type ActivityDeclaration,
 } from "./activity.ts";
-import { card } from "./card.ts";
+import { frameCard } from "./card.ts";
 import { tuiComponent } from "./component.ts";
 import { bindTheme, type BoundTheme } from "./span.ts";
 
@@ -16,6 +16,8 @@ const GUTTER = "┊";
 const RUNNING = "";
 const OK = "";
 const FAIL = "";
+const TOOL_SECTION_MAX_WIDTH = 72;
+const TOOL_SECTION_MIN_WIDTH = 20;
 
 /**
  * Resolved per render so a rebound expand key is advertised instead of the default.
@@ -133,6 +135,29 @@ function label(name: string, spec: ToolCardSpec, theme: BoundTheme): string {
   return theme.fg(spec.color, `${icon}${name.padEnd(spec.nameWidth)}`);
 }
 
+function sectionWidth(header: string, body: readonly string[], viewportWidth: number): number {
+  const naturalWidth = Math.max(
+    TOOL_SECTION_MIN_WIDTH,
+    visibleWidth(header) + 6,
+    ...body.map((line) => visibleWidth(line) + 4),
+  );
+  return Math.min(Math.max(1, Math.floor(viewportWidth)), TOOL_SECTION_MAX_WIDTH, naturalWidth);
+}
+
+function sectionLines(
+  header: string,
+  body: readonly string[],
+  viewportWidth: number,
+  color: ThemeColor,
+  theme: BoundTheme,
+  hint?: string,
+): string[] {
+  const width = sectionWidth(header, body, viewportWidth);
+  const innerWidth = Math.max(1, width - 4);
+  const wrappedBody = body.flatMap((line) => wrapTextWithAnsi(line, innerWidth));
+  return frameCard(header, wrappedBody, hint, width, (_foreground, text) => theme.fg(color, text));
+}
+
 export function renderToolCard(
   name: string,
   spec: ToolCardSpec,
@@ -160,12 +185,16 @@ export function renderToolCard(
     if (detail !== undefined) collapsed.push(theme.fg("error", detail.trim()));
   }
   const more = full.length > (input.isError ? 1 : collapsed.length);
-  return card({
-    title: header,
-    body: input.expanded ? full : collapsed,
-    ...(!input.expanded && more ? { hint: toolCardExpandHint() } : {}),
+  const body = input.expanded ? full : collapsed;
+  const section = sectionLines(
+    header,
+    body,
+    width,
+    input.isError ? "error" : spec.color,
     theme,
-  })(width);
+    !input.expanded && more ? toolCardExpandHint() : undefined,
+  );
+  return section;
 }
 
 export function renderToolCallLine(
@@ -245,7 +274,14 @@ export function toolCardRenderers(
       if (!context.isPartial) return tuiComponent({ render: () => [] });
       reportActivity(name, args, context.state, activity);
       return tuiComponent({
-        render: () => [renderToolCallLine(name, spec, spec.target(args), theme)],
+        render: (width) =>
+          sectionLines(
+            `${label(name, spec, theme)} ${theme.fg("dim", "running")}`,
+            [renderToolCallLine(name, spec, spec.target(args), theme)],
+            width,
+            spec.color,
+            theme,
+          ),
       });
     },
     renderResult: (result, options, rawTheme, context) => {

@@ -1,5 +1,6 @@
-import { Box, Container, Markdown, type MarkdownTheme } from "@synthryn/sypi-tui";
+import { Container, Markdown, type MarkdownTheme } from "@synthryn/sypi-tui";
 import { getMarkdownTheme, theme } from "../theme/theme.ts";
+import { TranscriptSection } from "./transcript-section.ts";
 
 const OSC133_ZONE_START = "\x1b]133;A\x07";
 const OSC133_ZONE_END = "\x1b]133;B\x07";
@@ -28,22 +29,27 @@ export class UserMessageComponent extends Container {
 
   private rebuild(): void {
     this.clear();
-    const contentBox = new Box(this.outputPad, 1, (content: string) =>
-      theme.bg("userMessageBg", content),
+    const markdown = new Markdown(
+      this.text,
+      0,
+      0,
+      this.markdownTheme,
+      {
+        color: (content: string) => theme.fg("userMessageText", content),
+      },
+      { preserveOrderedListMarkers: true, preserveBackslashEscapes: true },
     );
-    contentBox.addChild(
-      new Markdown(
-        this.text,
-        0,
-        0,
-        this.markdownTheme,
-        {
-          color: (content: string) => theme.fg("userMessageText", content),
-        },
-        { preserveOrderedListMarkers: true, preserveBackslashEscapes: true },
-      ),
+    const previewWidth = 68;
+    const padding = " ".repeat(Math.max(0, this.outputPad));
+    const lines = markdown.render(previewWidth).map((line) => `${padding}${line.trimEnd()}`);
+    this.addChild(
+      new TranscriptSection({
+        label: "you",
+        lines,
+        borderColor: "borderAccent",
+        maxWidth: previewWidth + 4,
+      }),
     );
-    this.addChild(contentBox);
   }
 
   override render(width: number): string[] {
