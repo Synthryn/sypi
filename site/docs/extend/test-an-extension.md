@@ -22,7 +22,7 @@ Run `/reload` after each edit. The extension set re-resolves at load time, so an
 The scaffold ships `test.ts`. It runs the entry module against a deterministic mock host. Run it from inside the SyPi repository checkout:
 
 ```bash
-npx vitest run packages/coding-agent/examples/extensions/sypi-tally/test.ts
+npx vitest run /tmp/sypi-tally/test.ts
 ```
 
 The test imports the harness from a repo-internal path:

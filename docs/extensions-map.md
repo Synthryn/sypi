@@ -16,7 +16,7 @@ extension system.
 
 Every extension is a package. One owning package per extension directory under
 `packages/extensions/`, split into `core/` (the bundled default set) and
-`optional/` (the installable set) - currently 28 and 24 packages. There is no
+`optional/` (the installable set) - currently 28 and 22 packages. There is no
 package-less form: a directory without an owning `package.json` is rejected by
 the boundary gate.
 
@@ -78,10 +78,10 @@ src/extension-api/`) groups the SDK surface an extension builds on:
 ## Core vs optional
 
 The directory taxonomy is the split: `packages/extensions/core/` holds the 28
-bundled packages, `packages/extensions/optional/` the 24 installable ones. The
-catalog annotates the same split with a `core` flag per entry: of the 53
+bundled packages, `packages/extensions/optional/` the 22 installable ones. The
+catalog annotates the same split with a `core` flag per entry: of the 51
 entries in `catalog/index.json`, the 28 flagged `"core": true` are exactly the
-core-tier packages; the 25 flagged `"core": false` cover the 24 optional
+core-tier packages; the 23 flagged `"core": false` cover the 22 optional
 packages plus the `tasks` alias (described below). Per
 `spec/extension-index.md`, the flag is a listing annotation so the
 shipped set is discoverable from the catalog - it is **not** the selector: the
@@ -135,9 +135,9 @@ overrides the package-owned composer with a boxed variant, and budget's
 banners disrupt the streamed transcript, so both stay explicitly installed
 opt-ins.)
 
-The 24 optional entries under `packages/extensions/optional/`: sypi-swagger,
-sypi-verify, sypi-survey, sypi-plumber, sypi-google-oauth, sypi-kimi-oauth,
-sypi-atlassian, sypi-minimax-provider, sypi-ast-edit, sypi-code-intel,
+The 22 installable optional entries under `packages/extensions/optional/`: sypi-swagger,
+sypi-verify, sypi-survey, sypi-plumber, sypi-google-oauth,
+sypi-atlassian, sypi-ast-edit, sypi-code-intel,
 sypi-codegraph, sypi-scope, sypi-playbook, sypi-slop, sypi-telemetry,
 sypi-digest, sypi-drift, sypi-tracker, sypi-openrouter, sypi-netpeek,
 sypi-scheduler, sypi-view, sypi-memory, sypi-mysql (de-published test source,
@@ -191,7 +191,7 @@ an install, removal, or edit takes effect on the next load (or `/reload`).
 
 1. **Scaffold.** `npm run ext:create -- <name>` (`scripts/ext-create.ts`)
    validates the name and copies the official template from
-   `packages/coding-agent/examples/extensions/ext-template/`, replacing the
+   `site/docs/extend/extension-examples/ext-template/`, replacing the
    `{{name}}` and `{{command}}` placeholders. The template is a minimal package:
    `index.ts` (default factory registering one command and one tool),
    `package.json`, `README.md`, and `test.ts`. `sypi-sandbox` is the in-tree
@@ -261,28 +261,27 @@ package files moved, and the tooling that names package paths (the release
 roster in `tooling/release/published-packages.ts`, the boundary walk) points
 at `packages/extensions/`.
 
-| Legacy dir         | Package today         | Notes                                                                   |
-| ------------------ | --------------------- | ----------------------------------------------------------------------- |
-| sypi-ask           | core/sypi-ask         |                                                                         |
-| sypi-debug         | -                     | unported transitional; no entry                                         |
-| sypi-doctor        | core/sypi-doctor      |                                                                         |
-| sypi-edit          | -                     | no index; its edit role is filled by sypi-hashline                      |
-| sypi-editor        | core/sypi-editor      | opt-in, not in the default set                                          |
-| sypi-effort        | -                     | absorbed into product core (`packages/coding-agent/src/core/effort.ts`) |
-| sypi-ext           | core/sypi-ext         |                                                                         |
-| sypi-mcp           | core/sypi-mcp         |                                                                         |
-| sypi-memory        | optional/sypi-memory  |                                                                         |
-| sypi-minimax-oauth | -                     | superseded by sypi-minimax-provider                                     |
-| sypi-mysql         | optional/sypi-mysql   | de-published test source                                                |
-| sypi-permissions   | core/sypi-permissions |                                                                         |
-| sypi-report        | core/sypi-report      |                                                                         |
-| sypi-rtk           | core/sypi-rtk         |                                                                         |
-| sypi-sandbox       | core/sypi-sandbox     |                                                                         |
-| sypi-sessions      | core/sypi-sessions    |                                                                         |
-| sypi-skills        | core/sypi-skills      |                                                                         |
-| sypi-subagents     | core/sypi-subagents   |                                                                         |
-| sypi-theme         | core/sypi-theme       |                                                                         |
-| sypi-web           | core/sypi-web         |                                                                         |
+| Legacy dir       | Package today         | Notes                                                                   |
+| ---------------- | --------------------- | ----------------------------------------------------------------------- |
+| sypi-ask         | core/sypi-ask         |                                                                         |
+| sypi-debug       | -                     | unported transitional; no entry                                         |
+| sypi-doctor      | core/sypi-doctor      |                                                                         |
+| sypi-edit        | -                     | no index; its edit role is filled by sypi-hashline                      |
+| sypi-editor      | core/sypi-editor      | opt-in, not in the default set                                          |
+| sypi-effort      | -                     | absorbed into product core (`packages/coding-agent/src/core/effort.ts`) |
+| sypi-ext         | core/sypi-ext         |                                                                         |
+| sypi-mcp         | core/sypi-mcp         |                                                                         |
+| sypi-memory      | optional/sypi-memory  |                                                                         |
+| sypi-mysql       | optional/sypi-mysql   | de-published test source                                                |
+| sypi-permissions | core/sypi-permissions |                                                                         |
+| sypi-report      | core/sypi-report      |                                                                         |
+| sypi-rtk         | core/sypi-rtk         |                                                                         |
+| sypi-sandbox     | core/sypi-sandbox     |                                                                         |
+| sypi-sessions    | core/sypi-sessions    |                                                                         |
+| sypi-skills      | core/sypi-skills      |                                                                         |
+| sypi-subagents   | core/sypi-subagents   |                                                                         |
+| sypi-theme       | core/sypi-theme       |                                                                         |
+| sypi-web         | core/sypi-web         |                                                                         |
 
 The shared `core/` modules the shim exposed (board, tui, oauth, profile, ...)
 moved into `packages/coding-agent/src/core/` and are reachable only through the

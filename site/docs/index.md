@@ -13,7 +13,7 @@ npm start
 ```
 
 A [release is published](releases.md): binaries for the five supported platforms, the `@synthryn`
-npm packages, and a Homebrew tap.
+npm packages, and a Homebrew formula in this repository.
 [Install SyPi](start/install.md) covers the release and source paths, and what the first start writes
 to disk.
 

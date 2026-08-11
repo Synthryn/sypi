@@ -158,7 +158,7 @@ SyPi ships 38 providers. `id` is the name you pass to `sypi auth login` and `/lo
 | --------------------- | ------------------------ | ------------------------------------------- | ------------------------- |
 | Amazon Bedrock        | `amazon-bedrock`         | AWS credentials — see below                 | —                         |
 | Ant Ling              | `ant-ling`               | `ANT_LING_API_KEY`                          | —                         |
-| Anthropic             | `anthropic`              | `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` | —                         |
+| Anthropic             | `anthropic`              | `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` | Claude Pro/Max            |
 | Azure OpenAI          | `azure-openai-responses` | `AZURE_OPENAI_API_KEY`                      | —                         |
 | Cerebras              | `cerebras`               | `CEREBRAS_API_KEY`                          | —                         |
 | Cloudflare AI Gateway | `cloudflare-ai-gateway`  | `CLOUDFLARE_API_KEY` — see below            | —                         |
@@ -195,13 +195,15 @@ SyPi ships 38 providers. `id` is the name you pass to `sypi auth login` and `/lo
 | Z.AI                  | `zai`                    | `ZAI_API_KEY`                               | —                         |
 | Z.AI Coding CN        | `zai-coding-cn`          | `ZAI_CODING_CN_API_KEY`                     | —                         |
 
-Six providers offer a subscription sign-in. GitHub Copilot, Kimi For Coding and xAI use a device code: SyPi shows a URL and a code, and you approve on another screen. OpenRouter opens a browser and takes a pasted code. OpenAI Codex asks which it should use — browser login or device code. Radius signs in against its gateway.
+Seven providers offer a subscription sign-in. Anthropic, OpenRouter, and OpenAI Codex use browser flows; GitHub Copilot, Kimi For Coding, and xAI use device codes; Radius signs in against its gateway.
 
-Optional extensions add more. `sypi-google-oauth` adds Gemini CLI and Antigravity, `sypi-kimi-oauth` adds Kimi Code, and `sypi-minimax-provider` adds `/minimax status`, `/minimax login` and `/minimax logout`. Their credentials go to the same store as the built-in providers.
+The optional `sypi-google-oauth` extension adds Gemini CLI and Antigravity. Its credentials go to the same store as the built-in providers.
 
 ### Anthropic
 
 `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` do different things. SyPi reads `ANTHROPIC_AUTH_TOKEN` first and sends it as `Authorization: Bearer <token>`. It sends `ANTHROPIC_API_KEY` as an API key.
+
+Choose **Sign in with Claude Pro/Max** from `/login anthropic` to use a Claude subscription. SyPi opens the browser authorization flow and accepts the final redirect URL or code when the loopback callback is unavailable.
 
 ### Amazon Bedrock
 

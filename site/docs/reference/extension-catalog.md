@@ -2,7 +2,7 @@
 
 Every extension SyPi knows by name, what it does, what it adds to a session, and whether it ships in the box.
 
-The installable catalog holds 53 entries: 28 core entries run without an install, and 25 optional entries do nothing until you install them. The source seed carries one additional `mysql` row, but this build withholds it from the installable catalog and refuses direct installs.
+The installable catalog holds 51 entries: 28 core entries run without an install, and 23 optional entries do nothing until you install them. The source seed carries one additional `mysql` row, but this build withholds it from the installable catalog and refuses direct installs.
 
 Open the same list inside a session with `/extensions`.
 
@@ -49,32 +49,30 @@ Two need a program outside SyPi. `checkpoint` needs `git` on your `PATH`. `notif
 
 Install these before they run. Context cost is the tokens an entry's tools add to every request, as the catalog lists them.
 
-| Name               | What it does                                                             | Adds                           | Needs                                                                               | Context cost |
-| ------------------ | ------------------------------------------------------------------------ | ------------------------------ | ----------------------------------------------------------------------------------- | ------------ |
-| `ast-edit`         | structural search and project-authorized rewrites with ast-grep          | `/ast-edit`, tool `ast_edit`   | pinned ast-grep binary, or ast-grep on `PATH`                                       | ~180         |
-| `atlassian`        | host-owned Jira and Confluence access through Atlassian OAuth            | `/atlassian`, tool `atlassian` | Atlassian account                                                                   | 0            |
-| `code-intel`       | lsp intelligence as one tool — rename, diagnostics, defs, refs, hover    | tool `code_intel`              | `typescript-language-server` for TS and JS; a configured server for other languages | ~544         |
-| `codegraph`        | local TypeScript and JavaScript structural code graph                    | tool `codegraph`               | —                                                                                   | ~305         |
-| `digest`           | session-start recap of commits since this machine last visited a project | —                              | `git` on `PATH`                                                                     | 0            |
-| `drift`            | ask-before-assume classifier and deterministic detour nudges             | —                              | —                                                                                   | 0            |
-| `google-oauth`     | Google subscription providers through host-owned OAuth                   | —                              | Google account with subscription access                                             | 0            |
-| `kimi-oauth`       | Kimi subscription provider through host-owned device OAuth               | —                              | Kimi account with subscription access                                               | 0            |
-| `memory`           | local vector memory with semantic search and auto-capture                | `/memory`, tool `memory`       | —                                                                                   | —            |
-| `minimax-provider` | host-owned MiniMax provider login, status, and removal controls          | `/minimax`                     | MiniMax account                                                                     | 0            |
-| `netpeek`          | browser network capture with credential redaction                        | tool `netpeek`                 | —                                                                                   | ~363         |
-| `openrouter`       | per-model upstream routing controls for OpenRouter                       | `/provider`                    | OpenRouter account                                                                  | 0            |
-| `playbook`         | deterministic task guidance injected once on matching tool input         | —                              | —                                                                                   | 0            |
-| `plumber`          | bounded JSON and CSV SQL queries                                         | tool `plumber`                 | —                                                                                   | ~502         |
-| `scheduler`        | persistent cron, interval, and one-time prompts                          | `/schedule`, tool `schedule`   | —                                                                                   | ~373         |
-| `scope`            | guard unread edits, oversized batches, and declared change scope         | —                              | —                                                                                   | 0            |
-| `slop`             | scan a repo or diff for ai-slop tells against editable rules             | `/slop`, tool `slop`           | `git` on `PATH`                                                                     | ~246         |
-| `survey`           | deterministic repository maps injected once at session start             | —                              | `git` on `PATH`                                                                     | 0            |
-| `swagger`          | bounded OpenAPI document loading and compact endpoint queries            | tool `swagger`                 | —                                                                                   | ~249         |
-| `tasks`            | local markdown task boards and task tooling                              | `/tasks`, tool `tasks`         | —                                                                                   | ~234         |
-| `telemetry`        | durable local metrics about sessions, tools and spend                    | —                              | Node.js 22.5.0 or later for SQLite recording                                        | 0            |
-| `tracker`          | GitHub issue tracker behind one profile-scoped tool                      | tool `tracker`                 | GitHub CLI (`gh`) on `PATH`, signed in with `gh auth login`                         | ~233         |
-| `verify`           | verification receipts and trusted configured gates                       | —                              | —                                                                                   | 0            |
-| `view`             | render project markdown as a display-only transcript entry               | `/md`, tool `md`               | —                                                                                   | ~73          |
+| Name           | What it does                                                             | Adds                           | Needs                                                                               | Context cost |
+| -------------- | ------------------------------------------------------------------------ | ------------------------------ | ----------------------------------------------------------------------------------- | ------------ |
+| `ast-edit`     | structural search and project-authorized rewrites with ast-grep          | `/ast-edit`, tool `ast_edit`   | pinned ast-grep binary, or ast-grep on `PATH`                                       | ~180         |
+| `atlassian`    | host-owned Jira and Confluence access through Atlassian OAuth            | `/atlassian`, tool `atlassian` | Atlassian account                                                                   | 0            |
+| `code-intel`   | lsp intelligence as one tool — rename, diagnostics, defs, refs, hover    | tool `code_intel`              | `typescript-language-server` for TS and JS; a configured server for other languages | ~544         |
+| `codegraph`    | local TypeScript and JavaScript structural code graph                    | tool `codegraph`               | —                                                                                   | ~305         |
+| `digest`       | session-start recap of commits since this machine last visited a project | —                              | `git` on `PATH`                                                                     | 0            |
+| `drift`        | ask-before-assume classifier and deterministic detour nudges             | —                              | —                                                                                   | 0            |
+| `google-oauth` | Google subscription providers through host-owned OAuth                   | —                              | Google account with subscription access                                             | 0            |
+| `memory`       | local vector memory with semantic search and auto-capture                | `/memory`, tool `memory`       | —                                                                                   | —            |
+| `netpeek`      | browser network capture with credential redaction                        | tool `netpeek`                 | —                                                                                   | ~363         |
+| `openrouter`   | per-model upstream routing controls for OpenRouter                       | `/provider`                    | OpenRouter account                                                                  | 0            |
+| `playbook`     | deterministic task guidance injected once on matching tool input         | —                              | —                                                                                   | 0            |
+| `plumber`      | bounded JSON and CSV SQL queries                                         | tool `plumber`                 | —                                                                                   | ~502         |
+| `scheduler`    | persistent cron, interval, and one-time prompts                          | `/schedule`, tool `schedule`   | —                                                                                   | ~373         |
+| `scope`        | guard unread edits, oversized batches, and declared change scope         | —                              | —                                                                                   | 0            |
+| `slop`         | scan a repo or diff for ai-slop tells against editable rules             | `/slop`, tool `slop`           | `git` on `PATH`                                                                     | ~246         |
+| `survey`       | deterministic repository maps injected once at session start             | —                              | `git` on `PATH`                                                                     | 0            |
+| `swagger`      | bounded OpenAPI document loading and compact endpoint queries            | tool `swagger`                 | —                                                                                   | ~249         |
+| `tasks`        | local markdown task boards and task tooling                              | `/tasks`, tool `tasks`         | —                                                                                   | ~234         |
+| `telemetry`    | durable local metrics about sessions, tools and spend                    | —                              | Node.js 22.5.0 or later for SQLite recording                                        | 0            |
+| `tracker`      | GitHub issue tracker behind one profile-scoped tool                      | tool `tracker`                 | GitHub CLI (`gh`) on `PATH`, signed in with `gh auth login`                         | ~233         |
+| `verify`       | verification receipts and trusted configured gates                       | —                              | —                                                                                   | 0            |
+| `view`         | render project markdown as a display-only transcript entry               | `/md`, tool `md`               | —                                                                                   | ~73          |
 
 The npm route needs `npm`; the script route needs a cloned package and the `sypi` command.
 
@@ -83,6 +81,10 @@ The `tasks` entry ships inside the core `sypi-plan` package. The task board is a
 ## What is not in the catalog
 
 `mysql` still has an entry in the catalog file and a package in the source tree, but this build filters it out of the installable list. Installing it is refused: `ext mysql is not shipped in this build`.
+
+Anthropic, Kimi For Coding, and MiniMax are built-in model providers. Their
+authentication and transport run in core and are not installable extensions;
+use `/login` and `/logout` for their credentials.
 
 ## Where the catalog comes from
 

@@ -43,6 +43,7 @@ nav = [
   { "Extend" = [
     { "Install an extension" = "extend/install-an-extension.md" },
     { "Create an extension" = "extend/create-an-extension.md" },
+    { "Extension examples" = "extend/extension-examples.md" },
     { "Extension API" = "extend/extension-api.md" },
     { "Extension lifecycle" = "extend/extension-lifecycle.md" },
     { "Extension permissions" = "extend/extension-permissions.md" },
@@ -56,6 +57,7 @@ nav = [
   ] },
   { "Build your own" = [
     { "Write an extension" = "build/write-an-extension.md" },
+    { "SDK examples" = "build/sdk-examples.md" },
     { "Write a skill" = "build/write-a-skill.md" },
     { "Write a subagent" = "build/write-a-subagent.md" },
     { "Contribute to SyPi" = "build/contribute.md" },

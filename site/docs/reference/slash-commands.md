@@ -5,55 +5,53 @@ Every command you can type in a session, what it does, and which extension owns 
 Type `/` at the start of a message to open the palette. It filters as you type. `tab` completes the
 highlighted match, `enter` accepts it, `esc` closes the palette and keeps your text.
 
-SyPi registers 42 commands and 8 aliases. A command whose owner is an optional extension appears
+SyPi registers 40 commands and 8 aliases. A command whose owner is an optional extension appears
 only after you install that extension.
 
 ## Every command
 
-| Command                                                  | What it does                                                                      | Comes from                         |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------- |
-| `/agents`                                                | opens the subagent roster; `/agents ultra [on\|off]` toggles orchestration mode   | `sypi-subagents`                   |
-| `/ast-edit install`                                      | installs the pinned ast-grep binary                                               | `sypi-ast-edit` (optional)         |
-| `/atlassian`                                             | opens the Atlassian board: sign-in state, scopes, tools, write step-up            | `sypi-atlassian` (optional)        |
-| `/budget`                                                | prefix budget, conversation window, and prompt-cache state                        | `sypi-budget`                      |
-| `/changelog`                                             | shows the release notes                                                           | built in                           |
-| `/compact`                                               | shortens this session by summarising the older turns                              | built in                           |
-| `/debug`                                                 | writes a debug log                                                                | built in                           |
-| `/doctor`                                                | read-only health facts for credentials, runtime, workspace, and optional features | `sypi-doctor`                      |
-| `/effort [<level>]`                                      | sets the effort level                                                             | built in                           |
-| `/exit`                                                  | leaves SyPi                                                                       | built in                           |
-| `/export [path]`                                         | saves the session as HTML, or as `.jsonl`                                         | built in                           |
-| `/extensions`                                            | installs or removes optional extensions, by name or by source                     | `sypi-ext`                         |
-| `/fork`                                                  | starts a new session from an earlier message                                      | built in                           |
-| `/goal [<text> \| clear \| done]`                        | shows, sets, or clears the standing goal                                          | `sypi-goal`                        |
-| `/import <path>`                                         | opens a session file                                                              | built in                           |
-| `/login [<provider>]`                                    | signs in to a model provider                                                      | built in                           |
-| `/logout`                                                | signs out of a provider                                                           | built in                           |
-| `/mcp`                                                   | the MCP server board: `enter` reconnect, `a` add, `d` remove                      | `sypi-mcp`                         |
-| `/md <file.md>`                                          | renders a markdown file inline                                                    | `sypi-view` (optional)             |
-| `/memory [<query> \| forget <id>]`                       | lists, searches, or deletes saved notes                                           | `sypi-memory` (optional)           |
-| `/minimax [status\|login\|logout]`                       | manages the MiniMax provider sign-in                                              | `sypi-minimax-provider` (optional) |
-| `/model [<provider/model>]`                              | chooses the model                                                                 | built in                           |
-| `/mysql`                                                 | manages MySQL connections: add, test, inspect, unlock production                  | `sypi-mysql` (optional)            |
-| `/name <name>`                                           | names this session                                                                | built in                           |
-| `/new`                                                   | starts a new session                                                              | built in                           |
-| `/plan [<task> \| show \| approve \| clear]`             | drafts and approves a plan that seeds the task board                              | `sypi-plan`                        |
-| `/provider`                                              | pins an OpenRouter upstream per model                                             | `sypi-openrouter` (optional)       |
-| `/reload`                                                | rereads keybindings, extensions, skills, prompts, themes, and context files       | built in                           |
-| `/report [<text>]`                                       | files a bug report, or opens the reports board                                    | `sypi-report`                      |
-| `/resume`                                                | opens another session                                                             | built in                           |
-| `/review <base> against <compare>`                       | read-only diff of what one branch adds over another                               | `sypi-checkpoint`                  |
-| `/schedule`                                              | reviews scheduled prompts; `/schedule list` prints them                           | `sypi-scheduler` (optional)        |
-| `/session`                                               | manages sessions                                                                  | built in                           |
-| `/settings [<category>]`                                 | opens the Settings screen                                                         | built in                           |
-| `/skills`                                                | lists, installs, or toggles skills                                                | `sypi-skills`                      |
-| `/slop`                                                  | scans the repository or a diff for AI-slop tells                                  | `sypi-slop` (optional)             |
-| `/tasks board\|list\|show\|create\|move\|assign\|commit` | the markdown task board                                                           | `sypi-plan`                        |
-| `/theme <name>`                                          | applies a theme by name                                                           | `sypi-theme`                       |
-| `/tokens [spend\|audit\|savings\|metered\|routing]`      | what is filling the context, and what is saving it                                | `sypi-context`                     |
-| `/tree`                                                  | browses the session branches                                                      | built in                           |
-| `/trust`                                                 | records a project trust decision                                                  | built in                           |
-| `/undo`                                                  | reverts your files to the snapshot taken before the turn                          | `sypi-checkpoint`                  |
+| Command                                                  | What it does                                                                      | Comes from                   |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------- |
+| `/agents`                                                | opens the subagent roster; `/agents ultra [on\|off]` toggles orchestration mode   | `sypi-subagents`             |
+| `/ast-edit install`                                      | installs the pinned ast-grep binary                                               | `sypi-ast-edit` (optional)   |
+| `/atlassian`                                             | opens the Atlassian board: sign-in state, scopes, tools, write step-up            | `sypi-atlassian` (optional)  |
+| `/budget`                                                | prefix budget, conversation window, and prompt-cache state                        | `sypi-budget`                |
+| `/compact`                                               | shortens this session by summarising the older turns                              | built in                     |
+| `/debug`                                                 | writes a debug log                                                                | built in                     |
+| `/doctor`                                                | read-only health facts for credentials, runtime, workspace, and optional features | `sypi-doctor`                |
+| `/effort [<level>]`                                      | sets the effort level                                                             | built in                     |
+| `/exit`                                                  | leaves SyPi                                                                       | built in                     |
+| `/export [path]`                                         | saves the session as HTML, or as `.jsonl`                                         | built in                     |
+| `/extensions`                                            | installs or removes optional extensions, by name or by source                     | `sypi-ext`                   |
+| `/fork`                                                  | starts a new session from an earlier message                                      | built in                     |
+| `/goal [<text> \| clear \| done]`                        | shows, sets, or clears the standing goal                                          | `sypi-goal`                  |
+| `/import <path>`                                         | opens a session file                                                              | built in                     |
+| `/login [<provider>]`                                    | signs in to a model provider                                                      | built in                     |
+| `/logout`                                                | signs out of a provider                                                           | built in                     |
+| `/mcp`                                                   | the MCP server board: `enter` reconnect, `a` add, `d` remove                      | `sypi-mcp`                   |
+| `/md <file.md>`                                          | renders a markdown file inline                                                    | `sypi-view` (optional)       |
+| `/memory [<query> \| forget <id>]`                       | lists, searches, or deletes saved notes                                           | `sypi-memory` (optional)     |
+| `/model [<provider/model>]`                              | chooses the model                                                                 | built in                     |
+| `/mysql`                                                 | manages MySQL connections: add, test, inspect, unlock production                  | `sypi-mysql` (optional)      |
+| `/name <name>`                                           | names this session                                                                | built in                     |
+| `/new`                                                   | starts a new session                                                              | built in                     |
+| `/plan [<task> \| show \| approve \| clear]`             | drafts a tagged task group; approval adds its steps to the shared `/tasks` board  | `sypi-plan`                  |
+| `/provider`                                              | pins an OpenRouter upstream per model                                             | `sypi-openrouter` (optional) |
+| `/reload`                                                | rereads keybindings, extensions, skills, prompts, themes, and context files       | built in                     |
+| `/report [<text>]`                                       | files a bug report, or opens the reports board                                    | `sypi-report`                |
+| `/resume`                                                | opens another session                                                             | built in                     |
+| `/review <base> against <compare>`                       | read-only diff of what one branch adds over another                               | built in                     |
+| `/schedule`                                              | reviews scheduled prompts; `/schedule list` prints them                           | `sypi-scheduler` (optional)  |
+| `/session`                                               | manages sessions                                                                  | built in                     |
+| `/settings [<category>]`                                 | opens the Settings screen                                                         | built in                     |
+| `/skills`                                                | lists, installs, or toggles skills                                                | `sypi-skills`                |
+| `/slop`                                                  | scans the repository or a diff for AI-slop tells                                  | `sypi-slop` (optional)       |
+| `/tasks board\|list\|show\|create\|move\|assign\|commit` | the shared markdown board for plan groups and standalone tasks                    | `sypi-plan`                  |
+| `/theme <name>`                                          | applies a theme by name                                                           | `sypi-theme`                 |
+| `/tokens [spend\|audit\|savings\|metered\|routing]`      | what is filling the context, and what is saving it                                | `sypi-context`               |
+| `/tree`                                                  | browses the session branches                                                      | built in                     |
+| `/trust`                                                 | records a project trust decision                                                  | built in                     |
+| `/undo`                                                  | reverts your files to the snapshot taken before the turn                          | `sypi-checkpoint`            |
 
 `/undo` restores files only. It does not rewind the conversation.
 

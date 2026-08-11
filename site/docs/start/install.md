@@ -1,7 +1,7 @@
 # Install SyPi
 
-SyPi publishes tagged releases with five platform binaries, npm packages, and a Homebrew tap. You can
-install a release binary, or build from a source checkout.
+SyPi publishes tagged releases with five platform binaries, npm packages, and a Homebrew formula in
+this repository. You can install a release binary, install with Homebrew, or build from a source checkout.
 
 ```bash
 git clone https://github.com/Synthryn/sypi.git
@@ -152,7 +152,16 @@ nightly tag, or install from a checkout.
 
 Both download `checksums.txt` with the binary, refuse to install bytes whose SHA-256 digest does not match, run the staged binary, and compare its reported version against the release tag. Only after all four checks pass do they replace the previous install. A failure at any step leaves the previous install exactly as it was.
 
-The Homebrew path is a tap repository named `homebrew-sypi` under the same owner. The release workflow renders `Formula/sypi.rb` from the release checksums and pushes it to the tap; the tap is created as part of the release pipeline.
+To install the stable release with Homebrew, tap this repository with its explicit Git URL, then install
+the fully qualified formula:
+
+```bash
+brew tap Synthryn/sypi https://github.com/Synthryn/sypi.git
+brew install Synthryn/sypi/sypi
+```
+
+The formula lives at `Formula/sypi.rb` in this repository. The release workflow renders it from the
+release checksums and commits it after the matching GitHub Release assets are published.
 
 ## If `npm ci` fails
 

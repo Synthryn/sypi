@@ -25,7 +25,7 @@ ext: next steps
   publish guide: https://synthryn.com/sypi/reference/authoring-extensions/
 ```
 
-The template lives at `packages/coding-agent/examples/extensions/ext-template`. The scaffold copies it and replaces the `{{name}}` and `{{command}}` placeholders.
+The template lives at `site/docs/extend/extension-examples/ext-template`. The scaffold copies it and replaces the `{{name}}` and `{{command}}` placeholders.
 
 The first argument is the package name. It must be lowercase and unscoped: letters, digits, hyphens, dots, and underscores, starting with a letter or a digit. The second argument is the target directory. Pass one, so the package does not land inside the checkout.
 
