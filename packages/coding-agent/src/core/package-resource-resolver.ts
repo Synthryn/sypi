@@ -7,6 +7,7 @@ import {
   parseSypiPackageManifest,
   type SypiExtensionManifest,
   type SypiPackageManifest,
+  type SypiResourceManifest,
 } from "./package-manifest.ts";
 import { readExtensionGate } from "./profile.ts";
 import type { SettingsManager } from "./settings-manager.ts";
@@ -68,7 +69,10 @@ interface ProviderAuthResourceEntry extends ResourceEntry {
   modes: readonly ProviderAuthPackageMode[];
 }
 
-type AssertManifestEntriesOwned = (packageRoot: string, manifest: SypiExtensionManifest) => void;
+type AssertManifestEntriesOwned = (
+  packageRoot: string,
+  manifest: SypiExtensionManifest | SypiResourceManifest,
+) => void;
 
 export interface ResourceAccumulator {
   extensions: Map<string, ResourceEntry>;
@@ -118,18 +122,20 @@ export class PackageResourceResolver {
     metadata: PathMetadata,
   ): boolean {
     const manifest = this.readSypiManifest(packageRoot);
-    if (manifest?.kind === "extension") {
+    if (manifest && manifest.kind !== "product") {
       this.assertManifestEntriesOwned(packageRoot, manifest);
-      for (const declaration of manifest.providerAuth ?? []) {
-        const path = resolve(packageRoot, declaration.entry);
-        if (!existsSync(path) || accumulator.providerAuth.has(path)) continue;
-        accumulator.providerAuth.set(path, {
-          metadata,
-          enabled: true,
-          provider: declaration.provider,
-          name: declaration.name,
-          modes: Object.freeze([...declaration.modes]),
-        });
+      if (manifest.kind === "extension") {
+        for (const declaration of manifest.providerAuth ?? []) {
+          const path = resolve(packageRoot, declaration.entry);
+          if (!existsSync(path) || accumulator.providerAuth.has(path)) continue;
+          accumulator.providerAuth.set(path, {
+            metadata,
+            enabled: true,
+            provider: declaration.provider,
+            name: declaration.name,
+            modes: Object.freeze([...declaration.modes]),
+          });
+        }
       }
     }
     if (filter) {

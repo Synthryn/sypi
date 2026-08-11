@@ -10,7 +10,11 @@ import { getEnv, spawnProcess } from "../utils/child-process.ts";
 import { gitSourceIdentity, type GitSource, parseGitUrl } from "../utils/git.ts";
 import { isLocalPath, resolvePath } from "../utils/paths.ts";
 import { extensionApiRefusal } from "./extension-api-gate.ts";
-import { parseSypiPackageManifest, type SypiExtensionManifest } from "./package-manifest.ts";
+import {
+  parseSypiPackageManifest,
+  type SypiExtensionManifest,
+  type SypiResourceManifest,
+} from "./package-manifest.ts";
 import { extensionGateName } from "./profile.ts";
 import type { PackageSource, SettingsManager } from "./settings-manager.ts";
 import { bundledCoreEntries } from "./bundled-extensions.ts";
@@ -100,11 +104,20 @@ function getNpmVersionRange(version: string | undefined): string | undefined {
   return version ? (validRange(version) ?? undefined) : undefined;
 }
 
-function assertManifestEntriesOwned(packageRoot: string, manifest: SypiExtensionManifest): void {
+function assertManifestEntriesOwned(
+  packageRoot: string,
+  manifest: SypiExtensionManifest | SypiResourceManifest,
+): void {
   const owner = realpathSync(packageRoot);
+  const extensionEntries =
+    manifest.kind === "extension"
+      ? [
+          ...(manifest.extensions ?? []),
+          ...(manifest.providerAuth ?? []).map((entry) => entry.entry),
+        ]
+      : [];
   const entries = [
-    ...(manifest.extensions ?? []),
-    ...(manifest.providerAuth ?? []).map((entry) => entry.entry),
+    ...extensionEntries,
     ...(manifest.skills ?? []),
     ...(manifest.prompts ?? []),
     ...(manifest.themes ?? []),
@@ -493,7 +506,7 @@ export class DefaultPackageManager implements PackageManager {
 
   async installAndPersist(source: string, options?: { local?: boolean }): Promise<void> {
     await this.install(source, options);
-    this.preflightInstalledExtension(source, options?.local ? "project" : "user");
+    this.preflightInstalledPackage(source, options?.local ? "project" : "user");
     this.addSourceToSettings(source, options);
   }
 
@@ -502,14 +515,14 @@ export class DefaultPackageManager implements PackageManager {
    * may name symlinks, so syntactic manifest validation alone cannot establish
    * that the package owns the files it declares.
    */
-  private preflightInstalledExtension(source: string, scope: InstalledSourceScope): void {
+  private preflightInstalledPackage(source: string, scope: InstalledSourceScope): void {
     const parsedSource = this.parseSource(source);
     const packageRoot =
       parsedSource.type === "local"
         ? this.resolvePath(parsedSource.path)
         : this.getInstalledPath(source, scope);
     if (!packageRoot) {
-      throw new Error(`unable to inspect installed extension: ${source}`);
+      throw new Error(`unable to inspect installed package: ${source}`);
     }
     const packageJsonPath = join(packageRoot, "package.json");
     let parsed: ReturnType<typeof parseSypiPackageManifest>;
@@ -525,15 +538,20 @@ export class DefaultPackageManager implements PackageManager {
         `${source} has an invalid sypi.extensionApi declaration - set a supported major.minor range`,
       );
     }
-    if (parsed.status === "absent" || parsed.manifest.kind !== "extension") {
+    if (parsed.status === "absent") {
       throw new Error(
         `${source} does not declare sypi.extensionApi - update the extension package for this build`,
       );
     }
 
     const manifest = parsed.manifest;
-    const refusal = extensionApiRefusal(join(packageRoot, "index.ts"), source);
-    if (refusal !== undefined) throw new Error(refusal);
+    if (manifest.kind === "product") {
+      throw new Error(`${source} does not declare an extension or resource package manifest`);
+    }
+    if (manifest.kind === "extension") {
+      const refusal = extensionApiRefusal(join(packageRoot, "index.ts"), source);
+      if (refusal !== undefined) throw new Error(refusal);
+    }
     assertManifestEntriesOwned(packageRoot, manifest);
   }
 
