@@ -26,6 +26,7 @@ export interface DiffRow {
   readonly lines?: readonly DiffLine[];
 }
 
+export function boundedDiffText(value: unknown, maxBytes?: number): string;
 export function parseDiff(input: string): {
   readonly files: readonly DiffFile[];
   readonly stats: {
@@ -71,5 +72,6 @@ export function createDiffViewer(options?: Record<string, unknown>): {
   focusFile(path: string): boolean;
   copyPath(path: string): Promise<boolean>;
   copyHunk(path: string, hunkIndex?: number): Promise<boolean>;
+  setScope(scope: unknown): boolean;
   destroy(): void;
 };
