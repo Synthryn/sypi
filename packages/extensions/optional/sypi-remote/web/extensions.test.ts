@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { parseHTML } from "linkedom";
 import {
+  createExtensionViews,
   extensionInvocation,
   normalizeExtensionModules,
   orderExtensionModules,
@@ -70,6 +72,28 @@ describe("extension capability surface", () => {
     expect(modules[0]?.resources.at(-1)).toMatchObject({ name: "review", kind: "tools" });
   });
 
+  it("bounds oversized modules and view declarations before normalization", () => {
+    const views = Array.from({ length: 40 }, (_, index) => ({ id: `view-${index}` }));
+    const capabilities = Array.from({ length: 40 }, (_, index) => ({ id: `capability-${index}` }));
+    const declaredModules = Array.from({ length: 96 }, (_, index) => ({
+      id: `module-${index}`,
+      views: index === 0 ? views : undefined,
+      capabilities: index === 1 ? capabilities : undefined,
+    }));
+
+    const modules = normalizeExtensionModules({ modules: declaredModules });
+
+    expect(modules).toHaveLength(64);
+    expect(modules.total).toBe(96);
+    expect(modules.truncated).toBe(true);
+    expect(modules[0]?.views).toHaveLength(24);
+    expect(modules[0]?.views.total).toBe(40);
+    expect(modules[0]?.views.truncated).toBe(true);
+    expect(modules[1]?.views).toHaveLength(24);
+    expect(modules[1]?.views.total).toBe(40);
+    expect(modules[1]?.views.truncated).toBe(true);
+  });
+
   it("falls back to the alternate manifest field when the primary field is malformed", () => {
     expect(
       normalizeExtensionModules({ modules: "not-a-list", extensions: [{ id: "fallback" }] }),
@@ -125,5 +149,55 @@ describe("extension capability surface", () => {
         order: ["one", "two", "three"],
       }).map((module) => module.id),
     ).toEqual(["two", "one", "three"]);
+    expect(
+      orderExtensionModules(
+        Array.from({ length: 96 }, (_, index) => ({ id: `module-${index}`, title: "Module" })),
+      ),
+    ).toHaveLength(64);
+  });
+
+  it("caps oversized stored preferences before ordering and persistence", () => {
+    const { document, Element, Event } = parseHTML("<div></div>");
+    const previousDocument = globalThis.document;
+    const previousElement = globalThis.Element;
+    globalThis.document = document;
+    globalThis.Element = Element;
+    let saved = "";
+    const storage: Storage = {
+      length: 0,
+      clear: () => {},
+      getItem: () =>
+        JSON.stringify({
+          collapsed: Array.from({ length: 1_000 }, (_, index) => `module-${index}`),
+          pinned: Array.from({ length: 1_000 }, (_, index) => `module-${index}`),
+          order: Array.from({ length: 1_000 }, (_, index) => `module-${index}`),
+        }),
+      key: () => null,
+      removeItem: () => {},
+      setItem: (_key: string, value: string) => {
+        saved = value;
+      },
+    };
+
+    try {
+      const mount = document.querySelector("div");
+      if (mount === null) throw new Error("test mount is missing");
+      const controller = createExtensionViews({ mount, storage });
+      controller.update({ modules: [{ id: "module-0" }] });
+      const pin = mount.querySelector('button[aria-label="Pin extension"]');
+      if (pin === null) throw new Error("pin control is missing");
+      pin.dispatchEvent(new Event("click"));
+
+      const persisted = JSON.parse(saved);
+      expect(persisted.collapsed).toHaveLength(1);
+      expect(persisted.pinned).toHaveLength(0);
+      expect(persisted.order).toHaveLength(1);
+      expect(persisted.collapsed.length).toBeLessThanOrEqual(64);
+      expect(persisted.pinned.length).toBeLessThanOrEqual(64);
+      expect(persisted.order.length).toBeLessThanOrEqual(64);
+    } finally {
+      globalThis.document = previousDocument;
+      globalThis.Element = previousElement;
+    }
   });
 });

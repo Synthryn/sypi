@@ -8,6 +8,11 @@ export interface ExtensionAction {
   readonly [key: string]: unknown;
 }
 
+export type BoundedList<T> = readonly T[] & {
+  readonly total: number;
+  readonly truncated: boolean;
+};
+
 export interface ExtensionView {
   readonly id: string;
   readonly kind: string;
@@ -40,9 +45,9 @@ export interface ExtensionModule {
   readonly available: boolean;
   readonly reason: string;
   readonly features: readonly string[];
-  readonly actions: readonly ExtensionAction[];
-  readonly views: readonly ExtensionView[];
-  readonly resources: readonly ExtensionResource[];
+  readonly actions: BoundedList<ExtensionAction>;
+  readonly views: BoundedList<ExtensionView>;
+  readonly resources: BoundedList<ExtensionResource>;
   readonly metadata: Readonly<Record<string, unknown>>;
   readonly [key: string]: unknown;
 }
@@ -75,7 +80,7 @@ export function extensionInvocation(
   action: ExtensionAction | undefined,
   input?: unknown,
 ): ExtensionInvocation | undefined;
-export function normalizeExtensionModules(manifest: unknown): readonly ExtensionModule[];
+export function normalizeExtensionModules(manifest: unknown): BoundedList<ExtensionModule>;
 export function orderExtensionModules<T extends { readonly id: string; readonly title: string }>(
   modules: readonly T[],
   preferences?: ExtensionPreferences,

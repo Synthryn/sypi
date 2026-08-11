@@ -16,8 +16,10 @@ const STATUSES = new Set(["available", "degraded", "unavailable"]);
 const MAX_VISIBLE_ACTIONS = 12;
 const MAX_VISIBLE_RESOURCES = 12;
 const MAX_VISIBLE_VIEWS = 12;
+const MAX_SAFE_MODULES = 64;
 const MAX_SAFE_DEPTH = 4;
 const MAX_SAFE_ITEMS = 24;
+const MAX_SAFE_PREFERENCES = 64;
 const SENSITIVE_KEY = /pass(word)?|secret|token|key(?:$|[-_A-Z])|credential|authorization|cookie/i;
 
 function record(value) {
@@ -32,8 +34,35 @@ function list(value) {
   return Array.isArray(value) ? value : [];
 }
 
+function boundedCollection(value, limit) {
+  const values = list(value);
+  return {
+    items: values.slice(0, limit),
+    total: values.length,
+    truncated: values.length > limit,
+  };
+}
+
 function boundedList(value, limit = MAX_SAFE_ITEMS) {
   return list(value).slice(0, limit);
+}
+
+function boundedStrings(value, limit = MAX_SAFE_PREFERENCES) {
+  if (!Array.isArray(value) && !(value instanceof Set)) return [];
+  const values = [];
+  for (const item of value) {
+    if (values.length >= limit) break;
+    if (typeof item === "string") values.push(item);
+  }
+  return values;
+}
+
+function withCollectionMeta(items, total, truncated = total > items.length) {
+  Object.defineProperties(items, {
+    total: { configurable: false, enumerable: false, value: total },
+    truncated: { configurable: false, enumerable: false, value: truncated },
+  });
+  return items;
 }
 
 function slug(value) {
@@ -63,7 +92,12 @@ function safeValue(value, depth = 0) {
     return value.slice(0, MAX_SAFE_ITEMS).map((item) => safeValue(item, depth + 1));
   if (typeof value !== "object") return undefined;
   const output = {};
-  for (const [key, item] of Object.entries(value).slice(0, MAX_SAFE_ITEMS)) {
+  let count = 0;
+  for (const key in value) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    if (count >= MAX_SAFE_ITEMS) break;
+    count += 1;
+    const item = value[key];
     output[key] = SENSITIVE_KEY.test(key) ? "[redacted]" : safeValue(item, depth + 1);
   }
   return output;
@@ -143,7 +177,8 @@ function normalizeView(candidate, index, module) {
 }
 
 function metadataItems(module, kind) {
-  return boundedList(record(module.metadata)[kind]).flatMap((candidate, index) => {
+  const candidates = boundedCollection(record(module.metadata)[kind], MAX_SAFE_ITEMS);
+  const items = candidates.items.flatMap((candidate, index) => {
     const item = record(candidate);
     const name = text(item.name, text(item.label, text(item.title)));
     if (!name) return [];
@@ -157,6 +192,7 @@ function metadataItems(module, kind) {
       },
     ];
   });
+  return withCollectionMeta(items, candidates.total, candidates.truncated);
 }
 
 function normalizeModule(candidate, index) {
@@ -187,30 +223,53 @@ function normalizeModule(candidate, index) {
     ),
     metadata: record(source.metadata),
   };
-  const actions = boundedList(source.actions, MAX_SAFE_ITEMS).map((action, actionIndex) =>
-    normalizeAction(action, actionIndex, module),
+  const actionCandidates = boundedCollection(source.actions, MAX_SAFE_ITEMS);
+  const actions = withCollectionMeta(
+    actionCandidates.items.map((action, actionIndex) =>
+      normalizeAction(action, actionIndex, module),
+    ),
+    actionCandidates.total,
+    actionCandidates.truncated,
   );
   const declaredViews = Array.isArray(source.views) ? source.views : list(source.capabilities);
-  const views = declaredViews.map((view, viewIndex) => normalizeView(view, viewIndex, module));
+  const viewCandidates = boundedCollection(declaredViews, MAX_SAFE_ITEMS);
+  const views = withCollectionMeta(
+    viewCandidates.items.map((view, viewIndex) => normalizeView(view, viewIndex, module)),
+    viewCandidates.total,
+    viewCandidates.truncated,
+  );
+  const commands = metadataItems(module, "commands");
+  const tools = metadataItems(module, "tools");
+  const resources = withCollectionMeta(
+    [...commands, ...tools],
+    commands.total + tools.total,
+    commands.truncated || tools.truncated,
+  );
   return {
     ...module,
     actions,
     views,
-    resources: [...metadataItems(module, "commands"), ...metadataItems(module, "tools")],
+    resources,
   };
 }
 
 export function normalizeExtensionModules(manifest) {
   const source = record(manifest);
   const declared = Array.isArray(source.modules) ? source.modules : list(source.extensions);
-  return declared.map((candidate, index) => normalizeModule(candidate, index));
+  const candidates = boundedCollection(declared, MAX_SAFE_MODULES);
+  return withCollectionMeta(
+    candidates.items.map((candidate, index) => normalizeModule(candidate, index)),
+    candidates.total,
+    candidates.truncated,
+  );
 }
 
 export function orderExtensionModules(modules, preferences = {}) {
-  const pinned = preferences.pinned instanceof Set ? preferences.pinned : new Set();
-  const order = Array.isArray(preferences.order) ? preferences.order : [];
+  const boundedModules = boundedList(modules, MAX_SAFE_MODULES);
+  const pinned = new Set(boundedStrings(preferences.pinned));
+  const order = boundedStrings(preferences.order);
   const position = new Map(order.map((id, index) => [id, index]));
-  return modules.toSorted((left, right) => {
+  return boundedModules.toSorted((left, right) => {
     const pin = Number(pinned.has(right.id)) - Number(pinned.has(left.id));
     if (pin !== 0) return pin;
     const leftPosition = position.get(left.id) ?? Number.MAX_SAFE_INTEGER;
@@ -257,9 +316,9 @@ function readPreferences(storage, key) {
     const parsed = value === null || value === undefined ? {} : JSON.parse(value);
     const preferences = record(parsed);
     return {
-      collapsed: new Set(list(preferences.collapsed).filter((item) => typeof item === "string")),
-      pinned: new Set(list(preferences.pinned).filter((item) => typeof item === "string")),
-      order: list(preferences.order).filter((item) => typeof item === "string"),
+      collapsed: new Set(boundedStrings(preferences.collapsed)),
+      pinned: new Set(boundedStrings(preferences.pinned)),
+      order: boundedStrings(preferences.order),
     };
   } catch {
     return { collapsed: new Set(), pinned: new Set(), order: [] };
@@ -271,9 +330,9 @@ function savePreferences(storage, key, preferences) {
     storage?.setItem(
       key,
       JSON.stringify({
-        collapsed: [...preferences.collapsed],
-        pinned: [...preferences.pinned],
-        order: preferences.order,
+        collapsed: boundedStrings(preferences.collapsed),
+        pinned: boundedStrings(preferences.pinned),
+        order: boundedStrings(preferences.order),
       }),
     );
   } catch {
@@ -529,6 +588,26 @@ function filterModule(module, query, filter) {
   return !normalizedQuery || moduleMatchesQuery(module, normalizedQuery);
 }
 
+function filterCollection(items, predicate) {
+  const filtered = items.filter(predicate);
+  return withCollectionMeta(filtered, items.total ?? filtered.length, items.truncated === true);
+}
+
+function sectionCount(items, visibleLimit) {
+  const total = items.total ?? items.length;
+  const shown = Math.min(items.length, visibleLimit);
+  if (items.truncated === true) return `showing ${shown} loaded of ${total} reported`;
+  if (total > visibleLimit) return `showing ${shown} of ${total}`;
+  return String(total);
+}
+
+function moreMessage(items, visibleLimit, noun) {
+  const total = items.total ?? items.length;
+  if (items.truncated === true)
+    return `Showing ${visibleLimit} loaded of ${total} reported ${noun}. Refine the search to inspect loaded items.`;
+  return `Search to find the other ${total - visibleLimit} ${noun}.`;
+}
+
 function groupLabel(kind) {
   if (kind === "core") return "SyPi capabilities";
   if (kind === "extension") return "Optional extensions";
@@ -605,17 +684,19 @@ function createModuleCard(module, preferences, dispatch, render, query) {
   const moduleMatch = moduleHeaderMatchesQuery(module, query);
   const resources = moduleMatch
     ? module.resources
-    : module.resources.filter((resource) =>
+    : filterCollection(module.resources, (resource) =>
         matchesText([resource.name, resource.description, resource.source], query),
       );
   const actions = moduleMatch
     ? module.actions
-    : module.actions.filter((action) =>
+    : filterCollection(module.actions, (action) =>
         matchesText([action.id, action.label, action.description], query),
       );
   const views = moduleMatch
     ? module.views
-    : module.views.filter((view) => matchesText([view.id, view.title, view.description], query));
+    : filterCollection(module.views, (view) =>
+        matchesText([view.id, view.title, view.description], query),
+      );
   if (!module.available) {
     const unavailable = node("div", "extension-unavailable");
     unavailable.append(
@@ -631,7 +712,7 @@ function createModuleCard(module, preferences, dispatch, render, query) {
     const resourceHeading = node("div", "extension-section-heading");
     resourceHeading.append(
       node("h5", "", "Commands and tools"),
-      node("span", "extension-section-count", String(resources.length)),
+      node("span", "extension-section-count", sectionCount(resources, MAX_VISIBLE_RESOURCES)),
     );
     resourceSection.append(resourceHeading);
     const resourceList = node("ul", "extension-resource-list");
@@ -639,11 +720,7 @@ function createModuleCard(module, preferences, dispatch, render, query) {
       resourceList.append(renderResourceRow(module, resource, commandAction, dispatch));
     if (resources.length > MAX_VISIBLE_RESOURCES)
       resourceList.append(
-        node(
-          "li",
-          "extension-more",
-          `Search to find the other ${resources.length - MAX_VISIBLE_RESOURCES} items.`,
-        ),
+        node("li", "extension-more", moreMessage(resources, MAX_VISIBLE_RESOURCES, "items")),
       );
     resourceSection.append(resourceList);
     body.append(resourceSection);
@@ -654,7 +731,7 @@ function createModuleCard(module, preferences, dispatch, render, query) {
     const actionHeading = node("div", "extension-section-heading");
     actionHeading.append(
       node("h5", "", "Actions"),
-      node("span", "extension-section-count", String(actions.length)),
+      node("span", "extension-section-count", sectionCount(actions, MAX_VISIBLE_ACTIONS)),
     );
     actionSection.append(actionHeading);
     const actionList = node("ul", "extension-action-list");
@@ -662,11 +739,7 @@ function createModuleCard(module, preferences, dispatch, render, query) {
       actionList.append(renderActionRow(module, action, dispatch));
     if (actions.length > MAX_VISIBLE_ACTIONS)
       actionList.append(
-        node(
-          "li",
-          "extension-more",
-          `Search to find the other ${actions.length - MAX_VISIBLE_ACTIONS} actions.`,
-        ),
+        node("li", "extension-more", moreMessage(actions, MAX_VISIBLE_ACTIONS, "actions")),
       );
     actionSection.append(actionList);
     body.append(actionSection);
@@ -677,7 +750,7 @@ function createModuleCard(module, preferences, dispatch, render, query) {
     const summary = node(
       "summary",
       "extension-inspector-summary",
-      `Capabilities (${views.length})`,
+      `Capabilities (${sectionCount(views, MAX_VISIBLE_VIEWS)})`,
     );
     const viewList = node("ul", "extension-view-list");
     for (const view of views.slice(0, MAX_VISIBLE_VIEWS)) {
@@ -688,11 +761,7 @@ function createModuleCard(module, preferences, dispatch, render, query) {
     }
     if (views.length > MAX_VISIBLE_VIEWS)
       viewList.append(
-        node(
-          "li",
-          "extension-more",
-          `Search to find the other ${views.length - MAX_VISIBLE_VIEWS} capabilities.`,
-        ),
+        node("li", "extension-more", moreMessage(views, MAX_VISIBLE_VIEWS, "capabilities")),
       );
     viewDetails.append(summary, viewList);
     body.append(viewDetails);
@@ -733,7 +802,11 @@ export function createExtensionViews(options) {
       node(
         "p",
         "extension-views-summary",
-        `${modules.filter((module) => module.available).length} available · ${modules.length} reported`,
+        `${modules.filter((module) => module.available).length} available · ${
+          modules.truncated === true
+            ? `${modules.length} of ${modules.total} reported`
+            : `${modules.length} reported`
+        }`,
       ),
     );
     const search = document.createElement("input");
