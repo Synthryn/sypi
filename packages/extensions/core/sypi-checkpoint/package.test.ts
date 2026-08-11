@@ -140,7 +140,7 @@ describe("sypi-checkpoint package artifact", () => {
     }
   });
 
-  it("keeps the packed review entrypoint on declared public package seams", () => {
+  it("keeps the packed entrypoint on declared public package seams", () => {
     const packageManifest = manifestAt(new URL("package.json", import.meta.url));
     const entrypoint = readFileSync(new URL("index.js", import.meta.url), "utf8");
     const imports = [...entrypoint.matchAll(IMPORT_SPECIFIER)].map((match) => match[1]);
@@ -170,7 +170,7 @@ describe("sypi-checkpoint package artifact", () => {
     const loaded = await import(`${pathToFileURL(join(copy, "index.js")).href}?copy=${Date.now()}`);
     const { api, commands, tools } = stubApi();
     (loaded.default as (host: ExtensionAPI) => void)(api);
-    expect(commands).toEqual(expect.arrayContaining(["review", "undo"]));
+    expect(commands).toEqual(["undo"]);
     expect(tools).toContain("checkpoint");
   });
 });
