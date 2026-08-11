@@ -205,7 +205,7 @@ describe("sypi-remote package", () => {
     expect(index).toContain('<link rel="icon" href="icon.svg" type="image/svg+xml" />');
     expect(index).toContain("<title>SyPi Remote</title>");
     for (const source of [icon, index, manifestSource])
-      expect(source).not.toMatch(/livecraft|pi[- ]glyph/iu);
+      expect(source).not.toMatch(/#1e1b2e|#4ae8d5|\binter\b|\bpi\b|\bglyph\b/iu);
     expect(manifest).toMatchObject({
       background_color: "#F7F5F0",
       display: "standalone",

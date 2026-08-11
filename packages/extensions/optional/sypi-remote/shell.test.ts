@@ -14,7 +14,7 @@ describe("remote clean-room shell", () => {
     expect(application).toContain('request("api/snapshot")');
     expect(application).toContain('request("api/messages"');
     expect(application).toContain('fetch(apiUrl("api/pair")');
-    expect(application).not.toMatch(/livecraft|synthryn component/iu);
+    expect(application).not.toMatch(/\bpi\b|\bglyph\b/iu);
   });
 
   it("exposes desktop sessions, a command entry, and mobile navigation", () => {
