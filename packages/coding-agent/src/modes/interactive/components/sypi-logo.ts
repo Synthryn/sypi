@@ -1,11 +1,10 @@
 /**
  * The SyPi gem mark. On terminals with image support the PNG mark is
  * drawn through the terminal image protocol; everywhere else a crisp 6-facet
- * ASCII gem (the same silhouette, in the brand palette when truecolor/256
- * color is available) stands in, so the brand moment never depends on image
- * support. `renderGemMark` is the shared entry point for surfaces that want
- * the mark inline (startup, home, `/new`); `SyPiLogoComponent` wraps it
- * with per-width caching for components.
+ * terminal gem in the brand palette stands in, so the brand moment never
+ * depends on image support. `renderGemMark` is the shared entry point for
+ * surfaces that want the mark inline (startup, home, `/new`);
+ * `SyPiLogoComponent` wraps it with per-width caching for components.
  *
  * Mirrors the TUI `Image` component's per-protocol line accounting so the
  * differential renderer reserves the right rows.
@@ -28,12 +27,12 @@ const MAX_WIDTH_CELLS = 28;
 // ---------------------------------------------------------------------------
 // ASCII gem
 //
-// Rasterized from the SyPi mark (6 facets): top-left
-// purple, top-right orange, mid-left deep indigo, mid-right purple,
-// bottom-left lavender, bottom-right deep indigo. Each row is 22 cells of
-// facet keys ("P" purple, "O" orange, "D" deep, "L" lavender, " " empty);
-// colored terminals paint "█" in the facet hex, plain terminals use a density
-// shade per facet so the facets stay distinguishable without color.
+// Rasterized from the canonical Synthryn mark (6 facets): top-left indigo,
+// top-right coral, mid-left ink, mid-right indigo, bottom-left mist,
+// bottom-right ink. Each row is 22 cells of facet keys ("P" indigo,
+// "O" coral, "D" ink, "L" mist, " " empty). ANSI-16 terminals use distinct
+// brand-adjacent colors for the same facet assignments; NO_COLOR remains the
+// explicit monochrome escape hatch.
 // ---------------------------------------------------------------------------
 
 const GEM_WIDTH = 22;
@@ -72,13 +71,22 @@ const GEM_ASCII_SHADE: Readonly<Record<GemFacet, string>> = {
   L: ".",
 };
 
-type GemColorMode = "none" | "truecolor" | "256color";
+type GemColorMode = "none" | "16color" | "truecolor" | "256color";
 
-/** Same precedence the theme uses, minus the 16-color path (brand hexes read poorly quantized). */
+const GEM_FACET_ANSI16: Readonly<Record<GemFacet, number>> = {
+  P: 35, // indigo -> magenta
+  O: 91, // coral -> bright red
+  D: 34, // ink -> blue
+  L: 95, // mist -> bright magenta
+};
+
 function gemColorMode(): GemColorMode {
   if (process.env["NO_COLOR"]) return "none";
-  if (getCapabilities().trueColor) return "truecolor";
-  return (process.env["TERM"] ?? "").includes("256color") ? "256color" : "none";
+  const capabilities = getCapabilities();
+  if (capabilities.trueColor) return "truecolor";
+  const term = process.env["TERM"] ?? "";
+  if (term.includes("256color")) return "256color";
+  return term === "dumb" ? "none" : "16color";
 }
 
 function hexToRgb(hex: string): { r: number; g: number; b: number } {
@@ -112,12 +120,16 @@ function rgbTo256({ r, g, b }: { r: number; g: number; b: number }): number {
 }
 
 function coloredCell(
+  facet: GemFacet,
   hex: string,
   mode: Exclude<GemColorMode, "none">,
   highlighted: boolean,
 ): string {
-  const { r, g, b } = hexToRgb(highlighted ? BRAND.violetLift : hex);
-  const code = mode === "truecolor" ? `38;2;${r};${g};${b}` : `38;5;${rgbTo256({ r, g, b })}`;
+  const code = (() => {
+    if (mode === "16color") return String(GEM_FACET_ANSI16[facet]);
+    const { r, g, b } = hexToRgb(hex);
+    return mode === "truecolor" ? `38;2;${r};${g};${b}` : `38;5;${rgbTo256({ r, g, b })}`;
+  })();
   // Keep the sweep legible when a terminal collapses inverse/bold styling.
   const cell = `\x1b[${code}m${highlighted ? "@" : "█"}\x1b[39m`;
   return highlighted ? `\x1b[7m\x1b[1m${cell}\x1b[22m\x1b[27m` : cell;
@@ -149,7 +161,7 @@ function renderAsciiGem(columns: number, frame?: number): string[] {
         columnIndex >= sweepStart &&
         columnIndex < sweepStart + GEM_HIGHLIGHT_WIDTH;
       if (mode === "none") return highlighted ? "@" : GEM_ASCII_SHADE[facet];
-      return coloredCell(GEM_FACET_COLORS[facet], mode, highlighted);
+      return coloredCell(facet, GEM_FACET_COLORS[facet], mode, highlighted);
     });
     return pad + cells.join("");
   });

@@ -50,15 +50,46 @@ describe("sypi logo component", () => {
   const ANSI_SGR_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu");
 
   it("draws the ASCII gem without terminal image support", () => {
+    const previousTerm = process.env.TERM;
+    process.env.TERM = "xterm";
+    setCapabilities({ images: null, trueColor: false, hyperlinks: false });
     const component = new SyPiLogoComponent();
 
-    const lines = component.render(80);
-    expect(lines.length).toBe(12);
-    for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(80);
-    const art = lines.map((line) => line.replace(ANSI_SGR_RE, "")).join("\n");
-    expect(art).toContain("████"); // the solid gem silhouette
-    // oxlint-disable-next-line eslint/no-control-regex -- the assertion confirms no image protocol preamble
-    expect(lines[0]).not.toMatch(/^\s*\u001b_G/);
+    try {
+      const lines = component.render(80);
+      expect(lines.length).toBe(12);
+      for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(80);
+      const art = lines.map((line) => line.replace(ANSI_SGR_RE, "")).join("\n");
+      expect(art).toContain("████"); // the solid gem silhouette
+      // oxlint-disable-next-line eslint/no-control-regex -- the assertion confirms no image protocol preamble
+      expect(lines[0]).not.toMatch(/^\s*\u001b_G/);
+    } finally {
+      if (previousTerm === undefined) delete process.env.TERM;
+      else process.env.TERM = previousTerm;
+    }
+  });
+
+  it("keeps the canonical facet assignments on 16-color terminals", () => {
+    const previousTerm = process.env.TERM;
+    const previousNoColor = process.env.NO_COLOR;
+    process.env.TERM = "xterm";
+    delete process.env.NO_COLOR;
+    setCapabilities({ images: null, trueColor: false, hyperlinks: false });
+
+    try {
+      const lines = new SyPiLogoComponent().render(80);
+      const art = lines.join("\n");
+
+      expect(art).toContain("\u001b[35m");
+      expect(art).toContain("\u001b[91m");
+      expect(art).toContain("\u001b[34m");
+      expect(art).toContain("\u001b[95m");
+    } finally {
+      if (previousTerm === undefined) delete process.env.TERM;
+      else process.env.TERM = previousTerm;
+      if (previousNoColor === undefined) delete process.env.NO_COLOR;
+      else process.env.NO_COLOR = previousNoColor;
+    }
   });
 
   it("stays absent when the surface is narrower than the mark", () => {
