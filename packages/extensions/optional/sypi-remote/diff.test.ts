@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  boundedDiffText,
   buildDiffRows,
   createDiffViewer,
   getRenderWindow,
@@ -288,6 +289,33 @@ afterEach(() => {
 });
 
 describe("remote diff viewer model", () => {
+  it("bounds a long patch at a complete line and keeps the truncation marker", () => {
+    const source = Array.from({ length: 12 }, (_, index) => `+line-${index}`).join("\n");
+    const bounded = boundedDiffText(source, 48);
+    expect(bounded).toContain("[diff truncated at 4 MB]");
+    expect(bounded).not.toContain("+line-11");
+    expect(new TextEncoder().encode(bounded).byteLength).toBeLessThanOrEqual(48);
+  });
+
+  it("keeps staged and unstaged host states selectable", () => {
+    const viewer = createDiffViewer({
+      diff: {
+        scope: "unstaged",
+        unstaged: { diff: "@@ -1 +1 @@\n-old\n+new", status: "available" },
+        staged: { diff: "", available: false, reason: "staging data is not exposed" },
+      },
+      mode: "unified",
+    });
+
+    expect(viewer.getState()).toMatchObject({ scope: "unstaged", files: 1 });
+    expect(viewer.setScope("staged")).toBe(true);
+    expect(viewer.getState()).toMatchObject({
+      scope: "staged",
+      availability: "unavailable",
+      files: 0,
+    });
+  });
+
   it("treats an empty patch as no changes", () => {
     expect(parseDiff("").files).toHaveLength(0);
   });

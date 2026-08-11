@@ -13,6 +13,8 @@ const DEFAULT_OPTIONS = Object.freeze({
 
 const ROW_HEIGHT = 24;
 const SPLIT_MIN_WIDTH = 840;
+const MAX_DIFF_BYTES = 4_000_000;
+const DIFF_TRUNCATION_MARKER = "[diff truncated at 4 MB]";
 const PATH_PREFIXES = ["a/", "b/"];
 const STATUS_LABELS = Object.freeze({
   added: "added",
@@ -20,6 +22,37 @@ const STATUS_LABELS = Object.freeze({
   modified: "modified",
   renamed: "renamed",
 });
+const DIFF_SCOPES = Object.freeze(["working", "unstaged", "staged"]);
+const DIFF_SCOPE_LABELS = Object.freeze({
+  working: "Working tree",
+  unstaged: "Unstaged",
+  staged: "Staged",
+});
+
+/**
+ * Keep a host-provided patch bounded before parsing it. This protects both the
+ * parser and the DOM when a repository contains a generated file or a very
+ * large vendored change.
+ */
+export function boundedDiffText(value, maxBytes = MAX_DIFF_BYTES) {
+  const source = String(value ?? "");
+  const encoded = new TextEncoder().encode(source);
+  const limit = clampInteger(
+    maxBytes,
+    DIFF_TRUNCATION_MARKER.length + 2,
+    50_000_000,
+    MAX_DIFF_BYTES,
+  );
+  if (encoded.byteLength <= limit) return source;
+  const marker = `\n\n${DIFF_TRUNCATION_MARKER}`;
+  const budget = Math.max(0, limit - new TextEncoder().encode(marker).byteLength);
+  let end = Math.min(source.length, budget);
+  while (end > 0 && new TextEncoder().encode(source.slice(0, end)).byteLength > budget) end -= 1;
+  const prefix = source.slice(0, end);
+  const lineEnd = prefix.lastIndexOf("\n");
+  const safePrefix = lineEnd > 0 ? prefix.slice(0, lineEnd) : prefix;
+  return `${safePrefix}${marker}`;
+}
 
 /**
  * Parse a git-style unified diff without creating DOM nodes.
@@ -31,8 +64,9 @@ const STATUS_LABELS = Object.freeze({
 export function parseDiff(input) {
   if (Array.isArray(input)) return normalizeFiles(input);
   if (input && typeof input === "object") {
+    if (hasDiffScopes(input)) return parseScopedDiff(input);
     if (Array.isArray(input.files)) return normalizeFiles(input.files);
-    if (typeof input.diff === "string") return parseUnifiedDiffSource(input.diff);
+    if (typeof input.diff === "string") return parseUnifiedDiffSource(input.diff, input);
   }
   return parseUnifiedDiffSource(typeof input === "string" ? input : "");
 }
@@ -154,8 +188,12 @@ export function resolveDiffMode(preference = "auto", width = 0) {
  */
 export function createDiffViewer(options = {}) {
   const settings = { ...DEFAULT_OPTIONS, ...options };
+  const parsed = parseDiff(options.diff ?? options.value ?? "");
   const state = {
-    document: parseDiff(options.diff ?? options.value ?? ""),
+    document: parsed,
+    scopes: parsed.scopes ?? {},
+    scope: normalizeScope(options.scope ?? parsed.scope),
+    projectName: stringValue(options.projectName) || "Project",
     mode: normalizeMode(settings.mode),
     showWhitespace: settings.showWhitespace,
     lineNumbers: settings.lineNumbers,
@@ -186,6 +224,7 @@ export function createDiffViewer(options = {}) {
     focusFile,
     copyPath,
     copyHunk,
+    setScope,
     destroy,
   };
 
@@ -222,7 +261,10 @@ export function createDiffViewer(options = {}) {
   }
 
   function setDiff(input) {
-    state.document = parseDiff(input);
+    const nextDocument = parseDiff(input);
+    state.scopes = nextDocument.scopes ?? {};
+    state.scope = normalizeScope(nextDocument.scope);
+    state.document = state.scopes[state.scope] ?? nextDocument;
     state.selectedFile = 0;
     state.currentHunkIndex = -1;
     state.fileBodies.clear();
@@ -236,9 +278,25 @@ export function createDiffViewer(options = {}) {
     if (next.showWhitespace !== undefined) state.showWhitespace = next.showWhitespace === true;
     if (next.lineNumbers !== undefined) state.lineNumbers = next.lineNumbers !== false;
     if (next.wrap !== undefined) state.wrap = next.wrap !== false;
+    if (next.scope !== undefined) setScope(next.scope);
+    if (next.projectName !== undefined)
+      state.projectName = stringValue(next.projectName) || "Project";
     Object.assign(settings, next);
     if (state.mounted) render();
     return api;
+  }
+
+  function setScope(scope) {
+    const next = normalizeScope(scope);
+    const document = state.scopes[next];
+    if (!document) return false;
+    state.scope = next;
+    state.document = document;
+    state.selectedFile = 0;
+    state.currentHunkIndex = -1;
+    state.fileBodies.clear();
+    if (state.mounted) render();
+    return true;
   }
 
   function getState() {
@@ -248,6 +306,9 @@ export function createDiffViewer(options = {}) {
       showWhitespace: state.showWhitespace,
       lineNumbers: state.lineNumbers,
       files: state.document.files.length,
+      scope: state.scope,
+      availability: state.document.availability,
+      truncated: state.document.truncated,
       selectedFile: state.selectedFile,
       currentHunkIndex: state.currentHunkIndex,
       fileQuery: state.fileQuery,
@@ -266,9 +327,29 @@ export function createDiffViewer(options = {}) {
     state.root.classList.add("sypi-diff-viewer");
     state.root.setAttribute("data-diff-mode", effectiveMode());
     state.root.setAttribute("data-whitespace", state.showWhitespace ? "visible" : "hidden");
+    state.root.setAttribute("data-diff-state", state.document.availability);
+    state.root.setAttribute("data-diff-scope", state.scope);
+
+    if (state.document.availability === "unavailable") {
+      state.root.append(
+        createToolbar(),
+        createEmptyState(
+          "Changes unavailable",
+          state.document.reason || "The host did not expose a project diff for this workspace.",
+        ),
+      );
+      installResizeObserver();
+      return;
+    }
 
     if (state.document.files.length === 0) {
-      state.root.append(createEmptyState("No changes", "The working tree has no text changes."));
+      state.root.append(
+        createToolbar(),
+        createEmptyState(
+          "No changes",
+          state.document.reason || `${DIFF_SCOPE_LABELS[state.scope]} has no text changes.`,
+        ),
+      );
       installResizeObserver();
       return;
     }
@@ -285,15 +366,30 @@ export function createDiffViewer(options = {}) {
     toolbar.className = "sypi-diff-toolbar";
     const title = document.createElement("div");
     title.className = "sypi-diff-summary";
+    const breadcrumb = document.createElement("span");
+    breadcrumb.className = "sypi-diff-breadcrumb";
+    breadcrumb.textContent = `${state.projectName} / Changes`;
     const heading = document.createElement("strong");
-    heading.textContent = `${state.document.stats.files} ${state.document.stats.files === 1 ? "file" : "files"} changed`;
+    heading.textContent =
+      state.document.availability === "unavailable"
+        ? "Host state"
+        : `${state.document.stats.files} ${state.document.stats.files === 1 ? "file" : "files"} changed`;
     const counts = document.createElement("span");
     counts.className = "sypi-diff-counts";
-    counts.textContent = `+${state.document.stats.additions} −${state.document.stats.deletions}`;
-    title.append(heading, counts);
+    counts.textContent =
+      state.document.availability === "unavailable"
+        ? state.document.reason || "Unavailable"
+        : `+${state.document.stats.additions} −${state.document.stats.deletions}`;
+    const scope = document.createElement("span");
+    scope.className = `sypi-diff-scope ${state.document.availability}`;
+    scope.textContent = DIFF_SCOPE_LABELS[state.scope] ?? DIFF_SCOPE_LABELS.working;
+    title.append(breadcrumb, heading, counts, scope);
 
     const controls = document.createElement("div");
     controls.className = "sypi-diff-controls";
+    for (const availableScope of Object.keys(state.scopes)) {
+      controls.append(createScopeControl(availableScope));
+    }
     controls.append(
       createModeControl("auto", "Auto"),
       createModeControl("unified", "Unified"),
@@ -339,6 +435,14 @@ export function createDiffViewer(options = {}) {
       .querySelector("[data-diff-action='next']")
       ?.toggleAttribute("disabled", hunkCount === 0 || state.currentHunkIndex >= hunkCount - 1);
     return toolbar;
+  }
+
+  function createScopeControl(scope) {
+    const button = createButton(DIFF_SCOPE_LABELS[scope] ?? scope, () => setScope(scope));
+    button.className = "sypi-diff-scope-control";
+    button.dataset.diffScope = scope;
+    button.setAttribute("aria-pressed", String(state.scope === scope));
+    return button;
   }
 
   function createModeControl(mode, label) {
@@ -775,8 +879,9 @@ export function createDiffViewer(options = {}) {
   }
 }
 
-function parseUnifiedDiffSource(source) {
-  const lines = normalizeInput(source);
+function parseUnifiedDiffSource(source, metadata = {}) {
+  const bounded = boundedDiffSource(source);
+  const lines = normalizeInput(bounded.text);
   const files = [];
   let file;
   let hunk;
@@ -900,12 +1005,82 @@ function parseUnifiedDiffSource(source) {
   }
   finishFile();
   for (const entry of files) finalizeFile(entry);
-  return { files, stats: summarizeDiff(files) };
+  return createDiffDocument(files, metadata, bounded);
 }
 
-function normalizeFiles(input) {
+function boundedDiffSource(source) {
+  const original = String(source ?? "");
+  const bounded = boundedDiffText(original);
+  return {
+    text: bounded,
+    originalBytes: new TextEncoder().encode(original).byteLength,
+    bytes: new TextEncoder().encode(bounded).byteLength,
+    truncated: bounded !== original,
+  };
+}
+
+function createDiffDocument(files, metadata = {}, bounded) {
+  const source = metadata && typeof metadata === "object" ? metadata : {};
+  const availability = normalizeAvailability(source);
+  const scope = normalizeScope(source.scope ?? source.kind);
+  return {
+    files,
+    stats: summarizeDiff(files),
+    scope,
+    availability,
+    reason: stringValue(source.reason ?? source.error),
+    truncated: bounded?.truncated === true,
+    sourceBytes: bounded?.originalBytes ?? 0,
+    renderedBytes: bounded?.bytes ?? 0,
+  };
+}
+
+function hasDiffScopes(value) {
+  if (!value || typeof value !== "object") return false;
+  const record = value;
+  return (
+    record.scopes !== undefined ||
+    record.staged !== undefined ||
+    record.unstaged !== undefined ||
+    record.working !== undefined ||
+    record.cached !== undefined
+  );
+}
+
+function parseScopedDiff(input) {
+  const source = input && typeof input === "object" ? input : {};
+  const values = source.scopes && typeof source.scopes === "object" ? source.scopes : source;
+  const scopes = {};
+  for (const scope of DIFF_SCOPES) {
+    const candidate = values[scope] ?? (scope === "staged" ? values.cached : undefined);
+    if (candidate === undefined) continue;
+    const entry = candidate && typeof candidate === "object" ? candidate : { diff: candidate };
+    const diff = typeof entry.diff === "string" ? entry.diff : "";
+    scopes[scope] = parseUnifiedDiffSource(diff, { ...source, ...entry, scope });
+  }
+  if (Object.keys(scopes).length === 0 && typeof source.diff === "string") {
+    const fallback = parseUnifiedDiffSource(source.diff, source);
+    return { ...fallback, scopes: { [fallback.scope]: fallback } };
+  }
+  const requested = normalizeScope(source.scope);
+  const firstScope = Object.keys(scopes)[0];
+  const selectedScope = scopes[requested]
+    ? requested
+    : scopes.unstaged
+      ? "unstaged"
+      : (firstScope ?? "working");
+  const selected =
+    scopes[selectedScope] ?? createDiffDocument([], { ...source, scope: selectedScope });
+  return {
+    ...selected,
+    scopes,
+    scope: selectedScope,
+  };
+}
+
+function normalizeFiles(input, metadata = {}) {
   const files = input.map((value, index) => normalizeFile(value, index));
-  return { files, stats: summarizeDiff(files) };
+  return createDiffDocument(files, metadata);
 }
 
 function normalizeFile(value, index) {
@@ -1082,6 +1257,17 @@ function normalizeStatus(value) {
   if (value === "added" || value === "deleted" || value === "renamed" || value === "modified")
     return value;
   return undefined;
+}
+
+function normalizeScope(value) {
+  return DIFF_SCOPES.includes(value) ? value : "working";
+}
+
+function normalizeAvailability(value) {
+  if (!value || typeof value !== "object") return "available";
+  if (value.available === false || value.status === "unavailable") return "unavailable";
+  if (value.status === "empty") return "empty";
+  return "available";
 }
 
 function normalizeLineKind(value) {

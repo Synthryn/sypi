@@ -273,3 +273,209 @@
     padding-top: 1rem;
   }
 }
+
+/* Keep document output and the neighboring project panes on the same dense
+   console surface as the host shell. */
+.content-viewer {
+  --content-ink: var(--sypi-ink, #292724);
+  --content-muted: var(--sypi-muted, #6b6478);
+  --content-line: var(--sypi-line, #d8d3ca);
+  --content-paper: var(--sypi-paper, #fffdfa);
+  --content-wash: var(--sypi-wash, #f2f0f7);
+  color: var(--content-ink);
+  font-family: var(--font-body, ui-sans-serif, system-ui, sans-serif);
+}
+
+.content-tools {
+  gap: 0.35rem;
+  border-color: var(--content-line);
+  background: var(--content-paper);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.content-breadcrumb {
+  display: flex;
+  flex: 1 1 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 0.4rem;
+  overflow: hidden;
+  color: var(--content-muted);
+  font: 700 0.64rem/1.2 var(--font-mono, ui-monospace, monospace);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.content-breadcrumb strong {
+  overflow: hidden;
+  color: var(--content-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.content-view-toggle {
+  display: flex;
+  gap: 0.2rem;
+}
+
+.content-view-toggle button,
+.content-tools button {
+  border-color: var(--content-line);
+  background: transparent;
+  color: var(--content-ink);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.68rem;
+}
+
+.content-view-toggle button[aria-pressed="true"] {
+  border-color: var(--sypi-indigo, #4a4499);
+  color: var(--sypi-indigo, #4a4499);
+  background: var(--content-wash);
+}
+
+.content-layout {
+  grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr);
+  gap: clamp(0.75rem, 2vw, 1.5rem);
+}
+
+.content-outline {
+  border-color: var(--content-line);
+  color: var(--content-muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.content-outline a {
+  color: var(--content-muted);
+}
+
+.content-outline a:hover,
+.content-outline a:focus-visible {
+  color: var(--content-ink);
+  background: var(--content-wash);
+}
+
+.content-body {
+  max-width: var(--content-width);
+  padding-top: 1rem;
+}
+
+.content-body h1,
+.content-body h2,
+.content-body h3,
+.content-body h4,
+.content-body h5,
+.content-body h6 {
+  color: var(--content-ink);
+}
+
+.content-code,
+.content-state {
+  border-color: var(--content-line);
+  background: var(--content-paper);
+}
+
+.content-code > div {
+  background: var(--content-wash);
+  color: var(--content-muted);
+}
+
+.content-state {
+  border-style: dashed;
+  color: var(--content-muted);
+}
+
+.content-state h2 {
+  color: var(--content-ink);
+  font-family: var(--font-body, ui-sans-serif, system-ui, sans-serif);
+}
+
+/* The app owns project routing; these selectors keep its Changes/Files/Output
+   panes visually coherent without duplicating route logic here. */
+.module-root > .view-head {
+  margin-bottom: 0.8rem;
+}
+
+.module-root > .local-tabs {
+  margin-top: -0.2rem;
+}
+
+.module-root .files-surface,
+.module-root .split-view {
+  border-color: var(--content-line);
+  background: var(--content-paper);
+}
+
+.module-root .split-view {
+  min-height: min(62dvh, 760px);
+}
+
+.module-root .split-index,
+.module-root .file-browser-list {
+  border-color: var(--content-line);
+  background: var(--content-wash);
+}
+
+.module-root .artifact-row,
+.module-root .file-row {
+  min-height: 44px;
+  border-bottom: 1px solid var(--content-line);
+}
+
+.module-root .artifact-row:hover,
+.module-root .artifact-row:focus-visible,
+.module-root .file-row:hover,
+.module-root .file-row:focus-visible,
+.module-root .file-row.is-selected {
+  background: var(--content-wash);
+}
+
+.module-root .split-detail,
+.module-root .file-detail {
+  min-width: 0;
+}
+
+.module-root .artifact-content-viewer,
+.module-root .source-view,
+.module-root .file-detail .editor {
+  min-width: 0;
+  border-color: var(--content-line);
+  background: var(--content-paper);
+}
+
+.module-root .source-view,
+.module-root .file-detail .editor {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.76rem;
+  line-height: 1.55;
+}
+
+.module-root .file-breadcrumbs {
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.module-root .file-sensitive,
+.module-root .file-save-state[data-state="conflict"] {
+  color: var(--sypi-coral, #c45d51);
+}
+
+@media (max-width: 680px) {
+  .content-breadcrumb {
+    flex-basis: 100%;
+  }
+
+  .content-layout {
+    display: block;
+  }
+
+  .content-outline {
+    border-bottom: 1px solid var(--content-line);
+  }
+
+  .module-root .split-view {
+    min-height: 0;
+  }
+
+  .module-root .file-browser {
+    min-height: calc(100dvh - 236px - var(--sypi-bottom-nav-height, 0px));
+  }
+}

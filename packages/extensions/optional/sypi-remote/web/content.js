@@ -33,6 +33,20 @@ export function boundedText(value) {
   return `${source.slice(0, end)}\n\n[document truncated at 1 MB]`;
 }
 
+function contentRecord(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : undefined;
+}
+
+function contentSource(value) {
+  if (typeof value === "string") return value;
+  const record = contentRecord(value);
+  if (!record) return "";
+  if (typeof record.content === "string") return record.content;
+  if (typeof record.source === "string") return record.source;
+  if (typeof record.text === "string") return record.text;
+  return "";
+}
+
 export function viewerKeyAction(key, modifiers, findFocused) {
   if (modifiers && key.toLowerCase() === "f") return "find";
   if (key === "Escape" && findFocused) return "clear-find";
@@ -174,7 +188,9 @@ export function mountContentViewer(target, options = {}) {
     throw new TypeError("content viewer needs an element target");
   const root = document.createElement("section");
   root.className = "content-viewer";
-  root.innerHTML = `<header class="content-tools"><label>Find <input type="search" data-content-find placeholder="Find in document" /></label><button type="button" data-content-mode>Raw</button><button type="button" data-content-density>Compact</button><button type="button" data-content-width>Wide</button><button type="button" data-content-export>Export</button><button type="button" data-content-copy-all>Copy</button></header><div class="content-layout"><nav class="content-outline" aria-label="Document outline"></nav><article class="content-body" tabindex="0"></article></div>`;
+  const projectName = escapeHtml(options.projectName ?? "Project");
+  const title = escapeHtml(options.title ?? "Output");
+  root.innerHTML = `<header class="content-tools"><nav class="content-breadcrumb" aria-label="Project output"><span>${projectName}</span><span aria-hidden="true">/</span><strong>${title}</strong></nav><label>Find <input type="search" data-content-find placeholder="Find in document" /></label><div class="content-view-toggle" role="group" aria-label="Output view"><button type="button" data-content-mode aria-pressed="true">Rendered</button></div><button type="button" data-content-density>Compact</button><button type="button" data-content-width>Wide</button><button type="button" data-content-export>Export</button><button type="button" data-content-copy-all>Copy</button></header><div class="content-layout"><nav class="content-outline" aria-label="Document outline"></nav><article class="content-body" tabindex="0"></article></div>`;
   target.replaceChildren(root);
   const body = root.querySelector(".content-body");
   const outline = root.querySelector(".content-outline");
@@ -204,8 +220,21 @@ export function mountContentViewer(target, options = {}) {
   };
   const setText = (value, kind) => {
     renderRevision += 1;
-    source = boundedText(value);
-    root.dataset.state = kind ?? "ready";
+    const record = contentRecord(value);
+    source = boundedText(contentSource(value));
+    const unavailable =
+      record?.state === "unavailable" ||
+      record?.available === false ||
+      record?.status === "unavailable";
+    root.dataset.state = kind ?? (unavailable ? "unavailable" : "ready");
+    if (root.dataset.state === "unavailable") {
+      body.innerHTML = stateMarkup(
+        "unavailable",
+        record?.reason || "The host did not expose project output for this workspace.",
+      );
+      outline.replaceChildren();
+      return;
+    }
     if (source.includes("\0")) {
       body.innerHTML = stateMarkup(
         "binary",
@@ -253,7 +282,8 @@ export function mountContentViewer(target, options = {}) {
       button.closest(".content-code")?.classList.toggle("is-wrapped");
     if (button.hasAttribute("data-content-mode")) {
       rendered = !rendered;
-      button.textContent = rendered ? "Raw" : "Rendered";
+      button.textContent = rendered ? "Source" : "Rendered";
+      button.setAttribute("aria-pressed", String(rendered));
       setText(source);
     }
     if (button.hasAttribute("data-content-density")) {
@@ -303,9 +333,11 @@ export function mountContentViewer(target, options = {}) {
       setText(value);
     },
     setLoading(message = "Loading artifact") {
+      root.dataset.state = "loading";
       body.innerHTML = stateMarkup("loading", message);
     },
     setError(message = "Unable to display artifact") {
+      root.dataset.state = "error";
       body.innerHTML = stateMarkup("error", message);
     },
     destroy() {
