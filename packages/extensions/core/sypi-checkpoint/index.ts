@@ -1,10 +1,10 @@
 /**
- * sypi-checkpoint — the surface half of the core checkpoint and review
- * subsystems. Package core owns the shadow repo (the project repo is never
- * touched), the branch diff, and the automatic snapshots the agent session
- * takes around each turn and successful tool result; this file owns the
- * tool, `/undo`, `/review`, and the session entries that map a snapshot back
- * to a point in the conversation. Every snapshot taken here is `manual`.
+ * sypi-checkpoint — the surface half of the core checkpoint subsystem.
+ * Package core owns the shadow repo (the project repo is never touched) and
+ * the automatic snapshots the agent session takes around each turn and
+ * successful tool result; this file owns the tool, `/undo`, and the session
+ * entries that map a snapshot back to a point in the conversation. Every
+ * snapshot taken here is `manual`.
  *
  * Conversation restore rewinds to the session entry the checkpoint was taken at.
  */
@@ -12,31 +12,17 @@ import { Type } from "typebox";
 import {
   CHECKPOINT_SESSION_ENTRY_TYPE,
   CheckpointLifecycle,
-  AGAINST,
-  extractTicket,
   findCheckpointSessionEntry,
   isCheckpointSessionEntry,
-  ReviewWorkspaceComponent,
   lastSessionEntryId,
-  parseReviewArgs,
-  prepareReview,
-  resolveReviewRefs,
   validateLabel,
-  validateTicket,
   genericToolCard,
   toolCardRenderers,
   type CheckpointCommandRunner,
   type SnapshotOutcome,
-  type ReviewCommandRunner,
-  type ReviewRefusal,
-  type ReviewBranch,
-  type ReviewDiffOverview,
-  type ReviewFileStat,
-  type ReviewWorkspaceResult,
   type ExtensionAPI,
   type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { Component } from "@synthryn/sypi-tui";
 import {
   DEFAULT_CHECKPOINT_CONFIG,
   readCheckpointConfig,
@@ -44,12 +30,6 @@ import {
 } from "./config.ts";
 
 const ENTRY_TYPE = CHECKPOINT_SESSION_ENTRY_TYPE;
-/** Sentinel tool name gating the ticket cross-check — a name check, not an import. */
-const ATLASSIAN_TOOL = "atlassian";
-
-/** Custom-message tag for the model-facing review request (never shown to the user). */
-const REVIEW_MESSAGE_TYPE = "sypi.review";
-
 interface CheckpointDetails {
   op: string;
   commit?: string;
@@ -73,121 +53,6 @@ function stringArg(args: unknown, key: string): string | undefined {
   if (typeof args !== "object" || args === null) return undefined;
   const value = (args as Record<string, unknown>)[key];
   return typeof value === "string" ? value : undefined;
-}
-
-async function isGitRepo(run: ReviewCommandRunner, cwd: string): Promise<boolean> {
-  const result = await run("git", ["-C", cwd, "rev-parse", "--is-inside-work-tree"]);
-  return result.code === 0 && result.stdout.trim() === "true";
-}
-
-async function listBranches(
-  run: ReviewCommandRunner,
-  cwd: string,
-  defaultRef: string | undefined,
-): Promise<{ readonly branches: ReviewBranch[]; readonly current: string | undefined }> {
-  const head = await run("git", ["-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"]);
-  const current = head.code === 0 && head.stdout.trim() !== "" ? head.stdout.trim() : undefined;
-  const listed = await run("git", [
-    "-C",
-    cwd,
-    "branch",
-    "--sort=-committerdate",
-    "--format=%(refname:short)",
-  ]);
-  if (listed.code !== 0) return { branches: [], current };
-  const names = listed.stdout
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "" && !line.startsWith("("));
-  return {
-    current,
-    branches: names.map((ref) => ({ ref, current: ref === current, default: ref === defaultRef })),
-  };
-}
-
-function parseNumstat(output: string): readonly ReviewFileStat[] {
-  const files: ReviewFileStat[] = [];
-  for (const line of output.split("\n")) {
-    const [additions, deletions, path] = line.split("\t");
-    if (path === undefined || additions === undefined || deletions === undefined) continue;
-    files.push({
-      path,
-      additions: /^\d+$/.test(additions) ? Number(additions) : 0,
-      deletions: /^\d+$/.test(deletions) ? Number(deletions) : 0,
-    });
-  }
-  return files;
-}
-
-async function reviewOverview(
-  run: ReviewCommandRunner,
-  cwd: string,
-  destination: string,
-  source: string,
-): Promise<ReviewDiffOverview> {
-  const result = await run("git", ["-C", cwd, "diff", "--numstat", `${destination}...${source}`]);
-  return { files: result.code === 0 ? parseNumstat(result.stdout) : [], capped: result.code !== 0 };
-}
-
-async function mountReviewWorkspace(
-  ctx: ExtensionContext,
-  run: ReviewCommandRunner,
-  cwd: string,
-  branches: readonly ReviewBranch[],
-  overview: ReviewDiffOverview,
-  ticketAvailable: boolean,
-): Promise<ReviewWorkspaceResult | undefined> {
-  const build = (
-    done: (value: ReviewWorkspaceResult | undefined) => void,
-    requestRender: () => void,
-  ): Component =>
-    new ReviewWorkspaceComponent({
-      branches,
-      overview,
-      loadOverview: (destination, source) => reviewOverview(run, cwd, destination, source),
-      requestRender,
-      ticketCapability: {
-        trustedProject: ctx.isProjectTrusted(),
-        integrationAvailable: ticketAvailable,
-      },
-      theme: {
-        accent: (text) => ctx.ui.theme.fg("accent", text),
-        muted: (text) => ctx.ui.theme.fg("muted", text),
-        selected: (text) => ctx.ui.theme.fg("accent", text),
-        added: (text) => ctx.ui.theme.fg("success", text),
-        removed: (text) => ctx.ui.theme.fg("error", text),
-        warning: (text) => ctx.ui.theme.fg("warning", text),
-      },
-      onDone: done,
-    });
-  if (typeof ctx.ui.runBoard === "function") {
-    const result = await ctx.ui.runBoard({
-      factory: (tui, _theme, _keybindings, done) => build(done, () => tui.requestRender()),
-      frame: {
-        title: "review branches",
-        size: "fullscreen",
-        legend: () => ["tab focus · type filter · enter review · q/esc close"],
-        cancelValue: (): undefined => undefined,
-      },
-      dialog: async (): Promise<ReviewWorkspaceResult | undefined> => undefined,
-      headless: (): undefined => undefined,
-    });
-    return result.value;
-  }
-  return ctx.ui.custom(
-    (tui, _theme, _keybindings, done) => build(done, () => tui.requestRender()),
-    { overlay: true },
-  );
-}
-
-/** Is sypi-atlassian's `atlassian` tool live? A name check, not an import. */
-export function atlassianActive(api: ExtensionAPI): boolean {
-  if (typeof api.getActiveTools !== "function") return false;
-  try {
-    return api.getActiveTools().includes(ATLASSIAN_TOOL);
-  } catch {
-    return false;
-  }
 }
 
 /** Request a host-owned rewind to this checkpoint's recorded conversation point. */
@@ -247,143 +112,6 @@ const parameters = Type.Object({
     }),
   ),
 });
-
-/** Word a core ref refusal for this command, naming how to pass refs by hand. */
-function refusalMessage(invocation: string, refusal: ReviewRefusal): string {
-  const passOne = `pass one: /${invocation} <base> ${AGAINST} <compare>`;
-  switch (refusal.code) {
-    case "no-current-branch":
-      return `could not determine the current branch — ${passOne}`;
-    case "no-default-branch":
-      return `no default branch found (looked for origin/HEAD, main, master) — ${passOne}`;
-    case "missing-base":
-      return `base branch not found: ${refusal.ref}`;
-    case "missing-compare":
-      return `compare branch not found: ${refusal.ref}`;
-  }
-}
-
-/**
- * Register `/review` — a READ-ONLY three-dot branch diff (merge-base "PR
- * view" of what `compare` adds over `base`). Defaults: compare = current
- * branch, base = the repo default branch (origin/HEAD, else main/master).
- */
-export function registerReviewCommands(api: ExtensionAPI): void {
-  const run: ReviewCommandRunner = (command, args) => api.exec(command, args);
-
-  const runReview = async (
-    invocation: string,
-    raw: string,
-    ctx: ExtensionContext,
-  ): Promise<void> => {
-    const { cwd } = ctx;
-    if (!(await isGitRepo(run, cwd))) {
-      ctx.ui.notify(`${invocation}: not a git repository (${cwd})`, "error");
-      return;
-    }
-    const { ticket: rawTicket, rest } = extractTicket(raw);
-    let ticket: string | undefined;
-    if (rawTicket !== undefined) {
-      const invalid = validateTicket(rawTicket);
-      if (invalid !== undefined) {
-        ctx.ui.notify(`${invocation}: ${invalid}`, "error");
-        return;
-      }
-      if (!atlassianActive(api)) {
-        ctx.ui.notify(
-          `${invocation}: ticket lookup needs Jira connected - run /atlassian to log in first`,
-          "error",
-        );
-        return;
-      }
-      ticket = rawTicket.trim().toUpperCase();
-    }
-    let reviewRefs = parseReviewArgs(rest);
-    // Multiple refs but no "against" keyword → the whole string would be parsed
-    // as one (invalid) base ref, producing a confusing "branch not found" error.
-    // Catch it up front with a clear hint instead.
-    const rawTokens = rest
-      .trim()
-      .split(/\s+/)
-      .filter((token) => token !== "");
-    if (reviewRefs.compare === undefined && rawTokens.length >= 2) {
-      ctx.ui.notify(
-        `${invocation}: multiple refs need the "${AGAINST}" keyword — did you mean: ` +
-          `/${invocation} ${rawTokens[0]} ${AGAINST} ${rawTokens.slice(1).join(" ")}?`,
-        "error",
-      );
-      return;
-    }
-    // No explicit target → choose both ends in the fullscreen workspace. Esc cancels.
-    if (reviewRefs.compare === undefined && rest.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
-      const defaults = await resolveReviewRefs(run, cwd, reviewRefs);
-      const defaultRef = defaults.kind === "resolved" ? defaults.base : undefined;
-      const { branches } = await listBranches(run, cwd, defaultRef);
-      if (branches.length > 0) {
-        const destination = defaults.kind === "resolved" ? defaults.base : undefined;
-        const source = defaults.kind === "resolved" ? defaults.compare : undefined;
-        const overview =
-          destination === undefined || source === undefined
-            ? { files: [], capped: false }
-            : await reviewOverview(run, cwd, destination, source);
-        const picked = await mountReviewWorkspace(
-          ctx,
-          run,
-          cwd,
-          branches,
-          overview,
-          atlassianActive(api),
-        );
-        if (picked === undefined) return;
-        reviewRefs = { base: picked.destination, compare: picked.source };
-        ticket = picked.ticket;
-      }
-    }
-    const resolved = await resolveReviewRefs(run, cwd, reviewRefs);
-    if (resolved.kind === "unresolved") {
-      ctx.ui.notify(`${invocation}: ${refusalMessage(invocation, resolved.refusal)}`, "error");
-      return;
-    }
-    const prepared = await prepareReview({
-      run,
-      cwd,
-      base: resolved.base,
-      compare: resolved.compare,
-      reviewDiffLines: readCheckpointConfig(ctx).reviewDiffLines,
-      ...(ticket !== undefined ? { ticket } : {}),
-    });
-    if (prepared.kind === "refused") {
-      ctx.ui.notify(`${invocation}: ${prepared.reason}`, "error");
-      return;
-    }
-    if (prepared.kind === "empty") {
-      ctx.ui.notify(
-        `${invocation}: ${prepared.base}...${prepared.compare} — no differences, ` +
-          `${prepared.compare} adds nothing over ${prepared.base}`,
-        "info",
-      );
-      return;
-    }
-    // Feed the diff to the MODEL invisibly (display:false) and let it write the
-    // review. The raw diff never enters the transcript — only the review does.
-    api.sendMessage(
-      { customType: REVIEW_MESSAGE_TYPE, content: prepared.request, display: false },
-      { triggerTurn: true },
-    );
-    ctx.ui.notify(
-      `${invocation}: reviewing ${prepared.base}...${prepared.compare} ` +
-        `(what ${prepared.compare} adds over ${prepared.base})`,
-      "info",
-    );
-  };
-
-  api.registerCommand("review", {
-    description:
-      "read-only diff of what a branch adds over another: /review <base> against <compare> " +
-      "[ticket:<KEY>] — with Jira connected, ticket:<KEY> also checks the diff against that issue",
-    handler: (args: string, ctx: ExtensionContext): Promise<void> => runReview("review", args, ctx),
-  });
-}
 
 export default function sypiCheckpoint(api: ExtensionAPI): void {
   const run: CheckpointCommandRunner = (command, args) => api.exec(command, args);
@@ -534,6 +262,4 @@ export default function sypiCheckpoint(api: ExtensionAPI): void {
       }
     },
   });
-
-  registerReviewCommands(api);
 }

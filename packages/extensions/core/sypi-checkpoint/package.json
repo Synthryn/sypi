@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-checkpoint",
   "version": "0.5.0",
-  "description": "Optional checkpoints and branch review for SyPi",
+  "description": "Create working-tree checkpoints, restore files or mapped conversation points, and review read-only branch diffs. Use it when you need a recovery point or a safe review of another branch. Primary capability: the checkpoint tool plus /undo and /review; git on PATH is required.",
   "keywords": [
     "checkpoint",
     "extension",
