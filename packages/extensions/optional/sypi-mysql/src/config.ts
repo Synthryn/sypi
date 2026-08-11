@@ -1,7 +1,7 @@
 /**
- * sypi-mysql/config — connection registry and prod table allowlist,
- * at product-state `mysql.json`. Passwords never live here, only in the
- * credential store. An invalid config refuses everything, never a permissive default.
+ * sypi-mysql/config: connection registry and production table allowlist in
+ * product-state `mysql.json`. Passwords remain in the credential store. An
+ * invalid config refuses every operation.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,8 +16,8 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Env, Policy } from "./gate.ts";
 
-/** SSH tunnel metadata. Not a secret: `keyFile` is a path on disk, never a key.
- * When present, connections route through tunnel.ts (host-key-verified, fail closed). */
+/** SSH tunnel metadata. `keyFile` is a path, not a secret. When present,
+ * connections route through tunnel.ts with host-key verification. */
 const SshSchema = Type.Object({
   host: Type.String({ minLength: 1 }),
   user: Type.Optional(Type.String({ minLength: 1 })),

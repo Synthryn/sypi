@@ -1,28 +1,27 @@
 # sypi-plumber
 
-Query a huge JSON/CSV blob or a captured tool response as SQL and get back only
-the rows you want, instead of dumping 20k lines of heavily nested JSON into
-context. The source is ingested once into a normalized relational view stored
-under `~/.sypi` (never the repo, never context); only the queried result set comes
-back. That is the whole token saving - every op re-reads and revalidates that
-file, so what is saved is context, not disk I/O.
+Query a large JSON/CSV blob or captured tool response as SQL and return only
+the requested rows. The extension does not place 20k lines of nested JSON into
+context. It ingests the source once into a normalized relational view under
+`~/.sypi`. The source never enters the repository or context. Only the queried
+result set returns. Each op re-reads and revalidates the file. The saved
+resource is context, not disk I/O.
 
 One tool, `plumber`, with behaviors behind `op:`:
 
-- `op: "load"` - ingest a source and make it the current table.
-  - `path` (preferred): a file path. The blob stays on disk and never enters
-    context - this is the token-optimal path, and pairs with netpeek-captured
-    responses.
-  - `data`: inline source text. Convenient, but the blob DOES enter context, so
-    reserve it for small/medium inputs.
+- `op: "load"` - Ingest a source and make it the current table.
+  - `path` (preferred): A file path. The blob stays on disk and never enters
+    context. This path pairs with netpeek-captured responses.
+  - `data`: Inline source text. The blob enters context, so use it for
+    small or medium inputs.
   - `format`: `json` | `csv` | `auto` (default `auto`, sniffs from the text).
   - `rootPath`: dotted path to the array/object to tabularize, e.g.
     `data.items`. Omit it to auto-detect the largest array-of-objects (so a
     `{ data: { items: [...] } }` envelope just works).
   - `name`: display name for the table (defaults to the filename).
-- `op: "schema"` - list the current table's columns (with inferred types) and
+- `op: "schema"` - List the current table's columns with inferred types and
   row count, so the model knows what to query without ever seeing the data.
-- `op: "query"` - run a `sql` SELECT against the current table; returns the
+- `op: "query"` - Run a `sql` SELECT against the current table. It returns the
   matching rows plus `matched` (total before LIMIT) and `truncated`.
 
 Nested JSON objects flatten to dotted columns (`user.addr.city`); arrays and

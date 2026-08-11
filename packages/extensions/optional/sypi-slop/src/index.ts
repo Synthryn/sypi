@@ -1,11 +1,11 @@
 /**
- * sypi-slop — scan a repo/diff for AI-"slop" tells and report them.
+ * sypi-slop: scan a repository or diff for AI-"slop" tells and report them.
  *
  * Tool `slop` (op:scan) returns flagged items (file:line + ruleId) plus fix
  * guidance, including `engine:'agent'` model-judgment rules; report-only, the
  * agent fixes via its normal tools. Command `/slop` boards the flagged items,
  * or prints a text readout without a UI. The ruleset is seeded, hand-editable
- * JSON under `~/.sypi/slop/` — tuning a trope is a file edit,
+ * JSON under `~/.sypi/slop/`. Tuning a trope is a file edit,
  * never a code change. ~30 CSS/frontend tropes fire only on frontend files/repos.
  */
 import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";

@@ -1,5 +1,5 @@
 /**
- * sypi-memory/store — where vectors live.
+ * sypi-memory/store: where vectors live.
  *
  * One interface, two backings. `SqliteVecStore` is the runtime default: a
  * single sqlite file with sqlite-vec's `vec0` virtual table doing cosine KNN

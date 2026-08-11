@@ -1,9 +1,9 @@
 /**
- * sypi-netpeek/redact: scrub captured traffic BEFORE it reaches model
+ * sypi-netpeek/redact: scrub captured traffic before it reaches model
  * context. Network traffic carries the highest-value secrets on the machine
  * (session cookies, bearer tokens, API keys), so this is a security boundary.
  *
- * Two layers, defence in depth:
+ * Two redaction layers:
  *   1. Name-based stripping (this module): headers and URL query params whose
  *      NAME is credential-shaped (Cookie, Authorization, X-Api-Key, ?token=…)
  *      are replaced with a `[redacted]` marker. Essential because a session

@@ -1,5 +1,5 @@
 /**
- * sypi-mysql/explain — plan legibility. Pure, no I/O.
+ * sypi-mysql/explain: plan rendering. Pure and side-effect free.
  *
  * Parses two EXPLAIN shapes: the TREE format ({@link parseExplainTree} /
  * {@link renderCostTree}, flagging full scans and estimate-vs-actual skew),

@@ -1,5 +1,5 @@
 /**
- * sypi-mysql/db — the execution paths, one driver per engine.
+ * sypi-mysql/db: execution paths with one driver per engine.
  *
  * Two of the five read-only layers live here, and both are easy to erase by
  * accident. On the mysql2 path:

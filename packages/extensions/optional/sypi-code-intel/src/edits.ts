@@ -1,8 +1,9 @@
 /**
- * sypi-code-intel/edits — LSP position/edit math, pure.
+ * sypi-code-intel/edits: pure LSP position and edit calculations.
  *
- * Edits are sorted so earlier ones don't shift later offsets. Never touches the
- * disk — callers supply read/write — so it's testable without a language server.
+ * Edits are sorted so earlier edits do not shift later offsets. The module does
+ * not access the disk. Callers supply read and write functions, so tests do not
+ * need a language server.
  */
 import { isAbsolute, relative, sep } from "node:path";
 

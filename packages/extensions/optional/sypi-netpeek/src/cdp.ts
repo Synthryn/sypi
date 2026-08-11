@@ -2,15 +2,13 @@
  * sypi-netpeek/cdp: a minimal Chrome DevTools Protocol client over an
  * injectable transport.
  *
- * CDP is JSON-RPC-shaped (`{id, method, params}` requests, `{id, result|error}`
- * responses, `{method, params}` events) carried over a WebSocket, where each
- * WebSocket message is exactly one complete JSON object, so there is nothing to
- * re-frame. All I/O goes through the `CdpTransport` seam, so tests drive the
- * whole client with an in-memory fake and no real browser. The one production
- * transport, `createWebSocketTransport`,
- * wraps the host's global `WebSocket` (Node 22+); it is feature-detected so a
- * host without it degrades to a clear error instead of crashing (HAR import
- * still works without any browser).
+ * CDP uses JSON-RPC-shaped requests (`{id, method, params}`), responses
+ * (`{id, result|error}`), and events (`{method, params}`) over WebSocket. Each
+ * WebSocket message is one complete JSON object, so no reframing is required.
+ * All I/O uses the `CdpTransport` seam. Tests therefore use an in-memory fake
+ * without a browser. `createWebSocketTransport` wraps the host's global
+ * `WebSocket` on Node 22 and later. Feature detection returns a clear error on
+ * hosts without it. HAR import still works without a browser.
  */
 
 /**

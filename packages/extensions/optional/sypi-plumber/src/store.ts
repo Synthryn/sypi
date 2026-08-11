@@ -1,10 +1,10 @@
 /**
- * sypi-plumber/store — the loaded table, cached out of context.
+ * sypi-plumber/store: the loaded table, cached outside context.
  *
  * op:'load' normalizes a blob once and persists it to
  * product-state `plumber/current.json` (never the repo); op:'query' and
- * op:'schema' read it back. One current table at a time — this tool exists to
- * dissect a single huge response, not to run a warehouse — so a fresh load
+ * op:'schema' read it back. One current table exists at a time. The tool
+ * dissects one large response rather than running a warehouse, so a fresh load
  * simply replaces it. A corrupt/absent file is "nothing loaded", not a crash.
  */
 import { join } from "node:path";

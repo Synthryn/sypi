@@ -1,7 +1,7 @@
 /**
- * sypi-netpeek/config — the domain's tunables, read off the active profile's
- * `netpeek` block: absent takes the default silently, present-but-invalid
- * takes the default and fires a one-shot warning.
+ * sypi-netpeek/config: domain tunables read from the active profile's
+ * `netpeek` block. An absent block uses defaults silently. An invalid block
+ * uses defaults and emits one warning.
  */
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
 

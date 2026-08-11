@@ -1,5 +1,6 @@
 /**
- * sypi-code-intel — LSP as one tool (all behaviors are ops on `code_intel`).
+ * sypi-code-intel: LSP as one tool. All behavior is exposed as an operation on
+ * `code_intel`.
  * Language servers load dynamically per language (TS/JS built in; Python/Rust/Go
  * and others on demand), resolved from the file extension and configurable via
  * the `codeIntel.servers` profile block. Each op is gated on the server's

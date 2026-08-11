@@ -2,7 +2,27 @@
 
 Scans a repo, diff, or explicit path list for recognizable low-quality generated-code tells and reports them so the agent can fix them. The `slop` tool returns flagged locations and fix guidance. `/slop` opens the shared centered board; non-UI contexts receive a text readout. The scanner never edits project files.
 
-The ruleset is **seeded, hand-editable JSON** under `~/.sypi/slop/` (bundled `rules/` copied out idempotently on `session_start`, never clobbering a hand-edit). Rules load in three scopes - bundled → user (`~/.sypi/slop/`) → project (`<cwd>/.sypi/slop/`) - later winning on `id`, so you tune, override, or `enabled:false`-disable a trope with a file edit, no code change. Rules are a discriminated union on `engine` (`regex` | `heuristic` | `agent`; an `agent` rule carries no `regex`). Bundled rules: the 59 consolidated tropes (`tropes.json`), plus authored `backend-smells.json` (over-commenting, defensive noise, needless abstraction) and `commit-tells.json` (formulaic commit-message tropes). The ~30 CSS/frontend tropes (`scope:'frontend'`) fire only on frontend files/repos, so a backend TS repo trips none of them. The scanner (`scan.ts`) is pure and injectable - offset→line via a precomputed line-start index + bisect - scans only code + docs files (an extension allowlist: `.ts/.tsx/.js/.jsx/.mjs/.cjs/.py/.go/.rs/.java/.rb/.php/.sh/.css/.scss/.html/.vue/.svelte/.md/.mdx`) and skips `node_modules`/`dist`/`build`/`*.min.*` plus non-code assets (images, `package.json` and other `.json`, binaries).
+The ruleset is seeded, hand-editable JSON under `~/.sypi/slop/`. Bundled
+`rules/` is copied there idempotently at `session_start` and never overwrites a
+hand edit. Rules load in this order: bundled, user
+(`~/.sypi/slop/`), then project (`<cwd>/.sypi/slop/`). Later scopes replace
+matching `id` values. A file edit can tune, override, or disable a trope with
+`enabled:false`; no code change is required.
+
+Rules use a discriminated union on `engine` (`regex` | `heuristic` | `agent`).
+An `agent` rule has no `regex`. Bundled rules include 59 consolidated tropes in
+`tropes.json`, authored `backend-smells.json` rules for over-commenting,
+defensive noise, and needless abstraction, and `commit-tells.json` rules for
+formulaic commit-message tropes. About 30 CSS/frontend tropes with
+`scope:'frontend'` apply only to frontend files and repositories. A backend
+TypeScript repository does not trigger them.
+
+The scanner in `scan.ts` is pure and injectable. It maps offsets to lines with
+a precomputed line-start index and bisect. It scans only code and documentation
+files from the extension allowlist: `.ts/.tsx/.js/.jsx/.mjs/.cjs/.py/.go/.rs`,
+`.java/.rb/.php/.sh/.css/.scss/.html/.vue/.svelte/.md/.mdx`. It skips
+`node_modules`, `dist`, `build`, `*.min.*`, and non-code assets such as images,
+`package.json`, other `.json` files, and binaries.
 
 ## Requirements
 

@@ -13,8 +13,7 @@ free.
 The extension walks the filesystem once, deterministically, and records:
 
 - every git root at or one level below `cwd`, so a parent-of-repos layout with
-  several sibling checkouts is listed in full, not only the one you are
-  standing in;
+  several sibling checkouts is listed in full, not only the current checkout;
 - each repo's `name@version` from its manifest - `package.json`, `Cargo.toml`,
   `go.mod`, `pyproject.toml`, or `deno.json`;
 - its short HEAD and branch, read straight off `.git` with no subprocess;

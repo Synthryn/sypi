@@ -1,8 +1,8 @@
 /**
- * sypi-mysql — read-only MySQL access for the agent.
+ * sypi-mysql: read-only MySQL access for the agent.
  *
- * dev/test are usable freely; prod is refused unless the human has unlocked one
- * connection, in-session, with a TTL, via `/mysql` (unreachable by the model).
+ * dev and test connections are usable freely. Production is refused unless a
+ * human unlocks one connection in the session with a TTL through `/mysql`.
  * Read-only rests on five independent layers; see gate.ts and db.ts.
  */
 import { existsSync, readFileSync } from "node:fs";

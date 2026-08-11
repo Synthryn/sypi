@@ -1,9 +1,7 @@
 /**
- * sypi-netpeek: read the browser's Network tab directly, killing the
- * copy-paste-cURL-and-response-into-the-agent loop.
+ * sypi-netpeek: read the browser's Network tab directly.
  *
- * ONE model tool, `netpeek`, with five ops (one tool per domain, behaviour
- * via `op`):
+ * One model tool, `netpeek`, exposes five operations selected by `op`:
  *   attach: connect to a Chromium browser's CDP over ws://localhost:9222,
  *           subscribe to the Network domain, and buffer request/response
  *           events into in-memory ext state (nothing on disk or in the repo).
@@ -14,9 +12,9 @@
  *   har: import a DevTools "Export HAR" file (fallback for locked-down
  *        browsers where the debug flag is blocked).
  *
- * The CDP client is built over an injectable transport seam (`./cdp.ts`), so
- * the whole flow is tested against an in-memory fake with no live browser. Zero
- * runtime deps (raw WebSocket + JSON).
+ * The CDP client uses an injectable transport seam (`./cdp.ts`). Tests cover
+ * the flow with an in-memory fake and no live browser. Runtime dependencies are
+ * limited to WebSocket and JSON.
  *
  * SECURITY: every captured request/response is scrubbed by `./redact.ts` before
  * it enters model context: cookies, auth headers, and embedded tokens never

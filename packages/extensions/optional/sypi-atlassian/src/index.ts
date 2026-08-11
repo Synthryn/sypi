@@ -1,16 +1,15 @@
 /**
  * sypi-atlassian: Jira + Confluence as ONE `atlassian` tool.
  *
- * Ops call the hosted Atlassian MCP server over streamable-http (api.ts) —
- * no MCP subprocess, no SDK, no classic Cloud REST (MCP-minted tokens are
- * audience-bound and 401 against classic REST). Auth is zero-config OAuth 2.1
- * (auth.ts): bare `/atlassian` auto-detects — logged out it discovers the
- * auth server, dynamically registers an ephemeral client (RFC 7591), and runs
- * the browser PKCE flow; logged in it shows status. Read-only by default;
- * `/atlassian --write` steps up to write scopes. Dynamic registration is the
- * only login there is: nothing asks the user for a client id or secret. The
- * tool registers only when OAuth tokens exist and the profile doesn't disable
- * it.
+ * Operations call the hosted Atlassian MCP server over streamable HTTP
+ * (`api.ts`). They use no MCP subprocess, SDK, or classic Cloud REST API.
+ * MCP-minted tokens are audience-bound and receive 401 responses from classic
+ * REST. Auth uses zero-config OAuth 2.1 (`auth.ts`). A logged-out bare
+ * `/atlassian` discovers the auth server, registers an ephemeral RFC 7591
+ * client, and runs browser PKCE. A logged-in session shows status. Access is
+ * read-only by default. `/atlassian --write` requests write scopes. Dynamic
+ * registration is the only login path, so no client ID or secret is requested.
+ * The tool registers only when OAuth tokens exist and the profile enables it.
  */
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";

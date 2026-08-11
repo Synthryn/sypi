@@ -1,5 +1,6 @@
 /**
- * sypi-slop/frontend — frontend-file / frontend-repo detection. ~30 seeded
+ * sypi-slop/frontend: frontend-file and frontend-repository detection. About 30
+ * seeded
  * tropes are CSS/Tailwind/JSX defaults (`scope:'frontend'`); firing them on a
  * backend repo is noise, so those rules run only on a frontend file or a repo
  * that signals frontend (framework dep, tailwind config, `index.html`).

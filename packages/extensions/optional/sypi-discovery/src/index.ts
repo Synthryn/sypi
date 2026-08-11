@@ -7,9 +7,9 @@
  * counted but never executed or loaded, and TS/JS tool modules are reported
  * but not loaded in v1.
  *
- * Settings live in the profile `discovery` block (settings → integrations →
- * discovery). Disabled means zero scanning — only the /discovery command and
- * the settings route stay live so the user can re-enable.
+ * Settings live in the profile `discovery` block under settings and
+ * integrations. Disabled discovery performs no scanning. The `/discovery`
+ * command and settings route remain live so the feature can be re-enabled.
  */
 import { homedir } from "node:os";
 import type { SelectItem } from "@synthryn/sypi-tui";

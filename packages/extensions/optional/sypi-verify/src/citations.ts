@@ -1,8 +1,7 @@
 /**
- * Deterministic `file:line` staleness catcher: after edits shift line numbers,
- * a citation the model wrote may no longer point at a real line. Scans text
- * for citations, resolves each path inside the project, reads the file, and
- * flags ones that are missing or cite a line past EOF. No LLM involved.
+ * Detect stale `file:line` citations after edits shift line numbers. The scanner
+ * resolves each cited path inside the project, reads the file, and flags a
+ * missing path or a line past EOF. It uses no LLM.
  */
 import { basename, isAbsolute, resolve, sep } from "node:path";
 import { readFileSync, statSync } from "node:fs";

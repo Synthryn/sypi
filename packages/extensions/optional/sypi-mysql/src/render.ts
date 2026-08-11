@@ -1,5 +1,6 @@
 /**
- * sypi-mysql/render — the mysql tool's `ToolCardSpec`: glyph, header target,
+ * sypi-mysql/render: the mysql tool's `ToolCardSpec`, including its glyph,
+ * header target,
  * and result summary for the shared tool card.
  *
  *   ╭─ <glyph> mysql  ok  query · dev-acme · SELECT … → 42 rows ──╮

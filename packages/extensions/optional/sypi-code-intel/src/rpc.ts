@@ -1,5 +1,5 @@
 /**
- * sypi-code-intel/rpc — LSP base-protocol framing.
+ * sypi-code-intel/rpc: LSP base-protocol framing.
  * Language servers speak JSON-RPC 2.0 framed with `Content-Length` headers over
  * stdio. Pure codec: encode a message to a framed buffer, and incrementally
  * decode framed messages out of a byte stream. No transport, no server.

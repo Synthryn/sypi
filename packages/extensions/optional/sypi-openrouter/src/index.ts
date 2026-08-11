@@ -1,8 +1,8 @@
 /**
- * sypi-openrouter — per-model OpenRouter provider pinning.
+ * sypi-openrouter: per-model OpenRouter provider pinning.
  *
  * OpenRouter chooses an upstream provider per request by default. This extension
- * lets you PIN a specific upstream for a given model — e.g. route
+ * Pins a specific upstream for a model, such as routing
  * `deepseek/deepseek-v3` to `deepinfra` and `deepseek/deepseek-v4` to `deepseek`.
  * A pin is keyed by model id and affects only that model; with no pins the
  * extension is a pure no-op and OpenRouter routes as usual.
@@ -10,15 +10,15 @@
  * How: a `before_provider_request` hook injects OpenRouter's
  * `provider: { only: [<slug>], allow_fallbacks: false }` into the request payload
  * when `payload.model` matches a pinned model id. Matching on `payload.model`
- * (an OpenRouter slug like "vendor/model") is the safety gate — Anthropic/xAI
- * model ids never collide with a pinned OpenRouter slug, so a non-OpenRouter
- * request is never touched (injecting `provider` there could break it).
+ * (an OpenRouter slug like "vendor/model") is the safety gate. Anthropic and xAI
+ * model IDs do not collide with a pinned OpenRouter slug, so non-OpenRouter
+ * requests are not changed. Injecting `provider` there could break the request.
  *
  * `/provider` manages the pins: pick a model, then a provider (the live list is
  * fetched from OpenRouter's public providers endpoint, cached locally). No
  * tool, one command.
  *
- * Storage: pins are one config surface — `profile.openrouter.pins` in
+ * Storage: pins use one config surface, `profile.openrouter.pins`, in
  * the active profile. The read is profile-only via `readExtConfig`. There is no
  * env override for pins (a model→provider map has no natural single-var form);
  * the only env-sourced value is `OPENROUTER_API_KEY`, a secret read from the

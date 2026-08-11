@@ -1,12 +1,12 @@
 /**
  * The discovery pipeline: scan external harness dirs, narrow by the profile
- * settings (sources + kinds), resolve name collisions by priority, gate on
- * effective project trust, and wire the winners into the host — skill roots
- * and MCP servers through the process registry, markdown commands and exec
- * tools through registration. Hooks and extensions are detected and counted
- * only; foreign hooks never run and foreign extension packages never load.
- * Purely read-side besides the registrations: no network, no writes, and
- * every scan failure lands in the status issues count.
+ * settings (sources and kinds), resolve name collisions by priority, gate on
+ * effective project trust, and register the winners with the host. Skill roots
+ * and MCP servers use the process registry. Markdown commands and exec tools
+ * use extension registration. Hooks and extensions are detected and counted
+ * only. Foreign hooks never run, and foreign extension packages never load.
+ * The scan itself performs no network access or writes. Each scan failure is
+ * added to the status issue count.
  */
 import {
   effectiveProjectTrust,

@@ -1,6 +1,7 @@
 /**
- * sypi-slop/scan — the pure, injectable slop scanner. No fs, no host, no
- * I/O — the caller passes text in. Only `engine:'regex'`/`'heuristic'` rules
+ * sypi-slop/scan: the pure, injectable slop scanner. It has no filesystem,
+ * host, or I/O access. The caller passes text in. Only `engine:'regex'` and
+ * `engine:'heuristic'` rules
  * run here; `engine:'agent'` rules are returned as guidance elsewhere.
  * Offset→line uses a precomputed line-start index + binary search, built once
  * per file rather than recounting newlines per match.
@@ -19,7 +20,7 @@ const SKIP_SEGMENTS = new Set(["node_modules", "dist", "build"]);
 
 /**
  * Extensions slop targets: source code + prose docs. Everything else is skipped
- * — the tropes are code/prose smells, not data, so images, binaries,
+ * The tropes target code and prose, not data. Images, binaries,
  * lockfiles, and ALL data files (`.json` incl. package.json, `.yaml`, `.toml`)
  * are out of scope regardless of what the enumerator hands us.
  */
