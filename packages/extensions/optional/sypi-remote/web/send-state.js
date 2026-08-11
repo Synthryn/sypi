@@ -110,6 +110,13 @@ export function consumeFailedSendDraft(send) {
   };
 }
 
+export function clearAcceptedSendAttachments(send, session, controller) {
+  if (send.status === "failed") return false;
+  controller?.clear?.();
+  session.attachments = [];
+  return true;
+}
+
 export function terminalFailureEventKey(eventMessages, sendStates, message, fallbackKey) {
   if (failureForMessage(message) === undefined) return fallbackKey;
   const sends = [...sendStates.values()];

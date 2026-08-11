@@ -4,6 +4,7 @@ import {
   matchesPersistedStreamMessage,
   overlayEventMessages,
   reconcileSendStates,
+  clearAcceptedSendAttachments,
   terminalFailureEventKey,
 } from "./send-state.js";
 import { createSerializedQueueFlusher } from "./offline-queue.js";
@@ -2562,7 +2563,8 @@ async function sendComposer() {
   const content = composer?.value.trim() ?? state.composerDraft.trim();
   const sessionId = state.snapshot?.session?.id ?? "__pending__";
   const session = sessionStateFor(sessionId) ?? activeSessionState();
-  const attachments = state.uploadController?.getAttachments?.() ?? session.attachments;
+  const uploadController = uploadControllerStore.get(sessionId);
+  const attachments = uploadController?.getAttachments?.() ?? session.attachments;
   if (content === "" && attachments.length === 0) return;
   const send = {
     localMessageKey: `local-${randomToken()}`,
@@ -2593,9 +2595,7 @@ async function sendComposer() {
       },
       queue: true,
     });
-    if (send.status !== "failed") {
-      state.uploadController?.clear?.();
-      session.attachments = [];
+    if (clearAcceptedSendAttachments(send, session, uploadController)) {
       send.status = result.queued === true ? "queued" : "sent";
     }
     invalidateSessionMessageProjection(session);

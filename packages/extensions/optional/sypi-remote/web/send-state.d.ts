@@ -59,6 +59,11 @@ export function consumeFailedSendDraft(send: SendState):
       }[];
     }
   | undefined;
+export function clearAcceptedSendAttachments(
+  send: SendState,
+  session: { attachments: unknown[] },
+  controller: { clear?(): void } | undefined,
+): boolean;
 export function terminalFailureEventKey(
   eventMessages: ReadonlyMap<string, MessageFailureInput>,
   sendStates: ReadonlyMap<string, SendState>,

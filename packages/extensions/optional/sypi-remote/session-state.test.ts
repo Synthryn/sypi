@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reconcileSendStates } from "./web/send-state.js";
+import { clearAcceptedSendAttachments, reconcileSendStates } from "./web/send-state.js";
 import {
   createSessionState,
   createSessionControllerStore,
@@ -141,6 +141,74 @@ describe("remote per-session state", () => {
       assistantMessageKey: "assistant-b",
       status: "completed",
     });
+  });
+
+  it("keeps a late accepted send from clearing the active session attachments", async () => {
+    type Attachment = { readonly name: string; readonly mediaType: string; readonly data: string };
+    type UploadRoot = {
+      readonly id: string;
+      replaceChildren(...children: string[]): void;
+    };
+    type UploadController = {
+      readonly id: string;
+      readonly attachments: Attachment[];
+      mount(root: UploadRoot): void;
+      unmount(): void;
+      destroy(): void;
+      select(attachment: Attachment): void;
+      clear(): void;
+      getAttachments(): readonly Attachment[];
+    };
+    const attachmentA = { name: "a.md", mediaType: "text/markdown", data: "YQ==" };
+    const attachmentB = { name: "b.png", mediaType: "image/png", data: "Yg==" };
+    const controllers = new Map<string, UploadController>();
+    const store = createSessionControllerStore((id) => {
+      const controller: UploadController = {
+        id,
+        attachments: [],
+        mount() {},
+        unmount() {},
+        destroy() {},
+        select(attachment) {
+          controller.attachments.splice(0, controller.attachments.length, attachment);
+        },
+        clear() {
+          controller.attachments.splice(0, controller.attachments.length);
+        },
+        getAttachments() {
+          return controller.attachments.map((attachment) => ({ ...attachment }));
+        },
+      };
+      controllers.set(id, controller);
+      return controller;
+    });
+    const sessionA = createSessionState("session-a");
+    const sessionB = createSessionState("session-b");
+    const first = store.activate("session-a");
+    if (first === undefined) throw new Error("session-a controller was not created");
+    first.select(attachmentA);
+    sessionA.attachments = [attachmentA];
+    const pendingSend = { status: "sending" };
+    const sendingController = store.get("session-a");
+    const accepted = Promise.resolve({ status: 202, queued: false });
+
+    const second = store.activate("session-b");
+    if (second === undefined) throw new Error("session-b controller was not created");
+    second.select(attachmentB);
+    sessionB.attachments = [attachmentB];
+    sessionB.composerDraft = "draft for b";
+    const result = await accepted;
+    expect(result.status).toBe(202);
+    if (clearAcceptedSendAttachments(pendingSend, sessionA, sendingController)) {
+      pendingSend.status = result.queued ? "queued" : "sent";
+    }
+
+    expect(controllers.get("session-a")?.getAttachments()).toEqual([]);
+    expect(sessionA.attachments).toEqual([]);
+    expect(controllers.get("session-b")?.getAttachments()).toEqual([attachmentB]);
+    expect(sessionB.attachments).toEqual([attachmentB]);
+    expect(sessionB.composerDraft).toBe("draft for b");
+    expect(pendingSend.status).toBe("sent");
   });
 
   it("reports running, unread, and error indicators per session", () => {
