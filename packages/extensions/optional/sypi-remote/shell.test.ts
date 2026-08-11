@@ -34,4 +34,37 @@ describe("remote clean-room shell", () => {
     expect(styles).toContain(".composer-slot {");
     expect(styles).toContain(".command-entry {");
   });
+
+  it("keeps Work as a dense session ledger with live-tail controls", () => {
+    expect(
+      [
+        "function workTranscriptEntries()",
+        'role: "tool"',
+        'kind: "decision"',
+        'kind: "compaction"',
+        "createTranscriptNode",
+        'role="log"',
+        'id="transcript-follow"',
+        'id="work-status-panel"',
+        'data-delivery-mode="steer"',
+        'data-delivery-mode="followUp"',
+        "deliverAs: deliveryMode",
+        "data-retry-key",
+        "data-copy-key",
+        'id="composer-slash-hint"',
+      ].every((fragment) => application.includes(fragment)),
+    ).toBe(true);
+    expect(
+      [
+        ".transcript-entry.tool {",
+        ".transcript-entry.decision {",
+        ".transcript-entry.compaction,",
+        ".work-status-panel {",
+        ".work-command-entry {",
+        ".composer-mode-toggle {",
+        ".shell-transcript-slot #upload-slot .sypi-upload-list {",
+        "color: var(--sypi-coral);",
+      ].every((fragment) => styles.includes(fragment)),
+    ).toBe(true);
+  });
 });

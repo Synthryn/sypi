@@ -172,6 +172,7 @@ const state = {
   moduleSignatures: new Map(),
   moduleRegistry: new Map(),
   optionalModulesPromise: undefined,
+  composerDeliveryModes: new Map(),
   extensionController: undefined,
   extensionManifestSignature: "",
   actionController: undefined,
@@ -1072,6 +1073,164 @@ function messages() {
   return projection;
 }
 
+function textPreview(value, fallback = "") {
+  if (typeof value === "string") return value;
+  if (value === undefined || value === null) return fallback;
+  if (Array.isArray(value)) return contentText(value);
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return fallback;
+  }
+}
+
+function entryTime(value) {
+  if (typeof value !== "string" && typeof value !== "number") return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(date);
+}
+
+function workTranscriptEntries() {
+  const rows = [];
+  const knownKeys = new Set();
+  const add = (row) => {
+    if (knownKeys.has(row.key)) return;
+    knownKeys.add(row.key);
+    rows.push(row);
+  };
+  for (const [index, entry] of state.loadedEntries.entries()) {
+    if (!isRecord(entry)) continue;
+    const key = String(entry.id ?? `${entry.type}-${index}`);
+    const timestamp = entryTime(entry.timestamp);
+    if (entry.type === "message" && isRecord(entry.message)) {
+      const message = entry.message;
+      const role = typeof message.role === "string" ? message.role : "assistant";
+      const text = textPreview(message.content);
+      const messageRow = {
+        key,
+        kind:
+          role === "user"
+            ? "user"
+            : role === "toolResult" || role === "bashExecution"
+              ? "tool"
+              : role === "custom"
+                ? "event"
+                : "assistant",
+        role,
+        title: role === "toolResult" ? "tool result" : role,
+        text,
+        timestamp,
+        message,
+        sendState: sendStateForMessage({ messageKey: key, role, text }),
+        transient: false,
+      };
+      if (role === "bashExecution") {
+        messageRow.title = "shell";
+        messageRow.text = [
+          typeof message.command === "string" ? `$ ${message.command}` : "",
+          typeof message.output === "string" ? message.output : "",
+        ]
+          .filter((part) => part !== "")
+          .join("\n");
+      }
+      if (role === "custom" && typeof message.customType === "string")
+        messageRow.title = message.customType;
+      add(messageRow);
+      continue;
+    }
+    if (entry.type === "compaction" || entry.type === "branch_summary") {
+      const summary = typeof entry.summary === "string" ? entry.summary : "";
+      add({
+        key,
+        kind: "compaction",
+        role: "system",
+        title: entry.type === "compaction" ? "compaction" : "branch summary",
+        text: summary,
+        detail:
+          typeof entry.tokensBefore === "number"
+            ? `${entry.tokensBefore.toLocaleString()} tokens before compaction`
+            : "conversation context regrouped",
+        timestamp,
+        entry,
+      });
+      continue;
+    }
+    if (entry.type === "custom_message" && entry.display !== false) {
+      add({
+        key,
+        kind: "event",
+        role: "event",
+        title: typeof entry.customType === "string" ? entry.customType : "extension",
+        text: textPreview(entry.content),
+        timestamp,
+        entry,
+      });
+      continue;
+    }
+    if (
+      entry.type === "model_change" ||
+      entry.type === "retry" ||
+      entry.type === "thinking_level_change"
+    ) {
+      const title =
+        entry.type === "model_change" ? "model" : entry.type === "retry" ? "retry" : "thinking";
+      const detail =
+        entry.type === "model_change"
+          ? `${textPreview(entry.provider, "provider")}/${textPreview(entry.modelId, "model")}`
+          : entry.type === "retry"
+            ? `attempt ${textPreview(entry.attempt, "?")} · ${textPreview(entry.outcome, "pending")}`
+            : textPreview(entry.thinkingLevel, "level changed");
+      add({ key, kind: "event", role: "system", title, text: detail, timestamp, entry });
+    }
+  }
+  for (const message of messages()) {
+    if (!message.local && message.transient !== true && failureForMessage(message) === undefined)
+      continue;
+    const key = String(message.messageKey ?? message.id ?? `message-${rows.length}`);
+    add({
+      key,
+      kind: message.role === "user" ? "user" : "assistant",
+      role: message.role,
+      title: message.role,
+      text: message.text,
+      timestamp: "",
+      message,
+      sendState: message.sendState,
+      transient: message.transient === true,
+      local: message.local === true,
+    });
+  }
+  for (const activity of state.liveActivity.values()) {
+    add({
+      key: `activity-${activity.id}`,
+      kind: "tool",
+      role: "tool",
+      title: activity.toolName || "tool",
+      text: activityPreview(activity.preview),
+      detail: activity.status,
+      timestamp: "",
+      live: true,
+    });
+  }
+  for (const decision of state.snapshot?.pendingDecisions ?? []) {
+    if (!isRecord(decision)) continue;
+    const key =
+      typeof decision.id === "string" ? `decision-${decision.id}` : `decision-${rows.length}`;
+    add({
+      key,
+      kind: "decision",
+      role: "decision",
+      title: typeof decision.agentName === "string" ? decision.agentName : "agent",
+      text: typeof decision.prompt === "string" ? decision.prompt : "waiting for input",
+      detail: typeof decision.kind === "string" ? decision.kind : "decision",
+      timestamp: "",
+      decision,
+    });
+  }
+  return rows;
+}
+
 function artifacts() {
   const rows = messages()
     .filter((message) => message.role === "assistant" && message.text.trim() !== "")
@@ -1846,39 +2005,68 @@ function createWorkView() {
         <h1>Work</h1>
         <span id="shell-state" class="shell-state">idle</span>
       </div>
-      <span class="eyebrow">private session</span>
+      <div class="work-head-actions">
+        <span id="work-turn-status" class="work-turn-status">private session</span>
+        <button id="work-command-entry" class="work-command-entry" type="button" aria-label="Open command palette">
+          <span>commands</span><kbd>Ctrl K</kbd>
+        </button>
+      </div>
     </header>
     <div class="work-layout shell-layout">
-      <section class="conversation-column shell-transcript-slot" data-shell-slot="transcript" aria-label="Transcript">
+      <section class="conversation-column shell-transcript-slot" data-shell-slot="transcript" aria-label="Session transcript">
+        <div class="transcript-toolbar">
+          <span class="transcript-session-label">session / <strong id="work-session-label">pending</strong></span>
+          <div class="transcript-toolbar-actions">
+            <span id="transcript-tail-status" class="transcript-tail-status">tail</span>
+            <button id="transcript-follow" class="transcript-control" type="button">follow tail</button>
+            <button id="transcript-copy-last" class="transcript-control" type="button">copy last</button>
+          </div>
+        </div>
         <button id="transcript-history" class="transcript-history" type="button" hidden>Earlier messages</button>
-        <div id="work-empty">${emptyState("W", "Ready when you are", "Send a task from this device. Replies, tools, and agent activity stay in sync.")}</div>
-        <div id="transcript" class="transcript" hidden></div>
+        <div id="work-empty" class="work-empty" hidden>
+          <span class="work-empty-prompt" aria-hidden="true">&gt;</span>
+          <div><strong>waiting for input</strong><span>Type a prompt below or use / for a command.</span></div>
+        </div>
+        <div id="transcript" class="transcript" role="log" aria-live="polite" aria-relevant="additions text" hidden></div>
         <button id="transcript-latest" class="transcript-history" type="button" hidden>Jump to latest</button>
         <div class="composer-slot" data-shell-slot="composer">
           <div class="composer-wrap">
-            <div class="composer-label"><span>Input</span><span>Ctrl Enter to send</span></div>
+            <div class="composer-label"><span>prompt</span><span id="composer-mode-label">enter to send</span></div>
+            <div class="composer-mode-toggle" role="group" aria-label="Streaming delivery">
+              <button type="button" class="composer-mode" data-delivery-mode="normal" aria-pressed="true">normal</button>
+              <button type="button" class="composer-mode" data-delivery-mode="steer" aria-pressed="false">steer</button>
+              <button type="button" class="composer-mode" data-delivery-mode="followUp" aria-pressed="false">follow-up</button>
+            </div>
             <div id="send-status" class="send-status" role="status" aria-live="polite"></div>
-            <textarea id="composer" class="composer" rows="2" placeholder="Message SyPi" aria-label="Message SyPi" enterkeyhint="send" inputmode="text" autocapitalize="sentences">${escapeHtml(state.composerDraft)}</textarea>
+            <textarea id="composer" data-sypi-composer class="composer" rows="2" placeholder="Type a prompt or /command" aria-label="Message SyPi" enterkeyhint="send" inputmode="text" autocapitalize="sentences">${escapeHtml(state.composerDraft)}</textarea>
+            <div id="composer-slash-hint" class="composer-slash-hint" hidden>slash command ready · open commands to browse</div>
             <div id="upload-slot"></div>
             <div class="composer-actions">
               <div class="composer-tools">
-                <button id="copy-last-button" type="button" aria-label="Copy last assistant message">Copy last</button>
-                <button id="paste-button" type="button" aria-label="Paste clipboard into message">Paste</button>
+                <button id="slash-command-button" type="button" aria-label="Insert slash command">/ command</button>
+                <button id="copy-last-button" type="button" aria-label="Copy last assistant message">copy</button>
+                <button id="paste-button" type="button" aria-label="Paste clipboard into message">paste</button>
                 <details class="composer-more">
-                  <summary aria-label="More message tools">Tools</summary>
+                  <summary aria-label="More message tools">more</summary>
                   <div class="composer-tools">
-                    <button id="voice-button" type="button" aria-label="Dictate message">Voice</button>
+                    <button id="voice-button" type="button" aria-label="Dictate message">voice</button>
+                    <button id="listen-last-button" type="button" aria-label="Listen to last assistant message">listen</button>
                   </div>
                 </details>
               </div>
-              <button id="send-button" class="primary" type="button">Send</button>
+              <button id="send-button" class="primary" type="button">send</button>
             </div>
           </div>
         </div>
       </section>
       <aside class="operator-column shell-context-slot" aria-label="Session context">
-        <div class="shell-context-head"><span>Context</span><span class="shell-context-key">C</span></div>
-        <details class="work-secondary"><summary>Session details</summary>
+        <div class="shell-context-head"><span>context</span><span class="shell-context-key">C</span></div>
+        <div id="work-status-panel" class="work-status-panel" aria-live="polite">
+          <div><span class="context-label">state</span><strong id="work-status">idle</strong></div>
+          <span id="work-status-detail" class="context-meta">private transport</span>
+          <button id="stop-turn" class="context-action" type="button" hidden>stop</button>
+        </div>
+        <details class="work-secondary" open><summary>run context</summary>
           <div id="run-summary-slot"></div>
           <div id="attention-slot"></div>
           <div id="live-activity-slot"></div>
@@ -1902,29 +2090,105 @@ function messageSignature(transcript, window) {
   );
   if (transcript.length === 0) return `${state.renderedSessionId}:${windowSignature}`;
   return `${state.renderedSessionId}:${windowSignature}:${transcript
-    .map(
-      (message) =>
-        `${String(message.messageKey ?? message.id ?? "")}:${message.role}:${message.text.length}:${message.text.slice(0, 64)}:${message.text.slice(-64)}:${message.errorMessage ?? ""}:${message.stopReason ?? ""}`,
-    )
+    .map((message, index) => {
+      const key = String(message.key ?? message.messageKey ?? message.id ?? `entry-${index}`);
+      const text = typeof message.text === "string" ? message.text : "";
+      const start = typeof message.text === "string" ? message.text.slice(0, 64) : "";
+      const end = typeof message.text === "string" ? message.text.slice(-64) : "";
+      return `${key}:${message.kind ?? "message"}:${message.role ?? ""}:${text.length}:${start}:${end}:${message.errorMessage ?? message.message?.errorMessage ?? ""}:${message.stopReason ?? message.message?.stopReason ?? ""}:${message.detail ?? ""}`;
+    })
     .join("|")}`;
 }
 
-function createMessageNode(message, index, key) {
-  const role = message.role === "user" ? "user" : "assistant";
-  const failure = role === "assistant" ? failureForMessage(message) : undefined;
+function transcriptMarker(kind) {
+  return (
+    {
+      user: "you",
+      assistant: "ai",
+      tool: "[]",
+      decision: "?",
+      compaction: "//",
+      event: "--",
+    }[kind] ?? "--"
+  );
+}
+
+function toolCallsMarkup(message) {
+  if (!isRecord(message) || !Array.isArray(message.content)) return "";
+  const calls = message.content.filter((block) => isRecord(block) && block.type === "toolCall");
+  return calls
+    .map((call, index) => {
+      const name = typeof call.name === "string" ? call.name : "tool";
+      const args = textPreview(call.arguments, "no arguments");
+      return `<details class="entry-tool-call"${index === 0 ? " open" : ""}><summary><span>tool</span><strong>${escapeHtml(name)}</strong></summary><pre>${escapeHtml(args)}</pre></details>`;
+    })
+    .join("");
+}
+
+function thinkingMarkup(message) {
+  if (!isRecord(message) || !Array.isArray(message.content)) return "";
+  return message.content
+    .filter(
+      (block) => isRecord(block) && block.type === "thinking" && typeof block.thinking === "string",
+    )
+    .map(
+      (block) =>
+        `<details class="entry-thinking"><summary>thinking</summary><p>${escapeHtml(block.thinking)}</p></details>`,
+    )
+    .join("");
+}
+
+function entryActionsMarkup(entry, key, failure) {
+  const actions = [];
+  if (entry.kind === "assistant" && entry.text.trim() !== "") {
+    actions.push(`<button type="button" data-copy-key="${escapeHtml(key)}">copy</button>`);
+    actions.push(
+      `<button type="button" data-speak-key="${escapeHtml(key)}" aria-label="Read aloud">listen</button>`,
+    );
+    actions.push(`<button type="button" data-stop-speech aria-label="Stop reading">stop</button>`);
+  }
+  if (failure && entry.sendState?.status === "failed")
+    actions.push(
+      `<button type="button" data-retry-key="${escapeHtml(entry.sendState.localMessageKey)}">retry</button>`,
+    );
+  return actions.length > 0 ? `<div class="entry-actions">${actions.join("")}</div>` : "";
+}
+
+function createTranscriptNode(entry, index, key) {
+  const message = isRecord(entry.message) ? entry.message : undefined;
+  const failure = failureForMessage(message ?? entry);
   const node = document.createElement("article");
-  node.className = `message ${role}${failure ? " failed" : ""}`;
+  node.className = `transcript-entry ${entry.kind}${failure ? " failed" : ""}${entry.transient ? " transient" : ""}${entry.live ? " live" : ""}`;
   node.dataset.messageKey = key;
   node.dataset.messageIndex = String(index);
-  node.innerHTML = `<div class="message-head"><span class="message-role">${escapeHtml(message.role)}</span>${
-    role === "assistant"
-      ? `<div class="message-actions"><button type="button" data-speak-key="${escapeHtml(key)}" aria-label="Read aloud">Listen</button><button type="button" data-stop-speech aria-label="Stop reading">Stop</button></div>`
-      : ""
-  }</div><div class="markdown">${markdown(message.text)}</div>${
-    failure
-      ? `<div class="turn-failure" role="alert"><strong>Turn failed</strong><span>${escapeHtml(failure.detail)}</span><span>${escapeHtml(failure.action)}</span></div>`
-      : ""
-  }`;
+  const title = typeof entry.title === "string" ? entry.title : (entry.role ?? entry.kind);
+  const timestamp = entry.timestamp ? `<time>${escapeHtml(entry.timestamp)}</time>` : "";
+  const header = `<div class="entry-head"><span class="entry-marker" aria-hidden="true">${transcriptMarker(entry.kind)}</span><span class="entry-kind">${escapeHtml(entry.kind)}</span><strong class="entry-title">${escapeHtml(title)}</strong>${entry.detail ? `<span class="entry-detail">${escapeHtml(entry.detail)}</span>` : ""}${timestamp}${entryActionsMarkup(entry, key, failure)}</div>`;
+  let body = "";
+  if (entry.kind === "decision") {
+    const decision = isRecord(entry.decision) ? entry.decision : {};
+    const decisionId = typeof decision.id === "string" ? decision.id : "";
+    const decisionKind = typeof decision.kind === "string" ? decision.kind : "question";
+    body = `<div class="decision-body"><p>${escapeHtml(entry.text || "waiting for input")}</p><div class="decision-actions">${
+      decisionKind === "question"
+        ? `<button class="secondary" type="button" data-answer="${escapeHtml(decisionId)}">answer</button>`
+        : `<button class="primary" type="button" data-decision="${escapeHtml(decisionId)}" data-value="${decisionKind === "confirm" ? "yes" : "allow"}">${decisionKind === "confirm" ? "yes" : "allow"}</button><button class="danger" type="button" data-decision="${escapeHtml(decisionId)}" data-value="${decisionKind === "confirm" ? "no" : "deny"}">${decisionKind === "confirm" ? "no" : "deny"}</button>`
+    }</div></div>`;
+  } else if (entry.kind === "compaction") {
+    body = `<details class="compaction-body" open><summary>${escapeHtml(entry.detail || "context regrouped")}</summary><div class="markdown">${markdown(entry.text)}</div></details>`;
+  } else if (entry.kind === "tool") {
+    body = `<pre class="entry-output">${escapeHtml(entry.text || "working")}</pre>`;
+  } else if (entry.kind === "event") {
+    body = `<div class="entry-event-body">${entry.text ? markdown(entry.text) : ""}</div>`;
+  } else {
+    const text = entry.text.trim() === "" && entry.transient ? "working…" : entry.text;
+    body = `<div class="markdown">${markdown(text)}</div>${thinkingMarkup(message)}${toolCallsMarkup(message)}${
+      failure
+        ? `<div class="turn-failure" role="alert"><strong>Turn failed</strong><span>${escapeHtml(failure.detail)}</span><span>${escapeHtml(failure.action)}</span></div>`
+        : ""
+    }`;
+  }
+  node.innerHTML = `${header}<div class="entry-body">${body}</div>`;
   return node;
 }
 
@@ -1944,12 +2208,29 @@ function renderSendStatus(root) {
     return;
   }
   const labels = {
-    sending: "Sending message",
-    queued: "Saved offline; it will send when this device reconnects",
-    sent: "Sent; waiting for SyPi",
-    running: "SyPi is working",
-    completed: "Reply completed",
-    failed: send.assistantMessageKey ? "Turn failed · see reply" : "Message could not be sent",
+    sending:
+      send.deliveryMode === "followUp"
+        ? "follow-up: sending"
+        : send.deliveryMode === "steer"
+          ? "steer: sending"
+          : "sending",
+    queued: "queued offline · will send on reconnect",
+    sent:
+      send.deliveryMode === "followUp"
+        ? "follow-up: queued"
+        : send.deliveryMode === "steer"
+          ? "steer: queued"
+          : "sent · waiting for SyPi",
+    running:
+      send.deliveryMode === "followUp"
+        ? "follow-up: running"
+        : send.deliveryMode === "steer"
+          ? "steer: running"
+          : "SyPi is working",
+    completed: "reply completed",
+    failed: send.assistantMessageKey
+      ? "turn failed · retry available"
+      : "message failed · retry available",
   };
   target.textContent = labels[send.status] ?? "";
   target.dataset.state = send.status;
@@ -2005,7 +2286,9 @@ function renderTranscript(root, transcript) {
   const requestedAnchor = state.transcriptRestore?.key;
   if (requestedAnchor) {
     const anchorIndex = transcript.findIndex(
-      (message, index) => String(message.id ?? `message-${index}`) === requestedAnchor,
+      (message, index) =>
+        String(message.key ?? message.messageKey ?? message.id ?? `message-${index}`) ===
+        requestedAnchor,
     );
     const currentStart = state.transcriptWindowStart ?? 0;
     if (
@@ -2061,21 +2344,22 @@ function renderTranscript(root, transcript) {
   let cursor = topSpacer.nextElementSibling;
   visible.forEach((message, index) => {
     const absoluteIndex = windowStart + index;
-    const key = message.messageKey ?? String(message.id ?? `message-${absoluteIndex}`);
+    const key = String(
+      message.key ?? message.messageKey ?? message.id ?? `message-${absoluteIndex}`,
+    );
     const cached = state.messageRenderCache.get(key);
+    const cachedSignature = cached?.signature;
+    const nextSignature = messageSignature([message], {
+      start: absoluteIndex,
+      end: absoluteIndex + 1,
+    });
     const node =
-      cached?.role === message.role &&
-      cached.text === message.text &&
-      cached.errorMessage === message.errorMessage &&
-      cached.stopReason === message.stopReason
+      cachedSignature === nextSignature
         ? cached.node
-        : createMessageNode(message, index, key);
+        : createTranscriptNode(message, absoluteIndex, key);
     if (node !== cached?.node) {
       state.messageRenderCache.set(key, {
-        role: message.role,
-        text: message.text,
-        errorMessage: message.errorMessage,
-        stopReason: message.stopReason,
+        signature: nextSignature,
         node,
       });
     }
@@ -2103,7 +2387,16 @@ function renderTranscript(root, transcript) {
   }
   if (latest)
     latest.hidden =
-      state.detachedEntryWindow === undefined && windowStart + visible.length >= transcript.length;
+      state.transcriptFollowBottom &&
+      state.detachedEntryWindow === undefined &&
+      windowStart + visible.length >= transcript.length;
+  const follow = root.querySelector("#transcript-follow");
+  if (follow) {
+    follow.textContent = state.transcriptFollowBottom ? "following" : "follow tail";
+    follow.setAttribute("aria-pressed", String(state.transcriptFollowBottom));
+  }
+  const tailStatus = root.querySelector("#transcript-tail-status");
+  if (tailStatus) tailStatus.textContent = state.transcriptFollowBottom ? "tail" : "paused";
   state.transcriptSignature = signature;
   const restoreScroll = () => {
     const containerRect = container.getBoundingClientRect();
@@ -2133,6 +2426,99 @@ function renderTranscript(root, transcript) {
   else restoreScroll();
 }
 
+function composerModeForSession() {
+  const sessionId = state.snapshot?.session?.id ?? "__pending__";
+  const mode = state.composerDeliveryModes.get(sessionId);
+  return mode === "followUp" || mode === "steer" ? mode : "normal";
+}
+
+function setComposerMode(mode) {
+  if (mode !== "normal" && mode !== "steer" && mode !== "followUp") return;
+  const sessionId = state.snapshot?.session?.id ?? "__pending__";
+  state.composerDeliveryModes.set(sessionId, mode);
+  renderWork();
+}
+
+function workSessionBusy() {
+  const session = state.snapshot?.session;
+  return (
+    session?.idle === false ||
+    (state.streamMessage !== undefined && state.streamMessageEnded !== true) ||
+    [...state.liveActivity.values()].some((activity) =>
+      ["running", "streaming"].includes(activity.status),
+    )
+  );
+}
+
+function registeredStopAction() {
+  const actions = Array.isArray(globalThis.SyPiRemoteActions) ? globalThis.SyPiRemoteActions : [];
+  return actions.find(
+    (action) =>
+      isRecord(action) &&
+      ["stop", "stop-turn", "abort-turn", "cancel-turn"].includes(action.id) &&
+      typeof action.run === "function",
+  );
+}
+
+function renderWorkStatus(root) {
+  const busy = workSessionBusy();
+  const latest = latestSendState();
+  const status = !state.connected
+    ? "offline"
+    : latest?.status === "failed" && !busy
+      ? "failed"
+      : busy
+        ? "streaming"
+        : "idle";
+  const shellState = root.querySelector("#shell-state");
+  const workStatus = root.querySelector("#work-status");
+  const statusDetail = root.querySelector("#work-status-detail");
+  const turnStatus = root.querySelector("#work-turn-status");
+  if (shellState) shellState.textContent = status;
+  if (workStatus) {
+    workStatus.textContent = status;
+    workStatus.dataset.state = status;
+  }
+  if (statusDetail) {
+    statusDetail.textContent =
+      status === "offline"
+        ? "reconnect to continue"
+        : status === "failed"
+          ? "retry the last turn"
+          : busy
+            ? `${state.liveActivity.size} live tool${state.liveActivity.size === 1 ? "" : "s"}`
+            : "private transport";
+  }
+  if (turnStatus) turnStatus.textContent = `${state.connected ? "live" : "offline"} · ${status}`;
+  const stop = root.querySelector("#stop-turn");
+  const stopAction = registeredStopAction();
+  if (stop) {
+    stop.hidden = !busy || stopAction === undefined;
+    stop.disabled = stopAction === undefined;
+    stop.textContent = stopAction?.label ?? "stop";
+  }
+}
+
+function renderComposerModes(root) {
+  const busy = workSessionBusy();
+  const selected = composerModeForSession();
+  const mode = busy ? (selected === "normal" ? "steer" : selected) : "normal";
+  for (const button of root.querySelectorAll("[data-delivery-mode]")) {
+    if (!(button instanceof HTMLButtonElement)) continue;
+    const value = button.dataset.deliveryMode;
+    button.hidden = value !== "normal" && !busy;
+    button.setAttribute("aria-pressed", String(value === mode));
+  }
+  const label = root.querySelector("#composer-mode-label");
+  if (label)
+    label.textContent = busy
+      ? `${mode === "followUp" ? "follow-up" : "steer"} · enter to queue`
+      : "enter to send";
+  const composer = root.querySelector("#composer");
+  if (composer instanceof HTMLTextAreaElement)
+    composer.placeholder = busy ? "Queue an instruction or /command" : "Type a prompt or /command";
+}
+
 function renderWork() {
   const sessionId = state.snapshot?.session?.id;
   if (!state.workView) state.workView = createWorkView();
@@ -2143,9 +2529,13 @@ function renderWork() {
   }
   if (!state.workView.isConnected) elements.content.replaceChildren(state.workView);
   const title = state.workView.querySelector(".view-head h1");
-  if (title) title.textContent = state.snapshot?.session?.idle ? "Work" : "Working";
-  const shellState = state.workView.querySelector("#shell-state");
-  if (shellState) shellState.textContent = state.snapshot?.session?.idle ? "idle" : "streaming";
+  if (title) title.textContent = "Work";
+  const sessionLabel = state.workView.querySelector("#work-session-label");
+  if (sessionLabel) {
+    const session = state.snapshot?.session;
+    const titleValue = session ? sessionTitle(session) : "pending";
+    sessionLabel.textContent = titleValue || session?.id?.slice(0, 8) || "pending";
+  }
   const runSummary = state.workView.querySelector("#run-summary-slot");
   const nextRunSummary = runSummaryMarkup();
   if (runSummary && runSummary.dataset.markup !== nextRunSummary) {
@@ -2168,10 +2558,13 @@ function renderWork() {
       composer.value = state.composerDraft;
     composer.disabled = state.pendingRequests > 0;
   }
+  const transcript = workTranscriptEntries();
+  renderWorkStatus(state.workView);
+  renderComposerModes(state.workView);
   renderLiveActivity(state.workView);
   renderActionController(state.workView);
   void renderExtensionModules(state.workView);
-  renderTranscript(state.workView, messages());
+  renderTranscript(state.workView, transcript);
   renderSendStatus(state.workView);
   mountUploadModule(state.workView);
 }
@@ -2292,10 +2685,10 @@ async function showEarlierMessages() {
   if (current > 0) {
     const nextStart = Math.max(0, current - TRANSCRIPT_WINDOW_SIZE);
     state.transcriptWindowStart = nextStart;
-    const target = messages()[nextStart];
+    const target = workTranscriptEntries()[nextStart];
     state.transcriptRestore = target
       ? {
-          key: String(target.messageKey ?? target.id ?? `message-${nextStart}`),
+          key: String(target.key ?? target.messageKey ?? target.id ?? `message-${nextStart}`),
           offset: 8,
         }
       : undefined;
@@ -2480,6 +2873,37 @@ function renderInstallButton() {
 
 function wireWork(root) {
   root.querySelector("#send-button")?.addEventListener("click", () => void sendComposer());
+  root.querySelector("#work-command-entry")?.addEventListener("click", openCommandPalette);
+  root.querySelector("#transcript-follow")?.addEventListener("click", showLatestMessages);
+  root
+    .querySelector("#transcript-copy-last")
+    ?.addEventListener("click", () => void copyLastMessage());
+  root.querySelector("#listen-last-button")?.addEventListener("click", () => {
+    const transcript = messages();
+    const message = transcript.toReversed().find((candidate) => candidate.role === "assistant");
+    if (message) speak(message.text);
+    else toast("copy: no assistant reply yet");
+  });
+  root.querySelector("#slash-command-button")?.addEventListener("click", () => {
+    const composer = root.querySelector("#composer");
+    if (!(composer instanceof HTMLTextAreaElement)) return;
+    const start = composer.selectionStart ?? composer.value.length;
+    const end = composer.selectionEnd ?? start;
+    const prefix = composer.value.slice(0, start);
+    const insertion = prefix.endsWith("/") ? "" : "/";
+    composer.setRangeText(insertion, start, end, "end");
+    state.composerDraft = composer.value;
+    updateComposerSlashHint(root);
+    composer.focus();
+  });
+  root.querySelector("#stop-turn")?.addEventListener("click", () => void stopCurrentTurn());
+  root
+    .querySelectorAll("[data-delivery-mode]")
+    .forEach((button) =>
+      button.addEventListener("click", () =>
+        setComposerMode(button.dataset.deliveryMode ?? "normal"),
+      ),
+    );
   root.querySelector(".work-secondary")?.addEventListener("toggle", (event) => {
     if (!(event.currentTarget instanceof HTMLDetailsElement)) return;
     elements.content.classList.toggle("work-details-open", event.currentTarget.open);
@@ -2489,6 +2913,7 @@ function wireWork(root) {
   const composer = root.querySelector("#composer");
   composer?.addEventListener("input", () => {
     state.composerDraft = composer.value;
+    updateComposerSlashHint(root);
   });
   composer?.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -2524,15 +2949,84 @@ function wireWork(root) {
       );
       return;
     }
+    if (button.dataset.copyKey !== undefined) {
+      void copyTranscriptMessage(button.dataset.copyKey);
+      return;
+    }
+    if (button.dataset.retryKey !== undefined) {
+      void retryFailedSend(button.dataset.retryKey);
+      return;
+    }
     if (button.dataset.speakKey !== undefined) {
-      const message = messages().find(
-        (candidate) => String(candidate.id) === button.dataset.speakKey,
+      const message = workTranscriptEntries().find(
+        (candidate) => candidate.key === button.dataset.speakKey,
       );
       if (message) speak(message.text);
       return;
     }
     if (button.hasAttribute("data-stop-speech")) stopSpeaking();
   });
+  updateComposerSlashHint(root);
+}
+
+function updateComposerSlashHint(root) {
+  const composer = root.querySelector("#composer");
+  const hint = root.querySelector("#composer-slash-hint");
+  if (!(composer instanceof HTMLTextAreaElement) || !hint) return;
+  hint.hidden = !composer.value.trimStart().startsWith("/");
+}
+
+async function stopCurrentTurn() {
+  const action = registeredStopAction();
+  if (!action) {
+    toast("stop: the private host does not expose turn cancellation");
+    return;
+  }
+  await runRegisteredAction(action.id);
+}
+
+async function copyTranscriptMessage(key) {
+  const entry = workTranscriptEntries().find((candidate) => candidate.key === key);
+  if (!entry || entry.text.trim() === "") {
+    toast("copy: no text in this entry");
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(entry.text);
+    toast("copy: entry copied");
+  } catch {
+    toast("copy: clipboard access was denied");
+  }
+}
+
+async function retryFailedSend(localMessageKey) {
+  const session = activeSessionState();
+  const send = session.sendStates.get(localMessageKey);
+  if (!send || send.status !== "failed") {
+    toast("retry: failed turn is no longer available");
+    return;
+  }
+  const draft = {
+    content: typeof send.content === "string" ? send.content : "",
+    attachments: Array.isArray(send.attachments)
+      ? send.attachments.map((attachment) => ({ ...attachment }))
+      : [],
+  };
+  session.sendStates.delete(localMessageKey);
+  session.composerDraft = draft.content;
+  session.attachments = draft.attachments.map((attachment) => ({ ...attachment }));
+  const controller = uploadControllerStore.get(session.id);
+  controller?.restore?.(draft.attachments);
+  state.composerDraft = draft.content;
+  state.attachments = draft.attachments.map((attachment) => ({ ...attachment }));
+  state.transcriptSignature = "";
+  renderWork();
+  const composer = state.workView?.querySelector("#composer");
+  if (composer instanceof HTMLTextAreaElement) {
+    composer.value = draft.content;
+    composer.focus({ preventScroll: true });
+  }
+  await sendComposer();
 }
 
 async function copyLastMessage() {
@@ -2592,12 +3086,18 @@ async function sendComposer() {
   const uploadController = uploadControllerStore.get(sessionId);
   const attachments = uploadController?.getAttachments?.() ?? session.attachments;
   if (content === "" && attachments.length === 0) return;
+  const deliveryMode = workSessionBusy()
+    ? composerModeForSession() === "followUp"
+      ? "followUp"
+      : "steer"
+    : undefined;
   const send = {
     localMessageKey: `local-${randomToken()}`,
     content,
     baselineIds: baselineIds(),
     sequence: state.sendSequence + 1,
     status: "sending",
+    deliveryMode,
     errorMessage: undefined,
     attachments: attachments.map((attachment) => ({ ...attachment })),
   };
@@ -2617,6 +3117,7 @@ async function sendComposer() {
       body: {
         content,
         attachments,
+        ...(deliveryMode === undefined ? {} : { deliverAs: deliveryMode }),
         idempotencyKey: randomToken(),
       },
       queue: true,
