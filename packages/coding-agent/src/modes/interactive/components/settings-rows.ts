@@ -17,6 +17,7 @@ import type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
 import { SelectSubmenu, TextSettingSubmenu } from "./settings-submenus.ts";
 import { permissionSettingRows } from "./settings-permission-rows.ts";
 import { extensionSettingRows } from "./settings-extension-rows.ts";
+import { themePackagesSettingRow } from "./settings-theme-package-rows.ts";
 import {
   autocompactSettingRow,
   branchSummarySettingRow,
@@ -366,6 +367,7 @@ export function buildSettingsRowCatalog(
     warningsSettingRow(config, callbacks, snapshots),
     thinkingSettingRow(config, callbacks),
     themeSettingRow(config, callbacks),
+    ...(config.themePackages === undefined ? [] : [themePackagesSettingRow(config.themePackages)]),
     ...(config.statusline === undefined
       ? []
       : [statuslineOrderSettingRow(config.statusline, config.models)]),

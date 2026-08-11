@@ -43,6 +43,7 @@ const CATEGORY_LABELS: Readonly<Record<SettingsCategory, string>> = {
 const CATEGORY_BY_SETTING: Readonly<Record<string, SettingsCategory>> = {
   profiles: "profiles",
   theme: "appearance",
+  "theme-packages": "appearance",
   presentation: "appearance",
   "statusline-order": "appearance",
   "show-images": "appearance",

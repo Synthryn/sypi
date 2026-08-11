@@ -332,7 +332,7 @@ function createTheme(
   const resolvedVars = resolveThemeColors(themeJson.vars ?? {});
   const fgColors: Record<ThemeColor, string | number> = {} as Record<ThemeColor, string | number>;
   const bgColors: Record<ThemeBg, string | number> = {} as Record<ThemeBg, string | number>;
-  const terminalBackground = resolvedVars.surfaceBase ?? darkCanvas;
+  const terminalBackground = resolvedVars["surfaceBase"] ?? darkCanvas;
   const bgColorKeys: Set<string> = new Set([
     "selectedBg",
     "userMessageBg",
@@ -354,7 +354,7 @@ function createTheme(
   bgColors.composerBg = terminalBackground;
   bgColors.footerBg = terminalBackground;
   bgColors.inputBg = terminalBackground;
-  bgColors.cardBg = resolvedVars.surfaceLift ?? terminalBackground;
+  bgColors.cardBg = resolvedVars["surfaceLift"] ?? terminalBackground;
   return new Theme(fgColors, bgColors, colorMode, {
     name: displayName ?? themeJson.name,
     sourcePath,

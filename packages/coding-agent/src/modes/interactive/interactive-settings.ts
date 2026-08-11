@@ -22,7 +22,7 @@ import type { PresentationProfileSelectorComponent } from "./components/presenta
 import { ToolExecutionComponent } from "./components/tool-execution.ts";
 import type { StatusIndicator } from "./components/status-indicator.ts";
 import { UserMessageComponent } from "./components/user-message.ts";
-import { getAvailableThemes } from "./theme/theme.ts";
+import { getAvailableThemes, setRegisteredThemes } from "./theme/theme.ts";
 import type { InteractiveThemeController } from "./theme/theme-controller.ts";
 import type { LoginFlow } from "./login-flow.ts";
 
@@ -266,6 +266,22 @@ export function showInteractiveSettings(
             tui: host.ui,
             keybindings: host.keybindings,
             externalEditorCommand: host.settingsManager.getExternalEditorCommand(),
+            onNotice: (message, level) => host.showExtensionNotify(message, level),
+          },
+          themePackages: {
+            packages: () => host.settingsManager.getPackages(),
+            install: async (source) => {
+              const request = { source, reason: "missing" as const };
+              const requirements = { kind: "unknown" as const };
+              await host.session.materializeOptionalPackage({
+                request,
+                requirements,
+                acceptance: { type: "accepted", request, requirements },
+              });
+              await host.session.reload();
+              setRegisteredThemes(host.session.resourceLoader.getThemes().themes);
+              await host.themeController.applyFromSettings();
+            },
             onNotice: (message, level) => host.showExtensionNotify(message, level),
           },
           contributions: host.session.extensionRunner.getSettingsContributions(),

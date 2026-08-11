@@ -2195,6 +2195,30 @@ Content`,
   });
 
   describe("settings source normalization", () => {
+    it("persists and reloads a local theme-only package", async () => {
+      const packageDir = join(tempDir, "theme-package");
+      const themePath = join(packageDir, "themes", "midnight.json");
+      mkdirSync(dirname(themePath), { recursive: true });
+      writeFileSync(
+        join(packageDir, "package.json"),
+        JSON.stringify({ name: "theme-package", sypi: { themes: ["themes/*.json"] } }),
+      );
+      writeFileSync(themePath, "{}");
+
+      await packageManager.installAndPersist("./theme-package");
+
+      expect(settingsManager.getGlobalSettings().packages).toHaveLength(1);
+      const reloaded = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+      });
+      const resolved = await reloaded.resolve();
+      expect(
+        resolved.themes.some((resource) => resource.path === themePath && resource.enabled),
+      ).toBe(true);
+    });
+
     it("persists a relative project extension source against its settings base and reloads it", async () => {
       const projectDir = join(tempDir, "project");
       const extensionDir = join(projectDir, "local-extension");
@@ -2269,6 +2293,25 @@ Content`,
 
       await expect(
         packageManager.installAndPersist("./.sypi/linked-extension", { local: true }),
+      ).rejects.toThrow("outside its package root");
+
+      expect(persisted).not.toHaveBeenCalled();
+    });
+
+    it("refuses a symlinked theme entry outside its package root before persistence", async () => {
+      const themeDir = join(tempDir, ".sypi", "linked-theme-package");
+      const outside = join(tempDir, "outside-theme.json");
+      mkdirSync(join(themeDir, "themes"), { recursive: true });
+      writeFileSync(outside, "{}");
+      symlinkSync(outside, join(themeDir, "themes", "outside.json"));
+      writeFileSync(
+        join(themeDir, "package.json"),
+        JSON.stringify({ sypi: { themes: ["themes/*.json"] } }),
+      );
+      const persisted = vi.spyOn(settingsManager, "setProjectPackages");
+
+      await expect(
+        packageManager.installAndPersist("./.sypi/linked-theme-package", { local: true }),
       ).rejects.toThrow("outside its package root");
 
       expect(persisted).not.toHaveBeenCalled();

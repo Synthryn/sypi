@@ -44,6 +44,8 @@ These commands manage sypi packages and `sypi update` can update the sypi CLI in
 
 By default, `install` and `remove` write to user settings (`~/.sypi/settings.json`). Use `-l` to write to project settings (`.sypi/settings.json`) instead. Project settings can be shared with your team, and sypi installs any missing packages automatically on startup after the project is trusted.
 
+Interactive users can install a theme package from `/settings`, `appearance`, `theme packages`, then `install package`. The settings flow accepts the same npm, Git, URL, and local sources, shows the third-party code warning, persists the user-scoped source, and reloads themes after installation.
+
 To try a package without installing it, use `--extension` or `-e`. This installs to a temporary directory for the current run only:
 
 ```bash
@@ -119,6 +121,10 @@ Local paths point to files or directories on disk and are added to settings with
 ## Creating a SyPi Package
 
 Add a `sypi` manifest to `package.json` or use conventional directories.
+
+Persisted installs from the settings board require a `sypi` resource manifest so
+the package declares exactly which files it contributes. Convention directories
+remain useful for packages resolved through an existing local resource path.
 
 ```json
 {

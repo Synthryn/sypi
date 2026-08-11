@@ -1,7 +1,7 @@
 import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
 import type { SettingItem } from "@synthryn/sypi-tui";
 import type { ThinkingBudgetsSettings, WarningSettings } from "../../../core/settings-manager.ts";
-import { parseAutoThemeSetting, themeIdentityName } from "../theme/theme.ts";
+import { getAvailableThemes, parseAutoThemeSetting, themeIdentityName } from "../theme/theme.ts";
 import { keyDisplayText } from "./keybinding-hints.ts";
 import type {
   RetryConfig,
@@ -174,7 +174,7 @@ export function themeSettingRow(config: SettingsConfig, callbacks: SettingsCallb
         currentValue,
         config.appearance,
         config.terminalTheme,
-        config.availableThemes,
+        getAvailableThemes(),
         callbacks,
         done,
       ),

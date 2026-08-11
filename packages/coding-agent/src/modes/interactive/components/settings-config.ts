@@ -124,6 +124,12 @@ export interface SettingsConfig {
     readonly externalEditorCommand: string;
     readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
   };
+  /** User-scoped package installation for external theme/resource packages. */
+  themePackages?: {
+    readonly packages: () => readonly PackageSource[];
+    readonly install: (source: string) => Promise<void>;
+    readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
+  };
   /** Approval-policy ruleset management backed by the permission ruleset store. */
   permissions?: {
     readonly listRulesets: () => readonly string[];

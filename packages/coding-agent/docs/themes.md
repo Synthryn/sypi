@@ -7,6 +7,7 @@ Themes are JSON files that define colors for the TUI.
 ## Table of Contents
 
 - [Locations](#locations)
+- [Installing External Theme Packages](#installing-external-theme-packages)
 - [Selecting a Theme](#selecting-a-theme)
 - [Creating a Custom Theme](#creating-a-custom-theme)
 - [Theme Format](#theme-format)
@@ -26,6 +27,34 @@ SyPi loads themes from:
 - CLI: `--theme <path>` (repeatable)
 
 Disable discovery with `--no-themes`.
+
+## Installing External Theme Packages
+
+Install a package from the settings board so the package is persisted and its
+themes are available immediately:
+
+1. Open `/settings`.
+2. Choose `appearance` and then `theme packages`.
+3. Choose `install package`.
+4. Enter an `npm:`, `git:`, HTTPS/SSH URL, or local package source.
+5. Review the third-party code warning and confirm the install.
+
+Settings installs are user-scoped and reload the resource registry after a
+successful install. Remote npm and Git packages may run package installation
+scripts and dependencies, even when the theme files themselves are JSON.
+
+Theme packages should declare their theme files in `package.json`:
+
+```json
+{
+  "name": "@example/sypi-themes",
+  "sypi": {
+    "themes": ["themes/*.json"]
+  }
+}
+```
+
+The installed themes then appear in the regular theme gallery.
 
 ## Selecting a Theme
 
