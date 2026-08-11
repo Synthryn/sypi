@@ -14,6 +14,10 @@ describe("remote clean-room shell", () => {
     expect(application).toContain('request("api/snapshot")');
     expect(application).toContain('request("api/messages"');
     expect(application).toContain('fetch(apiUrl("api/pair")');
+    expect(application).toContain("async function handleAuthorizationRequired");
+    expect(application).toContain("response.status === 401");
+    expect(application).toContain('new CustomEvent("sypi:auth-required"');
+    expect(application).toContain("sessionId,");
     expect(application).not.toMatch(/\bpi\b|\bglyph\b/iu);
   });
 

@@ -9,6 +9,7 @@ import {
   matches,
   MessageRequestSchema,
   PushSubscriptionSchema,
+  SessionSwitchRequestSchema,
   SettingsSchema,
   TerminalCommandSchema,
   parseJson,
@@ -89,6 +90,13 @@ export class RemoteRouteService {
       const value = parseJson(authenticated.body);
       if (!matches(MessageRequestSchema, value)) {
         json(response, 400, { error: "invalid message" });
+        return;
+      }
+      if (
+        value.sessionId !== undefined &&
+        value.sessionId !== context.sessionManager.getSessionId()
+      ) {
+        json(response, 409, { error: "session changed; refresh and retry" });
         return;
       }
       if (value.content.trim() === "" && (value.attachments?.length ?? 0) === 0) {
@@ -189,11 +197,25 @@ export class RemoteRouteService {
       return;
     }
     if (pathname === "/api/sessions/switch" && request.method === "POST") {
-      const path = record(parseJson(authenticated.body))?.["path"];
-      if (typeof path !== "string") {
+      let value;
+      try {
+        value = parseJson(authenticated.body);
+      } catch {
+        json(response, 400, { error: "invalid session switch" });
+        return;
+      }
+      if (!matches(SessionSwitchRequestSchema, value)) {
         json(response, 400, { error: "session path is required" });
         return;
       }
+      if (
+        value.sessionId !== undefined &&
+        value.sessionId !== context.sessionManager.getSessionId()
+      ) {
+        json(response, 409, { error: "session changed; refresh and retry" });
+        return;
+      }
+      const path = value.path;
       const sessions = await this.#host.listManagedSessions();
       if (!sessions.some((session) => session.path === path)) {
         json(response, 404, { error: "session is not in this project" });

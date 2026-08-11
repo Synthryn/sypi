@@ -72,6 +72,20 @@ function sessionRoute(): RemoteRouteService {
   return new RemoteRouteService(host, "0.2");
 }
 
+function messageSessionRoute(sessionId = "session-current"): {
+  readonly route: RemoteRouteService;
+  readonly sendUserMessage: ReturnType<typeof vi.fn>;
+} {
+  const sendUserMessage = vi.fn<() => undefined>(() => undefined);
+  const host = {
+    api: { sendUserMessage },
+    context: () => ({ sessionManager: { getSessionId: () => sessionId } }),
+    hasIdempotency: () => false,
+    rememberIdempotency: () => undefined,
+  } as unknown as RemoteRouteHost;
+  return { route: new RemoteRouteService(host, "0.2"), sendUserMessage };
+}
+
 function deviceRoute(calls: string[]): RemoteRouteService {
   const host = {
     context: () => ({}),
@@ -117,6 +131,40 @@ async function switchSession(route: RemoteRouteService, path: string): Promise<J
     response as unknown as ServerResponse,
     new URL("http://127.0.0.1/api/sessions/switch"),
     { deviceId: "device", body: Buffer.from(JSON.stringify({ path })) },
+  );
+  return response;
+}
+
+async function switchSessionWithId(
+  route: RemoteRouteService,
+  path: string,
+  sessionId: string,
+): Promise<JsonResponse> {
+  const response = new JsonResponse();
+  await route.handle(
+    { method: "POST" } as unknown as IncomingMessage,
+    response as unknown as ServerResponse,
+    new URL("http://127.0.0.1/api/sessions/switch"),
+    { deviceId: "device", body: Buffer.from(JSON.stringify({ path, sessionId })) },
+  );
+  return response;
+}
+
+async function postMessageWithSession(
+  route: RemoteRouteService,
+  sessionId: string,
+): Promise<JsonResponse> {
+  const response = new JsonResponse();
+  await route.handle(
+    { method: "POST" } as unknown as IncomingMessage,
+    response as unknown as ServerResponse,
+    new URL("http://127.0.0.1/api/messages"),
+    {
+      deviceId: "device",
+      body: Buffer.from(
+        JSON.stringify({ content: "hii", sessionId, idempotencyKey: "message-test-key" }),
+      ),
+    },
   );
   return response;
 }
@@ -188,6 +236,35 @@ describe("remote routes", () => {
 
     expect(response.status).toBe(200);
     expect(JSON.parse(response.body)).toEqual({ cancelled: false, sessionId: "session-target" });
+  });
+
+  it("rejects a stale session switch before changing the host binding", async () => {
+    const response = await switchSessionWithId(
+      sessionRoute(),
+      "/tmp/target.jsonl",
+      "session-stale",
+    );
+
+    expect(response.status).toBe(409);
+    expect(JSON.parse(response.body)).toEqual({ error: "session changed; refresh and retry" });
+  });
+
+  it("rejects a send that belongs to a session already left by the client", async () => {
+    const { route, sendUserMessage } = messageSessionRoute();
+    const response = await postMessageWithSession(route, "session-stale");
+
+    expect(response.status).toBe(409);
+    expect(JSON.parse(response.body)).toEqual({ error: "session changed; refresh and retry" });
+    expect(sendUserMessage).not.toHaveBeenCalled();
+  });
+
+  it("accepts a send guarded by the currently bound session", async () => {
+    const { route, sendUserMessage } = messageSessionRoute();
+    const response = await postMessageWithSession(route, "session-current");
+
+    expect(response.status).toBe(202);
+    expect(JSON.parse(response.body)).toMatchObject({ accepted: true });
+    expect(sendUserMessage).toHaveBeenCalledOnce();
   });
 
   it("revokes a device, its verifier state, and its event stream", async () => {

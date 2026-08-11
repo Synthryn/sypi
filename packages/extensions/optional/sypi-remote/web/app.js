@@ -528,6 +528,28 @@ async function signedHeaders(method, url, bodyText) {
   };
 }
 
+async function handleAuthorizationRequired(status = 401) {
+  if (state.identity === undefined) return;
+  state.identity = undefined;
+  state.snapshot = undefined;
+  state.connected = false;
+  state.eventRevision = 0;
+  state.onboardingController?.destroy?.();
+  state.onboardingController = undefined;
+  try {
+    await databaseDelete("state", "identity");
+  } catch {
+    toast("This device lost access, but its local pairing state could not be cleared");
+  }
+  if (elements.app) elements.app.hidden = true;
+  if (elements.pairing) elements.pairing.hidden = true;
+  if (elements.unpaired) elements.unpaired.hidden = false;
+  mountOnboardingGate();
+  globalThis.dispatchEvent?.(
+    new CustomEvent("sypi:auth-required", { detail: { status, reason: "device-revoked" } }),
+  );
+}
+
 async function request(path, options = {}) {
   if (!state.identity) throw new Error("device is not paired");
   const method = options.method ?? "GET";
@@ -542,6 +564,10 @@ async function request(path, options = {}) {
       cache: "no-store",
     });
     const payload = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      await handleAuthorizationRequired(response.status);
+      throw new Error("device authorization is no longer valid");
+    }
     if (!response.ok) throw new Error(payload.error ?? `request failed (${response.status})`);
     return payload;
   } catch (error) {
@@ -3125,6 +3151,7 @@ async function sendComposer() {
       method: "POST",
       body: {
         content,
+        ...(state.snapshot?.session?.id === undefined ? {} : { sessionId }),
         attachments,
         ...(deliveryMode === undefined ? {} : { deliverAs: deliveryMode }),
         idempotencyKey: randomToken(),
@@ -4615,6 +4642,10 @@ async function eventLoop() {
       const url = apiUrl(path);
       const headers = await signedHeaders("GET", url, "");
       const response = await fetch(url, { headers, cache: "no-store" });
+      if (response.status === 401) {
+        await handleAuthorizationRequired(response.status);
+        return;
+      }
       if (!response.ok || !response.body) throw new Error("event stream unavailable");
       setConnection(true);
       const reader = response.body.getReader();
@@ -4956,7 +4987,11 @@ function sessionIndicators(id) {
 async function switchSession(path) {
   stopSpeaking();
   try {
-    const result = await request("api/sessions/switch", { method: "POST", body: { path } });
+    const sessionId = state.snapshot?.session?.id;
+    const result = await request("api/sessions/switch", {
+      method: "POST",
+      body: { path, ...(sessionId === undefined ? {} : { sessionId }) },
+    });
     if (typeof result.sessionId === "string") state.pendingSessionId = result.sessionId;
     elements.sessionDialog.close();
     await refresh("session-switch");

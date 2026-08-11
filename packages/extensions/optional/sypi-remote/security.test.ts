@@ -28,9 +28,9 @@ const DEVICE: RemoteDevice = {
   lastSeenAt: "2026-01-01T00:00:00.000Z",
 };
 
-function request(signature: string, nonce = "fixednonce1234"): IncomingMessage {
+function request(signature: string, nonce = "fixednonce1234", method = "POST"): IncomingMessage {
   return {
-    method: "POST",
+    method,
     headers: {
       "x-sypi-device": DEVICE.id,
       "x-sypi-timestamp": "10000",
@@ -80,6 +80,32 @@ describe("remote pairing and request security", () => {
         10_000,
       ),
     ).resolves.toMatchObject({ device: DEVICE, timestamp: 10_000 });
+  });
+
+  it("rejects a correctly signed request after its device is revoked", async () => {
+    const body = Buffer.from("{}");
+    const path = "/api/snapshot";
+    const timestamp = "10000";
+    const nonce = "revokednonce123";
+    const privateKey = await webcrypto.subtle.importKey(
+      "jwk",
+      PRIVATE_KEY,
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["sign"],
+    );
+    const signature = await webcrypto.subtle.sign(
+      { name: "ECDSA", hash: "SHA-256" },
+      privateKey,
+      Buffer.from(canonicalRequest("GET", path, timestamp, nonce, body), "utf8"),
+    );
+    const verifier = new RequestVerifier();
+    const signed = request(Buffer.from(signature).toString("base64url"), nonce, "GET");
+
+    expect(await verifier.verify(signed, path, body, [DEVICE], 10_000)).toMatchObject({
+      device: DEVICE,
+    });
+    expect(await verifier.verify(signed, path, body, [], 10_000)).toBeUndefined();
   });
 
   it("binds signatures to the API route behind or outside the private mount", () => {

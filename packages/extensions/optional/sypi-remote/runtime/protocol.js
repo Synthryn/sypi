@@ -22,6 +22,7 @@ export const PairRequestSchema = Type.Object(
 export const MessageRequestSchema = Type.Object(
   {
     content: Type.String({ maxLength: 200_000 }),
+    sessionId: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
     attachments: Type.Optional(
       Type.Array(
         Type.Object({
@@ -34,6 +35,13 @@ export const MessageRequestSchema = Type.Object(
     ),
     deliverAs: Type.Optional(Type.Union([Type.Literal("steer"), Type.Literal("followUp")])),
     idempotencyKey: Type.String({ minLength: 12, maxLength: 128 }),
+  },
+  { additionalProperties: false },
+);
+export const SessionSwitchRequestSchema = Type.Object(
+  {
+    path: Type.String({ minLength: 1, maxLength: 4_000 }),
+    sessionId: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
   },
   { additionalProperties: false },
 );
