@@ -1,5 +1,5 @@
 /**
- * sypi-core/provider-auth — one declarative spec per provider describing how
+ * SyPi provider authentication. Defines one declarative spec per provider for
  * its subscription login runs and what honest identity it presents, compiled
  * into the host's OAuth provider contract. Anthropic is the sole provider
  * allowed to present a first-party client identity. Declared identity headers
@@ -29,7 +29,7 @@ export interface ProviderCredentials {
   /** Epoch ms when `access` expires. */
   expires?: number;
   /**
-   * Provider-scoped fields a login establishes that are not tokens — a project
+   * Provider-scoped fields established by a login that are not tokens. These can be a project
    * or account id the wire calls need. Persisted with the credential (the
    * host's stored shape is open) and carried across refresh, since a token
    * rotation does not re-establish them.

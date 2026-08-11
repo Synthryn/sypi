@@ -8,17 +8,17 @@
  * removal stay in permission-command-normalizer.ts so this module owns the
  * guard decision boundary.
  *
- * Two severities, because two callers want different answers from one pass.
+ * The guard reports two severities because callers need different answers from one pass.
  * `floor` is the catastrophic floor: no ruleset, not even a blanket allow, may
  * wave it through. `warn` raises the approval prompt's danger banner and blocks
  * every fast path, but a ruleset that says allow still allows — it marks a
  * command the guard could not vouch for, not one it proved dangerous.
  *
- * What this cannot see, by definition rather than by omission. It reads a
+ * The guard reads a command line, so indirection through a file is invisible:
  * command line, so indirection through a file is invisible to it: `./deploy.sh`,
  * `source ./x`, a shell alias or function, and a binary copied under a new name
  * all present as an unremarkable argv. Nothing here should be read as covering
- * them. Write CONTAINMENT is likewise not this module's job — it flags a write
+ * them. Write containment is also outside this module. It flags a write
  * aimed at a sensitive target, but bounding writes to the workspace belongs to
  * sypi-sandbox, which holds a kernel boundary this parser cannot.
  */
@@ -153,8 +153,8 @@ function flagValues(args: readonly string[], flags: readonly string[]): string[]
 }
 
 /**
- * Writers that take their destination as an argument, grouped by where the
- * destination sits — the roster the sensitive-write floor reads beside the
+ * Writers that take their destination as an argument, grouped by destination
+ * position. The sensitive-write floor reads this roster beside the
  * redirect targets, so appending to `~/.ssh/authorized_keys` gets the same
  * answer whether `tee -a` or `>>` delivers it.
  *

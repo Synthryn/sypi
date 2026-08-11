@@ -1,10 +1,10 @@
 /**
  * Installing, updating and querying a package that comes from a git repository.
  *
- * A git source names a host and path directly, so unless the catalog pins it the tree is
- * attacker-choosable. That shapes the order everything here works in: fetch and reset first, verify
- * the checkout against the catalog second, and only then let a dependency install run — because a
- * dependency install is the first step that can execute code out of the tree. A checkout that fails
+ * A git source names a host and path directly, so an unpinned tree is
+ * attacker-choosable. The process fetches and resets first, verifies the
+ * checkout against the catalog, and then runs dependency installation. Dependency
+ * installation is the first step that can execute code from the tree. A checkout that fails
  * verification is removed rather than kept, so a retry re-fetches instead of a later resolve
  * loading something nobody vouched for.
  */
@@ -35,9 +35,9 @@ function gitCatalogSpec(source: GitSource): string {
 }
 
 /**
- * Whether a git source is pinned to a ref the catalog records an integrity
- * for — the only state in which {@link verifyInstalledGitIntegrity} checks
- * anything, and so the only state in which the checked-out tree is known
+ * Whether a git source is pinned to a ref for which the catalog records an
+ * integrity value. {@link verifyInstalledGitIntegrity} checks only this state,
+ * which is the state in which the checked-out tree is known
  * content rather than whatever the remote served.
  */
 function isCatalogVerifiedGitSource(host: PackageInstallHost, source: GitSource): boolean {

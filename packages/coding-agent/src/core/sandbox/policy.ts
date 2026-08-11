@@ -1,5 +1,5 @@
 /**
- * sypi-core/sandbox/policy — what to do with one bash command, decided without
+ * SyPi sandbox policy. Decides what to do with one bash command without
  * any UI. `decideCommand` is pure; the hook layer only renders the outcome and
  * feeds back the human's answer. `sandboxSupport` is the single place the
  * per-platform coverage claim is stated, so no surface can widen it by accident.
@@ -11,13 +11,13 @@ import { analyzeWriteIntent, type WriteIntent } from "../write-intent.ts";
 import type { SandboxConfig } from "./config.ts";
 import { defaultWriteRoots, isSandboxWrapped, wrapWithSandbox } from "./seatbelt.ts";
 
-/** The `YOLO ` per-invocation bypass prefix — mirrors rtk's `NORTK ` escape hatch. */
+/** The `YOLO ` per-invocation bypass prefix. Mirrors rtk's `NORTK ` escape hatch. */
 const YOLO_PREFIX = /^\s*YOLO\s+/;
 
 /**
  * Whether a kernel-enforced filesystem boundary exists on a platform, and the
- * one sentence describing it. `enforced: false` means there is NO boundary —
- * never a no-op that reports itself as coverage.
+ * one sentence describing it. `enforced: false` means that no boundary exists.
+ * It never reports a no-op as coverage.
  */
 export interface SandboxSupport {
   enforced: boolean;
@@ -26,7 +26,7 @@ export interface SandboxSupport {
 
 /**
  * macOS is the only platform with a boundary today. `sandbox-exec` has been
- * deprecated by Apple since 10.10 — it works and is widely relied on, but the
+ * deprecated by Apple since 10.10. It works and is widely relied on, but the
  * deprecation is stated rather than depended on silently.
  */
 export function sandboxSupport(platform: NodeJS.Platform): SandboxSupport {

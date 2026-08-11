@@ -1,5 +1,5 @@
 /**
- * sypi-core/oauth-device — RFC-8628 device-authorization flow. Prints the
+ * SyPi OAuth device authorization flow. Implements RFC-8628 and prints the
  * user code + verification URL via callback so it works headless/SSH.
  */
 import { num, OAuthError, postForm, str, TOKEN_REQUEST_TIMEOUT_MS } from "./oauth-http.ts";

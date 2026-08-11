@@ -1,10 +1,10 @@
 /**
- * sypi-coding-agent/core/secrets — secret detection (file-based + value-based) and
+ * SyPi secret detection. Detects file-based and value-based secrets and applies
  * deterministic shape-preserving masking. `maskValue` hash-seeds a fake so
  * the same secret always masks the same; the fake→real map stays with the caller.
  *
- * This is the only place a token shape or credential-file name is declared. The three
- * consumers reach different surfaces — core/tool-result-redaction masks what the model
+ * This is the only place a token shape or credential-file name is declared. Three
+ * consumers reach different surfaces. core/tool-result-redaction masks what the model
  * sees, core/bash-secrets masks shell output, core/permission-state decides whether a
  * read prompts — so a shape added to only one of them leaks through the other two.
  */
@@ -49,7 +49,7 @@ export const SECRET_VALUE_PATTERNS: RegExp[] = [
   /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
 ];
 
-/** Whole-word secret indicators — safe standalone (e.g. `TOKEN=`, `SECRET=`). */
+/** Whole-word secret indicators. Safe standalone, for example `TOKEN=` or `SECRET=`. */
 const SECRET_KEY_STRONG_WORDS = new Set([
   "secret",
   "password",
@@ -61,8 +61,8 @@ const SECRET_KEY_STRONG_WORDS = new Set([
   "auth",
   "apikey",
 ]);
-/** Qualifiers that only signal a secret when paired with a bare "key" in the
- *  same identifier — bare "key" alone collides with i18n keys, sort/primary/
+/** Qualifiers that signal a secret only when paired with a bare "key" in the
+ *  same identifier. Bare "key" collides with i18n keys, sort/primary/
  *  cache keys, too common to trust standalone (`labelKey`, `sortKey`). */
 const SECRET_KEY_QUALIFIERS = new Set([
   "api",

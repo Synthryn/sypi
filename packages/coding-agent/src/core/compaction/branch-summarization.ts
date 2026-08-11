@@ -87,13 +87,12 @@ export interface GenerateBranchSummaryOptions {
 /**
  * Collect entries that should be summarized when navigating from one position to another.
  *
- * Walks from oldLeafId back to the common ancestor with targetId, collecting entries
- * along the way. Does NOT stop at compaction boundaries - those are included and their
- * summaries become context.
+ * Walks from oldLeafId back to the common ancestor with targetId and collects entries.
+ * Compaction boundaries are included, so their summaries become context.
  *
  * @param session - Session manager (read-only access)
- * @param oldLeafId - Current position (where we're navigating from)
- * @param targetId - Target position (where we're navigating to)
+ * @param oldLeafId - Current position
+ * @param targetId - Target position
  * @returns Entries to summarize and the common ancestor
  */
 export function collectEntriesForBranchSummary(
@@ -149,8 +148,8 @@ function getMessageFromEntry(entry: SessionEntry): AgentMessage | undefined {
 /**
  * Prepare entries for summarization with token budget.
  *
- * Walks entries from NEWEST to OLDEST, adding messages until we hit the token budget.
- * This ensures we keep the most recent context when the branch is too long.
+ * Walks entries from newest to oldest and adds messages until the token budget.
+ * This keeps the most recent context when the branch is too long.
  *
  * Also collects file operations from:
  * - Tool calls in assistant messages

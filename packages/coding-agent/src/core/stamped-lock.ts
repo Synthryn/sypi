@@ -1,5 +1,5 @@
 /**
- * sypi-core/stamped-lock — the `mkdir`-based cross-process lock behind roster
+ * SyPi stamped lock. Implements the `mkdir`-based cross-process lock behind roster
  * seeding.
  *
  * `mkdir` is the atomic create-or-fail primitive available everywhere without a
@@ -12,7 +12,7 @@
  * Contention fails closed: age cannot distinguish a crashed process from a
  * paused live holder, so a lock is waited for and never stolen.
  *
- * Failure semantics — one shape, and the caller decides what it means.
+ * Failure semantics use one shape, and the caller decides what it means.
  * Acquisition failure is a returned `{ held: false, reason }`, never a throw,
  * because whether losing the lock is fatal is the caller's policy and not the
  * lock's: roster seeding, currently the only caller, reads it as "another

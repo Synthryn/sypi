@@ -1,6 +1,8 @@
 # Compaction & Branch Summarization
 
-LLMs have limited context windows. When conversations grow too long, sypi uses compaction to summarize older content while preserving recent work. This page covers both auto-compaction and branch summarization.
+LLMs have limited context windows. When conversations grow too long, SyPi uses
+compaction to summarize older content while preserving recent work. This page
+covers automatic compaction and branch summarization.
 
 **Source files** ([repository](../../..)):
 
@@ -10,7 +12,8 @@ LLMs have limited context windows. When conversations grow too long, sypi uses c
 - [`packages/coding-agent/src/core/session-manager.ts`](../../../packages/coding-agent/src/core/session-manager.ts) - Entry types (`CompactionEntry`, `BranchSummaryEntry`)
 - [`packages/coding-agent/src/core/extensions/types.ts`](../../../packages/coding-agent/src/core/extensions/types.ts) - Extension event types
 
-For TypeScript definitions in your project, inspect `node_modules/@synthryn/sypi-coding-agent/dist/`.
+For TypeScript definitions, inspect
+`node_modules/@synthryn/sypi-coding-agent/dist/`.
 
 ## Overview
 
@@ -152,7 +155,9 @@ See [`prepareCompaction()`](../../../packages/coding-agent/src/core/compaction/c
 
 ### When It Triggers
 
-When you use `/tree` to navigate to a different branch, sypi offers to summarize the work you're leaving. This injects context from the left branch into the new branch.
+When `/tree` navigates to a different branch, SyPi offers to summarize the
+abandoned work. The summary adds context from the previous branch to the new
+branch.
 
 ### How It Works
 

@@ -12,7 +12,7 @@ import { SettingsManager } from "./settings-manager.ts";
 const DEFAULT_PROFILE = "trusted";
 
 /**
- * The four bundled permission stances. Each document is deliberately lean —
+ * The four bundled permission stances. Each document is deliberately lean:
  * a description and the ruleset pointer only. Model-cost preferences (effort,
  * budget, compaction, survey, …) belong in settings, not in a profile.
  */
@@ -133,7 +133,7 @@ function seedBundledProfiles(agentDir: string): void {
  *
  * A file byte-identical to a retired bundled document is provably the old
  * seed, so it adopts the mapped stance under the new name and the active
- * pointer follows — announced, never silent. Anything else (an edited
+ * pointer follows and the migration is announced. Anything else, such as an edited
  * profile, a user-created file, an unreadable one) is left untouched and
  * reported: its ruleset file is still on disk, so its behavior is exactly
  * what it was. If the target stance file already exists, the legacy file is

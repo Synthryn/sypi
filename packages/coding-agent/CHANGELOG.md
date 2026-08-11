@@ -12,7 +12,7 @@
   unchanged. Credential files (`~/.ssh/**`, `~/.aws/credentials`, `~/.netrc`,
   `~/.npmrc`, …) are deliberately not covered: core classifies them as secret
   files and every profile passes them through to sypi-redact. The
-  `frontier`/`economy` profile descriptions no longer describe a model tier —
+  `frontier`/`economy` profile descriptions no longer describe a model tier.
   they state the permission stance in plain words. Unedited installs adopt the
   new rulesets automatically through the seed-hash sidecar (the prior bundle
   hashes are registered); edited rulesets are never overwritten. `personal`
@@ -26,12 +26,12 @@
   `work` stays a guard (denies git history mutation and database CLIs, allows
   everything else). `frontier` gained a `permissions` key pointing at a new
   `frontier` ruleset: local read/build commands, edits, and the local git
-  verbs run with no prompt; anything not on that allowlist — network
-  commands, unrecognized binaries — is asked about (and fails closed when
+  verbs run with no prompt. Network commands and unrecognized binaries are
+  asked about and fail closed when
   headless). `economy` gained a `permissions` key pointing at a new `economy`
   ruleset: reads, edits, local read/build/test commands, and read-only git run
-  with no prompt; a trailing deny refuses everything else — network commands,
-  git history changes — without ever asking. Profile descriptions were
+  with no prompt. A trailing deny refuses network commands and git history
+  changes without asking. Profile descriptions were
   rewritten to say what each allows and refuses. Existing installs keep their
   saved profile files byte-for-byte, so the new stances apply only to
   profiles seeded after this change; an existing `frontier`/`economy` user who
@@ -131,9 +131,9 @@
 
 ### New Features
 
-- **Claude Opus 5** — Available on Anthropic and Amazon Bedrock with adaptive thinking (including `xhigh`), inference profiles, and prompt caching. See [Providers](docs/providers.md#api-keys).
-- **Anthropic gateway bearer auth** — `ANTHROPIC_AUTH_TOKEN` authenticates against Anthropic-compatible gateways that require `Authorization: Bearer`, including compaction and branch summaries. See [Environment Variables or Auth File](docs/providers.md#environment-variables-or-auth-file).
-- **Faster, more resilient model catalogs** — pi.dev catalogs revalidate with `If-None-Match` so unchanged providers answer with an empty `304`, and llama.cpp models stay listed across restarts. See [llama.cpp](docs/llama-cpp.md).
+- **Claude Opus 5:** Available on Anthropic and Amazon Bedrock with adaptive thinking (including `xhigh`), inference profiles, and prompt caching. See [Providers](docs/providers.md#api-keys).
+- **Anthropic gateway bearer auth:** `ANTHROPIC_AUTH_TOKEN` authenticates against Anthropic-compatible gateways that require `Authorization: Bearer`, including compaction and branch summaries. See [Environment Variables or Auth File](docs/providers.md#environment-variables-or-auth-file).
+- **Faster, more resilient model catalogs:** pi.dev catalogs revalidate with `If-None-Match` so unchanged providers answer with an empty `304`, and llama.cpp models stay listed across restarts. See [llama.cpp](docs/llama-cpp.md).
 
 ### Added
 
@@ -158,9 +158,9 @@
 
 ### New Features
 
-- **Constrained tool sampling** — Tools can prefer or require strict JSON Schema sampling or use OpenAI Lark/regex grammars, with model capability metadata preventing unsupported requests. See [Constrained Sampling for Tools](../ai/README.md#constrained-sampling-for-tools).
-- **OpenRouter and Kimi Code sign-in** — Use `/login` to authorize OpenRouter or a Kimi Code subscription without manually configuring API keys. See [OpenRouter](docs/providers.md#openrouter).
-- **Session-aware, streaming bash integrations** — Bash tools receive current session/model metadata, while direct RPC bash commands stream correlated output. See [Bash Tool Session Environment](docs/environment-variables.md#bash-tool-session-environment) and [RPC bash events](docs/rpc.md#bash_execution_update).
+- **Constrained tool sampling:** Tools can prefer or require strict JSON Schema sampling or use OpenAI Lark/regex grammars, with model capability metadata preventing unsupported requests. See [Constrained Sampling for Tools](../ai/README.md#constrained-sampling-for-tools).
+- **OpenRouter and Kimi Code sign-in:** Use `/login` to authorize OpenRouter or a Kimi Code subscription without manually configuring API keys. See [OpenRouter](docs/providers.md#openrouter).
+- **Session-aware, streaming bash integrations:** Bash tools receive current session/model metadata, while direct RPC bash commands stream correlated output. See [Bash Tool Session Environment](docs/environment-variables.md#bash-tool-session-environment) and [RPC bash events](docs/rpc.md#bash_execution_update).
 
 ### Added
 
@@ -199,8 +199,8 @@
 
 ### New Features
 
-- **Verifiable release source archives** — GitHub releases now include deterministic, checksummed source archives with instructions for rebuilding standalone binaries. See [Building standalone binaries from release source](../../README.md#building-standalone-binaries-from-release-source).
-- **Resilient compaction and branch summaries** — Transient provider failures now follow the configured retry policy, with retry lifecycle events available to interactive, JSON, RPC, and SDK consumers. See [Compaction & Branch Summarization](docs/compaction.md) and [RPC retry events](docs/rpc.md#summarization_retry_scheduled--summarization_retry_attempt_start--summarization_retry_finished).
+- **Verifiable release source archives:** GitHub releases now include deterministic, checksummed source archives with instructions for rebuilding standalone binaries. See [Building standalone binaries from release source](../../README.md#building-standalone-binaries-from-release-source).
+- **Resilient compaction and branch summaries:** Transient provider failures now follow the configured retry policy, with retry lifecycle events available to interactive, JSON, RPC, and SDK consumers. See [Compaction & Branch Summarization](docs/compaction.md) and [RPC retry events](docs/rpc.md#summarization_retry_scheduled--summarization_retry_attempt_start--summarization_retry_finished).
 
 ### Added
 
@@ -217,10 +217,10 @@
 
 ### New Features
 
-- **Local llama.cpp model management** — Connect to a llama.cpp router, search and download Hugging Face models, and explicitly load or unload models with live progress. See [llama.cpp](docs/llama-cpp.md).
-- **Full provider extensions** — Extensions can register complete pi-ai providers with authentication, model refresh, filtering, and custom streaming. See [Register New Provider](docs/custom-provider.md#register-new-provider).
-- **Qwen Token Plan providers** — Use the built-in international and China subscription providers with regional endpoints and API-key authentication. See [API Keys](docs/providers.md#api-keys).
-- **Expanded usage accounting** — Tool, compaction, and branch-summary usage is persisted and included in session totals. See [Compaction & Branch Summarization](docs/compaction.md).
+- **Local llama.cpp model management:** Connect to a llama.cpp router, search and download Hugging Face models, and explicitly load or unload models with live progress. See [llama.cpp](docs/llama-cpp.md).
+- **Full provider extensions:** Extensions can register complete pi-ai providers with authentication, model refresh, filtering, and custom streaming. See [Register New Provider](docs/custom-provider.md#register-new-provider).
+- **Qwen Token Plan providers:** Use the built-in international and China subscription providers with regional endpoints and API-key authentication. See [API Keys](docs/providers.md#api-keys).
+- **Expanded usage accounting:** Tool, compaction, and branch-summary usage is persisted and included in session totals. See [Compaction & Branch Summarization](docs/compaction.md).
 
 ### Added
 

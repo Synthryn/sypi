@@ -32,10 +32,10 @@ function trimPath(raw: string): string {
 /**
  * Is a deletion target catastrophic (root, home, cwd, system dirs, globs)?
  *
- * Deliberately narrow, and this is the documented scope line: it answers "would
- * this delete a root", not "would this hurt". A path INSIDE a home directory is
- * not a hit here — see {@link isHomeSubtreePath}, which flags that separately
- * and at a lower severity, because losing `~/Projects` is a disaster the user
+ * This scope is deliberately narrow. It answers whether a path would delete a
+ * root, not whether the operation would cause other harm. A path inside a home
+ * directory is not a hit here. {@link isHomeSubtreePath} flags that separately
+ * at a lower severity because deleting `~/Projects` warrants a warning, but a
  * should be warned about but not one a blanket-allow ruleset should be overruled
  * on.
  */
@@ -58,7 +58,7 @@ export function isRiskyPath(raw: string): boolean {
 
 /**
  * A top-level directory inside somebody's home: `~/Projects`, `$HOME/src`,
- * `/Users/me/Documents`, `/home/me/work`. One level only — `~/Projects/app` is
+ * `/Users/me/Documents`, `/home/me/work`. One level only. `~/Projects/app` is
  * a project, and deleting one is ordinary work.
  */
 export function isHomeSubtreePath(raw: string): boolean {
@@ -74,7 +74,7 @@ export function isHomeSubtreePath(raw: string): boolean {
 
 /**
  * Files whose contents decide what runs later or who may log in. A write aimed
- * at one of these is persistence, not output — whichever spelling delivers it,
+ * at one of these is persistence, not output. The delivery form can be
  * a shell redirect or a path handed to a writer as an argument.
  */
 const SENSITIVE_WRITE_PREFIXES: readonly string[] = [
