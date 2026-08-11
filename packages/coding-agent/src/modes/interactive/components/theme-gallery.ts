@@ -62,17 +62,7 @@ const DEFAULT_PRESENTATION_CAPABILITIES: TerminalPresentationCapabilities = {
   enhancedGlyphs: true,
   reducedMotion: false,
 };
-const APPEARANCE_VALUE_PREFIX = "\u0000theme-gallery-appearance-";
-const APPEARANCE_MODES: readonly AppearanceMode[] = ["system", "dark", "light"];
-
-function appearanceValue(appearance: AppearanceMode): string {
-  return `${APPEARANCE_VALUE_PREFIX}${appearance}`;
-}
-
-function appearanceFromValue(value: string): AppearanceMode | undefined {
-  const appearance = value.slice(APPEARANCE_VALUE_PREFIX.length);
-  return APPEARANCE_MODES.find((candidate) => candidate === appearance);
-}
+const DARK_APPEARANCE: AppearanceMode = "dark";
 
 function displayed(text: string, width: number): string {
   return truncateToWidth(text, Math.max(1, width), "");
@@ -109,11 +99,9 @@ export class ThemeGalleryComponent extends Container {
   private readonly presentation: PresentationSelection;
   private readonly capabilities: TerminalPresentationCapabilities;
   private readonly initialTheme: string;
-  private readonly initialAppearance: AppearanceMode;
   private query = "";
   private selectedTheme: string;
   private selectedValue: string;
-  private appearance: AppearanceMode;
   private previewedSelection: string | undefined;
   private settled = false;
   private selectList: SelectList;
@@ -130,8 +118,6 @@ export class ThemeGalleryComponent extends Container {
       options.catalog,
     );
     this.initialTheme = themeIdentityName(options.currentTheme);
-    this.initialAppearance = options.appearance ?? "system";
-    this.appearance = this.initialAppearance;
     this.selectedTheme = this.entries.some((entry) => entry.name === this.initialTheme)
       ? this.initialTheme
       : (this.entries[0]?.name ?? this.initialTheme);
@@ -168,7 +154,7 @@ export class ThemeGalleryComponent extends Container {
     const search = this.query ? this.query : "all themes";
     const header = [
       theme.bold(theme.fg("accent", "theme gallery")),
-      theme.fg("muted", `appearance ${this.appearance}`),
+      theme.fg("muted", "dark canvas"),
       theme.fg("muted", `search ${search}`),
     ];
     const listLines = this.selectList.render(safeWidth);
@@ -213,23 +199,11 @@ export class ThemeGalleryComponent extends Container {
 
   private createSelectList(): SelectList {
     const entries = this.getEntries();
-    const items: SelectItem[] = [
-      ...(this.query
-        ? []
-        : APPEARANCE_MODES.map((appearance) => ({
-            value: appearanceValue(appearance),
-            label: `appearance: ${appearance}`,
-            description:
-              appearance === "system"
-                ? "follow terminal appearance"
-                : `keep the whole interface ${appearance}`,
-          }))),
-      ...entries.map((entry) => ({
-        value: entry.name,
-        label: entry.label,
-        description: this.description(entry),
-      })),
-    ];
+    const items: SelectItem[] = entries.map((entry) => ({
+      value: entry.name,
+      label: entry.label,
+      description: this.description(entry),
+    }));
     const list = new SelectList(items, 6, getSelectListTheme(), {
       minPrimaryColumnWidth: 12,
       maxPrimaryColumnWidth: 28,
@@ -257,27 +231,9 @@ export class ThemeGalleryComponent extends Container {
     return this.entries.find((entry) => entry.name === this.selectedTheme);
   }
 
-  /** Candidate files for the selected identity, preferred appearance first.
-   *  Works without catalog metadata (family "unknown"): the dark file is
-   *  tried, then the light file, so a light-only theme like parchment still
-   *  previews when the pack metadata is not reachable. */
+  /** Resolve the selected identity to its one dark runtime file. */
   private previewFilesFor(entry: ThemeGalleryEntry): string[] {
-    const darkName = entry.name === "dark" ? "dark" : entry.name;
-    const lightName = darkName.endsWith("-contrast")
-      ? `${darkName.slice(0, -"-contrast".length)}-light-contrast`
-      : darkName === "dark"
-        ? "light"
-        : `${darkName}-light`;
-    switch (entry.family) {
-      case "light":
-        return [lightName, darkName];
-      case "dark":
-        return [darkName, lightName];
-      case "neutral":
-        return this.appearance === "light" ? [lightName, darkName] : [darkName, lightName];
-      default:
-        return [darkName, lightName];
-    }
+    return [entry.name];
   }
 
   /** Resolve the selected identity to its loadable theme, cached per file. */
@@ -376,34 +332,23 @@ export class ThemeGalleryComponent extends Container {
 
   private handleListSelection(value: string): void {
     this.selectedValue = value;
-    const appearance = appearanceFromValue(value);
-    if (appearance !== undefined) {
-      this.appearance = appearance;
-      this.preview(this.selectedTheme);
-      return;
-    }
     this.selectedTheme = value;
     this.preview(value);
   }
 
   private preview(themeName: string): void {
-    const selection = `${themeName}\u0000${this.appearance}`;
+    const selection = `${themeName}\u0000${DARK_APPEARANCE}`;
     if (this.settled || this.previewedSelection === selection) return;
     this.selectedTheme = themeName;
     this.previewedSelection = selection;
-    this.options.onPreview(themeName, this.appearance);
+    this.options.onPreview(themeName, DARK_APPEARANCE);
   }
 
   private accept(value: string): void {
     if (this.settled) return;
-    const appearance = appearanceFromValue(value);
-    if (appearance !== undefined) {
-      this.appearance = appearance;
-    } else {
-      this.selectedTheme = value;
-    }
+    this.selectedTheme = value;
     this.settled = true;
-    this.options.onSelect(this.selectedTheme, this.appearance);
+    this.options.onSelect(this.selectedTheme, DARK_APPEARANCE);
   }
 
   private cancel(): void {
@@ -411,9 +356,9 @@ export class ThemeGalleryComponent extends Container {
     this.settled = true;
     if (
       this.previewedSelection !== undefined &&
-      this.previewedSelection !== `${this.initialTheme}\u0000${this.initialAppearance}`
+      this.previewedSelection !== `${this.initialTheme}\u0000${DARK_APPEARANCE}`
     ) {
-      this.options.onPreview(this.initialTheme, this.initialAppearance);
+      this.options.onPreview(this.initialTheme, DARK_APPEARANCE);
     }
     this.options.onCancel();
   }

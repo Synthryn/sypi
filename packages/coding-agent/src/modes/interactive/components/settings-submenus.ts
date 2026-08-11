@@ -237,18 +237,14 @@ export class ThemeSubmenu extends Container {
   constructor(
     currentThemeSetting: string,
     appearance: AppearanceMode,
-    terminalTheme: TerminalTheme,
+    _terminalTheme: TerminalTheme,
     availableThemes: string[],
     callbacks: SettingsCallbacks,
     onDone: (selectedValue?: string) => void,
   ) {
     super();
     const autoTheme = parseAutoThemeSetting(currentThemeSetting);
-    const currentTheme = autoTheme
-      ? terminalTheme === "light"
-        ? autoTheme.lightTheme
-        : autoTheme.darkTheme
-      : currentThemeSetting;
+    const currentTheme = autoTheme ? autoTheme.darkTheme : currentThemeSetting;
     const pathsByName = new Map(
       getAvailableThemesWithPaths().map((themeInfo) => [themeInfo.name, themeInfo]),
     );
@@ -258,18 +254,17 @@ export class ThemeSubmenu extends Container {
       availableThemes: availableThemes.map(
         (name) => pathsByName.get(name) ?? { name, path: undefined },
       ),
-      onSelect: (value, selectedAppearance) => {
-        callbacks.onAppearanceChange(selectedAppearance);
+      onSelect: (value, _selectedAppearance) => {
+        callbacks.onAppearanceChange("dark");
         onDone(value);
       },
       onCancel: () => {
         callbacks.onThemePreview?.(currentThemeSetting);
         onDone();
       },
-      onPreview: (value, selectedAppearance) =>
+      onPreview: (value, _selectedAppearance) =>
         callbacks.onThemePreview?.(
-          resolveThemeAppearance(value, selectedAppearance, terminalTheme, availableThemes) ??
-            value,
+          resolveThemeAppearance(value, "dark", "dark", availableThemes) ?? value,
         ),
     });
     this.addChild(this.gallery);

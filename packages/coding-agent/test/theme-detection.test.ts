@@ -13,7 +13,6 @@ import {
   getAvailableThemesWithPaths,
   getThemeForRgbColor,
   loadThemeFromPath,
-  lightCanvas,
   parseAutoThemeSetting,
   resolveThemeAppearance,
   resolveThemeSetting,
@@ -28,24 +27,30 @@ afterEach(() => {
 describe("detectTerminalBackgroundFromEnv", () => {
   it("uses the COLORFGBG background color index", () => {
     expect(detectTerminalBackgroundFromEnv({ env: { COLORFGBG: "0;15" } })).toMatchObject({
-      theme: "light",
+      theme: "dark",
+      detectedFamily: "light",
       source: "COLORFGBG",
       confidence: "high",
     });
     expect(detectTerminalBackgroundFromEnv({ env: { COLORFGBG: "15;0" } })).toMatchObject({
       theme: "dark",
+      detectedFamily: "dark",
       source: "COLORFGBG",
       confidence: "high",
     });
   });
 
   it("uses the last COLORFGBG field as the background", () => {
-    expect(detectTerminalBackgroundFromEnv({ env: { COLORFGBG: "0;7;15" } }).theme).toBe("light");
+    expect(detectTerminalBackgroundFromEnv({ env: { COLORFGBG: "0;7;15" } })).toMatchObject({
+      theme: "dark",
+      detectedFamily: "light",
+    });
   });
 
   it("defaults to dark without terminal background hints", () => {
     expect(detectTerminalBackgroundFromEnv({ env: {} })).toMatchObject({
       theme: "dark",
+      detectedFamily: "dark",
       source: "fallback",
       confidence: "low",
     });
@@ -72,7 +77,8 @@ describe("detectTerminalBackgroundTheme", () => {
 
     expect(queriedTimeoutMs).toBe(250);
     expect(detection).toMatchObject({
-      theme: "light",
+      theme: "dark",
+      detectedFamily: "light",
       source: "terminal background",
       confidence: "high",
     });
@@ -108,7 +114,8 @@ describe("detectTerminalBackgroundTheme", () => {
     });
 
     expect(detection).toMatchObject({
-      theme: "light",
+      theme: "dark",
+      detectedFamily: "light",
       source: "COLORFGBG",
       confidence: "high",
     });
@@ -138,7 +145,7 @@ describe("theme color mode", () => {
       const missingCanvas = join(root, "missing-canvas.json");
       writeFileSync(missingCanvas, JSON.stringify(document));
       expect(() => loadThemeFromPath(missingCanvas)).toThrow(
-        'add "canvas": "dark" or "light" to normalize every surface to its family canvas',
+        'add "canvas": "dark" to normalize every surface to the dark canvas',
       );
       document.canvas = "dark";
 
@@ -242,8 +249,8 @@ describe("theme color mode", () => {
     const expectedByFamilyAndMode = new Map<string, string>();
     for (const { name, path } of getAvailableThemesWithPaths()) {
       if (path === undefined) throw new Error(`source theme ${name} has no path`);
-      const source = JSON.parse(readFileSync(path, "utf8")) as { canvas: "dark" | "light" };
-      const canvasHex = source.canvas === "dark" ? darkCanvas : lightCanvas;
+      const source = JSON.parse(readFileSync(path, "utf8")) as { canvas: "dark" };
+      const canvasHex = darkCanvas;
       for (const mode of ["truecolor", "256color", "16color", "none"] as const) {
         const loaded = loadThemeFromPath(path, mode);
         const canvas = loaded.getBgAnsi("canvasBg");
@@ -275,26 +282,19 @@ describe("theme color mode", () => {
 });
 
 describe("theme detection from RGB", () => {
-  it("classifies RGB colors by luminance", () => {
+  it("normalizes RGB detection to the dark applied policy", () => {
     expect(getThemeForRgbColor({ r: 8, g: 8, b: 8 })).toBe("dark");
-    expect(getThemeForRgbColor({ r: 250, g: 250, b: 250 })).toBe("light");
+    expect(getThemeForRgbColor({ r: 250, g: 250, b: 250 })).toBe("dark");
   });
 });
 
 describe("shipped theme selection", () => {
   it("selects authored depth and background variants", () => {
-    const available = [
-      "synthryn",
-      "synthryn-light",
-      "synthryn-256",
-      "synthryn-light-256",
-      "synthryn-16",
-      "synthryn-light-16",
-    ];
+    const available = ["synthryn", "synthryn-256", "synthryn-16"];
     expect(selectBuiltinTheme({ COLORFGBG: "15;0" }, true, available)).toBe("synthryn");
-    expect(selectBuiltinTheme({ COLORFGBG: "0;15" }, true, available)).toBe("synthryn-light");
+    expect(selectBuiltinTheme({ COLORFGBG: "0;15" }, true, available)).toBe("synthryn");
     expect(selectBuiltinTheme({ TERM: "xterm-256color" }, false, available)).toBe("synthryn-256");
-    expect(selectBuiltinTheme({ COLORFGBG: "0;15" }, false, available)).toBe("synthryn-light-16");
+    expect(selectBuiltinTheme({ COLORFGBG: "0;15" }, false, available)).toBe("synthryn-16");
   });
 });
 
@@ -302,25 +302,17 @@ describe("theme setting helpers", () => {
   it("parses and resolves automatic theme settings", () => {
     expect(parseAutoThemeSetting("light/dark")).toEqual({ lightTheme: "light", darkTheme: "dark" });
     expect(resolveThemeSetting("dark", "light")).toBe("dark");
-    expect(resolveThemeSetting("light/dark", "light")).toBe("light");
+    expect(resolveThemeSetting("light/dark", "light")).toBe("dark");
     expect(resolveThemeSetting("light/dark", "dark")).toBe("dark");
     expect(resolveThemeSetting("light/dark/extra", "dark")).toBeUndefined();
   });
 
   it("separates appearance from identity and hides capability variants", () => {
-    const available = [
-      "synthryn",
-      "synthryn-light",
-      "synthryn-256",
-      "synthryn-light-16",
-      "synthryn-contrast",
-      "synthryn-light-contrast",
-    ];
+    const available = ["synthryn", "synthryn-256", "synthryn-contrast"];
     expect(themeIdentityName("synthryn-light-256")).toBe("synthryn");
-    expect(resolveThemeAppearance("synthryn", "system", "light", available)).toBe("synthryn-light");
     expect(resolveThemeAppearance("synthryn", "dark", "light", available)).toBe("synthryn");
-    expect(resolveThemeAppearance("synthryn-contrast", "light", "dark", available)).toBe(
-      "synthryn-light-contrast",
+    expect(resolveThemeAppearance("synthryn-contrast", "dark", "light", available)).toBe(
+      "synthryn-contrast",
     );
   });
 });
@@ -337,7 +329,7 @@ describe("culled theme aliases", () => {
     expect(themeIdentityName("sypi-axis")).toBe("sypi-axis");
     expect(themeIdentityName("sypi-axis-light")).toBe("sypi-axis");
     expect(themeIdentityName("synthryn")).toBe("synthryn");
-    expect(themeIdentityName("parchment")).toBe("parchment");
+    expect(getThemeByName("parchment")).toBeUndefined();
   });
 
   it("resolves culled slugs to loadable themes", () => {

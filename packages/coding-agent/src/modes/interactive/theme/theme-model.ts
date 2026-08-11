@@ -15,7 +15,7 @@ import {
   type ThemeSurface,
 } from "./theme-palette.ts";
 
-const ThemeCanvasSchema = Type.Union([Type.Literal("dark"), Type.Literal("light")]);
+const ThemeCanvasSchema = Type.Literal("dark");
 
 const ThemeJsonSchema = Type.Object(
   {

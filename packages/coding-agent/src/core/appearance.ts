@@ -1,7 +1,8 @@
-export const APPEARANCE_MODES = ["system", "dark", "light"] as const;
+/** SyPi keeps every rendered surface on one dark canvas. */
+export const APPEARANCE_MODES = ["dark"] as const;
 
 export type AppearanceMode = (typeof APPEARANCE_MODES)[number];
 
 export function isAppearanceMode(value: unknown): value is AppearanceMode {
-  return value === "system" || value === "dark" || value === "light";
+  return value === "dark";
 }

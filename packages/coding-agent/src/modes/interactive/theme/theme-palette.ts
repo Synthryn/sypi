@@ -8,8 +8,7 @@ export const ColorValueSchema = Type.Union([
 
 export type ColorValue = Static<typeof ColorValueSchema>;
 
-export const darkCanvas = "#17151d";
-export const lightCanvas = "#f8f7fb";
+export const darkCanvas = "#15121f";
 
 export type ThemeColor =
   | "accent"

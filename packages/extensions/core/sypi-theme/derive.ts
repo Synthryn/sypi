@@ -1,7 +1,7 @@
 /**
  * sypi-theme/derive — how a web brand becomes a terminal palette.
  *
- * The brand ships two hue families on a white page: an indigo/violet ground and
+ * The brand ships an indigo/violet ground and
  * a terracotta accent, plus warm neutrals. A terminal needs the same hues at
  * lightnesses the web never asked for, over a background the user chose. So a
  * recipe here names a brand token for hue and states a CIELAB lightness; the
@@ -198,7 +198,7 @@ export type ColorValue = string | number;
 export interface ThemeJson {
   readonly $schema: string;
   readonly name: string;
-  readonly canvas: "dark" | "light";
+  readonly canvas: "dark";
   readonly vars: Record<string, ColorValue>;
   readonly colors: Record<string, string>;
   readonly export: Record<string, ColorValue>;
@@ -207,8 +207,8 @@ export interface ThemeJson {
 /** Where an authored theme points for completion and validation. */
 export const SCHEMA_REF = "../theme.schema.json";
 
-export function canvasForThemeName(name: string): "dark" | "light" {
-  return name === "light" || name === "parchment" || name.includes("-light") ? "light" : "dark";
+export function canvasForThemeName(_name: string): "dark" {
+  return "dark";
 }
 
 function stopHex(stop: Stop, lightness: number, chromaScale: number, hueShift: number): string {

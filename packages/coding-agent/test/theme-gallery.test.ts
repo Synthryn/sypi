@@ -22,34 +22,17 @@ const catalog = parseThemeGalleryCatalog({
       label: "Ember",
       family: "dark",
       depth: "truecolor",
-      pair: "ember-light",
+      pair: null,
       accessibility: {
-        backgrounds: ["#000000"],
+        backgrounds: ["#15121f"],
         contrast: "high contrast",
         colorVision: "checked",
         nonColorCues: ["fixture label", "fixture position"],
       },
       previewFixture: "ember-default",
     },
-    {
-      name: "ember-light",
-      label: "Ember Light",
-      family: "light",
-      depth: "truecolor",
-      pair: "ember",
-      accessibility: {
-        backgrounds: ["#ffffff"],
-        contrast: "high contrast",
-        colorVision: "checked",
-        nonColorCues: ["fixture label"],
-      },
-      previewFixture: "ember-light-default",
-    },
   ],
-  previewFixtures: [
-    { id: "ember-default", theme: "ember" },
-    { id: "ember-light-default", theme: "ember-light" },
-  ],
+  previewFixtures: [{ id: "ember-default", theme: "ember" }],
 });
 const noop = (): void => {};
 
@@ -77,9 +60,9 @@ function settingsConfig(): SettingsConfig {
     thinkingLevel: "off",
     availableThinkingLevels: ["off"],
     currentTheme: "dark",
-    appearance: "system",
+    appearance: "dark",
     terminalTheme: "dark",
-    availableThemes: ["dark", "light"],
+    availableThemes: ["dark"],
     hideThinkingBlock: false,
     showCacheMissNotices: true,
     collapseChangelog: false,
@@ -182,7 +165,6 @@ describe("theme gallery", () => {
         name: "ember",
         family: "dark",
         depth: "truecolor",
-        pair: "ember-light",
         previewFixture: "ember-default",
         source: "catalog",
       }),
@@ -227,16 +209,10 @@ describe("theme gallery", () => {
       "invalid theme gallery catalog",
     );
 
-    const invalidPair = structuredClone(catalog);
-    const firstPairTheme = invalidPair.themes[0];
-    if (firstPairTheme === undefined) throw new Error("catalog fixture is empty");
-    firstPairTheme.pair = "ember";
-    expect(() => parseThemeGalleryCatalog(invalidPair)).toThrow("invalid theme gallery catalog");
-
     const mismatchedFixture = structuredClone(catalog);
     const firstFixture = mismatchedFixture.previewFixtures[0];
     if (firstFixture === undefined) throw new Error("catalog fixture is empty");
-    firstFixture.theme = "ember-light";
+    firstFixture.theme = "missing";
     expect(() => parseThemeGalleryCatalog(mismatchedFixture)).toThrow(
       "invalid theme gallery catalog",
     );
@@ -250,7 +226,6 @@ describe("theme gallery", () => {
       currentTheme: "local",
       availableThemes: [
         { name: "ember", path: "/tmp/themes/ember.json" },
-        { name: "ember-light", path: "/tmp/themes/ember-light.json" },
         { name: "local", path: undefined },
       ],
       catalog,
@@ -320,24 +295,18 @@ describe("theme gallery", () => {
     selector.handleInput("\r");
 
     const galleryRegions: RenderedRegion[] = [];
-    expect(selector.render(20, context(galleryRegions)).join("\n")).toContain("theme gallery");
-    const firstTheme = galleryRegions.find((region) => region.id === "select-item-0");
-    expect(firstTheme).toBeDefined();
-    firstTheme?.handlePointer({ kind: "activate", column: 0, row: 0 });
-    expect(themes).toEqual(["dark"]);
-    expect(previews).toEqual(["dark"]);
+    const rendered = selector.render(20, context(galleryRegions)).join("\n");
+    expect(rendered).toContain("theme gallery");
+    expect(rendered).toContain("dark canvas");
+    expect(rendered).not.toContain("appearance: light");
   });
 
-  it("stages whole-interface appearance with keyboard and mouse parity", () => {
+  it("exposes one dark canvas choice with keyboard and mouse parity", () => {
     const previews: Array<[string, string]> = [];
     const selections: Array<[string, string]> = [];
     const gallery = new ThemeGalleryComponent({
       currentTheme: "ember",
-      appearance: "system",
-      availableThemes: [
-        { name: "ember", path: "/tmp/themes/ember.json" },
-        { name: "ember-light", path: "/tmp/themes/ember-light.json" },
-      ],
+      availableThemes: [{ name: "ember", path: "/tmp/themes/ember.json" }],
       catalog,
       onPreview: (theme, appearance) => previews.push([theme, appearance]),
       onSelect: (theme, appearance) => selections.push([theme, appearance]),
@@ -345,22 +314,19 @@ describe("theme gallery", () => {
     });
 
     for (const width of [20, 80, 160]) {
-      expect(gallery.render(width).join("\n")).toContain("appearance");
+      const rendered = gallery.render(width).join("\n");
+      expect(rendered).toContain("dark canvas");
+      expect(rendered).not.toContain("appearance:");
     }
-    gallery.handleInput("\u001b[A");
     gallery.handleInput("\r");
-    expect(previews).toEqual([["ember", "light"]]);
-    expect(selections).toEqual([["ember", "light"]]);
+    expect(previews).toEqual([]);
+    expect(selections).toEqual([["ember", "dark"]]);
 
     const pointerPreviews: Array<[string, string]> = [];
     const pointerSelections: Array<[string, string]> = [];
     const pointerGallery = new ThemeGalleryComponent({
       currentTheme: "ember",
-      appearance: "system",
-      availableThemes: [
-        { name: "ember", path: "/tmp/themes/ember.json" },
-        { name: "ember-light", path: "/tmp/themes/ember-light.json" },
-      ],
+      availableThemes: [{ name: "ember", path: "/tmp/themes/ember.json" }],
       catalog,
       onPreview: (theme, appearance) => pointerPreviews.push([theme, appearance]),
       onSelect: (theme, appearance) => pointerSelections.push([theme, appearance]),
@@ -368,26 +334,26 @@ describe("theme gallery", () => {
     });
     const regions: RenderedRegion[] = [];
     pointerGallery.render(80, context(regions));
-    const light = regions.find((region) => region.id === "select-item-2");
-    expect(light).toBeDefined();
-    light?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    const dark = regions.find((region) => region.id === "select-item-0");
+    expect(dark).toBeDefined();
+    dark?.handlePointer({ kind: "hover", column: 0, row: 0 });
     expect(pointerPreviews).toEqual(previews);
-    light?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    dark?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(pointerSelections).toEqual(selections);
   });
 
-  it("groups entries by appearance family, then label within the group", () => {
+  it("groups dark entries by label", () => {
     const groupedCatalog = parseThemeGalleryCatalog({
       schemaVersion: 1,
       themes: [
         {
           name: "parch",
           label: "Parch",
-          family: "light",
+          family: "dark",
           depth: "truecolor",
           pair: null,
           accessibility: {
-            backgrounds: ["#ffffff"],
+            backgrounds: ["#15121f"],
             contrast: "high contrast",
             colorVision: "checked",
             nonColorCues: ["theme name"],
@@ -413,7 +379,7 @@ describe("theme gallery", () => {
           label: "Pair",
           family: "dark",
           depth: "truecolor",
-          pair: "pair-light",
+          pair: null,
           accessibility: {
             backgrounds: ["#000000"],
             contrast: "high contrast",
@@ -422,26 +388,11 @@ describe("theme gallery", () => {
           },
           previewFixture: "pair-preview",
         },
-        {
-          name: "pair-light",
-          label: "Pair Light",
-          family: "light",
-          depth: "truecolor",
-          pair: "pair",
-          accessibility: {
-            backgrounds: ["#ffffff"],
-            contrast: "high contrast",
-            colorVision: "checked",
-            nonColorCues: ["theme name"],
-          },
-          previewFixture: "pair-light-preview",
-        },
       ],
       previewFixtures: [
         { id: "parch-preview", theme: "parch" },
         { id: "night-preview", theme: "night" },
         { id: "pair-preview", theme: "pair" },
-        { id: "pair-light-preview", theme: "pair-light" },
       ],
     });
     const entries = buildThemeGalleryEntries(
@@ -449,21 +400,17 @@ describe("theme gallery", () => {
         { name: "parch", path: undefined },
         { name: "night", path: undefined },
         { name: "pair", path: undefined },
-        { name: "pair-light", path: undefined },
       ],
       groupedCatalog,
     );
-    expect(entries.map((entry) => entry.name)).toEqual(["pair", "night", "parch"]);
-    expect(entries.map((entry) => entry.family)).toEqual(["neutral", "dark", "light"]);
+    expect(entries.map((entry) => entry.name)).toEqual(["night", "pair", "parch"]);
+    expect(entries.map((entry) => entry.family)).toEqual(["dark", "dark", "dark"]);
   });
 
   it("shows the empty state instead of stale facts for a zero-match query", () => {
     const gallery = new ThemeGalleryComponent({
       currentTheme: "ember",
-      availableThemes: [
-        { name: "ember", path: "/tmp/themes/ember.json" },
-        { name: "ember-light", path: "/tmp/themes/ember-light.json" },
-      ],
+      availableThemes: [{ name: "ember", path: "/tmp/themes/ember.json" }],
       catalog,
       onPreview: noop,
       onSelect: noop,

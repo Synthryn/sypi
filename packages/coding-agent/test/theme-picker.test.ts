@@ -53,15 +53,7 @@ describe("theme picker", () => {
 
   it("ships Synthryn and depth-specific themes alongside user themes", () => {
     const names = getAvailableThemes();
-    expect(names).toEqual(
-      expect.arrayContaining([
-        "synthryn",
-        "synthryn-light",
-        "synthryn-256",
-        "synthryn-light-256",
-        "synthryn-16",
-        "synthryn-light-16",
-      ]),
-    );
+    expect(names).toEqual(expect.arrayContaining(["synthryn", "synthryn-256", "synthryn-16"]));
+    expect(names).not.toEqual(expect.arrayContaining(["synthryn-light", "synthryn-light-256"]));
   });
 });

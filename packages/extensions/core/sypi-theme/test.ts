@@ -64,18 +64,14 @@ function tempThemesDir(): string {
 }
 
 describe("shipped library", () => {
-  it("ships a theme for every family and depth, with the brand default", () => {
+  it("ships a dark theme for every depth, with the brand default", () => {
     const names = specs().map((spec) => spec.name);
     expect(names).toContain(DEFAULT_THEME);
     expect(DEFAULT_THEME).toBe("synthryn");
     for (const depth of ["truecolor", "palette", "ansi16"] as const) {
-      for (const family of ["dark", "light"] as const) {
-        expect(
-          specs().some((spec) => spec.depth === depth && spec.family === family),
-          `no ${family} ${depth} theme ships`,
-        ).toBe(true);
-      }
+      expect(specs().some((spec) => spec.depth === depth && spec.family === "dark")).toBe(true);
     }
+    expect(specs().every((spec) => spec.family === "dark")).toBe(true);
   });
 
   it("every theme loads with every role answered", () => {
@@ -100,7 +96,7 @@ describe("shipped library", () => {
     expect(describeFindings(findings)).toBe("");
   });
 
-  it("ships forty-eight selectable SyPi identities with paired appearances", () => {
+  it("ships twenty-eight selectable SyPi identities as dark palettes", () => {
     const identities = builtinThemeIdentities();
     expect(identities).toHaveLength(BUILTIN_THEME_IDENTITY_COUNT);
     expect(identities).toContain("maple");
@@ -113,18 +109,13 @@ describe("shipped library", () => {
     });
     for (const identity of identities) {
       expect(specs().some((spec) => spec.name === identity && spec.family === "dark")).toBe(true);
-      const lightName = identity.endsWith("-contrast")
-        ? `${identity.slice(0, -"-contrast".length)}-light-contrast`
-        : `${identity}-light`;
-      expect(specs().some((spec) => spec.name === lightName && spec.family === "light")).toBe(true);
     }
   });
 
-  it("ships generated palette appearances as measured dark and light pairs", () => {
+  it("ships generated dark palettes with measured metadata", () => {
     const owned = specs().filter((spec) => spec.name.startsWith("sypi-"));
-    expect(owned).toHaveLength(48);
+    expect(owned).toHaveLength(24);
     expect(owned.filter((spec) => spec.family === "dark")).toHaveLength(24);
-    expect(owned.filter((spec) => spec.family === "light")).toHaveLength(24);
     for (const spec of owned) {
       expect(spec.depth, spec.name).toBe("truecolor");
       expect(spec.accessibility, spec.name).toBeDefined();
@@ -286,19 +277,19 @@ describe("terminal capability, read only from an environment handed in", () => {
     expect(detectDepth({ TERM: "xterm-kitty" })).toBe("ansi16");
   });
 
-  it("reads the background family from COLORFGBG and defaults to dark", () => {
+  it("keeps the applied family dark regardless of COLORFGBG", () => {
     expect(detectFamily({})).toBe("dark");
     expect(detectFamily({ COLORFGBG: "15;0" })).toBe("dark");
-    expect(detectFamily({ COLORFGBG: "0;15" })).toBe("light");
-    expect(detectFamily({ COLORFGBG: "0;default;15" })).toBe("light");
+    expect(detectFamily({ COLORFGBG: "0;15" })).toBe("dark");
+    expect(detectFamily({ COLORFGBG: "0;default;15" })).toBe("dark");
   });
 
   it("picks a theme the terminal can actually render, and falls back downward", () => {
     const available = specs().map((spec) => spec.name);
     expect(selectTheme({ depth: "truecolor", family: "dark", available })).toBe("synthryn");
-    expect(selectTheme({ depth: "truecolor", family: "light", available })).toBe("synthryn-light");
+    expect(selectTheme({ depth: "truecolor", family: "dark", available })).toBe("synthryn");
     expect(selectTheme({ depth: "palette", family: "dark", available })).toBe("synthryn-256");
-    expect(selectTheme({ depth: "ansi16", family: "light", available })).toBe("synthryn-light-16");
+    expect(selectTheme({ depth: "ansi16", family: "dark", available })).toBe("synthryn-16");
     // Nothing installed but the default: selection never names a missing file.
     expect(selectTheme({ depth: "ansi16", family: "dark", available: [] })).toBe(DEFAULT_THEME);
   });
@@ -307,19 +298,19 @@ describe("terminal capability, read only from an environment handed in", () => {
 describe("canonical theme preference migration", () => {
   it("collapses legacy capability and appearance suffixes into one preference", () => {
     expect(migrateThemePreference("synthryn-light-256")).toEqual({
-      preference: { identity: "synthryn", appearance: "light" },
+      preference: { identity: "synthryn", appearance: "dark" },
       migrated: true,
     });
     expect(migrateThemePreference("maple-light/maple-256")).toEqual({
-      preference: { identity: "maple", appearance: "system" },
+      preference: { identity: "maple", appearance: "dark" },
       migrated: true,
     });
     expect(migrateThemePreference("synthryn")).toEqual({
-      preference: { identity: "synthryn", appearance: "system" },
+      preference: { identity: "synthryn", appearance: "dark" },
       migrated: false,
     });
     expect(migrateThemePreference("light/dark")).toEqual({
-      preference: { identity: "synthryn", appearance: "system" },
+      preference: { identity: "synthryn", appearance: "dark" },
       migrated: true,
     });
   });
@@ -338,21 +329,21 @@ describe("canonical theme preference migration", () => {
     expect(
       resolveThemePreference(
         { identity: "synthryn", appearance: "dark" },
-        { family: "light", depth: "palette", available },
+        { family: "dark", depth: "palette", available },
       ),
     ).toBe("synthryn-256");
     expect(
       resolveThemePreference(
-        { identity: "synthryn", appearance: "system" },
-        { family: "light", depth: "ansi16", available },
+        { identity: "synthryn", appearance: "dark" },
+        { family: "dark", depth: "ansi16", available },
       ),
-    ).toBe("synthryn-light-16");
+    ).toBe("synthryn-16");
     expect(
       resolveThemePreference(
-        { identity: "maple", appearance: "light" },
+        { identity: "maple", appearance: "dark" },
         { family: "dark", depth: "truecolor", available },
       ),
-    ).toBe("maple-light");
+    ).toBe("maple");
   });
 });
 
@@ -397,6 +388,12 @@ describe("a theme that cannot express a role does not load", () => {
     expect(() => parseTheme("x", { name: "a/b", canvas: "dark", colors: complete() })).toThrow(
       /"\/"/u,
     );
+  });
+
+  it("refuses a light canvas instead of loading a light theme", () => {
+    expect(() =>
+      parseTheme("light", { name: "light", canvas: "light", colors: complete() }),
+    ).toThrow(/unsupported light canvas/u);
   });
 
   it("lets thinkingMax alone default, because the host defines that fallback", () => {

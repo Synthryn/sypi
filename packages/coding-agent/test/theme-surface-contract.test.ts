@@ -53,7 +53,7 @@ describe("theme semantic-surface contract", () => {
     }
   });
 
-  it("repaints every surface for preview, then restores original surface on cancel", () => {
+  it("rejects light selections without changing the painted surface", () => {
     vi.stubEnv("NO_COLOR", "");
     initTheme("dark", false);
     const initial = new Map<ThemeSurface, string>();
@@ -61,12 +61,7 @@ describe("theme semantic-surface contract", () => {
       initial.set(surface, theme.surfaceFor(surface, "preview", 20));
     }
 
-    expect(setTheme("light", false).success).toBe(true);
-    for (const surface of Object.keys(THEME_SURFACE_ROLES) as ThemeSurface[]) {
-      expect(theme.surfaceFor(surface, "preview", 20)).not.toBe(initial.get(surface));
-    }
-
-    expect(setTheme("dark", false).success).toBe(true);
+    expect(setTheme("light", false).success).toBe(false);
     for (const surface of Object.keys(THEME_SURFACE_ROLES) as ThemeSurface[]) {
       expect(theme.surfaceFor(surface, "preview", 20)).toBe(initial.get(surface));
     }

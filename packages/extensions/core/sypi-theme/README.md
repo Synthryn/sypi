@@ -1,9 +1,9 @@
 # sypi-theme
 
 Owns the shipped theme library, its on-disk location, and terminal selection.
-Twenty-eight visual identities ship (`BUILTIN_THEME_IDENTITY_COUNT` in
-`library.ts`). Each has light/dark and reduced-colour siblings on disk. The
-Synthryn-branded theme is the default. `/theme` opens a centred board with live
+Twenty-eight dark visual identities ship (`BUILTIN_THEME_IDENTITY_COUNT` in
+`library.ts`), with reduced-colour depth variants where needed. The SyPi theme
+is the default. `/theme` opens a centred board with live
 preview and restores the starting theme on cancel. `/theme <name>` applies one
 directly.
 
@@ -29,15 +29,14 @@ applied theme fails to load, the session reports the failure and points to
 
 `brand.json` holds the brand tokens as published: indigo grounds, lighter
 violets, terracotta accents, warm neutrals. Those are values chosen against a
-white page. A terminal background belongs to the user, so the tokens are not
-pasted — `derive.ts` reads each token's **hue** and solves for a new colour at a
+web canvas. The terminal uses one dark canvas, so the tokens are not pasted —
+`derive.ts` reads each token's **hue** and solves for a new colour at a
 stated CIELAB lightness, carrying as much of the brand's chroma as the sRGB gamut
 allows. A recipe is therefore a lightness plan (`recipes.ts`), and the brand
 survives as hue while lightness moves to wherever the terminal needs it.
 
-Dark plans hold every primary role at or above L\* 64 and light plans at or below
-L\* 45 — the lightnesses those roles need to clear 4.5:1 against the extremes of
-the background range the theme declares.
+Dark plans hold every primary role at or above L\* 64 — the lightnesses those
+roles need to clear 4.5:1 against the shared near-black canvas.
 
 Three hues leave the brand, each for a stated reason: caution and danger are
 rotations off the accent so a warning is not the brand's own colour, and success

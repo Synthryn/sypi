@@ -201,7 +201,7 @@ describe("dark-only theme regressions", () => {
 
     const gallery = new ThemeGalleryComponent({
       currentTheme: "ember",
-      appearance: "system",
+      appearance: "dark",
       availableThemes: themes,
       catalog: singleThemeCatalog("ember"),
       onPreview: () => {},

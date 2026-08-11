@@ -24,7 +24,6 @@ describe("build theme environment", () => {
 
   it("falls back to bundled themes when embedded JSON is malformed", async () => {
     vi.stubEnv("SYPI_BUILD_DARK_THEME", "not JSON");
-    vi.stubEnv("SYPI_BUILD_LIGHT_THEME", readTheme("light"));
 
     const { getThemeByName } = await loadThemeModule();
 
@@ -33,7 +32,6 @@ describe("build theme environment", () => {
 
   it("falls back to bundled themes when an embedded theme is structurally invalid", async () => {
     vi.stubEnv("SYPI_BUILD_DARK_THEME", JSON.stringify({ name: "dark", colors: {} }));
-    vi.stubEnv("SYPI_BUILD_LIGHT_THEME", readTheme("light"));
 
     const { getThemeByName } = await loadThemeModule();
 
@@ -45,15 +43,11 @@ describe("build theme environment", () => {
       "SYPI_BUILD_DARK_THEME",
       readTheme("dark").replace('"name": "dark"', '"name": "embedded-dark"'),
     );
-    vi.stubEnv(
-      "SYPI_BUILD_LIGHT_THEME",
-      readTheme("light").replace('"name": "light"', '"name": "embedded-light"'),
-    );
 
     const { getThemeByName } = await loadThemeModule();
 
     expect(getThemeByName("dark")?.name).toBe("embedded-dark");
-    expect(getThemeByName("light")?.name).toBe("embedded-light");
+    expect(getThemeByName("light")).toBeUndefined();
   });
 
   it("loads full embedded theme collections for compiled binaries", async () => {
@@ -76,22 +70,21 @@ describe("build theme environment", () => {
 
     const names = getAvailableThemes();
     expect(names).toContain("sypi-axis");
-    expect(names).toContain("sypi-axis-light");
-    expect(names.filter((name) => name.startsWith("sypi-"))).toHaveLength(48);
+    expect(names).not.toContain("sypi-axis-light");
+    expect(names.filter((name) => name.startsWith("sypi-") && !name.endsWith("-256"))).toHaveLength(
+      24,
+    );
     expect(getThemeByName("sypi-axis")?.name).toBe("sypi-axis");
   });
 
   it("does not expose nonexistent paths for embedded themes", async () => {
     vi.stubEnv("SYPI_BUILD_DARK_THEME", readTheme("dark"));
-    vi.stubEnv("SYPI_BUILD_LIGHT_THEME", readTheme("light"));
 
     const { getAvailableThemesWithPaths } = await loadThemeModule();
 
     expect(getAvailableThemesWithPaths()).toEqual(
-      expect.arrayContaining([
-        { name: "dark", path: undefined },
-        { name: "light", path: undefined },
-      ]),
+      expect.arrayContaining([{ name: "dark", path: undefined }]),
     );
+    expect(getAvailableThemesWithPaths()).not.toContainEqual({ name: "light", path: undefined });
   });
 });

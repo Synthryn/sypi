@@ -5,7 +5,6 @@ import { getCustomThemesDir, getThemesDir } from "../../../config.ts";
 import type { AppearanceMode } from "../../../core/appearance.ts";
 import {
   darkCanvas,
-  lightCanvas,
   resolveThemeColors,
   withThemeColorFallbacks,
   type ColorMode,
@@ -28,25 +27,26 @@ function getBuiltinThemes(): Record<string, ThemeJson> {
     const embeddedThemes = getEmbeddedBuiltinThemes(
       (process.env as NodeJS.ProcessEnv & { SYPI_BUILD_THEMES?: string }).SYPI_BUILD_THEMES,
       (process.env as NodeJS.ProcessEnv & { SYPI_BUILD_DARK_THEME?: string }).SYPI_BUILD_DARK_THEME,
-      (process.env as NodeJS.ProcessEnv & { SYPI_BUILD_LIGHT_THEME?: string })
-        .SYPI_BUILD_LIGHT_THEME,
     );
     if (embeddedThemes) {
       BUILTIN_THEMES = embeddedThemes;
       BUILTIN_THEMES_ARE_EMBEDDED = true;
     } else {
       const themesDir = getThemesDir();
-      BUILTIN_THEMES = Object.fromEntries(
-        fs
-          .readdirSync(themesDir)
-          .filter((file) => file.endsWith(".json") && file !== "theme-schema.json")
-          .toSorted()
-          .map((file: string) => {
-            const themePath = path.join(themesDir, file);
-            const themeJson = parseThemeJsonContent(themePath, fs.readFileSync(themePath, "utf-8"));
-            return [themeJson.name, themeJson];
-          }),
-      );
+      const themes = fs
+        .readdirSync(themesDir)
+        .filter((file) => file.endsWith(".json") && file !== "theme-schema.json")
+        .toSorted()
+        .map((file: string) => {
+          const themePath = path.join(themesDir, file);
+          const themeJson = parseBuiltinThemeJsonContent(
+            themePath,
+            fs.readFileSync(themePath, "utf-8"),
+          );
+          return themeJson === undefined ? undefined : ([themeJson.name, themeJson] as const);
+        })
+        .filter((entry): entry is readonly [string, ThemeJson] => entry !== undefined);
+      BUILTIN_THEMES = Object.fromEntries(themes);
     }
   }
   return BUILTIN_THEMES;
@@ -63,7 +63,6 @@ export function isBuiltinTheme(name: string): boolean {
 function getEmbeddedBuiltinThemes(
   embeddedThemes: string | undefined,
   embeddedDark: string | undefined,
-  embeddedLight: string | undefined,
 ): Record<string, ThemeJson> | undefined {
   if (embeddedThemes !== undefined) {
     try {
@@ -71,29 +70,26 @@ function getEmbeddedBuiltinThemes(
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
         return undefined;
       }
-      const themes = Object.entries(parsed).map(([name, value]) => {
+      const themes: Array<readonly [string, ThemeJson]> = [];
+      for (const [name, value] of Object.entries(parsed)) {
+        if (isLightCanvas(value)) continue;
         const themeJson = parseThemeJson(`embedded theme ${name}`, value);
         if (themeJson.name !== name) {
           throw new Error(
             `Embedded theme key "${name}" does not match its name "${themeJson.name}"`,
           );
         }
-        return [name, themeJson] as const;
-      });
+        themes.push([name, themeJson]);
+      }
       return themes.length === 0 ? undefined : Object.fromEntries(themes);
     } catch {
       return undefined;
     }
   }
-  if (embeddedDark === undefined || embeddedLight === undefined) {
-    return undefined;
-  }
+  if (embeddedDark === undefined) return undefined;
 
   try {
-    return {
-      dark: parseThemeJsonContent("embedded dark theme", embeddedDark),
-      light: parseThemeJsonContent("embedded light theme", embeddedLight),
-    };
+    return { dark: parseThemeJsonContent("embedded dark theme", embeddedDark) };
   } catch {
     return undefined;
   }
@@ -117,6 +113,7 @@ export function getAvailableThemesWithPaths(
   const result: ThemeInfo[] = [];
   const seen = new Set<string>();
   const addTheme = (themeInfo: ThemeInfo) => {
+    if (isLegacyLightThemeName(themeInfo.name)) return;
     if (seen.has(themeInfo.name)) {
       return;
     }
@@ -188,15 +185,28 @@ export function resolveCustomThemePath(name: string): string {
 export function assertThemeNameIsValid(name: string): void {
   if (name.includes("/")) {
     throw new Error(
-      `Invalid theme name "${name}": theme names cannot contain "/" because it is reserved for automatic light/dark theme settings.`,
+      `Invalid theme name "${name}": theme names cannot contain "/" because it is reserved for legacy settings migration.`,
     );
   }
 }
 
+function isLightCanvas(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    "canvas" in value &&
+    value.canvas === "light"
+  );
+}
+
 function parseThemeJson(label: string, json: unknown): ThemeJson {
+  if (isLightCanvas(json)) {
+    throw new Error(`Light themes are not supported: theme "${label}" must use "canvas": "dark"`);
+  }
   if (typeof json === "object" && json !== null && !Array.isArray(json) && !("canvas" in json)) {
     throw new Error(
-      `Invalid theme "${label}": add "canvas": "dark" or "light" to normalize every surface to its family canvas.`,
+      `Invalid theme "${label}": add "canvas": "dark" to normalize every surface to the dark canvas.`,
     );
   }
   if (!validateThemeJson.Check(json)) {
@@ -226,7 +236,7 @@ function parseThemeJson(label: string, json: unknown): ThemeJson {
         .map((color) => `  - ${color}`)
         .join("\n");
       errorMessage += '\n\nPlease add these colors to your theme\'s "colors" object.';
-      errorMessage += "\nSee the built-in themes (dark.json, light.json) for reference values.";
+      errorMessage += "\nSee the built-in dark themes for reference values.";
     }
     if (otherErrors.length > 0) {
       errorMessage += `\n\nOther errors:\n${otherErrors.join("\n")}`;
@@ -253,7 +263,7 @@ function parseThemeJson(label: string, json: unknown): ThemeJson {
   return themeJson;
 }
 
-function parseThemeJsonContent(label: string, content: string): ThemeJson {
+function parseJsonContent(label: string, content: string): unknown {
   let json: unknown;
   try {
     json = JSON.parse(content);
@@ -265,13 +275,25 @@ function parseThemeJsonContent(label: string, content: string): ThemeJson {
       },
     );
   }
-  return parseThemeJson(label, json);
+  return json;
+}
+
+function parseThemeJsonContent(label: string, content: string): ThemeJson {
+  return parseThemeJson(label, parseJsonContent(label, content));
+}
+
+function parseBuiltinThemeJsonContent(label: string, content: string): ThemeJson | undefined {
+  const json = parseJsonContent(label, content);
+  return isLightCanvas(json) ? undefined : parseThemeJson(label, json);
 }
 
 export function loadThemeJson(
   name: string,
   registeredThemes: ReadonlyMap<string, Theme> = new Map(),
 ): ThemeJson {
+  if (isLegacyLightThemeName(name)) {
+    throw new Error(`Light themes are not supported: theme "${name}" must use "canvas": "dark"`);
+  }
   const builtinThemes = getBuiltinThemes();
   const builtinTheme = builtinThemes[name];
   if (builtinTheme !== undefined) {
@@ -309,7 +331,7 @@ function createTheme(themeJson: ThemeJson, mode?: ColorMode, sourcePath?: string
   );
   const fgColors: Record<ThemeColor, string | number> = {} as Record<ThemeColor, string | number>;
   const bgColors: Record<ThemeBg, string | number> = {} as Record<ThemeBg, string | number>;
-  const terminalBackground = themeJson.canvas === "dark" ? darkCanvas : lightCanvas;
+  const terminalBackground = darkCanvas;
   const bgColorKeys: Set<string> = new Set([
     "selectedBg",
     "userMessageBg",
@@ -349,6 +371,9 @@ export function loadTheme(
   mode?: ColorMode,
   registeredThemes: ReadonlyMap<string, Theme> = new Map(),
 ): Theme {
+  if (isLegacyLightThemeName(name)) {
+    throw new Error(`Light themes are not supported: theme "${name}" must use "canvas": "dark"`);
+  }
   const registeredTheme = registeredThemes.get(name);
   if (registeredTheme) {
     return registeredTheme;
@@ -395,8 +420,7 @@ export function getThemeByName(
     const alias = CULLED_THEME_ALIASES[baseIdentity(name)];
     if (alias === undefined) return undefined;
     try {
-      // The dark twin stands in for the existence check; appearance
-      // resolution maps to the twin's own light file when needed.
+      // The kept dark twin stands in for a culled identity.
       return loadTheme(alias, undefined, registeredThemes);
     } catch {
       return undefined;
@@ -408,6 +432,11 @@ export type TerminalTheme = "dark" | "light";
 
 function withoutCapabilitySuffix(name: string): string {
   return name.replace(/-(?:16|256)$/u, "");
+}
+
+function isLegacyLightThemeName(name: string): boolean {
+  const identity = withoutCapabilitySuffix(name);
+  return identity === "light";
 }
 
 /** Family/depth collapse without alias mapping — the key for culled-slug lookup. */
@@ -425,25 +454,15 @@ export function themeIdentityName(themeName: string): string {
   return CULLED_THEME_ALIASES[baseIdentity(themeName)] ?? baseIdentity(themeName);
 }
 
-/** Resolve one identity to its light/dark file; color depth is quantized later by Theme. */
+/** Resolve one identity to its dark file; color depth is quantized later by Theme. */
 export function resolveThemeAppearance(
   identity: string,
-  appearance: AppearanceMode,
-  terminalTheme: TerminalTheme,
+  _appearance: AppearanceMode,
+  _terminalTheme: TerminalTheme,
   availableThemes: readonly string[] = getAvailableThemes(),
 ): string | undefined {
-  const family = appearance === "system" ? terminalTheme : appearance;
   const canonical = themeIdentityName(identity);
-  const lightName =
-    canonical === "dark"
-      ? "light"
-      : canonical.endsWith("-contrast")
-        ? `${canonical.slice(0, -"-contrast".length)}-light-contrast`
-        : `${canonical}-light`;
-  const preferred = family === "light" ? lightName : canonical;
-  if (availableThemes.includes(preferred)) return preferred;
   if (availableThemes.includes(canonical)) return canonical;
-  if (availableThemes.includes(lightName)) return lightName;
   return undefined;
 }
 
@@ -466,13 +485,13 @@ export function parseAutoThemeSetting(
 
 export function resolveThemeSetting(
   themeSetting: string | undefined,
-  terminalTheme: TerminalTheme,
+  _terminalTheme: TerminalTheme,
 ): string | undefined {
   const autoTheme = parseAutoThemeSetting(themeSetting);
-  if (autoTheme) {
-    return terminalTheme === "light" ? autoTheme.lightTheme : autoTheme.darkTheme;
-  }
+  if (autoTheme) return autoTheme.darkTheme;
   if (themeSetting?.includes("/")) return undefined;
-  if (typeof themeSetting === "string") return themeSetting;
-  return undefined;
+  if (typeof themeSetting === "string") {
+    return resolveThemeAppearance(themeSetting, "dark", "dark") ?? themeSetting;
+  }
+  return DEFAULT_THEME;
 }

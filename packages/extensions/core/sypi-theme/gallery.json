@@ -6,28 +6,14 @@
       "label": "synthryn",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "synthryn-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "synthryn-preview"
-    },
-    {
-      "name": "synthryn-light",
-      "label": "synthryn light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "synthryn",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "synthryn-light-preview"
     },
     {
       "name": "synthryn-contrast",
@@ -36,26 +22,12 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#3a3a3a"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "synthryn-contrast-preview"
-    },
-    {
-      "name": "synthryn-light-contrast",
-      "label": "synthryn light contrast",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": null,
-      "accessibility": {
-        "backgrounds": ["#e0e0e0", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "synthryn-light-contrast-preview"
     },
     {
       "name": "synthryn-256",
@@ -64,26 +36,12 @@
       "depth": "256color",
       "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "synthryn-256-preview"
-    },
-    {
-      "name": "synthryn-light-256",
-      "label": "synthryn light 256",
-      "family": "light",
-      "depth": "256color",
-      "pair": null,
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "synthryn-light-256-preview"
     },
     {
       "name": "synthryn-16",
@@ -92,7 +50,7 @@
       "depth": "16color",
       "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -100,27 +58,13 @@
       "previewFixture": "synthryn-16-preview"
     },
     {
-      "name": "synthryn-light-16",
-      "label": "synthryn light 16",
-      "family": "light",
-      "depth": "16color",
-      "pair": null,
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "synthryn-light-16-preview"
-    },
-    {
       "name": "slate",
       "label": "slate",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "slate-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -128,60 +72,18 @@
       "previewFixture": "slate-preview"
     },
     {
-      "name": "parchment",
-      "label": "parchment",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": null,
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "parchment-preview"
-    },
-    {
-      "name": "slate-light",
-      "label": "slate light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "slate",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "slate-light-preview"
-    },
-    {
       "name": "maple",
       "label": "maple",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "maple-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#1f1a16"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "maple-preview"
-    },
-    {
-      "name": "maple-light",
-      "label": "maple light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "maple",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "maple-light-preview"
     },
     {
       "name": "maple-256",
@@ -190,7 +92,7 @@
       "depth": "256color",
       "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#1f1a16"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -202,9 +104,9 @@
       "label": "SyPi Axis",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-axis-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -212,27 +114,13 @@
       "previewFixture": "sypi-axis-preview"
     },
     {
-      "name": "sypi-axis-light",
-      "label": "SyPi Axis Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-axis",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-axis-light-preview"
-    },
-    {
       "name": "sypi-boreal",
       "label": "SyPi Boreal",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-boreal-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -240,27 +128,13 @@
       "previewFixture": "sypi-boreal-preview"
     },
     {
-      "name": "sypi-boreal-light",
-      "label": "SyPi Boreal Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-boreal",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-boreal-light-preview"
-    },
-    {
       "name": "sypi-cinder",
       "label": "SyPi Cinder",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-cinder-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -268,27 +142,13 @@
       "previewFixture": "sypi-cinder-preview"
     },
     {
-      "name": "sypi-cinder-light",
-      "label": "SyPi Cinder Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-cinder",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-cinder-light-preview"
-    },
-    {
       "name": "sypi-drift",
       "label": "SyPi Drift",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-drift-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -296,27 +156,13 @@
       "previewFixture": "sypi-drift-preview"
     },
     {
-      "name": "sypi-drift-light",
-      "label": "SyPi Drift Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-drift",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-drift-light-preview"
-    },
-    {
       "name": "sypi-emberline",
       "label": "SyPi Emberline",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-emberline-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -324,27 +170,13 @@
       "previewFixture": "sypi-emberline-preview"
     },
     {
-      "name": "sypi-emberline-light",
-      "label": "SyPi Emberline Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-emberline",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-emberline-light-preview"
-    },
-    {
       "name": "sypi-fathom",
       "label": "SyPi Fathom",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-fathom-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -352,27 +184,13 @@
       "previewFixture": "sypi-fathom-preview"
     },
     {
-      "name": "sypi-fathom-light",
-      "label": "SyPi Fathom Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-fathom",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-fathom-light-preview"
-    },
-    {
       "name": "sypi-grove",
       "label": "SyPi Grove",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-grove-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -380,27 +198,13 @@
       "previewFixture": "sypi-grove-preview"
     },
     {
-      "name": "sypi-grove-light",
-      "label": "SyPi Grove Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-grove",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-grove-light-preview"
-    },
-    {
       "name": "sypi-halcyon",
       "label": "SyPi Halcyon",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-halcyon-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -408,27 +212,13 @@
       "previewFixture": "sypi-halcyon-preview"
     },
     {
-      "name": "sypi-halcyon-light",
-      "label": "SyPi Halcyon Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-halcyon",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-halcyon-light-preview"
-    },
-    {
       "name": "sypi-ion",
       "label": "SyPi Ion",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-ion-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -436,27 +226,13 @@
       "previewFixture": "sypi-ion-preview"
     },
     {
-      "name": "sypi-ion-light",
-      "label": "SyPi Ion Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-ion",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-ion-light-preview"
-    },
-    {
       "name": "sypi-juniper",
       "label": "SyPi Juniper",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-juniper-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -464,27 +240,13 @@
       "previewFixture": "sypi-juniper-preview"
     },
     {
-      "name": "sypi-juniper-light",
-      "label": "SyPi Juniper Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-juniper",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-juniper-light-preview"
-    },
-    {
       "name": "sypi-keystone",
       "label": "SyPi Keystone",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-keystone-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -492,27 +254,13 @@
       "previewFixture": "sypi-keystone-preview"
     },
     {
-      "name": "sypi-keystone-light",
-      "label": "SyPi Keystone Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-keystone",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-keystone-light-preview"
-    },
-    {
       "name": "sypi-lumen",
       "label": "SyPi Lumen",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-lumen-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -520,27 +268,13 @@
       "previewFixture": "sypi-lumen-preview"
     },
     {
-      "name": "sypi-lumen-light",
-      "label": "SyPi Lumen Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-lumen",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-lumen-light-preview"
-    },
-    {
       "name": "sypi-meridian",
       "label": "SyPi Meridian",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-meridian-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -548,27 +282,13 @@
       "previewFixture": "sypi-meridian-preview"
     },
     {
-      "name": "sypi-meridian-light",
-      "label": "SyPi Meridian Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-meridian",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-meridian-light-preview"
-    },
-    {
       "name": "sypi-northstar",
       "label": "SyPi Northstar",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-northstar-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -576,27 +296,13 @@
       "previewFixture": "sypi-northstar-preview"
     },
     {
-      "name": "sypi-northstar-light",
-      "label": "SyPi Northstar Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-northstar",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-northstar-light-preview"
-    },
-    {
       "name": "sypi-ochre",
       "label": "SyPi Ochre",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-ochre-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -604,27 +310,13 @@
       "previewFixture": "sypi-ochre-preview"
     },
     {
-      "name": "sypi-ochre-light",
-      "label": "SyPi Ochre Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-ochre",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-ochre-light-preview"
-    },
-    {
       "name": "sypi-prairie",
       "label": "SyPi Prairie",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-prairie-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -632,27 +324,13 @@
       "previewFixture": "sypi-prairie-preview"
     },
     {
-      "name": "sypi-prairie-light",
-      "label": "SyPi Prairie Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-prairie",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-prairie-light-preview"
-    },
-    {
       "name": "sypi-quartz",
       "label": "SyPi Quartz",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-quartz-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -660,27 +338,13 @@
       "previewFixture": "sypi-quartz-preview"
     },
     {
-      "name": "sypi-quartz-light",
-      "label": "SyPi Quartz Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-quartz",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-quartz-light-preview"
-    },
-    {
       "name": "sypi-ripple",
       "label": "SyPi Ripple",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-ripple-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -688,27 +352,13 @@
       "previewFixture": "sypi-ripple-preview"
     },
     {
-      "name": "sypi-ripple-light",
-      "label": "SyPi Ripple Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-ripple",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-ripple-light-preview"
-    },
-    {
       "name": "sypi-solstice",
       "label": "SyPi Solstice",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-solstice-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -716,27 +366,13 @@
       "previewFixture": "sypi-solstice-preview"
     },
     {
-      "name": "sypi-solstice-light",
-      "label": "SyPi Solstice Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-solstice",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-solstice-light-preview"
-    },
-    {
       "name": "sypi-upland",
       "label": "SyPi Upland",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-upland-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -744,27 +380,13 @@
       "previewFixture": "sypi-upland-preview"
     },
     {
-      "name": "sypi-upland-light",
-      "label": "SyPi Upland Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-upland",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-upland-light-preview"
-    },
-    {
       "name": "sypi-verge",
       "label": "SyPi Verge",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-verge-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -772,27 +394,13 @@
       "previewFixture": "sypi-verge-preview"
     },
     {
-      "name": "sypi-verge-light",
-      "label": "SyPi Verge Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-verge",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-verge-light-preview"
-    },
-    {
       "name": "sypi-wayfinder",
       "label": "SyPi Wayfinder",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-wayfinder-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -800,27 +408,13 @@
       "previewFixture": "sypi-wayfinder-preview"
     },
     {
-      "name": "sypi-wayfinder-light",
-      "label": "SyPi Wayfinder Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-wayfinder",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-wayfinder-light-preview"
-    },
-    {
       "name": "sypi-zenith",
       "label": "SyPi Zenith",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-zenith-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -828,97 +422,24 @@
       "previewFixture": "sypi-zenith-preview"
     },
     {
-      "name": "sypi-zenith-light",
-      "label": "SyPi Zenith Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-zenith",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-zenith-light-preview"
-    },
-    {
       "name": "sypi-umbra",
       "label": "SyPi Umbra",
       "family": "dark",
       "depth": "truecolor",
-      "pair": "sypi-umbra-light",
+      "pair": null,
       "accessibility": {
-        "backgrounds": ["#000000", "#303030"],
+        "backgrounds": ["#15121f", "#15121f"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "sypi-umbra-preview"
-    },
-    {
-      "name": "sypi-umbra-light",
-      "label": "SyPi Umbra Light",
-      "family": "light",
-      "depth": "truecolor",
-      "pair": "sypi-umbra",
-      "accessibility": {
-        "backgrounds": ["#ececec", "#ffffff"],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": ["labels", "cursor", "diff markers"]
-      },
-      "previewFixture": "sypi-umbra-light-preview"
     }
   ],
   "previewFixtures": [
     {
       "id": "synthryn-preview",
       "theme": "synthryn",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "synthryn-light-preview",
-      "theme": "synthryn-light",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -1007,98 +528,8 @@
       ]
     },
     {
-      "id": "synthryn-light-contrast-preview",
-      "theme": "synthryn-light-contrast",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "synthryn-256-preview",
       "theme": "synthryn-256",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "synthryn-light-256-preview",
-      "theme": "synthryn-light-256",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -1187,51 +618,6 @@
       ]
     },
     {
-      "id": "synthryn-light-16-preview",
-      "theme": "synthryn-light-16",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "slate-preview",
       "theme": "slate",
       "viewport": {
@@ -1277,143 +663,8 @@
       ]
     },
     {
-      "id": "parchment-preview",
-      "theme": "parchment",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "slate-light-preview",
-      "theme": "slate-light",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "maple-preview",
       "theme": "maple",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "maple-light-preview",
-      "theme": "maple-light",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -1547,98 +798,8 @@
       ]
     },
     {
-      "id": "sypi-axis-light-preview",
-      "theme": "sypi-axis-light",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "sypi-boreal-preview",
       "theme": "sypi-boreal",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "sypi-boreal-light-preview",
-      "theme": "sypi-boreal-light",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -1727,98 +888,8 @@
       ]
     },
     {
-      "id": "sypi-cinder-light-preview",
-      "theme": "sypi-cinder-light",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "sypi-drift-preview",
       "theme": "sypi-drift",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "sypi-drift-light-preview",
-      "theme": "sypi-drift-light",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -1907,98 +978,8 @@
       ]
     },
     {
-      "id": "sypi-emberline-light-preview",
-      "theme": "sypi-emberline-light",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "sypi-fathom-preview",
       "theme": "sypi-fathom",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "sypi-fathom-light-preview",
-      "theme": "sypi-fathom-light",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -2087,98 +1068,8 @@
       ]
     },
     {
-      "id": "sypi-grove-light-preview",
-      "theme": "sypi-grove-light",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "sypi-halcyon-preview",
       "theme": "sypi-halcyon",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "sypi-halcyon-light-preview",
-      "theme": "sypi-halcyon-light",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -2267,98 +1158,8 @@
       ]
     },
     {
-      "id": "sypi-ion-light-preview",
-      "theme": "sypi-ion-light",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "sypi-juniper-preview",
       "theme": "sypi-juniper",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "sypi-juniper-light-preview",
-      "theme": "sypi-juniper-light",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -2447,98 +1248,8 @@
       ]
     },
     {
-      "id": "sypi-keystone-light-preview",
-      "theme": "sypi-keystone-light",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "sypi-lumen-preview",
       "theme": "sypi-lumen",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "sypi-lumen-light-preview",
-      "theme": "sypi-lumen-light",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -2627,98 +1338,8 @@
       ]
     },
     {
-      "id": "sypi-meridian-light-preview",
-      "theme": "sypi-meridian-light",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "sypi-northstar-preview",
       "theme": "sypi-northstar",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "sypi-northstar-light-preview",
-      "theme": "sypi-northstar-light",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -2807,98 +1428,8 @@
       ]
     },
     {
-      "id": "sypi-ochre-light-preview",
-      "theme": "sypi-ochre-light",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "sypi-prairie-preview",
       "theme": "sypi-prairie",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "sypi-prairie-light-preview",
-      "theme": "sypi-prairie-light",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -2987,98 +1518,8 @@
       ]
     },
     {
-      "id": "sypi-quartz-light-preview",
-      "theme": "sypi-quartz-light",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "sypi-ripple-preview",
       "theme": "sypi-ripple",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "sypi-ripple-light-preview",
-      "theme": "sypi-ripple-light",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -3167,98 +1608,8 @@
       ]
     },
     {
-      "id": "sypi-solstice-light-preview",
-      "theme": "sypi-solstice-light",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "sypi-upland-preview",
       "theme": "sypi-upland",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "sypi-upland-light-preview",
-      "theme": "sypi-upland-light",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -3347,98 +1698,8 @@
       ]
     },
     {
-      "id": "sypi-verge-light-preview",
-      "theme": "sypi-verge-light",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "sypi-wayfinder-preview",
       "theme": "sypi-wayfinder",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "sypi-wayfinder-light-preview",
-      "theme": "sypi-wayfinder-light",
       "viewport": {
         "columns": 20,
         "rows": 7
@@ -3527,98 +1788,8 @@
       ]
     },
     {
-      "id": "sypi-zenith-light-preview",
-      "theme": "sypi-zenith-light",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
       "id": "sypi-umbra-preview",
       "theme": "sypi-umbra",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "sypi-umbra-light-preview",
-      "theme": "sypi-umbra-light",
       "viewport": {
         "columns": 20,
         "rows": 7

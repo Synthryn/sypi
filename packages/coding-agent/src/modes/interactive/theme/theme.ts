@@ -13,7 +13,6 @@ import { ansi256ToHex } from "./ansi-palette.ts";
 import {
   darkCanvas,
   hexToRgb,
-  lightCanvas,
   THEME_SURFACE_ROLES,
   resolveThemeColors,
   resolveVarRefs,
@@ -48,7 +47,7 @@ import {
   theme,
 } from "./theme-registry.ts";
 
-export { darkCanvas, lightCanvas, THEME_SURFACE_ROLES, Theme };
+export { darkCanvas, THEME_SURFACE_ROLES, Theme };
 export type { ColorValue, ThemeBg, ThemeColor, ThemeSurface };
 export type { TerminalTheme, ThemeInfo };
 export { loadThemeFromPath };
@@ -80,8 +79,14 @@ export function initTheme(themeName?: string, enableWatcher: boolean = false): v
   initThemeFromRegistry(themeName ?? getDefaultTheme(), enableWatcher);
 }
 
+/** Applied terminal theme policy; raw terminal appearance stays diagnostic-only. */
+export type AppliedTerminalTheme = "dark";
+
 export interface TerminalThemeDetection {
-  theme: TerminalTheme;
+  /** Applied theme policy. Terminal appearance hints never select a light theme. */
+  theme: AppliedTerminalTheme;
+  /** Raw terminal hint retained for diagnostics and compatibility only. */
+  detectedFamily: TerminalTheme;
   source: "terminal background" | "COLORFGBG" | "fallback";
   detail: string;
   confidence: "high" | "low";
@@ -135,12 +140,13 @@ function getRgbColorLuminance({ r, g, b }: RgbColor): number {
   return 0.2126 * linearChannel(r) + 0.7152 * linearChannel(g) + 0.0722 * linearChannel(b);
 }
 
-function getAnsiColorLuminance(index: number): number {
-  return getRgbColorLuminance(hexToRgb(ansi256ToHex(index)));
+function getRawThemeForRgbColor(rgb: RgbColor): TerminalTheme {
+  return getRgbColorLuminance(rgb) >= 0.5 ? "light" : "dark";
 }
 
-export function getThemeForRgbColor(rgb: RgbColor): TerminalTheme {
-  return getRgbColorLuminance(rgb) >= 0.5 ? "light" : "dark";
+/** Legacy RGB diagnostic; the applied result is intentionally always dark. */
+export function getThemeForRgbColor(_rgb: RgbColor): AppliedTerminalTheme {
+  return "dark";
 }
 
 export function detectTerminalBackgroundFromEnv(
@@ -150,8 +156,10 @@ export function detectTerminalBackgroundFromEnv(
   const colorfgbg = env["COLORFGBG"] || "";
   const bg = getColorFgBgBackgroundIndex(colorfgbg);
   if (bg !== undefined) {
+    const detectedFamily = getRawThemeForRgbColor(hexToRgb(ansi256ToHex(bg)));
     return {
-      theme: getAnsiColorLuminance(bg) >= 0.5 ? "light" : "dark",
+      theme: "dark",
+      detectedFamily,
       source: "COLORFGBG",
       detail: `background color index ${bg}`,
       confidence: "high",
@@ -160,6 +168,7 @@ export function detectTerminalBackgroundFromEnv(
 
   return {
     theme: "dark",
+    detectedFamily: "dark",
     source: "fallback",
     detail: "no terminal background hint found",
     confidence: "low",
@@ -176,6 +185,7 @@ export async function detectTerminalBackgroundTheme({
     if (rgb) {
       return {
         theme: getThemeForRgbColor(rgb),
+        detectedFamily: getRawThemeForRgbColor(rgb),
         source: "terminal background",
         detail: `OSC 11 background rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`,
         confidence: "high",
@@ -192,10 +202,10 @@ export async function detectTerminalThemeForAuto({
   ui,
   timeoutMs,
   env,
-}: TerminalAutoThemeDetectionOptions): Promise<TerminalTheme> {
+}: TerminalAutoThemeDetectionOptions): Promise<AppliedTerminalTheme> {
   try {
     const colorScheme = await ui.queryTerminalColorScheme?.({ timeoutMs });
-    if (colorScheme) return colorScheme;
+    if (colorScheme) return "dark";
   } catch {
     // Fall back to OSC 11 / COLORFGBG detection when color-scheme DSR is unsupported.
   }
@@ -207,13 +217,11 @@ export function selectBuiltinTheme(
   trueColor: boolean,
   available: readonly string[] = getBuiltinThemeNames(),
 ): string {
-  const base =
-    detectTerminalBackgroundFromEnv({ env }).theme === "light" ? "synthryn-light" : DEFAULT_THEME;
   const name = trueColor
-    ? base
+    ? DEFAULT_THEME
     : (env["TERM"] ?? "").includes("256color")
-      ? `${base}-256`
-      : `${base}-16`;
+      ? `${DEFAULT_THEME}-256`
+      : `${DEFAULT_THEME}-16`;
   return available.includes(name) ? name : DEFAULT_THEME;
 }
 
@@ -224,11 +232,10 @@ export function getDefaultTheme(): string {
 export function getResolvedThemeColors(themeName?: string): Record<string, string> {
   const name = themeName ?? getCurrentThemeName() ?? getDefaultTheme();
   const themeJson = loadThemeJson(name, getRegisteredThemes());
-  const isLight = themeJson.canvas === "light";
   const resolved = resolveThemeColors(withThemeColorFallbacks(themeJson.colors), themeJson.vars);
 
   // Default text color for empty values (terminal uses default fg color)
-  const defaultText = isLight ? "#000000" : "#e5e5e7";
+  const defaultText = "#e5e5e7";
 
   const cssColors: Record<string, string> = {};
   for (const [key, value] of Object.entries(resolved)) {
@@ -249,9 +256,8 @@ export function getResolvedThemeColors(themeName?: string): Record<string, strin
  * Reads the theme's declared `canvas` polarity rather than its name — most
  * light themes are not literally named "light" (sypi-ripple-light, etc).
  */
-export function isLightTheme(themeName?: string): boolean {
-  const name = themeName ?? getCurrentThemeName() ?? getDefaultTheme();
-  return loadThemeJson(name, getRegisteredThemes()).canvas === "light";
+export function isLightTheme(_themeName?: string): boolean {
+  return false;
 }
 
 /**

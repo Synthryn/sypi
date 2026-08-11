@@ -10,11 +10,7 @@ const ThemeGalleryDepthSchema = Type.Union([
   Type.Literal("256color"),
   Type.Literal("16color"),
 ]);
-const ThemeGalleryFamilySchema = Type.Union([
-  Type.Literal("dark"),
-  Type.Literal("light"),
-  Type.Literal("neutral"),
-]);
+const ThemeGalleryFamilySchema = Type.Literal("dark");
 const ThemeGalleryAccessibilitySchema = Type.Object(
   {
     backgrounds: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
@@ -30,7 +26,7 @@ const ThemeGalleryThemeSchema = Type.Object(
     label: Type.String({ minLength: 1 }),
     family: ThemeGalleryFamilySchema,
     depth: ThemeGalleryDepthSchema,
-    pair: Type.Union([Type.String({ minLength: 1 }), Type.Null()]),
+    pair: Type.Null(),
     accessibility: ThemeGalleryAccessibilitySchema,
     previewFixture: Type.String({ minLength: 1 }),
   },
@@ -91,17 +87,6 @@ export function parseThemeGalleryCatalog(value: unknown): ThemeGalleryCatalog {
   }
   for (const entry of catalog.themes) {
     if (!fixtures.has(entry.previewFixture)) throw catalogError();
-    if (entry.pair === null) continue;
-    if (entry.pair === entry.name) throw catalogError();
-    const pair = catalog.themes.find((candidate) => candidate.name === entry.pair);
-    if (
-      pair === undefined ||
-      pair.pair !== entry.name ||
-      pair.family === entry.family ||
-      pair.depth !== entry.depth
-    ) {
-      throw catalogError();
-    }
   }
   for (const entry of catalog.themes) {
     const fixture = catalog.previewFixtures.find(
@@ -157,6 +142,13 @@ function entrySearchText(entry: ThemeGalleryEntry): string {
     .toLowerCase();
 }
 
+function isLegacyLightThemeName(name: string): boolean {
+  const identity = name.replace(/-(?:16|256)$/u, "");
+  return (
+    identity === "light" || identity.endsWith("-light") || identity.endsWith("-light-contrast")
+  );
+}
+
 /** Resolve optional pack metadata against themes reachable in current process. */
 export function buildThemeGalleryEntries(
   themes: readonly ThemeInfo[],
@@ -167,10 +159,12 @@ export function buildThemeGalleryEntries(
     for (const entry of themeCatalog.themes) entriesByName.set(entry.name, entry);
   }
 
-  const raw = themes.map<ThemeGalleryEntry>((themeInfo) => {
+  const raw: ThemeGalleryEntry[] = [];
+  for (const themeInfo of themes) {
+    if (isLegacyLightThemeName(themeInfo.name)) continue;
     const metadata = entriesByName.get(themeInfo.name);
     if (metadata === undefined) {
-      return {
+      raw.push({
         name: themeInfo.name,
         label: themeInfo.name,
         family: "unknown",
@@ -181,14 +175,14 @@ export function buildThemeGalleryEntries(
           nonColorCues: ["theme name"],
         },
         source: "available",
-      };
+      });
+      continue;
     }
-    return {
+    raw.push({
       name: metadata.name,
       label: metadata.label,
       family: metadata.family,
       depth: metadata.depth,
-      ...(metadata.pair === null ? {} : { pair: metadata.pair }),
       previewFixture: metadata.previewFixture,
       accessibility: {
         contrast: metadata.accessibility.contrast,
@@ -196,48 +190,28 @@ export function buildThemeGalleryEntries(
         nonColorCues: metadata.accessibility.nonColorCues,
       },
       source: "catalog",
-    };
-  });
+    });
+  }
   const identities = new Map<string, ThemeGalleryEntry>();
   for (const entry of raw) {
     if (entry.depth !== "truecolor" && entry.depth !== "unknown") continue;
     const identity = themeIdentityName(entry.name);
     const existing = identities.get(identity);
-    const preferred =
-      existing === undefined || (existing.family === "light" && entry.family !== "light");
+    const preferred = existing === undefined;
     if (!preferred) continue;
-    const label = identity === entry.name ? entry.label : entry.label.replace(/\s+light$/iu, "");
     identities.set(identity, {
       ...entry,
       name: identity,
-      label,
-      family: raw.some(
-        (candidate) =>
-          (candidate.depth === "truecolor" || candidate.depth === "unknown") &&
-          candidate.family !== entry.family &&
-          themeIdentityName(candidate.name) === identity,
-      )
-        ? "neutral"
-        : entry.family,
     });
   }
   return sortThemeGalleryEntries([...identities.values()]);
 }
 
-/** Identity sort groups: paired (dark+light) first, then standalone dark and
- *  light families, unknowns last. Prevents a canvas-light identity like
- *  parchment from interleaving alphabetically among dark themes. */
-const FAMILY_GROUP_RANK: Readonly<Record<ThemeGalleryCatalogTheme["family"], number>> = {
-  neutral: 0,
-  dark: 1,
-  light: 2,
-};
-
 function familyGroupRank(family: ThemeGalleryEntry["family"]): number {
-  return family === "unknown" ? 3 : FAMILY_GROUP_RANK[family];
+  return family === "unknown" ? 1 : 0;
 }
 
-/** Grouped by appearance, then deterministic label order within each group. */
+/** Grouped by dark metadata, then deterministic label order within each group. */
 function sortThemeGalleryEntries(entries: readonly ThemeGalleryEntry[]): ThemeGalleryEntry[] {
   return [...entries].toSorted(
     (first, second) =>

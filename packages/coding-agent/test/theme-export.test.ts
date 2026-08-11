@@ -129,16 +129,11 @@ describe("getThemeExportColors", () => {
     }
   });
 
-  it("resolves a light theme's default text color from its declared canvas, not its name", () => {
+  it("rejects a light canvas and exposes no light export path", () => {
     const darkTheme = JSON.parse(
       readFileSync(new URL("../src/modes/interactive/theme/dark.json", import.meta.url), "utf-8"),
     ) as ThemeFile;
 
-    // Most light themes are not literally named "light" (sypi-ripple-light,
-    // sypi-zenith-light, etc). A name check would send this theme's empty
-    // "text" through the dark default and leave it unreadable on a light
-    // canvas, so this deliberately picks a name that a `=== "light"` check
-    // would still classify as dark.
     const customTheme: ThemeFile = {
       ...darkTheme,
       name: "custom-canvas-light-polarity",
@@ -156,8 +151,10 @@ describe("getThemeExportColors", () => {
       JSON.stringify(customTheme, null, 2),
     );
 
-    expect(getResolvedThemeColors("custom-canvas-light-polarity")["text"]).toBe("#000000");
-    expect(isLightTheme("custom-canvas-light-polarity")).toBe(true);
+    expect(() => getResolvedThemeColors("custom-canvas-light-polarity")).toThrow(
+      /Light themes are not supported/u,
+    );
+    expect(isLightTheme("custom-canvas-light-polarity")).toBe(false);
   });
 
   it("keeps the dark default text color for a dark theme named to look light", () => {
@@ -165,8 +162,7 @@ describe("getThemeExportColors", () => {
       readFileSync(new URL("../src/modes/interactive/theme/dark.json", import.meta.url), "utf-8"),
     ) as ThemeFile;
 
-    // Mirror image of the case above: a name containing "light" but a
-    // canvas of "dark" must not be classified as light either.
+    // A legacy-looking name still has no light export path.
     const customTheme: ThemeFile = {
       ...darkTheme,
       name: "custom-not-actually-light",
@@ -184,7 +180,7 @@ describe("getThemeExportColors", () => {
       JSON.stringify(customTheme, null, 2),
     );
 
-    expect(getResolvedThemeColors("custom-not-actually-light")["text"]).toBe("#e5e5e7");
+    expect(getResolvedThemeColors("custom-not-actually-light")["text"]).toBe("#f4e7de");
     expect(isLightTheme("custom-not-actually-light")).toBe(false);
   });
 });
@@ -267,9 +263,9 @@ describe("resolveExportSurfaceColors", () => {
     // derivation can read, and a transparent export would be unreadable
     // rather than merely unthemed.
     expect(resolveExportSurfaceColors("surface-bare")).toEqual({
-      pageBg: "rgb(24, 24, 30)",
-      cardBg: "rgb(30, 30, 36)",
-      infoBg: "rgb(60, 55, 40)",
+      pageBg: "rgb(21, 18, 31)",
+      cardBg: "rgb(21, 18, 31)",
+      infoBg: "rgb(21, 18, 31)",
     });
   });
 });

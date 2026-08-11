@@ -3,8 +3,14 @@ import { builtinThemeIdentities, libraryThemes, loadCollection, seedThemes } fro
 export function themePickerNames(available) {
   const builtins = new Set(libraryThemes().map((spec) => spec.name));
   const identities = builtinThemeIdentities().filter((identity) => available.includes(identity));
-  const custom = available.filter((name) => !builtins.has(name));
+  const custom = available.filter((name) => !builtins.has(name) && !isLegacyLightThemeName(name));
   return [...identities, ...custom].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+function isLegacyLightThemeName(name) {
+  const identity = name.replace(/-(?:16|256)$/u, "");
+  return (
+    identity === "light" || identity.endsWith("-light") || identity.endsWith("-light-contrast")
+  );
 }
 /**
  * Put the library on disk for direct optional-command use. Interactive startup

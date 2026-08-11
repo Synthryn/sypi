@@ -1,7 +1,7 @@
 /**
  * sypi-theme/recipes — the shipped library as data.
  *
- * A truecolour theme is a lightness plan over the derived brand hues
+ * A truecolour theme is a dark lightness plan over the derived brand hues
  * (see `derive.ts`). A palette-index theme is that same theme quantized the way
  * the host quantizes it, shipped explicitly for terminals that claim 24-bit
  * colour and then mangle it. A 16-colour theme is a slot map: at that depth the
@@ -86,85 +86,26 @@ const DARK_CONTRAST: ThemeRecipe["plan"] = {
   export: { pageBg: 7, cardBg: 10, infoBg: 14 },
 };
 
-/**
- * Light plans keep every primary role below L* 45 for the mirror reason, and
- * spread the three status stops far enough apart in lightness that they stay
- * separable when hue is unavailable.
- */
-const LIGHT: ThemeRecipe["plan"] = {
-  stops: {
-    ink: 20,
-    inkSoft: 29,
-    muted: 42,
-    dim: 51,
-    edge: 68,
-    edgeSoft: 79,
-    accent: 37,
-    accentSoft: 31,
-    signal: 35,
-    signalSoft: 29,
-    ok: 41,
-    warn: 43,
-    danger: 19,
-    surfaceBase: 95,
-    surfaceLift: 93,
-    surfaceSelect: 88,
-    surfacePending: 92,
-    surfaceOk: 92,
-    surfaceDanger: 91,
-  },
-  export: { pageBg: 98, cardBg: 95, infoBg: 92 },
-};
-
-const LIGHT_CONTRAST: ThemeRecipe["plan"] = {
-  stops: {
-    ink: 10,
-    inkSoft: 18,
-    muted: 29,
-    dim: 39,
-    edge: 57,
-    edgeSoft: 70,
-    accent: 28,
-    accentSoft: 22,
-    signal: 26,
-    signalSoft: 19,
-    ok: 36,
-    warn: 34,
-    danger: 11,
-    surfaceBase: 98,
-    surfaceLift: 96,
-    surfaceSelect: 90,
-    surfacePending: 95,
-    surfaceOk: 95,
-    surfaceDanger: 94,
-  },
-  export: { pageBg: 100, cardBg: 98, infoBg: 95 },
-};
-
 /** The truecolour themes, in library order. */
 export const TRUECOLOR_RECIPES: readonly ThemeRecipe[] = [
   { name: "synthryn", plan: DARK },
-  { name: "synthryn-light", plan: LIGHT },
   { name: "synthryn-contrast", plan: DARK_CONTRAST },
-  { name: "synthryn-light-contrast", plan: LIGHT_CONTRAST },
   { name: "slate", plan: DARK, chromaScale: 0.45 },
-  { name: "slate-light", plan: LIGHT, chromaScale: 0.45 },
-  { name: "parchment", plan: LIGHT, chromaScale: 0.7 },
-  { name: "maple-light", plan: LIGHT, hueShift: 24, chromaScale: 0.78 },
+  { name: "maple", plan: DARK, hueShift: 24, chromaScale: 0.78 },
 ];
 
 /** Metadata carried with generated library recipes and surfaced by the gallery. */
 export interface GeneratedThemeSpec {
   readonly name: string;
   readonly label: string;
-  readonly family: "dark" | "light";
+  readonly family: "dark";
   readonly summary: string;
   readonly hueShift: number;
   readonly chromaScale: number;
 }
 
 /**
- * The owned SyPi palettes, built as dark/light pairs from measured recipes.
+ * The owned SyPi palettes, built from measured dark recipes.
  * Each (hueShift, chromaScale) tuple appears exactly once: a repeated tuple
  * would re-solve to a palette-identical theme under the same plan, which is
  * how the near-duplicate second batch arose. Kept slugs are the established
@@ -205,26 +146,16 @@ const GENERATED_ACCESSIBILITY = {
   nonColorCues: ["labels", "cursor", "diff markers"],
 } as const;
 
-/** Forty-eight owned palettes, built as dark/light pairs from measured recipes. */
+/** Twenty-four owned palettes, built from measured dark recipes. */
 export function generatedThemeSpecs(): readonly GeneratedThemeSpec[] {
-  return GENERATED_BATCH.flatMap(([slug, label, hueShift, chromaScale]) => [
-    {
-      name: `sypi-${slug}`,
-      label: `SyPi ${label}`,
-      family: "dark" as const,
-      summary: `SyPi ${label} dark, measured for terminal work`,
-      hueShift,
-      chromaScale,
-    },
-    {
-      name: `sypi-${slug}-light`,
-      label: `SyPi ${label} Light`,
-      family: "light" as const,
-      summary: `SyPi ${label} light, measured for terminal work`,
-      hueShift,
-      chromaScale,
-    },
-  ]);
+  return GENERATED_BATCH.map(([slug, label, hueShift, chromaScale]) => ({
+    name: `sypi-${slug}`,
+    label: `SyPi ${label}`,
+    family: "dark" as const,
+    summary: `SyPi ${label} dark, measured for terminal work`,
+    hueShift,
+    chromaScale,
+  }));
 }
 
 /** Accessibility facts are generated beside every owned palette, never inferred by UI. */
@@ -235,7 +166,7 @@ export function generatedThemeAccessibility(): typeof GENERATED_ACCESSIBILITY {
 function generatedRecipes(): ThemeRecipe[] {
   return generatedThemeSpecs().map((spec) => ({
     name: spec.name,
-    plan: spec.family === "dark" ? DARK : LIGHT,
+    plan: DARK,
     hueShift: spec.hueShift,
     chromaScale: spec.chromaScale,
   }));
@@ -244,7 +175,6 @@ function generatedRecipes(): ThemeRecipe[] {
 /** Truecolour themes that also ship a palette-index twin, and the twin's name. */
 export const QUANTIZED_TWINS: ReadonlyArray<readonly [source: string, name: string]> = [
   ["synthryn", "synthryn-256"],
-  ["synthryn-light", "synthryn-light-256"],
 ];
 
 /**
@@ -274,31 +204,8 @@ const ANSI_DARK: Record<Stop, number> = {
   surfaceDanger: 1,
 };
 
-const ANSI_LIGHT: Record<Stop, number> = {
-  ink: 0,
-  inkSoft: 8,
-  muted: 8,
-  dim: 8,
-  edge: 7,
-  edgeSoft: 7,
-  accent: 1,
-  accentSoft: 3,
-  signal: 5,
-  signalSoft: 4,
-  ok: 6,
-  warn: 3,
-  danger: 1,
-  surfaceBase: 15,
-  surfaceLift: 15,
-  surfaceSelect: 7,
-  surfacePending: 15,
-  surfaceOk: 15,
-  surfaceDanger: 15,
-};
-
 export const ANSI_RECIPES: ReadonlyArray<readonly [name: string, slots: Record<Stop, number>]> = [
   ["synthryn-16", ANSI_DARK],
-  ["synthryn-light-16", ANSI_LIGHT],
 ];
 
 /** Smallest CIE76 distance between two colours across normal and dichromat vision. */
