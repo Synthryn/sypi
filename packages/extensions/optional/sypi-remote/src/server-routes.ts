@@ -287,7 +287,7 @@ export class RemoteRouteService {
         json(response, 400, { error: "invalid push endpoint" });
         return;
       }
-      this.#host.push.unsubscribe(endpoint);
+      this.#host.push.unsubscribe(endpoint, authenticated.deviceId);
       json(response, 200, { revoked: true });
       return;
     }

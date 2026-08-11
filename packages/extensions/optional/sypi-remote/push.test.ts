@@ -176,6 +176,43 @@ describe("remote push notifications", () => {
     });
   });
 
+  it("refreshes an existing endpoint when a device reconnects", () => {
+    const rows = Array.from({ length: MAX_SUBSCRIPTIONS_PER_DEVICE }, (_, index) => ({
+      ...subscription,
+      endpoint: `https://push.example.test/reconnect-${index}`,
+    }));
+    const remoteStore = store(rows);
+    const service = new PushService(remoteStore);
+    const [first, second, third, fourth] = rows;
+    if (first === undefined || second === undefined || third === undefined || fourth === undefined)
+      throw new Error("test setup did not create four subscriptions");
+    service.subscribe(first);
+    service.subscribe({ ...subscription, endpoint: "https://push.example.test/reconnect-new" });
+
+    expect(remoteStore.subscriptions().map((row) => row.endpoint)).toEqual([
+      third.endpoint,
+      fourth.endpoint,
+      first.endpoint,
+      "https://push.example.test/reconnect-new",
+    ]);
+  });
+
+  it("does not revoke a subscription owned by another device", () => {
+    const other = {
+      ...subscription,
+      deviceId: "other-device",
+      endpoint: "https://push.example.test/other-device",
+    };
+    const remoteStore = store([subscription, other]);
+    const service = new PushService(remoteStore);
+
+    service.unsubscribe(other.endpoint, subscription.deviceId);
+    service.unsubscribe(other.endpoint, subscription.deviceId);
+
+    expect(remoteStore.subscriptions()).toContainEqual(other);
+    expect(remoteStore.subscriptions()).toContainEqual(subscription);
+  });
+
   it("retries a network failure once, but never synchronously retries a throttled service", async () => {
     let attempts = 0;
     webPushMock.sendNotification.mockImplementation(async () => {

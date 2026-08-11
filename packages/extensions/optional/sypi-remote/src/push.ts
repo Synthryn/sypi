@@ -181,12 +181,14 @@ export class PushService {
       this.unsubscribe(subscription.endpoint);
       return;
     }
-    this.#rememberSubscription(subscription.endpoint);
+    this.#touchSubscription(subscription.endpoint);
     this.#store.saveSubscription(subscription);
     this.#trimSubscriptions(subscription.endpoint, subscription.deviceId);
   }
 
-  unsubscribe(endpoint: string): void {
+  unsubscribe(endpoint: string, deviceId?: string): void {
+    const owner = this.#store.subscriptions().find((row) => row.endpoint === endpoint)?.deviceId;
+    if (deviceId !== undefined && owner !== undefined && owner !== deviceId) return;
     this.#subscriptionOrder.delete(endpoint);
     this.#store.removeSubscription(endpoint);
   }
@@ -237,7 +239,7 @@ export class PushService {
   }
 
   #trimSubscriptions(endpoint: string, deviceId: string): void {
-    // RemoteStore has no timestamp; persisted row order is the stable fallback, and new rows are newest.
+    // RemoteStore has no timestamp; persisted row order is the stable fallback, and touched rows are newest.
     const rows = this.#store.subscriptions();
     const deviceRows = rows
       .filter((row) => row.deviceId === deviceId && row.endpoint !== endpoint)
@@ -293,6 +295,10 @@ export class PushService {
 
   #rememberSubscription(endpoint: string): void {
     if (this.#subscriptionOrder.has(endpoint)) return;
+    this.#touchSubscription(endpoint);
+  }
+
+  #touchSubscription(endpoint: string): void {
     this.#subscriptionOrder.set(endpoint, this.#nextSubscriptionOrder);
     this.#nextSubscriptionOrder += 1;
   }

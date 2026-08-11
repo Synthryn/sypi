@@ -32,7 +32,7 @@ function agentRoute(
   return new RemoteRouteService(host, "0.2");
 }
 
-function pushRoute(unsubscribe: (endpoint: string) => void): RemoteRouteService {
+function pushRoute(unsubscribe: (endpoint: string, deviceId: string) => void): RemoteRouteService {
   const host = {
     context: () => ({ sessionManager: { getSessionId: () => "session" } }),
     push: { unsubscribe },
@@ -95,7 +95,7 @@ describe("remote routes", () => {
     expect(response.status).toBe(200);
     expect(JSON.parse(response.body)).toEqual({ revoked: true });
     expect(unsubscribe).toHaveBeenCalledOnce();
-    expect(unsubscribe).toHaveBeenCalledWith("https://push.example.test/subscription");
+    expect(unsubscribe).toHaveBeenCalledWith("https://push.example.test/subscription", "device");
     expect(response.body).not.toContain("auth");
   });
 
@@ -106,5 +106,16 @@ describe("remote routes", () => {
     expect(response.status).toBe(400);
     expect(JSON.parse(response.body)).toEqual({ error: "invalid push endpoint" });
     expect(unsubscribe).not.toHaveBeenCalled();
+  });
+
+  it("passes the authenticated device scope without revealing endpoint ownership", async () => {
+    const unsubscribe = vi.fn<(endpoint: string, deviceId: string) => void>();
+    const response = await deletePush(pushRoute(unsubscribe), {
+      endpoint: "https://push.example.test/another-device",
+    });
+
+    expect(response.status).toBe(200);
+    expect(JSON.parse(response.body)).toEqual({ revoked: true });
+    expect(unsubscribe).toHaveBeenCalledWith("https://push.example.test/another-device", "device");
   });
 });
