@@ -391,7 +391,9 @@ describe("extension capability surface", () => {
       const invocations: unknown[] = [];
       const controller = createExtensionViews({
         mount,
-        onAction: (invocation) => invocations.push(invocation),
+        onAction: (invocation) => {
+          invocations.push(invocation);
+        },
       });
       expect(mount.querySelector(".extension-boundary-loading")?.textContent).toContain(
         "Loading extension workspace",
