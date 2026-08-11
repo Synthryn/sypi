@@ -31,6 +31,13 @@ import {
   modelInputLabel,
   normalizeModelCatalog,
 } from "./model-picker.js";
+import {
+  TerminalOutputRing,
+  terminalCanAcceptInput,
+  terminalCapability,
+  terminalIsActive,
+  terminalStatusLabel as terminalIslandStatusLabel,
+} from "./terminal-island.js";
 
 const NAV = [
   ["work", "Work", "M4 6.5h16M4 12h16M4 17.5h10"],
@@ -119,7 +126,7 @@ const state = {
   fileSaveState: "clean",
   terminalId: undefined,
   terminalPty: false,
-  terminalText: "",
+  terminalOutput: new TerminalOutputRing(),
   terminalWriteChain: Promise.resolve(),
   terminalResizeChain: Promise.resolve(),
   terminalResizeObserver: undefined,
@@ -1272,8 +1279,8 @@ function emptyState(_mark, title, copy) {
 }
 
 function projectTabs(active) {
-  const tabs = PROJECT_TABS.filter(([route]) =>
-    capabilityValue(routeCapability(`project:${route}`)),
+  const tabs = PROJECT_TABS.filter(
+    ([route]) => route === "terminal" || capabilityValue(routeCapability(`project:${route}`)),
   );
   return `<nav class="local-tabs" aria-label="Project views">${tabs
     .map(
@@ -1443,7 +1450,6 @@ function registerBuiltinModules() {
     {
       id: "project:terminal",
       route: "project:terminal",
-      capability: "terminal",
       update: () => renderTerminal(),
     },
     { id: "more", route: "more", update: () => renderSettings() },
@@ -3707,21 +3713,29 @@ function terminalKeyButtons(secondary) {
 }
 
 function terminalStatusLabel() {
-  const labels = {
-    stopped: "Stopped",
-    starting: "Starting shell",
-    running: state.terminalPty ? "PTY connected" : "Basic shell connected",
-    stopping: "Stopping shell",
-    exited: "Process exited",
-    disconnected: "Connection lost",
-  };
-  return labels[state.terminalStatus] ?? "Stopped";
+  return terminalIslandStatusLabel(state.terminalStatus, state.terminalPty);
+}
+
+function terminalModeLabel() {
+  if (!state.terminalId) return "Shell not started";
+  if (state.terminalStatus === "disconnected")
+    return "Input resumes after the private host reconnects";
+  if (state.terminalStatus === "paused") return "Shell continues while output is paused";
+  return state.terminalPty ? "PTY shell" : "Basic shell fallback";
+}
+
+function terminalCanPause() {
+  return Boolean(
+    state.terminalId && (state.terminalStatus === "running" || state.terminalStatus === "paused"),
+  );
 }
 
 function terminalOutputText() {
-  if (state.terminalText) return state.terminalText;
+  const output = state.terminalOutput.text();
+  if (output) return output;
   if (state.terminalStatus === "starting") return "Starting a project shell…\n";
   if (state.terminalStatus === "running") return "Shell connected. Waiting for output…\n";
+  if (state.terminalStatus === "paused") return "Output is paused. Resume to follow this shell.\n";
   if (state.terminalStatus === "stopping") return "Stopping the project shell…\n";
   if (state.terminalStatus === "disconnected")
     return "Connection lost. Reconnect to continue this shell.\n";
@@ -3732,10 +3746,10 @@ function terminalOutputText() {
 
 function renderTerminal() {
   const root = moduleContent();
-  const trusted = state.snapshot?.session?.trusted;
-  if (!trusted) {
+  const capability = terminalCapability(state.snapshot);
+  if (!capability.available) {
     teardownTerminalResize();
-    root.innerHTML = `${viewHeading("Project shell", "Terminal")}${projectTabs("terminal")}${emptyState(">", "Terminal locked", "Remote shell access is available only after this project is trusted in SyPi.")}`;
+    root.innerHTML = `${viewHeading("Project shell", "Terminal")}${projectTabs("terminal")}${emptyState(">", "Terminal unavailable", capability.reason ?? "The terminal is unavailable on this host.")}`;
     return;
   }
   const terminalKey = `${state.terminalId ?? "stopped"}:${state.terminalStatus}`;
@@ -3745,14 +3759,15 @@ function renderTerminal() {
     return;
   }
   teardownTerminalResize();
-  const active = Boolean(state.terminalId);
+  const active = Boolean(state.terminalId) && terminalIsActive(state.terminalStatus);
   const canSend = terminalInputAvailable();
+  const canPause = terminalCanPause();
   const busy = state.terminalActionPending;
   const actionDisabled = busy || !state.connected;
   const action = active
     ? `<button id="stop-terminal" class="danger" ${actionDisabled ? "disabled" : ""}>${state.terminalStatus === "stopping" ? "Stopping…" : "Stop"}</button>`
     : `<button id="start-terminal" class="primary" ${actionDisabled ? "disabled" : ""}>${state.terminalStatus === "starting" ? "Starting…" : "Start shell"}</button>`;
-  root.innerHTML = `${viewHeading("Project shell", "Terminal", action)}${projectTabs("terminal")}<section class="terminal-surface" aria-label="Project shell"><div class="terminal-head"><div><strong class="terminal-state" data-state="${escapeHtml(state.terminalStatus)}">${escapeHtml(terminalStatusLabel())}</strong><span class="terminal-mode">${active ? (canSend ? "Input is sent to this project only" : "Input will resume when the shell reconnects") : "Nothing is running"}</span></div><div class="terminal-utility"><button id="terminal-follow" type="button" class="quiet-control" aria-pressed="${state.terminalFollow}">${state.terminalFollow ? "Following" : "Follow"}</button><button id="terminal-pause" type="button" class="quiet-control" aria-pressed="${state.terminalPaused}" ${active ? "" : "disabled"}>${state.terminalPaused ? "Resume" : "Pause"}</button><button id="terminal-copy" type="button" class="quiet-control">Copy last output</button><button id="terminal-clear" type="button" class="quiet-control">Clear view</button></div></div><pre id="terminal-output" class="terminal-output" tabindex="0" aria-label="Terminal output; hardware keyboard input is sent to the terminal">${escapeHtml(terminalOutputText())}</pre><div class="terminal-input-dock"><form id="terminal-form" class="terminal-form"><input id="terminal-input" class="field mono" type="text" inputmode="text" enterkeyhint="send" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="${canSend ? "Type a command" : active ? "Waiting for shell connection" : "Start a shell to type commands"}" aria-label="Terminal command" ${canSend ? "" : "disabled"}/><button class="primary" type="submit" ${canSend ? "" : "disabled"}>Send</button><button id="terminal-paste" type="button" class="secondary" ${canSend ? "" : "disabled"}>Paste</button></form><div class="terminal-controls" aria-label="Terminal keys"><div class="terminal-key-grid terminal-key-primary">${terminalKeyButtons(false)}</div><details class="terminal-more"><summary>More terminal keys</summary><div class="terminal-key-grid">${terminalKeyButtons(true)}</div></details></div><p class="terminal-key-hint">Tap a key to send it. Hardware keys work while output is focused.</p></div></section>`;
+  root.innerHTML = `${viewHeading("Project shell", "Terminal", action)}${projectTabs("terminal")}<section class="terminal-surface" aria-label="Project shell"><div class="terminal-head"><div><strong class="terminal-state" data-state="${escapeHtml(state.terminalStatus)}">${escapeHtml(terminalStatusLabel())}</strong><span class="terminal-mode">${active ? (canSend ? "Input is sent to this project only" : "Input will resume when the shell reconnects") : "Nothing is running"}</span><p class="terminal-capability-note">trusted project · ${terminalModeLabel()}</p></div><div class="terminal-utility"><button id="terminal-follow" type="button" class="quiet-control" aria-pressed="${state.terminalFollow}">${state.terminalFollow ? "Following" : "Follow"}</button><button id="terminal-pause" type="button" class="quiet-control" aria-pressed="${state.terminalPaused}" ${canPause ? "" : "disabled"}>${state.terminalPaused ? "Resume" : "Pause"}</button><button id="terminal-copy" type="button" class="quiet-control">Copy recent output</button><button id="terminal-clear" type="button" class="quiet-control">Clear view</button></div></div><pre id="terminal-output" class="terminal-output" tabindex="0" aria-label="Terminal output; hardware keyboard input is sent to the terminal">${escapeHtml(terminalOutputText())}</pre><div class="terminal-input-dock"><form id="terminal-form" class="terminal-form"><input id="terminal-input" class="field mono" type="text" inputmode="text" enterkeyhint="send" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="${canSend ? "Type a command" : active ? "Waiting for shell connection" : "Start a shell to type commands"}" aria-label="Terminal command" ${canSend ? "" : "disabled"}/><button class="primary" type="submit" ${canSend ? "" : "disabled"}>Send</button><button id="terminal-paste" type="button" class="secondary" ${canSend ? "" : "disabled"}>Paste</button></form><div class="terminal-controls" aria-label="Terminal keys"><div class="terminal-key-grid terminal-key-primary">${terminalKeyButtons(false)}</div><details class="terminal-more"><summary>More terminal keys</summary><div class="terminal-key-grid">${terminalKeyButtons(true)}</div></details></div><p class="terminal-key-hint">Tap a key to send it. Hardware keys work while output is focused.</p></div></section>`;
   root.dataset.terminalId = terminalKey;
   root.querySelector("#start-terminal")?.addEventListener("click", () => void startTerminal());
   root.querySelector("#stop-terminal")?.addEventListener("click", () => void stopTerminal());
@@ -3776,12 +3791,14 @@ function renderTerminal() {
     updateTerminalOutput(true);
   });
   root.querySelector("#terminal-pause")?.addEventListener("click", () => {
+    if (!terminalCanPause()) return;
     state.terminalPaused = !state.terminalPaused;
+    state.terminalStatus = state.terminalPaused ? "paused" : "running";
     updateTerminalControls(root);
     if (!state.terminalPaused) updateTerminalOutput(true);
   });
   root.querySelector("#terminal-clear")?.addEventListener("click", () => {
-    state.terminalText = "";
+    state.terminalOutput.clear();
     updateTerminalOutput(true);
   });
   root.querySelector("#terminal-copy")?.addEventListener("click", () => void copyTerminalOutput());
@@ -3800,7 +3817,7 @@ function renderTerminal() {
 }
 
 function updateTerminalControls(root) {
-  const active = Boolean(state.terminalId);
+  const active = Boolean(state.terminalId) && terminalIsActive(state.terminalStatus);
   const canSend = terminalInputAvailable();
   const follow = root.querySelector("#terminal-follow");
   if (follow instanceof HTMLButtonElement) {
@@ -3811,8 +3828,15 @@ function updateTerminalControls(root) {
   if (pause instanceof HTMLButtonElement) {
     pause.setAttribute("aria-pressed", String(state.terminalPaused));
     pause.textContent = state.terminalPaused ? "Resume" : "Pause";
-    pause.disabled = !active;
+    pause.disabled = !terminalCanPause();
   }
+  const terminalState = root.querySelector(".terminal-state");
+  if (terminalState) {
+    terminalState.textContent = terminalStatusLabel();
+    terminalState.dataset.state = state.terminalStatus;
+  }
+  const mode = root.querySelector(".terminal-capability-note");
+  if (mode) mode.textContent = `trusted project · ${terminalModeLabel()}`;
   const input = root.querySelector("#terminal-input");
   if (input instanceof HTMLInputElement) {
     input.disabled = !canSend;
@@ -3834,9 +3858,12 @@ function updateTerminalControls(root) {
 function terminalInputAvailable() {
   return Boolean(
     state.terminalId &&
-    state.connected &&
-    state.terminalStatus === "running" &&
-    !state.terminalActionPending,
+    !state.terminalActionPending &&
+    terminalCanAcceptInput(
+      state.terminalStatus,
+      state.connected,
+      terminalCapability(state.snapshot).available,
+    ),
   );
 }
 
@@ -3898,23 +3925,22 @@ function updateTerminalOutput(force = false) {
   if (!output) return;
   if (state.terminalPaused && !force) return;
   const focused = document.activeElement === output;
-  const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 24;
   const previousTop = output.scrollTop;
   output.textContent = terminalOutputText();
-  if (state.terminalFollow || atBottom) output.scrollTop = output.scrollHeight;
+  if (state.terminalFollow) output.scrollTop = output.scrollHeight;
   else output.scrollTop = previousTop;
   if (focused) output.focus({ preventScroll: true });
 }
 
 async function copyTerminalOutput() {
-  const text = state.terminalText;
+  const text = state.terminalOutput.copyText();
   if (!text) {
     toast("No terminal output to copy");
     return;
   }
   try {
     if (!navigator.clipboard?.writeText) throw new Error("Clipboard permission is unavailable");
-    await navigator.clipboard.writeText(text.slice(-20_000));
+    await navigator.clipboard.writeText(text);
     toast("Copied recent terminal output");
   } catch (error) {
     toast(error instanceof Error ? error.message : "Could not copy terminal output");
@@ -3936,14 +3962,14 @@ async function pasteTerminalInput() {
 }
 
 function terminalTextForKeyboardEvent(event) {
-  if (event.metaKey) return undefined;
+  if (event.isComposing || event.metaKey) return undefined;
   const special = {
     ArrowLeft: "\u001b[D",
     ArrowUp: "\u001b[A",
     ArrowDown: "\u001b[B",
     ArrowRight: "\u001b[C",
     Escape: "\u001b",
-    Tab: "\t",
+    Tab: event.shiftKey ? "\u001b[Z" : "\t",
     Home: "\u001b[H",
     End: "\u001b[F",
     PageUp: "\u001b[5~",
@@ -3976,10 +4002,16 @@ function sendTerminalText(text) {
 }
 
 async function startTerminal() {
-  if (!state.connected || state.terminalActionPending || state.terminalId) return;
+  if (
+    !state.connected ||
+    !terminalCapability(state.snapshot).available ||
+    state.terminalActionPending ||
+    state.terminalId
+  )
+    return;
   state.terminalActionPending = true;
   state.terminalStatus = "starting";
-  state.terminalText = "";
+  state.terminalOutput.clear();
   state.terminalPaused = false;
   state.terminalOutputRevisions.clear();
   renderTerminal();
@@ -3993,7 +4025,7 @@ async function startTerminal() {
     state.terminalSize = undefined;
     state.terminalResizeFailureKey = undefined;
     state.terminalStatus = "running";
-    state.terminalText = result.pty ? "" : "PTY unavailable; using a basic shell stream.\n";
+    if (!result.pty) state.terminalOutput.append("PTY unavailable; using a basic shell stream.\n");
   } catch (error) {
     state.terminalStatus = "disconnected";
     toast(error instanceof Error ? error.message : "Terminal could not start");
@@ -4019,7 +4051,7 @@ async function stopTerminal() {
       state.terminalStatus = "stopped";
     }
   } catch (error) {
-    state.terminalStatus = "running";
+    state.terminalStatus = state.terminalPaused ? "paused" : "running";
     toast(error instanceof Error ? error.message : "Terminal could not stop");
   } finally {
     state.terminalActionPending = false;
@@ -4421,10 +4453,14 @@ function scheduleRefresh(reason = "event", delay = 120) {
 function setConnection(connected) {
   const terminalStatus = state.terminalStatus;
   state.connected = connected;
-  if (state.terminalId && !connected && state.terminalStatus === "running") {
+  if (
+    state.terminalId &&
+    !connected &&
+    (state.terminalStatus === "running" || state.terminalStatus === "paused")
+  ) {
     state.terminalStatus = "disconnected";
   } else if (state.terminalId && connected && state.terminalStatus === "disconnected") {
-    state.terminalStatus = "running";
+    state.terminalStatus = state.terminalPaused ? "paused" : "running";
   }
   elements.connectionDot.className = `connection-dot ${connected ? "live" : "offline"}`;
   elements.connectionLabel.textContent = connected ? "Live" : "Offline";
@@ -4608,7 +4644,8 @@ function processEventFrame(frame) {
   try {
     const event = JSON.parse(data);
     state.eventRevision = Math.max(state.eventRevision, event.revision ?? 0);
-    if (event.type === "terminal.output" && event.payload?.id === state.terminalId) {
+    if (event.type === "terminal.output") {
+      if (typeof event.payload?.id !== "string" || event.payload.id !== state.terminalId) return;
       const revision = event.revision;
       if (typeof revision === "number" && state.terminalOutputRevisions.has(revision)) return;
       if (typeof revision === "number") {
@@ -4618,12 +4655,13 @@ function processEventFrame(frame) {
           if (typeof oldest === "number") state.terminalOutputRevisions.delete(oldest);
         }
       }
-      state.terminalText = `${state.terminalText}${event.payload.text}`.slice(-200_000);
+      if (typeof event.payload.text === "string") state.terminalOutput.append(event.payload.text);
       if (state.route === "project" && state.projectTab === "terminal") updateTerminalOutput();
       return;
     }
-    if (event.type === "terminal.exit" && event.payload?.id === state.terminalId) {
-      state.terminalText += `\n[process exited ${event.payload.code}]\n`;
+    if (event.type === "terminal.exit") {
+      if (typeof event.payload?.id !== "string" || event.payload.id !== state.terminalId) return;
+      state.terminalOutput.append(`\n[process exited ${event.payload.code}]\n`);
       state.terminalId = undefined;
       state.terminalPty = false;
       state.terminalSize = undefined;
