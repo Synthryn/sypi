@@ -84,6 +84,15 @@ describe("remote PWA module integration", () => {
     );
   });
 
+  it("ships the serialized offline queue with the authenticated shell", () => {
+    const shell = shellAssets(worker);
+    expect(shell).toContain("offline-queue.js");
+    expect(existsSync(`${WEB_DIR}offline-queue.js`)).toBe(true);
+    expect(readFileSync(new URL("./web/app.js", import.meta.url), "utf8")).toContain(
+      'from "./offline-queue.js"',
+    );
+  });
+
   it("ships the signed push controller as a cached authenticated module", () => {
     const shell = shellAssets(worker);
     expect(shell).toContain("push.js");

@@ -1,4 +1,5 @@
 import { failureForMessage, overlayEventMessages, reconcileSendStates } from "./send-state.js";
+import { createSerializedQueueFlusher } from "./offline-queue.js";
 import {
   createSessionControllerStore,
   createSessionStateStore,
@@ -532,16 +533,14 @@ async function request(path, options = {}) {
   }
 }
 
-async function flushQueue() {
-  const queued = await databaseAll("queue");
-  for (const item of queued) {
-    try {
-      await request(item.path, { method: item.method, body: item.body });
-      await databaseDelete("queue", item.id);
-    } catch {
-      break;
-    }
-  }
+const offlineQueueFlusher = createSerializedQueueFlusher({
+  list: () => databaseAll("queue"),
+  send: (item) => request(item.path, { method: item.method, body: item.body }),
+  remove: (id) => databaseDelete("queue", id),
+});
+
+function flushQueue() {
+  return offlineQueueFlusher.flush();
 }
 
 function escapeHtml(value) {

@@ -5,6 +5,7 @@ const SHELL = [
   "index.html",
   "app.css",
   "app.js",
+  "offline-queue.js",
   "send-state.js",
   "session-state.js",
   "session-picker.js",
