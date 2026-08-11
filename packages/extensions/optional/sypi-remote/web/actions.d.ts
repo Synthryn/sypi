@@ -14,6 +14,7 @@ export interface ActionResult {
 
 export interface ActionController {
   run(id: string): Promise<ActionResult>;
+  copyLast(): Promise<ActionResult>;
   setOnline(online: boolean): boolean;
   startDictation(): Promise<ActionResult>;
   stopDictation(): ActionResult;

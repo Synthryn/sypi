@@ -32,6 +32,13 @@ interface WorkerHarness {
   readonly fetch: ReturnType<typeof vi.fn>;
 }
 
+function notificationSpy(worker: WorkerHarness): ReturnType<typeof vi.fn> {
+  const showNotification = worker.registration.showNotification;
+  if (showNotification === undefined)
+    throw new Error("notification support is required for this test");
+  return showNotification;
+}
+
 function response(body: string): {
   readonly ok: true;
   readonly status: 200;
@@ -229,7 +236,7 @@ describe("remote service worker", () => {
 
   it("keeps approval notifications generic and focuses the private PWA root", async () => {
     const worker = harness();
-    const showNotification = worker.registration.showNotification;
+    const showNotification = notificationSpy(worker);
     await dispatch(worker, "push", {
       data: {
         text: () =>
@@ -282,7 +289,7 @@ describe("remote service worker", () => {
     "shows each identical %s event without browser dedupe",
     async (category) => {
       const worker = harness();
-      const showNotification = worker.registration.showNotification;
+      const showNotification = notificationSpy(worker);
       for (const body of ["first private output", "second private output"]) {
         await dispatch(worker, "push", {
           data: {
