@@ -2034,7 +2034,7 @@ function pushStatusLabel(status) {
     case "unsupported":
       return "Unavailable in this browser";
     case "error":
-      return status.reason ?? "Alerts need attention";
+      return "Alerts could not be enabled";
     default:
       return "Permission needed";
   }
@@ -2044,7 +2044,7 @@ function pushActionLabel(status) {
   if (!status) return "Loading alerts";
   if (status?.status === "subscribed") return "Disable alerts";
   if (["enabling", "disabling", "reload"].includes(status?.status)) return "Working";
-  if (status?.status === "denied") return "Open browser settings";
+  if (status?.status === "denied") return "How to allow";
   return "Enable alerts";
 }
 
