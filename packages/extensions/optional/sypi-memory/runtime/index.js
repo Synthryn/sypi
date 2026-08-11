@@ -17,14 +17,12 @@ import { Type } from "typebox";
 import {
   extensionStateDir,
   genericToolCard,
-  getSelectListTheme,
-  mountBoard,
   projectStateKey,
   strArg,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { BOARD_HINT, buildMemoryBoardRows, createMemoryBoard } from "./board.js";
 import { sessionIdOf } from "./capture.js";
+import { registerMemoryCommand } from "./command.js";
 import { FailureStore } from "./failures.js";
 import { BGE_SMALL_DIM, EmbedderUnavailableError, resolveEmbedderChecked } from "./embed.js";
 import {
@@ -238,10 +236,6 @@ function ok(text, details) {
 function fail(message) {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
-/** One compact line per note: id + text. Shared by /memory list + search. */
-function formatMemoryLine(note) {
-  return `${note.id}  ${note.text}`;
-}
 /** Render provenance for op:why: trigger · session · ISO timestamp. */
 function formatWhy(why) {
   const when = new Date(why.timestamp).toISOString();
@@ -311,81 +305,13 @@ export function registerMemory(api, getDeps, capture, dream, failures) {
       }
     },
   });
-  // Human-facing /memory shares the one `getDeps` closure with the tool above,
-  // so command and tool never diverge. Bare and `<query>` forms open a
-  // Convention-A board; `forget <id>` stays a direct fast path. Non-TUI/no-UI
-  // falls back to a plain-text notify dump for all three forms.
-  api.registerCommand("memory", {
-    description: "List, search, or forget memories: /memory [<query> | forget <id>]",
-    handler: async (args, ctx) => {
-      const trimmed = args.trim();
-      const deps = await getDeps(ctx);
-      // Degradation is announced where a user is already looking at memory,
-      // rather than left to be inferred from notes quietly not coming back.
-      if (deps.notice !== undefined) ctx.ui.notify(deps.notice, "warning");
-      // A query with no embedder ends here; the warning above already said why.
-      const searchOrNothing = async (query) => {
-        try {
-          return await opSearch(deps, ctx.cwd, query, SEARCH_K);
-        } catch (error) {
-          if (error instanceof EmbedderUnavailableError) return undefined;
-          throw error;
-        }
-      };
-      const [keyword, ...rest] = trimmed.split(/\s+/);
-      if (keyword?.toLowerCase() === "forget") {
-        const id = rest.join(" ").trim();
-        if (id === "") {
-          ctx.ui.notify("usage: /memory forget <id>", "error");
-          return;
-        }
-        const removed = opForget(deps, id);
-        ctx.ui.notify(removed ? `forgot ${id}` : `no note with id ${id}`, "info");
-        return;
-      }
-      if (ctx.mode !== "tui" || !ctx.hasUI) {
-        if (trimmed === "") {
-          const notes = opList(deps, ctx.cwd, LIST_LIMIT);
-          ctx.ui.notify(
-            notes.length === 0 ? "no memories" : notes.map(formatMemoryLine).join("\n"),
-            "info",
-          );
-          return;
-        }
-        const hits = await searchOrNothing(trimmed);
-        if (hits === undefined) return;
-        ctx.ui.notify(
-          hits.length === 0 ? "no matching notes" : hits.map(formatMemoryLine).join("\n"),
-          "info",
-        );
-        return;
-      }
-      const rows =
-        trimmed === "" ? opList(deps, ctx.cwd, LIST_LIMIT) : await searchOrNothing(trimmed);
-      if (rows === undefined) return;
-      if (rows.length === 0) {
-        ctx.ui.notify(trimmed === "" ? "no memories" : "no matching notes", "info");
-        return;
-      }
-      const action = await mountBoard(
-        ctx,
-        (done) => createMemoryBoard(buildMemoryBoardRows(rows), getSelectListTheme(), done, true),
-        {
-          height: "centered",
-          title: trimmed === "" ? "memory" : `memory: ${trimmed}`,
-          legend: () => [BOARD_HINT],
-        },
-      );
-      if (action === undefined) return;
-      if (action.kind === "view") {
-        const row = rows.find((note) => note.id === action.id);
-        ctx.ui.notify(row?.text ?? `no note with id ${action.id}`, "info");
-        return;
-      }
-      const removed = opForget(deps, action.id);
-      ctx.ui.notify(removed ? `forgot ${action.id}` : `no note with id ${action.id}`, "info");
-    },
-  });
+  registerMemoryCommand(
+    api,
+    getDeps,
+    { list: opList, search: opSearch, forget: opForget },
+    LIST_LIMIT,
+    SEARCH_K,
+  );
   api.on("context", async (event, ctx) => {
     try {
       const query = lastUserText(event.messages);
