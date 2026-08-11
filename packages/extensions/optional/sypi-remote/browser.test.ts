@@ -144,10 +144,12 @@ describe("remote PWA browser quality gates", () => {
         "sessionMetadata(session)",
         "MAX_ATTACHMENTS = 4",
         "function pairingFailure",
+        'return "Pairing failed. Check the private network connection, then retry pairing."',
         'window.addEventListener("online"',
         'window.addEventListener("offline"',
       ]),
     ).toBe(true);
+    expect(pwaSource.application).not.toContain("return message ||");
     expect(
       sourceContains(pwaSource.styles, [
         ".session-indicators {",

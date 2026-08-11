@@ -89,9 +89,10 @@ describe("remote extension", () => {
   it("uses single-use expiring pairing tickets", () => {
     const tickets = new PairingTickets();
     const ticket = tickets.issue(1_000);
-    expect(tickets.consume(ticket.value, ticket.expiresAt)).toBe(true);
+    expect(tickets.consume(ticket.value, ticket.expiresAt - 1)).toBe(true);
     expect(tickets.consume(ticket.value, ticket.expiresAt)).toBe(false);
     const expired = tickets.issue(1_000);
+    expect(tickets.consume(expired.value, expired.expiresAt)).toBe(false);
     expect(tickets.consume(expired.value, expired.expiresAt + 1)).toBe(false);
   });
 

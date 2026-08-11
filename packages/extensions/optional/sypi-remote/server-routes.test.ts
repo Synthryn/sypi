@@ -64,6 +64,16 @@ function sessionRoute(): RemoteRouteService {
   return new RemoteRouteService(host, "0.2");
 }
 
+function deviceRoute(calls: string[]): RemoteRouteService {
+  const host = {
+    context: () => ({}),
+    push: { revokeDevice: (id: string) => calls.push(`push:${id}`) },
+    verifier: { dropDevice: (id: string) => calls.push(`verifier:${id}`) },
+    events: { closeDevice: (id: string) => calls.push(`events:${id}`) },
+  } as unknown as RemoteRouteHost;
+  return new RemoteRouteService(host, "0.2");
+}
+
 async function postAgent(
   route: RemoteRouteService,
   command: Record<string, unknown>,
@@ -99,6 +109,17 @@ async function switchSession(route: RemoteRouteService, path: string): Promise<J
     response as unknown as ServerResponse,
     new URL("http://127.0.0.1/api/sessions/switch"),
     { deviceId: "device", body: Buffer.from(JSON.stringify({ path })) },
+  );
+  return response;
+}
+
+async function deleteDevice(route: RemoteRouteService, id: string): Promise<JsonResponse> {
+  const response = new JsonResponse();
+  await route.handle(
+    { method: "DELETE" } as unknown as IncomingMessage,
+    response as unknown as ServerResponse,
+    new URL(`http://127.0.0.1/api/devices/${encodeURIComponent(id)}`),
+    { deviceId: "admin-device", body: Buffer.alloc(0) },
   );
   return response;
 }
@@ -159,5 +180,14 @@ describe("remote routes", () => {
 
     expect(response.status).toBe(200);
     expect(JSON.parse(response.body)).toEqual({ cancelled: false, sessionId: "session-target" });
+  });
+
+  it("revokes a device, its verifier state, and its event stream", async () => {
+    const calls: string[] = [];
+    const response = await deleteDevice(deviceRoute(calls), "device/target");
+
+    expect(response.status).toBe(200);
+    expect(JSON.parse(response.body)).toEqual({ revoked: "device/target" });
+    expect(calls).toEqual(["push:device/target", "verifier:device/target", "events:device/target"]);
   });
 });

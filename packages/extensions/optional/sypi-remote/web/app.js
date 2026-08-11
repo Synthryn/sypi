@@ -3912,7 +3912,7 @@ function pairingFailure(error) {
   if (!navigator.onLine || error instanceof TypeError) {
     return "SyPi could not be reached. Check the private network connection, then retry pairing.";
   }
-  return message || "Pairing failed. Check the private network connection, then retry.";
+  return "Pairing failed. Check the private network connection, then retry pairing.";
 }
 
 async function pairDevice() {
