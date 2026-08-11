@@ -1,7 +1,7 @@
 import { join, resolve } from "node:path";
 import { resetCapabilitiesCache, setCapabilities, Text, type TUI } from "@synthryn/sypi-tui";
 import { Type, type TSchema } from "typebox";
-import { afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { getReadmePath } from "../src/config.ts";
 import type { ToolDefinition } from "../src/core/extensions/types.ts";
 import { toolActivity } from "../src/core/tui/activity.ts";
@@ -109,6 +109,33 @@ describe("ToolExecutionComponent parity", () => {
     const rendered = renderText(component, 80);
     expect(rendered).toContain("[image: [image/png] 800x600]");
     expect(component.render(80).join("\n")).toContain("\x1b_G");
+  });
+
+  test("keeps an inline fallback when Kitty image conversion fails", async () => {
+    setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
+    const requestRender = vi.fn<() => void>();
+    const component = new ToolExecutionComponent(
+      "custom_tool",
+      "image-conversion-failure",
+      {},
+      {},
+      createBaseToolDefinition(),
+      { requestRender } as unknown as TUI,
+      process.cwd(),
+    );
+
+    component.updateResult(
+      {
+        content: [{ type: "image", data: "not-an-image", mimeType: "image/jpeg" }],
+        isError: false,
+      },
+      false,
+    );
+
+    await vi.waitFor(() => expect(requestRender).toHaveBeenCalled());
+    const rendered = component.render(80).join("\n");
+    expect(stripAnsi(rendered)).toContain("[image: [image/jpeg] 800x600]");
+    expect(rendered).not.toContain("\x1b_G");
   });
 
   test("stacks custom call and result renderers like the old implementation", () => {

@@ -63,6 +63,8 @@ export class ToolExecutionComponent extends Container {
     details?: unknown;
   };
   private convertedImages: Map<number, { data: string; mimeType: string }> = new Map();
+  private convertingImageIndexes = new Set<number>();
+  private failedImageIndexes = new Set<number>();
   private hideComponent = false;
 
   constructor(
@@ -215,17 +217,30 @@ export class ToolExecutionComponent extends Container {
       if (!img.data || !img.mimeType) continue;
       if (img.mimeType === "image/png") continue;
       if (this.convertedImages.has(i)) continue;
+      if (this.convertingImageIndexes.has(i)) continue;
+      if (this.failedImageIndexes.has(i)) continue;
 
       const index = i;
+      this.convertingImageIndexes.add(index);
       convertToPng(img.data, img.mimeType)
         .then((converted) => {
-          if (!converted) return false;
-          this.convertedImages.set(index, converted);
+          this.convertingImageIndexes.delete(index);
+          if (converted) {
+            this.convertedImages.set(index, converted);
+          } else {
+            this.failedImageIndexes.add(index);
+          }
           this.updateDisplay();
           this.ui.requestRender();
-          return true;
+          return converted !== null;
         })
-        .catch(() => false);
+        .catch(() => {
+          this.convertingImageIndexes.delete(index);
+          this.failedImageIndexes.add(index);
+          this.updateDisplay();
+          this.ui.requestRender();
+          return false;
+        });
     }
   }
 
@@ -377,7 +392,13 @@ export class ToolExecutionComponent extends Container {
           const converted = this.convertedImages.get(i);
           const imageData = converted?.data ?? img.data;
           const imageMimeType = converted?.mimeType ?? img.mimeType;
-          if (caps.images === "kitty" && imageMimeType !== "image/png" && inlineImages.has(i))
+          const conversionFailed = this.failedImageIndexes.has(i);
+          if (
+            caps.images === "kitty" &&
+            imageMimeType !== "image/png" &&
+            inlineImages.has(i) &&
+            !conversionFailed
+          )
             continue;
 
           const spacer = new Spacer(1);
@@ -387,7 +408,10 @@ export class ToolExecutionComponent extends Container {
             inlineImages.has(i) ? imageData : "",
             imageMimeType,
             { fallbackColor: (s: string) => theme.fg("toolOutput", s) },
-            { maxWidthCells: this.imageWidthCells, forceFallback: !inlineImages.has(i) },
+            {
+              maxWidthCells: this.imageWidthCells,
+              forceFallback: !inlineImages.has(i) || conversionFailed,
+            },
             getImageDimensions(img.data, img.mimeType) ?? undefined,
           );
           this.imageComponents.push(imageComponent);

@@ -490,6 +490,26 @@ void describe("Kitty image cursor movement", () => {
     }
   });
 
+  void it("includes an accessible alt label in the fallback", () => {
+    setCapabilities({ images: null, trueColor: false, hyperlinks: false });
+    try {
+      const image = new Image(
+        "AAAA",
+        "image/png",
+        { fallbackColor: (value) => value },
+        { maxWidthCells: 2, alt: "A chart of weekly signups\nfor the last month" },
+        { widthPx: 20, heightPx: 20 },
+      );
+      assert.strictEqual(
+        image.render(4)[0],
+        "[image: [image/png] 20x20] — A chart of weekly signups for the last month",
+      );
+    } finally {
+      resetCapabilitiesCache();
+      setCellDimensions({ widthPx: 9, heightPx: 18 });
+    }
+  });
+
   void it("places image sequence on first line with empty padding rows", () => {
     setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
     setCellDimensions({ widthPx: 10, heightPx: 10 });
