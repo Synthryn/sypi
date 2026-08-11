@@ -52,6 +52,11 @@ describe("remote HTTP static assets", () => {
       {
         cacheControl: "no-cache",
         contentType: "text/javascript; charset=utf-8",
+        file: "model-picker.js",
+      },
+      {
+        cacheControl: "no-cache",
+        contentType: "text/javascript; charset=utf-8",
         file: "install.js",
       },
       {
@@ -87,6 +92,7 @@ describe("remote HTTP static assets", () => {
       "index.html",
       "sw.js",
       "app.js",
+      "model-picker.js",
       "app.css",
       "install.js",
       "push.js",

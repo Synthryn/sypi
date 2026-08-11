@@ -105,6 +105,20 @@
               <span class="session-chevron" aria-hidden="true">⌄</span>
             </button>
           </div>
+          <div class="model-block">
+            <span class="model-label">Model</span>
+            <button
+              id="model-button"
+              class="model-button"
+              type="button"
+              aria-haspopup="dialog"
+              aria-controls="model-dialog"
+              disabled
+            >
+              <span id="model-name">Loading model</span>
+              <span class="model-chevron" aria-hidden="true">⌄</span>
+            </button>
+          </div>
           <div class="top-actions" aria-label="Session actions">
             <button id="install-button" class="quiet" type="button" hidden>Install</button>
             <button id="notify-button" class="quiet" type="button" disabled>Loading alerts</button>
@@ -154,6 +168,43 @@
       </div>
       <div id="session-list" class="session-list"></div>
       <button id="new-session" class="primary" type="button">New session</button>
+    </dialog>
+
+    <dialog
+      id="model-dialog"
+      class="sheet model-sheet"
+      aria-labelledby="model-dialog-title"
+      aria-describedby="model-dialog-description"
+    >
+      <div class="sheet-head">
+        <div>
+          <h2 id="model-dialog-title">Choose a model</h2>
+          <p id="model-dialog-description" class="subtle">
+            Use a model already configured on your private SyPi host.
+          </p>
+        </div>
+        <button
+          class="icon-button"
+          type="button"
+          data-close-model-dialog
+          aria-label="Close model picker"
+        >
+          <span aria-hidden="true">×</span>
+        </button>
+      </div>
+      <label class="model-search">
+        <span class="sr-only">Search providers and models</span>
+        <input
+          id="model-filter"
+          type="search"
+          placeholder="Search providers and models"
+          autocomplete="off"
+          enterkeyhint="search"
+        />
+      </label>
+      <p id="model-status" class="model-status" role="status" aria-live="polite"></p>
+      <button id="model-retry" class="secondary model-retry" type="button" hidden>Retry</button>
+      <div id="model-list" class="model-list" aria-label="Available models"></div>
     </dialog>
 
     <div

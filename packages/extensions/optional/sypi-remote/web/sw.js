@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "sypi-remote-";
-const CACHE = "sypi-remote-1.6";
+const CACHE = "sypi-remote-1.7";
 const SHELL = [
   "./",
   "index.html",
@@ -9,6 +9,7 @@ const SHELL = [
   "send-state.js",
   "session-state.js",
   "session-picker.js",
+  "model-picker.js",
   "transcript-window.js",
   "dynamic-style.js",
   "extensions.css",

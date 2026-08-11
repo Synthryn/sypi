@@ -88,6 +88,15 @@ describe("remote PWA module integration", () => {
     );
   });
 
+  it("ships the host-authoritative model picker with the authenticated shell", () => {
+    const shell = shellAssets(worker);
+    expect(shell).toContain("model-picker.js");
+    expect(existsSync(`${WEB_DIR}model-picker.js`)).toBe(true);
+    expect(readFileSync(new URL("./web/app.js", import.meta.url), "utf8")).toContain(
+      'from "./model-picker.js"',
+    );
+  });
+
   it("ships the serialized offline queue with the authenticated shell", () => {
     const shell = shellAssets(worker);
     expect(shell).toContain("offline-queue.js");

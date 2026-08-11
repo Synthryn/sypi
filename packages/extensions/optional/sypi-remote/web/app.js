@@ -20,6 +20,13 @@ import {
   transcriptWindowBounds,
 } from "./transcript-window.js";
 import { setExternalStyle } from "./dynamic-style.js";
+import {
+  filterModelCatalog,
+  modelCatalogMatchesSession,
+  modelFor,
+  modelInputLabel,
+  normalizeModelCatalog,
+} from "./model-picker.js";
 
 const NAV = [
   ["work", "Work", "M4 6.5h16M4 12h16M4 17.5h10"],
@@ -189,6 +196,13 @@ const state = {
   dialogResolve: undefined,
   dialogResult: undefined,
   dialogKeyHandler: undefined,
+  modelCatalog: undefined,
+  modelCatalogStatus: "idle",
+  modelCatalogSessionId: undefined,
+  modelCatalogRequest: undefined,
+  modelFilter: "",
+  modelSelectionInFlight: false,
+  modelSelectionError: undefined,
 };
 
 const uploadControllerStore = createSessionControllerStore((sessionId) => {
@@ -299,6 +313,13 @@ const elements = {
   sessionDialog: document.querySelector("#session-dialog"),
   sessionList: document.querySelector("#session-list"),
   newSession: document.querySelector("#new-session"),
+  modelButton: document.querySelector("#model-button"),
+  modelName: document.querySelector("#model-name"),
+  modelDialog: document.querySelector("#model-dialog"),
+  modelFilter: document.querySelector("#model-filter"),
+  modelStatus: document.querySelector("#model-status"),
+  modelRetry: document.querySelector("#model-retry"),
+  modelList: document.querySelector("#model-list"),
   notifyButton: document.querySelector("#notify-button"),
   installButton: document.querySelector("#install-button"),
   routeStatus: document.querySelector("#route-status"),
@@ -524,6 +545,283 @@ const offlineQueueFlusher = createSerializedQueueFlusher({
 
 function flushQueue() {
   return offlineQueueFlusher.flush();
+}
+
+function modelCatalogForCurrentSession() {
+  const sessionId = state.snapshot?.session?.id;
+  return sessionId !== undefined &&
+    state.modelCatalog !== undefined &&
+    modelCatalogMatchesSession(state.modelCatalog, sessionId)
+    ? state.modelCatalog
+    : undefined;
+}
+
+function activeModelRecord(catalog) {
+  const active = catalog?.active;
+  if (!active) return undefined;
+  return modelFor(catalog, active.provider, active.id);
+}
+
+function modelControlText() {
+  const catalog = modelCatalogForCurrentSession();
+  if (state.modelCatalogStatus === "loading" && catalog === undefined) return "Loading model";
+  if (state.modelCatalogStatus === "error" && catalog === undefined) return "Models unavailable";
+  const model = catalog ? activeModelRecord(catalog) : undefined;
+  if (model) return model.name;
+  if (catalog?.active) return catalog.active.id;
+  return "Choose a model";
+}
+
+function renderModelControl() {
+  const button = elements.modelButton;
+  const name = elements.modelName;
+  if (!button || !name) return;
+  const catalog = modelCatalogForCurrentSession();
+  const providerName = catalog?.active
+    ? catalog.providers.find((provider) => provider.id === catalog.active?.provider)?.name
+    : undefined;
+  const label = modelControlText();
+  name.textContent = label;
+  button.disabled = state.modelSelectionInFlight;
+  button.setAttribute(
+    "aria-label",
+    providerName
+      ? `Current model: ${providerName}, ${label}. Choose a model`
+      : `${label}. Choose a model`,
+  );
+  button.dataset.state = state.modelCatalogStatus;
+}
+
+function modelProviderReason(provider) {
+  if (!provider.configured) return "Configure on host";
+  if (!provider.available) return "Unavailable on host";
+  return "Available";
+}
+
+function modelOptionMarkup(provider, model, active) {
+  const selectable = provider.configured && provider.available && model.available;
+  const selected = active?.provider === provider.id && active.id === model.id;
+  const reason = selected
+    ? "Current"
+    : selectable
+      ? modelInputLabel(model.input)
+      : model.available
+        ? modelProviderReason(provider)
+        : "Unavailable on host";
+  return `<button class="model-option" type="button"${selected ? ' aria-current="true"' : ""} ${
+    selectable ? "" : "disabled"
+  } data-model-provider="${escapeHtml(provider.id)}" data-model-id="${escapeHtml(model.id)}"><span class="model-option-copy"><span class="model-option-name">${escapeHtml(model.name)}</span><span class="model-option-id">${escapeHtml(model.id)}</span></span><span class="model-option-meta${selected ? " current" : ""}">${escapeHtml(reason)}</span></button>`;
+}
+
+const MODEL_RENDER_LIMIT = 240;
+
+function limitedModelProviders(providers) {
+  let total = 0;
+  let visible = 0;
+  const limited = [];
+  for (const provider of providers) {
+    total += provider.models.length;
+    if (visible >= MODEL_RENDER_LIMIT) continue;
+    const models = provider.models.slice(0, MODEL_RENDER_LIMIT - visible);
+    if (models.length > 0) limited.push({ ...provider, models });
+    visible += models.length;
+  }
+  return { providers: limited, total, truncated: total > visible };
+}
+
+function activeModelOutsideProviders(catalog, providers) {
+  const active = catalog.active;
+  if (!active) return undefined;
+  const visible = providers.some(
+    (provider) =>
+      provider.id === active.provider && provider.models.some((model) => model.id === active.id),
+  );
+  if (visible) return undefined;
+  const provider = catalog.providers.find((candidate) => candidate.id === active.provider);
+  const model = provider?.models.find((candidate) => candidate.id === active.id);
+  return { provider, model };
+}
+
+function renderModelList() {
+  const target = elements.modelList;
+  if (!target) return;
+  const catalog = modelCatalogForCurrentSession();
+  if (!catalog) {
+    target.innerHTML =
+      state.modelCatalogStatus === "loading"
+        ? '<p class="model-empty">Reading models configured on the host…</p>'
+        : '<p class="model-empty">Models are not available yet.</p>';
+    return;
+  }
+  const filtered = filterModelCatalog(catalog, state.modelFilter);
+  const limited = limitedModelProviders(filtered);
+  const providers = limited.providers;
+  const activeOutside = activeModelOutsideProviders(catalog, providers);
+  const currentMarkup = activeOutside?.model
+    ? `<div class="model-current"><span class="model-current-label">Current model</span><strong>${escapeHtml(activeOutside.model.name)}</strong><span>${escapeHtml(activeOutside.provider?.name ?? activeOutside.model.provider)} · ${escapeHtml(activeOutside.model.id)}</span></div>`
+    : "";
+  if (providers.length === 0) {
+    target.innerHTML = `${currentMarkup}${
+      catalog.providers.length === 0
+        ? '<p class="model-empty">No models are exposed by this host.</p>'
+        : '<p class="model-empty">No models match that search.</p>'
+    }`;
+    return;
+  }
+  const active = catalog.active;
+  target.innerHTML = `${currentMarkup}${
+    limited.truncated
+      ? `<p class="model-truncation">Showing ${MODEL_RENDER_LIMIT} of ${limited.total} matching models. Search to narrow the list.</p>`
+      : ""
+  }${providers
+    .map(
+      (provider) =>
+        `<section class="model-provider" aria-label="${escapeHtml(provider.name)} models"><div class="model-provider-head"><h3>${escapeHtml(provider.name)}</h3><span class="model-provider-status ${provider.configured && provider.available ? "ready" : "muted"}">${escapeHtml(modelProviderReason(provider))}</span></div><div class="model-provider-options">${provider.models
+          .map((model) => modelOptionMarkup(provider, model, active))
+          .join("")}</div></section>`,
+    )
+    .join("")}`;
+}
+
+function renderModelPicker() {
+  renderModelControl();
+  const status = elements.modelStatus;
+  if (status) {
+    const catalog = modelCatalogForCurrentSession();
+    if (state.modelSelectionError) status.textContent = state.modelSelectionError;
+    else if (state.modelCatalogStatus === "loading" && catalog === undefined)
+      status.textContent = "Reading the host model catalog";
+    else if (state.modelCatalogStatus === "error" && catalog === undefined)
+      status.textContent = "The model catalog could not be loaded. Try again.";
+    else if (catalog) {
+      const count = catalog.providers.reduce(
+        (total, provider) => total + provider.models.length,
+        0,
+      );
+      const matching = filterModelCatalog(catalog, state.modelFilter).reduce(
+        (total, provider) => total + provider.models.length,
+        0,
+      );
+      status.textContent = `${catalog.providers.length} ${catalog.providers.length === 1 ? "provider" : "providers"} · ${count} ${count === 1 ? "model" : "models"}${matching > MODEL_RENDER_LIMIT ? " · Search to narrow" : ""}`;
+    } else status.textContent = "Models configured on the private host";
+    status.dataset.state = state.modelSelectionError ? "error" : state.modelCatalogStatus;
+  }
+  if (elements.modelRetry) {
+    elements.modelRetry.hidden = state.modelCatalogStatus !== "error";
+    elements.modelRetry.disabled = state.modelSelectionInFlight;
+  }
+  if (
+    elements.modelFilter instanceof HTMLInputElement &&
+    document.activeElement !== elements.modelFilter
+  )
+    elements.modelFilter.value = state.modelFilter;
+  renderModelList();
+}
+
+async function loadModelCatalog(force = false) {
+  const sessionId = state.snapshot?.session?.id;
+  if (!sessionId) return;
+  if (
+    !force &&
+    state.modelCatalogSessionId === sessionId &&
+    (state.modelCatalogStatus === "ready" || state.modelCatalogStatus === "error")
+  ) {
+    renderModelControl();
+    return;
+  }
+  if (state.modelCatalogRequest && state.modelCatalogSessionId === sessionId) {
+    await state.modelCatalogRequest;
+    return;
+  }
+  state.modelCatalogSessionId = sessionId;
+  state.modelCatalogStatus = "loading";
+  state.modelSelectionError = undefined;
+  renderModelPicker();
+  const pending = request("api/models")
+    .then((payload) => {
+      const catalog = normalizeModelCatalog(payload);
+      if (state.snapshot?.session?.id !== sessionId) return undefined;
+      if (!modelCatalogMatchesSession(catalog, sessionId)) {
+        state.modelCatalog = undefined;
+        state.modelCatalogStatus = "error";
+        return undefined;
+      }
+      state.modelCatalog = catalog;
+      state.modelCatalogStatus = "ready";
+      return undefined;
+    })
+    .catch(() => {
+      if (state.snapshot?.session?.id !== sessionId) return undefined;
+      state.modelCatalogStatus = "error";
+      return undefined;
+    })
+    .finally(() => {
+      if (state.modelCatalogSessionId === sessionId) state.modelCatalogRequest = undefined;
+      renderModelPicker();
+    });
+  state.modelCatalogRequest = pending;
+  await pending;
+}
+
+function modelSelectionFailure(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/session changed|stale/iu.test(message))
+    return "Session changed on host. Models were refreshed.";
+  if (/not configured|configure on host/iu.test(message))
+    return "Configure this provider on the host to use it.";
+  if (/not available|unavailable on host/iu.test(message))
+    return "This model is unavailable on the host.";
+  return "Model selection failed. Try again.";
+}
+
+async function selectModel(provider, id) {
+  const sessionId = state.snapshot?.session?.id;
+  const catalog = modelCatalogForCurrentSession();
+  const providerRecord = catalog?.providers.find((candidate) => candidate.id === provider);
+  const model = catalog ? modelFor(catalog, provider, id) : undefined;
+  if (
+    !sessionId ||
+    !providerRecord ||
+    !model ||
+    !providerRecord.configured ||
+    !providerRecord.available ||
+    !model.available
+  )
+    return;
+  if (state.modelSelectionInFlight) return;
+  state.modelSelectionInFlight = true;
+  state.modelSelectionError = undefined;
+  renderModelPicker();
+  try {
+    const result = await request("api/models/select", {
+      method: "POST",
+      body: { sessionId, provider, id },
+    });
+    const active = isRecord(result?.active) ? result.active : undefined;
+    if (
+      result?.sessionId !== sessionId ||
+      state.snapshot?.session?.id !== sessionId ||
+      active?.provider !== provider ||
+      active?.id !== id
+    ) {
+      throw new Error("model selection response was stale");
+    }
+    state.modelCatalog = { ...catalog, active: { provider, id } };
+    state.modelCatalogStatus = "ready";
+    closeAccessibleDialog(elements.modelDialog);
+    renderModelControl();
+    toast(`${model.name} is now active`);
+  } catch (error) {
+    state.modelSelectionError = modelSelectionFailure(error);
+    if (/session changed|stale/iu.test(error instanceof Error ? error.message : String(error))) {
+      await refresh("model-selection-stale");
+      await loadModelCatalog(true);
+    }
+    renderModelPicker();
+  } finally {
+    state.modelSelectionInFlight = false;
+    renderModelPicker();
+  }
 }
 
 function escapeHtml(value) {
@@ -3379,6 +3677,7 @@ async function revokeDevice(id) {
 
 function render() {
   if (!state.snapshot) return;
+  renderModelControl();
   if (elements.workspaceName) {
     const cwd = typeof state.snapshot.session?.cwd === "string" ? state.snapshot.session.cwd : "";
     elements.workspaceName.textContent = cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? "Workspace";
@@ -3463,6 +3762,7 @@ async function refresh(reason = "manual") {
       if (!adopted) return;
       setConnection(true);
       render();
+      void loadModelCatalog();
     } catch (error) {
       setConnection(false);
       toast(error instanceof Error ? error.message : "Snapshot refresh failed");
@@ -3486,6 +3786,12 @@ function adoptSnapshot(next) {
   const incoming = Array.isArray(nextSession?.entries) ? nextSession.entries : [];
   const window = nextSession?.entryWindow;
   if (sessionChanged) {
+    state.modelCatalog = undefined;
+    state.modelCatalogStatus = "idle";
+    state.modelCatalogSessionId = undefined;
+    state.modelCatalogRequest = undefined;
+    state.modelFilter = "";
+    state.modelSelectionError = undefined;
     if (activateSessionState(nextId) === undefined) {
       toast("Finish another active session before switching to this one");
       return false;
@@ -4161,6 +4467,30 @@ elements.sessionDialog
   .querySelector("[data-close-dialog]")
   .addEventListener("click", () => closeAccessibleDialog(elements.sessionDialog));
 elements.newSession.addEventListener("click", () => void createSession());
+elements.modelButton.addEventListener("click", () => {
+  state.modelFilter = "";
+  state.modelSelectionError = undefined;
+  renderModelPicker();
+  showAccessibleDialog(elements.modelDialog);
+  void loadModelCatalog();
+});
+configureDialog(elements.modelDialog);
+elements.modelDialog
+  .querySelector("[data-close-model-dialog]")
+  .addEventListener("click", () => closeAccessibleDialog(elements.modelDialog));
+elements.modelFilter.addEventListener("input", () => {
+  state.modelFilter = elements.modelFilter.value;
+  renderModelList();
+});
+elements.modelRetry.addEventListener("click", () => void loadModelCatalog(true));
+elements.modelList.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const option = event.target.closest("[data-model-provider][data-model-id]");
+  if (!(option instanceof HTMLButtonElement) || option.disabled) return;
+  const provider = option.dataset.modelProvider;
+  const id = option.dataset.modelId;
+  if (provider && id) void selectModel(provider, id);
+});
 
 async function createSession() {
   try {

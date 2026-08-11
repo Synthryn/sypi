@@ -274,4 +274,17 @@ describe("remote PWA browser quality gates", () => {
     expect(bridge).toContain('"--visual-viewport-height"');
     expect(bridge).not.toContain("unsafe-inline");
   });
+
+  it("keeps the model picker session-bound, safely grouped, and bounded", () => {
+    expect(
+      sourceContains(pwaSource.application, [
+        "body: { sessionId, provider, id }",
+        "modelCatalogMatchesSession(state.modelCatalog, sessionId)",
+        'state.modelCatalogStatus === "error"',
+        "const MODEL_RENDER_LIMIT = 240",
+        'aria-current="true"',
+        'aria-label="${escapeHtml(provider.name)} models"',
+      ]),
+    ).toBe(true);
+  });
 });
