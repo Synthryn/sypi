@@ -30,7 +30,11 @@ class FakeStyle {
 }
 
 class FakeClassList {
-  constructor(private readonly owner: FakeElement) {}
+  private readonly owner: FakeElement;
+
+  constructor(owner: FakeElement) {
+    this.owner = owner;
+  }
 
   add(...tokens: readonly string[]): void {
     const current = new Set(this.owner.className.split(/\s+/u).filter(Boolean));

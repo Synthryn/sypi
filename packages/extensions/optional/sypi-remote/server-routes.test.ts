@@ -40,12 +40,20 @@ function pushRoute(unsubscribe: (endpoint: string, deviceId: string) => void): R
   return new RemoteRouteService(host, "0.2");
 }
 
+interface SessionRouteContext {
+  readonly sessionManager: { getSessionId(): string };
+  readonly switchSession: (
+    path: string,
+    options: { withSession: (next: SessionRouteContext) => Promise<void> },
+  ) => Promise<{ cancelled: boolean }>;
+}
+
 function sessionRoute(): RemoteRouteService {
-  let current = {
+  let current: SessionRouteContext = {
     sessionManager: { getSessionId: () => "session-old" },
     switchSession: async (
       _path: string,
-      options: { withSession: (next: typeof current) => Promise<void> },
+      options: { withSession: (next: SessionRouteContext) => Promise<void> },
     ) => {
       await options.withSession({
         sessionManager: { getSessionId: () => "session-target" },
@@ -56,7 +64,7 @@ function sessionRoute(): RemoteRouteService {
   };
   const host = {
     context: () => current,
-    bind: (next: typeof current) => {
+    bind: (next: SessionRouteContext) => {
       current = next;
     },
     listManagedSessions: async () => [{ path: "/tmp/target.jsonl", id: "session-target" }],

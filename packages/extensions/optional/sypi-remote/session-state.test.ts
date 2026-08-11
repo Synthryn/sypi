@@ -157,6 +157,7 @@ describe("remote per-session state", () => {
 
     const store = createSessionStateStore();
     const active = store.activate("session-a");
+    if (active === undefined) throw new Error("active session was not created");
     active.sendStates.set("read", { status: "completed", unread: true });
     expect(sessionIndicator(active).unread).toBe(1);
     store.activate("session-a");
@@ -199,6 +200,7 @@ describe("remote per-session state", () => {
   it("bounds retained sessions while preserving pending work before idle state", () => {
     const store = createSessionStateStore(2);
     const first = store.activate("session-a");
+    if (first === undefined) throw new Error("first session was not created");
     first.composerDraft = "keep this draft";
     store.activate("session-b");
     store.activate("session-c");
@@ -213,8 +215,10 @@ describe("remote per-session state", () => {
   it("refuses a new session when every retained session has pending work", () => {
     const store = createSessionStateStore(2);
     const first = store.activate("session-a");
+    if (first === undefined) throw new Error("first session was not created");
     first.composerDraft = "keep draft";
     const second = store.activate("session-b");
+    if (second === undefined) throw new Error("second session was not created");
     second.sendStates.set("send-b", { status: "running" });
     expect(store.get("session-c")).toBeUndefined();
     expect(store.size()).toBe(2);

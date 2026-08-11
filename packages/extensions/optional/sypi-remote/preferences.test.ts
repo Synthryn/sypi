@@ -41,7 +41,11 @@ class FakeElement {
   disabled = false;
   focused = false;
 
-  constructor(readonly tagName: string) {}
+  readonly tagName: string;
+
+  constructor(tagName: string) {
+    this.tagName = tagName;
+  }
 
   append(...children: unknown[]): void {
     for (const child of children) {
@@ -169,9 +173,13 @@ function speechFixture() {
   };
   class Utterance {
     rate = 1;
-    voice: unknown;
+    voice: { readonly name: string; readonly lang: string; readonly voiceURI: string } | undefined;
 
-    constructor(readonly text: string) {}
+    readonly text: string;
+
+    constructor(text: string) {
+      this.text = text;
+    }
   }
   return { speech, Utterance };
 }

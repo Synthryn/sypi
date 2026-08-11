@@ -117,26 +117,23 @@ describe("remote PWA performance quality gates", () => {
   it("keeps old history and latest reachable across repeated paging", () => {
     const transcript = Array.from({ length: 10_000 }, (_, index) => `message-${index}`);
     interface TranscriptPage {
-      readonly entries: readonly string[];
+      readonly entries: string[];
       readonly start: number;
       readonly total: number;
       readonly latest?: {
-        readonly entries: readonly string[];
+        readonly entries: string[];
         readonly start: number;
         readonly total: number;
       };
     }
     const page = (entries: readonly string[], start: number): TranscriptPage => {
       const incomingStart = Math.max(0, start - TRANSCRIPT_WINDOW_SIZE);
-      return {
-        start: incomingStart,
-        ...boundEntryWindow(
-          [...transcript.slice(incomingStart, start), ...entries],
-          incomingStart,
-          transcript.length,
-          TRANSCRIPT_RETAINED_ENTRY_LIMIT,
-        ),
-      };
+      return boundEntryWindow(
+        [...transcript.slice(incomingStart, start), ...entries],
+        incomingStart,
+        transcript.length,
+        TRANSCRIPT_RETAINED_ENTRY_LIMIT,
+      );
     };
     let entries = transcript.slice(-TRANSCRIPT_WINDOW_SIZE);
     let start = transcript.length - entries.length;

@@ -30,10 +30,13 @@ class FakeElement {
   src = "";
   value = "";
 
-  constructor(
-    readonly tagName: string,
-    private readonly owner?: { activeElement?: FakeElement },
-  ) {}
+  readonly tagName: string;
+  private readonly owner?: { activeElement?: FakeElement };
+
+  constructor(tagName: string, owner?: { activeElement?: FakeElement }) {
+    this.tagName = tagName;
+    this.owner = owner;
+  }
 
   focus(): void {
     if (this.owner) this.owner.activeElement = this;
@@ -234,7 +237,9 @@ describe("remote upload controller", () => {
         report(0.5);
         return { name: source.name, mediaType: source.type, data: "cGF5bG9hZA==" };
       },
-      onChange: (change) => changes.push(change),
+      onChange: (change) => {
+        changes.push(change);
+      },
     });
     const result = await controller.select("files", [file("notes.md", "text/markdown", 32)]);
     expect(result).toMatchObject({
@@ -483,7 +488,9 @@ describe("remote upload controller", () => {
         new Promise((resolve) => {
           finish = resolve;
         }),
-      onChange: (change) => changes.push(change.reason),
+      onChange: (change) => {
+        changes.push(change.reason);
+      },
     });
     const pending = controller.select("files", [file("notes.md", "text/markdown", 32)]);
     controller.clear();
@@ -492,10 +499,10 @@ describe("remote upload controller", () => {
     await Promise.resolve();
     expect(changes).toEqual(["cleared"]);
 
-    finish = undefined;
     const pendingAfterDestroy = controller.select("files", [file("later.md", "text/markdown", 32)]);
+    const lateFinish = finish;
     controller.destroy();
-    finish?.({ name: "later.md", mediaType: "text/markdown", data: "YQ==" });
+    lateFinish?.({ name: "later.md", mediaType: "text/markdown", data: "YQ==" });
     await pendingAfterDestroy;
     await Promise.resolve();
     expect(changes).toEqual(["cleared", "cleared"]);
@@ -511,7 +518,9 @@ describe("remote upload controller", () => {
         new Promise((resolve) => {
           finishAfterUnmount = resolve;
         }),
-      onChange: (change) => unmountChanges.push(change.reason),
+      onChange: (change) => {
+        unmountChanges.push(change.reason);
+      },
     });
     const pendingAfterUnmount = unmountController.select("files", [
       file("unmounted.md", "text/markdown", 32),
@@ -532,7 +541,9 @@ describe("remote upload controller", () => {
     const controller = createUploadController({
       available: true,
       fileReader: PendingFileReader,
-      onChange: (change) => changes.push(change.reason),
+      onChange: (change) => {
+        changes.push(change.reason);
+      },
     });
     const pending = controller.select("files", [file("notes.md", "text/markdown", 32)]);
     const item = controller.getState().items[0];

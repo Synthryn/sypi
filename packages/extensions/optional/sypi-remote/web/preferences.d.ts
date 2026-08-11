@@ -86,7 +86,7 @@ export interface PreferencesOptions {
 }
 
 export interface PreferencesController {
-  readonly element: unknown;
+  readonly element: Element;
   get(): Preferences;
   getCapabilities(): {
     readonly notifications: boolean;

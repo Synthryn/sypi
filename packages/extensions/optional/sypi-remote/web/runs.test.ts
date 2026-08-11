@@ -1,3 +1,5 @@
+import type { BrowserTestGlobals } from "../browser-test-globals.js";
+
 import { parseHTML } from "linkedom";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -17,6 +19,7 @@ function snapshot(records: readonly Record<string, unknown>[], capabilities?: un
   };
 }
 
+const browserGlobal = globalThis as unknown as BrowserTestGlobals & Record<string, unknown>;
 const DOM_GLOBALS = [
   "document",
   "Element",
@@ -64,7 +67,7 @@ class FormDataFromForm {
 
 function installDom(): { document: Document; window: Window } {
   const parsed = parseHTML("");
-  const target = globalThis as unknown as Record<string, unknown>;
+  const target = browserGlobal;
   for (const name of DOM_GLOBALS) {
     if (!previousGlobals.has(name)) previousGlobals.set(name, target[name]);
   }

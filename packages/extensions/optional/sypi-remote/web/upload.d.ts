@@ -101,6 +101,9 @@ export interface UploadControllerOptions {
   readonly availability?: boolean | Partial<UploadAvailability>;
   readonly accepts?: Partial<Record<UploadKind, string | readonly string[]>>;
   readonly limits?: Partial<UploadLimits>;
+  readonly focusTarget?: (context: {
+    readonly reason: "remove" | "retry";
+  }) => { focus(options?: { readonly preventScroll?: boolean }): void } | undefined;
   readonly readFile?: (
     file: UploadReaderFile,
     report: (progress: number) => void,

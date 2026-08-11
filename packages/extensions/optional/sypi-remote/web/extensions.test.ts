@@ -1,3 +1,5 @@
+import type { BrowserTestGlobals } from "../browser-test-globals.js";
+
 import { describe, expect, it } from "vitest";
 import { parseHTML } from "linkedom";
 import {
@@ -6,6 +8,8 @@ import {
   normalizeExtensionModules,
   orderExtensionModules,
 } from "./extensions.js";
+
+const browserGlobal = globalThis as unknown as BrowserTestGlobals;
 
 describe("extension capability surface", () => {
   it("keeps enabled, disabled, degraded, and unknown modules honest", () => {
@@ -187,10 +191,10 @@ describe("extension capability surface", () => {
 
   it("keeps a giant summary bounded until its explicit detail control is used", () => {
     const { document, Element, Event } = parseHTML("<div></div>");
-    const previousDocument = globalThis.document;
-    const previousElement = globalThis.Element;
-    globalThis.document = document;
-    globalThis.Element = Element;
+    const previousDocument = browserGlobal.document;
+    const previousElement = browserGlobal.Element;
+    browserGlobal.document = document;
+    browserGlobal.Element = Element;
     try {
       const mount = document.querySelector("div");
       if (mount === null) throw new Error("test mount is missing");
@@ -205,8 +209,8 @@ describe("extension capability surface", () => {
       controller.update({ modules: [{ id: "short", label: "Short", description: "Brief" }] });
       expect(mount.querySelector(".extension-description-toggle")).toBeNull();
     } finally {
-      globalThis.document = previousDocument;
-      globalThis.Element = previousElement;
+      browserGlobal.document = previousDocument;
+      browserGlobal.Element = previousElement;
     }
   });
 

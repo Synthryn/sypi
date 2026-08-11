@@ -32,19 +32,19 @@ export interface RunsModel {
 }
 
 export interface RunsViewOptions {
-  readonly document?: unknown;
+  readonly document?: Document;
   readonly toast?: (message: string) => void;
 }
 
 export interface RunsContext {
-  readonly root: unknown;
+  readonly root: Element;
   readonly snapshot?: unknown;
   readonly capabilities?: unknown;
   readonly state?: { snapshot?: unknown };
   readonly request?: (path: string, options?: Record<string, unknown>) => Promise<unknown>;
-  readonly refresh?: (reason?: string) => Promise<unknown> | unknown;
+  readonly refresh?: (reason?: string) => Promise<void> | void;
   readonly toast?: (message: string) => void;
-  readonly openAgent?: (agentId: string, run: RunRecord) => Promise<unknown> | unknown;
+  readonly openAgent?: (agentId: string, run: RunRecord) => Promise<void> | void;
 }
 
 export function statusLabel(value: unknown): string;
@@ -63,7 +63,7 @@ export function renderRunsMarkup(
   },
 ): string;
 export function createRunsView(options?: RunsViewOptions): {
-  readonly view: unknown;
+  readonly view: Element;
   readonly model: RunsModel;
   update(context: RunsContext): void;
   render(focusSelector?: string): void;

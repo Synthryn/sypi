@@ -46,10 +46,27 @@ class SseResponse extends EventEmitter {
   }
 }
 
+class CapturingRemoteEventHub extends RemoteEventHub {
+  private readonly captured: RemoteEvent[];
+
+  constructor(
+    captured: RemoteEvent[],
+    options: { readonly now: () => string; readonly heartbeatMs: number },
+  ) {
+    super(options);
+    this.captured = captured;
+  }
+
+  override publish(type: string, payload: unknown): RemoteEvent {
+    const event = super.publish(type, payload);
+    this.captured.push(event);
+    return event;
+  }
+}
+
 function routeFor(
   sessionId: string,
   events: RemoteEventHub,
-  published: RemoteEvent[],
   sendUserMessage: () => unknown,
 ): RemoteRouteService {
   const idempotency = new Set<string>();
@@ -108,13 +125,7 @@ function routeFor(
   });
   const host: RemoteRouteHost = {
     api,
-    events: {
-      publish: (type: string, payload: unknown): RemoteEvent => {
-        const event = events.publish(type, payload);
-        published.push(event);
-        return event;
-      },
-    },
+    events,
     store: new RemoteStore(),
     verifier: new RequestVerifier(),
     push,
@@ -164,15 +175,8 @@ async function signedRequest(
   } as unknown as IncomingMessage;
 }
 
-function publish(
-  events: RemoteEventHub,
-  published: RemoteEvent[],
-  type: string,
-  payload: unknown,
-): RemoteEvent {
-  const event = events.publish(type, payload);
-  published.push(event);
-  return event;
+function publish(events: RemoteEventHub, type: string, payload: unknown): RemoteEvent {
+  return events.publish(type, payload);
 }
 
 describe("remote message flow", () => {
@@ -188,12 +192,12 @@ describe("remote message flow", () => {
     ]);
     const publicKey = await webcrypto.subtle.exportKey("jwk", pair.publicKey);
     const device = createDevice("browser", publicKey, new Date(10_000));
-    const events = new RemoteEventHub({
+    const published: RemoteEvent[] = [];
+    const events = new CapturingRemoteEventHub(published, {
       now: () => "2026-01-01T00:00:00.000Z",
       heartbeatMs: 0,
     });
-    const published: RemoteEvent[] = [];
-    const acceptedRoute = routeFor("session-a", events, published, async () => undefined);
+    const acceptedRoute = routeFor("session-a", events, async () => undefined);
     const body = Buffer.from(
       JSON.stringify({ content: "hii", idempotencyKey: "message-flow-accepted" }),
     );
@@ -211,7 +215,7 @@ describe("remote message flow", () => {
     expect(response.status).toBe(202);
     expect(JSON.parse(response.body)).toEqual({ accepted: true });
 
-    const checkpoint = publish(events, published, "session.changed", { sessionId: "session-a" });
+    const checkpoint = publish(events, "session.changed", { sessionId: "session-a" });
     const live = new SseResponse();
     events.open(live as unknown as ServerResponse, device.id, checkpoint.revision);
     const partial = {
@@ -224,8 +228,8 @@ describe("remote message flow", () => {
       content: [{ type: "text", text: "done" }],
       stopReason: "stop",
     };
-    publish(events, published, "message.updated", { sessionId: "session-a", message: partial });
-    const endedEvent = publish(events, published, "message.ended", {
+    publish(events, "message.updated", { sessionId: "session-a", message: partial });
+    const endedEvent = publish(events, "message.ended", {
       sessionId: "session-a",
       message: ended,
     });
@@ -247,7 +251,7 @@ describe("remote message flow", () => {
       ),
     ).toBe(true);
 
-    const failingRoute = routeFor("session-b", events, published, async () =>
+    const failingRoute = routeFor("session-b", events, async () =>
       Promise.reject(new Error("provider.response_failed (401) credential-sentinel")),
     );
     const failureBody = Buffer.from(
@@ -274,7 +278,7 @@ describe("remote message flow", () => {
     });
     expect(JSON.stringify(failure)).not.toContain("credential-sentinel");
 
-    const secondSession = publish(events, published, "message.ended", {
+    const secondSession = publish(events, "message.ended", {
       sessionId: "session-b",
       message: { ...ended, content: [{ type: "text", text: "second session" }] },
     });
