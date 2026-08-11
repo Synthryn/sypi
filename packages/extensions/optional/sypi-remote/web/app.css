@@ -2508,7 +2508,7 @@ select {
   }
 
   .content.work-content.work-details-open .operator-column {
-    order: -1;
+    order: 2;
   }
 
   .content.work-content.work-details-open .conversation-column,

@@ -37,9 +37,14 @@ describe("remote PWA browser quality gates", () => {
       sourceContains(pwaSource.styles, [
         ".shell-layout {\n  grid-template-columns: minmax(0, 1fr) minmax(210px, 258px);",
         "@media (max-width: 860px) {\n  .shell-layout {\n    grid-template-columns: minmax(0, 1fr);\n    grid-template-rows: minmax(0, 1fr) auto;",
+        ".conversation-column {\n    order: 1;",
         ".operator-column {\n    display: flex;",
+        ".content.work-content.work-details-open .operator-column {\n    order: 2;",
       ]),
     ).toBe(true);
+    expect(pwaSource.styles).not.toContain(
+      ".content.work-content.work-details-open .operator-column {\n    order: -1;",
+    );
     expect(pwaSource.styles).not.toContain(".operator-column {\n    display: contents;");
   });
 
