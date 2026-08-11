@@ -6,47 +6,128 @@ import { applyBackgroundToLine, visibleWidth, wrapTextWithAnsi } from "../utils.
 const STRICT_STRIKETHROUGH_REGEX = /^(~~)(?=[^\s~])((?:\\.|[^\\])*?(?:\\.|[^\s~\\]))\1(?=[^~]|$)/;
 const DIAGRAM_LANGUAGES = new Set(["dot", "graphviz", "mermaid", "plantuml"]);
 const MAX_DIAGRAM_FALLBACK_LINES = 12;
+const DIAGRAM_EDGE_REGEX =
+  /<-->|-->>|->>|-\.->|<\|--|<\|\.\.|\.\.>|==>|-->|---|->|\*--|o--|--o|--\*|--\)|-\)|--x|-x/gu;
 
 // ESC-led pattern built from the ESC code point so no control char appears
 // literally in a regex (no-control-regex).
 const ESC = "\x1b";
 const RESET_SGR_REGEX = new RegExp(`${ESC}\\[0m`, "g");
+const TERMINAL_ESCAPE_REGEX = new RegExp(
+  `${ESC}(?:\\[[0-?]*[ -/]*[@-~]|\\][^\\x07${ESC}]*(?:\\x07|${ESC}\\\\))`,
+  "gu",
+);
+
+function terminalSafeDiagramText(value: string): string {
+  return Array.from(value.replace(TERMINAL_ESCAPE_REGEX, ""))
+    .filter((character) => {
+      const codePoint = character.codePointAt(0);
+      return codePoint !== undefined && codePoint >= 0x20 && codePoint !== 0x7f;
+    })
+    .join("")
+    .replace(/<br\s*\/?>/giu, " ")
+    .replace(/<[^>]+>/gu, "")
+    .replace(/^(["'])|(["'])$/gu, "")
+    .trim();
+}
 
 function diagramLabel(value: string): string {
-  const trimmed = value.trim();
+  const trimmed = value.trim().replace(/;$/u, "");
   const nodeId = /^[A-Za-z0-9_.-]+/u.exec(trimmed)?.[0] ?? "";
   const withoutNodeId = ["[", "(", "{"].includes(trimmed[nodeId.length] ?? "")
     ? trimmed.slice(nodeId.length)
     : trimmed;
-  return withoutNodeId
-    .replaceAll("[", "")
-    .replaceAll("]", "")
-    .replaceAll("{", "")
-    .replaceAll("}", "")
-    .replaceAll("(", "")
-    .replaceAll(")", "")
-    .trim();
+  return terminalSafeDiagramText(
+    withoutNodeId
+      .replaceAll("[", "")
+      .replaceAll("]", "")
+      .replaceAll("{", "")
+      .replaceAll("}", "")
+      .replaceAll("(", "")
+      .replaceAll(")", "")
+      .trim(),
+  );
+}
+
+function diagramLanguage(info: string | undefined): string | undefined {
+  const language = info?.trim().split(/\s+/u)[0]?.toLowerCase();
+  return language && DIAGRAM_LANGUAGES.has(language) ? language : undefined;
+}
+
+function diagramNodeLabels(source: string): ReadonlyMap<string, string> {
+  const labels = new Map<string, string>();
+  const definitions = source.matchAll(
+    /(?:^|[\s;])([A-Za-z][A-Za-z0-9_.-]*)\s*(\[[^\]]+\]|\{[^}]+\}|\([^)]+\))/gmu,
+  );
+  for (const definition of definitions) {
+    const id = definition[1];
+    const label = diagramLabel(definition[2]);
+    if (id && label) labels.set(id, label);
+  }
+  return labels;
+}
+
+function resolveDiagramLabel(value: string, labels: ReadonlyMap<string, string>): string {
+  const id = /^[A-Za-z][A-Za-z0-9_.-]*/u.exec(value.trim())?.[0];
+  return (id ? labels.get(id) : undefined) ?? diagramLabel(value);
 }
 
 function diagramFallbackLines(source: string): string[] {
   const lines: string[] = [];
   let omitted = 0;
-  for (const sourceLine of source.split("\n")) {
-    const line = sourceLine.trim();
+  const nodeLabels = diagramNodeLabels(source);
+  for (const sourceLine of source.split(/[;\n]/u)) {
+    const line = sourceLine.trim().replace(/--\s+(.+?)\s+-->/gu, "-->|$1|");
     if (
       !line ||
-      /^(graph|flowchart|sequenceDiagram|stateDiagram|classDiagram|@start|@end)/iu.test(line)
+      /^(?:%%|graph|digraph|flowchart|sequenceDiagram|stateDiagram|classDiagram|@start|@end|participant|actor|subgraph|end\b|direction\b|classDef\b|class\b|style\b|linkStyle\b)/iu.test(
+        line,
+      )
     )
       continue;
-    const edge = /^(.+?)\s*(?:--+>|==+>|-\.->|->>)\s*(.+?)$/u.exec(line);
-    if (!edge) continue;
-    const left = diagramLabel(edge[1]);
-    const right = diagramLabel(edge[2]);
-    if (!left || !right) continue;
-    if (lines.length < MAX_DIAGRAM_FALLBACK_LINES) lines.push(`${left} -> ${right}`);
-    else omitted++;
+    const edges = [...line.matchAll(DIAGRAM_EDGE_REGEX)];
+    if (edges.length === 0) continue;
+    const endpoints = [line.slice(0, edges[0]?.index)];
+    const annotations: string[] = [];
+    for (let index = 0; index < edges.length; index++) {
+      const edge = edges[index];
+      const nextEdge = edges[index + 1];
+      const start = (edge.index ?? 0) + edge[0].length;
+      const end = nextEdge?.index ?? line.length;
+      let endpoint = line.slice(start, end).trim();
+      let annotation = "";
+      const pipeLabel = /^\|([^|]+)\|/u.exec(endpoint);
+      if (pipeLabel) {
+        annotation = terminalSafeDiagramText(pipeLabel[1]);
+        endpoint = endpoint.slice(pipeLabel[0].length).trim();
+      } else if (edges.length === 1 && /^(?:--?>>|--?>)/u.test(edge[0])) {
+        const messageSeparator = endpoint.indexOf(":");
+        if (messageSeparator >= 0) {
+          annotation = terminalSafeDiagramText(endpoint.slice(messageSeparator + 1));
+          endpoint = endpoint.slice(0, messageSeparator).trim();
+        }
+      }
+      endpoints.push(endpoint);
+      annotations.push(annotation);
+    }
+    for (let index = 0; index < edges.length; index++) {
+      const left = resolveDiagramLabel(endpoints[index] ?? "", nodeLabels);
+      const right = resolveDiagramLabel(endpoints[index + 1] ?? "", nodeLabels);
+      if (!left || !right) continue;
+      const annotation = annotations[index];
+      const operator = edges[index]?.[0] ?? "";
+      const arrow = operator.startsWith("<") ? "<-" : "->";
+      const isMessage = operator.includes(">>") || /[)x]$/u.test(operator);
+      const connection = annotation
+        ? isMessage
+          ? `${left} ${arrow} ${right}: ${annotation}`
+          : `${left} -- ${annotation} ${arrow} ${right}`
+        : `${left} ${arrow} ${right}`;
+      if (lines.length < MAX_DIAGRAM_FALLBACK_LINES) lines.push(connection);
+      else omitted++;
+    }
   }
-  if (omitted > 0) lines.push(`… ${omitted} more connections`);
+  if (omitted > 0) lines.push(`... ${omitted} more connections`);
   return lines.length > 0 ? lines : ["diagram source omitted"];
 }
 
@@ -410,8 +491,9 @@ export class Markdown implements Component {
 
       case "code": {
         const indent = this.theme.codeBlockIndent ?? "  ";
-        if (token.lang && DIAGRAM_LANGUAGES.has(token.lang.toLowerCase())) {
-          lines.push(this.theme.codeBlockBorder(`[${token.lang} diagram]`));
+        const language = diagramLanguage(token.lang);
+        if (language) {
+          lines.push(this.theme.codeBlockBorder(`[${language} diagram]`));
           for (const diagramLine of diagramFallbackLines(token.text)) {
             lines.push(`${indent}${this.theme.codeBlock(diagramLine)}`);
           }
