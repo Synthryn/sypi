@@ -89,6 +89,22 @@ The session entry window contains at most the latest 240 entries and reports
 available range and `limit` is capped at 240. The session capability's
 `entries` action uses the same window.
 
+`GET /api/models` returns the host's provider and model catalog for the
+currently bound session. Each provider has an id, display name, configured and
+available flags, one of the safe reasons `available`, `unavailable on host`, or
+`configure on host`, and model id/name/input summaries. The response also
+contains the current session id and active provider/model reference. It never
+contains credentials, OAuth metadata, environment names, provider URLs, or
+provider failure details.
+
+`POST /api/models/select` accepts `{ "sessionId", "provider", "id" }`.
+The session id must still match the host's bound session, and the requested
+model must be in the host's configured available catalog. Success returns the
+session id and active provider/model reference. Stale sessions and unavailable
+models return `409`; malformed selections return `400`. The browser cannot
+configure a provider or initiate provider authentication; unconfigured
+providers remain visible only with `configure on host` guidance.
+
 `GET /api/events?after=<revision>` opens an authenticated SSE stream. Each
 event envelope carries an increasing numeric `revision`, an ISO timestamp,
 a type, and a bounded JSON payload; its SSE `id` equals the revision. A
@@ -117,6 +133,8 @@ additionally use `ok: false` and `code`.
 | `GET`    | `/api/capabilities`, `/api/capability`, `/api/capabilities/<module>` | Read capability metadata                                                    |
 | `POST`   | `/api/capabilities`, `/api/capabilities/invoke`                      | Invoke a capability action                                                  |
 | `GET`    | `/api/entries`                                                       | Read a bounded transcript window                                            |
+| `GET`    | `/api/models`                                                        | Read the host-authoritative provider and model catalog                      |
+| `POST`   | `/api/models/select`                                                 | Select one configured available model for the current session               |
 | `POST`   | `/api/messages`                                                      | Submit text or up to four attachments; idempotency keys deduplicate retries |
 | `POST`   | `/api/agents`                                                        | Run a multi-agent lifecycle command                                         |
 | `POST`   | `/api/decisions`                                                     | Resolve a pending permission, confirmation, or question                     |

@@ -100,8 +100,8 @@
       "editorial": []
     },
     "remote-api.md": {
-      "revision": 1,
-      "hash": "sha256:c878188a3327f0c97b6eac30790ee588bccacfcb81a32f87eab1a4c46ac4cb12",
+      "revision": 2,
+      "hash": "sha256:d6eb352657e53fc89a83a041528b0d82bbee57e9794d023ddc7c6c292b00da1f",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
