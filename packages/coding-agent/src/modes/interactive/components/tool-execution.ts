@@ -325,6 +325,11 @@ export class ToolExecutionComponent extends Container {
     this.updateDisplay();
   }
 
+  toggleTranscriptExpansion(): void {
+    this.setExpanded(!this.expanded);
+    this.ui.requestRender();
+  }
+
   setShowImages(show: boolean): void {
     this.showImages = show;
     this.updateDisplay();

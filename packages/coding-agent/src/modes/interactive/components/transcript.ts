@@ -80,6 +80,21 @@ function isNoticeRow(component: Component): boolean {
   return component instanceof Text || component instanceof Spacer;
 }
 
+interface TranscriptExpandable {
+  toggleTranscriptExpansion(): void;
+}
+
+function isTranscriptExpandable(
+  component: Component,
+): component is Component & TranscriptExpandable {
+  return (
+    typeof component === "object" &&
+    component !== null &&
+    "toggleTranscriptExpansion" in component &&
+    typeof component.toggleTranscriptExpansion === "function"
+  );
+}
+
 /** Slice plain text by visible columns, keeping whole code points. */
 function sliceColumns(text: string, startCol: number, endCol: number): string {
   const start = Math.max(0, startCol);
@@ -390,12 +405,25 @@ export class TranscriptComponent extends Container {
     }
     const lines: string[] = [];
     const lineRows: number[] = [];
+    const expandableRows: Array<{
+      readonly component: Component & TranscriptExpandable;
+      readonly lineStart: number;
+      readonly lineCount: number;
+    }> = [];
     for (const [index, row] of this.rows.entries()) {
+      const lineStart = lines.length;
       const childContext = context?.offset(lines.length);
       const rendered = clampLines(row.component.render(columns, childContext), columns);
       for (const line of rendered) {
         lines.push(line);
         lineRows.push(index);
+      }
+      if (rendered.length > 0 && isTranscriptExpandable(row.component)) {
+        expandableRows.push({
+          component: row.component,
+          lineStart,
+          lineCount: rendered.length,
+        });
       }
     }
     if (lines.length > 0) {
@@ -408,9 +436,23 @@ export class TranscriptComponent extends Container {
         row: 0,
         width: columns,
         height: lines.length,
+        clickOnly: true,
         supportsDrag: true,
         handlePointer: (intent) => this.handleSurfacePointer(intent),
       });
+      for (const [expandableIndex, row] of expandableRows.entries()) {
+        context?.publish({
+          id: `transcript-expand-${expandableIndex}`,
+          column: 0,
+          row: row.lineStart,
+          width: columns,
+          height: row.lineCount,
+          clickOnly: true,
+          supportsDrag: true,
+          handlePointer: (intent) =>
+            this.handleExpandablePointer(row.component, row.lineStart, intent),
+        });
+      }
     }
     this.renderedRawLines = lines;
     this.renderedLineRows = lineRows;
@@ -468,6 +510,51 @@ export class TranscriptComponent extends Container {
         break;
       case "hover":
         break;
+    }
+  }
+
+  private handleExpandablePointer(
+    component: TranscriptExpandable,
+    lineStart: number,
+    intent: PointerIntent,
+  ): void {
+    switch (intent.kind) {
+      case "activate":
+        this.beginPress(lineStart + intent.row, intent.column);
+        return;
+      case "drag": {
+        const line = lineStart + intent.row;
+        if (intent.phase === "move") {
+          this.extendSelection(line, intent.column);
+          return;
+        }
+        this.finishExpandablePress(component, line, intent.column);
+        return;
+      }
+      case "dismiss":
+        this.clearSelection();
+        return;
+      case "hover":
+      case "scroll":
+        return;
+    }
+  }
+
+  private finishExpandablePress(component: TranscriptExpandable, line: number, col: number): void {
+    const anchor = this.pressAnchor;
+    this.pressAnchor = null;
+    const suppressToggle = this.pressDismissesSelection;
+    this.pressDismissesSelection = false;
+    if (this.selection !== null && this.selectionStarted) {
+      this.selection = { ...this.selection, activeLine: line, activeCol: col };
+      this.copySelection();
+      return;
+    }
+    this.selection = null;
+    if (anchor !== null && !suppressToggle) {
+      this.invalidate();
+      component.toggleTranscriptExpansion();
+      this.requestRender();
     }
   }
 

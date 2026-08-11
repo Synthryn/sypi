@@ -4,10 +4,10 @@ import { Text } from "@synthryn/sypi-tui";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { type Static, Type } from "typebox";
-import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
 import type { ToolDefinition, ToolRenderer, ToolRenderResultOptions } from "../extensions/types.ts";
+import { toolCardExpandHint } from "../tui/tool-card.ts";
 import { pathExists, resolveToCwd } from "./path-utils.ts";
 import { getTextOutput, invalidArgText, shortenPath, str } from "./render-utils.ts";
 import { fallbackGlob } from "./search-fallback.ts";
@@ -129,7 +129,7 @@ function formatFindResult(
     const remaining = lines.length - maxLines;
     text += `\n${displayLines.map((line) => theme.fg("toolOutput", line)).join("\n")}`;
     if (remaining > 0) {
-      text += `${theme.fg("muted", `\n... (${remaining} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+      text += `${theme.fg("muted", `\n... (${remaining} more lines,`)} ${theme.fg("dim", toolCardExpandHint())}${theme.fg("muted", ")")}`;
     }
   }
 

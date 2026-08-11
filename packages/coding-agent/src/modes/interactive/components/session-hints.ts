@@ -35,7 +35,6 @@ export const SESSION_HINTS: readonly [SessionHint, ...SessionHint[]] = [
   { kind: "command", command: "name", text: "to label this session" },
   { kind: "command", command: "model", text: "to switch to another model" },
   { kind: "key", keybinding: "app.planMode", text: "to toggle read-only plan mode" },
-  { kind: "key", keybinding: "app.tools.expand", text: "to expand or collapse tool output" },
   { kind: "key", keybinding: "app.message.followUp", text: "to queue a follow-up message" },
   { kind: "key", keybinding: "app.model.select", text: "to choose a model" },
   { kind: "key", keybinding: "app.thinking.toggle", text: "to show or hide thinking blocks" },

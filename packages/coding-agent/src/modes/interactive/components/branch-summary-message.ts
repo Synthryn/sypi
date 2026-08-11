@@ -1,7 +1,7 @@
 import { Box, Markdown, type MarkdownTheme, Spacer, Text } from "@synthryn/sypi-tui";
 import type { BranchSummaryMessage } from "../../../core/messages.ts";
+import { toolCardExpandHint } from "../../../core/tui/tool-card.ts";
 import { getMarkdownTheme, theme } from "../theme/theme.ts";
-import { keyText } from "./keybinding-hints.ts";
 
 /**
  * Component that renders a branch summary message with collapsed/expanded state.
@@ -22,6 +22,10 @@ export class BranchSummaryMessageComponent extends Box {
   setExpanded(expanded: boolean): void {
     this.expanded = expanded;
     this.updateDisplay();
+  }
+
+  toggleTranscriptExpansion(): void {
+    this.setExpanded(!this.expanded);
   }
 
   override invalidate(): void {
@@ -47,8 +51,8 @@ export class BranchSummaryMessageComponent extends Box {
       this.addChild(
         new Text(
           theme.fg("customMessageText", "branch summary (") +
-            theme.fg("dim", keyText("app.tools.expand")) +
-            theme.fg("customMessageText", " to expand)"),
+            theme.fg("dim", toolCardExpandHint()) +
+            theme.fg("customMessageText", ")"),
           0,
           0,
         ),

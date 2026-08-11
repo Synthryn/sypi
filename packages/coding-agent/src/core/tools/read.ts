@@ -14,7 +14,6 @@ import { constants } from "node:fs";
 import { access as fsAccess, readFile as fsReadFile } from "node:fs/promises";
 import { type Static, Type } from "typebox";
 import { getReadmePath } from "../../config.ts";
-import { keyHint, keyText } from "../../modes/interactive/components/keybinding-hints.ts";
 import {
   getLanguageFromPath,
   highlightCode,
@@ -25,6 +24,7 @@ import { MAX_INPUT_BYTES } from "../../utils/image-resize-core.ts";
 import { detectSupportedImageMimeTypeFromFile } from "../../utils/mime.ts";
 import { formatPathRelativeToCwdOrAbsolute } from "../../utils/paths.ts";
 import type { ToolDefinition, ToolRenderer, ToolRenderResultOptions } from "../extensions/types.ts";
+import { toolCardExpandHint } from "../tui/tool-card.ts";
 import { resolveReadPathAsync, resolveToCwd } from "./path-utils.ts";
 import { getTextOutput, renderToolPath, replaceTabs, str } from "./render-utils.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
@@ -276,7 +276,7 @@ function formatCompactReadCall(
   args: ReadRenderArgs | undefined,
   theme: Theme,
 ): string {
-  const expandHint = theme.fg("dim", ` (${keyText("app.tools.expand")} to expand)`);
+  const expandHint = theme.fg("dim", ` (${toolCardExpandHint()})`);
   if (classification.kind === "skill") {
     return (
       theme.fg("customMessageLabel", `\x1b[1m[skill]\x1b[22m `) +
@@ -348,7 +348,7 @@ function formatReadResult(
   const remaining = lines.length - maxLines;
   let text = `\n${displayLines.map((line) => (lang ? replaceTabs(line) : theme.fg("toolOutput", replaceTabs(line)))).join("\n")}`;
   if (remaining > 0) {
-    text += `${theme.fg("muted", `\n... (${remaining} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+    text += `${theme.fg("muted", `\n... (${remaining} more lines,`)} ${theme.fg("dim", toolCardExpandHint())}${theme.fg("muted", ")")}`;
   }
 
   const truncation = result.details?.truncation;

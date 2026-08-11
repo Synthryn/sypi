@@ -178,6 +178,7 @@ export class ComposerEditor extends CustomEditor {
     const frame = this.composerTheme.frame;
     const span = Math.max(0, Math.floor(width) - 2);
     if (span === 0) return frame(truncateToWidth(left + right, Math.max(0, width), ""));
+    if (label === "") return frame(`${left}${H.repeat(span)}${right}`);
     const labelWidth = visibleWidth(label);
     if (labelWidth + 3 <= span) {
       const fill = H.repeat(span - labelWidth - 3);

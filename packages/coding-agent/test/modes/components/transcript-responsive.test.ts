@@ -35,6 +35,22 @@ class MessageRow implements Component {
   invalidate(): void {}
 }
 
+class ExpandableRow implements Component {
+  expanded = false;
+
+  constructor(private readonly label: string) {}
+
+  render(): string[] {
+    return this.expanded ? [this.label, `${this.label} detail`] : [`${this.label} preview`];
+  }
+
+  toggleTranscriptExpansion(): void {
+    this.expanded = !this.expanded;
+  }
+
+  invalidate(): void {}
+}
+
 function expectWidthBound(lines: readonly string[], width: number): void {
   for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
 }
@@ -170,6 +186,43 @@ describe("responsive transcript", () => {
     regions[0]?.handlePointer({ kind: "drag", phase: "end", column: 0, row: 0 });
     expect(opened).toEqual([1, 0]);
     expectWidthBound(transcript.render(20), 20);
+  });
+
+  it("publishes one click region per expandable row", () => {
+    const regions: Array<{
+      readonly id: string;
+      readonly clickOnly?: boolean;
+      readonly supportsDrag?: boolean;
+      readonly handlePointer: (intent: PointerIntent) => void;
+    }> = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const first = new ExpandableRow("first tool");
+    const second = new ExpandableRow("second tool");
+    const transcript = new TranscriptComponent();
+    transcript.appendSettled(first);
+    transcript.appendSettled(text("ordinary message"));
+    transcript.appendSettled(second);
+
+    transcript.render(40, context);
+
+    expect(regions.map((region) => region.id)).toEqual([
+      "transcript-select-surface",
+      "transcript-expand-0",
+      "transcript-expand-1",
+    ]);
+    expect(regions.every((region) => region.clickOnly === true)).toBe(true);
+    expect(regions.every((region) => region.supportsDrag === true)).toBe(true);
+
+    const firstRegion = regions[1];
+    if (firstRegion === undefined) throw new Error("first expandable region must publish");
+    firstRegion.handlePointer({ kind: "activate", column: 0, row: 0 });
+    firstRegion.handlePointer({ kind: "drag", phase: "end", column: 0, row: 0 });
+
+    expect(first.expanded).toBe(true);
+    expect(second.expanded).toBe(false);
   });
 
   it("keeps status and banner rows from opening as fullscreen surfaces", () => {

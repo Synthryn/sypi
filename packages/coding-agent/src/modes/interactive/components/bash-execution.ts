@@ -10,9 +10,10 @@ import {
   truncateTail,
 } from "../../../core/tools/truncate.ts";
 import { stripAnsi } from "../../../utils/ansi.ts";
+import { toolCardExpandHint } from "../../../core/tui/tool-card.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
-import { keyHint, keyText } from "./keybinding-hints.ts";
+import { keyText } from "./keybinding-hints.ts";
 import { truncateToVisualLines } from "./visual-truncate.ts";
 
 // Preview line limit when not expanded (matches tool execution behavior)
@@ -73,6 +74,10 @@ export class BashExecutionComponent extends Container {
   setExpanded(expanded: boolean): void {
     this.expanded = expanded;
     this.updateDisplay();
+  }
+
+  toggleTranscriptExpansion(): void {
+    this.setExpanded(!this.expanded);
   }
 
   override invalidate(): void {
@@ -183,11 +188,11 @@ export class BashExecutionComponent extends Container {
       if (hiddenLineCount > 0) {
         if (this.expanded) {
           statusParts.push(
-            `${theme.fg("muted", "(")}${keyHint("app.tools.expand", "to collapse")}${theme.fg("muted", ")")}`,
+            `${theme.fg("muted", "(")}${theme.fg("dim", "click to collapse")}${theme.fg("muted", ")")}`,
           );
         } else {
           statusParts.push(
-            `${theme.fg("muted", `... ${hiddenLineCount} more lines (`)}${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`,
+            `${theme.fg("muted", `... ${hiddenLineCount} more lines (`)}${theme.fg("dim", toolCardExpandHint())}${theme.fg("muted", ")")}`,
           );
         }
       }

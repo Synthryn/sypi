@@ -610,14 +610,6 @@ export class InteractiveMode {
       }
       return undefined;
     });
-    // Tool expansion belongs to the transcript, not the composer focus. Keep
-    // it reachable while an approval or custom input surface owns the editor.
-    this.ui.addInputListener((data) => {
-      if (!this.keybindings.matches(data, "app.tools.expand")) return undefined;
-      if (this.ui.hasOverlay()) return undefined;
-      this.toggleToolOutputExpansion();
-      return { consume: true };
-    });
     // The star-invite banner keys are consumed only while the idle home
     // surface shows the banner and the composer is empty, so 'd' and 's'
     // never steal typed text.

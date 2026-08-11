@@ -1,7 +1,6 @@
 import { visibleWidth, wrapTextWithAnsi, type Component } from "@synthryn/sypi-tui";
 import type { AgentToolResult, ToolRenderResultOptions } from "../extensions/types.ts";
 import type { Theme, ThemeColor } from "../../modes/interactive/theme/theme.ts";
-import { keyText } from "../../modes/interactive/components/keybinding-hints.ts";
 import {
   type ActivityService,
   formatDuration,
@@ -19,14 +18,8 @@ const FAIL = "";
 const TOOL_SECTION_MAX_WIDTH = 120;
 const TOOL_SECTION_MIN_WIDTH = 20;
 
-/**
- * Resolved per render so a rebound expand key is advertised instead of the default.
- * A host that never installed the coding-agent keybindings leaves the action unbound,
- * and an empty hint would read as a card with nothing more to show — hence the default.
- */
-export function toolCardExpandHint(): string {
-  const key = keyText("app.tools.expand");
-  return `${key === "" ? "ctrl+o" : key} expand`;
+export function toolCardExpandHint(expanded = false): string {
+  return expanded ? "click to collapse" : "click to expand";
 }
 
 interface DurationState {
@@ -213,7 +206,7 @@ export function renderToolCard(
     width,
     input.isError ? "error" : spec.color,
     theme,
-    !input.expanded && more ? toolCardExpandHint() : undefined,
+    more ? toolCardExpandHint(input.expanded) : undefined,
   );
   return section;
 }

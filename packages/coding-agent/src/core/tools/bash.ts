@@ -1,7 +1,6 @@
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Container, Text, truncateToWidth } from "@synthryn/sypi-tui";
 import { type Static, Type } from "typebox";
-import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
 import { truncateToVisualLines } from "../../modes/interactive/components/visual-truncate.ts";
 import { theme } from "../../modes/interactive/theme/theme.ts";
 import { prepareBashSecrets, redactBashOutput } from "../bash-secrets.ts";
@@ -12,6 +11,7 @@ import type {
   ToolRenderer,
   ToolRenderResultOptions,
 } from "../extensions/types.ts";
+import { toolCardExpandHint } from "../tui/tool-card.ts";
 import { OutputAccumulator } from "./output-accumulator.ts";
 import { getTextOutput, invalidArgText, str, type ToolRenderResultLike } from "./render-utils.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
@@ -204,7 +204,7 @@ function rebuildBashResultRenderComponent(
           if (state.cachedSkipped && state.cachedSkipped > 0) {
             const hint =
               theme.fg("muted", `... (${state.cachedSkipped} earlier lines,`) +
-              ` ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+              ` ${theme.fg("dim", toolCardExpandHint())}${theme.fg("muted", ")")}`;
             return ["", truncateToWidth(hint, width, "..."), ...(state.cachedLines ?? [])];
           }
           return ["", ...(state.cachedLines ?? [])];

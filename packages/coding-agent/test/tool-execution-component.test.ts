@@ -582,7 +582,7 @@ describe("ToolExecutionComponent parity", () => {
     const rendered = stripAnsi(component.render(120).join("\n"));
     expect(rendered).toContain("custom_tool");
     expect(rendered).toContain("1 line");
-    expect(rendered).toContain("ctrl+o expand");
+    expect(rendered).toContain("click to expand");
     expect(rendered).not.toContain('"foo"');
   });
 

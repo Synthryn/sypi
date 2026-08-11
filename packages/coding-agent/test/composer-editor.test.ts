@@ -166,6 +166,22 @@ describe("package composer", () => {
     expect(stripSgr(composer.render(80)[1] ?? "").startsWith("│")).toBe(true);
   });
 
+  it("does not leave a gap after an empty top-edge corner", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(20, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    const edge = (
+      composer as unknown as {
+        edge(label: string, width: number, left: string, right: string): string;
+      }
+    ).edge("", 20, "╭", "╮");
+
+    expect(stripSgr(edge)).toBe("╭──────────────────╮");
+  });
+
   it("never draws a three-sided box: the frame is complete or deliberately absent", () => {
     initTheme("dark");
     const composer = new ComposerEditor(

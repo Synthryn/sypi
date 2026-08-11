@@ -139,7 +139,7 @@ describe("tool card", () => {
     };
     const collapsed = renderToolCard("inspect", spec, input, 60, identityTheme);
     expect(collapsed[0]).toContain("2 lines · 0.3s");
-    expect(collapsed.at(-1)).toContain("ctrl+o expand");
+    expect(collapsed.at(-1)).toContain("click to expand");
     const expanded = renderToolCard(
       "inspect",
       spec,
@@ -170,7 +170,7 @@ describe("tool card", () => {
       identityTheme,
     );
     expect(lines.some((line) => line.includes("failed safely"))).toBe(true);
-    expect(lines.at(-1)).toContain("ctrl+o expand");
+    expect(lines.at(-1)).toContain("click to expand");
   });
 });
 
