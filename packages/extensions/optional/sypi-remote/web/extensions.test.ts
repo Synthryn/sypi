@@ -366,7 +366,109 @@ describe("extension capability surface", () => {
         modules: [],
       });
       expect(mount.querySelector(".extension-error")?.textContent).toContain("Unsupported");
+      expect(mount.querySelector(".extension-boundary-title")?.textContent).toBe(
+        "Extension workspace unavailable",
+      );
+      expect(mount.querySelector(".extension-boundary-remedy")?.textContent).toContain(
+        "Reconnect a compatible host",
+      );
       expect(mount.textContent).not.toContain("No extension capabilities were reported");
+    } finally {
+      globalThis.document = previousDocument;
+      globalThis.Element = previousElement;
+    }
+  });
+
+  it("starts with a loading boundary and renders useful actions with safe host details", () => {
+    const { document, Element, Event } = parseHTML("<div></div>");
+    const previousDocument = globalThis.document;
+    const previousElement = globalThis.Element;
+    globalThis.document = document;
+    globalThis.Element = Element;
+    try {
+      const mount = document.querySelector("div");
+      if (mount === null) throw new Error("test mount is missing");
+      const invocations: unknown[] = [];
+      const controller = createExtensionViews({
+        mount,
+        onAction: (invocation) => invocations.push(invocation),
+      });
+      expect(mount.querySelector(".extension-boundary-loading")?.textContent).toContain(
+        "Loading extension workspace",
+      );
+      controller.update({
+        modules: [
+          {
+            id: "extensions",
+            label: "Extensions",
+            metadata: {
+              commands: [{ name: "checkpoint", description: "Save a checkpoint" }],
+              accessToken: "host-secret",
+            },
+            actions: [
+              {
+                id: "command",
+                available: true,
+                input: {
+                  type: "object",
+                  properties: { name: { type: "string" }, args: { type: "string" } },
+                },
+              },
+            ],
+          },
+        ],
+      });
+      const details = mount.querySelector(".extension-host-details");
+      const command = mount.querySelector<HTMLButtonElement>(
+        'button[aria-label="Close extension workspace"]',
+      );
+      const run = mount.querySelector<HTMLButtonElement>(
+        ".extension-resource-row .extension-action",
+      );
+      if (details === null || command === null || run === null)
+        throw new Error("extension workspace controls are missing");
+      expect(details.textContent).toContain("Capability id");
+      expect(details.textContent).not.toContain("host-secret");
+      expect(mount.textContent).toContain("checkpoint");
+      run.dispatchEvent(new Event("click"));
+      expect(invocations).toEqual([
+        { module: "extensions", action: "command", input: { name: "checkpoint", args: "" } },
+      ]);
+      command.dispatchEvent(new Event("click"));
+      expect(mount.querySelector('button[aria-label="Open extension workspace"]')).not.toBeNull();
+    } finally {
+      globalThis.document = previousDocument;
+      globalThis.Element = previousElement;
+    }
+  });
+
+  it("contains a malformed host update and recovers on the next valid manifest", () => {
+    const { document, Element } = parseHTML("<div></div>");
+    const previousDocument = globalThis.document;
+    const previousElement = globalThis.Element;
+    globalThis.document = document;
+    globalThis.Element = Element;
+    try {
+      const mount = document.querySelector("div");
+      if (mount === null) throw new Error("test mount is missing");
+      const controller = createExtensionViews({ mount });
+      const malformed = {};
+      Object.defineProperty(malformed, "modules", {
+        get: () => {
+          throw new Error("host manifest failed while loading");
+        },
+      });
+      expect(() => controller.update(malformed)).not.toThrow();
+      expect(mount.querySelector(".extension-error")?.textContent).toContain(
+        "host manifest failed",
+      );
+      expect(mount.querySelector(".extension-boundary-remedy")?.textContent).toContain(
+        "Reconnect a compatible host",
+      );
+
+      controller.update({ modules: [{ id: "recovered", label: "Recovered" }] });
+      expect(mount.querySelector('[data-module-id="recovered"]')).not.toBeNull();
+      expect(mount.querySelector(".extension-boundary")).toBeNull();
     } finally {
       globalThis.document = previousDocument;
       globalThis.Element = previousElement;

@@ -670,6 +670,38 @@ function safeDetails(value, label = "View supplied data") {
   return details;
 }
 
+function workspaceBoundary(message, remedy) {
+  const boundary = node("section", "extension-boundary");
+  boundary.append(
+    node("h4", "extension-boundary-title", "Extension workspace unavailable"),
+    node("p", "extension-error", message),
+    node("p", "extension-boundary-remedy", remedy),
+  );
+  return boundary;
+}
+
+function renderLoadingBoundary(mount) {
+  mount.replaceChildren(
+    node(
+      "section",
+      "extension-boundary extension-boundary-loading",
+      "Loading extension workspace…",
+    ),
+  );
+}
+
+function renderFailureBoundary(mount, error) {
+  const message = text(
+    error instanceof Error
+      ? error.message
+      : "The host supplied an extension workspace that cannot be rendered.",
+    "The host supplied an extension workspace that cannot be rendered.",
+  );
+  mount.replaceChildren(
+    workspaceBoundary(message, "Reconnect a compatible host, then refresh capabilities."),
+  );
+}
+
 function actionFor(module, id) {
   return module.actions.find((action) => action.id === id);
 }
@@ -1002,8 +1034,8 @@ function createModuleCard(module, preferences, dispatch, render, query) {
   const toggle = labelled(
     "button",
     "extension-module-control",
-    collapsed ? "Show extension details" : "Hide extension details",
-    collapsed ? "Show" : "Hide",
+    collapsed ? "Open extension workspace" : "Close extension workspace",
+    collapsed ? "Open" : "Close",
   );
   toggle.type = "button";
   toggle.dataset.extensionControl = "collapse";
@@ -1020,6 +1052,22 @@ function createModuleCard(module, preferences, dispatch, render, query) {
   if (collapsed) return card;
 
   const body = node("div", "extension-module-body");
+  const details = node("details", "extension-host-details");
+  const detailsSummary = node("summary", "extension-inspector-summary", "Extension details");
+  const identity = node("dl", "extension-identity");
+  for (const [label, value] of [
+    ["Host extension", module.extensionLabel],
+    ["Capability id", module.extensionId],
+  ]) {
+    const row = node("div", "extension-identity-row");
+    row.append(node("dt", "", label), node("dd", "", value));
+    identity.append(row);
+  }
+  details.append(detailsSummary, identity);
+  if (Object.keys(module.metadata).length > 0)
+    details.append(safeDetails(module.metadata, "Host metadata"));
+  body.append(details);
+
   const moduleMatch = moduleHeaderMatchesQuery(module, query);
   const resources = moduleMatch
     ? module.resources
@@ -1129,6 +1177,7 @@ export function createExtensionViews(options) {
   let filter = "all";
 
   mount.classList.add("extension-views");
+  renderLoadingBoundary(mount);
 
   function focusedControl() {
     const active = document.activeElement;
@@ -1186,7 +1235,7 @@ export function createExtensionViews(options) {
     }
   }
 
-  function render() {
+  function renderWorkspace() {
     const focus = focusedControl();
     mount.replaceChildren();
     const ordered = orderExtensionModules(modules, preferences);
@@ -1238,7 +1287,9 @@ export function createExtensionViews(options) {
     mount.append(header);
 
     if (modules.error) {
-      mount.append(node("p", "extension-error", modules.error));
+      mount.append(
+        workspaceBoundary(modules.error, "Reconnect a compatible host, then refresh capabilities."),
+      );
       restoreFocus(focus);
       return;
     }
@@ -1280,17 +1331,29 @@ export function createExtensionViews(options) {
     restoreFocus(focus);
   }
 
+  function render() {
+    try {
+      renderWorkspace();
+    } catch (error) {
+      renderFailureBoundary(mount, error);
+    }
+  }
+
   return {
     update(manifest) {
-      modules = normalizeExtensionModules(manifest);
-      const ids = new Set(modules.map((module) => module.id));
-      preferences.order = [
-        ...preferences.order.filter((id) => ids.has(id)),
-        ...modules.map((module) => module.id).filter((id) => !preferences.order.includes(id)),
-      ];
-      preferences.pinned = new Set([...preferences.pinned].filter((id) => ids.has(id)));
-      preferences.collapsed = new Set([...preferences.collapsed].filter((id) => ids.has(id)));
-      render();
+      try {
+        modules = normalizeExtensionModules(manifest);
+        const ids = new Set(modules.map((module) => module.id));
+        preferences.order = [
+          ...preferences.order.filter((id) => ids.has(id)),
+          ...modules.map((module) => module.id).filter((id) => !preferences.order.includes(id)),
+        ];
+        preferences.pinned = new Set([...preferences.pinned].filter((id) => ids.has(id)));
+        preferences.collapsed = new Set([...preferences.collapsed].filter((id) => ids.has(id)));
+        render();
+      } catch (error) {
+        renderFailureBoundary(mount, error);
+      }
     },
     destroy() {
       mount.classList.remove("extension-views");

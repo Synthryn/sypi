@@ -49,6 +49,33 @@
   overflow-wrap: anywhere;
 }
 
+.extension-boundary {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 12px 0;
+  border-block: 1px solid var(--sypi-line, #ded9cf);
+}
+
+.extension-boundary-loading {
+  color: var(--sypi-muted, #666275);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.extension-boundary-title {
+  margin: 0;
+  color: var(--sypi-ink, #1b1840);
+  font-size: 0.88rem;
+}
+
+.extension-boundary-remedy {
+  margin: 0;
+  color: var(--sypi-muted, #666275);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
 .extension-search {
   width: 100%;
   min-width: 0;
@@ -243,6 +270,43 @@
   gap: 14px;
   min-width: 0;
   padding: 0 0 14px;
+}
+
+.extension-host-details {
+  min-width: 0;
+  border-top: 1px solid var(--sypi-line, #ded9cf);
+}
+
+.extension-identity {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0 0 8px;
+}
+
+.extension-identity-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, auto) minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  color: var(--sypi-muted, #666275);
+  font-size: 0.7rem;
+}
+
+.extension-identity-row dt,
+.extension-identity-row dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.extension-identity-row dt {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.62rem;
+}
+
+.extension-identity-row dd {
+  color: var(--sypi-ink, #1b1840);
 }
 
 .extension-unavailable {
@@ -514,5 +578,10 @@
 
   .extension-resource-state {
     padding: 0;
+  }
+
+  .extension-identity-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
   }
 }
