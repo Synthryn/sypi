@@ -168,7 +168,7 @@ function reportDiagnostics(diagnostics: readonly AgentSessionRuntimeDiagnostic[]
       diagnostic.type === "error"
         ? chalk.red
         : diagnostic.type === "warning"
-          ? chalk.yellow
+          ? chalk.bold
           : chalk.dim;
     const prefix =
       diagnostic.type === "error" ? "Error: " : diagnostic.type === "warning" ? "Warning: " : "";
@@ -178,7 +178,7 @@ function reportDiagnostics(diagnostics: readonly AgentSessionRuntimeDiagnostic[]
 
 function reportCliDiagnostics(parsed: Args): boolean {
   for (const diagnostic of parsed.diagnostics) {
-    const color = diagnostic.type === "error" ? chalk.red : chalk.yellow;
+    const color = diagnostic.type === "error" ? chalk.red : chalk.bold;
     process.stderr.write(
       `${color(`${diagnostic.type === "error" ? "Error" : "Warning"}: ${diagnostic.message}`)}\n`,
     );
@@ -486,7 +486,7 @@ async function createSessionManager(
 
       case "global": {
         process.stdout.write(
-          `${chalk.yellow(`Session found in different project: ${resolved.cwd}`)}\n`,
+          `${chalk.bold(`Session found in different project: ${resolved.cwd}`)}\n`,
         );
         const shouldFork = await promptConfirm("Fork this session into current directory?");
         if (!shouldFork) {
@@ -529,7 +529,7 @@ async function createSessionManager(
       return SessionManager.open(existingSession.path, sessionDir);
     }
     process.stderr.write(
-      `${chalk.yellow(`Warning: No project session found with id '${parsed.sessionId}'; creating a new session with that id.`)}\n`,
+      `${chalk.bold(`Warning: No project session found with id '${parsed.sessionId}'; creating a new session with that id.`)}\n`,
     );
   }
 
@@ -1102,7 +1102,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
         diagnostic.message.includes("Failed to load extension"),
       )
     ) {
-      process.stderr.write(`${chalk.yellow(EXTENSION_LOAD_FAILURE_HINT)}\n`);
+      process.stderr.write(`${chalk.bold(EXTENSION_LOAD_FAILURE_HINT)}\n`);
     }
     process.exit(1);
   }

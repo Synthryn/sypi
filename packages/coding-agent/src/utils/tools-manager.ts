@@ -160,7 +160,7 @@ export async function ensureTool(
         if (!silent) {
           const cause = e instanceof Error ? e.message : String(e);
           process.stderr.write(
-            `${chalk.yellow(
+            `${chalk.bold(
               fallbackNotice(
                 `${config.label} binary`,
                 "searches use the slower built-in implementation",

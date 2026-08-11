@@ -25,6 +25,24 @@ const DARK_THEME_PATH = fileURLToPath(
   new URL("../src/modes/interactive/theme/dark.json", import.meta.url),
 );
 
+const PUBLIC_THEME_NAMES = [
+  "ayu-mirage",
+  "catppuccin-mocha",
+  "dracula",
+  "github-dark",
+  "gruvbox-dark",
+  "maple",
+  "monokai",
+  "nord",
+  "one-dark",
+  "rose-pine",
+  "slate",
+  "solarized-dark",
+  "synthryn",
+  "synthryn-contrast",
+  "tokyo-night",
+] as const;
+
 type ThemeFixture = {
   name: string;
   canvas: "dark" | "light";
@@ -171,23 +189,57 @@ describe("dark-only theme regressions", () => {
     rmSync(tempRoot, { recursive: true, force: true });
   });
 
-  it("keeps shipped picker themes on one dark canvas", () => {
-    const expectedCanvas = loadThemeFromPath(DARK_THEME_PATH, "truecolor");
-    for (const themeInfo of getAvailableThemesWithPaths()) {
+  it("keeps shipped picker themes dark while preserving authored surfaces", () => {
+    const canvases = new Set<string>();
+    const fingerprints = new Set<string>();
+    const availableThemes = getAvailableThemesWithPaths();
+    expect(availableThemes.map(({ name }) => name)).toEqual([...PUBLIC_THEME_NAMES].toSorted());
+    for (const themeInfo of availableThemes) {
       const loaded =
         themeInfo.path === undefined
           ? getThemeByName(themeInfo.name)
           : loadThemeFromPath(themeInfo.path, "truecolor");
       if (loaded === undefined) throw new Error(`theme did not load: ${themeInfo.name}`);
-      expect(loaded.getBgAnsi("canvasBg"), themeInfo.name).toBe(
-        expectedCanvas.getBgAnsi("canvasBg"),
+      const canvas = loaded.getBgAnsi("canvasBg");
+      canvases.add(canvas);
+      expect(loaded.getFgAnsi("text"), `${themeInfo.name}/body`).not.toBe("");
+      expect(loaded.getFgAnsi("text"), `${themeInfo.name}/warning`).not.toBe(
+        loaded.getFgAnsi("warning"),
       );
+      fingerprints.add(
+        [
+          canvas,
+          loaded.getBgAnsi("cardBg"),
+          loaded.getFgAnsi("text"),
+          loaded.getFgAnsi("accent"),
+          loaded.getFgAnsi("warning"),
+          loaded.getFgAnsi("success"),
+          loaded.getFgAnsi("error"),
+        ].join("|"),
+      );
+      expect(loaded.getBgAnsi("customMessageBg"), `${themeInfo.name}/transcript`).toBe(canvas);
       for (const surface of Object.keys(THEME_SURFACE_ROLES) as ThemeSurface[]) {
-        expect(loaded.getBgAnsi(THEME_SURFACE_ROLES[surface]), `${themeInfo.name}/${surface}`).toBe(
-          expectedCanvas.getBgAnsi("canvasBg"),
-        );
+        expect(
+          loaded.getBgAnsi(THEME_SURFACE_ROLES[surface]),
+          `${themeInfo.name}/${surface}`,
+        ).not.toBe("");
       }
     }
+    expect(canvases.size).toBeGreaterThan(1);
+    expect(fingerprints.size).toBe(availableThemes.length);
+  });
+
+  it("does not let a stale registered copy replace a shipped theme", () => {
+    const stalePath = writeThemeFixture("synthryn", { colors: { accent: "#ffff00" } });
+    const stale = loadThemeFromPath(stalePath, "truecolor");
+    setRegisteredThemes([stale]);
+
+    const loaded = getThemeByName("synthryn");
+    if (loaded === undefined) throw new Error("synthryn theme did not load");
+    expect(loaded.getFgAnsi("accent")).not.toBe(stale.getFgAnsi("accent"));
+    expect(getAvailableThemesWithPaths().filter((theme) => theme.name === "synthryn")).toHaveLength(
+      1,
+    );
   });
 
   it("rejects light catalog entries and keeps gallery identities dark-only", () => {
@@ -216,7 +268,7 @@ describe("dark-only theme regressions", () => {
     expect(() => loadThemeFromPath(themePath, "truecolor")).toThrow(/canvas/u);
   });
 
-  it("keeps vivid background tokens behind the shared dark canvas", () => {
+  it("keeps vivid background tokens on their semantic surfaces", () => {
     const themePath = writeThemeFixture("electric", {
       colors: {
         selectedBg: "#ffffff",
@@ -231,9 +283,12 @@ describe("dark-only theme regressions", () => {
     const canvas = loaded.getBgAnsi("canvasBg");
 
     expect(canvas).toBe(loadThemeFromPath(DARK_THEME_PATH, "truecolor").getBgAnsi("canvasBg"));
-    for (const surface of Object.keys(THEME_SURFACE_ROLES) as ThemeSurface[]) {
-      expect(loaded.getBgAnsi(THEME_SURFACE_ROLES[surface]), surface).toBe(canvas);
-    }
+    expect(loaded.getBgAnsi("selectedBg")).toBe("\x1b[48;2;255;255;255m");
+    expect(loaded.getBgAnsi("userMessageBg")).toBe("\x1b[48;2;255;0;110m");
+    expect(loaded.getBgAnsi("customMessageBg")).toBe("\x1b[48;2;0;229;255m");
+    expect(loaded.getBgAnsi("toolPendingBg")).toBe("\x1b[48;2;255;209;102m");
+    expect(loaded.getBgAnsi("toolSuccessBg")).toBe("\x1b[48;2;6;214;160m");
+    expect(loaded.getBgAnsi("toolErrorBg")).toBe("\x1b[48;2;239;71;111m");
   });
 
   it("renders the gallery preview through semantic foreground roles", () => {

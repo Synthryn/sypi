@@ -23,8 +23,6 @@ import { SUCCESS_HUE_SHIFT } from "./derive.ts";
 import theme, { themePickerNames } from "./index.ts";
 import {
   bundledPath,
-  BUILTIN_THEME_IDENTITY_COUNT,
-  BUILTIN_THEME_PROVENANCE,
   builtinThemeIdentities,
   DEFAULT_THEME,
   detectDepth,
@@ -96,30 +94,14 @@ describe("shipped library", () => {
     expect(describeFindings(findings)).toBe("");
   });
 
-  it("ships twenty-eight selectable SyPi identities as dark palettes", () => {
+  it("keeps selectable identities unique and dark", () => {
     const identities = builtinThemeIdentities();
-    expect(identities).toHaveLength(BUILTIN_THEME_IDENTITY_COUNT);
-    expect(identities).toContain("maple");
-    expect(identities).toContain("synthryn");
-    expect(new Set(identities).size).toBe(BUILTIN_THEME_IDENTITY_COUNT);
-    expect(BUILTIN_THEME_PROVENANCE).toEqual({
-      owner: "SyPi",
-      method: "semantic LCh recipe derivation and local accessibility audit",
-      externalPaletteInput: false,
-    });
+    expect(identities).toEqual(
+      expect.arrayContaining(["synthryn", "synthryn-contrast", "maple", "slate"]),
+    );
+    expect(new Set(identities).size).toBe(identities.length);
     for (const identity of identities) {
       expect(specs().some((spec) => spec.name === identity && spec.family === "dark")).toBe(true);
-    }
-  });
-
-  it("ships generated dark palettes with measured metadata", () => {
-    const owned = specs().filter((spec) => spec.name.startsWith("sypi-"));
-    expect(owned).toHaveLength(24);
-    expect(owned.filter((spec) => spec.family === "dark")).toHaveLength(24);
-    for (const spec of owned) {
-      expect(spec.depth, spec.name).toBe("truecolor");
-      expect(spec.accessibility, spec.name).toBeDefined();
-      expect(spec.label, spec.name).toMatch(/^SyPi /u);
     }
   });
 
@@ -410,6 +392,7 @@ describe("colour literals stay out of components", () => {
     expect(scanSource("a.ts", 'const c = "#ff0000";')[0]?.text).toBe("#ff0000");
     expect(scanSource("a.ts", "const c = rgb(1,2,3);")[0]?.text).toContain("rgb(");
     expect(scanSource("a.ts", 'const c = "\\x1b[31m";')).toHaveLength(1);
+    expect(scanSource("a.ts", 'const c = chalk.yellow("warning");')).toHaveLength(1);
     // A reset is not a colour: a component turning bold on has chosen no palette.
     expect(scanSource("a.ts", 'const c = "\\x1b[0m" + "\\x1b[39m";')).toHaveLength(0);
   });
@@ -482,7 +465,7 @@ describe("seeding and the on-disk collection", () => {
     const source = tempThemesDir();
     seedThemes(source);
     const catalog = join(source, "..", "gallery.json");
-    expect(readFileSync(catalog, "utf8")).toContain("sypi-axis");
+    expect(readFileSync(catalog, "utf8")).toContain('"synthryn"');
     writeFileSync(catalog, "{}");
     seedThemes(source);
     expect(readFileSync(catalog, "utf8")).toBe("{}");

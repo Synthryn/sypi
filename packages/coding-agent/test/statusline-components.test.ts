@@ -7,6 +7,7 @@ import {
   type HudState,
   type Span,
 } from "../src/core/tui/statusline/hud-render.ts";
+import { WORKING_FRAME_TOKENS } from "../src/core/tui/statusline/tool-signals.ts";
 import {
   buildState,
   defaultStatuslineSettings,
@@ -79,6 +80,31 @@ describe("package-owned statusline components", () => {
     expect(text[0]).toContain("ahead 33");
     expect(text[1]).toContain("elapsed under 1m");
     expect(allText).not.toMatch(/[\uE000-\uF8FF]/);
+  });
+
+  it("reserves warning color for cautionary statusline state", () => {
+    const lines = renderHud(
+      {
+        modelName: "test-model",
+        profile: "personal",
+        usage: [],
+        branch: "main",
+        unpushed: 2,
+        agentsPill: "2 agents live",
+        egress: { count: 1, newHost: "example.com" },
+        planMode: true,
+      },
+      Date.UTC(2026, 0, 1),
+      160,
+    ).flat();
+    const colorOf = (text: string): Span["color"] | undefined =>
+      lines.find((span) => span.text.includes(text))?.color;
+
+    expect(colorOf("ahead 2")).toBe("accent");
+    expect(colorOf("2 agents live")).toBe("accent");
+    expect(colorOf("!example.com")).toBe("warning");
+    expect(colorOf("plan ·")).toBe("warning");
+    expect(WORKING_FRAME_TOKENS).not.toContain("warning");
   });
 
   it("hints '/model' instead of leaking the unknown-model sentinel", async () => {

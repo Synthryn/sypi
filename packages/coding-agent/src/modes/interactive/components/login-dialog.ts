@@ -131,7 +131,7 @@ export class LoginDialogComponent extends Container implements Focusable {
 
     if (instructions) {
       this.contentContainer.addChild(new Spacer(1));
-      this.contentContainer.addChild(new Text(theme.fg("warning", instructions), 1, 0));
+      this.contentContainer.addChild(new Text(theme.fg("accent", instructions), 1, 0));
     }
 
     openBrowser(url);
@@ -153,7 +153,7 @@ export class LoginDialogComponent extends Container implements Focusable {
     // The code is the provider's text too, so it is rendered without whatever
     // instructions a control character in it would carry.
     this.contentContainer.addChild(
-      new Text(theme.fg("warning", `enter code: ${withoutControlCharacters(info.userCode)}`), 1, 0),
+      new Text(theme.fg("accent", `enter code: ${withoutControlCharacters(info.userCode)}`), 1, 0),
     );
 
     this.tui.requestRender();

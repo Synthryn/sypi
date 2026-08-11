@@ -112,6 +112,7 @@ export class Theme {
   private fgColors: Map<ThemeColor, string>;
   private bgColors: Map<ThemeBg, string>;
   private mode: ColorMode;
+  private readonly baseForeground: string;
 
   constructor(
     fgColors: Record<ThemeColor, string | number>,
@@ -132,6 +133,9 @@ export class Theme {
     for (const [key, value] of Object.entries(colors) as [ThemeColor, string | number][]) {
       this.fgColors.set(key, fgAnsi(value, mode));
     }
+    const baseForeground = this.fgColors.get("text");
+    if (baseForeground === undefined) throw new Error("Theme is missing its text foreground");
+    this.baseForeground = baseForeground;
     this.bgColors = new Map();
     for (const [key, value] of Object.entries(bgColors) as [ThemeBg, string | number][]) {
       this.bgColors.set(key, bgAnsi(value, mode));
@@ -142,7 +146,15 @@ export class Theme {
     const ansi = this.fgColors.get(color);
     if (ansi === undefined) throw new Error(`Unknown theme color: ${color}`);
     if (ansi === "") return text;
-    return `${ansi}${text}\x1b[39m`; // Reset only foreground color
+    let rearmed = text;
+    if (ansi !== this.baseForeground) {
+      rearmed = rearmed.replaceAll(this.baseForeground, ansi);
+    }
+    rearmed = rearmed
+      .replaceAll("\x1b[0m", `\x1b[0m${ansi}`)
+      .replaceAll("\x1b[39;49m", `\x1b[39;49m${ansi}`)
+      .replaceAll("\x1b[39m", `\x1b[39m${ansi}`);
+    return `${ansi}${rearmed}${this.baseForeground}`;
   }
 
   bg(color: ThemeBg, text: string): string {
@@ -165,8 +177,12 @@ export class Theme {
     const rearmed =
       clipped === "" && body === ""
         ? body
-        : body.replaceAll("\x1b[0m", `\x1b[0m${ansi}`).replaceAll("\x1b[49m", `\x1b[49m${ansi}`);
-    return `${ansi}${rearmed}\x1b[49m`;
+        : body
+            .replaceAll("\x1b[0m", `\x1b[0m${ansi}${this.baseForeground}`)
+            .replaceAll("\x1b[39;49m", `\x1b[39;49m${ansi}${this.baseForeground}`)
+            .replaceAll("\x1b[39m", `\x1b[39m${this.baseForeground}`)
+            .replaceAll("\x1b[49m", `\x1b[49m${ansi}`);
+    return `${ansi}${this.baseForeground}${rearmed}\x1b[39m\x1b[49m`;
   }
 
   /** Paint by semantic surface name so generic chrome cannot borrow message backgrounds. */

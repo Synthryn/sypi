@@ -114,6 +114,9 @@ export function getAvailableThemesWithPaths(
   const seen = new Set<string>();
   const addTheme = (themeInfo: ThemeInfo) => {
     if (isLegacyLightThemeName(themeInfo.name)) return;
+    if (themeInfo.name === "dark") return;
+    if (isRetiredGeneratedThemeName(themeInfo.name)) return;
+    if (withoutCapabilitySuffix(themeInfo.name) !== themeInfo.name) return;
     if (seen.has(themeInfo.name)) {
       return;
     }
@@ -315,23 +318,21 @@ export function loadThemeJson(
   return parseThemeJsonContent(name, content);
 }
 
-function createTheme(themeJson: ThemeJson, mode?: ColorMode, sourcePath?: string): Theme {
-  const colorMode =
-    mode ??
-    (process.env["NO_COLOR"]
-      ? "none"
-      : getCapabilities().trueColor
-        ? "truecolor"
-        : (process.env["TERM"] ?? "").includes("256color")
-          ? "256color"
-          : "16color");
+function createTheme(
+  themeJson: ThemeJson,
+  mode?: ColorMode,
+  sourcePath?: string,
+  displayName?: string,
+): Theme {
+  const colorMode = mode ?? detectColorMode();
   const resolvedColors = resolveThemeColors(
     withThemeColorFallbacks(themeJson.colors),
     themeJson.vars,
   );
+  const resolvedVars = resolveThemeColors(themeJson.vars ?? {});
   const fgColors: Record<ThemeColor, string | number> = {} as Record<ThemeColor, string | number>;
   const bgColors: Record<ThemeBg, string | number> = {} as Record<ThemeBg, string | number>;
-  const terminalBackground = darkCanvas;
+  const terminalBackground = resolvedVars.surfaceBase ?? darkCanvas;
   const bgColorKeys: Set<string> = new Set([
     "selectedBg",
     "userMessageBg",
@@ -342,7 +343,7 @@ function createTheme(themeJson: ThemeJson, mode?: ColorMode, sourcePath?: string
   ]);
   for (const [key, value] of Object.entries(resolvedColors)) {
     if (bgColorKeys.has(key)) {
-      bgColors[key as ThemeBg] = terminalBackground;
+      bgColors[key as ThemeBg] = value;
     } else {
       fgColors[key as ThemeColor] = value;
     }
@@ -353,9 +354,9 @@ function createTheme(themeJson: ThemeJson, mode?: ColorMode, sourcePath?: string
   bgColors.composerBg = terminalBackground;
   bgColors.footerBg = terminalBackground;
   bgColors.inputBg = terminalBackground;
-  bgColors.cardBg = terminalBackground;
+  bgColors.cardBg = resolvedVars.surfaceLift ?? terminalBackground;
   return new Theme(fgColors, bgColors, colorMode, {
-    name: themeJson.name,
+    name: displayName ?? themeJson.name,
     sourcePath,
   });
 }
@@ -374,12 +375,28 @@ export function loadTheme(
   if (isLegacyLightThemeName(name)) {
     throw new Error(`Light themes are not supported: theme "${name}" must use "canvas": "dark"`);
   }
-  const registeredTheme = registeredThemes.get(name);
-  if (registeredTheme) {
-    return registeredTheme;
+  const colorMode = mode ?? detectColorMode();
+  const resolvedName = mode === undefined ? resolveBuiltinThemeVariant(name, colorMode) : name;
+  const themeJson = loadThemeJson(resolvedName, registeredThemes);
+  if (isBuiltinTheme(resolvedName)) {
+    return createTheme(themeJson, colorMode, undefined, resolvedName === name ? undefined : name);
   }
-  const themeJson = loadThemeJson(name, registeredThemes);
-  return createTheme(themeJson, mode);
+  const registeredTheme = registeredThemes.get(name);
+  if (registeredTheme) return registeredTheme;
+  return createTheme(themeJson, colorMode);
+}
+
+function detectColorMode(): ColorMode {
+  if (process.env["NO_COLOR"]) return "none";
+  if (getCapabilities().trueColor) return "truecolor";
+  return (process.env["TERM"] ?? "").includes("256color") ? "256color" : "16color";
+}
+
+function resolveBuiltinThemeVariant(name: string, mode: ColorMode): string {
+  if (mode !== "16color" && mode !== "256color") return name;
+  if (name.endsWith(`-${mode === "16color" ? "16" : "256"}`)) return name;
+  const variant = `${name}-${mode === "16color" ? "16" : "256"}`;
+  return isBuiltinTheme(variant) ? variant : name;
 }
 
 /**
@@ -439,6 +456,10 @@ function isLegacyLightThemeName(name: string): boolean {
   return identity === "light";
 }
 
+function isRetiredGeneratedThemeName(name: string): boolean {
+  return name.startsWith("sypi-");
+}
+
 /** Family/depth collapse without alias mapping — the key for culled-slug lookup. */
 function baseIdentity(themeName: string): string {
   const name = withoutCapabilitySuffix(themeName);
@@ -461,7 +482,11 @@ export function resolveThemeAppearance(
   _terminalTheme: TerminalTheme,
   availableThemes: readonly string[] = getAvailableThemes(),
 ): string | undefined {
-  const canonical = themeIdentityName(identity);
+  // `dark` was the old default identity. Keep old settings readable, but make
+  // them paint the shipped Synthryn palette instead of reviving the retired
+  // yellow-heavy compatibility file.
+  const canonical =
+    identity === "dark" || identity === "light" ? DEFAULT_THEME : themeIdentityName(identity);
   if (availableThemes.includes(canonical)) return canonical;
   return undefined;
 }
@@ -488,7 +513,9 @@ export function resolveThemeSetting(
   _terminalTheme: TerminalTheme,
 ): string | undefined {
   const autoTheme = parseAutoThemeSetting(themeSetting);
-  if (autoTheme) return autoTheme.darkTheme;
+  if (autoTheme) {
+    return resolveThemeAppearance(autoTheme.darkTheme, "dark", "dark");
+  }
   if (themeSetting?.includes("/")) return undefined;
   if (typeof themeSetting === "string") {
     return resolveThemeAppearance(themeSetting, "dark", "dark") ?? themeSetting;

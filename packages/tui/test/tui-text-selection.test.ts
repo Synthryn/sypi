@@ -69,6 +69,23 @@ function painted(terminal: RecordingTerminal): string {
 }
 
 void describe("TUI text selection mode", () => {
+  void it("passes the selection banner through the application line painter", async () => {
+    const terminal = new RecordingTerminal(60, 8);
+    const tui = new TUI(terminal);
+    const themeText = "\x1b[38;2;1;2;3m";
+    tui.addChild(new SelectableSurface());
+    tui.setLinePainter((line, width) => `${themeText}${line.padEnd(width)}\x1b[39m`);
+    tui.start();
+    await settleFrame(tui);
+    terminal.writes.length = 0;
+
+    terminal.sendInput(TOGGLE_F2);
+    await settleFrame(tui);
+
+    assert.ok(painted(terminal).includes(`${themeText}\x1b[7m`));
+    tui.stop();
+  });
+
   void it("releases mouse tracking to the terminal and re-arms it on exit", async () => {
     const terminal = new RecordingTerminal(60, 8);
     const tui = new TUI(terminal);

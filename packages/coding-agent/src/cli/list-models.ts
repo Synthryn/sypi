@@ -68,7 +68,7 @@ export async function listModels(
   const { provider, searchPattern, output = "text" } = options;
   const loadError = modelRuntime.getError();
   if (loadError) {
-    process.stderr.write(`${chalk.yellow(`Warning: errors loading models.json:\n${loadError}`)}\n`);
+    process.stderr.write(`${chalk.bold(`Warning: errors loading models.json:\n${loadError}`)}\n`);
   }
 
   const models = [...(await modelRuntime.getAvailable(provider))];

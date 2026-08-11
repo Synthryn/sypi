@@ -531,7 +531,7 @@ export async function restoreModelFromSession(
       `${reason}; select another model or configure its auth to restore it`,
     );
     if (shouldPrintMessages) {
-      process.stderr.write(`${chalk.yellow(fallbackMessage)}\n`);
+      process.stderr.write(`${chalk.bold(fallbackMessage)}\n`);
     }
     return {
       model: currentModel,
@@ -561,7 +561,7 @@ export async function restoreModelFromSession(
       `${reason}; select another model or configure its auth to restore it`,
     );
     if (shouldPrintMessages) {
-      process.stderr.write(`${chalk.yellow(fallbackMessage)}\n`);
+      process.stderr.write(`${chalk.bold(fallbackMessage)}\n`);
     }
 
     return {

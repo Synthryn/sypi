@@ -61,20 +61,19 @@ describe("build theme environment", () => {
 
     const { getAvailableThemes, getThemeByName } = await loadThemeModule();
 
-    expect(getAvailableThemes()).toEqual(["synthryn", "synthryn-16"]);
+    expect(getAvailableThemes()).toEqual(["synthryn"]);
     expect(getThemeByName("synthryn-16")?.name).toBe("synthryn-16");
   });
 
-  it("ships every generated SyPi palette as a built-in theme", async () => {
+  it("ships named dark identities without light pairs", async () => {
     const { getAvailableThemes, getThemeByName } = await loadThemeModule();
 
     const names = getAvailableThemes();
-    expect(names).toContain("sypi-axis");
-    expect(names).not.toContain("sypi-axis-light");
-    expect(names.filter((name) => name.startsWith("sypi-") && !name.endsWith("-256"))).toHaveLength(
-      24,
-    );
-    expect(getThemeByName("sypi-axis")?.name).toBe("sypi-axis");
+    for (const identity of ["synthryn", "synthryn-contrast", "maple", "slate"]) {
+      expect(names).toContain(identity);
+      expect(getThemeByName(identity)?.name).toBe(identity);
+      expect(names).not.toContain(`${identity}-light`);
+    }
   });
 
   it("does not expose nonexistent paths for embedded themes", async () => {
@@ -82,9 +81,7 @@ describe("build theme environment", () => {
 
     const { getAvailableThemesWithPaths } = await loadThemeModule();
 
-    expect(getAvailableThemesWithPaths()).toEqual(
-      expect.arrayContaining([{ name: "dark", path: undefined }]),
-    );
+    expect(getAvailableThemesWithPaths()).toEqual([]);
     expect(getAvailableThemesWithPaths()).not.toContainEqual({ name: "light", path: undefined });
   });
 });

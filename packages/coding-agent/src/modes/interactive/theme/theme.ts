@@ -47,7 +47,7 @@ import {
   theme,
 } from "./theme-registry.ts";
 
-export { darkCanvas, THEME_SURFACE_ROLES, Theme };
+export { darkCanvas, DEFAULT_THEME, THEME_SURFACE_ROLES, Theme };
 export type { ColorValue, ThemeBg, ThemeColor, ThemeSurface };
 export type { TerminalTheme, ThemeInfo };
 export { loadThemeFromPath };

@@ -6,7 +6,7 @@ export async function handleSelfUpdateCommand(): Promise<boolean> {
   const channel = await detectInstallChannel();
   if (channel === "unknown") {
     process.stderr.write(
-      `${chalk.yellow("cannot determine how sypi was installed; run one of these to update:")}\n`,
+      `${chalk.bold("cannot determine how sypi was installed; run one of these to update:")}\n`,
     );
     for (const command of allSelfUpdateCommands()) {
       process.stdout.write(`  ${command}\n`);

@@ -159,7 +159,7 @@ function migrateCommandsToPrompts(baseDir: string, label: string): boolean {
       return true;
     } catch (err) {
       process.stderr.write(
-        `${chalk.yellow(
+        `${chalk.bold(
           `Warning: Could not migrate ${label} commands/ to prompts/: ${err instanceof Error ? err.message : String(err)}`,
         )}\n`,
       );
@@ -296,10 +296,10 @@ export async function showDeprecationWarnings(warnings: string[]): Promise<void>
   if (warnings.length === 0) return;
 
   for (const warning of warnings) {
-    process.stderr.write(`${chalk.yellow(`Warning: ${warning}`)}\n`);
+    process.stderr.write(`${chalk.bold(`Warning: ${warning}`)}\n`);
   }
   for (const guidance of formatExtensionMigrationGuidance()) {
-    process.stderr.write(`${chalk.yellow(`\n${guidance}`)}\n`);
+    process.stderr.write(`${chalk.bold(`\n${guidance}`)}\n`);
   }
   process.stderr.write(`${chalk.dim(`\nPress any key to continue...`)}\n`);
 

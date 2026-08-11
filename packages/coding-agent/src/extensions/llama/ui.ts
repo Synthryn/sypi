@@ -61,7 +61,7 @@ function selectTheme(theme: Theme) {
     selectedText: (text: string) => theme.fg("accent", text),
     description: (text: string) => theme.fg("muted", text),
     scrollInfo: (text: string) => theme.fg("dim", text),
-    noMatch: (text: string) => theme.fg("warning", text),
+    noMatch: (text: string) => theme.fg("muted", text),
   };
 }
 

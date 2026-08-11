@@ -28,7 +28,7 @@ function readContextFile(filePath: string): { path: string; content: string } | 
     }
     return { path: filePath, content: readFileSync(filePath, "utf-8") };
   } catch (error) {
-    const message = chalk.yellow(`Warning: Could not read ${filePath}: ${String(error)}`);
+    const message = chalk.bold(`Warning: Could not read ${filePath}: ${String(error)}`);
     process.stderr.write(`${message}\n`);
     return null;
   }

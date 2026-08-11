@@ -52,9 +52,10 @@ export function setRegisteredThemes(themes: Theme[]): void {
 }
 
 export function initTheme(name: string, enableWatcher: boolean = false): void {
-  currentThemeName = name;
+  const resolvedName = name === "dark" ? DEFAULT_THEME : name;
+  currentThemeName = resolvedName;
   try {
-    setGlobalTheme(loadTheme(name, undefined, registeredThemes));
+    setGlobalTheme(loadTheme(resolvedName, undefined, registeredThemes));
     if (enableWatcher) {
       startThemeWatcher();
     }
@@ -70,9 +71,10 @@ export function setTheme(
   name: string,
   enableWatcher: boolean = false,
 ): { success: boolean; error?: string } {
-  currentThemeName = name;
+  const resolvedName = name === "dark" ? DEFAULT_THEME : name;
+  currentThemeName = resolvedName;
   try {
-    setGlobalTheme(loadTheme(name, undefined, registeredThemes));
+    setGlobalTheme(loadTheme(resolvedName, undefined, registeredThemes));
     if (enableWatcher) {
       startThemeWatcher();
     }

@@ -210,7 +210,7 @@ export function buildCells(state: HudState, now: number, order?: readonly string
   if (state.branch !== undefined) {
     const spans: Span[] = [{ color: "text", text: `${ICONS.branch} ${state.branch}` }];
     if (state.unpushed !== undefined && state.unpushed > 0) {
-      spans.push({ color: "warning", text: ` ahead ${state.unpushed}` });
+      spans.push({ color: "accent", text: ` ahead ${state.unpushed}` });
     }
     if (state.diff !== undefined && state.diff.files > 0) {
       spans.push({ color: "dim", text: `  ${state.diff.files}` });
@@ -227,7 +227,7 @@ export function buildCells(state: HudState, now: number, order?: readonly string
     ];
   }
   if (state.agentsPill !== undefined) {
-    cells["agentsPill"] = [{ spans: [{ color: "warning", text: state.agentsPill }] }];
+    cells["agentsPill"] = [{ spans: [{ color: "accent", text: state.agentsPill }] }];
   }
   return orderedSegments(cells, order, CELL_ORDER_DEFAULT);
 }

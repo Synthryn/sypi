@@ -2,6 +2,7 @@ import type { TUI } from "@synthryn/sypi-tui";
 import type { SettingsManager } from "../../../core/settings-manager.ts";
 import {
   getAvailableThemes,
+  DEFAULT_THEME,
   initTheme,
   parseAutoThemeSetting,
   resolveThemeAppearance,
@@ -54,7 +55,15 @@ export class InteractiveThemeController {
     const autoTheme = parseAutoThemeSetting(themeSetting);
     if (autoTheme) {
       this.setAutoSync(false);
-      this.applyThemeName(autoTheme.darkTheme, true);
+      this.applyThemeName(
+        resolveThemeAppearance(
+          autoTheme.darkTheme,
+          this.settingsManager.getAppearanceMode(),
+          this.terminalTheme,
+          getAvailableThemes(),
+        ) ?? DEFAULT_THEME,
+        true,
+      );
       return;
     }
 
@@ -71,7 +80,7 @@ export class InteractiveThemeController {
       return;
     }
 
-    this.applyThemeName("dark");
+    this.applyThemeName(DEFAULT_THEME);
   }
 
   setThemeName(themeName: string, showError = false): ThemeResult {
@@ -118,11 +127,11 @@ export class InteractiveThemeController {
 
   private applyThemeName(themeName: string, showError = false): ThemeResult {
     const result = setTheme(themeName, true);
-    this.activeThemeName = result.success ? themeName : "dark";
+    this.activeThemeName = result.success ? themeName : DEFAULT_THEME;
     this.notifyChanged();
     if (!result.success && showError) {
       this.showError(
-        `Failed to load theme "${themeName}": ${result.error}\nFell back to dark theme.`,
+        `Failed to load theme "${themeName}": ${result.error}\nFell back to ${DEFAULT_THEME}.`,
       );
     }
     return result;
@@ -145,9 +154,10 @@ export class InteractiveThemeController {
     const setting = this.settingsManager.getThemeSetting();
     const autoTheme = parseAutoThemeSetting(setting);
     const themeName = autoTheme
-      ? autoTheme.darkTheme
+      ? (resolveThemeAppearance(autoTheme.darkTheme, "dark", "dark", getAvailableThemes()) ??
+        DEFAULT_THEME)
       : setting === undefined
-        ? "dark"
+        ? DEFAULT_THEME
         : resolveThemeAppearance(setting, "dark", "dark", getAvailableThemes());
     if (themeName === undefined) return;
     if (themeName !== this.activeThemeName) {

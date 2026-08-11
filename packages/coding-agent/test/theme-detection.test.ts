@@ -6,7 +6,6 @@ import { type RgbColor, resetCapabilitiesCache, setCapabilities } from "@synthry
 import { afterEach, describe, expect, it } from "vitest";
 import {
   detectTerminalBackgroundFromEnv,
-  darkCanvas,
   selectBuiltinTheme,
   detectTerminalBackgroundTheme,
   getThemeByName,
@@ -17,8 +16,25 @@ import {
   resolveThemeAppearance,
   resolveThemeSetting,
   themeIdentityName,
-  THEME_SURFACE_ROLES,
 } from "../src/modes/interactive/theme/theme.ts";
+
+const PLANNED_DARK_IDENTITIES = [
+  "synthryn",
+  "synthryn-contrast",
+  "maple",
+  "slate",
+  "dracula",
+  "one-dark",
+  "gruvbox-dark",
+  "nord",
+  "tokyo-night",
+  "catppuccin-mocha",
+  "rose-pine",
+  "solarized-dark",
+  "monokai",
+  "github-dark",
+  "ayu-mirage",
+] as const;
 
 afterEach(() => {
   resetCapabilitiesCache();
@@ -198,7 +214,7 @@ describe("theme color mode", () => {
 
     expect(painted.startsWith(open)).toBe(true);
     expect(painted).toContain(`\x1b[49m${open}right`);
-    expect(painted).toContain(`\x1b[0m${open}end`);
+    expect(painted).toContain(`\x1b[0m${open}${loaded.getFgAnsi("text")}end`);
     expect(painted.endsWith("\x1b[49m")).toBe(true);
   });
 
@@ -229,7 +245,7 @@ describe("theme color mode", () => {
     expect(ansi16.getFgAnsi("muted")).toBe("\x1b[90m");
   });
 
-  it("uses one background for every terminal surface at its authored depth", () => {
+  it("keeps every authored terminal surface visible at its authored depth", () => {
     for (const { name, path } of getAvailableThemesWithPaths()) {
       if (path === undefined) throw new Error(`source theme ${name} has no path`);
       const mode = name.endsWith("-16")
@@ -238,35 +254,27 @@ describe("theme color mode", () => {
           ? "256color"
           : "truecolor";
       const loaded = loadThemeFromPath(path, mode);
-      const backgrounds = new Set(
-        Object.values(THEME_SURFACE_ROLES).map((role) => loaded.getBgAnsi(role)),
+      expect(loaded.getBgAnsi("canvasBg"), `${name}/${mode}/canvas`).not.toBe("");
+      expect(loaded.getBgAnsi("customMessageBg"), `${name}/${mode}/transcript`).toBe(
+        loaded.getBgAnsi("canvasBg"),
       );
-      expect(backgrounds, `${name}/${mode}`).toHaveLength(1);
+      expect(loaded.getBgAnsi("cardBg"), `${name}/${mode}/card`).not.toBe("");
+      expect(loaded.getBgAnsi("selectedBg"), `${name}/${mode}/selection`).not.toBe("");
     }
   });
 
-  it("uses one package-owned canvas for every family at every terminal depth", () => {
-    const expectedByFamilyAndMode = new Map<string, string>();
+  it("preserves each theme's authored canvas across terminal depths", () => {
+    const truecolorCanvases = new Set<string>();
     for (const { name, path } of getAvailableThemesWithPaths()) {
       if (path === undefined) throw new Error(`source theme ${name} has no path`);
-      const source = JSON.parse(readFileSync(path, "utf8")) as { canvas: "dark" };
-      const canvasHex = darkCanvas;
       for (const mode of ["truecolor", "256color", "16color", "none"] as const) {
         const loaded = loadThemeFromPath(path, mode);
         const canvas = loaded.getBgAnsi("canvasBg");
-        const familyKey = `${source.canvas}/${mode}`;
-        expect(Object.values(THEME_SURFACE_ROLES).map((role) => loaded.getBgAnsi(role))).toEqual(
-          Array(Object.keys(THEME_SURFACE_ROLES).length).fill(canvas),
-        );
-        const first = expectedByFamilyAndMode.get(familyKey);
-        expectedByFamilyAndMode.set(familyKey, first ?? canvas);
-        expect(canvas, `${name}/${mode}`).toBe(expectedByFamilyAndMode.get(familyKey));
+        expect(loaded.getBgAnsi("customMessageBg"), `${name}/${mode}/transcript`).toBe(canvas);
+        if (mode === "truecolor") truecolorCanvases.add(canvas);
       }
-      const rgb = [1, 3, 5]
-        .map((offset) => Number.parseInt(canvasHex.slice(offset, offset + 2), 16))
-        .join(";");
-      expect(loadThemeFromPath(path, "truecolor").getBgAnsi("canvasBg")).toContain(rgb);
     }
+    expect(truecolorCanvases.size).toBeGreaterThan(1);
   });
 
   it("degrades every shipped theme through all terminal depths", () => {
@@ -301,9 +309,9 @@ describe("shipped theme selection", () => {
 describe("theme setting helpers", () => {
   it("parses and resolves automatic theme settings", () => {
     expect(parseAutoThemeSetting("light/dark")).toEqual({ lightTheme: "light", darkTheme: "dark" });
-    expect(resolveThemeSetting("dark", "light")).toBe("dark");
-    expect(resolveThemeSetting("light/dark", "light")).toBe("dark");
-    expect(resolveThemeSetting("light/dark", "dark")).toBe("dark");
+    expect(resolveThemeSetting("dark", "light")).toBe("synthryn");
+    expect(resolveThemeSetting("light/dark", "light")).toBe("synthryn");
+    expect(resolveThemeSetting("light/dark", "dark")).toBe("synthryn");
     expect(resolveThemeSetting("light/dark/extra", "dark")).toBeUndefined();
   });
 
@@ -317,25 +325,11 @@ describe("theme setting helpers", () => {
   });
 });
 
-describe("culled theme aliases", () => {
-  it("maps culled identities to their kept twins", () => {
-    expect(themeIdentityName("sypi-aerolith")).toBe("sypi-axis");
-    expect(themeIdentityName("sypi-aerolith-light")).toBe("sypi-axis");
-    expect(themeIdentityName("sypi-tide")).toBe("slate");
-    expect(themeIdentityName("sypi-tide-light")).toBe("slate");
-  });
-
-  it("keeps live identities unchanged", () => {
-    expect(themeIdentityName("sypi-axis")).toBe("sypi-axis");
-    expect(themeIdentityName("sypi-axis-light")).toBe("sypi-axis");
-    expect(themeIdentityName("synthryn")).toBe("synthryn");
+describe("theme identity names", () => {
+  it("keeps named dark identities unchanged", () => {
+    for (const identity of PLANNED_DARK_IDENTITIES) {
+      expect(themeIdentityName(identity)).toBe(identity);
+    }
     expect(getThemeByName("parchment")).toBeUndefined();
-  });
-
-  it("resolves culled slugs to loadable themes", () => {
-    expect(getThemeByName("sypi-aerolith")).toBeDefined();
-    expect(getThemeByName("sypi-aerolith-light")).toBeDefined();
-    expect(getThemeByName("sypi-tide")).toBeDefined();
-    expect(getThemeByName("sypi-morrow")).toBeDefined();
   });
 });

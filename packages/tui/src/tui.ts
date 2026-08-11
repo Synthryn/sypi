@@ -2415,12 +2415,12 @@ export class TUI extends Container {
       collector.shiftRows(padTop);
     }
     while (lines.length < height) lines.push("");
+    lines = this.applyTextSelectionBanner(lines, width, height);
     if (this.linePainter !== undefined) {
       lines = lines.map((line) =>
         isImageLine(line) ? line : (this.linePainter?.(line, width) ?? line),
       );
     }
-    lines = this.applyTextSelectionBanner(lines, width, height);
     lines = this.applyLineResets(lines);
     this.publishPointerRegions(collector.snapshot(), composite.coverage, 0);
     this.syncPointerTracking();
@@ -2472,12 +2472,12 @@ export class TUI extends Container {
     // visible cell (e.g. a slash palette at 80 columns).
     const contentPadding = Math.max(0, height - lines.length);
     while (lines.length < height) lines.unshift("");
+    lines = this.applyTextSelectionBanner(lines, width, height);
     if (this.linePainter !== undefined) {
       lines = lines.map((line) =>
         isImageLine(line) ? line : (this.linePainter?.(line, width) ?? line),
       );
     }
-    lines = this.applyTextSelectionBanner(lines, width, height);
     lines = this.applyLineResets(lines);
     this.publishPointerRegions(collector.snapshot(), coverage, viewportTop - contentPadding);
     this.syncPointerTracking();
@@ -2567,13 +2567,12 @@ export class TUI extends Container {
 
     // Extract cursor position before applying line resets (marker must be found first)
     const cursorPos = this.extractCursorPosition(newLines, height);
+    newLines = this.applyTextSelectionBanner(newLines, width, height);
     if (this.linePainter !== undefined) {
       newLines = newLines.map((line) =>
         isImageLine(line) ? line : (this.linePainter?.(line, width) ?? line),
       );
     }
-
-    newLines = this.applyTextSelectionBanner(newLines, width, height);
     newLines = this.applyLineResets(newLines);
 
     // Helper to clear scrollback and viewport and render all new lines

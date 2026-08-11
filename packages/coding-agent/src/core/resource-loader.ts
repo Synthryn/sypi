@@ -64,7 +64,7 @@ function resolvePromptInput(input: string | undefined, description: string): str
     try {
       return readFileSync(input, "utf-8");
     } catch (error) {
-      const message = chalk.yellow(
+      const message = chalk.bold(
         `Warning: Could not read ${description} file ${input}: ${String(error)}`,
       );
       process.stderr.write(`${message}\n`);

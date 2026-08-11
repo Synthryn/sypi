@@ -154,7 +154,7 @@ export class ThemeGalleryComponent extends Container {
     const search = this.query ? this.query : "all themes";
     const header = [
       theme.bold(theme.fg("accent", "theme gallery")),
-      theme.fg("muted", "dark canvas"),
+      theme.fg("muted", "shared canvas"),
       theme.fg("muted", `search ${search}`),
     ];
     const listLines = this.selectList.render(safeWidth);
@@ -175,7 +175,7 @@ export class ThemeGalleryComponent extends Container {
               `${this.presentation.contrast} contrast  ${selected.accessibility.colorVision}`,
             ),
           ]
-        : [theme.fg("warning", "no themes match search")];
+        : [theme.fg("muted", "no themes match search")];
     const previewLines = hasMatches ? this.previewLines(safeWidth) : [];
     const footer = theme.fg("dim", "type search  up/down preview  enter apply  esc close");
     const lines = [...header, ...listLines, ...facts, ...previewLines, footer].map((line) =>

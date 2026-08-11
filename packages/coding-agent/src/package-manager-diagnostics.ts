@@ -20,12 +20,12 @@ export function writePackageHint(message: string): void {
 }
 
 export function writePackageWarning(message: string): void {
-  process.stderr.write(`${chalk.yellow(packageDiagnostic(message))}\n`);
+  process.stderr.write(`${chalk.bold(packageDiagnostic(message))}\n`);
 }
 
 export function reportCaughtPackageError(error: unknown, context: string): void {
   if (error instanceof Error) {
-    process.stderr.write(`${chalk.yellow(error.message)}\n`);
+    process.stderr.write(`${chalk.bold(error.message)}\n`);
     return;
   }
   writePackageError(`${context} failed`);

@@ -195,7 +195,7 @@ function getEntryDisplayText(
       break;
     }
     case "branch_summary":
-      result = theme.fg("warning", `[branch summary]: `) + normalizeTreeText(entry.summary);
+      result = theme.fg("accent", `[branch summary]: `) + normalizeTreeText(entry.summary);
       break;
     case "model_change":
       result = theme.fg("dim", `[model: ${entry.modelId}]`);
@@ -338,7 +338,7 @@ export function renderTreeList(state: TreeListRenderState, width: number): strin
     const isOnActivePath = state.activePathIds.has(entry.id);
     const pathMarker = isOnActivePath ? theme.fg("accent", "• ") : "";
 
-    const label = flatNode.node.label ? theme.fg("warning", `[${flatNode.node.label}] `) : "";
+    const label = flatNode.node.label ? theme.fg("accent", `[${flatNode.node.label}] `) : "";
     const labelTimestamp =
       state.showLabelTimestamps && flatNode.node.label && flatNode.node.labelTimestamp
         ? theme.fg("muted", `${formatLabelTimestamp(flatNode.node.labelTimestamp)} `)

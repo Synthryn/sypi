@@ -297,7 +297,7 @@ describe("theme gallery", () => {
     const galleryRegions: RenderedRegion[] = [];
     const rendered = selector.render(20, context(galleryRegions)).join("\n");
     expect(rendered).toContain("theme gallery");
-    expect(rendered).toContain("dark canvas");
+    expect(rendered).toContain("shared canvas");
     expect(rendered).not.toContain("appearance: light");
   });
 
@@ -315,7 +315,7 @@ describe("theme gallery", () => {
 
     for (const width of [20, 80, 160]) {
       const rendered = gallery.render(width).join("\n");
-      expect(rendered).toContain("dark canvas");
+      expect(rendered).toContain("shared canvas");
       expect(rendered).not.toContain("appearance:");
     }
     gallery.handleInput("\r");
