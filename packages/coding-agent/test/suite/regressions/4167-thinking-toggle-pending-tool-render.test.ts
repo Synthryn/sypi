@@ -35,6 +35,8 @@ type RenderSessionItems = (
 
 type RenderSessionContextThis = {
   pendingTools: Map<string, ToolExecutionComponent>;
+  pendingToolFollowups: Map<string, AssistantMessage>;
+  toolCallPresentations: Map<string, unknown>;
   chatContainer: Container;
   ui: TUI;
   settingsManager: {
@@ -51,6 +53,12 @@ type RenderSessionContextThis = {
   toolOutputExpanded: boolean;
   isInitialized: boolean;
   updateEditorBorderColor(): void;
+  claimToolCallPresentation(
+    callId: string,
+    toolName: string,
+    args: Record<string, unknown>,
+  ): boolean;
+  updateToolCallPresentation(callId: string, update: unknown): void;
   addMessageToChat(message: AgentMessage, options?: { populateHistory?: boolean }): void;
   renderSessionItems: RenderSessionItems;
 };
@@ -67,6 +75,8 @@ function createFakeInteractiveModeThis(): RenderSessionContextThis {
   const chatContainer = new Container();
   return {
     pendingTools: new Map<string, ToolExecutionComponent>(),
+    pendingToolFollowups: new Map<string, AssistantMessage>(),
+    toolCallPresentations: new Map<string, unknown>(),
     chatContainer,
     ui: { requestRender: vi.fn<() => void>() } as unknown as TUI,
     settingsManager: {
@@ -83,6 +93,14 @@ function createFakeInteractiveModeThis(): RenderSessionContextThis {
     toolOutputExpanded: false,
     isInitialized: true,
     updateEditorBorderColor: vi.fn<() => void>(),
+    claimToolCallPresentation(callId, toolName, args) {
+      if (this.toolCallPresentations.has(callId)) return false;
+      this.toolCallPresentations.set(callId, { toolName, args });
+      return true;
+    },
+    updateToolCallPresentation(callId, update) {
+      this.toolCallPresentations.set(callId, update);
+    },
     renderSessionItems: (
       InteractiveMode.prototype as unknown as { renderSessionItems: RenderSessionItems }
     ).renderSessionItems,

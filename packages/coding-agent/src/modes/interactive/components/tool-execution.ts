@@ -141,7 +141,7 @@ export class ToolExecutionComponent extends Container {
     if (this.getCallRenderer() === undefined && this.getResultRenderer() === undefined) {
       this.genericCardRenderers = toolCardRenderers(
         toolName,
-        genericToolCard({ target: genericToolTarget }),
+        genericToolCard({ target: genericToolTarget, alwaysShowExpandHint: true }),
         new ActivityService(),
       );
     }

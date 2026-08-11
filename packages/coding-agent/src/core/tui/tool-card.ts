@@ -64,6 +64,7 @@ export interface ToolCardSpec {
   readonly icon: string;
   readonly color: ThemeColor;
   readonly nameWidth: number;
+  readonly alwaysShowExpandHint?: boolean;
   readonly target: (args: unknown) => string;
   readonly summarize: (view: ToolCardResultView, theme: BoundTheme) => string;
   readonly collapse?: (
@@ -98,6 +99,9 @@ export function genericToolCard(overrides: Partial<ToolCardSpec> = {}): ToolCard
     icon: overrides.icon ?? "",
     color: overrides.color ?? "mdQuote",
     nameWidth: overrides.nameWidth ?? 0,
+    ...(overrides.alwaysShowExpandHint === undefined
+      ? {}
+      : { alwaysShowExpandHint: overrides.alwaysShowExpandHint }),
     target: overrides.target ?? (() => ""),
     summarize:
       overrides.summarize ??
@@ -106,6 +110,15 @@ export function genericToolCard(overrides: Partial<ToolCardSpec> = {}): ToolCard
         const count = lineCount(view.text);
         if (count === 0) return theme.fg("success", "done");
         return theme.fg("success", `${count} ${count === 1 ? "line" : "lines"}`);
+      }),
+    collapse:
+      overrides.collapse ??
+      ((view, _target, _width, theme) => {
+        const firstLine = view.text
+          .split("\n")
+          .map((line) => line.trim())
+          .find((line) => line !== "");
+        return firstLine === undefined ? [] : [theme.fg("toolOutput", firstLine)];
       }),
     expand:
       overrides.expand ??
@@ -184,8 +197,10 @@ export function renderToolCard(
     const detail = input.text.split("\n").find((line) => line.trim() !== "");
     if (detail !== undefined) collapsed.push(theme.fg("error", detail.trim()));
   }
-  const more = full.length > (input.isError ? 1 : collapsed.length);
   const body = input.expanded ? full : collapsed;
+  const more =
+    full.length > (input.isError ? 1 : collapsed.length) ||
+    (spec.alwaysShowExpandHint === true && body.length > 0);
   const section = sectionLines(
     header,
     body,
