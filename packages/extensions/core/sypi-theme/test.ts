@@ -82,6 +82,31 @@ describe("shipped library", () => {
     }
   });
 
+  it("keeps warning tokens outside yellow and amber hues at every depth", () => {
+    const darkPath = join(
+      ROOT,
+      "packages",
+      "coding-agent",
+      "src",
+      "modes",
+      "interactive",
+      "theme",
+      "dark.json",
+    );
+    const warnings = [
+      ...specs().map((spec) => [spec.name, readTheme(bundledPath(spec)).colors.warning] as const),
+      ["dark", readTheme(darkPath).colors.warning] as const,
+    ];
+    for (const [name, warning] of warnings) {
+      if (warning.kind === "terminal") throw new Error(`${name} warning defers to the terminal`);
+      const hue = toLch(warning.rgb).h;
+      expect(
+        hue < 55 || hue > 115,
+        `${name} warning hue ${hue.toFixed(1)} is yellow or amber`,
+      ).toBe(true);
+    }
+  });
+
   it("keeps every bundled theme on the local published schema", () => {
     for (const spec of specs()) {
       const raw = JSON.parse(readFileSync(bundledPath(spec), "utf8")) as { $schema?: unknown };

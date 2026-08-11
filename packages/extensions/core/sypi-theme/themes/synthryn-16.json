@@ -14,7 +14,7 @@
     "signal": 14,
     "signalSoft": 6,
     "ok": 10,
-    "warn": 11,
+    "warn": 13,
     "danger": 1,
     "surfaceBase": 0,
     "surfaceLift": 0,

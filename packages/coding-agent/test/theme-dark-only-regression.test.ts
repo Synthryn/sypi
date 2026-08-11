@@ -78,7 +78,7 @@ const PREVIEW_ROLES = [
 const PREVIEW_COLORS: Record<(typeof PREVIEW_ROLES)[number], string> = {
   muted: "#8b9bb4",
   success: "#4ade80",
-  warning: "#facc15",
+  warning: "#c4b5fd",
   error: "#fb7185",
   dim: "#64748b",
   accent: "#f472b6",

@@ -14,7 +14,7 @@
     "signal": "#BC8CFF",
     "signalSoft": "#D2A8FF",
     "ok": "#56D4C7",
-    "warn": "#FFD166",
+    "warn": "#D2A8FF",
     "danger": "#FF6B6B",
     "surfaceBase": "#0D1117",
     "surfaceLift": "#161B22",
