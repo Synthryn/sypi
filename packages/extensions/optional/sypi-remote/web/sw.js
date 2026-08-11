@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "sypi-remote-";
-const CACHE = "sypi-remote-1.3";
+const CACHE = "sypi-remote-1.4";
 const SHELL = [
   "./",
   "index.html",
@@ -34,22 +34,17 @@ const SHELL = [
   "manifest.webmanifest",
 ];
 const DEFAULT_PATH = "./#work";
-const DEFAULT_PAYLOAD = {
-  title: "SyPi",
-  body: "An agent needs your attention",
-  category: "completion",
-  path: DEFAULT_PATH,
-  quiet: false,
-};
 const DEFAULT_BODIES = {
   completion: "An agent finished a task",
   approval: "An agent needs your approval",
   error: "An agent encountered an error",
+  info: "An agent has an update",
 };
 const DEFAULT_TITLES = {
   completion: "SyPi finished",
   approval: "SyPi needs approval",
   error: "SyPi encountered an error",
+  info: "SyPi has an update",
 };
 let quietMode = false;
 
@@ -57,84 +52,28 @@ function record(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
 }
 
-function compact(value, limit) {
-  return String(value ?? "")
-    .split("")
-    .filter((character) => {
-      const code = character.codePointAt(0) ?? 0;
-      return code > 31 && code !== 127;
-    })
-    .join("")
-    .replace(/\s+/gu, " ")
-    .trim()
-    .slice(0, limit);
-}
-
-function safeBody(value, fallback) {
-  let body = compact(value, 180);
-  if (body === "") return fallback;
-  body = body
-    .replace(
-      /\b(authorization|bearer|password|passphrase|secret|token|api[_ -]?key|private key)\s*[:=]\s*\S+/giu,
-      "$1: [redacted]",
-    )
-    .replace(/\bhttps?:\/\/\S+/giu, "[link]")
-    .replace(/(?:\/Users\/|\/home\/|\/private\/|[A-Za-z]:\\)[^\s"'`]+/gu, "[path]");
-  return body === "" ? fallback : body;
-}
-
-function safePart(value, fallback) {
-  const part = compact(value, 32)
-    .toLocaleLowerCase()
-    .replace(/[^a-z0-9._-]+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
-  return part === "" ? fallback : part;
-}
-
-function inferredAgent(title) {
-  return title?.match(/^(.+?)\s+needs?\s+you$/iu)?.[1];
-}
-
 function categoryFor(payload) {
   if (
     payload.category === "completion" ||
     payload.category === "approval" ||
-    payload.category === "error"
+    payload.category === "error" ||
+    payload.category === "info"
   )
     return payload.category;
-  const hint = `${payload.title ?? ""} ${payload.tag ?? ""}`;
+  const hint = `${payload.title ?? ""} ${payload.tag ?? ""} ${payload.body ?? ""}`;
   if (/approval|permission|needs? you|confirm|allow|input/iu.test(hint)) return "approval";
   if (/error|failed|failure|blocked|unable/iu.test(hint)) return "error";
+  if (/info|update|notice/iu.test(hint)) return "info";
   return "completion";
-}
-
-function internalPath(value) {
-  const path = typeof value === "string" ? value.trim() : "";
-  if (!path.startsWith("#") && !path.startsWith("./#")) return DEFAULT_PATH;
-  const hash = path.startsWith("#") ? path.slice(1) : path.slice(3);
-  return /^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/iu.test(hash)
-    ? path.startsWith("#")
-      ? `./${path}`
-      : path
-    : DEFAULT_PATH;
 }
 
 function normalizePayload(value) {
   const payload = record(value);
   const category = categoryFor(payload);
-  const agent = safePart(
-    payload.agentId ?? payload.agentName ?? inferredAgent(payload.title),
-    "all",
-  );
-  const session = safePart(payload.sessionId ?? payload.sessionName, "default");
-  const group = `sypi:${category}:${agent}:${session}`;
   return {
-    title: safeBody(payload.title, DEFAULT_TITLES[category] ?? DEFAULT_PAYLOAD.title),
-    body: safeBody(payload.body, DEFAULT_BODIES[category] ?? DEFAULT_PAYLOAD.body),
+    title: DEFAULT_TITLES[category] ?? "SyPi",
+    body: DEFAULT_BODIES[category] ?? "An agent needs your attention",
     category,
-    path: internalPath(payload.path),
-    tag: group,
-    group,
     quiet: quietMode || payload.quiet === true,
   };
 }
@@ -225,19 +164,6 @@ function readPushPayload(event) {
   }
 }
 
-function notificationTarget(path) {
-  const scope = new URL(self.registration.scope);
-  const target = new URL(path, scope);
-  if (
-    target.origin !== scope.origin ||
-    !target.pathname.startsWith(scope.pathname) ||
-    /^\/(?:api|file|files)(?:\/|$)/iu.test(target.pathname.slice(scope.pathname.length - 1)) ||
-    target.search !== ""
-  )
-    return new URL(DEFAULT_PATH, scope).href;
-  return target.href;
-}
-
 self.addEventListener("install", (event) => {
   event.waitUntil(
     precacheShell().then(async () => {
@@ -276,11 +202,9 @@ self.addEventListener("push", (event) => {
             body: payload.body,
             icon: "icon.svg",
             badge: "icon.svg",
-            tag: payload.tag,
             renotify: false,
             requireInteraction: payload.category === "approval",
             silent: payload.quiet,
-            data: { path: payload.path, category: payload.category, group: payload.group },
           })
           .catch(() => sendToClients(payload))
       : sendToClients(payload),
@@ -290,7 +214,7 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   if (event.action === "dismiss") return;
-  const target = notificationTarget(event.notification.data?.path ?? DEFAULT_PATH);
+  const target = new URL(DEFAULT_PATH, self.registration.scope).href;
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clients) => {
       const scope = new URL(self.registration.scope);

@@ -1,8 +1,7 @@
 import webpush from "web-push";
 import type { RemoteStore, StoredPushSubscription, VapidKeys } from "./store.ts";
 
-export type PushCategory = "completion" | "approval" | "error";
-export type PushPrivacy = "full" | "generic";
+export type PushCategory = "completion" | "approval" | "error" | "info";
 
 export interface PushMessage {
   readonly title?: string;
@@ -14,8 +13,12 @@ export interface PushMessage {
   readonly agentName?: string;
   readonly sessionId?: string;
   readonly sessionName?: string;
+  readonly cwd?: string;
+  readonly prompt?: string;
+  readonly output?: string;
+  readonly deviceId?: string;
+  readonly pairing?: string;
   readonly quiet?: boolean;
-  readonly privacy?: PushPrivacy;
 }
 
 export interface PushServiceOptions {
@@ -26,123 +29,47 @@ export interface NormalizedPushMessage {
   readonly title: string;
   readonly body: string;
   readonly category: PushCategory;
-  readonly path: string;
-  readonly tag: string;
-  readonly group: string;
   readonly quiet: boolean;
 }
 
-const DEDUPE_WINDOW_MS = 5_000;
 export const MAX_SUBSCRIPTIONS_PER_DEVICE = 4;
 export const MAX_SUBSCRIPTIONS_TOTAL = 64;
 const MAX_SEND_ATTEMPTS = 2;
-const MAX_TITLE_LENGTH = 80;
-const MAX_BODY_LENGTH = 180;
-const MAX_GROUP_PART_LENGTH = 32;
-const graphemeSegmenter = new Intl.Segmenter("und", { granularity: "grapheme" });
-const DEFAULT_PATH = "./#work";
 const DEFAULT_TITLES: Readonly<Record<PushCategory, string>> = {
   completion: "SyPi finished",
   approval: "SyPi needs approval",
   error: "SyPi encountered an error",
+  info: "SyPi has an update",
 };
 const DEFAULT_BODIES: Readonly<Record<PushCategory, string>> = {
   completion: "An agent finished a task",
   approval: "An agent needs your approval",
   error: "An agent encountered an error",
+  info: "An agent has an update",
 };
-
-function compact(value: string): string {
-  return value
-    .replace(/\p{Cc}/gu, "")
-    .replace(/\s+/gu, " ")
-    .trim();
-}
-
-function truncateGraphemes(value: string, limit: number): string {
-  let truncated = "";
-  let count = 0;
-  for (const { segment } of graphemeSegmenter.segment(value)) {
-    if (count === limit) break;
-    truncated += segment;
-    count++;
-  }
-  return truncated;
-}
-
-function safeBody(value: string | undefined, fallback: string, limit = MAX_BODY_LENGTH): string {
-  if (typeof value !== "string") return fallback;
-  let body = compact(value);
-  if (body === "") return fallback;
-  body = body
-    .replace(
-      /\b(authorization|bearer|password|passphrase|secret|token|api[_ -]?key|private key)\s*[:=]\s*\S+/giu,
-      "$1: [redacted]",
-    )
-    .replace(/\bhttps?:\/\/\S+/giu, "[link]")
-    .replace(/(?:\/Users\/|\/home\/|\/private\/|[A-Za-z]:\\)[^\s"'`]+/gu, "[path]");
-  return body === "" ? fallback : truncateGraphemes(body, limit);
-}
-
-function safeLabel(
-  value: string | undefined,
-  fallback: string,
-  limit = MAX_GROUP_PART_LENGTH,
-): string {
-  const label = truncateGraphemes(compact(typeof value === "string" ? value : ""), limit)
-    .toLocaleLowerCase()
-    .replace(/[^a-z0-9._-]+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
-  return label === "" ? fallback : label;
-}
-
-function inferredAgent(title: string | undefined): string | undefined {
-  const match = title?.match(/^(.+?)\s+needs?\s+you$/iu);
-  return match?.[1];
-}
 
 function categoryFor(message: PushMessage): PushCategory {
   if (
     message.category === "completion" ||
     message.category === "approval" ||
-    message.category === "error"
+    message.category === "error" ||
+    message.category === "info"
   )
     return message.category;
-  const hint = `${message.title ?? ""} ${message.tag ?? ""}`.toLocaleLowerCase();
+  const hint =
+    `${message.title ?? ""} ${message.tag ?? ""} ${message.body ?? ""}`.toLocaleLowerCase();
   if (/approval|permission|needs? you|confirm|allow|input/iu.test(hint)) return "approval";
   if (/error|failed|failure|blocked|unable/iu.test(hint)) return "error";
+  if (/info|update|notice/iu.test(hint)) return "info";
   return "completion";
-}
-
-function internalPath(value: string | undefined): string {
-  if (typeof value !== "string" || value.trim() === "") return DEFAULT_PATH;
-  const path = value.trim();
-  if (!path.startsWith("#") && !path.startsWith("./#")) return DEFAULT_PATH;
-  const hash = path.startsWith("#") ? path.slice(1) : path.slice(3);
-  if (!/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/iu.test(hash)) return DEFAULT_PATH;
-  return path.startsWith("#") ? `./${path}` : path;
 }
 
 export function normalizePushMessage(message: PushMessage): NormalizedPushMessage {
   const category = categoryFor(message);
-  const agent = safeLabel(
-    message.agentId ?? message.agentName ?? inferredAgent(message.title),
-    "all",
-  );
-  const session = safeLabel(message.sessionId ?? message.sessionName, "default");
-  const group = `sypi:${category}:${agent}:${session}`;
-  const privateContent = message.privacy === "full";
   return {
-    title: privateContent
-      ? safeBody(message.title, DEFAULT_TITLES[category], MAX_TITLE_LENGTH)
-      : DEFAULT_TITLES[category],
-    body: privateContent
-      ? safeBody(message.body, DEFAULT_BODIES[category])
-      : DEFAULT_BODIES[category],
+    title: DEFAULT_TITLES[category],
+    body: DEFAULT_BODIES[category],
     category,
-    path: internalPath(message.path),
-    tag: group,
-    group,
     quiet: message.quiet === true,
   };
 }
@@ -151,7 +78,6 @@ export class PushService {
   readonly #store: RemoteStore;
   readonly #keys: VapidKeys;
   readonly #now: () => number;
-  readonly #recent = new Map<string, number>();
   readonly #subscriptionOrder = new Map<string, number>();
   #nextSubscriptionOrder = 0;
 
@@ -205,14 +131,7 @@ export class PushService {
     const subscriptions = this.#activeSubscriptions(now);
     if (subscriptions.length === 0) return;
     const payload = normalizePushMessage(message);
-    const dedupeKey = `${payload.tag}:${payload.title}:${payload.body}`;
-    const previous = this.#recent.get(dedupeKey);
-    if (previous !== undefined && now - previous < DEDUPE_WINDOW_MS) return;
-    this.#recent.set(dedupeKey, now);
-    for (const [key, timestamp] of this.#recent) {
-      if (now - timestamp >= DEDUPE_WINDOW_MS) this.#recent.delete(key);
-    }
-    const delivered = await Promise.all(
+    await Promise.all(
       subscriptions.map(async (subscription) => {
         return this.#sendSubscription(subscription, JSON.stringify(payload), {
           TTL: 300,
@@ -220,7 +139,6 @@ export class PushService {
         });
       }),
     );
-    if (delivered.every((value) => !value)) this.#recent.delete(dedupeKey);
   }
 
   #activeSubscriptions(now: number): readonly StoredPushSubscription[] {

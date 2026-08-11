@@ -153,10 +153,10 @@ describe("remote service worker", () => {
     const worker = harness();
     await dispatch(worker, "install", {});
     expect(worker.skipWaiting).toHaveBeenCalledOnce();
-    expect(worker.cacheNames()).toContain("sypi-remote-1.3");
+    expect(worker.cacheNames()).toContain("sypi-remote-1.4");
 
     await dispatch(worker, "activate", {});
-    expect(worker.cacheNames()).toEqual(["sypi-remote-1.3"]);
+    expect(worker.cacheNames()).toEqual(["sypi-remote-1.4"]);
     expect(worker.clients.matchAll).toHaveBeenCalledWith({
       type: "window",
       includeUncontrolled: true,
@@ -172,12 +172,12 @@ describe("remote service worker", () => {
       ?.value) as readonly WorkerClient[];
     expect(clients[0]?.postMessage).toHaveBeenCalledWith({
       type: "sypi:sw-update-ready",
-      cacheName: "sypi-remote-1.3",
+      cacheName: "sypi-remote-1.4",
     });
     await dispatch(worker, "activate", {});
 
-    expect(worker.cacheNames()).toEqual(["sypi-remote-1.3"]);
-    expect(worker.cacheEntries("sypi-remote-1.3")).toEqual(
+    expect(worker.cacheNames()).toEqual(["sypi-remote-1.4"]);
+    expect(worker.cacheEntries("sypi-remote-1.4")).toEqual(
       expect.arrayContaining([
         new URL("app.css", SCOPE).href,
         new URL("app.js", SCOPE).href,
@@ -226,7 +226,7 @@ describe("remote service worker", () => {
     expect(respondWith).not.toHaveBeenCalled();
   });
 
-  it("groups quiet approval notifications and focuses a safe deep link", async () => {
+  it("keeps approval notifications generic and focuses the private PWA root", async () => {
     const worker = harness();
     const showNotification = worker.registration.showNotification;
     await dispatch(worker, "push", {
@@ -236,8 +236,16 @@ describe("remote service worker", () => {
             category: "approval",
             agentName: "Builder One",
             sessionName: "Session 1",
-            body: "token: secret",
+            title: "Approve private deployment",
+            body: "token: secret /Users/alice/project",
             path: "./#project/files",
+            cwd: "/Users/alice/project",
+            prompt: "private prompt",
+            output: "private output",
+            deviceId: "private-device",
+            pairing: "private-pairing",
+            tag: "sypi:approval:builder-one:session-1",
+            group: "sypi:approval:builder-one:session-1",
             quiet: true,
           }),
       },
@@ -245,16 +253,16 @@ describe("remote service worker", () => {
     expect(showNotification).toHaveBeenCalledWith(
       "SyPi needs approval",
       expect.objectContaining({
-        body: "token: [redacted]",
-        tag: "sypi:approval:builder-one:session-1",
+        body: "An agent needs your approval",
         silent: true,
         requireInteraction: true,
-        data: {
-          path: "./#project/files",
-          category: "approval",
-          group: "sypi:approval:builder-one:session-1",
-        },
       }),
+    );
+    const options = showNotification.mock.calls[0]?.[1];
+    expect(options).not.toHaveProperty("tag");
+    expect(options).not.toHaveProperty("data");
+    expect(JSON.stringify(options)).not.toMatch(
+      /Builder|private|token|secret|alice|project|session|device|pairing|prompt|output|path|group/iu,
     );
 
     const close = vi.fn<() => void>();
@@ -264,16 +272,74 @@ describe("remote service worker", () => {
     });
     expect(close).toHaveBeenCalledOnce();
     expect(worker.clients.openWindow).not.toHaveBeenCalled();
+    const clients = (await worker.clients.matchAll.mock.results[0]
+      ?.value) as readonly WorkerClient[];
+    expect(clients[0]?.navigate).toHaveBeenCalledWith(`${SCOPE}#work`);
   });
+
+  it.each(["completion", "approval"] as const)(
+    "shows each identical %s event without browser dedupe",
+    async (category) => {
+      const worker = harness();
+      const showNotification = worker.registration.showNotification;
+      for (const body of ["first private output", "second private output"]) {
+        await dispatch(worker, "push", {
+          data: {
+            text: () =>
+              JSON.stringify({
+                category,
+                title: "Private title",
+                body,
+                path: "./#project/files",
+                sessionId: "private-session",
+                deviceId: "private-device",
+                pairing: "private-pairing",
+              }),
+          },
+        });
+      }
+
+      expect(showNotification).toHaveBeenCalledTimes(2);
+      for (const [title, options] of showNotification.mock.calls) {
+        expect(title).toBe(category === "completion" ? "SyPi finished" : "SyPi needs approval");
+        expect(options).toMatchObject({
+          body:
+            category === "completion" ? "An agent finished a task" : "An agent needs your approval",
+          requireInteraction: category === "approval",
+        });
+        expect(options).not.toHaveProperty("tag");
+        expect(options).not.toHaveProperty("data");
+        expect(JSON.stringify(options)).not.toMatch(
+          /Private|first|second|output|path|session|device|pairing/iu,
+        );
+      }
+    },
+  );
 
   it("forwards a push to open clients when notification UI is unavailable", async () => {
     const worker = harness();
     worker.registration.showNotification = undefined;
-    await dispatch(worker, "push", { data: { text: () => "plain completion" } });
+    await dispatch(worker, "push", {
+      data: {
+        text: () =>
+          JSON.stringify({
+            category: "info",
+            title: "private title",
+            body: "private output",
+            path: "./#private",
+          }),
+      },
+    });
     const client = (await worker.clients.matchAll.mock.results[0]
       ?.value) as readonly WorkerClient[];
-    expect(client[0]?.postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "sypi:push" }),
-    );
+    expect(client[0]?.postMessage).toHaveBeenCalledWith({
+      type: "sypi:push",
+      payload: {
+        title: "SyPi has an update",
+        body: "An agent has an update",
+        category: "info",
+        quiet: false,
+      },
+    });
   });
 });

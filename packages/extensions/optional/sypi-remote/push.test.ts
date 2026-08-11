@@ -48,33 +48,31 @@ afterEach(() => {
 });
 
 describe("remote push notifications", () => {
-  it("uses concise categories, private bodies, and internal deep links", () => {
-    expect(
-      normalizePushMessage({
-        category: "approval",
-        agentName: "Builder One",
-        sessionName: "Session 1",
-        body: "Bearer: secret /Users/alice/project https://example.test/private",
-        path: "#project/files",
-        privacy: "full",
-      }),
-    ).toEqual({
-      title: "SyPi needs approval",
-      body: "Bearer: [redacted] [path] [link]",
-      category: "approval",
-      path: "./#project/files",
-      tag: "sypi:approval:builder-one:session-1",
-      group: "sypi:approval:builder-one:session-1",
+  it("uses fixed generic copy for every supported category", () => {
+    expect(normalizePushMessage({ category: "completion" })).toEqual({
+      title: "SyPi finished",
+      body: "An agent finished a task",
+      category: "completion",
       quiet: false,
     });
-    expect(normalizePushMessage({ category: "error", path: "https://evil.example" })).toMatchObject(
-      {
-        title: "SyPi encountered an error",
-        body: "An agent encountered an error",
-        path: "./#work",
-        category: "error",
-      },
-    );
+    expect(normalizePushMessage({ category: "approval" })).toEqual({
+      title: "SyPi needs approval",
+      body: "An agent needs your approval",
+      category: "approval",
+      quiet: false,
+    });
+    expect(normalizePushMessage({ category: "error" })).toEqual({
+      title: "SyPi encountered an error",
+      body: "An agent encountered an error",
+      category: "error",
+      quiet: false,
+    });
+    expect(normalizePushMessage({ category: "info" })).toEqual({
+      title: "SyPi has an update",
+      body: "An agent has an update",
+      category: "info",
+      quiet: false,
+    });
   });
 
   it("infers approval and error categories for legacy senders", () => {
@@ -82,52 +80,75 @@ describe("remote push notifications", () => {
     expect(normalizePushMessage({ title: "Agent failed", body: "" }).category).toBe("error");
   });
 
-  it("uses generic lock-screen copy unless full content is explicitly allowed", () => {
-    expect(
-      normalizePushMessage({
-        category: "approval",
-        title: "Builder One needs you",
-        body: "Approve the private deployment in /Users/alice/project",
-      }),
-    ).toMatchObject({
+  it("never serializes message content or identifying metadata", () => {
+    const payload = normalizePushMessage({
+      category: "approval",
+      title: "Builder One needs you",
+      body: "Bearer: secret /Users/alice/project https://example.test/private",
+      path: "./#project/files",
+      tag: "sypi:approval:builder-one:session-1",
+      agentId: "private-agent",
+      agentName: "Private Agent",
+      sessionId: "private-session",
+      sessionName: "Private Session",
+      cwd: "/Users/alice/project",
+      prompt: "approve this private prompt",
+      output: "private output",
+      deviceId: "private-device",
+      pairing: "private-pairing",
+      quiet: true,
+    });
+
+    expect(payload).toEqual({
       title: "SyPi needs approval",
       body: "An agent needs your approval",
-      tag: "sypi:approval:builder-one:default",
+      category: "approval",
+      quiet: true,
     });
-    expect(
-      normalizePushMessage({
-        category: "approval",
-        title: "Builder One needs you",
-        body: "Approve the private deployment",
-        privacy: "full",
-      }),
-    ).toMatchObject({ title: "Builder One needs you", body: "Approve the private deployment" });
+    expect(JSON.stringify(payload)).not.toMatch(
+      /Builder|Bearer|secret|alice|example|project|session|device|pairing|prompt|output|path|tag|group/iu,
+    );
   });
 
-  it("bounds notification text at grapheme boundaries", () => {
-    const title = `${"a".repeat(79)}e\u0301truncated`;
-    const body = `${"b".repeat(179)}\u{1F469}\u200D\u{1F4BB}truncated`;
+  it.each(["completion", "approval"] as const)(
+    "delivers identical %s events independently",
+    async (category) => {
+      const service = new PushService(store([subscription]));
+      await service.send({
+        category,
+        title: "Private title",
+        body: "Private output /Users/alice/project",
+        sessionId: "private-session",
+      });
+      await service.send({
+        category,
+        title: "Private title",
+        body: "Private output /Users/alice/project",
+        sessionId: "private-session",
+      });
 
-    expect(normalizePushMessage({ title, body, privacy: "full" })).toMatchObject({
-      title: `${"a".repeat(79)}e\u0301`,
-      body: `${"b".repeat(179)}\u{1F469}\u200D\u{1F4BB}`,
-    });
-  });
+      expect(webPushMock.sendNotification).toHaveBeenCalledTimes(2);
+      for (const [, body] of webPushMock.sendNotification.mock.calls) {
+        expect(JSON.parse(body)).toEqual({
+          title: category === "completion" ? "SyPi finished" : "SyPi needs approval",
+          body:
+            category === "completion" ? "An agent finished a task" : "An agent needs your approval",
+          category,
+          quiet: false,
+        });
+        expect(body).not.toMatch(/private|alice|session|device|pair|output|path|tag|group/iu);
+      }
+    },
+  );
 
-  it("coalesces identical sends briefly while retaining per-install VAPID behavior", async () => {
-    let now = 10_000;
-    const service = new PushService(store([subscription]), { now: () => now });
+  it("retains per-install VAPID behavior and urgency", async () => {
+    const service = new PushService(store([subscription]));
     await service.send({ category: "completion", body: "done" });
-    await service.send({ category: "completion", body: "done" });
-    expect(webPushMock.sendNotification).toHaveBeenCalledTimes(1);
     expect(webPushMock.sendNotification).toHaveBeenLastCalledWith(
       expect.objectContaining({ endpoint: subscription.endpoint }),
       expect.any(String),
       { TTL: 300, urgency: "normal" },
     );
-    now += 5_001;
-    await service.send({ category: "completion", body: "done" });
-    expect(webPushMock.sendNotification).toHaveBeenCalledTimes(2);
     expect(webPushMock.setVapidDetails).toHaveBeenCalledWith(
       "mailto:notifications@synthryn.dev",
       "public",
@@ -236,7 +257,7 @@ describe("remote push notifications", () => {
     expect(webPushMock.sendNotification).toHaveBeenCalledOnce();
   });
 
-  it("allows a failed delivery to be retried without duplicating successful devices", async () => {
+  it("retries each event independently when one device is unavailable", async () => {
     const first = { ...subscription, endpoint: "https://push.example.test/first" };
     const second = { ...subscription, endpoint: "https://push.example.test/second" };
     webPushMock.sendNotification.mockImplementation(async (target) => {
@@ -250,11 +271,11 @@ describe("remote push notifications", () => {
       webPushMock.sendNotification.mock.calls.filter(
         ([target]) => (target as { readonly endpoint: string }).endpoint === first.endpoint,
       ),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     expect(
       webPushMock.sendNotification.mock.calls.filter(
         ([target]) => (target as { readonly endpoint: string }).endpoint === second.endpoint,
       ),
-    ).toHaveLength(2);
+    ).toHaveLength(4);
   });
 });
