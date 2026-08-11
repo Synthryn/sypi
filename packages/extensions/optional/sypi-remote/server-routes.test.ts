@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RemoteRouteService } from "./src/server-routes.ts";
 import type { RemoteRouteHost } from "./src/server-types.ts";
 
@@ -32,6 +32,14 @@ function agentRoute(
   return new RemoteRouteService(host, "0.2");
 }
 
+function pushRoute(unsubscribe: (endpoint: string) => void): RemoteRouteService {
+  const host = {
+    context: () => ({ sessionManager: { getSessionId: () => "session" } }),
+    push: { unsubscribe },
+  } as unknown as RemoteRouteHost;
+  return new RemoteRouteService(host, "0.2");
+}
+
 async function postAgent(
   route: RemoteRouteService,
   command: Record<string, unknown>,
@@ -46,7 +54,21 @@ async function postAgent(
   return response;
 }
 
-describe("remote agent route", () => {
+async function deletePush(
+  route: RemoteRouteService,
+  body: Record<string, unknown>,
+): Promise<JsonResponse> {
+  const response = new JsonResponse();
+  await route.handle(
+    { method: "DELETE" } as unknown as IncomingMessage,
+    response as unknown as ServerResponse,
+    new URL("http://127.0.0.1/api/push"),
+    { deviceId: "device", body: Buffer.from(JSON.stringify(body)) },
+  );
+  return response;
+}
+
+describe("remote routes", () => {
   it("returns the provider reason as a safe agent error", async () => {
     const route = agentRoute(async () => ({ ok: false, reason: "agent capacity is full" }));
     const response = await postAgent(route, {
@@ -62,5 +84,27 @@ describe("remote agent route", () => {
       reason: "agent capacity is full",
       error: "agent capacity is full",
     });
+  });
+
+  it("revokes one authenticated push endpoint without exposing subscription data", async () => {
+    const unsubscribe = vi.fn<(endpoint: string) => void>();
+    const response = await deletePush(pushRoute(unsubscribe), {
+      endpoint: "https://push.example.test/subscription",
+    });
+
+    expect(response.status).toBe(200);
+    expect(JSON.parse(response.body)).toEqual({ revoked: true });
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(unsubscribe).toHaveBeenCalledWith("https://push.example.test/subscription");
+    expect(response.body).not.toContain("auth");
+  });
+
+  it("rejects malformed push revocation bodies", async () => {
+    const unsubscribe = vi.fn<(endpoint: string) => void>();
+    const response = await deletePush(pushRoute(unsubscribe), { endpoint: "http://example.test" });
+
+    expect(response.status).toBe(400);
+    expect(JSON.parse(response.body)).toEqual({ error: "invalid push endpoint" });
+    expect(unsubscribe).not.toHaveBeenCalled();
   });
 });

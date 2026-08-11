@@ -277,6 +277,20 @@ export class RemoteRouteService {
       json(response, 201, { accepted: true });
       return;
     }
+    if (pathname === "/api/push" && request.method === "DELETE") {
+      const endpoint = record(parseJson(authenticated.body))?.["endpoint"];
+      if (
+        typeof endpoint !== "string" ||
+        endpoint.length > 2_048 ||
+        !endpoint.startsWith("https://")
+      ) {
+        json(response, 400, { error: "invalid push endpoint" });
+        return;
+      }
+      this.#host.push.unsubscribe(endpoint);
+      json(response, 200, { revoked: true });
+      return;
+    }
     if (pathname === "/api/settings" && request.method === "PUT") {
       const value = parseJson(authenticated.body);
       if (!matches(SettingsSchema, value)) {
@@ -296,7 +310,7 @@ export class RemoteRouteService {
     }
     if (pathname.startsWith("/api/devices/") && request.method === "DELETE") {
       const id = decodeURIComponent(pathname.slice("/api/devices/".length));
-      this.#host.store.revokeDevice(id);
+      this.#host.push.revokeDevice(id);
       this.#host.verifier.dropDevice(id);
       this.#host.events.closeDevice(id);
       json(response, 200, { revoked: id });

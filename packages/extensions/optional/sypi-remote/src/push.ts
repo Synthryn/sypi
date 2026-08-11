@@ -2,6 +2,7 @@ import webpush from "web-push";
 import type { RemoteStore, StoredPushSubscription, VapidKeys } from "./store.ts";
 
 export type PushCategory = "completion" | "approval" | "error";
+export type PushPrivacy = "full" | "generic";
 
 export interface PushMessage {
   readonly title?: string;
@@ -14,6 +15,7 @@ export interface PushMessage {
   readonly sessionId?: string;
   readonly sessionName?: string;
   readonly quiet?: boolean;
+  readonly privacy?: PushPrivacy;
 }
 
 export interface PushServiceOptions {
@@ -31,6 +33,9 @@ export interface NormalizedPushMessage {
 }
 
 const DEDUPE_WINDOW_MS = 5_000;
+export const MAX_SUBSCRIPTIONS_PER_DEVICE = 4;
+export const MAX_SUBSCRIPTIONS_TOTAL = 64;
+const MAX_SEND_ATTEMPTS = 2;
 const MAX_TITLE_LENGTH = 80;
 const MAX_BODY_LENGTH = 180;
 const MAX_GROUP_PART_LENGTH = 32;
@@ -126,9 +131,14 @@ export function normalizePushMessage(message: PushMessage): NormalizedPushMessag
   );
   const session = safeLabel(message.sessionId ?? message.sessionName, "default");
   const group = `sypi:${category}:${agent}:${session}`;
+  const privateContent = message.privacy === "full";
   return {
-    title: safeBody(message.title, DEFAULT_TITLES[category], MAX_TITLE_LENGTH),
-    body: safeBody(message.body, DEFAULT_BODIES[category]),
+    title: privateContent
+      ? safeBody(message.title, DEFAULT_TITLES[category], MAX_TITLE_LENGTH)
+      : DEFAULT_TITLES[category],
+    body: privateContent
+      ? safeBody(message.body, DEFAULT_BODIES[category])
+      : DEFAULT_BODIES[category],
     category,
     path: internalPath(message.path),
     tag: group,
@@ -142,6 +152,8 @@ export class PushService {
   readonly #keys: VapidKeys;
   readonly #now: () => number;
   readonly #recent = new Map<string, number>();
+  readonly #subscriptionOrder = new Map<string, number>();
+  #nextSubscriptionOrder = 0;
 
   constructor(store: RemoteStore, options: PushServiceOptions = {}) {
     this.#store = store;
@@ -154,6 +166,8 @@ export class PushService {
       this.#keys.publicKey,
       this.#keys.privateKey,
     );
+    for (const subscription of store.subscriptions())
+      this.#rememberSubscription(subscription.endpoint);
   }
 
   publicKey(): string {
@@ -161,14 +175,34 @@ export class PushService {
   }
 
   subscribe(subscription: StoredPushSubscription): void {
+    if (!subscription.endpoint.startsWith("https://"))
+      throw new Error("push subscription endpoint must use HTTPS");
+    if (subscription.expirationTime !== null && subscription.expirationTime <= this.#now()) {
+      this.unsubscribe(subscription.endpoint);
+      return;
+    }
+    this.#rememberSubscription(subscription.endpoint);
     this.#store.saveSubscription(subscription);
+    this.#trimSubscriptions(subscription.endpoint, subscription.deviceId);
+  }
+
+  unsubscribe(endpoint: string): void {
+    this.#subscriptionOrder.delete(endpoint);
+    this.#store.removeSubscription(endpoint);
+  }
+
+  revokeDevice(deviceId: string): void {
+    for (const subscription of this.#store.subscriptions()) {
+      if (subscription.deviceId === deviceId) this.#subscriptionOrder.delete(subscription.endpoint);
+    }
+    this.#store.revokeDevice(deviceId);
   }
 
   async send(message: PushMessage): Promise<void> {
-    const subscriptions = this.#store.subscriptions();
+    const now = this.#now();
+    const subscriptions = this.#activeSubscriptions(now);
     if (subscriptions.length === 0) return;
     const payload = normalizePushMessage(message);
-    const now = this.#now();
     const dedupeKey = `${payload.tag}:${payload.title}:${payload.body}`;
     const previous = this.#recent.get(dedupeKey);
     if (previous !== undefined && now - previous < DEDUPE_WINDOW_MS) return;
@@ -176,27 +210,105 @@ export class PushService {
     for (const [key, timestamp] of this.#recent) {
       if (now - timestamp >= DEDUPE_WINDOW_MS) this.#recent.delete(key);
     }
-    await Promise.all(
+    const delivered = await Promise.all(
       subscriptions.map(async (subscription) => {
-        try {
-          await webpush.sendNotification(
-            {
-              endpoint: subscription.endpoint,
-              expirationTime: subscription.expirationTime,
-              keys: subscription.keys,
-            },
-            JSON.stringify(payload),
-            { TTL: 300, urgency: payload.category === "completion" ? "normal" : "high" },
-          );
-        } catch (error) {
-          const status =
-            typeof error === "object" && error !== null && "statusCode" in error
-              ? (error as { readonly statusCode?: unknown }).statusCode
-              : undefined;
-          if (status === 404 || status === 410)
-            this.#store.removeSubscription(subscription.endpoint);
-        }
+        return this.#sendSubscription(subscription, JSON.stringify(payload), {
+          TTL: 300,
+          urgency: payload.category === "completion" ? "normal" : "high",
+        });
       }),
     );
+    if (delivered.every((value) => !value)) this.#recent.delete(dedupeKey);
+  }
+
+  #activeSubscriptions(now: number): readonly StoredPushSubscription[] {
+    const active: StoredPushSubscription[] = [];
+    for (const subscription of this.#store.subscriptions()) {
+      if (subscription.expirationTime !== null && subscription.expirationTime <= now) {
+        this.unsubscribe(subscription.endpoint);
+      } else {
+        active.push(subscription);
+      }
+    }
+    const overflow = active.length - MAX_SUBSCRIPTIONS_TOTAL;
+    for (const row of this.#oldest(active).slice(0, Math.max(0, overflow)))
+      this.unsubscribe(row.endpoint);
+    return overflow > 0 ? this.#newest(active).slice(0, MAX_SUBSCRIPTIONS_TOTAL) : active;
+  }
+
+  #trimSubscriptions(endpoint: string, deviceId: string): void {
+    // RemoteStore has no timestamp; persisted row order is the stable fallback, and new rows are newest.
+    const rows = this.#store.subscriptions();
+    const deviceRows = rows
+      .filter((row) => row.deviceId === deviceId && row.endpoint !== endpoint)
+      .toSorted((left, right) => this.#orderOf(left.endpoint) - this.#orderOf(right.endpoint));
+    for (const row of deviceRows.slice(
+      0,
+      Math.max(0, deviceRows.length + 1 - MAX_SUBSCRIPTIONS_PER_DEVICE),
+    ))
+      this.unsubscribe(row.endpoint);
+    const remaining = this.#store
+      .subscriptions()
+      .filter((row) => row.endpoint !== endpoint)
+      .toSorted((left, right) => this.#orderOf(left.endpoint) - this.#orderOf(right.endpoint));
+    for (const row of remaining.slice(
+      0,
+      Math.max(0, remaining.length + 1 - MAX_SUBSCRIPTIONS_TOTAL),
+    ))
+      this.unsubscribe(row.endpoint);
+  }
+
+  async #sendSubscription(
+    subscription: StoredPushSubscription,
+    payload: string,
+    options: { readonly TTL: number; readonly urgency: "normal" | "high" },
+  ): Promise<boolean> {
+    for (let attempt = 0; attempt < MAX_SEND_ATTEMPTS; attempt++) {
+      try {
+        await webpush.sendNotification(
+          {
+            endpoint: subscription.endpoint,
+            expirationTime: subscription.expirationTime,
+            keys: subscription.keys,
+          },
+          payload,
+          options,
+        );
+        return true;
+      } catch (error) {
+        const status =
+          typeof error === "object" && error !== null && "statusCode" in error
+            ? (error as { readonly statusCode?: unknown }).statusCode
+            : undefined;
+        if (status === 404 || status === 410) {
+          this.unsubscribe(subscription.endpoint);
+          return false;
+        }
+        const retryable = status === undefined;
+        if (!retryable || attempt + 1 >= MAX_SEND_ATTEMPTS) return false;
+      }
+    }
+    return false;
+  }
+
+  #rememberSubscription(endpoint: string): void {
+    if (this.#subscriptionOrder.has(endpoint)) return;
+    this.#subscriptionOrder.set(endpoint, this.#nextSubscriptionOrder);
+    this.#nextSubscriptionOrder += 1;
+  }
+
+  #orderOf(endpoint: string): number {
+    this.#rememberSubscription(endpoint);
+    return this.#subscriptionOrder.get(endpoint) ?? 0;
+  }
+
+  #oldest(rows: readonly StoredPushSubscription[]): readonly StoredPushSubscription[] {
+    return rows.toSorted(
+      (left, right) => this.#orderOf(left.endpoint) - this.#orderOf(right.endpoint),
+    );
+  }
+
+  #newest(rows: readonly StoredPushSubscription[]): readonly StoredPushSubscription[] {
+    return this.#oldest(rows).toReversed();
   }
 }
