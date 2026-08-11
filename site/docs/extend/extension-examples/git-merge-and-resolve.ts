@@ -9,7 +9,7 @@
  * Also re-sends unresolved conflicts from a previous incomplete merge.
  *
  * Start sypi with this extension:
- *   sypi -e ./examples/extensions/git-merge-and-resolve.ts
+ *   sypi -e ./site/docs/extend/extension-examples/git-merge-and-resolve.ts
  */
 import { createReadStream } from "node:fs";
 import { join } from "node:path";

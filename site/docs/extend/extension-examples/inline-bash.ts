@@ -2,7 +2,7 @@
  * Inline Bash Extension - expands inline bash commands in user prompts.
  *
  * Start sypi with this extension:
- *   sypi -e ./examples/extensions/inline-bash.ts
+ *   sypi -e ./site/docs/extend/extension-examples/inline-bash.ts
  *
  * Then type prompts with inline bash:
  *   What's in !{pwd}?

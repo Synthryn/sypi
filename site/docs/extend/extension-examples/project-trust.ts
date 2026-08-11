@@ -4,11 +4,11 @@
  * Demonstrates the project_trust event. Install globally or pass via -e:
  *
  *   mkdir -p ~/.sypi/extensions
- *   cp packages/coding-agent/examples/extensions/project-trust.ts ~/.sypi/extensions/
+ *   cp site/docs/extend/extension-examples/project-trust.ts ~/.sypi/extensions/
  *
  * Or:
  *
- *   sypi -e packages/coding-agent/examples/extensions/project-trust.ts
+ *   sypi -e site/docs/extend/extension-examples/project-trust.ts
  *
  * Try it in a project containing .sypi, AGENTS.md/CLAUDE.md, or .agents/skills.
  */

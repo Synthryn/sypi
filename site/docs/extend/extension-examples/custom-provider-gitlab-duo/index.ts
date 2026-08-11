@@ -5,7 +5,7 @@
  * Delegates to sypi-ai's built-in Anthropic and OpenAI streaming implementations.
  *
  * Usage:
- *   sypi -e ./packages/coding-agent/examples/extensions/custom-provider-gitlab-duo
+ *   sypi -e ./site/docs/extend/extension-examples/custom-provider-gitlab-duo
  *   # Then /login gitlab-duo, or set GITLAB_TOKEN=glpat-...
  */
 

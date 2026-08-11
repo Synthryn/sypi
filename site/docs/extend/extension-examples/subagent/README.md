@@ -36,18 +36,18 @@ From the repository root, symlink the files:
 ```bash
 # Symlink the extension (must be in a subdirectory with index.ts)
 mkdir -p ~/.sypi/extensions/subagent
-ln -sf "$(pwd)/packages/coding-agent/examples/extensions/subagent/index.ts" ~/.sypi/extensions/subagent/index.ts
-ln -sf "$(pwd)/packages/coding-agent/examples/extensions/subagent/agents.ts" ~/.sypi/extensions/subagent/agents.ts
+ln -sf "$(pwd)/site/docs/extend/extension-examples/subagent/index.ts" ~/.sypi/extensions/subagent/index.ts
+ln -sf "$(pwd)/site/docs/extend/extension-examples/subagent/agents.ts" ~/.sypi/extensions/subagent/agents.ts
 
 # Symlink agents
 mkdir -p ~/.sypis
-for f in packages/coding-agent/examples/extensions/subagent/agents/*.md; do
+for f in site/docs/extend/extension-examples/subagent/agents/*.md; do
   ln -sf "$(pwd)/$f" ~/.sypi/agents/$(basename "$f")
 done
 
 # Symlink workflow prompts
 mkdir -p ~/.sypi/prompts
-for f in packages/coding-agent/examples/extensions/subagent/prompts/*.md; do
+for f in site/docs/extend/extension-examples/subagent/prompts/*.md; do
   ln -sf "$(pwd)/$f" ~/.sypi/prompts/$(basename "$f")
 done
 ```

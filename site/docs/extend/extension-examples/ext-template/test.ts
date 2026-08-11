@@ -4,7 +4,7 @@
  * Run from inside the sypi repository checkout — the harness import is a
  * repo-internal path:
  *
- *   npx tsx packages/coding-agent/examples/extensions/{{name}}/test.ts
+ *   npx vitest run <extension-directory>/test.ts
  */
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../../test/harness.ts";

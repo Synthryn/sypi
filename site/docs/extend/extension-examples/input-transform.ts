@@ -2,7 +2,7 @@
  * Input Transform Example - demonstrates the `input` event for intercepting user input.
  *
  * Start sypi with this extension:
- *   sypi -e ./examples/extensions/input-transform.ts
+ *   sypi -e ./site/docs/extend/extension-examples/input-transform.ts
  *
  * Then type these inside sypi:
  *   ?quick What is TypeScript?  → "Respond briefly: What is TypeScript?"

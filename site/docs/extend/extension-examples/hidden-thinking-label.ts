@@ -5,7 +5,7 @@
  * when thinking blocks are hidden.
  *
  * Usage:
- *   sypi --extension examples/extensions/hidden-thinking-label.ts
+ *   sypi --extension site/docs/extend/extension-examples/hidden-thinking-label.ts
  *
  * Test:
  *   1. Load this extension

@@ -1,7 +1,7 @@
 /**
  * Modal Editor - vim-like modal editing example
  *
- * Usage: sypi --extension ./examples/extensions/modal-editor.ts
+ * Usage: sypi --extension ./site/docs/extend/extension-examples/modal-editor.ts
  *
  * - Escape: insert → normal mode (in normal mode, aborts agent)
  * - i: normal → insert mode

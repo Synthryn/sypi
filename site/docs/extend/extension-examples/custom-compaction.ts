@@ -10,7 +10,7 @@
  * which can be cheaper/faster than the main conversation model.
  *
  * Usage:
- *   sypi --extension examples/extensions/custom-compaction.ts
+ *   sypi --extension site/docs/extend/extension-examples/custom-compaction.ts
  */
 
 import { uuidv7 } from "@synthryn/sypi-ai";

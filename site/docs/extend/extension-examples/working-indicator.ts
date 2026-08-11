@@ -5,7 +5,7 @@
  * working indicator shown while sypi is streaming a response.
  *
  * Usage:
- *   sypi --extension examples/extensions/working-indicator.ts
+ *   sypi --extension site/docs/extend/extension-examples/working-indicator.ts
  *
  * Commands:
  *   /working-indicator           Show current mode
