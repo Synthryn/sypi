@@ -11,6 +11,14 @@ describe("findUnknownSlashCommand", () => {
     expect(findUnknownSlashCommand("/models", [])).toBeUndefined();
     expect(findUnknownSlashCommand("/clone", [])).toBeUndefined();
     expect(findUnknownSlashCommand("/quit", [])).toBeUndefined();
+    expect(findUnknownSlashCommand("/q", [])).toBeUndefined();
+    expect(findUnknownSlashCommand("/continue", [])).toBeUndefined();
+    expect(findUnknownSlashCommand("/rename", [])).toBeUndefined();
+    expect(findUnknownSlashCommand("/code-review", [])).toBeUndefined();
+    expect(findUnknownSlashCommand("/cost", [])).toBeUndefined();
+    expect(findUnknownSlashCommand("/setup", [])).toBeUndefined();
+    expect(findUnknownSlashCommand("/providers", [])).toBeUndefined();
+    expect(findUnknownSlashCommand("/permissions", [])).toBeUndefined();
     expect(findUnknownSlashCommand("/debug", [])).toBeUndefined();
     expect(findUnknownSlashCommand("/review changes", ["review"])).toBeUndefined();
   });
@@ -19,8 +27,13 @@ describe("findUnknownSlashCommand", () => {
     expect(resolveBuiltinSlashCommandAlias("/models anthropic/sonnet")).toBe(
       "/model anthropic/sonnet",
     );
+    expect(resolveBuiltinSlashCommandAlias("/continue")).toBe("/resume");
+    expect(resolveBuiltinSlashCommandAlias("/continue latest")).toBe("/continue latest");
+    expect(resolveBuiltinSlashCommandAlias("/rename release")).toBe("/name release");
     expect(resolveBuiltinSlashCommandAlias("/clone")).toBe("/fork");
     expect(resolveBuiltinSlashCommandAlias("/quit")).toBe("/exit");
+    expect(resolveBuiltinSlashCommandAlias("/q")).toBe("/exit");
+    expect(resolveBuiltinSlashCommandAlias("/q now")).toBe("/q now");
     expect(resolveBuiltinSlashCommandAlias("/config")).toBe("/settings");
     expect(resolveBuiltinSlashCommandAlias("/profile")).toBe("/settings profiles");
     expect(resolveBuiltinSlashCommandAlias("/theme")).toBe("/settings appearance/theme");
@@ -33,6 +46,13 @@ describe("findUnknownSlashCommand", () => {
     expect(resolveBuiltinSlashCommandAlias("/provider model/provider")).toBe(
       "/provider model/provider",
     );
+    expect(resolveBuiltinSlashCommandAlias("/providers")).toBe("/settings models");
+    expect(resolveBuiltinSlashCommandAlias("/permissions")).toBe("/settings permissions");
+    expect(resolveBuiltinSlashCommandAlias("/setup")).toBe("/settings models");
+    expect(resolveBuiltinSlashCommandAlias("/setup providers")).toBe("/setup providers");
+    expect(resolveBuiltinSlashCommandAlias("/code-review changes")).toBe("/review changes");
+    expect(resolveBuiltinSlashCommandAlias("/cost")).toBe("/usage");
+    expect(resolveBuiltinSlashCommandAlias("/cost anthropic")).toBe("/usage anthropic");
     expect(resolveBuiltinSlashCommandAlias("/model anthropic/sonnet")).toBe(
       "/model anthropic/sonnet",
     );

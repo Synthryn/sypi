@@ -179,7 +179,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
       outputModes: ["interactive", "text", "json", "rpc"],
       dispatch: { kind: "legacy", prefix: ["--resume"] },
     },
-    slash: { name: "resume" },
+    slash: { name: "resume", aliases: [{ name: "continue", bare: true }] },
   },
   {
     id: "session.export",
@@ -236,7 +236,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
   {
     id: "session.name",
     description: "name this session",
-    slash: { name: "name", argumentHint: "<name>" },
+    slash: { name: "name", aliases: ["rename"], argumentHint: "<name>" },
   },
   {
     id: "session.fork",
@@ -271,6 +271,9 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
         { name: "theme", bare: true, route: "appearance/theme" },
         { name: "presentation", bare: true, route: "appearance/presentation" },
         { name: "provider", bare: true, route: "models" },
+        { name: "providers", bare: true, route: "models" },
+        { name: "permissions", bare: true, route: "permissions" },
+        { name: "setup", bare: true, route: "models" },
       ],
     },
   },
@@ -366,7 +369,11 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
   {
     id: "review",
     description: "review a branch diff",
-    slash: { name: "review", argumentHint: "[<base> against <compare>] [ticket:<KEY>]" },
+    slash: {
+      name: "review",
+      aliases: ["code-review"],
+      argumentHint: "[<base> against <compare>] [ticket:<KEY>]",
+    },
   },
   {
     id: "effort",
@@ -380,6 +387,11 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
   },
   { id: "interactive.compact", description: "shorten this chat", slash: { name: "compact" } },
   {
+    id: "interactive.usage",
+    description: "show usage details",
+    slash: { name: "usage", aliases: ["cost"], hiddenFromAutocomplete: true },
+  },
+  {
     id: "interactive.reload",
     description: "reload app additions",
     slash: { name: "reload" },
@@ -392,7 +404,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
   {
     id: "interactive.exit",
     description: `exit ${APP_NAME}`,
-    slash: { name: "exit", aliases: ["quit"] },
+    slash: { name: "exit", aliases: ["quit", { name: "q", bare: true }] },
   },
 ] as const;
 

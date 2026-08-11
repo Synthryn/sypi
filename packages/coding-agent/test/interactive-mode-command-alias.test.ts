@@ -111,15 +111,17 @@ function createContext(ownedCommands: readonly string[] = []): CommandContext {
 }
 
 describe("InteractiveMode canonical command aliases", () => {
-  it("routes /exit and hidden /quit through one shutdown handler", async () => {
+  it("routes exit aliases through one shutdown handler", async () => {
     const context = createContext();
 
     await interactiveModePrototype.routeEditorSubmit.call(context, "/exit");
     await interactiveModePrototype.routeEditorSubmit.call(context, "/quit");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/q");
 
-    expect(context.shutdown).toHaveBeenCalledTimes(2);
+    expect(context.shutdown).toHaveBeenCalledTimes(3);
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).toContain("exit");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("quit");
+    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("q");
   });
 
   it("routes /models arguments to /model without another palette row", async () => {
@@ -146,9 +148,13 @@ describe("InteractiveMode canonical command aliases", () => {
 
     await interactiveModePrototype.routeEditorSubmit.call(context, "/usage");
     await interactiveModePrototype.routeEditorSubmit.call(context, "/usage anthropic");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/cost");
 
-    expect(context.handleUsageCommand).toHaveBeenCalledWith("");
+    expect(context.handleUsageCommand).toHaveBeenCalledTimes(3);
+    expect(context.handleUsageCommand).toHaveBeenNthCalledWith(1, "");
     expect(context.handleUsageCommand).toHaveBeenCalledWith("anthropic");
+    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("usage");
+    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("cost");
   });
 
   it("routes retired customization commands to Settings", async () => {
@@ -159,18 +165,27 @@ describe("InteractiveMode canonical command aliases", () => {
     await interactiveModePrototype.routeEditorSubmit.call(context, "/theme");
     await interactiveModePrototype.routeEditorSubmit.call(context, "/presentation");
     await interactiveModePrototype.routeEditorSubmit.call(context, "/provider");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/providers");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/setup");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/permissions");
 
-    expect(context.showSettingsSelector).toHaveBeenCalledTimes(5);
+    expect(context.showSettingsSelector).toHaveBeenCalledTimes(8);
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(1, undefined);
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(2, "profiles");
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(3, "appearance/theme");
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(4, "appearance/presentation");
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(5, "models");
+    expect(context.showSettingsSelector).toHaveBeenNthCalledWith(6, "models");
+    expect(context.showSettingsSelector).toHaveBeenNthCalledWith(7, "models");
+    expect(context.showSettingsSelector).toHaveBeenNthCalledWith(8, "permissions");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("config");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("profile");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("theme");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("presentation");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("provider");
+    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("providers");
+    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("setup");
+    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("permissions");
   });
 
   it("routes a direct profile selection through the core profile route", async () => {
@@ -265,16 +280,23 @@ describe("InteractiveMode canonical command aliases", () => {
   });
 
   it("maps each built-in slash alias to its canonical name", () => {
-    expect(getSlashCommandAliasNames("exit")).toEqual(["quit"]);
+    expect(getSlashCommandAliasNames("exit")).toEqual(["quit", "q"]);
     expect(getSlashCommandAliasNames("model")).toEqual(["models"]);
     expect(getSlashCommandAliasNames("fork")).toEqual(["clone"]);
+    expect(getSlashCommandAliasNames("resume")).toEqual(["continue"]);
+    expect(getSlashCommandAliasNames("name")).toEqual(["rename"]);
     expect(getSlashCommandAliasNames("settings")).toEqual([
       "config",
       "profile",
       "theme",
       "presentation",
       "provider",
+      "providers",
+      "permissions",
+      "setup",
     ]);
+    expect(getSlashCommandAliasNames("review")).toEqual(["code-review"]);
+    expect(getSlashCommandAliasNames("usage")).toEqual(["cost"]);
     expect(getSlashCommandAliasNames("session")).toEqual([]);
   });
 
