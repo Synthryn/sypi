@@ -1,3 +1,5 @@
+import { uploadErrorCopy, uploadStatusCopy } from "./error-copy.js";
+
 const DEFAULT_LIMITS = Object.freeze({
   maxCount: 4,
   maxInputBytes: 12_000_000,
@@ -457,11 +459,17 @@ export function createUploadController(options = {}) {
 
   function setNotice(message, kind = "info", generation = lifecycle) {
     if (generation !== lifecycle) return;
-    state.notice = message ? { message, kind } : undefined;
+    const visibleMessage = uploadStatusCopy(message, kind);
+    state.notice = visibleMessage ? { message: visibleMessage, kind } : undefined;
     const onStatus = typeof config.onStatus === "function" ? config.onStatus : undefined;
-    if (onStatus) onStatus({ message, kind, controller: api });
+    if (onStatus) onStatus({ message: visibleMessage, kind, controller: api });
     render();
-    dispatch(root, "upload-status", { message, kind, controller: api }, documentValue);
+    dispatch(
+      root,
+      "upload-status",
+      { message: visibleMessage, kind, controller: api },
+      documentValue,
+    );
   }
 
   async function emitChange(reason, generation = lifecycle) {
@@ -518,7 +526,10 @@ export function createUploadController(options = {}) {
   function renderStatus() {
     if (!statusNode) return;
     if (!state.availability.attachments) {
-      statusNode.textContent = state.availability.reason ?? "upload: attachments are unavailable";
+      statusNode.textContent = uploadStatusCopy(
+        state.availability.reason ?? "upload: attachments are unavailable",
+        "warning",
+      );
       statusNode.dataset.kind = "warning";
       return;
     }
@@ -530,12 +541,21 @@ export function createUploadController(options = {}) {
     const reading = state.items.filter((item) => item.status === "reading").length;
     const errors = state.items.filter((item) => item.status === "error").length;
     if (reading > 0)
-      statusNode.textContent = `upload: preparing ${reading} attachment${reading === 1 ? "" : "s"}`;
+      statusNode.textContent = uploadStatusCopy(
+        `upload: preparing ${reading} attachment${reading === 1 ? "" : "s"}`,
+      );
     else if (errors > 0)
-      statusNode.textContent = `upload: ${errors} attachment${errors === 1 ? "" : "s"} need attention`;
+      statusNode.textContent = uploadStatusCopy(
+        `upload: ${errors} attachment${errors === 1 ? "" : "s"} need attention`,
+      );
     else if (state.items.length > 0)
-      statusNode.textContent = `upload: ${state.items.length} attachment${state.items.length === 1 ? "" : "s"} ready`;
-    else statusNode.textContent = "upload: photos and files can be added before sending";
+      statusNode.textContent = uploadStatusCopy(
+        `upload: ${state.items.length} attachment${state.items.length === 1 ? "" : "s"} ready`,
+      );
+    else
+      statusNode.textContent = uploadStatusCopy(
+        "upload: photos and files can be added before sending",
+      );
     statusNode.dataset.kind = "info";
   }
 
@@ -582,7 +602,7 @@ export function createUploadController(options = {}) {
       const error = documentValue.createElement("span");
       error.className = "sypi-upload-error";
       error.setAttribute("role", "alert");
-      error.textContent = item.error;
+      error.textContent = uploadErrorCopy(item.error);
       copy.append(error);
     }
     const actions = documentValue.createElement("div");
@@ -624,7 +644,10 @@ export function createUploadController(options = {}) {
       const enabled = kind !== undefined && available(kind);
       button.disabled = !enabled;
       if (!enabled)
-        button.title = state.availability.reason ?? "upload: this attachment type is unavailable";
+        button.title = uploadStatusCopy(
+          state.availability.reason ?? "upload: this attachment type is unavailable",
+          "warning",
+        );
       else button.removeAttribute("title");
     });
     renderStatus();

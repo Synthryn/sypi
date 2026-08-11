@@ -383,4 +383,35 @@ describe("preferences", () => {
     expect(speech.speak).not.toHaveBeenCalled();
     expect(controller.previewSpeech()).toMatchObject({ ok: false, reason: "muted" });
   });
+
+  it("keeps native read-aloud failures out of visible status", () => {
+    const { speech, Utterance } = speechFixture();
+    speech.speak.mockImplementation(() => {
+      throw new Error("speech: native stack /Users/dev/private/secret");
+    });
+    speech.cancel.mockImplementation(() => {
+      throw new Error("speech: native stop stack /Users/dev/private/secret");
+    });
+    const statuses: Array<{ message: string; kind: string }> = [];
+    const controller = mountPreferences({
+      document: new FakeDocument(),
+      eventTarget: eventTarget([]),
+      storage: storage(),
+      speechSynthesis: speech,
+      speechSynthesisUtterance: Utterance,
+      onStatus: (status: { message: string; kind: string }) => statuses.push(status),
+    });
+
+    expect(controller.previewSpeech()).toMatchObject({ ok: false, reason: "speech" });
+    expect(statuses.at(-1)).toMatchObject({
+      message: "Read aloud could not start",
+      kind: "error",
+    });
+    expect(controller.stopSpeech()).toMatchObject({ ok: false, reason: "speech" });
+    expect(statuses.at(-1)).toMatchObject({
+      message: "Read aloud could not stop",
+      kind: "error",
+    });
+    expect(statuses.map(({ message }) => message).join(" ")).not.toContain("/Users");
+  });
 });

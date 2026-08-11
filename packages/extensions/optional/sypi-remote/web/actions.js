@@ -1,3 +1,5 @@
+import { actionStatusCopy } from "./error-copy.js";
+
 const BUILTIN_ACTIONS = [
   {
     id: "command-palette",
@@ -303,7 +305,7 @@ function createActionController(options = {}) {
   }
 
   function setStatus(message, kind = "info") {
-    state.status = { message, kind };
+    state.status = { message: actionStatusCopy(message, kind), kind };
     const onStatus = callback(config, "onStatus", "status");
     if (onStatus) onStatus(state.status);
     dispatch(root, "status", state.status);

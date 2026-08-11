@@ -97,6 +97,18 @@ describe("remote PWA module integration", () => {
     );
   });
 
+  it("ships the shared safe user-facing error copy helper", () => {
+    const shell = shellAssets(worker);
+    const application = readFileSync(new URL("./web/actions.js", import.meta.url), "utf8");
+    const preferences = readFileSync(new URL("./web/preferences.js", import.meta.url), "utf8");
+    const upload = readFileSync(new URL("./web/upload.js", import.meta.url), "utf8");
+    expect(shell).toContain("error-copy.js");
+    expect(existsSync(`${WEB_DIR}error-copy.js`)).toBe(true);
+    expect(application).toContain('from "./error-copy.js"');
+    expect(preferences).toContain('from "./error-copy.js"');
+    expect(upload).toContain('from "./error-copy.js"');
+  });
+
   it("ships the signed push controller as a cached authenticated module", () => {
     const shell = shellAssets(worker);
     expect(shell).toContain("push.js");

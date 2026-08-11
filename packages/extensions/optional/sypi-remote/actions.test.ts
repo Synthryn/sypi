@@ -47,7 +47,7 @@ describe("remote action controller", () => {
     await expect(controller.run("paste")).resolves.toMatchObject({ ok: true, text: "pasted text" });
     expect(writes).toEqual(["last reply"]);
     expect(target.value).toBe("hellopasted text");
-    expect(statuses.at(-1)).toContain("clipboard pasted");
+    expect(statuses.at(-1)).toBe("Clipboard pasted");
   });
 
   it("keeps offline and reconnect actions observable through hooks", async () => {
@@ -64,7 +64,7 @@ describe("remote action controller", () => {
     expect(statuses).toEqual([]);
     expect(onConnection).not.toHaveBeenCalled();
     expect(controller.setOnline(false)).toBe(false);
-    expect(controller.state().status?.message).toContain("offline");
+    expect(controller.state().status?.message).toBe("Offline; queued work will wait for reconnect");
     expect(statuses).toHaveLength(1);
     await expect(controller.run("reconnect")).resolves.toMatchObject({ ok: true });
     expect(onReconnect).toHaveBeenCalledOnce();
@@ -170,6 +170,53 @@ describe("remote action controller", () => {
       reason: "unavailable",
     });
     expect(statuses.at(-1)).toMatchObject({ kind: "warning" });
-    expect(statuses.at(-1)?.message).toContain("clipboard access is unavailable");
+    expect(statuses.at(-1)?.message).toBe("Clipboard access is unavailable");
+  });
+
+  it("keeps native action failures out of visible copy while retaining a safe reason", async () => {
+    const clipboardController = createActionController({
+      clipboard: {
+        writeText: vi.fn<(_value: string) => Promise<void>>(async () => {
+          throw new Error("clipboard: private device detail /Users/dev/secret");
+        }),
+      },
+      lastAssistantMessage: "last reply",
+    });
+    const clipboardResult = await clipboardController.copyLast();
+    expect(clipboardResult.reason).toContain("private device detail");
+    expect(clipboardController.state().status).toMatchObject({
+      message: "Clipboard action could not be completed",
+      kind: "error",
+    });
+
+    class FailingRecognition {
+      start(): void {
+        throw new Error("speech recognition: private device detail");
+      }
+    }
+    const voiceController = createActionController({ speechRecognition: FailingRecognition });
+    const voiceResult = await voiceController.startDictation();
+    expect(voiceResult.reason).toContain("private device detail");
+    expect(voiceController.state().status).toMatchObject({
+      message: "Voice input could not start",
+      kind: "error",
+    });
+
+    const speech = {
+      speak: vi.fn<(_utterance: { text: string }) => void>(() => {
+        throw new Error("speech: private device detail");
+      }),
+      cancel: vi.fn<() => void>(),
+    };
+    const speechController = createActionController({
+      speechSynthesis: speech,
+      lastAssistantMessage: "read this",
+    });
+    const speechResult = await speechController.speakLast();
+    expect(speechResult.reason).toContain("private device detail");
+    expect(speechController.state().status).toMatchObject({
+      message: "Read aloud could not start",
+      kind: "error",
+    });
   });
 });

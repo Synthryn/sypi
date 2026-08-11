@@ -61,6 +61,7 @@ describe("sypi-remote package", () => {
         "web/index.html",
         "web/app.css",
         "web/app.js",
+        "web/error-copy.js",
         "web/offline-queue.js",
         "web/push.js",
         "web/upload.css",

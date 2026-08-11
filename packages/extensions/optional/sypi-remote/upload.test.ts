@@ -124,7 +124,8 @@ function selectorMatches(element: FakeElement, selector: string): boolean {
   if (selector === "[data-upload-remove]") return element.dataset.uploadRemove !== undefined;
   if (selector === "[data-upload-retry]") return element.dataset.uploadRetry !== undefined;
   const input = /^\[data-upload-input="([^"]+)"\]$/u.exec(selector);
-  return input?.[1] === element.dataset.uploadInput;
+  if (input) return input[1] === element.dataset.uploadInput;
+  return selector.startsWith(".") && element.className.split(" ").includes(selector.slice(1));
 }
 
 class FakeCanvas extends FakeElement {
@@ -436,10 +437,36 @@ describe("remote upload controller", () => {
     });
     expect(status).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: "upload: host attachment capability is disabled",
+        message: "Attachments are unavailable",
         kind: "warning",
       }),
     );
+  });
+
+  it("keeps native attachment failures out of visible status and item copy", async () => {
+    const documentValue = new FakeDocument();
+    const status = vi.fn<(value: { message: string; kind: string }) => void>();
+    const controller = createUploadController({
+      available: true,
+      document: documentValue,
+      onStatus: status,
+      readFile: async () => {
+        throw new Error("upload: file reader leaked /Users/dev/private/secret");
+      },
+    });
+    const target = documentValue.createElement("div");
+    controller.mount(target);
+
+    await controller.select("files", [file("notes.md", "text/markdown", 32)]);
+
+    expect(status).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: "Attachment could not be prepared", kind: "error" }),
+    );
+    expect(controller.getState().items[0]?.error).toContain("<path>");
+    expect(target.querySelector(".sypi-upload-error")?.textContent).toBe(
+      "Attachment could not be prepared",
+    );
+    expect(target.querySelector(".sypi-upload-error")?.textContent).not.toContain("/Users");
   });
 
   it("keeps camera capture semantics explicit and touch-safe", () => {

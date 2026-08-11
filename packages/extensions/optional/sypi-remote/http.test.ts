@@ -47,6 +47,11 @@ describe("remote HTTP static assets", () => {
       {
         cacheControl: "no-cache",
         contentType: "text/javascript; charset=utf-8",
+        file: "error-copy.js",
+      },
+      {
+        cacheControl: "no-cache",
+        contentType: "text/javascript; charset=utf-8",
         file: "install.js",
       },
       {

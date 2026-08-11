@@ -1,3 +1,5 @@
+import { preferenceStatusCopy } from "./error-copy.js";
+
 const STORAGE_KEY = "sypi-pwa-preferences";
 const VERSION = 2;
 const MAX_VOICE_VALUE_LENGTH = 240;
@@ -102,11 +104,6 @@ function storageFor(storage) {
   } catch {
     return undefined;
   }
-}
-
-function errorText(error, fallback) {
-  if (error instanceof Error && error.message) return error.message.slice(0, 180);
-  return fallback;
 }
 
 function globalDocument(options) {
@@ -516,13 +513,15 @@ export function mountPreferences(options = {}) {
   }
 
   function setStatus(message, kind = "info") {
-    status = { message, kind };
-    statusNode.textContent = message;
+    const visibleMessage = preferenceStatusCopy(message, kind);
+    status = { message: visibleMessage, kind };
+    statusNode.textContent = visibleMessage;
     statusNode.dataset.kind = kind;
     const callback = config.onStatus;
-    if (typeof callback === "function") callback({ message, kind, controller: api });
+    if (typeof callback === "function")
+      callback({ message: visibleMessage, kind, controller: api });
     const event = customEvent(documentValue, "sypi-preferences-status", {
-      message,
+      message: visibleMessage,
       kind,
       controller: api,
     });
@@ -583,11 +582,8 @@ export function mountPreferences(options = {}) {
       }
       setStatus("preferences: notification permission was not granted", "warning");
       return { ok: false, reason: "default", permission };
-    } catch (error) {
-      setStatus(
-        `preferences: notification permission failed: ${errorText(error, "request failed")}`,
-        "error",
-      );
+    } catch {
+      setStatus("preferences: notification permission failed", "error");
       return { ok: false, reason: "request" };
     }
   }
@@ -628,8 +624,8 @@ export function mountPreferences(options = {}) {
       render();
       setStatus("preferences: reading the voice preview");
       return { ok: true, voice: values.ttsVoice, rate: values.ttsRate };
-    } catch (error) {
-      setStatus(`preferences: voice preview failed: ${errorText(error, "speech failed")}`, "error");
+    } catch {
+      setStatus("preferences: voice preview failed", "error");
       return { ok: false, reason: "speech" };
     }
   }
@@ -647,12 +643,8 @@ export function mountPreferences(options = {}) {
       render();
       if (!stopOptions.silent) setStatus("preferences: stopped reading");
       return { ok: true };
-    } catch (error) {
-      if (!stopOptions.silent)
-        setStatus(
-          `preferences: speech could not stop: ${errorText(error, "stop failed")}`,
-          "error",
-        );
+    } catch {
+      if (!stopOptions.silent) setStatus("preferences: speech could not stop", "error");
       return { ok: false, reason: "speech" };
     }
   }
@@ -691,12 +683,18 @@ export function mountPreferences(options = {}) {
     notificationRequest.textContent =
       permission === "granted" ? "Notifications enabled" : "Enable notifications";
     notificationStatus.textContent = !notificationsReady
-      ? "preferences: notifications are unavailable in this browser or host"
+      ? preferenceStatusCopy(
+          "preferences: notifications are unavailable in this browser or host",
+          "warning",
+        )
       : permission === "granted"
-        ? "preferences: permission granted"
+        ? preferenceStatusCopy("preferences: permission granted")
         : permission === "denied"
-          ? "preferences: blocked in browser settings"
-          : "preferences: permission needed before push can arrive";
+          ? preferenceStatusCopy("preferences: blocked in browser settings", "warning")
+          : preferenceStatusCopy(
+              "preferences: permission needed before push can arrive",
+              "warning",
+            );
     const speechReady = ttsAvailable();
     const ttsMode = modeLabel(values.tts);
     ttsToggle.textContent = ttsMode;
@@ -709,10 +707,10 @@ export function mountPreferences(options = {}) {
     preview.disabled = !speechReady || values.tts === "off" || muted;
     stop.disabled = !speechReady || !speaking;
     ttsStatus.textContent = !speechReady
-      ? "preferences: device speech is unavailable in this browser"
+      ? preferenceStatusCopy("preferences: device speech is unavailable in this browser", "warning")
       : muted
-        ? "preferences: voice preview is muted for privacy"
-        : "preferences: preview only; nothing speaks automatically";
+        ? preferenceStatusCopy("preferences: voice preview is muted for privacy", "warning")
+        : preferenceStatusCopy("preferences: preview only; nothing speaks automatically");
     if (status) {
       statusNode.textContent = status.message;
       statusNode.dataset.kind = status.kind;
