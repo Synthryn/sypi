@@ -32,6 +32,13 @@ export {
 } from "./agent-session.ts";
 export type { ContextRuntimeSnapshot } from "./context-runtime-snapshot.ts";
 export {
+  createProfileContext,
+  profileStateRoot,
+  type CreateProfileContextOptions,
+  type ProfileContext,
+  type ProfileNamespacePaths,
+} from "./profile-context.ts";
+export {
   AgentSessionRuntime,
   type CreateAgentSessionRuntimeFactory,
   type CreateAgentSessionRuntimeResult,
