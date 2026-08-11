@@ -17,7 +17,7 @@ A complete, compiling template ships with this skill in the `template/` director
 npm run ext:create -- <name>
 ```
 
-It copies the identical template from `packages/coding-agent/examples/extensions/ext-template` and prints next steps. Use the script when the checkout is present; copy the bundled `template/` otherwise. Never hand-write a third version of these files.
+It copies the identical template from `site/docs/extend/extension-examples/ext-template` and prints next steps. Use the script when the checkout is present; copy the bundled `template/` otherwise. Never hand-write a third version of these files.
 
 4. Implement the extension. Open `index.ts` and replace the greeting behavior with the behavior the user asked for in step 1. Keep the same shape: one `registerCommand` call and one `registerTool` call. The imports at the top of the template are the only imports an extension may use: the extension api barrel, `@synthryn/sypi-tui`, typebox, and node builtins. Importing anything else is unsupported.
 
@@ -30,7 +30,7 @@ sypi --extension ./index.ts
 Then type the slash command and run the tool. Fix anything that does not work before continuing. When the sypi repository checkout is available, the scaffold also ships a harness test; run it with vitest on the scaffold's `test.ts` so the command and tool are asserted without a model:
 
 ```
-npx vitest run packages/coding-agent/examples/extensions/<name>/test.ts
+npx vitest run <extension-directory>/test.ts
 ```
 
 The harness import is repo-internal — outside a checkout, the dev session is the test.

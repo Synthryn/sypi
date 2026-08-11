@@ -16,6 +16,7 @@ import {
   KeybindingsManager,
   setKeybindings,
   TUI_KEYBINDINGS,
+  visibleWidth,
 } from "@synthryn/sypi-tui";
 
 import { beforeAll, describe, expect, it } from "vitest";
@@ -190,9 +191,7 @@ const OFFICIAL_NAMES = [
   "plumber",
   "notify",
   "google-oauth",
-  "kimi-oauth",
   "atlassian",
-  "minimax-provider",
   "ast-edit",
   "checkpoint",
   "hashline",
@@ -215,6 +214,7 @@ const OFFICIAL_NAMES = [
   "telemetry",
   "digest",
   "drift",
+  "discovery",
   "stdin",
   "tracker",
   "openrouter",
@@ -367,20 +367,6 @@ describe("sypi-ext index", () => {
       requirements: [
         { kind: "system-tool", name: "npm" },
         { kind: "system-tool", name: "git on PATH" },
-      ],
-      official: true,
-    });
-    expect(index.extensions.find((entry) => entry.name === "kimi-oauth")).toMatchObject({
-      name: "kimi-oauth",
-      extension: "@synthryn/sypi-kimi-oauth",
-      extensionApi: ">=0.3 <0.4",
-      source: {
-        kind: "remote",
-        spec: "npm:@synthryn/sypi-kimi-oauth@0.5.0",
-      },
-      requirements: [
-        { kind: "system-tool", name: "npm" },
-        { kind: "external-account", name: "Kimi account with subscription access" },
       ],
       official: true,
     });
@@ -1344,6 +1330,15 @@ function makePicker(options: {
 
 /** Identity colouring for the mounted-board theme stub. */
 const identity = (_color: unknown, text: string): string => text;
+const ANSI_SGR = new RegExp(`${String.fromCodePoint(0x1b)}\\[[0-9;]*m`, "gu");
+
+function plainPickerText(text: string): string {
+  return text.replace(ANSI_SGR, "");
+}
+
+function collapsedPickerText(text: string): string {
+  return plainPickerText(text).replaceAll("│", " ").replace(/\s+/gu, " ");
+}
 
 /** A capturing RenderContext: appends published regions, absolute offsets resolved. */
 function regionsAt(regions: RenderedRegion[], rows: number, columns = 0): RenderContext {
@@ -1405,13 +1400,50 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("  installed");
     expect(text).toContain("→ sample");
     expect(text).toContain("[installed]");
-    expect(text).toContain("description\n  a sample extension");
+    expect(text).toContain("description");
+    expect(text).toContain("a sample extension");
     expect(text).toContain("action  enter to remove");
     expect(text).toContain("details");
     expect(text).toContain("~152 tok/request");
     expect(text).toContain("always-on tool cost per request; cacheable");
     expect(text).toContain("sample_read, sample_write");
     expect(text).toContain("none declared");
+  });
+
+  it("shows actionable prose beside optional status, capability, and requirements", () => {
+    const { render } = makePicker({
+      rows: [
+        availableRow(
+          pickerEntry({
+            summary:
+              "Inspect API contracts before implementation. Use it when the endpoint shape is uncertain. Primary capability: the sample_lookup tool.",
+            requirements: [{ kind: "system-tool", name: "git on PATH" }],
+          }),
+        ),
+      ],
+    });
+    const text = collapsedPickerText(render(100).join("\n"));
+    expect(text).toContain("Use it when the endpoint shape is uncertain.");
+    expect(text).toContain("capability");
+    expect(text).toContain("the sample_lookup tool.");
+    expect(text).toContain("optional");
+    expect(text).toContain("system-tool: git on PATH");
+  });
+
+  it("uses a bounded split browser on wide terminals", () => {
+    const { picker, render } = makePicker({
+      rows: [installedRow(), availableRow(pickerEntry({ name: "second" }))],
+    });
+    const lines = render(100);
+
+    expect(lines.some((line) => line.includes(" │ "))).toBe(true);
+    for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(100);
+
+    const regions: RenderedRegion[] = [];
+    picker.render(100, regionsAt(regions, 0));
+    const rowRegion = regions.find((region) => region.id === "select-item-0");
+    expect(rowRegion?.column).toBe(0);
+    expect(rowRegion?.width).toBeLessThan(100);
   });
 
   it("shows an em dash for an available entry with no installed code", () => {
@@ -1468,18 +1500,23 @@ describe("sypi-ext picker", () => {
     });
     for (const width of [200, 40]) {
       const lines = render(width);
-      const descriptionAt = lines.indexOf("description");
-      const desc = lines
+      const paneLines = lines.map((line) => {
+        const plain = plainPickerText(line);
+        const divider = plain.indexOf("│");
+        return divider === -1 ? plain : plain.slice(divider + 1);
+      });
+      const descriptionAt = paneLines.findIndex((line) => line.trim() === "description");
+      const desc = paneLines
         .slice(descriptionAt + 1)
         .slice(
           0,
-          lines.slice(descriptionAt + 1).findIndex((line) => line === ""),
+          paneLines.slice(descriptionAt + 1).findIndex((line) => line.trim() === ""),
         )
         .filter((line) => line.trim() !== "…");
       expect(desc.length, `wrapped at ${width}`).toBeGreaterThan(1);
       for (const line of desc) {
         // Wrapped at word boundaries to the given width, never elided.
-        expect(line.length).toBeLessThanOrEqual(width);
+        expect(visibleWidth(line)).toBeLessThanOrEqual(width);
         expect(line).not.toContain("…");
       }
       // The selected detail is a readable wrapped prefix; the compact list
@@ -1491,7 +1528,9 @@ describe("sypi-ext picker", () => {
       expect(lines.join("\n")).not.toContain(otherSummary);
     }
     picker.handleInput("\u001b[B");
-    expect(render().join("\n")).toContain(`description\n  ${otherSummary}`);
+    const selectedOther = collapsedPickerText(render().join("\n"));
+    expect(selectedOther).toContain("description");
+    expect(selectedOther).toContain(otherSummary);
   });
 
   it("enters the inline confirm step with disclosure and integrity on enter", () => {
@@ -1499,8 +1538,8 @@ describe("sypi-ext picker", () => {
     picker.handleInput("\r");
     const text = render().join("\n");
     expect(text).toContain("install sample");
-    // The disclosure wraps across pane lines; the first chunk is contiguous.
-    expect(text).toContain("declared external requirements: none");
+    expect(collapsedPickerText(text)).toContain("declared external requirements:");
+    expect(collapsedPickerText(text)).toContain("none declared");
     expect(text).toContain("integrity: sha512-AAAA");
     expect(text).toContain("› npm install");
     expect(text).toContain("  script install");
@@ -1526,7 +1565,7 @@ describe("sypi-ext picker", () => {
     const text = render().join("\n");
     expect(text).toContain("installing sample");
     expect(text).toContain("60%");
-    expect(text).toContain("fetching package");
+    expect(collapsedPickerText(text)).toContain("fetching pack");
     expect(text).toContain("install in progress - esc cannot cancel");
     expect(done).toHaveLength(0);
     release?.({ message: `ext added ${SAMPLE_SOURCE}`, ok: true });
@@ -1589,8 +1628,8 @@ describe("sypi-ext picker", () => {
     expect(done).toHaveLength(0);
     const text = render().join("\n");
     expect(text).toContain("remove sample");
-    // The disclosure wraps across pane lines; the first chunk is contiguous.
-    expect(text).toContain(`drops ${SAMPLE_SOURCE} from`);
+    expect(collapsedPickerText(text)).toContain(`drops ${SAMPLE_SOURCE}`);
+    expect(collapsedPickerText(text)).toContain("from your extension settings");
     expect(text).toContain("› remove now");
     expect(text).toContain("cancel");
     picker.handleInput("\r");
@@ -1790,8 +1829,10 @@ describe("sypi-ext picker", () => {
     expect(browsing.map((region) => region.row)).toEqual([HEADER_ROWS + 1, HEADER_ROWS + 2]);
     expect(browsing.map((region) => region.height)).toEqual([1, 1]);
 
-    // A click on the first row selects and activates it: the confirm step
-    // opens for that row, and the regions stop publishing.
+    // The first click selects; a second click opens confirmation, matching
+    // keyboard focus before an install/remove action.
+    browsing[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
+    expect(picker.render(80).join("\n")).not.toContain("install other");
     browsing[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
     expect(picker.render(80).join("\n")).toContain("install other");
     const confirming: RenderedRegion[] = [];
@@ -1817,7 +1858,8 @@ describe("sypi-ext picker", () => {
           resolve,
         );
         component.render(80, regionsAt(regions, 0));
-        // A click on the first row opens its confirm step through the frame.
+        // The first click selects; the second opens its confirm step through the frame.
+        regions[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
         regions[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
         expect(component.render(80).join("\n")).toContain("install other");
         component.handleInput?.("\u001b");
@@ -1894,7 +1936,8 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("core - ships in product");
     expect(text).toContain("category");
     expect(text).toContain("https://example.test/thing");
-    expect(text).toContain("https://example.test/thing/README.md");
+    expect(collapsedPickerText(text)).toContain("docs");
+    expect(collapsedPickerText(text)).toContain("README");
   });
 
   it("shows author, license, and the trust line in the info pane", () => {
@@ -1906,12 +1949,13 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("A. Third Party");
     expect(text).toContain("license");
     expect(text).toContain("MIT");
-    expect(text).toContain("third-party - not reviewed or verified by sypi");
+    expect(collapsedPickerText(text)).toContain("third-party - not reviewed or verified by");
     expect(text).not.toContain("official entry");
     const official = makePicker({ rows: [availableRow(pickerEntry({ official: true }))] })
       .render()
       .join("\n");
-    expect(official).toContain("official entry - source pinned and integrity-checked at install");
+    expect(collapsedPickerText(official)).toContain("official entry - source pinned and");
+    expect(collapsedPickerText(official)).toContain("integrity-checked at install");
     expect(official).not.toContain("third-party - not reviewed or verified by sypi");
   });
 
@@ -1927,16 +1971,16 @@ describe("sypi-ext picker", () => {
     const { picker, render } = makePicker({ rows: [availableRow()] });
     picker.handleInput("\r");
     const text = render().join("\n");
-    expect(text).toContain(
-      "third-party code not reviewed or verified by sypi. it will run with your user privileges.",
-    );
+    expect(collapsedPickerText(text)).toContain("third-party code not reviewed or verified by");
+    expect(collapsedPickerText(text)).toContain("sypi. it will run with your user privileges.");
     expect(text).toContain("author");
     expect(text).toContain("unknown");
     const official = makePicker({ rows: [availableRow(pickerEntry({ official: true }))] });
     official.picker.handleInput("\r");
-    expect(official.render().join("\n")).toContain(
-      "indexed and pinned by sypi - the recorded integrity is verified at install. it will run with your user privileges.",
-    );
+    const officialText = collapsedPickerText(official.render().join("\n"));
+    expect(officialText).toContain("indexed and pinned by sypi - the recorded");
+    expect(officialText).toContain("integrity is verified at install. it will run");
+    expect(officialText).toContain("your user privileges.");
   });
 
   it("discloses runtime requirements in the confirm step", () => {
@@ -2086,7 +2130,7 @@ describe("sypi-ext board", () => {
     expect(text).toContain("third-party-ext");
     expect(text).toContain("npm:third-party-ext@1.2.3");
     expect(text).toContain("A. Third Party");
-    expect(text).toContain("third-party - not reviewed or verified by sypi");
+    expect(collapsedPickerText(text)).toContain("third-party - not reviewed or verified by");
   });
 });
 

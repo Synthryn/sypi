@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-ask",
   "version": "0.5.0",
-  "description": "Structured questions for SyPi: one ask_user tool that asks the user 1-4 questions in a single interactive prompt",
+  "description": "Ask the user 1-4 structured questions with validated choices, multi-select, previews, and an Other response. Use it when the agent needs an explicit decision before continuing. Primary capability: the ask_user tool and /btw side-question command.",
   "keywords": [
     "ask",
     "extension",

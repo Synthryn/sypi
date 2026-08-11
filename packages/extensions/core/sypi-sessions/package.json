@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-sessions",
   "version": "0.5.0",
-  "description": "Optional session auto-naming for SyPi",
+  "description": "Name sessions automatically after the first user turn. Use it when saved sessions need useful titles without manual renaming. Primary capability: a session-start naming hook with no command or model-facing tool.",
   "keywords": [
     "extension",
     "sessions",

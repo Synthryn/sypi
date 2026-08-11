@@ -16,9 +16,14 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   type Component,
+  type CancelClaim,
+  getKeybindings,
+  type PointerIntent,
+  type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
+  type TuiInputLayer,
   clampLines,
   Input,
   SelectList,
@@ -91,23 +96,6 @@ async function pickValue(
   );
 }
 
-function renderColumns(left: LineBuilder, right: LineBuilder, width: number): string[] {
-  if (width < TWO_PANE_COLLAPSE) return [...left(width), "", ...right(width)];
-  const gap = 3;
-  const leftWidth = Math.min(LIST_PANE_WIDTH, Math.max(1, width - gap - 1));
-  const rightWidth = Math.max(1, width - leftWidth - gap);
-  const leftLines = left(leftWidth);
-  const rightLines = right(rightWidth);
-  const rows = Math.max(leftLines.length, rightLines.length);
-  const output: string[] = [];
-  for (let row = 0; row < rows; row += 1) {
-    const leftLine = truncateToWidth(leftLines[row] ?? "", leftWidth, "…");
-    const padding = " ".repeat(Math.max(0, leftWidth - visibleWidth(leftLine)) + gap);
-    output.push(`${leftLine}${padding}${rightLines[row] ?? ""}`);
-  }
-  return output;
-}
-
 export type { TaskParams } from "./command.ts";
 /** One row action the board resolves to (undefined = esc/cancel). */
 export type BoardAction =
@@ -117,12 +105,60 @@ export type BoardAction =
   | { kind: "move"; id: string }
   | { kind: "assign"; id: string };
 
-/** One-line key legend — drawn on the centered frame's bottom rule. */
-export const BOARD_HINT = "enter show · c create · e edit · m move · a assign · q/esc close";
+/** Complete key legend for the task board; narrow boards wrap it by segment. */
+const BOARD_LEGEND_SEGMENTS = [
+  "↑↓/wheel focus",
+  "enter/click show",
+  "c create",
+  "e edit",
+  "m move",
+  "a assign",
+  "tab detail",
+  "q/esc close",
+] as const;
+export const BOARD_HINT = BOARD_LEGEND_SEGMENTS.join(" · ");
 
 const LIST_PANE_WIDTH = 34;
-const TWO_PANE_COLLAPSE = 62;
 const DETAIL_BODY_LINES = 8;
+const TASK_BOARD_SPLIT_MIN = 72;
+const TASK_BOARD_DEFAULT_ROWS = 40;
+
+export function taskBoardViewportRows(rows: number | undefined = process.stdout.rows): number {
+  if (typeof rows !== "number" || !Number.isFinite(rows) || rows <= 0) {
+    return TASK_BOARD_DEFAULT_ROWS;
+  }
+  return Math.max(1, Math.floor(rows));
+}
+
+function wrapBoardLegend(width: number): string[] {
+  const limit = Math.max(1, Math.floor(width));
+  const lines: string[] = [];
+  let current = "";
+  for (const segment of BOARD_LEGEND_SEGMENTS) {
+    const next = current === "" ? segment : `${current} · ${segment}`;
+    if (current !== "" && visibleWidth(next) > limit) {
+      lines.push(current);
+      current = segment;
+    } else {
+      current = next;
+    }
+  }
+  if (current !== "") lines.push(current);
+  return lines.map((line) => truncateToWidth(line, limit, "…"));
+}
+
+interface TaskBoardOptions {
+  readonly fullScreen?: boolean;
+  readonly framed?: boolean;
+  readonly requestRender?: () => void;
+  readonly fg?: Fg;
+}
+
+type TaskBoardOptionsInput = boolean | TaskBoardOptions;
+
+function taskBoardOptions(input: TaskBoardOptionsInput): TaskBoardOptions {
+  return typeof input === "boolean" ? { framed: input } : input;
+}
 
 export function buildTaskRows(docs: readonly TaskDoc[]): SelectItem[] {
   return docs.map((doc) => ({ value: doc.meta.id, label: taskLine(doc) }));
@@ -180,63 +216,262 @@ export function taskDetail(doc: TaskDoc, blocking: readonly string[], fg: Fg): L
 }
 
 /**
- * The board component: a `SelectList` (Enter → show) wrapped so
- * `c`/`e`/`m`/`a` resolve create/edit/move/assign instead. With `details`,
- * renders two panes (list + hovered task's detail) via `hstack`.
+ * The task board owns the shared surface's cursor and row map. The selected
+ * row expands into the detail pane; rendered regions keep hover, wheel, and
+ * click on the same cursor path as arrow keys and Enter.
  */
 export function createTaskBoard(
   items: SelectItem[],
   listTheme: SelectListTheme,
   done: (action: BoardAction | undefined) => void,
   details?: ReadonlyMap<string, LineBuilder>,
-  framed: boolean = false,
+  optionsInput: TaskBoardOptionsInput = {},
 ): Component {
-  const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
-  list.onSelect = (item): void => {
-    done({ kind: "show", id: item.value });
+  const options = taskBoardOptions(optionsInput);
+  const fullScreen = options.fullScreen === true;
+  const requestRender = options.requestRender ?? (() => undefined);
+  const paint = options.fg ?? ((_color: ThemeColor, text: string): string => text);
+  let selectedIndex = 0;
+  let detailFocused = false;
+  let closed = false;
+
+  const finish = (action: BoardAction | undefined): void => {
+    if (action === undefined) {
+      if (closed) return;
+      closed = true;
+    }
+    done(action);
   };
-  list.onCancel = (): void => {
-    done(undefined);
+  const selectedItem = (): SelectItem | undefined => items[selectedIndex];
+  const selectIndex = (index: number): void => {
+    if (items.length === 0) return;
+    const next = Math.max(0, Math.min(index, items.length - 1));
+    if (next === selectedIndex) return;
+    selectedIndex = next;
+    requestRender();
   };
-  return {
-    render(width: number): string[] {
-      if (items.length === 0) {
-        const empty = "no tasks yet — press c to create one";
-        return clampLines(framed ? [empty] : [empty, BOARD_HINT], width);
-      }
-      const selected = list.getSelectedItem();
-      const detail = selected === null ? undefined : details?.get(selected.value);
-      const lines =
-        detail === undefined
-          ? [...list.render(width)]
-          : renderColumns((childWidth) => list.render(childWidth), detail, width);
-      if (!framed) lines.push(BOARD_HINT);
-      return clampLines(lines, width);
-    },
-    handleInput(data: string): void {
-      // `q` dismisses alongside Esc, matching the host's DISMISS_BINDING: a
-      // soft keyboard has no Esc. Safe here because the surface is a list,
-      // not a text field.
-      if (data === "q") {
-        done(undefined);
+  const moveSelection = (delta: -1 | 1): void => {
+    if (items.length === 0) return;
+    const next = selectedIndex + delta;
+    selectIndex(next < 0 ? items.length - 1 : next >= items.length ? 0 : next);
+  };
+  const activateSelected = (): void => {
+    const item = selectedItem();
+    if (item !== undefined) finish({ kind: "show", id: item.value });
+  };
+  const handlePointer = (index: number, intent: PointerIntent): void => {
+    switch (intent.kind) {
+      case "hover":
+        selectIndex(index);
         return;
-      }
-      if (data === "c") {
-        done({ kind: "create" });
-        return;
-      }
-      if (data === "e" || data === "m" || data === "a") {
-        const item = list.getSelectedItem();
-        if (item !== null) {
-          const kind = data === "e" ? "edit" : data === "m" ? "move" : "assign";
-          done({ kind, id: item.value });
+      case "activate": {
+        const item = items[index];
+        if (item !== undefined) {
+          selectIndex(index);
+          finish({ kind: "show", id: item.value });
         }
         return;
       }
-      list.handleInput(data);
+      case "scroll":
+        moveSelection(intent.delta);
+        return;
+      case "dismiss":
+        finish(undefined);
+        return;
+      case "drag":
+        return;
+    }
+  };
+  const cancelClaim: CancelClaim = {
+    rung: "focused-layer",
+    isActive: () => !closed,
+    settle: () => finish(undefined),
+  };
+  const inputLayer: TuiInputLayer = {
+    pointerPolicy: "full",
+    handleInput: (event): void => {
+      if (event.type === "key") handleInput(event.data);
     },
+  };
+
+  function renderTaskList(
+    width: number,
+    budget: number,
+    context: RenderContext | undefined,
+  ): string[] {
+    if (items.length === 0) {
+      const empty = [
+        paint("mdHeading", "no tasks yet"),
+        paint("muted", "press c to create the first task"),
+        paint("dim", "tasks stay in markdown files"),
+      ].map((line) => truncateToWidth(line, width, "…"));
+      context?.publish({
+        id: "tasks-empty",
+        column: 0,
+        row: 1,
+        width: Math.max(1, width),
+        height: 1,
+        handlePointer: (intent) => {
+          if (intent.kind === "activate") finish({ kind: "create" });
+          else if (intent.kind === "dismiss") finish(undefined);
+        },
+      });
+      return empty.slice(0, Math.max(1, budget));
+    }
+
+    const visibleBudget = Math.max(1, budget);
+    const needsScroll = items.length > visibleBudget;
+    const itemBudget = Math.max(1, needsScroll ? visibleBudget - 1 : visibleBudget);
+    const start = Math.max(
+      0,
+      Math.min(selectedIndex - Math.floor(itemBudget / 2), items.length - itemBudget),
+    );
+    const lines: string[] = [];
+    for (let index = start; index < Math.min(items.length, start + itemBudget); index += 1) {
+      const item = items[index];
+      if (item === undefined) continue;
+      const selected = index === selectedIndex;
+      const prefix = selected ? listTheme.selectedPrefix("→ ") : "  ";
+      const label = truncateToWidth(item.label, Math.max(1, width - visibleWidth(prefix)), "…");
+      const line = `${prefix}${label}`;
+      lines.push(selected ? listTheme.selectedText(line) : line);
+      const row = lines.length - 1;
+      context?.publish({
+        id: `task-${item.value}`,
+        column: 0,
+        row,
+        width: Math.max(1, width),
+        height: 1,
+        handlePointer: (intent) => handlePointer(index, intent),
+      });
+    }
+    if (needsScroll) lines.push(listTheme.scrollInfo(`  (${selectedIndex + 1}/${items.length})`));
+    return lines;
+  }
+
+  function renderDetail(width: number, budget: number): string[] {
+    const item = selectedItem();
+    if (item === undefined) return [];
+    const detail = details?.get(item.value);
+    const raw = detail === undefined ? [item.label] : detail(width);
+    return clampLines(raw, width).slice(0, Math.max(0, budget));
+  }
+
+  function renderBody(width: number, budget: number, context: RenderContext | undefined): string[] {
+    if (items.length === 0) return renderTaskList(width, budget, context);
+    if (width < TASK_BOARD_SPLIT_MIN) {
+      const listBudget = Math.max(1, Math.floor(Math.max(1, budget - 1) / 2));
+      const list = renderTaskList(width, listBudget, context);
+      const detailBudget = Math.max(0, budget - list.length - 1);
+      return [
+        ...list,
+        paint("dim", "-".repeat(Math.max(1, width))),
+        ...renderDetail(width, detailBudget),
+      ].slice(0, Math.max(1, budget));
+    }
+
+    const leftWidth = detailFocused
+      ? Math.max(20, Math.floor(width * 0.28))
+      : Math.min(LIST_PANE_WIDTH, Math.max(28, Math.floor(width * 0.35)));
+    const gap = 3;
+    const rightWidth = Math.max(1, width - leftWidth - gap);
+    const left = renderTaskList(leftWidth, budget, context);
+    const right = renderDetail(rightWidth, budget);
+    const lines: string[] = [];
+    for (let row = 0; row < Math.max(left.length, right.length); row += 1) {
+      const leftLine = truncateToWidth(left[row] ?? "", leftWidth, "");
+      const rightLine = truncateToWidth(right[row] ?? "", rightWidth, "");
+      lines.push(
+        `${leftLine}${" ".repeat(Math.max(0, leftWidth - visibleWidth(leftLine)))}${paint("dim", " │ ")}${rightLine}`,
+      );
+    }
+    return lines.slice(0, Math.max(1, budget));
+  }
+
+  function renderLegend(width: number): string[] {
+    if (!fullScreen && options.framed === true) return [];
+    const lines = wrapBoardLegend(width);
+    return fullScreen ? lines.map((line) => paint("muted", line)) : lines;
+  }
+
+  function renderSurface(width: number, rows: number, context?: RenderContext): string[] {
+    const availableWidth = Math.max(1, Math.floor(width));
+    const viewportRows = taskBoardViewportRows(rows);
+    const legend = renderLegend(availableWidth);
+    if (!fullScreen) {
+      const listBudget = Math.max(0, viewportRows - legend.length);
+      const body = listBudget === 0 ? [] : renderBody(availableWidth, listBudget, context);
+      return clampLines([...body, ...legend], availableWidth).slice(0, viewportRows);
+    }
+
+    const item = selectedItem();
+    const heading = paint("accent", "tasks");
+    const status = paint(
+      "dim",
+      item === undefined
+        ? "empty board"
+        : `${items.length} task${items.length === 1 ? "" : "s"} · focus ${item.value}`,
+    );
+    const header = [truncateToWidth(`${heading}  ${status}`, availableWidth, "…"), ""];
+    const bodyBudget = Math.max(0, viewportRows - header.length - legend.length - 1);
+    const body =
+      bodyBudget === 0
+        ? []
+        : renderBody(availableWidth, bodyBudget, context?.offset(header.length));
+    const separator = body.length === 0 ? [] : [""];
+    return clampLines([...header, ...body, ...separator, ...legend], availableWidth).slice(
+      0,
+      viewportRows,
+    );
+  }
+
+  function handleInput(data: string): void {
+    if (closed) return;
+    const kb = getKeybindings();
+    if (data === "q") {
+      finish(undefined);
+      return;
+    }
+    if (data === "\t" || data === "\x1b[Z") {
+      detailFocused = !detailFocused;
+      requestRender();
+      return;
+    }
+    if (data === "c") {
+      finish({ kind: "create" });
+      return;
+    }
+    if (data === "e" || data === "m" || data === "a") {
+      const item = selectedItem();
+      if (item !== undefined) {
+        const kind = data === "e" ? "edit" : data === "m" ? "move" : "assign";
+        finish({ kind, id: item.value });
+      }
+      return;
+    }
+    if (kb.matches(data, "tui.select.cancel")) {
+      finish(undefined);
+      return;
+    }
+    if (kb.matches(data, "tui.select.up")) {
+      moveSelection(-1);
+      return;
+    }
+    if (kb.matches(data, "tui.select.down")) {
+      moveSelection(1);
+      return;
+    }
+    if (kb.matches(data, "tui.select.confirm")) activateSelected();
+  }
+
+  return {
+    inputLayer,
+    cancelClaim,
+    render: (width, context) => renderSurface(width, taskBoardViewportRows(), context),
+    renderViewport: (width, rows, context) => renderSurface(width, rows, context),
+    handleInput,
     invalidate(): void {
-      list.invalidate();
+      requestRender();
     },
   };
 }
@@ -371,6 +606,25 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
   }
 }
 
+function buildInteractiveTaskBoard(
+  store: TaskStore,
+  done: (action: BoardAction | undefined) => void,
+  requestRender: () => void,
+  fg: Fg,
+): Component {
+  const docs = listTasks(store);
+  const terminal = terminalStatus(store);
+  const details = new Map<string, LineBuilder>();
+  for (const doc of docs) {
+    details.set(doc.meta.id, taskDetail(doc, blockingDeps(doc, docs, terminal), fg));
+  }
+  return createTaskBoard(buildTaskRows(docs), getSelectListTheme(), done, details, {
+    fullScreen: true,
+    requestRender,
+    fg,
+  });
+}
+
 /**
  * Bare `/tasks` (interactive): open the board, loop until Esc. Enter shows a
  * task's full detail; `c`/`e`/`m`/`a` create/edit/move/assign then refresh
@@ -378,23 +632,37 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
  */
 async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise<void> {
   for (;;) {
-    const action = await mountBoard<BoardAction | undefined>(
-      ctx,
-      (done, host) => {
-        const docs = listTasks(store);
-        const terminal = terminalStatus(store);
-        const details = new Map<string, LineBuilder>();
-        for (const doc of docs) {
-          details.set(doc.meta.id, taskDetail(doc, blockingDeps(doc, docs, terminal), host.fg));
-        }
-        return createTaskBoard(buildTaskRows(docs), getSelectListTheme(), done, details, true);
-      },
-      {
-        title: "tasks",
-        legend: () => [BOARD_HINT],
-        cancelValue: (): undefined => undefined,
-      },
-    );
+    const action =
+      typeof ctx.ui.runBoard === "function"
+        ? (
+            await ctx.ui.runBoard<BoardAction | undefined>({
+              factory: (tui, theme, _keybindings, done) =>
+                buildInteractiveTaskBoard(
+                  store,
+                  done,
+                  () => tui.requestRender(),
+                  (color, text) => theme.fg(color, text),
+                ),
+              frame: {
+                title: "tasks",
+                size: "fullscreen",
+                legend: () => [BOARD_HINT],
+                cancelValue: (): undefined => undefined,
+              },
+              dialog: async (): Promise<undefined> => undefined,
+              headless: (): undefined => undefined,
+            })
+          ).value
+        : await ctx.ui.custom<BoardAction | undefined>(
+            (tui, theme, _keybindings, done) =>
+              buildInteractiveTaskBoard(
+                store,
+                done,
+                () => tui.requestRender(),
+                (color, text) => theme.fg(color, text),
+              ),
+            { overlay: true },
+          );
     if (action === undefined) return;
     if (action.kind === "show") {
       try {
@@ -478,11 +746,13 @@ export default function (api: ExtensionAPI): void {
     name: "tasks",
     label: "Tasks",
     description:
-      "Markdown task store (repo-agnostic: in-repo tasks/ or .ordna source if present, else a " +
-      "per-repo store under ~/.sypi). tasks op:list|show|create|move|assign|commit|reconcile. Ids " +
-      "are prefix-agnostic (T-/MEM-/J-…); blocked tasks (unmet depends_on) are hidden from list. " +
-      "reconcile flags tasks shipped-but-open (in git log) or diverged from the committed board. " +
-      "Use /tasks board for the human Kanban.",
+      "Shared markdown task board for approved /plan groups and standalone tasks " +
+      "(repo-agnostic: in-repo tasks/ or .ordna source if present, else a per-repo store under " +
+      "~/.sypi). Approved /plan steps keep a plan:<slug> tag. tasks " +
+      "op:list|show|create|move|assign|commit|reconcile. Ids are prefix-agnostic " +
+      "(T-/MEM-/J-…); blocked tasks (unmet depends_on) are hidden from list. reconcile flags " +
+      "tasks shipped-but-open (in git log) or diverged from the committed board. Use /tasks board " +
+      "for the human Kanban.",
     parameters: taskParameters,
     async execute(_id, params, _signal, _onUpdate, ctx) {
       try {
@@ -500,7 +770,8 @@ export default function (api: ExtensionAPI): void {
   });
 
   api.registerCommand("tasks", {
-    description: "markdown tasks: /tasks board|list|show|create|move|assign|commit",
+    description:
+      "shared task board for /plan groups: /tasks board|list|show|create|move|assign|commit",
     handler: async (args, ctx): Promise<void> => {
       const tokens = args
         .trim()

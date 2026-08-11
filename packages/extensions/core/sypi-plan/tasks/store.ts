@@ -343,6 +343,11 @@ export interface CreateTaskOptions {
   readonly beforeCreate?: (path: string) => void;
 }
 
+export interface MaterializeTasksOptions extends CreateTaskOptions {
+  /** Existing task-board tags applied to every materialized task. */
+  readonly tags?: readonly string[];
+}
+
 export function createTask(
   store: TaskStore,
   input: CreateInput,
@@ -390,11 +395,21 @@ export function createTask(
 export function materializeTasks(
   cwd: string,
   titles: readonly string[],
-  options: CreateTaskOptions = {},
+  options: MaterializeTasksOptions = {},
 ): string[] {
   const store = openStore(cwd);
   const ids: string[] = [];
-  for (const title of titles) ids.push(createTask(store, { title }, options).meta.id);
+  const createOptions: CreateTaskOptions =
+    options.beforeCreate === undefined ? {} : { beforeCreate: options.beforeCreate };
+  for (const title of titles) {
+    ids.push(
+      createTask(
+        store,
+        options.tags === undefined ? { title } : { title, tags: [...options.tags] },
+        createOptions,
+      ).meta.id,
+    );
+  }
   return ids;
 }
 

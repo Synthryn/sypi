@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-mcp",
   "version": "0.5.0",
-  "description": "One generic MCP client surfaced as a single lazy-schema mcp tool for SyPi",
+  "description": "Connect configured MCP servers through one lazy-schema mcp tool, with server selection and lifecycle controls. Use it when the model needs external MCP capabilities without registering every server schema up front. Primary capability: /mcp and the mcp tool.",
   "keywords": [
     "extension",
     "mcp",

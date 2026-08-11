@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-subagents",
   "version": "0.5.0",
-  "description": "Surface half of the subagent subsystem: the agent tool, /agents picker, live widget, and lifecycle cards",
+  "description": "Run independent work in background child sessions with one agent tool and inspect it through /agents. Use it when tasks can be split into isolated parallel work or need visible child-session progress. Primary capability: the agent tool, picker, live widget, and lifecycle cards.",
   "keywords": [
     "extension",
     "subagents",

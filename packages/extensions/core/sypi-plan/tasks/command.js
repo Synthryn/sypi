@@ -115,7 +115,9 @@ export function taskCommandParams(sub, args) {
   }
 }
 export const TASKS_USAGE =
-  "markdown tasks (in-repo source if present, else per-repo ~/.sypi store). " +
+  "shared markdown task board for approved /plan groups and standalone tasks " +
+  "(in-repo source if present, else per-repo ~/.sypi store). Approved /plan steps " +
+  "keep their plan:<slug> tag so the group can be filtered here. " +
   "/tasks — editable board · /tasks board — read-only Kanban · " +
   "/tasks list [-s status] [-a assignee] [-t tag] · /tasks show <id> · " +
   "/tasks create <title…> [-p prio] [-s status] [-a name] [-t tag]… [-d id]… · " +

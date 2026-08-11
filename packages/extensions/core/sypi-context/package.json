@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-context",
   "version": "0.5.0",
-  "description": "Optional context composition and spend reports for SyPi",
+  "description": "Inspect context composition, per-turn spend, routing, cache savings, and history from /tokens or context_report. Use it when you need to find what fills the prompt or where token cost goes. Primary capability: the /tokens board and context_report tool.",
   "keywords": [
     "context",
     "extension",

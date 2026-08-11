@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-loopguard",
   "version": "0.5.0",
-  "description": "Optional loop and API-spend guard for SyPi",
+  "description": "Stop repeated non-read tool calls and enforce configured session API-spend caps. Use it when runaway loops or budget overruns are a concern. Primary capability: an automatic session guard with no user-facing command or model tool.",
   "keywords": [
     "extension",
     "loopguard",

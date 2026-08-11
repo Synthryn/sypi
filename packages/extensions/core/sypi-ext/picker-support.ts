@@ -496,10 +496,20 @@ export function descriptionLines(row: PickerRow, width: number): string[] {
   return wrapTextWithAnsi(summary, Math.max(1, width - 2)).map((line) => `  ${line}`);
 }
 
+/** The catalog's explicit primary capability, kept visible beside the prose. */
+export function capabilityText(entry: Pick<IndexEntry, "summary">): string {
+  const marker = "Primary capability:";
+  const start = entry.summary.indexOf(marker);
+  if (start < 0) return "see description";
+  const capability = entry.summary.slice(start + marker.length).trim();
+  return capability === "" ? "see description" : capability;
+}
+
 /** The board state one legend describes. */
 export interface LegendState {
   readonly mode: "browse" | "confirm" | "installing";
   readonly searching: boolean;
+  readonly detailFocused?: boolean;
   /** What enter does on the selected row; "none" leaves enter unadvertised. */
   readonly action: RowAction;
 }
@@ -529,6 +539,9 @@ export function legendSegments(state: LegendState, keys: LegendKeys): string[] {
   }
   if (state.searching) {
     return ["type to refine", "backspace edits", `${keys.cancel} clears search`];
+  }
+  if (state.detailFocused === true) {
+    return [`${keys.move} scroll`, "tab list", `${keys.cancel} back`];
   }
   return [
     `${keys.move} move`,

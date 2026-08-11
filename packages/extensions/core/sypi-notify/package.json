@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-notify",
   "version": "0.5.0",
-  "description": "Optional local desktop notifications for SyPi",
+  "description": "Send local desktop notifications after long interactive turns finish. Use it when you may be away from the terminal and need a completion alert. Primary capability: background desktop notification; a platform notifier is required (terminal-notifier or osascript on macOS, notify-send on Linux, PowerShell on Windows).",
   "keywords": [
     "extension",
     "notify",

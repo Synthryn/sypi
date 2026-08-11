@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-skills",
   "version": "0.5.0",
-  "description": "Optional SyPi skills: install, list, and gate skills across the two SyPi roots",
+  "description": "Install, list, and gate Agent Skills across SyPi's user and project roots. Use it when you want reusable instructions or skill-backed commands without mixing project state into the repository. Primary capability: /skills and the host skills loader.",
   "keywords": [
     "extension",
     "skills",

@@ -91,10 +91,7 @@ export function comparePickerRows(a, b) {
   if (a.entry.name > b.entry.name) return 1;
   return 0;
 }
-/**
- * Rows the fullscreen board may draw: the whole terminal viewport, floored,
- * with a sane fallback for hosts that never report one.
- */
+/** Fullscreen board row fallback. */
 export function pickerViewportRows() {
   const rows = process.stdout.rows;
   return typeof rows === "number" && Number.isFinite(rows) && rows > 0
@@ -110,6 +107,7 @@ export function pickerHeader(fg, searchQuery, selectedName, width, catalogNote) 
     "",
   ];
 }
+export { renderSplitPickerBody } from "./picker-layout.js";
 export function rowAction(row) {
   if (row.installed) return "remove";
   return isCoreRow(row) ? "none" : "install";
@@ -117,8 +115,8 @@ export function rowAction(row) {
 /** The pane's action row: the affordance, or why a shipped row has none. */
 export function pickerActionLine(fg, row) {
   const action = rowAction(row);
-  if (action === "none") return fg("dim", "  ships in product - nothing to install");
-  return fg("dim", `  ${action}`);
+  if (action === "none") return fg("dim", "action  ships in product - nothing to install");
+  return fg("dim", `action  enter to ${action}`);
 }
 /** The install method chooser, including the indexed trust and integrity facts. */
 export function installConfirmLines(fg, row, width, selectedAction) {
@@ -368,6 +366,14 @@ export function descriptionLines(row, width) {
   if (summary === "") return [];
   return wrapTextWithAnsi(summary, Math.max(1, width - 2)).map((line) => `  ${line}`);
 }
+/** The catalog's explicit primary capability, kept visible beside the prose. */
+export function capabilityText(entry) {
+  const marker = "Primary capability:";
+  const start = entry.summary.indexOf(marker);
+  if (start < 0) return "see description";
+  const capability = entry.summary.slice(start + marker.length).trim();
+  return capability === "" ? "see description" : capability;
+}
 function actionSegment(keys, action) {
   if (action === "none") return [];
   return [`${keys.confirm} ${action === "remove" ? "removes" : "installs"}`];
@@ -385,6 +391,9 @@ export function legendSegments(state, keys) {
   }
   if (state.searching) {
     return ["type to refine", "backspace edits", `${keys.cancel} clears search`];
+  }
+  if (state.detailFocused === true) {
+    return [`${keys.move} scroll`, "tab list", `${keys.cancel} back`];
   }
   return [
     `${keys.move} move`,

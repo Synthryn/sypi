@@ -22,7 +22,12 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { type ExtensionContext, projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
 
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import {
+  type RenderContext,
+  type RenderedRegion,
+  type SelectListTheme,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../../../../test/harness.ts";
 import { cardLabel, createTaskKanban, KANBAN_HINT, PLAIN_STYLE, renderKanban } from "./board.ts";
@@ -1105,6 +1110,8 @@ describe("tasks tool + /tasks command", () => {
     await h.load(extension);
     await h.runCommand("tasks", "help");
     expect(h.notifications.at(-1)?.message).toContain("/tasks list");
+    expect(h.notifications.at(-1)?.message).toContain("approved /plan groups");
+    expect(h.notifications.at(-1)?.message).toContain("plan:<slug>");
     await h.runCommand("tasks", "create no title -x bad");
     expect(h.notifications.at(-1)?.level).toBe("warning");
   });
@@ -1162,6 +1169,7 @@ const FAKE_LIST_THEME: SelectListTheme = {
 function boardCtx(
   h: Harness,
   actions: readonly (BoardAction | string | undefined)[],
+  onBoardFrame?: (size: string | undefined) => void,
 ): ExtensionContext {
   const queue = [...actions];
   const base = h.ctx as unknown as Record<string, unknown>;
@@ -1172,9 +1180,26 @@ function boardCtx(
     ui: {
       ...ui,
       custom: async () => take(),
-      runBoard: async () => ({ route: "overlay", value: take() }),
+      runBoard: async (options: { frame?: { size?: string } }) => {
+        onBoardFrame?.(options.frame?.size);
+        return { route: "overlay", value: take() };
+      },
     },
   } as unknown as ExtensionContext;
+}
+
+function shiftedContext(regions: RenderedRegion[]): RenderContext {
+  const build = (rowOffset: number, columnOffset: number): RenderContext => ({
+    publish: (region): void => {
+      regions.push({
+        ...region,
+        row: region.row + rowOffset,
+        column: region.column + columnOffset,
+      });
+    },
+    offset: (rows, columns = 0): RenderContext => build(rowOffset + rows, columnOffset + columns),
+  });
+  return build(0, 0);
 }
 
 describe("/tasks board", () => {
@@ -1193,7 +1218,7 @@ describe("/tasks board", () => {
     ];
     const results: Array<BoardAction | undefined> = [];
     const board = createTaskBoard(items, FAKE_LIST_THEME, (r) => results.push(r));
-    expect(board.render(80).at(-1)).toBe(BOARD_HINT);
+    expect(board.render(80).join("\n")).toContain("q/esc close");
     board.handleInput?.("c"); // create — no hovered-row requirement
     board.handleInput?.("e"); // edit on the hovered (first) row
     board.handleInput?.("m"); // move on the hovered row
@@ -1208,6 +1233,116 @@ describe("/tasks board", () => {
       { kind: "show", id: "T-001" },
       undefined,
     ]);
+  });
+
+  it("uses the terminal height and keeps the full legend usable at 20 columns", () => {
+    const originalRows = process.stdout.rows;
+    try {
+      process.stdout.rows = 12;
+      const items = Array.from({ length: 8 }, (_, index) => ({
+        value: `T-${index + 1}`,
+        label: `T-${index + 1} todo task ${index + 1}`,
+      }));
+      const board = createTaskBoard(items, FAKE_LIST_THEME, () => undefined, undefined, {
+        fullScreen: true,
+      });
+      const lines = board.render(20);
+      const text = lines.join("\n");
+      expect(lines.length).toBeLessThanOrEqual(12);
+      expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+      const compact = board.renderViewport?.(20, 8) ?? [];
+      expect(compact).toHaveLength(8);
+      expect(compact.join("\n")).toContain("q/esc close");
+      for (const key of [
+        "↑↓/wheel focus",
+        "enter/click show",
+        "c create",
+        "e edit",
+        "m move",
+        "a assign",
+        "tab detail",
+        "q/esc close",
+      ]) {
+        expect(text).toContain(key);
+      }
+    } finally {
+      process.stdout.rows = originalRows;
+    }
+  });
+
+  it("expands the focused task and gives mouse hover/click the keyboard path", () => {
+    const items = [
+      { value: "T-001", label: "T-001 todo First" },
+      { value: "T-002", label: "T-002 doing Second" },
+    ];
+    const details = new Map<string, (width: number) => string[]>([
+      ["T-001", () => ["detail one"]],
+      ["T-002", () => ["detail two"]],
+    ]);
+    const results: Array<BoardAction | undefined> = [];
+    const regions: RenderedRegion[] = [];
+    const board = createTaskBoard(
+      items,
+      FAKE_LIST_THEME,
+      (result) => results.push(result),
+      details,
+      { fullScreen: true },
+    );
+    board.render(80, shiftedContext(regions));
+    const second = regions.find((region) => region.id === "task-T-002");
+    expect(second).toBeDefined();
+    second?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    expect(board.render(80).join("\n")).toContain("detail two");
+    second?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(results).toEqual([{ kind: "show", id: "T-002" }]);
+  });
+
+  it("offers a useful empty state and settles cancel only once", () => {
+    const results: Array<BoardAction | undefined> = [];
+    const regions: RenderedRegion[] = [];
+    const board = createTaskBoard(
+      [],
+      FAKE_LIST_THEME,
+      (result) => results.push(result),
+      undefined,
+      {
+        fullScreen: true,
+      },
+    );
+    const lines = board.render(20, shiftedContext(regions));
+    expect(lines.join("\n")).toContain("no tasks yet");
+    expect(lines.join("\n")).toContain("press c");
+    expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    regions
+      .find((region) => region.id === "tasks-empty")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    const cancelBoard = createTaskBoard(
+      [],
+      FAKE_LIST_THEME,
+      (result) => results.push(result),
+      undefined,
+      { fullScreen: true },
+    );
+    cancelBoard.inputLayer?.handleInput({ type: "key", data: "\x1b" });
+    cancelBoard.handleInput?.("q");
+    expect(results).toEqual([{ kind: "create" }, undefined]);
+  });
+
+  it("routes bare /tasks through the shared fullscreen board frame", async () => {
+    const h = createHarness({ cwd: makeProject() });
+    await h.load(extension);
+    const frames: string[] = [];
+    await h.commands.get("tasks")?.handler(
+      "",
+      boardCtx(h, [undefined], (size) => {
+        if (size !== undefined) frames.push(size);
+      }),
+    );
+    expect(frames).toEqual(["fullscreen"]);
   });
 
   it("the board's advertised `q` actually closes", () => {

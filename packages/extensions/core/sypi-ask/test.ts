@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CheapQueryResult, ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
+import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
 import {
   createHarness,
   type Harness,
@@ -16,7 +17,14 @@ import extension, {
   type AskQuestion,
   type AskStyle,
 } from "./index.ts";
-import { normalizeQuestion, registerBtw, unavailableMessage } from "./btw.ts";
+import {
+  BTW_BOARD_HINT,
+  btwLegend,
+  createBtwBoard,
+  normalizeQuestion,
+  registerBtw,
+  unavailableMessage,
+} from "./btw.ts";
 
 const BTW_RECEIPT = {
   prefix: { algorithm: "sha256", digest: "0".repeat(64) },
@@ -103,6 +111,20 @@ const style: AskStyle = {
   bg: (_color, text) => text,
   bold: (text) => text,
 };
+
+function pointerContext(regions: RenderedRegion[], rowOffset = 0, columnOffset = 0): RenderContext {
+  return {
+    publish: (region): void => {
+      regions.push({
+        ...region,
+        row: region.row + rowOffset,
+        column: region.column + columnOffset,
+      });
+    },
+    offset: (rows, columns = 0): RenderContext =>
+      pointerContext(regions, rowOffset + rows, columnOffset + columns),
+  };
+}
 
 // ── Local scripted `ctx.ui.custom`; the shared harness intentionally stubs it.
 
@@ -711,7 +733,7 @@ describe("sypi-ask /btw", () => {
     expect(btwHarness.sentMessages).toEqual([]);
     expect(btwHarness.statuses).toEqual(new Map());
   });
-  it("opens linear input for a bare command", async () => {
+  it("opens the shared framed board for a bare command", async () => {
     const requests: string[] = [];
     await btwHarness.load((api) =>
       registerBtw(api, {
@@ -721,10 +743,53 @@ describe("sypi-ask /btw", () => {
         },
       }),
     );
-    btwHarness.queueInput("where is the setting?");
+    btwHarness.queueCustom("where is the setting?");
     await btwHarness.runCommand("btw");
     expect(requests).toEqual(["where is the setting?"]);
+    expect(btwHarness.boardFrames).toEqual([
+      expect.objectContaining({ title: "btw", legend: [BTW_BOARD_HINT] }),
+    ]);
     expect(btwHarness.notifications.at(-1)?.message).toBe("btw: answer");
+  });
+  it("keeps the board width-safe and gives pointer submit the same result as Enter", () => {
+    const keyboardResults: Array<string | undefined> = [];
+    const keyboardBoard = createBtwBoard(style, (question) => keyboardResults.push(question));
+    keyboardBoard.handleInput("where is the setting?");
+    keyboardBoard.handleInput("\r");
+    expect(keyboardResults).toEqual(["where is the setting?"]);
+
+    const pointerResults: Array<string | undefined> = [];
+    const pointerBoard = createBtwBoard(style, (question) => pointerResults.push(question));
+    pointerBoard.handleInput("where is the setting?");
+    const regions: RenderedRegion[] = [];
+    const wide = pointerBoard.render(80, pointerContext(regions));
+    const narrow = pointerBoard.render(20);
+    expect(wide.join("\n")).toContain("ask without changing the main conversation");
+    expect(narrow.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(regions.map((region) => region.id)).toEqual(["btw-question-input", "btw-submit"]);
+    expect(pointerBoard.inputLayer.pointerPolicy).toBe("full");
+    expect(pointerBoard.cancelClaim.isActive()).toBe(true);
+
+    const submit = regions.find((region) => region.id === "btw-submit");
+    submit?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    expect(pointerBoard.render(80).join("\n")).toContain("→ submit");
+    submit?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(pointerResults).toEqual(["where is the setting?"]);
+  });
+  it("keeps focused cancellation idempotent", () => {
+    const results: Array<string | undefined> = [];
+    const board = createBtwBoard(style, (question) => results.push(question));
+    board.handleInput("draft");
+    board.cancelClaim.settle({ kind: "keyboard", data: "\u001b" });
+    board.handleInput("\r");
+    board.cancel();
+    expect(results).toEqual([undefined]);
+    expect(board.cancelClaim.isActive()).toBe(false);
+  });
+  it("collapses the legend without losing the narrow escape hatch", () => {
+    expect(btwLegend(80)).toEqual([BTW_BOARD_HINT]);
+    expect(btwLegend(40)[0]).toContain("esc cancel");
+    expect(btwLegend(20)[0]).toBe("esc cancel");
   });
   it("reports unavailable results", async () => {
     await btwHarness.load((api) =>

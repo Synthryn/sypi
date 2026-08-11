@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-theme",
   "version": "0.5.0",
-  "description": "Optional shipped theme library and /theme command for SyPi",
+  "description": "Browse and apply SyPi's shipped terminal themes from /theme. Use it when you want a consistent color system or need to inspect the available theme library. Primary capability: the /theme picker and theme installation location.",
   "keywords": [
     "extension",
     "sypi",

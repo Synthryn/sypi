@@ -14,9 +14,6 @@ import { installSourceForEntry, searchIndex } from "./catalog.ts";
 import {
   authorText,
   comparePickerRows,
-  costNote,
-  costText,
-  descriptionLines,
   HEADER_ROWS,
   INSTALL_TICK_MS,
   installStatusLine,
@@ -28,16 +25,13 @@ import {
   legendSegments,
   licenseText,
   measureTokenFacts,
-  pickerActionLine,
   pickerHeader,
   pickerViewportRows,
   presentGroup,
   removalDisclosure,
   requirementDisclosure,
-  requirementsText,
   rowAction,
   SQ,
-  toolsText,
   toolWireTokens,
   trustDisclosure,
   trustLine,
@@ -50,6 +44,7 @@ import {
   type TokenFact,
   wrapLegend,
 } from "./picker-support.ts";
+import { renderPickerInfo, type PickerDetailState } from "./picker-details.ts";
 import { renderPickerSurface } from "./picker-layout.ts";
 
 export {
@@ -88,6 +83,9 @@ export class ExtensionPicker implements Component {
   private confirmKind: "install" | "remove" = "install";
   private selectedName: string;
   private searchQuery = "";
+  private detailFocused = false;
+  private detailScrollTop = 0;
+  private pointerSelectionReady = false;
   private confirmAction: 0 | 1 | 2 = 0;
   private installStage: InstallStage = "check";
   private installStartedAt = 0;
@@ -127,6 +125,7 @@ export class ExtensionPicker implements Component {
     const preservedIndex = this.items.findIndex((row) => row.entry.name === previousName);
     this.selected = preservedIndex >= 0 ? preservedIndex : 0;
     this.selectedName = this.items[this.selected]?.entry.name ?? "";
+    this.detailScrollTop = 0;
   }
 
   private selectedRow(): PickerRow | undefined {
@@ -140,6 +139,7 @@ export class ExtensionPicker implements Component {
     const next = this.selected + delta;
     this.selected = next < 0 ? last : next > last ? 0 : next;
     this.selectedName = this.items[this.selected]?.entry.name ?? "";
+    this.detailScrollTop = 0;
   }
 
   private selectItem(index: number): void {
@@ -147,6 +147,7 @@ export class ExtensionPicker implements Component {
     if (clamped === this.selected) return;
     this.selected = clamped;
     this.selectedName = this.items[clamped]?.entry.name ?? "";
+    this.detailScrollTop = 0;
   }
 
   private activateSelected(): void {
@@ -164,6 +165,7 @@ export class ExtensionPicker implements Component {
     if (action === "none") return;
     this.confirmKind = action;
     this.mode = "confirm";
+    this.detailFocused = false;
     this.confirmAction = 0;
   }
   private completeRemove(row: PickerRow): void {
@@ -259,6 +261,30 @@ export class ExtensionPicker implements Component {
 
   private handleBrowseKey(key: string): void {
     const kb = getKeybindings();
+    if (key === "\t" || key === "\u001b[Z") {
+      this.detailFocused = !this.detailFocused;
+      this.requestRender();
+      return;
+    }
+    if (this.detailFocused) {
+      if (kb.matches(key, "tui.select.cancel")) {
+        this.detailFocused = false;
+        this.detailScrollTop = 0;
+        this.requestRender();
+        return;
+      }
+      if (kb.matches(key, "tui.select.up")) {
+        this.detailScrollTop = Math.max(0, this.detailScrollTop - 1);
+        this.requestRender();
+        return;
+      }
+      if (kb.matches(key, "tui.select.down")) {
+        this.detailScrollTop += 1;
+        this.requestRender();
+        return;
+      }
+      return;
+    }
     if (kb.matches(key, "tui.select.cancel")) {
       if (this.searchQuery !== "") {
         this.searchQuery = "";
@@ -325,7 +351,7 @@ export class ExtensionPicker implements Component {
       browse: this.mode === "browse",
       renderList: (listWidth, budget, listContext) =>
         this.renderList(listWidth, budget, listContext),
-      renderPane: (paneWidth) => this.renderPane(paneWidth),
+      renderPane: (paneWidth, budget) => this.renderPane(paneWidth, budget),
     });
   }
 
@@ -435,7 +461,13 @@ export class ExtensionPicker implements Component {
         this.requestRender();
         return;
       case "activate":
-        this.selectItem(index);
+        if (!this.pointerSelectionReady || this.selected !== index) {
+          this.selectItem(index);
+          this.pointerSelectionReady = true;
+          this.requestRender();
+          return;
+        }
+        this.pointerSelectionReady = false;
         this.activateSelected();
         return;
       case "dismiss":
@@ -448,7 +480,7 @@ export class ExtensionPicker implements Component {
     }
   }
 
-  private renderPane(width: number): string[] {
+  private renderPane(width: number, budget: number): string[] {
     const row = this.selectedRow();
     if (row === undefined) return [];
     switch (this.mode) {
@@ -457,67 +489,17 @@ export class ExtensionPicker implements Component {
       case "installing":
         return this.renderInstalling(row, width);
       case "browse":
-        return this.renderInfo(row, width);
+        return this.renderInfo(row, width, budget);
     }
   }
 
-  private renderInfo(row: PickerRow, width: number): string[] {
-    const fact = this.tokenFacts.get(row.source);
-    const author = authorText(row.entry);
-    const license = licenseText(row.entry);
-    const fields: Array<{ readonly label: string; readonly value: string }> = [
-      { label: "status", value: isPresentRow(row) ? "installed" : "available" },
-      { label: "core", value: row.entry.core === true ? "core - ships in product" : "optional" },
-      { label: "source", value: row.source },
-      ...(row.entry.category === undefined
-        ? []
-        : [{ label: "category", value: row.entry.category }]),
-      { label: "context cost", value: costText(fact, row.entry) },
-      ...(row.entry.extensionApi === ""
-        ? []
-        : [{ label: "extension api", value: row.entry.extensionApi }]),
-      { label: "tools", value: toolsText(fact) },
-      { label: "requirements", value: requirementsText(row.entry.requirements) },
-      ...(author === undefined ? [] : [{ label: "author", value: author }]),
-      ...(license === undefined ? [] : [{ label: "license", value: license }]),
-      ...(row.entry.homepage === undefined
-        ? []
-        : [{ label: "homepage", value: row.entry.homepage }]),
-      ...(row.entry.docs === undefined ? [] : [{ label: "docs", value: row.entry.docs }]),
-    ];
-    const lines = [
-      this.fg(
-        "accent",
-        truncateToWidth(
-          `${row.entry.core === true ? "core " : ""}${row.entry.name} · ${
-            isPresentRow(row) ? "installed" : "available"
-          }`,
-          width,
-          "",
-        ),
-      ),
-    ];
-    lines.push(this.fg("muted", "description"));
-    const description = descriptionLines(row, width);
-    const descriptionLimit = width < 60 ? 5 : 3;
-    lines.push(...description.slice(0, descriptionLimit).map((line) => this.fg("text", line)));
-    if (description.length > descriptionLimit) lines.push(this.fg("dim", "  …"));
-    lines.push("");
-    lines.push(this.fg("muted", "details"));
-    lines.push(
-      ...keyValue(
-        fields.map(({ label, value }) => ({
-          label: span("dim", label),
-          value: span("dim", value),
-        })),
-        this.fg,
-        { gap: 2 },
-      )(width),
-    );
-    lines.push(this.fg("dim", trustLine(row.entry)));
-    lines.push(this.fg("dim", costNote(fact, row.entry)));
-    lines.push("");
-    lines.push(pickerActionLine(this.fg, row));
+  private renderInfo(row: PickerRow, width: number, budget: number): string[] {
+    const state: PickerDetailState = {
+      detailFocused: this.detailFocused,
+      detailScrollTop: this.detailScrollTop,
+    };
+    const lines = renderPickerInfo(row, width, budget, this.fg, this.tokenFacts, state);
+    this.detailScrollTop = state.detailScrollTop;
     return lines;
   }
 
@@ -573,6 +555,7 @@ export class ExtensionPicker implements Component {
       {
         mode: this.mode,
         searching: this.searchQuery !== "",
+        detailFocused: this.detailFocused,
         action: row === undefined ? "none" : rowAction(row),
       },
       {

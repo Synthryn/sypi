@@ -742,7 +742,7 @@ describe("sypi-context extension wiring", () => {
     };
   }
 
-  it("registers exactly one tool and the /tokens command with a /context alias", async () => {
+  it("registers /tokens and keeps /context as a hidden compatibility alias", async () => {
     const harness = createHarness();
     await harness.load((api) => {
       register(api, () => fixtureDeps());
@@ -750,6 +750,8 @@ describe("sypi-context extension wiring", () => {
     expect([...harness.tools.keys()]).toEqual(["context_report"]);
     expect(harness.commands.has("tokens")).toBe(true);
     expect(harness.commands.has("context")).toBe(true);
+    expect(harness.commands.get("tokens")?.hidden).toBeUndefined();
+    expect(harness.commands.get("context")?.hidden).toBe(true);
   });
 
   it("the default export wires against a live pi/ctx without throwing", async () => {

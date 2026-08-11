@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-osc",
   "version": "0.5.0",
-  "description": "Optional terminal OSC links, marks, and progress for SyPi",
+  "description": "Add terminal hyperlinks, shell marks, and taskbar progress when the terminal supports OSC. Use it when terminal navigation and long-running progress benefit from native escape-sequence affordances. Primary capability: automatic terminal OSC integration; unsupported terminals degrade without blocking the session.",
   "keywords": [
     "extension",
     "osc",

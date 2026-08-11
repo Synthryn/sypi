@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-redact",
   "version": "0.5.0",
-  "description": "Optional model-visible secret redaction for SyPi",
+  "description": "Mask likely secrets in model-visible tool results before they enter the conversation. Use it when command output may contain API keys, tokens, passwords, or other credentials. Primary capability: an automatic result-redaction hook with no separate command or tool.",
   "keywords": [
     "extension",
     "redact",

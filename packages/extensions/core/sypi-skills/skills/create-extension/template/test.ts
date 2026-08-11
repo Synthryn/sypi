@@ -4,7 +4,7 @@
  * Run from inside the sypi repository checkout — the harness import is a
  * repo-internal path:
  *
- *   npx vitest run packages/coding-agent/examples/extensions/{{name}}/test.ts
+ *   npx vitest run <extension-directory>/test.ts
  *
  * Outside a checkout, verify the extension in a dev session instead:
  * `sypi --extension ./index.ts`, then run the slash command and the tool.

@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-web",
   "version": "0.5.0",
-  "description": "Key-free web access for SyPi: URL fetch (HTML/PDF) and chained search",
+  "description": "Fetch public HTML and PDF URLs and run chained web searches without a provider key. Use it when the agent needs current documentation or public web content. Primary capability: one web tool for fetch, search, and compact content extraction.",
   "keywords": [
     "extension",
     "sypi",

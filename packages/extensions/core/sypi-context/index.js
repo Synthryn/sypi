@@ -461,6 +461,7 @@ export function register(api, getDeps) {
   api.registerCommand("context", {
     description:
       "alias of /tokens — context composition, spend, MCP audit, savings, metered, routing, history",
+    hidden: true,
     handler,
   });
 }

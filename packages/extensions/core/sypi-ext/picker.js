@@ -1,13 +1,10 @@
 /** /extensions scan board with grouped state, selected details, and inline install progress. */
 import { fillMeter, keyValue, span } from "@synthryn/sypi-coding-agent/extension-api";
-import { getKeybindings, truncateToWidth } from "@synthryn/sypi-tui";
+import { getKeybindings, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import { installSourceForEntry, searchIndex } from "./catalog.js";
 import {
   authorText,
   comparePickerRows,
-  costNote,
-  costText,
-  descriptionLines,
   HEADER_ROWS,
   INSTALL_TICK_MS,
   installStatusLine,
@@ -18,21 +15,20 @@ import {
   legendSegments,
   licenseText,
   measureTokenFacts,
-  pickerActionLine,
   pickerHeader,
   pickerViewportRows,
   presentGroup,
   removalDisclosure,
   requirementDisclosure,
-  requirementsText,
   rowAction,
   SQ,
-  toolsText,
   toolWireTokens,
   trustDisclosure,
   trustLine,
   wrapLegend,
 } from "./picker-support.js";
+import { renderPickerInfo } from "./picker-details.js";
+import { renderPickerSurface } from "./picker-layout.js";
 export {
   authorText,
   licenseText,
@@ -60,6 +56,9 @@ export class ExtensionPicker {
   confirmKind = "install";
   selectedName;
   searchQuery = "";
+  detailFocused = false;
+  detailScrollTop = 0;
+  pointerSelectionReady = false;
   confirmAction = 0;
   installStage = "check";
   installStartedAt = 0;
@@ -85,6 +84,7 @@ export class ExtensionPicker {
   }
   /** Rebuild the visible rows for the current search query, in stable group order. */
   rebuildList() {
+    const previousName = this.selectedName;
     const query = this.searchQuery.trim();
     const entries = searchIndex(
       { version: 2, extensions: this.rows.map((row) => row.entry) },
@@ -92,8 +92,10 @@ export class ExtensionPicker {
     );
     const matches = new Set(entries.map((entry) => entry.name));
     this.items = this.rows.filter((row) => matches.has(row.entry.name));
-    this.selected = 0;
-    this.selectedName = this.items[0]?.entry.name ?? "";
+    const preservedIndex = this.items.findIndex((row) => row.entry.name === previousName);
+    this.selected = preservedIndex >= 0 ? preservedIndex : 0;
+    this.selectedName = this.items[this.selected]?.entry.name ?? "";
+    this.detailScrollTop = 0;
   }
   selectedRow() {
     return this.rows.find((row) => row.entry.name === this.selectedName);
@@ -105,12 +107,14 @@ export class ExtensionPicker {
     const next = this.selected + delta;
     this.selected = next < 0 ? last : next > last ? 0 : next;
     this.selectedName = this.items[this.selected]?.entry.name ?? "";
+    this.detailScrollTop = 0;
   }
   selectItem(index) {
     const clamped = Math.max(0, Math.min(index, this.items.length - 1));
     if (clamped === this.selected) return;
     this.selected = clamped;
     this.selectedName = this.items[clamped]?.entry.name ?? "";
+    this.detailScrollTop = 0;
   }
   activateSelected() {
     const row = this.items[this.selected];
@@ -126,6 +130,7 @@ export class ExtensionPicker {
     if (action === "none") return;
     this.confirmKind = action;
     this.mode = "confirm";
+    this.detailFocused = false;
     this.confirmAction = 0;
   }
   completeRemove(row) {
@@ -214,6 +219,30 @@ export class ExtensionPicker {
   }
   handleBrowseKey(key) {
     const kb = getKeybindings();
+    if (key === "\t" || key === "\u001b[Z") {
+      this.detailFocused = !this.detailFocused;
+      this.requestRender();
+      return;
+    }
+    if (this.detailFocused) {
+      if (kb.matches(key, "tui.select.cancel")) {
+        this.detailFocused = false;
+        this.detailScrollTop = 0;
+        this.requestRender();
+        return;
+      }
+      if (kb.matches(key, "tui.select.up")) {
+        this.detailScrollTop = Math.max(0, this.detailScrollTop - 1);
+        this.requestRender();
+        return;
+      }
+      if (kb.matches(key, "tui.select.down")) {
+        this.detailScrollTop += 1;
+        this.requestRender();
+        return;
+      }
+      return;
+    }
     if (kb.matches(key, "tui.select.cancel")) {
       if (this.searchQuery !== "") {
         this.searchQuery = "";
@@ -254,39 +283,32 @@ export class ExtensionPicker {
   dispose() {
     this.stopTicker();
   }
-  /**
-   * The whole-terminal layout: headline, scan list, divider, details pane,
-   * legend. The list and pane share the viewport, so a tall pane shrinks the
-   * list rather than pushing chrome past the last row.
-   */
   render(width, context) {
     const viewport = pickerViewportRows();
     const footer = this.footer(width);
-    const pane = this.renderPane(width);
-    const chrome = HEADER_ROWS + 3 + footer.length; // header, divider, its blank, footer's blank
-    const paneShown = pane.slice(0, Math.max(0, viewport - chrome - 2));
-    const listBudget = Math.max(2, viewport - chrome - paneShown.length);
-    const list = this.renderList(
+    const header = pickerHeader(
+      this.fg,
+      this.searchQuery,
+      this.selectedName,
       width,
-      listBudget,
-      this.mode === "browse" ? context?.offset(HEADER_ROWS) : undefined,
+      this.catalogNote,
     );
-    return [
-      ...pickerHeader(this.fg, this.searchQuery, this.selectedName, width, this.catalogNote),
-      ...list,
-      this.fg("dim", SQ.h.repeat(width)),
-      "",
-      ...paneShown,
-      "",
-      ...footer,
-    ];
+    return renderPickerSurface({
+      width,
+      viewport,
+      headerRows: HEADER_ROWS,
+      splitHeaderRows: header.length,
+      header,
+      footer,
+      divider: SQ.h,
+      fg: this.fg,
+      context,
+      browse: this.mode === "browse",
+      renderList: (listWidth, budget, listContext) =>
+        this.renderList(listWidth, budget, listContext),
+      renderPane: (paneWidth, budget) => this.renderPane(paneWidth, budget),
+    });
   }
-  /**
-   * The scan list: group headers and rows (name over its wrapped summary),
-   * windowed to `budget` lines with the selection kept in view, plus a
-   * scroll indicator when the window clips. Rows publish pointer regions
-   * while browsing, covering the name and summary lines.
-   */
   renderList(width, budget, context) {
     const count = this.items.length;
     if (count === 0) {
@@ -298,15 +320,12 @@ export class ExtensionPicker {
         this.fg("muted", "esc clears"),
       ];
     }
-    let maxItems = Math.max(1, Math.floor(budget / 2));
+    let maxItems = Math.max(1, budget - 1);
     let start = 0;
     for (;;) {
       start = Math.max(0, Math.min(this.selected - Math.floor(maxItems / 2), count - maxItems));
       const clipped = start > 0 || start + maxItems < count;
-      if (
-        this.estimateLines(start, maxItems, width) + (clipped ? 1 : 0) <= budget ||
-        maxItems === 1
-      ) {
+      if (this.estimateLines(start, maxItems) + (clipped ? 1 : 0) <= budget || maxItems === 1) {
         break;
       }
       maxItems -= 1;
@@ -328,18 +347,15 @@ export class ExtensionPicker {
       lines.push(this.nameLine(row, index, width));
       remaining -= 1;
       const nameRow = lines.length - 1;
-      const shown = descriptionLines(row, width).slice(0, Math.max(0, remaining));
-      lines.push(...shown.map((line) => this.fg("text", line)));
-      remaining -= shown.length;
-      this.publishRowRegion(context, nameRow, index, 1 + shown.length, width);
+      this.publishRowRegion(context, nameRow, index, 1, width);
     }
     if (start > 0 || start + maxItems < count) {
       if (remaining > 0) lines.push(this.fg("muted", `  (${this.selected + 1}/${count})`));
     }
     return lines;
   }
-  /** Lines the window needs: group headers, names, and wrapped summaries. */
-  estimateLines(start, count, width) {
+  /** Lines the window needs: one per item, plus visible group headers. */
+  estimateLines(start, count) {
     let lines = 0;
     for (let index = start; index < start + count; index += 1) {
       const row = this.items[index];
@@ -352,14 +368,21 @@ export class ExtensionPicker {
       ) {
         lines += 1;
       }
-      lines += 1 + descriptionLines(row, width).length;
+      lines += 1;
     }
     return lines;
   }
-  /** One row's name line: the selection pointer, then the name elided at the surface. */
+  /** One row's scan line: selection, title, and a right-aligned state. */
   nameLine(row, index, width) {
-    const name = truncateToWidth(row.entry.name, Math.max(1, width - 2), "…");
-    return index === this.selected ? this.fg("accent", `→ ${name}`) : this.fg("text", `  ${name}`);
+    const state = `[${presentGroup(row)}]`;
+    const prefix = index === this.selected ? "→ " : "  ";
+    const nameWidth = Math.max(1, width - visibleWidth(prefix) - visibleWidth(state) - 1);
+    const name = truncateToWidth(row.entry.name, nameWidth, "…");
+    const gap = " ".repeat(
+      Math.max(1, width - visibleWidth(prefix) - visibleWidth(name) - visibleWidth(state)),
+    );
+    const title = index === this.selected ? this.fg("accent", name) : this.fg("text", name);
+    return `${this.fg(index === this.selected ? "accent" : "dim", prefix)}${title}${gap}${this.fg(isPresentRow(row) ? "success" : "muted", state)}`;
   }
   publishRowRegion(context, row, index, height, width) {
     if (context === undefined) return;
@@ -379,7 +402,13 @@ export class ExtensionPicker {
         this.requestRender();
         return;
       case "activate":
-        this.selectItem(index);
+        if (!this.pointerSelectionReady || this.selected !== index) {
+          this.selectItem(index);
+          this.pointerSelectionReady = true;
+          this.requestRender();
+          return;
+        }
+        this.pointerSelectionReady = false;
         this.activateSelected();
         return;
       case "dismiss":
@@ -391,7 +420,7 @@ export class ExtensionPicker {
         return;
     }
   }
-  renderPane(width) {
+  renderPane(width, budget) {
     const row = this.selectedRow();
     if (row === undefined) return [];
     switch (this.mode) {
@@ -400,53 +429,16 @@ export class ExtensionPicker {
       case "installing":
         return this.renderInstalling(row, width);
       case "browse":
-        return this.renderInfo(row, width);
+        return this.renderInfo(row, width, budget);
     }
   }
-  renderInfo(row, width) {
-    const fact = this.tokenFacts.get(row.source);
-    const author = authorText(row.entry);
-    const license = licenseText(row.entry);
-    const fields = [
-      { label: "status", value: isPresentRow(row) ? "installed" : "available" },
-      { label: "core", value: row.entry.core === true ? "core - ships in product" : "optional" },
-      { label: "source", value: row.source },
-      ...(row.entry.category === undefined
-        ? []
-        : [{ label: "category", value: row.entry.category }]),
-      { label: "context cost", value: costText(fact, row.entry) },
-      ...(row.entry.extensionApi === ""
-        ? []
-        : [{ label: "extension api", value: row.entry.extensionApi }]),
-      { label: "tools", value: toolsText(fact) },
-      { label: "requirements", value: requirementsText(row.entry.requirements) },
-      ...(author === undefined ? [] : [{ label: "author", value: author }]),
-      ...(license === undefined ? [] : [{ label: "license", value: license }]),
-      ...(row.entry.homepage === undefined
-        ? []
-        : [{ label: "homepage", value: row.entry.homepage }]),
-      ...(row.entry.docs === undefined ? [] : [{ label: "docs", value: row.entry.docs }]),
-    ];
-    const lines = [
-      this.fg(
-        "accent",
-        truncateToWidth(`${row.entry.core === true ? "core " : ""}${row.entry.name}`, width, ""),
-      ),
-    ];
-    lines.push(
-      ...keyValue(
-        fields.map(({ label, value }) => ({
-          label: span("dim", label),
-          value: span("dim", value),
-        })),
-        this.fg,
-        { gap: 2 },
-      )(width),
-    );
-    lines.push(this.fg("dim", trustLine(row.entry)));
-    lines.push(this.fg("dim", costNote(fact, row.entry)));
-    lines.push("");
-    lines.push(pickerActionLine(this.fg, row));
+  renderInfo(row, width, budget) {
+    const state = {
+      detailFocused: this.detailFocused,
+      detailScrollTop: this.detailScrollTop,
+    };
+    const lines = renderPickerInfo(row, width, budget, this.fg, this.tokenFacts, state);
+    this.detailScrollTop = state.detailScrollTop;
     return lines;
   }
   renderConfirm(row, width) {
@@ -488,13 +480,6 @@ export class ExtensionPicker {
       ? this.fg("accent", `› ${label}`)
       : this.fg("dim", `  ${label}`);
   }
-  /**
-   * The board's only legend, derived from the binding table the input goes
-   * through so a rebound key updates its own advertisement, and wrapped to
-   * the surface rather than truncated — the frame's own hint is suppressed
-   * at the mount, so this line is what teaches the keys. Bare `q` is the
-   * picker's hardcoded extra and is advertised as such.
-   */
   footer(width) {
     const kb = getKeybindings();
     const up = keyHint(kb.getKeys("tui.select.up"), "↑");
@@ -504,6 +489,7 @@ export class ExtensionPicker {
       {
         mode: this.mode,
         searching: this.searchQuery !== "",
+        detailFocused: this.detailFocused,
         action: row === undefined ? "none" : rowAction(row),
       },
       {

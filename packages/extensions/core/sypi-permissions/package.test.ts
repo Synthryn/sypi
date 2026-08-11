@@ -12,7 +12,7 @@ afterEach(() => {
   for (const cache of caches.splice(0)) rmSync(cache, { recursive: true, force: true });
 });
 
-const SHIPPED_SOURCES = ["channel.ts", "config.ts", "guard.ts", "index.ts"];
+const SHIPPED_SOURCES = ["channel.ts", "config.ts", "guard.ts", "index.ts", "policy.ts"];
 
 describe("sypi-permissions package", () => {
   it("ships the standalone approval-policy runtime with a clean pack layout", () => {
@@ -41,6 +41,8 @@ describe("sypi-permissions package", () => {
       "index.js",
       "index.ts",
       "package.json",
+      "policy.js",
+      "policy.ts",
       "seeds.js",
       "seeds.ts",
     ]);
@@ -51,9 +53,13 @@ describe("sypi-permissions package", () => {
       const text = readFileSync(join(PACKAGE_DIR, source), "utf8");
       expect(text, source).not.toMatch(/(?:\.\.\/)+core\//u);
       expect(text, source).not.toMatch(
-        /from "(?:\.\.\/|\.\/)(?!guard|channel|config|index|seeds)/u,
+        /from "(?:\.\.\/|\.\/)(?!guard|channel|config|index|policy|seeds)/u,
       );
-      expect(text, source).toMatch(/from "@synthryn\/sypi-coding-agent"/u);
+      expect(text, source).toMatch(
+        source === "policy.ts"
+          ? /from "\.\/(?:channel|config|guard)\.ts"/u
+          : /from "@synthryn\/sypi-coding-agent"/u,
+      );
     }
   });
 

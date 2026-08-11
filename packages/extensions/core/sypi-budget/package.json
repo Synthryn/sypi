@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-budget",
   "version": "0.5.0",
-  "description": "Preflight token budgeting and prefix-cache accounting for SyPi",
+  "description": "Show preflight token budgets, prompt-cache accounting, and conversation spend in /budget. Use it when you need to understand or constrain context growth before a long run. Primary capability: a human-facing budgeting board with no model-facing tool.",
   "keywords": [
     "budget",
     "extension",

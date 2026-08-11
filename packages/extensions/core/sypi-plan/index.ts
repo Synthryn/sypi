@@ -38,13 +38,27 @@ export interface PlanState {
   steps: string[];
   approved: boolean;
   taskIds?: string[];
+  /** Existing task-board tag shared by every task seeded from this draft. */
+  taskGroup?: string;
 }
 
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 48 } as const;
+const TASK_GROUP_SLUG_LENGTH = 48;
 
 export function normalizeSteps(raw: readonly string[]): string[] {
   return raw.map((step) => step.trim().replace(/\s+/g, " ")).filter((step) => step !== "");
+}
+
+/** Stable, human-readable tag for the task group created by a plan. */
+export function taskGroupForPlan(plan: Pick<PlanState, "title" | "steps">): string {
+  const basis = plan.title?.trim() || plan.steps[0]?.trim() || "untitled";
+  const slug = basis
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, TASK_GROUP_SLUG_LENGTH);
+  return `plan:${slug || "untitled"}`;
 }
 
 export function renderPlan(plan: PlanState): string {
@@ -54,6 +68,7 @@ export function renderPlan(plan: PlanState): string {
     lines.push(`${index + 1}. ${step}`);
   });
   if (plan.steps.length === 0) lines.push("(no steps)");
+  if (plan.taskGroup !== undefined) lines.push(`task group: ${plan.taskGroup}`);
   if (plan.approved && plan.taskIds !== undefined && plan.taskIds.length > 0) {
     lines.push(`approved -> ${plan.taskIds.join(", ")}`);
   }
@@ -62,9 +77,11 @@ export function renderPlan(plan: PlanState): string {
 
 function approvePlan(plan: PlanState, cwd: string): string[] {
   if (plan.approved && plan.taskIds !== undefined) return plan.taskIds;
-  const ids = materializeTasks(cwd, plan.steps);
+  const taskGroup = plan.taskGroup ?? taskGroupForPlan(plan);
+  const ids = materializeTasks(cwd, plan.steps, { tags: [taskGroup] });
   plan.approved = true;
   plan.taskIds = ids;
+  plan.taskGroup = taskGroup;
   return ids;
 }
 
@@ -193,7 +210,7 @@ async function promptText(ctx: ExtensionContext, title: string): Promise<string 
 
 /** The review board's action rows; plan steps shown above, these are the choices. */
 const REVIEW_ITEMS: readonly SelectItem[] = [
-  { value: "approve", label: "approve", description: "seed the steps as tasks" },
+  { value: "approve", label: "approve", description: "add this task group to /tasks" },
   { value: "edit", label: "edit step", description: "change a step's text" },
   { value: "add", label: "add step", description: "append a new step" },
   { value: "delete", label: "delete step", description: "remove a step" },
@@ -218,7 +235,7 @@ export function buildReviewBoard(
     current.approved || current.steps.length === 0
       ? []
       : [
-          `— approve writes ${current.steps.length} step${current.steps.length === 1 ? "" : "s"} as task${current.steps.length === 1 ? "" : "s"} on the board —`,
+          `— approve adds ${current.steps.length} task${current.steps.length === 1 ? "" : "s"} to shared /tasks (group: ${current.taskGroup ?? taskGroupForPlan(current)}) —`,
         ];
   return {
     render: (width: number): string[] => [
@@ -245,15 +262,15 @@ export function buildReviewBoard(
 
 const DRAFT_HINT =
   "Awaiting the user's review — nothing has been written, and file-mutating tool calls are " +
-  "blocked until the plan is approved. The user edits/approves this plan inline (/plan). Once " +
-  "the user approves, the steps become the task board.";
+  "blocked until the task draft is approved. The user edits/approves this draft inline (/plan). " +
+  "Once approved, its steps become one tagged task group on the shared /tasks board.";
 
 const TOOL_DESCRIPTION =
-  "editable plan preview that becomes the task board. prefer a plan for multi-step work " +
+  "editable task-group draft for the shared /tasks board. prefer a draft for multi-step work " +
   "(default: 3+ steps, tunable via profile plan.minSteps). op:draft proposes numbered steps " +
-  "and writes NOTHING, op:show shows the plan, op:clear discards it. only the user approves, " +
-  "inline through /plan — there is no approve op, so wait for them, and note that " +
-  "file-mutating tool calls stay blocked while a draft awaits approval";
+  "and writes NOTHING, op:show shows the draft, op:clear discards it. only the user approves, " +
+  "inline through /plan — there is no approve op, so wait for them. approval writes one tagged " +
+  "task per step to /tasks; file-mutating tool calls stay blocked while a draft awaits approval";
 
 /** Standing per-session cost of having the mode: the tool description in the roster. */
 const DESCRIPTION_TOKENS = estimateTokens(TOOL_DESCRIPTION);
@@ -305,6 +322,12 @@ export default function (api: ExtensionAPI): void {
           plan = {
             steps,
             approved: false,
+            taskGroup: taskGroupForPlan({
+              steps,
+              ...(params.title !== undefined && params.title.trim() !== ""
+                ? { title: params.title.trim() }
+                : {}),
+            }),
             ...(params.title !== undefined && params.title.trim() !== ""
               ? { title: params.title.trim() }
               : {}),
@@ -315,7 +338,12 @@ export default function (api: ExtensionAPI): void {
           render(ctx);
           return {
             content: [{ type: "text", text }],
-            details: { steps: plan.steps, approved: false, modeTokens },
+            details: {
+              steps: plan.steps,
+              approved: false,
+              taskGroup: plan.taskGroup,
+              modeTokens,
+            },
           };
         }
         if (params.op === "show") {
@@ -392,7 +420,7 @@ export default function (api: ExtensionAPI): void {
           const ids = approve(current, ctx.cwd);
           render(ctx);
           ctx.ui.notify(
-            `plan approved — ${ids.length} task${ids.length === 1 ? "" : "s"} seeded on the board: ${ids.join(", ")}`,
+            `task group approved — ${ids.length} task${ids.length === 1 ? "" : "s"} added to /tasks: ${ids.join(", ")}`,
             "info",
           );
         } catch (error) {
@@ -436,9 +464,9 @@ export default function (api: ExtensionAPI): void {
   };
 
   const USAGE =
-    "editable plan -> task board. /plan <task…> asks the agent to draft a plan · " +
-    "/plan reviews & edits the draft, then approve to seed tasks on the board · " +
-    "/plan approve · /plan show · /plan clear · /tasks opens the board";
+    "shared task board workflow: /plan <task…> drafts a task group · " +
+    "/plan reviews & edits it · /plan approve adds its tagged tasks to /tasks · " +
+    "/plan show · /plan clear · /tasks opens the shared board";
 
   /**
    * Ask the agent (its own turn, no LLM call spawned here) to draft a plan for
@@ -457,7 +485,7 @@ export default function (api: ExtensionAPI): void {
 
   api.registerCommand("plan", {
     description:
-      "draft, edit, and approve a plan that becomes the task board: /plan [<task> | show | approve | clear]",
+      "draft a tagged task group for the shared /tasks board: /plan [<task> | show | approve | clear]",
     handler: async (args, ctx): Promise<void> => {
       const trimmed = args.trim();
       const keyword = trimmed.toLowerCase();
@@ -491,7 +519,7 @@ export default function (api: ExtensionAPI): void {
           const ids = approve(plan, ctx.cwd);
           render(ctx);
           ctx.ui.notify(
-            `plan approved — ${ids.length} task${ids.length === 1 ? "" : "s"} seeded on the board: ${ids.join(", ")}`,
+            `task group approved — ${ids.length} task${ids.length === 1 ? "" : "s"} added to /tasks: ${ids.join(", ")}`,
             "info",
           );
         } catch (error) {

@@ -16,22 +16,20 @@ export function renderSplitPickerBody(
   fg: Fg,
   context: RenderContext | undefined,
   renderList: (width: number, budget: number, context?: RenderContext) => readonly string[],
-  renderPane: (width: number) => readonly string[],
+  renderPane: (width: number, budget: number) => readonly string[],
 ): string[] | undefined {
-  if (width < 70) return undefined;
+  // Keep both panes readable at the minimum supported terminal width; the
+  // stacked layout gives the inspector more room until the split has a real
+  // list and detail column.
+  if (width < 88) return undefined;
   const leftWidth = Math.max(28, Math.min(40, Math.floor(width * 0.35)));
   const rightWidth = Math.max(1, width - leftWidth - 3);
   const bodyBudget = Math.max(2, viewport - headerRows - footerRows - 1);
   const left = renderList(leftWidth, bodyBudget, context?.offset(headerRows));
-  const rightWrapped = renderPane(rightWidth).flatMap((line) => wrapTextWithAnsi(line, rightWidth));
-  const right =
-    rightWrapped.length <= bodyBudget
-      ? rightWrapped
-      : [
-          ...rightWrapped.slice(0, Math.max(0, bodyBudget - 3)),
-          fg("dim", "  … details continue below"),
-          ...rightWrapped.slice(-2),
-        ].slice(0, bodyBudget);
+  const rightWrapped = renderPane(rightWidth, bodyBudget).flatMap((line) =>
+    wrapTextWithAnsi(line, rightWidth),
+  );
+  const right = fitPane(rightWrapped, bodyBudget, fg);
   return Array.from({ length: Math.max(left.length, right.length, 1) }, (_, index) => {
     const leftLine = left[index] ?? "";
     const rightLine = right[index] ?? "";
@@ -39,6 +37,15 @@ export function renderSplitPickerBody(
       Math.max(0, leftWidth - visibleWidth(leftLine)),
     )} ${fg("dim", "│")} ${truncateToWidth(rightLine, rightWidth, "")}`;
   });
+}
+
+/** Keep the pane headline and its final action visible when a state pane overflows. */
+function fitPane(lines: readonly string[], budget: number, fg: Fg): string[] {
+  if (lines.length <= budget) return [...lines];
+  return [...lines.slice(0, Math.max(0, budget - 3)), fg("dim", "  …"), ...lines.slice(-2)].slice(
+    0,
+    budget,
+  );
 }
 
 interface PickerSurfaceOptions {
@@ -57,7 +64,7 @@ interface PickerSurfaceOptions {
     budget: number,
     context?: RenderContext,
   ) => readonly string[];
-  readonly renderPane: (width: number) => readonly string[];
+  readonly renderPane: (width: number, budget: number) => readonly string[];
 }
 
 export function renderPickerSurface(options: PickerSurfaceOptions): string[] {
@@ -88,9 +95,10 @@ export function renderPickerSurface(options: PickerSurfaceOptions): string[] {
   );
   if (splitBody !== undefined) return [...header, ...splitBody, "", ...footer];
 
-  const pane = renderPane(width);
   const chrome = headerRows + 3 + footer.length; // header, divider, its blank, footer's blank
-  const paneShown = pane.slice(0, Math.max(0, viewport - chrome - 2));
+  const paneBudget = Math.max(0, viewport - chrome - 2);
+  const pane = renderPane(width, paneBudget);
+  const paneShown = fitPane(pane, paneBudget, fg);
   const listBudget = Math.max(2, viewport - chrome - paneShown.length);
   const list = renderList(width, listBudget, browse ? context?.offset(headerRows) : undefined);
   return [...header, ...list, fg("dim", divider.repeat(width)), "", ...paneShown, "", ...footer];

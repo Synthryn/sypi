@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-sandbox",
   "version": "0.5.0",
-  "description": "Optional kernel filesystem sandbox hook for SyPi (macOS seatbelt)",
+  "description": "Wrap bash commands in SyPi's opt-in filesystem sandbox policy on macOS. Use it when you want shadow reporting or kernel-enforced write boundaries; it is inert unless the profile enables sandbox mode and does not restrict reads, network, or extension code. Primary capability: the bash tool hook.",
   "keywords": [
     "extension",
     "sandbox",

@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-rtk",
   "version": "0.5.0",
-  "description": "Forced token-killer proxy that routes SyPi bash commands through rtk",
+  "description": "Route SyPi bash commands through the rtk token-killer proxy and retain honest command output. Use it when shell output volume and token spend need a bounded default. Primary capability: the automatic bash proxy; if the rtk binary is absent, commands degrade to raw execution with a notice.",
   "keywords": [
     "extension",
     "rtk",

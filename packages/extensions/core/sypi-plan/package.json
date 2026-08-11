@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-plan",
   "version": "0.5.0",
-  "description": "Optional reviewed planning workflow and markdown task boards for SyPi",
+  "description": "Create reviewed plans and markdown task boards that keep implementation work visible and gated. Use it when a task needs explicit steps, review choices, or resumable task state. Primary capability: /plan, /tasks, and the plan/tasks tools.",
   "keywords": [
     "extension",
     "plan",
