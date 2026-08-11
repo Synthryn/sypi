@@ -1,6 +1,6 @@
 {
   "budget": {
-    "max": 29,
+    "max": 28,
     "maxUnused": 0,
     "raises": [
       {
@@ -52,6 +52,11 @@
         "date": "2026-08-09",
         "max": 29,
         "reason": "Added /btw as the human-initiated side-question route; it keeps a bounded query out of the main conversation and has no existing surface."
+      },
+      {
+        "date": "2026-08-10",
+        "max": 28,
+        "reason": "Release tooling consolidation retired /changelog and optional /minimax while adding /discovery; the measured palette now has 28 commands."
       }
     ],
     "tools": {
