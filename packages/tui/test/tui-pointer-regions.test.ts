@@ -8,7 +8,6 @@ import type { PointerIntent, RenderContext } from "../src/pointer-regions.ts";
 import {
   Container,
   POINTER_TRACKING_CLICK,
-  POINTER_TRACKING_DRAG,
   POINTER_TRACKING_FULL,
   POINTER_TRACKING_OFF,
   type Component,
@@ -439,17 +438,35 @@ void describe("TUI rendered pointer regions", () => {
 
     assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
     terminal.sendInput("\x1b[<0;1;1M");
-    assert.ok(terminal.writes.includes(POINTER_TRACKING_DRAG));
+    assert.strictEqual(terminal.writes.at(-1), POINTER_TRACKING_FULL);
     terminal.sendInput("\x1b[<32;1;2M");
     terminal.sendInput("\x1b[<0;1;2m");
-    await settleFrame();
 
     assert.deepStrictEqual(surface.intents, [
       { kind: "activate", column: 0, row: 0 },
       { kind: "drag", phase: "move", column: 0, row: 1 },
       { kind: "drag", phase: "end", column: 0, row: 1 },
     ]);
-    assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+    assert.strictEqual(terminal.writes.at(-1), POINTER_TRACKING_CLICK);
+    tui.stop();
+  });
+
+  void it("restores click tracking when shift-release cancels a captured drag", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const surface = new SelectableSurface();
+    tui.addChild(surface);
+    tui.setFocus(surface);
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    assert.strictEqual(terminal.writes.at(-1), POINTER_TRACKING_FULL);
+    terminal.sendInput("\x1b[<4;1;1m");
+    assert.strictEqual(terminal.writes.at(-1), POINTER_TRACKING_CLICK);
+    terminal.sendInput("\x1b[<32;1;2M");
+
+    assert.deepStrictEqual(surface.intents, [{ kind: "activate", column: 0, row: 0 }]);
     tui.stop();
   });
 

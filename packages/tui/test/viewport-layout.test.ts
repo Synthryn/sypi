@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { Text } from "../src/components/text.ts";
 import type { RenderContext } from "../src/pointer-regions.ts";
 import { ViewportLayout } from "../src/components/viewport.ts";
-import { POINTER_TRACKING_CLICK, TUI, type Component } from "../src/tui.ts";
+import { POINTER_TRACKING_CLICK, POINTER_TRACKING_FULL, TUI, type Component } from "../src/tui.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
 // Regex literals built at runtime: control-character escapes like \x1b in a
@@ -115,9 +115,10 @@ class ScrollableTranscript implements Component {
 class WheelScrollableElastic implements Component {
   offset = 0;
   wheelNotches = 0;
+  readonly lines = ["one", "two", "three", "four", "five", "six", "seven"];
 
   render(): string[] {
-    return ["one", "two", "three", "four", "five", "six", "seven"];
+    return this.lines;
   }
 
   hasContent(): boolean {
@@ -314,10 +315,15 @@ void describe("ViewportLayout", () => {
     await terminal.waitForRender();
     assert.strictEqual(elastic.wheelNotches, 1);
     assert.strictEqual(elastic.offset, 1);
+    // Wheel down returns toward the live tail.
+    terminal.sendInput("\x1b[<65;1;5M");
+    await terminal.waitForRender();
+    assert.strictEqual(elastic.wheelNotches, 2);
+    assert.strictEqual(elastic.offset, 0);
     // Transcript content at the top row routes the same way.
     terminal.sendInput("\x1b[<64;1;1M");
     await terminal.waitForRender();
-    assert.strictEqual(elastic.wheelNotches, 2);
+    assert.strictEqual(elastic.wheelNotches, 3);
     tui.stop();
   });
 
@@ -341,6 +347,38 @@ void describe("ViewportLayout", () => {
     terminal.sendInput("\x1b[<0;1;7M");
     terminal.sendInput("\x1b[<4;1;7M");
     assert.strictEqual(editor.activations, 0);
+    tui.stop();
+  });
+
+  void it("drags the viewport right edge to the tail and restores click tracking", async () => {
+    const terminal = new RecordingTerminal(20, 5);
+    const elastic = new WheelScrollableElastic();
+    const editor = new KeyboardOnlyEditor();
+    const tui = new TUI(terminal);
+    tui.setApplicationViewport(true);
+    tui.addChild(new ViewportLayout(new Lines(["logo"]), elastic, editor));
+    tui.setFocus(editor);
+    tui.start();
+    await terminal.waitForRender();
+
+    terminal.sendInput("\x1b[<4;20;1M");
+    terminal.sendInput("\x1b[<4;20;1m");
+    assert.strictEqual(elastic.offset, 0);
+    assert.ok(!terminal.writes.includes(POINTER_TRACKING_FULL));
+
+    terminal.sendInput("\x1b[<0;20;1M");
+    assert.strictEqual(elastic.offset, 4);
+    assert.strictEqual(terminal.writes.at(-1), POINTER_TRACKING_FULL);
+
+    terminal.sendInput("\x1b[<32;20;5M");
+    assert.strictEqual(elastic.offset, 0);
+    terminal.sendInput("\x1b[<0;20;5m");
+    assert.strictEqual(terminal.writes.at(-1), POINTER_TRACKING_CLICK);
+
+    elastic.lines.push("eight");
+    tui.requestRender(true);
+    await terminal.waitForRender();
+    assert.deepStrictEqual(terminal.getViewport(), ["six", "seven", "eight", "compose", "footer"]);
     tui.stop();
   });
 

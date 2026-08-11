@@ -14,6 +14,45 @@ export interface ScrollableElastic {
   scrollBy?(delta: -1 | 1): void;
 }
 
+interface ScrollbarGeometry {
+  readonly height: number;
+  readonly maxOffset: number;
+  readonly thumbSize: number;
+  readonly travel: number;
+}
+
+function clamp(value: number, minimum: number, maximum: number): number {
+  return Math.max(minimum, Math.min(maximum, value));
+}
+
+function scrollbarGeometry(maxOffset: number, height: number): ScrollbarGeometry {
+  const boundedHeight = Math.max(1, Math.floor(height));
+  const boundedOffset = Math.max(0, Math.floor(maxOffset));
+  const contentRows = boundedHeight + boundedOffset;
+  const thumbSize = Math.max(1, Math.floor((boundedHeight * boundedHeight) / contentRows));
+  return {
+    height: boundedHeight,
+    maxOffset: boundedOffset,
+    thumbSize,
+    travel: boundedHeight - thumbSize,
+  };
+}
+
+function thumbStartForTailOffset(offset: number, geometry: ScrollbarGeometry): number {
+  if (geometry.maxOffset === 0 || geometry.travel === 0) return 0;
+  const tailOffset = clamp(Math.floor(offset), 0, geometry.maxOffset);
+  const headOffset = geometry.maxOffset - tailOffset;
+  return Math.round((headOffset / geometry.maxOffset) * geometry.travel);
+}
+
+function tailOffsetForThumbStart(start: number, geometry: ScrollbarGeometry): number {
+  if (geometry.maxOffset === 0 || geometry.travel === 0) return 0;
+  const headOffset = Math.round(
+    (clamp(start, 0, geometry.travel) / geometry.travel) * geometry.maxOffset,
+  );
+  return geometry.maxOffset - headOffset;
+}
+
 /** Shift a pointer intent's row without disturbing its kind or column. */
 function shiftPointerIntent(intent: PointerIntent, rowDelta: number): PointerIntent {
   return { ...intent, row: intent.row + rowDelta };
@@ -62,6 +101,7 @@ export class ViewportLayout implements Component {
   private readonly leading: Component;
   private readonly elastic: Component;
   private readonly trailing: Component;
+  private scrollbarGrabOffset = 0;
   constructor(leading: Component, elastic: Component, trailing: Component) {
     this.leading = leading;
     this.elastic = elastic;
@@ -99,18 +139,19 @@ export class ViewportLayout implements Component {
     let scrollOffset = 0;
     let elasticStart = 0;
     let visibleElastic: string[];
+    let maxScrollOffset = 0;
     if (typeof this.elastic.renderViewport === "function" && elasticBudget > 0) {
       visibleElastic = this.elastic.renderViewport(width, elasticBudget);
       scrollOffset = scrollable.scrollOffset ?? 0;
       elasticStart = Math.max(0, elasticLines.length - visibleElastic.length - scrollOffset);
+      // A visible scrollbar reserves the final column. Measure at that content
+      // width so dragging reaches the same oldest row that the elastic renders.
+      const contentWidth = Math.max(1, width - 1);
+      maxScrollOffset = Math.max(0, this.elastic.render(contentWidth).length - elasticBudget);
     } else {
+      maxScrollOffset = Math.max(0, elasticLines.length - elasticBudget);
       scrollOffset =
-        requested === undefined
-          ? 0
-          : Math.max(
-              0,
-              Math.min(Math.floor(requested), Math.max(0, elasticLines.length - elasticBudget)),
-            );
+        requested === undefined ? 0 : Math.max(0, Math.min(Math.floor(requested), maxScrollOffset));
       // Reconcile the stored offset so the next wheel notch continues from the
       // clamped position; a no-op when the offset already fits its window.
       if (scrollOffset !== requested && typeof scrollable.setScrollOffset === "function") {
@@ -119,6 +160,8 @@ export class ViewportLayout implements Component {
       elasticStart = Math.max(0, elasticLines.length - elasticBudget - scrollOffset);
       visibleElastic = elasticLines.slice(elasticStart, elasticStart + elasticBudget);
     }
+
+    const frameHeight = visibleLeading.length + visibleElastic.length + visibleTrailing.length;
 
     if (context !== undefined) {
       // Full-frame wheel surface: header, footer, and composer rows route
@@ -131,7 +174,7 @@ export class ViewportLayout implements Component {
           column: 0,
           row: 0,
           width,
-          height: visibleLeading.length + visibleElastic.length + visibleTrailing.length,
+          height: frameHeight,
           wheelOnly: true,
           handlePointer: (intent) => {
             // Pointer delta follows screen direction (-1 is wheel up), while
@@ -161,6 +204,49 @@ export class ViewportLayout implements Component {
           trailingStart + visibleTrailing.length,
         ),
       );
+      if (
+        this.hasElasticContent &&
+        width > 0 &&
+        visibleElastic.length > 0 &&
+        maxScrollOffset > 0 &&
+        typeof scrollable.setScrollOffset === "function"
+      ) {
+        const geometry = scrollbarGeometry(maxScrollOffset, visibleElastic.length);
+        const thumbStart = thumbStartForTailOffset(scrollOffset, geometry);
+        const moveScrollbar = (row: number): void => {
+          scrollable.setScrollOffset?.(
+            tailOffsetForThumbStart(row - this.scrollbarGrabOffset, geometry),
+          );
+        };
+        context.publish({
+          id: "app-viewport-scrollbar",
+          column: width - 1,
+          row: visibleLeading.length,
+          width: 1,
+          height: visibleElastic.length,
+          wheelOnly: true,
+          supportsDrag: true,
+          handlePointer: (intent) => {
+            if (intent.kind === "scroll") {
+              scrollable.scrollBy?.(intent.delta === -1 ? 1 : -1);
+              return;
+            }
+            if (intent.kind === "activate") {
+              const overThumb =
+                intent.row >= thumbStart && intent.row < thumbStart + geometry.thumbSize;
+              this.scrollbarGrabOffset = overThumb
+                ? intent.row - thumbStart
+                : Math.floor(geometry.thumbSize / 2);
+              moveScrollbar(intent.row);
+              return;
+            }
+            if (intent.kind === "drag") {
+              moveScrollbar(intent.row);
+              if (intent.phase === "end") this.scrollbarGrabOffset = 0;
+            }
+          },
+        });
+      }
     }
 
     return [...visibleLeading, ...visibleElastic, ...visibleTrailing];

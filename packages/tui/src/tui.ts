@@ -173,15 +173,24 @@ interface PointerCoverage {
   readonly height: number;
 }
 
-/** Internal pointer lease; terminals expose button reporting but no wheel-only mode. */
-type EffectivePointerPolicy = PointerPolicy | "wheel-only";
+/** Internal pointer leases for rendered fallbacks the terminal cannot express directly. */
+type EffectivePointerPolicy = PointerPolicy | "wheel-only" | "wheel-drag";
 
 function acceptsEffectivePointer(
   policy: EffectivePointerPolicy,
   event: TuiPointerInputEvent,
 ): boolean {
-  if (policy !== "wheel-only") return acceptsPointer(policy, event);
-  return event.action === "wheel" && acceptsPointer("click-only", event);
+  if (policy === "wheel-only") {
+    return event.action === "wheel" && acceptsPointer("click-only", event);
+  }
+  if (policy === "wheel-drag") {
+    return (
+      acceptsPointer("click-only", event) &&
+      (event.action === "wheel" ||
+        ((event.action === "press" || event.action === "release") && event.button === 0))
+    );
+  }
+  return acceptsPointer(policy, event);
 }
 
 /** Collects one frame's regions while components render, before screen placement. */
@@ -1197,10 +1206,10 @@ export class TUI extends Container {
     if (this.hasReachableNonCapturingFullPointerOverlay()) return "full";
     const ownerPolicy = owner.inputLayer?.pointerPolicy ?? owner.pointerPolicy ?? "none";
     if (ownerPolicy !== "none") return ownerPolicy;
-    // A keyboard-only owner still retains clicks. A rendered wheel fallback
-    // may lease button reporting, but routePointer filters every non-wheel
-    // report before hit testing; Shift-click and explicit selection mode stay
-    // terminal-owned.
+    // A keyboard-only owner may lease button reporting for wheel and scrollbar
+    // input. Routing still admits only those passive regions; Shift-click and
+    // explicit selection mode stay terminal-owned.
+    if (this.hasReachableWheelDragRegion()) return "wheel-drag";
     return this.hasReachableWheelOnlyRegion() ? "wheel-only" : "none";
   }
 
@@ -1232,6 +1241,17 @@ export class TUI extends Container {
     return this.pointerRegions.some(
       (region) =>
         region.wheelOnly === true &&
+        (capturingOverlay === undefined || region.owner === capturingOverlay.component) &&
+        !this.isPointerRegionFullyCovered(region),
+    );
+  }
+
+  private hasReachableWheelDragRegion(): boolean {
+    const capturingOverlay = this.getTopmostVisibleOverlay();
+    return this.pointerRegions.some(
+      (region) =>
+        region.wheelOnly === true &&
+        region.supportsDrag === true &&
         (capturingOverlay === undefined || region.owner === capturingOverlay.component) &&
         !this.isPointerRegionFullyCovered(region),
     );
@@ -1283,7 +1303,7 @@ export class TUI extends Container {
       policy === "none"
         ? POINTER_TRACKING_OFF
         : dragActive
-          ? POINTER_TRACKING_DRAG
+          ? POINTER_TRACKING_FULL
           : policy === "full"
             ? POINTER_TRACKING_FULL
             : POINTER_TRACKING_CLICK;
@@ -1313,7 +1333,10 @@ export class TUI extends Container {
     if (!acceptsEffectivePointer(policy, event)) {
       // Shift-click is reserved for terminal selection. Its release still
       // ends an earlier application drag, but must not reach the component.
-      if (event.action === "release" && event.button === 0) this.pointerDragCapture = undefined;
+      if (event.action === "release" && event.button === 0) {
+        this.pointerDragCapture = undefined;
+        this.syncPointerTracking();
+      }
       return "filtered";
     }
     const dragCapture = this.pointerDragCapture;
@@ -1324,10 +1347,14 @@ export class TUI extends Container {
       dragCapture.owner !== owner
     ) {
       this.pointerDragCapture = undefined;
+      this.syncPointerTracking();
     }
     if (dragCapture !== undefined && dragCapture.owner === owner && this.isDragEvent(event)) {
       const intent = this.toDragIntent(event, dragCapture.region);
-      if (event.action === "release") this.pointerDragCapture = undefined;
+      if (event.action === "release") {
+        this.pointerDragCapture = undefined;
+        this.syncPointerTracking();
+      }
       if (intent === undefined) return "filtered";
       dragCapture.region.handlePointer(intent);
       return "delivered";
@@ -1340,15 +1367,23 @@ export class TUI extends Container {
       this.pointerRegionsWidth !== this.terminal.columns ||
       this.pointerRegionsHeight !== this.terminal.rows
     ) {
-      if (directPointer && policy !== "wheel-only") {
+      if (directPointer && policy !== "wheel-only" && policy !== "wheel-drag") {
         return this.inputAuthority.dispatchPointer(event, policy);
       }
       return "filtered";
     }
 
-    const region = this.findPointerRegion(event.column, event.row, policy === "wheel-only");
+    const regionFilter =
+      policy === "wheel-only"
+        ? "wheel-only"
+        : policy === "wheel-drag"
+          ? event.action === "wheel"
+            ? "wheel-only"
+            : "wheel-drag"
+          : "any";
+    const region = this.findPointerRegion(event.column, event.row, regionFilter);
     if (region === undefined) {
-      if (directPointer && policy !== "wheel-only") {
+      if (directPointer && policy !== "wheel-only" && policy !== "wheel-drag") {
         return this.inputAuthority.dispatchPointer(event, policy);
       }
       return "filtered";
@@ -1369,9 +1404,9 @@ export class TUI extends Container {
     ) {
       return "delivered";
     }
-    region.handlePointer(intent);
     // Only regions that opt into drag support capture the press; everything
-    // else stays click-only and never receives drag intents on release.
+    // else stays click-only and never receives drag intents on release. Arm
+    // motion before invoking the handler so a held pointer cannot outrun it.
     if (
       intent.kind === "activate" &&
       event.action === "press" &&
@@ -1379,7 +1414,9 @@ export class TUI extends Container {
       region.supportsDrag === true
     ) {
       this.pointerDragCapture = { owner, region };
+      this.syncPointerTracking();
     }
+    region.handlePointer(intent);
     return "delivered";
   }
 
@@ -1405,14 +1442,15 @@ export class TUI extends Container {
   private findPointerRegion(
     column: number,
     row: number,
-    wheelOnly = false,
+    filter: "any" | "wheel-only" | "wheel-drag" = "any",
   ): PublishedPointerRegion | undefined {
     const capturingOverlay = this.getTopmostVisibleOverlay();
     for (let index = this.pointerRegions.length - 1; index >= 0; index -= 1) {
       const region = this.pointerRegions[index];
       if (
         region === undefined ||
-        (wheelOnly && region.wheelOnly !== true) ||
+        (filter === "wheel-only" && region.wheelOnly !== true) ||
+        (filter === "wheel-drag" && (region.wheelOnly !== true || region.supportsDrag !== true)) ||
         (capturingOverlay !== undefined && region.owner !== capturingOverlay.component) ||
         column < region.column ||
         row < region.row ||
