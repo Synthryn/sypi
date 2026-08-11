@@ -6,7 +6,6 @@
  * a compact incident brief (`brief.ts`), never the raw diff; injections are
  * rate-limited and night-gated.
  */
-import { readFileSync } from "node:fs";
 import { dirname, relative } from "node:path";
 import {
   discoverGate,
@@ -29,9 +28,16 @@ import {
 } from "./citations.js";
 import { assertsSuccess, assistantText } from "./claims.js";
 import { DEFAULT_CONFIG, readVerifyConfig } from "./config.js";
-import { pickNewFindings, renderFinding } from "./diagnostics.js";
 import { readSurveyToolchain, suggestFormatter } from "./formatter.js";
-import { commandKind, VerifyLedger } from "./ledger.js";
+import {
+  failureDetail,
+  diagnoseChanged,
+  recordGate,
+  runGate,
+  seedBaseline,
+  toolingNote,
+} from "./gates.js";
+import { VerifyLedger } from "./ledger.js";
 import { isNight, RateLimiter } from "./nag.js";
 import { buildReceipt } from "./receipt.js";
 import { buildRemedyHint } from "./remedy.js";
@@ -42,10 +48,8 @@ import {
   distinctGateRoots,
   fileInRoot,
   parsePorcelainPaths,
-  tail,
   whereLabel,
 } from "./runtime-helpers.js";
-import { classifyTestFailure } from "./testsignal.js";
 const TRIPWIRE_TYPE = "sypi.verify.tripwire";
 const DONE_GATE_TYPE = "sypi.verify.donegate";
 const TEST_TYPE = "sypi.verify.test";
@@ -73,26 +77,6 @@ function readSessionEntries(ctx) {
     }
   }
   return out;
-}
-/** Soft note for a gate command that could not be spawned; never a block. */
-function toolingNote(run) {
-  const label = run.commands.at(-1)?.label ?? "the gate command";
-  return `verify: \`${label}\` could not be spawned (exit 127) — tooling absent, gate skipped. Not a gate failure; install the tool (or fix PATH) to re-enable verification.`;
-}
-/** Render a gate failure as findings (preferred) or an output tail. */
-function failureDetail(run) {
-  if (run.findings.length > 0) {
-    return run.findings
-      .slice(0, 8)
-      .map((f) =>
-        `  ${f.file ?? "?"}:${f.line ?? "?"}  ${f.severity} ${f.ruleId ?? ""} ${f.message}`.replace(
-          /\s+$/,
-          "",
-        ),
-      )
-      .join("\n");
-  }
-  return tail(run.output, 1200);
 }
 /**
  * Wire verification onto SyPi. Every external dependency (gate discovery, the
@@ -207,61 +191,6 @@ export function registerVerify(api, deps = {}) {
       force ? { triggerTurn: true } : undefined,
     );
   };
-  /** Run every discovered gate command in order, stopping at the first real failure. */
-  const runGate = async (gate, cwd, timeoutMs) => {
-    const commands = [];
-    const outputs = [];
-    const brokenTests = [];
-    let exitCode = 0;
-    let toolingAbsent = false;
-    for (const cmd of gate.commands) {
-      const kind = commandKind(cmd.label) ?? "check";
-      const result = await runCommand(cmd.command, cmd.args, cwd, timeoutMs);
-      outputs.push(result.output);
-      if (result.exitCode === 0) {
-        commands.push({ label: cmd.label, exitCode: 0, kind });
-        continue;
-      }
-      if (result.exitCode === 127) {
-        commands.push({ label: cmd.label, exitCode: 127, kind });
-        exitCode = 127;
-        toolingAbsent = true;
-        break;
-      }
-      // A test command that collected nothing (broken harness / no tests) is not
-      // an agent-caused red: exclude it from the verdict and keep going. It is
-      // NOT recorded in `commands`, so it never arms the ledger or the receipt.
-      if (kind === "test") {
-        const cls = classifyTestFailure(result.output);
-        if (cls === "broken-harness" || cls === "no-tests") {
-          brokenTests.push({ label: cmd.label, classification: cls });
-          continue;
-        }
-      }
-      commands.push({ label: cmd.label, exitCode: result.exitCode, kind });
-      exitCode = result.exitCode;
-      break;
-    }
-    const output = outputs.join("\n");
-    return {
-      commands,
-      exitCode,
-      output,
-      toolingAbsent,
-      brokenTests,
-      findings: parseGateOutput(output, { cwd, exitCode }).findings,
-    };
-  };
-  const recordGate = (run, root, sessionCwd) => {
-    // A spawn-failed run never enters the ledger: tooling-absent is not a red
-    // gate, and recording exit 127 would arm the green-lie tripwire on a
-    // missing binary instead of a real failure.
-    if (run.toolingAbsent) return;
-    // Tag the command with its sub-repo when the gate ran outside the session
-    // cwd, so a multi-repo receipt distinguishes which repo each command ran in.
-    const prefix = root === sessionCwd ? "" : `${relative(sessionCwd, root) || root}: `;
-    for (const c of run.commands) ledger.recordGateRun(`${prefix}${c.label}`, c.exitCode, c.kind);
-  };
   /**
    * Run the discovered gate for each distinct repo root touched this turn, in
    * its OWN directory, recording each. Roots with no gate are skipped; the
@@ -272,8 +201,8 @@ export function registerVerify(api, deps = {}) {
     for (const root of roots) {
       const gate = discover(root);
       if (!gate.found) continue;
-      const run = await runGate(gate, root, timeoutMs);
-      recordGate(run, root, sessionCwd);
+      const run = await runGate(gate, root, timeoutMs, runCommand);
+      recordGate(ledger, run, root, sessionCwd);
       results.push({ root, run });
     }
     return results;
@@ -549,40 +478,6 @@ export function registerVerify(api, deps = {}) {
  * run of that file, and render them with enclosing-function context. Returns a
  * single appended block, or undefined when there is nothing new / no source.
  */
-async function diagnoseChanged(files, cwd, projectTrusted, diagnostics, knownByFile) {
-  const blocks = [];
-  for (const file of files) {
-    const findings = await diagnostics(file, cwd, projectTrusted);
-    if (findings === undefined || findings.length === 0) continue;
-    // A baseline seeded at read-time holds the file's pre-existing findings,
-    // so on the first edit only edit-introduced errors are fresh. With no
-    // prior read there is no baseline, so every finding surfaces (report-all).
-    const key = absPath(file, cwd);
-    const known = knownByFile.get(key) ?? new Set();
-    const fresh = pickNewFindings(findings, known);
-    knownByFile.set(key, known);
-    if (fresh.length === 0) continue;
-    let source = "";
-    try {
-      source = readFileSync(absPath(file, cwd), "utf8");
-    } catch {
-      // File unreadable (deleted, permissions): render header-only.
-    }
-    for (const finding of fresh) blocks.push(renderFinding(source, finding));
-  }
-  if (blocks.length === 0) return undefined;
-  return `diagnostics after your edit (${blocks.length} new):\n${blocks.join("\n\n")}`;
-}
-/**
- * Seed the diagnostics baseline for `file`: record the fingerprints of its
- * findings at read-time as the "known" set, so a later edit's `pickNewFindings`
- * surfaces only the errors that edit introduces.
- */
-async function seedBaseline(file, cwd, projectTrusted, diagnostics, knownByFile) {
-  const findings = await diagnostics(file, cwd, projectTrusted);
-  if (findings === undefined) return;
-  knownByFile.set(absPath(file, cwd), new Set(findings.map((f) => f.fingerprint)));
-}
 export default function (api) {
   registerVerify(api);
 }

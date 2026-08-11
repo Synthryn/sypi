@@ -6,14 +6,12 @@
  * a compact incident brief (`brief.ts`), never the raw diff; injections are
  * rate-limited and night-gated.
  */
-import { readFileSync } from "node:fs";
 import { dirname, relative } from "node:path";
 import {
   discoverGate,
   type ExtensionAPI,
   type ExtensionContext,
   findGateRoot,
-  type Finding,
   type GateDescriptor,
   parseGateOutput,
 } from "@synthryn/sypi-coding-agent/extension-api";
@@ -34,13 +32,23 @@ import {
 } from "./citations.ts";
 import { assertsSuccess, assistantText } from "./claims.ts";
 import { DEFAULT_CONFIG, type VerifyConfig, readVerifyConfig } from "./config.ts";
-import { pickNewFindings, renderFinding } from "./diagnostics.ts";
 import {
   readSurveyToolchain,
   suggestFormatter,
   type SurveyToolchainProvider,
 } from "./formatter.ts";
-import { type CommandKind, commandKind, VerifyLedger } from "./ledger.ts";
+import {
+  failureDetail,
+  diagnoseChanged,
+  recordGate,
+  runGate,
+  seedBaseline,
+  toolingNote,
+  type CommandRunner,
+  type DiagnosticsProvider,
+  type GateRun,
+} from "./gates.ts";
+import { VerifyLedger } from "./ledger.ts";
 import { isNight, RateLimiter } from "./nag.ts";
 import { buildReceipt } from "./receipt.ts";
 import { buildRemedyHint } from "./remedy.ts";
@@ -52,10 +60,8 @@ import {
   fileInRoot,
   type GateRootFinder,
   parsePorcelainPaths,
-  tail,
   whereLabel,
 } from "./runtime-helpers.ts";
-import { classifyTestFailure, type TestClassification } from "./testsignal.ts";
 
 const TRIPWIRE_TYPE = "sypi.verify.tripwire";
 const DONE_GATE_TYPE = "sypi.verify.donegate";
@@ -65,19 +71,10 @@ const CITATION_TYPE = "sypi.verify.citation";
 const TOOLING_TYPE = "sypi.verify.tooling";
 const HARNESS_TYPE = "sypi.verify.harness";
 
-export type CommandRunner = (
-  command: string,
-  args: string[],
-  cwd: string,
-  timeoutMs: number,
-) => Promise<{ exitCode: number; output: string }>;
+export type { CommandRunner } from "./gates.ts";
 
 /** Produces diagnostics for one file, or `undefined` when none can be obtained (fail-closed). */
-export type DiagnosticsProvider = (
-  file: string,
-  cwd: string,
-  projectTrusted: boolean,
-) => Promise<Finding[] | undefined>;
+export type { DiagnosticsProvider } from "./gates.ts";
 
 /** A compact `git diff --stat` churn summary for `files`, or `""` when git is unavailable. */
 export type GitStatProvider = (files: readonly string[], cwd: string) => Promise<string>;
@@ -109,17 +106,6 @@ export interface VerifyDeps {
 /** Wall-clock ceiling for the read-only `git diff --stat` behind an incident brief. */
 const GIT_STAT_TIMEOUT_MS = 10_000;
 
-interface GateRun {
-  commands: Array<{ label: string; exitCode: number; kind: CommandKind }>;
-  exitCode: number;
-  findings: Finding[];
-  output: string;
-  /** A gate command could not be spawned (exit 127): tooling absent, never a red gate. */
-  toolingAbsent: boolean;
-  /** Test commands excluded from the verdict as broken/absent harnesses. */
-  brokenTests: Array<{ label: string; classification: TestClassification }>;
-}
-
 const TS_LIKE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 
 /**
@@ -139,28 +125,6 @@ function readSessionEntries(ctx: ExtensionContext): Array<{ customType: string; 
     }
   }
   return out;
-}
-
-/** Soft note for a gate command that could not be spawned; never a block. */
-function toolingNote(run: GateRun): string {
-  const label = run.commands.at(-1)?.label ?? "the gate command";
-  return `verify: \`${label}\` could not be spawned (exit 127) — tooling absent, gate skipped. Not a gate failure; install the tool (or fix PATH) to re-enable verification.`;
-}
-
-/** Render a gate failure as findings (preferred) or an output tail. */
-function failureDetail(run: GateRun): string {
-  if (run.findings.length > 0) {
-    return run.findings
-      .slice(0, 8)
-      .map((f) =>
-        `  ${f.file ?? "?"}:${f.line ?? "?"}  ${f.severity} ${f.ruleId ?? ""} ${f.message}`.replace(
-          /\s+$/,
-          "",
-        ),
-      )
-      .join("\n");
-  }
-  return tail(run.output, 1200);
 }
 
 /**
@@ -284,67 +248,6 @@ export function registerVerify(api: ExtensionAPI, deps: VerifyDeps = {}): void {
     );
   };
 
-  /** Run every discovered gate command in order, stopping at the first real failure. */
-  const runGate = async (
-    gate: GateDescriptor,
-    cwd: string,
-    timeoutMs: number,
-  ): Promise<GateRun> => {
-    const commands: GateRun["commands"] = [];
-    const outputs: string[] = [];
-    const brokenTests: GateRun["brokenTests"] = [];
-    let exitCode = 0;
-    let toolingAbsent = false;
-    for (const cmd of gate.commands) {
-      const kind = commandKind(cmd.label) ?? "check";
-      const result = await runCommand(cmd.command, cmd.args, cwd, timeoutMs);
-      outputs.push(result.output);
-      if (result.exitCode === 0) {
-        commands.push({ label: cmd.label, exitCode: 0, kind });
-        continue;
-      }
-      if (result.exitCode === 127) {
-        commands.push({ label: cmd.label, exitCode: 127, kind });
-        exitCode = 127;
-        toolingAbsent = true;
-        break;
-      }
-      // A test command that collected nothing (broken harness / no tests) is not
-      // an agent-caused red: exclude it from the verdict and keep going. It is
-      // NOT recorded in `commands`, so it never arms the ledger or the receipt.
-      if (kind === "test") {
-        const cls = classifyTestFailure(result.output);
-        if (cls === "broken-harness" || cls === "no-tests") {
-          brokenTests.push({ label: cmd.label, classification: cls });
-          continue;
-        }
-      }
-      commands.push({ label: cmd.label, exitCode: result.exitCode, kind });
-      exitCode = result.exitCode;
-      break;
-    }
-    const output = outputs.join("\n");
-    return {
-      commands,
-      exitCode,
-      output,
-      toolingAbsent,
-      brokenTests,
-      findings: parseGateOutput(output, { cwd, exitCode }).findings,
-    };
-  };
-
-  const recordGate = (run: GateRun, root: string, sessionCwd: string): void => {
-    // A spawn-failed run never enters the ledger: tooling-absent is not a red
-    // gate, and recording exit 127 would arm the green-lie tripwire on a
-    // missing binary instead of a real failure.
-    if (run.toolingAbsent) return;
-    // Tag the command with its sub-repo when the gate ran outside the session
-    // cwd, so a multi-repo receipt distinguishes which repo each command ran in.
-    const prefix = root === sessionCwd ? "" : `${relative(sessionCwd, root) || root}: `;
-    for (const c of run.commands) ledger.recordGateRun(`${prefix}${c.label}`, c.exitCode, c.kind);
-  };
-
   /**
    * Run the discovered gate for each distinct repo root touched this turn, in
    * its OWN directory, recording each. Roots with no gate are skipped; the
@@ -359,8 +262,8 @@ export function registerVerify(api: ExtensionAPI, deps: VerifyDeps = {}): void {
     for (const root of roots) {
       const gate = discover(root);
       if (!gate.found) continue;
-      const run = await runGate(gate, root, timeoutMs);
-      recordGate(run, root, sessionCwd);
+      const run = await runGate(gate, root, timeoutMs, runCommand);
+      recordGate(ledger, run, root, sessionCwd);
       results.push({ root, run });
     }
     return results;
@@ -658,54 +561,6 @@ export function registerVerify(api: ExtensionAPI, deps: VerifyDeps = {}): void {
  * run of that file, and render them with enclosing-function context. Returns a
  * single appended block, or undefined when there is nothing new / no source.
  */
-async function diagnoseChanged(
-  files: string[],
-  cwd: string,
-  projectTrusted: boolean,
-  diagnostics: DiagnosticsProvider,
-  knownByFile: Map<string, Set<string>>,
-): Promise<string | undefined> {
-  const blocks: string[] = [];
-  for (const file of files) {
-    const findings = await diagnostics(file, cwd, projectTrusted);
-    if (findings === undefined || findings.length === 0) continue;
-    // A baseline seeded at read-time holds the file's pre-existing findings,
-    // so on the first edit only edit-introduced errors are fresh. With no
-    // prior read there is no baseline, so every finding surfaces (report-all).
-    const key = absPath(file, cwd);
-    const known = knownByFile.get(key) ?? new Set<string>();
-    const fresh = pickNewFindings(findings, known);
-    knownByFile.set(key, known);
-    if (fresh.length === 0) continue;
-    let source = "";
-    try {
-      source = readFileSync(absPath(file, cwd), "utf8");
-    } catch {
-      // File unreadable (deleted, permissions): render header-only.
-    }
-    for (const finding of fresh) blocks.push(renderFinding(source, finding));
-  }
-  if (blocks.length === 0) return undefined;
-  return `diagnostics after your edit (${blocks.length} new):\n${blocks.join("\n\n")}`;
-}
-
-/**
- * Seed the diagnostics baseline for `file`: record the fingerprints of its
- * findings at read-time as the "known" set, so a later edit's `pickNewFindings`
- * surfaces only the errors that edit introduces.
- */
-async function seedBaseline(
-  file: string,
-  cwd: string,
-  projectTrusted: boolean,
-  diagnostics: DiagnosticsProvider,
-  knownByFile: Map<string, Set<string>>,
-): Promise<void> {
-  const findings = await diagnostics(file, cwd, projectTrusted);
-  if (findings === undefined) return;
-  knownByFile.set(absPath(file, cwd), new Set(findings.map((f) => f.fingerprint)));
-}
-
 export default function (api: ExtensionAPI): void {
   registerVerify(api);
 }
