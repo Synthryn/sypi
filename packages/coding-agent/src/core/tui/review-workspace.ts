@@ -9,6 +9,7 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
+import { renderBranchSelectors, type BranchSelectorRows } from "./review-workspace-branches.ts";
 import {
   createReviewWorkspaceState,
   projectReviewWorkspace,
@@ -56,13 +57,6 @@ export interface ReviewWorkspaceOptions {
   readonly ticketCapability?: ReviewTicketCapability;
   readonly theme: ReviewWorkspaceTheme;
   readonly onDone: (result: ReviewWorkspaceResult | undefined) => void;
-}
-
-interface SelectorRows {
-  readonly focus: "destination" | "source";
-  readonly label: string;
-  readonly query: string;
-  readonly rows: readonly ReviewBranch[];
 }
 
 function printable(data: string): boolean {
@@ -127,13 +121,13 @@ export class ReviewWorkspaceComponent implements Component {
       projection.comparison,
       projection.validation.kind,
     );
-    const destination: SelectorRows = {
+    const destination: BranchSelectorRows = {
       focus: "destination",
       label: "destination",
       query: this.state.destination.query,
       rows: projection.destination,
     };
-    const source: SelectorRows = {
+    const source: BranchSelectorRows = {
       focus: "source",
       label: "source",
       query: this.state.source.query,
@@ -309,13 +303,23 @@ export class ReviewWorkspaceComponent implements Component {
   private renderBranches(
     width: number,
     context: RenderContext | undefined,
-    destination: SelectorRows,
-    source: SelectorRows,
+    destination: BranchSelectorRows,
+    source: BranchSelectorRows,
     maxRows: number,
   ): string[] {
-    return width < NARROW_COLUMNS
-      ? this.renderNarrow(width, context, destination, source, maxRows)
-      : this.renderColumns(width, context, destination, source, maxRows);
+    return renderBranchSelectors({
+      width,
+      context,
+      destination,
+      source,
+      maxRows,
+      activeFocus: this.state.focus,
+      theme: this.options.theme,
+      cursor: (focus) => this.cursor(focus),
+      panel: (line, panelWidth) => this.panel(line, panelWidth),
+      panelLines: (line, panelWidth) => this.panelLines(line, panelWidth),
+      onPointer: (focus, index, rows, intent) => this.handlePointer(focus, index, rows, intent),
+    });
   }
 
   handleInput(data: string): void {
@@ -351,18 +355,8 @@ export class ReviewWorkspaceComponent implements Component {
     if (event.type === "key") this.handleInput(event.data);
   }
 
-  private selector(focus: "destination" | "source"): SelectorRows {
-    const projection = this.projection();
-    return {
-      focus,
-      label: focus,
-      query: this.state[focus].query,
-      rows: projection[focus],
-    };
-  }
-
   private handleSelectorInput(focus: "destination" | "source", data: string): void {
-    const rows = this.selector(focus).rows;
+    const rows = this.projection()[focus];
     const keybindings = getKeybindings();
     if (keybindings.matches(data, "tui.select.up")) {
       this.moveCursor(focus, -1, rows.length);
@@ -384,101 +378,6 @@ export class ReviewWorkspaceComponent implements Component {
       this.state = updateReviewSelector(this.state, focus, { query });
       this.setCursor(focus, 0);
     }
-  }
-
-  private renderNarrow(
-    width: number,
-    context: RenderContext | undefined,
-    destination: SelectorRows,
-    source: SelectorRows,
-    maxRows: number,
-  ): string[] {
-    const active = this.state.focus === "source" ? source : destination;
-    const hidden = active.focus === "source" ? destination : source;
-    return [
-      this.options.theme.muted(`tab → ${hidden.label}`),
-      ...this.renderSelector(active, width, 0, context?.offset(1), maxRows),
-    ];
-  }
-
-  private renderColumns(
-    width: number,
-    context: RenderContext | undefined,
-    destination: SelectorRows,
-    source: SelectorRows,
-    maxRows: number,
-  ): string[] {
-    const leftWidth = Math.max(20, Math.floor((width - 3) / 2));
-    const rightWidth = Math.max(20, width - leftWidth - 3);
-    const left = this.renderSelector(destination, leftWidth, 0, context, maxRows);
-    const right = this.renderSelector(source, rightWidth, leftWidth + 3, context, maxRows);
-    const lines: string[] = [];
-    for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-      const leftLine = left[index] ?? "";
-      const rightLine = right[index] ?? "";
-      lines.push(`${padVisible(leftLine, leftWidth)} │ ${rightLine}`);
-    }
-    return lines;
-  }
-
-  private renderSelector(
-    selector: SelectorRows,
-    width: number,
-    column: number,
-    context: RenderContext | undefined,
-    maxRows: number,
-  ): string[] {
-    const active = this.state.focus === selector.focus;
-    const title = `${active ? "[" : " "}${selector.label}${active ? "]" : " "}  filter: ${selector.query || "all"}`;
-    const lines = [this.panel(this.options.theme.muted(truncateToWidth(title, width, "")), width)];
-    const shownLimit = Math.max(1, Math.floor(maxRows));
-    if (selector.rows.length === 0) {
-      const empty =
-        selector.query === ""
-          ? "no matching branches"
-          : `no matching branches — backspace to clear "${selector.query}"`;
-      lines.push(...this.panelLines(this.options.theme.warning(`  ${empty}`), width));
-      return lines;
-    }
-    const itemLimit = Math.max(
-      1,
-      Math.min(
-        selector.rows.length,
-        selector.rows.length > shownLimit ? shownLimit - 1 : shownLimit,
-      ),
-    );
-    const cursor = this.cursor(selector.focus);
-    const start = Math.min(
-      Math.max(0, cursor - itemLimit + 1),
-      Math.max(0, selector.rows.length - itemLimit),
-    );
-    const shown = selector.rows.slice(start, start + itemLimit);
-    for (const [offset, branch] of shown.entries()) {
-      const index = start + offset;
-      const selected = active && cursor === index;
-      const mark = branch.default ? "base" : branch.current ? "head" : "    ";
-      const text = truncateToWidth(`${selected ? ">" : " "} ${branch.ref}  ${mark}`, width, "");
-      lines.push(this.panel(selected ? this.options.theme.selected(text) : text, width));
-      context?.publish({
-        id: `review-${selector.focus}-${branch.ref}`,
-        column,
-        row: lines.length - 1,
-        width: Math.max(1, width),
-        height: 1,
-        handlePointer: (intent) => this.handlePointer(selector.focus, index, selector.rows, intent),
-      });
-    }
-    if (itemLimit < selector.rows.length) {
-      lines.push(
-        this.panel(
-          this.options.theme.muted(
-            `  ${start + 1}-${start + itemLimit} of ${selector.rows.length}`,
-          ),
-          width,
-        ),
-      );
-    }
-    return lines;
   }
 
   private handlePointer(
@@ -695,8 +594,4 @@ function validationMessage(kind: string): string {
   if (kind === "invalid-ticket") return "ticket key needs PROJ-123 format";
   if (kind === "ticket-unavailable") return "ticket integration is unavailable";
   return "select valid branches";
-}
-
-function padVisible(text: string, width: number): string {
-  return text + " ".repeat(Math.max(0, width - visibleWidth(text)));
 }
