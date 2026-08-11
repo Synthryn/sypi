@@ -67,9 +67,9 @@
       ]
     },
     "packages.md": {
-      "revision": 44,
-      "hash": "sha256:83bae8cc47f5d6f14b0478dee96873aa3b0ad0de390b080bdd066372b3b4ad5c",
-      "compat": "compatible",
+      "revision": 45,
+      "hash": "sha256:b832a60038f90f0730ad32da6666f7e39961e8f04460eaf0c0fd1e4f6ea5b637",
+      "compat": "breaking",
       "status": "provisional",
       "editorial": [
         {
