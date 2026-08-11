@@ -479,6 +479,13 @@ export {
   type ToggleGate,
 } from "./core/profile.ts";
 export {
+  BUNDLED_STARTER_PROFILE_NAMES,
+  BUNDLED_STARTER_PROFILES,
+  DEFAULT_STARTER_PROFILE,
+  type BundledStarterProfile,
+  type BundledStarterProfileName,
+} from "./core/starter-profiles.ts";
+export {
   ProfileScopedState,
   type ProfileScopedStateOptions,
   type ProfileStateMigrationResult,

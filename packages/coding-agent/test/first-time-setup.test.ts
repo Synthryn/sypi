@@ -24,7 +24,12 @@ import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { createScopedSettingsReader } from "../src/core/profile.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { InMemorySettingsStorage } from "../src/core/settings-storage.ts";
-import { bootstrapStartupSettings } from "../src/core/startup-bootstrap.ts";
+import { bootstrapStartupSettings, seedStartupProfiles } from "../src/core/startup-bootstrap.ts";
+import {
+  BUNDLED_STARTER_PROFILE_NAMES,
+  BUNDLED_STARTER_PROFILES,
+  DEFAULT_STARTER_PROFILE,
+} from "../src/core/starter-profiles.ts";
 import { ONBOARDING_MOTION } from "../src/core/tui/motion.ts";
 import {
   FirstTimeSetupComponent,
@@ -434,7 +439,7 @@ describe("first-run startup bootstrap", () => {
   it("seeds profile and theme before clean-state onboarding without fixture setup", () => {
     const bootstrap = bootstrapStartupSettings(projectDir, agentDir);
 
-    expect(bootstrap.profileName).toBe("trusted");
+    expect(bootstrap.profileName).toBe(DEFAULT_STARTER_PROFILE);
     expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({
       activeProfile: "trusted",
     });
@@ -542,6 +547,38 @@ describe("first-run startup bootstrap", () => {
       "utf8",
     );
     expect(bootstrapStartupSettings(projectDir, agentDir).profileName).toBe("cautious");
+  });
+
+  it("exposes the four deterministic bundled starter profile stances", () => {
+    expect(BUNDLED_STARTER_PROFILE_NAMES).toEqual(["trusted", "focused", "cautious", "locked"]);
+    expect(DEFAULT_STARTER_PROFILE).toBe("trusted");
+    expect(Object.keys(BUNDLED_STARTER_PROFILES)).toEqual(BUNDLED_STARTER_PROFILE_NAMES);
+
+    for (const name of BUNDLED_STARTER_PROFILE_NAMES) {
+      const profile = BUNDLED_STARTER_PROFILES[name];
+      expect(profile.name).toBe(name);
+      expect(profile.permissions).toBe(name);
+      expect(
+        `${JSON.stringify({ description: profile.description, permissions: profile.permissions })}\n`,
+      ).toBe(profile.source);
+    }
+  });
+
+  it("seeds the contract idempotently without replacing an edited profile", () => {
+    const profileDirectory = join(agentDir, "profiles");
+    mkdirSync(profileDirectory, { recursive: true });
+    const editedPath = join(profileDirectory, "focused.json");
+    const editedSource = '{"description":"my focused profile","permissions":"focused"}\n';
+    writeFileSync(editedPath, editedSource, "utf8");
+
+    expect(seedStartupProfiles(agentDir)).toEqual([]);
+    expect(seedStartupProfiles(agentDir)).toEqual([]);
+    expect(readFileSync(editedPath, "utf8")).toBe(editedSource);
+    for (const name of BUNDLED_STARTER_PROFILE_NAMES) {
+      const path = join(profileDirectory, `${name}.json`);
+      const expected = name === "focused" ? editedSource : BUNDLED_STARTER_PROFILES[name].source;
+      expect(readFileSync(path, "utf8")).toBe(expected);
+    }
   });
 
   it("does not overwrite unreadable profile selection during startup", () => {
