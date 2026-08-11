@@ -189,6 +189,37 @@ describe("ProfileWorkspaceComponent", () => {
     ).toBe(true);
   });
 
+  it("duplicates through the safe clone core API and reports omitted state", () => {
+    writeProfileDocument(agentDir, "personal", {
+      model: "provider/personal",
+      futureSetting: { enabled: true },
+      credential: "do-not-copy",
+      nested: { keep: true, runtimeState: { pid: 12 } },
+    });
+    const onNotice = vi.fn<(message: string, level: "info" | "warning" | "error") => void>();
+    const component = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => "personal",
+      onUse: () => {},
+      onNotice,
+      onClose: () => {},
+    });
+
+    component.handleInput("\r");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+
+    expect(readProfileDocument(agentDir, "personal-2")).toEqual({
+      model: "provider/personal",
+      futureSetting: { enabled: true },
+      nested: { keep: true },
+    });
+    expect(onNotice).toHaveBeenCalledWith(
+      "profile: duplicated personal to personal-2; omitted 2 credential or live runtime fields",
+      "info",
+    );
+  });
+
   it("skips duplicate collisions and preserves unknown profile fields", () => {
     writeProfileDocument(agentDir, "personal-2", { existing: true });
     writeProfileDocument(agentDir, "personal", {
@@ -196,6 +227,7 @@ describe("ProfileWorkspaceComponent", () => {
       unknownSetting: { enabled: true },
     });
     const component = workspace();
+
     component.handleInput("\r");
     component.handleInput("\u001b[B");
     component.handleInput("\r");

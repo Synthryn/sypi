@@ -17,6 +17,7 @@ import {
   setActiveProfile,
   writeProfileDocument,
 } from "../../../core/profile.ts";
+import { cloneProfile } from "../../../core/profile-clone.ts";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
 import { getSelectListTheme, theme } from "../theme/theme.ts";
 import { ExtensionEditorComponent } from "./extension-editor.ts";
@@ -343,17 +344,24 @@ export class ProfileWorkspaceComponent implements Component {
         return;
       }
       const copy = nextProfileName(name, listProfileNames(this.options.agentDir));
-      if (listProfileNames(this.options.agentDir).includes(copy)) {
+      try {
+        const result = cloneProfile(this.options.agentDir, name, copy);
+        this.selected = result.target.name;
+        const omitted = result.omittedKeys.length;
+        const summary =
+          omitted === 0 ? "" : `; omitted ${omitted} credential or live runtime fields`;
         this.options.onNotice(
-          `profile: cannot duplicate ${name}; ${copy} already exists, choose again`,
-          "warning",
+          `profile: duplicated ${result.source.name} to ${result.target.name}${summary}`,
+          "info",
         );
-        return;
+        this.showEditor();
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.options.onNotice(
+          message.startsWith("profile:") ? message : `profile: ${message}`,
+          "error",
+        );
       }
-      writeProfileDocument(this.options.agentDir, copy, body);
-      this.selected = copy;
-      this.options.onNotice(`profile: duplicated ${name} to ${copy}`, "info");
-      this.showEditor();
       return;
     }
     if (value === "delete") {
