@@ -206,6 +206,7 @@ describe("remote runs surface", () => {
     const model = normalizeRunsSnapshot(snapshot(records), 2_000);
     const markup = renderRunsMarkup(model);
     expect((markup.match(/class="runs-card /gu) ?? []).length).toBe(MAX_RENDERED_RUNS);
+    expect(markup).toContain("80 of 105 shown");
     expect(markup).toContain("Showing 80 of 105 matching runs");
     expect(markup).toContain('data-run-action="inspect"');
     expect(markup).toContain('data-run-action="open"');
