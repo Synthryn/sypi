@@ -32,7 +32,7 @@ function renderWorkingMessage(message: string, frame: number): string {
     rendered += highlighted
       ? theme.getColorMode() === "none"
         ? chunk.toUpperCase()
-        : theme.inverse(theme.bold(theme.fg("text", chunk.toUpperCase())))
+        : theme.bold(theme.fg("text", chunk.toUpperCase()))
       : theme.fg("muted", chunk);
     index = end;
   }

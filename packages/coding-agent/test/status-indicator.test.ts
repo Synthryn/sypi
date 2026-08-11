@@ -49,6 +49,7 @@ describe("status indicators", () => {
     const next = indicator.render(40)[1] ?? "";
 
     expect(next).toContain(theme.fg("text", "WO"));
+    expect(next).not.toContain("\x1b[7m");
     expect(next).not.toBe(first);
     for (let elapsed = STATUS_MOTION.periodMs; elapsed < 4_000; elapsed += STATUS_MOTION.periodMs) {
       vi.advanceTimersByTime(STATUS_MOTION.periodMs);
