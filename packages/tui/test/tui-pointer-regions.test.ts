@@ -635,10 +635,9 @@ void describe("TUI rendered pointer regions", () => {
     await settleFrame();
 
     assert.ok(terminal.writes.includes(POINTER_TRACKING_FULL));
-    // The palette floats as an overlay above the editor instead of growing
-    // its layout: on this 12-row terminal the editor spans rows 0-2, so the
-    // lifted single-item row lands at terminal row 7 (0-based) = 1-based 8.
-    terminal.sendInput("\x1b[<0;1;8M");
+    // The palette floats as a centered board above the editor instead of
+    // growing its layout: the item row lands at terminal row 6 (0-based).
+    terminal.sendInput("\x1b[<0;5;7M");
     assert.deepStrictEqual(submitted, ["/help"]);
     tui.stop();
   });

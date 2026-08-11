@@ -27,6 +27,7 @@ import {
   getWordSegmenter,
   isWhitespaceChar,
   sliceByColumn,
+  truncateToWidth,
   visibleWidth,
 } from "../utils.ts";
 import { findWordBackward, findWordForward } from "../word-navigation.ts";
@@ -289,6 +290,19 @@ const SLASH_COMMAND_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 32,
 };
 
+const PALETTE_FRAME = {
+  topLeft: "╭",
+  topRight: "╮",
+  bottomLeft: "╰",
+  bottomRight: "╯",
+  horizontal: "─",
+  vertical: "│",
+} as const;
+const PALETTE_FRAME_ROWS = 2;
+const PALETTE_MAX_WIDTH = 72;
+const PALETTE_SIDE_MARGIN = 2;
+const PALETTE_FRAME_MIN_WIDTH = 5;
+
 const ATTACHMENT_AUTOCOMPLETE_DEBOUNCE_MS = 20;
 const DEFAULT_AUTOCOMPLETE_TRIGGER_CHARACTERS = ["@", "#"];
 
@@ -318,18 +332,32 @@ function createScrollBorder(direction: "↑" | "↓", hiddenLineCount: number, w
   return sliceByColumn(indicator, 0, indicatorWidth, true) + ellipsis;
 }
 
-/**
- * Renders the editor's autocomplete list as a non-capturing overlay surface.
- * The palette floats above the composer instead of growing its layout, so the
- * surrounding frame never shifts when it opens.
- */
+/** Renders autocomplete above the composer without changing the editor layout. */
 class AutocompleteOverlayList implements Component {
   private readonly getList: () => SelectList | undefined;
   private readonly getPaddingX: () => number;
+  private readonly framed: boolean;
+  private readonly getTitle: () => string;
+  private readonly getBorderColor: () => (text: string) => string;
+  private readonly styleTitle: (text: string) => string;
+  private readonly styleHint: (text: string) => string;
 
-  constructor(getList: () => SelectList | undefined, getPaddingX: () => number) {
+  constructor(
+    getList: () => SelectList | undefined,
+    getPaddingX: () => number,
+    framed: boolean,
+    getTitle: () => string,
+    getBorderColor: () => (text: string) => string,
+    styleTitle: (text: string) => string,
+    styleHint: (text: string) => string,
+  ) {
     this.getList = getList;
     this.getPaddingX = getPaddingX;
+    this.framed = framed;
+    this.getTitle = getTitle;
+    this.getBorderColor = getBorderColor;
+    this.styleTitle = styleTitle;
+    this.styleHint = styleHint;
   }
 
   invalidate(): void {}
@@ -337,7 +365,36 @@ class AutocompleteOverlayList implements Component {
   render(width: number, context?: RenderContext): string[] {
     const list = this.getList();
     if (list === undefined) return [];
-    const paddingX = Math.max(0, this.getPaddingX());
+    if (!this.framed || width < PALETTE_FRAME_MIN_WIDTH) {
+      return this.renderList(list, width, context);
+    }
+
+    const frameWidth = Math.max(1, Math.floor(width));
+    const innerWidth = Math.max(1, frameWidth - 4);
+    const paddingX = Math.min(
+      Math.max(0, this.getPaddingX()),
+      Math.max(0, Math.floor((innerWidth - 1) / 2)),
+    );
+    const contentWidth = Math.max(1, innerWidth - paddingX * 2);
+    const listLines = this.renderList(list, contentWidth, context?.offset(1, 2 + paddingX), 0);
+    const bodyLines = listLines.length > 0 ? listLines : [""];
+    const title = this.styleTitle(frameWidth < 22 ? "commands" : this.getTitle());
+    const hint = this.styleHint(this.getFooterHint(innerWidth));
+
+    return [
+      this.renderEdge(frameWidth, title, PALETTE_FRAME.topLeft, PALETTE_FRAME.topRight),
+      ...bodyLines.map((line) => this.renderBodyLine(line, frameWidth, contentWidth, paddingX)),
+      this.renderEdge(frameWidth, hint, PALETTE_FRAME.bottomLeft, PALETTE_FRAME.bottomRight),
+    ];
+  }
+
+  private renderList(
+    list: SelectList,
+    width: number,
+    context?: RenderContext,
+    padding = this.getPaddingX(),
+  ): string[] {
+    const paddingX = Math.max(0, padding);
     const contentWidth = Math.max(1, width - paddingX * 2);
     const leftPadding = " ".repeat(paddingX);
     const rightPadding = leftPadding;
@@ -349,6 +406,57 @@ class AutocompleteOverlayList implements Component {
       result.push(`${leftPadding}${line}${linePadding}${rightPadding}`);
     }
     return result;
+  }
+
+  private renderBodyLine(
+    line: string,
+    frameWidth: number,
+    contentWidth: number,
+    paddingX: number,
+  ): string {
+    const clipped = truncateToWidth(line, contentWidth, "…");
+    const contentPadding = " ".repeat(Math.max(0, contentWidth - visibleWidth(clipped)));
+    const horizontalPadding = " ".repeat(paddingX);
+    const left = `${PALETTE_FRAME.vertical} ${horizontalPadding}`;
+    const right = `${horizontalPadding} ${PALETTE_FRAME.vertical}`;
+    const body = `${left}${clipped}${contentPadding}${right}`;
+    const bodyWidth = visibleWidth(body);
+    return `${this.borderColor(left)}${clipped}${contentPadding}${this.borderColor(right)}${" ".repeat(
+      Math.max(0, frameWidth - bodyWidth),
+    )}`;
+  }
+
+  private renderEdge(width: number, label: string, left: string, right: string): string {
+    const innerWidth = Math.max(0, width - 2);
+    const clippedLabel = truncateToWidth(label, innerWidth, "");
+    const labelWidth = visibleWidth(clippedLabel);
+    const remaining = Math.max(0, innerWidth - labelWidth);
+
+    if (labelWidth > 0 && remaining >= 3) {
+      const leftRule = `${left}${PALETTE_FRAME.horizontal} `;
+      const rightRule = ` ${PALETTE_FRAME.horizontal.repeat(remaining - 3)}${right}`;
+      return `${this.borderColor(leftRule)}${clippedLabel}${this.borderColor(rightRule)}`;
+    }
+
+    return `${this.borderColor(left)}${clippedLabel}${this.borderColor(
+      `${PALETTE_FRAME.horizontal.repeat(remaining)}${right}`,
+    )}`;
+  }
+
+  private getFooterHint(width: number): string {
+    const candidates = [
+      "↑↓/wheel move · enter/click select · esc close",
+      "↑↓ move · enter/click select · esc close",
+      "↑↓/wheel · enter · esc",
+      "enter select · esc",
+      "enter/esc",
+      "esc",
+    ];
+    return candidates.find((candidate) => visibleWidth(candidate) <= width) ?? "esc";
+  }
+
+  private borderColor(text: string): string {
+    return this.getBorderColor()(text);
   }
 }
 
@@ -392,11 +500,12 @@ export class Editor implements Component, Focusable {
   private autocompleteRequestId: number = 0;
   private isDisposed: boolean = false;
 
-  // Palette overlay state: the autocomplete list floats above the composer as
-  // a non-capturing overlay, so it never grows the editor's layout height.
+  // Palette overlay state: slash commands use a framed board; other completion
+  // lists retain the compact non-capturing overlay.
   private lastRenderHeight: number = 0;
   private paletteOverlayOptions: OverlayOptions | undefined;
   private paletteOverlayHandle: OverlayHandle | undefined;
+  private paletteOverlayFramed = false;
 
   // Paste tracking for large pastes
   private pastes: Map<number, string> = new Map();
@@ -724,7 +833,9 @@ export class Editor implements Component, Focusable {
     // overlay to the 80-column default).
     if (this.paletteOverlayOptions !== undefined) {
       this.paletteOverlayOptions.offsetY = -(this.lastRenderHeight + 1);
-      this.paletteOverlayOptions.width = width;
+      this.paletteOverlayOptions.width = this.paletteOverlayFramed
+        ? this.getPaletteWidth(width)
+        : width;
     }
 
     return result;
@@ -1003,9 +1114,13 @@ export class Editor implements Component, Focusable {
   }
 
   private acceptAutocomplete(mode: "tab" | "confirm"): void {
-    const selected = this.autocompleteList?.getSelectedItem() as AutocompleteItem | undefined;
+    const selected = this.autocompleteList?.getSelectedItem() as
+      | AutocompleteItem
+      | null
+      | undefined;
     if (
       selected === undefined ||
+      selected === null ||
       this.autocompleteProvider === undefined ||
       isAutocompleteItemDisabled(selected)
     )
@@ -2330,6 +2445,13 @@ export class Editor implements Component, Focusable {
     return this.isSlashMenuAllowed() && textBeforeCursor.trimStart().startsWith("/");
   }
 
+  private getSlashCommandPrefix(snapshot: AutocompleteRequestSnapshot): string | undefined {
+    if (snapshot.cursor.line !== 0) return undefined;
+    const line = snapshot.lines[snapshot.cursor.line] ?? "";
+    const textBeforeCursor = line.slice(0, snapshot.cursor.col);
+    return /^\s*(\/[^\s]*)$/.exec(textBeforeCursor)?.[1];
+  }
+
   // Autocomplete methods
   /**
    * Find the best autocomplete item index for the given prefix.
@@ -2523,7 +2645,16 @@ export class Editor implements Component, Focusable {
     this.autocompleteRequestPending = false;
 
     if (!suggestions || !Array.isArray(suggestions.items) || suggestions.items.length === 0) {
-      this.cancelAutocomplete();
+      const slashPrefix = this.getSlashCommandPrefix(snapshot);
+      const emptyPrefix =
+        suggestions !== null && typeof suggestions.prefix === "string"
+          ? suggestions.prefix
+          : slashPrefix;
+      if (emptyPrefix !== undefined) {
+        this.applyAutocompleteSuggestions({ items: [], prefix: emptyPrefix }, "regular");
+      } else {
+        this.cancelAutocomplete();
+      }
       this.tui.requestRender();
       return;
     }
@@ -2595,17 +2726,19 @@ export class Editor implements Component, Focusable {
     if (!wasOpen) this.showAutocompleteOverlay();
   }
 
-  /** Float the autocomplete list above the composer as a non-capturing overlay. */
+  /** Keep autocomplete above the composer without growing the editor layout. */
   private showAutocompleteOverlay(): void {
     if (this.paletteOverlayHandle !== undefined || this.autocompleteList === undefined) return;
+    const framed = this.autocompletePrefix.startsWith("/");
+    this.paletteOverlayFramed = framed;
     this.paletteOverlayOptions = {
       nonCapturing: true,
       pointerPolicy: "full",
-      anchor: "bottom-left",
+      anchor: framed ? "bottom-center" : "bottom-left",
       offsetY: -(this.lastRenderHeight + 1),
-      // The SelectList caps itself at autocompleteMaxVisible rows plus one
-      // scroll-info line; never let the overlay claim more.
-      maxHeight: this.autocompleteMaxVisible + 1,
+      // The list gets one optional scroll-info row; framed palettes add their
+      // two board edges to the same height constraint.
+      maxHeight: this.autocompleteMaxVisible + (framed ? PALETTE_FRAME_ROWS + 1 : 1),
       visible: () =>
         !this.isDisposed &&
         this.focused &&
@@ -2615,14 +2748,27 @@ export class Editor implements Component, Focusable {
     const overlay = new AutocompleteOverlayList(
       () => this.autocompleteList,
       () => this.paddingX,
+      framed,
+      () => (framed ? "command palette" : "suggestions"),
+      () => this.borderColor,
+      (text) => this.theme.selectList.selectedText(text),
+      (text) => this.theme.selectList.description(text),
     );
     this.paletteOverlayHandle = this.tui.showOverlay(overlay, this.paletteOverlayOptions);
+  }
+
+  private getPaletteWidth(width: number): number {
+    const renderWidth = Math.max(1, Math.floor(width));
+    const terminalWidth = Math.max(1, this.tui.terminal.columns);
+    const availableWidth = Math.max(1, terminalWidth - PALETTE_SIDE_MARGIN * 2);
+    return Math.max(1, Math.min(PALETTE_MAX_WIDTH, renderWidth, availableWidth));
   }
 
   private hideAutocompleteOverlay(): void {
     this.paletteOverlayHandle?.hide();
     this.paletteOverlayHandle = undefined;
     this.paletteOverlayOptions = undefined;
+    this.paletteOverlayFramed = false;
   }
 
   private cancelAutocompleteRequest(): void {
