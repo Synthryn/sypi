@@ -24,6 +24,7 @@ const STATIC_FILES = new Map<string, string>([
   ["/actions.js", "actions.js"],
   ["/preferences.css", "preferences.css"],
   ["/preferences.js", "preferences.js"],
+  ["/push.js", "push.js"],
   ["/upload.css", "upload.css"],
   ["/upload.js", "upload.js"],
   ["/runs.css", "runs.css"],

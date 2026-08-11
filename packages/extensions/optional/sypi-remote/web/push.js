@@ -76,25 +76,52 @@ export function createPushController(options = {}) {
   let destroyed = false;
   let currentSubscription;
   let stateValue = capabilities.available
-    ? state("idle", undefined, capabilities.permission)
-    : state("unavailable", capabilities.reason);
+    ? state(capabilities.permission, undefined, capabilities.permission)
+    : state("unsupported", capabilities.reason);
 
   function setState(next) {
     stateValue = next;
     options.onChange?.(stateValue);
   }
 
+  async function refresh() {
+    if (destroyed) return state("error", "push: controller is destroyed");
+    if (!capabilities.available) {
+      setState(state("unsupported", capabilities.reason));
+      return stateValue;
+    }
+    if (notification.permission === "denied") {
+      setState(state("denied", "push notifications are blocked in browser settings", "denied"));
+      return stateValue;
+    }
+    setState(state("reload", undefined, notification.permission));
+    try {
+      const registration = await navigatorValue.serviceWorker.ready;
+      const manager = registration?.pushManager;
+      if (!manager) throw new Error("push notifications are unavailable in this browser");
+      currentSubscription = (await manager.getSubscription?.()) ?? undefined;
+      setState(
+        currentSubscription === undefined
+          ? state(notification.permission, undefined, notification.permission)
+          : state("subscribed", undefined, "granted"),
+      );
+    } catch (error) {
+      setState(state("error", `push: ${errorText(error)}`, notification.permission));
+    }
+    return stateValue;
+  }
+
   async function enable() {
     if (destroyed) return { ok: false, reason: "push: controller is destroyed" };
     if (!capabilities.available) {
-      setState(state("unavailable", capabilities.reason));
+      setState(state("unsupported", capabilities.reason));
       return { ok: false, reason: capabilities.reason };
     }
     if (notification.permission === "denied") {
       setState(state("denied", "push notifications are blocked in browser settings", "denied"));
       return { ok: false, reason: "push notifications are blocked in browser settings" };
     }
-    setState(state("requesting", undefined, notification.permission));
+    setState(state("enabling", undefined, notification.permission));
     try {
       const permission = await notification.requestPermission();
       if (permission !== "granted") {
@@ -122,7 +149,7 @@ export function createPushController(options = {}) {
             ? record(response).error
             : "push subscription was not accepted",
         );
-      setState(state("enabled", undefined, "granted"));
+      setState(state("subscribed", undefined, "granted"));
       return { ok: true, subscription: payload };
     } catch (error) {
       const reason = `push: ${errorText(error)}`;
@@ -133,6 +160,7 @@ export function createPushController(options = {}) {
 
   async function disable() {
     if (destroyed) return { ok: false, reason: "push: controller is destroyed" };
+    setState(state("disabling", undefined, notification?.permission));
     try {
       if (currentSubscription === undefined) {
         const registration = await navigatorValue?.serviceWorker?.ready;
@@ -140,7 +168,13 @@ export function createPushController(options = {}) {
         currentSubscription = (await manager?.getSubscription?.()) ?? undefined;
       }
       if (currentSubscription === undefined) {
-        setState(state("disabled", "no push subscription is registered on this device"));
+        setState(
+          state(
+            "granted",
+            "no push subscription is registered on this device",
+            notification?.permission,
+          ),
+        );
         return { ok: true, local: true };
       }
       const payload = subscriptionPayload(currentSubscription);
@@ -158,7 +192,7 @@ export function createPushController(options = {}) {
       if (removed === false)
         throw new Error("server revoked push, but browser could not unsubscribe");
       currentSubscription = undefined;
-      setState(state("disabled", "push is disabled on this device"));
+      setState(state("granted", "push is disabled on this device", notification?.permission));
       return { ok: true, local: true };
     } catch (error) {
       const reason = `push: could not disable notifications: ${errorText(error)}`;
@@ -169,12 +203,13 @@ export function createPushController(options = {}) {
 
   return {
     getStatus: () => stateValue,
+    refresh,
     enable,
     disable,
     destroy: () => {
       destroyed = true;
       currentSubscription = undefined;
-      stateValue = state("disabled", "push controller is stopped");
+      stateValue = state("granted", "push controller is stopped", notification?.permission);
     },
   };
 }

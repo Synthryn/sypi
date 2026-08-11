@@ -1,11 +1,13 @@
 export type PushControllerState =
-  | "idle"
-  | "requesting"
-  | "enabled"
-  | "disabled"
+  | "default"
+  | "granted"
+  | "subscribed"
+  | "enabling"
+  | "disabling"
+  | "reload"
   | "denied"
   | "error"
-  | "unavailable";
+  | "unsupported";
 
 export interface PushCapability {
   readonly available: boolean;
@@ -72,6 +74,7 @@ export function detectPushCapabilities(input?: {
 
 export function createPushController(options: PushControllerOptions): {
   getStatus(): PushControllerStatus;
+  refresh(): Promise<PushControllerStatus>;
   enable(): Promise<
     | { readonly ok: true; readonly subscription: PushSubscriptionPayload }
     | { readonly ok: false; readonly reason: string }

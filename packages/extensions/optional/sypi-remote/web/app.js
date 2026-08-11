@@ -33,6 +33,7 @@ const OPTIONAL_MODULES = [
   "./extensions.js",
   "./content.js",
   "./preferences.js",
+  "./push.js",
   "./runs.js",
   "./onboarding.js",
   "./upload.js",
@@ -83,6 +84,9 @@ const state = {
   installController: undefined,
   installFactory: undefined,
   installStatus: undefined,
+  pushController: undefined,
+  pushFactory: undefined,
+  pushStatus: undefined,
   selectedArtifact: 0,
   artifactMode: "render",
   filePath: "",
@@ -1310,6 +1314,12 @@ async function loadOptionalModules() {
         handled = true;
         state.installFactory = loaded.createInstallController;
         mountInstallController();
+        mountPushController();
+      }
+      if (typeof loaded?.createPushController === "function") {
+        handled = true;
+        state.pushFactory = loaded.createPushController;
+        mountPushController();
       }
       const onboardingApi =
         typeof loaded?.mountOnboarding === "function"
@@ -2000,9 +2010,112 @@ function mountInstallController() {
     };
     if (typeof controller.subscribe === "function") controller.subscribe(update);
     else update(controller.getStatus());
+    mountPushController();
   } catch (error) {
     toast(error instanceof Error ? error.message : "Install status is unavailable");
   }
+}
+
+function pushStatusLabel(status) {
+  if (!status) return "Alerts are loading";
+  switch (status?.status) {
+    case "subscribed":
+      return "Enabled on this device";
+    case "enabling":
+      return "Enabling alerts";
+    case "disabling":
+      return "Disabling alerts";
+    case "reload":
+      return "Checking this device";
+    case "granted":
+      return "Permission granted; alerts are off";
+    case "denied":
+      return "Blocked in browser settings";
+    case "unsupported":
+      return "Unavailable in this browser";
+    case "error":
+      return status.reason ?? "Alerts need attention";
+    default:
+      return "Permission needed";
+  }
+}
+
+function pushActionLabel(status) {
+  if (!status) return "Loading alerts";
+  if (status?.status === "subscribed") return "Disable alerts";
+  if (["enabling", "disabling", "reload"].includes(status?.status)) return "Working";
+  if (status?.status === "denied") return "Open browser settings";
+  return "Enable alerts";
+}
+
+function mountPushController() {
+  const factory = state.pushFactory;
+  if (typeof factory !== "function" || state.pushController || !state.installController) return;
+  try {
+    const controller = factory({
+      request,
+      navigator,
+      window,
+      Notification: globalThis.Notification,
+      vapidPublicKey: state.snapshot?.vapidPublicKey ?? state.identity?.vapidPublicKey,
+      onChange: (status) => {
+        state.pushStatus = status;
+        renderPushControls();
+        if (state.route === "more") {
+          state.moduleSignatures.delete("more");
+          renderSettings();
+        }
+      },
+    });
+    if (!controller || typeof controller.getStatus !== "function") return;
+    state.pushController = controller;
+    state.pushStatus = controller.getStatus();
+    renderPushControls();
+    void controller.refresh?.();
+  } catch (error) {
+    state.pushStatus = {
+      status: "error",
+      reason: error instanceof Error ? error.message : "Alerts are unavailable",
+    };
+  }
+}
+
+function renderPushControls() {
+  const button = elements.notifyButton;
+  const status = state.pushStatus;
+  if (!button || !status) return;
+  button.textContent = pushActionLabel(status);
+  button.disabled = ["enabling", "disabling", "reload", "unsupported"].includes(status.status);
+  button.setAttribute("aria-label", `Completed-turn alerts: ${pushStatusLabel(status)}`);
+}
+
+async function togglePushAlerts() {
+  const controller = state.pushController;
+  if (!controller) {
+    toast("Alerts are still loading");
+    return;
+  }
+  const status = controller.getStatus();
+  if (status.status === "denied") {
+    toast("Allow notifications in browser settings, then reload this page");
+    return;
+  }
+  const disabling = status.status === "subscribed";
+  const result = disabling ? await controller.disable() : await controller.enable();
+  if (!result.ok) {
+    toast(result.reason);
+    return;
+  }
+  if (disabling) return;
+  const settings = isRecord(state.snapshot?.settings) ? state.snapshot.settings : {};
+  if (settings.notifyCompletedTurns === true) return;
+  if (await saveSettings({ ...settings, notifyCompletedTurns: true })) return;
+  const rollback = await controller.disable();
+  toast(
+    rollback.ok
+      ? "Alerts were not enabled because host settings could not be saved"
+      : "Alerts need attention: host settings were not saved",
+  );
 }
 
 function renderInstallButton() {
@@ -3126,7 +3239,8 @@ function renderSettings() {
   const devices = Array.isArray(state.snapshot.devices) ? state.snapshot.devices : [];
   const preferences = state.preferences ?? readPreferences();
   const install = state.installStatus;
-  const signature = `${settings.exposure}:${settings.port}:${settings.notifyCompletedTurns}:${rules
+  const push = state.pushStatus;
+  const signature = `${settings.exposure}:${settings.port}:${settings.notifyCompletedTurns}:${push?.status}:${push?.reason}:${rules
     .map((rule) => `${rule.id}:${rule.action}:${rule.agent}:${rule.contains}`)
     .join(
       "|",
@@ -3151,7 +3265,7 @@ function renderSettings() {
   root.innerHTML = `${viewHeading("Private host", "Settings")}
     <div class="settings-grid">
       <section class="settings-section" aria-labelledby="host-title"><div class="settings-section-head"><div><p class="eyebrow">Host</p><h2 id="host-title">Private connection</h2></div><span class="settings-status">${settings.exposure === "tailnet" ? "Tailnet only" : "Local only"}</span></div>
-        <form id="settings-form" class="settings-group"><label class="settings-row"><span><span class="row-title">Network exposure</span><span class="row-meta">Never public; choose who can reach this host</span></span><select id="setting-exposure"><option value="tailnet" ${settings.exposure === "tailnet" ? "selected" : ""}>Private tailnet</option><option value="local" ${settings.exposure === "local" ? "selected" : ""}>This computer only</option></select></label><label class="settings-row"><span><span class="row-title">Local port</span><span class="row-meta">Restart SyPi after changing the port</span></span><input id="setting-port" class="field settings-value" type="number" min="1024" max="65535" value="${escapeHtml(settings.port ?? "")}" /></label><label class="settings-row"><span><span class="row-title">Completed-turn alerts</span><span class="row-meta">Allow Web Push when this PWA is closed</span></span><input id="setting-notify" class="switch" type="checkbox" ${settings.notifyCompletedTurns ? "checked" : ""}/></label><div class="settings-actions"><button class="primary" type="submit">Save host settings</button><span class="settings-note">${settings.exposure === "tailnet" ? "Private Tailscale access" : "Loopback access only"}</span></div></form>
+        <form id="settings-form" class="settings-group"><label class="settings-row"><span><span class="row-title">Network exposure</span><span class="row-meta">Never public; choose who can reach this host</span></span><select id="setting-exposure"><option value="tailnet" ${settings.exposure === "tailnet" ? "selected" : ""}>Private tailnet</option><option value="local" ${settings.exposure === "local" ? "selected" : ""}>This computer only</option></select></label><label class="settings-row"><span><span class="row-title">Local port</span><span class="row-meta">Restart SyPi after changing the port</span></span><input id="setting-port" class="field settings-value" type="number" min="1024" max="65535" value="${escapeHtml(settings.port ?? "")}" /></label><div class="settings-row"><span><span class="row-title">Completed-turn alerts</span><span class="row-meta" data-push-status>${escapeHtml(pushStatusLabel(push))}</span></span><button class="secondary" type="button" data-push-action ${!push || ["enabling", "disabling", "reload", "unsupported"].includes(push.status) ? "disabled" : ""}>${escapeHtml(pushActionLabel(push))}</button></div><div class="settings-actions"><button class="primary" type="submit">Save host settings</button><span class="settings-note">${settings.exposure === "tailnet" ? "Private Tailscale access" : "Loopback access only"}</span></div></form>
       </section>
       <section class="settings-section" aria-labelledby="install-title"><div class="settings-section-head"><div><p class="eyebrow">App</p><h2 id="install-title">Install & updates</h2></div><span class="settings-status">${install?.installed ? "Installed" : "Browser"}</span></div><div class="settings-group"><div class="settings-row"><span><span class="row-title">${installLabel}</span><span class="row-meta">${offlineLabel}${install?.online === false ? " · offline" : ""}</span></span><button class="secondary" type="button" data-install-action>${install?.updateReady ? "Update" : install?.installed ? "Installed" : "Install"}</button></div></div></section>
       <section class="settings-section" aria-labelledby="display-title"><div class="settings-section-head"><div><p class="eyebrow">Device</p><h2 id="display-title">Shortcuts</h2></div><span class="settings-status">On this device</span></div><form id="preference-form" class="settings-group"><label class="settings-row"><span><span class="row-title">Run summary</span><span class="row-meta">Keep active work visible above the transcript</span></span><input id="pref-run-summary" class="switch" type="checkbox" ${preferences.panels.runSummary ? "checked" : ""}/></label><label class="settings-row"><span><span class="row-title">Approval queue</span><span class="row-meta">Keep requests that need your decision in view</span></span><input id="pref-attention" class="switch" type="checkbox" ${preferences.panels.attention ? "checked" : ""}/></label><label class="settings-row"><span><span class="row-title">Live activity</span><span class="row-meta">Show compact streaming tool status</span></span><input id="pref-activity" class="switch" type="checkbox" ${preferences.panels.activity ? "checked" : ""}/></label><div class="settings-actions"><button class="secondary" type="submit">Save panel preferences</button></div></form><div class="settings-links" aria-label="Device preferences"><button class="settings-link" type="button" data-open-preferences="display">Display</button><button class="settings-link" type="button" data-open-preferences="notifications">Notifications</button><button class="settings-link" type="button" data-open-preferences="read-aloud">Read aloud</button></div><div id="preferences-module-slot"></div></section>
@@ -3164,7 +3278,7 @@ function renderSettings() {
       ...settings,
       exposure: root.querySelector("#setting-exposure").value,
       port: Number(root.querySelector("#setting-port").value),
-      notifyCompletedTurns: root.querySelector("#setting-notify").checked,
+      notifyCompletedTurns: settings.notifyCompletedTurns === true,
     });
   });
   root.querySelector("#preference-form")?.addEventListener("submit", (event) => {
@@ -3207,6 +3321,9 @@ function renderSettings() {
       button.addEventListener("click", () => void revokeDevice(button.dataset.revokeDevice)),
     );
   root.querySelector("[data-install-action]")?.addEventListener("click", () => void installApp());
+  root
+    .querySelector("[data-push-action]")
+    ?.addEventListener("click", () => void togglePushAlerts());
   mountPreferencesModule(root);
 }
 
@@ -3215,8 +3332,10 @@ async function saveSettings(settings) {
     const result = await request("api/settings", { method: "PUT", body: settings });
     if (result.restartRequired) toast("Port saved; restart /remote to apply it");
     await refresh();
+    return true;
   } catch (error) {
     toast(error instanceof Error ? error.message : "Settings could not be saved");
+    return false;
   }
 }
 
@@ -3900,26 +4019,6 @@ async function switchSession(path) {
   }
 }
 
-async function enableNotifications() {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    toast("Push notifications are not available in this browser");
-    return;
-  }
-  const permission = await Notification.requestPermission();
-  if (permission !== "granted") {
-    toast("Notifications remain off");
-    return;
-  }
-  const registration = await navigator.serviceWorker.ready;
-  const key = state.snapshot?.vapidPublicKey ?? state.identity.vapidPublicKey;
-  const subscription = await registration.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: key,
-  });
-  await request("api/push", { method: "POST", body: subscription.toJSON() });
-  toast("Notifications enabled");
-}
-
 function syncVisualViewport() {
   const viewport = window.visualViewport;
   const height = viewport?.height ?? window.innerHeight;
@@ -4021,7 +4120,7 @@ async function installApp() {
   }
 }
 
-elements.notifyButton.addEventListener("click", () => void enableNotifications());
+elements.notifyButton.addEventListener("click", () => void togglePushAlerts());
 elements.sessionButton.addEventListener("click", () => {
   renderSessions();
   showAccessibleDialog(elements.sessionDialog);

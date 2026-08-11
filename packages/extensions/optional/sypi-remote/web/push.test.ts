@@ -91,7 +91,7 @@ describe("remote push client", () => {
         keys: environmentValue.current.keys,
       },
     });
-    expect(changes).toEqual(["requesting", "enabled"]);
+    expect(changes).toEqual(["enabling", "subscribed"]);
     expect(JSON.stringify(environmentValue.request.mock.calls)).not.toContain("privateKey");
   });
 
@@ -108,6 +108,19 @@ describe("remote push client", () => {
     await expect(controller.enable()).resolves.toMatchObject({ ok: true });
     expect(environmentValue.pushManager.subscribe).not.toHaveBeenCalled();
     expect(environmentValue.request).toHaveBeenCalledWith("api/push", expect.any(Object));
+  });
+
+  it("discovers an existing device subscription after reload without a server request", async () => {
+    const environmentValue = environment("granted");
+    environmentValue.pushManager.getSubscription.mockResolvedValue(environmentValue.current);
+    const controller = createPushController({
+      request: environmentValue.request,
+      navigator: environmentValue.navigator,
+      window: environmentValue.window,
+      Notification: environmentValue.notification,
+    });
+    await expect(controller.refresh()).resolves.toMatchObject({ status: "subscribed" });
+    expect(environmentValue.request).not.toHaveBeenCalled();
   });
 
   it("keeps denied permission and server rejection actionable", async () => {

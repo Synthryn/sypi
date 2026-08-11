@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "sypi-remote-";
-const CACHE = "sypi-remote-1.0";
+const CACHE = "sypi-remote-1.1";
 const SHELL = [
   "./",
   "index.html",
@@ -18,6 +18,7 @@ const SHELL = [
   "actions.js",
   "preferences.css",
   "preferences.js",
+  "push.js",
   "upload.css",
   "upload.js",
   "runs.css",

@@ -51,6 +51,11 @@ describe("remote HTTP static assets", () => {
       },
       {
         cacheControl: "no-cache",
+        contentType: "text/javascript; charset=utf-8",
+        file: "push.js",
+      },
+      {
+        cacheControl: "no-cache",
         contentType: "image/png",
         file: "icon-192.png",
       },
@@ -79,6 +84,7 @@ describe("remote HTTP static assets", () => {
       "app.js",
       "app.css",
       "install.js",
+      "push.js",
       "manifest.webmanifest",
       "icon-192.png",
       "icon-512.png",

@@ -84,6 +84,20 @@ describe("remote PWA module integration", () => {
     );
   });
 
+  it("ships the signed push controller as a cached authenticated module", () => {
+    const shell = shellAssets(worker);
+    expect(shell).toContain("push.js");
+    expect(existsSync(`${WEB_DIR}push.js`)).toBe(true);
+    expect(readFileSync(new URL("./web/app.js", import.meta.url), "utf8")).toContain('"./push.js"');
+  });
+
+  it("keeps the host completion gate enabled when only this device unsubscribes", () => {
+    const application = readFileSync(new URL("./web/app.js", import.meta.url), "utf8");
+    expect(application).toContain("if (disabling) return;");
+    expect(application).toContain("notifyCompletedTurns: true");
+    expect(application).not.toContain('notifyCompletedTurns: status.status !== "subscribed"');
+  });
+
   it("excludes authenticated API and user-file routes from the cache", () => {
     const guard = requestGuard(worker);
     const request = { method: "GET" };
