@@ -130,6 +130,20 @@ export const PROFILE_FIELDS = {
   memory: Type.Optional(
     Type.Object(
       {
+        aggressiveness: Type.Optional(
+          Type.Union(
+            [
+              Type.Literal("low"),
+              Type.Literal("default"),
+              Type.Literal("high"),
+              Type.Literal("max"),
+            ],
+            {
+              description:
+                "memory policy: low, default, high, or max; explicit memory switches override the selected level",
+            },
+          ),
+        ),
         reSearch: optBool("re-run memory search after a compaction"),
         autoCapture: optBool("grow the store from transcript facts"),
         dream: optBool("gated consolidation pass over the store"),

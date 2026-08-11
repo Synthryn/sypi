@@ -33,9 +33,13 @@ import {
 import { type MemoryDeps, sessionIdOf } from "./capture.ts";
 import { FailureStore } from "./failures.ts";
 import { BGE_SMALL_DIM, EmbedderUnavailableError, resolveEmbedderChecked } from "./embed.ts";
-import { localEmbedderOptions, resolveMemoryRuntimeSettings } from "./config.ts";
+import {
+  localEmbedderOptions,
+  MEMORY_POLICY_DEFAULTS,
+  resolveMemoryRuntimeSettings,
+} from "./config.ts";
 import { sanitizeForInjection } from "./scan.ts";
-import { HYBRID_FLOOR, MMR_LAMBDA, rankHybrid } from "./score.ts";
+import { MMR_LAMBDA, rankHybrid } from "./score.ts";
 import {
   GLOBAL_NAMESPACE,
   type MemoryRecord,
@@ -73,7 +77,10 @@ export { type MemoryDeps, sessionIdOf } from "./capture.ts";
 export {
   DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES,
   DEFAULT_LOCAL_EMBEDDER_MODULE,
+  MEMORY_AGGRESSIVENESS_VALUES,
+  MEMORY_POLICY_DEFAULTS,
   localEmbedderOptions,
+  type MemoryAggressiveness,
   type MemoryRuntimeSettings,
   resolveMemoryRuntimeSettings,
 } from "./config.ts";
@@ -86,15 +93,15 @@ export {
 } from "./wiring.ts";
 
 /** How many notes the context hook injects per turn. */
-export const RETRIEVE_K = 3;
+export const RETRIEVE_K = MEMORY_POLICY_DEFAULTS.default.retrieveK;
 /** Minimum hybrid score for a note to be worth auto-injecting. */
-export const INJECT_FLOOR = HYBRID_FLOOR;
+export const INJECT_FLOOR = MEMORY_POLICY_DEFAULTS.default.injectionFloor;
 /**
  * How many vector candidates to overfetch before hybrid reranking. A pool wider
  * than the final `k` gives BM25 real corpus statistics and lets MMR pick from
  * beyond the pure-vector top-k.
  */
-export const CANDIDATE_POOL = 24;
+export const CANDIDATE_POOL = MEMORY_POLICY_DEFAULTS.default.candidatePool;
 /** Marks injected notes so they're recognizable in the transcript. */
 export const MEMORY_MARKER = "⟦sypi-memory⟧";
 /** Session-entry customType for the post-compaction re-search injection. */
@@ -142,8 +149,15 @@ export interface SearchOptions {
   mmr?: boolean;
   /** MMR relevance/diversity trade-off (default 0.7). */
   mmrLambda?: number;
+  /** Overfetch width before hybrid reranking (default 24). */
+  candidatePool?: number;
   /** Reference time for recency decay (default `Date.now()`). */
   now?: number;
+}
+
+/** Search options that can apply the automatic-injection relevance floor. */
+export interface RetrieveOptions extends SearchOptions {
+  floor?: number;
 }
 
 /**
@@ -160,7 +174,11 @@ export async function opSearch(
   opts: SearchOptions = {},
 ): Promise<SearchHit[]> {
   const vector = await deps.embedder.embedQuery(query);
-  const candidates = deps.store.search(namespacesFor(cwd), vector, Math.max(CANDIDATE_POOL, k));
+  const candidates = deps.store.search(
+    namespacesFor(cwd),
+    vector,
+    Math.max(opts.candidatePool ?? CANDIDATE_POOL, k),
+  );
   return rankHybrid(candidates, query, {
     k,
     now: opts.now ?? Date.now(),
@@ -217,15 +235,19 @@ export async function retrieve(
   cwd: string,
   query: string,
   k: number,
-  opts: SearchOptions = {},
+  opts: RetrieveOptions = {},
 ): Promise<SearchHit[]> {
   const namespaces = namespacesFor(cwd);
   if (deps.store.count(namespaces) === 0) return [];
   const vector = await deps.embedder.embedQuery(query);
-  const candidates = deps.store.search(namespaces, vector, Math.max(CANDIDATE_POOL, k));
+  const candidates = deps.store.search(
+    namespaces,
+    vector,
+    Math.max(opts.candidatePool ?? CANDIDATE_POOL, k),
+  );
   return rankHybrid(candidates, query, {
     k,
-    floor: INJECT_FLOOR,
+    floor: opts.floor ?? INJECT_FLOOR,
     now: opts.now ?? Date.now(),
     mmr: opts.mmr ?? false,
     mmrLambda: opts.mmrLambda ?? MMR_LAMBDA,
@@ -513,7 +535,11 @@ export function registerMemory(
       const query = lastUserText(event.messages);
       if (query.trim() === "") return undefined;
       const deps = await getDeps(ctx);
-      const hits = await retrieve(deps, ctx.cwd, query, RETRIEVE_K);
+      const settings = resolveMemoryRuntimeSettings(ctx);
+      const hits = await retrieve(deps, ctx.cwd, query, settings.retrieveK, {
+        candidatePool: settings.candidatePool,
+        floor: settings.injectionFloor,
+      });
       if (hits.length === 0) return undefined;
       // Injection-time prompt-injection scan (scan.ts): a poisoned note becomes
       // a [BLOCKED: <class>] placeholder here; the on-disk store is untouched.
@@ -532,12 +558,16 @@ export function registerMemory(
   // the recovered notes so they're back next turn. Only fires at compaction
   // time (not per-turn), so the default path pays nothing new.
   api.on("session_compact", async (event, ctx) => {
-    if (!resolveMemoryRuntimeSettings(ctx).reSearch) return;
+    const settings = resolveMemoryRuntimeSettings(ctx);
+    if (!settings.reSearch) return;
     try {
       const summary = event.compactionEntry.summary;
       if (summary.trim() === "") return;
       const deps = await getDeps(ctx);
-      const hits = await retrieve(deps, ctx.cwd, summary, RETRIEVE_K);
+      const hits = await retrieve(deps, ctx.cwd, summary, settings.retrieveK, {
+        candidatePool: settings.candidatePool,
+        floor: settings.injectionFloor,
+      });
       if (hits.length === 0) return;
       api.sendMessage({
         customType: RESEARCH_TYPE,

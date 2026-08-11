@@ -39,6 +39,7 @@ const MEMORY_BEHAVIORS: readonly (readonly [string, string])[] = [
   ["dream", "consolidates in the background"],
   ["reSearch", "re-searches after compaction"],
 ];
+const MEMORY_AGGRESSIVENESS = new Set(["low", "default", "high", "max"]);
 
 function stringField(body: Readonly<Record<string, unknown>>, key: string): string | undefined {
   const value = body[key];
@@ -93,10 +94,17 @@ function permissionsSummary(body: Readonly<Record<string, unknown>>): string {
 function memorySummary(body: Readonly<Record<string, unknown>>): string {
   const memory = objectField(body, "memory");
   if (memory === undefined) return SESSION_DEFAULT;
+  const aggressiveness = stringField(memory, "aggressiveness");
+  const level =
+    aggressiveness !== undefined && MEMORY_AGGRESSIVENESS.has(aggressiveness)
+      ? `${aggressiveness} aggressiveness`
+      : undefined;
   const enabled = MEMORY_BEHAVIORS.filter(([key]) => memory[key] === true).map(
     ([, label]) => label,
   );
-  if (enabled.length > 0) return enabled.join(" · ");
+  if (enabled.length > 0)
+    return [level, ...enabled].filter((part): part is string => part !== undefined).join(" · ");
+  if (level !== undefined) return level;
   // Every switch off is a deliberate posture, not an absent one; say so rather
   // than falling through to the session default.
   return MEMORY_BEHAVIORS.some(([key]) => memory[key] === false)

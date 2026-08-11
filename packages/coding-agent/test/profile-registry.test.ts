@@ -41,5 +41,7 @@ describe("profile field registry", () => {
     ).toBe(true);
     expect(Value.Check(PROFILE_SCHEMA, { extensions: { disabled: "debug" } })).toBe(false);
     expect(Value.Check(PROFILE_SCHEMA, { digest: { maxShown: "ten" } })).toBe(false);
+    expect(Value.Check(PROFILE_SCHEMA, { memory: { aggressiveness: "max" } })).toBe(true);
+    expect(Value.Check(PROFILE_SCHEMA, { memory: { aggressiveness: "turbo" } })).toBe(false);
   });
 });

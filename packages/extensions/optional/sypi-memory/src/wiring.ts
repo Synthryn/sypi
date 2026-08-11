@@ -29,8 +29,6 @@ import {
   acquireDreamLock,
   dreamConsolidate,
   dreamGateOpen,
-  DREAM_MIN_HOURS,
-  DREAM_MIN_SESSIONS,
   DREAM_STALE_LOCK_MS,
   readDreamState,
   releaseDreamLock,
@@ -167,15 +165,12 @@ export interface DreamConfig {
  */
 export function wireDream(api: ExtensionAPI, getDeps: MemoryDepsReader, dream: DreamConfig): void {
   const now = dream.now ?? Date.now;
-  const minHours = dream.minHours ?? DREAM_MIN_HOURS;
-  const minSessions = dream.minSessions ?? DREAM_MIN_SESSIONS;
   const staleLockMs = dream.staleLockMs ?? DREAM_STALE_LOCK_MS;
   api.on("session_shutdown", async (_event, ctx) => {
     const projectTrusted = ctx.isProjectTrusted();
+    const settings = resolveMemoryRuntimeSettings(ctx);
     const active =
-      dream.enabled === undefined
-        ? resolveMemoryRuntimeSettings(ctx).dream
-        : dream.enabled(ctx.cwd, projectTrusted);
+      dream.enabled === undefined ? settings.dream : dream.enabled(ctx.cwd, projectTrusted);
     if (!active) return;
     try {
       const dir = extensionStateDir("memory");
@@ -186,7 +181,13 @@ export function wireDream(api: ExtensionAPI, getDeps: MemoryDepsReader, dream: D
       // Tick the session counter every boundary, even when the gate stays shut.
       const ticked = { lastRunAt: state.lastRunAt, sessionsSinceRun: state.sessionsSinceRun + 1 };
       writeDreamState(statePath, ticked);
-      if (!dreamGateOpen(ticked, nowMs, { minHours, minSessions })) return;
+      if (
+        !dreamGateOpen(ticked, nowMs, {
+          minHours: dream.minHours ?? settings.dreamMinHours,
+          minSessions: dream.minSessions ?? settings.dreamMinSessions,
+        })
+      )
+        return;
       if (!acquireDreamLock(lockPath, nowMs, staleLockMs)) return;
       try {
         const deps = await getDeps(ctx);

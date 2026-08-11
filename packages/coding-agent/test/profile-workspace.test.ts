@@ -55,7 +55,7 @@ const RICH_PROFILE = {
   permissions: "personal",
   approval: { posture: "suggest" },
   sandbox: { mode: "shadow" },
-  memory: { autoCapture: true, reSearch: true },
+  memory: { aggressiveness: "high", autoCapture: true, reSearch: true },
   scope: { maxFiles: 12, maxLines: 600 },
   statusline: { contextMeter: true },
   verify: { doneGate: true },
@@ -109,8 +109,20 @@ describe("ProfileWorkspaceComponent", () => {
     expect(output).toContain("your own machine - loose permissions, memory learns as you go");
     expect(output).toMatch(/model\s+provider\/frontier · high effort/u);
     expect(output).toMatch(/permissions\s+personal rules · suggest approvals · shadow sandbox/u);
-    expect(output).toMatch(/memory\s+captures as you go · re-searches after compaction/u);
+    expect(output).toMatch(
+      /memory\s+high aggressiveness · captures as you go · re-searches after compaction/u,
+    );
     expect(output).toMatch(/changes\s+up to 12 files, 600 lines per change/u);
+  });
+
+  it("shows the selected memory aggressiveness level", () => {
+    writeProfileDocument(agentDir, "personal", {
+      description: "remember everything useful",
+      memory: { aggressiveness: "max" },
+    });
+    const output = strip(workspace().render(160).join("\n"));
+
+    expect(output).toMatch(/memory\s+max aggressiveness/u);
   });
 
   it.each([80, 160])(

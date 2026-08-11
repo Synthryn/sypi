@@ -17,6 +17,26 @@ One `memory` tool with four ops:
 A `context` hook auto-retrieves the top-k relevant notes each turn and prepends
 them to the conversation. It is bounded to top-k, never the whole store.
 
+## Memory aggressiveness
+
+Set `memory.aggressiveness` to choose how much automatic recall and maintenance
+you want. The default preserves the behavior described below; explicit
+`reSearch`, `autoCapture`, and `dream` switches override the selected level.
+
+- `low`: inject one high-confidence note; keep capture, re-search, and dream off.
+- `default`: inject up to three notes above the `0.35` score floor; failure
+  memory stays on, while durable capture and maintenance remain opt-in.
+- `high`: inject up to five notes, enable boundary capture, re-search after
+  compaction, and gated dream consolidation.
+- `max`: inject up to eight notes from a wider candidate pool, use a lower
+  relevance floor, and allow dream consolidation after one hour and one
+  session.
+
+Every level remains bounded by the host's optional context-append budget and
+keeps validation, deduplication, namespace boundaries, failure-safe hooks, and
+the injection-time prompt-injection scan. The level does not change explicit
+`memory` tool searches or manual writes.
+
 A human-facing `/memory` command inspects and prunes your own memory. Bare
 `/memory` lists the most recent notes, compact and newest first.
 `/memory <query>` runs the same semantic search as the tool. `/memory forget

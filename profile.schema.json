@@ -149,6 +149,27 @@
     "memory": {
       "type": "object",
       "properties": {
+        "aggressiveness": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "low"
+            },
+            {
+              "type": "string",
+              "const": "default"
+            },
+            {
+              "type": "string",
+              "const": "high"
+            },
+            {
+              "type": "string",
+              "const": "max"
+            }
+          ],
+          "description": "memory policy: low, default, high, or max; explicit memory switches override the selected level"
+        },
         "reSearch": {
           "type": "boolean",
           "description": "re-run memory search after a compaction"

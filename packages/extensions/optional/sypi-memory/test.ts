@@ -71,6 +71,8 @@ import extension, {
   formatInjection,
   lastUserText,
   LIST_LIMIT,
+  MEMORY_AGGRESSIVENESS_VALUES,
+  MEMORY_POLICY_DEFAULTS,
   localEmbedderOptions,
   MEMORY_MARKER,
   type MemoryDeps,
@@ -287,24 +289,44 @@ describe("sypi-memory local embedder opt-in", () => {
       localEmbedder: { module: "global-embedder", footprintMb: 128 },
     });
     expect(resolveMemoryRuntimeSettings(h.ctx)).toEqual({
-      reSearch: false,
-      autoCapture: false,
-      dream: false,
+      aggressiveness: "default",
+      ...MEMORY_POLICY_DEFAULTS.default,
     });
     expect(localEmbedderOptions(h.ctx)?.footprintBytes).toBe(128 * 1024 * 1024);
 
     h.scopedSettings.set("memory", {
-      reSearch: true,
-      autoCapture: true,
-      dream: true,
+      aggressiveness: "high",
       localEmbedder: { module: "project-embedder", footprintMb: 384 },
     });
     expect(resolveMemoryRuntimeSettings(h.ctx)).toEqual({
-      reSearch: true,
-      autoCapture: true,
-      dream: true,
+      aggressiveness: "high",
+      ...MEMORY_POLICY_DEFAULTS.high,
     });
     expect(localEmbedderOptions(h.ctx)?.footprintBytes).toBe(384 * 1024 * 1024);
+  });
+
+  it.each(MEMORY_AGGRESSIVENESS_VALUES)("resolves the %s policy", (aggressiveness) => {
+    const h = createHarness();
+    h.scopedSettings.set("memory", { aggressiveness });
+    expect(resolveMemoryRuntimeSettings(h.ctx)).toEqual({
+      aggressiveness,
+      ...MEMORY_POLICY_DEFAULTS[aggressiveness],
+    });
+  });
+
+  it("keeps explicit legacy switches as policy overrides", () => {
+    const h = createHarness();
+    h.scopedSettings.set("memory", {
+      aggressiveness: "high",
+      autoCapture: false,
+      dream: false,
+    });
+    expect(resolveMemoryRuntimeSettings(h.ctx)).toEqual({
+      aggressiveness: "high",
+      ...MEMORY_POLICY_DEFAULTS.high,
+      autoCapture: false,
+      dream: false,
+    });
   });
 });
 
@@ -1373,6 +1395,18 @@ describe("sypi-memory capture — boundary hooks", () => {
     const deps = memDeps();
     const { fn, calls } = fakeCheap('{"facts":[{"text":"Deploy with make ship"}]}');
     registerMemory(h.pi, async () => deps, { cheapQuery: fn, enabled: () => true });
+    await prime(h);
+    await h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
+    expect(calls).toHaveLength(1);
+    expect(opList(deps, "/repo/app", 10).map((n) => n.text)).toContain("Deploy with make ship");
+  });
+
+  it("high aggressiveness enables the default capture gate", async () => {
+    const h = createHarness({ cwd: "/repo/app" });
+    h.scopedSettings.set("memory", { aggressiveness: "high" });
+    const deps = memDeps();
+    const { fn, calls } = fakeCheap('{"facts":[{"text":"Deploy with make ship"}]}');
+    registerMemory(h.pi, async () => deps, { cheapQuery: fn });
     await prime(h);
     await h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
     expect(calls).toHaveLength(1);
