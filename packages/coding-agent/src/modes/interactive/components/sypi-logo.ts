@@ -25,42 +25,63 @@ import { BRAND } from "../theme/fixed-palette.ts";
 const MAX_WIDTH_CELLS = 28;
 
 // ---------------------------------------------------------------------------
-// ASCII gem
+// Terminal gem
 //
-// Rasterized from the canonical Synthryn mark (6 facets): top-left indigo,
-// top-right coral, mid-left ink, mid-right indigo, bottom-left mist,
-// bottom-right ink. Each row is 22 cells of facet keys ("P" indigo,
-// "O" coral, "D" ink, "L" mist, " " empty). ANSI-16 terminals use distinct
-// brand-adjacent colors for the same facet assignments; NO_COLOR remains the
-// explicit monochrome escape hatch.
+// The fallback samples the canonical Synthryn SVG geometry at two vertical
+// pixels per terminal cell. Upper-half blocks can carry separate foreground
+// and background colours, preserving the facet edges and paper seams instead
+// of reducing the mark to a coarse full-cell silhouette.
 // ---------------------------------------------------------------------------
 
-const GEM_WIDTH = 22;
+const GEM_WIDTH = 28;
+const GEM_HEIGHT = 16;
+const GEM_SUBPIXEL_HEIGHT = GEM_HEIGHT * 2;
 const GEM_HIGHLIGHT_WIDTH = 3;
 const GEM_HIGHLIGHT_TRAVEL = GEM_WIDTH + GEM_HIGHLIGHT_WIDTH - 1;
 
-const GEM_ROWS: readonly string[] = [
-  "          PO          ",
-  "       PPPPOOOO       ",
-  "     PPPPPPOOOOOO     ",
-  "   DPPPPPPPOOOOOOOP   ",
-  "  DDDDDDDDPOPPPPPPPP  ",
-  "  DDDDDDDLLDDPPPPPPP  ",
-  " DDDDDLLLLLDDDDDPPPPP ",
-  "DDDLLLLLLLLDDDDDDDDPPP",
-  "LLLLLLLLLLLDDDDDDDDDDD",
-  "   LLLLLLLLDDDDDDDD   ",
-  "      LLLLLDDDDD      ",
-  "         LLDD         ",
+type GemFacet = "P" | "O" | "D" | "L" | "S";
+type GemPixel = GemFacet | undefined;
+
+interface GemPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+interface GemTriangle {
+  readonly facet: Exclude<GemFacet, "S">;
+  readonly points: readonly [GemPoint, GemPoint, GemPoint];
+}
+
+const TOP = { x: 0, y: -50 } as const;
+const UPPER_LEFT = { x: -38, y: -18 } as const;
+const UPPER_RIGHT = { x: 38, y: -18 } as const;
+const CENTER = { x: 0, y: -5 } as const;
+const LOWER_LEFT = { x: -50, y: 30 } as const;
+const LOWER_RIGHT = { x: 50, y: 30 } as const;
+const BOTTOM = { x: 0, y: 65 } as const;
+
+const GEM_TRIANGLES: readonly GemTriangle[] = [
+  { facet: "P", points: [TOP, UPPER_LEFT, CENTER] },
+  { facet: "O", points: [TOP, UPPER_RIGHT, CENTER] },
+  { facet: "D", points: [UPPER_LEFT, LOWER_LEFT, CENTER] },
+  { facet: "P", points: [UPPER_RIGHT, LOWER_RIGHT, CENTER] },
+  { facet: "L", points: [LOWER_LEFT, BOTTOM, CENTER] },
+  { facet: "D", points: [LOWER_RIGHT, BOTTOM, CENTER] },
 ];
 
-type GemFacet = "P" | "O" | "D" | "L";
+const GEM_EDGES: ReadonlyArray<readonly [GemPoint, GemPoint]> = GEM_TRIANGLES.flatMap(
+  ({ points: [a, b, c] }) => [[a, b] as const, [b, c] as const, [c, a] as const],
+);
+
+const GEM_BOUNDS = { left: -54, right: 54, top: -54, bottom: 69 } as const;
+const GEM_SEAM_RADIUS = 1.8;
 
 const GEM_FACET_COLORS: Readonly<Record<GemFacet, string>> = {
   P: BRAND.violet,
   O: BRAND.terracotta,
   D: BRAND.ground,
   L: BRAND.violetLift,
+  S: "#F7F5F0",
 };
 
 /** Density shades keep the six facets readable when the terminal has no color. */
@@ -69,15 +90,17 @@ const GEM_ASCII_SHADE: Readonly<Record<GemFacet, string>> = {
   O: "+",
   D: "#",
   L: ".",
+  S: "|",
 };
 
 type GemColorMode = "none" | "16color" | "truecolor" | "256color";
 
-const GEM_FACET_ANSI16: Readonly<Record<GemFacet, number>> = {
-  P: 35, // indigo -> magenta
-  O: 91, // coral -> bright red
-  D: 34, // ink -> blue
-  L: 95, // mist -> bright magenta
+const GEM_FACET_ANSI16: Readonly<Record<GemFacet, { foreground: number; background: number }>> = {
+  P: { foreground: 35, background: 45 },
+  O: { foreground: 91, background: 101 },
+  D: { foreground: 34, background: 44 },
+  L: { foreground: 95, background: 105 },
+  S: { foreground: 97, background: 107 },
 };
 
 function gemColorMode(): GemColorMode {
@@ -119,36 +142,105 @@ function rgbTo256({ r, g, b }: { r: number; g: number; b: number }): number {
   return 16 + 36 * nearestCubeIndex(r) + 6 * nearestCubeIndex(g) + nearestCubeIndex(b);
 }
 
-function coloredCell(
+function colorCode(
   facet: GemFacet,
-  hex: string,
+  mode: Exclude<GemColorMode, "none">,
+  layer: "foreground" | "background",
+): string {
+  if (mode === "16color") return String(GEM_FACET_ANSI16[facet][layer]);
+  const { r, g, b } = hexToRgb(GEM_FACET_COLORS[facet]);
+  const prefix = layer === "foreground" ? 38 : 48;
+  return mode === "truecolor"
+    ? `${prefix};2;${r};${g};${b}`
+    : `${prefix};5;${rgbTo256({ r, g, b })}`;
+}
+
+function coloredCell(
+  top: GemPixel,
+  bottom: GemPixel,
   mode: Exclude<GemColorMode, "none">,
   highlighted: boolean,
 ): string {
-  const code = (() => {
-    if (mode === "16color") return String(GEM_FACET_ANSI16[facet]);
-    const { r, g, b } = hexToRgb(hex);
-    return mode === "truecolor" ? `38;2;${r};${g};${b}` : `38;5;${rgbTo256({ r, g, b })}`;
-  })();
+  const facet = top ?? bottom;
+  if (facet === undefined) return " ";
   // Keep the sweep legible when a terminal collapses inverse/bold styling.
-  const cell = `\x1b[${code}m${highlighted ? "@" : "█"}\x1b[39m`;
-  return highlighted ? `\x1b[7m\x1b[1m${cell}\x1b[22m\x1b[27m` : cell;
+  if (highlighted) {
+    const cell = `\x1b[${colorCode(facet, mode, "foreground")}m@\x1b[39m`;
+    return `\x1b[7m\x1b[1m${cell}\x1b[22m\x1b[27m`;
+  }
+  if (top === bottom) return `\x1b[${colorCode(facet, mode, "foreground")}m█\x1b[39m`;
+  if (top === undefined) return `\x1b[${colorCode(facet, mode, "foreground")}m▄\x1b[39m`;
+  if (bottom === undefined) return `\x1b[${colorCode(facet, mode, "foreground")}m▀\x1b[39m`;
+  return `\x1b[${colorCode(top, mode, "foreground")}m\x1b[${colorCode(bottom, mode, "background")}m▀\x1b[39;49m`;
 }
 
-function facetOf(key: string): GemFacet | undefined {
-  if (key === "P" || key === "O" || key === "D" || key === "L") return key;
-  return undefined;
+function triangleSign(point: GemPoint, a: GemPoint, b: GemPoint): number {
+  return (point.x - b.x) * (a.y - b.y) - (a.x - b.x) * (point.y - b.y);
 }
 
-/** The 22-cell gem centered in `columns`; empty when the surface is too narrow. */
-function renderAsciiGem(columns: number, frame?: number): string[] {
+function triangleContains(point: GemPoint, [a, b, c]: GemTriangle["points"]): boolean {
+  const first = triangleSign(point, a, b);
+  const second = triangleSign(point, b, c);
+  const third = triangleSign(point, c, a);
+  const hasNegative = first < 0 || second < 0 || third < 0;
+  const hasPositive = first > 0 || second > 0 || third > 0;
+  return !(hasNegative && hasPositive);
+}
+
+function segmentDistance(point: GemPoint, [start, end]: readonly [GemPoint, GemPoint]): number {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy;
+  const projection =
+    lengthSquared === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared),
+        );
+  const nearestX = start.x + projection * dx;
+  const nearestY = start.y + projection * dy;
+  return Math.hypot(point.x - nearestX, point.y - nearestY);
+}
+
+function sampleGem(column: number, row: number): GemPixel {
+  const point = {
+    x: GEM_BOUNDS.left + ((column + 0.5) * (GEM_BOUNDS.right - GEM_BOUNDS.left)) / GEM_WIDTH,
+    y: GEM_BOUNDS.top + ((row + 0.5) * (GEM_BOUNDS.bottom - GEM_BOUNDS.top)) / GEM_SUBPIXEL_HEIGHT,
+  };
+  const triangle = GEM_TRIANGLES.find(({ points }) => triangleContains(point, points));
+  if (triangle === undefined) return undefined;
+  if (GEM_EDGES.some((edge) => segmentDistance(point, edge) <= GEM_SEAM_RADIUS)) return "S";
+  return triangle.facet;
+}
+
+const GEM_RASTER: ReadonlyArray<readonly GemPixel[]> = Array.from(
+  { length: GEM_SUBPIXEL_HEIGHT },
+  (_rowValue, row) =>
+    Array.from({ length: GEM_WIDTH }, (_columnValue, column) => sampleGem(column, row)),
+);
+
+function uncoloredCell(top: GemPixel, bottom: GemPixel, highlighted: boolean): string {
+  if (highlighted && (top !== undefined || bottom !== undefined)) return "@";
+  if (top === undefined && bottom === undefined) return " ";
+  if (top === bottom && top !== undefined) return GEM_ASCII_SHADE[top];
+  if (top === undefined) return "▄";
+  if (bottom === undefined) return "▀";
+  if (top === "S" || bottom === "S") return "|";
+  return GEM_ASCII_SHADE[top];
+}
+
+/** The 28-cell gem centered in `columns`; empty when the surface is too narrow. */
+function renderTerminalGem(columns: number, frame?: number): string[] {
   if (columns < GEM_WIDTH) return [];
   const mode = gemColorMode();
   const pad = " ".repeat(Math.max(0, Math.floor((columns - GEM_WIDTH) / 2)));
-  return GEM_ROWS.map((row, rowIndex) => {
-    const cells = Array.from(row).map((key, columnIndex) => {
-      const facet = facetOf(key);
-      if (facet === undefined) return " ";
+  return Array.from({ length: GEM_HEIGHT }, (_rowValue, rowIndex) => {
+    const topRow = GEM_RASTER[rowIndex * 2] ?? [];
+    const bottomRow = GEM_RASTER[rowIndex * 2 + 1] ?? [];
+    const cells = Array.from({ length: GEM_WIDTH }, (_columnValue, columnIndex) => {
+      const top = topRow[columnIndex];
+      const bottom = bottomRow[columnIndex];
       const sweepStart = (() => {
         if (frame === undefined) return -GEM_HIGHLIGHT_WIDTH;
         const cycle = GEM_HIGHLIGHT_TRAVEL * 2;
@@ -160,10 +252,12 @@ function renderAsciiGem(columns: number, frame?: number): string[] {
         frame !== undefined &&
         columnIndex >= sweepStart &&
         columnIndex < sweepStart + GEM_HIGHLIGHT_WIDTH;
-      if (mode === "none") return highlighted ? "@" : GEM_ASCII_SHADE[facet];
-      return coloredCell(facet, GEM_FACET_COLORS[facet], mode, highlighted);
+      if (mode === "none") return uncoloredCell(top, bottom, highlighted);
+      return coloredCell(top, bottom, mode, highlighted);
     });
-    return pad + cells.join("");
+    // Transparent cells at the right edge must stay unwritten: emitting spaces
+    // there would erase a host background or leave a false shadow beside the gem.
+    return (pad + cells.join("")).trimEnd();
   });
 }
 
@@ -231,14 +325,14 @@ function renderImageMark(width: number, frame?: number): string[] | undefined {
 
 /**
  * Render the SyPi gem mark: PNG through the image protocol when the
- * terminal supports it, otherwise the ASCII gem. Empty only when the surface
+ * terminal supports it, otherwise the terminal gem. Empty only when the surface
  * is narrower than the mark.
  */
 export function renderGemMark(width: number, frame?: number): string[] {
   const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
   const imageLines = renderImageMark(columns, frame);
   if (imageLines !== undefined) return imageLines;
-  return renderAsciiGem(columns, frame);
+  return renderTerminalGem(columns, frame);
 }
 
 /** Cached wrapper around {@link renderGemMark} for components. */

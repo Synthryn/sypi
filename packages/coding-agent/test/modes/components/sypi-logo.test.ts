@@ -4,6 +4,7 @@ import {
   setCapabilities,
   visibleWidth,
 } from "@synthryn/sypi-tui";
+import { PhotonImage } from "@silvia-odwyer/photon-node";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   getSyPiLogoPng,
@@ -17,6 +18,31 @@ afterEach(() => {
 
 function decodedPngHeader(base64: string): Buffer {
   return Buffer.from(base64, "base64");
+}
+
+function alphaBounds(base64: string): { left: number; top: number; right: number; bottom: number } {
+  const image = PhotonImage.new_from_byteslice(Buffer.from(base64, "base64"));
+  try {
+    const width = image.get_width();
+    const height = image.get_height();
+    const pixels = image.get_raw_pixels();
+    let left = width;
+    let top = height;
+    let right = -1;
+    let bottom = -1;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (pixels[(y * width + x) * 4 + 3] === 0) continue;
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x);
+        bottom = Math.max(bottom, y);
+      }
+    }
+    return { left, top, right, bottom };
+  } finally {
+    image.free();
+  }
 }
 
 describe("sypi logo asset", () => {
@@ -38,6 +64,17 @@ describe("sypi logo asset", () => {
     });
   });
 
+  it("keeps symmetric transparent margins around the official mark", () => {
+    const image = getSyPiLogoPng();
+
+    expect(alphaBounds(image?.base64 ?? "")).toEqual({
+      left: 10,
+      top: 10,
+      right: 437,
+      bottom: 501,
+    });
+  });
+
   it("preloads idempotently and agrees with the sync read", async () => {
     const preloaded = await preloadSyPiLogo();
     await preloadSyPiLogo();
@@ -48,8 +85,13 @@ describe("sypi logo asset", () => {
 
 describe("sypi logo component", () => {
   const ANSI_SGR_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu");
+  const TRUECOLOR_BACKGROUND_RE = new RegExp(
+    `${String.fromCharCode(27)}\\[48;2;\\d+;\\d+;\\d+m`,
+    "gu",
+  );
+  const BACKGROUND_RESET_RE = new RegExp(`${String.fromCharCode(27)}\\[39;49m`, "gu");
 
-  it("draws the ASCII gem without terminal image support", () => {
+  it("draws the high-resolution terminal gem without image support", () => {
     const previousTerm = process.env.TERM;
     process.env.TERM = "xterm";
     setCapabilities({ images: null, trueColor: false, hyperlinks: false });
@@ -57,16 +99,43 @@ describe("sypi logo component", () => {
 
     try {
       const lines = component.render(80);
-      expect(lines.length).toBe(12);
+      expect(lines.length).toBe(16);
       for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(80);
       const art = lines.map((line) => line.replace(ANSI_SGR_RE, "")).join("\n");
       expect(art).toContain("████"); // the solid gem silhouette
+      expect(art).toMatch(/[▀▄]/u); // half blocks preserve two vertical samples per cell
       // oxlint-disable-next-line eslint/no-control-regex -- the assertion confirms no image protocol preamble
       expect(lines[0]).not.toMatch(/^\s*\u001b_G/);
     } finally {
       if (previousTerm === undefined) delete process.env.TERM;
       else process.env.TERM = previousTerm;
     }
+  });
+
+  it("keeps the official facet and seam colors in the terminal raster", () => {
+    setCapabilities({ images: null, trueColor: true, hyperlinks: false });
+
+    const art = new SyPiLogoComponent().render(80).join("\n");
+
+    expect(art).toContain("\u001b[38;2;74;68;153m");
+    expect(art).toContain("\u001b[38;2;232;98;61m");
+    expect(art).toContain("\u001b[38;2;27;24;64m");
+    expect(art).toContain("\u001b[38;2;135;131;201m");
+    expect(art).toContain("\u001b[38;2;247;245;240m");
+    expect(art).toContain("\u001b[48;2;");
+  });
+
+  it("restores split-cell backgrounds without erasing the right edge", () => {
+    setCapabilities({ images: null, trueColor: true, hyperlinks: false });
+
+    const lines = new SyPiLogoComponent().render(80);
+    const art = lines.join("\n");
+    const backgrounds = art.match(TRUECOLOR_BACKGROUND_RE) ?? [];
+    const backgroundResets = art.match(BACKGROUND_RESET_RE) ?? [];
+
+    expect(backgrounds.length).toBeGreaterThan(0);
+    expect(backgroundResets).toHaveLength(backgrounds.length);
+    for (const line of lines) expect(line.endsWith(" ")).toBe(false);
   });
 
   it("keeps the canonical facet assignments on 16-color terminals", () => {
@@ -84,6 +153,7 @@ describe("sypi logo component", () => {
       expect(art).toContain("\u001b[91m");
       expect(art).toContain("\u001b[34m");
       expect(art).toContain("\u001b[95m");
+      expect(art).toContain("\u001b[97m");
     } finally {
       if (previousTerm === undefined) delete process.env.TERM;
       else process.env.TERM = previousTerm;
@@ -95,7 +165,7 @@ describe("sypi logo component", () => {
   it("stays absent when the surface is narrower than the mark", () => {
     const component = new SyPiLogoComponent();
 
-    expect(component.render(20)).toEqual([]);
+    expect(component.render(27)).toEqual([]);
   });
 
   it("falls back to uncolored density art when color is disabled", () => {
@@ -103,13 +173,27 @@ describe("sypi logo component", () => {
     process.env.NO_COLOR = "1";
     try {
       const component = new SyPiLogoComponent();
-      const lines = component.render(80);
-      const art = lines.join("\n");
+      const lines = component.render(28);
 
-      expect(lines.length).toBe(12);
-      expect(art).not.toContain("\u001b[");
-      expect(art).toContain("%+"); // the two top facets share the tip
-      expect(art).toContain("####"); // deep indigo mid facets
+      expect(lines).toEqual([
+        "             ▄▄",
+        "           ▄|%+|▄",
+        "         ▄|%%%+++|▄",
+        "      ▄▄%%%%%%++++++▄▄",
+        "    ▄|%%%%%%%%++++++++|▄",
+        "    ##||||||%%++||||||%%",
+        "   |########||||%%%%%%%%|",
+        "   ######|||..##|||%%%%%%",
+        "  |###|||.....#####|||%%%|",
+        "  ##|||.......#######|||%%",
+        " |||..........##########|||",
+        "  ▀|..........##########|▀",
+        "     ▀|.......#######|▀",
+        "        ▀|....####|▀",
+        "          ▀▀|.#|▀▀",
+        "             ▀▀",
+      ]);
+      expect(lines.every((line) => !line.includes("\u001b["))).toBe(true);
     } finally {
       if (previous === undefined) {
         delete process.env.NO_COLOR;
