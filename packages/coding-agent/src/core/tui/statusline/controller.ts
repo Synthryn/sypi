@@ -59,6 +59,7 @@ export {
 const REFRESH_INTERVAL_MS = 1_000;
 const TPS_THROTTLE_MS = 250;
 const WORKING_INTERVAL_MS = 140;
+const WAITING_FOR_MODEL = "thinking · waiting for model";
 
 /** Cumulative output-token count from a (possibly streaming) assistant message. */
 function messageOutput(message: unknown): number | undefined {
@@ -67,6 +68,46 @@ function messageOutput(message: unknown): number | undefined {
   if (typeof usage !== "object" || usage === null) return undefined;
   const output = (usage as Record<string, unknown>)["output"];
   return typeof output === "number" ? output : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** Describe the observable phase of a streamed assistant message. */
+function assistantWorkingPhase(message: unknown): string | undefined {
+  if (!isRecord(message) || message["role"] !== "assistant") return undefined;
+  const content = message["content"];
+  if (!Array.isArray(content)) return undefined;
+
+  let toolName: string | undefined;
+  let hasThinking = false;
+  let hasText = false;
+  for (const block of content) {
+    if (!isRecord(block)) continue;
+    const type = block["type"];
+    if (type === "toolCall") {
+      const name = block["name"];
+      if (typeof name === "string" && name.trim() !== "") toolName = name.trim();
+    } else if (type === "thinking") {
+      const thinking = block["thinking"];
+      if (typeof thinking === "string" && thinking.trim() !== "") hasThinking = true;
+    } else if (type === "text") {
+      const text = block["text"];
+      if (typeof text === "string" && text.trim() !== "") hasText = true;
+    }
+  }
+
+  if (toolName !== undefined) {
+    const detail = activityMessage(
+      { verb: "preparing", subject: toolName },
+      Math.max(1, WORKING_MAX_COLUMNS - 11),
+    );
+    return `thinking · ${detail}`;
+  }
+  if (hasThinking) return "thinking · receiving reasoning";
+  if (hasText) return "thinking · receiving response";
+  return undefined;
 }
 
 /** Create the package-owned HUD lifecycle handlers for one interactive session. */
@@ -123,6 +164,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   // the running tool's label, when work started, and the last message pushed.
   let liveCtx: ExtensionContext | undefined;
   let currentTool: string | undefined;
+  let currentPhase: string | undefined;
   let workStartedAt: number | undefined;
   let lastWorking: string | undefined;
   let sessionGeneration = 0;
@@ -144,6 +186,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
    *  let an interrupted call describe work in the next session. */
   const resetWorking = (ctx?: ExtensionContext): void => {
     currentTool = undefined;
+    currentPhase = undefined;
     workStartedAt = undefined;
     toolActivity.clearLive();
     if (lastWorking !== undefined) {
@@ -172,6 +215,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
           : readSubagentActive(ctx.sessionManager.getEntries(), now);
       if (active !== undefined) label = `${active} agent${active === 1 ? "" : "s"} live`;
     }
+    if (label === undefined) label = currentPhase;
     if (label === undefined) {
       if (lastWorking !== undefined) {
         lastWorking = undefined;
@@ -416,6 +460,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   const agentStart = (_event: unknown, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui") return;
     workStartedAt = Date.now();
+    currentPhase = WAITING_FOR_MODEL;
     updateWorking(Date.now());
   };
 
@@ -424,13 +469,20 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   // also anchors here (independent of the opt-in tempo ledger).
   const turnStart = (_event: unknown, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui") return;
-    turnStartMs = Date.now(); // latency anchor
+    const now = Date.now();
+    turnStartMs = now; // latency anchor
+    if (workStartedAt === undefined) workStartedAt = now;
+    currentPhase = WAITING_FOR_MODEL;
+    updateWorking(now);
     if (tempoEnabled) tempo.turnStart(performance.now());
   };
 
   const messageStart = (_event: unknown, ctx: ExtensionContext): void => {
-    if (ctx.mode !== "tui" || !tempoEnabled) return;
-    tempo.messageStart(performance.now());
+    if (ctx.mode !== "tui") return;
+    if (workStartedAt === undefined) workStartedAt = Date.now();
+    currentPhase = WAITING_FOR_MODEL;
+    updateWorking(Date.now());
+    if (tempoEnabled) tempo.messageStart(performance.now());
   };
 
   const messageEnd = (_event: unknown, ctx: ExtensionContext): void => {
@@ -467,6 +519,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   const toolExecutionEnd = (_event: unknown, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui") return;
     currentTool = undefined;
+    currentPhase = WAITING_FOR_MODEL;
     updateWorking(Date.now());
   };
 
@@ -511,8 +564,12 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   };
 
   const messageUpdate = (event: { message: unknown }, ctx: ExtensionContext): void => {
-    if (ctx.mode !== "tui" || state === undefined) return;
+    if (ctx.mode !== "tui") return;
     const now = Date.now();
+    const phase = assistantWorkingPhase(event.message);
+    if (phase !== undefined) currentPhase = phase;
+    updateWorking(now);
+    if (state === undefined) return;
     tpsTracker.sample(event.message, now); // sample every update; renders stay throttled
     if (tempoEnabled) {
       const output = messageOutput(event.message);

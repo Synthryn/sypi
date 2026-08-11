@@ -1,5 +1,12 @@
 import type { AssistantMessage } from "@synthryn/sypi-ai";
-import { Container, Markdown, type MarkdownTheme, Spacer, Text } from "@synthryn/sypi-tui";
+import {
+  Container,
+  Markdown,
+  type MarkdownTheme,
+  Spacer,
+  Text,
+  TruncatedText,
+} from "@synthryn/sypi-tui";
 import { getMarkdownTheme, theme } from "../theme/theme.ts";
 import { TranscriptSection } from "./transcript-section.ts";
 
@@ -8,6 +15,9 @@ const OSC133_ZONE_END = "\x1b]133;B\x07";
 const OSC133_ZONE_FINAL = "\x1b]133;C\x07";
 const TOOL_PREVIEW_KEYS = ["command", "path", "file_path", "query", "url", "input"] as const;
 const TRANSCRIPT_SECTION_PREVIEW_WIDTH = 68;
+const STREAMING_THINKING_PREVIEW_CHARS = 8192;
+const STREAMING_STATUS_MAX_CHARS = 64;
+const STREAMING_WAITING_LABEL = "thinking · waiting for model";
 
 type AssistantToolCall = Extract<AssistantMessage["content"][number], { type: "toolCall" }>;
 
@@ -58,6 +68,49 @@ function hasVisibleAssistantContent(
       !isToolDuplicate(content.text, previews)) ||
     (content.type === "thinking" && content.thinking.trim() !== "")
   );
+}
+
+function streamingThinkingPreview(blocks: readonly string[]): string {
+  let totalLength = 0;
+  for (const block of blocks) totalLength += block.length + 2;
+  if (totalLength <= STREAMING_THINKING_PREVIEW_CHARS) return blocks.join("\n\n");
+
+  const tail: string[] = [];
+  let remaining = STREAMING_THINKING_PREVIEW_CHARS;
+  for (let index = blocks.length - 1; index >= 0 && remaining > 0; index -= 1) {
+    const block = blocks[index];
+    if (block === undefined) continue;
+    const part = block.length > remaining ? block.slice(-remaining) : block;
+    tail.unshift(part);
+    remaining -= part.length + 2;
+  }
+  return `…\n\n${tail.join("\n\n")}`;
+}
+
+function streamingStatusSubject(value: string): string {
+  const subject = compactToolPreview(value);
+  if (subject.length <= STREAMING_STATUS_MAX_CHARS) return subject;
+  return `${subject.slice(0, STREAMING_STATUS_MAX_CHARS - 1)}…`;
+}
+
+function streamingThinkingStatus(message: AssistantMessage): string {
+  let toolName: string | undefined;
+  let hasThinking = false;
+  let hasText = false;
+  for (const content of message.content) {
+    if (content.type === "toolCall") {
+      toolName = content.name;
+    } else if (content.type === "thinking" && content.thinking.trim() !== "") {
+      hasThinking = true;
+    } else if (content.type === "text" && content.text.trim() !== "") {
+      hasText = true;
+    }
+  }
+
+  if (toolName !== undefined) return `thinking · preparing ${streamingStatusSubject(toolName)}`;
+  if (hasThinking) return "thinking · receiving reasoning";
+  if (hasText) return "thinking · receiving response";
+  return STREAMING_WAITING_LABEL;
 }
 
 export interface AssistantToolTimeline {
@@ -117,6 +170,7 @@ export class AssistantMessageComponent extends Container {
   private outputPad: number;
   private lastMessage?: AssistantMessage;
   private hasToolCalls = false;
+  private isStreaming = false;
 
   constructor(
     message?: AssistantMessage,
@@ -169,6 +223,10 @@ export class AssistantMessageComponent extends Container {
     }
   }
 
+  setStreaming(streaming: boolean): void {
+    this.isStreaming = streaming;
+  }
+
   override render(width: number): string[] {
     const lines = super.render(width);
     if (this.hasToolCalls || lines.length === 0) {
@@ -196,6 +254,7 @@ export class AssistantMessageComponent extends Container {
     }
 
     // Render content in order
+    let renderedHiddenThinking = false;
     for (let i = 0; i < message.content.length; i++) {
       const content = message.content[i];
       if (!content) {
@@ -235,20 +294,27 @@ export class AssistantMessageComponent extends Container {
           .slice(i + 1)
           .some((c) => hasVisibleAssistantContent(c, previews));
 
+        let renderedThinking = false;
         if (this.hideThinkingBlock) {
-          this.contentContainer.addChild(
-            new TranscriptSection({
-              label: "thinking",
-              lines: [
-                `${" ".repeat(Math.max(0, this.outputPad))}${theme.italic(theme.fg("thinkingText", this.hiddenThinkingLabel))}`,
-              ],
-              borderColor: "thinkingText",
-              maxWidth: TRANSCRIPT_SECTION_PREVIEW_WIDTH + 4,
-            }),
-          );
+          if (!renderedHiddenThinking) {
+            const label = this.isStreaming
+              ? streamingThinkingStatus(message)
+              : this.hiddenThinkingLabel;
+            this.contentContainer.addChild(
+              new TruncatedText(
+                `${" ".repeat(Math.max(0, this.outputPad))}${theme.italic(theme.fg("thinkingText", label))}`,
+                0,
+                0,
+              ),
+            );
+            renderedHiddenThinking = true;
+            renderedThinking = true;
+          }
         } else {
           const thinkingMarkdown = new Markdown(
-            thinkingBlocks.join("\n\n"),
+            this.isStreaming
+              ? streamingThinkingPreview(thinkingBlocks)
+              : thinkingBlocks.join("\n\n"),
             0,
             0,
             this.markdownTheme,
@@ -268,11 +334,27 @@ export class AssistantMessageComponent extends Container {
               maxWidth: TRANSCRIPT_SECTION_PREVIEW_WIDTH + 4,
             }),
           );
+          renderedThinking = true;
         }
-        if (hasVisibleContentAfter) {
+        if (renderedThinking && hasVisibleContentAfter) {
           this.contentContainer.addChild(new Spacer(1));
         }
       }
+    }
+
+    if (
+      this.hideThinkingBlock &&
+      this.isStreaming &&
+      !renderedHiddenThinking &&
+      !hasVisibleContent
+    ) {
+      this.contentContainer.addChild(
+        new TruncatedText(
+          `${" ".repeat(Math.max(0, this.outputPad))}${theme.italic(theme.fg("thinkingText", streamingThinkingStatus(message)))}`,
+          0,
+          0,
+        ),
+      );
     }
 
     // Check if incomplete/failed - show after partial content.
