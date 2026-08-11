@@ -199,6 +199,7 @@ const state = {
   modelCatalog: undefined,
   modelCatalogStatus: "idle",
   modelCatalogSessionId: undefined,
+  /** @type {Promise<void> | undefined} */
   modelCatalogRequest: undefined,
   modelFilter: "",
   modelSelectionInFlight: false,
