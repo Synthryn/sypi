@@ -4244,3 +4244,213 @@ select {
     font-size: 0.56rem;
   }
 }
+
+/* Mobile keeps the Livecraft conversation rhythm: sessions stay above the
+   thread, while the thread remains the only scrolling surface. */
+@media (max-width: 760px) {
+  :root {
+    --sypi-mobile-session-height: 76px;
+  }
+
+  .rail {
+    position: fixed;
+    inset: var(--sypi-topbar-height) 0 auto;
+    width: 100%;
+    height: var(--sypi-mobile-session-height);
+    display: block;
+    padding: 6px max(12px, env(safe-area-inset-right)) 7px max(12px, env(safe-area-inset-left));
+    border: 0;
+    border-bottom: 1px solid #4f4a8e;
+    background: var(--sypi-ink);
+  }
+
+  .rail .brand,
+  .rail .command-entry,
+  .rail .rail-nav,
+  .rail .rail-foot {
+    display: none;
+  }
+
+  .session-rail {
+    height: 100%;
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .rail-section-head {
+    min-height: 22px;
+    padding-inline: 2px;
+    color: #c7c3e6;
+  }
+
+  .rail-add {
+    min-width: 44px;
+    min-height: 44px;
+    border-color: #4f4a8e;
+    color: var(--sypi-paper);
+  }
+
+  .session-rail-list {
+    min-height: 0;
+    max-height: none;
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .session-rail-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .session-rail-list .session-row {
+    min-width: min(196px, calc(100vw - 92px));
+    width: auto;
+    min-height: 44px;
+    flex: 0 0 auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 6px 8px;
+    border: 1px solid #4f4a8e;
+    background: #2e2a6b;
+    color: #c7c3e6;
+  }
+
+  .session-rail-list .session-row.is-active {
+    border-color: var(--sypi-coral);
+    background: var(--sypi-paper);
+    color: var(--sypi-ink);
+  }
+
+  .session-rail-list .row-title,
+  .session-rail-list .row-meta {
+    max-width: 100%;
+  }
+
+  .session-rail-list .row-title {
+    font-size: 0.64rem;
+  }
+
+  .session-rail-list .row-meta {
+    color: inherit;
+    opacity: 0.78;
+  }
+
+  .session-row-arrow {
+    align-self: center;
+    color: var(--sypi-coral);
+  }
+
+  .content {
+    height: auto;
+    min-height: calc(
+      var(--visual-viewport-height, 100dvh) - var(--sypi-topbar-height) -
+        var(--sypi-mobile-session-height)
+    );
+    padding-top: calc(14px + var(--sypi-mobile-session-height));
+  }
+
+  .content.work-content {
+    height: calc(var(--visual-viewport-height, 100dvh) - var(--sypi-topbar-height));
+    min-height: calc(var(--visual-viewport-height, 100dvh) - var(--sypi-topbar-height));
+    overflow-y: auto;
+    padding-top: calc(14px + var(--sypi-mobile-session-height));
+    padding-bottom: calc(var(--sypi-bottom-nav-height) + 32px + env(safe-area-inset-bottom));
+  }
+
+  .content.work-content .work-view,
+  .content.work-content .work-layout,
+  .content.work-content .conversation-column,
+  .content.work-content .transcript,
+  .content.work-content .operator-column {
+    height: auto;
+    max-height: none;
+  }
+
+  .content.work-content .work-layout {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .content.work-content .conversation-column,
+  .content.work-content .transcript,
+  .content.work-content .operator-column {
+    overflow: visible;
+  }
+
+  .content.work-content .transcript {
+    flex: 0 0 auto;
+  }
+
+  .content.work-content .operator-column {
+    order: 2;
+  }
+
+  .shell-transcript-slot {
+    padding-top: 8px;
+  }
+
+  .transcript-control {
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 8px;
+  }
+
+  .entry-actions button,
+  .composer-mode,
+  .composer-tools button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .composer-mode-toggle {
+    min-height: 44px;
+  }
+
+  .composer-slot {
+    flex: 0 0 278px;
+    min-height: 278px;
+    margin-bottom: 0;
+  }
+
+  .composer-wrap {
+    position: fixed;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: calc(
+      var(--sypi-bottom-nav-height) + env(safe-area-inset-bottom) + var(--keyboard-inset) + 8px
+    );
+    left: max(14px, env(safe-area-inset-left));
+    width: auto;
+    z-index: 11;
+    max-height: calc(
+      var(--visual-viewport-height, 100dvh) - var(--sypi-topbar-height) -
+        var(--sypi-mobile-session-height) - var(--sypi-bottom-nav-height) - 16px
+    );
+    margin: 0;
+    overflow: visible;
+    background: var(--sypi-paper);
+  }
+
+  html[data-keyboard="open"] .content.work-content {
+    padding-top: calc(14px + var(--sypi-mobile-session-height));
+  }
+
+  .work-command-entry,
+  .transcript-history,
+  .shell-transcript-slot #upload-slot .sypi-upload-toolbar button {
+    min-height: 44px;
+  }
+
+  .command-entry-mobile {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .shell-transcript-slot #upload-slot .sypi-upload-toolbar button {
+    min-width: 44px;
+  }
+}

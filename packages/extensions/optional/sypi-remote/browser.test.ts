@@ -48,6 +48,22 @@ describe("remote PWA browser quality gates", () => {
     expect(pwaSource.styles).not.toContain(".operator-column {\n    display: contents;");
   });
 
+  it("keeps the mobile conversation session-first with a reachable composer dock", () => {
+    expect(
+      sourceContains(pwaSource.styles, [
+        "--sypi-mobile-session-height: 76px;",
+        ".rail {\n    position: fixed;\n    inset: var(--sypi-topbar-height) 0 auto;",
+        ".session-rail-list {\n    min-height: 0;\n    max-height: none;\n    display: flex;",
+        ".session-rail-list .session-row {\n    min-width: min(196px, calc(100vw - 92px));\n    width: auto;",
+        ".content.work-content {\n    height: calc(var(--visual-viewport-height, 100dvh) - var(--sypi-topbar-height));",
+        ".content.work-content .transcript {\n    flex: 0 0 auto;",
+        ".composer-wrap {\n    position: fixed;",
+        "var(--keyboard-inset) + 8px",
+        ".command-entry-mobile {\n    width: 44px;",
+      ]),
+    ).toBe(true);
+  });
+
   it("keeps primary controls visible, focusable, and at least 44px tall", () => {
     expect(
       sourceContains(pwaSource.document, [
