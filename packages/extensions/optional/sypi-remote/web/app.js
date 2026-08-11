@@ -186,6 +186,7 @@ const uploadControllerStore = createSessionControllerStore((sessionId) => {
   return factory({
     document,
     limits: { maxCount: MAX_ATTACHMENTS },
+    focusTarget: () => state.workView?.querySelector("#composer"),
     onChange: ({ attachments }) => {
       const session = existingSessionStateFor(sessionId);
       if (session === undefined) return;
@@ -4041,6 +4042,7 @@ function syncVisualViewport() {
   const keyboardInset = Math.max(0, window.innerHeight - height - (viewport?.offsetTop ?? 0));
   document.documentElement.style.setProperty("--visual-viewport-height", `${height}px`);
   document.documentElement.style.setProperty("--keyboard-inset", `${keyboardInset}px`);
+  document.documentElement.dataset.keyboard = keyboardInset > 0 ? "open" : "closed";
   const active = document.activeElement;
   if (
     keyboardInset > 0 &&

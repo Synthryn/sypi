@@ -609,6 +609,15 @@ export function createUploadController(options = {}) {
 
   function render() {
     if (!root) return;
+    const active = documentValue?.activeElement;
+    const activeItem = active?.closest?.("[data-upload-id]");
+    const activeItemId = activeItem?.dataset?.uploadId;
+    const activeAction =
+      active?.dataset?.uploadRetry !== undefined
+        ? "retry"
+        : active?.dataset?.uploadRemove !== undefined
+          ? "remove"
+          : undefined;
     const buttons = root.querySelectorAll("[data-upload-action]");
     buttons.forEach((button) => {
       const kind = canonicalUploadKind(button.dataset.uploadAction);
@@ -622,6 +631,25 @@ export function createUploadController(options = {}) {
     if (listNode) {
       listNode.replaceChildren(...state.items.map(renderItem));
       listNode.hidden = state.items.length === 0;
+    }
+    if (activeItemId !== undefined && activeAction !== undefined) {
+      const replacement = listNode?.querySelector(
+        `[data-upload-id="${activeItemId}"] [data-upload-${activeAction}]`,
+      );
+      if (replacement && typeof replacement.focus === "function") {
+        replacement.focus({ preventScroll: true });
+        return;
+      }
+      const focusTarget =
+        typeof config.focusTarget === "function"
+          ? config.focusTarget({ reason: activeAction })
+          : undefined;
+      if (focusTarget && typeof focusTarget.focus === "function") {
+        focusTarget.focus({ preventScroll: true });
+        return;
+      }
+      const fallback = root.querySelector("[data-upload-action]");
+      if (fallback && typeof fallback.focus === "function") fallback.focus({ preventScroll: true });
     }
   }
 

@@ -63,6 +63,20 @@ describe("remote PWA browser quality gates", () => {
         "composer.focus()",
       ]),
     ).toBe(true);
+    expect(
+      sourceContains(pwaSource.application, [
+        "function syncVisualViewport()",
+        "--visual-viewport-height",
+        'document.documentElement.dataset.keyboard = keyboardInset > 0 ? "open" : "closed"',
+      ]),
+    ).toBe(true);
+    expect(
+      sourceContains(pwaSource.styles, [
+        "max-height: 100%;\n    overflow-y: auto;",
+        "height: calc(var(--visual-viewport-height, 100dvh) - var(--sypi-topbar-height));",
+        'html[data-keyboard="open"] .mobile-nav',
+      ]),
+    ).toBe(true);
   });
 
   it("keeps terminal input honest across reconnects and responsive viewport changes", () => {

@@ -30,7 +30,14 @@ class FakeElement {
   src = "";
   value = "";
 
-  constructor(readonly tagName: string) {}
+  constructor(
+    readonly tagName: string,
+    private readonly owner?: { activeElement?: FakeElement },
+  ) {}
+
+  focus(): void {
+    if (this.owner) this.owner.activeElement = this;
+  }
 
   addEventListener(name: string, handler: Listener): void {
     const handlers = this.listeners.get(name) ?? new Set<Listener>();
@@ -91,7 +98,11 @@ class FakeElement {
   }
 
   closest(selector: string): FakeElement | undefined {
-    return selectorMatches(this, selector) ? this : undefined;
+    if (selectorMatches(this, selector)) return this;
+    for (let parent = this.parentNode; parent; parent = parent.parentNode) {
+      if (selectorMatches(parent, selector)) return parent;
+    }
+    return undefined;
   }
 
   click(): void {
@@ -106,6 +117,7 @@ class FakeElement {
 
 function selectorMatches(element: FakeElement, selector: string): boolean {
   if (selector === "[data-upload-action]") return element.dataset.uploadAction !== undefined;
+  if (selector === "[data-upload-id]") return element.dataset.uploadId !== undefined;
   if (selector === "[data-upload-remove]") return element.dataset.uploadRemove !== undefined;
   if (selector === "[data-upload-retry]") return element.dataset.uploadRetry !== undefined;
   const input = /^\[data-upload-input="([^"]+)"\]$/u.exec(selector);
@@ -113,8 +125,8 @@ function selectorMatches(element: FakeElement, selector: string): boolean {
 }
 
 class FakeCanvas extends FakeElement {
-  constructor() {
-    super("canvas");
+  constructor(owner?: { activeElement?: FakeElement }) {
+    super("canvas", owner);
   }
 
   getContext(): { drawImage: () => void } {
@@ -127,8 +139,10 @@ class FakeCanvas extends FakeElement {
 }
 
 class FakeDocument {
+  activeElement: FakeElement | undefined;
+
   createElement(tag: string): FakeElement {
-    return tag === "canvas" ? new FakeCanvas() : new FakeElement(tag);
+    return tag === "canvas" ? new FakeCanvas(this) : new FakeElement(tag, this);
   }
 }
 
@@ -437,6 +451,27 @@ describe("remote upload controller", () => {
     expect(files).toMatchObject({ multiple: true });
     expect(root?.querySelectorAll("[data-upload-action]")).toHaveLength(3);
     controller.unmount();
+  });
+
+  it("restores the supplied focus target when removing the focused attachment", async () => {
+    const documentValue = new FakeDocument();
+    const focusTarget = documentValue.createElement("textarea");
+    const controller = createUploadController({
+      available: true,
+      document: documentValue,
+      focusTarget: () => focusTarget,
+      readFile: async (source) => ({ name: source.name, mediaType: source.type, data: "YQ==" }),
+    });
+    const target = documentValue.createElement("div");
+    controller.mount(target);
+    await controller.select("photos", [file("photo.png", "image/png", 20)]);
+    const item = controller.getState().items[0];
+    const remove = target.querySelector("[data-upload-remove]");
+    if (item === undefined || remove === undefined) throw new Error("attachment controls missing");
+    remove.focus();
+
+    expect(controller.remove(item.id)).toBe(true);
+    expect(documentValue.activeElement).toBe(focusTarget);
   });
 
   it("does not emit a late ready change after pending work is cleared or unmounted", async () => {

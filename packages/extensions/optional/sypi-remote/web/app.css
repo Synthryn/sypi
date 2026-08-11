@@ -2390,6 +2390,11 @@ select {
     max-height: 19dvh;
   }
 
+  .composer-wrap {
+    max-height: 100%;
+    overflow-y: auto;
+  }
+
   .composer-tools button {
     min-width: 42px;
   }
@@ -2431,6 +2436,29 @@ select {
 
   .content.work-content.work-details-open .composer-wrap {
     order: -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .content {
+    height: calc(var(--visual-viewport-height, 100dvh) - var(--sypi-topbar-height));
+    min-height: calc(var(--visual-viewport-height, 100dvh) - var(--sypi-topbar-height));
+  }
+
+  html[data-keyboard="open"] .content {
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
+  }
+
+  html[data-keyboard="open"] .content.work-content {
+    padding-top: 14px;
+  }
+
+  html[data-keyboard="open"] .mobile-nav {
+    transform: translateY(100%);
+  }
+
+  html[data-keyboard="open"] .terminal-surface {
+    min-height: calc(var(--visual-viewport-height, 100dvh) - var(--sypi-topbar-height) - 102px);
   }
 }
 
