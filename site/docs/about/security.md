@@ -251,20 +251,20 @@ Profiles hold configuration, not secrets. Keep tokens out of profiles, prompts, 
 
 ## What leaves the machine
 
-| What                                                             | Where it goes                                                                  | When                                           |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------- |
-| User prompts, the file contents the agent reads, and tool output | The configured model provider                                                  | Every turn                                     |
-| A model list request                                             | The providers you hold credentials for                                         | Session start, unless offline                  |
-| Provider attribution headers                                     | OpenRouter, NVIDIA NIM, Cloudflare only                                        | Only when you turn them on                     |
-| Page fetches and searches                                        | Whatever host the `web` tool is pointed at                                     | When the agent calls the tool                  |
-| MCP traffic                                                      | The servers you declared                                                       | When the agent calls the tool                  |
-| Package downloads                                                | npm or git, from the source you named                                          | When you install an extension                  |
-| Service traffic                                                  | Jira, Confluence, GitHub, and any other service an optional extension talks to | When that extension is installed and signed in |
-| Product telemetry events                                         | `https://us.i.posthog.com/batch/`                                              | Only when you opt in                           |
+| What                                                             | Where it goes                                                                  | When                                                           |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| User prompts, the file contents the agent reads, and tool output | The configured model provider                                                  | Every turn                                                     |
+| A model list request                                             | The providers you hold credentials for                                         | Session start, unless offline                                  |
+| Provider attribution headers                                     | OpenRouter, NVIDIA NIM, Cloudflare only                                        | OpenRouter always; NVIDIA NIM and Cloudflare only when enabled |
+| Page fetches and searches                                        | Whatever host the `web` tool is pointed at                                     | When the agent calls the tool                                  |
+| MCP traffic                                                      | The servers you declared                                                       | When the agent calls the tool                                  |
+| Package downloads                                                | npm or git, from the source you named                                          | When you install an extension                                  |
+| Service traffic                                                  | Jira, Confluence, GitHub, and any other service an optional extension talks to | When that extension is installed and signed in                 |
+| Product telemetry events                                         | `https://us.i.posthog.com/batch/`                                              | Only when you opt in                                           |
 
 Stop the startup network work with `--offline` or `SYPI_OFFLINE=1`.
 
-Attribution headers are off by default. They carry a product name, not session content. Turn them on with the `enableInstallTelemetry` setting, or per run with `SYPI_TELEMETRY`.
+OpenRouter app attribution is always sent and carries only the SyPi product name and public product URL, not session content. The `enableInstallTelemetry` setting, or `SYPI_TELEMETRY` per run, controls the optional NVIDIA NIM and Cloudflare headers.
 
 Two headers are not covered by that setting. When you use an opencode-hosted endpoint, SyPi sends the session identifier as `x-opencode-session` and the product name as `x-opencode-client` on every request to it. Both go only to that endpoint.
 

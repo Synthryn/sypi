@@ -364,7 +364,7 @@ export function buildSettingsRowCatalog(
       id: "install-telemetry",
       label: "provider attribution",
       description:
-        "off by default; when enabled, send only product headers: OpenRouter HTTP-Referer=https://synthryn.com/sypi, X-OpenRouter-Title=SyPi, X-OpenRouter-Categories=cli-agent; NVIDIA NIM X-BILLING-INVOKE-ORIGIN=SyPi; Cloudflare User-Agent=sypi-coding-agent; no prompts, files, paths, credentials, or model content",
+        "OpenRouter app attribution is always sent: HTTP-Referer=https://synthryn.com/sypi, X-OpenRouter-Title=SyPi, X-OpenRouter-Categories=cli-agent; when enabled, also send NVIDIA NIM X-BILLING-INVOKE-ORIGIN=SyPi and Cloudflare User-Agent=sypi-coding-agent; no prompts, files, paths, credentials, or model content",
       currentValue: config.enableInstallTelemetry ? "true" : "false",
       values: ["true", "false"],
     },

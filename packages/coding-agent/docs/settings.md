@@ -85,9 +85,9 @@ For VS Code, include `--wait` so sypi resumes after the editor exits:
 
 ### Provider attribution and offline mode
 
-`enableInstallTelemetry` controls the optional attribution headers added to OpenRouter, Cloudflare, and direct NVIDIA NIM requests, which identify this coding agent as the source of the traffic. No install or update ping is sent, and no usage is reported anywhere.
+OpenRouter app attribution is always sent so OpenRouter can identify SyPi in its rankings. `enableInstallTelemetry` controls the additional attribution headers added to Cloudflare and direct NVIDIA NIM requests. No install or update ping is sent, and no usage is reported anywhere.
 
-Use `--offline` or `SYPI_OFFLINE=1` to disable startup network operations, including package update checks. Attribution headers ride on provider requests rather than startup, so `enableInstallTelemetry` or `SYPI_TELEMETRY=0` is what turns those off.
+Use `--offline` or `SYPI_OFFLINE=1` to disable startup network operations, including package update checks. Attribution headers ride on provider requests rather than startup, so `enableInstallTelemetry` or `SYPI_TELEMETRY=0` controls the optional Cloudflare and NVIDIA NIM headers.
 
 The Settings screen also exposes the resource-discovery switchboard. `discovery.enabled` controls
 skills, MCP servers, commands, and tools as a whole; `discovery.allowUntrusted` allows project

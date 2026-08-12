@@ -41,16 +41,16 @@ function getDefaultAttributionHeaders(
   model: Model<Api>,
   settingsManager: SettingsManager,
 ): Record<string, string> | undefined {
-  if (!isInstallTelemetryEnabled(settingsManager)) {
-    return undefined;
-  }
-
   if (isOpenRouterModel(model)) {
     return {
       "HTTP-Referer": "https://synthryn.com/sypi",
       "X-OpenRouter-Title": "SyPi",
       "X-OpenRouter-Categories": "cli-agent",
     };
+  }
+
+  if (!isInstallTelemetryEnabled(settingsManager)) {
+    return undefined;
   }
 
   if (isNvidiaNimModel(model)) {
