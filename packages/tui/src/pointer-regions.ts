@@ -1,5 +1,8 @@
 /** Semantic pointer event delivered to one region from the rendered frame. */
-export type PointerIntent =
+export type PointerIntent = {
+  /** Copy mode turns a clean click into a no-op instead of an app action. */
+  readonly copyMode?: boolean;
+} & (
   | {
       readonly kind: "hover";
       readonly column: number;
@@ -26,7 +29,8 @@ export type PointerIntent =
       readonly phase: "move" | "end";
       readonly column: number;
       readonly row: number;
-    };
+    }
+);
 
 /** A hit-testable rectangle relative to its component's rendered output. */
 export interface RenderedRegion {
@@ -56,6 +60,11 @@ export interface RenderedRegion {
    * text-selection surfaces). Regions without this stay click-only.
    */
   readonly supportsDrag?: boolean;
+  /**
+   * The single surface that owns application text selection in copy mode.
+   * Overlapping action regions remain available outside that mode.
+   */
+  readonly textSelectionSurface?: boolean;
   /** Receives a semantic intent after frame hit testing. */
   handlePointer(intent: PointerIntent): void;
 }

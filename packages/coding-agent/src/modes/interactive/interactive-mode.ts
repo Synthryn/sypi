@@ -582,6 +582,11 @@ export class InteractiveMode {
       },
       requestRender: () => this.ui.requestRender(),
     });
+    this.ui.onTextSelectionModeChange = (active) => {
+      if (!active) {
+        this.chatContainer.cancelClaim.settle({ kind: "keyboard", data: "" });
+      }
+    };
     this.pendingMessagesContainer = new Container();
     this.statusContainer = new Container();
     this.widgetContainerAbove = new Container();
@@ -722,6 +727,7 @@ export class InteractiveMode {
 
   private configureCancellation(): void {
     this.ui.setCancelKeyMatcher((data) => this.keybindings.matches(data, "app.interrupt"));
+    this.ui.registerCancelClaim(this.chatContainer.cancelClaim);
     this.ui.registerCancelClaim({
       rung: "live-operation",
       isActive: () =>

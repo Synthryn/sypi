@@ -186,6 +186,7 @@ interface PublishedPointerRegion {
   readonly wheelOnly?: boolean;
   readonly clickOnly?: boolean;
   readonly supportsDrag?: boolean;
+  readonly textSelectionSurface?: boolean;
   readonly handlePointer: (intent: PointerIntent) => void;
 }
 
@@ -308,6 +309,7 @@ class RegionCollector {
       wheelOnly: region.wheelOnly === true,
       clickOnly: region.clickOnly === true,
       supportsDrag: region.supportsDrag === true,
+      textSelectionSurface: region.textSelectionSurface === true,
       handlePointer: (intent) => region.handlePointer(intent),
     });
   }
@@ -645,6 +647,7 @@ export class TUI extends Container {
   private pointerTrackingPolicy: EffectivePointerPolicy = "none";
   private dragTrackingActive = false;
   private textSelectionMode = false;
+  private textSelectionBannerRow: number | undefined;
   private inputListeners = new Set<InputListener>();
   private linePainter: ((line: string, width: number) => string) | undefined;
 
@@ -1239,10 +1242,26 @@ export class TUI extends Container {
     regions: readonly PublishedPointerRegion[],
     coverage: readonly PointerCoverage[],
     viewportTop: number,
+    bannerLogicalRow = this.textSelectionBannerRow,
   ): void {
-    this.pointerRegions = regions
-      .map((region) => ({ ...region, row: region.row - viewportTop }))
-      .filter((region) => region.row + region.height > 0 && region.row < this.terminal.rows);
+    const bannerRow = bannerLogicalRow === undefined ? undefined : bannerLogicalRow - viewportTop;
+    const visibleRegions: PublishedPointerRegion[] = [];
+    for (const region of regions) {
+      const visible = { ...region, row: region.row - viewportTop };
+      if (
+        bannerRow === undefined ||
+        bannerRow < visible.row ||
+        bannerRow >= visible.row + visible.height
+      ) {
+        visibleRegions.push(visible);
+        continue;
+      }
+      const height = bannerRow - visible.row;
+      if (height > 0) visibleRegions.push({ ...visible, height });
+    }
+    this.pointerRegions = visibleRegions.filter(
+      (region) => region.row + region.height > 0 && region.row < this.terminal.rows,
+    );
     this.pointerRegionsWidth = this.terminal.columns;
     this.pointerRegionsHeight = this.terminal.rows;
     this.pointerCoverage = coverage
@@ -1395,12 +1414,15 @@ export class TUI extends Container {
     if (this.lifecycle !== "running") return;
     const policy = this.getPointerPolicy(this.inputAuthority.owner);
     const dragActive = this.pointerDragCapture?.region.supportsDrag === true;
+    const textSelectionDrag = this.pointerDragCapture?.region.textSelectionSurface === true;
     if (policy === this.pointerTrackingPolicy && dragActive === this.dragTrackingActive) return;
     const sequence =
       policy === "none"
         ? POINTER_TRACKING_OFF
         : dragActive
-          ? POINTER_TRACKING_FULL
+          ? textSelectionDrag
+            ? POINTER_TRACKING_DRAG
+            : POINTER_TRACKING_FULL
           : policy === "full"
             ? POINTER_TRACKING_FULL
             : POINTER_TRACKING_CLICK;
@@ -1497,7 +1519,10 @@ export class TUI extends Container {
     const isLeftButtonEvent =
       (event.action === "press" || event.action === "release") && event.button === 0;
     const localClickRegion = isLeftButtonEvent
-      ? this.findPointerRegion(event.column, event.row, "click-only")
+      ? policy === "copy"
+        ? (this.findPointerRegion(event.column, event.row, "text-selection") ??
+          this.findPointerRegion(event.column, event.row, "click-only"))
+        : this.findPointerRegion(event.column, event.row, "click-only")
       : undefined;
     const region =
       localClickRegion ?? this.findPointerRegion(event.column, event.row, regionFilter);
@@ -1561,13 +1586,14 @@ export class TUI extends Container {
       phase: event.action === "release" ? "end" : "move",
       column: event.column - region.column,
       row: event.row - region.row,
+      ...(this.textSelectionMode ? { copyMode: true } : {}),
     };
   }
 
   private findPointerRegion(
     column: number,
     row: number,
-    filter: "any" | "click-only" | "wheel-only" | "wheel-drag" = "any",
+    filter: "any" | "click-only" | "text-selection" | "wheel-only" | "wheel-drag" = "any",
   ): PublishedPointerRegion | undefined {
     const capturingOverlay = this.getTopmostVisibleOverlay();
     for (let index = this.pointerRegions.length - 1; index >= 0; index -= 1) {
@@ -1575,6 +1601,7 @@ export class TUI extends Container {
       if (
         region === undefined ||
         (filter === "click-only" && region.clickOnly !== true) ||
+        (filter === "text-selection" && region.textSelectionSurface !== true) ||
         (filter === "wheel-only" && region.wheelOnly !== true) ||
         (filter === "wheel-drag" && (region.wheelOnly !== true || region.supportsDrag !== true)) ||
         (capturingOverlay !== undefined && region.owner !== capturingOverlay.component) ||
@@ -1615,11 +1642,29 @@ export class TUI extends Container {
   ): PointerIntent | undefined {
     const column = event.column - region.column;
     const row = event.row - region.row;
-    if (event.action === "wheel") return { kind: "scroll", column, row, delta: event.delta };
-    if (event.action === "move") return { kind: "hover", column, row };
+    if (event.action === "wheel") {
+      return { kind: "scroll", column, row, delta: event.delta };
+    }
+    if (event.action === "move") {
+      return {
+        kind: "hover",
+        column,
+        row,
+        ...(this.textSelectionMode ? { copyMode: true } : {}),
+      };
+    }
     if (event.action !== "press") return undefined;
-    if (event.button === 0) return { kind: "activate", column, row };
-    if (event.button === 2) return { kind: "dismiss", column, row };
+    if (event.button === 0) {
+      return {
+        kind: "activate",
+        column,
+        row,
+        ...(this.textSelectionMode ? { copyMode: true } : {}),
+      };
+    }
+    if (event.button === 2) {
+      return { kind: "dismiss", column, row };
+    }
     return undefined;
   }
 
@@ -2447,9 +2492,11 @@ export class TUI extends Container {
    * region and the frame's own layout at the row it was measured at.
    */
   private applyTextSelectionBanner(lines: string[], width: number, height: number): string[] {
+    this.textSelectionBannerRow = undefined;
     if (!this.textSelectionMode || height <= 0) return lines;
     const row = Math.min(height, lines.length) - 1;
     if (row < 0) return lines;
+    this.textSelectionBannerRow = row;
     lines[row] = renderTextSelectionBanner(width, this.textSelectionKeyLabel());
     return lines;
   }
@@ -2743,7 +2790,12 @@ export class TUI extends Container {
       );
     }
     lines = this.applyLineResets(lines);
-    this.publishPointerRegions(collector.snapshot(), coverage, viewportTop - contentPadding);
+    this.publishPointerRegions(
+      collector.snapshot(),
+      coverage,
+      viewportTop - contentPadding,
+      this.textSelectionMode ? height - 1 + viewportTop - contentPadding : undefined,
+    );
     this.syncPointerTracking();
     if (
       lines.length === this.altPreviousLines.length &&
@@ -2822,6 +2874,9 @@ export class TUI extends Container {
       newLines = composite.lines;
       pointerCoverage = composite.coverage;
     }
+    // Extract cursor position before applying line resets (marker must be found first)
+    const cursorPos = this.extractCursorPosition(newLines, height);
+    newLines = this.applyTextSelectionBanner(newLines, width, height);
     this.publishPointerRegions(
       regionCollector.snapshot(),
       pointerCoverage,
@@ -2829,9 +2884,6 @@ export class TUI extends Container {
     );
     this.syncPointerTracking();
 
-    // Extract cursor position before applying line resets (marker must be found first)
-    const cursorPos = this.extractCursorPosition(newLines, height);
-    newLines = this.applyTextSelectionBanner(newLines, width, height);
     if (this.linePainter !== undefined) {
       newLines = newLines.map((line) =>
         isImageLine(line) ? line : (this.linePainter?.(line, width) ?? line),

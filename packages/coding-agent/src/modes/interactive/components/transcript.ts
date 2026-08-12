@@ -13,6 +13,7 @@ import {
   clampLines,
   truncateToWidth,
   getKeybindings,
+  getGraphemeSegmenter,
 } from "@synthryn/sypi-tui";
 
 import { theme } from "../theme/theme.ts";
@@ -50,14 +51,15 @@ function transcriptLegend(): readonly string[] {
 }
 
 /** Movement (Manhattan cells) before a press becomes a drag-to-select. */
-const SELECT_DRAG_THRESHOLD = 3;
+const SELECT_DRAG_THRESHOLD = 1;
 
 // ESC-led patterns built from the ESC code point so no control character
 // appears literally in a regex (no-control-regex).
 const ESC = "\x1b";
 const ANSI_OR_OSC = new RegExp(
-  `^(?:${ESC}\\[[0-9;?]*[ -/]*[@-~]|${ESC}\\][^\\x07${ESC}]*(?:\\x07|${ESC}\\\\))`,
+  `^(?:${ESC}\\[[0-9;?]*[ -/]*[@-~]|${ESC}\\][^\\x07${ESC}]*(?:\\x07|${ESC}\\\\)|${ESC}_[^\\x07${ESC}]*(?:\\x07|${ESC}\\\\))`,
 );
+const graphemeSegmenter = getGraphemeSegmenter();
 
 interface TranscriptSelection {
   readonly anchorLine: number;
@@ -116,16 +118,16 @@ function isTranscriptExpandable(
   );
 }
 
-/** Slice plain text by visible columns, keeping whole code points. */
+/** Slice plain text by terminal cells, keeping whole grapheme clusters. */
 function sliceColumns(text: string, startCol: number, endCol: number): string {
   const start = Math.max(0, startCol);
   const end = Math.max(start, endCol);
   if (end <= start) return "";
   let result = "";
   let column = 0;
-  for (const character of text) {
-    const width = visibleWidth(character);
-    if (column >= start && column < end) result += character;
+  for (const { segment } of graphemeSegmenter.segment(text)) {
+    const width = visibleWidth(segment);
+    if (column < end && column + width > start) result += segment;
     column += width;
     if (column >= end) break;
   }
@@ -143,24 +145,37 @@ function columnBoundary(line: string, targetCol: number): number {
       index += ansi[0].length;
       continue;
     }
-    const codePoint = line.codePointAt(index);
-    if (codePoint === undefined) break;
-    const character = String.fromCodePoint(codePoint);
-    const width = visibleWidth(character);
-    if (column + width > targetCol) break;
-    column += width;
-    index += character.length;
-    if (column >= targetCol) break;
+    let textEnd = index;
+    while (textEnd < line.length && ANSI_OR_OSC.exec(line.slice(textEnd)) === null) {
+      textEnd += 1;
+    }
+    const text = line.slice(index, textEnd);
+    let consumed = 0;
+    for (const { segment, index: segmentIndex } of graphemeSegmenter.segment(text)) {
+      const width = visibleWidth(segment);
+      if (column + width > targetCol) return index + segmentIndex;
+      column += width;
+      consumed = segmentIndex + segment.length;
+      if (column >= targetCol) return index + consumed;
+    }
+    index = textEnd;
   }
   return index;
 }
 
-/** Wrap the visible [startCol, endCol) span of an ANSI-styled line in inverse. */
+/** Paint a selected span as a stable surface, even when its content resets SGR state. */
 function applySelectionSpan(line: string, startCol: number, endCol: number): string {
   const openAt = columnBoundary(line, startCol);
   const closeAt = columnBoundary(line, endCol);
   if (closeAt <= openAt) return line;
-  return `${line.slice(0, openAt)}\x1b[7m${line.slice(openAt, closeAt)}\x1b[27m${line.slice(closeAt)}`;
+  const selected = line.slice(openAt, closeAt);
+  const selectedWidth = visibleWidth(selected);
+  if (selectedWidth <= 0) return line;
+  const selectedSurface =
+    theme.getBgAnsi("selectedBg") === ""
+      ? `\x1b[7m${selected}\x1b[27m`
+      : theme.surfaceFor("selection", selected, selectedWidth);
+  return `${line.slice(0, openAt)}${selectedSurface}${line.slice(closeAt)}`;
 }
 
 /** Apply the selection's column span for one content line. */
@@ -168,6 +183,7 @@ function applySelectionToLine(
   line: string,
   selection: TranscriptSelection,
   lineIndex: number,
+  selectableColumns = visibleWidth(line),
 ): string {
   const topLine = Math.min(selection.anchorLine, selection.activeLine);
   const bottomLine = Math.max(selection.anchorLine, selection.activeLine);
@@ -177,16 +193,16 @@ function applySelectionToLine(
   let end: number;
   if (topLine === bottomLine) {
     start = Math.min(selection.anchorCol, selection.activeCol);
-    end = Math.max(selection.anchorCol, selection.activeCol);
+    end = Math.min(Math.max(selection.anchorCol, selection.activeCol), selectableColumns);
   } else if (lineIndex === topLine) {
     start = anchorIsTop ? selection.anchorCol : selection.activeCol;
-    end = Number.MAX_SAFE_INTEGER;
+    end = selectableColumns;
   } else if (lineIndex === bottomLine) {
     start = 0;
-    end = anchorIsTop ? selection.activeCol : selection.anchorCol;
+    end = Math.min(anchorIsTop ? selection.activeCol : selection.anchorCol, selectableColumns);
   } else {
     start = 0;
-    end = Number.MAX_SAFE_INTEGER;
+    end = selectableColumns;
   }
   return applySelectionSpan(line, start, end);
 }
@@ -226,6 +242,7 @@ export class TranscriptComponent extends Container {
   private renderedColumns = 1;
   private selection: TranscriptSelection | null = null;
   private pressAnchor: { readonly line: number; readonly col: number } | null = null;
+  private pressCopyMode = false;
   private pressDismissesSelection = false;
   private selectionStarted = false;
   private copyState: "idle" | "copied" | "failed" = "idle";
@@ -388,6 +405,7 @@ export class TranscriptComponent extends Container {
   }
 
   private invalidateLineIndexes(): void {
+    this.clearSelection();
     this.lineIndexes.clear();
     this.preparedLineIndexes.clear();
     this.preparedIndexEpoch += 1;
@@ -543,7 +561,9 @@ export class TranscriptComponent extends Container {
         row: 0,
         width: regionWidth,
         height: lines.length,
+        clickOnly: true,
         supportsDrag: true,
+        textSelectionSurface: true,
         handlePointer: (intent) => this.handleSurfacePointer(intent),
       });
       if (context !== undefined) {
@@ -582,6 +602,7 @@ export class TranscriptComponent extends Container {
 
   override render(width: number, context?: RenderContext): string[] {
     const columns = columnsFor(width);
+    if (this.selection !== null && this.renderedColumns !== columns) this.clearSelection();
     if (this.rows.length === 0) {
       return this.paint(
         clampLines(
@@ -619,17 +640,21 @@ export class TranscriptComponent extends Container {
     if (contentIndex.totalRows <= budget) {
       const fullIndex = this.lineIndexForRender(columns);
       if (fullIndex.totalRows <= budget) {
+        if (this.selection !== null && this.renderedColumns !== fullIndex.columns) {
+          this.clearSelection();
+        }
         this.scroll = 0;
         const window = this.materializeWindow(fullIndex, 0, budget, context);
         return this.paint(window.lines, columns, window.startRow);
       }
       index = fullIndex;
     }
+    if (this.selection !== null && this.renderedColumns !== index.columns) this.clearSelection();
 
     const maxScrollOffset = Math.max(0, index.totalRows - budget);
     const tailOffset = Math.max(0, Math.min(Math.floor(this.scroll), maxScrollOffset));
     const topOffset = maxScrollOffset - tailOffset;
-    const window = this.materializeWindow(index, topOffset, budget, context, columns);
+    const window = this.materializeWindow(index, topOffset, budget, context, index.columns);
     const source: VirtualizedLines = {
       length: index.totalRows,
       lineAt: (line) => this.lineAt(index, line),
@@ -645,7 +670,7 @@ export class TranscriptComponent extends Container {
     scrollView.setScrollOffset(topOffset);
     const lines = scrollView.render(columns);
     this.scroll = maxScrollOffset - scrollView.scrollOffset;
-    return this.paint(clampLines(lines, columns), columns, window.startRow);
+    return this.paint(clampLines(lines, columns), columns, window.startRow, index.columns);
   }
 
   private append(
@@ -725,6 +750,7 @@ export class TranscriptComponent extends Container {
         height: lines.length,
         clickOnly: true,
         supportsDrag: true,
+        textSelectionSurface: true,
         handlePointer: (intent) => this.handleSurfacePointer(intent),
       });
       for (const [regionIndex, row] of expandableRows.entries()) {
@@ -766,7 +792,12 @@ export class TranscriptComponent extends Container {
     return text;
   }
 
-  private paint(lines: readonly string[], columns: number, lineOffset = 0): string[] {
+  private paint(
+    lines: readonly string[],
+    columns: number,
+    lineOffset = 0,
+    selectableColumns = columns,
+  ): string[] {
     const selection = this.selection;
     const bottomLine =
       selection === null ? -1 : Math.max(selection.anchorLine, selection.activeLine);
@@ -775,7 +806,7 @@ export class TranscriptComponent extends Container {
       const contentLine = index + lineOffset;
       let painted = line;
       if (selection !== null) {
-        painted = applySelectionToLine(line, selection, contentLine);
+        painted = applySelectionToLine(line, selection, contentLine, selectableColumns);
         if (contentLine === bottomLine && this.copyState !== "idle") {
           // Reserve room for the copy tag so it never clips.
           const tag = this.copyState === "copied" ? " · copied" : " · copy failed";
@@ -799,7 +830,11 @@ export class TranscriptComponent extends Container {
         this.scrollBy(intent.delta === -1 ? 1 : -1);
         break;
       case "activate":
-        this.beginPress(intent.row + this.renderedLineOffset, intent.column);
+        this.beginPress(
+          intent.row + this.renderedLineOffset,
+          intent.column,
+          intent.copyMode === true,
+        );
         break;
       case "drag":
         if (intent.phase === "move") {
@@ -823,7 +858,7 @@ export class TranscriptComponent extends Container {
   ): void {
     switch (intent.kind) {
       case "activate":
-        this.beginPress(lineStart + intent.row, intent.column);
+        this.beginPress(lineStart + intent.row, intent.column, intent.copyMode === true);
         return;
       case "drag": {
         const line = lineStart + intent.row;
@@ -850,6 +885,8 @@ export class TranscriptComponent extends Container {
   ): void {
     const anchor = this.pressAnchor;
     this.pressAnchor = null;
+    const copyMode = this.pressCopyMode;
+    this.pressCopyMode = false;
     const suppressToggle = this.pressDismissesSelection;
     this.pressDismissesSelection = false;
     if (this.selection !== null && this.selectionStarted) {
@@ -858,15 +895,16 @@ export class TranscriptComponent extends Container {
       return;
     }
     this.selection = null;
-    if (anchor !== null && !suppressToggle) {
+    if (anchor !== null && !suppressToggle && !copyMode) {
       this.invalidate();
       component.toggleTranscriptExpansion();
       this.requestRender();
     }
   }
 
-  private beginPress(line: number, col: number): void {
+  private beginPress(line: number, col: number, copyMode = false): void {
     this.pressAnchor = { line, col };
+    this.pressCopyMode = copyMode;
     this.selectionStarted = false;
     // A new press dismisses an earlier selection; its release must not
     // then open a row underneath it.
@@ -896,6 +934,8 @@ export class TranscriptComponent extends Container {
   private finishDrag(line: number, col: number): void {
     const anchor = this.pressAnchor;
     this.pressAnchor = null;
+    const copyMode = this.pressCopyMode;
+    this.pressCopyMode = false;
     const suppressOpen = this.pressDismissesSelection;
     this.pressDismissesSelection = false;
     if (this.selection !== null && this.selectionStarted) {
@@ -904,7 +944,7 @@ export class TranscriptComponent extends Container {
       return;
     }
     this.selection = null;
-    if (anchor !== null && !suppressOpen) {
+    if (anchor !== null && !suppressOpen && !copyMode) {
       this.openRowAtLine(anchor.line);
     }
   }
@@ -912,6 +952,7 @@ export class TranscriptComponent extends Container {
   private clearSelection(): void {
     this.selection = null;
     this.pressAnchor = null;
+    this.pressCopyMode = false;
     this.selectionStarted = false;
     this.copyState = "idle";
   }
@@ -924,6 +965,13 @@ export class TranscriptComponent extends Container {
     );
     const row = this.renderedLineRows[index];
     if (row === undefined) return;
+    const component = this.rows[row]?.component;
+    if (component !== undefined && isTranscriptExpandable(component)) {
+      this.invalidate();
+      component.toggleTranscriptExpansion();
+      this.requestRender();
+      return;
+    }
     this.openRow(row);
   }
 
@@ -967,7 +1015,7 @@ export class TranscriptComponent extends Container {
       } else if (lineIndex === bottomLine) {
         end = bottomCol;
       }
-      parts.push(sliceColumns(text, start, end));
+      parts.push(sliceColumns(text, start, end).trimEnd());
     }
     return parts.join("\n");
   }

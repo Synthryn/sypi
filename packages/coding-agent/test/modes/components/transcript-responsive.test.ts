@@ -10,7 +10,7 @@ import {
 } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TranscriptComponent } from "../../../src/modes/interactive/components/transcript.ts";
-import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
+import { initTheme, theme } from "../../../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../../../src/utils/ansi.ts";
 
 vi.mock("../../../src/utils/ansi.ts", async (importOriginal) => {
@@ -232,6 +232,22 @@ describe("responsive transcript", () => {
     expect(narrow.length).toBe(3);
   });
 
+  it("keeps the selectable surface out of the scrollbar column", () => {
+    const regions: Array<{ readonly id: string; readonly width: number }> = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push({ id: region.id, width: region.width }),
+      offset: () => context,
+    };
+    const transcript = new TranscriptComponent();
+    for (let index = 0; index < 8; index += 1) {
+      transcript.appendSettled(text(`row ${index}`));
+    }
+
+    transcript.renderViewport(20, 3, context);
+
+    expect(regions.find((region) => region.id === "transcript-select-surface")?.width).toBe(19);
+  });
+
   it("accounts for the scrollbar column before deciding whether content overflows", () => {
     const transcript = new TranscriptComponent();
     transcript.appendSettled(text("1234567890123456789"));
@@ -290,6 +306,9 @@ describe("responsive transcript", () => {
     // Press and release on the select surface act as a click.
     regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
     regions[0]?.handlePointer({ kind: "drag", phase: "end", column: 0, row: 0 });
+    expect(opened).toEqual([1, 0]);
+    regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0, copyMode: true });
+    regions[0]?.handlePointer({ kind: "drag", phase: "end", column: 0, row: 0, copyMode: true });
     expect(opened).toEqual([1, 0]);
     expectWidthBound(transcript.render(20), 20);
   });
@@ -425,7 +444,7 @@ describe("responsive transcript", () => {
     transcript.render(20, context);
     const surface = regions[0];
     if (surface === undefined) throw new Error("select surface must publish");
-    // A drag beyond the threshold selects and copies on release.
+    // The first moved cell selects and copies on release.
     surface.handlePointer({ kind: "activate", column: 0, row: 0 });
     surface.handlePointer({ kind: "drag", phase: "move", column: 3, row: 0 });
     surface.handlePointer({ kind: "drag", phase: "move", column: 5, row: 1 });
@@ -435,7 +454,7 @@ describe("responsive transcript", () => {
     // The selection renders as inverse spans with a copied hint.
     await settleCopy();
     const selected = transcript.render(20).join("\n");
-    expect(selected).toContain("\x1b[7m");
+    expect(selected).toContain(theme.getBgAnsi("selectedBg"));
     expect(selected).toContain("copied");
     expect(transcript.cancelClaim.isActive()).toBe(true);
 
@@ -459,6 +478,67 @@ describe("responsive transcript", () => {
     surface.handlePointer({ kind: "activate", column: 0, row: 0 });
     surface.handlePointer({ kind: "drag", phase: "end", column: 0, row: 0 });
     expect(opened).toEqual([0]);
+  });
+
+  it("keeps highlighting stable across ANSI resets and trims terminal padding on copy", () => {
+    const copied: string[] = [];
+    const regions: Array<{
+      readonly id: string;
+      readonly handlePointer: (intent: PointerIntent) => void;
+    }> = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const transcript = new TranscriptComponent({
+      copy: async (plain) => {
+        copied.push(plain);
+      },
+    });
+    transcript.appendSettled(new MessageRow("\x1b[31malpha\x1b[0m  \x1b[32mbeta\x1b[0m   "));
+
+    transcript.render(40, context);
+    const surface = regions[0];
+    if (surface === undefined) throw new Error("select surface must publish");
+    surface.handlePointer({ kind: "activate", column: 0, row: 0 });
+    surface.handlePointer({ kind: "drag", phase: "move", column: 30, row: 0 });
+    surface.handlePointer({ kind: "drag", phase: "end", column: 30, row: 0 });
+
+    expect(copied).toEqual(["alpha  beta"]);
+    const selected = transcript.render(40).join("\n");
+    const selectionBg = theme.getBgAnsi("selectedBg");
+    const firstSelection = selected.indexOf(selectionBg);
+    expect(firstSelection).toBeGreaterThanOrEqual(0);
+    expect(selected.indexOf(selectionBg, firstSelection + selectionBg.length)).toBeGreaterThan(
+      firstSelection,
+    );
+  });
+
+  it("uses the same grapheme-cell boundaries for highlight and clipboard text", () => {
+    const copied: string[] = [];
+    const regions: Array<{
+      readonly id: string;
+      readonly handlePointer: (intent: PointerIntent) => void;
+    }> = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const transcript = new TranscriptComponent({
+      copy: async (plain) => {
+        copied.push(plain);
+      },
+    });
+    transcript.appendSettled(new MessageRow("界xyz"));
+
+    transcript.render(20, context);
+    const surface = regions[0];
+    if (surface === undefined) throw new Error("select surface must publish");
+    surface.handlePointer({ kind: "activate", column: 1, row: 0 });
+    surface.handlePointer({ kind: "drag", phase: "move", column: 4, row: 0 });
+    surface.handlePointer({ kind: "drag", phase: "end", column: 4, row: 0 });
+
+    expect(copied).toEqual(["界xy"]);
   });
 
   it("says the copy failed when the clipboard rejects, and asks for that frame", async () => {

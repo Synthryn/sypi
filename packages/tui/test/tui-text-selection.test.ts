@@ -35,6 +35,57 @@ class SelectableSurface implements Component {
   invalidate(): void {}
 }
 
+class OverlappingSelectionSurface implements Component {
+  readonly selectionIntents: PointerIntent[] = [];
+  readonly actionIntents: PointerIntent[] = [];
+
+  render(width: number, context?: RenderContext): string[] {
+    const region = {
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 2,
+      clickOnly: true,
+      supportsDrag: true,
+    } as const;
+    context?.publish({
+      id: "selection-surface",
+      ...region,
+      textSelectionSurface: true,
+      handlePointer: (intent) => this.selectionIntents.push(intent),
+    });
+    context?.publish({
+      id: "card-action",
+      ...region,
+      handlePointer: (intent) => this.actionIntents.push(intent),
+    });
+    return ["selectable card line", "selectable card detail"];
+  }
+
+  invalidate(): void {}
+}
+
+class FullFrameSelectionSurface implements Component {
+  readonly intents: PointerIntent[] = [];
+
+  render(width: number, context?: RenderContext): string[] {
+    context?.publish({
+      id: "full-frame-selection",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 8,
+      clickOnly: true,
+      supportsDrag: true,
+      textSelectionSurface: true,
+      handlePointer: (intent) => this.intents.push(intent),
+    });
+    return Array.from({ length: 8 }, (_, row) => `frame row ${row}`);
+  }
+
+  invalidate(): void {}
+}
+
 class BoardPane implements Component {
   render(): string[] {
     return ["board pane content"];
@@ -147,6 +198,46 @@ void describe("TUI text selection mode", () => {
     await settleFrame(tui);
 
     assert.strictEqual(tui.isTextSelectionMode(), true);
+    tui.stop();
+  });
+
+  void it("routes copy-mode drags to the transcript surface above overlapping card actions", async () => {
+    const terminal = new RecordingTerminal(60, 8);
+    const tui = new TUI(terminal);
+    const surface = new OverlappingSelectionSurface();
+    tui.addChild(surface);
+    tui.start();
+    await settleFrame(tui);
+
+    tui.setTextSelectionMode(true);
+    await settleFrame(tui);
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<32;2;2M");
+    terminal.sendInput("\x1b[<0;2;2m");
+
+    assert.deepStrictEqual(
+      surface.selectionIntents.map((intent) => intent.kind),
+      ["activate", "drag", "drag"],
+    );
+    assert.deepStrictEqual(surface.actionIntents, []);
+    tui.stop();
+  });
+
+  void it("makes the copy-mode banner row inert", async () => {
+    const terminal = new RecordingTerminal(60, 8);
+    const tui = new TUI(terminal);
+    const surface = new FullFrameSelectionSurface();
+    tui.addChild(surface);
+    tui.setApplicationViewport(true);
+    tui.start();
+    await settleFrame(tui);
+
+    tui.setTextSelectionMode(true);
+    await settleFrame(tui);
+    terminal.sendInput("\x1b[<0;1;8M");
+    terminal.sendInput("\x1b[<0;1;8m");
+
+    assert.deepStrictEqual(surface.intents, []);
     tui.stop();
   });
 

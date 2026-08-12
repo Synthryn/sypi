@@ -183,7 +183,13 @@ export {
   mapVirtualizedLines,
   virtualizedLinesFromArray,
 } from "./virtualized-lines.ts";
-export { sliceByColumn, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "./utils.ts";
+export {
+  getGraphemeSegmenter,
+  sliceByColumn,
+  truncateToWidth,
+  visibleWidth,
+  wrapTextWithAnsi,
+} from "./utils.ts";
 
 /** Clamp rendered lines to terminal columns, preserving a safe narrow-width path. */
 export function clampLines(lines: readonly string[], width: number): string[] {
