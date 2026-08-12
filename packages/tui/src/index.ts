@@ -54,9 +54,15 @@ export {
 } from "./components/select-list.ts";
 export {
   ScrollView,
+  scrollbarGeometry,
+  type ScrollViewContent,
+  type ScrollbarGeometry,
   type ScrollbarMode,
   type ScrollViewOptions,
   type ScrollViewTheme,
+  type VirtualizedLines,
+  thumbStartForTopOffset,
+  topOffsetForThumbStart,
 } from "./components/scroll-view.ts";
 export {
   type SettingItem,
@@ -170,7 +176,13 @@ export {
   type OverlayUnfocusOptions,
   type SizeValue,
   TUI,
+  type TuiPerformanceSnapshot,
 } from "./tui.ts";
+export {
+  concatVirtualizedLines,
+  mapVirtualizedLines,
+  virtualizedLinesFromArray,
+} from "./virtualized-lines.ts";
 export { sliceByColumn, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "./utils.ts";
 
 /** Clamp rendered lines to terminal columns, preserving a safe narrow-width path. */

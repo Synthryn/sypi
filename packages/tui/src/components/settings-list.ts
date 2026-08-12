@@ -22,6 +22,8 @@ export interface SettingItem {
   group?: string;
   /** Extra terms that participate in search without cluttering the row. */
   searchTerms?: string;
+  /** Optional row-owned change hook for settings with local state. */
+  onChange?: (newValue: string) => void;
 }
 
 export interface SettingsListTheme {
@@ -30,15 +32,21 @@ export interface SettingsListTheme {
   description: (text: string) => string;
   cursor: string;
   hint: (text: string) => string;
+  /** Optional structural treatment for group headings. */
+  group?: (text: string) => string;
 }
 
 export interface SettingsListOptions {
   enableSearch?: boolean;
   initialItemId?: string;
+  /** Blank rows between distinct setting groups. */
+  groupSpacing?: number;
   /** Hide the selected item's detail block when the host renders its own inspector. */
   showDescription?: boolean;
   /** Hide the generic keyboard hint when a parent surface owns the footer. */
   showHint?: boolean;
+  /** Format values for a host surface without changing the stored setting value. */
+  formatValue?: (item: SettingItem) => string;
 }
 
 export class SettingsList implements Component {
@@ -53,6 +61,8 @@ export class SettingsList implements Component {
   private searchEnabled: boolean;
   private readonly showDescription: boolean;
   private readonly showHint: boolean;
+  private readonly formatValue: (item: SettingItem) => string;
+  private readonly groupSpacing: number;
 
   // Submenu state
   private submenuComponent: Component | null = null;
@@ -75,6 +85,10 @@ export class SettingsList implements Component {
     this.searchEnabled = options.enableSearch ?? false;
     this.showDescription = options.showDescription ?? true;
     this.showHint = options.showHint ?? true;
+    this.formatValue = options.formatValue ?? ((item) => item.currentValue);
+    this.groupSpacing = Number.isFinite(options.groupSpacing)
+      ? Math.max(0, Math.floor(options.groupSpacing ?? 0))
+      : 0;
     if (this.searchEnabled) {
       this.searchInput = new Input();
     }
@@ -85,7 +99,7 @@ export class SettingsList implements Component {
     if (initialIndex >= 0) this.selectedIndex = initialIndex;
   }
 
-  /** Grow or shrink the visible item window to fill a viewport-driven body. */
+  /** Grow or shrink the rendered row budget to fill a viewport-driven body. */
   setMaxVisible(rows: number): void {
     this.maxVisible = Number.isFinite(rows) ? Math.max(1, Math.floor(rows)) : 1;
   }
@@ -147,15 +161,10 @@ export class SettingsList implements Component {
       return lines;
     }
 
-    // Calculate visible range with scrolling
-    const startIndex = Math.max(
-      0,
-      Math.min(
-        this.selectedIndex - Math.floor(this.maxVisible / 2),
-        displayItems.length - this.maxVisible,
-      ),
-    );
-    const endIndex = Math.min(startIndex + this.maxVisible, displayItems.length);
+    // Group headings and the scroll marker consume terminal rows too. Keep
+    // the selected setting visible while fitting the complete rendered slice
+    // inside the host's row budget.
+    const { startIndex, endIndex } = this.visibleRange(displayItems);
 
     // Calculate max label width for alignment
     // Keep a useful value/detail column in split settings panes. A fixed
@@ -172,11 +181,16 @@ export class SettingsList implements Component {
       if (!item) continue;
       const previous = displayItems[i - 1];
       if (item.group !== undefined && (i === startIndex || item.group !== previous?.group)) {
-        lines.push(truncateToWidth(this.theme.hint(`  ${item.group}`), width));
+        if (i > startIndex && this.groupSpacing > 0) {
+          for (let gap = 0; gap < this.groupSpacing; gap += 1) lines.push("");
+        }
+        const renderGroup = this.theme.group ?? this.theme.hint;
+        lines.push(truncateToWidth(renderGroup(`  ── ${item.group}`), width));
       }
 
       const isSelected = i === this.selectedIndex;
-      const prefix = isSelected ? this.theme.cursor : "  ";
+      const indent = item.group === undefined ? "" : "  ";
+      const prefix = indent + (isSelected ? this.theme.cursor : "  ");
       const prefixWidth = visibleWidth(prefix);
 
       // Pad label to align values
@@ -190,7 +204,7 @@ export class SettingsList implements Component {
       const valueMaxWidth = width - usedWidth - 2;
 
       const valueText = this.theme.value(
-        truncateToWidth(item.currentValue, valueMaxWidth, "…"),
+        truncateToWidth(this.formatValue(item), valueMaxWidth, "…"),
         isSelected,
       );
 
@@ -225,6 +239,48 @@ export class SettingsList implements Component {
     if (this.showHint) this.addHintLine(lines, width);
 
     return lines;
+  }
+
+  private visibleRange(displayItems: readonly SettingItem[]): {
+    startIndex: number;
+    endIndex: number;
+  } {
+    const itemCount = displayItems.length;
+    const itemWindow = Math.max(1, Math.min(itemCount, this.maxVisible));
+    let startIndex = Math.max(
+      0,
+      Math.min(this.selectedIndex - Math.floor(itemWindow / 2), itemCount - itemWindow),
+    );
+    let endIndex = Math.min(startIndex + itemWindow, itemCount);
+
+    while (
+      this.renderedRows(displayItems, startIndex, endIndex) > this.maxVisible &&
+      endIndex - startIndex > 1
+    ) {
+      const before = this.selectedIndex - startIndex;
+      const after = endIndex - 1 - this.selectedIndex;
+      if (after >= before) endIndex -= 1;
+      else startIndex += 1;
+    }
+
+    return { startIndex, endIndex };
+  }
+
+  private renderedRows(
+    displayItems: readonly SettingItem[],
+    startIndex: number,
+    endIndex: number,
+  ): number {
+    let rows = endIndex - startIndex;
+    for (let index = startIndex; index < endIndex; index += 1) {
+      const item = displayItems[index];
+      const previous = displayItems[index - 1];
+      if (item?.group !== undefined && (index === startIndex || item.group !== previous?.group)) {
+        rows += 1 + (index === startIndex ? 0 : this.groupSpacing);
+      }
+    }
+    if (startIndex > 0 || endIndex < displayItems.length) rows += 1;
+    return rows;
   }
 
   private handlePointerIntent(index: number, intent: PointerIntent): void {
@@ -301,8 +357,7 @@ export class SettingsList implements Component {
       this.submenuItemIndex = this.selectedIndex;
       this.submenuComponent = item.submenu(item.currentValue, (selectedValue?: string) => {
         if (selectedValue !== undefined) {
-          item.currentValue = selectedValue;
-          this.onChange(item.id, selectedValue);
+          this.commitValue(item, selectedValue);
         }
         this.closeSubmenu();
       });
@@ -311,9 +366,14 @@ export class SettingsList implements Component {
       const currentIndex = item.values.indexOf(item.currentValue);
       const nextIndex = (currentIndex + 1) % item.values.length;
       const newValue = item.values[nextIndex];
-      item.currentValue = newValue;
-      this.onChange(item.id, newValue);
+      this.commitValue(item, newValue);
     }
+  }
+
+  private commitValue(item: SettingItem, value: string): void {
+    item.currentValue = value;
+    if (item.onChange !== undefined) item.onChange(value);
+    else this.onChange(item.id, value);
   }
 
   private closeSubmenu(): void {

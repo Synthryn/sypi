@@ -454,6 +454,14 @@ void describe("StdinBuffer", () => {
       assert.deepStrictEqual(emittedSequences, []);
     });
 
+    void it("should detect a paste terminator split across chunks", () => {
+      processInput("\x1b[200~hello\x1b[20");
+      processInput("1~after");
+
+      assert.deepStrictEqual(emittedPaste, ["hello"]);
+      assert.deepStrictEqual(emittedSequences, ["a", "f", "t", "e", "r"]);
+    });
+
     void it("should handle paste with input before and after", () => {
       processInput("a");
       processInput("\x1b[200~pasted\x1b[201~");

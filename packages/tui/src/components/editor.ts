@@ -285,7 +285,7 @@ export interface EditorOptions {
   autocompleteMaxVisible?: number;
 }
 
-const SLASH_COMMAND_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
+const COMMAND_PALETTE_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 12,
   maxPrimaryColumnWidth: 32,
 };
@@ -306,6 +306,10 @@ const PALETTE_FRAME_MIN_WIDTH = 5;
 const ATTACHMENT_AUTOCOMPLETE_DEBOUNCE_MS = 20;
 const DEFAULT_AUTOCOMPLETE_TRIGGER_CHARACTERS = ["@", "#"];
 
+function isCommandPalettePrefix(prefix: string): boolean {
+  return prefix.startsWith("/") || prefix.startsWith("$");
+}
+
 function escapeCharacterClass(value: string): string {
   return value.replace(/[\\^$.*+?()[\]{}|-]/g, "\\$&");
 }
@@ -319,6 +323,42 @@ function buildDebouncePattern(triggerCharacters: string[]): RegExp {
     .filter((character) => character !== "@")
     .map(escapeCharacterClass);
   return new RegExp(`(?:^|[ \\t])(?:@(?:"[^"]*|[^\\s]*)|[${escapedWithoutAt.join("")}][^\\s]*)$`);
+}
+
+function sanitizePastedText(text: string): { text: string; lineCount: number } {
+  const chunks: string[] = [];
+  let sourceStart = 0;
+  let index = 0;
+  let lineCount = 1;
+
+  while (index < text.length) {
+    const character = text[index];
+    const code = character?.charCodeAt(0) ?? 0;
+    if (code >= 32 && character !== "\t") {
+      index += 1;
+      continue;
+    }
+
+    if (index > sourceStart) chunks.push(text.slice(sourceStart, index));
+    if (character === "\r") {
+      chunks.push("\n");
+      lineCount += 1;
+      index += text[index + 1] === "\n" ? 2 : 1;
+    } else if (character === "\n") {
+      chunks.push("\n");
+      lineCount += 1;
+      index += 1;
+    } else if (character === "\t") {
+      chunks.push("    ");
+      index += 1;
+    } else {
+      index += 1;
+    }
+    sourceStart = index;
+  }
+
+  if (sourceStart < text.length) chunks.push(text.slice(sourceStart));
+  return { text: chunks.join(""), lineCount };
 }
 
 function createScrollBorder(direction: "↑" | "↓", hiddenLineCount: number, width: number): string {
@@ -476,6 +516,19 @@ export class Editor implements Component, Focusable {
 
   // Store last render width for cursor navigation
   private lastWidth: number = 80;
+  private textRevision = 0;
+  private layoutCache?: {
+    readonly width: number;
+    readonly revision: number;
+    readonly cursorLine: number;
+    readonly cursorCol: number;
+    readonly lines: LayoutLine[];
+  };
+  private visualLineMapCache?: {
+    readonly width: number;
+    readonly revision: number;
+    readonly lines: Array<{ logicalLine: number; startCol: number; length: number }>;
+  };
 
   // Vertical scrolling support
   private scrollOffset: number = 0;
@@ -500,8 +553,8 @@ export class Editor implements Component, Focusable {
   private autocompleteRequestId: number = 0;
   private isDisposed: boolean = false;
 
-  // Palette overlay state: slash commands use a framed board; other completion
-  // lists retain the compact non-capturing overlay.
+  // Palette overlay state: slash commands and skill launchers share one framed
+  // board; file and symbol completion retain the compact overlay.
   private lastRenderHeight: number = 0;
   private paletteOverlayOptions: OverlayOptions | undefined;
   private paletteOverlayHandle: OverlayHandle | undefined;
@@ -645,6 +698,12 @@ export class Editor implements Component, Focusable {
     return this.state.lines.length === 1 && this.state.lines[0] === "";
   }
 
+  private markTextChanged(): void {
+    this.textRevision += 1;
+    this.layoutCache = undefined;
+    this.visualLineMapCache = undefined;
+  }
+
   private isOnFirstVisualLine(): boolean {
     const visualLines = this.buildVisualLineMap(this.lastWidth);
     const currentVisualLine = this.findCurrentVisualLine(visualLines);
@@ -677,6 +736,7 @@ export class Editor implements Component, Focusable {
       this.historyDraft = null;
       if (draft) {
         this.state = draft;
+        this.markTextChanged();
         this.preferredVisualCol = null;
         this.snappedFromCursorCol = null;
         this.scrollOffset = 0;
@@ -699,6 +759,7 @@ export class Editor implements Component, Focusable {
 
   /** Internal setText that doesn't reset history state - used by navigateHistory */
   private setTextInternal(text: string, cursorPlacement: "start" | "end" = "end"): void {
+    this.markTextChanged();
     const lines = text.split("\n");
     this.state.lines = lines.length === 0 ? [""] : lines;
     this.state.cursorLine = cursorPlacement === "start" ? 0 : this.state.lines.length - 1;
@@ -1135,6 +1196,7 @@ export class Editor implements Component, Focusable {
       this.autocompletePrefix,
     );
     this.state.lines = result.lines;
+    this.markTextChanged();
     this.state.cursorLine = result.cursorLine;
     this.setCursorCol(result.cursorCol);
 
@@ -1155,6 +1217,16 @@ export class Editor implements Component, Focusable {
   }
 
   private layoutText(contentWidth: number): LayoutLine[] {
+    const cached = this.layoutCache;
+    if (
+      cached?.width === contentWidth &&
+      cached.revision === this.textRevision &&
+      cached.cursorLine === this.state.cursorLine &&
+      cached.cursorCol === this.state.cursorCol
+    ) {
+      return cached.lines;
+    }
+
     const layoutLines: LayoutLine[] = [];
 
     if (
@@ -1167,6 +1239,13 @@ export class Editor implements Component, Focusable {
         hasCursor: true,
         cursorPos: 0,
       });
+      this.layoutCache = {
+        width: contentWidth,
+        revision: this.textRevision,
+        cursorLine: this.state.cursorLine,
+        cursorCol: this.state.cursorCol,
+        lines: layoutLines,
+      };
       return layoutLines;
     }
 
@@ -1242,6 +1321,13 @@ export class Editor implements Component, Focusable {
       }
     }
 
+    this.layoutCache = {
+      width: contentWidth,
+      revision: this.textRevision,
+      cursorLine: this.state.cursorLine,
+      cursorCol: this.state.cursorCol,
+      lines: layoutLines,
+    };
     return layoutLines;
   }
 
@@ -1293,6 +1379,7 @@ export class Editor implements Component, Focusable {
     const cursorLine = Math.max(0, Math.min(snapshot.cursor.line, lines.length - 1));
     const cursorCol = Math.max(0, Math.min(snapshot.cursor.col, lines[cursorLine]?.length ?? 0));
     this.state = { lines, cursorLine, cursorCol };
+    this.markTextChanged();
     this.pastes = pastes;
     this.pasteCounter = Math.max(0, ...pastes.keys());
     this.scrollOffset = 0;
@@ -1352,6 +1439,7 @@ export class Editor implements Component, Focusable {
   private insertTextAtCursorInternal(text: string): void {
     if (!text) return;
 
+    this.markTextChanged();
     // Normalize line endings and tabs
     const normalized = this.normalizeText(text);
     const insertedLines = normalized.split("\n");
@@ -1409,6 +1497,7 @@ export class Editor implements Component, Focusable {
     const before = line.slice(0, this.state.cursorCol);
     const after = line.slice(this.state.cursorCol);
 
+    this.markTextChanged();
     this.state.lines[this.state.cursorLine] = before + char + after;
     this.setCursorCol(this.state.cursorCol + char.length);
 
@@ -1472,14 +1561,9 @@ export class Editor implements Component, Focusable {
       return match;
     });
 
-    // Clean the pasted text: normalize line endings, expand tabs
-    const cleanText = this.normalizeText(decodedText);
-
-    // Filter out non-printable characters except newlines
-    let filteredText = cleanText
-      .split("")
-      .filter((char) => char === "\n" || char.charCodeAt(0) >= 32)
-      .join("");
+    const sanitized = sanitizePastedText(decodedText);
+    let filteredText = sanitized.text;
+    let pastedLineCount = sanitized.lineCount;
 
     // If pasting a file path (starts with /, ~, or .) and the character before
     // the cursor is a word character, prepend a space for better readability
@@ -1492,12 +1576,9 @@ export class Editor implements Component, Focusable {
       }
     }
 
-    // Split into lines to check for large paste
-    const pastedLines = filteredText.split("\n");
-
     // Check if this is a large paste (> 10 lines or > 1000 characters)
     const totalChars = filteredText.length;
-    if (pastedLines.length > 10 || totalChars > 1000) {
+    if (pastedLineCount > 10 || totalChars > 1000) {
       // Store the paste and insert a marker
       this.pasteCounter++;
       const pasteId = this.pasteCounter;
@@ -1505,14 +1586,14 @@ export class Editor implements Component, Focusable {
 
       // Insert marker like "[paste #1 +123 lines]" or "[paste #1 1234 chars]"
       const marker =
-        pastedLines.length > 10
-          ? `[paste #${pasteId} +${pastedLines.length} lines]`
+        pastedLineCount > 10
+          ? `[paste #${pasteId} +${pastedLineCount} lines]`
           : `[paste #${pasteId} ${totalChars} chars]`;
       this.insertTextAtCursorInternal(marker);
       return;
     }
 
-    if (pastedLines.length === 1) {
+    if (pastedLineCount === 1) {
       // Single line - insert atomically (do not trigger autocomplete during paste)
       this.insertTextAtCursorInternal(filteredText);
       return;
@@ -1534,6 +1615,7 @@ export class Editor implements Component, Focusable {
     const before = currentLine.slice(0, this.state.cursorCol);
     const after = currentLine.slice(this.state.cursorCol);
 
+    this.markTextChanged();
     // Split current line
     this.state.lines[this.state.cursorLine] = before;
     this.state.lines.splice(this.state.cursorLine + 1, 0, after);
@@ -1571,6 +1653,7 @@ export class Editor implements Component, Focusable {
     if (this.isDisposed) return;
 
     this.state = { lines: [""], cursorLine: 0, cursorCol: 0 };
+    this.markTextChanged();
     this.pastes.clear();
     this.pasteCounter = 0;
     this.exitHistoryBrowsing();
@@ -1585,6 +1668,7 @@ export class Editor implements Component, Focusable {
   private handleBackspace(): void {
     this.exitHistoryBrowsing();
     this.lastAction = null;
+    this.markTextChanged();
 
     if (this.state.cursorCol > 0) {
       this.pushUndoSnapshot();
@@ -1651,6 +1735,7 @@ export class Editor implements Component, Focusable {
       this.setCursorCol(previousLine.length);
     }
 
+    this.markTextChanged();
     if (this.onChange) {
       this.onChange(this.getText());
     }
@@ -1848,6 +1933,7 @@ export class Editor implements Component, Focusable {
 
   private deleteToStartOfLine(): void {
     this.exitHistoryBrowsing();
+    this.markTextChanged();
 
     const currentLine = this.state.lines[this.state.cursorLine] || "";
 
@@ -1883,6 +1969,7 @@ export class Editor implements Component, Focusable {
 
   private deleteToEndOfLine(): void {
     this.exitHistoryBrowsing();
+    this.markTextChanged();
 
     const currentLine = this.state.lines[this.state.cursorLine] || "";
 
@@ -1915,6 +2002,7 @@ export class Editor implements Component, Focusable {
 
   private deleteWordBackwards(): void {
     this.exitHistoryBrowsing();
+    this.markTextChanged();
 
     const currentLine = this.state.lines[this.state.cursorLine] || "";
 
@@ -1953,6 +2041,7 @@ export class Editor implements Component, Focusable {
       this.setCursorCol(deleteFrom);
     }
 
+    this.markTextChanged();
     if (this.onChange) {
       this.onChange(this.getText());
     }
@@ -1960,6 +2049,7 @@ export class Editor implements Component, Focusable {
 
   private deleteWordForward(): void {
     this.exitHistoryBrowsing();
+    this.markTextChanged();
 
     const currentLine = this.state.lines[this.state.cursorLine] || "";
 
@@ -1995,6 +2085,7 @@ export class Editor implements Component, Focusable {
         currentLine.slice(0, this.state.cursorCol) + currentLine.slice(deleteTo);
     }
 
+    this.markTextChanged();
     if (this.onChange) {
       this.onChange(this.getText());
     }
@@ -2003,6 +2094,7 @@ export class Editor implements Component, Focusable {
   private handleForwardDelete(): void {
     this.exitHistoryBrowsing();
     this.lastAction = null;
+    this.markTextChanged();
 
     const currentLine = this.state.lines[this.state.cursorLine] || "";
 
@@ -2060,6 +2152,11 @@ export class Editor implements Component, Focusable {
   private buildVisualLineMap(
     width: number,
   ): Array<{ logicalLine: number; startCol: number; length: number }> {
+    const cached = this.visualLineMapCache;
+    if (cached?.width === width && cached.revision === this.textRevision) {
+      return cached.lines;
+    }
+
     const visualLines: Array<{ logicalLine: number; startCol: number; length: number }> = [];
 
     for (let i = 0; i < this.state.lines.length; i++) {
@@ -2083,6 +2180,7 @@ export class Editor implements Component, Focusable {
       }
     }
 
+    this.visualLineMapCache = { width, revision: this.textRevision, lines: visualLines };
     return visualLines;
   }
 
@@ -2491,7 +2589,7 @@ export class Editor implements Component, Focusable {
     prefix: string,
     items: Array<{ value: string; label: string; description?: string }>,
   ): SelectList {
-    const layout = prefix.startsWith("/") ? SLASH_COMMAND_SELECT_LIST_LAYOUT : undefined;
+    const layout = isCommandPalettePrefix(prefix) ? COMMAND_PALETTE_SELECT_LIST_LAYOUT : undefined;
     return new SelectList(items, this.autocompleteMaxVisible, this.theme.selectList, layout);
   }
 
@@ -2729,12 +2827,12 @@ export class Editor implements Component, Focusable {
   /** Keep autocomplete above the composer without growing the editor layout. */
   private showAutocompleteOverlay(): void {
     if (this.paletteOverlayHandle !== undefined || this.autocompleteList === undefined) return;
-    const framed = this.autocompletePrefix.startsWith("/");
+    const framed = isCommandPalettePrefix(this.autocompletePrefix);
     this.paletteOverlayFramed = framed;
     this.paletteOverlayOptions = {
       nonCapturing: true,
       pointerPolicy: "full",
-      anchor: framed ? "bottom-center" : "bottom-left",
+      anchor: "bottom-left",
       offsetY: -(this.lastRenderHeight + 1),
       // The list gets one optional scroll-info row; framed palettes add their
       // two board edges to the same height constraint.

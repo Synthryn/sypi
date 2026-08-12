@@ -125,6 +125,22 @@ void describe("ProcessTerminal Kitty keyboard protocol negotiation", () => {
     }
   });
 
+  void it("defers Kitty mode teardown until terminal stop", async () => {
+    const harness = setupNegotiation();
+    try {
+      harness.send("\x1b[?7u");
+
+      await harness.terminal.drainInput(100, 0);
+
+      assert.equal(harness.writes.filter((write) => write === "\x1b[<u").length, 0);
+
+      harness.cleanup();
+      assert.equal(harness.writes.filter((write) => write === "\x1b[<u").length, 1);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
   void it("falls back to modifyOtherKeys for zero Kitty flags", () => {
     const harness = setupNegotiation();
     try {

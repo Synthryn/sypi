@@ -1,5 +1,10 @@
 import type { PointerIntent, RenderContext } from "../pointer-regions.ts";
 import type { Component } from "../tui.ts";
+import {
+  scrollbarGeometry,
+  thumbStartForTopOffset,
+  topOffsetForThumbStart,
+} from "./scroll-view.ts";
 
 /**
  * Optional scroll state the elastic region exposes so the layout can window
@@ -14,43 +19,12 @@ export interface ScrollableElastic {
   scrollBy?(delta: -1 | 1): void;
 }
 
-interface ScrollbarGeometry {
-  readonly height: number;
-  readonly maxOffset: number;
-  readonly thumbSize: number;
-  readonly travel: number;
-}
-
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.max(minimum, Math.min(maximum, value));
 }
 
-function scrollbarGeometry(maxOffset: number, height: number): ScrollbarGeometry {
-  const boundedHeight = Math.max(1, Math.floor(height));
-  const boundedOffset = Math.max(0, Math.floor(maxOffset));
-  const contentRows = boundedHeight + boundedOffset;
-  const thumbSize = Math.max(1, Math.floor((boundedHeight * boundedHeight) / contentRows));
-  return {
-    height: boundedHeight,
-    maxOffset: boundedOffset,
-    thumbSize,
-    travel: boundedHeight - thumbSize,
-  };
-}
-
-function thumbStartForTailOffset(offset: number, geometry: ScrollbarGeometry): number {
-  if (geometry.maxOffset === 0 || geometry.travel === 0) return 0;
-  const tailOffset = clamp(Math.floor(offset), 0, geometry.maxOffset);
-  const headOffset = geometry.maxOffset - tailOffset;
-  return Math.round((headOffset / geometry.maxOffset) * geometry.travel);
-}
-
-function tailOffsetForThumbStart(start: number, geometry: ScrollbarGeometry): number {
-  if (geometry.maxOffset === 0 || geometry.travel === 0) return 0;
-  const headOffset = Math.round(
-    (clamp(start, 0, geometry.travel) / geometry.travel) * geometry.maxOffset,
-  );
-  return geometry.maxOffset - headOffset;
+function contentRowsFor(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
 }
 
 /** Shift a pointer intent's row without disturbing its kind or column. */
@@ -124,32 +98,75 @@ export class ViewportLayout implements Component {
     const trailingLines = this.trailing.render(width);
     const trailingStart = Math.max(0, trailingLines.length - height);
     const visibleTrailing = trailingLines.slice(trailingStart);
-    const elasticLines = this.elastic.render(width);
+    const virtualized =
+      typeof this.elastic.renderViewport === "function" &&
+      typeof this.elastic.getContentRows === "function";
+    const elasticLines = virtualized ? undefined : this.elastic.render(width);
     const contentBudget = Math.max(0, height - visibleTrailing.length);
+    const hasElasticContent = this.hasElasticContent;
+    let elasticRows = virtualized
+      ? hasElasticContent
+        ? 0
+        : contentRowsFor(this.elastic.getContentRows?.(width) ?? 0)
+      : (elasticLines?.length ?? 0);
+    let compactElasticRows = elasticRows;
+    if (virtualized && hasElasticContent) {
+      compactElasticRows = contentRowsFor(
+        this.elastic.getContentRows?.(Math.max(1, width - 1)) ?? 0,
+      );
+      // A narrower viewport cannot require fewer wrapped rows. Measure the
+      // full width only when the compact width fits, which keeps overflowing
+      // transcripts to one full-text index pass.
+      elasticRows =
+        compactElasticRows > contentBudget
+          ? compactElasticRows
+          : contentRowsFor(this.elastic.getContentRows?.(width) ?? 0);
+    }
     // Once the elastic owns real content, satisfy its visible demand before
     // informational leading chrome. The home surface progressively clips as
     // chat grows and disappears when the transcript fills the available frame.
-    const elasticDemand = this.hasElasticContent ? Math.min(elasticLines.length, contentBudget) : 0;
-    const leadingBudget = Math.max(0, contentBudget - elasticDemand);
     const leadingLines = this.leading.render(width);
-    const visibleLeading = leadingLines.slice(0, leadingBudget);
-    const elasticBudget = Math.max(0, contentBudget - visibleLeading.length);
+    let elasticDemand = hasElasticContent ? Math.min(elasticRows, contentBudget) : 0;
+    let leadingBudget = Math.max(0, contentBudget - elasticDemand);
+    let visibleLeading = leadingLines.slice(0, leadingBudget);
+    let elasticBudget = Math.max(0, contentBudget - visibleLeading.length);
     const scrollable = this.elastic as Partial<ScrollableElastic>;
     const requested = scrollable.scrollOffset;
     let scrollOffset = 0;
     let elasticStart = 0;
     let visibleElastic: string[];
     let maxScrollOffset = 0;
+    let scrollbarContentRows = elasticRows;
     if (typeof this.elastic.renderViewport === "function" && elasticBudget > 0) {
-      visibleElastic = this.elastic.renderViewport(width, elasticBudget);
-      scrollOffset = scrollable.scrollOffset ?? 0;
-      elasticStart = Math.max(0, elasticLines.length - visibleElastic.length - scrollOffset);
-      // A visible scrollbar reserves the final column. Measure at that content
-      // width so dragging reaches the same oldest row that the elastic renders.
-      const contentWidth = Math.max(1, width - 1);
-      maxScrollOffset = Math.max(0, this.elastic.render(contentWidth).length - elasticBudget);
+      if (virtualized) {
+        // The row count was measured at the final content width; no full line
+        // array is needed before the elastic windows its visible slice.
+        scrollbarContentRows = elasticRows;
+        maxScrollOffset = Math.max(0, scrollbarContentRows - elasticBudget);
+        const requestedOffset = scrollable.scrollOffset ?? 0;
+        scrollOffset = clamp(Math.floor(requestedOffset), 0, maxScrollOffset);
+        if (scrollOffset !== requestedOffset && typeof scrollable.setScrollOffset === "function") {
+          scrollable.setScrollOffset(scrollOffset);
+        }
+        elasticStart = Math.max(0, scrollbarContentRows - elasticBudget - scrollOffset);
+        visibleElastic = this.elastic.renderViewport(
+          width,
+          elasticBudget,
+          context?.offset(visibleLeading.length),
+        );
+      } else {
+        visibleElastic = this.elastic.renderViewport(width, elasticBudget);
+        scrollOffset = scrollable.scrollOffset ?? 0;
+        elasticStart = Math.max(
+          0,
+          (elasticLines?.length ?? 0) - visibleElastic.length - scrollOffset,
+        );
+        const contentWidth = Math.max(1, width - 1);
+        maxScrollOffset = Math.max(0, this.elastic.render(contentWidth).length - elasticBudget);
+        scrollbarContentRows = maxScrollOffset + elasticBudget;
+      }
     } else {
-      maxScrollOffset = Math.max(0, elasticLines.length - elasticBudget);
+      maxScrollOffset = Math.max(0, elasticRows - elasticBudget);
       scrollOffset =
         requested === undefined ? 0 : Math.max(0, Math.min(Math.floor(requested), maxScrollOffset));
       // Reconcile the stored offset so the next wheel notch continues from the
@@ -157,8 +174,8 @@ export class ViewportLayout implements Component {
       if (scrollOffset !== requested && typeof scrollable.setScrollOffset === "function") {
         scrollable.setScrollOffset(scrollOffset);
       }
-      elasticStart = Math.max(0, elasticLines.length - elasticBudget - scrollOffset);
-      visibleElastic = elasticLines.slice(elasticStart, elasticStart + elasticBudget);
+      elasticStart = Math.max(0, elasticRows - elasticBudget - scrollOffset);
+      visibleElastic = (elasticLines ?? []).slice(elasticStart, elasticStart + elasticBudget);
     }
 
     const frameHeight = visibleLeading.length + visibleElastic.length + visibleTrailing.length;
@@ -188,14 +205,16 @@ export class ViewportLayout implements Component {
       // Render with structural origins after clipping.  This publishes hit regions
       // at their actual viewport rows rather than their unbounded transcript rows.
       this.leading.render(width, clippedContext(context, 0, visibleLeading.length));
-      this.elastic.render(
-        width,
-        clippedContext(
-          context.offset(visibleLeading.length - elasticStart),
-          elasticStart,
-          elasticStart + visibleElastic.length,
-        ),
-      );
+      if (!virtualized) {
+        this.elastic.render(
+          width,
+          clippedContext(
+            context.offset(visibleLeading.length - elasticStart),
+            elasticStart,
+            elasticStart + visibleElastic.length,
+          ),
+        );
+      }
       this.trailing.render(
         width,
         clippedContext(
@@ -211,11 +230,11 @@ export class ViewportLayout implements Component {
         maxScrollOffset > 0 &&
         typeof scrollable.setScrollOffset === "function"
       ) {
-        const geometry = scrollbarGeometry(maxScrollOffset, visibleElastic.length);
-        const thumbStart = thumbStartForTailOffset(scrollOffset, geometry);
+        const geometry = scrollbarGeometry(scrollbarContentRows, visibleElastic.length);
+        const thumbStart = thumbStartForTopOffset(geometry.maxOffset - scrollOffset, geometry);
         const moveScrollbar = (row: number): void => {
           scrollable.setScrollOffset?.(
-            tailOffsetForThumbStart(row - this.scrollbarGrabOffset, geometry),
+            geometry.maxOffset - topOffsetForThumbStart(row - this.scrollbarGrabOffset, geometry),
           );
         };
         context.publish({

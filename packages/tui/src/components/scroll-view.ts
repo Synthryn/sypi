@@ -2,6 +2,7 @@ import type { TuiInputEvent, TuiInputLayer } from "../input-authority.ts";
 import { matchesKey } from "../keys.ts";
 import type { Component } from "../tui.ts";
 import { truncateToWidth, visibleWidth } from "../utils.ts";
+import type { VirtualizedLines } from "../virtualized-lines.ts";
 
 const DEFAULT_TRACK = "│";
 const DEFAULT_THUMB = "█";
@@ -22,6 +23,46 @@ export interface ScrollViewOptions {
   thumbChar?: string;
   /** Marker used when a logical row exceeds the available columns. */
   ellipsis?: string;
+}
+
+export type ScrollViewContent = readonly string[] | VirtualizedLines;
+
+export interface ScrollbarGeometry {
+  readonly height: number;
+  readonly maxOffset: number;
+  readonly thumbSize: number;
+  readonly travel: number;
+}
+
+export function scrollbarGeometry(contentRows: number, height: number): ScrollbarGeometry {
+  const boundedHeight = Math.max(1, Math.floor(height));
+  const boundedRows = Math.max(boundedHeight, Math.floor(contentRows));
+  const maxOffset = boundedRows - boundedHeight;
+  const thumbSize = Math.max(1, Math.floor((boundedHeight * boundedHeight) / boundedRows));
+  return {
+    height: boundedHeight,
+    maxOffset,
+    thumbSize,
+    travel: boundedHeight - thumbSize,
+  };
+}
+
+export function thumbStartForTopOffset(offset: number, geometry: ScrollbarGeometry): number {
+  if (geometry.maxOffset === 0 || geometry.travel === 0) return 0;
+  const topOffset = Math.max(0, Math.min(Math.floor(offset), geometry.maxOffset));
+  return Math.round((topOffset / geometry.maxOffset) * geometry.travel);
+}
+
+export function topOffsetForThumbStart(start: number, geometry: ScrollbarGeometry): number {
+  if (geometry.maxOffset === 0 || geometry.travel === 0) return 0;
+  const thumbStart = Math.max(0, Math.min(Math.floor(start), geometry.travel));
+  return Math.round((thumbStart / geometry.travel) * geometry.maxOffset);
+}
+
+export type { VirtualizedLines } from "../virtualized-lines.ts";
+
+function isVirtualizedLines(content: ScrollViewContent): content is VirtualizedLines {
+  return !Array.isArray(content);
 }
 
 interface ThumbRange {
@@ -46,7 +87,7 @@ function singleColumnGlyph(value: string | undefined, fallback: string): string 
 
 /** Fixed-height, top-anchored viewport over caller-rendered logical rows. */
 export class ScrollView implements Component {
-  private lines: string[];
+  private lines: ScrollViewContent;
   private height: number;
   private offset = 0;
   private scrollbar: ScrollbarMode;
@@ -57,8 +98,8 @@ export class ScrollView implements Component {
   private readonly ellipsis: string;
   readonly inputLayer: TuiInputLayer;
 
-  constructor(lines: readonly string[], options: ScrollViewOptions) {
-    this.lines = [...lines];
+  constructor(lines: ScrollViewContent, options: ScrollViewOptions) {
+    this.lines = Array.isArray(lines) ? [...lines] : lines;
     this.height = normalizeDimension(options.height);
     this.scrollbar = normalizeScrollbarMode(options.scrollbar);
     this.track = options.theme?.track ?? ((text) => text);
@@ -80,8 +121,8 @@ export class ScrollView implements Component {
     return Math.max(0, this.lines.length - this.height);
   }
 
-  setLines(lines: readonly string[]): void {
-    this.lines = [...lines];
+  setLines(lines: ScrollViewContent): void {
+    this.lines = Array.isArray(lines) ? [...lines] : lines;
     this.clampOffset();
   }
 
@@ -149,7 +190,7 @@ export class ScrollView implements Component {
     const rendered: string[] = [];
 
     for (let row = 0; row < this.height; row += 1) {
-      const line = this.lines[this.offset + row] ?? "";
+      const line = this.lineAt(this.offset + row);
       const content = truncateToWidth(line, contentWidth, this.ellipsis, showScrollbar);
       if (!showScrollbar) {
         rendered.push(content);
@@ -178,6 +219,11 @@ export class ScrollView implements Component {
     this.offset = Math.max(0, Math.min(this.offset, this.maxScrollOffset));
   }
 
+  private lineAt(index: number): string {
+    if (isVirtualizedLines(this.lines)) return this.lines.lineAt(index) ?? "";
+    return this.lines[index] ?? "";
+  }
+
   private get shouldShowScrollbar(): boolean {
     if (this.scrollbar === "never") return false;
     if (this.scrollbar === "always") return true;
@@ -186,12 +232,12 @@ export class ScrollView implements Component {
 
   private getThumbRange(): ThumbRange {
     if (this.height === 0 || this.lines.length === 0) return { start: 0, end: 0 };
-    if (this.lines.length <= this.height) return { start: 0, end: this.height };
-
-    const size = Math.max(1, Math.floor((this.height * this.height) / this.lines.length));
-    const travel = this.height - size;
-    const start = Math.round((this.offset / this.maxScrollOffset) * travel);
-    return { start, end: start + size };
+    const geometry = scrollbarGeometry(this.lines.length, this.height);
+    const start = thumbStartForTopOffset(this.offset, geometry);
+    return {
+      start,
+      end: start + geometry.thumbSize,
+    };
   }
 
   private styleScrollbarGlyph(styled: string, fallback: string): string {

@@ -76,6 +76,36 @@ void describe("TUI overlay options", () => {
       tui.stop();
     });
 
+    void it("composes a nested modal above a fullscreen destination", async () => {
+      const terminal = new RecordingTerminal(80, 24);
+      const tui = new TUI(terminal);
+      tui.addChild(new EmptyContent());
+      tui.start();
+      await terminal.waitForRender();
+
+      const board = new StaticOverlay(["BOARD"]);
+      const boardHandle = tui.showOverlay(board, { fullscreen: true });
+      await renderAndFlush(tui, terminal);
+
+      const modal = new StaticOverlay(["MODAL"]);
+      const modalHandle = tui.showOverlay(modal, {
+        anchor: "center",
+        width: 12,
+        dimBackground: true,
+      });
+      await renderAndFlush(tui, terminal);
+
+      assert.ok(terminal.getViewport().some((line) => line.includes("BOARD")));
+      assert.ok(terminal.getViewport().some((line) => line.includes("MODAL")));
+      assert.strictEqual(tui.getFocus(), modal);
+
+      modalHandle.hide();
+      await renderAndFlush(tui, terminal);
+      assert.strictEqual(tui.getFocus(), board);
+      boardHandle.hide();
+      tui.stop();
+    });
+
     void it("keeps shift-click out of application pointer handling", () => {
       const event = {
         type: "pointer" as const,

@@ -2490,64 +2490,63 @@ void describe("Editor component", () => {
       assert.strictEqual(editor.getText(), "/");
     });
 
-    void it("renders a centered slash board with a narrow empty state", async () => {
-      const terminal = new VirtualTerminal(20, 12);
-      const tui = new TUI(terminal);
-      const editor = new Editor(tui, defaultEditorTheme);
-      const provider: AutocompleteProvider = {
-        getSuggestions: async (lines, _line, col) => {
-          const before = (lines[0] ?? "").slice(0, col);
-          if (!before.startsWith("/")) return null;
-          return before === "/"
-            ? { items: [{ value: "help", label: "help" }], prefix: "/" }
-            : { items: [], prefix: before };
-        },
-        applyCompletion,
+    void it("renders the same left-aligned board for slash and dollar palettes", async () => {
+      const renderPalette = async (trigger: "/" | "$"): Promise<string[]> => {
+        const terminal = new VirtualTerminal(20, 12);
+        const tui = new TUI(terminal);
+        const editor = new Editor(tui, defaultEditorTheme);
+        const provider: AutocompleteProvider = {
+          triggerCharacters: ["$"],
+          getSuggestions: async (lines, _line, col) => {
+            const before = (lines[0] ?? "").slice(0, col);
+            if (!before.startsWith(trigger)) return null;
+            return { items: [{ value: "help", label: "help" }], prefix: trigger };
+          },
+          applyCompletion,
+        };
+        editor.setAutocompleteProvider(provider);
+        tui.addChild(editor);
+        tui.setFocus(editor);
+        tui.start();
+
+        try {
+          await terminal.waitForRender();
+          editor.handleInput(trigger);
+          if (trigger === "$") {
+            await new Promise((resolve) => setTimeout(resolve, 30));
+          }
+          await flushAutocomplete();
+          await terminal.waitForRender();
+
+          const viewport = terminal.getViewport().map((line) => stripVTControlCharacters(line));
+          const top = viewport.findIndex((line) => line.includes("╭"));
+          assert.ok(top >= 0, `${trigger} palette should render a top frame`);
+          assert.strictEqual(
+            viewport[top]?.indexOf("╭"),
+            0,
+            `${trigger} board should be left-aligned`,
+          );
+          assert.ok(
+            viewport[top]?.includes("commands"),
+            `${trigger} board should identify the command context`,
+          );
+          assert.ok(
+            viewport.some((line) => line.includes("enter/esc")),
+            `${trigger} board should show a footer`,
+          );
+
+          const bottom = viewport.findIndex((line, index) => index > top && line.includes("╰"));
+          assert.ok(bottom > top, `${trigger} palette should render a bottom frame`);
+          assert.ok(viewport.slice(top, bottom + 1).every((line) => visibleWidth(line) <= 20));
+          return viewport.slice(top, bottom + 1);
+        } finally {
+          tui.stop();
+        }
       };
-      editor.setAutocompleteProvider(provider);
-      tui.addChild(editor);
-      tui.setFocus(editor);
-      tui.start();
 
-      try {
-        await terminal.waitForRender();
-        editor.handleInput("/");
-        await flushAutocomplete();
-        await terminal.waitForRender();
-
-        let viewport = terminal.getViewport().map((line) => stripVTControlCharacters(line));
-        const top = viewport.findIndex((line) => line.includes("╭"));
-        assert.ok(top >= 0, "slash palette should render a top frame");
-        assert.strictEqual(
-          viewport[top]?.indexOf("╭"),
-          2,
-          "board should be centered at 20 columns",
-        );
-        assert.ok(viewport[top]?.includes("commands"), "board should identify the command context");
-        assert.ok(
-          viewport.some((line) => line.includes("enter/esc")),
-          "board should show a footer",
-        );
-
-        editor.handleInput("x");
-        await flushAutocomplete();
-        await terminal.waitForRender();
-        viewport = terminal.getViewport().map((line) => stripVTControlCharacters(line));
-        assert.ok(
-          viewport.some((line) => line.includes("no match")),
-          "empty state should stay useful",
-        );
-
-        const bottom = viewport.findIndex((line, index) => index > top && line.includes("╰"));
-        assert.ok(bottom > top, "slash palette should render a bottom frame");
-        assert.ok(viewport.slice(top, bottom + 1).every((line) => visibleWidth(line) <= 20));
-
-        editor.handleInput("\x1b");
-        assert.strictEqual(editor.isShowingAutocomplete(), false);
-        assert.strictEqual(editor.getText(), "/x");
-      } finally {
-        tui.stop();
-      }
+      const slashBoard = await renderPalette("/");
+      const dollarBoard = await renderPalette("$");
+      assert.deepStrictEqual(dollarBoard, slashBoard, "slash and dollar boards should match");
     });
 
     void it("debounces # autocomplete while typing", async () => {

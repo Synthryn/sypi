@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { SelectList } from "../src/components/select-list.ts";
+import type { RenderContext, RenderedRegion } from "../src/pointer-regions.ts";
 import { visibleWidth } from "../src/utils.ts";
 
 const testTheme = {
@@ -140,5 +141,28 @@ void describe("SelectList", () => {
 
     const narrow = new SelectList(items, 5, testTheme);
     assert.ok(stripAnsi(narrow.render(24)[0]).trimEnd().endsWith("…"));
+  });
+
+  void it("keeps category gaps and pointer rows aligned", () => {
+    const regions: RenderedRegion[] = [];
+    const context = (row = 0): RenderContext => ({
+      publish: (region) => regions.push({ ...region, row: row + region.row }),
+      offset: (rows, _columns = 0) => context(row + rows),
+    });
+    const list = new SelectList(
+      [
+        { value: "appearance", label: "appearance" },
+        { value: "context", label: "context" },
+        { value: "tools", label: "tools" },
+      ],
+      5,
+      testTheme,
+      { itemGap: 1 },
+    );
+
+    const lines = list.render(40, context());
+    assert.equal(lines[1], "");
+    assert.equal(regions.find((region) => region.id === "select-item-1")?.row, 2);
+    assert.equal(regions.find((region) => region.id === "select-item-2")?.row, 4);
   });
 });

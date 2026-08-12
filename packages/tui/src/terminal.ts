@@ -400,17 +400,10 @@ export class ProcessTerminal implements Terminal {
   }
 
   async drainInput(maxMs = 1000, idleMs = 50): Promise<void> {
-    const shouldDisableKittyProtocol = this.keyboardProtocolPushed || this.kittyProtocolActiveState;
+    // Keep terminal modes active while draining. Kitty keeps keyboard-mode
+    // stacks per screen, so TUI.stop() must restore the alternate screen before
+    // terminal.stop() pops the mode that was pushed on the main screen.
     this.clearKeyboardProtocolNegotiationBuffer();
-    if (shouldDisableKittyProtocol) {
-      // Disable Kitty keyboard protocol first so any late key releases
-      // do not generate new Kitty escape sequences.
-      process.stdout.write("\x1b[<u");
-      this.keyboardProtocolPushed = false;
-      this.kittyProtocolActiveState = false;
-      setKittyProtocolActive(false);
-    }
-    this.disableModifyOtherKeys();
 
     const previousHandler = this.inputHandler;
     this.inputHandler = undefined;
@@ -448,7 +441,7 @@ export class ProcessTerminal implements Terminal {
     const shouldDisableKittyProtocol = this.keyboardProtocolPushed || this.kittyProtocolActiveState;
     this.clearKeyboardProtocolNegotiationBuffer();
 
-    // Disable Kitty keyboard protocol if not already done by drainInput()
+    // Disable Kitty keyboard protocol during final terminal teardown.
     if (shouldDisableKittyProtocol) {
       process.stdout.write("\x1b[<u");
       this.keyboardProtocolPushed = false;

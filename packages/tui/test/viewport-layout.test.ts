@@ -141,6 +141,45 @@ class WheelScrollableElastic implements Component {
   invalidate(): void {}
 }
 
+class VirtualizedElastic implements Component {
+  renderCalls = 0;
+  viewportCalls = 0;
+
+  render(): string[] {
+    this.renderCalls += 1;
+    return ["full render should not be requested"];
+  }
+
+  getContentRows(): number {
+    return 10_000;
+  }
+
+  renderViewport(_width: number, rows: number, context?: RenderContext): string[] {
+    this.viewportCalls += 1;
+    context?.publish({
+      id: "virtualized-elastic",
+      column: 0,
+      row: 0,
+      width: 1,
+      height: rows,
+      handlePointer: () => {},
+    });
+    return Array.from({ length: rows }, (_, index) => `visible ${index}`);
+  }
+
+  hasContent(): boolean {
+    return true;
+  }
+
+  get scrollOffset(): number {
+    return 0;
+  }
+
+  setScrollOffset(): void {}
+
+  invalidate(): void {}
+}
+
 class KeyboardOnlyEditor implements Component {
   readonly pointerPolicy = "none" as const;
   activations = 0;
@@ -257,6 +296,20 @@ void describe("ViewportLayout", () => {
       "compose",
       "footer",
     ]);
+    tui.stop();
+  });
+
+  void it("does not materialize a virtualized elastic region before windowing it", async () => {
+    const terminal = new VirtualTerminal(20, 6);
+    const elastic = new VirtualizedElastic();
+    const tui = new TUI(terminal);
+    tui.setApplicationViewport(true);
+    tui.addChild(new ViewportLayout(new Lines(["context"]), elastic, new Lines(["footer"])));
+    tui.start();
+    await terminal.waitForRender();
+
+    assert.strictEqual(elastic.renderCalls, 0);
+    assert.ok(elastic.viewportCalls > 0);
     tui.stop();
   });
 

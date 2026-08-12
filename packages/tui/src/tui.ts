@@ -41,6 +41,11 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "./utils.ts";
+import {
+  concatVirtualizedLines,
+  virtualizedLinesFromArray,
+  type VirtualizedLines,
+} from "./virtualized-lines.ts";
 
 const KITTY_SEQUENCE_PREFIX = "\x1b_G";
 
@@ -109,6 +114,12 @@ export interface Component {
   /** Optional viewport-aware rendering for application shells. */
   renderViewport?(width: number, rows: number, context?: RenderContext): string[];
 
+  /** Optional cheap row count used by virtualized viewport renderers. */
+  getContentRows?(width: number): number;
+
+  /** Optional random-access lines used to avoid materializing large components. */
+  getContentLines?(width: number): VirtualizedLines;
+
   /**
    * Optional handler for keyboard input when component has focus
    */
@@ -147,6 +158,23 @@ type PendingOsc11BackgroundQuery = {
 };
 
 type TuiLifecycle = "paused" | "running" | "disposed";
+
+export interface TuiPerformanceSnapshot {
+  readonly renderCount: number;
+  readonly totalRenderMs: number;
+  readonly maxRenderMs: number;
+  readonly slowRenderCount: number;
+  readonly fullRedraws: number;
+}
+
+interface TuiPerformanceState {
+  enabled: boolean;
+  fullRedraws: number;
+  renderCount: number;
+  totalRenderMs: number;
+  maxRenderMs: number;
+  slowRenderCount: number;
+}
 
 interface PublishedPointerRegion {
   readonly owner: Component;
@@ -563,6 +591,21 @@ export class Container implements Component {
     }
   }
 
+  /** Build a lazy concatenation of child lines for transcript virtualization. */
+  getContentLines(width: number): VirtualizedLines {
+    if (this.render !== Container.prototype.render) {
+      return virtualizedLinesFromArray(this.render(width));
+    }
+    return this.getChildContentLines(width);
+  }
+
+  protected getChildContentLines(width: number): VirtualizedLines {
+    const sources = this.children.map(
+      (child) => child.getContentLines?.(width) ?? virtualizedLinesFromArray(child.render(width)),
+    );
+    return concatVirtualizedLines(sources);
+  }
+
   render(width: number, context?: RenderContext): string[] {
     const lines: string[] = [];
     for (const child of this.children) {
@@ -610,6 +653,9 @@ export class TUI extends Container {
   private renderTimer: NodeJS.Timeout | undefined;
   private lastRenderAt = 0;
   private static readonly MIN_RENDER_INTERVAL_MS = 16;
+  private static readonly MAX_RENDER_INTERVAL_MS = 250;
+  private renderIntervalMs = TUI.MIN_RENDER_INTERVAL_MS;
+  private slowRenderStreak = 0;
   private cursorRow = 0; // Logical cursor row (end of rendered content)
   private hardwareCursorRow = 0; // Actual terminal cursor row (may differ due to IME positioning)
   private showHardwareCursor = process.env.SYPI_HARDWARE_CURSOR === "1";
@@ -617,6 +663,14 @@ export class TUI extends Container {
   private maxLinesRendered = 0; // Track terminal's working area (max lines ever rendered)
   private previousViewportTop = 0; // Track previous viewport top for resize-aware cursor moves
   private fullRedrawCount = 0;
+  private performanceMetrics: TuiPerformanceState = {
+    enabled: false,
+    renderCount: 0,
+    totalRenderMs: 0,
+    maxRenderMs: 0,
+    slowRenderCount: 0,
+    fullRedraws: 0,
+  };
   private lifecycle: TuiLifecycle = "paused";
   private pendingOsc11BackgroundReplies = 0;
   private pendingOsc11BackgroundQueries: PendingOsc11BackgroundQuery[] = [];
@@ -698,6 +752,35 @@ export class TUI extends Container {
 
   get fullRedraws(): number {
     return this.fullRedrawCount;
+  }
+
+  setPerformanceMetricsEnabled(enabled: boolean): void {
+    if (!enabled) {
+      this.performanceMetrics.enabled = false;
+      return;
+    }
+    this.performanceMetrics = {
+      enabled: true,
+      renderCount: 0,
+      totalRenderMs: 0,
+      maxRenderMs: 0,
+      slowRenderCount: 0,
+      fullRedraws: 0,
+    };
+  }
+
+  getPerformanceMetrics(): TuiPerformanceSnapshot {
+    return {
+      renderCount: this.performanceMetrics.renderCount,
+      totalRenderMs: this.performanceMetrics.totalRenderMs,
+      maxRenderMs: this.performanceMetrics.maxRenderMs,
+      slowRenderCount: this.performanceMetrics.slowRenderCount,
+      fullRedraws: this.performanceMetrics.fullRedraws,
+    };
+  }
+
+  private recordPerformanceFullRedraw(): void {
+    if (this.performanceMetrics.enabled) this.performanceMetrics.fullRedraws += 1;
   }
 
   getShowHardwareCursor(): boolean {
@@ -1758,6 +1841,12 @@ export class TUI extends Container {
     this.hardwareCursorRow = 0;
     this.maxLinesRendered = 0;
     this.previousViewportTop = 0;
+    this.previousAppWidth = 0;
+    this.previousAppHeight = 0;
+    this.altPreviousLines = [];
+    this.lastRenderAt = 0;
+    this.renderIntervalMs = TUI.MIN_RENDER_INTERVAL_MS;
+    this.slowRenderStreak = 0;
     // Nothing painted before the pause survives it, so the frame the app draws
     // on resume outranks the selection-mode freeze, exactly as a resize does.
     this.textSelectionFramePainted = false;
@@ -1774,6 +1863,9 @@ export class TUI extends Container {
       this.hardwareCursorRow = 0;
       this.maxLinesRendered = 0;
       this.previousViewportTop = 0;
+      this.previousAppWidth = 0;
+      this.previousAppHeight = 0;
+      this.altPreviousLines = [];
       if (this.renderTimer) {
         clearTimeout(this.renderTimer);
         this.renderTimer = undefined;
@@ -1784,9 +1876,7 @@ export class TUI extends Container {
           return;
         }
         this.renderRequested = false;
-        this.lastRenderAt = performance.now();
-        this.doRender();
-        this.notifyTestRenderWaiters();
+        this.flushRender();
       });
       return;
     }
@@ -1800,20 +1890,49 @@ export class TUI extends Container {
       return;
     }
     const elapsed = performance.now() - this.lastRenderAt;
-    const delay = Math.max(0, TUI.MIN_RENDER_INTERVAL_MS - elapsed);
+    const delay = Math.max(0, this.renderIntervalMs - elapsed);
     this.renderTimer = setTimeout(() => {
       this.renderTimer = undefined;
       if (this.lifecycle !== "running" || !this.renderRequested) {
         return;
       }
       this.renderRequested = false;
-      this.lastRenderAt = performance.now();
-      this.doRender();
-      this.notifyTestRenderWaiters();
+      this.flushRender();
       if (this.renderRequested) {
         this.scheduleRender();
       }
     }, delay);
+  }
+
+  private flushRender(): void {
+    const startedAt = performance.now();
+    try {
+      this.doRender();
+    } finally {
+      const elapsed = performance.now() - startedAt;
+      this.lastRenderAt = performance.now();
+      this.updateRenderCadence(elapsed);
+      this.notifyTestRenderWaiters();
+    }
+  }
+
+  private updateRenderCadence(elapsed: number): void {
+    if (elapsed > TUI.MIN_RENDER_INTERVAL_MS) {
+      this.slowRenderStreak += 1;
+      if (this.slowRenderStreak >= 2) {
+        this.renderIntervalMs = Math.min(
+          TUI.MAX_RENDER_INTERVAL_MS,
+          Math.max(this.renderIntervalMs, Math.ceil(elapsed * 2)),
+        );
+      }
+      return;
+    }
+
+    this.slowRenderStreak = 0;
+    this.renderIntervalMs = Math.max(
+      TUI.MIN_RENDER_INTERVAL_MS,
+      this.renderIntervalMs - TUI.MIN_RENDER_INTERVAL_MS / 2,
+    );
   }
 
   private testRenderWaiters: Array<() => void> = [];
@@ -2516,15 +2635,51 @@ export class TUI extends Container {
     return topmost;
   }
 
+  private paintAlternateScreenViewport(
+    lines: readonly string[],
+    previousLines: readonly string[],
+    height: number,
+    sizeChanged: boolean,
+  ): void {
+    const hasPreviousFrame = !sizeChanged && previousLines.length === height && height > 0;
+    const containsKittyImage =
+      lines.some((line) => isImageLine(line)) || previousLines.some((line) => isImageLine(line));
+
+    if (!hasPreviousFrame || containsKittyImage) {
+      let buffer = sizeChanged ? "\x1b[2J" : "";
+      buffer += "\x1b[?2026h\x1b[H";
+      for (let row = 0; row < height; row += 1) {
+        if (row > 0) buffer += "\r\n";
+        buffer += `\x1b[2K${lines[row] ?? ""}`;
+      }
+      this.terminal.write(buffer + "\x1b[?2026l");
+      this.recordPerformanceFullRedraw();
+      return;
+    }
+
+    let buffer = "\x1b[?2026h";
+    for (let row = 0; row < height; row += 1) {
+      if (lines[row] === previousLines[row]) continue;
+      buffer += `\x1b[${row + 1};1H\x1b[2K${lines[row] ?? ""}`;
+    }
+    buffer += `\x1b[${height};1H\x1b[?2026l`;
+    this.terminal.write(buffer);
+  }
+
   /** Fullscreen destinations repaint only their isolated alternate buffer. */
   private renderFullscreenOverlay(entry: OverlayStackEntry, width: number, height: number): void {
+    // The next application frame must not diff against this different canvas.
+    this.previousAppWidth = 0;
+    this.previousAppHeight = 0;
     if (!this.altScreenActive && this.terminal.supportsAlternateScreen !== false) {
       this.terminal.write("\x1b[?1049h");
       this.altScreenActive = true;
       this.altPreviousLines = [];
     }
     const collector = new RegionCollector();
-    const composite = this.compositeOverlays([], width, height, collector, [entry]);
+    const entryIndex = this.overlayStack.indexOf(entry);
+    const visibleStack = entryIndex < 0 ? [entry] : this.overlayStack.slice(entryIndex);
+    const composite = this.compositeOverlays([], width, height, collector, visibleStack);
     let lines = composite.lines.slice(0, height);
     // Vertically center short fullscreen content instead of cramming it at
     // the top: on a tall terminal a top-anchored board reads as a
@@ -2555,13 +2710,7 @@ export class TUI extends Container {
     // them, so the terminal keeps showing stale full-width cells. Clear the
     // whole screen once whenever the dimensions changed.
     const sizeChanged = this.previousAppWidth !== width || this.previousAppHeight !== height;
-    let buffer = sizeChanged ? "\x1b[2J" : "";
-    buffer += "\x1b[?2026h\x1b[H";
-    for (let row = 0; row < height; row += 1) {
-      if (row > 0) buffer += "\r\n";
-      buffer += `\x1b[2K${lines[row] ?? ""}`;
-    }
-    this.terminal.write(buffer + "\x1b[?2026l");
+    this.paintAlternateScreenViewport(lines, this.altPreviousLines, height, sizeChanged);
     this.previousAppWidth = width;
     this.previousAppHeight = height;
     this.altPreviousLines = lines;
@@ -2607,24 +2756,33 @@ export class TUI extends Container {
       lines.every((line, index) => line === this.altPreviousLines[index])
     )
       return;
-    // A resize leaves rows from the previous (larger) frame in the alternate
-    // buffer beyond the new height; a plain per-row 2K rewrite cannot reach
-    // them, so the terminal keeps showing stale full-width cells. Clear the
-    // whole screen once whenever the dimensions changed.
     const sizeChanged = this.previousAppWidth !== width || this.previousAppHeight !== height;
-    let buffer = sizeChanged ? "\x1b[2J" : "";
-    buffer += "\x1b[?2026h\x1b[H";
-    for (let row = 0; row < height; row += 1) {
-      if (row > 0) buffer += "\r\n";
-      buffer += `\x1b[2K${lines[row] ?? ""}`;
-    }
-    this.terminal.write(buffer + "\x1b[?2026l");
+    this.paintAlternateScreenViewport(lines, this.altPreviousLines, height, sizeChanged);
     this.previousAppWidth = width;
     this.previousAppHeight = height;
     this.altPreviousLines = lines;
   }
 
   private doRender(): void {
+    if (!this.performanceMetrics.enabled) {
+      this.renderNow();
+      return;
+    }
+    const startedAt = performance.now();
+    try {
+      this.renderNow();
+    } finally {
+      const elapsed = performance.now() - startedAt;
+      this.performanceMetrics.renderCount += 1;
+      this.performanceMetrics.totalRenderMs += elapsed;
+      this.performanceMetrics.maxRenderMs = Math.max(this.performanceMetrics.maxRenderMs, elapsed);
+      if (elapsed >= TUI.MIN_RENDER_INTERVAL_MS) {
+        this.performanceMetrics.slowRenderCount += 1;
+      }
+    }
+  }
+
+  private renderNow(): void {
     if (this.lifecycle !== "running") return;
     // One frame carries the mode in, then the screen is held still. Terminals
     // drop a native selection as soon as the cells under it are rewritten, and
@@ -2723,6 +2881,7 @@ export class TUI extends Container {
       }
       buffer += "\x1b[?2026l"; // End synchronized output
       this.terminal.write(buffer);
+      this.recordPerformanceFullRedraw();
       this.cursorRow = Math.max(0, newLines.length - 1);
       this.hardwareCursorRow = this.cursorRow;
       // Reset max lines when clearing, otherwise track growth

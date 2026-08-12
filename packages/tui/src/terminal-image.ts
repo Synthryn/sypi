@@ -71,11 +71,17 @@ export function detectCapabilities(
   const term = process.env.TERM?.toLowerCase() || "";
   const colorTerm = process.env.COLORTERM?.toLowerCase() || "";
   const hasTrueColorHint = colorTerm === "truecolor" || colorTerm === "24bit";
+  const isKitty =
+    Boolean(process.env.KITTY_WINDOW_ID) || termProgram === "kitty" || term.includes("kitty");
 
   // Emit OSC 8 hyperlinks only when tmux confirms it forwards.
   // Image protocols are unreliable under tmux, so leave `images: null`.
   if (process.env.TMUX || term.startsWith("tmux")) {
-    return { images: null, trueColor: hasTrueColorHint, hyperlinks: tmuxForwardsHyperlink() };
+    return {
+      images: null,
+      trueColor: hasTrueColorHint || isKitty,
+      hyperlinks: tmuxForwardsHyperlink(),
+    };
   }
 
   // screen does not forward OSC 8 hyperlinks, so keep them off there.
@@ -83,7 +89,7 @@ export function detectCapabilities(
     return { images: null, trueColor: hasTrueColorHint, hyperlinks: false };
   }
 
-  if (process.env.KITTY_WINDOW_ID || termProgram === "kitty") {
+  if (isKitty) {
     return { images: "kitty", trueColor: true, hyperlinks: true };
   }
 

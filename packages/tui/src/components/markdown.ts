@@ -2,6 +2,8 @@ import { Marked, type Token, Tokenizer, type Tokens } from "marked";
 import { getCapabilities, hyperlink, isImageLine } from "../terminal-image.ts";
 import type { Component } from "../tui.ts";
 import { applyBackgroundToLine, visibleWidth, wrapTextWithAnsi } from "../utils.ts";
+import { Text } from "./text.ts";
+import { virtualizedLinesFromArray, type VirtualizedLines } from "../virtualized-lines.ts";
 
 const STRICT_STRIKETHROUGH_REGEX = /^(~~)(?=[^\s~])((?:\\.|[^\\])*?(?:\\.|[^\s~\\]))\1(?=[^~]|$)/;
 const DIAGRAM_LANGUAGES = new Set(["dot", "graphviz", "mermaid", "plantuml"]);
@@ -180,6 +182,20 @@ function trimPartialClosingFences(tokens: readonly Token[]): void {
   token.text = token.text.slice(0, -partial[0].length).replace(/\n$/, "");
 }
 
+function isPlainParagraph(tokens: readonly Token[]): boolean {
+  if (tokens.length !== 1) return false;
+  const token = tokens[0];
+  return (
+    token?.type === "paragraph" &&
+    (token.tokens ?? []).every((child) => child.type === "text" && child.escaped !== true)
+  );
+}
+
+function isDefinitelyPlainText(text: string): boolean {
+  if (/[`*_~<>[\\\]]/u.test(text) || /\n\n| {2,}\n/u.test(text)) return false;
+  return !/(?:^|\n) {0,3}(?:#{1,6}\s|>|[-+*]\s|\d+[.)]\s)/u.test(text);
+}
+
 const markdownParser = new Marked();
 markdownParser.setOptions({
   tokenizer: new StrictStrikethroughTokenizer(),
@@ -253,6 +269,9 @@ export class Markdown implements Component {
   private cachedText?: string;
   private cachedWidth?: number;
   private cachedLines?: string[];
+  private plainTextCheck?: { readonly text: string; readonly plain: boolean };
+  private parsedTokens?: { readonly text: string; readonly tokens: Token[] };
+  private plainTextComponent?: { readonly text: string; readonly component: Text };
 
   constructor(
     text: string,
@@ -279,6 +298,33 @@ export class Markdown implements Component {
     this.cachedText = undefined;
     this.cachedWidth = undefined;
     this.cachedLines = undefined;
+    this.plainTextCheck = undefined;
+    this.parsedTokens = undefined;
+    this.plainTextComponent = undefined;
+  }
+
+  getContentLines(width: number): VirtualizedLines {
+    if (!this.text || this.text.trim() === "") return virtualizedLinesFromArray(this.render(width));
+
+    const normalizedText = this.text.replace(/\t/gu, "   ");
+    const cached = this.plainTextCheck;
+    const plain =
+      cached?.text === normalizedText
+        ? cached.plain
+        : isDefinitelyPlainText(normalizedText) ||
+          isPlainParagraph(this.getParsedTokens(normalizedText));
+    this.plainTextCheck = { text: normalizedText, plain };
+    if (!plain) return virtualizedLinesFromArray(this.render(width));
+
+    const cachedText = this.plainTextComponent;
+    const text =
+      cachedText?.text === normalizedText
+        ? cachedText.component
+        : new Text(normalizedText, this.paddingX, this.paddingY, undefined, (value) =>
+            this.applyDefaultStyle(value),
+          );
+    this.plainTextComponent = { text: normalizedText, component: text };
+    return text.getContentLines(width);
   }
 
   render(width: number): string[] {
@@ -304,8 +350,7 @@ export class Markdown implements Component {
     const normalizedText = this.text.replace(/\t/g, "   ");
 
     // Parse markdown to HTML-like tokens
-    const tokens = markdownParser.lexer(normalizedText);
-    trimPartialClosingFences(tokens);
+    const tokens = this.getParsedTokens(normalizedText);
 
     // Convert tokens to styled terminal output
     const renderedLines: string[] = [];
@@ -372,6 +417,15 @@ export class Markdown implements Component {
     this.cachedLines = result;
 
     return result.length > 0 ? result : [""];
+  }
+
+  private getParsedTokens(normalizedText: string): Token[] {
+    const cached = this.parsedTokens;
+    if (cached?.text === normalizedText) return cached.tokens;
+    const tokens = markdownParser.lexer(normalizedText);
+    trimPartialClosingFences(tokens);
+    this.parsedTokens = { text: normalizedText, tokens };
+    return tokens;
   }
 
   /**

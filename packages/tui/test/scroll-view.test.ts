@@ -1,6 +1,12 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
-import { ScrollView } from "../src/index.ts";
+import {
+  ScrollView,
+  scrollbarGeometry,
+  thumbStartForTopOffset,
+  topOffsetForThumbStart,
+  type VirtualizedLines,
+} from "../src/index.ts";
 import { visibleWidth } from "../src/utils.ts";
 
 const ESC = "\u{1b}";
@@ -16,6 +22,37 @@ void describe("ScrollView", () => {
     assert.deepStrictEqual(view.render(10), ["one", "two", ""]);
     assert.strictEqual(view.scrollOffset, 0);
     assert.strictEqual(view.maxScrollOffset, 0);
+  });
+
+  void it("reads only the visible rows from a virtualized line source", () => {
+    const reads: number[] = [];
+    const source: VirtualizedLines = {
+      length: 10_000,
+      lineAt: (index) => {
+        reads.push(index);
+        return `row ${index}`;
+      },
+    };
+    const view = new ScrollView(source, { height: 3, scrollbar: "always" });
+    view.setScrollOffset(9_997);
+
+    assert.deepStrictEqual(
+      view.render(20).map((line) => line.replace(/[│█]/gu, "").trimEnd()),
+      ["row 9997", "row 9998", "row 9999"],
+    );
+    assert.deepStrictEqual(reads, [9_997, 9_998, 9_999]);
+  });
+
+  void it("keeps shared thumb geometry pinned to both content endpoints", () => {
+    const geometry = scrollbarGeometry(100, 10);
+
+    assert.strictEqual(thumbStartForTopOffset(0, geometry), 0);
+    assert.strictEqual(
+      thumbStartForTopOffset(geometry.maxOffset, geometry) + geometry.thumbSize,
+      geometry.height,
+    );
+    assert.strictEqual(topOffsetForThumbStart(0, geometry), 0);
+    assert.strictEqual(topOffsetForThumbStart(geometry.travel, geometry), geometry.maxOffset);
   });
 
   void it("clamps offsets as content and height change", () => {

@@ -41,6 +41,8 @@ export interface SelectListLayoutOptions {
   minPrimaryColumnWidth?: number;
   maxPrimaryColumnWidth?: number;
   truncatePrimary?: (context: SelectListTruncatePrimaryContext) => string;
+  /** Blank rows between choices; pointer regions follow the added rows. */
+  itemGap?: number;
 }
 
 export class SelectList implements Component {
@@ -91,6 +93,11 @@ export class SelectList implements Component {
     this.selectedIndex = Math.max(0, Math.min(index, this.filteredItems.length - 1));
   }
 
+  /** Grow or shrink the rendered choice budget to match a parent viewport. */
+  setMaxVisible(rows: number): void {
+    this.maxVisible = Number.isFinite(rows) ? Math.max(1, Math.floor(rows)) : 1;
+  }
+
   invalidate(): void {}
 
   render(width: number, context?: RenderContext): string[] {
@@ -104,20 +111,17 @@ export class SelectList implements Component {
 
     const primaryColumnWidth = this.getPrimaryColumnWidth();
 
-    // Calculate visible range with scrolling
-    const startIndex = Math.max(
-      0,
-      Math.min(
-        this.selectedIndex - Math.floor(this.maxVisible / 2),
-        this.filteredItems.length - this.maxVisible,
-      ),
-    );
-    const endIndex = Math.min(startIndex + this.maxVisible, this.filteredItems.length);
+    const { startIndex, endIndex } = this.visibleRange();
 
     // Render visible items
     for (let i = startIndex; i < endIndex; i++) {
       const item = this.filteredItems[i];
       if (!item) continue;
+
+      const itemGap = this.getItemGap();
+      if (i > startIndex && itemGap > 0) {
+        for (let gap = 0; gap < itemGap; gap += 1) lines.push("");
+      }
 
       const isSelected = i === this.selectedIndex;
       const descriptionSingleLine = item.description
@@ -137,6 +141,43 @@ export class SelectList implements Component {
     }
 
     return lines;
+  }
+
+  private visibleRange(): { startIndex: number; endIndex: number } {
+    const itemCount = this.filteredItems.length;
+    const itemGap = this.getItemGap();
+    if (itemGap === 0) {
+      const startIndex = Math.max(
+        0,
+        Math.min(this.selectedIndex - Math.floor(this.maxVisible / 2), itemCount - this.maxVisible),
+      );
+      return {
+        startIndex,
+        endIndex: Math.min(startIndex + this.maxVisible, itemCount),
+      };
+    }
+
+    const itemWindow = this.itemsForBudget(itemCount, itemGap);
+    const startIndex = Math.max(
+      0,
+      Math.min(this.selectedIndex - Math.floor(itemWindow / 2), itemCount - itemWindow),
+    );
+    return {
+      startIndex,
+      endIndex: Math.min(startIndex + itemWindow, itemCount),
+    };
+  }
+
+  private itemsForBudget(itemCount: number, itemGap: number): number {
+    const allRows = itemCount + Math.max(0, itemCount - 1) * itemGap;
+    if (allRows <= this.maxVisible) return itemCount;
+    const rowsForItems = Math.max(1, this.maxVisible - 1);
+    return Math.max(1, Math.min(itemCount, Math.floor((rowsForItems + itemGap) / (itemGap + 1))));
+  }
+
+  private getItemGap(): number {
+    const itemGap = this.layout.itemGap ?? 0;
+    return Number.isFinite(itemGap) ? Math.max(0, Math.floor(itemGap)) : 0;
   }
 
   handleInput(keyData: string): void {

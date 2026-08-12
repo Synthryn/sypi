@@ -276,6 +276,14 @@ void describe("detectCapabilities", () => {
     });
   });
 
+  void it("detects Kitty truecolor from TERM when launcher variables are absent", () => {
+    withEnv({ TERM: "xterm-kitty" }, () => {
+      const caps = detectCapabilities();
+      assert.strictEqual(caps.images, "kitty");
+      assert.strictEqual(caps.trueColor, true);
+    });
+  });
+
   void it("enables hyperlinks for WezTerm", () => {
     withEnv({ WEZTERM_PANE: "0" }, () => {
       const caps = detectCapabilities();
