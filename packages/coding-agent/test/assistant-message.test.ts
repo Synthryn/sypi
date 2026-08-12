@@ -1,4 +1,5 @@
 import type { AssistantMessage } from "@synthryn/sypi-ai";
+import { visibleWidth } from "@synthryn/sypi-tui";
 import { describe, expect, test } from "vitest";
 import {
   AssistantMessageComponent,
@@ -175,6 +176,22 @@ describe("AssistantMessageComponent", () => {
     const settled = stripAnsi(component.render(80).join("\n"));
     expect(settled).toContain("BEGIN_UNIQUE");
     expect(settled).toContain("END_UNIQUE");
+  });
+
+  test("lets settled thinking use a wider transcript card", () => {
+    initTheme("dark");
+
+    const component = new AssistantMessageComponent(
+      createAssistantMessage([{ type: "thinking", thinking: `thought ${"x ".repeat(80)}` }]),
+    );
+    const topBorder = component
+      .render(140)
+      .map(stripAnsi)
+      .find((line) => line.startsWith("╭─") && line.includes("thinking"));
+
+    expect(topBorder).toBeDefined();
+    expect(visibleWidth(topBorder ?? "")).toBeGreaterThan(72);
+    expect(visibleWidth(topBorder ?? "")).toBeLessThanOrEqual(140);
   });
 
   test("uses configured output padding for text and thinking", () => {

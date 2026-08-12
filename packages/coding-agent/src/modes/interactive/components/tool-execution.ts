@@ -23,6 +23,7 @@ import {
 import {
   genericToolCard,
   genericToolResultPreview,
+  normalizeToolCardLines,
   readToolCardDuration,
   renderToolCardFrame,
   stampToolCardStart,
@@ -383,7 +384,7 @@ export class ToolExecutionComponent extends Container {
 
   override render(width: number): string[] {
     const innerWidth = Math.max(1, Math.floor(width) - 4);
-    const lines = [...this.selfRenderContainer.render(innerWidth)];
+    let lines = [...this.selfRenderContainer.render(innerWidth)];
     if (this.result === undefined && (this.toolName === "read" || this.toolName === "write")) {
       const first = lines[0];
       const plainFirst = first === undefined ? "" : stripAnsi(first).trimStart();
@@ -400,11 +401,7 @@ export class ToolExecutionComponent extends Container {
       const imageComponent = this.imageComponents[i];
       if (imageComponent) lines.push(...imageComponent.render(innerWidth));
     }
-    while (lines[0] === "") lines.shift();
-    while (lines.at(-1) === "") lines.pop();
-    for (let index = lines.length - 1; index > 0; index -= 1) {
-      if (lines[index] === "" && lines[index - 1] === "") lines.splice(index, 1);
-    }
+    lines = normalizeToolCardLines(lines);
     const status =
       this.result === undefined || this.isPartial
         ? "running"

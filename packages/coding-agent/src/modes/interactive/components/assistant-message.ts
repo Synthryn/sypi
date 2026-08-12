@@ -16,7 +16,7 @@ const OSC133_ZONE_START = "\x1b]133;A\x07";
 const OSC133_ZONE_END = "\x1b]133;B\x07";
 const OSC133_ZONE_FINAL = "\x1b]133;C\x07";
 const TOOL_PREVIEW_KEYS = ["command", "path", "file_path", "query", "url", "input"] as const;
-const TRANSCRIPT_SECTION_PREVIEW_WIDTH = 68;
+const THINKING_SECTION_MAX_WIDTH = 120;
 const STREAMING_THINKING_PREVIEW_CHARS = 8192;
 const STREAMING_STATUS_MAX_CHARS = 64;
 const STREAMING_WAITING_LABEL = "thinking · waiting for model";
@@ -341,7 +341,7 @@ export class AssistantMessageComponent extends Container {
               content: thinkingMarkdown,
               contentPrefix: " ".repeat(Math.max(0, this.outputPad)),
               borderColor: "thinkingText",
-              maxWidth: TRANSCRIPT_SECTION_PREVIEW_WIDTH + 4,
+              maxWidth: THINKING_SECTION_MAX_WIDTH,
             }),
           );
           renderedThinking = true;

@@ -203,12 +203,20 @@ interface PointerCoverage {
 }
 
 /** Internal pointer leases for rendered fallbacks the terminal cannot express directly. */
-type EffectivePointerPolicy = PointerPolicy | "wheel-only" | "wheel-click" | "wheel-drag";
+type EffectivePointerPolicy = PointerPolicy | "copy" | "wheel-only" | "wheel-click" | "wheel-drag";
 
 function acceptsEffectivePointer(
   policy: EffectivePointerPolicy,
   event: TuiPointerInputEvent,
 ): boolean {
+  if (policy === "copy") {
+    if (event.action === "wheel") return acceptsPointer("click-only", event);
+    return (
+      acceptsPointer("click-only", event) &&
+      (event.action === "press" || event.action === "release") &&
+      event.button === 0
+    );
+  }
   if (policy === "wheel-only") {
     return event.action === "wheel" && acceptsPointer("click-only", event);
   }
@@ -323,18 +331,14 @@ function isPrintableInput(data: string): boolean {
   return first !== undefined && first >= 0x20 && first !== 0x7f;
 }
 
-/**
- * Banner shown while text selection mode holds the mouse back. It states the
- * gesture and the way out, because an escape hatch nobody can see is the
- * reason the mode exists.
- */
+/** Banner shown while application copy mode owns the mouse. */
 function renderTextSelectionBanner(width: number, exitKey: string): string {
   const columns = Math.max(1, Math.floor(width));
-  const shortest = ` select · ${exitKey}/esc `;
+  const shortest = ` copy · ${exitKey}/esc `;
   const variants = [
-    ` text selection on · screen paused · drag to select, then copy with your terminal · ${exitKey} or esc to exit `,
-    ` text selection on · screen paused · drag to select · ${exitKey} or esc to exit `,
-    ` text selection on · paused · ${exitKey}/esc exit `,
+    ` copy mode on · scroll chat · drag to select · ${exitKey} or esc to exit `,
+    ` copy mode on · scroll or drag to select · ${exitKey}/esc exit `,
+    ` copy mode on · scroll · ${exitKey}/esc exit `,
     shortest,
   ];
   const text = variants.find((variant) => visibleWidth(variant) <= columns) ?? shortest;
@@ -641,7 +645,6 @@ export class TUI extends Container {
   private pointerTrackingPolicy: EffectivePointerPolicy = "none";
   private dragTrackingActive = false;
   private textSelectionMode = false;
-  private textSelectionFramePainted = false;
   private inputListeners = new Set<InputListener>();
   private linePainter: ((line: string, width: number) => string) | undefined;
 
@@ -826,23 +829,18 @@ export class TUI extends Container {
     this.requestRender(true);
   }
 
-  /** Whether the mouse is currently released to the terminal for text selection. */
+  /** Whether application copy mode currently owns pointer selection. */
   isTextSelectionMode(): boolean {
     return this.textSelectionMode;
   }
 
   /**
-   * Hand the mouse back to the terminal so its native selection works over the
-   * whole screen, including the transcript, panes, and chrome, instead of being
-   * swallowed by SGR tracking. Application keyboard input keeps working. Only
-   * pointer reports stop.
+   * Keep pointer reports in the app so copy mode can scroll and drag-select the
+   * transcript while keyboard input remains with the focused component.
    */
   setTextSelectionMode(active: boolean): void {
     if (this.textSelectionMode === active) return;
     this.textSelectionMode = active;
-    this.textSelectionFramePainted = false;
-    // A drag captured before the handoff can never see its release, so it
-    // would otherwise stay latched and keep motion tracking armed.
     this.pointerDragCapture = undefined;
     this.syncPointerTracking();
     this.onTextSelectionModeChange?.(active);
@@ -1193,20 +1191,10 @@ export class TUI extends Container {
     this.requestRender();
   }
 
-  /**
-   * Overlay traffic outranks the selection-mode freeze: a held frame would
-   * leave the overlay or the content it uncovers unpainted. An overlay that
-   * also takes the keyboard means the user has moved on, so the mode ends
-   * outright and the first escape reaches that overlay's own cancel claim
-   * instead of being spent on the way out of the mode.
-   */
+  /** End copy mode when a newly focused overlay takes over the keyboard. */
   private releaseTextSelectionFrame(endsMode: boolean): void {
     if (!this.textSelectionMode) return;
-    if (endsMode) {
-      this.setTextSelectionMode(false);
-      return;
-    }
-    this.textSelectionFramePainted = false;
+    if (endsMode) this.setTextSelectionMode(false);
   }
 
   /** Check if there are any visible overlays */
@@ -1271,13 +1259,13 @@ export class TUI extends Container {
   }
 
   private getPointerPolicy(owner: Component | null): EffectivePointerPolicy {
-    // Text selection mode outranks every surface's own lease: the terminal
-    // cannot start a native selection while any tracking mode is armed.
-    if (this.textSelectionMode) return "none";
     // While a drag is captured on a drag-capable surface, keep motion reports
     // armed so the selection can be followed to its release, even under an
     // otherwise click-only owner.
     if (this.pointerDragCapture?.region.supportsDrag === true) return "full";
+    // Copy mode owns wheel and left-button gestures so the transcript remains
+    // scrollable while a drag selects text in the app.
+    if (this.textSelectionMode) return "copy";
     if (owner === null) {
       // No focus owner: keep clicks and wheel armed whenever rendered regions
       // are reachable (e.g. the app scroll surface). Nothing reachable disarms
@@ -1305,8 +1293,8 @@ export class TUI extends Container {
     const ownerPolicy = owner.inputLayer?.pointerPolicy ?? owner.pointerPolicy ?? "none";
     if (ownerPolicy !== "none") return ownerPolicy;
     // A keyboard-only owner may lease button reporting for wheel and scrollbar
-    // input. Routing still admits only those passive regions; Shift-click and
-    // explicit selection mode stay terminal-owned.
+    // input. Routing still admits only those passive regions; Shift-click stays
+    // terminal-owned.
     if (this.hasReachableWheelDragRegion()) return "wheel-drag";
     if (this.hasReachableClickOnlyRegion()) return "wheel-click";
     return this.hasReachableWheelOnlyRegion() ? "wheel-only" : "none";
@@ -1478,6 +1466,7 @@ export class TUI extends Container {
     ) {
       if (
         directPointer &&
+        policy !== "copy" &&
         policy !== "wheel-only" &&
         policy !== "wheel-click" &&
         policy !== "wheel-drag"
@@ -1488,17 +1477,21 @@ export class TUI extends Container {
     }
 
     const regionFilter =
-      policy === "wheel-only"
-        ? "wheel-only"
-        : policy === "wheel-click"
-          ? event.action === "wheel"
-            ? "wheel-only"
-            : "click-only"
-          : policy === "wheel-drag"
+      policy === "copy"
+        ? event.action === "wheel"
+          ? "wheel-only"
+          : "any"
+        : policy === "wheel-only"
+          ? "wheel-only"
+          : policy === "wheel-click"
             ? event.action === "wheel"
               ? "wheel-only"
-              : "wheel-drag"
-            : "any";
+              : "click-only"
+            : policy === "wheel-drag"
+              ? event.action === "wheel"
+                ? "wheel-only"
+                : "wheel-drag"
+              : "any";
     // A local click action is event-specific, so it outranks an overlapping
     // wheel/selection surface even when that broad surface was published last.
     const isLeftButtonEvent =
@@ -1511,6 +1504,7 @@ export class TUI extends Container {
     if (region === undefined) {
       if (
         directPointer &&
+        policy !== "copy" &&
         policy !== "wheel-only" &&
         policy !== "wheel-click" &&
         policy !== "wheel-drag"
@@ -1642,9 +1636,6 @@ export class TUI extends Container {
         (data) => this.handleInput(data),
         () => {
           this.clearPointerRegions();
-          // A resized frame is stale at any size, so it outranks the
-          // selection-mode freeze.
-          this.textSelectionFramePainted = false;
           this.requestRender();
         },
       );
@@ -1847,9 +1838,6 @@ export class TUI extends Container {
     this.lastRenderAt = 0;
     this.renderIntervalMs = TUI.MIN_RENDER_INTERVAL_MS;
     this.slowRenderStreak = 0;
-    // Nothing painted before the pause survives it, so the frame the app draws
-    // on resume outranks the selection-mode freeze, exactly as a resize does.
-    this.textSelectionFramePainted = false;
     this.clearPointerRegions();
   }
 
@@ -1951,9 +1939,15 @@ export class TUI extends Container {
    * to observe the throttled render pipeline deterministically.
    */
   async waitForRenderForTest(): Promise<void> {
-    await new Promise<void>((resolve) => process.nextTick(resolve));
     if (!this.renderRequested && !this.renderTimer) return;
-    await new Promise<void>((resolve) => this.testRenderWaiters.push(resolve));
+    await new Promise<void>((resolve) => {
+      this.testRenderWaiters.push(resolve);
+      if (!this.renderRequested && !this.renderTimer) {
+        const index = this.testRenderWaiters.indexOf(resolve);
+        if (index !== -1) this.testRenderWaiters.splice(index, 1);
+        resolve();
+      }
+    });
   }
 
   private handleInput(data: string): void {
@@ -2048,8 +2042,8 @@ export class TUI extends Container {
       this.setTextSelectionMode(false);
       return true;
     }
-    // Typing means the user has moved on, and the held frame would swallow the
-    // echo. Ordinary text ends the mode and then goes where it was headed;
+    // Typing means the user has moved on. Ordinary text ends the mode and then
+    // goes where it was headed;
     // escape sequences do not, so a focus report or a cursor reply cannot
     // re-arm the mouse in the middle of a drag.
     if (isPrintableInput(data)) this.setTextSelectionMode(false);
@@ -2784,15 +2778,6 @@ export class TUI extends Container {
 
   private renderNow(): void {
     if (this.lifecycle !== "running") return;
-    // One frame carries the mode in, then the screen is held still. Terminals
-    // drop a native selection as soon as the cells under it are rewritten, and
-    // this frame repaints on every statusline tick, so a live frame would erase
-    // the very selection the mode exists to allow. Held-back state is painted
-    // in full the moment the mode ends.
-    if (this.textSelectionMode) {
-      if (this.textSelectionFramePainted) return;
-      this.textSelectionFramePainted = true;
-    }
     const width = this.terminal.columns;
     const height = this.terminal.rows;
     const fullscreen = this.getTopmostVisibleFullscreenOverlay();

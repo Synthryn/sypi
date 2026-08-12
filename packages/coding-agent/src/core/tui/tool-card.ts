@@ -10,6 +10,7 @@ import {
 import { frameCard } from "./card.ts";
 import { tuiComponent } from "./component.ts";
 import { bindTheme, type BoundTheme } from "./span.ts";
+import { stripAnsi } from "../../utils/ansi.ts";
 
 const GUTTER = "┊";
 const RUNNING = "";
@@ -45,6 +46,21 @@ export function toolCardColor(name: string): ThemeColor {
 
 export function toolCardExpandHint(expanded = false): string {
   return expanded ? "click to collapse" : "click to expand";
+}
+
+export function normalizeToolCardLines(lines: readonly string[]): string[] {
+  const compacted: string[] = [];
+  for (const line of lines) {
+    const normalized = line.trimEnd();
+    if (stripAnsi(normalized).trim() === "") {
+      if (compacted.length === 0 || compacted.at(-1) === "") continue;
+      compacted.push("");
+      continue;
+    }
+    compacted.push(normalized);
+  }
+  while (compacted.at(-1) === "") compacted.pop();
+  return compacted;
 }
 
 interface DurationState {
@@ -227,9 +243,10 @@ function sectionLines(
   theme: BoundTheme,
   hint?: string,
 ): string[] {
-  const width = sectionWidth(header, body, viewportWidth);
+  const normalizedBody = normalizeToolCardLines(body);
+  const width = sectionWidth(header, normalizedBody, viewportWidth);
   const innerWidth = Math.max(1, width - 4);
-  const wrappedBody = body.flatMap((line) => wrapTextWithAnsi(line, innerWidth));
+  const wrappedBody = normalizedBody.flatMap((line) => wrapTextWithAnsi(line, innerWidth));
   return frameCard(header, wrappedBody, hint, width, (_foreground, text) => theme.fg(color, text));
 }
 

@@ -205,6 +205,29 @@ describe("ToolExecutionComponent parity", () => {
     expect(stripAnsi(component.render(120).join("\n"))).toContain("done");
   });
 
+  test("does not promote renderer spacer rows into card height", () => {
+    const toolDefinition: ToolDefinition = {
+      ...createBaseToolDefinition(),
+      renderResult: () => new Text("\nfirst\n\nsecond", 0, 0),
+    };
+    const component = new ToolExecutionComponent(
+      "custom_tool",
+      "tool-spacers",
+      {},
+      {},
+      toolDefinition,
+      createFakeTui(),
+      process.cwd(),
+    );
+
+    component.updateResult({ content: [], isError: false });
+    const lines = component.render(80).map(stripAnsi);
+
+    expect(lines.filter((line) => line.trim() === "")).toHaveLength(0);
+    expect(lines.join("\n")).toContain("first");
+    expect(lines.join("\n")).toContain("second");
+  });
+
   test("gives every built-in and generic tool one bordered lifecycle card", () => {
     const cwd = process.cwd();
     const definitions = createAllToolDefinitions(cwd);
