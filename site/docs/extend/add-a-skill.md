@@ -67,6 +67,9 @@ A local path also works, and a leading `~` expands.
 SyPi shallow-clones the repository, finds every `SKILL.md` under it, and shows you exactly what it would write before writing anything:
 
 ```
+warning: skills can be malicious — only install skills from sources you trust
+review the skill files before enabling them
+
 these skills will be written from an untrusted source:
 
   release-notes — Draft release notes from a range of commits
@@ -77,9 +80,11 @@ nothing in a skill runs on install — install these?
 
 Confirm and SyPi copies the skill directories into `~/.sypi/skills/`.
 
-## Search GitHub for a skill
+## Search skills.sh for a skill
 
-Move to **search skills** and press `enter`. Type a query. SyPi runs the search through the `gh` command-line tool when it is on your `PATH`, and falls back to the public GitHub search API otherwise. Pick a repository from the results to install it.
+Move to **search skills** and press `enter`. Type a query. SyPi searches the public skills.sh registry first and shows each result's install count. Pick a skill to install its GitHub source. If skills.sh is unavailable or has no matching results, SyPi falls back to the public GitHub search API (using `gh` when it is on your `PATH`).
+
+Skills can be malicious. Only install skills from sources you trust, review their files before enabling them, and do not treat an install count as a safety guarantee.
 
 If neither route is reachable, SyPi reports `skills: search failed — <reason>` and changes nothing.
 

@@ -34,6 +34,7 @@ import {
   type ExecFn,
   cloneRepo,
   discoverSkills,
+  formatInstallCount,
   installPreview,
   installSkill,
   parseGitHubUrl,
@@ -41,6 +42,8 @@ import {
   recordOrigin,
   sanitizeSkillName,
   searchGitHub,
+  searchSkills,
+  searchSkillsSh,
   seedBundledSkills,
 } from "./install.ts";
 
@@ -1074,6 +1077,8 @@ describe("sypi-skills importer", () => {
       "/skills-root",
     );
     expect(preview).toContain("untrusted source");
+    expect(preview).toContain("skills can be malicious");
+    expect(preview).toContain("only install skills from sources you trust");
     expect(preview).toContain("demo — a demo");
     expect(preview).toContain(join("/skills-root", "demo"));
     expect(preview).toContain("nothing in a skill runs on install");
@@ -1161,6 +1166,98 @@ describe("sypi-skills importer", () => {
     const { hits, error } = await searchGitHub("skills", noGhExec, fetchImpl);
     expect(hits).toEqual([]);
     expect(error).toContain("503");
+  });
+
+  it("searchSkillsSh parses install counts and keeps GitHub-backed results installable", async () => {
+    let requested = "";
+    const fetchImpl = (async (input: string) => {
+      requested = input;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          skills: [
+            {
+              id: "expo/skills/react-native",
+              skillId: "react-native",
+              name: "React Native",
+              source: "expo/skills",
+              installs: 3842,
+            },
+          ],
+        }),
+      };
+    }) as unknown as typeof fetch;
+
+    const { hits } = await searchSkillsSh("react native", fetchImpl);
+    expect(requested).toBe("https://skills.sh/api/search?q=react%20native&limit=20");
+    expect(hits).toEqual([
+      {
+        id: "expo/skills/react-native",
+        name: "React Native",
+        repository: "expo/skills",
+        description: "",
+        installSource: "expo/skills",
+        skillName: "react-native",
+        installs: 3842,
+        registryUrl: "https://skills.sh/expo/skills/react-native",
+        provider: "skills.sh",
+      },
+    ]);
+  });
+
+  it("searchSkills prefers skills.sh and does not invoke GitHub when it has results", async () => {
+    const calls: string[] = [];
+    const exec: ExecFn = async (cmd) => {
+      calls.push(cmd);
+      return { stdout: "", stderr: "", code: 1, killed: false };
+    };
+    const fetchImpl = (async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: [
+          {
+            id: "o/r/demo",
+            slug: "demo",
+            name: "Demo",
+            source: "o/r",
+            installs: 12,
+            installUrl: "https://github.com/o/r",
+          },
+        ],
+      }),
+    })) as unknown as typeof fetch;
+
+    const result = await searchSkills("demo", exec, fetchImpl);
+    expect(result.provider).toBe("skills.sh");
+    expect(result.hits[0]?.installs).toBe(12);
+    expect(calls).toEqual([]);
+  });
+
+  it("searchSkills falls back to GitHub when skills.sh is unavailable", async () => {
+    const fetchImpl = (async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({}),
+    })) as unknown as typeof fetch;
+    const result = await searchSkills("skills", ghSearchExec, fetchImpl);
+    expect(result.provider).toBe("github");
+    expect(result.hits).toEqual([
+      {
+        id: "o/r",
+        name: "o/r",
+        repository: "o/r",
+        description: "skills",
+        installSource: "o/r",
+        provider: "github",
+      },
+    ]);
+  });
+
+  it("formats install counts without using the process locale", () => {
+    expect(formatInstallCount(1234567)).toBe("1,234,567 installs");
+    expect(formatInstallCount(undefined)).toBe("install count unavailable");
   });
 
   it("recordOrigin / readOrigins round-trips the install source", () => {

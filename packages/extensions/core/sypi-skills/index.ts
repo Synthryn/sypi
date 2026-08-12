@@ -27,7 +27,7 @@
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   clampLines,
   getAgentDir,
@@ -56,13 +56,15 @@ import {
   cloneRepo,
   discoverSkills,
   expandHome,
+  formatInstallCount,
   installPreview,
   installSkill,
   parseGitHubUrl,
   readOrigins,
   recordOrigin,
   sanitizeSkillName,
-  searchGitHub,
+  searchSkills,
+  type SkillSearchHit,
   seedBundledSkills,
 } from "./install.ts";
 import { registerInlineSkillIdentifier } from "./inline.ts";
@@ -130,12 +132,12 @@ const ACTION_ITEMS: SelectItem[] = [
   {
     value: INSTALL_VALUE,
     label: "install a skill",
-    description: "from a github url or local path",
+    description: "from a github url or local path · review before enabling",
   },
   {
     value: SEARCH_VALUE,
     label: "search skills",
-    description: "search github for skills to install",
+    description: "search skills.sh first · install trusted sources only",
   },
 ];
 
@@ -303,7 +305,9 @@ async function installFromSource(
     discovered = discoverSkills(cloned.dir);
   }
   if (only !== undefined) {
-    discovered = discovered.filter((skill) => sanitizeSkillName(skill.name) === only);
+    discovered = discovered.filter(
+      (skill) => sanitizeSkillName(skill.name) === only || basename(skill.dir) === only,
+    );
   }
   if (discovered.length === 0) {
     cleanup?.();
@@ -350,12 +354,17 @@ async function runInstallFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise
   return installFromSource(api, ctx, source.trim());
 }
 
-/** The board's search action: query GitHub, pick a repo, then install from it. */
+function searchHitDescription(hit: SkillSearchHit): string {
+  const description = hit.description.trim() === "" ? "(no description)" : hit.description;
+  return `${description} · ${hit.repository} · ${formatInstallCount(hit.installs)}`;
+}
+
+/** The board's search action: query skills.sh, fall back to GitHub, then install from it. */
 async function runSearchFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
   const queryStep: FormStep = {
     kind: "input",
     key: "query",
-    title: "search github for skills",
+    title: "search skills.sh for skills",
     placeholder: "e.g. claude agent skills",
   };
   const result = await runForm(ctx, [queryStep], getSelectListTheme(), "centered");
@@ -364,7 +373,7 @@ async function runSearchFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<
     ctx.ui.notify("skills: search cancelled", "info");
     return false;
   }
-  const { hits, error } = await searchGitHub(query.trim(), api.exec.bind(api));
+  const { hits, error } = await searchSkills(query.trim(), api.exec.bind(api));
   if (error !== undefined) {
     ctx.ui.notify(`skills: search failed — ${error}`, "warning");
     return false;
@@ -374,13 +383,18 @@ async function runSearchFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<
     return false;
   }
   const items: SelectItem[] = hits.map((hit) => ({
-    value: hit.fullName,
-    label: hit.fullName,
-    description: hit.description === "" ? "(no description)" : hit.description,
+    value: hit.id,
+    label: hit.name,
+    description: searchHitDescription(hit),
   }));
   const chosen = await pickValue(ctx, items, undefined, "centered");
   if (chosen === undefined) return false;
-  return installFromSource(api, ctx, chosen);
+  const hit = hits.find((candidate) => candidate.id === chosen);
+  if (hit === undefined) {
+    ctx.ui.notify("skills: selected search result is no longer available", "warning");
+    return false;
+  }
+  return installFromSource(api, ctx, hit.installSource, hit.skillName);
 }
 
 /**
