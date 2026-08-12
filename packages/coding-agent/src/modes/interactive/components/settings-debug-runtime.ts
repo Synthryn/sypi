@@ -14,6 +14,11 @@ import {
   type DebugSnapshotRow,
   type DebugSnapshotSection,
 } from "./settings-debug.ts";
+import {
+  debugHealthRows,
+  debugProvenanceSections,
+  debugTraceRows,
+} from "./settings-debug-diagnostics.ts";
 
 export interface DebugRuntimeHost {
   readonly ui: TUI;
@@ -477,6 +482,9 @@ function buildDebugReport(host: DebugRuntimeHost, includeSessionContent: boolean
   const runtime = debugRuntimeSections(host);
   const reportRuntime = includeSessionContent ? runtime : safeRuntimeSections(runtime);
   const metrics = renderMetrics(allLines, width);
+  const health = debugHealthRows(host);
+  const trace = debugTraceRows(host);
+  const provenance = debugProvenanceSections(host);
   const debugData = [
     `sypi debug log ${new Date().toISOString()}`,
     `terminal: ${width}x${height}`,
@@ -490,6 +498,26 @@ function buildDebugReport(host: DebugRuntimeHost, includeSessionContent: boolean
     "",
     "=== environment variables (safe view) ===",
     ...environment.map((row) => `${row.name}=${row.displayValue}`),
+    "",
+    "=== health check ===",
+    ...health.map((row) =>
+      includeSessionContent || row.value !== "fail"
+        ? `${row.label}: ${row.value}${row.detail === undefined ? "" : ` · ${row.detail}`}`
+        : `${row.label}: ${row.value}`,
+    ),
+    "",
+    "=== last-turn trace ===",
+    ...trace.map(
+      (row) => `${row.label}: ${row.value}${row.detail === undefined ? "" : ` · ${row.detail}`}`,
+    ),
+    "",
+    "=== effective configuration ===",
+    ...provenance.flatMap((section) => [
+      `[${section.title}]`,
+      ...section.rows.map(
+        (row) => `${row.label}: ${row.value}${row.detail === undefined ? "" : ` · ${row.detail}`}`,
+      ),
+    ]),
     "",
     includeSessionContent
       ? "=== rendered lines with visible widths ==="

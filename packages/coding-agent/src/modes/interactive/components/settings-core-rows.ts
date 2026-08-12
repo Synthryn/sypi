@@ -4,10 +4,13 @@ import type { SettingsConfig } from "./settings-config.ts";
 import {
   DebugCopyComponent,
   DebugEnvironmentComponent,
+  DebugHealthComponent,
   DebugLogComponent,
+  DebugProvenanceComponent,
   DebugRenderProbeComponent,
   DebugRuntimeComponent,
   DebugSectionComponent,
+  DebugTraceComponent,
 } from "./settings-debug.ts";
 import { SettingsDocumentEditorComponent } from "./settings-document.ts";
 
@@ -93,6 +96,43 @@ export function settingsCoreRows(config: SettingsConfig): SettingItem[] {
         values: ["inspect"],
         submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
           new DebugRuntimeComponent(debug.readRuntime, () => done()),
+      },
+      {
+        id: "debug-health",
+        label: "run health check",
+        description:
+          "rerun pass, warn, and fail checks for state, settings, trust, auth, persistence, resources, and the terminal",
+        searchTerms: "health doctor check pass warn fail setup auth trust persistence",
+        group: "health",
+        currentValue: "run",
+        values: ["run"],
+        submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+          new DebugHealthComponent(debug.readHealth, () => done()),
+      },
+      {
+        id: "debug-trace",
+        label: "last-turn trace",
+        description:
+          "inspect bounded lifecycle, retry, tool, and compaction timings without prompt or tool content",
+        searchTerms: "trace timing turn lifecycle retry tool compaction latency content free",
+        group: "trace",
+        currentValue: "inspect",
+        values: ["inspect"],
+        submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+          new DebugTraceComponent(debug.readTrace, () => done()),
+      },
+      {
+        id: "debug-provenance",
+        label: "effective configuration",
+        description:
+          "see why the current model, behavior, resilience, and safety values won across profile, settings, environment, and defaults",
+        searchTerms:
+          "config configuration provenance source effective profile settings environment default",
+        group: "configuration",
+        currentValue: "inspect",
+        values: ["inspect"],
+        submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+          new DebugProvenanceComponent(debug.readProvenance, () => done()),
       },
       {
         id: "debug-copy-safe-report",

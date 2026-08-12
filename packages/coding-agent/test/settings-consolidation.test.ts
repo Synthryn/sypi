@@ -250,6 +250,18 @@ describe("Settings consolidation", () => {
           rows: [{ label: "probe", value: "ok", detail: "deterministic test fact" }],
         },
       ],
+      readHealth: () => [
+        { label: "settings load", value: "pass", detail: "deterministic test fact" },
+      ],
+      readTrace: () => [
+        { label: "00:00:00.000 · turn ended", value: "ok", detail: "deterministic test fact" },
+      ],
+      readProvenance: () => [
+        {
+          title: "effective configuration",
+          rows: [{ label: "model", value: "test/model", detail: "deterministic test fact" }],
+        },
+      ],
       readRenderProbe: () => [
         { label: "overflow lines", value: "0", detail: "deterministic test fact" },
       ],
@@ -268,6 +280,9 @@ describe("Settings consolidation", () => {
       "debug-log",
       "debug-environment",
       "debug-runtime",
+      "debug-health",
+      "debug-trace",
+      "debug-provenance",
       "debug-copy-safe-report",
       "debug-terminal",
       "debug-render",

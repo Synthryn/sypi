@@ -366,4 +366,9 @@ export class SettingsManagerStorage {
     this.errors = [];
     return drained;
   }
+
+  /** Read settings load and write errors without consuming them. */
+  getSettingsErrors(): readonly SettingsError[] {
+    return this.errors.map(({ scope, error }) => ({ scope, error }));
+  }
 }

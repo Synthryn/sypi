@@ -34,6 +34,9 @@ export interface DebugSettingsConfig {
   readonly setEnabled: (enabled: boolean) => void;
   readonly readEnvironment: () => DebugEnvironment;
   readonly readRuntime: () => readonly DebugSnapshotSection[];
+  readonly readHealth: () => readonly DebugSnapshotRow[];
+  readonly readTrace: () => readonly DebugSnapshotRow[];
+  readonly readProvenance: () => readonly DebugSnapshotSection[];
   readonly readRenderProbe: () => readonly DebugSnapshotRow[];
   readonly copySafeReport: () => Promise<boolean>;
   readonly writeLog: () => string;
@@ -246,6 +249,49 @@ export class DebugRuntimeComponent extends DebugSnapshotComponent {
       "live facts from the current process; refresh after changing settings or switching models",
       () =>
         runtime().flatMap((section) =>
+          section.rows.map((row) => ({
+            label: `${section.title} · ${row.label}`,
+            value: row.value,
+            detail: row.detail,
+          })),
+        ),
+      done,
+    );
+  }
+}
+
+/** Rerunnable pass/warn/fail checks for setup, auth, persistence, and the terminal. */
+export class DebugHealthComponent extends DebugSnapshotComponent {
+  constructor(readRows: () => readonly DebugSnapshotRow[], done: () => void) {
+    super(
+      "health check",
+      "rerun safe checks for state, settings, trust, auth, persistence, resources, and the terminal",
+      readRows,
+      done,
+    );
+  }
+}
+
+/** Searchable, content-free timings from the most recent agent turn. */
+export class DebugTraceComponent extends DebugSnapshotComponent {
+  constructor(readRows: () => readonly DebugSnapshotRow[], done: () => void) {
+    super(
+      "last-turn trace",
+      "bounded lifecycle timings with prompts, tool arguments, and tool results omitted",
+      readRows,
+      done,
+    );
+  }
+}
+
+/** Explain which profile, settings scope, environment flag, or default won. */
+export class DebugProvenanceComponent extends DebugSnapshotComponent {
+  constructor(readSections: () => readonly DebugSnapshotSection[], done: () => void) {
+    super(
+      "effective configuration",
+      "inspect the winning source for model, behavior, resilience, and safety values",
+      () =>
+        readSections().flatMap((section) =>
           section.rows.map((row) => ({
             label: `${section.title} · ${row.label}`,
             value: row.value,

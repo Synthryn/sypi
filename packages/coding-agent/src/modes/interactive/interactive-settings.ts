@@ -38,6 +38,11 @@ import {
   debugRuntimeSections,
   writeInteractiveDebugLog,
 } from "./components/settings-debug-runtime.ts";
+import {
+  debugHealthRows,
+  debugProvenanceSections,
+  debugTraceRows,
+} from "./components/settings-debug-diagnostics.ts";
 
 export interface InteractiveSettingsHost {
   readonly ui: TUI;
@@ -203,6 +208,9 @@ export function showInteractiveSettings(
             setEnabled: (enabled) => host.settingsManager.setDebugEnabled(enabled),
             readEnvironment: () => process.env,
             readRuntime: () => debugRuntimeSections(host),
+            readHealth: () => debugHealthRows(host),
+            readTrace: () => debugTraceRows(host),
+            readProvenance: () => debugProvenanceSections(host),
             readRenderProbe: () => debugRenderProbe(host),
             copySafeReport: () => copyToClipboardVerified(buildSafeDebugReport(host)),
             writeLog: () => writeInteractiveDebugLog(host),

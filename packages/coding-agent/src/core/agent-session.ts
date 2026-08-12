@@ -124,6 +124,7 @@ import {
   type AgentSessionEvent,
   type AgentSessionEventListener,
 } from "./agent-session-lifecycle.ts";
+import { DebugTraceRecorder, type DebugTraceEntry } from "./debug-trace.ts";
 import { AgentSessionTreeController } from "./agent-session-tree.ts";
 import { createToolResultVirtualReadResolver, type ToolResultLedgerEntry } from "./tool-results.ts";
 import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
@@ -165,6 +166,7 @@ import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapp
 import { addUsageToTotals, createUsageTotals } from "./usage-totals.ts";
 
 export type { AgentSessionEvent, AgentSessionEventListener } from "./agent-session-lifecycle.ts";
+export type { DebugTraceEntry } from "./debug-trace.ts";
 
 /** Parsed skill block from a user message */
 export interface ParsedSkillBlock {
@@ -339,6 +341,7 @@ export class AgentSession {
   readonly settingsManager: SettingsManager;
 
   private readonly lifecycle: AgentSessionLifecycle;
+  private readonly debugTrace = new DebugTraceRecorder();
 
   /** Tracks pending steering messages for UI display and exact queue mutation. */
   private steeringMessages: PendingUserMessage[] = [];
@@ -573,6 +576,7 @@ export class AgentSession {
     });
     // Always subscribe to agent events for internal handling
     // (session persistence, extensions, auto-compaction, retry logic)
+    this.lifecycle.subscribe((event) => this.debugTrace.record(event));
     this.lifecycle.connect();
     this.installAgentToolHooks();
     this.installAgentNextTurnRefresh();
@@ -616,6 +620,11 @@ export class AgentSession {
   /** Per-session tool-result accounting. Payloads never leave the final result path. */
   getToolResultLedger(): readonly ToolResultLedgerEntry[] {
     return this.toolResultPolicy.getLedger();
+  }
+
+  /** Recent lifecycle timings without prompts, tool arguments, or tool results. */
+  getDebugTrace(): readonly DebugTraceEntry[] {
+    return this.debugTrace.snapshot();
   }
 
   /** Final provider-bound context for the current request, if context assembly ran. */
