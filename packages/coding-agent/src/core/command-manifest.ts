@@ -3,6 +3,7 @@ import {
   getBuiltinSlashCommandAliases as deriveBuiltinSlashCommandAliases,
   type BuiltinCommandAlias,
 } from "./command-manifest-aliases.ts";
+import { BUILTIN_SLASH_ORDER } from "./command-manifest-order.ts";
 
 export type CommandOutputMode = "text" | "json" | "rpc" | "interactive";
 
@@ -413,25 +414,6 @@ export interface BuiltinCommandMetadata {
   description: string;
   argumentHint?: string;
 }
-
-const BUILTIN_SLASH_ORDER = [
-  "settings",
-  "model",
-  "export",
-  "import",
-  "name",
-  "session",
-  "fork",
-  "tree",
-  "trust",
-  "login",
-  "logout",
-  "new",
-  "compact",
-  "resume",
-  "reload",
-  "exit",
-] as const;
 
 export type { BuiltinCommandAlias };
 
