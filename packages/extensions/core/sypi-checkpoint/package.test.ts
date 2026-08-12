@@ -27,7 +27,7 @@ interface ExtensionManifest {
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const PACKAGE_RUNTIME_MODULES = ["config", "index"] as const;
+const PACKAGE_RUNTIME_MODULES = ["config", "history", "index"] as const;
 const PACKED_FILES = [
   "LICENSE",
   "README.md",
@@ -170,7 +170,7 @@ describe("sypi-checkpoint package artifact", () => {
     const loaded = await import(`${pathToFileURL(join(copy, "index.js")).href}?copy=${Date.now()}`);
     const { api, commands, tools } = stubApi();
     (loaded.default as (host: ExtensionAPI) => void)(api);
-    expect(commands).toEqual(["undo"]);
+    expect(commands).toEqual(["history", "undo"]);
     expect(tools).toContain("checkpoint");
   });
 });

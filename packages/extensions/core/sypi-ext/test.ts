@@ -225,6 +225,7 @@ const OFFICIAL_NAMES = [
   "codegraph",
   "goal",
   "loopguard",
+  "lazygit",
   "scope",
   "redact",
   "osc",

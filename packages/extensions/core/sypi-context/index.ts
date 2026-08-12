@@ -260,6 +260,7 @@ export function createContextBoard(
       return clampLines([...head, ...body, BOARD_HINT], width);
     },
     handleInput(data: string): void {
+      if (data === "q") return;
       if (data === "v" || data === "\t") {
         const idx = VIEW_CYCLE.indexOf(view);
         view = VIEW_CYCLE[(idx + 1) % VIEW_CYCLE.length] ?? "composition";
