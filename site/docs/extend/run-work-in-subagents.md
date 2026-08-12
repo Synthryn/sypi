@@ -81,7 +81,7 @@ SyPi confirms with two notices:
 
 ```
 persona execution: tools restricted to read, grep, find, ls, edit, write, bash, code_intel, ast_edit, apply_patch
-agent: now acting as execution (model xai/grok-4.5, effort high)
+agent: now acting as execution (model xai/grok-4.6, effort high)
 ```
 
 The statusline's active-subagent segment then shows the name. `general` is the neutral default. Adopting `general` injects no prompt. Every new session starts on `general`.

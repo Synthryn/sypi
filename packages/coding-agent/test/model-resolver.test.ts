@@ -567,6 +567,10 @@ describe("default model selection", () => {
     expect(defaultModelPerProvider["ant-ling"]).toBe("Ring-2.6-1T");
   });
 
+  test("xAI default tracks current model", () => {
+    expect(defaultModelPerProvider.xai).toBe("grok-4.6");
+  });
+
   test("ai-gateway default tracks current model", () => {
     expect(defaultModelPerProvider["vercel-ai-gateway"]).toBe("zai/glm-5.1");
   });
