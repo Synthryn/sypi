@@ -114,6 +114,12 @@ export function makeProfileActionList(options: {
       disabled: !stored || body !== undefined,
     },
     {
+      value: "prompt",
+      label: "edit system prompt",
+      description: "write this profile's instructions in one multiline editor",
+      disabled: body === undefined,
+    },
+    {
       value: "duplicate",
       label: "duplicate",
       description: "create a sanitized copy and open its settings",

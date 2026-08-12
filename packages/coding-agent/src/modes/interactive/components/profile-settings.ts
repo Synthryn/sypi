@@ -26,6 +26,7 @@ import {
   createProfileFieldEditor,
   formatProfileFieldValue,
   humanizeProfileField,
+  profileFieldLabel,
 } from "./profile-field-editor.ts";
 import { SelectSubmenu } from "./settings-submenus.ts";
 
@@ -33,6 +34,7 @@ export {
   createProfileFieldEditor,
   formatProfileFieldValue,
   humanizeProfileField,
+  profileFieldLabel,
 } from "./profile-field-editor.ts";
 
 export interface ProfileSettingsEditorOptions {
@@ -308,7 +310,7 @@ export class ProfileSettingsComponent extends Container {
   private makeFieldItem(field: ProfileField): SettingItem {
     return {
       id: field.path,
-      label: humanizeProfileField(field.leaf),
+      label: profileFieldLabel(field),
       description: field.description,
       group: profileGroup(field.block),
       searchTerms: `${field.path} ${field.block} ${field.description}`,

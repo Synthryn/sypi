@@ -336,6 +336,28 @@ describe("ProfileWorkspaceComponent", () => {
     expect(strip(component.render(120).join("\n"))).toContain("profile · compaction.autoCompact");
   });
 
+  it("opens the system prompt as one multiline profile editor", () => {
+    writeProfileDocument(agentDir, "personal", {
+      model: "provider/personal",
+      prompt: { custom: "old instructions" },
+    });
+    const { component } = workspace();
+
+    component.handleInput("e");
+    component.handleInput("/");
+    for (const character of "prompt.custom") component.handleInput(character);
+    component.handleInput("\r");
+
+    expect(strip(component.render(120).join("\n"))).toContain("profile · system prompt");
+    component.handleInput("\n");
+    for (const character of "new instructions") component.handleInput(character);
+    component.handleInput("\r");
+
+    expect(readProfileDocument(agentDir, "personal")).toMatchObject({
+      prompt: { custom: "old instructions\nnew instructions" },
+    });
+  });
+
   it("saves a scalar field immediately and blocks stale edits", () => {
     const { component, notices } = workspace();
     component.handleInput("e");

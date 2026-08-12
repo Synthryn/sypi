@@ -11,6 +11,7 @@ import {
   createProfileFieldEditor,
   formatProfileFieldValue,
   humanizeProfileField,
+  profileFieldLabel,
 } from "./profile-settings.ts";
 import { profileSettingCategory, type SettingsCategory } from "./settings-catalog.ts";
 
@@ -55,7 +56,7 @@ function profileFieldItem(
 ): SettingItem {
   const value = getProfileField(state.body, field.path);
   const id = `profile:${field.path}`;
-  const label = humanizeProfileField(field.leaf);
+  const label = profileFieldLabel(field);
   const group = humanizeProfileField(field.block);
   const searchTerms = `profile ${field.path} ${field.description}`;
   const currentValue = formatProfileFieldValue(field, value);

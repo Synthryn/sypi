@@ -14,7 +14,6 @@ export interface SettingsDeepLink {
 
 export const SETTINGS_CATEGORY_ORDER: readonly SettingsBuiltinTab[] = [
   "profiles",
-  "system-prompt",
   "models",
   "appearance",
   "interaction",
@@ -32,7 +31,6 @@ export const SETTINGS_CATEGORY_ORDER: readonly SettingsBuiltinTab[] = [
 
 const CATEGORY_LABELS: Readonly<Record<SettingsBuiltinTab, string>> = {
   profiles: "profiles",
-  "system-prompt": "system prompt",
   appearance: "appearance",
   interaction: "interaction",
   context: "context",
@@ -51,7 +49,6 @@ const CATEGORY_LABELS: Readonly<Record<SettingsBuiltinTab, string>> = {
 
 const CATEGORY_BY_SETTING: Readonly<Record<string, SettingsCategory>> = {
   profiles: "profiles",
-  "system-prompt": "system-prompt",
   theme: "appearance",
   "theme-packages": "appearance",
   motion: "appearance",
@@ -268,7 +265,6 @@ const GROUP_BY_SETTING: Readonly<Record<string, string>> = {
 const CATEGORY_ALIASES: Readonly<Record<string, SettingsCategory>> = {
   profiles: "profiles",
   profile: "profiles",
-  "system-prompt": "system-prompt",
   appearance: "appearance",
   theme: "appearance",
   interaction: "interaction",
@@ -386,6 +382,13 @@ export function resolveSettingsDeepLink(
   if (segments.length === 0) return undefined;
   const [first, second] = segments;
   if (first === undefined) return undefined;
+  if ((first === "profile" || first === "profiles") && second !== undefined) {
+    return { category: "profiles", settingId: `profile:${second}` };
+  }
+  if (first === "system-prompt") {
+    const path = second === "append" ? "prompt.append" : "prompt.custom";
+    return { category: "profiles", settingId: `profile:${path}` };
+  }
   if (second !== undefined && CATEGORY_ALIASES[first] !== undefined) {
     return {
       category: CATEGORY_BY_SETTING[second] ?? CATEGORY_ALIASES[first],

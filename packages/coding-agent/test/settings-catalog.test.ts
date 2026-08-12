@@ -41,6 +41,10 @@ describe("Settings catalog", () => {
     });
     expect(resolveSettingsDeepLink("provider")).toEqual({ category: "models" });
     expect(resolveSettingsDeepLink("doctor")).toEqual({ category: "diagnostics" });
+    expect(resolveSettingsDeepLink("system-prompt")).toEqual({
+      category: "profiles",
+      settingId: "profile:prompt.custom",
+    });
     expect(resolveSettingsDeepLink("not-a-setting")).toBeUndefined();
     expect(categorizeSetting("custom-setting")).toBe("advanced");
   });
@@ -105,6 +109,7 @@ describe("Settings catalog", () => {
     expect(categorizeSetting("skill-commands")).toBe("tools");
     expect(categorizeSetting("session-dir")).toBe("files");
     expect(categorizeSetting("shell")).toBe("shell");
+    expect(settingsCategories()).not.toContain("system-prompt");
     expect(settingsCategories()).toContain("debug");
     expect(settingsCategories().at(-1)).toBe("debug");
     const icons = categoryIconSet();

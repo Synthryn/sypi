@@ -8,7 +8,6 @@ import type { SettingsCategory } from "./settings-catalog.ts";
 
 const STATUSLINE_CATEGORY_ICONS: Readonly<Record<SettingsBuiltinTab, string>> = {
   profiles: ICONS.agent,
-  "system-prompt": ICONS.context,
   appearance: ICONS.context,
   interaction: ICONS.follow,
   context: ICONS.context,
@@ -27,7 +26,6 @@ const STATUSLINE_CATEGORY_ICONS: Readonly<Record<SettingsBuiltinTab, string>> = 
 
 const PORTABLE_CATEGORY_ICONS: Readonly<Record<SettingsBuiltinTab, string>> = {
   profiles: "@",
-  "system-prompt": "~",
   appearance: "*",
   interaction: "=",
   context: "~",
@@ -46,7 +44,6 @@ const PORTABLE_CATEGORY_ICONS: Readonly<Record<SettingsBuiltinTab, string>> = {
 
 const CATEGORY_DESCRIPTIONS: Readonly<Record<SettingsBuiltinTab, string>> = {
   profiles: "switch model, permission, and context policy per task",
-  "system-prompt": "inspect the exact live prompt and edit profile-owned instructions",
   appearance: "theme, glyphs, spacing, and inline media",
   interaction: "input, follow-ups, and response behavior",
   context: "compaction, branch summaries, and context pressure",

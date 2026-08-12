@@ -29,6 +29,9 @@ function profileValueText(value: unknown): string {
 
 export function formatProfileFieldValue(field: ProfileField, value: unknown): string {
   if (value === undefined) return "inherit";
+  if (field.path === "prompt.custom" || field.path === "prompt.append") {
+    return typeof value === "string" && value.trim() === "" ? "empty" : "custom text";
+  }
   if (field.kind === "boolean") return value === true ? "on" : "off";
   if (field.kind === "stringList")
     return Array.isArray(value) ? `${value.length} entries` : "configured";
@@ -46,6 +49,12 @@ export function humanizeProfileField(value: string): string {
     .replaceAll(/\s+/gu, " ")
     .trim()
     .toLowerCase();
+}
+
+export function profileFieldLabel(field: ProfileField): string {
+  if (field.path === "prompt.custom") return "system prompt";
+  if (field.path === "prompt.append") return "prompt append";
+  return humanizeProfileField(field.leaf);
 }
 
 type ProfileNotice = (message: string, level: "info" | "warning" | "error") => void;
@@ -77,6 +86,9 @@ class ProfileValueSubmenu extends Container {
 
   private createPicker(): Component {
     const { field, value } = this.options;
+    if (field.path === "prompt.custom" || field.path === "prompt.append") {
+      return this.createPromptEditor();
+    }
     if (field.kind !== "boolean" && field.kind !== "number" && field.kind !== "string") {
       return new SelectSubmenu(
         `profile · ${field.path}`,
@@ -135,6 +147,28 @@ class ProfileValueSubmenu extends Container {
       (choice) => this.chooseScalar(choice),
       this.options.onCancel,
     );
+  }
+
+  private createPromptEditor(): Component {
+    const { field, value, editor } = this.options;
+    const title =
+      field.path === "prompt.custom" ? "profile · system prompt" : "profile · prompt append";
+    const promptEditor = new ExtensionEditorComponent(
+      editor?.tui ?? PROFILE_EDITOR_TUI_STUB,
+      editor?.keybindings,
+      title,
+      value === undefined ? undefined : profileValueText(value),
+      (text) => {
+        const next = text.trim() === "" ? undefined : text;
+        if (this.options.onSave(next) !== false)
+          this.options.onDone(next === undefined ? "inherit" : "custom text");
+      },
+      this.options.onCancel,
+      undefined,
+      editor?.externalEditorCommand,
+    );
+    promptEditor.focused = true;
+    return promptEditor;
   }
 
   private chooseScalar(choice: string): void {

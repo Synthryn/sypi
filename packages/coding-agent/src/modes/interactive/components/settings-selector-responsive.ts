@@ -1,4 +1,4 @@
-import { type RenderContext, type SelectList } from "@synthryn/sypi-tui";
+import { type RenderContext, type SelectList, truncateToWidth } from "@synthryn/sypi-tui";
 import type { ProfileWorkspaceComponent } from "./profile-workspace.ts";
 import type { SettingsCategory } from "./settings-catalog.ts";
 import {
@@ -56,7 +56,7 @@ export function renderNarrowPane(options: {
   const viewportRows = settingsViewportRows();
   const inCategories = options.focus === "categories";
   const title = inCategories ? "settings · categories" : `settings · ${options.categoryLabel}`;
-  const header = [theme.bold(theme.fg("accent", title))];
+  const header = [theme.bold(theme.fg("accent", truncateToWidth(title, options.width, "…")))];
   const footer = settingsFooterLines({
     width: options.width,
     focus: options.focus,

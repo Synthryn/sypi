@@ -550,7 +550,11 @@ describe("Settings workspace parity", () => {
       );
       expect(faintLines.length).toBeGreaterThan(0);
       for (const line of faintLines) {
-        const tail = line.slice(line.indexOf("\x1b[2m") + 4);
+        const separator = line.indexOf("│");
+        const tail = line.slice(
+          line.indexOf("\x1b[2m") + 4,
+          separator === -1 ? undefined : separator,
+        );
         const segments = tail.split("\x1b[0m");
         for (let index = 1; index < segments.length; index += 1) {
           expect(segments[index]?.startsWith("\x1b[2m")).toBe(true);

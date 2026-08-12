@@ -105,6 +105,9 @@ export class SettingsSelectorComponent extends Container {
             },
             onSearch: () => this.openSearchPalette(),
           });
+    if (deepLink?.category === "profiles" && deepLink.settingId?.startsWith("profile:")) {
+      this.profilesWorkspace?.openField(deepLink.settingId.slice("profile:".length));
+    }
     this.categoryList = this.createCategoryList(callbacks);
     const initialItemId = deepLink?.settingId ?? this.itemsForCategory(this.activeCategory)[0]?.id;
     this.settingsList = this.createSettingsList(initialItemId);

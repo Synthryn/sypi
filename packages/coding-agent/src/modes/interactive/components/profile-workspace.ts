@@ -277,6 +277,9 @@ export class ProfileWorkspaceComponent implements Component {
       case "repair":
         this.openRepair(this.selected);
         return;
+      case "prompt":
+        this.openFields(this.selected, "prompt.custom");
+        return;
       case "duplicate":
         this.beginName("duplicate", this.selected);
         return;
