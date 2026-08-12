@@ -17,11 +17,11 @@
     "warn": "#C7A7FF",
     "danger": "#FF6B7A",
     "surfaceBase": "#272822",
-    "surfaceLift": "#3E3D32",
-    "surfaceSelect": "#49483E",
-    "surfacePending": "#3E3D32",
-    "surfaceOk": "#2C3F22",
-    "surfaceDanger": "#4A2635"
+    "surfaceLift": "#35342c",
+    "surfaceSelect": "#3b3a34",
+    "surfacePending": "#35342c",
+    "surfaceOk": "#283421",
+    "surfaceDanger": "#39232c"
   },
   "colors": {
     "accent": "accent",
@@ -79,7 +79,7 @@
   },
   "export": {
     "pageBg": "#272822",
-    "cardBg": "#3E3D32",
-    "infoBg": "#3E3D32"
+    "cardBg": "#35342c",
+    "infoBg": "#35342c"
   }
 }

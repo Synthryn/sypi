@@ -5,7 +5,16 @@
  * theme answers the same semantic vocabulary, while the stop values make the
  * identities visibly different instead of applying one hue shift repeatedly.
  */
-import { COLOR_VISIONS, deltaE, fromLch, parseHex, quantizeTo256, simulate } from "./color.ts";
+import {
+  COLOR_VISIONS,
+  deltaE,
+  fromLch,
+  parseHex,
+  quantizeTo256,
+  simulate,
+  toHex,
+  toLch,
+} from "./color.ts";
 import {
   SCHEMA_REF,
   STOPS,
@@ -64,6 +73,12 @@ interface PaletteSeed {
   readonly surfaceDanger: string;
 }
 
+/** Keep each theme's background hue while making surfaces darker and quieter. */
+function quietSurface(hex: string, lightnessScale: number, chromaScale: number): string {
+  const { l, c, h } = toLch(parseHex(hex));
+  return toHex(fromLch(l * lightnessScale, c * chromaScale, h));
+}
+
 function paletteFromSeed(seed: PaletteSeed): Readonly<Record<Stop, string>> {
   return {
     ink: seed.text,
@@ -80,11 +95,11 @@ function paletteFromSeed(seed: PaletteSeed): Readonly<Record<Stop, string>> {
     warn: seed.warn,
     danger: seed.danger,
     surfaceBase: seed.surfaceBase,
-    surfaceLift: seed.surfaceLift,
-    surfaceSelect: seed.surfaceSelect,
-    surfacePending: seed.surfacePending,
-    surfaceOk: seed.surfaceOk,
-    surfaceDanger: seed.surfaceDanger,
+    surfaceLift: quietSurface(seed.surfaceLift, 0.84, 0.72),
+    surfaceSelect: quietSurface(seed.surfaceSelect, 0.8, 0.65),
+    surfacePending: quietSurface(seed.surfacePending, 0.84, 0.72),
+    surfaceOk: quietSurface(seed.surfaceOk, 0.82, 0.65),
+    surfaceDanger: quietSurface(seed.surfaceDanger, 0.82, 0.65),
   };
 }
 

@@ -5,7 +5,16 @@
  * theme answers the same semantic vocabulary, while the stop values make the
  * identities visibly different instead of applying one hue shift repeatedly.
  */
-import { COLOR_VISIONS, deltaE, fromLch, parseHex, quantizeTo256, simulate } from "./color.js";
+import {
+  COLOR_VISIONS,
+  deltaE,
+  fromLch,
+  parseHex,
+  quantizeTo256,
+  simulate,
+  toHex,
+  toLch,
+} from "./color.js";
 import { SCHEMA_REF, STOPS, stopChroma, stopHue } from "./derive.js";
 import { FOREGROUND_ROLES, SURFACE_ROLES } from "./roles.js";
 const DARK = {
@@ -32,6 +41,11 @@ const DARK = {
   },
   export: { pageBg: 11, cardBg: 15, infoBg: 20 },
 };
+/** Keep each theme's background hue while making surfaces darker and quieter. */
+function quietSurface(hex, lightnessScale, chromaScale) {
+  const { l, c, h } = toLch(parseHex(hex));
+  return toHex(fromLch(l * lightnessScale, c * chromaScale, h));
+}
 function paletteFromSeed(seed) {
   return {
     ink: seed.text,
@@ -48,11 +62,11 @@ function paletteFromSeed(seed) {
     warn: seed.warn,
     danger: seed.danger,
     surfaceBase: seed.surfaceBase,
-    surfaceLift: seed.surfaceLift,
-    surfaceSelect: seed.surfaceSelect,
-    surfacePending: seed.surfacePending,
-    surfaceOk: seed.surfaceOk,
-    surfaceDanger: seed.surfaceDanger,
+    surfaceLift: quietSurface(seed.surfaceLift, 0.84, 0.72),
+    surfaceSelect: quietSurface(seed.surfaceSelect, 0.8, 0.65),
+    surfacePending: quietSurface(seed.surfacePending, 0.84, 0.72),
+    surfaceOk: quietSurface(seed.surfaceOk, 0.82, 0.65),
+    surfaceDanger: quietSurface(seed.surfaceDanger, 0.82, 0.65),
   };
 }
 /** Canonical dark translations of the published Synthryn brand tokens. */

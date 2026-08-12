@@ -18,10 +18,10 @@
     "danger": 203,
     "surfaceBase": 17,
     "surfaceLift": 17,
-    "surfaceSelect": 60,
+    "surfaceSelect": 59,
     "surfacePending": 17,
     "surfaceOk": 23,
-    "surfaceDanger": 53
+    "surfaceDanger": 52
   },
   "colors": {
     "accent": "accent",
