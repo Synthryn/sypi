@@ -430,6 +430,30 @@ void describe("Input component", () => {
       assert.strictEqual(input.getValue(), "");
     });
 
+    void it("redoes an undone edit", () => {
+      const input = new Input();
+
+      input.handleInput("h");
+      input.handleInput("i");
+      input.handleInput("\x1b[45;5u"); // Ctrl+- (undo)
+      assert.strictEqual(input.getValue(), "");
+
+      input.handleInput("\x1b[122;6u"); // Ctrl+Shift+Z (redo)
+      assert.strictEqual(input.getValue(), "hi");
+    });
+
+    void it("clears redo history after a new edit", () => {
+      const input = new Input();
+
+      input.handleInput("a");
+      input.handleInput("b");
+      input.handleInput("\x1b[45;5u"); // Ctrl+- (undo)
+      input.handleInput("c");
+
+      input.handleInput("\x1b[122;6u"); // Ctrl+Shift+Z (redo)
+      assert.strictEqual(input.getValue(), "c");
+    });
+
     void it("coalesces consecutive word characters into one undo unit", () => {
       const input = new Input();
 

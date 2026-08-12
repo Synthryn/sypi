@@ -592,6 +592,7 @@ export class Editor implements Component, Focusable {
 
   // Undo support
   private undoStack = new UndoStack<EditorSnapshot>();
+  private redoStack = new UndoStack<EditorSnapshot>();
 
   public onSubmit?: (text: string) => void;
   public onChange?: (text: string) => void;
@@ -974,6 +975,10 @@ export class Editor implements Component, Focusable {
     // Undo
     if (kb.matches(data, "tui.editor.undo")) {
       this.undo();
+      return;
+    }
+    if (kb.matches(data, "tui.editor.redo")) {
+      this.redo();
       return;
     }
 
@@ -1659,6 +1664,7 @@ export class Editor implements Component, Focusable {
     this.exitHistoryBrowsing();
     this.scrollOffset = 0;
     this.undoStack.clear();
+    this.redoStack.clear();
     this.lastAction = null;
 
     if (this.onChange) this.onChange("");
@@ -2450,22 +2456,45 @@ export class Editor implements Component, Focusable {
   }
 
   private pushUndoSnapshot(): void {
-    this.undoStack.push({
+    this.undoStack.push(this.createSnapshot());
+    this.redoStack.clear();
+  }
+
+  private createSnapshot(): EditorSnapshot {
+    return {
       state: this.state,
       pastes: this.pastes,
       pasteCounter: this.pasteCounter,
-    });
+    };
   }
 
   private undo(): void {
+    this.cancelAutocomplete();
     this.exitHistoryBrowsing();
     const snapshot = this.undoStack.pop();
     if (!snapshot) return;
-    Object.assign(this.state, snapshot.state);
+    this.redoStack.push(this.createSnapshot());
+    this.restoreSnapshot(snapshot);
+  }
+
+  private redo(): void {
+    this.cancelAutocomplete();
+    this.exitHistoryBrowsing();
+    const snapshot = this.redoStack.pop();
+    if (!snapshot) return;
+    this.undoStack.push(this.createSnapshot());
+    this.restoreSnapshot(snapshot);
+  }
+
+  private restoreSnapshot(snapshot: EditorSnapshot): void {
+    this.state = snapshot.state;
     this.pastes = snapshot.pastes;
     this.pasteCounter = snapshot.pasteCounter;
     this.lastAction = null;
     this.preferredVisualCol = null;
+    this.snappedFromCursorCol = null;
+    this.scrollOffset = 0;
+    this.markTextChanged();
     if (this.onChange) {
       this.onChange(this.getText());
     }

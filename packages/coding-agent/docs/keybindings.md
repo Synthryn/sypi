@@ -60,11 +60,12 @@ Modifier combinations: `ctrl+shift+x`, `alt+ctrl+x`, `ctrl+shift+alt+x`, `ctrl+1
 
 ### TUI Kill Ring
 
-| Keybinding id        | Default  | Description                           |
-| -------------------- | -------- | ------------------------------------- |
-| `tui.editor.yank`    | `ctrl+y` | Paste most recently deleted text      |
-| `tui.editor.yankPop` | `alt+y`  | Cycle through deleted text after yank |
-| `tui.editor.undo`    | `ctrl+-` | Undo last edit                        |
+| Keybinding id        | Default        | Description                           |
+| -------------------- | -------------- | ------------------------------------- |
+| `tui.editor.yank`    | `ctrl+y`       | Paste most recently deleted text      |
+| `tui.editor.yankPop` | `alt+y`        | Cycle through deleted text after yank |
+| `tui.editor.undo`    | `ctrl+-`       | Undo last edit                        |
+| `tui.editor.redo`    | `ctrl+shift+z` | Redo last undone edit                 |
 
 ### TUI Clipboard and Selection
 

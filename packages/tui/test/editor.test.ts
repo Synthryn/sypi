@@ -1649,6 +1649,30 @@ void describe("Editor component", () => {
       assert.strictEqual(editor.getText(), "");
     });
 
+    void it("redoes an undone edit", () => {
+      const editor = new Editor(createTestTUI(), defaultEditorTheme);
+
+      editor.handleInput("h");
+      editor.handleInput("i");
+      editor.handleInput("\x1b[45;5u"); // Ctrl+- (undo)
+      assert.strictEqual(editor.getText(), "");
+
+      editor.handleInput("\x1b[122;6u"); // Ctrl+Shift+Z (redo)
+      assert.strictEqual(editor.getText(), "hi");
+    });
+
+    void it("clears redo history after a new edit", () => {
+      const editor = new Editor(createTestTUI(), defaultEditorTheme);
+
+      editor.handleInput("a");
+      editor.handleInput("b");
+      editor.handleInput("\x1b[45;5u"); // Ctrl+- (undo)
+      editor.handleInput("c");
+
+      editor.handleInput("\x1b[122;6u"); // Ctrl+Shift+Z (redo)
+      assert.strictEqual(editor.getText(), "c");
+    });
+
     void it("coalesces consecutive word characters into one undo unit", () => {
       const editor = new Editor(createTestTUI(), defaultEditorTheme);
 

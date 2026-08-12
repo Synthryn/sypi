@@ -35,6 +35,7 @@ export class Input implements Component, Focusable {
 
   // Undo support
   private undoStack = new UndoStack<InputState>();
+  private redoStack = new UndoStack<InputState>();
 
   getValue(): string {
     return this.value;
@@ -94,6 +95,10 @@ export class Input implements Component, Focusable {
     // Undo
     if (kb.matches(data, "tui.editor.undo")) {
       this.undo();
+      return;
+    }
+    if (kb.matches(data, "tui.editor.redo")) {
+      this.redo();
       return;
     }
 
@@ -339,11 +344,22 @@ export class Input implements Component, Focusable {
 
   private pushUndo(): void {
     this.undoStack.push({ value: this.value, cursor: this.cursor });
+    this.redoStack.clear();
   }
 
   private undo(): void {
     const snapshot = this.undoStack.pop();
     if (!snapshot) return;
+    this.redoStack.push({ value: this.value, cursor: this.cursor });
+    this.value = snapshot.value;
+    this.cursor = snapshot.cursor;
+    this.lastAction = null;
+  }
+
+  private redo(): void {
+    const snapshot = this.redoStack.pop();
+    if (!snapshot) return;
+    this.undoStack.push({ value: this.value, cursor: this.cursor });
     this.value = snapshot.value;
     this.cursor = snapshot.cursor;
     this.lastAction = null;
