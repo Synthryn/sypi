@@ -16,10 +16,10 @@
     "ok": 121,
     "warn": 147,
     "danger": 203,
-    "surfaceBase": 17,
-    "surfaceLift": 17,
-    "surfaceSelect": 60,
-    "surfacePending": 17,
+    "surfaceBase": 234,
+    "surfaceLift": 235,
+    "surfaceSelect": 236,
+    "surfacePending": 234,
     "surfaceOk": 23,
     "surfaceDanger": 52
   },
@@ -78,8 +78,8 @@
     "toolErrorBg": "surfaceDanger"
   },
   "export": {
-    "pageBg": 17,
-    "cardBg": 17,
-    "infoBg": 17
+    "pageBg": 234,
+    "cardBg": 235,
+    "infoBg": 234
   }
 }

@@ -40,6 +40,7 @@ export function libraryThemes() {
 function identityName(name) {
   const withoutDepth = name.replace(/-(?:16|256)$/u, "");
   if (withoutDepth === "dark" || withoutDepth === "light") return DEFAULT_THEME;
+  if (withoutDepth === "synthryn-contrast") return DEFAULT_THEME;
   if (withoutDepth.endsWith("-light-contrast")) {
     return `${withoutDepth.slice(0, -"-light-contrast".length)}-contrast`;
   }

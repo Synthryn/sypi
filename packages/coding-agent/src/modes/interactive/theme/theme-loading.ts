@@ -17,6 +17,11 @@ import { Theme, type ThemeJson, validateThemeJson } from "./theme-model.ts";
 
 export const DEFAULT_THEME = "synthryn";
 
+/** The removed high-contrast variant remains readable for older saved settings. */
+const LEGACY_THEME_ALIASES: Readonly<Record<string, string>> = {
+  "synthryn-contrast": DEFAULT_THEME,
+};
+
 let BUILTIN_THEMES: Record<string, ThemeJson> | undefined;
 let BUILTIN_THEMES_ARE_EMBEDDED = false;
 
@@ -117,7 +122,7 @@ export function getAvailableThemesWithPaths(
   const addTheme = (themeInfo: ThemeInfo) => {
     if (isLegacyLightThemeName(themeInfo.name)) return;
     if (themeInfo.name === "dark") return;
-    if (isRetiredGeneratedThemeName(themeInfo.name)) return;
+    if (isRetiredThemeName(themeInfo.name)) return;
     if (withoutCapabilitySuffix(themeInfo.name) !== themeInfo.name) return;
     if (seen.has(themeInfo.name)) {
       return;
@@ -296,6 +301,10 @@ export function loadThemeJson(
   name: string,
   registeredThemes: ReadonlyMap<string, Theme> = new Map(),
 ): ThemeJson {
+  const canonicalName = resolveLegacyThemeAlias(name);
+  if (canonicalName !== name) {
+    return loadThemeJson(canonicalName, registeredThemes);
+  }
   if (isLegacyLightThemeName(name)) {
     throw new Error(`Light themes are not supported: theme "${name}" must use "canvas": "dark"`);
   }
@@ -381,16 +390,25 @@ export function loadTheme(
   mode?: ColorMode,
   registeredThemes: ReadonlyMap<string, Theme> = new Map(),
 ): Theme {
-  if (isLegacyLightThemeName(name)) {
-    throw new Error(`Light themes are not supported: theme "${name}" must use "canvas": "dark"`);
+  const canonicalName = resolveLegacyThemeAlias(name);
+  if (isLegacyLightThemeName(canonicalName)) {
+    throw new Error(
+      `Light themes are not supported: theme "${canonicalName}" must use "canvas": "dark"`,
+    );
   }
   const colorMode = mode ?? detectColorMode();
-  const resolvedName = mode === undefined ? resolveBuiltinThemeVariant(name, colorMode) : name;
+  const resolvedName =
+    mode === undefined ? resolveBuiltinThemeVariant(canonicalName, colorMode) : canonicalName;
   const themeJson = loadThemeJson(resolvedName, registeredThemes);
   if (isBuiltinTheme(resolvedName)) {
-    return createTheme(themeJson, colorMode, undefined, resolvedName === name ? undefined : name);
+    return createTheme(
+      themeJson,
+      colorMode,
+      undefined,
+      resolvedName === canonicalName ? undefined : canonicalName,
+    );
   }
-  const registeredTheme = registeredThemes.get(name);
+  const registeredTheme = registeredThemes.get(canonicalName);
   if (registeredTheme) return registeredTheme;
   return createTheme(themeJson, colorMode);
 }
@@ -469,6 +487,10 @@ function isRetiredGeneratedThemeName(name: string): boolean {
   return name.startsWith("sypi-");
 }
 
+function isRetiredThemeName(name: string): boolean {
+  return resolveLegacyThemeAlias(name) !== name || isRetiredGeneratedThemeName(name);
+}
+
 /** Family/depth collapse without alias mapping — the key for culled-slug lookup. */
 function baseIdentity(themeName: string): string {
   const name = withoutCapabilitySuffix(themeName);
@@ -479,9 +501,15 @@ function baseIdentity(themeName: string): string {
   return name.endsWith("-light") ? name.slice(0, -"-light".length) : name;
 }
 
+function resolveLegacyThemeAlias(themeName: string): string {
+  const identity = baseIdentity(themeName);
+  return LEGACY_THEME_ALIASES[identity] ?? themeName;
+}
+
 /** Collapse family and terminal-depth variants into one user-visible identity. */
 export function themeIdentityName(themeName: string): string {
-  return CULLED_THEME_ALIASES[baseIdentity(themeName)] ?? baseIdentity(themeName);
+  const identity = baseIdentity(themeName);
+  return LEGACY_THEME_ALIASES[identity] ?? CULLED_THEME_ALIASES[identity] ?? identity;
 }
 
 /** Resolve one identity to its dark file; color depth is quantized later by Theme. */

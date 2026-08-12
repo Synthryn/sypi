@@ -319,6 +319,13 @@ describe("theme setting helpers", () => {
     expect(themeIdentityName("synthryn-light-256")).toBe("synthryn");
     expect(resolveThemeAppearance("synthryn", "dark", "light", available)).toBe("synthryn");
   });
+
+  it("maps the retired Synthryn contrast name to the sole identity", () => {
+    const available = ["synthryn", "synthryn-256"];
+    expect(themeIdentityName("synthryn-contrast")).toBe("synthryn");
+    expect(resolveThemeAppearance("synthryn-contrast", "dark", "dark", available)).toBe("synthryn");
+    expect(getThemeByName("synthryn-contrast")?.name).toBe("synthryn");
+  });
 });
 
 describe("theme identity names", () => {

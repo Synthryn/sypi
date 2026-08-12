@@ -13,7 +13,9 @@ import { builtinThemeIdentities, libraryThemes, loadCollection, seedThemes } fro
 export function themePickerNames(available: readonly string[]): readonly string[] {
   const builtins = new Set(libraryThemes().map((spec) => spec.name));
   const identities = builtinThemeIdentities().filter((identity) => available.includes(identity));
-  const custom = available.filter((name) => !builtins.has(name) && !isLegacyLightThemeName(name));
+  const custom = available.filter(
+    (name) => !builtins.has(name) && !isLegacyLightThemeName(name) && !isRetiredThemeName(name),
+  );
   return [...identities, ...custom].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
@@ -22,6 +24,10 @@ function isLegacyLightThemeName(name: string): boolean {
   return (
     identity === "light" || identity.endsWith("-light") || identity.endsWith("-light-contrast")
   );
+}
+
+function isRetiredThemeName(name: string): boolean {
+  return name.replace(/-(?:16|256)$/u, "") === "synthryn-contrast";
 }
 
 /**

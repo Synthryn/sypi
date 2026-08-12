@@ -24,23 +24,22 @@ The dark catalog keeps `synthryn` as the default and gives each identity a recog
 voice. All of them stay on the shared dark canvas; the editor, messages, tools, diffs, markdown, and
 syntax change with the identity without ever turning the screen white.
 
-| Identity            | What it looks like                         |
-| ------------------- | ------------------------------------------ |
-| `synthryn`          | the default Synthryn indigo and terracotta |
-| `synthryn-contrast` | a higher-contrast Synthryn palette         |
-| `maple`             | deep warm ambers                           |
-| `slate`             | cool, low-chroma blue-gray                 |
-| `dracula`           | saturated purple, pink, and cyan           |
-| `one-dark`          | balanced editor-style blue, gold, and red  |
-| `gruvbox-dark`      | earthy ochres, greens, and reds            |
-| `nord`              | restrained arctic blue-gray                |
-| `tokyo-night`       | electric blue and violet                   |
-| `catppuccin-mocha`  | soft pastel accents on espresso            |
-| `rose-pine`         | muted pine green, rose, and gold           |
-| `solarized-dark`    | classic teal, blue, and yellow             |
-| `monokai`           | neon green, pink, and yellow               |
-| `github-dark`       | familiar cool blue-gray contrast           |
-| `ayu-mirage`        | warm orange against deep blue              |
+| Identity           | What it looks like                        |
+| ------------------ | ----------------------------------------- |
+| `synthryn`         | dark graphite with indigo and coral       |
+| `maple`            | deep warm ambers                          |
+| `slate`            | cool, low-chroma blue-gray                |
+| `dracula`          | saturated purple, pink, and cyan          |
+| `one-dark`         | balanced editor-style blue, gold, and red |
+| `gruvbox-dark`     | earthy ochres, greens, and reds           |
+| `nord`             | restrained arctic blue-gray               |
+| `tokyo-night`      | electric blue and violet                  |
+| `catppuccin-mocha` | soft pastel accents on espresso           |
+| `rose-pine`        | muted pine green, rose, and gold          |
+| `solarized-dark`   | classic teal, blue, and yellow            |
+| `monokai`          | neon green, pink, and yellow              |
+| `github-dark`      | familiar cool blue-gray contrast          |
+| `ayu-mirage`       | warm orange against deep blue             |
 
 `synthryn` is the default. 256-colour and 16-colour variants are selected automatically when the
 terminal cannot carry the full palette.

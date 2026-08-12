@@ -314,6 +314,10 @@ describe("canonical theme preference migration", () => {
       preference: { identity: "synthryn", appearance: "dark" },
       migrated: false,
     });
+    expect(migrateThemePreference("synthryn-contrast")).toEqual({
+      preference: { identity: "synthryn", appearance: "dark" },
+      migrated: true,
+    });
     expect(migrateThemePreference("light/dark")).toEqual({
       preference: { identity: "synthryn", appearance: "dark" },
       migrated: true,
@@ -533,6 +537,7 @@ describe("extension wiring", () => {
       "synthryn-light",
       "synthryn-256",
       "synthryn-light-16",
+      "synthryn-contrast",
       "maple",
       "maple-256",
       "user-dawn",

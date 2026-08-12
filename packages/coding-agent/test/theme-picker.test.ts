@@ -63,4 +63,18 @@ describe("theme picker", () => {
       ]),
     );
   });
+
+  it("hides the retired Synthryn contrast alias from custom themes", () => {
+    const darkTheme = JSON.parse(
+      readFileSync(new URL("../src/modes/interactive/theme/dark.json", import.meta.url), "utf-8"),
+    ) as ThemeFile;
+    const agentDir = process.env.SYPI_CODING_AGENT_DIR;
+    if (agentDir === undefined) throw new Error("SYPI_CODING_AGENT_DIR not stubbed");
+    writeFileSync(
+      join(agentDir, "themes", "synthryn-contrast.json"),
+      JSON.stringify({ ...darkTheme, name: "synthryn-contrast" }, null, 2),
+    );
+
+    expect(getAvailableThemes()).not.toContain("synthryn-contrast");
+  });
 });

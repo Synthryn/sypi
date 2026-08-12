@@ -8,7 +8,7 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": ["#1B1840", "#1B1840"],
+        "backgrounds": ["#1B1C22", "#1B1C22"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -204,7 +204,7 @@
       "depth": "256color",
       "pair": null,
       "accessibility": {
-        "backgrounds": ["#1B1840", "#1B1840"],
+        "backgrounds": ["#1B1C22", "#1B1C22"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]
@@ -232,7 +232,7 @@
       "depth": "16color",
       "pair": null,
       "accessibility": {
-        "backgrounds": ["#1B1840", "#1B1840"],
+        "backgrounds": ["#1B1C22", "#1B1C22"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
         "nonColorCues": ["labels", "cursor", "diff markers"]

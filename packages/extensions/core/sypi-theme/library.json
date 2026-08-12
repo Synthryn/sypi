@@ -12,7 +12,7 @@
       "file": "themes/synthryn.json",
       "family": "dark",
       "depth": "truecolor",
-      "backgrounds": ["#1B1840", "#1B1840"],
+      "backgrounds": ["#1B1C22", "#1B1C22"],
       "label": "Synthryn",
       "summary": "canonical Synthryn coral, indigo, mist, and mint"
     },
@@ -140,7 +140,7 @@
       "file": "themes/synthryn-256.json",
       "family": "dark",
       "depth": "palette",
-      "backgrounds": ["#1B1840", "#1B1840"],
+      "backgrounds": ["#1B1C22", "#1B1C22"],
       "label": "Synthryn 256",
       "summary": "Synthryn palette for 256-color terminals"
     },
@@ -160,7 +160,7 @@
       "file": "themes/synthryn-16.json",
       "family": "dark",
       "depth": "ansi16",
-      "backgrounds": ["#1B1840", "#1B1840"],
+      "backgrounds": ["#1B1C22", "#1B1C22"],
       "label": "Synthryn 16",
       "summary": "Synthryn semantic slots for 16-color terminals"
     }
