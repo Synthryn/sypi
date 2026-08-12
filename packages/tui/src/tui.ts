@@ -349,6 +349,14 @@ function renderTextSelectionBanner(width: number, exitKey: string): string {
   return `${SELECTION_BANNER_STYLE}${padded}${SELECTION_BANNER_RESET}`;
 }
 
+/** Footer shown by fullscreen detail surfaces that can return to the chat. */
+function renderOverlayBackHint(width: number): string {
+  const columns = Math.max(1, Math.floor(width));
+  const text = truncateToWidth(" esc back ", columns, "");
+  const padded = text + " ".repeat(Math.max(0, columns - visibleWidth(text)));
+  return `${SELECTION_BANNER_STYLE}${padded}${SELECTION_BANNER_RESET}`;
+}
+
 /** Raised when a permanently disposed TUI is started again. */
 export class TuiDisposedError extends Error {
   constructor() {
@@ -470,6 +478,8 @@ function isTermuxSession(): boolean {
 export interface OverlayOptions {
   /** Borrow alternate terminal buffer while this temporary destination is visible. */
   fullscreen?: boolean;
+  /** Let Escape return to the overlay's pre-focus surface after custom cancellation runs. */
+  dismissOnEscape?: boolean;
   // === Sizing ===
   /** Width in columns, or percentage of terminal width (e.g., "50%") */
   width?: SizeValue;
@@ -1091,22 +1101,7 @@ export class TUI extends Container {
     // Return handle for controlling this overlay
     return {
       hide: () => {
-        const index = this.overlayStack.indexOf(entry);
-        if (index !== -1) {
-          this.clearPointerRegions();
-          this.clearOverlayFocusRestoreFor(entry);
-          this.retargetOverlayPreFocus(entry);
-          this.overlayStack.splice(index, 1);
-          // Restore focus if this overlay had focus
-          if (this.inputAuthority.owner === component) {
-            const topVisible = this.getTopmostVisibleOverlay();
-            this.setFocus(topVisible?.component ?? entry.preFocus);
-          }
-          if (this.overlayStack.length === 0 && this.lifecycle === "running")
-            this.terminal.hideCursor();
-          this.releaseTextSelectionFrame(false);
-          this.requestRender();
-        }
+        this.hideOverlayEntry(entry);
       },
       setHidden: (hidden: boolean) => {
         if (entry.hidden === hidden) return;
@@ -1179,15 +1174,20 @@ export class TUI extends Container {
   /** Hide the topmost overlay and restore previous focus. */
   hideOverlay(): void {
     const overlay = this.overlayStack[this.overlayStack.length - 1];
-    if (!overlay) return;
+    if (overlay !== undefined) this.hideOverlayEntry(overlay);
+  }
+
+  /** Hide one overlay and restore the focus that was underneath it. */
+  private hideOverlayEntry(entry: OverlayStackEntry): void {
+    const index = this.overlayStack.indexOf(entry);
+    if (index === -1) return;
     this.clearPointerRegions();
-    this.clearOverlayFocusRestoreFor(overlay);
-    this.retargetOverlayPreFocus(overlay);
-    this.overlayStack.pop();
-    if (this.inputAuthority.owner === overlay.component) {
-      // Find topmost visible overlay, or fall back to preFocus
+    this.clearOverlayFocusRestoreFor(entry);
+    this.retargetOverlayPreFocus(entry);
+    this.overlayStack.splice(index, 1);
+    if (this.inputAuthority.owner === entry.component) {
       const topVisible = this.getTopmostVisibleOverlay();
-      this.setFocus(topVisible?.component ?? overlay.preFocus);
+      this.setFocus(topVisible?.component ?? entry.preFocus);
     }
     if (this.overlayStack.length === 0 && this.lifecycle === "running") this.terminal.hideCursor();
     this.releaseTextSelectionFrame(false);
@@ -2136,14 +2136,24 @@ export class TUI extends Container {
   private resolveKeyboardCancel(data: string): boolean {
     this.normalizeFocusedOverlay();
     const cancelOverlay = this.getTopmostVisibleOverlay();
+    const dismissesOnEscape =
+      cancelOverlay?.options?.dismissOnEscape === true && matchesKey(data, "escape");
     const legacyOverlayCancel =
       cancelOverlay !== undefined && this.getFocusedCancelClaim() === undefined
         ? () => this.dispatchKeyToComponent(cancelOverlay.component, data)
         : undefined;
-    return (
-      this.cancelKeyMatcher?.(data) === true &&
-      this.resolveCancel({ kind: "keyboard", data }, legacyOverlayCancel)
-    );
+    const cancelMatches = this.cancelKeyMatcher?.(data) === true;
+    if (!cancelMatches && !dismissesOnEscape) return false;
+    const resolved = this.resolveCancel({ kind: "keyboard", data }, legacyOverlayCancel);
+    if (
+      dismissesOnEscape &&
+      cancelOverlay !== undefined &&
+      this.overlayStack.includes(cancelOverlay)
+    ) {
+      this.hideOverlayEntry(cancelOverlay);
+      return true;
+    }
+    return resolved;
   }
 
   private consumeOsc11BackgroundResponse(data: string): boolean {
@@ -2726,6 +2736,9 @@ export class TUI extends Container {
     // the top: on a tall terminal a top-anchored board reads as a
     // one-third-height window rather than a fullscreen destination.
     while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+    if (entry.options?.dismissOnEscape === true && lines.length < height) {
+      lines.push(renderOverlayBackHint(width));
+    }
     const padTop = Math.max(0, Math.floor((height - lines.length) / 2));
     if (padTop > 0) {
       lines = [...Array(padTop).fill(""), ...lines];

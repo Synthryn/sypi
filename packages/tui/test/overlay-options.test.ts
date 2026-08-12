@@ -158,6 +158,60 @@ void describe("TUI overlay options", () => {
       tui.stop();
     });
 
+    void it("dismisses an inspectable fullscreen overlay with Escape and restores focus", async () => {
+      const terminal = new RecordingTerminal(40, 10);
+      const tui = new TUI(terminal);
+      const base = new StaticOverlay(["NORMAL"]);
+      tui.addChild(base);
+      tui.setFocus(base);
+      // The inspector owns literal Escape even if the app remaps its normal
+      // interrupt key.
+      tui.setCancelKeyMatcher((data) => data === "x");
+      tui.start();
+      await terminal.waitForRender();
+
+      tui.showOverlay(new StaticOverlay(["DETAIL"]), {
+        fullscreen: true,
+        dismissOnEscape: true,
+      });
+      await renderAndFlush(tui, terminal);
+      assert.ok(terminal.getViewport().some((line) => line.includes("DETAIL")));
+      assert.ok(terminal.getViewport().some((line) => line.includes("esc back")));
+
+      terminal.sendInput("\x1b");
+      await renderAndFlush(tui, terminal);
+
+      assert.strictEqual(tui.getFocus(), base);
+      assert.ok(terminal.getViewport()[0]?.includes("NORMAL"));
+      tui.stop();
+    });
+
+    void it("dismisses the exact fullscreen entry beneath a later non-capturing overlay", async () => {
+      const terminal = new RecordingTerminal(40, 10);
+      const tui = new TUI(terminal);
+      const base = new StaticOverlay(["NORMAL"]);
+      tui.addChild(base);
+      tui.setFocus(base);
+      tui.setCancelKeyMatcher((data) => data === "x");
+      tui.start();
+      await terminal.waitForRender();
+
+      tui.showOverlay(new StaticOverlay(["DETAIL"]), {
+        fullscreen: true,
+        dismissOnEscape: true,
+      });
+      tui.showOverlay(new StaticOverlay(["STATUS"]), { nonCapturing: true });
+      await renderAndFlush(tui, terminal);
+
+      terminal.sendInput("\x1b");
+      await renderAndFlush(tui, terminal);
+
+      assert.strictEqual(tui.hasOverlay(), true);
+      assert.strictEqual(tui.getFocus(), base);
+      assert.ok(terminal.getViewport().some((line) => line.includes("NORMAL")));
+      tui.stop();
+    });
+
     void it("applies the line painter background to fullscreen overlay rows", async () => {
       const terminal = new RecordingTerminal(40, 10);
       const tui = new TUI(terminal);

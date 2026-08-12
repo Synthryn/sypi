@@ -578,7 +578,11 @@ export class InteractiveMode {
     this.chatContainer = new TranscriptComponent({
       // Notice rows never reach here: TranscriptComponent.openRow filters them.
       onOpen: ({ row }) => {
-        this.ui.showOverlay(row.component, { fullscreen: true, pointerPolicy: "full" });
+        this.ui.showOverlay(row.component, {
+          fullscreen: true,
+          pointerPolicy: "full",
+          dismissOnEscape: true,
+        });
       },
       requestRender: () => this.ui.requestRender(),
     });
