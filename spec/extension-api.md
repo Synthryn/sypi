@@ -273,6 +273,18 @@ The SDK exports the host `SettingsManager` for global settings toggles. Global
 settings are host-owned state, so extensions read and write them through the
 same manager the product uses rather than editing settings files.
 
+The Settings workspace also exposes declarative extension registrations through
+`ExtensionAPI.registerSettingsTab` and `ExtensionAPI.registerSettingsRow`.
+Tabs carry a stable `extension-<kebab-case>` id, label, description, optional
+shared statusline icon name, and optional order. Rows target a built-in or
+extension tab and carry a label, description, optional group and choices, and a
+fast `currentValue()` snapshot. A row uses `change(value, ctx)` for a choice
+editor or `open(ctx)` for an extension-owned flow. The host owns layout, search,
+focus, keyboard and mouse handling, and responsive rendering. The older
+`registerSettingsRoute` remains the compatibility route for a row in a built-in
+Settings tab. IDs are validated before rendering and duplicate or missing tab
+registrations are refused.
+
 The SDK exports the name-based gate-edit API for the profile `extensions` gate.
 `gateAllows(name, options)` asks whether the active profile's gate runs a name;
 `setGateEntry(name, action, options)` persists one allow, deny, or clear edit to
