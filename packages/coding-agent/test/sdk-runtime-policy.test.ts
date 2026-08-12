@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
@@ -9,6 +9,7 @@ import { createAgentSession } from "../src/core/sdk.ts";
 import { DefaultResourceLoader } from "../src/core/resource-loader.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
+import type { PermissionApprovalHost } from "../src/core/permission-approval-host.ts";
 import {
   createTelemetryProjector,
   type TelemetryProjection,
@@ -224,6 +225,80 @@ describe("SDK runtime policy", () => {
       ).resolves.toMatchObject({ authorized: false });
     } finally {
       session.dispose();
+    }
+  });
+
+  it("scopes SDK permission storage to the trust-aware effective profile", async () => {
+    mkdirSync(join(agentDir, "profiles"), { recursive: true });
+    writeFileSync(join(agentDir, "state.json"), JSON.stringify({ activeProfile: "global" }));
+    mkdirSync(join(cwd, ".sypi"), { recursive: true });
+    writeFileSync(join(cwd, ".sypi", "profile"), "work\n");
+    const modelRuntime = getModelRuntime(await createInMemoryModelRegistry(AuthStorage.inMemory()));
+    const trustedExtensions = await createTestExtensionsResult([], cwd);
+    const untrustedExtensions = await createTestExtensionsResult([], cwd);
+    const trusted = await createAgentSession({
+      cwd,
+      agentDir,
+      modelRuntime,
+      settingsManager: SettingsManager.inMemory({}, { projectTrusted: true }),
+      sessionManager: SessionManager.inMemory(cwd),
+      resourceLoader: createTestResourceLoader({ extensionsResult: trustedExtensions }),
+    });
+    const untrusted = await createAgentSession({
+      cwd,
+      agentDir,
+      modelRuntime,
+      settingsManager: SettingsManager.inMemory({}, { projectTrusted: false }),
+      sessionManager: SessionManager.inMemory(cwd),
+      resourceLoader: createTestResourceLoader({ extensionsResult: untrustedExtensions }),
+    });
+
+    try {
+      const trustedService = trustedExtensions.runtime.toolAuthority.permissionAuthorityService();
+      const untrustedService =
+        untrustedExtensions.runtime.toolAuthority.permissionAuthorityService();
+      if (trustedService === undefined || untrustedService === undefined)
+        throw new Error("permission authority service was not installed");
+
+      expect(trustedService.dependencies().rulesets.path("trusted")).toBe(
+        join(agentDir, "profiles", "work", "permissions", "trusted.jsonl"),
+      );
+      expect(trustedService.dependencies().guards.path("trusted")).toBe(
+        join(agentDir, "profiles", "work", "permissions", "trusted.guard.json"),
+      );
+      expect(untrustedService.dependencies().rulesets.path("trusted")).toBe(
+        join(agentDir, "profiles", "global", "permissions", "trusted.jsonl"),
+      );
+
+      const denyOnce: PermissionApprovalHost = {
+        operate: async (operation) => {
+          if (operation.op === "resolve")
+            return { op: "resolve", posture: "suggest", ruleset: "trusted" };
+          if (operation.op === "autoApprove") return { op: "autoApprove", allowed: false };
+          if (operation.op === "prompt") return { op: "prompt", choice: "deny once" };
+          if (operation.op === "remember") return { op: "remember", written: true };
+          return { op: "clearLedger" };
+        },
+      };
+      const request = {
+        tool: "bash",
+        toolCallId: "profile-learned-denial",
+        args: { command: "git push origin main" },
+        cwd,
+        notify: () => {},
+      };
+      await trustedService.decide(request, denyOnce);
+      await trustedService.decide(request, denyOnce);
+      expect(
+        readFileSync(
+          join(agentDir, "profiles", "work", "permissions", "trusted.learned.json"),
+          "utf8",
+        ),
+      ).toContain("git push origin main");
+      expect(existsSync(join(agentDir, "permissions", "trusted.learned.json"))).toBe(false);
+    } finally {
+      trusted.session.dispose();
+      untrusted.session.dispose();
     }
   });
 

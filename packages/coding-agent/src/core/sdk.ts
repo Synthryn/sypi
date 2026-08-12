@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   Agent,
@@ -25,6 +24,7 @@ import { canAutoApprovePermission } from "./permission-auto-approval.ts";
 import { PermissionRulesetStore } from "./permission-ruleset-store.ts";
 import { PermissionGuardStore } from "./permission-guard-store.ts";
 import { PermissionAuthorityService } from "./permission-authority-service.ts";
+import { resolveProfileName } from "./profile.ts";
 import type { CheckpointLifecycleHost } from "./checkpoint-lifecycle.ts";
 import { PromptCacheAuditService } from "./prompt-cache-audit.ts";
 import { formatNoModelsAvailableMessage } from "./auth-guidance.ts";
@@ -503,9 +503,17 @@ export async function createAgentSession(
     sessionManager.appendThinkingLevelChange(thinkingLevel);
   }
 
-  const permissionRulesetStore = new PermissionRulesetStore({
-    directory: () => join(agentDir, "permissions"),
-  });
+  // The profile name is trust-aware at session construction, so a project pin
+  // cannot redirect policy state until that project is trusted.
+  const permissionProfile = {
+    agentDir,
+    profile: resolveProfileName({
+      cwd,
+      agentDir,
+      projectTrusted: settingsManager.isProjectTrusted(),
+    }),
+  };
+  const permissionRulesetStore = new PermissionRulesetStore({ profile: permissionProfile });
   // The service owns the taint state the approval fast path has to see, and it
   // needs the host to exist first; the closure only runs once both are built.
   let permissionAuthorityService: PermissionAuthorityService | undefined;
@@ -526,7 +534,6 @@ export async function createAgentSession(
         permissionAuthorityService?.quarantineState() ?? { tainted: true },
       ),
     remember: async (operation) => {
-      mkdirSync(join(agentDir, "permissions"), { recursive: true, mode: 0o700 });
       permissionRulesetStore.append(operation.ruleset, operation.rule);
       return true;
     },
@@ -534,8 +541,9 @@ export async function createAgentSession(
   permissionAuthorityService = new PermissionAuthorityService({
     approvalHost: permissionApprovalHost,
     rulesets: permissionRulesetStore,
-    guards: new PermissionGuardStore({ directory: () => join(agentDir, "permissions") }),
+    guards: new PermissionGuardStore({ profile: permissionProfile }),
     agentDir,
+    learnedStore: { profile: permissionProfile },
   });
   const contextAppendAdmission =
     options.contextAppendAdmission ??
