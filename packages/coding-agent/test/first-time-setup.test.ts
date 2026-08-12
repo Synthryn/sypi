@@ -35,7 +35,6 @@ import {
   FirstTimeSetupComponent,
   type FirstTimeSetupResult,
 } from "../src/modes/interactive/components/first-time-setup.ts";
-import { SyPiLogoComponent } from "../src/modes/interactive/components/sypi-logo.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
 
@@ -839,10 +838,10 @@ describe("first-time setup analytics default", () => {
     component.handleInput(CONFIRM);
     expect(component.render(80).join("\n")).toContain("optional and off by default");
     component.handleInput(CONFIRM);
-    expect(component.render(80).join("\n")).toContain("choose a provider");
+    expect(component.render(80).join("\n")).toContain("model access");
   });
 
-  it("uses the shared gem mark on onboarding", () => {
+  it("keeps the onboarding mark compact", () => {
     const component = new FirstTimeSetupComponent({
       detectedTheme: "dark",
       motionLevel: "none",
@@ -850,13 +849,11 @@ describe("first-time setup analytics default", () => {
       onSubmit: () => undefined,
       onCancel: () => undefined,
     });
-    const expected = new SyPiLogoComponent({ useImage: false }).render(80);
-    const rendered = component.render(80);
-    const start = rendered.findIndex((line) => line === expected[0]);
+    const rendered = component.render(80).map(plain);
 
-    expect(expected).not.toHaveLength(0);
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(rendered.slice(start, start + expected.length)).toEqual(expected);
+    expect(rendered.filter((line) => line.trim() !== "")).toHaveLength(2);
+    expect(rendered.join("\n")).toContain("sypi");
+    expect(rendered.join("\n")).not.toContain("████");
     component.dispose();
   });
 
@@ -927,7 +924,7 @@ describe("first-time setup analytics default", () => {
     });
 
     const first = component.render(80).join("\n");
-    clock.now = ONBOARDING_MOTION.periodMs;
+    clock.now = ONBOARDING_MOTION.periodMs * 2;
     const next = component.render(80).join("\n");
     const durationMs = ONBOARDING_MOTION.durationMs;
     if (typeof durationMs !== "number")
@@ -943,7 +940,7 @@ describe("first-time setup analytics default", () => {
     component.dispose();
   });
 
-  it("keeps choice titles still after the intro", () => {
+  it("gives each choice scene one short orientation cue", () => {
     const clock = { now: 0 };
     const component = new FirstTimeSetupComponent({
       detectedTheme: "dark",
@@ -957,10 +954,13 @@ describe("first-time setup analytics default", () => {
 
     component.handleInput(CONFIRM);
     const first = component.render(80).join("\n");
-    clock.now = ONBOARDING_MOTION.durationMs === "sustained" ? 0 : ONBOARDING_MOTION.durationMs;
+    clock.now = 240;
+    const settled = component.render(80).join("\n");
+    clock.now += 80;
     const later = component.render(80).join("\n");
 
-    expect(first).toBe(later);
+    expect(settled).not.toBe(first);
+    expect(later).toBe(settled);
     expect(plain(first)).toContain("setup · theme");
     component.dispose();
   });
@@ -989,7 +989,7 @@ describe("first-time setup analytics default", () => {
     });
 
     const beforeReveal = component.render(80).join("\n");
-    clock.now = ONBOARDING_MOTION.periodMs;
+    clock.now = ONBOARDING_MOTION.periodMs * 2;
     tick?.();
     clock.now += ONBOARDING_MOTION.periodMs;
     tick?.();
@@ -1041,7 +1041,7 @@ describe("first-time setup analytics default", () => {
     await terminal.waitForRender();
     const directFirst = component.render(80).join("\n");
 
-    clock.now = ONBOARDING_MOTION.periodMs;
+    clock.now = ONBOARDING_MOTION.periodMs * 2;
     tick?.();
     await tui.waitForRenderForTest();
     await terminal.flush();
@@ -1131,7 +1131,7 @@ describe("first-time setup analytics default", () => {
     component.dispose();
   });
 
-  it("centers the fullscreen scene against the injected TUI height", () => {
+  it("centers the complete scene against the injected TUI height", () => {
     const short = createSetupAtRows(24);
     const tall = createSetupAtRows(40);
     const shortLines = short.render(80).map(plain);

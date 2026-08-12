@@ -70,7 +70,7 @@ export class Intro {
     const cycle = Math.max(2, (WORDMARK_HIGHLIGHT_TRAVEL - 1) * 2);
     const phase = ((liveFrame % cycle) + cycle) % cycle;
     const distance = phase <= WORDMARK_HIGHLIGHT_TRAVEL - 1 ? phase : cycle - phase;
-    const start = settled ? -1 : distance - WORDMARK_HIGHLIGHT_WIDTH;
+    const start = settled ? -1 : distance;
     let rendered = "";
     for (let index = 0; index < WORDMARK.length; index += 1) {
       const character = index < visible ? (WORDMARK[index] ?? " ") : " ";

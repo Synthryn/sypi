@@ -1,6 +1,16 @@
-import { Intro, type IntroOptions, type MotionLevel } from "../../../core/tui/index.ts";
+import {
+  ACTIVITY_MOTION,
+  Intro,
+  motionFrame,
+  motionPeriod,
+  ONBOARDING_SCENE_MOTION,
+  type IntroOptions,
+  type MotionLevel,
+} from "../../../core/tui/index.ts";
 
 export type MotionSchedule = (periodMs: number, callback: () => void) => () => void;
+
+const SCENE_FRAME_COUNT = 4;
 
 function scheduleInterval(periodMs: number, callback: () => void): () => void {
   let stopped = false;
@@ -30,14 +40,22 @@ export interface FirstTimeSetupMotionOptions {
 export class FirstTimeSetupMotion {
   readonly intro: Intro;
 
+  private readonly level: MotionLevel;
   private readonly schedule: MotionSchedule;
   private readonly onRequestRender: (() => void) | undefined;
-  private stopMotion: (() => void) | undefined;
+  private readonly now: () => number;
+  private stopIntroMotion: (() => void) | undefined;
+  private stopSceneMotion: (() => void) | undefined;
+  private stopActivityMotion: (() => void) | undefined;
+  private sceneStartedAt: number | undefined;
+  private activityStartedAt: number | undefined;
   private disposed = false;
 
   constructor(options: FirstTimeSetupMotionOptions) {
+    this.level = options.level;
     this.schedule = options.schedule ?? scheduleInterval;
     this.onRequestRender = options.onRequestRender;
+    this.now = options.now;
     this.intro = new Intro({
       level: options.level,
       foreground: options.foreground,
@@ -47,45 +65,109 @@ export class FirstTimeSetupMotion {
 
   start(): void {
     this.intro.start();
-    this.scheduleMotion(this.intro.periodMs, () => this.intro.done);
+    this.stopIntroMotion?.();
+    this.stopIntroMotion = this.scheduleFinite(
+      this.intro.periodMs,
+      () => this.intro.done,
+      () => {
+        this.stopIntroMotion = undefined;
+      },
+    );
   }
 
   enterScene(isIntro: boolean): void {
     if (isIntro) {
-      this.scheduleMotion(this.intro.periodMs, () => this.intro.done);
+      this.sceneStartedAt = undefined;
+      this.stopSceneMotion?.();
+      this.stopSceneMotion = undefined;
       return;
     }
-    this.stop();
+    this.stopSceneMotion?.();
+    const periodMs = motionPeriod(ONBOARDING_SCENE_MOTION, this.level);
+    this.sceneStartedAt = periodMs === 0 ? undefined : this.now();
+    this.stopSceneMotion = this.scheduleFinite(
+      periodMs,
+      () => this.sceneFrame() === undefined,
+      () => {
+        this.stopSceneMotion = undefined;
+        this.sceneStartedAt = undefined;
+      },
+    );
   }
 
   settleIntro(): void {
     this.intro.settle();
-    this.stop();
+    this.stopIntroMotion?.();
+    this.stopIntroMotion = undefined;
   }
 
   animationFrame(): number | undefined {
     return this.intro.periodMs === 0 ? undefined : this.intro.animationFrame();
   }
 
-  dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-    this.stop();
+  sceneFrame(): number | undefined {
+    const startedAt = this.sceneStartedAt;
+    const periodMs = motionPeriod(ONBOARDING_SCENE_MOTION, this.level);
+    const durationMs = ONBOARDING_SCENE_MOTION.durationMs;
+    if (startedAt === undefined || periodMs === 0) return undefined;
+    if (typeof durationMs !== "number") return undefined;
+    const elapsed = this.now() - startedAt;
+    if (elapsed < 0 || elapsed >= durationMs) return undefined;
+    return motionFrame(ONBOARDING_SCENE_MOTION, elapsed, SCENE_FRAME_COUNT);
   }
 
-  private scheduleMotion(periodMs: number, isComplete: () => boolean): void {
-    this.stop();
-    if (periodMs <= 0) return;
-    this.stopMotion = this.schedule(periodMs, () => {
-      if (this.disposed) return;
-      if (isComplete()) this.stop();
-      this.onRequestRender?.();
+  setActivity(active: boolean): void {
+    if (!active) {
+      this.stopActivityMotion?.();
+      this.stopActivityMotion = undefined;
+      this.activityStartedAt = undefined;
+      return;
+    }
+    if (this.activityStartedAt !== undefined) return;
+    const periodMs = motionPeriod(ACTIVITY_MOTION, this.level);
+    if (periodMs === 0) return;
+    this.activityStartedAt = this.now();
+    this.stopActivityMotion = this.schedule(periodMs, () => {
+      if (!this.disposed) this.onRequestRender?.();
     });
   }
 
-  private stop(): void {
-    const stop = this.stopMotion;
-    this.stopMotion = undefined;
-    stop?.();
+  activityFrame(): number | undefined {
+    const startedAt = this.activityStartedAt;
+    const periodMs = motionPeriod(ACTIVITY_MOTION, this.level);
+    if (startedAt === undefined || periodMs === 0) return undefined;
+    return Math.floor(Math.max(0, this.now() - startedAt) / periodMs);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.stopIntroMotion?.();
+    this.stopSceneMotion?.();
+    this.stopActivityMotion?.();
+    this.stopIntroMotion = undefined;
+    this.stopSceneMotion = undefined;
+    this.stopActivityMotion = undefined;
+  }
+
+  private scheduleFinite(
+    periodMs: number,
+    isComplete: () => boolean,
+    onComplete: () => void,
+  ): (() => void) | undefined {
+    if (periodMs <= 0) return undefined;
+    let stop: (() => void) | undefined;
+    stop = this.schedule(periodMs, () => {
+      if (this.disposed) return;
+      if (isComplete()) {
+        stop?.();
+        onComplete();
+      }
+      this.onRequestRender?.();
+    });
+    return () => {
+      stop?.();
+      stop = undefined;
+    };
   }
 }

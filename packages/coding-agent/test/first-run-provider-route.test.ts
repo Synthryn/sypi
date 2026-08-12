@@ -2,7 +2,10 @@ import { setKeybindings, visibleWidth } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { builtinProviders } from "../../ai/src/providers/all.ts";
 import { persistFirstTimeSetup } from "../src/cli/startup-ui.ts";
-import { firstRunProviderCatalog } from "../src/core/first-run-provider-route.ts";
+import {
+  createFirstRunProviderRoute,
+  firstRunProviderCatalog,
+} from "../src/core/first-run-provider-route.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import {
@@ -158,8 +161,37 @@ describe("first-run provider route", () => {
       name: "Anthropic",
       configured: false,
       authorization: "oauth",
+      authorizations: ["api_key", "oauth"],
     });
     expect(anthropic?.models.some((model) => model.model === "claude-haiku-4-5")).toBe(true);
+  });
+
+  it("honors the selected API-key method when a provider also supports browser sign-in", async () => {
+    const loginTypes: string[] = [];
+    const providers = builtinProviders();
+    const runtime: Parameters<typeof createFirstRunProviderRoute>[0] = {
+      getAvailableSnapshot: () => [],
+      getModels: (providerId) =>
+        providers.find((provider) => provider.id === providerId)?.getModels() ?? [],
+      getProvider: (providerId) => providers.find((provider) => provider.id === providerId),
+      getProviders: () => providers,
+      refresh: async () => ({ aborted: false, errors: new Map() }),
+      login: async (_provider, type) => {
+        loginTypes.push(type);
+        return { type: "api_key", key: "placeholder" };
+      },
+    };
+
+    await createFirstRunProviderRoute(runtime).authorize(
+      "anthropic",
+      {
+        prompt: async () => "",
+        notify: () => undefined,
+      },
+      "api_key",
+    );
+
+    expect(loginTypes).toEqual(["api_key"]);
   });
 
   it("continues offline without a network discovery or default model", async () => {
@@ -376,6 +408,40 @@ describe("first-run provider route", () => {
     expect(rendered).not.toContain(UNUSABLE_KEY);
   });
 
+  it("shows API key as an explicit provider setup choice", async () => {
+    let selected: FirstRunAuthorization | undefined;
+    const dualCatalog: FirstRunProviderCatalog = {
+      providers: [
+        {
+          id: "connect",
+          name: "Example provider",
+          configured: false,
+          authorization: "oauth",
+          authorizations: ["api_key", "oauth"],
+          models: [{ provider: "connect", model: "example-small" }],
+        },
+      ],
+    };
+    const setup = component(
+      route(
+        async (_provider, _interaction, authorization) => {
+          selected = authorization;
+        },
+        async () => dualCatalog,
+      ),
+      () => undefined,
+    );
+
+    await enterProvider(setup);
+    setup.handleInput(DOWN);
+    setup.handleInput(CONFIRM);
+    expect(plain(setup.render(80).join("\n"))).toContain("Example provider · API key");
+    setup.handleInput(CONFIRM);
+    await settle();
+
+    expect(selected).toBe("api_key");
+  });
+
   it("calls an oauth exchange signed in because the provider answered it", async () => {
     const setup = await beginAuthorization("oauth", true, async () => {});
     await settle();
@@ -539,7 +605,7 @@ describe("first-run provider route", () => {
       expect(text).toContain("provider 01");
       expect(text).toContain("(1/32)");
       expect(plain(lines.at(-1) ?? "")).toContain("esc back");
-      expect(plain(lines.at(-2) ?? "")).toContain("●");
+      expect(text).toContain("●");
 
       for (let press = 0; press < 30; press += 1) setup.handleInput(DOWN);
       lines = setup.render(40);
@@ -591,7 +657,9 @@ describe("first-run provider route", () => {
     setup.handleInput(CONFIRM);
     await settle();
     assertNarrow(setup);
-    expect(plain(setup.render(80).join("\n"))).toContain("known model, or an offline start");
+    expect(plain(setup.render(80).join("\n"))).toContain(
+      "add an API key, pick a model, or start offline",
+    );
 
     setup.handleInput(CONFIRM);
     assertNarrow(setup);

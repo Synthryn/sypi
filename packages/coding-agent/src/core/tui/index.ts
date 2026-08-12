@@ -129,6 +129,7 @@ export {
   motionPeriodMs,
   motionSpec,
   ONBOARDING_MOTION,
+  ONBOARDING_SCENE_MOTION,
   parseMotionLevel,
   signatureMotion,
   type MotionIntensity,

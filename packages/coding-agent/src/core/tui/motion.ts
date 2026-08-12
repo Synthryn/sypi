@@ -36,7 +36,21 @@ export const ONBOARDING_MOTION: MotionSpec = {
   still: "sypi",
 };
 
-export const MOTION_SPECS: readonly MotionSpec[] = [ACTIVITY_MOTION, ONBOARDING_MOTION];
+export const ONBOARDING_SCENE_MOTION: MotionSpec = {
+  id: "onboarding.scene",
+  intensity: "decorative",
+  surface: "operated",
+  periodMs: 80,
+  durationMs: 240,
+  reason: "rare setup transitions get a small orientation cue without delaying input",
+  still: "",
+};
+
+export const MOTION_SPECS: readonly MotionSpec[] = [
+  ACTIVITY_MOTION,
+  ONBOARDING_MOTION,
+  ONBOARDING_SCENE_MOTION,
+];
 
 const ADMITTED: Readonly<Record<MotionLevel, ReadonlySet<MotionIntensity>>> = {
   full: new Set<MotionIntensity>(["essential", "decorative", "signature"]),

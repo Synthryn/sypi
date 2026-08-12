@@ -76,7 +76,7 @@ export class FirstTimeSetupAuthorization {
     return this.selectionIndex;
   }
 
-  start(provider: FirstRunProvider): void {
+  start(provider: FirstRunProvider, authorization = provider.authorization): void {
     if (this.disposed) return;
     this.stopCurrent();
     const attempt = this.attempt + 1;
@@ -97,7 +97,7 @@ export class FirstTimeSetupAuthorization {
       prompt: (prompt) => this.waitForAuthPrompt(prompt, attempt),
       notify: (event) => this.handleAuthEvent(event, attempt),
     };
-    void this.options.providerRoute.authorize(provider.id, interaction).then(
+    void this.options.providerRoute.authorize(provider.id, interaction, authorization).then(
       () => void this.finishAuthorization(provider, attempt),
       (error: unknown) => this.failAuthorization(error, attempt),
     );

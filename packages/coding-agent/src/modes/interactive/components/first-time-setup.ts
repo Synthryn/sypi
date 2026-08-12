@@ -10,19 +10,19 @@ import {
   wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
 import { APP_NAME } from "../../../config.ts";
-import type {
-  FirstRunProvider,
-  FirstRunProviderCatalog,
-  FirstRunProviderModel,
-  FirstRunProviderRoute,
+import {
+  firstRunProviderAuthorizations,
+  type FirstRunProvider,
+  type FirstRunProviderCatalog,
+  type FirstRunProviderModel,
+  type FirstRunProviderRoute,
 } from "../../../core/first-run-provider-route.ts";
 import type { FirstRunModelSelection } from "../../../core/settings-manager.ts";
-import type { MotionLevel } from "../../../core/tui/index.ts";
+import { spinnerFrame, type MotionLevel } from "../../../core/tui/index.ts";
 import { theme } from "../theme/theme.ts";
 import { authorizationFailedNotice, authorizedNotice, conciseError } from "./first-run-notices.ts";
 import { FirstTimeSetupAuthorization } from "./first-time-setup-auth.ts";
 import { FirstTimeSetupMotion, type MotionSchedule } from "./first-time-setup-motion.ts";
-import { SyPiLogoComponent } from "./sypi-logo.ts";
 
 export type FirstTimeSetupResult =
   | {
@@ -77,7 +77,7 @@ const DEFAULT_ANALYTICS_INDEX = 0;
 
 const PROVIDER_OPTIONS = [
   "use configured provider",
-  "connect a provider",
+  "connect with API key or browser",
   "choose a known model",
   "continue offline",
 ] as const;
@@ -107,19 +107,19 @@ const SETUP_STEPS: readonly SetupScene[] = [
 
 /** Below this width the step indicator collapses from dots to "n/N". */
 const STEP_DOTS_MIN_COLUMNS = 28;
+const SETUP_TOP_PADDING = 2;
+const RULE_MAX_COLUMNS = 24;
 interface RenderEntry {
   readonly text: string;
   readonly option?: number;
-  /** Pinned to the bottom of the fullscreen surface as a legend. */
+  /** Key legend row rendered after the scene content. */
   readonly footer?: boolean;
   /** Detail paragraph; collapsed to one truncated line when the scene overflows. */
   readonly detail?: boolean;
-  /** Centered horizontally in the intro hero when it fits on one line. */
+  /** Centered horizontally when it fits on one line. */
   readonly center?: boolean;
   /** One unbroken line, truncated to the surface width. */
   readonly fit?: boolean;
-  /** Full-width dim rule under the scene title. */
-  readonly rule?: boolean;
 }
 
 function unavailableRoute(): FirstRunProviderRoute {
@@ -143,10 +143,10 @@ export class FirstTimeSetupComponent implements Component {
   private exitIndex = 0;
   private readonly motion: FirstTimeSetupMotion;
   private readonly authorization: FirstTimeSetupAuthorization;
-  private readonly logo = new SyPiLogoComponent({ useImage: false });
   private disposed = false;
   private catalog: FirstRunProviderCatalog = { providers: [] };
   private catalogLoaded = false;
+  private catalogLoading = false;
   private providerListKind: ProviderListKind = "available";
   private providerCandidates: readonly FirstRunProvider[] = [];
   private modelCandidates: readonly FirstRunProviderModel[] = [];
@@ -198,10 +198,9 @@ export class FirstTimeSetupComponent implements Component {
   }
 
   /**
-   * Compose one fullscreen frame: scene content centered in the space above
-   * the legend, the legend pinned to the bottom, and the gap padded so the
-   * surface fills the viewport. A wrapped detail that would push the legend
-   * off a short terminal collapses to a single truncated line instead.
+   * Compose one fullscreen frame with the legend attached to the scene. A
+   * wrapped detail that would overflow a short terminal collapses to a single
+   * truncated line instead.
    */
   private layoutScene(body: RenderEntry[], columns: number, viewportRows: number): string[] {
     this.pointerRows.clear();
@@ -210,9 +209,7 @@ export class FirstTimeSetupComponent implements Component {
     for (const entry of body) {
       (entry.footer === true ? footerEntries : contentEntries).push(entry);
     }
-    const leading =
-      this.scene === "intro" ? this.logo.render(columns, this.motion.animationFrame()) : [];
-    let content = this.renderEntries(contentEntries, columns, leading);
+    let content = this.renderEntries(contentEntries, columns);
     const footer = this.renderEntries(footerEntries, columns);
     if (
       content.length + footer.length > viewportRows &&
@@ -224,7 +221,7 @@ export class FirstTimeSetupComponent implements Component {
           ? { text: theme.fg("muted", truncateToWidth(entry.text, columns - 2, "…")) }
           : entry,
       );
-      content = this.renderEntries(contentEntries, columns, leading);
+      content = this.renderEntries(contentEntries, columns);
     }
     if (content.length + footer.length > viewportRows) {
       const windowed = this.windowOptionEntries(
@@ -234,26 +231,23 @@ export class FirstTimeSetupComponent implements Component {
       );
       if (windowed !== undefined) {
         this.pointerRows.clear();
-        content = this.renderEntries(windowed, columns, leading);
+        content = this.renderEntries(windowed, columns);
       }
     }
-    if (content.length + footer.length < viewportRows) {
-      // Every scene reads as a centered moment above the pinned legend,
-      // the intro splash and the choice scenes alike. The frame still
-      // fills the viewport (legend last), so the full-screen hit region
-      // never shifts off the pointer rows.
-      const available = Math.max(0, viewportRows - footer.length);
-      const padTop = Math.max(0, Math.floor((available - content.length) / 2));
-      const midPad = Math.max(0, viewportRows - padTop - content.length - footer.length);
-      this.shiftPointerRows(padTop);
-      return [
-        ...Array.from({ length: padTop }, () => ""),
-        ...content,
-        ...Array.from({ length: midPad }, () => ""),
-        ...footer,
-      ];
-    }
-    return [...content, ...footer];
+    const contentRows = content.length + footer.length;
+    const remainingRows = Math.max(0, viewportRows - contentRows);
+    const padTop = Math.max(
+      Math.min(SETUP_TOP_PADDING, remainingRows),
+      Math.floor(remainingRows / 2),
+    );
+    const bottomPad = Math.max(0, viewportRows - padTop - contentRows);
+    this.shiftPointerRows(padTop);
+    return [
+      ...Array.from({ length: padTop }, () => ""),
+      ...content,
+      ...footer,
+      ...Array.from({ length: bottomPad }, () => ""),
+    ];
   }
 
   /**
@@ -304,20 +298,10 @@ export class FirstTimeSetupComponent implements Component {
     }
   }
 
-  private renderEntries(
-    entries: RenderEntry[],
-    columns: number,
-    prefix: readonly string[] = [],
-  ): string[] {
-    const lines = [...prefix];
-    let row = lines.length;
+  private renderEntries(entries: RenderEntry[], columns: number): string[] {
+    const lines: string[] = [];
+    let row = 0;
     for (const entry of entries) {
-      if (entry.rule === true) {
-        lines.push(theme.fg("dim", "─".repeat(columns)));
-        if (entry.option !== undefined) this.pointerRows.set(row, entry.option);
-        row += 1;
-        continue;
-      }
       if (entry.fit === true) {
         const fitted = truncateToWidth(entry.text, columns, "");
         lines.push(entry.center === true ? this.centerLine(fitted, columns) : fitted);
@@ -510,10 +494,15 @@ export class FirstTimeSetupComponent implements Component {
       );
     }
     if (this.scene === "provider") {
+      const activityFrame = this.motion.activityFrame();
       return this.choiceBody(
         "setup · model access",
-        this.notice ??
-          "choose a provider, a known model, or an offline start; /model and /login stay available",
+        this.catalogLoading
+          ? activityFrame === undefined
+            ? "loading provider choices"
+            : `${spinnerFrame(activityFrame)} loading provider choices`
+          : (this.notice ??
+              "choose configured access, add an API key, pick a model, or start offline"),
         PROVIDER_OPTIONS,
         "up/down move  enter choose  r retry catalog  o offline  esc setup options",
         width,
@@ -527,11 +516,11 @@ export class FirstTimeSetupComponent implements Component {
       const detail =
         this.providerListKind === "available"
           ? "select access already configured for this machine"
-          : "pick a provider to sign in — you can connect more than one";
+          : "choose a browser sign-in or add a provider API key";
       return this.choiceBody(
         title,
         detail,
-        this.providerCandidates.map((provider) => provider.name),
+        this.providerCandidates.map((provider) => this.providerLabel(provider)),
         "up/down move  enter choose  esc back",
         width,
       );
@@ -564,21 +553,29 @@ export class FirstTimeSetupComponent implements Component {
   ): RenderEntry[] {
     const indicator = this.stepIndicator(columns);
     const entries: RenderEntry[] = [
-      { text: this.renderBrand(), center: true, fit: true },
+      {
+        text: theme.fg("dim", `${APP_NAME}  ·  setup${indicator === "" ? "" : `  ${indicator}`}`),
+        center: true,
+        fit: true,
+      },
       { text: this.renderTitle(title), center: true, fit: true },
-      { text: "", rule: true },
+      { text: this.renderSceneRule(columns), center: true, fit: true },
       { text: theme.fg("muted", detail), center: true, detail: true },
-      ...labels.map((label, index) => ({
+      { text: "" },
+    ];
+    labels.forEach((label, index) => {
+      entries.push({
         text: this.optionLine(label, index),
         center: true,
         option: index,
         fit: true,
-      })),
-    ];
-    // The step indicator pins just above the legend so the position in the
-    // flow is legible without crowding the key hint.
-    if (indicator !== "") {
-      entries.push({ text: theme.fg("dim", indicator), center: true, footer: true });
+      });
+      if (columns >= 40 && labels.length <= 8 && index < labels.length - 1) {
+        entries.push({ text: "" });
+      }
+    });
+    if (labels.length > 0) {
+      entries.push({ text: "" });
     }
     entries.push({
       text: theme.fg("dim", this.compactHint(hint, columns)),
@@ -589,11 +586,24 @@ export class FirstTimeSetupComponent implements Component {
   }
 
   private renderTitle(title: string): string {
-    return theme.fg("accent", title);
+    return theme.bold(theme.fg("accent", title));
   }
 
-  private renderBrand(): string {
-    return theme.fg("dim", APP_NAME);
+  private renderSceneRule(columns: number): string {
+    const width = Math.min(RULE_MAX_COLUMNS, Math.max(8, columns - 8));
+    const frame = this.motion.sceneFrame();
+    const accentWidth = frame === undefined ? width : Math.min(width, 4 + frame * 5);
+    return `${theme.fg("borderAccent", "─".repeat(accentWidth))}${theme.fg(
+      "borderMuted",
+      "─".repeat(width - accentWidth),
+    )}`;
+  }
+
+  private providerLabel(provider: FirstRunProvider): string {
+    if (this.providerListKind !== "authorization") return provider.name;
+    if (provider.authorization === "api_key") return `${provider.name} · API key`;
+    if (provider.authorization === "oauth") return `${provider.name} · browser sign-in`;
+    return provider.name;
   }
 
   /** Preserve the primary action in the eight-row recovery viewport. */
@@ -625,16 +635,19 @@ export class FirstTimeSetupComponent implements Component {
   private authBody(width: number): RenderEntry[] {
     const prompt = this.authorization.prompt;
     const indicator = this.stepIndicator(width);
+    const provider = this.authorization.provider;
+    const title =
+      provider?.authorization === "api_key"
+        ? `setup · add API key · ${provider.name}`
+        : `setup · connect ${provider?.name ?? "provider"}`;
     const entries: RenderEntry[] = [
-      { text: this.renderBrand(), center: true, fit: true },
       {
-        text: this.renderTitle(
-          `setup · connect ${this.authorization.provider?.name ?? "provider"}`,
-        ),
+        text: theme.fg("dim", `${APP_NAME}  ·  setup${indicator === "" ? "" : `  ${indicator}`}`),
         center: true,
         fit: true,
       },
-      { text: "", rule: true },
+      { text: this.renderTitle(title), center: true, fit: true },
+      { text: this.renderSceneRule(width), center: true, fit: true },
       {
         text: theme.fg("muted", this.authorization.notice ?? "waiting for provider authorization"),
         center: true,
@@ -657,9 +670,7 @@ export class FirstTimeSetupComponent implements Component {
           center: true,
         })),
       );
-      if (indicator !== "") {
-        entries.push({ text: theme.fg("dim", indicator), center: true, footer: true });
-      }
+      entries.push({ text: "" });
       entries.push({
         text: theme.fg("dim", this.compactHint("up/down move  enter choose  esc close", width)),
         center: true,
@@ -678,9 +689,7 @@ export class FirstTimeSetupComponent implements Component {
           ? "•".repeat(Array.from(this.authorization.input).length)
           : this.authorization.input;
       entries.push({ text: theme.fg("accent", `> ${shown}`), center: true });
-      if (indicator !== "") {
-        entries.push({ text: theme.fg("dim", indicator), center: true, footer: true });
-      }
+      entries.push({ text: "" });
       entries.push({
         text: theme.fg(
           "dim",
@@ -696,9 +705,7 @@ export class FirstTimeSetupComponent implements Component {
       });
       return entries;
     }
-    if (indicator !== "") {
-      entries.push({ text: theme.fg("dim", indicator), center: true, footer: true });
-    }
+    entries.push({ text: "" });
     entries.push({
       text: theme.fg("dim", this.compactHint("b open browser  c copy URL  esc close", width)),
       center: true,
@@ -826,8 +833,13 @@ export class FirstTimeSetupComponent implements Component {
         return;
       case 1:
         this.providerListKind = "authorization";
-        this.providerCandidates = this.catalog.providers.filter(
-          (provider) => provider.authorization !== undefined && provider.models.length > 0,
+        this.providerCandidates = this.catalog.providers.flatMap((provider) =>
+          provider.models.length === 0
+            ? []
+            : firstRunProviderAuthorizations(provider).map((authorization) => ({
+                ...provider,
+                authorization,
+              })),
         );
         if (this.providerCandidates.length === 0) {
           this.notice =
@@ -876,6 +888,9 @@ export class FirstTimeSetupComponent implements Component {
   }
 
   private async loadCatalog(allowNetwork: boolean): Promise<void> {
+    this.catalogLoading = true;
+    this.motion.setActivity(true);
+    this.requestRender();
     try {
       const catalog = await this.providerRoute.catalog(allowNetwork);
       if (this.disposed) return;
@@ -886,20 +901,24 @@ export class FirstTimeSetupComponent implements Component {
       if (this.disposed) return;
       const action = this.catalogLoaded ? "retry or continue offline" : "continue offline";
       this.notice = `provider: catalog refresh failed: ${conciseError(error)}; ${action}`;
+    } finally {
+      this.catalogLoading = false;
+      this.motion.setActivity(false);
     }
     this.requestRender();
   }
 
   private startAuthorization(provider: FirstRunProvider): void {
     this.enterScene("auth");
-    this.authorization.start(provider);
+    this.authorization.start(provider, provider.authorization);
   }
 
   private async finishAuthorization(provider: FirstRunProvider): Promise<void> {
     if (this.disposed || this.scene !== "auth") return;
     await this.loadCatalog(false);
-    const updated =
+    const updatedBase =
       this.catalog.providers.find((candidate) => candidate.id === provider.id) ?? provider;
+    const updated = { ...updatedBase, authorization: provider.authorization };
     this.showModels(updated.models, authorizedNotice(updated));
   }
 
