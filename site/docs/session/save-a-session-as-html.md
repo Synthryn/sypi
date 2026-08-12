@@ -44,7 +44,7 @@ sypi session export 0198f2c1 review.html
   "command": "session.export",
   "session": {
     "id": "0198f2c1-2b40-7a1e-9f10-6a3c4d5e6f70",
-    "path": "~/.sypi/sessions/--Users-you-projects-app--/2026-08-05T09-12-44-031Z_0198f2c1-2b40-7a1e-9f10-6a3c4d5e6f70.jsonl",
+    "path": "~/.sypi/profiles/trusted/sessions/--Users-you-projects-app--/2026-08-05T09-12-44-031Z_0198f2c1-2b40-7a1e-9f10-6a3c4d5e6f70.jsonl",
     "cwd": "/Users/you/projects/app",
     "name": "Fix storage test",
     "created": "2026-08-05T09:12:44.031Z",
@@ -59,7 +59,7 @@ sypi session export 0198f2c1 review.html
 `--export` does the same from a session file without opening a session:
 
 ```bash
-sypi --export ~/.sypi/sessions/--Users-you-projects-app--/session.jsonl out.html
+sypi --export ~/.sypi/profiles/trusted/sessions/--Users-you-projects-app--/session.jsonl out.html
 ```
 
 ```

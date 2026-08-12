@@ -24,9 +24,15 @@ remain untouched.
 
 ### Credential store
 
-`auth.json` in the product state root is the fallback home for credentials, not the only one. Where the
-platform credential store is reachable, the whole auth document lives in it
-under service `sypi`, account `auth`, and `auth.json` is left holding `{}`.
+The normal session runtime uses the active profile's
+`profiles/<name>/auth.json` and `profiles/<name>/models.json`, so work and
+personal logins do not share a file. A caller that explicitly supplies the
+legacy root `auth.json` may still use the protected global store or its
+0600 file fallback; that path is caller-owned and is not profile-isolated.
+
+Where the platform credential store is reachable, the whole legacy auth
+document lives in it under service `sypi`, account `auth`, and the legacy
+`auth.json` is left holding `{}`.
 
 An existing `auth.json` is moved into the store on first use rather than
 copied into it. The file is blanked only after the store has been read back
@@ -53,6 +59,8 @@ answer the modal prompt reading the store may raise.
 | resource collection | `<root>/<domain>/`                |
 | per-project data    | `<root>/<domain>/<project-slug>/` |
 | global switches     | `<root>/state.json`               |
+| profile document    | `<root>/profiles/<name>.json`     |
+| profile runtime     | `<root>/profiles/<name>/`         |
 | per-session scratch | `<root>/scratch/<session>/`       |
 | unpacked libraries  | `<root>/lib/`                     |
 | transpile cache     | `<root>/cache/transpile/`         |
@@ -77,7 +85,8 @@ strands every existing project directory.
 
 ### Scratch
 
-`<root>/scratch/<session>/` is throwaway per-session working space. The
+`<root>/profiles/<name>/scratch/<session>/` is throwaway per-session working
+space for a profile-aware runtime. The
 session component is reduced to a single path segment before use, so a
 caller can never escape the scratch root; an empty or dot-only name becomes
 `default`. Scratch directories older than a configured age are swept.
@@ -128,9 +137,9 @@ session files the lister can read again, so deleting it costs one slow listing
 and never any state. A key that does not match is a full re-read, which is what
 makes a rewritten or truncated session file correct rather than stale.
 
-### Sessions
+### Profile sessions
 
-`<root>/sessions/<project-slug>/` holds append-only session JSONL files. The
+`<root>/profiles/<name>/sessions/<project-slug>/` holds append-only session JSONL files. The
 header's session-format integer is currently `4`. Version 4 adds content-free
 `token_usage` entries (provider, model, input, output, cache-read, and
 cache-write counts) and `retry` entries (provider, model, attempt, and
@@ -144,7 +153,21 @@ retention policy and no aggregate token-history file. Version 3 sessions are
 migrated by changing only their header to version 4, because the new entry
 kinds are additive and old message usage remains readable.
 
-## 3. Project-local override
+## 3. Profile namespaces
+
+The profile runtime directory may contain `permissions/`, `sessions/`,
+`memory/`, `scratch/`, and `cache/`. Profile-aware domain stores create these
+directories lazily. Legacy or extension-owned stores may remain at their
+global domain path until that consumer opts into the profile state seam.
+Profile clone copies configuration only; it does not copy credential, session,
+or live runtime files.
+
+The installed package catalog, bundled binaries, process state, machine-wide
+settings, project trust records, environment credentials, hard safety floors,
+parent/child tool ceilings, and extension-owned global stores remain outside
+profile control by design.
+
+## 4. Project-local override
 
 Exactly one in-repository path is honored:
 
@@ -160,7 +183,7 @@ three layers:
 2. the global state directory
 3. the project override
 
-## 4. Seeding
+## 5. Seeding
 
 Each domain seeds its bundled plain-text defaults on session start,
 independently and idempotently. Seeding writes only when the target is
@@ -179,7 +202,7 @@ than failing the session. The exception is a safety registry, which fails
 closed: a registry that decides whether an operation is dangerous is
 useless if a parse error turns it into permission.
 
-## 5. Migration
+## 6. Migration
 
 Migration code branches on the recorded spec set and on per-artifact
 on-disk version integers. It never branches on the product version. A
@@ -189,7 +212,7 @@ the only thing that says what shape the bytes on disk actually have.
 An artifact whose on-disk shape changes carries its own integer, bumped
 independently of every other artifact and of the product.
 
-## 6. What moves
+## 7. What moves
 
 The exact paths and their precedence are expected to be revisited by the
 core-absorption work, which is what makes this file provisional. The

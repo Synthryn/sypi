@@ -5,22 +5,23 @@ A permission rule allows, denies, or asks about one pattern, so SyPi stops putti
 Rules live one per line in the active ruleset file:
 
 ```bash
-echo '{"action":"deny","tool":"bash","command":"git push**"}' >> ~/.sypi/permissions/personal.jsonl
+echo '{"action":"deny","tool":"bash","command":"git push**"}' >> ~/.sypi/profiles/focused/permissions/focused.jsonl
 ```
 
 SyPi re-reads the file on the next tool call. Nothing needs a restart.
 
 ## Where permission rules are stored
 
-Every ruleset is a JSON Lines file in `~/.sypi/permissions/`, which SyPi creates owner-only:
+Every ruleset is a JSON Lines file in the active profile's permission directory,
+which SyPi creates owner-only:
 
 ```bash
-ls ~/.sypi/permissions/
+ls ~/.sypi/profiles/focused/permissions/
 ```
 
 ```
-personal.jsonl
-work.jsonl
+focused.jsonl
+trusted.jsonl
 ```
 
 Only a `.jsonl` file is a ruleset. Three other file types share the directory:
@@ -41,7 +42,7 @@ The active profile picks it with the `permissions` profile field:
 { "permissions": "work" }
 ```
 
-With the field unset, SyPi uses `personal`. The name is validated against the pattern above, and a value that does not match is ignored: SyPi falls back to `personal` without a warning. Check the spelling when a profile seems to be using the wrong rules.
+With the field unset, SyPi uses the profile's name, falling back to `trusted` when the field is invalid. The name is validated against the pattern above. Check the active profile when a session seems to be using the wrong rules.
 
 ## What one rule looks like
 
@@ -89,17 +90,10 @@ A deny rule for `rm*` therefore still fires on `cd /tmp && rm -rf .`.
 
 SyPi writes both on the first session and never overwrites a file you have edited.
 
-`personal` is a blanket allow. Ordinary work runs with no prompts, and the safety floor is what stops disasters.
-
-`work` is the strict one. It denies every history-changing or tree-changing
-`git` verb: `commit`, `push`, `pull`, `merge`, `rebase`, `reset`, `checkout`,
-`switch`, `cherry-pick`, `stash`, `tag`, `clean`, `fetch`, `add`, `rm`,
-`restore`, `branch`, `revert`, and `worktree`. It also denies the database
-clients `mysql*`, `psql`, `pg_dump`, `pg_restore`, `dropdb`, `createdb`,
-`sqlite3`, `mongo*`, `redis-cli`, `cqlsh`, and `clickhouse*`. A trailing allow
-lets all other calls through without a prompt.
-
-To use it, point a profile at it with `"permissions": "work"`.
+The four seeded rulesets are `trusted` (Personal), `focused` (Work),
+`cautious` (Research), and `locked` (Locked down). Their profile descriptions
+explain the stance; you can point a custom profile at any ruleset with its
+`permissions` field.
 
 ## Add a rule from a prompt
 
@@ -126,21 +120,21 @@ scoped to a path glob. A command rule must be typed into the file.
 
 ## Standing denies SyPi writes for you
 
-Refuse the same action twice with `deny once` and SyPi records a deny rule in `~/.sypi/permissions/<ruleset>.learned.json`. From then on the action is refused with no prompt, in this session and every later one.
+Refuse the same action twice with `deny once` and SyPi records a deny rule in `~/.sypi/profiles/<profile>/permissions/<ruleset>.learned.json`. From then on the action is refused with no prompt, in this session and every later one for that profile.
 
 Learned rules only ever deny. They cannot re-approve anything, and they are read before your ruleset, so they sit above an allow rule.
 
 Delete the file to clear them:
 
 ```bash
-rm ~/.sypi/permissions/personal.learned.json
+rm ~/.sypi/profiles/focused/permissions/focused.learned.json
 ```
 
 There is no Settings row and no command for this today. Some refusal messages point at `/settings → Permissions`; the action is not there.
 
 ## Tune the danger banner
 
-`~/.sypi/permissions/<ruleset>.guard.json` changes which command-guard patterns raise `DANGEROUS` on a prompt:
+`~/.sypi/profiles/<profile>/permissions/<ruleset>.guard.json` changes which command-guard patterns raise `DANGEROUS` on a prompt:
 
 ```json
 {
@@ -159,7 +153,7 @@ A `disabled` id only quietens the prompt. It cannot switch off the safety floor 
 SyPi refuses tool calls rather than running on a ruleset it cannot read. The refusal names the file and the line:
 
 ```
-sypi permissions: permission ruleset "/Users/me/.sypi/permissions/work.jsonl" line 4 is invalid:
+sypi permissions: permission ruleset "/Users/me/.sypi/profiles/focused/permissions/focused.jsonl" line 4 is invalid:
 expected valid JSON - fix or remove the line - fix or remove the malformed permission policy, then retry
 ```
 

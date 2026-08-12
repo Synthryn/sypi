@@ -7,7 +7,6 @@
 import type { AuthEvent, AuthPrompt } from "@synthryn/sypi-ai";
 import type { Api, Model } from "@synthryn/sypi-ai/compat";
 import type { Component, TUI } from "@synthryn/sypi-tui";
-import { getAuthPath } from "../../config.ts";
 import type { ModelRuntime } from "../../core/model-runtime.ts";
 import { defaultModelPerProvider } from "../../core/model-resolver.ts";
 import type { AuthStatus } from "../../core/provider-composer.ts";
@@ -396,11 +395,11 @@ export class LoginFlow {
     this.host.updateEditorBorderColor();
     if (selectedModel) {
       this.host.showStatus(
-        `${actionLabel}; selected ${selectedModel.id}; credentials saved to ${getAuthPath()}`,
+        `${actionLabel}; selected ${selectedModel.id}; credentials saved to the active profile`,
       );
       void this.host.warnAboutAnthropicSubscriptionAuth(selectedModel);
     } else {
-      this.host.showStatus(`${actionLabel}; credentials saved to ${getAuthPath()}`);
+      this.host.showStatus(`${actionLabel}; credentials saved to the active profile`);
       if (selectionError) {
         this.host.showError(selectionError);
       } else {

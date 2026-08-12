@@ -185,7 +185,9 @@ Set the `compaction.segments` profile field and SyPi writes what it summarized i
 
 The files land in `~/.sypi/compaction/segments/<session-id>/`, twenty messages per file, named `segment-000.md` upward. SyPi then sends the agent a hidden message listing the paths, so it can read one back with its file-read tool when it needs a specific detail. The directory is `0700`, and the files `0600`.
 
-The shipped `frontier` profile turns this on.
+Turn this on in the profile that should own the compaction behavior. The
+compaction segment files remain runtime artifacts and should be treated as
+session data, not credentials.
 
 ## Trim stale tool output instead
 

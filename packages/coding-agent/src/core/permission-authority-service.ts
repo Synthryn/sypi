@@ -3,7 +3,11 @@ import { isAbsolute, resolve } from "node:path";
 import { permissionPathWithinCwd } from "./permission-auto-approval.ts";
 import { normalize, type GuardConfig } from "./permission-command-guard.ts";
 import { classifyPermission } from "./permission-classification.ts";
-import { loadLearnedDenies, recordDenial } from "./permission-learned.ts";
+import {
+  loadLearnedDenies,
+  recordDenial,
+  type LearnedStoreLocation,
+} from "./permission-learned.ts";
 import {
   mcpCallIdentity,
   SessionQuarantine,
@@ -23,6 +27,8 @@ export interface PermissionAuthorityServiceOptions {
   readonly rulesets: PermissionRulesetStore;
   readonly guards: PermissionGuardStore;
   readonly agentDir: string;
+  /** Optional profile-scoped learned-denial state. Legacy callers retain agentDir storage. */
+  readonly learnedStore?: LearnedStoreLocation;
 }
 
 function queryFromRequest(request: AuthorityRequest): QuarantineQuery {
@@ -146,7 +152,10 @@ export class PermissionAuthorityService {
     }
 
     try {
-      const learned = loadLearnedDenies(ruleset, this.#options.agentDir);
+      const learned = loadLearnedDenies(
+        ruleset,
+        this.#options.learnedStore ?? this.#options.agentDir,
+      );
       if (classifyPermission({ rules: learned, query, guardConfig: {} }).decision === "deny") {
         return {
           outcome: "reject",
@@ -248,7 +257,11 @@ export class PermissionAuthorityService {
         };
       }
       if (prompted.choice === "deny once") {
-        const recorded = recordDenial(ruleset, query, this.#options.agentDir);
+        const recorded = recordDenial(
+          ruleset,
+          query,
+          this.#options.learnedStore ?? this.#options.agentDir,
+        );
         return recorded.learned
           ? {
               outcome: "reject",

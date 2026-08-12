@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
 import { updateAtomicStateObject } from "./atomic-state.ts";
+import { DEFAULT_STARTER_PROFILE } from "./starter-profiles.ts";
 import {
   extensionGateName,
   parseToggleGate,
@@ -19,7 +20,7 @@ export {
 } from "./profile-gates.ts";
 
 /** The profile selected when state has no valid active-profile entry. */
-export const DEFAULT_PROFILE = "trusted";
+export const DEFAULT_PROFILE = DEFAULT_STARTER_PROFILE;
 const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
 const PROFILE_PIN_FILE = "profile";
 const PROJECT_PROFILE_FILE = "profile.json";

@@ -8,24 +8,11 @@ import {
   type ProfileStateWarning,
 } from "./profile.ts";
 import { SettingsManager } from "./settings-manager.ts";
-
-const DEFAULT_PROFILE = "trusted";
-
-/**
- * The four bundled permission stances. Each document is deliberately lean:
- * a description and the ruleset pointer only. Model-cost preferences (effort,
- * budget, compaction, survey, …) belong in settings, not in a profile.
- */
-const BUNDLED_PROFILE_SOURCES = {
-  trusted:
-    '{"description":"can run shell commands, edit any file, reach the network, and rewrite git history; anything unfamiliar asks before running","permissions":"trusted"}\n',
-  focused:
-    '{"description":"can run shell and build commands, edit the project, and stage local git changes; cannot use network tools, cannot rewrite git history, and cannot write to home configuration or system locations; anything unfamiliar asks before running","permissions":"focused"}\n',
-  cautious:
-    '{"description":"can read files, edit files, and run local build and test commands; network access, git history changes, and anything unfamiliar ask before running","permissions":"cautious"}\n',
-  locked:
-    '{"description":"can read files, edit the project, and run local build and test commands; refuses web browsing, network tools, git history changes, writes to home configuration or system locations, and anything unrecognized","permissions":"locked"}\n',
-} as const satisfies Readonly<Record<string, string>>;
+import {
+  BUNDLED_STARTER_PROFILES,
+  DEFAULT_STARTER_PROFILE,
+  type BundledStarterProfileName,
+} from "./starter-profiles.ts";
 
 /**
  * The retired bundled profile documents, kept verbatim so the one-time
@@ -49,7 +36,7 @@ const OLD_BUNDLED_PROFILE_SOURCES: Readonly<Record<string, string>> = {
  * Every mapping is equal-or-stricter on what it permits, so an unedited seed
  * adopting its new stance can never widen what the bundle previously allowed.
  */
-const LEGACY_PROFILE_MIGRATION: Readonly<Record<string, keyof typeof BUNDLED_PROFILE_SOURCES>> = {
+const LEGACY_PROFILE_MIGRATION: Readonly<Record<string, BundledStarterProfileName>> = {
   personal: "trusted",
   work: "focused",
   frontier: "cautious",
@@ -92,8 +79,8 @@ function seedDefaultProfile(agentDir: string, writeState: boolean): void {
   mkdirSync(profileDirectory, { recursive: true });
   try {
     writeFileSync(
-      join(profileDirectory, `${DEFAULT_PROFILE}.json`),
-      BUNDLED_PROFILE_SOURCES[DEFAULT_PROFILE],
+      join(profileDirectory, `${DEFAULT_STARTER_PROFILE}.json`),
+      BUNDLED_STARTER_PROFILES[DEFAULT_STARTER_PROFILE].source,
       {
         encoding: "utf-8",
         flag: "wx",
@@ -107,17 +94,19 @@ function seedDefaultProfile(agentDir: string, writeState: boolean): void {
     updateAtomicStateObject(join(agentDir, "state.json"), (state) => ({
       ...state,
       activeProfile:
-        typeof state?.["activeProfile"] === "string" ? state["activeProfile"] : DEFAULT_PROFILE,
+        typeof state?.["activeProfile"] === "string"
+          ? state["activeProfile"]
+          : DEFAULT_STARTER_PROFILE,
     }));
   }
 }
 
 function seedBundledProfiles(agentDir: string): void {
-  for (const [name, source] of Object.entries(BUNDLED_PROFILE_SOURCES)) {
+  for (const profile of Object.values(BUNDLED_STARTER_PROFILES)) {
     const profileDirectory = join(agentDir, "profiles");
     mkdirSync(profileDirectory, { recursive: true });
     try {
-      writeFileSync(join(profileDirectory, `${name}.json`), source, {
+      writeFileSync(join(profileDirectory, `${profile.name}.json`), profile.source, {
         encoding: "utf-8",
         flag: "wx",
         mode: 0o600,
@@ -153,7 +142,7 @@ function migrateLegacyProfiles(agentDir: string): string[] {
     }
     if (body !== OLD_BUNDLED_PROFILE_SOURCES[oldName]) {
       notices.push(
-        `profile: kept ${oldName} as-is — a legacy profile you edited still works exactly as before; the bundled stances are now trusted, focused, cautious, and locked`,
+        `profile: kept ${oldName} as-is — a legacy profile you edited still works exactly as before; the bundled profiles are now Personal, Work, Research, and Locked down`,
       );
       continue;
     }
@@ -164,7 +153,7 @@ function migrateLegacyProfiles(agentDir: string): string[] {
       );
       continue;
     }
-    writeFileSync(newPath, BUNDLED_PROFILE_SOURCES[newName], {
+    writeFileSync(newPath, BUNDLED_STARTER_PROFILES[newName].source, {
       encoding: "utf-8",
       flag: "wx",
       mode: 0o600,
@@ -197,8 +186,9 @@ export function bootstrapStartupSettings(
     seedBundledProfiles(agentDir);
     if (options.profileName !== undefined) setActiveProfile(agentDir, options.profileName);
   }
-  const profileName = options.profileName ?? profileState.state.activeProfile ?? DEFAULT_PROFILE;
-  if (profileName === DEFAULT_PROFILE && !deferSeeding) {
+  const profileName =
+    options.profileName ?? profileState.state.activeProfile ?? DEFAULT_STARTER_PROFILE;
+  if (profileName === DEFAULT_STARTER_PROFILE && !deferSeeding) {
     seedDefaultProfile(
       agentDir,
       options.profileName === undefined && profileState.warning === undefined,
@@ -225,8 +215,8 @@ export function bootstrapStartupSettings(
 export function seedStartupProfiles(agentDir: string): string[] {
   const profileState = readProfileStateWithWarning(agentDir);
   seedBundledProfiles(agentDir);
-  const profileName = profileState.state.activeProfile ?? DEFAULT_PROFILE;
-  if (profileName === DEFAULT_PROFILE) {
+  const profileName = profileState.state.activeProfile ?? DEFAULT_STARTER_PROFILE;
+  if (profileName === DEFAULT_STARTER_PROFILE) {
     seedDefaultProfile(agentDir, profileState.warning === undefined);
   }
   return migrateLegacyProfiles(agentDir);

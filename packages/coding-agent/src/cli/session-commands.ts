@@ -36,6 +36,8 @@ export interface RunSessionCommandOptions {
   sessionDir?: string;
   /** Settings-configured fallback; --session-dir and ENV_SESSION_DIR take precedence. */
   settingsSessionDir?: string;
+  /** Profile-scoped default used when no explicit or settings directory is configured. */
+  profileSessionDir?: string;
   io?: SessionCommandIo;
 }
 
@@ -314,7 +316,8 @@ export async function runSessionCommand(
     parsed.sessionDir ??
     options.sessionDir ??
     (process.env[ENV_SESSION_DIR] ? expandTildePath(process.env[ENV_SESSION_DIR]) : undefined) ??
-    options.settingsSessionDir;
+    options.settingsSessionDir ??
+    options.profileSessionDir;
   try {
     const optionError = validateOptions(parsed);
     if (optionError !== undefined) throw new Error(optionError);
@@ -407,7 +410,8 @@ export async function runSessionCommand(
         if (!existsSync(inputPath)) throw new Error(`Session file not found: ${inputPath}`);
         await assertNonEmptySessionFile(inputPath);
         SessionManager.open(inputPath);
-        const targetDir = sessionDir ?? getDefaultSessionDir(options.cwd);
+        const targetDir =
+          sessionDir ?? options.profileSessionDir ?? getDefaultSessionDir(options.cwd);
         await mkdir(targetDir, { recursive: true });
         const destinationPath = join(targetDir, basename(inputPath));
         if (existsSync(destinationPath))

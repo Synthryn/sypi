@@ -9,6 +9,7 @@ import { getAgentDir } from "../../config.ts";
 import { defaultSafeHttpIO, safeHttpGet } from "../safe-http.ts";
 import { type Theme, theme } from "../../modes/interactive/theme/theme.ts";
 import type { ContextRuntimeSnapshot } from "../context-runtime-snapshot.ts";
+import type { ProfileIdentity } from "../profile-context.ts";
 import type { ResourceDiagnostic } from "../diagnostics.ts";
 import {
   type ContextAppendAdmission,
@@ -419,6 +420,7 @@ export class ExtensionRunner {
   private getModel: () => Model<Api> | undefined = () => undefined;
   private isIdleFn: () => boolean = () => true;
   private isProjectTrustedFn: () => boolean = () => false;
+  private profileIdentityFn: () => ProfileIdentity | undefined = () => undefined;
   private getSignalFn: () => AbortSignal | undefined = () => undefined;
   private waitForIdleFn: () => Promise<void> = async () => {};
   private abortFn: () => void = () => {};
@@ -491,6 +493,10 @@ export class ExtensionRunner {
       retainContextAppends,
       assertActive: () => this.assertActive(),
     });
+  }
+
+  bindProfileIdentity(profileIdentityFn: () => ProfileIdentity | undefined): void {
+    this.profileIdentityFn = profileIdentityFn;
   }
 
   private async emitUserHooks(event: UserHookEvent): Promise<void> {
@@ -1066,6 +1072,10 @@ export class ExtensionRunner {
           agentDir: runner.agentDir,
           projectTrusted: runner.isProjectTrustedFn(),
         });
+      },
+      get profileIdentity() {
+        runner.assertActive();
+        return runner.profileIdentityFn();
       },
       readScopedSettings: (name) => {
         runner.assertActive();

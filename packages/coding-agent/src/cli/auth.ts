@@ -1,7 +1,11 @@
 import type { AuthEvent, AuthInteraction, CredentialInfo } from "@synthryn/sypi-ai";
 import chalk from "chalk";
+import { getAgentDir } from "../config.ts";
+import { parseArgs } from "./args.ts";
 import { formatCommandHelp } from "../core/command-manifest.ts";
 import { ModelRuntime } from "../core/model-runtime.ts";
+import { profileAuthPaths } from "../core/profile-auth.ts";
+import { resolveEffectiveProfile } from "../core/profile.ts";
 
 type OutputFormat = "text" | "json";
 
@@ -16,6 +20,20 @@ type AuthCommand =
   | { readonly kind: "logout"; readonly provider: string; readonly output: OutputFormat };
 
 export class AuthCommandError extends Error {}
+
+function withoutGlobalProfile(args: readonly string[]): string[] {
+  const result: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--profile") {
+      index += 1;
+      continue;
+    }
+    if (arg?.startsWith("--profile=")) continue;
+    if (arg !== undefined) result.push(arg);
+  }
+  return result;
+}
 
 function takeValue(args: readonly string[], index: number, option: string): string {
   const value = args[index + 1];
@@ -57,9 +75,13 @@ function parseOutput(args: readonly string[]): {
 }
 
 export function isAuthHelp(args: readonly string[]): boolean {
+  const normalizedArgs = withoutGlobalProfile(args);
   return (
-    args[0] === "auth" &&
-    (args.length === 1 || args[1] === "help" || args[1] === "--help" || args[1] === "-h")
+    normalizedArgs[0] === "auth" &&
+    (normalizedArgs.length === 1 ||
+      normalizedArgs[1] === "help" ||
+      normalizedArgs[1] === "--help" ||
+      normalizedArgs[1] === "-h")
   );
 }
 
@@ -72,11 +94,12 @@ export function printAuthHelp(): void {
 }
 
 export function parseAuthCommand(args: readonly string[]): AuthCommand | undefined {
-  if (args[0] !== "auth" || isAuthHelp(args)) return undefined;
-  const action = args[1];
+  const normalizedArgs = withoutGlobalProfile(args);
+  if (normalizedArgs[0] !== "auth" || isAuthHelp(normalizedArgs)) return undefined;
+  const action = normalizedArgs[1];
   // Credential printing has its own dispatcher; defer before parsing options.
   if (action === "print-api-key" || action === "print-bearer-token") return undefined;
-  const { output, remaining } = parseOutput(args.slice(2));
+  const { output, remaining } = parseOutput(normalizedArgs.slice(2));
   if (action === "list") {
     if (remaining.length !== 0) throw new AuthCommandError("auth list accepts no arguments");
     return { kind: "list", output };
@@ -194,7 +217,17 @@ export async function runAuthCommand(args: readonly string[]): Promise<boolean> 
   if (command === undefined) return false;
 
   try {
-    const runtime = await ModelRuntime.create({ allowModelNetwork: false });
+    const agentDir = getAgentDir();
+    const requestedProfile = parseArgs([...args]).profile;
+    const profileName =
+      requestedProfile ??
+      resolveEffectiveProfile({ cwd: process.cwd(), agentDir, projectTrusted: false }).name;
+    const authPaths = profileAuthPaths(agentDir, profileName);
+    const runtime = await ModelRuntime.create({
+      allowModelNetwork: false,
+      authPath: authPaths.authPath,
+      modelsPath: authPaths.modelsPath,
+    });
     switch (command.kind) {
       case "list":
         writeCredentials(await runtime.listCredentials(), command.output);

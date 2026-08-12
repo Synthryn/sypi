@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
@@ -10,7 +10,7 @@ import {
   readProfileState,
   writeProfileDocument,
 } from "../src/core/profile.ts";
-import { bootstrapStartupSettings } from "../src/core/startup-bootstrap.ts";
+import { bootstrapStartupSettings, seedStartupProfiles } from "../src/core/startup-bootstrap.ts";
 
 let agentDir: string;
 
@@ -84,6 +84,24 @@ describe("ProfileWorkspaceComponent", () => {
     component.handleInput("\u001b[B");
     component.handleInput("\u001b[B");
     expect(strip(component.render(160).join("\n"))).toContain("new profile");
+  });
+
+  it("shows familiar labels for bundled profiles while preserving their ids", () => {
+    seedStartupProfiles(agentDir);
+    const component = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => "trusted",
+      onUse: () => {},
+      onNotice: () => {},
+      onClose: () => {},
+    });
+    const output = strip(component.render(160).join("\n"));
+
+    expect(output).toContain("Personal (active)");
+    expect(output).toContain("Work");
+    expect(output).toContain("Research");
+    expect(output).toContain("Locked down");
+    expect(output).not.toContain("trusted (active)");
   });
 
   it("confines the profile list to the sidebar so long descriptions cannot cross into the inspector", () => {
@@ -208,6 +226,106 @@ describe("ProfileWorkspaceComponent", () => {
     expect(readProfileDocument(agentDir, "snapshot")).toEqual({ model: "provider/personal" });
   });
 
+  it("duplicates through the safe clone core API and reports omitted state", () => {
+    writeProfileDocument(agentDir, "personal", {
+      model: "provider/personal",
+      futureSetting: { enabled: true },
+      credential: "do-not-copy",
+      nested: { keep: true, runtimeState: { pid: 12 } },
+    });
+    const onNotice = vi.fn<(message: string, level: "info" | "warning" | "error") => void>();
+    const component = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => "personal",
+      onUse: () => {},
+      onNotice,
+      onClose: () => {},
+    });
+
+    component.handleInput("\r");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+
+    expect(readProfileDocument(agentDir, "personal-2")).toEqual({
+      model: "provider/personal",
+      futureSetting: { enabled: true },
+      nested: { keep: true },
+    });
+    expect(onNotice).toHaveBeenCalledWith(
+      "profile: duplicated personal to personal-2; omitted 2 credential or live runtime fields",
+      "info",
+    );
+  });
+
+  it("skips duplicate collisions and preserves unknown profile fields", () => {
+    writeProfileDocument(agentDir, "personal-2", { existing: true });
+    writeProfileDocument(agentDir, "personal", {
+      model: "provider/personal",
+      unknownSetting: { enabled: true },
+    });
+    const component = workspace();
+
+    component.handleInput("\r");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+
+    expect(readdirSync(join(agentDir, "profiles"))).toContain("personal-3.json");
+    expect(readProfileDocument(agentDir, "personal-2")).toEqual({ existing: true });
+    expect(readProfileDocument(agentDir, "personal-3")).toEqual({
+      model: "provider/personal",
+      unknownSetting: { enabled: true },
+    });
+  });
+
+  it("rejects create collisions without changing the existing profile", () => {
+    writeProfileDocument(agentDir, "work", { model: "provider/work", unknown: "kept" });
+    const onNotice = vi.fn<(message: string, level: "info" | "warning" | "error") => void>();
+    const component = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => "personal",
+      onUse: () => {},
+      onNotice,
+      onClose: () => {},
+    });
+
+    component.handleInput("\u001b[B");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+    for (const character of "work") component.handleInput(character);
+    component.handleInput("\r");
+
+    expect(readProfileDocument(agentDir, "work")).toEqual({
+      model: "provider/work",
+      unknown: "kept",
+    });
+    expect(onNotice).toHaveBeenCalledWith(
+      "profile: use a unique name with letters, digits, dot, dash, or underscore",
+      "warning",
+    );
+  });
+
+  it("reports malformed duplicate sources without creating a profile", () => {
+    writeFileSync(join(agentDir, "profiles", "personal.json"), "{ malformed", "utf8");
+    const onNotice = vi.fn<(message: string, level: "info" | "warning" | "error") => void>();
+    const component = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => "personal",
+      onUse: () => {},
+      onNotice,
+      onClose: () => {},
+    });
+
+    component.handleInput("\r");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+
+    expect(readdirSync(join(agentDir, "profiles"))).toEqual(["personal.json"]);
+    expect(onNotice).toHaveBeenCalledWith(
+      "profile: cannot duplicate personal; repair its JSON before trying again",
+      "error",
+    );
+  });
+
   it("duplicates and retires profiles through pointer actions", async () => {
     const component = workspace();
     const pickerRegions: RenderedRegion[] = [];
@@ -298,7 +416,7 @@ describe("ProfileWorkspaceComponent", () => {
       onClose: () => {},
     });
     // the picker truncates long descriptions to the column width
-    expect(keyboard.render(120).join("\n")).toContain("can read files, edit");
+    expect(keyboard.render(120).join("\n")).toContain("Locked down");
     keyboard.handleInput("\u001b[A");
     keyboard.handleInput("\u001b[A");
     keyboard.handleInput("\r");

@@ -19,10 +19,14 @@ enter use · b task · e edit · q/esc close
 SyPi starts a second `sypi` run for each subagent. The child runs with this command line, filled in from the agent definition:
 
 ```
-sypi --mode json -p --no-session --model <model> --thinking <effort> --tools <list>
+sypi --mode json -p --no-session --profile <calling-profile> --model <model> --thinking <effort> --tools <list>
 ```
 
-The `--tools` list is the child's whole tool surface. The host enforces it. The child's system prompt also states the list and tells the child to ignore any other tool a note in the repository offers.
+The `--tools` list is the child's whole tool surface. The host enforces it. The
+child also receives the calling profile's name, revision, and runtime
+generation, so it cannot silently continue under a profile that its parent has
+left. The child's system prompt states the list and tells it to ignore any
+other tool a note in the repository offers.
 
 A child runs in the repository by default. Pass `worktree:true` on a spawn to give it a dedicated `git worktree` instead.
 
@@ -59,7 +63,11 @@ Fourteen roles ship with SyPi. Each is a Markdown file with frontmatter and a pr
 
 `general`, `orchestrator`, and `deep-backend` declare a second tool list for the `work` profile. That list adds the tools that profile turns on, such as `atlassian`, `mysql`, and `swagger`.
 
-Only `orchestrator` carries `delegate: true`, so only `orchestrator` keeps the `agent` tool. Every other definition has `agent` stripped from its list.
+Only `orchestrator` carries `delegate: true`, so only `orchestrator` keeps the
+`agent` tool. Every other definition, including `general`, has `agent`
+stripped from its list. Delegation is an internal capability; General never
+asks the user for permission to delegate. If the parent ceiling does not
+include delegation, the call is denied with a remedy instead.
 
 ## Adopt an agent for your session
 
@@ -205,7 +213,7 @@ Outside a terminal interface, `/agents` prints the active agent and the roster i
 
 ```
 active agent: general
-subagents roster (profile personal · preset personal · routing openrouter-last)
+subagents roster (profile trusted · preset personal · routing openrouter-last)
 general: openai-codex/gpt-5.6-terra@medium  fb: minimax/MiniMax-M3 -> kimi-coding/k3 -> ...
 orchestrator: openai-codex/gpt-5.6-terra@medium  fb: kimi-coding/k3 -> minimax/MiniMax-M3 -> ...
 planner: kimi-coding/k3@xhigh  fb: openai-codex/gpt-5.6-sol@high -> ...
@@ -229,14 +237,16 @@ A subagent is a separate session with its own model and its own tools. A skill i
 
 ## If a spawned child asks for permission
 
-The child's permission request comes to you as a four-choice prompt:
+The child's permission request comes to you as the shared `tool request` board:
 
 ```
 Subagent execution — allow `npm test`?
 allow once · deny once · always allow · always deny
 ```
 
-`always allow` and `always deny` collapse to a one-shot decision here. They do not write a permission rule.
+`allow once` and `deny once` affect only the current runtime. `always allow`
+and `always deny` write a rule in the active profile's permission namespace.
+Safety floors and the parent/child ceiling still win over that rule.
 
 The child's status becomes `needs-approval` while it waits. Every failure path denies. If SyPi cannot reach your session to ask, the answer is deny.
 

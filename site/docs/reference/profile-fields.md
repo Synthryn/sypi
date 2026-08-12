@@ -12,66 +12,66 @@ Profiles live at `~/.sypi/profiles/<name>.json`. See
 
 ## Top-level fields
 
-| Field              | Type    | Controls                                                                         |
-| ------------------ | ------- | -------------------------------------------------------------------------------- |
-| `description`      | string  | one line saying who this profile is for; shown beside its name in the picker     |
-| `extensions`       | gate    | which extensions load                                                            |
-| `permissions`      | string  | permission ruleset name, resolved to `~/.sypi/permissions/<name>.jsonl`          |
-| `mcp`              | object  | MCP server configurations active under this profile                              |
-| `model`            | string  | a preferred model id, recorded in the profile and shown in the profile inspector |
-| `catalog`          | object  | where model ids are resolved from                                                |
-| `theme`            | string  | a theme name recorded in the profile                                             |
-| `skills`           | gate    | which skills are discoverable                                                    |
-| `subagentPreset`   | string  | subagent preset name; overrides the stored preset when set                       |
-| `effort`           | string  | default effort level; a live `/effort` choice wins over it                       |
-| `bashTimeout`      | object  | default and maximum bash timeouts                                                |
-| `bash`             | object  | bash result minimization                                                         |
-| `compaction`       | object  | compaction tunables                                                              |
-| `read`             | object  | line count at which a file read produces a structural summary                    |
-| `memory`           | object  | memory tunables                                                                  |
-| `rtk`              | object  | shell-proxy tunables                                                             |
-| `statusline`       | object  | statusline segment toggles, order, and thresholds                                |
-| `usageLedger`      | object  | subscription usage-window ledger tunables                                        |
-| `inclean`          | object  | input cleaning; ANSI stripping is always on                                      |
-| `style`            | object  | standing style rules appended to every system prompt, subagents included         |
-| `hooks`            | object  | commands SyPi runs on session lifecycle events                                   |
-| `verify`           | object  | deterministic done-claim guards                                                  |
-| `scratch`          | object  | scratch workspace retention                                                      |
-| `ext`              | object  | optional-extension transpile cache                                               |
-| `outclean`         | object  | output cleaning; code and tool arguments are never touched                       |
-| `loopguard`        | object  | loop and spend guards                                                            |
-| `drift`            | object  | drift and thrash detection                                                       |
-| `scope`            | object  | scope and blast-radius guard                                                     |
-| `playbook`         | object  | playbook injection                                                               |
-| `plan`             | object  | plan drafting                                                                    |
-| `cacheaudit`       | object  | automatic prompt-cache audit                                                     |
-| `approval`         | object  | approval posture and auto-approved tools                                         |
-| `sandbox`          | object  | macOS seatbelt sandbox; no effect off macOS                                      |
-| `osc`              | object  | terminal OSC escapes; all off by default                                         |
-| `codegraph`        | object  | native code graph                                                                |
-| `web`              | object  | web access backends, by name, never credentials                                  |
-| `tracker`          | object  | issue-tracker backend selection; names only, never credentials                   |
-| `codeIntel`        | object  | language-server launch command per language; environment variables override      |
-| `debug`            | object  | debug adapters                                                                   |
-| `providers`        | object  | non-secret provider configuration; keys and tokens stay in the credential store  |
-| `openrouter`       | object  | upstream pins, model to provider slug                                            |
-| `subagents`        | object  | per-role subagent overrides; roster definitions stay in `agents/*.md`            |
-| `survey`           | object  | session-start repository survey                                                  |
-| `ui`               | object  | interface behaviour shared by every surface                                      |
-| `budget`           | object  | preflight token budgeting                                                        |
-| `commands`         | object  | per-command visibility and naming                                                |
-| `sessions`         | object  | session auto-naming                                                              |
-| `checkpoint`       | object  | checkpoint history and branch review                                             |
-| `toolresult`       | object  | tool-result policy thresholds                                                    |
-| `swagger`          | object  | OpenAPI query tunables                                                           |
-| `netpeek`          | object  | browser network capture                                                          |
-| `slop`             | object  | slop scan tunables                                                               |
-| `digest`           | object  | since-last-session commit recap                                                  |
-| `goal`             | object  | goal continuation backstops                                                      |
-| `astEdit`          | object  | structural search and rewrite                                                    |
-| `view`             | object  | inline markdown rendering                                                        |
-| `promptGuidelines` | array   | custom prompt guidelines replacing the built-in set when present                 |
-| `promptDocs`       | boolean | point the model at the bundled documentation (default off)                       |
+| Field              | Type    | Controls                                                                          |
+| ------------------ | ------- | --------------------------------------------------------------------------------- |
+| `description`      | string  | one line saying who this profile is for; shown beside its name in the picker      |
+| `extensions`       | gate    | which extensions load                                                             |
+| `permissions`      | string  | permission ruleset name, resolved under `~/.sypi/profiles/<profile>/permissions/` |
+| `mcp`              | object  | MCP server configurations active under this profile                               |
+| `model`            | string  | a preferred model id, recorded in the profile and shown in the profile inspector  |
+| `catalog`          | object  | where model ids are resolved from                                                 |
+| `theme`            | string  | a theme name recorded in the profile                                              |
+| `skills`           | gate    | which skills are discoverable                                                     |
+| `subagentPreset`   | string  | subagent preset name; overrides the stored preset when set                        |
+| `effort`           | string  | default effort level; a live `/effort` choice wins over it                        |
+| `bashTimeout`      | object  | default and maximum bash timeouts                                                 |
+| `bash`             | object  | bash result minimization                                                          |
+| `compaction`       | object  | compaction tunables                                                               |
+| `read`             | object  | line count at which a file read produces a structural summary                     |
+| `memory`           | object  | memory tunables                                                                   |
+| `rtk`              | object  | shell-proxy tunables                                                              |
+| `statusline`       | object  | statusline segment toggles, order, and thresholds                                 |
+| `usageLedger`      | object  | subscription usage-window ledger tunables                                         |
+| `inclean`          | object  | input cleaning; ANSI stripping is always on                                       |
+| `style`            | object  | standing style rules appended to every system prompt, subagents included          |
+| `hooks`            | object  | commands SyPi runs on session lifecycle events                                    |
+| `verify`           | object  | deterministic done-claim guards                                                   |
+| `scratch`          | object  | scratch workspace retention                                                       |
+| `ext`              | object  | optional-extension transpile cache                                                |
+| `outclean`         | object  | output cleaning; code and tool arguments are never touched                        |
+| `loopguard`        | object  | loop and spend guards                                                             |
+| `drift`            | object  | drift and thrash detection                                                        |
+| `scope`            | object  | scope and blast-radius guard                                                      |
+| `playbook`         | object  | playbook injection                                                                |
+| `plan`             | object  | plan drafting                                                                     |
+| `cacheaudit`       | object  | automatic prompt-cache audit                                                      |
+| `approval`         | object  | approval posture and auto-approved tools                                          |
+| `sandbox`          | object  | macOS seatbelt sandbox; no effect off macOS                                       |
+| `osc`              | object  | terminal OSC escapes; all off by default                                          |
+| `codegraph`        | object  | native code graph                                                                 |
+| `web`              | object  | web access backends, by name, never credentials                                   |
+| `tracker`          | object  | issue-tracker backend selection; names only, never credentials                    |
+| `codeIntel`        | object  | language-server launch command per language; environment variables override       |
+| `debug`            | object  | debug adapters                                                                    |
+| `providers`        | object  | non-secret provider configuration; keys and tokens stay in the credential store   |
+| `openrouter`       | object  | upstream pins, model to provider slug                                             |
+| `subagents`        | object  | per-role subagent overrides; roster definitions stay in `agents/*.md`             |
+| `survey`           | object  | session-start repository survey                                                   |
+| `ui`               | object  | interface behaviour shared by every surface                                       |
+| `budget`           | object  | preflight token budgeting                                                         |
+| `commands`         | object  | per-command visibility and naming                                                 |
+| `sessions`         | object  | session auto-naming                                                               |
+| `checkpoint`       | object  | checkpoint history and branch review                                              |
+| `toolresult`       | object  | tool-result policy thresholds                                                     |
+| `swagger`          | object  | OpenAPI query tunables                                                            |
+| `netpeek`          | object  | browser network capture                                                           |
+| `slop`             | object  | slop scan tunables                                                                |
+| `digest`           | object  | since-last-session commit recap                                                   |
+| `goal`             | object  | goal continuation backstops                                                       |
+| `astEdit`          | object  | structural search and rewrite                                                     |
+| `view`             | object  | inline markdown rendering                                                         |
+| `promptGuidelines` | array   | custom prompt guidelines replacing the built-in set when present                  |
+| `promptDocs`       | boolean | point the model at the bundled documentation (default off)                        |
 
 ## Toggle gates
 

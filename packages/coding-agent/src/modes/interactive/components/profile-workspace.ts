@@ -17,6 +17,8 @@ import {
   setActiveProfile,
   writeProfileDocument,
 } from "../../../core/profile.ts";
+import { cloneProfile } from "../../../core/profile-clone.ts";
+import { starterProfileDisplayName } from "../../../core/starter-profiles.ts";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
 import { PROFILE_DOC_SCHEMA } from "../../../core/profile-schema.ts";
 import { getSelectListTheme, theme } from "../theme/theme.ts";
@@ -319,7 +321,10 @@ export class ProfileWorkspaceComponent implements Component {
       [
         ...names.map((name) => ({
           value: name,
-          label: name === active ? `${name} (active)` : name,
+          label:
+            name === active
+              ? `${starterProfileDisplayName(name)} (active)`
+              : starterProfileDisplayName(name),
           description: profileDescription(readProfileDocument(this.options.agentDir, name)),
         })),
         {
@@ -433,13 +438,33 @@ export class ProfileWorkspaceComponent implements Component {
       return;
     }
     if (value === "duplicate") {
-      const copy = nextProfileName(name, listProfileNames(this.options.agentDir));
       const body = readProfileDocument(this.options.agentDir, name);
-      if (body === undefined) return;
-      writeProfileDocument(this.options.agentDir, copy, body);
-      this.selected = copy;
-      this.options.onNotice(`profile: duplicated ${name} to ${copy}`, "info");
-      this.showEditor();
+      if (body === undefined) {
+        this.options.onNotice(
+          `profile: cannot duplicate ${name}; repair its JSON before trying again`,
+          "error",
+        );
+        return;
+      }
+      const copy = nextProfileName(name, listProfileNames(this.options.agentDir));
+      try {
+        const result = cloneProfile(this.options.agentDir, name, copy);
+        this.selected = result.target.name;
+        const omitted = result.omittedKeys.length;
+        const summary =
+          omitted === 0 ? "" : `; omitted ${omitted} credential or live runtime fields`;
+        this.options.onNotice(
+          `profile: duplicated ${result.source.name} to ${result.target.name}${summary}`,
+          "info",
+        );
+        this.showEditor();
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.options.onNotice(
+          message.startsWith("profile:") ? message : `profile: ${message}`,
+          "error",
+        );
+      }
       return;
     }
     if (value === "save-as") {

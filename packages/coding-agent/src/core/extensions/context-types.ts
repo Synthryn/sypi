@@ -8,6 +8,7 @@ import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
 import type { Api, ImageContent, Model, TextContent } from "@synthryn/sypi-ai";
 import type { CompactionResult } from "../compaction/index.ts";
 import type { ContextRuntimeSnapshot } from "../context-runtime-snapshot.ts";
+import type { ProfileIdentity } from "../profile-context.ts";
 import type { CustomMessage } from "../messages.ts";
 import type { ModelRegistry } from "../model-registry.ts";
 import type { RequirementDisclosure } from "../package-manager.ts";
@@ -59,6 +60,8 @@ export interface ExtensionContext {
   isProjectTrusted(): boolean;
   /** Host-resolved active profile name for status and settings surfaces. */
   readonly activeProfileName?: string;
+  /** Non-secret profile identity inherited by profile-bound child runtimes. */
+  readonly profileIdentity?: ProfileIdentity;
   /** Read one block from the active global profile and its trusted project layer. */
   readScopedSettings(name: string): Readonly<Record<string, unknown>> | undefined;
   /** Update one block in the active global profile while preserving sibling settings. */

@@ -1,10 +1,11 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { PermissionApprovalHost } from "../src/core/permission-approval-host.ts";
 import { PermissionAuthorityService } from "../src/core/permission-authority-service.ts";
 import { PermissionGuardStore } from "../src/core/permission-guard-store.ts";
+import type { LearnedStoreLocation } from "../src/core/permission-learned.ts";
 import { PermissionRulesetStore } from "../src/core/permission-ruleset-store.ts";
 import type { PermissionRule } from "../src/core/permission-rules.ts";
 import type { AuthorityRequest, AuthorityVerdict } from "../src/core/tool-authority.ts";
@@ -20,7 +21,11 @@ function toolRequest(tool: string, args: Record<string, unknown>, cwd = "/work")
 function service(
   rules: readonly PermissionRule[],
   approvalHost: PermissionApprovalHost,
-  options: { readonly unreadableRules?: boolean; readonly agentDir?: string } = {},
+  options: {
+    readonly unreadableRules?: boolean;
+    readonly agentDir?: string;
+    readonly learnedStore?: LearnedStoreLocation;
+  } = {},
 ): PermissionAuthorityService {
   const rulesets = new PermissionRulesetStore({
     directory: () => "/rules",
@@ -35,6 +40,7 @@ function service(
     rulesets,
     guards: new PermissionGuardStore({ directory: () => "/rules", readText: () => "{}" }),
     agentDir: options.agentDir ?? "/tmp/sypi-permission-authority-service",
+    ...(options.learnedStore === undefined ? {} : { learnedStore: options.learnedStore }),
   });
 }
 
@@ -108,6 +114,34 @@ describe("PermissionAuthorityService decision matrix", () => {
     await expect(
       service([], createApprovalHost("allow once")).decide(request("git status")),
     ).resolves.toEqual({ outcome: "allow" });
+  });
+
+  it("keeps learned denials in the profile permission namespace", async () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "sypi-profile-learned-denies-"));
+    try {
+      const instance = service([], createApprovalHost("deny once"), {
+        agentDir,
+        learnedStore: { profile: { agentDir, profile: "work" } },
+      });
+
+      const first = await instance.decide(request("git push origin main"));
+      expect(expectRejected(first, "security").transient).toBe(true);
+
+      const learnedPath = join(
+        agentDir,
+        "profiles",
+        "work",
+        "permissions",
+        "personal.learned.json",
+      );
+      expect(existsSync(learnedPath)).toBe(true);
+      expect(existsSync(join(agentDir, "permissions", "personal.learned.json"))).toBe(false);
+
+      const second = await instance.decide(request("git push origin main"));
+      expect(expectRejected(second, "security").reason).toContain("learned permission policy");
+    } finally {
+      rmSync(agentDir, { recursive: true, force: true });
+    }
   });
 
   it("fails closed when trusted ruleset cannot be read", async () => {

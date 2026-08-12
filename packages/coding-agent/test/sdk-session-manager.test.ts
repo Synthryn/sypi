@@ -56,7 +56,7 @@ describe("createAgentSession session manager defaults", () => {
     }
   });
 
-  it("uses agentDir for the default persisted session path", async () => {
+  it("uses the effective profile for the default persisted session path", async () => {
     const model = resolveModel();
 
     const { session } = await createAgentSession({
@@ -66,12 +66,28 @@ describe("createAgentSession session manager defaults", () => {
     });
 
     const safePath = `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
-    const expectedSessionDir = join(agentDir, "sessions", safePath);
+    const expectedSessionDir = join(agentDir, "profiles", "trusted", "sessions", safePath);
     const sessionDir = session.sessionManager.getSessionDir();
     const sessionFile = session.sessionManager.getSessionFile();
 
     expect(sessionDir).toBe(expectedSessionDir);
     expect(sessionFile?.startsWith(`${expectedSessionDir}/`)).toBe(true);
+
+    session.dispose();
+  });
+
+  it("keeps the legacy persisted session path when explicitly requested", async () => {
+    const model = resolveModel();
+
+    const { session } = await createAgentSession({
+      cwd,
+      agentDir,
+      model,
+      useLegacySessionPaths: true,
+    });
+
+    const safePath = `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+    expect(session.sessionManager.getSessionDir()).toBe(join(agentDir, "sessions", safePath));
 
     session.dispose();
   });

@@ -30,6 +30,13 @@ import type {
   SessionMessageEntry,
 } from "./session-manager.ts";
 
+const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
+
+function sessionCwdKey(cwd: string): string {
+  const resolvedCwd = resolvePath(cwd);
+  return `--${resolvedCwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+}
+
 /**
  * Compute the default session directory for a cwd.
  * Encodes cwd into a safe directory name under ~/.sypi/sessions/.
@@ -38,10 +45,47 @@ export function getDefaultSessionDirPath(
   cwd: string,
   agentDir: string = getDefaultAgentDir(),
 ): string {
-  const resolvedCwd = resolvePath(cwd);
   const resolvedAgentDir = resolvePath(agentDir);
-  const safePath = `--${resolvedCwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
-  return join(resolvedAgentDir, "sessions", safePath);
+  return join(resolvedAgentDir, "sessions", sessionCwdKey(cwd));
+}
+
+/** Compute a profile-scoped session directory without creating it. */
+export function getProfileSessionDirPath(
+  cwd: string,
+  profile: string,
+  agentDir: string = getDefaultAgentDir(),
+): string {
+  if (!PROFILE_NAME_PATTERN.test(profile)) {
+    throw new Error(`invalid profile name ${JSON.stringify(profile)}`);
+  }
+
+  return join(resolvePath(agentDir), "profiles", profile, "sessions", sessionCwdKey(cwd));
+}
+
+/** Compute and create a profile-scoped session directory. */
+export function getProfileSessionDir(
+  cwd: string,
+  profile: string,
+  agentDir: string = getDefaultAgentDir(),
+): string {
+  const sessionDir = getProfileSessionDirPath(cwd, profile, agentDir);
+  if (!existsSync(sessionDir)) {
+    mkdirSync(sessionDir, { recursive: true });
+  }
+  return sessionDir;
+}
+
+/** Identify a profile-scoped default directory without knowing the state root. */
+export function isProfileSessionDirPath(cwd: string, sessionDir: string): boolean {
+  const parts = normalizePath(sessionDir).split(/[\\/]/u);
+  const profileIndex = parts.lastIndexOf("profiles");
+  return (
+    profileIndex >= 0 &&
+    profileIndex + 3 === parts.length - 1 &&
+    PROFILE_NAME_PATTERN.test(parts[profileIndex + 1] ?? "") &&
+    parts[profileIndex + 2] === "sessions" &&
+    parts[profileIndex + 3] === sessionCwdKey(cwd)
+  );
 }
 
 export function getDefaultSessionDir(cwd: string, agentDir: string = getDefaultAgentDir()): string {

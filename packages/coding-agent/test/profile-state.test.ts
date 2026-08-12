@@ -29,11 +29,15 @@ function pin(name: string): void {
   writeFileSync(join(cwd, ".sypi", "profile"), `${name}\n`);
 }
 
-function store(projectTrusted: boolean): ProfileScopedState<string> {
+function store(
+  projectTrusted: boolean,
+  storage: "shared" | "profile" = "shared",
+): ProfileScopedState<string> {
   return new ProfileScopedState({
     cwd,
     agentDir,
     projectTrusted,
+    storage,
     domain: "effort",
     decode: (value) => (typeof value === "string" ? value : undefined),
   });
@@ -102,6 +106,73 @@ describe("ProfileScopedState", () => {
 
     writeFileSync(state.path, "{}\n");
     expect(() => state.write("high")).toThrow("expected version 1");
+  });
+
+  it("can persist each profile in its own directory without creating paths on read", () => {
+    pin("work");
+    const work = store(true, "profile");
+    setActiveProfile(agentDir, "personal");
+    const personal = store(false, "profile");
+
+    expect(work.path).toBe(join(agentDir, "profiles", "work", "state", "effort.json"));
+    expect(personal.path).toBe(join(agentDir, "profiles", "personal", "state", "effort.json"));
+    expect(work.read()).toBeUndefined();
+    expect(personal.read()).toBeUndefined();
+    expect(() => statSync(join(agentDir, "profiles", "work", "state"))).toThrow(/no such file/i);
+    expect(() => statSync(join(agentDir, "profiles", "personal", "state"))).toThrow(
+      /no such file/i,
+    );
+
+    work.write("high");
+    expect(work.read()).toBe("high");
+    expect(personal.read()).toBeUndefined();
+    expect(readFileSync(work.path, "utf-8")).toContain('"work": "high"');
+    expect(() => statSync(personal.path)).toThrow(/no such file/i);
+  });
+
+  it("keeps migration markers inside the selected profile state", () => {
+    setActiveProfile(agentDir, "personal");
+    const personal = store(false, "profile");
+    pin("work");
+    const work = store(true, "profile");
+    const load = vi
+      .fn<() => Record<string, unknown>>()
+      .mockReturnValueOnce({ personal: "low" })
+      .mockReturnValueOnce({ work: "high" });
+
+    expect(personal.migrateOnce("seed", load)).toEqual({ ran: true, imported: 1 });
+    expect(personal.migrateOnce("seed", load)).toEqual({ ran: false, imported: 0 });
+    expect(work.migrateOnce("seed", load)).toEqual({ ran: true, imported: 1 });
+    expect(work.read()).toBe("high");
+    expect(personal.read()).toBe("low");
+    expect(work.path).not.toBe(personal.path);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects invalid storage modes and state path names", () => {
+    expect(
+      () =>
+        new ProfileScopedState({
+          cwd,
+          agentDir,
+          projectTrusted: false,
+          domain: "effort",
+          storage: "invalid" as "shared",
+          decode: (value) => (typeof value === "string" ? value : undefined),
+        }),
+    ).toThrow("invalid profile state storage");
+
+    expect(
+      () =>
+        new ProfileScopedState({
+          cwd,
+          agentDir,
+          projectTrusted: false,
+          domain: "../escape",
+          storage: "profile",
+          decode: (value) => (typeof value === "string" ? value : undefined),
+        }),
+    ).toThrow("invalid state domain");
   });
 });
 

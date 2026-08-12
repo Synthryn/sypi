@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, registerFauxProvider } from "@synthryn/sypi-ai/compat";
@@ -96,11 +96,13 @@ describe("AgentSessionRuntime session lifecycle events", () => {
     const createRuntime: CreateAgentSessionRuntimeFactory = async ({
       cwd,
       sessionManager,
+      runtimeGeneration,
       sessionStartEvent,
     }) => {
       const services = await createAgentSessionServices({
         ...runtimeOptions,
         cwd,
+        ...(runtimeGeneration === undefined ? {} : { runtimeGeneration }),
       });
       return {
         ...(await createAgentSessionFromServices({
@@ -177,6 +179,21 @@ describe("AgentSessionRuntime session lifecycle events", () => {
       { type: "session_shutdown", reason: "resume", targetSessionFile: originalSessionFile },
       { type: "session_start", reason: "resume", previousSessionFile: secondSessionFile },
     ]);
+  });
+
+  it("hot-switches the session namespace and increments profile runtime identity", async () => {
+    const { runtimeHost } = await createRuntimeHost(() => {});
+    mkdirSync(join(runtimeHost.services.agentDir, "profiles"), { recursive: true });
+    writeFileSync(join(runtimeHost.services.agentDir, "profiles", "focused.json"), "{}\n");
+    const initialGeneration = runtimeHost.profileContext.runtimeGeneration;
+
+    await runtimeHost.session.prompt("/profile focused");
+
+    expect(runtimeHost.profileContext.profileName).toBe("focused");
+    expect(runtimeHost.profileContext.runtimeGeneration).toBeGreaterThan(initialGeneration);
+    expect(runtimeHost.session.sessionManager.getSessionDir()).toContain(
+      "/profiles/focused/sessions/",
+    );
   });
 
   it("honors session_before_switch cancellation", async () => {

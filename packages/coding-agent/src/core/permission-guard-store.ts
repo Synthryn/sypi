@@ -2,12 +2,17 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isGuardConfig, type GuardConfig } from "./permission-command-guard.ts";
+import {
+  profilePermissionDirectory,
+  type ProfilePermissionDirectoryOptions,
+} from "./permission-ruleset-store.ts";
 import { extensionStateDir } from "./state-paths.ts";
 
 const NAME = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
 
 export interface PermissionGuardStoreOptions {
   readonly directory?: () => string;
+  readonly profile?: ProfilePermissionDirectoryOptions;
   readonly readText?: (path: string) => string;
 }
 
@@ -21,7 +26,14 @@ export class PermissionGuardStore {
   readonly #readText: (path: string) => string;
 
   constructor(options: PermissionGuardStoreOptions = {}) {
-    this.#directory = options.directory ?? (() => extensionStateDir("permissions"));
+    if (options.directory !== undefined && options.profile !== undefined)
+      throw new Error("permission guard directory and profile cannot both be configured");
+    const profile = options.profile;
+    this.#directory =
+      options.directory ??
+      (profile === undefined
+        ? () => extensionStateDir("permissions")
+        : () => profilePermissionDirectory(profile));
     this.#readText = options.readText ?? ((path) => readFileSync(path, "utf8"));
   }
 

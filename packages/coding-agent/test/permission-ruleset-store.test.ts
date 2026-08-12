@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PermissionRulesetError,
@@ -58,6 +61,33 @@ describe("permission ruleset store", () => {
 
     expect(() => store.write("personal", [malformed])).toThrow(PermissionRulesetError);
     expect(writes).toEqual([]);
+  });
+
+  it("uses a validated private directory for profile-owned rulesets", () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "sypi-profile-permissions-"));
+    const store = new PermissionRulesetStore({
+      profile: { agentDir, profile: "work" },
+    });
+
+    try {
+      const directory = join(agentDir, "profiles", "work", "permissions");
+      expect(store.path("strict")).toBe(join(directory, "strict.jsonl"));
+      expect(statSync(directory).mode & 0o777).toBe(0o700);
+      expect(
+        () =>
+          new PermissionRulesetStore({
+            directory: () => "/state/permissions",
+            profile: { agentDir, profile: "work" },
+          }),
+      ).toThrow("cannot both be configured");
+      expect(() =>
+        new PermissionRulesetStore({
+          profile: { agentDir: "relative", profile: "work" },
+        }).path("strict"),
+      ).toThrow("must be absolute");
+    } finally {
+      rmSync(agentDir, { recursive: true, force: true });
+    }
   });
 
   describe("same-granule rewrite", () => {

@@ -47,6 +47,7 @@ import {
 
 import { getAgentDir } from "../config.ts";
 import type { ContextRuntimeSnapshot } from "./context-runtime-snapshot.ts";
+import type { ProfileContext, ProfileIdentity } from "./profile-context.ts";
 import { getThemeByName, theme } from "../modes/interactive/theme/theme.ts";
 import { stripFrontmatter } from "../utils/frontmatter.ts";
 import { resolvePath } from "../utils/paths.ts";
@@ -251,6 +252,8 @@ export interface AgentSessionConfig {
   projectWriteAuthority?: ProjectWriteConsentProvider;
   /** Product state root used by core tool-result policy. */
   agentDir?: string;
+  /** Immutable profile snapshot shared by this runtime generation. */
+  profileContext?: ProfileContext;
 }
 
 export type { ContextRuntimeSnapshot } from "./context-runtime-snapshot.ts";
@@ -390,6 +393,8 @@ export class AgentSession {
   private readonly contextAppendAdmission: ContextAppendAdmission | undefined;
   private readonly permissionApprovalHost: PermissionApprovalHost | undefined;
   private readonly permissionAuthorityService: PermissionAuthorityService | undefined;
+  private readonly profileContextValue: ProfileContext | undefined;
+  private profileSwitchHandler: ((name: string) => Promise<void>) | undefined;
 
   private modelRuntimeValue: ModelRuntime;
   private agentDir: string;
@@ -506,6 +511,7 @@ export class AgentSession {
     this.askUserToolAdapter = config.askUserToolAdapter;
     this.providerAuth = config.providerAuth;
     this.contextAppendAdmission = config.contextAppendAdmission;
+    this.profileContextValue = config.profileContext;
     this.permissionApprovalHost = config.permissionApprovalHost;
     this.permissionAuthorityService = config.permissionAuthorityService;
     this.checkpointLifecycle =
@@ -581,6 +587,21 @@ export class AgentSession {
 
   get modelRuntime(): ModelRuntime {
     return this.modelRuntimeValue;
+  }
+
+  get profileIdentity(): ProfileIdentity | undefined {
+    const context = this.profileContextValue;
+    return context === undefined
+      ? undefined
+      : {
+          name: context.profileName,
+          revision: context.revision,
+          runtimeGeneration: context.runtimeGeneration,
+        };
+  }
+
+  setProfileSwitchHandler(handler?: (name: string) => Promise<void>): void {
+    this.profileSwitchHandler = handler;
   }
 
   /** Active host-resolved profile for interactive surfaces. */
@@ -1474,11 +1495,22 @@ export class AgentSession {
       return true;
     }
     try {
-      setActiveProfile(this.agentDir, name);
-      context.ui.notify(`profile: ${name}`, "info");
-      await this.reload();
+      const profileSwitchHandler = this.profileSwitchHandler;
+      if (profileSwitchHandler === undefined) {
+        setActiveProfile(this.agentDir, name);
+        await this.reload();
+        this.extensionRunnerValue.createContext().ui.notify(`profile: ${name}`, "info");
+      } else {
+        context.ui.notify(`profile: ${name}`, "info");
+        await profileSwitchHandler(name);
+      }
     } catch (error) {
-      context.ui.notify(error instanceof Error ? error.message : String(error), "error");
+      const message = error instanceof Error ? error.message : String(error);
+      if (this.profileSwitchHandler === undefined) {
+        context.ui.notify(message, "error");
+      } else {
+        this.extensionUIContext?.notify(message, "error");
+      }
     }
     return true;
   }
@@ -2488,6 +2520,7 @@ export class AgentSession {
       new ModelRegistry(this.modelRuntimeValue),
       this.agentDir,
     );
+    nextExtensionRunner.bindProfileIdentity(() => this.profileIdentity);
     nextExtensionRunner.bindContextAppendAdmission(this.contextAppendAdmission);
     installLoopGuard(extensionsResult.runtime.toolAuthority, {
       agentDir: this.agentDir,

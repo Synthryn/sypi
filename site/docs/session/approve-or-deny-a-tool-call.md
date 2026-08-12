@@ -14,12 +14,12 @@ It offers four answers in this order:
 
 ## What each answer does
 
-| Answer         | What happens now     | What SyPi saves                                            | How long it lasts                                             |
-| -------------- | -------------------- | ---------------------------------------------------------- | ------------------------------------------------------------- |
-| `allow once`   | The call runs.       | Nothing.                                                   | This call only. The next identical call asks again.           |
-| `deny once`    | The call is refused. | A counter in `~/.sypi/permissions/<ruleset>.learned.json`. | This call only, until you deny the same action a second time. |
-| `always allow` | The call runs.       | An allow rule appended to the active ruleset file.         | Until you remove the rule.                                    |
-| `always deny`  | The call is refused. | A deny rule appended to the active ruleset file.           | Until you remove the rule.                                    |
+| Answer         | What happens now     | What SyPi saves                                                               | How long it lasts                                             |
+| -------------- | -------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `allow once`   | The call runs.       | Nothing.                                                                      | This call only. The next identical call asks again.           |
+| `deny once`    | The call is refused. | A counter in `~/.sypi/profiles/<profile>/permissions/<ruleset>.learned.json`. | This call only, until you deny the same action a second time. |
+| `always allow` | The call runs.       | An allow rule appended to the active ruleset file.                            | Until you remove the rule.                                    |
+| `always deny`  | The call is refused. | A deny rule appended to the active ruleset file.                              | Until you remove the rule.                                    |
 
 Dismissing the prompt with `esc` records nothing. SyPi refuses the call and asks again the next time the agent tries it.
 
@@ -29,15 +29,15 @@ Two `deny once` answers for the same action write a standing deny rule. SyPi the
 
 ## Why SyPi does not ask you
 
-A fresh install selects the `personal` ruleset, and that ruleset is a single blanket allow:
+A fresh install selects the `trusted` profile and its `trusted` ruleset:
 
 ```bash
-cat ~/.sypi/permissions/personal.jsonl
+cat ~/.sypi/profiles/trusted/permissions/trusted.jsonl
 ```
 
 ```
-# sypi seed: personal profile — loose blanket allow (the global catastrophic floor still blocks disasters).
-{"action":"allow"}
+# sypi seed: Personal profile (`trusted`) — unfamiliar actions still ask; the safety floor always applies.
+{"action":"allow","tool":"read"}
 ```
 
 Every tool call matches that rule, so no call reaches the prompt. The safety floor, the quarantine, and standing denies still apply. To get prompts back, switch the active profile to a ruleset that leaves actions at `ask`, or add deny rules.

@@ -361,7 +361,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
     description: `serve ${APP_NAME} via stdio MCP`,
     cli: {
       path: ["mcp-serve"],
-      usage: "mcp-serve [--cwd <path>]",
+      usage: "mcp-serve [--cwd <path>] [--profile <name>]",
       outputModes: ["rpc"],
       dispatch: { kind: "delegate", handler: "mcp", prefix: [] },
     },

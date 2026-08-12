@@ -6,6 +6,7 @@ import {
 } from "./profile.ts";
 import {
   PermissionRulesetStore,
+  profilePermissionDirectory,
   type PermissionRulesetStoreOptions,
 } from "./permission-ruleset-store.ts";
 import type { PermissionRule } from "./permission-rules.ts";
@@ -17,9 +18,11 @@ type ProfileResolver = (options: EffectiveProfileOptions) => EffectiveProfile;
 
 export interface PermissionStateOptions {
   readonly agentDir?: () => string;
+  /** Snapshot profile namespace supplied by a future profile-aware runtime. */
+  readonly profile?: string;
   readonly directory?: () => string;
   readonly resolveProfile?: ProfileResolver;
-  readonly rulesets?: Omit<PermissionRulesetStoreOptions, "directory">;
+  readonly rulesets?: Omit<PermissionRulesetStoreOptions, "directory" | "profile">;
 }
 
 /** Package-owned paths, profile selection, and persistence for permission rulesets. */
@@ -30,8 +33,15 @@ export class PermissionState {
   readonly #rulesets: PermissionRulesetStore;
 
   constructor(options: PermissionStateOptions = {}) {
+    if (options.directory !== undefined && options.profile !== undefined)
+      throw new Error("permission state directory and profile cannot both be configured");
     this.#agentDir = options.agentDir ?? getAgentDir;
-    this.#directory = options.directory ?? (() => extensionStateDir("permissions"));
+    const profile = options.profile;
+    this.#directory =
+      options.directory ??
+      (profile === undefined
+        ? () => extensionStateDir("permissions")
+        : () => profilePermissionDirectory({ agentDir: this.#agentDir(), profile }));
     this.#resolveProfile = options.resolveProfile ?? resolveEffectiveProfile;
     this.#rulesets = new PermissionRulesetStore({
       ...options.rulesets,

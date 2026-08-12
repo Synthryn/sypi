@@ -34,12 +34,14 @@ A tool call the model makes is a different path. Extension hooks that rewrite a 
 
 Before a tool call runs, SyPi evaluates the active permission ruleset. SyPi seeds four, and they differ in what they allow, what they refuse, and what they ask about:
 
-- `trusted` is the default. It can run shell commands, edit any file, reach the network, and rewrite git history; unfamiliar operations ask before running.
-- `focused` can run shell and build commands, edit the project, and stage local git changes. It refuses network tools, git history rewrites, and writes to home configuration or system locations; unfamiliar operations ask before running.
-- `cautious` can read and edit files and run local build and test commands. Network access, git history changes, and unfamiliar operations ask before running.
-- `locked` can read files, edit the project, and run local build and test commands. It refuses web browsing, network tools, git history changes, writes to home configuration or system locations, and unrecognized operations.
+- `Personal` (`trusted`) is the default: broad personal access to shell, edits, network, and git history; unfamiliar actions ask.
+- `Work` (`focused`) provides work-safe local access to project edits, builds, and staged changes; network, history rewrites, and home/system writes are blocked.
+- `Research` (`cautious`) provides local read, edit, build, and test access; network, history changes, and unfamiliar actions ask.
+- `Locked down` (`locked`) provides strict local-only access to project edits and builds/tests; network, history changes, home/system writes, and unknown actions are refused.
 
-Only `trusted` ends in a blanket allow. `focused` and `cautious` ask about unfamiliar operations, while `locked` refuses them.
+Only Personal (`trusted`) ends in a blanket allow. Work (`focused`) and
+Research (`cautious`) ask about unfamiliar operations, while Locked down
+(`locked`) refuses them.
 
 So on a fresh install the prompt below is not what stops a tool call. What stops one is the safety floor, a learned deny, or the quarantine. To be asked, use a ruleset that does not end in a blanket allow.
 
@@ -227,12 +229,17 @@ For a single run, `--approve` trusts the project-local files and `--no-approve` 
 
 Model provider credentials live in SyPi's own store under the state directory:
 
-| Path                         | Contents                                                      |
-| ---------------------------- | ------------------------------------------------------------- |
-| `~/.sypi/credentials.sqlite` | The provider credential table. Mode `0600`.                   |
-| `~/.sypi/auth.json`          | The fallback when the database cannot be opened. Mode `0600`. |
+| Path                                  | Contents                                                  |
+| ------------------------------------- | --------------------------------------------------------- |
+| `~/.sypi/profiles/<name>/auth.json`   | The active profile's provider credentials. Mode `0600`.   |
+| `~/.sypi/profiles/<name>/models.json` | The active profile's model configuration.                 |
+| `~/.sypi/auth.json`                   | Legacy caller-owned auth path, only when explicitly used. |
 
-The state directory itself is set to mode `0700` when the store opens. Values inside the database and the file are stored as plain text. The protection is filesystem permissions, not encryption. Anyone who can read your user account can read them.
+The state directory and profile credential directory are set to mode `0700`.
+Credential values are stored as plain text in the profile file; the protection
+is filesystem permissions, not encryption. Anyone who can read your user
+account can read them. Environment credentials and external keyring entries
+remain outside profile storage.
 
 `SYPI_CODING_AGENT_DIR` moves the state directory, and both credential files move with it. No environment variable and no setting moves provider credentials out of that pair today. `SYPI_CREDENTIAL_STORE=file` is read by the health check's keyring probe only, and it does not change where a provider credential is written.
 

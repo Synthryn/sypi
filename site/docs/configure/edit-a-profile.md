@@ -3,23 +3,21 @@
 Every profile is one JSON file. Change a field in the terminal interface, or in your own editor.
 
 ```bash
-cat ~/.sypi/profiles/economy.json
+cat ~/.sypi/profiles/focused.json
 ```
 
-Trimmed and reformatted, the seeded `economy` profile reads:
+Trimmed and reformatted, the seeded `focused` profile reads:
 
 ```json
 {
-  "description": "a small or cheap model - can read files, edit the project, and run local build and test commands; refuses network commands, git history changes, and anything unrecognized",
-  "effort": "low",
-  "compaction": { "autoCompact": true, "threshold": 0.7, "maxToolResultChars": 4000 },
-  "scope": { "maxFiles": 2, "maxLines": 60 },
-  "plan": { "minSteps": 5 }
+  "description": "work-safe local access: project edits, builds, and staged changes; network, history rewrites, and home/system writes are blocked",
+  "permissions": "focused"
 }
 ```
 
-Change a value and save. Each block is read again the next time its owner needs it. Run `/reload`
-to pick up a change that has already been read this session.
+Change a value and save. Use `/reload` for an in-place settings/resource reload,
+or switch away and back when you need a fresh profile runtime and session
+namespace.
 
 ## Where profile files live
 
@@ -58,7 +56,7 @@ Press `ctrl+g` to open the same text in your external editor. Press esc to go ba
 On save, SyPi validates the JSON shape and every declared value before writing the file:
 
 ```
-profile: economy saved
+profile: focused saved
 ```
 
 ## Edit the file directly

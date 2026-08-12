@@ -1,6 +1,4 @@
 import { execFile } from "node:child_process";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 import {
   Agent,
   type AgentMessage,
@@ -44,10 +42,12 @@ import type { ProviderAuthHost } from "./extensions/types.ts";
 import { convertToLlm } from "./messages.ts";
 import { findInitialModel } from "./model-resolver.ts";
 import { ModelRuntime } from "./model-runtime.ts";
+import { legacyAuthPaths, profileAuthPaths } from "./profile-auth.ts";
+import { createProfileContext, type ProfileContext } from "./profile-context.ts";
 import { mergeProviderAttributionHeaders } from "./provider-attribution.ts";
 import { type ResourceLoader, DefaultResourceLoader } from "./resource-loader.ts";
 
-import { getDefaultSessionDir, SessionManager } from "./session-manager.ts";
+import { getDefaultSessionDir, getProfileSessionDir, SessionManager } from "./session-manager.ts";
 import { SettingsManager } from "./settings-manager.ts";
 import {
   createTelemetryRecorder,
@@ -101,8 +101,18 @@ export interface CreateAgentSessionOptions {
   /** Global config directory. Default: ~/.sypi */
   agentDir?: string;
 
-  /** Canonical model/auth runtime. Defaults to a runtime using agentDir/auth.json and models.json. */
+  /** Canonical model/auth runtime. Defaults to the effective profile's auth and models paths. */
   modelRuntime?: ModelRuntime;
+  /** Explicit credential file for a caller-owned runtime. */
+  authPath?: string;
+  /** Explicit model configuration file for a caller-owned runtime. Null keeps models in memory. */
+  modelsPath?: string | null;
+  /** Use pre-profile global auth paths while an explicit migration is in progress. */
+  useLegacyAuthPaths?: boolean;
+  /** Use the pre-profile global session directory while an explicit migration is in progress. */
+  useLegacySessionPaths?: boolean;
+  /** Runtime-owned immutable profile snapshot; used to keep services and child identity aligned. */
+  profileContext?: ProfileContext;
   /** Host-owned provider authentication exposed to optional packages without credentials. */
   providerAuth?: ProviderAuthHost;
 
@@ -252,19 +262,33 @@ export async function createAgentSession(
   const cwd = resolvePath(options.cwd ?? options.sessionManager?.getCwd() ?? process.cwd());
   const agentDir = options.agentDir ? resolvePath(options.agentDir) : getDefaultAgentDir();
   let resourceLoader = options.resourceLoader;
-
-  const authPath = options.agentDir ? join(agentDir, "auth.json") : undefined;
-  const modelsPath = options.agentDir ? join(agentDir, "models.json") : undefined;
+  const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
+  const profileContext =
+    options.profileContext ??
+    createProfileContext({
+      cwd,
+      agentDir,
+      projectTrusted: settingsManager.isProjectTrusted(),
+      runtimeGeneration: 0,
+    });
+  const defaultAuthPaths = options.useLegacyAuthPaths
+    ? legacyAuthPaths(agentDir)
+    : profileAuthPaths(agentDir, profileContext.profileName);
   const modelRuntime =
     options.modelRuntime ??
     (await ModelRuntime.create({
-      ...(authPath === undefined ? {} : { authPath }),
-      ...(modelsPath === undefined ? {} : { modelsPath }),
+      authPath: options.authPath ?? defaultAuthPaths.authPath,
+      modelsPath:
+        options.modelsPath === undefined ? defaultAuthPaths.modelsPath : options.modelsPath,
     }));
-
-  const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
   const sessionManager =
-    options.sessionManager ?? SessionManager.create(cwd, getDefaultSessionDir(cwd, agentDir));
+    options.sessionManager ??
+    SessionManager.create(
+      cwd,
+      options.useLegacySessionPaths
+        ? getDefaultSessionDir(cwd, agentDir)
+        : getProfileSessionDir(cwd, profileContext.profileName, agentDir),
+    );
 
   if (!resourceLoader) {
     resourceLoader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });
@@ -503,9 +527,13 @@ export async function createAgentSession(
     sessionManager.appendThinkingLevelChange(thinkingLevel);
   }
 
-  const permissionRulesetStore = new PermissionRulesetStore({
-    directory: () => join(agentDir, "permissions"),
-  });
+  // The profile name is trust-aware at session construction, so a project pin
+  // cannot redirect policy state until that project is trusted.
+  const permissionProfile = {
+    agentDir,
+    profile: profileContext.profileName,
+  };
+  const permissionRulesetStore = new PermissionRulesetStore({ profile: permissionProfile });
   // The service owns the taint state the approval fast path has to see, and it
   // needs the host to exist first; the closure only runs once both are built.
   let permissionAuthorityService: PermissionAuthorityService | undefined;
@@ -526,7 +554,6 @@ export async function createAgentSession(
         permissionAuthorityService?.quarantineState() ?? { tainted: true },
       ),
     remember: async (operation) => {
-      mkdirSync(join(agentDir, "permissions"), { recursive: true, mode: 0o700 });
       permissionRulesetStore.append(operation.ruleset, operation.rule);
       return true;
     },
@@ -534,8 +561,9 @@ export async function createAgentSession(
   permissionAuthorityService = new PermissionAuthorityService({
     approvalHost: permissionApprovalHost,
     rulesets: permissionRulesetStore,
-    guards: new PermissionGuardStore({ directory: () => join(agentDir, "permissions") }),
+    guards: new PermissionGuardStore({ profile: permissionProfile }),
     agentDir,
+    learnedStore: { profile: permissionProfile },
   });
   const contextAppendAdmission =
     options.contextAppendAdmission ??
@@ -564,6 +592,7 @@ export async function createAgentSession(
     modelRuntime,
     ...(options.providerAuth === undefined ? {} : { providerAuth: options.providerAuth }),
     contextAppendAdmission,
+    profileContext,
     initialActiveToolNames,
     ...(allowedToolNames === undefined ? {} : { allowedToolNames }),
     ...(excludedToolNames === undefined ? {} : { excludedToolNames }),

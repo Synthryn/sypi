@@ -110,15 +110,17 @@ A clean first start seeds four profiles and records which one is active:
 
 ```
 ~/.sypi/
-~/.sypi/credentials.sqlite
-~/.sypi/profiles/economy.json
-~/.sypi/profiles/frontier.json
-~/.sypi/profiles/personal.json
-~/.sypi/profiles/work.json
+~/.sypi/profiles/cautious.json
+~/.sypi/profiles/focused.json
+~/.sypi/profiles/locked.json
+~/.sypi/profiles/trusted.json
 ~/.sypi/state.json
 ```
 
-Completing setup adds `~/.sypi/settings.json`. Later work adds directories as it needs them, including `permissions/`, `sessions/`, `checkpoints/`, `subagents/`, `ext/`, and `scratch/`.
+Completing setup adds `~/.sypi/settings.json`. Later work adds profile-owned
+directories as it needs them, including `profiles/<name>/permissions/`,
+`profiles/<name>/sessions/`, and the active profile's `auth.json` and
+`models.json` when you connect a provider.
 
 Nothing is written into the repository. SyPi reads a repository's own `.sypi/`
 directory only when it exists and the project is trusted.

@@ -93,7 +93,7 @@ After setup, SyPi opens on the home screen:
                                          v0.4.0
 
                                 type a request to start
-                   personal · mock-model · 0 skills · 2 needs review
+                   trusted · mock-model · 0 skills · 2 needs review
                    / command palette · /settings · /resume
 
 enter send · esc cancel · f2 select text
@@ -101,7 +101,7 @@ enter send · esc cancel · f2 select text
 ╭──────────────────────────────────────────────────────────────────────────╮
 │                                                                          │
 ╰─ enter send  / palette  tab complete  shift+tab plan ────────────────────╯
- Mock medium ▏ context ░░░░░ 0% 200k ▏ personal
+ Mock medium ▏ context ░░░░░ 0% 200k ▏ trusted
  elapsed under 1m · /Users/you/code/my-project
 ```
 
@@ -119,11 +119,13 @@ The agent reads the files it needs, then proposes or makes the change. Each tool
 
 ## What happens when the agent wants to run a command
 
-The active profile decides. A clean install selects the `personal` profile, and its permission ruleset is a blanket allow, so ordinary commands run without asking:
+The active profile decides. A clean install selects the Personal (`trusted`)
+profile, whose seeded ruleset allows the standard tool set while unfamiliar
+actions and the safety floor still stop for review:
 
 ```
-# sypi seed: personal profile — loose blanket allow (the global catastrophic floor still blocks disasters).
-{"action":"allow"}
+# sypi seed: Personal profile (`trusted`) — standard tools are allowed; unfamiliar actions still ask.
+{"action":"allow","tool":"bash"}
 ```
 
 The safety floor still applies. It denies destructive patterns whatever the ruleset says.

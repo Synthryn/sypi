@@ -7,7 +7,7 @@ ls ~/.sypi/
 ```
 
 ```
-credentials.sqlite  permissions  profiles  settings.json  state.json
+profiles  settings.json  state.json
 ```
 
 A new install holds less than that. SyPi creates a path the first time it needs it.
@@ -39,49 +39,45 @@ is trusted.
 
 ## The files you edit
 
-| Path                         | Holds                                                                    |
-| ---------------------------- | ------------------------------------------------------------------------ |
-| `settings.json`              | machine-wide settings                                                    |
-| `profiles/<name>.json`       | one profile of working defaults                                          |
-| `permissions/<name>.jsonl`   | one permission ruleset, one rule per line                                |
-| `keybindings.json`           | user key rebindings; SyPi never creates this file                        |
-| `models.json`                | provider API keys and model overrides; SyPi reads it and never writes it |
-| `compaction.json`            | per-model compaction cut points                                          |
-| `redact-allowlist.json`      | values and patterns secret masking should leave alone                    |
-| `themes/<name>.json`         | a theme created or installed by the user                                 |
-| `skills/<name>/SKILL.md`     | a skill created or installed by the user                                 |
-| `subagents/roster/<name>.md` | a subagent definition                                                    |
-| `ext/index.json`             | the user's copy of the extension catalog                                 |
+| Path                           | Holds                                                 |
+| ------------------------------ | ----------------------------------------------------- |
+| `settings.json`                | machine and terminal preferences shared by profiles   |
+| `profiles/<name>.json`         | one profile's authority and working defaults          |
+| `profiles/<name>/auth.json`    | that profile's provider credentials, mode `0600`      |
+| `profiles/<name>/models.json`  | that profile's model overrides                        |
+| `profiles/<name>/permissions/` | that profile's rulesets, learned state, and guards    |
+| `keybindings.json`             | your key rebindings; SyPi never creates this file     |
+| `compaction.json`              | per-model compaction cut points                       |
+| `redact-allowlist.json`        | values and patterns secret masking should leave alone |
+| `themes/<name>.json`           | a theme you wrote                                     |
+| `skills/<name>/SKILL.md`       | a skill you wrote or installed                        |
+| `subagents/roster/<name>.md`   | a subagent definition                                 |
+| `ext/index.json`               | your copy of the installed extension catalog          |
 
 ## The files SyPi owns
 
 Change these only when a page tells you to.
 
-| Path                              | Holds                                                             |
-| --------------------------------- | ----------------------------------------------------------------- |
-| `state.json`                      | the active profile, and one-time migration flags                  |
-| `credentials.sqlite`              | one row per signed-in provider, mode `0600`                       |
-| `auth.json`                       | the credential fallback used when SQLite cannot open, mode `0600` |
-| `effort-preferences.json`         | the effort level you saved, per profile                           |
-| `subagents.json`                  | the subagent roster preset, per profile                           |
-| `skill-origins.json`              | where each installed skill came from                              |
-| `permissions/<name>.learned.json` | standing denies SyPi wrote after you refused twice                |
-| `permissions/<name>.guard.json`   | which command-guard patterns raise the danger banner              |
-| `audit/audit.jsonl`               | every authority decision, and what each extension did             |
-| `logs/sandbox-bypass.log`         | every command run with the `YOLO ` prefix                         |
-| `sypi/cache/sessions.json`        | one summary per session file, so listing stays fast               |
+| Path                                      | Holds                                                               |
+| ----------------------------------------- | ------------------------------------------------------------------- |
+| `state.json`                              | the global active-profile pointer and migration flags               |
+| `skill-origins.json`                      | where each installed skill came from                                |
+| `audit/audit.jsonl`                       | every authority decision, and what each extension did               |
+| `logs/sandbox-bypass.log`                 | every command run with the `YOLO ` prefix                           |
+| `cache/sessions.json`                     | derived summaries for session listing                               |
+| an explicitly supplied legacy `auth.json` | caller-owned compatibility credentials, not the normal profile path |
 
 ## The directories that grow
 
-| Path                                | Holds                                                                       |
-| ----------------------------------- | --------------------------------------------------------------------------- |
-| `sessions/--<project path>--/`      | one JSONL file per session in that folder                                   |
-| `compaction/segments/<session-id>/` | the detail compaction dropped, when `compaction.segments` is on             |
-| `scratch/`                          | per-session throwaway workspaces                                            |
-| `npm/node_modules/`                 | extensions installed from npm                                               |
-| `git/<host>/<path>/`                | extensions installed from git                                               |
-| `bundled-extensions/`               | the core extension set, written out on the first start of a compiled binary |
-| `tmp/`                              | short-lived working files                                                   |
+| Path                                           | Holds                                                                       |
+| ---------------------------------------------- | --------------------------------------------------------------------------- |
+| `profiles/<name>/sessions/--<project path>--/` | one JSONL file per session in that folder                                   |
+| `compaction/segments/<id>/`                    | detail compaction dropped, when `compaction.segments` is on                 |
+| `profiles/<name>/scratch/`                     | per-session throwaway workspaces                                            |
+| `npm/node_modules/`                            | extensions installed from npm                                               |
+| `git/<host>/<path>/`                           | extensions installed from git                                               |
+| `bundled-extensions/`                          | the core extension set, written out on the first start of a compiled binary |
+| `tmp/`                                         | short-lived working files                                                   |
 
 A session directory name is the project's absolute path with the leading separator removed, every
 `/`, `\`, and `:` replaced by `-`, and `--` wrapped around it. Two checkouts of one repository at
@@ -115,12 +111,12 @@ Copy the whole directory:
 cp -R ~/.sypi ~/.sypi.backup
 ```
 
-That is one copy of your profiles, permission rulesets, sessions, checkpoints, subagent roster, and
-credentials.
+That is one copy of your profiles, profile permission rulesets, profile
+sessions, checkpoints, subagent roster, and profile credentials.
 
-**The copy holds live credentials.** `credentials.sqlite` and `auth.json` store their values as
-plain text, and file permissions are the only protection. Do not put the copy somewhere other
-people can read.
+**The copy holds live credentials.** Profile `auth.json` files store values as
+plain text, and file permissions are the only protection. Do not put the copy
+somewhere other people can read.
 
 ## Delete the data
 
@@ -128,11 +124,15 @@ people can read.
 rm -rf ~/.sypi
 ```
 
-That deletes everything on this page. There is no undo. Delete only the credentials with:
+That deletes everything on this page. There is no undo. Delete one profile's
+stored credentials with:
 
 ```bash
-rm ~/.sypi/credentials.sqlite ~/.sypi/auth.json
+rm ~/.sypi/profiles/trusted/auth.json ~/.sypi/profiles/trusted/models.json
 ```
+
+Environment credentials and credentials held by an external keyring are not
+removed by this command.
 
 ## If a file will not parse
 
