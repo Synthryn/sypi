@@ -2,7 +2,11 @@ import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
 import type { Transport } from "@synthryn/sypi-ai";
 import type { TUI } from "@synthryn/sypi-tui";
 import type { AppearanceMode } from "../../../core/appearance.ts";
-import type { SettingsContribution } from "../../../core/tui/settings-contributions.ts";
+import type { DiscoverySettings, MotionLevel } from "../../../core/settings-types.ts";
+import type {
+  SettingsContribution,
+  SettingsTabContribution,
+} from "../../../core/tui/settings-contributions.ts";
 import type {
   DefaultProjectTrust,
   PackageSource,
@@ -22,11 +26,13 @@ import type { SettingsUsageOptions, SettingsUsageSource } from "./settings-usage
 import type { ProfileWorkspaceOptions } from "./profile-workspace.ts";
 import type { StatuslineSettings } from "../../../core/tui/statusline/statusline-state.ts";
 import type { PresentationProfileSelectorComponent } from "./presentation-profile-selector.ts";
+import type { ModelsJsonDocument } from "../../../core/model-config.ts";
 
 export interface RetryConfig {
   enabled: boolean;
   maxRetries: number;
   baseDelayMs: number;
+  failoverModels?: string[];
   providerTimeoutMs?: number;
   providerMaxRetries?: number;
   providerMaxRetryDelayMs: number;
@@ -36,6 +42,27 @@ export interface ShellConfig {
   shellPath?: string;
   shellCommandPrefix?: string;
   npmCommand?: string;
+}
+
+export interface SettingsDocumentConfig {
+  readonly global: () => Readonly<Record<string, unknown>>;
+  readonly project: () => Readonly<Record<string, unknown>>;
+  readonly projectTrusted: () => boolean;
+  readonly setGlobal: (settings: Readonly<Record<string, unknown>>) => void;
+  readonly setProject: (settings: Readonly<Record<string, unknown>>) => void;
+  readonly editor: {
+    readonly tui: TUI;
+    readonly keybindings: KeybindingsManager;
+    readonly externalEditorCommand: string;
+  };
+  readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
+}
+
+export interface ModelsDocumentConfig {
+  readonly read: () => ModelsJsonDocument;
+  readonly write: (document: ModelsJsonDocument) => void;
+  readonly editor: SettingsDocumentConfig["editor"];
+  readonly onNotice: SettingsDocumentConfig["onNotice"];
 }
 
 export interface SettingsConfig {
@@ -99,6 +126,21 @@ export interface SettingsConfig {
   };
   /** Host-owned route content for persistent profile state. */
   profiles?: Omit<ProfileWorkspaceOptions, "onClose">;
+  /** Global and trusted project settings documents for the advanced editor. */
+  configuration?: SettingsDocumentConfig;
+  /** Credential-blind editor for custom provider/model definitions in models.json. */
+  modelsDocument?: ModelsDocumentConfig;
+  /** Global motion preference; environment overrides remain visible in the description. */
+  motion?: {
+    readonly currentValue: MotionLevel;
+    readonly set: (level: MotionLevel) => void;
+  };
+  /** Resource discovery switchboard; per-source and per-kind overrides stay in JSON. */
+  discovery?: {
+    readonly current: Pick<DiscoverySettings, "enabled" | "allowUntrusted">;
+    readonly setEnabled: (enabled: boolean) => void;
+    readonly setAllowUntrusted: (allowUntrusted: boolean) => void;
+  };
   /** Statusline segment order editor backed by the active profile's block. */
   statusline?: {
     /** Name of the profile whose `statusline.order` edits target. */
@@ -124,6 +166,19 @@ export interface SettingsConfig {
     readonly externalEditorCommand: string;
     readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
   };
+  /** User-configured search roots for skills, prompt templates, and themes. */
+  resources?: {
+    readonly skills: () => readonly string[];
+    readonly prompts: () => readonly string[];
+    readonly themes: () => readonly string[];
+    readonly setSkills: (paths: readonly string[]) => void;
+    readonly setPrompts: (paths: readonly string[]) => void;
+    readonly setThemes: (paths: readonly string[]) => void;
+    readonly tui: TUI;
+    readonly keybindings: KeybindingsManager;
+    readonly externalEditorCommand: string;
+    readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
+  };
   /** User-scoped package installation for external theme/resource packages. */
   themePackages?: {
     readonly packages: () => readonly PackageSource[];
@@ -139,9 +194,9 @@ export interface SettingsConfig {
     readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
   };
   /**
-   * Private host seam for original extension routes. This is intentionally not
-   * part of the extension SDK; adapters stay in the interactive host.
+   * Extension-owned tabs and rows adapted by the extension runner.
    */
+  tabs?: readonly SettingsTabContribution[];
   contributions?: readonly SettingsContribution[];
 }
 

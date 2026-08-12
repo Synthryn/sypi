@@ -28,7 +28,9 @@ import type {
   EntryRenderer,
   MessageRenderer,
   RegisteredCommand,
+  SettingsRowRegistration,
   SettingsRouteRegistration,
+  SettingsTabRegistration,
 } from "./registration-types.ts";
 import type { ToolDefinition, ToolInfo } from "./tool-types.ts";
 
@@ -242,6 +244,8 @@ export interface Extension {
   entryRenderers?: Map<string, EntryRenderer>;
   commands: Map<string, RegisteredCommand>;
   settingsRoutes: Map<string, SettingsRouteRegistration>;
+  settingsTabs?: Map<string, SettingsTabRegistration>;
+  settingsRows?: Map<string, SettingsRowRegistration>;
   flags: Map<string, ExtensionFlag>;
   shortcuts: Map<KeyId, ExtensionShortcut>;
 }

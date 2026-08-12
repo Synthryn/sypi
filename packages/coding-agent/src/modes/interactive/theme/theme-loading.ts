@@ -5,6 +5,8 @@ import { getCustomThemesDir, getThemesDir } from "../../../config.ts";
 import type { AppearanceMode } from "../../../core/appearance.ts";
 import {
   darkCanvas,
+  isDarkSurface,
+  isNoColorEnabled,
   resolveThemeColors,
   withThemeColorFallbacks,
   type ColorMode,
@@ -332,7 +334,14 @@ function createTheme(
   const resolvedVars = resolveThemeColors(themeJson.vars ?? {});
   const fgColors: Record<ThemeColor, string | number> = {} as Record<ThemeColor, string | number>;
   const bgColors: Record<ThemeBg, string | number> = {} as Record<ThemeBg, string | number>;
-  const terminalBackground = resolvedVars["surfaceBase"] ?? darkCanvas;
+  const terminalBackground =
+    resolvedVars["surfaceBase"] !== undefined && isDarkSurface(resolvedVars["surfaceBase"])
+      ? resolvedVars["surfaceBase"]
+      : darkCanvas;
+  const cardBackground =
+    resolvedVars["surfaceLift"] !== undefined && isDarkSurface(resolvedVars["surfaceLift"])
+      ? resolvedVars["surfaceLift"]
+      : terminalBackground;
   const bgColorKeys: Set<string> = new Set([
     "selectedBg",
     "userMessageBg",
@@ -354,7 +363,7 @@ function createTheme(
   bgColors.composerBg = terminalBackground;
   bgColors.footerBg = terminalBackground;
   bgColors.inputBg = terminalBackground;
-  bgColors.cardBg = resolvedVars["surfaceLift"] ?? terminalBackground;
+  bgColors.cardBg = cardBackground;
   return new Theme(fgColors, bgColors, colorMode, {
     name: displayName ?? themeJson.name,
     sourcePath,
@@ -387,7 +396,7 @@ export function loadTheme(
 }
 
 function detectColorMode(): ColorMode {
-  if (process.env["NO_COLOR"]) return "none";
+  if (isNoColorEnabled()) return "none";
   if (getCapabilities().trueColor) return "truecolor";
   return (process.env["TERM"] ?? "").includes("256color") ? "256color" : "16color";
 }

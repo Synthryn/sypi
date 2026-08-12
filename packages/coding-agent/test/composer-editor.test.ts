@@ -118,7 +118,8 @@ describe("package composer", () => {
     composer.focused = true;
     const lines = composer.render(20);
 
-    expect(lines.some((line) => line.includes("sypi"))).toBe(true);
+    expect(lines.some((line) => line.includes("sypi"))).toBe(false);
+    expect(lines.some((line) => line.includes("input active"))).toBe(false);
     expect(lines.some((line) => line.includes("enter send"))).toBe(true);
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
@@ -155,7 +156,8 @@ describe("package composer", () => {
       expect(top.endsWith("╮"), `top corner at ${width}`).toBe(true);
       expect(bottom.startsWith("╰"), `bottom corner at ${width}`).toBe(true);
       expect(bottom.endsWith("╯"), `bottom corner at ${width}`).toBe(true);
-      expect(top, `status at ${width}`).toContain("input active");
+      expect(top, `top edge at ${width}`).not.toContain("input active");
+      expect(top, `top edge brand at ${width}`).not.toContain("sypi");
       expect(bottom, `legend at ${width}`).toContain("enter send");
       expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
     }

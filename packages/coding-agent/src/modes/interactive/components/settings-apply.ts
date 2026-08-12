@@ -129,7 +129,12 @@ export function applySettingChange(
       callbacks.onThemeChange(newValue);
       break;
     default:
-      contributions.get(id)?.open();
+      const contribution = contributions.get(id);
+      if (contribution?.change !== undefined) {
+        contribution.change(newValue);
+      } else {
+        contribution?.open?.();
+      }
       break;
   }
 }

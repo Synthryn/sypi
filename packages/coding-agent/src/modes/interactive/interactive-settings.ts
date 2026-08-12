@@ -2,7 +2,7 @@ import type { AgentSession } from "../../core/agent-session.ts";
 import type { AgentSessionRuntime } from "../../core/agent-session-runtime.ts";
 import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../core/http-dispatcher.ts";
 import type { KeybindingsManager } from "../../core/keybindings.ts";
-import type { EffectiveProfileOptions } from "../../core/profile.ts";
+import { resolveEffectiveProfile, type EffectiveProfileOptions } from "../../core/profile.ts";
 import type { OverlayFactory, OverlayHostOptions } from "../../core/tui/overlay.ts";
 import { openSettingsWorkspace } from "../../core/tui/settings-workspace.ts";
 import type { SessionManager } from "../../core/session-manager.ts";
@@ -22,9 +22,15 @@ import type { PresentationProfileSelectorComponent } from "./components/presenta
 import { ToolExecutionComponent } from "./components/tool-execution.ts";
 import type { StatusIndicator } from "./components/status-indicator.ts";
 import { UserMessageComponent } from "./components/user-message.ts";
-import { getAvailableThemes, setRegisteredThemes } from "./theme/theme.ts";
+import {
+  DEFAULT_THEME,
+  getAvailableThemes,
+  resolveThemeSetting,
+  setRegisteredThemes,
+} from "./theme/theme.ts";
 import type { InteractiveThemeController } from "./theme/theme-controller.ts";
 import type { LoginFlow } from "./login-flow.ts";
+import { createInteractiveModelSettings } from "./interactive-settings-models.ts";
 
 export interface InteractiveSettingsHost {
   readonly ui: TUI;
@@ -111,70 +117,10 @@ export function showInteractiveSettings(
             isProviderConfigured: (providerId) =>
               host.session.modelRuntime.hasConfiguredAuth(providerId),
           },
-          models: {
-            ...(host.session.model === undefined
-              ? {}
-              : { active: { provider: host.session.model.provider, id: host.session.model.id } }),
-            source: {
-              snapshot: () =>
-                host.session.modelRuntime.getAvailableSnapshot().map((model) => ({
-                  provider: model.provider,
-                  id: model.id,
-                  label: model.name || model.id,
-                  contextWindow: model.contextWindow,
-                  cost: { input: model.cost.input, output: model.cost.output },
-                  reasoning: model.reasoning,
-                  input: model.input,
-                })),
-              refresh: async ({ signal }) => {
-                const result = await host.session.modelRuntime.refresh({ signal });
-                const errors = [...result.errors]
-                  .map(
-                    ([provider, error]) =>
-                      `${provider}: ${error instanceof Error ? error.message : String(error)}`,
-                  )
-                  .join("; ");
-                return {
-                  models: host.session.modelRuntime.getAvailableSnapshot().map((model) => ({
-                    provider: model.provider,
-                    id: model.id,
-                    label: model.name || model.id,
-                    contextWindow: model.contextWindow,
-                    cost: { input: model.cost.input, output: model.cost.output },
-                    reasoning: model.reasoning,
-                    input: model.input,
-                  })),
-                  ...(errors ? { error: errors } : {}),
-                };
-              },
-            },
-            providers: host.session.modelRuntime.getProviders().map((provider) => ({
-              id: provider.id,
-              label: provider.name,
-              configured: host.session.modelRuntime.hasConfiguredAuth(provider.id),
-              auth:
-                [
-                  ...(provider.auth.oauth === undefined ? [] : ["oauth"]),
-                  ...(provider.auth.apiKey === undefined ? [] : ["api key or environment"]),
-                ].join(" or ") || "external auth",
-              modelCount: host.session.modelRuntime.getModels(provider.id).length,
-              loginAvailable:
-                provider.auth.oauth !== undefined || provider.auth.apiKey !== undefined,
-            })),
-            loginProvider: (providerId) => {
-              loginProvider = providerId;
-              closeSettings();
-            },
-            select: async ({ provider, id }) => {
-              const model = host.session.modelRuntime
-                .getAvailableSnapshot()
-                .find((candidate) => candidate.provider === provider && candidate.id === id);
-              if (model === undefined)
-                throw new Error("model is no longer available; refresh models and retry");
-              await host.session.setModel(model);
-              host.updateEditorBorderColor();
-            },
-          },
+          ...createInteractiveModelSettings(host, (providerId) => {
+            loginProvider = providerId;
+            closeSettings();
+          }),
           autoCompact: host.session.autoCompactionEnabled,
           showImages: host.settingsManager.getShowImages(),
           imageWidthCells: host.settingsManager.getImageWidthCells(),
@@ -188,7 +134,11 @@ export function showInteractiveSettings(
           httpIdleTimeoutMs: host.settingsManager.getHttpIdleTimeoutMs(),
           thinkingLevel: host.session.thinkingLevel,
           availableThinkingLevels: host.session.getAvailableThinkingLevels(),
-          currentTheme: host.settingsManager.getThemeSetting() || "dark",
+          currentTheme:
+            resolveThemeSetting(
+              host.settingsManager.getThemeSetting(),
+              host.themeController.getTerminalTheme(),
+            ) ?? DEFAULT_THEME,
           appearance: host.settingsManager.getAppearanceMode(),
           terminalTheme: host.themeController.getTerminalTheme(),
           availableThemes: getAvailableThemes(),
@@ -213,6 +163,7 @@ export function showInteractiveSettings(
             enabled: host.settingsManager.getRetryEnabled(),
             maxRetries: host.settingsManager.getRetrySettings().maxRetries,
             baseDelayMs: host.settingsManager.getRetrySettings().baseDelayMs,
+            failoverModels: host.settingsManager.getRetryFailoverModels(),
             providerTimeoutMs: host.settingsManager.getProviderRetrySettings().timeoutMs,
             providerMaxRetries: host.settingsManager.getProviderRetrySettings().maxRetries,
             providerMaxRetryDelayMs:
@@ -243,9 +194,30 @@ export function showInteractiveSettings(
           profiles: {
             agentDir: host.runtimeHost.services.agentDir,
             activeProfile: () => host.session.getActiveProfileName(),
+            currentProfile: () => resolveEffectiveProfile(host.profileOptions()).body,
             onUse: async () => {
               await host.session.reload();
               await host.themeController.applyFromSettings();
+            },
+            onNotice: (message, level) => host.showExtensionNotify(message, level),
+            editor: {
+              tui: host.ui,
+              keybindings: host.keybindings,
+              externalEditorCommand: host.settingsManager.getExternalEditorCommand(),
+            },
+          },
+          configuration: {
+            global: () =>
+              Object.fromEntries(Object.entries(host.settingsManager.getGlobalSettings())),
+            project: () =>
+              Object.fromEntries(Object.entries(host.settingsManager.getProjectSettings())),
+            projectTrusted: () => host.settingsManager.isProjectTrusted(),
+            setGlobal: (settings) => host.settingsManager.replaceGlobalSettings(settings),
+            setProject: (settings) => host.settingsManager.replaceProjectSettings(settings),
+            editor: {
+              tui: host.ui,
+              keybindings: host.keybindings,
+              externalEditorCommand: host.settingsManager.getExternalEditorCommand(),
             },
             onNotice: (message, level) => host.showExtensionNotify(message, level),
           },
@@ -259,15 +231,6 @@ export function showInteractiveSettings(
             host.runtimeHost.services.agentDir,
             (message, level) => host.showExtensionNotify(message, level),
           ),
-          extensions: {
-            installed: host.session.extensionRunner.getExtensionSummaries(),
-            packages: () => host.settingsManager.getPackages(),
-            setPackages: (packages) => host.settingsManager.setPackages([...packages]),
-            tui: host.ui,
-            keybindings: host.keybindings,
-            externalEditorCommand: host.settingsManager.getExternalEditorCommand(),
-            onNotice: (message, level) => host.showExtensionNotify(message, level),
-          },
           themePackages: {
             packages: () => host.settingsManager.getPackages(),
             install: async (source) => {
@@ -284,6 +247,28 @@ export function showInteractiveSettings(
             },
             onNotice: (message, level) => host.showExtensionNotify(message, level),
           },
+          extensions: {
+            installed: host.session.extensionRunner.getExtensionSummaries(),
+            packages: () => host.settingsManager.getPackages(),
+            setPackages: (packages) => host.settingsManager.setPackages([...packages]),
+            tui: host.ui,
+            keybindings: host.keybindings,
+            externalEditorCommand: host.settingsManager.getExternalEditorCommand(),
+            onNotice: (message, level) => host.showExtensionNotify(message, level),
+          },
+          resources: {
+            skills: () => host.settingsManager.getSkillPaths(),
+            prompts: () => host.settingsManager.getPromptTemplatePaths(),
+            themes: () => host.settingsManager.getThemePaths(),
+            setSkills: (paths) => host.settingsManager.setSkillPaths([...paths]),
+            setPrompts: (paths) => host.settingsManager.setPromptTemplatePaths([...paths]),
+            setThemes: (paths) => host.settingsManager.setThemePaths([...paths]),
+            tui: host.ui,
+            keybindings: host.keybindings,
+            externalEditorCommand: host.settingsManager.getExternalEditorCommand(),
+            onNotice: (message, level) => host.showExtensionNotify(message, level),
+          },
+          tabs: host.session.extensionRunner.getSettingsTabs(),
           contributions: host.session.extensionRunner.getSettingsContributions(),
         },
         {
@@ -460,6 +445,7 @@ export function showInteractiveSettings(
             host.settingsManager.setRetryEnabled(next.enabled);
             host.settingsManager.setRetryMaxRetries(next.maxRetries);
             host.settingsManager.setRetryBaseDelayMs(next.baseDelayMs);
+            host.settingsManager.setRetryFailoverModels(next.failoverModels ?? []);
             host.settingsManager.setProviderRetryTimeoutMs(next.providerTimeoutMs);
             host.settingsManager.setProviderRetryMaxRetries(next.providerMaxRetries);
             host.settingsManager.setProviderRetryMaxRetryDelayMs(next.providerMaxRetryDelayMs);

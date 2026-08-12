@@ -155,4 +155,13 @@ describe("theme semantic-surface contract", () => {
       expect(visibleWidth(rendered)).toBe(20);
     }
   });
+
+  it("treats every non-empty NO_COLOR value as color disabled", () => {
+    vi.stubEnv("NO_COLOR", "0");
+    initTheme("dark", false);
+    const loaded = getThemeByName("dark");
+    if (loaded === undefined) throw new Error("dark theme did not load");
+    expect(loaded.getColorMode()).toBe("none");
+    expect(loaded.getBgAnsi("canvasBg")).toBe("");
+  });
 });

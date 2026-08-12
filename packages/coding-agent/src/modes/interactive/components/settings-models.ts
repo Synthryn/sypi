@@ -484,7 +484,7 @@ export class SettingsModelsComponent extends Container {
         "",
       ),
     );
-    return [border, ...header.slice(1), "", paneTitle, ...body, "", footer, border];
+    return [border, ...header.slice(1), paneTitle, ...body, "", footer, border];
   }
 
   private focusContext(context: RenderContext, focus: PaneFocus): RenderContext {

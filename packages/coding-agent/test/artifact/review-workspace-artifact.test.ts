@@ -350,7 +350,7 @@ async function proveWorkspace(
       throw new Error(`${artifact.kind} ${color.name} launch: ${message}`, { cause: error });
     }
     try {
-      await terminal.waitForText("input active", {
+      await terminal.waitForText("enter send", {
         timeoutMs: 25_000,
         message: `${artifact.kind} composer`,
       });

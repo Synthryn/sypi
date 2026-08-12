@@ -88,6 +88,7 @@ import type {
   ReplacedSessionContext,
   ResolvedCommand,
   ResourcesDiscoverEvent,
+  SettingsRowRegistration,
   SessionBeforeCompactResult,
   SessionBeforeForkResult,
   SessionBeforeSwitchResult,
@@ -101,7 +102,10 @@ import type {
   UserBashEventResult,
 } from "./types.ts";
 import { STALE_EXTENSION_CONTEXT_MESSAGE } from "./runtime-types.ts";
-import type { SettingsContribution } from "../tui/settings-contributions.ts";
+import type {
+  SettingsContribution,
+  SettingsTabContribution,
+} from "../tui/settings-contributions.ts";
 import type { StatuslineLiveHooks } from "../statusline-live-hooks.ts";
 import { CoreStatuslineHooks } from "./core-statusline-hooks.ts";
 import { ExtensionEventDispatcher } from "./runner-events.ts";
@@ -888,26 +892,105 @@ export class ExtensionRunner {
     return this.resolveRegisteredCommands();
   }
 
-  /** Adapt extension-owned routes to the interactive host's private Settings seam. */
+  getSettingsTabs(): readonly SettingsTabContribution[] {
+    const tabs: SettingsTabContribution[] = [];
+    for (const extension of this.extensions) {
+      tabs.push(...(extension.settingsTabs?.values() ?? []));
+    }
+    return tabs;
+  }
+
+  /** Adapt extension-owned settings registrations to the interactive host seam. */
   getSettingsContributions(): readonly SettingsContribution[] {
+    const rows: SettingsContribution[] = [];
+    for (const extension of this.extensions) {
+      for (const row of extension.settingsRows?.values() ?? [])
+        rows.push(this.adaptSettingsRow(row));
+    }
     const routes: SettingsRouteRegistration[] = [];
     for (const extension of this.extensions) routes.push(...extension.settingsRoutes.values());
-    return routes.map((route) => ({
-      id: route.id,
-      category: route.category,
-      label: route.label,
-      description: route.description,
-      currentValue: route.currentValue(),
-      open: () => {
-        void route.open(this.createCommandContext()).catch((error: unknown) => {
-          this.emitError({
-            extensionPath: `settings:${route.id}`,
-            event: "settings route",
-            error: error instanceof Error ? error.message : String(error),
-          });
+    rows.push(
+      ...routes.map((route) => ({
+        id: route.id,
+        tab: route.category,
+        category: route.category,
+        label: route.label,
+        description: route.description,
+        currentValue: this.readSettingsValue(route.id, () => route.currentValue()),
+        open: () =>
+          this.runSettingsCallback(route.id, "settings route", () =>
+            route.open(this.createCommandContext()),
+          ),
+      })),
+    );
+    return rows;
+  }
+
+  private adaptSettingsRow(row: SettingsRowRegistration): SettingsContribution {
+    return {
+      id: row.id,
+      tab: row.tab,
+      category: row.tab,
+      ...(row.group === undefined ? {} : { group: row.group }),
+      label: row.label,
+      description: row.description,
+      currentValue: this.readSettingsValue(row.id, () => row.currentValue()),
+      ...(row.values === undefined ? {} : { values: [...row.values] }),
+      ...(row.open === undefined
+        ? {}
+        : {
+            open: () =>
+              this.runSettingsCallback(row.id, "settings row", () =>
+                row.open?.(this.createCommandContext()),
+              ),
+          }),
+      ...(row.change === undefined
+        ? {}
+        : {
+            change: (value: string) =>
+              this.runSettingsCallback(row.id, "settings row", () =>
+                row.change?.(value, this.createCommandContext()),
+              ),
+          }),
+    };
+  }
+
+  private readSettingsValue(id: string, read: () => string): string {
+    try {
+      const value: unknown = read();
+      return typeof value === "string" ? value : String(value);
+    } catch (error: unknown) {
+      this.emitError({
+        extensionPath: `settings:${id}`,
+        event: "settings value",
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return "unavailable";
+    }
+  }
+
+  private runSettingsCallback(
+    id: string,
+    event: string,
+    callback: () => Promise<void> | void,
+  ): void {
+    try {
+      const result = callback();
+      if (result === undefined) return;
+      void result.catch((error: unknown) => {
+        this.emitError({
+          extensionPath: `settings:${id}`,
+          event,
+          error: error instanceof Error ? error.message : String(error),
         });
-      },
-    }));
+      });
+    } catch (error: unknown) {
+      this.emitError({
+        extensionPath: `settings:${id}`,
+        event,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   getCommand(name: string): ResolvedCommand | undefined {

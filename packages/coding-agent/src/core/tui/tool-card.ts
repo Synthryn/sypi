@@ -289,18 +289,24 @@ export function renderToolCardBody(
     details: input.details,
     isError: input.isError,
   };
-  const full = cardSpec.expand(view, input.target, width, theme);
   const collapsed = [...(cardSpec.collapse?.(view, input.target, width, theme) ?? [])];
   if (input.isError) {
-    const detail = input.text.split("\n").find((line) => line.trim() !== "");
+    const detail = firstNonEmptyLine(input.text);
     if (detail !== undefined) collapsed.push(theme.fg("error", detail.trim()));
   }
-  const lines = input.expanded ? full : collapsed;
+  if (!input.expanded) {
+    const hasOutput = input.text.trim() !== "" || input.diff !== undefined;
+    return {
+      lines: collapsed,
+      expandable: (cardSpec.alwaysShowExpandHint === true && collapsed.length > 0) || hasOutput,
+    };
+  }
+
+  const full = cardSpec.expand(view, input.target, width, theme);
   return {
-    lines,
+    lines: full,
     expandable:
-      full.length > collapsed.length ||
-      (cardSpec.alwaysShowExpandHint === true && lines.length > 0),
+      full.length > collapsed.length || (cardSpec.alwaysShowExpandHint === true && full.length > 0),
   };
 }
 

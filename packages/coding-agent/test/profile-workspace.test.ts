@@ -189,6 +189,25 @@ describe("ProfileWorkspaceComponent", () => {
     ).toBe(true);
   });
 
+  it("explains blank creation and saves the current profile as a new copy", () => {
+    const component = workspace();
+    component.handleInput("\u001b[B");
+    expect(strip(component.render(120).join("\n"))).toContain("create profile");
+    component.handleInput("\r");
+    expect(strip(component.render(120).join("\n"))).toContain(
+      "unset settings inherit the defaults",
+    );
+    component.handleInput("\u001b");
+
+    component.handleInput("\u001b[B");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+    for (const character of "snapshot") component.handleInput(character);
+    component.handleInput("\r");
+
+    expect(readProfileDocument(agentDir, "snapshot")).toEqual({ model: "provider/personal" });
+  });
+
   it("duplicates and retires profiles through pointer actions", async () => {
     const component = workspace();
     const pickerRegions: RenderedRegion[] = [];
@@ -341,6 +360,29 @@ describe("ProfileWorkspaceComponent", () => {
     expect(pointerComponent.render(80).join("\n")).toContain("edit JSON object");
   });
 
+  it("opens the typed profile field browser and persists a scalar setting", () => {
+    const component = workspace();
+    component.handleInput("\r");
+    for (let index = 0; index < 4; index += 1) component.handleInput("\u001b[B");
+    component.handleInput("\r");
+
+    expect(strip(component.render(100).join("\n"))).toContain("profile · personal · settings");
+    expect(component.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
+    for (const character of "compaction.autoCompact") component.handleInput(character);
+    component.handleInput("\r");
+    expect(strip(component.render(80).join("\n"))).toContain("inherit");
+    expect(strip(component.render(80).join("\n"))).toContain("on");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+
+    expect(readProfileDocument(agentDir, "personal")).toEqual({
+      model: "provider/personal",
+      compaction: { autoCompact: true },
+    });
+    component.handleInput("\u001b");
+    expect(strip(component.render(80).join("\n"))).toContain("profile · personal");
+  });
+
   it("rejects non-object JSON edits without changing the profile", () => {
     const onNotice = vi.fn<(message: string) => void>();
     const component = new ProfileWorkspaceComponent({
@@ -363,6 +405,31 @@ describe("ProfileWorkspaceComponent", () => {
     expect(onNotice).toHaveBeenCalledWith("profile JSON must be an object", "error");
     // The draft survives the failed submit so the next Enter can retry.
     expect(strip(component.render(80).join("\n"))).toContain("[");
+  });
+
+  it("rejects declared profile values outside their schema", () => {
+    const onNotice = vi.fn<(message: string) => void>();
+    const component = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => "personal",
+      onUse: () => {},
+      onNotice,
+      onClose: () => {},
+    });
+    component.handleInput("\r");
+    for (let index = 0; index < 3; index += 1) component.handleInput("\u001b[B");
+    component.handleInput("\r");
+    for (let index = 0; index < 64; index += 1) component.handleInput("\u007f");
+    for (const character of '{"memory":{"aggressiveness":"turbo"}}') {
+      component.handleInput(character);
+    }
+    component.handleInput("\r");
+
+    expect(readProfileDocument(agentDir, "personal")).toEqual({ model: "provider/personal" });
+    expect(onNotice).toHaveBeenCalledWith(
+      expect.stringContaining("profile JSON memory.aggressiveness"),
+      "error",
+    );
   });
 
   it("moves an active profile to a successor when keyboard confirmation deletes it", async () => {

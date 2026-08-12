@@ -31,6 +31,31 @@ describe("SettingsManager", () => {
     }
   });
 
+  it("replaces complete scoped documents for the advanced JSON editor", async () => {
+    const manager = SettingsManager.create(projectDir, agentDir);
+
+    manager.replaceGlobalSettings({ theme: "maple", futureGlobalKey: { enabled: true } });
+    manager.replaceProjectSettings({ quietStartup: true, futureProjectKey: ["one", "two"] });
+    await manager.flush();
+
+    expect(manager.getGlobalSettings()).toMatchObject({
+      theme: "maple",
+      futureGlobalKey: { enabled: true },
+    });
+    expect(manager.getProjectSettings()).toMatchObject({
+      quietStartup: true,
+      futureProjectKey: ["one", "two"],
+    });
+    expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8"))).toMatchObject({
+      futureGlobalKey: { enabled: true },
+    });
+    expect(
+      JSON.parse(readFileSync(join(projectDir, ".sypi", "settings.json"), "utf8")),
+    ).toMatchObject({
+      futureProjectKey: ["one", "two"],
+    });
+  });
+
   describe("preserves externally added settings", () => {
     it("removes legacy enabledModels when settings are next saved", async () => {
       // Create initial settings file
@@ -238,14 +263,14 @@ describe("SettingsManager", () => {
 
     it("stores appearance independently from theme identity", async () => {
       const manager = SettingsManager.create(projectDir, agentDir);
-      expect(manager.getAppearanceMode()).toBe("system");
+      expect(manager.getAppearanceMode()).toBe("dark");
 
       manager.setTheme("synthryn");
-      manager.setAppearanceMode("light");
+      manager.setAppearanceMode("dark");
       await manager.flush();
 
       const savedSettings = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf-8"));
-      expect(savedSettings).toMatchObject({ theme: "synthryn", ui: { appearance: "light" } });
+      expect(savedSettings).toMatchObject({ theme: "synthryn", ui: { appearance: "dark" } });
     });
   });
 
@@ -636,6 +661,9 @@ describe("SettingsManager", () => {
       manager.setCompactionKeepRecentTokens(10_000);
       manager.setBranchSummarySkipPrompt(true);
       manager.setBranchSummaryReserveTokens(4096);
+      manager.setMotionLevel("reduced");
+      manager.setDiscoveryEnabled(false);
+      manager.setDiscoveryAllowUntrusted(true);
       await manager.flush();
 
       const reloaded = SettingsManager.create(projectDir, agentDir);
@@ -652,6 +680,11 @@ describe("SettingsManager", () => {
       expect(reloaded.getCompactionKeepRecentTokens()).toBe(10_000);
       expect(reloaded.getBranchSummarySkipPrompt()).toBe(true);
       expect(reloaded.getBranchSummarySettings().reserveTokens).toBe(4096);
+      expect(reloaded.getMotionLevel({})).toBe("reduced");
+      expect(reloaded.getDiscoverySettings()).toMatchObject({
+        enabled: false,
+        allowUntrusted: true,
+      });
     });
 
     it("clears optional values when set to undefined", async () => {
@@ -680,8 +713,10 @@ describe("SettingsManager", () => {
 
     it("writes retry and compaction budgets through the group setters", async () => {
       const manager = SettingsManager.create(projectDir, agentDir);
+      expect(manager.getRetryFailoverModels()).toEqual([]);
       manager.setRetryMaxRetries(5);
       manager.setRetryBaseDelayMs(1000);
+      manager.setRetryFailoverModels([" faux/backup ", "faux/backup", ""]);
       manager.setProviderRetryMaxRetryDelayMs(0);
       manager.setCompactionReserveTokens(65_536);
       await manager.flush();
@@ -689,8 +724,13 @@ describe("SettingsManager", () => {
       const reloaded = SettingsManager.create(projectDir, agentDir);
       expect(reloaded.getRetrySettings().maxRetries).toBe(5);
       expect(reloaded.getRetrySettings().baseDelayMs).toBe(1000);
+      expect(reloaded.getRetryFailoverModels()).toEqual(["faux/backup"]);
       expect(reloaded.getProviderRetrySettings().maxRetryDelayMs).toBe(0);
       expect(reloaded.getCompactionReserveTokens()).toBe(65_536);
+
+      reloaded.setRetryFailoverModels([]);
+      await reloaded.flush();
+      expect(reloaded.getRetryFailoverModels()).toEqual([]);
     });
   });
 

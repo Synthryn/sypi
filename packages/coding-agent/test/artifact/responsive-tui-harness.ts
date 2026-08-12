@@ -287,6 +287,26 @@ export async function renderedCell(
   );
 }
 
+export async function selectedTextCell(
+  terminal: TerminalSession,
+  text: string,
+  label = `selected rendered text ${text}`,
+): Promise<{ readonly column: number; readonly row: number }> {
+  const needle = text.toLowerCase();
+  return locateCell(
+    terminal,
+    () => {
+      for (const [index, line] of terminal.viewport().entries()) {
+        const lower = line.toLowerCase();
+        const column = lower.indexOf(needle);
+        if (column >= 0 && lower.includes("→")) return { column: column + 1, row: index + 1 };
+      }
+      throw new Error(`selected rendered text is missing: ${text}\n${terminal.screen()}`);
+    },
+    label,
+  );
+}
+
 export async function selectedCommandCell(
   terminal: TerminalSession,
   command: string,
@@ -390,8 +410,8 @@ export function repairPrompt(columns: number): string {
 /**
  * Wait until no slash palette is open. The composer legend switches to
  * "tab choose" whenever a palette (autocomplete) is showing, so its absence is
- * the only reliable close signal — "input active" stays visible while the
- * palette is open, because the composer keeps focus for filtering.
+ * the only reliable close signal — the composer keeps focus while the palette
+ * is open for filtering.
  */
 export async function waitForPaletteClosed(
   terminal: TerminalSession,

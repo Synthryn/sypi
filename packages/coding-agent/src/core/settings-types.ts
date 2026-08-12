@@ -43,6 +43,8 @@ export interface RetrySettings {
   enabled?: boolean; // default: true
   maxRetries?: number; // default: 3
   baseDelayMs?: number; // default: 2000 (exponential backoff: 2s, 4s, 8s)
+  /** Ordered exact provider/model references; absent or empty disables failover. */
+  failoverModels?: string[];
   provider?: ProviderRetrySettings;
 }
 

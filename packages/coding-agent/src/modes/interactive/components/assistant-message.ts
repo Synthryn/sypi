@@ -1,8 +1,10 @@
 import type { AssistantMessage } from "@synthryn/sypi-ai";
 import {
   Container,
+  mapVirtualizedLines,
   Markdown,
   type MarkdownTheme,
+  type VirtualizedLines,
   Spacer,
   Text,
   TruncatedText,
@@ -227,6 +229,16 @@ export class AssistantMessageComponent extends Container {
     this.isStreaming = streaming;
   }
 
+  getContentLines(width: number): VirtualizedLines {
+    const source = this.getChildContentLines(width);
+    return mapVirtualizedLines(source, (line, index, length) => {
+      if (this.hasToolCalls || length === 0) return line;
+      if (index === 0) return `${OSC133_ZONE_START}${line}`;
+      if (index === length - 1) return `${OSC133_ZONE_END}${OSC133_ZONE_FINAL}${line}`;
+      return line;
+    });
+  }
+
   override render(width: number): string[] {
     const lines = super.render(width);
     if (this.hasToolCalls || lines.length === 0) {
@@ -323,13 +335,11 @@ export class AssistantMessageComponent extends Container {
               italic: true,
             },
           );
-          const thinkingLines = thinkingMarkdown
-            .render(TRANSCRIPT_SECTION_PREVIEW_WIDTH)
-            .map((line) => `${" ".repeat(Math.max(0, this.outputPad))}${line.trimEnd()}`);
           this.contentContainer.addChild(
             new TranscriptSection({
               label: "thinking",
-              lines: thinkingLines,
+              content: thinkingMarkdown,
+              contentPrefix: " ".repeat(Math.max(0, this.outputPad)),
               borderColor: "thinkingText",
               maxWidth: TRANSCRIPT_SECTION_PREVIEW_WIDTH + 4,
             }),

@@ -80,6 +80,7 @@ import { expandFileMentions } from "../../cli/file-processor.ts";
 import { createCompactionSummaryMessage } from "../../core/messages.ts";
 import { execCommand } from "../../core/exec.ts";
 import { findExactModelReferenceMatch } from "../../core/model-resolver.ts";
+import { isRuntimeProfileEnabled, RuntimeProfiler } from "../../core/runtime-profiler.ts";
 import {
   formatMissingSessionCwdPrompt,
   type MissingSessionCwdError,
@@ -142,6 +143,7 @@ import {
   AssistantMessageComponent,
   splitAssistantToolTimeline,
 } from "./components/assistant-message.ts";
+import { StreamingRenderGate } from "./components/streaming-render-gate.ts";
 import { BashExecutionComponent } from "./components/bash-execution.ts";
 import { BranchSummaryMessageComponent } from "./components/branch-summary-message.ts";
 import { CompactionSummaryMessageComponent } from "./components/compaction-summary-message.ts";
@@ -430,6 +432,7 @@ export class InteractiveMode {
   // Streaming message tracking
   private streamingComponent: AssistantMessageComponent | undefined = undefined;
   private streamingMessage: AssistantMessage | undefined = undefined;
+  private readonly streamingRenderGate: StreamingRenderGate<AssistantMessage>;
 
   // Tool execution tracking: toolCallId -> component
   private pendingTools = new Map<string, ToolExecutionComponent>();
@@ -505,6 +508,7 @@ export class InteractiveMode {
   private themeController: InteractiveThemeController;
   private loginFlow: LoginFlow;
   private commandHandlers: CommandHandlers;
+  private readonly profiler: RuntimeProfiler;
   private readonly motion: MotionRuntime;
   private readonly now: () => number;
   private readonly userAttention = new UserAttentionTracker();
@@ -545,6 +549,12 @@ export class InteractiveMode {
       this.settingsManager.getShowHardwareCursor(),
       getAgentDir(),
     );
+    this.streamingRenderGate = new StreamingRenderGate(
+      (message) => this.streamingComponent?.updateContent(message),
+      () => this.ui.requestRender(),
+      { intervalMs: 80 },
+    );
+    this.profiler = new RuntimeProfiler(this.ui);
     this.ui.setClearOnShrink(this.settingsManager.getClearOnShrink());
     this.headerContainer = new Container();
     this.loadedResourcesContainer = new Container();
@@ -854,6 +864,7 @@ export class InteractiveMode {
    */
   async run(): Promise<void> {
     await this.init();
+    await this.startPerformanceProfile();
 
     if (!process.env["SYPI_OFFLINE"]) {
       void this.session.modelRuntime
@@ -1191,8 +1202,30 @@ export class InteractiveMode {
     const message = error instanceof Error ? error.message : String(error);
     this.showError(`${prefix}: ${message}`);
     stopThemeWatcher();
+    await this.finishPerformanceProfile();
     this.stop();
     process.exit(1);
+  }
+
+  private async startPerformanceProfile(): Promise<void> {
+    if (!isRuntimeProfileEnabled()) return;
+    try {
+      await this.profiler.start();
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : `performance: ${String(error)}`;
+      process.stderr.write(`${message}\n`);
+    }
+  }
+
+  private async finishPerformanceProfile(): Promise<void> {
+    if (!this.profiler.active) return;
+    try {
+      const result = await this.profiler.stop();
+      process.stderr.write(`performance: report saved to ${result.report.reportPath}\n`);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : `performance: ${String(error)}`;
+      process.stderr.write(`${message}\n`);
+    }
   }
 
   private renderCurrentSessionState(): void {
@@ -1200,6 +1233,7 @@ export class InteractiveMode {
     this.chatContainer.clear();
     this.pendingMessagesContainer.clear();
     this.compactionQueuedMessages = [];
+    this.streamingRenderGate.clear();
     this.streamingComponent = undefined;
     this.streamingMessage = undefined;
     this.pendingTools.clear();
@@ -1215,6 +1249,7 @@ export class InteractiveMode {
     this.pendingMessagesContainer.clear();
     this.chatContainer.clear();
     this.compactionQueuedMessages = [];
+    this.streamingRenderGate.clear();
     this.streamingComponent = undefined;
     this.streamingMessage = undefined;
     this.pendingTools.clear();
@@ -2120,6 +2155,7 @@ export class InteractiveMode {
           this.updatePendingMessagesDisplay();
           this.ui.requestRender();
         } else if (event.message.role === "assistant") {
+          this.streamingRenderGate.clear();
           this.streamingComponent = new AssistantMessageComponent(
             undefined,
             this.hideThinkingBlock,
@@ -2127,9 +2163,10 @@ export class InteractiveMode {
             this.hiddenThinkingLabel,
             this.outputPad,
           );
+          this.streamingComponent.setStreaming(true);
           this.streamingMessage = event.message;
           appendTranscriptLive(this.chatContainer, this.streamingComponent);
-          this.streamingComponent.updateContent(
+          this.streamingRenderGate.flush(
             splitAssistantToolTimeline(this.streamingMessage).beforeTools,
           );
           this.ui.requestRender();
@@ -2140,7 +2177,7 @@ export class InteractiveMode {
         if (this.streamingComponent && event.message.role === "assistant") {
           this.streamingMessage = event.message;
           const timeline = splitAssistantToolTimeline(this.streamingMessage);
-          this.streamingComponent.updateContent(timeline.beforeTools);
+          this.streamingRenderGate.enqueue(timeline.beforeTools);
 
           for (const content of this.streamingMessage.content) {
             if (content.type === "toolCall") {
@@ -2195,7 +2232,8 @@ export class InteractiveMode {
             this.streamingMessage.errorMessage = errorMessage;
           }
           const timeline = splitAssistantToolTimeline(this.streamingMessage);
-          this.streamingComponent.updateContent(timeline.beforeTools);
+          this.streamingComponent.setStreaming(false);
+          this.streamingRenderGate.flush(timeline.beforeTools);
           const outcome: TranscriptOutcome =
             this.streamingMessage.stopReason === "aborted"
               ? "interrupted"
@@ -2317,6 +2355,7 @@ export class InteractiveMode {
 
       case "agent_end":
         this.pendingToolFollowups.clear();
+        this.streamingRenderGate.clear();
         if (this.settingsManager.getShowTerminalProgress()) {
           this.ui.terminal.setProgress(false);
         }
@@ -2911,6 +2950,7 @@ export class InteractiveMode {
       await this.herdrReporter.dispose();
       this.themeController.disableAutoSync();
       await this.ui.terminal.drainInput(1000);
+      await this.finishPerformanceProfile();
       this.stop();
       process.exit(0);
     }
@@ -2923,6 +2963,7 @@ export class InteractiveMode {
     this.themeController.disableAutoSync();
     await this.ui.terminal.drainInput(1000);
 
+    await this.finishPerformanceProfile();
     this.stop();
     await this.runtimeHost.dispose();
     await this.herdrReporter.dispose();
@@ -3286,6 +3327,7 @@ export class InteractiveMode {
   private toggleThinkingBlockVisibility(): void {
     this.hideThinkingBlock = !this.hideThinkingBlock;
     this.settingsManager.setHideThinkingBlock(this.hideThinkingBlock);
+    this.streamingRenderGate.clear();
 
     // Rebuild chat from session messages
     this.chatContainer.clear();
@@ -3933,7 +3975,7 @@ export class InteractiveMode {
       {
         title: "model",
         size: "normal",
-        legend: () => ["↑↓ move · enter select · type to filter · esc close"],
+        legend: () => ["↑↓ move · tab/←→ panes · enter select · type to filter · esc close"],
         cancelValue: () => undefined,
       },
     );
@@ -4127,6 +4169,7 @@ export class InteractiveMode {
       this.ui.terminal.setProgress(false);
     }
     this.cancelCustomSurfaceMounts();
+    this.streamingRenderGate.clear();
     this.clearStatusIndicator();
     this.themeController.disableAutoSync();
     this.clearExtensionTerminalInputListeners();

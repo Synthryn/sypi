@@ -1,7 +1,10 @@
 import { getCapabilities, type SettingItem } from "@synthryn/sypi-tui";
 import {
   type SettingsContribution,
+  type SettingsTabContribution,
+  settingsContributionTab,
   validateSettingsContributions,
+  validateSettingsTabs,
 } from "../../../core/tui/settings-contributions.ts";
 import {
   formatHttpIdleTimeoutMs,
@@ -11,25 +14,32 @@ import type { DefaultProjectTrust } from "../../../core/settings-manager.ts";
 import { SettingsModelsComponent } from "./settings-models.ts";
 import { SettingsUsageComponent } from "./settings-usage.ts";
 import { keyDisplayText } from "./keybinding-hints.ts";
-import { orderSettingsWithCategories, type SettingsCategory } from "./settings-catalog.ts";
+import {
+  orderSettingsWithCategories,
+  SETTINGS_CATEGORY_ORDER,
+  type SettingsCategory,
+} from "./settings-catalog.ts";
 
 import type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
 import { SelectSubmenu, TextSettingSubmenu } from "./settings-submenus.ts";
 import { permissionSettingRows } from "./settings-permission-rows.ts";
 import { extensionSettingRows } from "./settings-extension-rows.ts";
+import { resourcePathSettingRows } from "./settings-resource-rows.ts";
+import { settingsCoreRows } from "./settings-core-rows.ts";
+import { SettingsDocumentEditorComponent } from "./settings-document.ts";
 import { themePackagesSettingRow } from "./settings-theme-package-rows.ts";
 import {
-  autocompactSettingRow,
-  branchSummarySettingRow,
+  branchSummarySettingRows,
+  compactionSettingRows,
   externalEditorSettingRow,
   presentationSettingRow,
-  retrySettingRow,
-  shellSettingRow,
+  retrySettingRows,
+  shellSettingRows,
   statuslineOrderSettingRow,
   themeSettingRow,
-  thinkingBudgetsSettingRow,
+  thinkingBudgetsSettingRows,
   thinkingSettingRow,
-  warningsSettingRow,
+  warningsSettingRows,
   type SettingsRowSnapshots,
 } from "./settings-rows-submenus.ts";
 
@@ -46,7 +56,14 @@ export const DEFAULT_PROJECT_TRUST_BY_LABEL = new Map(
   ]),
 );
 
+function settingsDocumentSummary(document: Readonly<Record<string, unknown>>): string {
+  const count = Object.keys(document).length;
+  return `${count} key${count === 1 ? "" : "s"}`;
+}
+
 export interface SettingsRowCatalog {
+  readonly tabs: readonly SettingsTabContribution[];
+  readonly categoryById: Map<string, SettingsCategory>;
   /** Host-registered rows, keyed by id, so a row open reaches its owner. */
   readonly contributions: ReadonlyMap<string, SettingsContribution>;
   /**
@@ -70,6 +87,7 @@ export function buildSettingsRowCatalog(
   const followUpKey = keyDisplayText("app.message.followUp");
   const models = config.models;
   const usage = config.usage;
+  const configuration = config.configuration;
 
   // Mutable snapshots for group submenus: rows inside a submenu commit through
   // these so reopening the submenu shows the values chosen this session.
@@ -105,8 +123,8 @@ export function buildSettingsRowCatalog(
       : [
           {
             id: "models",
-            label: "models",
-            description: "current model, provider readiness, and runtime-managed fallbacks",
+            label: "find provider or model",
+            description: "quickly find a provider, find a model, or refresh the catalog",
             currentValue:
               models.active === undefined
                 ? "unset"
@@ -122,6 +140,7 @@ export function buildSettingsRowCatalog(
               }),
           },
         ]),
+    ...settingsCoreRows(config),
     ...(supportsImages
       ? [
           {
@@ -215,7 +234,7 @@ export function buildSettingsRowCatalog(
           },
         ]
       : []),
-    autocompactSettingRow(config, callbacks, snapshots),
+    ...compactionSettingRows(config, callbacks, snapshots),
     {
       id: "steering-mode",
       label: "steering mode",
@@ -364,7 +383,7 @@ export function buildSettingsRowCatalog(
       currentValue: config.treeFilterMode,
       values: ["default", "no-tools", "user-only", "labeled-only", "all"],
     },
-    warningsSettingRow(config, callbacks, snapshots),
+    ...warningsSettingRows(config, callbacks, snapshots),
     thinkingSettingRow(config, callbacks),
     themeSettingRow(config, callbacks),
     ...(config.themePackages === undefined ? [] : [themePackagesSettingRow(config.themePackages)]),
@@ -382,8 +401,8 @@ export function buildSettingsRowCatalog(
       values: ["tree", "fork", "none"],
     },
     externalEditorSettingRow(config),
-    branchSummarySettingRow(config, callbacks, snapshots),
-    retrySettingRow(config, callbacks, snapshots),
+    ...branchSummarySettingRows(config, callbacks, snapshots),
+    ...retrySettingRows(config, callbacks, snapshots),
     {
       id: "analytics",
       label: "usage analytics",
@@ -421,7 +440,7 @@ export function buildSettingsRowCatalog(
           : String(config.websocketConnectTimeoutMs),
       values: ["5000", "10000", "30000", "60000", "0"],
     },
-    shellSettingRow(config, callbacks, snapshots),
+    ...shellSettingRows(config, callbacks, snapshots),
     {
       id: "session-dir",
       label: "session directory",
@@ -453,27 +472,91 @@ export function buildSettingsRowCatalog(
           () => done(),
         ),
     },
-    thinkingBudgetsSettingRow(config, callbacks, snapshots),
+    ...thinkingBudgetsSettingRows(config, callbacks, snapshots),
+    ...(configuration === undefined
+      ? []
+      : [
+          {
+            id: "global-settings-document",
+            label: "global settings document",
+            description:
+              "edit every global setting as JSON; use this for keys without a dedicated control; changes apply on the next reload where required",
+            searchTerms: "json raw config advanced all settings",
+            group: "configuration files",
+            currentValue: settingsDocumentSummary(configuration.global()),
+            submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+              new SettingsDocumentEditorComponent({
+                tui: configuration.editor.tui,
+                keybindings: configuration.editor.keybindings,
+                externalEditorCommand: configuration.editor.externalEditorCommand,
+                title: "global settings · JSON",
+                value: configuration.global(),
+                onSave: (value) => {
+                  configuration.setGlobal(value);
+                  configuration.onNotice("settings: saved global settings", "info");
+                  done();
+                },
+                onCancel: () => done(),
+                onNotice: configuration.onNotice,
+              }),
+          },
+          ...(configuration.projectTrusted()
+            ? [
+                {
+                  id: "project-settings-document",
+                  label: "project settings document",
+                  description:
+                    "edit trusted project-local settings as JSON; project values override global values for this workspace",
+                  searchTerms: "json raw config project local workspace",
+                  group: "configuration files",
+                  currentValue: settingsDocumentSummary(configuration.project()),
+                  submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+                    new SettingsDocumentEditorComponent({
+                      tui: configuration.editor.tui,
+                      keybindings: configuration.editor.keybindings,
+                      externalEditorCommand: configuration.editor.externalEditorCommand,
+                      title: "project settings · JSON",
+                      value: configuration.project(),
+                      onSave: (value) => {
+                        configuration.setProject(value);
+                        configuration.onNotice("settings: saved project settings", "info");
+                        done();
+                      },
+                      onCancel: () => done(),
+                      onNotice: configuration.onNotice,
+                    }),
+                },
+              ]
+            : []),
+        ]),
   ];
 
+  const tabs = validateSettingsTabs(config.tabs ?? [], new Set(SETTINGS_CATEGORY_ORDER));
+  const knownTabs = new Set<string>([...SETTINGS_CATEGORY_ORDER, ...tabs.keys()]);
   const contributions = validateSettingsContributions(
     config.contributions ?? [],
     new Set(items.map((item) => item.id)),
+    knownTabs,
   );
-  const contributionCategories = new Map<string, SettingsCategory>(
-    [...contributions.values()].map((contribution) => [contribution.id, contribution.category]),
-  );
+  const contributionCategories = new Map<string, SettingsCategory>();
+  for (const contribution of contributions.values()) {
+    contributionCategories.set(contribution.id, settingsContributionTab(contribution));
+  }
   for (const contribution of contributions.values()) {
     items.push({
       id: contribution.id,
       label: contribution.label,
       description: contribution.description,
       currentValue: contribution.currentValue,
-      values: [contribution.currentValue],
+      values:
+        contribution.values === undefined ? [contribution.currentValue] : [...contribution.values],
+      ...(contribution.group === undefined ? {} : { group: contribution.group }),
     });
   }
 
   return {
+    tabs: [...tabs.values()],
+    categoryById: contributionCategories,
     contributions,
     build: (onChanged) => {
       const rows = [...items];
@@ -485,7 +568,9 @@ export function buildSettingsRowCatalog(
       }
       const extensions = config.extensions;
       if (extensions !== undefined) rows.push(...extensionSettingRows(extensions));
-      return orderSettingsWithCategories(rows, contributionCategories);
+      const resources = config.resources;
+      if (resources !== undefined) rows.push(...resourcePathSettingRows(resources));
+      return orderSettingsWithCategories(rows, contributionCategories, tabs);
     },
   };
 }

@@ -59,11 +59,18 @@ function isGlyphRenderingMode(value: unknown): value is GlyphRenderingMode {
   return typeof value === "string" && (GLYPH_RENDERING_MODES as readonly string[]).includes(value);
 }
 
+function decodeAppearance(value: unknown): AppearanceMode | undefined {
+  if (value === undefined) return undefined;
+  if (value === "dark" || value === "system" || value === "light") return "dark";
+  return undefined;
+}
+
 function decodeStored(value: JsonObject): StoredAppearance {
   if (value["version"] !== 1) throw new Error("setup appearance state has an unsupported version");
   if (value["identity"] !== undefined && !nonBlank(value["identity"]))
     throw new Error("setup appearance state has an invalid identity");
-  if (value["appearance"] !== undefined && !isAppearanceMode(value["appearance"]))
+  const appearance = decodeAppearance(value["appearance"]);
+  if (value["appearance"] !== undefined && appearance === undefined)
     throw new Error("setup appearance state has an invalid appearance policy");
   if (value["glyphRendering"] !== undefined && !isGlyphRenderingMode(value["glyphRendering"])) {
     throw new Error("setup appearance state has an invalid glyph preference");
@@ -71,7 +78,7 @@ function decodeStored(value: JsonObject): StoredAppearance {
   return {
     version: 1,
     ...(value["identity"] === undefined ? {} : { identity: value["identity"] }),
-    ...(value["appearance"] === undefined ? {} : { appearance: value["appearance"] }),
+    ...(appearance === undefined ? {} : { appearance }),
     ...(value["glyphRendering"] === undefined ? {} : { glyphRendering: value["glyphRendering"] }),
   };
 }
@@ -93,7 +100,7 @@ function resolveStored(
 ): SetupAppearancePreference {
   return {
     identity: stored?.identity ?? fallbackIdentity,
-    appearance: stored?.appearance ?? "system",
+    appearance: stored?.appearance ?? "dark",
     glyphRendering: stored?.glyphRendering ?? "auto",
   };
 }

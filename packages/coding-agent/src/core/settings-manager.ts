@@ -186,7 +186,7 @@ export class SettingsManager extends SettingsManagerStorage {
     return undefined;
   }
 
-  /** A slash means a stored light/dark pair, which only resolveThemeSetting can split. */
+  /** A slash means a legacy paired theme setting, which the dark resolver collapses. */
   getTheme(): string | undefined {
     const theme = this.getThemeSetting();
     return theme?.includes("/") ? undefined : theme;
@@ -198,6 +198,12 @@ export class SettingsManager extends SettingsManagerStorage {
     return motionLevel(this.settings.ui?.motion, environment);
   }
 
+  setMotionLevel(level: MotionLevel): void {
+    this.globalSettings.ui = { ...this.globalSettings.ui, motion: level };
+    this.markModified("ui", "motion");
+    this.save();
+  }
+
   setTheme(theme: string): void {
     this.globalSettings.theme = theme;
     this.markModified("theme");
@@ -206,7 +212,7 @@ export class SettingsManager extends SettingsManagerStorage {
 
   getAppearanceMode(): AppearanceMode {
     const value = this.settings.ui?.appearance;
-    return isAppearanceMode(value) ? value : "system";
+    return isAppearanceMode(value) ? value : "dark";
   }
 
   setAppearanceMode(appearance: AppearanceMode): void {
@@ -339,6 +345,31 @@ export class SettingsManager extends SettingsManagerStorage {
     }
     this.globalSettings.retry.baseDelayMs = Math.max(0, Math.floor(baseDelayMs));
     this.markModified("retry", "baseDelayMs");
+    this.save();
+  }
+
+  getRetryFailoverModels(): string[] {
+    const configured: unknown = this.settings.retry?.failoverModels;
+    if (!Array.isArray(configured)) return [];
+    return configured
+      .filter((reference): reference is string => typeof reference === "string")
+      .map((reference) => reference.trim())
+      .filter((reference) => reference.length > 0);
+  }
+
+  setRetryFailoverModels(modelReferences: readonly string[]): void {
+    if (!this.globalSettings.retry) {
+      this.globalSettings.retry = {};
+    }
+    const references = [...new Set(modelReferences.map((reference) => reference.trim()))].filter(
+      (reference) => reference.length > 0,
+    );
+    if (references.length === 0) {
+      delete this.globalSettings.retry.failoverModels;
+    } else {
+      this.globalSettings.retry.failoverModels = references;
+    }
+    this.markModified("retry", "failoverModels");
     this.save();
   }
 
@@ -961,6 +992,18 @@ export class SettingsManager extends SettingsManagerStorage {
    */
   getDiscoverySettings(): DiscoverySettings {
     return getDiscoverySettings(this.settings);
+  }
+
+  setDiscoveryEnabled(enabled: boolean): void {
+    this.globalSettings.discovery = { ...this.globalSettings.discovery, enabled };
+    this.markModified("discovery", "enabled");
+    this.save();
+  }
+
+  setDiscoveryAllowUntrusted(allowUntrusted: boolean): void {
+    this.globalSettings.discovery = { ...this.globalSettings.discovery, allowUntrusted };
+    this.markModified("discovery", "allowUntrusted");
+    this.save();
   }
 }
 

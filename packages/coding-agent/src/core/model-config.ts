@@ -235,7 +235,12 @@ const validateModelsConfig = Compile(ModelsConfigSchema);
 export type ModelsJsonModel = Static<typeof ModelDefinitionSchema>;
 export type ModelsJsonModelOverride = Static<typeof ModelOverrideSchema>;
 export type ModelsJsonProvider = Static<typeof ProviderConfigSchema>;
-type ModelsJson = Static<typeof ModelsConfigSchema>;
+export type ModelsJsonDocument = Static<typeof ModelsConfigSchema>;
+
+/** Validate a complete models.json document without loading it into runtime. */
+export function isModelsJsonDocument(value: unknown): value is ModelsJsonDocument {
+  return validateModelsConfig.Check(value);
+}
 
 function formatValidationPath(error: TLocalizedValidationError): string {
   if (error.keyword === "required") {
@@ -303,7 +308,7 @@ export class ModelConfig {
       );
     }
 
-    const config = parsed as ModelsJson;
+    const config = parsed as ModelsJsonDocument;
     const providers = new Map<string, ModelsJsonProvider>();
     for (const [providerId, provider] of Object.entries(config.providers)) {
       providers.set(providerId, deepFreeze(structuredClone(provider)));

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { fuzzyMatch } from "@synthryn/sypi-tui";
 import { type Static, Type } from "typebox";
 import { Compile } from "typebox/compile";
@@ -48,6 +49,7 @@ const ThemeGalleryCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 const validateThemeGalleryCatalog = Compile(ThemeGalleryCatalogSchema);
+const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 
 export type ThemeGalleryCatalog = Static<typeof ThemeGalleryCatalogSchema>;
 export type ThemeGalleryCatalogTheme = Static<typeof ThemeGalleryThemeSchema>;
@@ -111,7 +113,14 @@ function catalogPaths(themes: readonly ThemeInfo[]): string[] {
   const paths = new Set<string>();
   for (const themeInfo of themes) {
     if (themeInfo.path === undefined) continue;
-    paths.add(join(dirname(themeInfo.path), "..", "gallery.json"));
+    const themeDir = dirname(themeInfo.path);
+    paths.add(join(themeDir, "..", "gallery.json"));
+    paths.add(join(themeDir, "../../../bundled-extensions/sypi-theme/gallery.json"));
+    paths.add(join(themeDir, "../../../../../extensions/core/sypi-theme/gallery.json"));
+  }
+  if (themes.some((themeInfo) => themeInfo.path === undefined)) {
+    paths.add(join(MODULE_DIR, "../../../bundled-extensions/sypi-theme/gallery.json"));
+    paths.add(join(MODULE_DIR, "../../../../../extensions/core/sypi-theme/gallery.json"));
   }
   return [...paths];
 }

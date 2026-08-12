@@ -25,6 +25,10 @@ export interface SettingsManagerStorageOptions {
   globalSettingsSnapshot: string | undefined;
 }
 
+function cloneSettingsDocument(document: Readonly<Record<string, unknown>>): Settings {
+  return structuredClone(document) as Settings;
+}
+
 export function loadSettingsManagerStorage(
   storage: SettingsStorage,
   projectTrusted: boolean,
@@ -94,6 +98,41 @@ export class SettingsManagerStorage {
 
   getProjectSettings(): Settings {
     return structuredClone(this.projectSettings);
+  }
+
+  /** Replace the complete global document from a validated JSON object editor. */
+  replaceGlobalSettings(document: Readonly<Record<string, unknown>>): void {
+    if (this.globalSettingsLoadError) {
+      throw new Error(
+        "settings: global settings are malformed; repair the file before replacing it",
+      );
+    }
+    const snapshot = cloneSettingsDocument(document);
+    this.globalSettings = snapshot;
+    this.modifiedFields.clear();
+    this.modifiedNestedFields.clear();
+    this.refreshMergedSettings();
+    this.enqueueWrite("global", () => {
+      this.storage.withLock("global", () => JSON.stringify(snapshot, null, 2));
+    });
+  }
+
+  /** Replace the complete trusted project document from a JSON object editor. */
+  replaceProjectSettings(document: Readonly<Record<string, unknown>>): void {
+    this.assertProjectTrustedForWrite();
+    if (this.projectSettingsLoadError) {
+      throw new Error(
+        "settings: project settings are malformed; repair the file before replacing it",
+      );
+    }
+    const snapshot = cloneSettingsDocument(document);
+    this.projectSettings = snapshot;
+    this.modifiedProjectFields.clear();
+    this.modifiedProjectNestedFields.clear();
+    this.refreshMergedSettings();
+    this.enqueueWrite("project", () => {
+      this.storage.withLock("project", () => JSON.stringify(snapshot, null, 2));
+    });
   }
 
   isProjectTrusted(): boolean {

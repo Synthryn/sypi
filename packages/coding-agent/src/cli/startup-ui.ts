@@ -21,7 +21,9 @@ import { copyToClipboard } from "../utils/clipboard.ts";
 import { browserLaunchCommand } from "../utils/open-browser.ts";
 import {
   detectTerminalBackgroundFromEnv,
+  DEFAULT_THEME,
   detectTerminalThemeForAuto,
+  getDefaultTheme,
   initTheme,
   loadThemeFromPath,
   parseAutoThemeSetting,
@@ -29,6 +31,7 @@ import {
   setRegisteredThemes,
   setTheme,
   theme,
+  type AppliedTerminalTheme,
   type Theme,
 } from "../modes/interactive/theme/theme.ts";
 
@@ -136,23 +139,23 @@ export async function createStartupTui(settingsManager: SettingsManager): Promis
 /** Resolve startup color before a board mounts; terminal detection only fills an auto setting. */
 export function resolveStartupTheme(
   settingsManager: SettingsManager,
-  terminalTheme: "dark" | "light",
+  terminalTheme: AppliedTerminalTheme,
 ): string {
   const firstRun = settingsManager.getFirstRunState();
   const profileTheme = firstRun.status === "pending" ? firstRun.defaults.theme : undefined;
   return (
     resolveThemeSetting(settingsManager.getThemeSetting() ?? profileTheme, terminalTheme) ??
-    terminalTheme
+    getDefaultTheme()
   );
 }
 
-/** Keep a profile's light or dark choice selected when setup opens. */
+/** Keep setup anchored to SyPi's single dark palette policy. */
 export function resolveStartupChoiceTheme(
   settingsManager: SettingsManager,
-  terminalTheme: "dark" | "light",
-): "dark" | "light" {
-  const selectedTheme = resolveStartupTheme(settingsManager, terminalTheme);
-  return selectedTheme === "dark" || selectedTheme === "light" ? selectedTheme : terminalTheme;
+  terminalTheme: AppliedTerminalTheme,
+): typeof DEFAULT_THEME {
+  resolveStartupTheme(settingsManager, terminalTheme);
+  return DEFAULT_THEME;
 }
 
 export function startStartupTui(ui: TUI, settingsManager: SettingsManager): void {

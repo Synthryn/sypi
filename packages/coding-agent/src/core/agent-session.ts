@@ -104,6 +104,7 @@ import {
   ExtensionRunner,
   type ExtensionUIContext,
   type InputSource,
+  type ModelSelectSource,
   type ReplacedSessionContext,
   type SessionStartEvent,
   type ShutdownHandler,
@@ -352,6 +353,8 @@ export class AgentSession {
   // Retry state
   private retryAbortController: AbortController | undefined = undefined;
   private retryAttemptValue = 0;
+  private failoverModelIndexValue = 0;
+  private readonly failoverModelKeys = new Set<string>();
 
   // Bash execution state
   private readonly bashAbortControllers = new Set<AbortController>();
@@ -448,6 +451,7 @@ export class AgentSession {
         this.retryAttemptValue = 0;
       },
       isRetryableError: (message) => this.isRetryableError(message),
+      hasFailoverPath: () => this.hasFailoverPath(),
       navigateToEntry: async (entryId) => {
         await this.navigateTree(entryId, { summarize: false }, true);
       },
@@ -1149,6 +1153,7 @@ export class AgentSession {
   }
 
   private async runAgentPrompt(messages: AgentMessage | AgentMessage[]): Promise<void> {
+    this.resetFailoverState();
     this.lifecycle.beginAgentRun();
     try {
       await this.agent.prompt(messages);
@@ -1168,7 +1173,8 @@ export class AgentSession {
       return false;
     }
 
-    if (this.isRetryableError(msg) && (await this.prepareRetry(msg))) {
+    const isRetryable = this.isRetryableError(msg);
+    if (isRetryable && (await this.prepareRetry(msg))) {
       return true;
     }
 
@@ -1181,6 +1187,10 @@ export class AgentSession {
         ...(msg.errorMessage === undefined ? {} : { finalError: msg.errorMessage }),
       });
       this.retryAttemptValue = 0;
+    }
+
+    if (isRetryable && (await this.prepareFailover())) {
+      return true;
     }
 
     if (await this.compactionController.checkCompaction(msg)) {
@@ -1797,7 +1807,7 @@ export class AgentSession {
   private async emitModelSelect(
     nextModel: Model<Api>,
     previousModel: Model<Api> | undefined,
-    source: "set" | "cycle" | "restore",
+    source: ModelSelectSource,
   ): Promise<void> {
     if (modelsAreEqual(previousModel, nextModel)) return;
     await this.extensionRunnerValue.emit({
@@ -2571,6 +2581,79 @@ export class AgentSession {
     return isRetryableAssistantError(message);
   }
 
+  private resetFailoverState(): void {
+    this.failoverModelIndexValue = 0;
+    this.failoverModelKeys.clear();
+    const currentModel = this.model;
+    if (currentModel !== undefined) {
+      this.failoverModelKeys.add(`${currentModel.provider}/${currentModel.id}`);
+    }
+  }
+
+  private resolveFailoverModel(reference: string): Model<Api> | undefined {
+    const separator = reference.indexOf("/");
+    if (separator <= 0 || separator === reference.length - 1) return undefined;
+    const provider = reference.slice(0, separator).trim();
+    const modelId = reference.slice(separator + 1).trim();
+    if (provider.length === 0 || modelId.length === 0) return undefined;
+    const model = this.modelRuntimeValue.getModel(provider, modelId);
+    return model !== undefined && this.modelRuntimeValue.hasConfiguredAuth(model.provider)
+      ? model
+      : undefined;
+  }
+
+  private hasFailoverPath(): boolean {
+    const references = this.settingsManager.getRetryFailoverModels();
+    for (let index = this.failoverModelIndexValue; index < references.length; index += 1) {
+      const reference = references[index];
+      if (reference === undefined) continue;
+      const model = this.resolveFailoverModel(reference);
+      if (model === undefined) continue;
+      if (!this.failoverModelKeys.has(`${model.provider}/${model.id}`)) return true;
+    }
+    return false;
+  }
+
+  private removeLastAssistantMessage(): void {
+    const messages = this.agent.state.messages;
+    const lastMessage = messages[messages.length - 1];
+    if (lastMessage?.role === "assistant") {
+      this.agent.state.messages = messages.slice(0, -1);
+    }
+  }
+
+  private async prepareFailover(): Promise<boolean> {
+    const settings = this.settingsManager.getRetrySettings();
+    if (!settings.enabled) return false;
+
+    const references = this.settingsManager.getRetryFailoverModels();
+    while (this.failoverModelIndexValue < references.length) {
+      const reference = references[this.failoverModelIndexValue];
+      this.failoverModelIndexValue += 1;
+      if (reference === undefined) continue;
+
+      const nextModel = this.resolveFailoverModel(reference);
+      if (nextModel === undefined) continue;
+
+      const nextKey = `${nextModel.provider}/${nextModel.id}`;
+      if (this.failoverModelKeys.has(nextKey)) continue;
+
+      const previousModel = this.model;
+      if (previousModel === undefined) return false;
+
+      this.removeLastAssistantMessage();
+      const thinkingLevel = this.getThinkingLevelForModelSwitch();
+      this.agent.state.model = nextModel;
+      this.failoverModelKeys.add(nextKey);
+      this.sessionManager.appendModelChange(nextModel.provider, nextModel.id);
+      this.setThinkingLevel(thinkingLevel);
+      await this.emitModelSelect(nextModel, previousModel, "failover");
+      return true;
+    }
+
+    return false;
+  }
+
   /**
    * Retry policy + callbacks shared by compaction and branch-summary summarization calls.
    * Uses the same `settings.retry` budget/backoff as agent-turn retries so a single transient
@@ -2639,11 +2722,7 @@ export class AgentSession {
     );
 
     // Remove error message from agent state (keep in session for history)
-    const messages = this.agent.state.messages;
-    const lastMessage = messages[messages.length - 1];
-    if (lastMessage?.role === "assistant") {
-      this.agent.state.messages = messages.slice(0, -1);
-    }
+    this.removeLastAssistantMessage();
 
     // Wait with exponential backoff (abortable)
     this.retryAbortController = new AbortController();

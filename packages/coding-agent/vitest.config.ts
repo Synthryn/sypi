@@ -10,6 +10,7 @@ import baseConfig, { gateWorkerBudget } from "../../vitest.base.ts";
  * writes into the developer's real one. Tests that need their own still set it.
  */
 const agentDir = mkdtempSync(join(tmpdir(), "sypi-vitest-agent-"));
+const workerBudget = gateWorkerBudget(2);
 
 export default mergeConfig(
   baseConfig,
@@ -47,8 +48,8 @@ export default mergeConfig(
       // cpu time dominates the gate's critical path, so it takes half the
       // cores instead of the equal third: the other lanes finish early, and
       // the pool stays capped, so PTY children keep their scheduling headroom.
-      maxWorkers: gateWorkerBudget(2),
-      minWorkers: 2,
+      maxWorkers: workerBudget,
+      minWorkers: Math.min(2, workerBudget),
       server: {
         deps: {
           external: [/@silvia-odwyer\/photon-node/],

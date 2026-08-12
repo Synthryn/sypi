@@ -1,4 +1,4 @@
-import { visibleWidth } from "@synthryn/sypi-tui";
+import { Text, visibleWidth } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import {
   TranscriptSection,
@@ -13,6 +13,39 @@ const identityTheme: TranscriptSectionTheme = {
 };
 
 describe("TranscriptSection", () => {
+  it("reuses a rendered section until its inputs are invalidated", () => {
+    let boldCalls = 0;
+    let foregroundCalls = 0;
+    const section = new TranscriptSection({
+      label: "tool",
+      lines: ["cached output"],
+      borderColor: "borderAccent",
+      theme: {
+        bold: (text) => {
+          boldCalls += 1;
+          return text;
+        },
+        fg: (_color, text) => {
+          foregroundCalls += 1;
+          return text;
+        },
+      },
+    });
+
+    section.render(80);
+    const firstBoldCalls = boldCalls;
+    const firstForegroundCalls = foregroundCalls;
+    section.render(80);
+
+    expect(boldCalls).toBe(firstBoldCalls);
+    expect(foregroundCalls).toBe(firstForegroundCalls);
+
+    section.setLines(["updated output"]);
+    section.render(80);
+    expect(boldCalls).toBeGreaterThan(firstBoldCalls);
+    expect(foregroundCalls).toBeGreaterThan(firstForegroundCalls);
+  });
+
   it("sizes short sections to their content instead of filling the viewport", () => {
     const section = new TranscriptSection({
       label: "tool · read",
@@ -55,6 +88,23 @@ describe("TranscriptSection", () => {
     expect(lines.slice(1, -1).every((line) => line.startsWith("│ ") && line.endsWith(" │"))).toBe(
       true,
     );
+  });
+
+  it("supports random-access content without changing the framed output", () => {
+    const section = new TranscriptSection({
+      label: "thinking",
+      content: new Text("first line\nsecond line", 0, 0),
+      contentPrefix: " ",
+      borderColor: "thinkingMedium",
+      maxWidth: 32,
+      theme: identityTheme,
+    });
+
+    const expected = section.render(40);
+    const source = section.getContentLines(40);
+    const actual = Array.from({ length: source.length }, (_, index) => source.lineAt(index) ?? "");
+
+    expect(actual).toEqual(expected);
   });
 
   it("applies the requested semantic color to all section chrome", () => {

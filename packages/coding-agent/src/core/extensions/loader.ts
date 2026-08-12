@@ -279,6 +279,8 @@ function createExtension(extensionPath: string, resolvedPath: string): Extension
     entryRenderers: new Map(),
     commands: new Map(),
     settingsRoutes: new Map(),
+    settingsTabs: new Map(),
+    settingsRows: new Map(),
     flags: new Map(),
     shortcuts: new Map(),
   };

@@ -77,6 +77,7 @@ These variables are read by SyPi itself:
 | `SYPI_CODING_AGENT_SESSION_DIR` | Override session storage; overridden by `--session-dir`                                      |
 | `SYPI_PACKAGE_DIR`              | Override the package directory, useful for Nix/Guix store paths                              |
 | `SYPI_OFFLINE`                  | Disable startup network operations, including update checks and package updates              |
+| `SYPI_PROFILE`                  | Save an interactive CPU, event-loop, and TUI profile on exit when set to `1`/`true`/`yes`    |
 | `SYPI_TELEMETRY`                | Override whether provider attribution headers are sent: `1`/`true`/`yes` or `0`/`false`/`no` |
 | `SYPI_CACHE_RETENTION`          | Set to `long` for extended provider prompt caching where supported                           |
 | `SYPI_HARDWARE_CURSOR`          | Set to `1` to show the hardware cursor; see [Terminal setup](terminal-setup.md)              |
@@ -84,3 +85,5 @@ These variables are read by SyPi itself:
 | `HTTP_PROXY`, `HTTPS_PROXY`     | Proxy outbound HTTP requests                                                                 |
 
 Provider credentials such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and cloud-provider configuration are listed in [Providers](providers.md#environment-variables-or-auth-file).
+
+Set `SYPI_PROFILE=1` before launching `sypi` to profile an interactive session. On exit, SyPi writes a text summary and Chrome-compatible `.cpuprofile` file under `~/.sypi/profiles/`, or the `profiles` directory under `SYPI_CODING_AGENT_DIR`.

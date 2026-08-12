@@ -51,8 +51,17 @@ const ACCESSIBLE_PALETTE: PresentationPalette = {
 };
 
 function terminalDepth(environment: NodeJS.ProcessEnv): PresentationColorDepth {
+  const term = environment["TERM"]?.toLowerCase() ?? "";
+  const termProgram = environment["TERM_PROGRAM"]?.toLowerCase() ?? "";
+  if (
+    environment["KITTY_WINDOW_ID"] !== undefined ||
+    termProgram === "kitty" ||
+    term.includes("kitty")
+  ) {
+    return "truecolor";
+  }
   if (environment["COLORTERM"]?.toLowerCase().includes("truecolor")) return "truecolor";
-  return environment["TERM"]?.includes("256color") ? "256color" : "16color";
+  return term.includes("256color") ? "256color" : "16color";
 }
 
 export interface SelectPresentationProfileOptions {

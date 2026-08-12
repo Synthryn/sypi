@@ -175,6 +175,18 @@ describe("theme gallery", () => {
     ]);
   });
 
+  it("loads packaged metadata when built-in theme paths are embedded", () => {
+    const entries = buildThemeGalleryEntries([{ name: "synthryn", path: undefined }]);
+
+    expect(entries).toEqual([
+      expect.objectContaining({
+        name: "synthryn",
+        family: "dark",
+        source: "catalog",
+      }),
+    ]);
+  });
+
   it("rejects malformed or internally inconsistent pack metadata", () => {
     expect(() =>
       parseThemeGalleryCatalog({ schemaVersion: 1, themes: [], previewFixtures: [] }),

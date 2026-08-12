@@ -10,6 +10,27 @@ export type ColorValue = Static<typeof ColorValueSchema>;
 
 export const darkCanvas = "#15121f";
 
+/** Respect NO_COLOR's presence-based opt-out while allowing an explicitly empty value. */
+export function isNoColorEnabled(environment: NodeJS.ProcessEnv = process.env): boolean {
+  const value = environment["NO_COLOR"];
+  return value !== undefined && value !== "";
+}
+
+/** Keep the shared canvas and lifted cards dark even when a custom file is wrong. */
+export function isDarkSurface(value: string | number): boolean {
+  const hex = typeof value === "number" ? ansi256ToHex(value) : value;
+  if (!/^#[0-9a-f]{6}$/iu.test(hex)) return false;
+  const { r, g, b } = hexToRgb(hex);
+  const luminance =
+    0.2126 * linearChannel(r) + 0.7152 * linearChannel(g) + 0.0722 * linearChannel(b);
+  return luminance <= 0.12;
+}
+
+function linearChannel(channel: number): number {
+  const normalized = channel / 255;
+  return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+}
+
 export type ThemeColor =
   | "accent"
   | "border"

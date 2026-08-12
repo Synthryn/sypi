@@ -20,7 +20,9 @@ import type {
   MessageRenderer,
   ProviderConfig,
   RegisteredCommand,
+  SettingsRowRegistration,
   SettingsRouteRegistration,
+  SettingsTabRegistration,
   ToolDefinition,
 } from "./types.ts";
 
@@ -63,7 +65,28 @@ export function createExtensionAPI(
 
     registerSettingsRoute(route: SettingsRouteRegistration): void {
       runtime.assertActive();
+      if (extension.settingsRoutes.has(route.id)) {
+        throw new Error(`settings route is already registered: ${route.id}`);
+      }
       extension.settingsRoutes.set(route.id, route);
+    },
+
+    registerSettingsTab(tab: SettingsTabRegistration): void {
+      runtime.assertActive();
+      extension.settingsTabs ??= new Map();
+      if (extension.settingsTabs.has(tab.id)) {
+        throw new Error(`settings tab is already registered: ${tab.id}`);
+      }
+      extension.settingsTabs.set(tab.id, tab);
+    },
+
+    registerSettingsRow(row: SettingsRowRegistration): void {
+      runtime.assertActive();
+      extension.settingsRows ??= new Map();
+      if (extension.settingsRows.has(row.id)) {
+        throw new Error(`settings row is already registered: ${row.id}`);
+      }
+      extension.settingsRows.set(row.id, row);
     },
 
     registerShortcut(

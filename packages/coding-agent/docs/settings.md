@@ -7,7 +7,10 @@ SyPi uses JSON settings files with project settings overriding global settings.
 | `~/.sypi/settings.json` | Global (all projects)       |
 | `.sypi/settings.json`   | Project (current directory) |
 
-Edit directly or use `/settings` for common options.
+Edit directly or use `/settings` for common options. `/settings profiles` is the only route for
+profile selection and editing: choose a profile, then use its typed browser or full JSON editor.
+The advanced tab includes full global and trusted-project JSON editors for settings that do not
+have a dedicated row yet.
 
 ## Project Trust
 
@@ -64,6 +67,7 @@ Use `/trust` in interactive mode to save a project trust decision for future ses
 | `outputPad`              | number  | `1`                                                                    | Horizontal padding for user messages, assistant messages, and thinking (0 or 1)                                                                                                                                                                                                                                                                                                                                                                                   |
 | `autocompleteMaxVisible` | number  | `5`                                                                    | Max visible items in autocomplete dropdown (3-20)                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `showHardwareCursor`     | boolean | `false`                                                                | Show the terminal cursor while TUI positions it for IME support                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `ui.motion`              | string  | `"full"`                                                               | Animation budget: `"full"`, `"reduced"`, or `"none"`; `NO_MOTION` and `SYPI_MOTION` still override it                                                                                                                                                                                                                                                                                                                                                             |
 
 For VS Code, include `--wait` so sypi resumes after the editor exits:
 
@@ -79,6 +83,10 @@ For VS Code, include `--wait` so sypi resumes after the editor exits:
 
 Use `--offline` or `SYPI_OFFLINE=1` to disable startup network operations, including package update checks. Attribution headers ride on provider requests rather than startup, so `enableInstallTelemetry` or `SYPI_TELEMETRY=0` is what turns those off.
 
+The Settings screen also exposes the resource-discovery switchboard. `discovery.enabled` controls
+skills, MCP servers, commands, and tools as a whole; `discovery.allowUntrusted` allows project
+resources before trust. Per-source and per-kind switches remain available in the full JSON editor.
+
 ### Network
 
 | Setting     | Type   | Default | Description                                                                    |
@@ -90,6 +98,13 @@ Use `--offline` or `SYPI_OFFLINE=1` to disable startup network operations, inclu
   "httpProxy": "http://127.0.0.1:7890"
 }
 ```
+
+### Custom model definitions
+
+The integrations tab opens a credential-blind editor for `models.json`. It exposes custom provider
+endpoints, model definitions, model overrides, routing, compatibility, pricing, and non-secret
+headers. API keys and sensitive header values display as `<preserved>` and are carried through
+save operations; use `/login` or `/logout` for credentials.
 
 ### Warnings
 
@@ -132,16 +147,19 @@ Use `--offline` or `SYPI_OFFLINE=1` to disable startup network operations, inclu
 
 ### Retry
 
-| Setting                          | Type    | Default     | Description                                                 |
-| -------------------------------- | ------- | ----------- | ----------------------------------------------------------- |
-| `retry.enabled`                  | boolean | `true`      | Enable automatic agent-level retry on transient errors      |
-| `retry.maxRetries`               | number  | `3`         | Maximum agent-level retry attempts                          |
-| `retry.baseDelayMs`              | number  | `2000`      | Base delay for agent-level exponential backoff (2s, 4s, 8s) |
-| `retry.provider.timeoutMs`       | number  | SDK default | Provider/SDK request timeout in milliseconds                |
-| `retry.provider.maxRetries`      | number  | `0`         | Provider/SDK retry attempts                                 |
-| `retry.provider.maxRetryDelayMs` | number  | `60000`     | Max server-requested delay before failing (60s)             |
+| Setting                          | Type     | Default     | Description                                                              |
+| -------------------------------- | -------- | ----------- | ------------------------------------------------------------------------ |
+| `retry.enabled`                  | boolean  | `true`      | Enable automatic agent-level retry on transient errors                   |
+| `retry.maxRetries`               | number   | `3`         | Maximum agent-level retry attempts                                       |
+| `retry.baseDelayMs`              | number   | `2000`      | Base delay for agent-level exponential backoff (2s, 4s, 8s)              |
+| `retry.failoverModels`           | string[] | `[]`        | Ordered exact `provider/model` references; empty means no model failover |
+| `retry.provider.timeoutMs`       | number   | SDK default | Provider/SDK request timeout in milliseconds                             |
+| `retry.provider.maxRetries`      | number   | `0`         | Provider/SDK retry attempts                                              |
+| `retry.provider.maxRetryDelayMs` | number   | `60000`     | Max server-requested delay before failing (60s)                          |
 
 When a provider requests a retry delay longer than `retry.provider.maxRetryDelayMs`, the request fails immediately with an informative error instead of waiting silently. Set it to `0` to disable the limit.
+
+Failover runs only after the normal retry budget is exhausted. `retry.failoverModels` is an ordered, user-supplied list of exact `provider/model` references; SyPi never derives entries from the available model catalog. An absent or empty list leaves failover disabled, as does `retry.enabled: false`.
 
 Keep `retry.provider.maxRetries` at `0` unless provider-level retries are explicitly needed. Setting it above `0` can make SDK/provider retries handle out-of-usage-limit errors before SyPi sees them, which may block the agent until the provider quota resets in some circumstances.
 
@@ -151,6 +169,7 @@ Keep `retry.provider.maxRetries` at `0` unless provider-level retries are explic
     "enabled": true,
     "maxRetries": 3,
     "baseDelayMs": 2000,
+    "failoverModels": ["openai/gpt-4.1-mini", "google/gemini-2.5-flash"],
     "provider": {
       "timeoutMs": 3600000,
       "maxRetries": 0,

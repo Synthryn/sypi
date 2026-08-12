@@ -9,7 +9,7 @@ must import from the documented `@synthryn/sypi-coding-agent/extension-api`
 entrypoints - never the package root or the repository `core/` tree.
 
 The unified extension system lives in
-[`docs/extensions-map.md`](../../../docs/extensions-map.md): the package
+[`extension architecture`](../../../site/docs/build/extension-architecture.md): the package
 format, the core/optional split, the loader and install chain, the catalog
 contract, how to add an extension, and the migration status of the legacy
 trees. The machine-checkable contract is

@@ -1,6 +1,7 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { describe, expect, it } from "vitest";
+import { profileFieldCatalog } from "../src/core/profile-catalog.ts";
 import { PROFILE_FIELDS, STRICT_FIELDS } from "../src/core/profile-registry.ts";
 import { PROFILE_TAIL_FIELDS } from "../src/core/profile-registry-tail.ts";
 
@@ -43,5 +44,16 @@ describe("profile field registry", () => {
     expect(Value.Check(PROFILE_SCHEMA, { digest: { maxShown: "ten" } })).toBe(false);
     expect(Value.Check(PROFILE_SCHEMA, { memory: { aggressiveness: "max" } })).toBe(true);
     expect(Value.Check(PROFILE_SCHEMA, { memory: { aggressiveness: "turbo" } })).toBe(false);
+  });
+
+  it("exposes closed scalar choices to the profile editor", () => {
+    const fields = new Map(profileFieldCatalog().map((field) => [field.path, field]));
+
+    expect(fields.get("memory.aggressiveness")).toMatchObject({
+      kind: "string",
+      options: ["low", "default", "high", "max"],
+    });
+    expect(fields.get("sandbox.mode")).toMatchObject({ kind: "string" });
+    expect(fields.get("statusline.order")?.kind).toBe("opaque");
   });
 });

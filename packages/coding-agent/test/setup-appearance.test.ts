@@ -52,7 +52,7 @@ describe("setup appearance", () => {
 
     expect(controller.open()).toEqual({
       identity: "synthryn",
-      appearance: "system",
+      appearance: "dark",
       glyphRendering: "auto",
     });
     expect(
@@ -60,22 +60,22 @@ describe("setup appearance", () => {
     ).toMatchObject({ resolved: "enhanced" });
     expect(store.read()).toEqual({
       identity: "synthryn",
-      appearance: "system",
+      appearance: "dark",
       glyphRendering: "auto",
     });
     expect(controller.cancel()).toEqual({
       identity: "synthryn",
-      appearance: "system",
+      appearance: "dark",
       glyphRendering: "auto",
     });
-    controller.preview({ identity: "maple", appearance: "light", glyphRendering: "unicode" });
+    controller.preview({ identity: "maple", appearance: "dark", glyphRendering: "unicode" });
     expect(controller.apply()).toMatchObject({
       completed: ["connection", "authentication", "model", "appearance"],
       next: "defaults",
     });
     expect(store.read()).toEqual({
       identity: "maple",
-      appearance: "light",
+      appearance: "dark",
       glyphRendering: "unicode",
     });
     expect(existsSync(join(root, "appearance.json"))).toBe(true);
@@ -87,29 +87,29 @@ describe("setup appearance", () => {
 
     expect(store.read()).toEqual({
       identity: "synthryn",
-      appearance: "system",
+      appearance: "dark",
       glyphRendering: "enhanced",
     });
     expect(store.migrateLegacy()).toEqual({
       identity: "synthryn",
-      appearance: "system",
+      appearance: "dark",
       glyphRendering: "enhanced",
     });
     expect(JSON.parse(readFileSync(store.path, "utf8"))).toEqual({
       version: 1,
       identity: "synthryn",
-      appearance: "system",
+      appearance: "dark",
       glyphRendering: "enhanced",
     });
     expect(store.resetGlyphRendering()).toEqual({
       identity: "synthryn",
-      appearance: "system",
+      appearance: "dark",
       glyphRendering: "auto",
     });
     expect(JSON.parse(readFileSync(store.path, "utf8"))).toEqual({
       version: 1,
       identity: "synthryn",
-      appearance: "system",
+      appearance: "dark",
     });
   });
 
@@ -142,7 +142,7 @@ describe("setup appearance", () => {
     expect(setupAppearanceActionForInput({ kind: "pointer", target: "preview" })).toBe("preview");
     const preference = {
       identity: "synthryn",
-      appearance: "system" as const,
+      appearance: "dark" as const,
       glyphRendering: "auto" as const,
     };
     const capabilities = { terminal: "known" as const, unicode: true, enhanced: true };
@@ -162,7 +162,7 @@ describe("setup appearance", () => {
       for (const colorDepth of SETUP_APPEARANCE_PRESENTATION_MATRIX.colorDepth) {
         expect(
           renderSetupAppearance(preference, capabilities, { width: 20, motion, colorDepth }),
-        ).toEqual(["appearance", "system enhanced", "success ✓", "enter apply  esc cancel"]);
+        ).toEqual(["appearance", "dark enhanced", "success ✓", "enter apply  esc cancel"]);
       }
     }
     for (const width of SETUP_APPEARANCE_PRESENTATION_MATRIX.widths) {

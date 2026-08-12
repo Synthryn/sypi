@@ -32,7 +32,7 @@ describe(
       async (viewport) => {
         for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
           await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
-            await waitForText(terminal, "input active", `${artifact.kind} composer`);
+            await waitForText(terminal, "enter send", `${artifact.kind} composer`);
             await waitForText(terminal, "Ask anything", `${artifact.kind} home surface`);
             await openSettingsPalette(terminal, `${artifact.kind} slash palette`);
             await waitForText(terminal, "tab choose", `${artifact.kind} slash palette legend`);
@@ -52,7 +52,7 @@ describe(
             await waitForText(terminal, "enter send", `${artifact.kind} palette cancel`);
             terminal.press("escape");
             terminal.press("escape");
-            await waitForText(terminal, "input active", `${artifact.kind} escape remains local`);
+            await waitForText(terminal, "enter send", `${artifact.kind} escape remains local`);
             expect(terminal.screen().toLowerCase()).not.toContain("no entries in session");
             assertViewport(terminal, viewport.columns);
           });
@@ -67,7 +67,7 @@ describe(
           await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
             await waitForText(
               terminal,
-              "input active",
+              "enter send",
               `${artifact.kind} settings keyboard composer`,
             );
             await openSettingsPalette(terminal, `${artifact.kind} settings keyboard palette`);

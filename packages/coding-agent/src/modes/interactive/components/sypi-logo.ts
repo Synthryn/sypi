@@ -20,6 +20,7 @@ import {
 } from "@synthryn/sypi-tui";
 import { getSyPiLogoPng, type SyPiLogoImage } from "../assets/sypi-logo.ts";
 import { BRAND } from "../theme/fixed-palette.ts";
+import { isNoColorEnabled } from "../theme/theme-palette.ts";
 
 /** Widest the mark is drawn on a startup surface, in cells. */
 const MAX_WIDTH_CELLS = 28;
@@ -29,8 +30,8 @@ const MAX_WIDTH_CELLS = 28;
 //
 // The fallback samples the canonical Synthryn SVG geometry at two vertical
 // pixels per terminal cell. Upper-half blocks can carry separate foreground
-// and background colours, preserving the facet edges and paper seams instead
-// of reducing the mark to a coarse full-cell silhouette.
+// and background colours, preserving the facet edges instead of reducing the
+// mark to a coarse full-cell silhouette.
 // ---------------------------------------------------------------------------
 
 const GEM_WIDTH = 28;
@@ -96,7 +97,7 @@ const GEM_FACET_ANSI16: Readonly<Record<GemFacet, { foreground: number; backgrou
 };
 
 function gemColorMode(): GemColorMode {
-  if (process.env["NO_COLOR"]) return "none";
+  if (isNoColorEnabled()) return "none";
   const capabilities = getCapabilities();
   if (capabilities.trueColor) return "truecolor";
   const term = process.env["TERM"] ?? "";

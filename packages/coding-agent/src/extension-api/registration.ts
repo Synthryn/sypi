@@ -31,8 +31,18 @@ export { defineTool } from "../core/extensions/types.ts";
 
 /** A slash command an extension registers. */
 export type { RegisteredCommand, ResolvedCommand } from "../core/extensions/types.ts";
-/** Extension-owned Settings workspace route registration. */
-export type { SettingsRouteRegistration } from "../core/extensions/types.ts";
+/** Extension-owned Settings workspace registrations. */
+export type {
+  SettingsRowRegistration,
+  SettingsRouteRegistration,
+  SettingsTabRegistration,
+} from "../core/extensions/types.ts";
+export type {
+  SettingsBuiltinTab,
+  SettingsExtensionTabId,
+  SettingsTabId,
+} from "../core/tui/settings-contributions.ts";
+export type { StatuslineIconName } from "../core/tui/statusline/hud-types.ts";
 /** Configuration for registering a provider via registerProvider(). */
 export type { ProviderConfig, ProviderModelConfig } from "../core/extensions/types.ts";
 

@@ -51,7 +51,9 @@ import type {
   EntryRenderer,
   MessageRenderer,
   RegisteredCommand,
+  SettingsRowRegistration,
   SettingsRouteRegistration,
+  SettingsTabRegistration,
 } from "./registration-types.ts";
 import type {
   ProjectTrustHandler,
@@ -163,6 +165,12 @@ export interface ExtensionAPI {
 
   /** Register an extension-owned route in the host Settings workspace. */
   registerSettingsRoute(route: SettingsRouteRegistration): void;
+
+  /** Register a distinct extension-owned tab in the host Settings workspace. */
+  registerSettingsTab(tab: SettingsTabRegistration): void;
+
+  /** Register a declarative row in a built-in or extension-owned Settings tab. */
+  registerSettingsRow(row: SettingsRowRegistration): void;
 
   /** Register a keyboard shortcut. */
   registerShortcut(

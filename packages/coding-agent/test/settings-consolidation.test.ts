@@ -46,9 +46,9 @@ function config(): SettingsConfig {
     thinkingLevel: "off",
     availableThinkingLevels: ["off"],
     currentTheme: "dark",
-    appearance: "system",
+    appearance: "dark",
     terminalTheme: "dark",
-    availableThemes: ["dark", "light"],
+    availableThemes: ["dark"],
     hideThinkingBlock: false,
     showCacheMissNotices: true,
     collapseChangelog: false,
@@ -148,21 +148,48 @@ function modelConfig(): Pick<SettingsConfig, "models"> {
 describe("Settings consolidation", () => {
   beforeEach(() => initTheme("dark"));
 
+  it("opens the slash palette and jumps to a setting across categories", () => {
+    const selector = new SettingsSelectorComponent(config(), callbacks());
+    selector.handleInput("/");
+    expect(selector.render(80).join("\n")).toContain("search all settings");
+    for (const character of "http idle") selector.handleInput(character);
+    expect(selector.render(80).join("\n")).toContain("HTTP idle timeout");
+    selector.handleInput("\r");
+    const jumped = selector.render(80).join("\n");
+    expect(jumped).toContain("integrations");
+    expect(jumped).toContain("HTTP idle timeout");
+    expect(jumped).toContain("network & transport");
+  });
+
   it("surfaces previously hand-edit-only settings rows in their categories", () => {
     const catalog = buildSettingsRowCatalog(config(), callbacks());
     const rows = catalog.build(noop);
     const expected: ReadonlyArray<readonly [string, string]> = [
       ["double-escape-action", "interaction"],
       ["external-editor", "interaction"],
-      ["branch-summary", "interaction"],
-      ["retry", "diagnostics"],
+      ["branch-summary-skip-prompt", "context"],
+      ["branch-summary-reserve", "context"],
+      ["retry-enabled", "diagnostics"],
+      ["retry-max-retries", "diagnostics"],
+      ["retry-base-delay", "diagnostics"],
+      ["retry-failover-models", "diagnostics"],
+      ["retry-provider-timeout", "diagnostics"],
+      ["retry-provider-retries", "diagnostics"],
+      ["retry-provider-max-delay", "diagnostics"],
       ["analytics", "diagnostics"],
+      ["transport", "integrations"],
+      ["http-idle-timeout", "integrations"],
       ["http-proxy", "integrations"],
       ["websocket-timeout", "integrations"],
-      ["shell", "advanced"],
-      ["session-dir", "advanced"],
+      ["shell-path", "shell"],
+      ["shell-command-prefix", "shell"],
+      ["npm-command", "shell"],
+      ["session-dir", "files"],
       ["code-block-indent", "appearance"],
-      ["thinking-budgets", "models"],
+      ["budget-minimal", "context"],
+      ["budget-low", "context"],
+      ["budget-medium", "context"],
+      ["budget-high", "context"],
     ];
     for (const [id, category] of expected) {
       const row = rows.find((item) => item.id === id);
@@ -170,8 +197,21 @@ describe("Settings consolidation", () => {
       expect(categorizeSetting(id), `category of ${id}`).toBe(category);
       expect(row?.description, `description of ${id}`).not.toBe("");
     }
-    // compaction token rows live inside the auto-compact submenu
-    expect(rows.find((item) => item.id === "autocompact")?.submenu).toBeDefined();
+    expect(rows.find((item) => item.id === "compaction-reserve")).toBeDefined();
+    expect(rows.find((item) => item.id === "compaction-keep-recent")).toBeDefined();
+    for (const nestedGroupId of [
+      "compaction",
+      "warnings",
+      "branch-summary",
+      "retry",
+      "shell",
+      "thinking-budgets",
+    ]) {
+      expect(
+        rows.find((item) => item.id === nestedGroupId),
+        nestedGroupId,
+      ).toBeUndefined();
+    }
     expect(rows.find((item) => item.id === "install-telemetry")?.description).toContain(
       "HTTP-Referer=https://synthryn.com/sypi",
     );
@@ -181,6 +221,14 @@ describe("Settings consolidation", () => {
     expect(rows.find((item) => item.id === "analytics")?.description).toContain(
       "never source code, file contents, paths, prompts",
     );
+  });
+
+  it("keeps the models category to model lookup and thinking only", () => {
+    const catalog = buildSettingsRowCatalog({ ...config(), ...modelConfig() }, callbacks());
+    const rows = catalog.build(noop);
+    expect(
+      rows.filter((item) => categorizeSetting(item.id) === "models").map((item) => item.id),
+    ).toEqual(["models", "thinking"]);
   });
 
   it("routes newly surfaced row values to their callbacks", () => {

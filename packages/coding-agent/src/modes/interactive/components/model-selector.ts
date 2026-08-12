@@ -7,6 +7,7 @@ import {
   Input,
   Spacer,
   Text,
+  type RenderContext,
   type TUI,
 } from "@synthryn/sypi-tui";
 import type { ModelRuntime } from "../../../core/model-runtime.ts";
@@ -14,12 +15,14 @@ import type { SettingsManager } from "../../../core/settings-manager.ts";
 import { getModelSelectorSearchText } from "../model-search.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
+import {
+  getProviderItems,
+  type ModelItem,
+  type ModelPaneFocus,
+  renderModelSelectorWorkspace,
+} from "./model-selector-workspace.ts";
 
-interface ModelItem {
-  provider: string;
-  id: string;
-  model: Model<Api>;
-}
+const MODEL_SPLIT_MIN_WIDTH = 72;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -40,7 +43,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
   }
   set focused(value: boolean) {
     this.isFocused = value;
-    this.searchInput.focused = value;
+    this.searchInput.focused = value && this.paneFocus === "models";
   }
   private listContainer: Container;
   private allModels: ModelItem[] = [];
@@ -58,6 +61,11 @@ export class ModelSelectorComponent extends Container implements Focusable {
   private readonly refreshAbortController = new AbortController();
   private refreshTimeout?: ReturnType<typeof setTimeout>;
   private closed = false;
+  private readonly framed: boolean;
+  private providerFilter: string | undefined;
+  private providerIndex = 0;
+  private paneFocus: ModelPaneFocus = "models";
+  private splitMode = false;
 
   constructor(
     tui: TUI,
@@ -77,6 +85,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
     this.modelRuntime = modelRuntime;
     this.onSelectCallback = onSelect;
     this.onCancelCallback = onCancel;
+    this.framed = framed;
 
     // Inside a centered card modal the frame owns the chrome, so the internal
     // rules are suppressed; the anchored in-editor variant keeps them.
@@ -123,6 +132,11 @@ export class ModelSelectorComponent extends Container implements Focusable {
     void this.refreshModels();
   }
 
+  override render(width: number, context?: RenderContext): string[] {
+    this.splitMode = this.framed && width >= MODEL_SPLIT_MIN_WIDTH;
+    return this.splitMode ? this.renderWide(width, context) : super.render(width, context);
+  }
+
   private loadModelsFromSnapshot(): void {
     const models = this.modelRuntime.getAvailableSnapshot().map((model: Model<Api>) => ({
       provider: model.provider,
@@ -131,6 +145,14 @@ export class ModelSelectorComponent extends Container implements Focusable {
     }));
     this.allModels = this.sortModels(models);
     this.filteredModels = this.allModels;
+    const providers = this.providerItems();
+    const providerIndex = providers.findIndex((provider) => provider.id === this.providerFilter);
+    if (providerIndex >= 0) {
+      this.providerIndex = providerIndex;
+    } else {
+      this.providerFilter = undefined;
+      this.providerIndex = 0;
+    }
     const currentIndex = this.filteredModels.findIndex((item) =>
       modelsAreEqual(this.currentModel, item.model),
     );
@@ -199,12 +221,20 @@ export class ModelSelectorComponent extends Container implements Focusable {
     return sorted;
   }
 
+  private providerItems() {
+    return getProviderItems(this.allModels);
+  }
+
   private filterModels(query: string): void {
+    const scopedModels =
+      this.providerFilter === undefined
+        ? this.allModels
+        : this.allModels.filter((item) => item.provider === this.providerFilter);
     this.filteredModels = query
-      ? fuzzyFilter(this.allModels, query, ({ id, provider, model }) =>
+      ? fuzzyFilter(scopedModels, query, ({ id, provider, model }) =>
           getModelSelectorSearchText({ id, provider, name: model.name }),
         )
-      : this.allModels;
+      : scopedModels;
     // When filtering by a query, move the selector to the top row so the best
     // match is highlighted. When the query is cleared, keep the current position
     // clamped to the (restored) list length.
@@ -296,9 +326,102 @@ export class ModelSelectorComponent extends Container implements Focusable {
     }
   }
 
+  private renderWide(width: number, context?: RenderContext): string[] {
+    const safeWidth = Math.max(1, Math.floor(width));
+    return renderModelSelectorWorkspace(
+      safeWidth,
+      context,
+      this.searchInput.render(safeWidth),
+      {
+        allModels: this.allModels,
+        filteredModels: this.filteredModels,
+        selectedIndex: this.selectedIndex,
+        currentModel: this.currentModel,
+        providerIndex: this.providerIndex,
+        paneFocus: this.paneFocus,
+        errorMessage: this.errorMessage,
+        refreshStatusMessage: this.refreshStatusMessage,
+        refreshStatusSuccess: this.refreshStatusSuccess,
+        searchText: this.searchInput.getValue(),
+      },
+      {
+        setPaneFocus: (focus) => this.setPaneFocus(focus),
+        moveProvider: (delta) => this.moveProvider(delta),
+        moveModel: (delta) => this.moveModel(delta),
+        selectProvider: (index, id) => {
+          this.providerIndex = index;
+          this.providerFilter = id;
+          this.filterModels(this.searchInput.getValue());
+        },
+        selectModel: (index) => {
+          this.selectedIndex = index;
+        },
+        activateModel: (model) => this.handleSelect(model),
+      },
+    );
+  }
+
   handleInput(keyData: string): void {
+    if (this.splitMode) {
+      this.handleSplitInput(keyData);
+      return;
+    }
+    this.handleNarrowInput(keyData);
+  }
+
+  private handleSplitInput(keyData: string): void {
     const kb = getKeybindings();
-    // Up arrow - wrap to bottom when at top
+    if (kb.matches(keyData, "tui.select.cancel")) {
+      this.close();
+      this.onCancelCallback();
+      return;
+    }
+    if (kb.matches(keyData, "tui.input.tab") || keyData === "\u001b[Z") {
+      this.setPaneFocus(this.paneFocus === "providers" ? "models" : "providers");
+      return;
+    }
+    if (kb.matches(keyData, "tui.editor.cursorRight")) {
+      this.setPaneFocus("models");
+      return;
+    }
+    if (kb.matches(keyData, "tui.editor.cursorLeft")) {
+      this.setPaneFocus("providers");
+      return;
+    }
+    if (this.paneFocus === "providers") {
+      if (kb.matches(keyData, "tui.select.up")) {
+        this.moveProvider(-1);
+        return;
+      }
+      if (kb.matches(keyData, "tui.select.down")) {
+        this.moveProvider(1);
+        return;
+      }
+      if (kb.matches(keyData, "tui.select.confirm")) {
+        this.setPaneFocus("models");
+        return;
+      }
+    } else {
+      if (kb.matches(keyData, "tui.select.up")) {
+        this.moveModel(-1);
+        return;
+      }
+      if (kb.matches(keyData, "tui.select.down")) {
+        this.moveModel(1);
+        return;
+      }
+      if (kb.matches(keyData, "tui.select.confirm")) {
+        const selectedModel = this.filteredModels[this.selectedIndex];
+        if (selectedModel !== undefined) this.handleSelect(selectedModel.model);
+        return;
+      }
+    }
+    this.searchInput.handleInput(keyData);
+    this.filterModels(this.searchInput.getValue());
+  }
+
+  private handleNarrowInput(keyData: string): void {
+    const kb = getKeybindings();
     if (kb.matches(keyData, "tui.select.up")) {
       if (this.filteredModels.length === 0) return;
       this.selectedIndex =
@@ -329,6 +452,27 @@ export class ModelSelectorComponent extends Container implements Focusable {
       this.searchInput.handleInput(keyData);
       this.filterModels(this.searchInput.getValue());
     }
+  }
+
+  private setPaneFocus(focus: ModelPaneFocus): void {
+    this.paneFocus = focus;
+    this.searchInput.focused = this.isFocused && focus === "models";
+  }
+
+  private moveProvider(delta: -1 | 1): void {
+    const providers = this.providerItems();
+    if (providers.length === 0) return;
+    const next = (this.providerIndex + delta + providers.length) % providers.length;
+    this.providerIndex = next;
+    this.providerFilter = providers[next]?.id;
+    this.filterModels(this.searchInput.getValue());
+  }
+
+  private moveModel(delta: -1 | 1): void {
+    if (this.filteredModels.length === 0) return;
+    const count = this.filteredModels.length;
+    this.selectedIndex = (this.selectedIndex + delta + count) % count;
+    this.updateList();
   }
 
   private handleSelect(model: Model<Api>): void {

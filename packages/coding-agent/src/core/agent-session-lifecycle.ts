@@ -84,6 +84,7 @@ export interface AgentSessionLifecycleOptions {
   readonly retryAttempt: () => number;
   readonly resetRetryAttempt: () => void;
   readonly isRetryableError: (message: AssistantMessage) => boolean;
+  readonly hasFailoverPath: () => boolean;
   readonly navigateToEntry: (entryId: string) => Promise<void>;
 }
 
@@ -290,7 +291,12 @@ export class AgentSessionLifecycle {
 
   private willRetryAfterAgentEnd(event: Extract<AgentEvent, { type: "agent_end" }>): boolean {
     const settings = this.options.settingsManager.getRetrySettings();
-    if (!settings.enabled || this.options.retryAttempt() >= settings.maxRetries) return false;
+    if (
+      !settings.enabled ||
+      (this.options.retryAttempt() >= settings.maxRetries && !this.options.hasFailoverPath())
+    ) {
+      return false;
+    }
 
     for (let index = event.messages.length - 1; index >= 0; index--) {
       const message = event.messages[index];

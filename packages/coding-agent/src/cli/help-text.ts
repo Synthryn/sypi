@@ -170,6 +170,7 @@ ${chalk.bold("Environment Variables:")}
   ${ENV_SESSION_DIR.padEnd(32)} - Session storage directory (overridden by --session-dir)
   SYPI_PACKAGE_DIR                 - Override package directory (for Nix/Guix store paths)
   SYPI_OFFLINE                     - Disable startup network operations when set to 1/true/yes
+  SYPI_PROFILE                     - Save an interactive CPU, event-loop, and TUI profile on exit when set to 1/true/yes
   SYPI_TELEMETRY                   - Override provider attribution headers when set to 1/true/yes or 0/false/no
 ${chalk.bold("Built-in Tool Names:")}
   read   - Read file contents

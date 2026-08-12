@@ -484,5 +484,6 @@ export function getSettingsListTheme(): SettingsListTheme {
     description: (text: string) => theme.fg("dim", text),
     cursor: theme.bold(theme.fg("accent", "→ ")),
     hint: (text: string) => theme.fg("dim", text),
+    group: (text: string) => theme.bold(theme.fg("borderAccent", text)),
   };
 }

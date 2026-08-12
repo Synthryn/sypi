@@ -162,6 +162,53 @@ describe("ExtensionRunner", () => {
     expect(await runner.emitContext(messages)).toEqual([]);
   });
 
+  it("aggregates extension-owned Settings tabs and declarative rows", async () => {
+    const runtime = createExtensionRuntime();
+    const extension = await loadExtensionFromFactory(
+      (api) => {
+        api.registerSettingsTab({
+          id: "extension-lab",
+          label: "Lab",
+          description: "Experimental controls",
+          icon: "gauge",
+        });
+        api.registerSettingsRow({
+          id: "extension-lab-mode",
+          tab: "extension-lab",
+          group: "Experiments",
+          label: "Lab mode",
+          description: "Toggle the experiment",
+          currentValue: () => "off",
+          values: ["off", "on"],
+          change: () => {},
+        });
+      },
+      tempDir,
+      createEventBus(),
+      runtime,
+    );
+    const runner = new ExtensionRunner(
+      [extension],
+      runtime,
+      tempDir,
+      sessionManager,
+      modelRegistry,
+    );
+
+    expect(runner.getSettingsTabs()).toEqual([
+      expect.objectContaining({ id: "extension-lab", icon: "gauge" }),
+    ]);
+    expect(runner.getSettingsContributions()).toEqual([
+      expect.objectContaining({
+        id: "extension-lab-mode",
+        tab: "extension-lab",
+        category: "extension-lab",
+        values: ["off", "on"],
+        currentValue: "off",
+      }),
+    ]);
+  });
+
   it("runs configured hooks through lifecycle event dispatch", async () => {
     const agentDir = path.join(tempDir, "agent");
     const receipt = path.join(tempDir, "hook-receipt.json");

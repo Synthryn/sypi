@@ -1,4 +1,10 @@
-import { Container, Markdown, type MarkdownTheme } from "@synthryn/sypi-tui";
+import {
+  Container,
+  Markdown,
+  mapVirtualizedLines,
+  type MarkdownTheme,
+  type VirtualizedLines,
+} from "@synthryn/sypi-tui";
 import { getMarkdownTheme, theme } from "../theme/theme.ts";
 import { TranscriptSection } from "./transcript-section.ts";
 
@@ -40,16 +46,25 @@ export class UserMessageComponent extends Container {
       { preserveOrderedListMarkers: true, preserveBackslashEscapes: true },
     );
     const previewWidth = 68;
-    const padding = " ".repeat(Math.max(0, this.outputPad));
-    const lines = markdown.render(previewWidth).map((line) => `${padding}${line.trimEnd()}`);
     this.addChild(
       new TranscriptSection({
         label: "you",
-        lines,
+        content: markdown,
+        contentPrefix: " ".repeat(Math.max(0, this.outputPad)),
         borderColor: "borderAccent",
         maxWidth: previewWidth + 4,
       }),
     );
+  }
+
+  getContentLines(width: number): VirtualizedLines {
+    const source = this.getChildContentLines(width);
+    return mapVirtualizedLines(source, (line, index, length) => {
+      if (length === 0) return line;
+      if (index === 0) return `${OSC133_ZONE_START}${line}`;
+      if (index === length - 1) return `${OSC133_ZONE_END}${OSC133_ZONE_FINAL}${line}`;
+      return line;
+    });
   }
 
   override render(width: number): string[] {

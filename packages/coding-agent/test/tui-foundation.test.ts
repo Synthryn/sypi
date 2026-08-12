@@ -154,6 +154,35 @@ describe("tool card", () => {
     }
   });
 
+  it("does not expand a collapsed card just to measure its hint", () => {
+    let expanded = false;
+    const spec = genericToolCard({
+      collapse: () => ["preview"],
+      expand: () => {
+        expanded = true;
+        return ["full output"];
+      },
+    });
+
+    const lines = renderToolCard(
+      "inspect",
+      spec,
+      {
+        text: "large output",
+        diff: undefined,
+        target: "",
+        isError: false,
+        expanded: false,
+        durationMs: undefined,
+      },
+      40,
+      identityTheme,
+    );
+
+    expect(expanded).toBe(false);
+    expect(lines.some((line) => line.includes("preview"))).toBe(true);
+  });
+
   it("keeps error detail visible while collapsed", () => {
     const lines = renderToolCard(
       "inspect",
