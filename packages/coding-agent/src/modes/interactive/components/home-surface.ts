@@ -9,7 +9,6 @@ import type { StarInviteNotice } from "../../../core/star-invite.ts";
 import { isPrereleaseVersion } from "../../../core/update-check.ts";
 import { theme } from "../theme/theme.ts";
 import { renderSessionHint, type SessionHint } from "./session-hints.ts";
-import { SyPiLogoComponent } from "./sypi-logo.ts";
 
 export type HomeSurfaceAction = "commands" | "settings" | "sessions" | "dismissStar" | "openStar";
 
@@ -65,7 +64,6 @@ function skillLabel(count: number): string {
 export class HomeSurfaceComponent implements Component {
   private facts: HomeSurfaceFacts;
   private readonly onAction: ((action: HomeSurfaceAction) => void) | undefined;
-  private readonly logo = new SyPiLogoComponent();
 
   constructor(facts: HomeSurfaceFacts, onAction?: (action: HomeSurfaceAction) => void) {
     this.facts = facts;
@@ -111,7 +109,7 @@ export class HomeSurfaceComponent implements Component {
             : center(theme.fg("dim", facts.starNotice.text), columns),
         ]
       : [];
-    const hintRow = narrow ? 3 : 6 + noticeRows.length;
+    const hintRow = narrow ? 3 : 5 + noticeRows.length;
     // A nightly is a dated prerelease; the explicit beta marker keeps a dev
     // build from ever reading as a stable release at a glance.
     const versionText = isPrereleaseVersion(facts.version)
@@ -135,24 +133,14 @@ export class HomeSurfaceComponent implements Component {
           theme.fg("dim", hintLine),
           center(renderSessionHint(facts.hint), columns),
         ];
-    // The gem mark draws above the wordmark on image-capable terminals and
-    // is otherwise absent, so the text surface never depends on it. Its
-    // rows carry escape sequences, so they bypass the panel paint; the
-    // spacer row keeps the painted text block visually separate.
-    const logoLines = narrow ? [] : this.logo.render(columns);
-    const leading = logoLines.length > 0 ? logoLines.length + 1 : 0;
-    const body = leading > 0 ? [...logoLines, "", ...lines] : lines;
-    const painted = body.map((line, index) =>
-      index < logoLines.length ? line : theme.surfaceFor("panel", line, columns),
-    );
     this.publishHints(
       context,
-      hintRow + leading,
+      hintRow,
       Math.max(0, hintLine.indexOf(hintsText)),
       hints,
       separator.length,
     );
-    return painted;
+    return lines.map((line) => theme.surfaceFor("panel", line, columns));
   }
 
   private publishHints(

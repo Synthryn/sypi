@@ -2,12 +2,10 @@ import {
   type PointerIntent,
   type RenderContext,
   type RenderedRegion,
-  resetCapabilitiesCache,
-  setCapabilities,
   setKeybindings,
   visibleWidth,
 } from "@synthryn/sypi-tui";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { KeybindingsManager } from "../../../src/core/keybindings.ts";
 import { HomeSurfaceComponent } from "../../../src/modes/interactive/components/home-surface.ts";
 import {
@@ -61,10 +59,6 @@ describe("home surface", () => {
     setKeybindings(new KeybindingsManager());
   });
 
-  afterEach(() => {
-    resetCapabilitiesCache();
-  });
-
   it("keeps an intentional useful idle surface at 20, 80, and 160 columns", () => {
     const home = new HomeSurfaceComponent({
       version: "0.2.0",
@@ -94,8 +88,7 @@ describe("home surface", () => {
     }
   });
 
-  it("leads the wide surface with the gem mark on image-capable terminals", () => {
-    setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
+  it("keeps the historical wordmark on the wide surface", () => {
     const home = new HomeSurfaceComponent({
       version: "0.2.0",
       profile: "personal",
@@ -105,9 +98,12 @@ describe("home surface", () => {
     });
 
     const lines = home.render(80);
-    expect(lines[0]).toMatch(new RegExp(`^\\s+${ESC}_G`));
-    expect(lines[1]).toBe("");
-    expect(plain(lines)).toContain("sypi");
+    expect(
+      plain(lines)
+        .split("\n")
+        .filter((line) => line.trim() === "sypi"),
+    ).toHaveLength(1);
+    expect(plain(lines)).not.toContain(ESC);
   });
 
   it("routes visible keyboard hints through equivalent pointer regions", () => {
