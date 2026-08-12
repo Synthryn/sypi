@@ -44,6 +44,8 @@ import type { ProviderAuthHost } from "./extensions/types.ts";
 import { convertToLlm } from "./messages.ts";
 import { findInitialModel } from "./model-resolver.ts";
 import { ModelRuntime } from "./model-runtime.ts";
+import { legacyAuthPaths, profileAuthPaths } from "./profile-auth.ts";
+import { resolveEffectiveProfile } from "./profile.ts";
 import { mergeProviderAttributionHeaders } from "./provider-attribution.ts";
 import { type ResourceLoader, DefaultResourceLoader } from "./resource-loader.ts";
 
@@ -101,8 +103,14 @@ export interface CreateAgentSessionOptions {
   /** Global config directory. Default: ~/.sypi */
   agentDir?: string;
 
-  /** Canonical model/auth runtime. Defaults to a runtime using agentDir/auth.json and models.json. */
+  /** Canonical model/auth runtime. Defaults to the effective profile's auth and models paths. */
   modelRuntime?: ModelRuntime;
+  /** Explicit credential file for a caller-owned runtime. */
+  authPath?: string;
+  /** Explicit model configuration file for a caller-owned runtime. Null keeps models in memory. */
+  modelsPath?: string | null;
+  /** Use pre-profile global auth paths while an explicit migration is in progress. */
+  useLegacyAuthPaths?: boolean;
   /** Host-owned provider authentication exposed to optional packages without credentials. */
   providerAuth?: ProviderAuthHost;
 
@@ -252,17 +260,22 @@ export async function createAgentSession(
   const cwd = resolvePath(options.cwd ?? options.sessionManager?.getCwd() ?? process.cwd());
   const agentDir = options.agentDir ? resolvePath(options.agentDir) : getDefaultAgentDir();
   let resourceLoader = options.resourceLoader;
-
-  const authPath = options.agentDir ? join(agentDir, "auth.json") : undefined;
-  const modelsPath = options.agentDir ? join(agentDir, "models.json") : undefined;
+  const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
+  const effectiveProfile = resolveEffectiveProfile({
+    cwd,
+    agentDir,
+    projectTrusted: settingsManager.isProjectTrusted(),
+  });
+  const defaultAuthPaths = options.useLegacyAuthPaths
+    ? legacyAuthPaths(agentDir)
+    : profileAuthPaths(agentDir, effectiveProfile.name);
   const modelRuntime =
     options.modelRuntime ??
     (await ModelRuntime.create({
-      ...(authPath === undefined ? {} : { authPath }),
-      ...(modelsPath === undefined ? {} : { modelsPath }),
+      authPath: options.authPath ?? defaultAuthPaths.authPath,
+      modelsPath:
+        options.modelsPath === undefined ? defaultAuthPaths.modelsPath : options.modelsPath,
     }));
-
-  const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
   const sessionManager =
     options.sessionManager ?? SessionManager.create(cwd, getDefaultSessionDir(cwd, agentDir));
 

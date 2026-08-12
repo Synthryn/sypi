@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
 import type { Api, Model } from "@synthryn/sypi-ai";
 import { getAgentDir } from "../config.ts";
@@ -9,6 +8,8 @@ import type { CheckpointLifecycleHost } from "./checkpoint-lifecycle.ts";
 import type { SubagentToolAdapter } from "./tools/subagent.ts";
 import { ModelRuntime } from "./model-runtime.ts";
 import { createProfileContext, type ProfileContext } from "./profile-context.ts";
+import { legacyAuthPaths, profileAuthPaths } from "./profile-auth.ts";
+import { resolveEffectiveProfile } from "./profile.ts";
 import {
   DefaultResourceLoader,
   type DefaultResourceLoaderOptions,
@@ -48,6 +49,12 @@ export interface CreateAgentSessionServicesOptions {
   settingsManager?: SettingsManager;
   modelRuntime?: ModelRuntime;
   runtimeGeneration?: number;
+  /** Explicit credential file for a caller-owned runtime. */
+  authPath?: string;
+  /** Explicit model configuration file for a caller-owned runtime. Null keeps models in memory. */
+  modelsPath?: string | null;
+  /** Use pre-profile global auth paths while an explicit migration is in progress. */
+  useLegacyAuthPaths?: boolean;
   extensionFlagValues?: Map<string, boolean | string>;
   resourceLoaderOptions?: Omit<
     DefaultResourceLoaderOptions,
@@ -155,13 +162,22 @@ export async function createAgentSessionServices(
 ): Promise<AgentSessionServices> {
   const cwd = resolvePath(options.cwd);
   const agentDir = options.agentDir ? resolvePath(options.agentDir) : getAgentDir();
+  const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
+  const effectiveProfile = resolveEffectiveProfile({
+    cwd,
+    agentDir,
+    projectTrusted: settingsManager.isProjectTrusted(),
+  });
+  const defaultAuthPaths = options.useLegacyAuthPaths
+    ? legacyAuthPaths(agentDir)
+    : profileAuthPaths(agentDir, effectiveProfile.name);
   const modelRuntime =
     options.modelRuntime ??
     (await ModelRuntime.create({
-      authPath: join(agentDir, "auth.json"),
-      modelsPath: join(agentDir, "models.json"),
+      authPath: options.authPath ?? defaultAuthPaths.authPath,
+      modelsPath:
+        options.modelsPath === undefined ? defaultAuthPaths.modelsPath : options.modelsPath,
     }));
-  const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
   const profileContext = createProfileContext({
     cwd,
     agentDir,
