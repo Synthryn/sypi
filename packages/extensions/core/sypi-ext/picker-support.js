@@ -10,7 +10,7 @@
  */
 import { estimateTokens } from "@synthryn/sypi-ai/compat";
 import * as ExtensionApi from "@synthryn/sypi-coding-agent/extension-api";
-import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
+import { truncateToWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import { resolve } from "node:path";
 import { installSourceForEntry, isRemoteSource } from "./catalog.js";
 const { FRAME_GLYPHS, keyValue, span, spinnerFrame } = ExtensionApi;
@@ -412,29 +412,10 @@ export function legendSegments(state, keys) {
     `q/${keys.cancel} close`,
   ];
 }
-const LEGEND_SEPARATOR = " · ";
 /**
  * Pack legend segments into lines that fit `width`. The legend wraps rather
  * than truncating: a clipped legend hides the very keys it exists to teach,
  * and the modal caps its own width well below the terminal's.
  */
-export function wrapLegend(segments, width) {
-  const limit = Math.max(1, width);
-  const lines = [];
-  let current = "";
-  for (const segment of segments) {
-    if (current === "") {
-      current = segment;
-      continue;
-    }
-    const candidate = `${current}${LEGEND_SEPARATOR}${segment}`;
-    if (visibleWidth(candidate) > limit) {
-      lines.push(current);
-      current = segment;
-    } else current = candidate;
-  }
-  if (current !== "") lines.push(current);
-  return lines;
-}
 /** The barrel's `spinnerFrame`, re-exported for the picker. */
 export { spinnerFrame };

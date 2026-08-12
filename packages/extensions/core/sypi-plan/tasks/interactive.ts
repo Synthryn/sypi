@@ -30,13 +30,9 @@ import {
   type TaskStore,
 } from "./store.ts";
 import { showTask } from "./task-operations.ts";
-import {
-  TASK_KANBAN_HINT,
-  createTaskKanbanBoard,
-  createTaskModal,
-  type BoardAction,
-  type TaskModalAction,
-} from "./index.ts";
+import { createTaskKanbanBoard } from "./kanban.ts";
+import { createTaskModal } from "./modal.ts";
+import { TASK_KANBAN_HINT, type BoardAction, type TaskModalAction } from "./surface-shared.ts";
 type Fg = (color: ThemeColor, text: string) => string;
 
 const BOARD_MAX_VISIBLE = 12;

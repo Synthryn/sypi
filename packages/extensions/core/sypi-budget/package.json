@@ -34,7 +34,9 @@
     "invalidation.js",
     "invalidation.ts",
     "sources.js",
-    "sources.ts"
+    "sources.ts",
+    "settings.js",
+    "settings.ts"
   ],
   "type": "module",
   "sideEffects": false,

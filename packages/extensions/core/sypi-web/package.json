@@ -17,6 +17,8 @@
     "THIRD-PARTY-NOTICES",
     "chain.ts",
     "chain.js",
+    "backends.ts",
+    "backends.js",
     "content.ts",
     "content.js",
     "crawl4ai.ts",

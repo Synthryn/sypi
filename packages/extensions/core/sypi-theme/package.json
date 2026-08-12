@@ -32,6 +32,8 @@
     "literals.js",
     "recipes.ts",
     "recipes.js",
+    "recipe-palette-seeds.ts",
+    "recipe-palette-seeds.js",
     "roles.ts",
     "roles.js",
     "schema.ts",

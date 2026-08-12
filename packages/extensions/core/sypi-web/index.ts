@@ -19,24 +19,14 @@ import {
   maxCharsCeilingNote,
 } from "./content.ts";
 
-import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.ts";
+import { Crawl4aiManager, crawl4aiFetchPage } from "./crawl4ai.ts";
 import { hostWebIo, type WebIo } from "./guard.ts";
 import { fetchLlmsTxt, isRootUrl } from "./llms.ts";
-import {
-  nativeAccess,
-  nativeSearch,
-  nativeSearchRefusal,
-  type NativeSearchAccess,
-} from "./native.ts";
-import {
-  ddgLiteSearch,
-  ddgSearch,
-  mojeekSearch,
-  searxngSearch,
-  type SearchItem,
-} from "./search.ts";
+import { nativeAccess, type NativeSearchAccess } from "./native.ts";
+import type { SearchItem } from "./search.ts";
 import { formatSiteMap, mapSite } from "./sitemap.ts";
 import { tieredFetch } from "./tiered.ts";
+import { asSearchBackendName, SEARCH_BACKENDS, SEARCH_BACKEND_NAMES } from "./backends.ts";
 
 export type FetchBackendName = "plain" | "crawl4ai";
 export type SearchBackendName = "native" | "ddg" | "ddg-lite" | "mojeek" | "searxng" | "crawl4ai";
@@ -53,19 +43,6 @@ export const DEFAULT_SEARCH_CHAIN: readonly SearchBackendName[] = [
   "ddg-lite",
   "mojeek",
 ];
-
-const SEARCH_BACKEND_NAMES: readonly SearchBackendName[] = [
-  "native",
-  "ddg",
-  "ddg-lite",
-  "mojeek",
-  "searxng",
-  "crawl4ai",
-];
-
-function asSearchBackendName(value: unknown): SearchBackendName | undefined {
-  return SEARCH_BACKEND_NAMES.find((name) => name === value);
-}
 
 /**
  * Backend selection lives in the profile's `web` section: names and local
@@ -132,47 +109,6 @@ export interface SearchBackend {
   readonly name: SearchBackendName;
   search(request: SearchRequest): Promise<SearchItem[]>;
 }
-
-export const SEARCH_BACKENDS: Record<SearchBackendName, SearchBackend> = {
-  native: {
-    name: "native",
-    search: ({ query, limit, access, io, signal }) => {
-      const refusal = nativeSearchRefusal(access);
-      if (refusal !== undefined || access === undefined) {
-        return Promise.reject(new Error(refusal ?? "no active model"));
-      }
-      return nativeSearch(query, limit, access, io, signal);
-    },
-  },
-  ddg: {
-    name: "ddg",
-    search: ({ query, limit, io, signal }) => ddgSearch(query, limit, io, signal),
-  },
-  "ddg-lite": {
-    name: "ddg-lite",
-    search: ({ query, limit, io, signal }) => ddgLiteSearch(query, limit, io, signal),
-  },
-  mojeek: {
-    name: "mojeek",
-    search: ({ query, limit, io, signal }) => mojeekSearch(query, limit, io, signal),
-  },
-  searxng: {
-    name: "searxng",
-    search: ({ query, limit, config, io, signal }) => {
-      if (config.searxngUrl === undefined) {
-        return Promise.reject(
-          new Error('backend "searxng" needs web.searxngUrl in the active profile'),
-        );
-      }
-      return searxngSearch(query, limit, config.searxngUrl, io, signal);
-    },
-  },
-  crawl4ai: {
-    name: "crawl4ai",
-    search: ({ query, limit, io, crawler, signal }) =>
-      crawl4aiSearch(query, limit, io, crawler, signal),
-  },
-};
 
 export function formatResults(items: readonly SearchItem[]): string {
   if (items.length === 0) {

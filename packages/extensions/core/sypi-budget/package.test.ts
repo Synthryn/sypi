@@ -34,6 +34,7 @@ const RUNTIME_MODULES = [
   "index",
   "invalidation",
   "sources",
+  "settings",
 ] as const;
 
 const PACKED_FILES = [

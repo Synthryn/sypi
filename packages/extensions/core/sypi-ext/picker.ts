@@ -1,12 +1,10 @@
 /** /extensions scan board with grouped state, selected details, and inline install progress. */
-import { fillMeter, keyValue, span } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   type Component,
   getKeybindings,
   type PointerIntent,
   type RenderContext,
   truncateToWidth,
-  type TuiInputLayer,
   visibleWidth,
 } from "@synthryn/sypi-tui";
 
@@ -16,20 +14,15 @@ import {
   comparePickerRows,
   HEADER_ROWS,
   INSTALL_TICK_MS,
-  installStatusLine,
-  installConfirmLines,
   installSourceForRow,
   type InstallStage,
   isPresentRow,
   isSearchCharacter,
-  keyHint,
-  legendSegments,
   licenseText,
   measureTokenFacts,
   pickerHeader,
   pickerViewportRows,
   presentGroup,
-  removalDisclosure,
   requirementDisclosure,
   rowAction,
   SQ,
@@ -44,10 +37,11 @@ import {
   type PickerResult,
   type PickerRow,
   type TokenFact,
-  wrapLegend,
+  type InstallTarget,
 } from "./picker-support.ts";
-import { renderPickerInfo, type PickerDetailState } from "./picker-details.ts";
 import { renderPickerSurface } from "./picker-layout.ts";
+import { buildInstallResult, renderPickerFooter, renderPickerPane } from "./picker-render.ts";
+import { createPickerInputLayer } from "./picker-input.ts";
 
 export {
   authorText,
@@ -68,12 +62,6 @@ export {
   type TokenFact,
 };
 
-interface InstallTarget {
-  readonly row: PickerRow;
-  readonly source: string;
-}
-
-/** Browse/confirm/install state machine; esc walks back a step at a time. */
 export class ExtensionPicker implements Component {
   /** All rows in stable scan order; `items` is the search-filtered view. */
   private readonly rows: readonly PickerRow[];
@@ -103,12 +91,7 @@ export class ExtensionPicker implements Component {
   private installIndex = 0;
   private installResults: PickerInstallResult[] = [];
 
-  readonly inputLayer: TuiInputLayer = {
-    pointerPolicy: "full",
-    handleInput: (event) => {
-      if (event.type === "key") this.handleInput(event.data);
-    },
-  };
+  readonly inputLayer = createPickerInputLayer((data) => this.handleInput(data));
 
   constructor(options: ExtensionPickerOptions) {
     this.rows = [...options.rows].toSorted(comparePickerRows);
@@ -423,7 +406,15 @@ export class ExtensionPicker implements Component {
 
   render(width: number, context?: RenderContext): string[] {
     const viewport = pickerViewportRows();
-    const footer = this.footer(width);
+    const footer = renderPickerFooter({
+      fg: this.fg,
+      width,
+      mode: this.mode,
+      searchQuery: this.searchQuery,
+      detailFocused: this.detailFocused,
+      row: this.selectedRow(),
+      selectedCount: this.selectedNames.size,
+    });
     const header = pickerHeader(
       this.fg,
       this.searchQuery,
@@ -578,144 +569,31 @@ export class ExtensionPicker implements Component {
   }
 
   private renderPane(width: number, budget: number): string[] {
-    if (this.mode === "result") return this.renderInstallResult(width);
-    const row = this.selectedRow();
-    if (row === undefined) return [];
-    switch (this.mode) {
-      case "confirm":
-        return this.renderConfirm(row, width);
-      case "installing":
-        return this.renderInstalling(row, width);
-      case "browse":
-        return this.renderInfo(row, width, budget);
-    }
-  }
-
-  private renderInfo(row: PickerRow, width: number, budget: number): string[] {
-    const state: PickerDetailState = {
+    const state = {
       detailFocused: this.detailFocused,
       detailScrollTop: this.detailScrollTop,
     };
-    const lines = renderPickerInfo(row, width, budget, this.fg, this.tokenFacts, state);
+    const lines = renderPickerPane({
+      mode: this.mode,
+      row: this.selectedRow(),
+      width,
+      budget,
+      fg: this.fg,
+      tokenFacts: this.tokenFacts,
+      detailState: state,
+      confirmKind: this.confirmKind,
+      confirmAction: this.confirmAction,
+      installStage: this.installStage,
+      elapsedMs: this.now() - this.installStartedAt,
+      installQueueLength: this.installQueue.length,
+      installIndex: this.installIndex,
+      installResults: this.installResults,
+    });
     this.detailScrollTop = state.detailScrollTop;
     return lines;
   }
 
-  private renderConfirm(row: PickerRow, width: number): string[] {
-    return this.confirmKind === "remove"
-      ? this.renderRemoveConfirm(row, width)
-      : installConfirmLines(this.fg, row, width, this.confirmAction);
-  }
-
-  private renderRemoveConfirm(row: PickerRow, width: number): string[] {
-    return [
-      this.fg("accent", truncateToWidth(`remove ${row.entry.name}`, width, "")),
-      "",
-      ...keyValue(
-        [{ label: span("dim", "removes"), value: span("dim", removalDisclosure(row.source)) }],
-        this.fg,
-        { gap: 2 },
-      )(width),
-      "",
-      this.confirmLine("remove now", 0),
-      this.confirmLine("cancel", 1),
-    ];
-  }
-
-  private renderInstalling(row: PickerRow, width: number): string[] {
-    const position =
-      this.installQueue.length > 1 ? ` (${this.installIndex + 1}/${this.installQueue.length})` : "";
-    const status = installStatusLine(
-      this.installStage,
-      this.now() - this.installStartedAt,
-      width,
-      fillMeter,
-    );
-    return [
-      this.fg("accent", truncateToWidth(`installing ${row.entry.name}${position}`, width, "")),
-      "",
-      this.fg("text", truncateToWidth(status, width, "")),
-      "",
-      this.fg("dim", "install in progress - esc cannot cancel"),
-    ];
-  }
-
-  private renderInstallResult(width: number): string[] {
-    const successCount = this.installResults.filter((result) => result.ok).length;
-    const total = this.installResults.length;
-    const heading =
-      successCount === total
-        ? `installed ${total} selected`
-        : `${successCount}/${total} selected installed`;
-    const messageWidth = Math.max(1, width - 8);
-    return [
-      this.fg("accent", truncateToWidth(`install results · ${heading}`, width, "")),
-      "",
-      ...this.installResults.map((result) =>
-        this.fg(
-          result.ok ? "success" : "error",
-          `${result.ok ? "[ok]" : "[failed]"} ${truncateToWidth(result.message, messageWidth, "…")}`,
-        ),
-      ),
-      "",
-      this.fg("dim", "enter/esc close"),
-    ];
-  }
-
   private installResult(): PickerResult | undefined {
-    if (this.installResults.length === 0) return undefined;
-    if (this.installResults.length === 1) {
-      const result = this.installResults[0];
-      if (result === undefined) return undefined;
-      return { source: result.source, message: result.message, ok: result.ok };
-    }
-    const succeeded = this.installResults.filter((result) => result.ok);
-    const failed = this.installResults.filter((result) => !result.ok);
-    const source = this.installResults.map((result) => result.source).join(", ");
-    const message =
-      failed.length === 0
-        ? `ext installed ${succeeded.length} selected extensions`
-        : succeeded.length === 0
-          ? `ext install failed for ${failed.length} selected extensions: ${failed
-              .map((result) => result.name)
-              .join(", ")}`
-          : `ext installed ${succeeded.length} selected extensions; ${failed.length} failed: ${failed
-              .map((result) => result.name)
-              .join(", ")}`;
-    return {
-      source,
-      message,
-      ok: failed.length === 0,
-      results: this.installResults,
-    };
-  }
-
-  private confirmLine(label: string, action: 0 | 1 | 2): string {
-    return this.confirmAction === action
-      ? this.fg("accent", `› ${label}`)
-      : this.fg("dim", `  ${label}`);
-  }
-
-  private footer(width: number): string[] {
-    const kb = getKeybindings();
-    if (this.mode === "result") return [this.fg("dim", "enter/esc close")];
-    const up = keyHint(kb.getKeys("tui.select.up"), "↑");
-    const down = keyHint(kb.getKeys("tui.select.down"), "↓");
-    const row = this.selectedRow();
-    const segments = legendSegments(
-      {
-        mode: this.mode,
-        searching: this.searchQuery !== "",
-        detailFocused: this.detailFocused,
-        action: row === undefined ? "none" : rowAction(row),
-        selectedCount: this.selectedNames.size,
-      },
-      {
-        move: `${up}${down}` === "↑↓" ? "↑↓" : `${up}/${down}`,
-        confirm: keyHint(kb.getKeys("tui.select.confirm"), "enter"),
-        cancel: keyHint(kb.getKeys("tui.select.cancel"), "esc"),
-      },
-    );
-    return wrapLegend(segments, width).map((line) => this.fg("dim", line));
+    return buildInstallResult(this.installResults);
   }
 }

@@ -17,7 +17,9 @@ import {
   updateTask,
 } from "./store.js";
 import { showTask } from "./task-operations.js";
-import { TASK_KANBAN_HINT, createTaskKanbanBoard, createTaskModal } from "./index.js";
+import { createTaskKanbanBoard } from "./kanban.js";
+import { createTaskModal } from "./modal.js";
+import { TASK_KANBAN_HINT } from "./surface-shared.js";
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT = {
   minPrimaryColumnWidth: 12,

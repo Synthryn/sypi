@@ -6,7 +6,6 @@ import {
   AgentCommandRequestSchema,
   DecisionResponseSchema,
   FileWriteRequestSchema,
-  ModelSelectionRequestSchema,
   matches,
   MessageRequestSchema,
   PushSubscriptionSchema,
@@ -18,6 +17,15 @@ import {
   parseJson,
 } from "./protocol.js";
 import { exposeWithTailscale } from "./tailscale.js";
+import {
+  compactSession,
+  isThinkingLevel,
+  handleWorkspaceReadRoute,
+  modelCatalog,
+  openEventStream,
+  selectModel,
+  sessionState,
+} from "./server-route-models.js";
 import { clampedInteger, ENTRY_WINDOW_SIZE, record } from "./server-types.js";
 export class RemoteRouteService {
   #host;
@@ -29,20 +37,7 @@ export class RemoteRouteService {
   async handle(request, response, url, authenticated) {
     const pathname = applicationPath(url.pathname);
     if (pathname === "/api/events" && request.method === "GET") {
-      const after = Number(url.searchParams.get("after") ?? "0");
-      this.#host.incrementInteractiveStreams();
-      this.#host.refreshResponder();
-      const close = this.#host.events.open(
-        response,
-        authenticated.deviceId,
-        Number.isFinite(after) ? after : 0,
-      );
-      response.once("close", () => {
-        close();
-        this.#host.decrementInteractiveStreams();
-        this.#host.refreshResponder();
-        if (this.#host.interactiveStreams() === 0) this.#host.releasePending();
-      });
+      openEventStream(this.#host, response, url, authenticated);
       return;
     }
     if (pathname === "/api/snapshot" && request.method === "GET") {
@@ -72,7 +67,7 @@ export class RemoteRouteService {
       return;
     }
     if (pathname === "/api/models/select" && request.method === "POST") {
-      await this.selectModel(response, authenticated.body, context);
+      await selectModel(this.#host, response, authenticated.body, context);
       return;
     }
     if (pathname === "/api/entries" && request.method === "GET") {
@@ -89,10 +84,7 @@ export class RemoteRouteService {
       json(response, 200, { entries: entries.slice(start, before), start, total });
       return;
     }
-    if (pathname === "/api/todos" && request.method === "GET") {
-      json(response, 200, this.#host.store.todos(resolve(context.cwd)));
-      return;
-    }
+    if (handleWorkspaceReadRoute(this.#host, response, context, pathname, request.method)) return;
     if (pathname === "/api/todos" && request.method === "PUT") {
       let value;
       try {
@@ -118,18 +110,6 @@ export class RemoteRouteService {
         return;
       }
       json(response, 200, this.#host.store.todos(resolve(context.cwd)));
-      return;
-    }
-    if (pathname === "/api/explorer" && request.method === "POST") {
-      json(response, 200, { opened: false, cwd: resolve(context.cwd) });
-      return;
-    }
-    if (pathname === "/api/quotas" && request.method === "GET") {
-      json(response, 200, emptyQuotaSnapshot());
-      return;
-    }
-    if (pathname === "/api/quotas/refresh" && request.method === "POST") {
-      json(response, 200, emptyQuotaSnapshot());
       return;
     }
     if (pathname === "/api/messages" && request.method === "POST") {
@@ -597,135 +577,4 @@ export class RemoteRouteService {
     }
     json(response, 404, { error: "route not found" });
   }
-  async selectModel(response, body, context) {
-    let value;
-    try {
-      value = parseJson(body);
-    } catch {
-      json(response, 400, { error: "invalid model selection" });
-      return;
-    }
-    if (!matches(ModelSelectionRequestSchema, value)) {
-      json(response, 400, { error: "invalid model selection" });
-      return;
-    }
-    if (value.sessionId !== context.sessionManager.getSessionId()) {
-      json(response, 409, { error: "session changed; refresh models and retry" });
-      return;
-    }
-    const candidate = context.modelRegistry
-      .getAvailable()
-      .find((model) => model.provider === value.provider && model.id === value.id);
-    if (
-      candidate === undefined ||
-      !context.modelRegistry.getProviderAuthStatus(value.provider).configured
-    ) {
-      json(response, 409, { error: "model is not configured on host" });
-      return;
-    }
-    try {
-      if (!(await this.#host.api.setModel(candidate))) {
-        json(response, 409, { error: "model is not available on host" });
-        return;
-      }
-    } catch {
-      json(response, 409, { error: "model is not available on host" });
-      return;
-    }
-    json(response, 200, {
-      sessionId: value.sessionId,
-      active: { provider: candidate.provider, id: candidate.id },
-    });
-  }
-}
-async function compactSession(context, customInstructions, sessionId) {
-  return new Promise((resolvePromise, rejectPromise) => {
-    context.compact({
-      ...(customInstructions === undefined ? {} : { customInstructions }),
-      onComplete: (result) =>
-        resolvePromise({
-          type: "compact",
-          command: "compact",
-          success: true,
-          sessionId,
-          result,
-        }),
-      onError: rejectPromise,
-    });
-  });
-}
-function modelCatalog(context) {
-  const allModels = context.modelRegistry.getAll();
-  const configured = new Set(
-    allModels
-      .map((model) => model.provider)
-      .filter((provider) => context.modelRegistry.getProviderAuthStatus(provider).configured),
-  );
-  const available = new Set(context.modelRegistry.getAvailable().map(modelKey));
-  const providers = [...new Set(allModels.map((model) => model.provider))]
-    .toSorted((left, right) => left.localeCompare(right))
-    .map((provider) => {
-      const models = allModels
-        .filter((model) => model.provider === provider)
-        .map((model) => ({ ...remoteModel(model), available: available.has(modelKey(model)) }))
-        .toSorted((left, right) => left.id.localeCompare(right.id));
-      const providerConfigured = configured.has(provider);
-      const providerAvailable = models.some((model) => model.available);
-      return {
-        id: provider,
-        name: context.modelRegistry.getProviderDisplayName(provider),
-        configured: providerConfigured,
-        available: providerAvailable,
-        reason: !providerConfigured
-          ? "configure on host"
-          : providerAvailable
-            ? "available"
-            : "unavailable on host",
-        models,
-      };
-    });
-  const active = context.model;
-  return {
-    sessionId: context.sessionManager.getSessionId(),
-    active: active === undefined ? undefined : { provider: active.provider, id: active.id },
-    providers,
-  };
-}
-function remoteModel(model) {
-  return {
-    id: model.id,
-    name: model.name,
-    input: [...model.input],
-    ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
-    ...(model.thinkingLevelMap === undefined
-      ? {}
-      : { thinkingLevelMap: { ...model.thinkingLevelMap } }),
-  };
-}
-function sessionState(context) {
-  return {
-    sessionId: context.sessionManager.getSessionId(),
-    cwd: resolve(context.cwd),
-    model:
-      context.model === undefined
-        ? undefined
-        : { provider: context.model.provider, id: context.model.id },
-    thinkingLevel: context.thinkingLevel,
-    usage: context.getContextUsage(),
-  };
-}
-function emptyQuotaSnapshot() {
-  return {
-    openai: { data: [], stale: true },
-    copilot: { data: [], stale: true },
-    refreshing: false,
-    sessionRequired: true,
-  };
-}
-function modelKey(model) {
-  return `${model.provider}\u0000${model.id}`;
-}
-const thinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-function isThinkingLevel(value) {
-  return typeof value === "string" && thinkingLevels.includes(value);
 }

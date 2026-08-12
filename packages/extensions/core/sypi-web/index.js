@@ -13,13 +13,13 @@ import {
   MAX_MAX_CHARS,
   maxCharsCeilingNote,
 } from "./content.js";
-import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.js";
+import { Crawl4aiManager, crawl4aiFetchPage } from "./crawl4ai.js";
 import { hostWebIo } from "./guard.js";
 import { fetchLlmsTxt, isRootUrl } from "./llms.js";
-import { nativeAccess, nativeSearch, nativeSearchRefusal } from "./native.js";
-import { ddgLiteSearch, ddgSearch, mojeekSearch, searxngSearch } from "./search.js";
+import { nativeAccess } from "./native.js";
 import { formatSiteMap, mapSite } from "./sitemap.js";
 import { tieredFetch } from "./tiered.js";
+import { asSearchBackendName, SEARCH_BACKENDS, SEARCH_BACKEND_NAMES } from "./backends.js";
 /**
  * The chain used when the profile names none: native first (a provider that
  * answers search beats scraping it), then the two DuckDuckGo endpoints and
@@ -27,10 +27,6 @@ import { tieredFetch } from "./tiered.js";
  * so they are opted into, never assumed.
  */
 export const DEFAULT_SEARCH_CHAIN = ["native", "ddg", "ddg-lite", "mojeek"];
-const SEARCH_BACKEND_NAMES = ["native", "ddg", "ddg-lite", "mojeek", "searxng", "crawl4ai"];
-function asSearchBackendName(value) {
-  return SEARCH_BACKEND_NAMES.find((name) => name === value);
-}
 /**
  * Decode the host-resolved `web` settings block without exposing raw profiles.
  *
@@ -66,46 +62,6 @@ function strArg(args, key) {
   const value = args[key];
   return typeof value === "string" ? value : undefined;
 }
-export const SEARCH_BACKENDS = {
-  native: {
-    name: "native",
-    search: ({ query, limit, access, io, signal }) => {
-      const refusal = nativeSearchRefusal(access);
-      if (refusal !== undefined || access === undefined) {
-        return Promise.reject(new Error(refusal ?? "no active model"));
-      }
-      return nativeSearch(query, limit, access, io, signal);
-    },
-  },
-  ddg: {
-    name: "ddg",
-    search: ({ query, limit, io, signal }) => ddgSearch(query, limit, io, signal),
-  },
-  "ddg-lite": {
-    name: "ddg-lite",
-    search: ({ query, limit, io, signal }) => ddgLiteSearch(query, limit, io, signal),
-  },
-  mojeek: {
-    name: "mojeek",
-    search: ({ query, limit, io, signal }) => mojeekSearch(query, limit, io, signal),
-  },
-  searxng: {
-    name: "searxng",
-    search: ({ query, limit, config, io, signal }) => {
-      if (config.searxngUrl === undefined) {
-        return Promise.reject(
-          new Error('backend "searxng" needs web.searxngUrl in the active profile'),
-        );
-      }
-      return searxngSearch(query, limit, config.searxngUrl, io, signal);
-    },
-  },
-  crawl4ai: {
-    name: "crawl4ai",
-    search: ({ query, limit, io, crawler, signal }) =>
-      crawl4aiSearch(query, limit, io, crawler, signal),
-  },
-};
 export function formatResults(items) {
   if (items.length === 0) {
     return "no results (the endpoint may be rate-limiting — retry, or simplify the query)";

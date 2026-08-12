@@ -25,6 +25,7 @@ import {
   type ThemeJson,
 } from "./derive.ts";
 import { FOREGROUND_ROLES, SURFACE_ROLES, type Role } from "./roles.ts";
+import { DRACULA, GRUVBOX_DARK, ONE_DARK } from "./recipe-palette-seeds.ts";
 
 const DARK: LightnessPlan = {
   stops: {
@@ -51,7 +52,7 @@ const DARK: LightnessPlan = {
   export: { pageBg: 11, cardBg: 15, infoBg: 20 },
 };
 
-interface PaletteSeed {
+export interface PaletteSeed {
   readonly text: string;
   readonly textSoft: string;
   readonly muted: string;
@@ -181,72 +182,6 @@ const SLATE: PaletteSeed = {
   surfacePending: "#2E3442",
   surfaceOk: "#203A35",
   surfaceDanger: "#442A35",
-};
-
-const DRACULA: PaletteSeed = {
-  text: "#F8F8F2",
-  textSoft: "#D7D7D2",
-  muted: "#A6B2D9",
-  dim: "#8F9AC0",
-  edge: "#6272A4",
-  edgeSoft: "#44475A",
-  accent: "#FF79C6",
-  accentSoft: "#FFB3DE",
-  signal: "#8BE9FD",
-  signalSoft: "#BD93F9",
-  ok: "#79F2C0",
-  warn: "#D7B8FF",
-  danger: "#F97068",
-  surfaceBase: "#282A36",
-  surfaceLift: "#343746",
-  surfaceSelect: "#44475A",
-  surfacePending: "#343746",
-  surfaceOk: "#1E4732",
-  surfaceDanger: "#4A252D",
-};
-
-const ONE_DARK: PaletteSeed = {
-  text: "#ABB2BF",
-  textSoft: "#C8CCD4",
-  muted: "#9DA5B4",
-  dim: "#7F8794",
-  edge: "#5C6370",
-  edgeSoft: "#3E4451",
-  accent: "#61AFEF",
-  accentSoft: "#56B6C2",
-  signal: "#C678DD",
-  signalSoft: "#98C379",
-  ok: "#56D4C9",
-  warn: "#D7AFFF",
-  danger: "#F97068",
-  surfaceBase: "#282C34",
-  surfaceLift: "#313640",
-  surfaceSelect: "#3E4451",
-  surfacePending: "#313640",
-  surfaceOk: "#203B2B",
-  surfaceDanger: "#48272C",
-};
-
-const GRUVBOX_DARK: PaletteSeed = {
-  text: "#EBDBB2",
-  textSoft: "#D5C4A1",
-  muted: "#BDAE93",
-  dim: "#A89984",
-  edge: "#665C54",
-  edgeSoft: "#504945",
-  accent: "#FE8019",
-  accentSoft: "#D3869B",
-  signal: "#83A598",
-  signalSoft: "#D3869B",
-  ok: "#6EE7F9",
-  warn: "#E6B5D8",
-  danger: "#FF6B5B",
-  surfaceBase: "#282828",
-  surfaceLift: "#3C3836",
-  surfaceSelect: "#504945",
-  surfacePending: "#3C3836",
-  surfaceOk: "#263B2A",
-  surfaceDanger: "#4A2824",
 };
 
 const NORD: PaletteSeed = {

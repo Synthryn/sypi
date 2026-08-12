@@ -1,0 +1,187 @@
+import { fillMeter, keyValue, span } from "@synthryn/sypi-coding-agent/extension-api";
+import { getKeybindings, truncateToWidth } from "@synthryn/sypi-tui";
+import {
+  installConfirmLines,
+  installStatusLine,
+  keyHint,
+  legendSegments,
+  removalDisclosure,
+  rowAction,
+  type Fg,
+  type InstallStage,
+  type PickerInstallResult,
+  type PickerResult,
+  type PickerRow,
+  type TokenFact,
+} from "./picker-support.ts";
+import { renderPickerInfo, type PickerDetailState } from "./picker-details.ts";
+import { wrapLegend } from "./picker-legend.ts";
+
+type PickerMode = "browse" | "confirm" | "installing" | "result";
+
+export function renderPickerPane(options: {
+  readonly mode: PickerMode;
+  readonly row: PickerRow | undefined;
+  readonly width: number;
+  readonly budget: number;
+  readonly fg: Fg;
+  readonly tokenFacts: ReadonlyMap<string, TokenFact>;
+  readonly detailState: PickerDetailState;
+  readonly confirmKind: "install" | "remove";
+  readonly confirmAction: 0 | 1 | 2;
+  readonly installStage: InstallStage;
+  readonly elapsedMs: number;
+  readonly installQueueLength: number;
+  readonly installIndex: number;
+  readonly installResults: readonly PickerInstallResult[];
+}): string[] {
+  if (options.mode === "result") {
+    return renderInstallResult(options.fg, options.width, options.installResults);
+  }
+  const row = options.row;
+  if (row === undefined) return [];
+  switch (options.mode) {
+    case "confirm":
+      return options.confirmKind === "remove"
+        ? renderRemoveConfirm(options.fg, row, options.width, options.confirmAction)
+        : installConfirmLines(options.fg, row, options.width, options.confirmAction);
+    case "installing": {
+      const position =
+        options.installQueueLength > 1
+          ? ` (${options.installIndex + 1}/${options.installQueueLength})`
+          : "";
+      const status = installStatusLine(
+        options.installStage,
+        options.elapsedMs,
+        options.width,
+        fillMeter,
+      );
+      return [
+        options.fg(
+          "accent",
+          truncateToWidth(`installing ${row.entry.name}${position}`, options.width, ""),
+        ),
+        "",
+        options.fg("text", truncateToWidth(status, options.width, "")),
+        "",
+        options.fg("dim", "install in progress - esc cannot cancel"),
+      ];
+    }
+    case "browse": {
+      const lines = renderPickerInfo(
+        row,
+        options.width,
+        options.budget,
+        options.fg,
+        options.tokenFacts,
+        options.detailState,
+      );
+      return lines;
+    }
+  }
+}
+
+function renderRemoveConfirm(
+  fg: Fg,
+  row: PickerRow,
+  width: number,
+  confirmAction: 0 | 1 | 2,
+): string[] {
+  return [
+    fg("accent", truncateToWidth(`remove ${row.entry.name}`, width, "")),
+    "",
+    ...keyValue(
+      [{ label: span("dim", "removes"), value: span("dim", removalDisclosure(row.source)) }],
+      fg,
+      { gap: 2 },
+    )(width),
+    "",
+    confirmLine(fg, "remove now", confirmAction, 0),
+    confirmLine(fg, "cancel", confirmAction, 1),
+  ];
+}
+
+function renderInstallResult(
+  fg: Fg,
+  width: number,
+  results: readonly PickerInstallResult[],
+): string[] {
+  const successCount = results.filter((result) => result.ok).length;
+  const total = results.length;
+  const heading =
+    successCount === total
+      ? `installed ${total} selected`
+      : `${successCount}/${total} selected installed`;
+  const messageWidth = Math.max(1, width - 8);
+  return [
+    fg("accent", truncateToWidth(`install results · ${heading}`, width, "")),
+    "",
+    ...results.map((result) =>
+      fg(
+        result.ok ? "success" : "error",
+        `${result.ok ? "[ok]" : "[failed]"} ${truncateToWidth(result.message, messageWidth, "…")}`,
+      ),
+    ),
+    "",
+    fg("dim", "enter/esc close"),
+  ];
+}
+
+export function buildInstallResult(
+  results: readonly PickerInstallResult[],
+): PickerResult | undefined {
+  if (results.length === 0) return undefined;
+  if (results.length === 1) {
+    const result = results[0];
+    if (result === undefined) return undefined;
+    return { source: result.source, message: result.message, ok: result.ok };
+  }
+  const succeeded = results.filter((result) => result.ok);
+  const failed = results.filter((result) => !result.ok);
+  const source = results.map((result) => result.source).join(", ");
+  const message =
+    failed.length === 0
+      ? `ext installed ${succeeded.length} selected extensions`
+      : succeeded.length === 0
+        ? `ext install failed for ${failed.length} selected extensions: ${failed
+            .map((result) => result.name)
+            .join(", ")}`
+        : `ext installed ${succeeded.length} selected extensions; ${failed.length} failed: ${failed
+            .map((result) => result.name)
+            .join(", ")}`;
+  return { source, message, ok: failed.length === 0, results };
+}
+
+function confirmLine(fg: Fg, label: string, selected: 0 | 1 | 2, action: 0 | 1 | 2): string {
+  return selected === action ? fg("accent", `› ${label}`) : fg("dim", `  ${label}`);
+}
+
+export function renderPickerFooter(options: {
+  readonly fg: Fg;
+  readonly width: number;
+  readonly mode: PickerMode;
+  readonly searchQuery: string;
+  readonly detailFocused: boolean;
+  readonly row: PickerRow | undefined;
+  readonly selectedCount: number;
+}): string[] {
+  const kb = getKeybindings();
+  if (options.mode === "result") return [options.fg("dim", "enter/esc close")];
+  const up = keyHint(kb.getKeys("tui.select.up"), "↑");
+  const down = keyHint(kb.getKeys("tui.select.down"), "↓");
+  const segments = legendSegments(
+    {
+      mode: options.mode,
+      searching: options.searchQuery !== "",
+      detailFocused: options.detailFocused,
+      action: options.row === undefined ? "none" : rowAction(options.row),
+      selectedCount: options.selectedCount,
+    },
+    {
+      move: `${up}${down}` === "↑↓" ? "↑↓" : `${up}/${down}`,
+      confirm: keyHint(kb.getKeys("tui.select.confirm"), "enter"),
+      cancel: keyHint(kb.getKeys("tui.select.cancel"), "esc"),
+    },
+  );
+  return wrapLegend(segments, options.width).map((line) => options.fg("dim", line));
+}
