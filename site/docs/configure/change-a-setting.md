@@ -61,7 +61,7 @@ profiles category, `/theme` opens the theme row, and `/presentation` opens the p
 
 Rows contributed by an extension appear in the category the extension declares. The profile
 page is the only place for profile selection and editing: choose a profile first, then open its
-typed settings or full JSON editor. A row SyPi does not recognise lands in `advanced`.
+typed settings. A row SyPi does not recognise lands in `advanced`.
 
 ## A setting is not a profile field
 
@@ -78,8 +78,8 @@ between your own project and someone else's.
 
 Inside Profiles, choose `edit settings` for the searchable typed editor. Each row shows `inherit`
 when the active profile does not override the field; choose it again to clear an override.
-Structured fields such as hooks, MCP maps, and command policies open a JSON editor so their full
-shape is preserved.
+Structured fields such as hooks, MCP maps, thresholds, and command policies open guided controls
+for their individual entries, so their full shape stays editable without exposing a document editor.
 
 For the long tail, `advanced` includes `global settings document` and, in a trusted project,
 `project settings document`. Integrations also includes a credential-blind `custom model

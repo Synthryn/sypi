@@ -2,7 +2,8 @@
  * Read-only presentation of one profile document for the profile workspace's
  * inspector pane: what a person weighing one profile against another needs —
  * which model runs, how much rope it gets, whether the session is remembered.
- * Machine-facing keys stay behind the raw JSON editor.
+ * Machine-facing keys stay out of the summary and remain available through
+ * their owning typed controls.
  */
 import { visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import { theme } from "../theme/theme.ts";
@@ -15,23 +16,6 @@ export interface ProfileFacet {
 
 /** Shown wherever a profile states nothing and the session's own setting stands. */
 const SESSION_DEFAULT = "session default";
-
-/**
- * Keys the facets above already speak for, plus the two keys that are not
- * settings at all. Everything else is counted into the raw-document hint.
- */
-const SUMMARIZED_KEYS: ReadonlySet<string> = new Set([
-  "$schema",
-  "name",
-  "description",
-  "model",
-  "effort",
-  "permissions",
-  "approval",
-  "sandbox",
-  "memory",
-  "scope",
-]);
 
 /** Memory switches in the order a reader cares about them, and what each does. */
 const MEMORY_BEHAVIORS: readonly (readonly [string, string])[] = [
@@ -132,13 +116,6 @@ export function profileFacets(body: Readonly<Record<string, unknown>>): readonly
   const scope = scopeSummary(body);
   if (scope !== undefined) facets.push({ label: "changes", value: scope });
   return facets;
-}
-
-/** Points at the one action that still shows the whole document verbatim. */
-export function rawDocumentHint(body: Readonly<Record<string, unknown>>): string {
-  const rest = Object.keys(body).filter((key) => !SUMMARIZED_KEYS.has(key)).length;
-  const raw = "edit profile shows the raw JSON";
-  return rest === 0 ? raw : `+${rest} more · ${raw}`;
 }
 
 export function profileFacetLines(facets: readonly ProfileFacet[], width: number): string[] {

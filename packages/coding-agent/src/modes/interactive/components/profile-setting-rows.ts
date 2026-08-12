@@ -8,11 +8,10 @@ import {
 import { readProfileDocument, writeProfileDocument } from "../../../core/profile.ts";
 import type { ProfileWorkspaceOptions } from "./profile-workspace.ts";
 import {
+  createProfileFieldEditor,
   formatProfileFieldValue,
   humanizeProfileField,
-  ProfileJsonValueSubmenu,
 } from "./profile-settings.ts";
-import { TextSettingSubmenu } from "./settings-submenus.ts";
 import { profileSettingCategory, type SettingsCategory } from "./settings-catalog.ts";
 
 export interface ProfileSettingRow {
@@ -22,7 +21,7 @@ export interface ProfileSettingRow {
 
 export type ProfileSettingsSource = Pick<
   ProfileWorkspaceOptions,
-  "agentDir" | "activeProfile" | "editor" | "onNotice"
+  "agentDir" | "activeProfile" | "onNotice"
 >;
 
 function saveProfileField(
@@ -57,11 +56,22 @@ function profileFieldItem(
   const value = getProfileField(state.body, field.path);
   const id = `profile:${field.path}`;
   const label = humanizeProfileField(field.leaf);
-  const group = `profile / ${humanizeProfileField(field.block)}`;
+  const group = humanizeProfileField(field.block);
   const searchTerms = `profile ${field.path} ${field.description}`;
   const currentValue = formatProfileFieldValue(field, value);
   const save = (next: unknown): void => {
     saveProfileField(source, name, state, field, next);
+  };
+  const saveScalar = (next: string): void => {
+    save(
+      next === "inherit"
+        ? undefined
+        : field.kind === "boolean"
+          ? next === "true"
+          : field.kind === "number"
+            ? Number(next)
+            : next,
+    );
   };
 
   if (field.kind === "boolean") {
@@ -72,8 +82,16 @@ function profileFieldItem(
       group,
       searchTerms,
       currentValue,
-      values: ["inherit", "true", "false"],
-      onChange: (next) => save(next === "inherit" ? undefined : next === "true"),
+      onChange: saveScalar,
+      submenu: (_current, done) =>
+        createProfileFieldEditor({
+          field,
+          value,
+          onNotice: source.onNotice,
+          onSave: save,
+          onDone: done,
+          onCancel: () => done(),
+        }),
     };
   }
 
@@ -85,54 +103,35 @@ function profileFieldItem(
       group,
       searchTerms,
       currentValue,
-      submenu: (selectedValue, done) =>
-        new TextSettingSubmenu(
-          `profile / ${field.path}`,
-          `${field.description}; empty restores inherit`,
-          selectedValue === "inherit" ? "" : selectedValue,
-          (text) => {
-            const trimmed = text.trim();
-            if (trimmed === "") {
-              done("inherit");
-              return;
-            }
-            if (field.kind === "number" && !Number.isFinite(Number(trimmed))) {
-              source.onNotice(`profile: ${field.path} must be a finite number`, "warning");
-              return;
-            }
-            done(trimmed);
-          },
-          () => done(),
-        ),
-      onChange: (next) =>
-        save(next === "inherit" ? undefined : field.kind === "number" ? Number(next) : next),
+      onChange: saveScalar,
+      submenu: (_current, done) =>
+        createProfileFieldEditor({
+          field,
+          value,
+          onNotice: source.onNotice,
+          onSave: save,
+          onDone: done,
+          onCancel: () => done(),
+        }),
     };
   }
 
   return {
     id,
     label,
-    description: field.description || "structured profile value; edit as JSON",
+    description: field.description || "structured profile value",
     group,
     searchTerms,
     currentValue,
     submenu: (_selectedValue, done) =>
-      new ProfileJsonValueSubmenu(
+      createProfileFieldEditor({
         field,
-        getProfileField(state.body, field.path),
-        {
-          agentDir: source.agentDir,
-          name,
-          editor: source.editor,
-          onNotice: source.onNotice,
-          onClose: () => undefined,
-        },
-        (next) => {
-          save(next);
-          done(formatProfileFieldValue(field, next));
-        },
-        () => done(),
-      ),
+        value,
+        onNotice: source.onNotice,
+        onSave: save,
+        onDone: done,
+        onCancel: () => done(),
+      }),
   };
 }
 

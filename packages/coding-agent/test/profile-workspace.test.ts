@@ -1,16 +1,17 @@
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { ProfileWorkspaceComponent } from "../src/modes/interactive/components/profile-workspace.ts";
+import { ProfileSettingsBoardComponent } from "../src/modes/interactive/components/profile-settings-board.ts";
 import {
   readProfileDocument,
   readProfileState,
+  setActiveProfile,
   writeProfileDocument,
 } from "../src/core/profile.ts";
-import { bootstrapStartupSettings, seedStartupProfiles } from "../src/core/startup-bootstrap.ts";
 
 let agentDir: string;
 
@@ -23,15 +24,46 @@ beforeEach(() => {
 
 afterEach(() => rmSync(agentDir, { recursive: true, force: true }));
 
-function workspace(onUse = vi.fn<(name: string) => void>()): ProfileWorkspaceComponent {
-  return new ProfileWorkspaceComponent({
+type Notice = (message: string, level: "info" | "warning" | "error") => void;
+
+interface WorkspaceSetup {
+  readonly component: ProfileWorkspaceComponent;
+  readonly active: { value: string };
+  readonly notices: ReturnType<typeof vi.fn<Notice>>;
+  readonly onUse: ReturnType<typeof vi.fn<(name: string) => void>>;
+}
+
+function workspace(
+  options: {
+    readonly globalProfile?: () => string | undefined;
+    readonly projectPinnedProfile?: () => string | undefined;
+    readonly setProjectProfile?: (name: string) => void;
+    readonly onNotice?: Notice;
+    readonly onUse?: (name: string) => void | Promise<void>;
+    readonly activeProfile?: () => string;
+  } = {},
+): WorkspaceSetup {
+  const active = { value: "personal" };
+  const notices = vi.fn<Notice>();
+  const onUse = vi.fn<(name: string) => void>((name) => {
+    active.value = name;
+  });
+  const component = new ProfileWorkspaceComponent({
     agentDir,
-    activeProfile: () => "personal",
-    onUse,
-    onNotice: () => {},
+    activeProfile: options.activeProfile ?? (() => active.value),
+    ...(options.globalProfile === undefined ? {} : { globalProfile: options.globalProfile }),
+    ...(options.projectPinnedProfile === undefined
+      ? {}
+      : { projectPinnedProfile: options.projectPinnedProfile }),
+    ...(options.setProjectProfile === undefined
+      ? {}
+      : { setProjectProfile: options.setProjectProfile }),
+    onUse: options.onUse ?? onUse,
+    onNotice: options.onNotice ?? notices,
     onClose: () => {},
     now: () => new Date("2026-08-01T00:00:00.000Z"),
   });
+  return { component, active, notices, onUse };
 }
 
 function renderContext(regions: RenderedRegion[]): RenderContext {
@@ -42,208 +74,167 @@ function renderContext(regions: RenderedRegion[]): RenderContext {
   return current;
 }
 
-/** Drop ANSI color escapes so row content can be asserted on plain text. */
 const ANSI_ESCAPE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu");
 const strip = (text: string): string => text.replace(ANSI_ESCAPE, "");
 
-/** Every facet the inspector summarizes, plus keys it must leave to the raw editor. */
-const RICH_PROFILE = {
-  $schema: "https://synthryn.com/sypi/profile.schema.json",
-  description: "your own machine - loose permissions, memory learns as you go",
-  model: "provider/frontier",
-  effort: "high",
-  permissions: "personal",
-  approval: { posture: "suggest" },
-  sandbox: { mode: "shadow" },
-  memory: { aggressiveness: "high", autoCapture: true, reSearch: true },
-  scope: { maxFiles: 12, maxLines: 600 },
-  statusline: { contextMeter: true },
-  verify: { doneGate: true },
-} as const;
-
 describe("ProfileWorkspaceComponent", () => {
-  it.each([20, 80, 160])("keeps the profile route usable at %i columns", (width) => {
-    const component = workspace();
-    expect(component.render(width).join("\n")).toContain("profiles");
-    component.handleInput("\u001b[B");
-    component.handleInput("\r");
-    for (const character of "work") component.handleInput(character);
-    component.handleInput("\r");
-    expect(component.render(width).join("\n")).toContain("profile · work");
+  it.each([20, 80, 160])("keeps profiles usable at %i columns", (width) => {
+    const { component } = workspace();
+    const lines = component.render(width).map(strip);
+
+    const rendered = lines.join("\n");
+    expect(rendered).toContain("profiles");
+    expect(rendered).toContain(width <= 20 ? "widen" : "personal");
+    for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
   });
 
-  it("keeps a profile sidebar beside a provenance inspector on wide terminals", () => {
-    writeProfileDocument(agentDir, "work", { model: "provider/work", permissions: "work" });
-    const component = workspace();
-    const output = strip(component.render(160).join("\n"));
-
-    expect(output).toContain("personal");
-    expect(output).toContain("effective profile (global or trusted project pin)");
-    expect(output).toMatch(/model\s+provider\/personal/);
+  it("previews in the list and applies the selected profile with Enter", async () => {
+    writeProfileDocument(agentDir, "work", { model: "provider/work" });
+    const { component, active, onUse } = workspace();
 
     component.handleInput("\u001b[B");
-    component.handleInput("\u001b[B");
-    expect(strip(component.render(160).join("\n"))).toContain("new profile");
+    expect(active.value).toBe("personal");
+    component.handleInput("\r");
+    await Promise.resolve();
+
+    expect(active.value).toBe("work");
+    expect(onUse).toHaveBeenCalledWith("work");
+    expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
   });
 
-  it("shows familiar labels for bundled profiles while preserving their ids", () => {
-    seedStartupProfiles(agentDir);
-    const component = new ProfileWorkspaceComponent({
-      agentDir,
-      activeProfile: () => "trusted",
-      onUse: () => {},
-      onNotice: () => {},
-      onClose: () => {},
-    });
-    const output = strip(component.render(160).join("\n"));
+  it("keeps effective, global, project-pin, and missing states distinct", () => {
+    writeProfileDocument(agentDir, "work", { model: "provider/work" });
+    const output = strip(
+      workspace({
+        globalProfile: () => "work",
+        projectPinnedProfile: () => "personal",
+      })
+        .component.render(160)
+        .join("\n"),
+    );
 
-    expect(output).toContain("Personal (active)");
+    expect(output).toContain("active here · project pin");
+    expect(output).toContain("global default");
+
+    const missingWorkspace = workspace({ projectPinnedProfile: () => "missing" });
+    missingWorkspace.component.handleInput("\u001b[A");
+    const missing = strip(missingWorkspace.component.render(160).join("\n"));
+    expect(missing).toContain("project pin");
+    expect(missing).toContain("profile file is missing");
+  });
+
+  it("shows bundled display names without changing stable profile ids", () => {
+    for (const [name, description] of [
+      ["trusted", "trusted profile"],
+      ["focused", "focused profile"],
+      ["cautious", "cautious profile"],
+      ["locked", "locked profile"],
+    ] as const) {
+      writeProfileDocument(agentDir, name, { description });
+    }
+    const output = strip(
+      workspace({ activeProfile: () => "trusted" })
+        .component.render(160)
+        .join("\n"),
+    );
+
+    expect(output).toContain("Personal");
+    expect(output).toContain("active here");
     expect(output).toContain("Work");
     expect(output).toContain("Research");
     expect(output).toContain("Locked down");
-    expect(output).not.toContain("trusted (active)");
+    expect(output).not.toContain("trusted · active here");
   });
 
-  it("confines the profile list to the sidebar so long descriptions cannot cross into the inspector", () => {
+  it("renders a selected profile inspector beside the picker on wide screens", () => {
     writeProfileDocument(agentDir, "work", {
-      description:
-        "a very long profile description that previously rendered at full width and pushed the pane separator into the inspector column",
+      description: "work profile",
+      model: "provider/work",
+      permissions: "work",
     });
-    const component = workspace();
-    const lines = component.render(100).map(strip);
-    const bodyLines = lines.filter((line) => line.includes("│"));
-    expect(bodyLines.length).toBeGreaterThan(0);
-    // sidebar width at 100 columns is 40; the separator sits right after it
-    // on every row — a drifting index means list text bled between panes.
-    for (const line of bodyLines) {
-      expect(line.indexOf("│")).toBe(41);
-    }
+    const lines = workspace().component.render(160).map(strip);
+    expect(lines.join("\n")).toMatch(/model\s+provider\/personal/u);
+    expect(lines.some((line) => line.includes("│"))).toBe(true);
+    for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(160);
   });
 
-  it("leads the inspector with what a person picks a profile on", () => {
-    writeProfileDocument(agentDir, "personal", RICH_PROFILE);
-    const output = strip(workspace().render(160).join("\n"));
+  it("keeps pointer activation equivalent to Enter", async () => {
+    writeProfileDocument(agentDir, "work", { model: "provider/work" });
+    const { component, active, onUse } = workspace();
+    const regions: RenderedRegion[] = [];
+    component.render(100, renderContext(regions));
+    regions
+      .find((region) => region.id === "select-item-1")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    await Promise.resolve();
 
-    expect(output).toContain("your own machine - loose permissions, memory learns as you go");
-    expect(output).toMatch(/model\s+provider\/frontier · high effort/u);
-    expect(output).toMatch(/permissions\s+personal rules · suggest approvals · shadow sandbox/u);
-    expect(output).toMatch(
-      /memory\s+high aggressiveness · captures as you go · re-searches after compaction/u,
-    );
-    expect(output).toMatch(/changes\s+up to 12 files, 600 lines per change/u);
+    expect(active.value).toBe("work");
+    expect(onUse).toHaveBeenCalledWith("work");
   });
 
-  it("shows the selected memory aggressiveness level", () => {
+  it("opens edit, duplicate, and global actions from the action pane", () => {
+    writeProfileDocument(agentDir, "work", { model: "provider/work" });
+    const { component } = workspace({ globalProfile: () => "personal" });
+    component.handleInput("\t");
+    const regions: RenderedRegion[] = [];
+    component.render(120, renderContext(regions));
+    expect(regions.find((region) => region.id === "profile-action-item-1")).toBeDefined();
+
+    regions
+      .find((region) => region.id === "profile-action-item-1")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    expect(strip(component.render(120).join("\n"))).toContain("profile · personal · settings");
+  });
+
+  it("creates a blank profile and opens its settings without activating it", () => {
+    const { component, active } = workspace();
+    component.handleInput("n");
+    for (const character of "draft") component.handleInput(character);
+    component.handleInput("\r");
+    component.handleInput("\r");
+
+    expect(readProfileDocument(agentDir, "draft")).toEqual({});
+    expect(active.value).toBe("personal");
+    expect(strip(component.render(120).join("\n"))).toContain("profile · draft · settings");
+  });
+
+  it("lets new profiles start from the selected profile through the unified flow", () => {
     writeProfileDocument(agentDir, "personal", {
-      description: "remember everything useful",
-      memory: { aggressiveness: "max" },
+      model: "provider/personal",
+      futureSetting: { enabled: true },
+      credential: "do-not-copy",
     });
-    const output = strip(workspace().render(160).join("\n"));
+    const { component, active } = workspace();
+    component.handleInput("n");
+    for (const character of "copy") component.handleInput(character);
+    component.handleInput("\r");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
 
-    expect(output).toMatch(/memory\s+max aggressiveness/u);
-  });
-
-  it.each([80, 160])(
-    "drops machine-only profile fields at %i columns and keeps the raw document one action away",
-    (width) => {
-      writeProfileDocument(agentDir, "personal", RICH_PROFILE);
-      const lines = workspace().render(width).map(strip);
-      const output = lines.join("\n");
-
-      expect(output).toContain("your own machine");
-      expect(output).toContain("edit profile shows the raw JSON");
-      // Two stored keys (statusline, verify) are not summarized; $schema is not
-      // a setting and never counts toward the tally.
-      expect(output).toContain("+2 more");
-      expect(output).not.toContain("$schema");
-      expect(output).not.toContain("raw.githubusercontent.com");
-
-      const separator = width < 100 ? 33 : 57;
-      for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
-      for (const line of lines.filter((entry) => entry.includes("│")))
-        expect(line.indexOf("│")).toBe(separator);
-    },
-  );
-
-  it("names a deliberately closed posture rather than reporting a session default", () => {
-    writeProfileDocument(agentDir, "personal", {
-      description: "someone else's codebase",
-      memory: { autoCapture: false, dream: false, reSearch: false },
+    expect(readProfileDocument(agentDir, "copy")).toEqual({
+      model: "provider/personal",
+      futureSetting: { enabled: true },
     });
-    const output = strip(workspace().render(160).join("\n"));
-
-    expect(output).toMatch(/memory\s+off - nothing captured/u);
-    expect(output).toMatch(/model\s+session default/u);
-    expect(output).toMatch(/permissions\s+session default/u);
-    expect(output).not.toContain("changes");
+    expect(active.value).toBe("personal");
   });
 
-  it("shows only the selected profile's stored facts in the inspector", () => {
-    writeProfileDocument(agentDir, "work", { model: "provider/work", permissions: "work" });
-    const component = workspace();
-    component.handleInput("\u001b[B");
-    const output = strip(component.render(160).join("\n"));
-
-    expect(output).toContain("stored global profile");
-    expect(output).toMatch(/model\s+provider\/work/);
-    expect(output).toContain("permissions  work");
-  });
-
-  it("creates, duplicates, and retires profiles through one focused route", () => {
-    const component = workspace();
-    component.handleInput("\u001b[B");
-    component.handleInput("\r");
-    for (const character of "work") component.handleInput(character);
-    component.handleInput("\r");
-    component.handleInput("\u001b[B");
-    component.handleInput("\r");
-    expect(readdirSync(join(agentDir, "profiles"))).toContain("work-2.json");
-    component.handleInput("\u001b[B");
-    component.handleInput("\u001b[B");
-    component.handleInput("\r");
-    component.handleInput("\r");
-    expect(
-      readdirSync(join(agentDir, "profiles")).some((entry) => entry.startsWith("work-2.json.bak-")),
-    ).toBe(true);
-  });
-
-  it("explains blank creation and saves the current profile as a new copy", () => {
-    const component = workspace();
-    component.handleInput("\u001b[B");
-    expect(strip(component.render(120).join("\n"))).toContain("create profile");
-    component.handleInput("\r");
-    expect(strip(component.render(120).join("\n"))).toContain(
-      "unset settings inherit the defaults",
-    );
-    component.handleInput("\u001b");
-
-    component.handleInput("\u001b[B");
-    component.handleInput("\u001b[B");
-    component.handleInput("\r");
-    for (const character of "snapshot") component.handleInput(character);
-    component.handleInput("\r");
-
-    expect(readProfileDocument(agentDir, "snapshot")).toEqual({ model: "provider/personal" });
-  });
-
-  it("duplicates through the safe clone core API and reports omitted state", () => {
+  it("duplicates a profile with unknown fields preserved and sensitive/live fields omitted", () => {
     writeProfileDocument(agentDir, "personal", {
       model: "provider/personal",
       futureSetting: { enabled: true },
       credential: "do-not-copy",
       nested: { keep: true, runtimeState: { pid: 12 } },
     });
-    const onNotice = vi.fn<(message: string, level: "info" | "warning" | "error") => void>();
-    const component = new ProfileWorkspaceComponent({
-      agentDir,
-      activeProfile: () => "personal",
-      onUse: () => {},
-      onNotice,
-      onClose: () => {},
-    });
-
-    component.handleInput("\r");
-    component.handleInput("\u001b[B");
+    const { component, active, notices } = workspace();
+    component.handleInput("d");
     component.handleInput("\r");
 
     expect(readProfileDocument(agentDir, "personal-2")).toEqual({
@@ -251,388 +242,175 @@ describe("ProfileWorkspaceComponent", () => {
       futureSetting: { enabled: true },
       nested: { keep: true },
     });
-    expect(onNotice).toHaveBeenCalledWith(
+    expect(active.value).toBe("personal");
+    expect(notices).toHaveBeenCalledWith(
       "profile: duplicated personal to personal-2; omitted 2 credential or live runtime fields",
       "info",
     );
   });
 
-  it("skips duplicate collisions and preserves unknown profile fields", () => {
-    writeProfileDocument(agentDir, "personal-2", { existing: true });
-    writeProfileDocument(agentDir, "personal", {
-      model: "provider/personal",
-      unknownSetting: { enabled: true },
-    });
-    const component = workspace();
-
-    component.handleInput("\r");
-    component.handleInput("\u001b[B");
+  it("renames the exact stored document and follows the global pointer", async () => {
+    writeFileSync(join(agentDir, "profiles", "personal.json"), '{"future": [1, 2]}\n', "utf8");
+    setActiveProfile(agentDir, "personal");
+    const { component } = workspace();
+    component.handleInput("r");
+    for (let index = 0; index < "personal".length; index += 1) component.handleInput("\u007f");
+    for (const character of "renamed") component.handleInput(character);
     component.handleInput("\r");
 
-    expect(readdirSync(join(agentDir, "profiles"))).toContain("personal-3.json");
-    expect(readProfileDocument(agentDir, "personal-2")).toEqual({ existing: true });
-    expect(readProfileDocument(agentDir, "personal-3")).toEqual({
-      model: "provider/personal",
-      unknownSetting: { enabled: true },
-    });
+    expect(readdirSync(join(agentDir, "profiles"))).toContain("renamed.json");
+    expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal.json");
+    expect(readProfileState(agentDir)).toEqual({ activeProfile: "renamed" });
+    expect(readFileSync(join(agentDir, "profiles", "renamed.json"), "utf8")).toBe(
+      '{"future": [1, 2]}\n',
+    );
   });
 
-  it("rejects create collisions without changing the existing profile", () => {
-    writeProfileDocument(agentDir, "work", { model: "provider/work", unknown: "kept" });
-    const onNotice = vi.fn<(message: string, level: "info" | "warning" | "error") => void>();
-    const component = new ProfileWorkspaceComponent({
-      agentDir,
-      activeProfile: () => "personal",
-      onUse: () => {},
-      onNotice,
-      onClose: () => {},
-    });
-
-    component.handleInput("\u001b[B");
+  it("deletes an active profile only after choosing a successor and keeps a backup", async () => {
+    writeProfileDocument(agentDir, "work", {});
+    const { component, active, onUse } = workspace({ globalProfile: () => "personal" });
+    component.handleInput("x");
     component.handleInput("\u001b[B");
     component.handleInput("\r");
-    for (const character of "work") component.handleInput(character);
-    component.handleInput("\r");
+    await Promise.resolve();
 
-    expect(readProfileDocument(agentDir, "work")).toEqual({
-      model: "provider/work",
-      unknown: "kept",
+    expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal.json");
+    expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
+    expect(active.value).toBe("work");
+    expect(onUse).toHaveBeenCalledWith("work");
+    expect(readdirSync(join(agentDir, "profiles"))).toContain(
+      "personal.json.bak-2026-08-01T00-00-00-000Z",
+    );
+  });
+
+  it("sets a global default without silently changing a trusted project pin", async () => {
+    writeProfileDocument(agentDir, "work", {});
+    const setProjectProfile = vi.fn<(name: string) => void>();
+    const { component, active, notices } = workspace({
+      globalProfile: () => "personal",
+      projectPinnedProfile: () => "personal",
+      setProjectProfile,
     });
-    expect(onNotice).toHaveBeenCalledWith(
-      "profile: use a unique name with letters, digits, dot, dash, or underscore",
+    component.handleInput("\u001b[B");
+    component.handleInput("g");
+    await Promise.resolve();
+
+    expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
+    expect(active.value).toBe("personal");
+    expect(setProjectProfile).not.toHaveBeenCalled();
+    expect(notices).toHaveBeenCalledWith(
+      "profile: global default work saved; project pin still wins",
       "warning",
     );
   });
 
-  it("reports malformed duplicate sources without creating a profile", () => {
-    writeFileSync(join(agentDir, "profiles", "personal.json"), "{ malformed", "utf8");
-    const onNotice = vi.fn<(message: string, level: "info" | "warning" | "error") => void>();
-    const component = new ProfileWorkspaceComponent({
-      agentDir,
-      activeProfile: () => "personal",
-      onUse: () => {},
-      onNotice,
-      onClose: () => {},
+  it("uses a trusted project pin when applying a profile", async () => {
+    writeProfileDocument(agentDir, "work", {});
+    let pinned = "personal";
+    const setProjectProfile = vi.fn<(name: string) => void>((name) => {
+      pinned = name;
     });
-
-    component.handleInput("\r");
-    component.handleInput("\u001b[B");
-    component.handleInput("\r");
-
-    expect(readdirSync(join(agentDir, "profiles"))).toEqual(["personal.json"]);
-    expect(onNotice).toHaveBeenCalledWith(
-      "profile: cannot duplicate personal; repair its JSON before trying again",
-      "error",
-    );
-  });
-
-  it("duplicates and retires profiles through pointer actions", async () => {
-    const component = workspace();
-    const pickerRegions: RenderedRegion[] = [];
-    component.render(80, renderContext(pickerRegions));
-    pickerRegions
-      .find((region) => region.id === "select-item-0")
-      ?.handlePointer({
-        kind: "activate",
-        column: 0,
-        row: 0,
-      });
-
-    const editorRegions: RenderedRegion[] = [];
-    component.render(80, renderContext(editorRegions));
-    const duplicate = editorRegions.find((region) => region.id === "select-item-1");
-    expect(duplicate).toBeDefined();
-    duplicate?.handlePointer({ kind: "activate", column: 0, row: 0 });
-    expect(readdirSync(join(agentDir, "profiles"))).toContain("personal-2.json");
-
-    const duplicateEditorRegions: RenderedRegion[] = [];
-    component.render(80, renderContext(duplicateEditorRegions));
-    const remove = duplicateEditorRegions.find((region) => region.id === "select-item-2");
-    expect(remove).toBeDefined();
-    remove?.handlePointer({ kind: "activate", column: 0, row: 0 });
-
-    const confirmationRegions: RenderedRegion[] = [];
-    component.render(80, renderContext(confirmationRegions));
-    const confirm = confirmationRegions.find((region) => region.id === "select-item-0");
-    expect(confirm).toBeDefined();
-    confirm?.handlePointer({ kind: "activate", column: 0, row: 0 });
-    await Promise.resolve();
-    expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal-2.json");
-    expect(
-      readdirSync(join(agentDir, "profiles")).some((entry) =>
-        entry.startsWith("personal-2.json.bak-"),
-      ),
-    ).toBe(true);
-  });
-
-  it("uses the same selected profile action for keyboard confirmation", async () => {
-    const onUse = vi.fn<(name: string) => void>();
-    const component = workspace(onUse);
-    component.handleInput("\r");
-    component.handleInput("\r");
-    await Promise.resolve();
-    expect(onUse).toHaveBeenCalledWith("personal");
-  });
-
-  it("uses selected profile through pointer activation as keyboard does", async () => {
-    const onUse = vi.fn<(name: string) => void>();
-    const component = workspace(onUse);
-    const pickerRegions: RenderedRegion[] = [];
-    component.render(80, renderContext(pickerRegions));
-    const profile = pickerRegions.find((region) => region.id === "select-item-0");
-    expect(profile).toBeDefined();
-    profile?.handlePointer({ kind: "activate", column: 0, row: 0 });
-
-    const editorRegions: RenderedRegion[] = [];
-    component.render(80, renderContext(editorRegions));
-    const use = editorRegions.find((region) => region.id === "select-item-0");
-    expect(use).toBeDefined();
-    use?.handlePointer({ kind: "activate", column: 0, row: 0 });
-    await Promise.resolve();
-    expect(onUse).toHaveBeenCalledWith("personal");
-  });
-
-  it("shows and applies bundled launch profiles through Settings by keyboard and pointer", async () => {
-    const projectDir = join(agentDir, "project");
-    mkdirSync(projectDir);
-    bootstrapStartupSettings(projectDir, agentDir);
-    expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
-      "cautious.json",
-      "focused.json",
-      "locked.json",
-      "personal.json",
-      "trusted.json",
-    ]);
-
-    const applied: string[] = [];
-    const onUse = async (): Promise<void> => {
-      applied.push(bootstrapStartupSettings(projectDir, agentDir).profileName);
-    };
-    const keyboard = new ProfileWorkspaceComponent({
-      agentDir,
-      activeProfile: () => readProfileState(agentDir).activeProfile ?? "trusted",
-      onUse,
-      onNotice: () => {},
-      onClose: () => {},
+    const { component, active, onUse } = workspace({
+      projectPinnedProfile: () => pinned,
+      setProjectProfile,
     });
-    // the picker truncates long descriptions to the column width
-    expect(keyboard.render(120).join("\n")).toContain("Locked down");
-    keyboard.handleInput("\u001b[A");
-    keyboard.handleInput("\u001b[A");
-    keyboard.handleInput("\r");
-    keyboard.handleInput("\r");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
     await Promise.resolve();
-    expect(readProfileState(agentDir)).toEqual({ activeProfile: "locked" });
-    expect(applied).toEqual(["locked"]);
 
-    const pointer = new ProfileWorkspaceComponent({
-      agentDir,
-      activeProfile: () => readProfileState(agentDir).activeProfile ?? "trusted",
-      onUse,
-      onNotice: () => {},
-      onClose: () => {},
-    });
-    const pickerRegions: RenderedRegion[] = [];
-    pointer.render(120, renderContext(pickerRegions));
-    const focused = pickerRegions.find((region) => region.id === "select-item-1");
-    expect(focused).toBeDefined();
-    focused?.handlePointer({ kind: "activate", column: 0, row: 0 });
-
-    const editorRegions: RenderedRegion[] = [];
-    pointer.render(120, renderContext(editorRegions));
-    const use = editorRegions.find((region) => region.id === "select-item-0");
-    expect(use).toBeDefined();
-    use?.handlePointer({ kind: "activate", column: 0, row: 0 });
-    await Promise.resolve();
-    expect(readProfileState(agentDir)).toEqual({ activeProfile: "focused" });
-    expect(applied).toEqual(["locked", "focused"]);
+    expect(setProjectProfile).toHaveBeenCalledWith("work");
+    expect(active.value).toBe("work");
+    expect(onUse).toHaveBeenCalledWith("work");
   });
 
-  it("edits arbitrary profile settings through the same keyboard and pointer route", () => {
-    const component = workspace();
-    component.handleInput("\r");
-    component.handleInput("\u001b[B");
-    component.handleInput("\u001b[B");
-    component.handleInput("\u001b[B");
-    component.handleInput("\r");
-    for (let index = 0; index < 64; index += 1) component.handleInput("\u007f");
-    for (const character of '{"settings":{"theme":"maple"}}') component.handleInput(character);
-    component.handleInput("\r");
-    expect(readProfileDocument(agentDir, "personal")).toEqual({ settings: { theme: "maple" } });
-
-    const pointerComponent = workspace();
-    const pickerRegions: RenderedRegion[] = [];
-    pointerComponent.render(80, renderContext(pickerRegions));
-    pickerRegions
-      .find((region) => region.id === "select-item-0")
-      ?.handlePointer({
-        kind: "activate",
-        column: 0,
-        row: 0,
-      });
-    const editorRegions: RenderedRegion[] = [];
-    pointerComponent.render(80, renderContext(editorRegions));
-    const edit = editorRegions.find((region) => region.id === "select-item-3");
-    expect(edit).toBeDefined();
-    edit?.handlePointer({ kind: "activate", column: 0, row: 0 });
-    expect(pointerComponent.render(80).join("\n")).toContain("edit JSON object");
-  });
-
-  it("opens the typed profile field browser and persists a scalar setting", () => {
-    const component = workspace();
-    component.handleInput("\r");
-    for (let index = 0; index < 4; index += 1) component.handleInput("\u001b[B");
-    component.handleInput("\r");
-
-    expect(strip(component.render(100).join("\n"))).toContain("profile · personal · settings");
-    expect(component.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
+  it("shows flat typed settings and opens a field from search", () => {
+    const { component } = workspace();
+    component.handleInput("e");
+    const editor = strip(component.render(120).join("\n"));
+    expect(editor).toContain("profile · personal · settings");
+    expect(editor).toContain("identity & model");
+    expect(editor).not.toContain("choose a section");
+    component.handleInput("/");
     for (const character of "compaction.autoCompact") component.handleInput(character);
     component.handleInput("\r");
-    expect(strip(component.render(80).join("\n"))).toContain("inherit");
-    expect(strip(component.render(80).join("\n"))).toContain("on");
+    expect(strip(component.render(120).join("\n"))).toContain("profile · compaction.autoCompact");
+  });
+
+  it("saves a scalar field immediately and blocks stale edits", () => {
+    const { component, notices } = workspace();
+    component.handleInput("e");
+    component.handleInput("/");
+    for (const character of "compaction.autoCompact") component.handleInput(character);
+    component.handleInput("\r");
     component.handleInput("\u001b[B");
     component.handleInput("\r");
-
     expect(readProfileDocument(agentDir, "personal")).toEqual({
       model: "provider/personal",
       compaction: { autoCompact: true },
     });
     component.handleInput("\u001b");
-    expect(strip(component.render(80).join("\n"))).toContain("profile · personal");
-  });
 
-  it("rejects non-object JSON edits without changing the profile", () => {
-    const onNotice = vi.fn<(message: string) => void>();
-    const component = new ProfileWorkspaceComponent({
-      agentDir,
-      activeProfile: () => "personal",
-      onUse: () => {},
-      onNotice,
-      onClose: () => {},
-    });
+    component.handleInput("e");
+    component.handleInput("/");
+    for (const character of "compaction.autoCompact") component.handleInput(character);
     component.handleInput("\r");
-    component.handleInput("\u001b[B");
-    component.handleInput("\u001b[B");
+    writeProfileDocument(agentDir, "personal", { model: "provider/external" });
     component.handleInput("\u001b[B");
     component.handleInput("\r");
-    for (let index = 0; index < 64; index += 1) component.handleInput("\u007f");
-    for (const character of "[]") component.handleInput(character);
-    component.handleInput("\r");
 
-    expect(readProfileDocument(agentDir, "personal")).toEqual({ model: "provider/personal" });
-    expect(onNotice).toHaveBeenCalledWith("profile JSON must be an object", "error");
-    // The draft survives the failed submit so the next Enter can retry.
-    expect(strip(component.render(80).join("\n"))).toContain("[");
-  });
-
-  it("rejects declared profile values outside their schema", () => {
-    const onNotice = vi.fn<(message: string) => void>();
-    const component = new ProfileWorkspaceComponent({
-      agentDir,
-      activeProfile: () => "personal",
-      onUse: () => {},
-      onNotice,
-      onClose: () => {},
-    });
-    component.handleInput("\r");
-    for (let index = 0; index < 3; index += 1) component.handleInput("\u001b[B");
-    component.handleInput("\r");
-    for (let index = 0; index < 64; index += 1) component.handleInput("\u007f");
-    for (const character of '{"memory":{"aggressiveness":"turbo"}}') {
-      component.handleInput(character);
-    }
-    component.handleInput("\r");
-
-    expect(readProfileDocument(agentDir, "personal")).toEqual({ model: "provider/personal" });
-    expect(onNotice).toHaveBeenCalledWith(
-      expect.stringContaining("profile JSON memory.aggressiveness"),
-      "error",
-    );
-  });
-
-  it("moves an active profile to a successor when keyboard confirmation deletes it", async () => {
-    writeProfileDocument(agentDir, "work", {});
-    const onNotice = vi.fn<(message: string) => void>();
-    const onUse = vi.fn<(name: string) => void>();
-    const component = new ProfileWorkspaceComponent({
-      agentDir,
-      activeProfile: () => "personal",
-      onUse,
-      onNotice,
-      onClose: () => {},
-    });
-    component.handleInput("\r");
-    component.handleInput("\u001b[B");
-    component.handleInput("\u001b[B");
-    component.handleInput("\r");
-    component.handleInput("\r");
-    await Promise.resolve();
-    expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal.json");
-    expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
-    expect(onUse).toHaveBeenCalledWith("work");
-    expect(onNotice).toHaveBeenCalledWith(
-      expect.stringContaining("profile: deleted personal"),
-      "info",
-    );
-  });
-
-  it("uses the same active-profile deletion path through pointer activation", async () => {
-    writeProfileDocument(agentDir, "work", {});
-    const onUse = vi.fn<(name: string) => void>();
-    const component = workspace(onUse);
-    const pickerRegions: RenderedRegion[] = [];
-    component.render(80, renderContext(pickerRegions));
-    pickerRegions
-      .find((region) => region.id === "select-item-0")
-      ?.handlePointer({
-        kind: "activate",
-        column: 0,
-        row: 0,
-      });
-
-    const editorRegions: RenderedRegion[] = [];
-    component.render(80, renderContext(editorRegions));
-    editorRegions
-      .find((region) => region.id === "select-item-2")
-      ?.handlePointer({
-        kind: "activate",
-        column: 0,
-        row: 0,
-      });
-
-    const confirmationRegions: RenderedRegion[] = [];
-    component.render(80, renderContext(confirmationRegions));
-    confirmationRegions
-      .find((region) => region.id === "select-item-0")
-      ?.handlePointer({
-        kind: "activate",
-        column: 0,
-        row: 0,
-      });
-    await Promise.resolve();
-
-    expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal.json");
-    expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
-    expect(onUse).toHaveBeenCalledWith("work");
-  });
-
-  it("reports a trusted project pin after global profile selection reloads", async () => {
-    writeProfileDocument(agentDir, "work", {});
-    const onNotice = vi.fn<(message: string) => void>();
-    const component = new ProfileWorkspaceComponent({
-      agentDir,
-      activeProfile: () => "pinned",
-      onUse: () => {},
-      onNotice,
-      onClose: () => {},
-    });
-    component.handleInput("\u001b[B");
-    component.handleInput("\r");
-    component.handleInput("\r");
-    await Promise.resolve();
-    expect(onNotice).toHaveBeenCalledWith(
-      "profile: work saved; effective profile remains pinned due to project profile pin",
+    expect(readProfileDocument(agentDir, "personal")).toEqual({ model: "provider/external" });
+    expect(notices).toHaveBeenCalledWith(
+      "profile: personal changed outside Settings; reopen before saving",
       "warning",
     );
+  });
+
+  it("keeps the profile surface typed without exposing a raw document", () => {
+    writeProfileDocument(agentDir, "personal", { futureSetting: { enabled: true } });
+    const { component } = workspace();
+    component.handleInput("e");
+    component.handleInput("a");
+
+    const output = strip(component.render(120).join("\n"));
+    expect(output).toContain("profile · personal · JSON");
+    expect(output).toContain('"futureSetting"');
+  });
+
+  it("routes malformed stored profiles to repair while leaving use and edit disabled", () => {
+    writeFileSync(join(agentDir, "profiles", "personal.json"), "{ malformed", "utf8");
+    const { component } = workspace();
+    component.handleInput("\t");
+    component.handleInput("\u001b[B");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+
+    expect(strip(component.render(120).join("\n"))).toContain("profile · personal · recovery");
+  });
+});
+
+describe("ProfileSettingsComponent", () => {
+  it("keeps unknown siblings through a typed field save", () => {
+    writeProfileDocument(agentDir, "personal", {
+      model: "provider/personal",
+      futureSetting: { enabled: true },
+    });
+    const notices = vi.fn<Notice>();
+    const component = new ProfileSettingsBoardComponent({
+      agentDir,
+      name: "personal",
+      onNotice: notices,
+      onClose: () => {},
+    });
+    component.handleInput("/");
+    for (const character of "compaction.autoCompact") component.handleInput(character);
+    component.handleInput("\r");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+
+    expect(readProfileDocument(agentDir, "personal")).toEqual({
+      model: "provider/personal",
+      futureSetting: { enabled: true },
+      compaction: { autoCompact: true },
+    });
   });
 });

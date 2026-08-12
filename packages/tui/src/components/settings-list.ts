@@ -38,6 +38,8 @@ export interface SettingsListTheme {
 
 export interface SettingsListOptions {
   enableSearch?: boolean;
+  /** Require an explicit beginSearch call instead of filtering on every key. */
+  explicitSearch?: boolean;
   initialItemId?: string;
   /** Blank rows between distinct setting groups. */
   groupSpacing?: number;
@@ -59,6 +61,9 @@ export class SettingsList implements Component {
   private onCancel: () => void;
   private searchInput?: Input;
   private searchEnabled: boolean;
+  private readonly explicitSearch: boolean;
+  private searchMode = false;
+  private searchRestoreId: string | undefined;
   private readonly showDescription: boolean;
   private readonly showHint: boolean;
   private readonly formatValue: (item: SettingItem) => string;
@@ -83,6 +88,7 @@ export class SettingsList implements Component {
     this.onChange = onChange;
     this.onCancel = onCancel;
     this.searchEnabled = options.enableSearch ?? false;
+    this.explicitSearch = options.explicitSearch ?? false;
     this.showDescription = options.showDescription ?? true;
     this.showHint = options.showHint ?? true;
     this.formatValue = options.formatValue ?? ((item) => item.currentValue);
@@ -109,10 +115,46 @@ export class SettingsList implements Component {
     return this.submenuComponent !== null;
   }
 
+  /** Begin an explicit list search and remember the cursor to restore on cancel. */
+  beginSearch(): void {
+    if (!this.searchEnabled || this.searchInput === undefined) return;
+    this.searchRestoreId = this.selectedItemId();
+    this.searchMode = true;
+    this.searchInput.setValue("");
+    this.applyFilter("");
+  }
+
+  /** True while the list's explicit search input owns typed characters. */
+  isSearching(): boolean {
+    return this.searchMode;
+  }
+
+  /** Leave explicit search and restore the selection that preceded it. */
+  clearSearch(): void {
+    if (!this.searchMode || this.searchInput === undefined) return;
+    this.searchMode = false;
+    this.searchInput.setValue("");
+    this.applyFilter("");
+    if (this.searchRestoreId !== undefined) {
+      const index = this.items.findIndex((item) => item.id === this.searchRestoreId);
+      if (index >= 0) this.selectedIndex = index;
+    }
+    this.searchRestoreId = undefined;
+  }
+
   /** Id of the currently selected item, so a rebuilt list can keep the cursor. */
   selectedItemId(): string | undefined {
     const displayItems = this.searchEnabled ? this.filteredItems : this.items;
     return displayItems[this.selectedIndex]?.id;
+  }
+
+  /** Select and open a known item, used by deep-linking search results. */
+  openItem(id: string): boolean {
+    const index = this.items.findIndex((item) => item.id === id);
+    if (index < 0) return false;
+    this.selectedIndex = index;
+    this.activateItem();
+    return true;
   }
 
   /** Update an item's currentValue */
@@ -141,7 +183,11 @@ export class SettingsList implements Component {
 
     // The search row only appears once a query exists; an always-on empty
     // prompt reads as a stray "> " row above the list.
-    if (this.searchEnabled && this.searchInput && this.searchInput.getValue() !== "") {
+    if (
+      this.searchEnabled &&
+      this.searchInput &&
+      (this.searchInput.getValue() !== "" || this.searchMode)
+    ) {
       lines.push(...this.searchInput.render(width));
       lines.push("");
     }
@@ -335,13 +381,16 @@ export class SettingsList implements Component {
     } else if (kb.matches(data, "tui.select.confirm") || data === " ") {
       this.activateItem();
     } else if (kb.matches(data, "tui.select.cancel")) {
-      this.onCancel();
-    } else if (this.searchEnabled && this.searchInput) {
-      const sanitized = data.replace(/ /g, "");
-      if (!sanitized) {
+      if (this.explicitSearch && this.searchMode) {
+        this.clearSearch();
         return;
       }
-      this.searchInput.handleInput(sanitized);
+      this.onCancel();
+    } else if (this.searchEnabled && this.searchInput) {
+      if (this.explicitSearch && !this.searchMode) return;
+      const input = this.explicitSearch ? data : data.replace(/ /g, "");
+      if (!input) return;
+      this.searchInput.handleInput(input);
       this.applyFilter(this.searchInput.getValue());
     }
   }

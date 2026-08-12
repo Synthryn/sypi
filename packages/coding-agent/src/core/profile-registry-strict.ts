@@ -1,0 +1,17 @@
+export const STRICT_FIELDS = [
+  "tools",
+  "extensions",
+  "permissions",
+  "mcp",
+  "model",
+  "theme",
+  "skills",
+  "subagentPreset",
+  "effort",
+  "bashTimeout",
+  "compaction",
+  "memory",
+  "rtk",
+  "inclean",
+  "toolresult",
+] as const;

@@ -50,6 +50,11 @@ export interface SessionDocsPaths {
   readonly examples: string;
 }
 
+export interface ProfilePromptOverrides {
+  readonly custom?: string;
+  readonly append?: string;
+}
+
 function objectValue(value: unknown): Readonly<Record<string, unknown>> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Readonly<Record<string, unknown>>)
@@ -58,6 +63,10 @@ function objectValue(value: unknown): Readonly<Record<string, unknown>> | undefi
 
 function enabledUnlessFalse(value: unknown): boolean {
   return value !== false;
+}
+
+function nonBlankText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value : undefined;
 }
 
 /** Resolve prompt settings through the same trust-gated profile used by the session. */
@@ -94,6 +103,19 @@ export function readProfilePromptGuidelines(
     });
   }
   return entries;
+}
+
+/** Read optional profile-owned base and append prompt instructions. */
+export function readProfilePromptOverrides(
+  options: EffectiveProfileOptions,
+): ProfilePromptOverrides {
+  const prompt = objectValue(resolveEffectiveProfile(options).body["prompt"]);
+  const custom = nonBlankText(prompt?.["custom"]);
+  const append = nonBlankText(prompt?.["append"]);
+  return {
+    ...(custom === undefined ? {} : { custom }),
+    ...(append === undefined ? {} : { append }),
+  };
 }
 
 export function sessionPromptPreset(modelId: string): string | undefined {

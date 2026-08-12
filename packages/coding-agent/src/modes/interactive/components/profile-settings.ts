@@ -1,13 +1,12 @@
 import {
   Container,
-  type Component,
   type RenderContext,
   SettingsList,
-  type TUI,
   type SettingItem,
+  type TUI,
   truncateToWidth,
 } from "@synthryn/sypi-tui";
-import { THINKING_LEVELS } from "../../../core/effort.ts";
+import { Errors } from "typebox/value";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
 import {
   getProfileField,
@@ -15,14 +14,28 @@ import {
   setProfileField,
   type ProfileField,
 } from "../../../core/profile-catalog.ts";
-import { readProfileDocument, writeProfileDocument } from "../../../core/profile.ts";
+import {
+  readProfileDocument,
+  repairProfileDocument,
+  writeProfileDocument,
+} from "../../../core/profile.ts";
 import { PROFILE_DOC_SCHEMA } from "../../../core/profile-schema.ts";
-import { Errors } from "typebox/value";
 import { getSettingsListTheme, theme } from "../theme/theme.ts";
 import { ExtensionEditorComponent } from "./extension-editor.ts";
-import { SelectSubmenu, TextSettingSubmenu } from "./settings-submenus.ts";
+import {
+  createProfileFieldEditor,
+  formatProfileFieldValue,
+  humanizeProfileField,
+} from "./profile-field-editor.ts";
+import { SelectSubmenu } from "./settings-submenus.ts";
 
-interface ProfileSettingsEditorOptions {
+export {
+  createProfileFieldEditor,
+  formatProfileFieldValue,
+  humanizeProfileField,
+} from "./profile-field-editor.ts";
+
+export interface ProfileSettingsEditorOptions {
   readonly tui: TUI;
   readonly keybindings: KeybindingsManager;
   readonly externalEditorCommand: string;
@@ -31,9 +44,11 @@ interface ProfileSettingsEditorOptions {
 export interface ProfileSettingsOptions {
   readonly agentDir: string;
   readonly name: string;
+  readonly initialFieldPath?: string;
   readonly editor?: ProfileSettingsEditorOptions;
   readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
   readonly onClose: () => void;
+  readonly onSaved?: (name: string) => void | Promise<void>;
 }
 
 const PROFILE_EDITOR_TUI_STUB: TUI = {
@@ -43,98 +58,150 @@ const PROFILE_EDITOR_TUI_STUB: TUI = {
   terminal: { rows: process.stdout.rows ?? 40 },
 } as unknown as TUI;
 
-const INHERIT_CHOICE = "__profile_inherit__";
-const CUSTOM_CHOICE = "__profile_custom__";
+function profileGroup(block: string): string {
+  if (["description", "model", "catalog", "theme", "subagentPreset", "effort"].includes(block))
+    return "identity & model";
+  if (["prompt", "promptGuidelines", "promptDocs"].includes(block)) return "system prompt";
+  if (["compaction", "memory", "budget", "usageLedger"].includes(block)) return "context & memory";
+  if (["permissions", "approval", "sandbox", "verify"].includes(block))
+    return "safety & verification";
+  if (["ui", "statusline", "style"].includes(block)) return "interface & output";
+  return humanizeProfileField(block);
+}
 
-const PROFILE_UI_OPTIONS: Readonly<Record<string, readonly string[]>> = {
-  effort: THINKING_LEVELS,
-  "catalog.source": ["bundled", "index", "models-dev"],
-  "verify.testOnNonzeroMode": ["every-dirty-turn", "done-claim"],
-  "approval.posture": ["suggest", "copilot", "autopilot"],
-  "sandbox.mode": ["off", "shadow", "enforce"],
-  "sandbox.approval": ["never", "on-request", "untrusted"],
-  "ui.motion": ["full", "reduced", "none"],
-  "ui.density": ["carded", "compact", "dense"],
-  "ui.abortReach": ["session", "foreground"],
-  "budget.announceCache": ["changes", "always", "never"],
-  "web.fetchBackend": ["plain", "crawl4ai"],
-};
+export interface ProfileRepairOptions {
+  readonly agentDir: string;
+  readonly name: string;
+  readonly onNotice: ProfileSettingsOptions["onNotice"];
+  readonly onClose: () => void;
+  readonly now?: () => Date;
+}
 
-export function formatProfileFieldValue(field: ProfileField, value: unknown): string {
-  if (value === undefined) return "inherit";
-  if (field.kind === "stringList") {
-    return Array.isArray(value) ? `${value.length} configured` : "configured";
+export class ProfileRepairComponent extends Container {
+  private readonly options: ProfileRepairOptions;
+  private readonly list: SettingsList;
+
+  constructor(options: ProfileRepairOptions) {
+    super();
+    this.options = options;
+    this.list = new SettingsList(
+      [
+        {
+          id: "restore",
+          label: "restore blank profile",
+          description: "back up the unreadable file, then start with inherited defaults",
+          currentValue: "restore",
+          submenu: (_current, done) =>
+            new SelectSubmenu(
+              "restore profile",
+              "the unreadable file is kept as a timestamped backup",
+              [
+                {
+                  value: "restore",
+                  label: "restore blank profile",
+                  description: "back up and replace it",
+                },
+                { value: "cancel", label: "cancel", description: "leave the file unchanged" },
+              ],
+              "cancel",
+              (value) => {
+                done();
+                if (value === "restore") this.restoreBlank();
+              },
+              () => done(),
+            ),
+        },
+      ],
+      1,
+      getSettingsListTheme(),
+      () => {},
+      options.onClose,
+      { showDescription: true, showHint: false },
+    );
+    this.addChild(this.list);
   }
-  if (field.kind === "opaque") return "configured";
-  if (typeof value === "string" && value === "") return "empty";
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    return value.toString();
+
+  handleInput(data: string): void {
+    this.list.handleInput(data);
   }
-  return "configured";
+
+  override render(width: number, context?: RenderContext): string[] {
+    return [
+      theme.bold(
+        theme.fg(
+          "warning",
+          truncateToWidth(`profile · ${this.options.name} · recovery`, width, "…"),
+        ),
+      ),
+      theme.fg(
+        "muted",
+        truncateToWidth("the stored document cannot be read; choose a safe recovery", width, "…"),
+      ),
+      ...this.list.render(width, context?.offset(2)),
+    ];
+  }
+
+  setMaxVisible(rows: number): void {
+    this.list.setMaxVisible(rows);
+  }
+
+  invalidate(): void {
+    this.list.invalidate();
+  }
+
+  private restoreBlank(): void {
+    try {
+      const stamp = (this.options.now ?? (() => new Date()))()
+        .toISOString()
+        .replaceAll(/[:.]/gu, "-");
+      const backup = repairProfileDocument(this.options.agentDir, this.options.name, {}, stamp);
+      this.options.onNotice(
+        `profile: restored ${this.options.name}; backed up to ${backup}`,
+        "info",
+      );
+      this.options.onClose();
+    } catch (error: unknown) {
+      this.options.onNotice(error instanceof Error ? error.message : String(error), "error");
+    }
+  }
 }
 
-function isStringArray(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) &&
-    value.every((entry) => typeof entry === "string" && entry.trim().length > 0)
-  );
-}
-
-function profileValueError(field: ProfileField, value: unknown): string | undefined {
-  const body =
-    field.block === field.leaf
-      ? { [field.block]: value }
-      : { [field.block]: { [field.leaf]: value } };
-  const targetPath =
-    field.block === field.leaf ? `/${field.block}` : `/${field.block}/${field.leaf}`;
-  const errors = [...Errors(PROFILE_DOC_SCHEMA, body)];
-  const error =
-    errors.find((entry) => entry.instancePath === targetPath && entry.keyword === "anyOf") ??
-    errors.find((entry) => entry.instancePath === targetPath) ??
-    errors[0];
-  return error?.message;
-}
-
-export function humanizeProfileField(value: string): string {
-  return value
-    .replace(/([a-z0-9])([A-Z])/gu, "$1 $2")
-    .replaceAll(/[_-]/gu, " ")
-    .replaceAll(/\s+/gu, " ")
-    .trim()
-    .toLowerCase();
-}
-
-export class ProfileJsonValueSubmenu extends Container {
+class ProfileDocumentSubmenu extends Container {
   private readonly editor: ExtensionEditorComponent;
 
-  constructor(
-    field: ProfileField,
-    value: unknown,
-    options: ProfileSettingsOptions,
-    onSave: (value: unknown) => void,
-    onCancel: () => void,
-  ) {
+  constructor(options: {
+    readonly name: string;
+    readonly body: Readonly<Record<string, unknown>>;
+    readonly settings: ProfileSettingsOptions;
+    readonly onSave: (body: Readonly<Record<string, unknown>>) => boolean;
+    readonly onDone: () => void;
+    readonly onCancel: () => void;
+  }) {
     super();
-    const editorOptions = options.editor;
+    const editorOptions = options.settings.editor;
     this.editor = new ExtensionEditorComponent(
       editorOptions?.tui ?? PROFILE_EDITOR_TUI_STUB,
       editorOptions?.keybindings,
-      `profile · ${field.path} · JSON`,
-      JSON.stringify(value ?? (field.kind === "stringList" ? [] : {}), null, 2),
+      `profile · ${options.name} · JSON`,
+      JSON.stringify(options.body, null, 2),
       (text) => {
         try {
           const parsed: unknown = JSON.parse(text);
-          if (field.kind === "stringList" && !isStringArray(parsed)) {
-            throw new Error("expected a JSON array of non-empty strings");
-          }
-          const validationError = profileValueError(field, parsed);
-          if (validationError !== undefined) throw new Error(validationError);
-          onSave(parsed);
+          if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+            throw new Error("profile JSON must be an object");
+          const document = parsed as Record<string, unknown>;
+          const errors = [...Errors(PROFILE_DOC_SCHEMA, document)];
+          if (errors.length > 0)
+            throw new Error(`profile JSON ${errors[0]?.message ?? "is invalid"}`);
+          if (options.onSave(document)) options.onDone();
         } catch (error: unknown) {
-          options.onNotice(error instanceof Error ? error.message : String(error), "error");
+          options.settings.onNotice(
+            error instanceof Error ? error.message : String(error),
+            "error",
+          );
         }
       },
-      onCancel,
+      options.onCancel,
       undefined,
       editorOptions?.externalEditorCommand,
     );
@@ -146,221 +213,56 @@ export class ProfileJsonValueSubmenu extends Container {
   }
 }
 
-interface ProfileScalarSubmenuOptions {
-  readonly field: ProfileField;
-  readonly currentValue: string;
-  readonly onNotice: ProfileSettingsOptions["onNotice"];
-  readonly onDone: (value: string) => void;
-  readonly onCancel: () => void;
-}
-
-/** Presents safe choices first; free-form input is an explicit secondary action. */
-class ProfileScalarSubmenu extends Container {
-  private readonly options: ProfileScalarSubmenuOptions;
-  private active: Component;
-
-  constructor(options: ProfileScalarSubmenuOptions) {
-    super();
-    this.options = options;
-    this.active = this.createPicker();
-    this.addChild(this.active);
-  }
-
-  handleInput(data: string): void {
-    this.active.handleInput?.(data);
-  }
-
-  private createPicker(): Component {
-    const { field, currentValue } = this.options;
-    const configuredOptions =
-      field.kind === "boolean"
-        ? ["true", "false"]
-        : (field.options ?? PROFILE_UI_OPTIONS[field.path]);
-    const available = configuredOptions === undefined ? [] : [...configuredOptions];
-    const currentIsAvailable = currentValue === "inherit" || available.includes(currentValue);
-    const choices = [
-      {
-        value: INHERIT_CHOICE,
-        label: "inherit",
-        description: "remove this profile override and use the default",
-      },
-      ...available.map((value) => ({
-        value,
-        label:
-          field.kind === "boolean"
-            ? value === "true"
-              ? "on"
-              : "off"
-            : humanizeProfileField(value),
-        description: `set ${value}`,
-      })),
-    ];
-    const needsCustomChoice = field.kind !== "boolean" && configuredOptions === undefined;
-    if (needsCustomChoice) {
-      choices.push({
-        value: CUSTOM_CHOICE,
-        label: "custom value…",
-        description: "enter a value not covered by the listed choices",
-      });
-    }
-    const selectedValue =
-      currentValue === "inherit"
-        ? INHERIT_CHOICE
-        : currentIsAvailable
-          ? currentValue
-          : INHERIT_CHOICE;
-    return new SelectSubmenu(
-      `profile · ${field.path}`,
-      field.description,
-      choices,
-      selectedValue,
-      (value) => {
-        if (value === INHERIT_CHOICE) {
-          this.options.onDone("inherit");
-        } else if (value === CUSTOM_CHOICE) {
-          this.openCustomEditor();
-        } else {
-          this.options.onDone(value);
-        }
-      },
-      this.options.onCancel,
-    );
-  }
-
-  private openCustomEditor(): void {
-    const { field, currentValue } = this.options;
-    const editor = new TextSettingSubmenu(
-      `profile · ${field.path} · custom value`,
-      field.kind === "number"
-        ? "enter a finite number; empty restores inherit"
-        : "enter a custom value; empty restores inherit",
-      currentValue === "inherit" ? "" : currentValue,
-      (text) => {
-        const trimmed = text.trim();
-        if (trimmed === "") {
-          this.options.onDone("inherit");
-          return;
-        }
-        if (field.kind === "number" && !Number.isFinite(Number(trimmed))) {
-          this.options.onNotice(`profile: ${field.path} must be a finite number`, "warning");
-          return;
-        }
-        this.options.onDone(trimmed);
-      },
-      () => this.replaceWithPicker(),
-    );
-    this.replaceActive(editor);
-  }
-
-  private replaceWithPicker(): void {
-    this.replaceActive(this.createPicker());
-  }
-
-  private replaceActive(next: Component): void {
-    this.removeChild(this.active);
-    this.active = next;
-    this.addChild(this.active);
-  }
-}
-
-interface ProfileStructuredSubmenuOptions {
-  readonly field: ProfileField;
-  readonly value: unknown;
-  readonly settings: ProfileSettingsOptions;
-  readonly onSave: (value: unknown) => void;
-  readonly onReset: () => void;
-  readonly onCancel: () => void;
-}
-
-/** Makes the destructive/reset action explicit before opening the JSON editor. */
-class ProfileStructuredSubmenu extends Container {
-  private readonly options: ProfileStructuredSubmenuOptions;
-  private active: Component;
-
-  constructor(options: ProfileStructuredSubmenuOptions) {
-    super();
-    this.options = options;
-    this.active = this.createPicker();
-    this.addChild(this.active);
-  }
-
-  handleInput(data: string): void {
-    this.active.handleInput?.(data);
-  }
-
-  private createPicker(): Component {
-    const { field, value } = this.options;
-    return new SelectSubmenu(
-      `profile · ${field.path}`,
-      field.description || "structured value; choose inherit or edit JSON",
-      [
-        {
-          value: INHERIT_CHOICE,
-          label: "inherit",
-          description: "remove this profile override and use the default",
-        },
-        {
-          value: CUSTOM_CHOICE,
-          label: "edit JSON…",
-          description:
-            value === undefined
-              ? "add this structured setting"
-              : "edit the current structured value",
-        },
-      ],
-      value === undefined ? INHERIT_CHOICE : CUSTOM_CHOICE,
-      (selected) => {
-        if (selected === INHERIT_CHOICE) {
-          this.options.onReset();
-          return;
-        }
-        this.openJsonEditor();
-      },
-      this.options.onCancel,
-    );
-  }
-
-  private openJsonEditor(): void {
-    const { field, settings, value } = this.options;
-    const editor = new ProfileJsonValueSubmenu(field, value, settings, this.options.onSave, () =>
-      this.replaceWithPicker(),
-    );
-    this.replaceActive(editor);
-  }
-
-  private replaceWithPicker(): void {
-    this.replaceActive(this.createPicker());
-  }
-
-  private replaceActive(next: Component): void {
-    this.removeChild(this.active);
-    this.active = next;
-    this.addChild(this.active);
-  }
+function stableProfileValue(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableProfileValue).join(",")}]`;
+  const object = value as Record<string, unknown>;
+  return `{${Object.keys(object)
+    .toSorted()
+    .map((key) => `${JSON.stringify(key)}:${stableProfileValue(object[key])}`)
+    .join(",")}}`;
 }
 
 export class ProfileSettingsComponent extends Container {
   private readonly options: ProfileSettingsOptions;
   private readonly fields = profileFieldCatalog();
   private body: Record<string, unknown>;
+  private readonly readable: boolean;
   private readonly list: SettingsList;
 
   constructor(options: ProfileSettingsOptions) {
     super();
     this.options = options;
-    this.body = { ...readProfileDocument(options.agentDir, options.name) };
+    const stored = readProfileDocument(options.agentDir, options.name);
+    this.readable = stored !== undefined;
+    this.body = stored === undefined ? {} : { ...stored };
     this.list = new SettingsList(
-      this.fields.map((field) => this.makeItem(field)),
-      14,
+      [...this.fields.map((field) => this.makeFieldItem(field)), this.makeDocumentItem()],
+      Math.min(16, Math.max(1, this.fields.length + 1)),
       getSettingsListTheme(),
       () => {},
       options.onClose,
-      { enableSearch: true, showDescription: true, showHint: false },
+      {
+        enableSearch: true,
+        explicitSearch: true,
+        showDescription: true,
+        showHint: false,
+        groupSpacing: 1,
+      },
     );
     this.addChild(this.list);
+    if (options.initialFieldPath !== undefined) this.list.openItem(options.initialFieldPath);
   }
 
   render(width: number, context?: RenderContext): string[] {
+    if (!this.readable)
+      return [
+        theme.bold(
+          theme.fg("warning", truncateToWidth(`profile · ${this.options.name}`, width, "…")),
+        ),
+        theme.fg("warning", "profile document is unreadable; repair or delete it"),
+        theme.fg("muted", "esc back"),
+      ];
     return [
       theme.bold(
         theme.fg(
@@ -370,17 +272,28 @@ export class ProfileSettingsComponent extends Container {
       ),
       theme.fg(
         "muted",
-        truncateToWidth(
-          "choose a field · enter open choices · inherit clears this profile override · esc back",
-          width,
-          "…",
-        ),
+        truncateToWidth("enter edit · / search fields · a advanced JSON · esc back", width, "…"),
       ),
-      ...this.list.render(width, context),
+      theme.fg("dim", truncateToWidth("changes save immediately", width, "…")),
+      ...this.list.render(width, context?.offset(3)),
     ];
   }
 
   handleInput(data: string): void {
+    if (!this.readable) {
+      if (data === "\u001b") this.options.onClose();
+      return;
+    }
+    if (!this.list.isSubmenuOpen()) {
+      if (data === "/") {
+        this.list.beginSearch();
+        return;
+      }
+      if (data === "a") {
+        this.list.openItem("profile-document");
+        return;
+      }
+    }
     this.list.handleInput(data);
   }
 
@@ -392,84 +305,115 @@ export class ProfileSettingsComponent extends Container {
     this.list.invalidate();
   }
 
-  private makeItem(field: ProfileField): SettingItem {
-    const value = getProfileField(this.body, field.path);
-    const label = humanizeProfileField(field.leaf);
-    const group = field.block === field.leaf ? "general" : humanizeProfileField(field.block);
-    const searchTerms = `${field.path} ${field.description}`;
-    if (field.kind === "boolean") {
-      return {
-        id: field.path,
-        label,
-        description: field.description,
-        group,
-        searchTerms,
-        currentValue: formatProfileFieldValue(field, value),
-        submenu: (currentValue, done) =>
-          new ProfileScalarSubmenu({
-            field,
-            currentValue,
-            onNotice: this.options.onNotice,
-            onDone: done,
-            onCancel: () => done(),
-          }),
-        onChange: (next) => this.saveField(field, next === "inherit" ? undefined : next === "true"),
-      };
-    }
-
-    if (field.kind === "string" || field.kind === "number") {
-      return {
-        id: field.path,
-        label,
-        description: field.description,
-        group,
-        searchTerms,
-        currentValue: formatProfileFieldValue(field, value),
-        submenu: (currentValue, done) =>
-          new ProfileScalarSubmenu({
-            field,
-            currentValue,
-            onNotice: this.options.onNotice,
-            onDone: done,
-            onCancel: () => done(),
-          }),
-        onChange: (next) =>
-          this.saveField(
-            field,
-            next === "inherit" ? undefined : field.kind === "number" ? Number(next) : next,
-          ),
-      };
-    }
-
+  private makeFieldItem(field: ProfileField): SettingItem {
     return {
       id: field.path,
-      label,
-      description: field.description || "structured profile value; edit as JSON",
-      group,
-      searchTerms,
-      currentValue: formatProfileFieldValue(field, value),
-      submenu: (_currentValue, done) =>
-        new ProfileStructuredSubmenu({
+      label: humanizeProfileField(field.leaf),
+      description: field.description,
+      group: profileGroup(field.block),
+      searchTerms: `${field.path} ${field.block} ${field.description}`,
+      currentValue: formatProfileFieldValue(field, getProfileField(this.body, field.path)),
+      submenu: (_current, done) =>
+        createProfileFieldEditor({
           field,
           value: getProfileField(this.body, field.path),
-          settings: this.options,
+          settings: this.options.editor,
+          onNotice: this.options.onNotice,
           onSave: (next) => {
-            this.saveField(field, next);
-            done(formatProfileFieldValue(field, next));
+            const saved = this.saveField(field, next);
+            if (saved) this.list.updateValue(field.path, formatProfileFieldValue(field, next));
+            return saved;
           },
-          onReset: () => {
-            this.saveField(field, undefined);
-            done("inherit");
-          },
+          onDone: done,
           onCancel: () => done(),
         }),
     };
   }
 
-  private saveField(field: ProfileField, value: unknown): void {
-    this.body = setProfileField(this.body, field.path, value);
-    writeProfileDocument(this.options.agentDir, this.options.name, this.body);
-    this.list.updateValue(field.path, formatProfileFieldValue(field, value));
-    this.options.onNotice(`profile: saved ${field.path}`, "info");
+  private makeDocumentItem(): SettingItem {
+    return {
+      id: "profile-document",
+      label: "advanced JSON",
+      description: "edit every stored key while preserving settings from newer builds",
+      group: "advanced",
+      currentValue: `${Object.keys(this.body).length} keys`,
+      searchTerms: "json raw document unknown keys advanced repair",
+      submenu: (_current, done) =>
+        new ProfileDocumentSubmenu({
+          name: this.options.name,
+          body: this.body,
+          settings: this.options,
+          onSave: (body) => this.saveDocument(body),
+          onDone: done,
+          onCancel: done,
+        }),
+    };
+  }
+
+  private saveField(field: ProfileField, value: unknown): boolean {
+    const stored = readProfileDocument(this.options.agentDir, this.options.name);
+    if (stored === undefined) {
+      this.options.onNotice(`profile: cannot save ${field.path}; document is unreadable`, "error");
+      return false;
+    }
+    if (stableProfileValue(stored) !== stableProfileValue(this.body)) {
+      this.body = { ...stored };
+      this.options.onNotice(
+        `profile: ${this.options.name} changed outside Settings; reopen before saving`,
+        "warning",
+      );
+      return false;
+    }
+    const next = setProfileField(this.body, field.path, value);
+    try {
+      writeProfileDocument(this.options.agentDir, this.options.name, next);
+      this.body = { ...next };
+      this.options.onNotice(`profile: saved ${field.path}`, "info");
+      this.applySaved(field.path);
+      return true;
+    } catch (error: unknown) {
+      this.options.onNotice(error instanceof Error ? error.message : String(error), "error");
+      return false;
+    }
+  }
+
+  private saveDocument(body: Readonly<Record<string, unknown>>): boolean {
+    const stored = readProfileDocument(this.options.agentDir, this.options.name);
+    if (stored === undefined) {
+      this.options.onNotice("profile: cannot save advanced JSON; document is unreadable", "error");
+      return false;
+    }
+    if (stableProfileValue(stored) !== stableProfileValue(this.body)) {
+      this.body = { ...stored };
+      this.options.onNotice(
+        `profile: ${this.options.name} changed outside Settings; reopen before saving`,
+        "warning",
+      );
+      return false;
+    }
+    try {
+      writeProfileDocument(this.options.agentDir, this.options.name, body);
+      this.body = { ...body };
+      this.list.updateValue("profile-document", `${Object.keys(body).length} keys`);
+      this.options.onNotice("profile: saved advanced JSON", "info");
+      this.applySaved("advanced JSON");
+      return true;
+    } catch (error: unknown) {
+      this.options.onNotice(error instanceof Error ? error.message : String(error), "error");
+      return false;
+    }
+  }
+
+  private applySaved(label: string): void {
+    if (this.options.onSaved === undefined) return;
+    this.options.onNotice("profile: applying saved settings", "info");
+    void Promise.resolve(this.options.onSaved(this.options.name)).then(
+      () => this.options.onNotice(`profile: applied ${label}`, "info"),
+      (error: unknown) =>
+        this.options.onNotice(
+          `profile: saved ${label}, but reload failed: ${error instanceof Error ? error.message : String(error)}`,
+          "warning",
+        ),
+    );
   }
 }

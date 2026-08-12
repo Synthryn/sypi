@@ -10,6 +10,7 @@ import {
   composeSessionPrompt as composeSystemPrompt,
   DEFAULT_SESSION_PROMPT_SWITCHES as DEFAULT_SWITCHES,
   readProfilePromptGuidelines,
+  readProfilePromptOverrides,
   sessionPromptPreset as presetFor,
 } from "../src/core/session-prompt.ts";
 import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE } from "../src/core/session-style.ts";
@@ -139,5 +140,26 @@ describe("profile prompt guidelines", () => {
     const options = { cwd: h.cwd, agentDir: getAgentDir(), projectTrusted: false };
     writeProfileDocument(getAgentDir(), "trusted", { promptGuidelines: [] });
     expect(readProfilePromptGuidelines(options)).toEqual([]);
+  });
+});
+
+describe("profile prompt overrides", () => {
+  it("reads base and append instructions from the effective profile", () => {
+    const h = createHarness();
+    const options = { cwd: h.cwd, agentDir: getAgentDir(), projectTrusted: false };
+    writeProfileDocument(getAgentDir(), "trusted", {
+      prompt: { custom: "  Base instructions  ", append: "Append instructions" },
+    });
+    expect(readProfilePromptOverrides(options)).toEqual({
+      custom: "  Base instructions  ",
+      append: "Append instructions",
+    });
+  });
+
+  it("treats blank layers as inherited", () => {
+    const h = createHarness();
+    const options = { cwd: h.cwd, agentDir: getAgentDir(), projectTrusted: false };
+    writeProfileDocument(getAgentDir(), "trusted", { prompt: { custom: "  ", append: "" } });
+    expect(readProfilePromptOverrides(options)).toEqual({});
   });
 });

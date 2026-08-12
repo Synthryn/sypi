@@ -14,6 +14,7 @@ import {
   readProfileBlock,
   readProfileState,
   readProfileStateWithWarning,
+  readProfileToolNames,
   readStructuralSummaryThreshold,
   resolveEffectiveProfile,
   resolveProfileName,
@@ -87,6 +88,15 @@ describe("effective profile state", () => {
       name: "work",
       body: { theme: { name: "night" }, future: true },
     });
+  });
+
+  it("reads an explicit profile tool list and preserves an intentional empty list", () => {
+    setActive("work");
+    writeProfile("work", { tools: [" read ", "bash", "read"] });
+    expect(readProfileToolNames(options())).toEqual(["read", "bash"]);
+
+    writeProfile("work", { tools: [] });
+    expect(readProfileToolNames(options())).toEqual([]);
   });
 
   it("reads project pins and layers only when the caller confirms trust", () => {

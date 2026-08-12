@@ -6,9 +6,7 @@ import {
   clickUntil,
   openSettingsPalette,
   PROFILE_BOARD_WAIT_MS,
-  renderedCell,
   selectedCommandCell,
-  selectedTextCell,
   settleBoard,
   stabilizeFrame,
   VIEWPORTS,
@@ -31,12 +29,8 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
   it.each(VIEWPORTS)(
     "opens the profile board through Settings pointer regions in real artifacts at $columns columns",
     async (viewport) => {
-      const wide = viewport.columns >= 80;
-      // The Profiles category pane renders the profile workspace directly, so
-      // the workspace hints and board titles anchor each step (width-aware:
-      // hints and titles truncate at 20 columns).
-      const pickerHint = wide ? "enter or click open" : "locked";
-      const editorHint = "profile ·";
+      const narrow = viewport.columns <= 20;
+      const threePane = viewport.columns >= 120;
       // The source and compiled artifact use equivalent settings-footer copy;
       // the narrow board title remains the stable return anchor.
       for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
@@ -50,59 +44,43 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
             "profiles",
             `${artifact.kind} profile route board`,
           );
-          // The board header and the active category both read "Profiles"; the
-          // board title truncates to the categories breadcrumb at 20 columns,
-          // so the case-insensitive match is the stable anchor at every width.
+          await settleBoard(terminal, `${artifact.kind} profile route category`);
+          terminal.press("enter");
           expect(terminal.screen().toLowerCase()).toContain("profiles");
-          // The Profiles category is active by default; selecting it moves focus
-          // into the settings pane at every viewport. Wait for the settings hint
-          // so the re-render has settled before locating the profile row.
-          await stabilizeFrame(terminal, `${artifact.kind} profile route category`);
-          await clickUntil(
-            terminal,
-            () => selectedTextCell(terminal, "profiles"),
-            "tab/← categories",
-            `${artifact.kind} profile route pane`,
-            PROFILE_BOARD_WAIT_MS,
-          );
-          await settleBoard(terminal, `${artifact.kind} profile route pane`);
-          // The active profile row opens the profile editor through its
-          // pointer region; the picker hint confirms the pane is focused.
+          if (narrow) {
+            await waitForText(
+              terminal,
+              "profiles: widen",
+              `${artifact.kind} profile route narrow notice`,
+            );
+            terminal.press("escape");
+            await waitForText(
+              terminal,
+              "settings · categorie",
+              `${artifact.kind} profile route category return`,
+            );
+            terminal.press("escape");
+            await waitForText(terminal, "enter send", `${artifact.kind} profile route restore`);
+            return;
+          }
+          await waitForText(terminal, "enter use", `${artifact.kind} profile route workspace`);
+          await settleBoard(terminal, `${artifact.kind} profile route workspace`);
+          terminal.type("e");
           await waitForText(
             terminal,
-            pickerHint,
-            `${artifact.kind} profile route workspace`,
-            PROFILE_BOARD_WAIT_MS,
-          );
-          await settleBoard(terminal, `${artifact.kind} profile route workspace`);
-          // Startup seeds the four bundled profiles and keeps personal active.
-          // At 20 columns the picker window shows the row immediately above it.
-          await clickUntil(
-            terminal,
-            () => (wide ? renderedCell(terminal, "→ personal") : renderedCell(terminal, "locked")),
-            editorHint,
+            "profile ·",
             `${artifact.kind} profile route editor`,
             PROFILE_BOARD_WAIT_MS,
           );
           assertViewport(terminal, viewport.columns);
           await settleBoard(terminal, `${artifact.kind} profile route editor`);
           terminal.press("escape");
-          await waitForText(
-            terminal,
-            pickerHint,
-            `${artifact.kind} profile route picker return`,
-            PROFILE_BOARD_WAIT_MS,
-          );
+          await waitForText(terminal, "enter use", `${artifact.kind} profile route picker return`);
           await settleBoard(terminal, `${artifact.kind} profile route picker return`);
           terminal.press("escape");
-          if (wide) {
+          if (threePane) {
             await terminal.waitFor(
-              (screen) => {
-                const footer = screen.toLowerCase();
-                return (
-                  footer.includes("enter/click/→ open") || footer.includes("enter/→ open category")
-                );
-              },
+              (screen) => screen.toLowerCase().includes("enter/click/→ open"),
               {
                 timeoutMs: PROFILE_BOARD_WAIT_MS,
                 message: `${artifact.kind} profile route return`,
@@ -113,7 +91,6 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
               terminal,
               "settings · categorie",
               `${artifact.kind} profile route return`,
-              PROFILE_BOARD_WAIT_MS,
             );
           }
           await settleBoard(terminal, `${artifact.kind} profile route return`);

@@ -2,7 +2,12 @@ import type { AgentSession } from "../../core/agent-session.ts";
 import type { AgentSessionRuntime } from "../../core/agent-session-runtime.ts";
 import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../core/http-dispatcher.ts";
 import type { KeybindingsManager } from "../../core/keybindings.ts";
-import { resolveEffectiveProfile, type EffectiveProfileOptions } from "../../core/profile.ts";
+import {
+  readProfileState,
+  readProjectProfileName,
+  setProjectProfileName,
+  type EffectiveProfileOptions,
+} from "../../core/profile.ts";
 import type { OverlayFactory, OverlayHostOptions } from "../../core/tui/overlay.ts";
 import { openSettingsWorkspace } from "../../core/tui/settings-workspace.ts";
 import type { SessionManager } from "../../core/session-manager.ts";
@@ -219,17 +224,23 @@ export function showInteractiveSettings(
           profiles: {
             agentDir: host.runtimeHost.services.agentDir,
             activeProfile: () => host.session.getActiveProfileName(),
-            currentProfile: () => resolveEffectiveProfile(host.profileOptions()).body,
-            onUse: async () => {
-              await host.session.reload();
-              await host.themeController.applyFromSettings();
-            },
-            onNotice: (message, level) => host.showExtensionNotify(message, level),
+            globalProfile: () => readProfileState(host.runtimeHost.services.agentDir).activeProfile,
+            projectPinnedProfile: () => readProjectProfileName(host.profileOptions()),
+            setProjectProfile: (name) => setProjectProfileName(host.profileOptions(), name),
             editor: {
               tui: host.ui,
               keybindings: host.keybindings,
               externalEditorCommand: host.settingsManager.getExternalEditorCommand(),
             },
+            onUse: async () => {
+              await host.session.reload();
+              await host.themeController.applyFromSettings();
+            },
+            onProfileSettingsChanged: async () => {
+              await host.session.reload();
+              await host.themeController.applyFromSettings();
+            },
+            onNotice: (message, level) => host.showExtensionNotify(message, level),
           },
           configuration: {
             global: () =>

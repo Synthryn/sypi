@@ -7,10 +7,10 @@ import {
   type TuiInputEvent,
   type TuiInputLayer,
   truncateToWidth,
-  wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
 import { getSelectListTheme, getSettingsListTheme, theme } from "../theme/theme.ts";
 import { ProfileWorkspaceComponent } from "./profile-workspace.ts";
+import { profileSettingRows } from "./profile-setting-rows.ts";
 import { SettingsSearchComponent } from "./settings-search.ts";
 import {
   categorizeSetting,
@@ -19,19 +19,13 @@ import {
   settingsCategoryLabel,
   type SettingsCategory,
 } from "./settings-catalog.ts";
-
 import type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
 import type { SettingsTabContribution } from "../../../core/tui/settings-contributions.ts";
 import { SETTINGS_SUBMENU_SELECT_LIST_LAYOUT } from "./settings-submenus.ts";
 import { buildSettingsRowCatalog } from "./settings-rows.ts";
 import { applySettingChange } from "./settings-apply.ts";
-import {
-  categoryDescription,
-  categoryIconSet,
-  formatSettingValue,
-  settingAction,
-  settingScope,
-} from "./settings-selector-presentation.ts";
+import { categoryIconSet, formatSettingValue } from "./settings-selector-presentation.ts";
+import { categoryInspectorLines, settingInspectorLines } from "./settings-selector-inspector.ts";
 import {
   publishRailRegions,
   threePaneLabelsRow,
@@ -43,6 +37,7 @@ import {
   settingsViewportRows,
   type SettingsFocus,
 } from "./settings-selector-layout.ts";
+import { renderNarrowPane, renderProfileFocusPane } from "./settings-selector-responsive.ts";
 
 export type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
 
@@ -63,7 +58,7 @@ export class SettingsSelectorComponent extends Container {
   private focus: SettingsFocus;
   private readonly categories: readonly SettingsCategory[];
   private readonly settingsTabMap: ReadonlyMap<string, SettingsTabContribution>;
-  private readonly categoryById: ReadonlyMap<string, SettingsCategory>;
+  private readonly categoryById: Map<string, SettingsCategory>;
   private readonly changeSetting: (id: string, newValue: string) => void;
   private readonly categoryIcons: Readonly<Record<string, string>>;
   private profilesWorkspace: ProfileWorkspaceComponent | undefined;
@@ -75,17 +70,22 @@ export class SettingsSelectorComponent extends Container {
 
   constructor(config: SettingsConfig, callbacks: SettingsCallbacks) {
     super();
-
     const catalog = buildSettingsRowCatalog(config, callbacks);
     this.categories = settingsCategories(catalog.tabs).filter(
       (category) => category !== "debug" || config.debug !== undefined,
     );
     this.settingsTabMap = new Map(catalog.tabs.map((tab) => [tab.id, tab]));
-    this.categoryById = catalog.categoryById;
+    this.categoryById = new Map(catalog.categoryById);
     const deepLink = resolveSettingsDeepLink(config.settingsDeepLink, new Set(this.categories));
     this.categoryIcons = categoryIconSet(catalog.tabs);
     this.rebuildAllItems = () => {
-      this.allItems = catalog.build(() => this.refreshSettingsList());
+      const rows = catalog.build(() => this.refreshSettingsList());
+      const profileRows =
+        config.profiles === undefined
+          ? []
+          : profileSettingRows(config.profiles).map(({ item }) => item);
+      for (const row of profileRows) this.categoryById.set(row.id, "profiles");
+      this.allItems = [...rows, ...profileRows];
     };
     this.rebuildAllItems();
     this.changeSetting = (id, newValue) =>
@@ -100,6 +100,10 @@ export class SettingsSelectorComponent extends Container {
             onClose: () => {
               this.focus = "categories";
             },
+            onFocusCategories: () => {
+              this.focus = "categories";
+            },
+            onSearch: () => this.openSearchPalette(),
           });
     this.categoryList = this.createCategoryList(callbacks);
     const initialItemId = deepLink?.settingId ?? this.itemsForCategory(this.activeCategory)[0]?.id;
@@ -109,12 +113,21 @@ export class SettingsSelectorComponent extends Container {
   getSettingsList(): SettingsList {
     return this.settingsList;
   }
-
   override render(width: number, context?: RenderContext): string[] {
     if (this.searchPalette !== undefined) return this.searchPalette.render(width, context);
+    if (
+      width < SETTINGS_THREE_PANE_MIN_COLUMNS &&
+      this.activeCategory === "profiles" &&
+      this.profilesWorkspace !== undefined &&
+      this.focus === "settings"
+    ) {
+      return this.renderProfileFocus(width, context);
+    }
     return width < SETTINGS_SIDEBAR_MIN_COLUMNS
       ? this.renderNarrow(width, context)
-      : this.renderWide(width, context);
+      : width < SETTINGS_THREE_PANE_MIN_COLUMNS
+        ? this.renderTwoPane(width, context)
+        : this.renderThreePane(width, context);
   }
 
   handleInput(data: string): void {
@@ -122,12 +135,18 @@ export class SettingsSelectorComponent extends Container {
       this.searchPalette.handleInput(data);
       return;
     }
+    if (
+      this.focus === "settings" &&
+      this.activeCategory === "profiles" &&
+      this.profilesWorkspace !== undefined
+    ) {
+      this.profilesWorkspace.handleInput(data);
+      return;
+    }
     if (!this.contentCapturesInput() && data === "/") {
       this.openSearchPalette();
       return;
     }
-    // Pane-switch keys are only ours while the pane shows a plain list; an
-    // open submenu (or the profile editor) needs tab/arrows for itself.
     if (!this.contentCapturesInput()) {
       if (data === "\t" || data === "\u001b[Z") {
         this.focus = this.focus === "categories" ? "settings" : "categories";
@@ -141,14 +160,6 @@ export class SettingsSelectorComponent extends Container {
         this.focus = "settings";
         return;
       }
-    }
-    if (
-      this.focus === "settings" &&
-      this.activeCategory === "profiles" &&
-      this.profilesWorkspace !== undefined
-    ) {
-      this.profilesWorkspace.handleInput(data);
-      return;
     }
     (this.focus === "categories" ? this.categoryList : this.settingsList).handleInput(data);
   }
@@ -181,6 +192,15 @@ export class SettingsSelectorComponent extends Container {
     this.searchPalette = undefined;
     this.activeCategory = category;
     this.categoryList.setSelectedIndex(this.categories.indexOf(category));
+    if (
+      category === "profiles" &&
+      id.startsWith("profile:") &&
+      this.profilesWorkspace !== undefined
+    ) {
+      this.profilesWorkspace.openField(id.slice("profile:".length));
+      this.focus = "settings";
+      return;
+    }
     this.settingsList = this.createSettingsList(id);
     this.focus = "settings";
   }
@@ -315,54 +335,21 @@ export class SettingsSelectorComponent extends Container {
   }
 
   private settingInspectorLines(width: number): string[] {
-    const selected = this.selectedSetting();
-    if (selected === undefined) return [];
-
-    const safeWidth = Math.max(1, Math.floor(width));
-    const description = selected.description ?? "no additional details";
-    const title = `${this.categoryIcons[this.activeCategory]} ${selected.label}`;
-    const descriptionLines = wrapTextWithAnsi(description, Math.max(1, safeWidth - 2)).map((line) =>
-      truncateToWidth(theme.fg("dim", `  ${line}`), safeWidth, "…"),
-    );
-    const scope = settingScope(selected);
-    return [
-      theme.fg("borderMuted", "─".repeat(safeWidth)),
-      truncateToWidth(theme.bold(theme.fg("accent", title)), safeWidth, "…"),
-      truncateToWidth(
-        theme.fg("muted", `current  ${formatSettingValue(selected)}`),
-        safeWidth,
-        "…",
-      ),
-      ...(scope === undefined ? [] : [theme.fg("muted", `scope    ${scope}`)]),
-      "",
-      ...descriptionLines,
-      "",
-      truncateToWidth(theme.fg("dim", `action   ${settingAction(selected)}`), safeWidth, "…"),
-    ];
+    return settingInspectorLines({
+      width,
+      selected: this.selectedSetting(),
+      categoryIcon: this.categoryIcons[this.activeCategory] ?? "?",
+    });
   }
 
   private categoryInspectorLines(width: number): string[] {
-    const safeWidth = Math.max(1, Math.floor(width));
-    const count = this.itemsForCategory(this.activeCategory).length;
-    const label = this.categoryDisplayLabel(this.activeCategory);
-    const descriptionLines = wrapTextWithAnsi(
-      categoryDescription(this.activeCategory, this.settingsTabMap),
-      Math.max(1, safeWidth - 2),
-    ).map((line) => truncateToWidth(theme.fg("dim", `  ${line}`), safeWidth, "…"));
-    return [
-      theme.fg("borderMuted", "─".repeat(safeWidth)),
-      truncateToWidth(theme.bold(theme.fg("accent", label)), safeWidth, "…"),
-      theme.fg("muted", `${count} setting${count === 1 ? "" : "s"}`),
-      "",
-      ...descriptionLines,
-      "",
-      truncateToWidth(theme.fg("dim", "action   enter open category"), safeWidth, "…"),
-    ];
-  }
-
-  private panelInspectorLines(width: number): string[] {
-    const lines = this.inspectorLines(width);
-    return lines[0] === "" ? lines.slice(1) : lines;
+    return categoryInspectorLines({
+      width,
+      count: this.itemsForCategory(this.activeCategory).length,
+      label: this.categoryDisplayLabel(this.activeCategory),
+      category: this.activeCategory,
+      settingsTabMap: this.settingsTabMap,
+    });
   }
 
   private setSettingsViewport(bodyRows: number, width: number, reserveInspector: boolean): void {
@@ -375,10 +362,15 @@ export class SettingsSelectorComponent extends Container {
     }
   }
 
-  private renderWide(width: number, context?: RenderContext): string[] {
-    return width < SETTINGS_THREE_PANE_MIN_COLUMNS
-      ? this.renderTwoPane(width, context)
-      : this.renderThreePane(width, context);
+  private renderProfileFocus(width: number, context?: RenderContext): string[] {
+    return renderProfileFocusPane({
+      width,
+      context,
+      focus: this.focus,
+      activeCategory: this.activeCategory,
+      hasProfileWorkspace: this.profilesWorkspace !== undefined,
+      workspace: this.profilesWorkspace,
+    });
   }
 
   private renderTwoPane(width: number, context?: RenderContext): string[] {
@@ -524,7 +516,7 @@ export class SettingsSelectorComponent extends Container {
               "settings",
             ),
       );
-      const details = this.panelInspectorLines(detailWidth);
+      const details = this.inspectorLines(detailWidth);
       if (context !== undefined) {
         context
           .offset(
@@ -556,37 +548,24 @@ export class SettingsSelectorComponent extends Container {
   }
 
   private renderNarrow(width: number, context?: RenderContext): string[] {
-    const viewportRows = settingsViewportRows();
-    const inCategories = this.focus === "categories";
-    const title = inCategories
-      ? "settings · categories"
-      : `settings · ${settingsCategoryLabel(this.activeCategory, this.settingsTabMap)}`;
-    const header = [theme.bold(theme.fg("accent", truncateToWidth(title, width, "")))];
-    const footer = settingsFooterLines({
+    return renderNarrowPane({
       width,
+      context,
       focus: this.focus,
       activeCategory: this.activeCategory,
+      categoryLabel: settingsCategoryLabel(this.activeCategory, this.settingsTabMap),
       hasProfileWorkspace: this.profilesWorkspace !== undefined,
       submenuOpen: this.settingsList.isSubmenuOpen(),
+      categoryList: this.categoryList,
+      setSettingsViewport: (bodyRows, paneWidth, reserveInspector) =>
+        this.setSettingsViewport(
+          bodyRows,
+          paneWidth,
+          reserveInspector && this.shouldRenderInlineInspector(),
+        ),
+      settingsContent: (paneWidth, paneContext) => this.settingsContent(paneWidth, paneContext),
+      paneContext: (paneContext, focus) => this.paneContext(paneContext, focus),
     });
-    const bodyRows = Math.max(1, viewportRows - header.length - footer.length);
-    this.setSettingsViewport(bodyRows, width, !inCategories && this.shouldRenderInlineInspector());
-    this.categoryList.setMaxVisible(bodyRows);
-    const contentContext =
-      context === undefined
-        ? undefined
-        : this.paneContext(
-            context.offset(header.length, 0),
-            inCategories ? "categories" : "settings",
-          );
-    const lines = inCategories
-      ? this.categoryList.render(width, contentContext)
-      : this.settingsContent(width, contentContext);
-    const body: string[] = [];
-    for (let index = 0; index < bodyRows; index += 1) {
-      body.push(lines[index] ?? "");
-    }
-    return [...header, ...body, ...footer];
   }
 
   private categoryDisplayLabel(category: SettingsCategory): string {

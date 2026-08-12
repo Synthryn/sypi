@@ -1,11 +1,9 @@
-/**
- * Declarative profile field registry. Every profile key starts here.
- */
+/** Declarative profile field registry. */
 import { Type } from "typebox";
 import { PROFILE_MEMORY_FIELD } from "./profile-registry-memory.ts";
 import { PROFILE_TAIL_FIELDS } from "./profile-registry-tail.ts";
+export { STRICT_FIELDS } from "./profile-registry-strict.ts";
 
-// Fresh Typebox nodes per call (never a shared reference across many properties).
 const optBool = (description: string) => Type.Optional(Type.Boolean({ description }));
 const optNum = (description: string) => Type.Optional(Type.Number({ description }));
 const optStr = (description: string) => Type.Optional(Type.String({ description }));
@@ -55,14 +53,26 @@ const userHookSchema = () =>
 
 const userHookList = () => Type.Optional(Type.Array(userHookSchema()));
 
-/**
- * Every field a profile file may set, keyed by name — the one source of truth
- * both profile schemas and the {@link Profile} type derive from. A field
- * declared here is documented, editor-completed, and typed by that single act.
- */
+/** Every editable profile field, keyed by name. */
 export const PROFILE_FIELDS = {
   description: optStr(
     "one line saying who this profile is for; shown beside its name in the picker",
+  ),
+  prompt: Type.Optional(
+    Type.Object(
+      {
+        custom: optStr(
+          "replace sypi's generated base instructions; project context, skills, tools, and the working directory are still appended",
+        ),
+        append: optStr("append these instructions after the selected base prompt"),
+      },
+      { description: "system prompt customization" },
+    ),
+  ),
+  tools: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      description: "tool names active for this profile; absent uses the session default tool set",
+    }),
   ),
   extensions: Type.Optional(gateSchema("which extensions load")),
   permissions: optStr("permission ruleset name (sypi/permissions/<name>.jsonl)"),
@@ -112,6 +122,9 @@ export const PROFILE_FIELDS = {
         promote: optBool("try an authenticated larger-context model before automatic compaction"),
         truncateToolResults: optBool("smart-prune stale or oversized tool output"),
         threshold: optNum("context fraction that triggers compaction"),
+        protectedRecentTokens: optNum(
+          "recent tokens protected from compaction when a profile cut is applied",
+        ),
         maxToolResultChars: optNum("per-tool-result character cap before truncation"),
         segments: optBool("segments recovery mode: per-segment markdown + summary pointers"),
       },
@@ -538,6 +551,9 @@ export const PROFILE_FIELDS = {
         mcpTailLines: optNum(
           "trailing lines kept when non-JSON MCP output is collapsed (default 5)",
         ),
+        virtualRead: optBool(
+          "allow trusted sessions to re-read spilled tool results through sypi://toolresult paths",
+        ),
         hardResultBytes: optNum("hard byte ceiling on one tool result's text (default 131072)"),
         hardDetailsBytes: optNum(
           "hard byte ceiling on one result's structured details (default 16384)",
@@ -580,19 +596,3 @@ export const PROFILE_FIELDS = {
   ),
   ...PROFILE_TAIL_FIELDS,
 } as const;
-
-export const STRICT_FIELDS = [
-  "extensions",
-  "permissions",
-  "mcp",
-  "model",
-  "theme",
-  "skills",
-  "subagentPreset",
-  "effort",
-  "bashTimeout",
-  "compaction",
-  "memory",
-  "rtk",
-  "inclean",
-] as const;

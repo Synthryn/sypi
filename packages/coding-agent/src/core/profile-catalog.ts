@@ -10,7 +10,7 @@ import {
   isPlainObject,
 } from "./profile-schema.ts";
 
-/** How a field is edited. `opaque` = a record/union/nested shape only the JSON can express. */
+/** How a field is edited. `opaque` = a record/union/nested shape needing a guided editor. */
 export type ProfileFieldKind = "boolean" | "number" | "string" | "stringList" | "opaque";
 
 /** One editable field, derived from the registry so a new field needs no second edit. */
@@ -106,7 +106,8 @@ function catalogEntry(block: string, leaf: string, node: SchemaNode): ProfileFie
 /**
  * Every field the registry declares, flattened to at most `block.leaf`. Profile
  * blocks nest one object below the top by design, so a deeper shape stays
- * `opaque` and is edited in the JSON rather than mis-rendered as a scalar.
+ * `opaque` and is routed to a structure-specific control rather than
+ * mis-rendered as a scalar.
  */
 export function profileFieldCatalog(): ProfileField[] {
   const fields: ProfileField[] = [];

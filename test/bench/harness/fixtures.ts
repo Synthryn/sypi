@@ -162,6 +162,7 @@ export function seedAgentDir(options: SeedOptions): AgentEnv {
   }
 
   mkdirSync(join(agentDir, "profiles"), { recursive: true });
+  mkdirSync(join(agentDir, "profiles", options.profile.name), { recursive: true });
   writeFileSync(
     join(agentDir, "state.json"),
     `${JSON.stringify({ activeProfile: options.profile.name }, null, 2)}\n`,
@@ -169,6 +170,10 @@ export function seedAgentDir(options: SeedOptions): AgentEnv {
   writeFileSync(
     join(agentDir, "profiles", `${options.profile.name}.json`),
     `${JSON.stringify({ name: options.profile.name, model: options.profile.model }, null, 2)}\n`,
+  );
+  writeFileSync(
+    join(agentDir, "profiles", options.profile.name, "models.json"),
+    `${JSON.stringify(options.models, null, 2)}\n`,
   );
 
   return {

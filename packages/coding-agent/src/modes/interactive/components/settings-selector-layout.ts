@@ -53,7 +53,19 @@ function footerActions(options: SettingsFooterOptions): readonly string[] {
     return ["↑↓ move", "enter/click/→ open", "/ search all", "tab switch", "esc close"];
   }
   if (options.activeCategory === "profiles" && options.hasProfileWorkspace) {
-    return ["↑↓ move", "enter/click choose", "/ search all", "tab/← categories", "esc back"];
+    return [
+      "↑↓ preview",
+      "enter use",
+      "e edit",
+      "n new",
+      "d duplicate",
+      "r rename",
+      "x delete",
+      "g global default",
+      "/ search",
+      "tab actions",
+      "esc back",
+    ];
   }
   if (options.submenuOpen) return ["↑↓ move", "enter/click change", "esc back"];
   return [

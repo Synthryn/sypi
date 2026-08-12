@@ -32,28 +32,34 @@ Set `SYPI_CODING_AGENT_DIR` to move the state directory. The `profiles/` directo
 ## Edit a profile in the terminal interface
 
 Open the profiles category, select a profile, and choose `edit settings` for the guided field
-browser, or `edit profile` for the complete JSON document.
+browser.
 
 ```
 /settings profiles
 ```
 
 The guided browser exposes every typed field in the profile registry, including extension-owned
-profile blocks. Search by field name, then choose from the safe values shown in the field modal;
-`inherit` removes an override. Only open-ended values such as model IDs, paths, URLs, and commands
-offer custom input. Structured values such as hooks, provider maps, or command policies open a
-validated JSON editor. The browser groups fields by profile block so the advanced controls remain
-discoverable without making the main settings list unwieldy.
+profile blocks. Start with a section, search by field name, then choose from the safe values shown
+in the field modal; `inherit` removes an override. Only open-ended values such as model IDs, paths,
+URLs, and commands offer custom input. Structured values such as hooks, provider maps, thresholds,
+and command policies open their own guided controls, so lists, maps, and nested values are edited
+one item at a time instead of as a serialized document.
+
+The `tools` section lets a profile choose its active tool names one at a time. Leave it inherited to
+use the normal session set, or save an empty list when a profile should start without tools. Unknown
+names are ignored and explicit command-line tool restrictions still narrow the result.
 
 The profile picker also includes `new profile` for a guided blank profile and `save current as new
 profile` when you want a copy of the effective profile without switching to it. From a profile's
 action list, `save as new profile` does the same for that selected profile.
 
-Choose `edit profile` to open the profile as pretty-printed JSON with the title
-`profile · <name> · edit JSON object`.
-Press `ctrl+g` to open the same text in your external editor. Press esc to go back without saving.
+The separate `system prompt` tab shows the exact effective prompt sent by the live session. Edit
+`base instructions` to replace the generated base for this profile, or `append instructions` to
+add plain-text guidance after it. Tools, skills, project context, and the working directory remain
+runtime-generated. Clearing a layer restores inheritance and saving reloads the session before the
+preview updates.
 
-On save, SyPi validates the JSON shape and every declared value before writing the file:
+Every control validates its value before writing the profile file:
 
 ```
 profile: focused saved
@@ -82,13 +88,10 @@ a mistype.
 
 ## What happens when the whole file is unparseable
 
-The JSON editor refuses the save, reports the parser's message, and puts your draft back into the
-editor. A parse error never discards your edits.
-
-An object is required at the top level:
+When editing the file directly, the top level must remain an object:
 
 ```
-profile JSON must be an object
+profile: top-level value must be an object
 ```
 
 ## How a project override layers

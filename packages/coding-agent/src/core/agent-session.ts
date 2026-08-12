@@ -70,6 +70,7 @@ import {
   readBashOutputMinimizerEnabled,
   readInputFillerEnabled,
   readProfileBlock,
+  readProfileToolNames,
   readStructuralSummaryThreshold,
   resolveProfileName,
   setActiveProfile,
@@ -1158,8 +1159,15 @@ export class AgentSession {
 
     const loaderSystemPrompt = this.resourceLoaderValue.getSystemPrompt();
     const loaderAppendSystemPrompt = this.resourceLoaderValue.getAppendSystemPrompt();
-    const appendSystemPrompt =
-      loaderAppendSystemPrompt.length > 0 ? loaderAppendSystemPrompt.join("\n\n") : undefined;
+    const profilePromptOverrides = sessionPrompt.readProfilePromptOverrides({
+      cwd: this.cwd,
+      agentDir: this.agentDir,
+      projectTrusted: this.settingsManager.isProjectTrusted(),
+    });
+    const appendSystemPrompt = [
+      ...loaderAppendSystemPrompt,
+      ...(profilePromptOverrides.append === undefined ? [] : [profilePromptOverrides.append]),
+    ].join("\n\n");
     const loadedSkills = this.resourceLoaderValue.getSkills().skills;
     const loadedContextFiles = this.resourceLoaderValue.getAgentsFiles().agentsFiles;
     const profilePromptGuidelines = sessionPrompt.readProfilePromptGuidelines({
@@ -1172,8 +1180,10 @@ export class AgentSession {
       cwd: this.cwd,
       skills: loadedSkills,
       contextFiles: loadedContextFiles,
-      ...(loaderSystemPrompt === undefined ? {} : { customPrompt: loaderSystemPrompt }),
-      ...(appendSystemPrompt === undefined ? {} : { appendSystemPrompt }),
+      ...(profilePromptOverrides.custom === undefined && loaderSystemPrompt === undefined
+        ? {}
+        : { customPrompt: profilePromptOverrides.custom ?? loaderSystemPrompt }),
+      ...(appendSystemPrompt.length === 0 ? {} : { appendSystemPrompt }),
       selectedTools: validToolNames,
       toolSnippets,
       promptGuidelines,
@@ -2381,6 +2391,12 @@ export class AgentSession {
     const previousActiveToolNames = this.getActiveToolNames();
     const allowedToolNames = this.allowedToolNames;
     const excludedToolNames = this.excludedToolNames;
+    const profileToolNames = readProfileToolNames({
+      cwd: this.cwd,
+      agentDir: this.agentDir,
+      projectTrusted: this.settingsManager.isProjectTrusted(),
+    });
+    const profileToolSet = profileToolNames === undefined ? undefined : new Set(profileToolNames);
     const isAllowedTool = (name: string): boolean =>
       (!allowedToolNames || allowedToolNames.has(name)) && !excludedToolNames?.has(name);
     const isPackageOwnedTool = (name: string): boolean =>
@@ -2438,9 +2454,12 @@ export class AgentSession {
     const wrappedTools = wrapRegisteredTools(Array.from(definitionRegistry.values()), runner);
     this.toolRegistry = new Map(wrappedTools.map((tool) => [tool.name, tool]));
 
-    const nextActiveToolNames = (
-      options?.activeToolNames ? [...options.activeToolNames] : [...previousActiveToolNames]
-    ).filter((name) => isAllowedTool(name));
+    const requestedActiveToolNames = options?.activeToolNames
+      ? [...options.activeToolNames]
+      : [...previousActiveToolNames];
+    const nextActiveToolNames = (profileToolNames ?? requestedActiveToolNames).filter((name) =>
+      isAllowedTool(name),
+    );
 
     if (allowedToolNames) {
       for (const toolName of this.toolRegistry.keys()) {
@@ -2450,7 +2469,9 @@ export class AgentSession {
       }
     } else if (options?.includeAllExtensionTools) {
       for (const tool of allCustomTools) {
-        nextActiveToolNames.push(tool.definition.name);
+        if (profileToolSet === undefined || profileToolSet.has(tool.definition.name)) {
+          nextActiveToolNames.push(tool.definition.name);
+        }
       }
     } else if (!options?.activeToolNames) {
       for (const toolName of this.toolRegistry.keys()) {

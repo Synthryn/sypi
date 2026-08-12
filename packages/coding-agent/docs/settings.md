@@ -8,9 +8,15 @@ SyPi uses JSON settings files with project settings overriding global settings.
 | `.sypi/settings.json`   | Project (current directory) |
 
 Edit directly or use `/settings` for common options. `/settings profiles` is the only route for
-profile selection and editing: choose a profile, then use its typed browser or full JSON editor.
+profile selection and editing: choose a profile, then use its sectioned typed browser.
 The advanced tab includes full global and trusted-project JSON editors for settings that do not
 have a dedicated row yet.
+
+The `system prompt` tab shows the exact effective prompt held by the live session. Its `base
+instructions` editor replaces the generated base for the active profile while keeping runtime
+tools, skills, project context, and working-directory sections generated. Its `append instructions`
+editor adds plain text after that base. Clearing either layer restores inheritance; saving reloads
+the session before the preview is refreshed.
 
 ## Project Trust
 
@@ -123,6 +129,9 @@ endpoints, model definitions, model overrides, routing, compatibility, pricing, 
 headers. API keys and sensitive header values display as `<preserved>` and are carried through
 save operations; use `/login` or `/logout` for credentials.
 
+The active profile's `tools` list is edited from Profiles as a guided one-item-per-row list. An
+inherited list uses the session defaults; an empty list intentionally starts with no active tools.
+
 ### Warnings
 
 | Setting                        | Type    | Default | Description                                                              |
@@ -144,6 +153,10 @@ save operations; use `/login` or `/logout` for credentials.
 | `compaction.enabled`          | boolean | `true`  | Enable auto-compaction                 |
 | `compaction.reserveTokens`    | number  | `16384` | Tokens reserved for LLM response       |
 | `compaction.keepRecentTokens` | number  | `20000` | Recent tokens to keep (not summarized) |
+
+Profiles can additionally set `compaction.protectedRecentTokens` to protect a specific recent
+token budget during profile-driven compaction. The profile editor exposes it under context and
+memory.
 
 ```json
 {

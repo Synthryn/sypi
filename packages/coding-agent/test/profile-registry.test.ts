@@ -16,6 +16,7 @@ describe("profile field registry", () => {
 
   it("keeps the strict runtime field roster ordered", () => {
     expect(STRICT_FIELDS).toEqual([
+      "tools",
       "extensions",
       "permissions",
       "mcp",
@@ -29,6 +30,7 @@ describe("profile field registry", () => {
       "memory",
       "rtk",
       "inclean",
+      "toolresult",
     ]);
   });
 
@@ -53,6 +55,7 @@ describe("profile field registry", () => {
       kind: "string",
       options: ["low", "default", "high", "max"],
     });
+    expect(fields.get("tools")).toMatchObject({ kind: "stringList" });
     expect(fields.get("sandbox.mode")).toMatchObject({ kind: "string" });
     expect(fields.get("statusline.order")?.kind).toBe("opaque");
   });

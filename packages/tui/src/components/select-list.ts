@@ -43,6 +43,8 @@ export interface SelectListLayoutOptions {
   truncatePrimary?: (context: SelectListTruncatePrimaryContext) => string;
   /** Blank rows between choices; pointer regions follow the added rows. */
   itemGap?: number;
+  /** Prefix for pointer regions when more than one list shares a render context. */
+  regionIdPrefix?: string;
 }
 
 export class SelectList implements Component {
@@ -214,7 +216,7 @@ export class SelectList implements Component {
   ): void {
     if (context === undefined) return;
     context.publish({
-      id: `select-item-${index}`,
+      id: `${this.layout.regionIdPrefix ?? "select-item"}-${index}`,
       column: 0,
       row,
       width: Math.max(1, width),

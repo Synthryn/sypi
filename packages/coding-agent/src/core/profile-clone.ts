@@ -61,6 +61,32 @@ function sanitizeProfile(body: Readonly<Record<string, unknown>>): SanitizedObje
   return { value, omittedKeys };
 }
 
+/** Sanitize an already-resolved body before writing it as a new profile. */
+export function cloneProfileBody(
+  agentDir: string,
+  sourceName: string,
+  targetName: string,
+  body: Readonly<Record<string, unknown>>,
+): ProfileCloneResult {
+  if (!isProfileName(sourceName))
+    throw new Error(`profile: invalid source profile name ${JSON.stringify(sourceName)}`);
+  if (!isProfileName(targetName))
+    throw new Error(`profile: invalid target profile name ${JSON.stringify(targetName)}`);
+
+  const storedNames = listProfileNames(agentDir);
+  if (storedNames.includes(targetName))
+    throw new Error(`profile: target profile ${JSON.stringify(targetName)} already exists`);
+
+  const sanitized = sanitizeProfile(body);
+  writeProfileDocument(agentDir, targetName, sanitized.value);
+  return {
+    source: { name: sourceName, path: profilePath(agentDir, sourceName) },
+    target: { name: targetName, path: profilePath(agentDir, targetName) },
+    copiedKeys: Object.keys(sanitized.value).toSorted(),
+    omittedKeys: sanitized.omittedKeys.toSorted(),
+  };
+}
+
 function profilePath(agentDir: string, name: string): string {
   return join(agentDir, "profiles", `${name}.json`);
 }
@@ -76,21 +102,8 @@ export function cloneProfile(
   if (!isProfileName(targetName))
     throw new Error(`profile: invalid target profile name ${JSON.stringify(targetName)}`);
 
-  const storedNames = listProfileNames(agentDir);
-  if (storedNames.includes(targetName))
-    throw new Error(`profile: target profile ${JSON.stringify(targetName)} already exists`);
-
   const source = readProfileDocument(agentDir, sourceName);
   if (source === undefined)
     throw new Error(`profile: source profile ${JSON.stringify(sourceName)} is missing or invalid`);
-
-  const sanitized = sanitizeProfile(source);
-  writeProfileDocument(agentDir, targetName, sanitized.value);
-
-  return {
-    source: { name: sourceName, path: profilePath(agentDir, sourceName) },
-    target: { name: targetName, path: profilePath(agentDir, targetName) },
-    copiedKeys: Object.keys(sanitized.value).toSorted(),
-    omittedKeys: sanitized.omittedKeys.toSorted(),
-  };
+  return cloneProfileBody(agentDir, sourceName, targetName, source);
 }
