@@ -10,6 +10,13 @@ export interface ProfileNamespacePaths {
   readonly cache: string;
 }
 
+/** Non-secret identity carried across runtime and subagent boundaries. */
+export interface ProfileIdentity {
+  readonly name: string;
+  readonly revision: string;
+  readonly runtimeGeneration: number;
+}
+
 /** Immutable trust-aware profile state captured for one runtime generation. */
 export interface ProfileContext {
   readonly profileName: string;

@@ -16,7 +16,10 @@ afterEach(() => {
   if (root !== undefined) rmSync(root, { recursive: true, force: true });
 });
 
-function setup(): ProfileStateMigrationInput & { readonly source: string; readonly destination: string } {
+function setup(): ProfileStateMigrationInput & {
+  readonly source: string;
+  readonly destination: string;
+} {
   root = mkdtempSync(join(tmpdir(), "sypi-profile-migration-"));
   const agentDir = join(root, "state");
   const source = join(agentDir, "legacy.json");
@@ -43,8 +46,8 @@ describe("profile state migration", () => {
 
     expect(plan.status).toBe("ready");
     expect(readFileSync(input.source, "utf-8")).toBe(before);
-    expect(() => readFileSync(input.destination, "utf-8")).toThrow();
-    expect(() => readFileSync(plan.markerPath, "utf-8")).toThrow();
+    expect(() => readFileSync(input.destination, "utf-8")).toThrow(/ENOENT|no such file/);
+    expect(() => readFileSync(plan.markerPath, "utf-8")).toThrow(/ENOENT|no such file/);
   });
 
   it("copies a valid document atomically, preserves the source, and records completion", () => {
@@ -109,11 +112,17 @@ describe("profile state migration", () => {
       { ...input, domain: "../effort" },
       { ...input, domain: "credentials" },
       { ...input, destinationPath: join(input.agentDir, "outside.json") },
-      { ...input, legacyPath: join(input.agentDir, "missing.json") },
     ];
     for (const candidate of cases) {
-      expect(() => planProfileStateMigration(candidate)).toThrow();
+      expect(() => planProfileStateMigration(candidate)).toThrow(/invalid|credential/);
     }
+
+    expect(
+      planProfileStateMigration({
+        ...input,
+        legacyPath: join(input.agentDir, "missing.json"),
+      }).status,
+    ).toBe("missing-source");
 
     writeFileSync(input.legacyPath, "[]\n");
     expect(() => planProfileStateMigration(input)).toThrow("expected an object");

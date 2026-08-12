@@ -105,10 +105,19 @@ describe("subagent authority ceiling", () => {
   it("publishes only an explicit non-secret profile identity", () => {
     const identity: SubagentProfileIdentity = {
       name: "work-safe",
-      revision: 7,
+      revision: "revision-7",
       runtimeGeneration: 12,
     };
     expect(publishedProfileIdentity({}, def({ tools: ["read"] }), identity)).toEqual(identity);
+  });
+
+  it("pins a child launch to the parent's profile", () => {
+    expect(childArgs(def({ tools: ["read"] }), "work-safe")).toEqual([
+      "--profile",
+      "work-safe",
+      "--tools",
+      "read",
+    ]);
   });
 
   it("strips the agent tool from both halves unless the def may delegate", () => {
@@ -159,7 +168,7 @@ describe("subagent authority ceiling", () => {
     resetToolAuthority();
     const inherited: SubagentProfileIdentity = {
       name: "work-safe",
-      revision: 7,
+      revision: "revision-7",
       runtimeGeneration: 12,
     };
     const nestedBase = {

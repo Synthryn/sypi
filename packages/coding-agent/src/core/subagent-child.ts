@@ -15,6 +15,7 @@ import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { getAgentDir } from "../config.ts";
+import type { ProfileIdentity } from "./profile-context.ts";
 import { readProfileDocument } from "./profile.ts";
 import { AUTHORITY_CEILING_ENV, childCeiling } from "./tool-authority.ts";
 import { extensionStateDir } from "./state-paths.ts";
@@ -51,11 +52,7 @@ export const SUBAGENT_PROFILE_IDENTITY_ENV = "SYPI_SUBAGENT_PROFILE_IDENTITY";
  * routing metadata only: credentials, permissions, and tool grants stay out
  * of this boundary and remain governed by the authority ceiling.
  */
-export interface SubagentProfileIdentity {
-  readonly name: string;
-  readonly revision: number;
-  readonly runtimeGeneration: number;
-}
+export type SubagentProfileIdentity = ProfileIdentity;
 
 function validProfileIdentity(value: unknown): SubagentProfileIdentity | undefined {
   if (typeof value !== "object" || value === null) return undefined;
@@ -64,20 +61,22 @@ function validProfileIdentity(value: unknown): SubagentProfileIdentity | undefin
     readonly revision?: unknown;
     readonly runtimeGeneration?: unknown;
   };
+  const runtimeGeneration = candidate.runtimeGeneration;
   if (
     typeof candidate.name !== "string" ||
     candidate.name.length === 0 ||
-    !Number.isSafeInteger(candidate.revision) ||
-    candidate.revision < 0 ||
-    !Number.isSafeInteger(candidate.runtimeGeneration) ||
-    candidate.runtimeGeneration < 0
+    typeof candidate.revision !== "string" ||
+    candidate.revision.length === 0 ||
+    typeof runtimeGeneration !== "number" ||
+    !Number.isSafeInteger(runtimeGeneration) ||
+    runtimeGeneration < 0
   ) {
     return undefined;
   }
   return {
     name: candidate.name,
     revision: candidate.revision,
-    runtimeGeneration: candidate.runtimeGeneration,
+    runtimeGeneration,
   };
 }
 
@@ -130,6 +129,7 @@ export function childArgs(def: SubagentAgentDef, profile?: string): string[] {
   const args: string[] = [];
   if (def.model !== undefined) args.push("--model", def.model);
   if (def.effort !== undefined) args.push("--thinking", def.effort);
+  if (profile !== undefined) args.push("--profile", profile);
   args.push("--tools", allowedToolsFor(def, profile).join(","));
   return args;
 }

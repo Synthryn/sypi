@@ -41,6 +41,7 @@ import {
   getDefaultSessionDir,
   getDefaultSessionDirPath,
   getSessionHeaderCwd,
+  isProfileSessionDirPath,
   loadEntriesFromFile,
   readSessionHeader,
   type SessionListProgress,
@@ -57,6 +58,9 @@ export {
 export {
   findMostRecentSession,
   getDefaultSessionDir,
+  getProfileSessionDir,
+  getProfileSessionDirPath,
+  isProfileSessionDirPath,
   loadEntriesFromFile,
   loadSessionSearchText,
 } from "./session-manager-storage.ts";
@@ -319,7 +323,10 @@ export class SessionManager {
   }
 
   usesDefaultSessionDir(): boolean {
-    return this.sessionDir === getDefaultSessionDirPath(this.cwd);
+    return (
+      this.sessionDir === getDefaultSessionDirPath(this.cwd) ||
+      isProfileSessionDirPath(this.cwd, this.sessionDir)
+    );
   }
 
   getSessionId(): string {

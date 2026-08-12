@@ -35,7 +35,7 @@ export interface ProfileStateMigrationPlan extends ProfileStateMigrationInput {
   readonly status: ProfileStateMigrationStatus;
 }
 
-export interface ProfileStateMigrationResult {
+export interface ProfileMigrationResult {
   readonly status: "migrated" | "already-migrated";
   readonly destinationPath: string;
   readonly markerPath: string;
@@ -65,7 +65,9 @@ function isCredentialShapedDomain(domain: string): boolean {
 
 function assertAbsolutePath(path: string, label: string): string {
   if (!isAbsolute(path) || resolve(path) !== path)
-    throw new Error(`invalid ${label} ${JSON.stringify(path)}: expected a normalized absolute path`);
+    throw new Error(
+      `invalid ${label} ${JSON.stringify(path)}: expected a normalized absolute path`,
+    );
   return path;
 }
 
@@ -79,7 +81,8 @@ function sourceBytes(path: string): Buffer {
   try {
     return readFileSync(path);
   } catch (error) {
-    if (isNodeError(error, "ENOENT")) throw new Error(`profile migration source does not exist: ${path}`);
+    if (isNodeError(error, "ENOENT"))
+      throw new Error(`profile migration source does not exist: ${path}`, { cause: error });
     throw error;
   }
 }
@@ -96,7 +99,10 @@ function markerPath(destinationPath: string): string {
   return `${destinationPath}.sypi-migration.json`;
 }
 
-function markerMatches(value: unknown, plan: ProfileStateMigrationInput & { readonly markerPath: string }): value is MigrationMarker {
+function markerMatches(
+  value: unknown,
+  plan: ProfileStateMigrationInput & { readonly markerPath: string },
+): value is MigrationMarker {
   if (!isJsonObject(value)) return false;
   return (
     value["version"] === MARKER_VERSION &&
@@ -111,7 +117,10 @@ function markerMatches(value: unknown, plan: ProfileStateMigrationInput & { read
   );
 }
 
-function markerValue(plan: ProfileStateMigrationPlan, phase: MigrationMarker["phase"]): MigrationMarker {
+function markerValue(
+  plan: ProfileStateMigrationPlan,
+  phase: MigrationMarker["phase"],
+): MigrationMarker {
   if (plan.sourceHash === undefined) throw new Error("profile migration plan has no source hash");
   return {
     version: MARKER_VERSION,
@@ -133,7 +142,9 @@ function validateInput(input: ProfileStateMigrationInput): ProfileStateMigration
   if (!DOMAIN_PATTERN.test(input.domain))
     throw new Error(`invalid profile state domain ${JSON.stringify(input.domain)}`);
   if (isCredentialShapedDomain(input.domain))
-    throw new Error(`profile state migration refuses credential-shaped domain ${JSON.stringify(input.domain)}`);
+    throw new Error(
+      `profile state migration refuses credential-shaped domain ${JSON.stringify(input.domain)}`,
+    );
 
   const legacyPath = assertAbsolutePath(input.legacyPath, "legacy state path");
   const destinationPath = assertAbsolutePath(input.destinationPath, "profile state destination");
@@ -154,7 +165,9 @@ function validateInput(input: ProfileStateMigrationInput): ProfileStateMigration
   };
 }
 
-export function planProfileStateMigration(input: ProfileStateMigrationInput): ProfileStateMigrationPlan {
+export function planProfileStateMigration(
+  input: ProfileStateMigrationInput,
+): ProfileStateMigrationPlan {
   const base = validateInput(input);
   const marker = readAtomicStateObject(base.markerPath);
   if (marker !== undefined && !markerMatches(marker, base))
@@ -169,7 +182,9 @@ export function planProfileStateMigration(input: ProfileStateMigrationInput): Pr
     const bytes = sourceBytes(base.legacyPath);
     const hash = sourceHash(bytes);
     if (marker.sourceHash !== hash)
-      throw new Error(`profile migration source changed after marker was created: ${base.legacyPath}`);
+      throw new Error(
+        `profile migration source changed after marker was created: ${base.legacyPath}`,
+      );
     return { ...base, sourceHash: hash, status: "resumable" };
   }
 
@@ -183,36 +198,56 @@ export function planProfileStateMigration(input: ProfileStateMigrationInput): Pr
   };
 }
 
-export function applyProfileStateMigration(plan: ProfileStateMigrationPlan): ProfileStateMigrationResult {
+export function applyProfileStateMigration(
+  plan: ProfileStateMigrationPlan,
+): ProfileMigrationResult {
   const current = planProfileStateMigration(plan);
   if (current.status === "already-migrated")
-    return { status: "already-migrated", destinationPath: current.destinationPath, markerPath: current.markerPath };
-  if (current.status === "missing-source") throw new Error(`profile migration source does not exist: ${current.legacyPath}`);
+    return {
+      status: "already-migrated",
+      destinationPath: current.destinationPath,
+      markerPath: current.markerPath,
+    };
+  if (current.status === "missing-source")
+    throw new Error(`profile migration source does not exist: ${current.legacyPath}`);
   if (current.status === "destination-exists")
-    throw new Error(`profile migration refuses to overwrite destination: ${current.destinationPath}`);
-  if (current.sourceHash === undefined) throw new Error("profile migration plan has no source hash");
+    throw new Error(
+      `profile migration refuses to overwrite destination: ${current.destinationPath}`,
+    );
+  if (current.sourceHash === undefined)
+    throw new Error("profile migration plan has no source hash");
 
   const document = readAtomicStateObject(current.legacyPath);
-  if (document === undefined) throw new Error(`profile migration source does not exist: ${current.legacyPath}`);
+  if (document === undefined)
+    throw new Error(`profile migration source does not exist: ${current.legacyPath}`);
   updateAtomicStateObject(current.markerPath, (existing) => {
     if (existing === undefined) return markerValue(current, "prepared");
-    if (!markerMatches(existing, current)) throw new Error(`invalid profile state migration marker ${current.markerPath}`);
+    if (!markerMatches(existing, current))
+      throw new Error(`invalid profile state migration marker ${current.markerPath}`);
     return existing;
   });
 
   updateAtomicStateObject(current.destinationPath, (existing) => {
     if (existing !== undefined) {
-      if (!isJsonObject(existing)) throw new Error(`invalid profile state destination ${current.destinationPath}`);
+      if (!isJsonObject(existing))
+        throw new Error(`invalid profile state destination ${current.destinationPath}`);
       if (JSON.stringify(existing) !== JSON.stringify(document))
-        throw new Error(`profile migration refuses to overwrite destination: ${current.destinationPath}`);
+        throw new Error(
+          `profile migration refuses to overwrite destination: ${current.destinationPath}`,
+        );
       return existing;
     }
     return document;
   });
 
   updateAtomicStateObject(current.markerPath, (existing) => {
-    if (!markerMatches(existing, current)) throw new Error(`invalid profile state migration marker ${current.markerPath}`);
+    if (!markerMatches(existing, current))
+      throw new Error(`invalid profile state migration marker ${current.markerPath}`);
     return markerValue(current, "completed");
   });
-  return { status: "migrated", destinationPath: current.destinationPath, markerPath: current.markerPath };
+  return {
+    status: "migrated",
+    destinationPath: current.destinationPath,
+    markerPath: current.markerPath,
+  };
 }

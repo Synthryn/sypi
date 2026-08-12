@@ -56,9 +56,10 @@ import { resolveCliModel } from "./core/model-resolver.ts";
 import { ModelRuntime } from "./core/model-runtime.ts";
 import { restoreStdout, takeOverStdout } from "./core/output-guard.ts";
 import { EffortPreferences } from "./core/effort.ts";
-import { extensionGateName } from "./core/profile.ts";
+import { extensionGateName, resolveEffectiveProfile } from "./core/profile.ts";
 import { readThirdPartyNotices } from "./core/third-party-notices.ts";
 import { type AppMode, resolveProjectTrusted } from "./core/project-trust.ts";
+import { profileAuthPaths } from "./core/profile-auth.ts";
 import type { CreateAgentSessionOptions } from "./core/sdk.ts";
 import {
   formatMissingSessionCwdPrompt,
@@ -66,7 +67,11 @@ import {
   MissingSessionCwdError,
   type SessionCwdIssue,
 } from "./core/session-cwd.ts";
-import { assertValidSessionId, SessionManager } from "./core/session-manager.ts";
+import {
+  assertValidSessionId,
+  getProfileSessionDirPath,
+  SessionManager,
+} from "./core/session-manager.ts";
 import { resolveBundledCorePackageSources } from "./core/package-manager.ts";
 import { SettingsManager, type PackageSource } from "./core/settings-manager.ts";
 import { bootstrapStartupSettings, seedStartupProfiles } from "./core/startup-bootstrap.ts";
@@ -247,6 +252,7 @@ async function runCredentialPrintCommand(args: string[]): Promise<boolean> {
   }
   if (!command) return false;
 
+  const requestedProfile = parseArgs(args).profile;
   const parsed = parseArgs(command.args);
   if (parsed.diagnostics.length > 0) {
     for (const diagnostic of parsed.diagnostics) {
@@ -258,7 +264,16 @@ async function runCredentialPrintCommand(args: string[]): Promise<boolean> {
 
   try {
     validateCredentialPrintArgs(parsed);
-    const modelRuntime = await ModelRuntime.create({ allowModelNetwork: false });
+    const agentDir = getAgentDir();
+    const profileName =
+      requestedProfile ??
+      resolveEffectiveProfile({ cwd: process.cwd(), agentDir, projectTrusted: false }).name;
+    const authPaths = profileAuthPaths(agentDir, profileName);
+    const modelRuntime = await ModelRuntime.create({
+      allowModelNetwork: false,
+      authPath: authPaths.authPath,
+      modelsPath: authPaths.modelsPath,
+    });
     const credential = await resolveCredentialForPrint(
       parsed,
       modelRuntime,
@@ -819,10 +834,16 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
   // the target session cwd is known. The startup-cwd settings manager is used only for
   // sessionDir lookup during session selection.
   const envSessionDir = process.env[ENV_SESSION_DIR];
+  const startupProfile = resolveEffectiveProfile({
+    cwd,
+    agentDir,
+    projectTrusted: startupSettingsManager.isProjectTrusted(),
+  });
   const sessionDir =
     (parsed.sessionDir ? normalizePath(parsed.sessionDir) : undefined) ??
     (envSessionDir ? expandTildePath(envSessionDir) : undefined) ??
-    startupSettingsManager.getSessionDir();
+    startupSettingsManager.getSessionDir() ??
+    getProfileSessionDirPath(cwd, startupProfile.name, agentDir);
   let sessionManager = await createSessionManager(parsed, cwd, sessionDir, startupSettingsManager);
   const missingSessionCwdIssue = getMissingSessionCwdIssue(sessionManager, cwd);
   if (missingSessionCwdIssue) {
@@ -875,6 +896,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
     cwd: runtimeCwd,
     agentDir: runtimeAgentDir,
     sessionManager: runtimeSessionManager,
+    runtimeGeneration,
     sessionStartEvent,
     projectTrustContext,
   }) => {
@@ -929,6 +951,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
       cwd: runtimeCwd,
       agentDir: runtimeAgentDir,
       settingsManager: runtimeSettingsManager,
+      ...(runtimeGeneration === undefined ? {} : { runtimeGeneration }),
       extensionFlagValues: parsed.unknownFlags,
       ...(resourceLoaderReloadOptions === undefined ? {} : { resourceLoaderReloadOptions }),
       resourceLoaderOptions: {
@@ -955,6 +978,16 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
           : { appendSystemPrompt: parsed.appendSystemPrompt }),
       },
     });
+    const profileSessionDir = getProfileSessionDirPath(
+      runtimeCwd,
+      services.profileContext.profileName,
+      runtimeAgentDir,
+    );
+    const sessionManagerForRuntime =
+      runtimeSessionManager.usesDefaultSessionDir() &&
+      runtimeSessionManager.getSessionDir() !== profileSessionDir
+        ? SessionManager.continueRecent(runtimeCwd, profileSessionDir)
+        : runtimeSessionManager;
     const { settingsManager, modelRuntime, resourceLoader } = services;
     telemetryWiring ??= createTelemetryWiring({
       consent: () => settingsManager.getEnableAnalytics(),
@@ -976,7 +1009,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
       diagnostics: sessionOptionDiagnostics,
     } = buildSessionOptions(parsed, modelRuntime);
     diagnostics.push(...sessionOptionDiagnostics);
-    const hasExistingSession = runtimeSessionManager.buildSessionContext().messages.length > 0;
+    const hasExistingSession = sessionManagerForRuntime.buildSessionContext().messages.length > 0;
     if (!hasExistingSession && sessionOptions.thinkingLevel === undefined) {
       const thinkingLevel = new EffortPreferences({
         cwd: runtimeCwd,
@@ -1004,7 +1037,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 
     const created = await createAgentSessionFromServices({
       services,
-      sessionManager: runtimeSessionManager,
+      sessionManager: sessionManagerForRuntime,
       ...(sessionStartEvent === undefined ? {} : { sessionStartEvent }),
       ...(sessionOptions.model === undefined ? {} : { model: sessionOptions.model }),
       ...(sessionOptions.thinkingLevel === undefined

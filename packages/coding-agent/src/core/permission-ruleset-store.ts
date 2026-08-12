@@ -125,11 +125,10 @@ export class PermissionRulesetStore {
   constructor(options: PermissionRulesetStoreOptions = {}) {
     if (options.directory !== undefined && options.profile !== undefined)
       throw new Error("permission ruleset directory and profile cannot both be configured");
+    const profile = options.profile;
     this.#directory =
       options.directory ??
-      (options.profile === undefined
-        ? defaultDirectory
-        : () => profilePermissionDirectory(options.profile));
+      (profile === undefined ? defaultDirectory : () => profilePermissionDirectory(profile));
     this.#readText = options.readText ?? ((path) => readFileSync(path, "utf8"));
     this.#mtimeMs = options.mtimeMs ?? ((path) => statSync(path).mtimeMs);
     // Collapsing the pair onto an injected mtime only reaches a caller that stubs the clock

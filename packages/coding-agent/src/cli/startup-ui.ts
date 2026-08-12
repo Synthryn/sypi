@@ -7,6 +7,8 @@ import {
   type FirstRunProviderRoute,
 } from "../core/first-run-provider-route.ts";
 import { ModelRuntime } from "../core/model-runtime.ts";
+import { profileAuthPaths } from "../core/profile-auth.ts";
+import { resolveEffectiveProfile } from "../core/profile.ts";
 import { DefaultPackageManager, type ResolvedResource } from "../core/package-manager.ts";
 import { type FirstRunCompletion, SettingsManager } from "../core/settings-manager.ts";
 import { preloadSyPiLogo } from "../modes/interactive/assets/sypi-logo.ts";
@@ -39,7 +41,18 @@ const OFFICIAL_CONFIG_DIR_NAME = ".sypi";
 type BrowserLauncher = (url: string) => Promise<void>;
 
 async function createStartupFirstRunProviderRoute(): Promise<FirstRunProviderRoute> {
-  const runtime = await ModelRuntime.create({ allowModelNetwork: false });
+  const agentDir = getAgentDir();
+  const profileName = resolveEffectiveProfile({
+    cwd: process.cwd(),
+    agentDir,
+    projectTrusted: false,
+  }).name;
+  const authPaths = profileAuthPaths(agentDir, profileName);
+  const runtime = await ModelRuntime.create({
+    allowModelNetwork: false,
+    authPath: authPaths.authPath,
+    modelsPath: authPaths.modelsPath,
+  });
   return createFirstRunProviderRoute(runtime);
 }
 

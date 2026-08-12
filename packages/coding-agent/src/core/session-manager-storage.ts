@@ -62,6 +62,32 @@ export function getProfileSessionDirPath(
   return join(resolvePath(agentDir), "profiles", profile, "sessions", sessionCwdKey(cwd));
 }
 
+/** Compute and create a profile-scoped session directory. */
+export function getProfileSessionDir(
+  cwd: string,
+  profile: string,
+  agentDir: string = getDefaultAgentDir(),
+): string {
+  const sessionDir = getProfileSessionDirPath(cwd, profile, agentDir);
+  if (!existsSync(sessionDir)) {
+    mkdirSync(sessionDir, { recursive: true });
+  }
+  return sessionDir;
+}
+
+/** Identify a profile-scoped default directory without knowing the state root. */
+export function isProfileSessionDirPath(cwd: string, sessionDir: string): boolean {
+  const parts = normalizePath(sessionDir).split(/[\\/]/u);
+  const profileIndex = parts.lastIndexOf("profiles");
+  return (
+    profileIndex >= 0 &&
+    profileIndex + 3 === parts.length - 1 &&
+    PROFILE_NAME_PATTERN.test(parts[profileIndex + 1] ?? "") &&
+    parts[profileIndex + 2] === "sessions" &&
+    parts[profileIndex + 3] === sessionCwdKey(cwd)
+  );
+}
+
 export function getDefaultSessionDir(cwd: string, agentDir: string = getDefaultAgentDir()): string {
   const sessionDir = getDefaultSessionDirPath(cwd, agentDir);
   if (!existsSync(sessionDir)) {

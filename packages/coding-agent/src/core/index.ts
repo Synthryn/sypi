@@ -32,10 +32,24 @@ export {
 } from "./agent-session.ts";
 export type { ContextRuntimeSnapshot } from "./context-runtime-snapshot.ts";
 export {
+  cloneProfile,
+  type ProfileCloneMetadata,
+  type ProfileCloneResult,
+} from "./profile-clone.ts";
+export {
+  applyProfileStateMigration,
+  planProfileStateMigration,
+  type ProfileStateMigrationInput,
+  type ProfileStateMigrationPlan,
+  type ProfileMigrationResult,
+  type ProfileStateMigrationStatus,
+} from "./profile-migration.ts";
+export {
   createProfileContext,
   profileStateRoot,
   type CreateProfileContextOptions,
   type ProfileContext,
+  type ProfileIdentity,
   type ProfileNamespacePaths,
 } from "./profile-context.ts";
 export {

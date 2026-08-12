@@ -257,6 +257,8 @@ export function showInteractiveSettings(
           ),
           permissions: createSettingsPermissionsSeam(
             host.runtimeHost.services.agentDir,
+            () => host.sessionManager.getCwd(),
+            () => host.settingsManager.isProjectTrusted(),
             (message, level) => host.showExtensionNotify(message, level),
           ),
           extensions: {

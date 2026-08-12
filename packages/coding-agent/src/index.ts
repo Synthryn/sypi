@@ -163,6 +163,27 @@ export {
 } from "./core/agent-session.ts";
 export type { ContextRuntimeSnapshot } from "./core/context-runtime-snapshot.ts";
 export {
+  cloneProfile,
+  type ProfileCloneMetadata,
+  type ProfileCloneResult,
+} from "./core/profile-clone.ts";
+export {
+  applyProfileStateMigration,
+  planProfileStateMigration,
+  type ProfileStateMigrationInput,
+  type ProfileStateMigrationPlan,
+  type ProfileMigrationResult,
+  type ProfileStateMigrationStatus,
+} from "./core/profile-migration.ts";
+export {
+  createProfileContext,
+  profileStateRoot,
+  type CreateProfileContextOptions,
+  type ProfileContext,
+  type ProfileIdentity,
+  type ProfileNamespacePaths,
+} from "./core/profile-context.ts";
+export {
   AUDIT_LOG_DIR,
   AUDIT_LOG_FILE,
   type AuditRecord,
@@ -1146,6 +1167,10 @@ export {
   type CustomMessageEntry,
   type FileEntry,
   getLatestCompactionEntry,
+  getDefaultSessionDir,
+  getProfileSessionDir,
+  getProfileSessionDirPath,
+  isProfileSessionDirPath,
   type ModelChangeEntry,
   migrateSessionEntries,
   type NewSessionOptions,

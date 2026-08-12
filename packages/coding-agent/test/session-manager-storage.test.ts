@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   getDefaultSessionDirPath,
+  getProfileSessionDir,
   getProfileSessionDirPath,
+  isProfileSessionDirPath,
 } from "../src/core/session-manager-storage.ts";
 
 describe("session manager storage paths", () => {
@@ -62,5 +64,25 @@ describe("session manager storage paths", () => {
     getProfileSessionDirPath("/workspace/project", "work", agentDir);
 
     expect(existsSync(profileRoot)).toBe(false);
+  });
+
+  it("creates only the requested profile session directory", () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "sypi-session-storage-"));
+    tempDirs.push(agentDir);
+
+    const sessionDir = getProfileSessionDir("/workspace/project", "work", agentDir);
+
+    expect(existsSync(sessionDir)).toBe(true);
+    expect(existsSync(join(agentDir, "profiles", "personal"))).toBe(false);
+  });
+
+  it("recognizes profile defaults for session presentation", () => {
+    expect(
+      isProfileSessionDirPath(
+        "/workspace/project",
+        "/tmp/agent/profiles/work/sessions/--workspace-project--",
+      ),
+    ).toBe(true);
+    expect(isProfileSessionDirPath("/workspace/project", "/tmp/custom/sessions")).toBe(false);
   });
 });

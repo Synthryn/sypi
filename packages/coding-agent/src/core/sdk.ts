@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { join } from "node:path";
 import {
   Agent,
   type AgentMessage,
@@ -24,7 +23,6 @@ import { canAutoApprovePermission } from "./permission-auto-approval.ts";
 import { PermissionRulesetStore } from "./permission-ruleset-store.ts";
 import { PermissionGuardStore } from "./permission-guard-store.ts";
 import { PermissionAuthorityService } from "./permission-authority-service.ts";
-import { resolveProfileName } from "./profile.ts";
 import type { CheckpointLifecycleHost } from "./checkpoint-lifecycle.ts";
 import { PromptCacheAuditService } from "./prompt-cache-audit.ts";
 import { formatNoModelsAvailableMessage } from "./auth-guidance.ts";
@@ -45,11 +43,11 @@ import { convertToLlm } from "./messages.ts";
 import { findInitialModel } from "./model-resolver.ts";
 import { ModelRuntime } from "./model-runtime.ts";
 import { legacyAuthPaths, profileAuthPaths } from "./profile-auth.ts";
-import { resolveEffectiveProfile } from "./profile.ts";
+import { createProfileContext, type ProfileContext } from "./profile-context.ts";
 import { mergeProviderAttributionHeaders } from "./provider-attribution.ts";
 import { type ResourceLoader, DefaultResourceLoader } from "./resource-loader.ts";
 
-import { getDefaultSessionDir, SessionManager } from "./session-manager.ts";
+import { getDefaultSessionDir, getProfileSessionDir, SessionManager } from "./session-manager.ts";
 import { SettingsManager } from "./settings-manager.ts";
 import {
   createTelemetryRecorder,
@@ -111,6 +109,10 @@ export interface CreateAgentSessionOptions {
   modelsPath?: string | null;
   /** Use pre-profile global auth paths while an explicit migration is in progress. */
   useLegacyAuthPaths?: boolean;
+  /** Use the pre-profile global session directory while an explicit migration is in progress. */
+  useLegacySessionPaths?: boolean;
+  /** Runtime-owned immutable profile snapshot; used to keep services and child identity aligned. */
+  profileContext?: ProfileContext;
   /** Host-owned provider authentication exposed to optional packages without credentials. */
   providerAuth?: ProviderAuthHost;
 
@@ -261,14 +263,17 @@ export async function createAgentSession(
   const agentDir = options.agentDir ? resolvePath(options.agentDir) : getDefaultAgentDir();
   let resourceLoader = options.resourceLoader;
   const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
-  const effectiveProfile = resolveEffectiveProfile({
-    cwd,
-    agentDir,
-    projectTrusted: settingsManager.isProjectTrusted(),
-  });
+  const profileContext =
+    options.profileContext ??
+    createProfileContext({
+      cwd,
+      agentDir,
+      projectTrusted: settingsManager.isProjectTrusted(),
+      runtimeGeneration: 0,
+    });
   const defaultAuthPaths = options.useLegacyAuthPaths
     ? legacyAuthPaths(agentDir)
-    : profileAuthPaths(agentDir, effectiveProfile.name);
+    : profileAuthPaths(agentDir, profileContext.profileName);
   const modelRuntime =
     options.modelRuntime ??
     (await ModelRuntime.create({
@@ -277,7 +282,13 @@ export async function createAgentSession(
         options.modelsPath === undefined ? defaultAuthPaths.modelsPath : options.modelsPath,
     }));
   const sessionManager =
-    options.sessionManager ?? SessionManager.create(cwd, getDefaultSessionDir(cwd, agentDir));
+    options.sessionManager ??
+    SessionManager.create(
+      cwd,
+      options.useLegacySessionPaths
+        ? getDefaultSessionDir(cwd, agentDir)
+        : getProfileSessionDir(cwd, profileContext.profileName, agentDir),
+    );
 
   if (!resourceLoader) {
     resourceLoader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });
@@ -520,11 +531,7 @@ export async function createAgentSession(
   // cannot redirect policy state until that project is trusted.
   const permissionProfile = {
     agentDir,
-    profile: resolveProfileName({
-      cwd,
-      agentDir,
-      projectTrusted: settingsManager.isProjectTrusted(),
-    }),
+    profile: profileContext.profileName,
   };
   const permissionRulesetStore = new PermissionRulesetStore({ profile: permissionProfile });
   // The service owns the taint state the approval fast path has to see, and it
@@ -585,6 +592,7 @@ export async function createAgentSession(
     modelRuntime,
     ...(options.providerAuth === undefined ? {} : { providerAuth: options.providerAuth }),
     contextAppendAdmission,
+    profileContext,
     initialActiveToolNames,
     ...(allowedToolNames === undefined ? {} : { allowedToolNames }),
     ...(excludedToolNames === undefined ? {} : { excludedToolNames }),

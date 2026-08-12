@@ -86,6 +86,7 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
           profile.name,
           defs,
           profile,
+          ctx.profileIdentity,
         );
         void handle.wait.then(
           (outcome) => noteSubagentExhaustion(cooldowns, definition, outcome),

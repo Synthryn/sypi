@@ -28,11 +28,12 @@ export class PermissionGuardStore {
   constructor(options: PermissionGuardStoreOptions = {}) {
     if (options.directory !== undefined && options.profile !== undefined)
       throw new Error("permission guard directory and profile cannot both be configured");
+    const profile = options.profile;
     this.#directory =
       options.directory ??
-      (options.profile === undefined
+      (profile === undefined
         ? () => extensionStateDir("permissions")
-        : () => profilePermissionDirectory(options.profile));
+        : () => profilePermissionDirectory(profile));
     this.#readText = options.readText ?? ((path) => readFileSync(path, "utf8"));
   }
 

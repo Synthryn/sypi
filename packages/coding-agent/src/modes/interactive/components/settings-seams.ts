@@ -7,7 +7,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { CONFIG_DIR_NAME } from "../../../config.ts";
-import { PermissionRulesetStore } from "../../../core/permission-ruleset-store.ts";
+import {
+  PermissionRulesetStore,
+  profilePermissionDirectory,
+} from "../../../core/permission-ruleset-store.ts";
 import {
   createScopedSettingsReader,
   createScopedSettingsUpdater,
@@ -51,14 +54,25 @@ function statuslineOrderPin(cwd: string, projectTrusted: boolean): string | unde
 
 export function createSettingsPermissionsSeam(
   agentDir: string,
+  cwd: () => string,
+  projectTrusted: () => boolean,
   onNotice: (message: string, level: "info" | "warning" | "error") => void,
 ): NonNullable<SettingsConfig["permissions"]> {
-  const store = new PermissionRulesetStore({ directory: () => path.join(agentDir, "permissions") });
+  const directory = () =>
+    profilePermissionDirectory({
+      agentDir,
+      profile: resolveProfileName({
+        cwd: cwd(),
+        agentDir,
+        projectTrusted: projectTrusted(),
+      }),
+    });
+  const store = new PermissionRulesetStore({ directory });
   return {
     listRulesets: () => store.list(),
     rules: (name) => store.load(name),
     addRule: (name, rule) => {
-      fs.mkdirSync(path.join(agentDir, "permissions"), { recursive: true, mode: 0o700 });
+      fs.mkdirSync(directory(), { recursive: true, mode: 0o700 });
       store.append(name, rule);
     },
     writeRules: (name, rules) => store.write(name, rules),

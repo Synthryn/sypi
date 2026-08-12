@@ -5,6 +5,8 @@ import { SettingsManager } from "../core/settings-manager.ts";
 import { runMcpServeCommand } from "./mcp-serve.ts";
 import { resolveRunCommand } from "./run-command.ts";
 import { runSessionCommand } from "./session-commands.ts";
+import { getProfileSessionDirPath } from "../core/session-manager.ts";
+import { resolveEffectiveProfile } from "../core/profile.ts";
 
 type StartupCommandRoute = { kind: "continue"; args: string[] } | { kind: "handled" };
 
@@ -49,9 +51,19 @@ export async function routeStartupCommand(args: readonly string[]): Promise<Star
       const settingsSessionDir = SettingsManager.create(process.cwd(), getAgentDir(), {
         projectTrusted: false,
       }).getSessionDir();
+      const profileSessionDir = getProfileSessionDirPath(
+        process.cwd(),
+        resolveEffectiveProfile({
+          cwd: process.cwd(),
+          agentDir: getAgentDir(),
+          projectTrusted: false,
+        }).name,
+        getAgentDir(),
+      );
       const result = await runSessionCommand(invocation.args, {
         cwd: process.cwd(),
         ...(settingsSessionDir === undefined ? {} : { settingsSessionDir }),
+        profileSessionDir,
       });
       process.exitCode = result.exitCode ?? 0;
       return { kind: "handled" };

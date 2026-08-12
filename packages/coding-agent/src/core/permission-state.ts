@@ -36,12 +36,12 @@ export class PermissionState {
     if (options.directory !== undefined && options.profile !== undefined)
       throw new Error("permission state directory and profile cannot both be configured");
     this.#agentDir = options.agentDir ?? getAgentDir;
+    const profile = options.profile;
     this.#directory =
       options.directory ??
-      (options.profile === undefined
+      (profile === undefined
         ? () => extensionStateDir("permissions")
-        : () =>
-            profilePermissionDirectory({ agentDir: this.#agentDir(), profile: options.profile }));
+        : () => profilePermissionDirectory({ agentDir: this.#agentDir(), profile }));
     this.#resolveProfile = options.resolveProfile ?? resolveEffectiveProfile;
     this.#rulesets = new PermissionRulesetStore({
       ...options.rulesets,

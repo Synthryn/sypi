@@ -55,6 +55,8 @@ export interface CreateAgentSessionServicesOptions {
   modelsPath?: string | null;
   /** Use pre-profile global auth paths while an explicit migration is in progress. */
   useLegacyAuthPaths?: boolean;
+  /** Use the pre-profile global session directory while an explicit migration is in progress. */
+  useLegacySessionPaths?: boolean;
   extensionFlagValues?: Map<string, boolean | string>;
   resourceLoaderOptions?: Omit<
     DefaultResourceLoaderOptions,
@@ -86,6 +88,8 @@ export interface CreateAgentSessionFromServicesOptions {
   subagentToolAdapter?: SubagentToolAdapter;
   /** Host-owned telemetry capture, gated by the live analytics consent setting. */
   telemetry?: CreateAgentSessionOptions["telemetry"];
+  /** Use the pre-profile global session directory while an explicit migration is in progress. */
+  useLegacySessionPaths?: boolean;
 }
 
 /**
@@ -251,6 +255,10 @@ export async function createAgentSessionFromServices(
     settingsManager: options.services.settingsManager,
     resourceLoader: options.services.resourceLoader,
     sessionManager: options.sessionManager,
+    profileContext: options.services.profileContext,
+    ...(options.useLegacySessionPaths === undefined
+      ? {}
+      : { useLegacySessionPaths: options.useLegacySessionPaths }),
     ...(options.model === undefined ? {} : { model: options.model }),
     ...(options.thinkingLevel === undefined ? {} : { thinkingLevel: options.thinkingLevel }),
     ...(options.tools === undefined ? {} : { tools: options.tools }),
