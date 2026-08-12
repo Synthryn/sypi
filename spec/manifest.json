@@ -79,8 +79,8 @@
       ]
     },
     "packages.md": {
-      "revision": 45,
-      "hash": "sha256:bc25104ebef186b50c073801a43094d0fb95836f8ea6f055258ef1d91cae58f2",
+      "revision": 46,
+      "hash": "sha256:c0911930d935eb2c616bd2e8fc105a9ef5619b24b35bb92e6cd26e9575791073",
       "compat": "breaking",
       "status": "provisional",
       "editorial": [
@@ -125,6 +125,12 @@
           "from": "sha256:b832a60038f90f0730ad32da6666f7e39961e8f04460eaf0c0fd1e4f6ea5b637",
           "to": "sha256:bc25104ebef186b50c073801a43094d0fb95836f8ea6f055258ef1d91cae58f2",
           "reason": "rewrote editorial prose for direct technical wording"
+        },
+        {
+          "revision": 46,
+          "from": "sha256:bc25104ebef186b50c073801a43094d0fb95836f8ea6f055258ef1d91cae58f2",
+          "to": "sha256:c0911930d935eb2c616bd2e8fc105a9ef5619b24b35bb92e6cd26e9575791073",
+          "reason": "add the optional lazygit package to the published package table"
         }
       ]
     },

@@ -646,6 +646,19 @@
       "why": "A long agent run may need a user's machine to stay awake; the optional board exposes that platform-specific choice without adding a model tool."
     },
     {
+      "name": "git",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-lazygit",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "Git work is a human-directed terminal session; the optional command hands the terminal to the installed lazygit workspace without recreating its UI."
+    },
+    {
       "name": "prompt",
       "kind": "command",
       "optional": true,

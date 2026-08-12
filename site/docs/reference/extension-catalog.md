@@ -2,7 +2,7 @@
 
 Every extension SyPi knows by name, what it does, what it adds to a session, and whether it ships in the box.
 
-The installable catalog holds 51 entries: 28 core entries run without an install, and 23 optional entries do nothing until you install them. The source seed carries one additional `mysql` row, but this build withholds it from the installable catalog and refuses direct installs.
+The installable catalog holds 52 entries: 28 core entries run without an install, and 24 optional entries do nothing until you install them. The source seed carries one additional `mysql` row, but this build withholds it from the installable catalog and refuses direct installs.
 
 Open the same list inside a session with `/extensions`.
 
@@ -57,6 +57,7 @@ Install these before they run. Context cost is the tokens an entry's tools add t
 | `codegraph`  | local TypeScript and JavaScript structural code graph                    | tool `codegraph`               | —                                                                                   | ~305         |
 | `digest`     | session-start recap of commits since this machine last visited a project | —                              | `git` on `PATH`                                                                     | 0            |
 | `drift`      | ask-before-assume classifier and deterministic detour nudges             | —                              | —                                                                                   | 0            |
+| `lazygit`    | hand the current project terminal to the installed lazygit workspace     | `/git`                         | `lazygit` on `PATH`                                                                 | 0            |
 | `memory`     | local vector memory with semantic search and auto-capture                | `/memory`, tool `memory`       | —                                                                                   | —            |
 | `netpeek`    | browser network capture with credential redaction                        | tool `netpeek`                 | —                                                                                   | ~363         |
 | `openrouter` | per-model upstream routing controls for OpenRouter                       | `/provider`                    | OpenRouter account                                                                  | 0            |

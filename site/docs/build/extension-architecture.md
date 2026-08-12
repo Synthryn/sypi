@@ -16,8 +16,8 @@ extension system.
 
 Every extension is a package. One owning package per extension directory under
 `packages/extensions/`, split into `core/` (the bundled default set) and
-`optional/` (the installable set) - currently 28 bundled and 23 source packages
-(22 installable; `sypi-mysql` is withheld). There is no
+`optional/` (the installable set) - currently 28 bundled and 24 source packages
+(23 installable; `sypi-mysql` is withheld). There is no
 package-less form: a directory without an owning `package.json` is rejected by
 the boundary gate.
 
@@ -78,10 +78,10 @@ src/extension-api/`) groups the SDK surface an extension builds on:
 ## Core vs optional
 
 The directory taxonomy is the split: `packages/extensions/core/` holds the 28
-bundled packages, `packages/extensions/optional/` the 22 installable ones. The
-catalog annotates the same split with a `core` flag per entry: of the 51
+bundled packages, `packages/extensions/optional/` the 23 installable ones. The
+catalog annotates the same split with a `core` flag per entry: of the 52
 entries in `catalog/index.json`, the 28 flagged `"core": true` are exactly the
-core-tier packages; the 23 flagged `"core": false` cover the 22 optional
+core-tier packages; the 24 flagged `"core": false` cover the 23 optional
 packages plus the `tasks` alias (described below). Per
 `spec/extension-index.md`, the flag is a listing annotation so the
 shipped set is discoverable from the catalog - it is **not** the selector: the
@@ -135,10 +135,10 @@ overrides the package-owned composer with a boxed variant, and budget's
 banners disrupt the streamed transcript, so both stay explicitly installed
 opt-ins.)
 
-The 22 installable optional entries under `packages/extensions/optional/`: sypi-swagger,
+The 23 installable optional entries under `packages/extensions/optional/`: sypi-swagger,
 sypi-verify, sypi-survey, sypi-plumber,
 sypi-atlassian, sypi-ast-edit, sypi-code-intel,
-sypi-codegraph, sypi-scope, sypi-playbook, sypi-slop, sypi-telemetry,
+sypi-codegraph, sypi-lazygit, sypi-scope, sypi-playbook, sypi-slop, sypi-telemetry,
 sypi-digest, sypi-drift, sypi-tracker, sypi-openrouter, sypi-netpeek,
 sypi-scheduler, sypi-view, sypi-memory, sypi-mysql (de-published test source,
 filtered from the installable view). The catalog also indexes a `tasks` alias

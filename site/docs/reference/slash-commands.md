@@ -5,7 +5,7 @@ Every command you can type in a session, what it does, and which extension owns 
 Type `/` at the start of a message to open the palette. It filters as you type. `tab` completes the
 highlighted match, `enter` accepts it, `esc` closes the palette and keeps your text.
 
-SyPi registers 40 commands and 8 aliases. A command whose owner is an optional extension appears
+SyPi registers 41 commands and 8 aliases. A command whose owner is an optional extension appears
 only after you install that extension.
 
 ## Every command
@@ -24,6 +24,7 @@ only after you install that extension.
 | `/export [path]`                                         | saves the session as HTML, or as `.jsonl`                                         | built in                     |
 | `/extensions`                                            | installs or removes optional extensions, by name or by source                     | `sypi-ext`                   |
 | `/fork`                                                  | starts a new session from an earlier message                                      | built in                     |
+| `/git`                                                   | opens the installed lazygit workspace for the current project                    | `sypi-lazygit` (optional)    |
 | `/goal [<text> \| clear \| done]`                        | shows, sets, or clears the standing goal                                          | `sypi-goal`                  |
 | `/import <path>`                                         | opens a session file                                                              | built in                     |
 | `/login [<provider>]`                                    | signs in to a model provider                                                      | built in                     |

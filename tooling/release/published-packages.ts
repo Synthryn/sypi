@@ -31,6 +31,7 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/extensions/core/sypi-google-oauth", name: "@synthryn/sypi-google-oauth" },
   { path: "packages/extensions/core/sypi-hashline", name: "@synthryn/sypi-hashline" },
   { path: "packages/extensions/core/sypi-loopguard", name: "@synthryn/sypi-loopguard" },
+  { path: "packages/extensions/optional/sypi-lazygit", name: "@synthryn/sypi-lazygit" },
   { path: "packages/extensions/core/sypi-mcp", name: "@synthryn/sypi-mcp" },
   { path: "packages/extensions/optional/sypi-memory", name: "@synthryn/sypi-memory" },
   { path: "packages/extensions/optional/sypi-mysql", name: "@synthryn/sypi-mysql" },
