@@ -103,7 +103,7 @@ export function pickerHeader(fg, searchQuery, selectedName, width, catalogNote) 
   const headline = searchQuery === "" ? selectedName : `search: ${searchQuery}`;
   const note = catalogNote === undefined ? "" : ` · ${catalogNote}`;
   return [
-    `${fg("accent", "official extensions")}${fg("muted", truncateToWidth(`${note} · ${headline}`, Math.max(1, width - 19), ""))}`,
+    `${fg("accent", "extensions")}${fg("muted", truncateToWidth(`${note} · ${headline}`, Math.max(1, width - 19), ""))}`,
     "",
   ];
 }

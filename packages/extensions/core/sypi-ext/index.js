@@ -253,7 +253,7 @@ async function runBoard(ctx, notify, getAllTools) {
               (color, text) => theme.fg(color, text),
             ),
           frame: {
-            title: "official extensions",
+            title: "extensions",
             size: "fullscreen",
             cancelValue: () => undefined,
           },
@@ -278,7 +278,7 @@ function registerSettingsRoute(api, getAllTools) {
   api.registerSettingsRoute({
     id: "extension-ext-catalog",
     category: "extensions",
-    label: "official extensions",
+    label: "extensions",
     description: "browse, install, and remove optional extensions",
     currentValue: () => "open",
     open: async (ctx) => {
@@ -420,7 +420,7 @@ export function registerExt(api) {
     handler: async (args, ctx) => {
       const notify = (message, level) => ctx.ui.notify(message, level);
       if (args.trim() === "") {
-        notify("ext catalog is available in settings > official extensions", "info");
+        notify("ext catalog is available in settings > extensions", "info");
         return;
       }
       await runArgument(ctx, notify, args);

@@ -190,7 +190,7 @@ export function pickerHeader(
   const headline = searchQuery === "" ? selectedName : `search: ${searchQuery}`;
   const note = catalogNote === undefined ? "" : ` · ${catalogNote}`;
   return [
-    `${fg("accent", "official extensions")}${fg(
+    `${fg("accent", "extensions")}${fg(
       "muted",
       truncateToWidth(`${note} · ${headline}`, Math.max(1, width - 19), ""),
     )}`,

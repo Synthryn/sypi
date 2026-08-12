@@ -1876,7 +1876,7 @@ describe("sypi-ext picker", () => {
           performInstall: async (row) => ({ message: `ext added ${row.source}`, ok: true }),
           performRemove: (row) => ({ message: `ext removed ${row.source}`, ok: true }),
         }),
-      { height: "centered", title: "official extensions", legend: () => [""] },
+      { height: "centered", title: "extensions", legend: () => [""] },
     );
     const text = framed.join("\n");
     expect(text).not.toContain("enter select");
@@ -1971,7 +1971,7 @@ describe("sypi-ext picker", () => {
           performInstall: async (row) => ({ message: `ext added ${row.source}`, ok: true }),
           performRemove: (row) => ({ message: `ext removed ${row.source}`, ok: true }),
         }),
-      { height: "centered", title: "official extensions" },
+      { height: "centered", title: "extensions" },
     );
     expect(chosen).toBeUndefined();
     // Frame chrome shifts rows by 1 (title border) and columns by 2 (`│ `);
