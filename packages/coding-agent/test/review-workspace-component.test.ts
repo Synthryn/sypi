@@ -41,8 +41,7 @@ describe("review workspace component", () => {
     expect(component.render(80).join("\n")).toContain("[source]");
     component.handleInput("\t");
     const review = component.render(80).join("\n");
-    expect(review).toContain("> diff shortstat");
-    expect(review).toContain("> review selected comparison");
+    expect(review).toContain("> start review");
     component.handleInput("\t");
     expect(component.render(80).join("\n")).toContain("[destination]");
   });
@@ -82,10 +81,10 @@ describe("review workspace component", () => {
     expect(result).toEqual({ destination: "main", source: "feature/review", ticket: "PROJ-12" });
     const compact = component.renderViewport(20, 40).join("\n");
     expect(compact).toContain("tab → source");
-    expect(compact).toContain("diff shortstat");
+    expect(compact).toContain("git stat");
     expect(compact).toContain("capped");
     expect(component.render(80).join("\n")).toContain(" │ ");
-    expect(component.render(160).join("\n")).toContain("diff shortstat");
+    expect(component.render(160).join("\n")).toContain("git shortstat");
   });
 
   it("cancels on escape without a review request", () => {
@@ -217,8 +216,7 @@ describe("review workspace component", () => {
     component.handleInput("\u001b[B");
     component.handleInput("\u001b[B");
     component.handleInput("\r");
-    expect(component.render(20).join("\n")).toContain("updating selected");
-    expect(component.render(20).join("\n")).toContain("comparison");
+    expect(component.render(20).join("\n")).toContain("loading diff");
     await Promise.resolve();
     await Promise.resolve();
     expect(requested).toEqual(["main...release/next"]);
@@ -231,7 +229,8 @@ describe("review workspace component", () => {
     for (const width of [80, 160]) {
       const wide = component.render(width).join("\n");
       expect(wide).toContain("main...release/next");
-      expect(wide).toContain("7 insertions");
+      const expectedTotals = width < 120 ? ["+7", "-3"] : ["7 insertions"];
+      for (const total of expectedTotals) expect(wide).toContain(total);
     }
   });
 
@@ -252,8 +251,7 @@ describe("review workspace component", () => {
     component.handleInput("\u001b[B"); // cursor -> feature/review
     component.handleInput("\u001b[B"); // cursor -> release/next
     component.handleInput("\r"); // select release/next: main...release/next (in flight, never settles)
-    expect(component.render(20).join("\n")).toContain("updating selected");
-    expect(component.render(20).join("\n")).toContain("comparison");
+    expect(component.render(20).join("\n")).toContain("loading diff");
 
     // Re-select the original, already-committed comparison while that load
     // is still pending.
@@ -261,10 +259,10 @@ describe("review workspace component", () => {
     component.handleInput("\u001b[A"); // cursor -> feature/review
     component.handleInput("\r"); // select feature/review again: main...feature/review
 
-    // Before the fix this stayed stuck on "updating selected comparison..."
+    // Before the fix this stayed stuck on the loading state.
     // forever — the stale in-flight load's `finally` never matches once the
     // comparison changes back, so nothing else ever clears it.
-    expect(component.render(20).join("\n")).not.toContain("updating selected comparison");
+    expect(component.render(20).join("\n")).not.toContain("loading diff");
   });
 
   it("renders a responsive diff shortstat without clipping narrow controls", () => {
@@ -283,7 +281,7 @@ describe("review workspace component", () => {
     });
     const narrow = component.render(20).join("\n");
     expect(narrow).toContain("a:main...\na:feature/review");
-    expect(narrow).toContain("a:3 files changed");
+    expect(narrow).toContain("3 files");
     expect(narrow).toContain("+15");
     expect(narrow).toContain("-8");
     const wide = component.render(160).join("\n");
@@ -317,7 +315,8 @@ describe("review workspace component", () => {
     expect(tall.join("\n")).toContain("? help");
     expect(tall.at(-1)).toContain("esc close");
     expect(tall.join("\n")).toContain("5 files changed");
-    expect(tall.join("\n")).toContain("15 insertions(+)");
+    expect(tall.join("\n")).toContain("+15");
+    expect(tall.join("\n")).toContain("-10");
     expect(tall.length).toBeGreaterThan(short.length);
   });
 
@@ -363,6 +362,6 @@ describe("review workspace component", () => {
     const view = surfaced.renderViewport(80, 20).join("\n");
     expect(view).toContain("p80:");
     expect(view).toContain("1 file changed");
-    expect(view).toContain("diff shortstat");
+    expect(view).toContain("git shortstat");
   });
 });

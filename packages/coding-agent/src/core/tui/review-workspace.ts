@@ -10,6 +10,14 @@ import {
 } from "@synthryn/sypi-tui";
 import { renderBranchSelectors, type BranchSelectorRows } from "./review-workspace-branches.ts";
 import {
+  boxContentWidth,
+  COMPACT_COLUMNS,
+  renderBox,
+  renderDetailBoxes,
+  validationMessage,
+  type ReviewWorkspaceTheme,
+} from "./review-workspace-layout.ts";
+import {
   createReviewWorkspaceState,
   projectReviewWorkspace,
   updateReviewSelector,
@@ -23,18 +31,8 @@ import {
 
 const MAX_BRANCH_ROWS = 8;
 const DEFAULT_VIEWPORT_ROWS = 40;
-const COMPACT_COLUMNS = 54;
 
-export interface ReviewWorkspaceTheme {
-  readonly accent: (text: string) => string;
-  readonly muted: (text: string) => string;
-  readonly selected: (text: string) => string;
-  readonly added: (text: string) => string;
-  readonly removed: (text: string) => string;
-  readonly warning: (text: string) => string;
-  /** Paint review data on the shared panel surface when the host provides it. */
-  readonly surface?: (text: string, width: number) => string;
-}
+export type { ReviewWorkspaceTheme } from "./review-workspace-layout.ts";
 
 export interface ReviewWorkspaceResult {
   readonly destination: string;
@@ -147,40 +145,57 @@ export class ReviewWorkspaceComponent implements Component {
       );
     }
 
-    const action = this.actionLines(available, projection);
-    const branchHeading = this.sectionHeading("branches", available);
-    const diffHeading = this.focusHeading("diff shortstat", "overview", available);
-    const actionHeading = this.sectionHeading("review action", available);
-    const minBranchBody = this.renderBranches(available, undefined, destination, source, 1);
-    const minimumDiffRows = available < COMPACT_COLUMNS ? 2 : 1;
+    const contentWidth = boxContentWidth(available);
+    const minBranchBody = this.renderBranches(contentWidth, undefined, destination, source, 2);
+    const minBranchBox = renderBox(
+      "review branches",
+      minBranchBody,
+      available,
+      this.branchFocusActive(),
+      this.options.theme,
+      (line, boxWidth) => this.panel(line, boxWidth),
+    );
+    const minDetailBoxes = renderDetailBoxes({
+      width: available,
+      state: this.state,
+      projection,
+      overviewLoading: this.overviewLoading,
+      overviewError: this.overviewError,
+      theme: this.options.theme,
+      panel: (line, boxWidth) => this.panel(line, boxWidth),
+    });
     const fixedRows =
-      1 +
-      summary.length +
-      1 +
-      minBranchBody.length +
-      1 +
-      minimumDiffRows +
-      1 +
-      action.length +
-      footer.length;
+      1 + summary.length + 1 + minBranchBox.length + 1 + minDetailBoxes.length + footer.length;
     const flexibleRows = Math.max(0, height - fixedRows);
     const branchRows = Math.min(MAX_BRANCH_ROWS, 1 + Math.floor(flexibleRows / 2));
     const header = [heading, ...summary];
     const branchStart = header.length + 1;
     const branchBody = this.renderBranches(
-      available,
-      context?.offset(branchStart),
+      contentWidth,
+      context?.offset(branchStart + 1, 2),
       destination,
       source,
       branchRows,
     );
-    const diffBudget = Math.max(
-      1,
-      height - header.length - 1 - branchBody.length - 1 - 1 - action.length - footer.length,
+    const branchBox = renderBox(
+      "review branches",
+      branchBody,
+      available,
+      this.branchFocusActive(),
+      this.options.theme,
+      (line, boxWidth) => this.panel(line, boxWidth),
     );
-    const diffBody = this.overviewLines(available, projection, diffBudget);
+    const details = renderDetailBoxes({
+      width: available,
+      state: this.state,
+      projection,
+      overviewLoading: this.overviewLoading,
+      overviewError: this.overviewError,
+      theme: this.options.theme,
+      panel: (line, boxWidth) => this.panel(line, boxWidth),
+    });
     return this.fitViewport(
-      [...header, branchHeading, ...branchBody, diffHeading, ...diffBody, actionHeading, ...action],
+      [...header, "", ...branchBox, "", ...details],
       footer,
       available,
       height,
@@ -209,11 +224,8 @@ export class ReviewWorkspaceComponent implements Component {
     return this.options.theme.accent(truncateToWidth(label, width, ""));
   }
 
-  private focusHeading(label: string, focus: ReviewFocus, width: number): string {
-    const text = truncateToWidth(label, width, "");
-    return this.state.focus === focus
-      ? this.options.theme.selected(`> ${text}`)
-      : this.options.theme.accent(text);
+  private branchFocusActive(): boolean {
+    return this.state.focus === "destination" || this.state.focus === "source";
   }
 
   private legend(width: number): string[] {
@@ -283,34 +295,6 @@ export class ReviewWorkspaceComponent implements Component {
         if (intent.kind === "dismiss") this.options.onDone(undefined);
       },
     });
-  }
-
-  private actionLines(width: number, projection: ReviewWorkspaceProjection): string[] {
-    const reviewLabel =
-      projection.validation.kind === "ready"
-        ? "review selected comparison"
-        : `review unavailable · ${validationMessage(projection.validation.kind)}`;
-    const reviewLine =
-      this.state.focus === "overview"
-        ? this.options.theme.selected(`> ${reviewLabel}`)
-        : this.options.theme.muted(`  ${reviewLabel}`);
-    const lines = this.panelLines(reviewLine, width);
-    const ticket = projection.ticket.available
-      ? `ticket: ${this.state.ticket?.trim() || "optional"}`
-      : projection.ticket.message;
-    const ticketLine =
-      this.state.focus === "ticket"
-        ? this.options.theme.selected(`> ${ticket}`)
-        : this.options.theme.muted(`  ${ticket}`);
-    lines.push(...this.panelLines(ticketLine, width));
-    if (width >= COMPACT_COLUMNS) {
-      const status =
-        projection.validation.kind === "ready"
-          ? "ready · enter/click review"
-          : `pending · ${validationMessage(projection.validation.kind)}`;
-      lines.push(this.options.theme.muted(truncateToWidth(status, width, "")));
-    }
-    return lines;
   }
 
   private renderBranches(
@@ -442,55 +426,6 @@ export class ReviewWorkspaceComponent implements Component {
     this.setCursor(focus, (this.cursor(focus) + delta + count) % count);
   }
 
-  private overviewLines(
-    width: number,
-    projection: ReviewWorkspaceProjection,
-    maxRows: number,
-  ): string[] {
-    const limit = Math.max(1, Math.floor(maxRows));
-    if (this.overviewLoading) {
-      return this.panelLines(
-        this.options.theme.muted("updating selected comparison …"),
-        width,
-      ).slice(0, limit);
-    }
-    if (this.overviewError !== undefined) {
-      return [
-        ...this.panelLines(this.options.theme.warning(this.overviewError), width),
-        ...this.panelLines(
-          this.options.theme.muted("change a branch or retry selection to refresh"),
-          width,
-        ),
-      ].slice(0, limit);
-    }
-    const compact = width < COMPACT_COLUMNS;
-    const fileLabel = `${projection.overview.filesChanged} file${
-      projection.overview.filesChanged === 1 ? "" : "s"
-    } changed`;
-    const lines = compact
-      ? [
-          this.panel(this.options.theme.accent(fileLabel), width),
-          this.panel(
-            `${this.options.theme.added(`+${projection.overview.additions}`)} ${this.options.theme.removed(`-${projection.overview.deletions}`)}`,
-            width,
-          ),
-        ]
-      : this.panelLines(
-          `${fileLabel}, ${this.options.theme.added(`${projection.overview.additions} insertion${projection.overview.additions === 1 ? "" : "s"}(+)`)}, ${this.options.theme.removed(`${projection.overview.deletions} deletion${projection.overview.deletions === 1 ? "" : "s"}(-)`)}`,
-          width,
-        );
-    if (lines.length >= limit) return lines.slice(0, limit);
-    if (projection.overview.capped && lines.length < limit) {
-      lines.push(
-        ...this.panelLines(
-          this.options.theme.warning("diff shortstat is capped; review uses the complete diff"),
-          width,
-        ),
-      );
-    }
-    return lines.slice(0, limit);
-  }
-
   private submit(): void {
     const projection = this.projection();
     if (projection.validation.kind !== "ready") return;
@@ -578,11 +513,3 @@ export class ReviewWorkspaceComponent implements Component {
 /** Stable identity so a loading/errored frame does not defeat the projection
  *  cache with a fresh empty object on every call. */
 const NO_OVERVIEW: ReviewDiffOverview = { files: [], capped: false };
-
-function validationMessage(kind: string): string {
-  if (kind === "missing-destination") return "choose a destination branch";
-  if (kind === "missing-source") return "choose a source branch";
-  if (kind === "invalid-ticket") return "ticket key needs PROJ-123 format";
-  if (kind === "ticket-unavailable") return "ticket integration is unavailable";
-  return "select valid branches";
-}
