@@ -10,6 +10,11 @@ import { resolveEffectiveProfile } from "../core/profile.ts";
 
 type StartupCommandRoute = { kind: "continue"; args: string[] } | { kind: "handled" };
 
+function normalizeHelpAlias(args: readonly string[]): string[] | undefined {
+  if (args[0] !== "help") return undefined;
+  return args.length === 1 ? ["--help"] : [...args.slice(1), "--help"];
+}
+
 export async function routeStartupCommand(args: readonly string[]): Promise<StartupCommandRoute> {
   const runCommand = resolveRunCommand(args);
   if (runCommand.kind === "error") {
@@ -33,6 +38,9 @@ export async function routeStartupCommand(args: readonly string[]): Promise<Star
     }
     normalizedArgs = runCommand.command.args;
   }
+
+  const helpAlias = normalizeHelpAlias(normalizedArgs);
+  if (helpAlias !== undefined) normalizedArgs = helpAlias;
 
   const invocation = resolveCommandInvocation(normalizedArgs);
   if (invocation.kind === "help") {
