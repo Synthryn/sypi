@@ -33,8 +33,10 @@ interface BranchSelectorRenderOptions {
   ) => void;
 }
 
+const MIN_TWO_COLUMN_WIDTH = 54;
+
 export function renderBranchSelectors(options: BranchSelectorRenderOptions): string[] {
-  return options.width < 74
+  return options.width < MIN_TWO_COLUMN_WIDTH
     ? renderNarrow(options, options.destination, options.source)
     : renderColumns(options, options.destination, options.source);
 }

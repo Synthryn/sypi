@@ -6,7 +6,6 @@ import {
   type TuiInputEvent,
   type TuiInputLayer,
   truncateToWidth,
-  visibleWidth,
   wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
 import { renderBranchSelectors, type BranchSelectorRows } from "./review-workspace-branches.ts";
@@ -16,7 +15,6 @@ import {
   updateReviewSelector,
   type ReviewBranch,
   type ReviewDiffOverview,
-  type ReviewFileStat,
   type ReviewFocus,
   type ReviewTicketCapability,
   type ReviewWorkspaceProjection,
@@ -24,11 +22,8 @@ import {
 } from "../review-workspace.ts";
 
 const MAX_BRANCH_ROWS = 8;
-const MAX_OVERVIEW_ROWS = 8;
-const NARROW_OVERVIEW_ROWS = 2;
 const DEFAULT_VIEWPORT_ROWS = 40;
-const FULLSCREEN_FRAME_COLUMNS = 6;
-const NARROW_COLUMNS = 80 - FULLSCREEN_FRAME_COLUMNS;
+const COMPACT_COLUMNS = 54;
 
 export interface ReviewWorkspaceTheme {
   readonly accent: (text: string) => string;
@@ -71,7 +66,7 @@ function appendTicket(ticket: string | undefined, data: string): string {
   return printable(data) ? `${ticket ?? ""}${data}`.slice(0, 48) : (ticket ?? "");
 }
 
-/** Fullscreen branch comparison workspace. It only returns a read-only review intent. */
+/** Branch comparison workspace. It only returns a read-only review intent. */
 export class ReviewWorkspaceComponent implements Component {
   readonly inputLayer: TuiInputLayer = {
     pointerPolicy: "full",
@@ -114,7 +109,9 @@ export class ReviewWorkspaceComponent implements Component {
     const height = Number.isFinite(rows) ? Math.max(1, Math.floor(rows)) : DEFAULT_VIEWPORT_ROWS;
     const projection = this.projection();
     const heading = this.options.theme.accent(
-      available < NARROW_COLUMNS ? "review · comparison" : "review · select destination and source",
+      available < COMPACT_COLUMNS
+        ? "review · comparison"
+        : "review · select destination and source",
     );
     const summary = this.comparisonSummary(
       available,
@@ -141,7 +138,7 @@ export class ReviewWorkspaceComponent implements Component {
           heading,
           this.sectionHeading("keyboard & pointer", available),
           this.options.theme.muted("tab or shift+tab focus · type filters branch selectors"),
-          this.options.theme.muted("↑↓/wheel move · enter or click selects"),
+          this.options.theme.muted("↑↓/wheel move · enter selects or reviews"),
           this.options.theme.muted("esc close · ? returns to workspace"),
         ],
         footer,
@@ -152,10 +149,10 @@ export class ReviewWorkspaceComponent implements Component {
 
     const action = this.actionLines(available, projection);
     const branchHeading = this.sectionHeading("branches", available);
-    const diffHeading = this.sectionHeading("diff overview", available);
+    const diffHeading = this.focusHeading("diff shortstat", "overview", available);
     const actionHeading = this.sectionHeading("review action", available);
     const minBranchBody = this.renderBranches(available, undefined, destination, source, 1);
-    const minimumDiffRows = available < NARROW_COLUMNS ? 2 : 1;
+    const minimumDiffRows = available < COMPACT_COLUMNS ? 2 : 1;
     const fixedRows =
       1 +
       summary.length +
@@ -197,7 +194,7 @@ export class ReviewWorkspaceComponent implements Component {
   ): string[] {
     if (comparison === undefined)
       return wrapTextWithAnsi(this.options.theme.warning(validationMessage(validation)), width);
-    if (width >= NARROW_COLUMNS) return [this.options.theme.accent(`comparison  ${comparison}`)];
+    if (width >= COMPACT_COLUMNS) return [this.options.theme.accent(`comparison  ${comparison}`)];
     const separator = comparison.indexOf("...");
     if (separator < 0) return [this.options.theme.accent(truncateToWidth(comparison, width, ""))];
     const destination = comparison.slice(0, separator);
@@ -212,12 +209,19 @@ export class ReviewWorkspaceComponent implements Component {
     return this.options.theme.accent(truncateToWidth(label, width, ""));
   }
 
+  private focusHeading(label: string, focus: ReviewFocus, width: number): string {
+    const text = truncateToWidth(label, width, "");
+    return this.state.focus === focus
+      ? this.options.theme.selected(`> ${text}`)
+      : this.options.theme.accent(text);
+  }
+
   private legend(width: number): string[] {
     const hints = [
       "tab focus",
       "type filter",
       "↑↓/wheel move",
-      "enter/click select",
+      "enter select/review",
       "? help",
       "esc close",
     ];
@@ -282,6 +286,15 @@ export class ReviewWorkspaceComponent implements Component {
   }
 
   private actionLines(width: number, projection: ReviewWorkspaceProjection): string[] {
+    const reviewLabel =
+      projection.validation.kind === "ready"
+        ? "review selected comparison"
+        : `review unavailable · ${validationMessage(projection.validation.kind)}`;
+    const reviewLine =
+      this.state.focus === "overview"
+        ? this.options.theme.selected(`> ${reviewLabel}`)
+        : this.options.theme.muted(`  ${reviewLabel}`);
+    const lines = this.panelLines(reviewLine, width);
     const ticket = projection.ticket.available
       ? `ticket: ${this.state.ticket?.trim() || "optional"}`
       : projection.ticket.message;
@@ -289,8 +302,8 @@ export class ReviewWorkspaceComponent implements Component {
       this.state.focus === "ticket"
         ? this.options.theme.selected(`> ${ticket}`)
         : this.options.theme.muted(`  ${ticket}`);
-    const lines = this.panelLines(ticketLine, width);
-    if (width >= NARROW_COLUMNS) {
+    lines.push(...this.panelLines(ticketLine, width));
+    if (width >= COMPACT_COLUMNS) {
       const status =
         projection.validation.kind === "ready"
           ? "ready · enter/click review"
@@ -450,54 +463,32 @@ export class ReviewWorkspaceComponent implements Component {
         ),
       ].slice(0, limit);
     }
-    const compact = width < NARROW_COLUMNS;
-    const totals = compact
+    const compact = width < COMPACT_COLUMNS;
+    const fileLabel = `${projection.overview.filesChanged} file${
+      projection.overview.filesChanged === 1 ? "" : "s"
+    } changed`;
+    const lines = compact
       ? [
-          `${projection.overview.filesChanged} files`,
-          `+${projection.overview.additions} -${projection.overview.deletions}`,
+          this.panel(this.options.theme.accent(fileLabel), width),
+          this.panel(
+            `${this.options.theme.added(`+${projection.overview.additions}`)} ${this.options.theme.removed(`-${projection.overview.deletions}`)}`,
+            width,
+          ),
         ]
-      : [
-          `${projection.overview.filesChanged} files  ${projection.overview.additions} additions  ${projection.overview.deletions} deletions`,
-        ];
-    const lines = totals.map((line) => this.panel(truncateToWidth(line, width, ""), width));
-    if (lines.length >= limit) return lines.slice(0, limit);
-    const fileLimit = compact ? NARROW_OVERVIEW_ROWS : MAX_OVERVIEW_ROWS;
-    const previewCount = Math.min(
-      fileLimit,
-      projection.overview.files.length,
-      Math.max(0, limit - lines.length),
-    );
-    for (const file of projection.overview.files.slice(0, previewCount)) {
-      lines.push(this.panel(this.fileOverviewLine(file, width), width));
-    }
-    const hiddenFiles = projection.overview.files.length - previewCount;
-    if (hiddenFiles > 0 && lines.length < limit) {
-      lines.push(
-        ...this.panelLines(
-          this.options.theme.muted(`and ${hiddenFiles} more changed files`),
+      : this.panelLines(
+          `${fileLabel}, ${this.options.theme.added(`${projection.overview.additions} insertion${projection.overview.additions === 1 ? "" : "s"}(+)`)}, ${this.options.theme.removed(`${projection.overview.deletions} deletion${projection.overview.deletions === 1 ? "" : "s"}(-)`)}`,
           width,
-        ),
-      );
-    }
+        );
+    if (lines.length >= limit) return lines.slice(0, limit);
     if (projection.overview.capped && lines.length < limit) {
       lines.push(
         ...this.panelLines(
-          this.options.theme.warning(
-            "diff preview is capped; review uses complete changed-file list",
-          ),
+          this.options.theme.warning("diff shortstat is capped; review uses the complete diff"),
           width,
         ),
       );
     }
     return lines.slice(0, limit);
-  }
-
-  private fileOverviewLine(file: ReviewFileStat, width: number): string {
-    const additions = this.options.theme.added(`+${file.additions}`);
-    const deletions = this.options.theme.removed(`-${file.deletions}`);
-    const counts = `${additions} ${deletions}`;
-    const pathWidth = Math.max(1, width - visibleWidth(counts) - 1);
-    return `${truncateToWidth(file.path, pathWidth, "…")} ${counts}`;
   }
 
   private submit(): void {
@@ -573,8 +564,8 @@ export class ReviewWorkspaceComponent implements Component {
       if (this.comparison() !== comparison) return;
       this.overviewError =
         error instanceof Error
-          ? `could not refresh diff overview: ${error.message}`
-          : "could not refresh diff overview";
+          ? `could not refresh diff shortstat: ${error.message}`
+          : "could not refresh diff shortstat";
     } finally {
       if (this.comparison() === comparison) {
         this.overviewLoading = false;

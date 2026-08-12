@@ -529,6 +529,13 @@ describe("mountFramedOverlay", () => {
       maxHeight: "80%",
       dimBackground: true,
     });
+    expect(modalOverlayOptions("large")).toEqual({
+      anchor: "center",
+      width: "90%",
+      maxHeight: "90%",
+      dimBackground: true,
+      minWidth: 60,
+    });
   });
 
   it("frames live chrome and forwards component lifecycle", async () => {

@@ -29,6 +29,24 @@ function pointerContext(regions: RenderedRegion[], row = 0, column = 0): RenderC
 }
 
 describe("review workspace component", () => {
+  it("cycles selectors, shortstat, and review action with tab", () => {
+    const component = new ReviewWorkspaceComponent({
+      branches,
+      overview: { files: [{ path: "src/a.ts", additions: 4, deletions: 2 }], capped: false },
+      theme,
+      onDone: () => {},
+    });
+    expect(component.render(80).join("\n")).toContain("[destination]");
+    component.handleInput("\t");
+    expect(component.render(80).join("\n")).toContain("[source]");
+    component.handleInput("\t");
+    const review = component.render(80).join("\n");
+    expect(review).toContain("> diff shortstat");
+    expect(review).toContain("> review selected comparison");
+    component.handleInput("\t");
+    expect(component.render(80).join("\n")).toContain("[destination]");
+  });
+
   it("keeps independent fuzzy selectors visible in a two-column workspace", () => {
     const component = new ReviewWorkspaceComponent({
       branches,
@@ -64,10 +82,10 @@ describe("review workspace component", () => {
     expect(result).toEqual({ destination: "main", source: "feature/review", ticket: "PROJ-12" });
     const compact = component.renderViewport(20, 40).join("\n");
     expect(compact).toContain("tab → source");
-    expect(compact).toContain("diff preview is");
+    expect(compact).toContain("diff shortstat");
     expect(compact).toContain("capped");
     expect(component.render(80).join("\n")).toContain(" │ ");
-    expect(component.render(160).join("\n")).toContain("diff overview");
+    expect(component.render(160).join("\n")).toContain("diff shortstat");
   });
 
   it("cancels on escape without a review request", () => {
@@ -208,11 +226,12 @@ describe("review workspace component", () => {
     const narrow = component.render(20).join("\n");
     expect(narrow).toContain("a:main...");
     expect(narrow).toContain("a:release/next");
-    expect(narrow).toContain("+7 -3");
+    expect(narrow).toContain("+7");
+    expect(narrow).toContain("-3");
     for (const width of [80, 160]) {
       const wide = component.render(width).join("\n");
       expect(wide).toContain("main...release/next");
-      expect(wide).toContain("7 additions");
+      expect(wide).toContain("7 insertions");
     }
   });
 
@@ -248,7 +267,7 @@ describe("review workspace component", () => {
     expect(component.render(20).join("\n")).not.toContain("updating selected comparison");
   });
 
-  it("renders a bounded per-file diff preview without clipping narrow controls", () => {
+  it("renders a responsive diff shortstat without clipping narrow controls", () => {
     const component = new ReviewWorkspaceComponent({
       branches,
       overview: {
@@ -264,14 +283,13 @@ describe("review workspace component", () => {
     });
     const narrow = component.render(20).join("\n");
     expect(narrow).toContain("a:main...\na:feature/review");
-    expect(narrow).toContain("3 files\n+15 -8");
-    expect(narrow).toContain("+12");
-    expect(narrow).toContain("-3");
-    expect(narrow).toContain("src/secon");
-    expect(narrow).not.toContain("third.ts");
+    expect(narrow).toContain("a:3 files changed");
+    expect(narrow).toContain("+15");
+    expect(narrow).toContain("-8");
     const wide = component.render(160).join("\n");
-    expect(wide).toContain("very-long-component-name.ts");
-    expect(wide).toContain("third.ts");
+    expect(wide).toContain("15 insertions(+)");
+    expect(wide).toContain("8 deletions(-)");
+    expect(wide).not.toContain("very-long-component-name.ts");
   });
 
   it("uses viewport height for diff content and pins a complete legend", () => {
@@ -298,7 +316,8 @@ describe("review workspace component", () => {
     expect(short.join("\n")).toContain("esc close");
     expect(tall.join("\n")).toContain("? help");
     expect(tall.at(-1)).toContain("esc close");
-    expect(tall.join("\n")).toContain("src/five.ts");
+    expect(tall.join("\n")).toContain("5 files changed");
+    expect(tall.join("\n")).toContain("15 insertions(+)");
     expect(tall.length).toBeGreaterThan(short.length);
   });
 
@@ -343,7 +362,7 @@ describe("review workspace component", () => {
     });
     const view = surfaced.renderViewport(80, 20).join("\n");
     expect(view).toContain("p80:");
-    expect(view).toContain("src/a.ts");
-    expect(view).toContain("diff overview");
+    expect(view).toContain("1 file changed");
+    expect(view).toContain("diff shortstat");
   });
 });

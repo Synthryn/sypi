@@ -386,8 +386,8 @@ async function proveWorkspace(
     terminal.run("/review");
     for (const [index, viewport] of VIEWPORTS.entries()) {
       if (index > 0) terminal.resize(viewport.columns, viewport.rows);
-      const expectedTotals = viewport.columns < 80 ? "+1 -0" : "1 additions";
-      // The diff stats row paints on a later frame than the comparison header;
+      const expectedTotals = viewport.columns < 80 ? "+1 -0" : "1 insertion(+)";
+      // The diff shortstat paints on a later frame than the comparison header;
       // under contention a mid-paint frame would fail the assertions below.
       // Wait for the totals with the header, as the launch hints do above.
       await terminal.waitFor(
@@ -396,13 +396,13 @@ async function proveWorkspace(
           return viewport.columns < 80
             ? normalized.includes("main...") &&
                 normalized.includes("review-source") &&
-                normalized.includes("diff overview") &&
-                normalized.includes("1 files") &&
+                normalized.includes("diff shortstat") &&
+                normalized.includes("1 file changed") &&
                 normalized.includes("+1 -0")
             : normalized.includes("comparison  main...review-source") &&
-                normalized.includes("diff overview") &&
-                normalized.includes("1 files") &&
-                normalized.includes("1 additions");
+                normalized.includes("diff shortstat") &&
+                normalized.includes("1 file changed") &&
+                normalized.includes("1 insertion(+)");
         },
         {
           timeoutMs: 25_000,
@@ -411,8 +411,8 @@ async function proveWorkspace(
       );
       expect(terminal.screen()).toContain("main...");
       expect(terminal.screen()).toContain("review-source");
-      expect(terminal.screen()).toContain("diff overview");
-      expect(terminal.screen()).toContain("1 files");
+      expect(terminal.screen()).toContain("diff shortstat");
+      expect(terminal.screen()).toContain("1 file changed");
       expect(terminal.screen()).toContain(expectedTotals);
       expect(terminal.hasExited).toBe(false);
       for (const line of terminal.viewport())

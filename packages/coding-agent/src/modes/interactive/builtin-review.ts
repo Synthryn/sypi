@@ -141,8 +141,8 @@ async function mountReviewWorkspace(
       }),
     {
       title: "review branches",
-      size: "fullscreen",
-      legend: () => ["tab focus · type filter · enter review · esc cancel"],
+      size: "large",
+      legend: () => ["tab focus · type filter · enter select/review · esc cancel"],
       cancelValue: () => undefined,
     },
   );
@@ -215,7 +215,7 @@ export async function runBuiltinReview(host: BuiltinReviewHost, raw: string): Pr
     return true;
   }
 
-  // No explicit target → choose both ends in the fullscreen workspace. Esc cancels.
+  // No explicit target → choose both ends in the branch picker modal. Esc cancels.
   if (reviewRefs.compare === undefined && rest.trim() === "" && host.mode === "tui" && host.hasUI) {
     const defaults = await resolveReviewRefs(run, host.cwd, reviewRefs);
     const defaultRef = defaults.kind === "resolved" ? defaults.base : undefined;

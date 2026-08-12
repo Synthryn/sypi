@@ -2407,7 +2407,10 @@ export class TUI extends Container {
 
       // Render component at calculated width
       const overlayCollector = new RegionCollector();
-      let overlayLines = component.render(width, overlayCollector.context(component));
+      const overlayContext = overlayCollector.context(component);
+      let overlayLines =
+        component.renderViewport?.(width, maxHeight ?? termHeight, overlayContext) ??
+        component.render(width, overlayContext);
 
       // Apply maxHeight if specified
       if (maxHeight !== undefined && overlayLines.length > maxHeight) {
