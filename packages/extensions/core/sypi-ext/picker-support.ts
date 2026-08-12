@@ -86,6 +86,7 @@ export const SQ = FRAME_GLYPHS.square;
 export interface PickerRow {
   readonly entry: IndexEntry;
   readonly source: string;
+  readonly gitSource?: string;
   readonly installed: boolean;
 }
 
@@ -199,6 +200,13 @@ export function rowAction(row: PickerRow): RowAction {
   return isCoreRow(row) ? "none" : "install";
 }
 
+/** Resolve the source shown and installed by the selected confirmation method. */
+export function installSourceForRow(row: PickerRow, method: "npm" | "git"): string | undefined {
+  return method === "git"
+    ? (row.gitSource ?? installSourceForEntry(row.entry, method))
+    : installSourceForEntry(row.entry, method);
+}
+
 /** The pane's action row: the affordance, or why a shipped row has none. */
 export function pickerActionLine(fg: Fg, row: PickerRow): string {
   const action = rowAction(row);
@@ -216,7 +224,7 @@ export function installConfirmLines(
   const author = authorText(row.entry);
   const license = licenseText(row.entry);
   const selectedMethod = selectedAction === 1 ? "git" : "npm";
-  const selectedSource = installSourceForEntry(row.entry, selectedMethod);
+  const selectedSource = installSourceForRow(row, selectedMethod);
   const requirements =
     selectedMethod === "git" && row.entry.requirements !== undefined
       ? row.entry.requirements.some(

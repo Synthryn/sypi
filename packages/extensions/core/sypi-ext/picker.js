@@ -1,7 +1,7 @@
 /** /extensions scan board with grouped state, selected details, and inline install progress. */
 import { fillMeter, keyValue, span } from "@synthryn/sypi-coding-agent/extension-api";
 import { getKeybindings, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
-import { installSourceForEntry, searchIndex } from "./catalog.js";
+import { searchIndex } from "./catalog.js";
 import {
   authorText,
   comparePickerRows,
@@ -9,6 +9,7 @@ import {
   INSTALL_TICK_MS,
   installStatusLine,
   installConfirmLines,
+  installSourceForRow,
   isPresentRow,
   isSearchCharacter,
   keyHint,
@@ -204,7 +205,7 @@ export class ExtensionPicker {
       if (this.confirmKind === "remove") this.completeRemove(row);
       else {
         const method = this.confirmAction === 1 ? "git" : "npm";
-        const source = installSourceForEntry(row.entry, method);
+        const source = installSourceForRow(row, method);
         if (source === undefined) {
           this.done({
             source: row.source,

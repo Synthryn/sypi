@@ -10,7 +10,7 @@ import {
   visibleWidth,
 } from "@synthryn/sypi-tui";
 
-import { installSourceForEntry, searchIndex } from "./catalog.ts";
+import { searchIndex } from "./catalog.ts";
 import {
   authorText,
   comparePickerRows,
@@ -18,6 +18,7 @@ import {
   INSTALL_TICK_MS,
   installStatusLine,
   installConfirmLines,
+  installSourceForRow,
   type InstallStage,
   isPresentRow,
   isSearchCharacter,
@@ -245,7 +246,7 @@ export class ExtensionPicker implements Component {
       if (this.confirmKind === "remove") this.completeRemove(row);
       else {
         const method = this.confirmAction === 1 ? "git" : "npm";
-        const source = installSourceForEntry(row.entry, method);
+        const source = installSourceForRow(row, method);
         if (source === undefined) {
           this.done({
             source: row.source,

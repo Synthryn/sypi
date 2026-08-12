@@ -1,3 +1,17 @@
+/**
+ * sypi-ext/source-routes — derive the two package-manager sources an indexed
+ * extension can use. Git entries carry a repository ref and, for this
+ * monorepo, the package directory as a source fragment.
+ */
+import { execFileSync } from "node:child_process";
+const PRODUCTION_BRANCH = "master";
+const SYPI_REPOSITORY = { host: "github.com", path: "Synthryn/sypi" };
+function repositoryIdentity(repository) {
+  return `${repository.host.toLowerCase()}/${repository.path.replace(/\.git$/u, "").toLowerCase()}`;
+}
+function isSypiRepository(repository) {
+  return repositoryIdentity(repository) === repositoryIdentity(SYPI_REPOSITORY);
+}
 function decodeSafePath(value) {
   let decoded;
   try {
@@ -49,20 +63,70 @@ function parseHomepageTree(homepage) {
     return undefined;
   }
 }
+/** Read one harmless git fact; a non-git working directory is a normal install case. */
+function gitOutput(cwd, args) {
+  try {
+    const output = execFileSync("git", ["-C", cwd, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const value = output.trim();
+    return value === "" ? undefined : value;
+  } catch {
+    return undefined;
+  }
+}
+/** Use the checked-out branch only when the working tree is this repository. */
+function currentSypiBranch(repository, cwd) {
+  if (!isSypiRepository(repository) || cwd === undefined) return undefined;
+  const origin = gitOutput(cwd, ["remote", "get-url", "origin"]);
+  if (origin === undefined) return undefined;
+  const localRepository = parseRepository(origin);
+  if (localRepository === undefined || !isSypiRepository(localRepository)) return undefined;
+  return decodeSafePath(gitOutput(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]) ?? "");
+}
+function resolvedRef(repository, catalogRef, cwd) {
+  return (
+    currentSypiBranch(repository, cwd) ??
+    (isSypiRepository(repository) ? PRODUCTION_BRANCH : catalogRef)
+  );
+}
+function rewriteGitSourceRef(source, cwd) {
+  if (!source.startsWith("git:")) return source;
+  const withoutPrefix = source.slice("git:".length);
+  const directorySeparator = withoutPrefix.indexOf("#");
+  const base = directorySeparator < 0 ? withoutPrefix : withoutPrefix.slice(0, directorySeparator);
+  const directory = directorySeparator < 0 ? "" : withoutPrefix.slice(directorySeparator);
+  const refSeparator = base.indexOf("@");
+  if (refSeparator < 0) return source;
+  const repository = parseRepository(`https://${base.slice(0, refSeparator)}`);
+  const ref = base.slice(refSeparator + 1);
+  if (repository === undefined || ref === "" || !isSypiRepository(repository)) return source;
+  const nextRef =
+    ref === "main" || ref === PRODUCTION_BRANCH ? resolvedRef(repository, ref, cwd) : ref;
+  return nextRef === ref
+    ? source
+    : `git:${repository.host}/${repository.path}@${nextRef}${directory}`;
+}
+/** Resolve a direct SyPi Git source against the active working tree. */
+export function resolveGitSourceForCwd(source, cwd) {
+  return rewriteGitSourceRef(source, cwd);
+}
 /** The Git source for an indexed package, including its monorepo directory. */
-export function gitSourceForEntry(entry) {
+export function gitSourceForEntry(entry, cwd) {
   if (entry.source.kind === "remote" && entry.source.spec.startsWith("git:")) {
-    return entry.source.spec;
+    return rewriteGitSourceRef(entry.source.spec, cwd);
   }
   const repository = entry.repository === undefined ? undefined : parseRepository(entry.repository);
   if (repository === undefined) return undefined;
   const tree = parseHomepageTree(entry.homepage);
   if (tree === undefined) return undefined;
-  return `git:${repository.host}/${repository.path}@${tree.ref}${tree.directory === undefined ? "" : `#${tree.directory}`}`;
+  const ref = resolvedRef(repository, tree.ref, cwd);
+  return `git:${repository.host}/${repository.path}@${ref}${tree.directory === undefined ? "" : `#${tree.directory}`}`;
 }
 /** The selected install channel's source, always retaining the prefix. */
-export function installSourceForEntry(entry, method) {
-  if (method === "git") return gitSourceForEntry(entry);
+export function installSourceForEntry(entry, method, cwd) {
+  if (method === "git") return gitSourceForEntry(entry, cwd);
   if (entry.source.kind === "remote" && entry.source.spec.startsWith("npm:")) {
     return entry.source.spec;
   }

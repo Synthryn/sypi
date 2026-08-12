@@ -109,7 +109,11 @@ export function entrySource(entry: IndexEntry): string {
   return entry.source.kind === "bundled" ? entry.source.path : entry.source.spec;
 }
 
-export { gitSourceForEntry, installSourceForEntry } from "./source-routes.ts";
+export {
+  gitSourceForEntry,
+  installSourceForEntry,
+  resolveGitSourceForCwd,
+} from "./source-routes.ts";
 
 /** Is this source fetched rather than read from disk where it already sits? */
 export function isRemoteSource(source: string): boolean {

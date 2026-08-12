@@ -112,6 +112,12 @@ export function rowAction(row) {
   if (row.installed) return "remove";
   return isCoreRow(row) ? "none" : "install";
 }
+/** Resolve the source shown and installed by the selected confirmation method. */
+export function installSourceForRow(row, method) {
+  return method === "git"
+    ? (row.gitSource ?? installSourceForEntry(row.entry, method))
+    : installSourceForEntry(row.entry, method);
+}
 /** The pane's action row: the affordance, or why a shipped row has none. */
 export function pickerActionLine(fg, row) {
   const action = rowAction(row);
@@ -123,7 +129,7 @@ export function installConfirmLines(fg, row, width, selectedAction) {
   const author = authorText(row.entry);
   const license = licenseText(row.entry);
   const selectedMethod = selectedAction === 1 ? "git" : "npm";
-  const selectedSource = installSourceForEntry(row.entry, selectedMethod);
+  const selectedSource = installSourceForRow(row, selectedMethod);
   const requirements =
     selectedMethod === "git" && row.entry.requirements !== undefined
       ? row.entry.requirements.some(

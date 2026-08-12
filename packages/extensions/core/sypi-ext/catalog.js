@@ -95,7 +95,11 @@ export function readSeedCatalog() {
 export function entrySource(entry) {
   return entry.source.kind === "bundled" ? entry.source.path : entry.source.spec;
 }
-export { gitSourceForEntry, installSourceForEntry } from "./source-routes.js";
+export {
+  gitSourceForEntry,
+  installSourceForEntry,
+  resolveGitSourceForCwd,
+} from "./source-routes.js";
 /** Is this source fetched rather than read from disk where it already sits? */
 export function isRemoteSource(source) {
   return SOURCE_SCHEME.test(source);

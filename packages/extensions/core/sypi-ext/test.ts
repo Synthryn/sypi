@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -43,6 +44,7 @@ import {
   readIndex,
   readInstallList,
   recordChoice,
+  resolveGitSourceForCwd,
   seedIndex,
   synthesizeEntry,
   undoInstallListAdd,
@@ -93,7 +95,7 @@ async function runExt(
 }
 
 /**
- * Run `/extensions` with the board mounted for real: `ui.runBoard` invokes
+ * Run the Settings > extensions route with the board mounted for real: `ui.runBoard` invokes
  * the factory instead of resolving a queued receipt, so the picker's own
  * install and remove seams run and `drive` can script the keys the user
  * would press.
@@ -103,8 +105,10 @@ async function runExtBoard(
   drive: (component: Component) => void,
   materialize: (receipt: RequirementDisclosure) => Promise<void>,
 ): Promise<{ reloads: number }> {
-  const command = h.commands.get("ext");
-  if (command === undefined) throw new Error("ext command not registered");
+  const route = h.settingsRoutes.get("extension-ext-catalog") as
+    | { open(ctx: ExtensionContext): Promise<void> }
+    | undefined;
+  if (route === undefined) throw new Error("extension settings route not registered");
   let reloads = 0;
   const base = h.ctx as unknown as Record<string, unknown>;
   const ui = base["ui"] as Record<string, unknown>;
@@ -140,7 +144,25 @@ async function runExtBoard(
     materializeOptionalPackage: (receipt: RequirementDisclosure): Promise<void> =>
       materialize(receipt),
   } as unknown as ExtensionContext;
-  await command.handler("", ctx);
+  await route.open(ctx);
+  return { reloads };
+}
+
+async function runExtSettings(h: Harness): Promise<{ reloads: number }> {
+  const route = h.settingsRoutes.get("extension-ext-catalog") as
+    | { open(ctx: ExtensionContext): Promise<void> }
+    | undefined;
+  if (route === undefined) throw new Error("extension settings route not registered");
+  let reloads = 0;
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ctx = {
+    ...base,
+    reload: (): Promise<void> => {
+      reloads += 1;
+      return Promise.resolve();
+    },
+  } as unknown as ExtensionContext;
+  await route.open(ctx);
   return { reloads };
 }
 
@@ -244,6 +266,37 @@ describe("sypi-ext index", () => {
       expect(installSourceForEntry(entry, "npm")).toMatch(/^npm:/u);
       expect(gitSourceForEntry(entry), entry.name).toMatch(/^git:[^#]+#[^#]+/u);
     }
+  });
+
+  it("uses the current SyPi checkout branch for its Git source", () => {
+    const h = createHarness();
+    execFileSync("git", ["init", "--initial-branch=feature/lazygit"], {
+      cwd: h.cwd,
+      stdio: "ignore",
+    });
+    execFileSync("git", ["remote", "add", "origin", "https://github.com/Synthryn/sypi"], {
+      cwd: h.cwd,
+      stdio: "ignore",
+    });
+
+    const entry = pickerEntry();
+    expect(gitSourceForEntry(entry, h.cwd)).toBe(
+      "git:github.com/Synthryn/sypi@feature/lazygit#packages/extensions/optional/sypi-sample",
+    );
+    expect(
+      resolveGitSourceForCwd(
+        "git:github.com/Synthryn/sypi@main#packages/extensions/optional/sypi-sample",
+        h.cwd,
+      ),
+    ).toBe("git:github.com/Synthryn/sypi@feature/lazygit#packages/extensions/optional/sypi-sample");
+  });
+
+  it("uses master for the SyPi Git source outside a matching checkout", () => {
+    createHarness();
+    const entry = pickerEntry();
+    expect(gitSourceForEntry(entry)).toBe(
+      "git:github.com/Synthryn/sypi@master#packages/extensions/optional/sypi-sample",
+    );
   });
 
   it("offers only declared versioned optional sources", () => {
@@ -835,14 +888,15 @@ describe("sypi-ext declaration", () => {
   );
 });
 
-describe("sypi-ext command", () => {
-  it("registers /extensions as the primary name and keeps /ext as a hidden alias", async () => {
+describe("sypi-ext command and settings route", () => {
+  it("keeps explicit command installs hidden and registers the Settings route", async () => {
     const h = createHarness();
     writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     expect([...h.commands.keys()].toSorted()).toEqual(["ext", "extensions"]);
     expect(h.commands.get("ext")?.hidden).toBe(true);
-    expect(h.commands.get("extensions")?.hidden).toBeUndefined();
+    expect(h.commands.get("extensions")?.hidden).toBe(true);
+    expect(h.settingsRoutes.has("extension-ext-catalog")).toBe(true);
     await h.runCommand("ext", "frobnicate");
     expect(h.notifications.at(-1)?.message).toContain("does not know");
     await h.runCommand("extensions", "frobnicate");
@@ -1170,7 +1224,7 @@ describe("sypi-ext command", () => {
       message: "ext added npm:sypi-extra@0.2.0",
       ok: true,
     });
-    const { reloads } = await runExt(h, "");
+    const { reloads } = await runExtSettings(h);
     expect(reloads).toBe(1);
     expect(h.notifications.at(-1)?.message).toBe("ext added npm:sypi-extra@0.2.0");
     expect(h.notifications.at(-1)?.level).toBe("info");
@@ -1186,7 +1240,7 @@ describe("sypi-ext command", () => {
       message: "ext sypi-extra needs extension api >=99.0 but this build is 0.3",
       ok: false,
     });
-    const { reloads } = await runExt(h, "");
+    const { reloads } = await runExtSettings(h);
     expect(reloads).toBe(0);
     expect(h.notifications.at(-1)?.message).toContain("needs extension api");
     expect(h.notifications.at(-1)?.level).toBe("warning");
@@ -1196,7 +1250,7 @@ describe("sypi-ext command", () => {
     const h = createHarness();
     writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
-    const { reloads } = await runExt(h, "");
+    const { reloads } = await runExtSettings(h);
     expect(reloads).toBe(0);
     expect(installedSources()).toEqual([]);
   });
@@ -1205,7 +1259,7 @@ describe("sypi-ext command", () => {
     const h = createHarness();
     writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
-    const { reloads } = await runExt(h, "");
+    const { reloads } = await runExtSettings(h);
     expect(reloads).toBe(0);
     expect(installedSources()).toEqual([]);
     expect(h.notifications).toEqual([]);
@@ -1254,7 +1308,7 @@ describe("sypi-ext command", () => {
     const h = createHarness();
     writeFileSync(testStatePath("settings.json"), "{ not json");
     await h.load(registerExt);
-    await runExt(h, "");
+    await runExtSettings(h);
     expect(h.notifications.at(-1)?.level).toBe("error");
     expect(readFileSync(testStatePath("settings.json"), "utf8")).toBe("{ not json");
   });
@@ -1594,12 +1648,12 @@ describe("sypi-ext picker", () => {
     const confirm = render(200).join("\n");
     expect(confirm).toContain("source");
     expect(confirm).toContain(
-      "git:github.com/Synthryn/sypi@main#packages/extensions/optional/sypi-sample",
+      "git:github.com/Synthryn/sypi@master#packages/extensions/optional/sypi-sample",
     );
     picker.handleInput("\r");
     await Promise.resolve();
     expect(installedSource).toBe(
-      "git:github.com/Synthryn/sypi@main#packages/extensions/optional/sypi-sample",
+      "git:github.com/Synthryn/sypi@master#packages/extensions/optional/sypi-sample",
     );
   });
 

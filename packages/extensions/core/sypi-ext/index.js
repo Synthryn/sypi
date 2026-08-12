@@ -28,6 +28,7 @@ import {
   readSeedCatalog,
   readInstallList,
   recordChoice,
+  resolveGitSourceForCwd,
   seedIndex,
   synthesizeEntry,
   undoInstallListAdd,
@@ -65,18 +66,23 @@ function rows(cwd, projectTrusted) {
   if (list === undefined) return undefined;
   const all = readIndex(cwd, projectTrusted).extensions.map((entry) => {
     const npmSource = entrySource(entry);
-    const gitSource = gitSourceForEntry(entry);
+    const gitSource = gitSourceForEntry(entry, cwd);
     const installedSource = [npmSource, gitSource].find(
       (source) => source !== undefined && isInstalled(list, source),
     );
     const source = installedSource ?? npmSource;
-    return { entry, source, installed: installedSource !== undefined };
+    return {
+      entry,
+      source,
+      installed: installedSource !== undefined,
+      ...(gitSource === undefined ? {} : { gitSource }),
+    };
   });
   // A source installed straight through the package layer is not in the index;
   // without a synthesized row it would be invisible in the board and could not
   // be removed from it. Refused identities stay out entirely.
   const covered = new Set(
-    all.flatMap((row) => [row.source, entrySource(row.entry), gitSourceForEntry(row.entry)]),
+    all.flatMap((row) => [row.source, entrySource(row.entry), row.gitSource]),
   );
   for (const source of list.sources) {
     if (covered.has(source)) continue;
@@ -135,7 +141,12 @@ function enableInstalledSource(source, cwd, projectTrusted) {
 }
 /** Resolve names through the index while passing explicit sources through unchanged. */
 function resolveTarget(cwd, projectTrusted, argument) {
-  if (looksLikeSource(argument)) return { source: argument, indexed: undefined };
+  if (looksLikeSource(argument)) {
+    return {
+      source: argument.startsWith("git:") ? resolveGitSourceForCwd(argument, cwd) : argument,
+      indexed: undefined,
+    };
+  }
   const entry = readIndex(cwd, projectTrusted).extensions.find(
     (candidate) => candidate.name === argument,
   );
@@ -262,6 +273,19 @@ async function runBoard(ctx, notify, getAllTools) {
   if (chosen === undefined) return;
   notify(chosen.message, chosen.ok ? "info" : "warning");
   if (chosen.ok) await ctx.reload();
+}
+function registerSettingsRoute(api, getAllTools) {
+  api.registerSettingsRoute({
+    id: "extension-ext-catalog",
+    category: "extensions",
+    label: "extension catalog",
+    description: "browse, install, and remove optional extensions",
+    currentValue: () => "open",
+    open: async (ctx) => {
+      const notify = (message, level) => ctx.ui.notify(message, level);
+      await runBoard(ctx, notify, getAllTools);
+    },
+  });
 }
 /**
  * The package-layer receipt carries only the requirement kinds the
@@ -395,14 +419,17 @@ export function registerExt(api) {
     description: "install or remove optional extensions, by name or by source",
     handler: async (args, ctx) => {
       const notify = (message, level) => ctx.ui.notify(message, level);
-      if (args.trim() === "") await runBoard(ctx, notify, getAllTools);
-      else await runArgument(ctx, notify, args);
+      if (args.trim() === "") {
+        notify("ext catalog is available in settings > extensions", "info");
+        return;
+      }
+      await runArgument(ctx, notify, args);
     },
   };
-  // `extensions` is the canonical, advertised name. `ext` stays registered so
-  // the old muscle memory still dispatches, but hidden so it does not spend a
-  // second palette row on the same surface.
-  api.registerCommand("extensions", command);
+  registerSettingsRoute(api, getAllTools);
+  // Keep explicit install/remove arguments for scripts, but the catalog board
+  // now lives under Settings > extensions instead of the command palette.
+  api.registerCommand("extensions", { ...command, hidden: true });
   api.registerCommand("ext", { ...command, hidden: true });
 }
 export default function (api) {
