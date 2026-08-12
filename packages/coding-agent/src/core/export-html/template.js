@@ -13,6 +13,8 @@
   }
   const data = JSON.parse(new TextDecoder("utf-8").decode(bytes));
   const { header, entries, leafId: defaultLeafId, systemPrompt, tools, renderedTools } = data;
+  const marked = globalThis.marked;
+  const hljs = globalThis.hljs;
 
   // ============================================================
   // URL PARAMETER HANDLING
