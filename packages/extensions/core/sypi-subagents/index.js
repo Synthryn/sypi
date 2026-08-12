@@ -816,6 +816,7 @@ export function registerSubagents(api, wiring) {
         ultracode(sub.slice("ultra".length).trim(), ctx);
         return;
       }
+      for (const notice of seedSubagentRoster()) ctx.ui.notify(notice, "warning");
       if (ctx.mode !== "tui" || !ctx.hasUI || typeof ctx.ui.runBoard !== "function") {
         // The roster editor and the drilldown below are reachable only from a
         // command, so both load on first use rather than on every session start.

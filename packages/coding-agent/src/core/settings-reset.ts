@@ -1,13 +1,15 @@
 /**
  * Reset-to-defaults: wipe global configuration on disk (settings, profiles,
- * statusline order, keybindings), re-seed the bundled profiles, and reload the
- * managers so the change applies now. Stored credentials and permission
- * rulesets are deliberately kept — the confirm text names both.
+ * subagent roster, statusline order, keybindings), re-seed the bundled
+ * profiles, and reload the managers so the change applies now. Stored
+ * credentials and permission rulesets are deliberately kept — the confirm
+ * text names both.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { updateAtomicStateObject } from "./atomic-state.ts";
 import { seedStartupProfiles } from "./startup-bootstrap.ts";
+import { resetSubagentRoster } from "./subagent-roster-seed.ts";
 
 /** The live managers the reset must reload after wiping configuration. */
 export interface SettingsResetDeps {
@@ -36,6 +38,8 @@ export async function resetToDefaults(deps: SettingsResetDeps): Promise<Settings
         if (entry.endsWith(".json")) fs.unlinkSync(path.join(profilesDirectory, entry));
       }
     }
+    stage = "reset the subagent roster";
+    resetSubagentRoster(deps.agentDir);
     stage = "restore the active profile";
     updateAtomicStateObject(path.join(deps.agentDir, "state.json"), (state) => ({
       ...state,

@@ -333,13 +333,13 @@ export function buildSettingsRowCatalog(
       id: "reset-to-defaults",
       label: "reset to defaults",
       description:
-        "clear settings, profiles, statusline order, and keybindings; then start setup now; stored credentials and permission rules stay",
+        "clear settings, profiles, subagent roster, statusline order, and keybindings; then start setup now; stored credentials and permission rules stay",
       searchTerms: "reset wipe clear all defaults factory",
       currentValue: "open",
       submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
         new SelectSubmenu(
           "reset to defaults",
-          "clears settings, profiles, statusline order, and keybindings; then starts setup now; stored credentials and permission rules stay; this cannot be undone",
+          "clears settings, profiles, subagent roster, statusline order, and keybindings; then starts setup now; stored credentials and permission rules stay; this cannot be undone",
           [
             {
               value: "reset",

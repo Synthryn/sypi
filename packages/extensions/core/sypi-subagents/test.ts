@@ -1328,6 +1328,29 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
     expect(readFileSync(path, "utf8")).toBe(sentinel);
   });
 
+  it("removes stale seeded roles while keeping untracked custom roles dynamic", () => {
+    const h = createHarness();
+    seedRoster();
+    const stalePath = join(rosterDir(), "planner.md");
+    const staleSource = "---\nname: planner\ndescription: old bundle\n---\nold\n";
+    writeFileSync(stalePath, staleSource);
+    const sidecar = readSidecar();
+    sidecar["planner.md"] = seedHash(staleSource);
+    writeSidecar(sidecar);
+    writeFileSync(
+      join(rosterDir(), "custom.md"),
+      "---\nname: custom\ndescription: user role\n---\ncustom\n",
+    );
+
+    seedRoster();
+
+    expect(existsSync(stalePath)).toBe(false);
+    expect(readSidecar()["planner.md"]).toBeUndefined();
+    const names = buildAgentRows(h.cwd).map((item) => item.value);
+    expect(names).not.toContain("planner");
+    expect(names).toContain("custom");
+  });
+
   it("keeps an unreadable roster entry rather than crashing or replacing it", () => {
     createHarness();
     seedRoster();
@@ -4021,6 +4044,28 @@ describe("subagents /agents picker", () => {
     const msg = h.notifications.at(-1)?.message ?? "";
     expect(msg).toContain("active agent: generalist");
     expect(msg).toContain("scout: configured model@low");
+  });
+
+  it("refreshes the roster before opening the picker", async () => {
+    const h = createHarness();
+    seedRoster();
+    const stalePath = join(rosterDir(), "planner.md");
+    const staleSource = "---\nname: planner\ndescription: old bundle\n---\nold\n";
+    writeFileSync(stalePath, staleSource);
+    const sidecar = readSidecar();
+    sidecar["planner.md"] = seedHash(staleSource);
+    writeSidecar(sidecar);
+    writeFileSync(
+      join(rosterDir(), "custom.md"),
+      "---\nname: custom\ndescription: user role\n---\ncustom\n",
+    );
+    h.mode = "cli";
+    registerSubagents(h.pi, testWiring());
+
+    await h.runCommand("agents");
+
+    expect(existsSync(stalePath)).toBe(false);
+    expect(buildAgentRows(h.cwd).map((item) => item.value)).toContain("custom");
   });
 
   it("no longer registers a standalone /roster command", () => {
