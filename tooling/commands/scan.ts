@@ -1,6 +1,6 @@
 /**
  * commands scan - the mechanical floor under the command bar
- * (docs/command-bar.md). Discovers every command and model-facing tool the
+ * (site/docs/build/command-bar.md). Discovers every command and model-facing tool the
  * tree actually registers, reconciles it against `registry.json`, and holds the
  * counted command and tool surfaces to their recorded budgets.
  *
@@ -417,7 +417,7 @@ export function reconcile(
     if (entry.bar === undefined) {
       failures.push(
         `/${entry.name}: a ${entry.kind} entry must record all four bar verdicts` +
-          " - record b1, b2, b3, and b4 per docs/command-bar.md",
+          " - record b1, b2, b3, and b4 per site/docs/build/command-bar.md",
       );
       continue;
     }
@@ -425,7 +425,7 @@ export function reconcile(
     if (entry.kind === "command" && failed.length > 0) {
       failures.push(
         `/${entry.name}: kind "command" but ${failed.join(", ")} recorded false` +
-          ` - route it per docs/command-bar.md, or record it as scheduled with an expiry`,
+          ` - route it per site/docs/build/command-bar.md, or record it as scheduled with an expiry`,
       );
     }
     if (entry.kind === "scheduled") {
@@ -445,7 +445,7 @@ export function reconcile(
     if (!byName.has(name)) {
       failures.push(
         `/${name}: registered in ${owner} with no entry in ${REGISTRY}` +
-          ` - answer the bar in docs/command-bar.md and record the verdict`,
+          ` - answer the bar in site/docs/build/command-bar.md and record the verdict`,
       );
     }
   }
@@ -609,7 +609,7 @@ function main(): void {
   if (failures.length > 0) {
     console.error(`\ncommands: ${failures.length} problem(s)\n`);
     for (const failure of failures) console.error(`    ${failure}`);
-    console.error(`\n  The bar is docs/command-bar.md; the roster is ${REGISTRY}.\n`);
+    console.error(`\n  The bar is site/docs/build/command-bar.md; the roster is ${REGISTRY}.\n`);
     process.exit(1);
   }
   console.log(

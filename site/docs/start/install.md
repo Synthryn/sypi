@@ -1,7 +1,7 @@
 # Install SyPi
 
 SyPi publishes tagged releases with five platform binaries, npm packages, and a Homebrew formula in
-this repository. You can install a release binary, install with Homebrew, or build from a source checkout.
+this repository. A release binary, Homebrew, or a source checkout can provide the installation.
 
 ```bash
 git clone https://github.com/Synthryn/sypi.git
@@ -46,7 +46,9 @@ Start a session from the checkout:
 npm start
 ```
 
-`npm start` runs `npm run build:packages`, then launches `packages/coding-agent/dist/cli.js`. The core extensions are compiled into the product, so nothing else needs installing.
+`npm start` runs `npm run build:packages`, then launches
+`packages/coding-agent/dist/cli.js`. The core extensions are compiled into the
+product. No additional extension install is required.
 
 Pass arguments to SyPi after `--`:
 
@@ -118,7 +120,8 @@ A clean first start seeds four profiles and records which one is active:
 
 Completing setup adds `~/.sypi/settings.json`. Later work adds directories as it needs them, including `permissions/`, `sessions/`, `checkpoints/`, `subagents/`, `ext/`, and `scratch/`.
 
-Nothing is written into your repository. SyPi reads a repository's own `.sypi/` directory only when you create one and trust the project.
+Nothing is written into the repository. SyPi reads a repository's own `.sypi/`
+directory only when it exists and the project is trusted.
 
 ## Install a release
 
@@ -133,9 +136,10 @@ Run the shell installer:
 curl -fsSL https://synthryn.com/sypi/install | sh
 ```
 
-It fetches the latest release binary for your platform, verifies it, and writes one file. `SYPI_VERSION`
-installs one specific tag instead of the newest — the way to run a nightly beta deliberately. Until the
-first stable release exists, a plain install has nothing stable to fetch — use `SYPI_VERSION` with a
+It fetches the latest release binary for the platform, verifies it, and writes
+one file. `SYPI_VERSION` installs one specific tag instead of the newest. This
+is the installation path for a nightly beta. Until the first stable release
+exists, a plain install has nothing stable to fetch. Set `SYPI_VERSION` to a
 nightly tag, or install from a checkout.
 
 ### What the release installers do
@@ -185,6 +189,6 @@ Add that directory to your shell profile, then open a new shell.
 
 ## Next
 
-- [Run your first session](first-session.md) — what setup asks, what to type first, and how to stop a turn
-- [Connect a model provider](connect-a-model.md) — sign in so the agent can answer
-- [Update or remove SyPi](update-and-remove.md) — pull a newer checkout without losing your profiles
+- [Run your first session](first-session.md): what setup asks, what to type first, and how to stop a turn
+- [Connect a model provider](connect-a-model.md): sign in so the agent can answer
+- [Update or remove SyPi](update-and-remove.md): pull a newer checkout without losing profiles

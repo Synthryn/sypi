@@ -85,6 +85,8 @@ export default function (sypi: ExtensionAPI): void {
 | `registerTool(tool)`             | `registerTool<TParams extends TSchema, TDetails, TState>(tool: ToolDefinition<TParams, TDetails, TState>): void`                        |
 | `registerShortcut(key, options)` | `registerShortcut(shortcut: KeyId, options: { description?: string; handler: (ctx: ExtensionContext) => Promise<void> \| void }): void` |
 | `registerFlag(name, options)`    | `registerFlag(name: string, options: { description?: string; type: "boolean" \| "string"; default?: boolean \| string }): void`         |
+| `registerSettingsTab(tab)`       | `registerSettingsTab(tab: SettingsTabRegistration): void`                                                                               |
+| `registerSettingsRow(row)`       | `registerSettingsRow(row: SettingsRowRegistration): void`                                                                               |
 | `registerSettingsRoute(route)`   | `registerSettingsRoute(route: SettingsRouteRegistration): void`                                                                         |
 | `on(event, handler)`             | `on(event: ExtensionEvent, handler: ExtensionHandler<E, R>): void`                                                                      |
 
@@ -111,7 +113,17 @@ type ExtensionHandler<E, R = undefined> = (
 ) => Promise<R | void> | R | void;
 ```
 
-A Settings route id starts with `extension-` and continues in lowercase words joined by hyphens. The category is `models` or `diagnostics`.
+Settings row and route ids start with `extension-` and continue in lowercase words joined by
+hyphens. Rows can target `profiles`, `models`, `appearance`, `interaction`, `context`, `tools`,
+`files`, `shell`, `integrations`, `extensions`, `permissions`, `diagnostics`, `advanced`, or an
+extension tab id. Legacy routes continue to accept their original host categories.
+
+Settings rows are the preferred way to expose a bounded extension configuration. Use `group` to
+keep related rows together. `currentValue()` should read through
+`readRegistrationScopedSettings`; `change()` should write through
+`ctx.updateScopedSettings()` so global and trusted project layering remains intact. Keep a custom
+route for richer boards and pickers, or use it as a single "manage details" row alongside simple
+declarative toggles.
 
 The full catalog of events, contexts, and options is in [Write an extension](../build/write-an-extension.md).
 

@@ -6,7 +6,7 @@ body:
     id: extension
     attributes:
       label: Extension
-      description: Which extension (or core) is affected? See docs/extensions-map.md.
+      description: Which extension (or core) is affected? See site/docs/build/extension-architecture.md.
       options:
         - core
         - ask

@@ -5,7 +5,7 @@ A session fills the terminal with four bands, top to bottom.
 | Band        | What it holds                                                                      |
 | ----------- | ---------------------------------------------------------------------------------- |
 | idle screen | the wordmark, the version, the profile, the model, the skill count, and hints      |
-| transcript  | your messages, the agent's replies, and tool output                                |
+| transcript  | user messages, agent replies, and tool output                                      |
 | composer    | the framed box you type into, with queued messages and extension widgets around it |
 | statusline  | two lines of readouts, and a third line when a session-wide warning is on          |
 
@@ -14,15 +14,14 @@ least two rows once it holds a message.
 
 ## The composer
 
-The composer is the framed box above the statusline. Its top edge names the state:
+The composer is the framed box above the statusline. Its top edge is intentionally unlabelled:
 
 ```
-╭─ sypi input active ──────────────────────────────╮
+╭──────────────────────────────────────────────────╮
 ```
 
-`input active` means the composer holds the keyboard. `input inactive` means a modal holds it. On
-a tight row the top edge drops the word `sypi` and keeps the state, because the state is the part
-that changes.
+Focus and modal state are communicated by the active surface and its bottom legend, while the
+top edge stays a clean frame at every supported width.
 
 The bottom edge is the legend, and it changes with what the composer is doing:
 
@@ -58,7 +57,7 @@ complete the word in front of the cursor.
 ## Modals
 
 A picker, a board, or the Settings screen opens as a modal over the session. The composer's top
-edge reads `input inactive` while the modal holds the keyboard.
+edge stays a clean frame while the modal holds the keyboard.
 
 Modals come in three sizes.
 
@@ -74,8 +73,8 @@ height.
 `escape` closes a modal. Inside a picker, `ctrl+c` closes it too, and so does a right-click.
 [Keys inside a picker](keyboard-shortcuts.md#keys-inside-a-picker) lists the keys each picker adds.
 
-Text selection works inside a modal. Press `f2` to turn it on, and `escape` to turn it off again —
-that `escape` leaves the modal open. See [Select and copy text](select-and-copy-text.md).
+Text selection works inside a modal. Press `f2` to enable it. Press `escape` to
+disable it. The modal remains open. See [Select and copy text](select-and-copy-text.md).
 
 ## Use the mouse
 
@@ -136,6 +135,6 @@ your clicks go to the terminal rather than to SyPi.
 
 ## Next
 
-- [Select and copy text](select-and-copy-text.md) — the three ways to get text out of a session
-- [Keyboard shortcuts](keyboard-shortcuts.md) — every key SyPi listens for, grouped by task
-- [The terminal looks wrong](../fix/the-terminal-looks-wrong.md) — flat colours, missing images, dead keys
+- [Select and copy text](select-and-copy-text.md): the three ways to get text out of a session
+- [Keyboard shortcuts](keyboard-shortcuts.md): every key SyPi listens for, grouped by task
+- [The terminal looks wrong](../fix/the-terminal-looks-wrong.md): flat colours, missing images, dead keys

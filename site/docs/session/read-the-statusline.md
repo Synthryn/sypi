@@ -1,7 +1,7 @@
 # Read the statusline
 
-The statusline is the two-line readout under the composer. Each item in it is a segment, and this
-is what every number means.
+The statusline is the two-line readout under the composer. Each item is a
+segment. This page defines every value.
 
 Line one holds boxed cells. Line two holds items separated by `·`. A third line appears only
 when a session-wide warning is active.
@@ -105,6 +105,6 @@ because an effort beside "no model" would look like a live setting.
 
 ## Next
 
-- [Choose what the statusline shows](../configure/choose-what-the-statusline-shows.md) — turn segments on, off, and into your order
-- [Shorten a long session](shorten-a-long-session.md) — what to do when the `context` cell turns amber
-- [Change the model](change-the-model.md) — pick the model the `model` segment reports
+- [Choose what the statusline shows](../configure/choose-what-the-statusline-shows.md): turn segments on, off, and into a custom order
+- [Shorten a long session](shorten-a-long-session.md): what to do when the `context` cell turns amber
+- [Change the model](change-the-model.md): select the model the `model` segment reports

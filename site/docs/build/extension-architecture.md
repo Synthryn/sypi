@@ -52,7 +52,7 @@ src/extension-api/`) groups the SDK surface an extension builds on:
   | cheap-query  | bounded background model queries                                                 |
   | subagents    | background subagent surface                                                      |
   | skills       | skills surface                                                                   |
-  | settings     | `registerSettingsRoute`                                                          |
+  | settings     | `registerSettingsTab`, `registerSettingsRow`, `registerSettingsRoute`            |
   | misc         | context-fill contract, session style blocks, usage snapshot                      |
   | ask-user     | mid-loop structured questions                                                    |
   | rtk          | the `rtk` bash token-killer proxy                                                |

@@ -34,8 +34,8 @@ SyPi creates the directory with mode `0700`, so only your account can read it.
 ## Nothing is written into your repository
 
 SyPi writes only under the state directory. The one path it reads inside a repository is
-`<project>/.sypi/`, which you create yourself, and which SyPi opens only while you trust the
-project.
+`<project>/.sypi/`. The project owner creates this path, and SyPi opens it only while the project
+is trusted.
 
 ## The files you edit
 
@@ -44,14 +44,14 @@ project.
 | `settings.json`              | machine-wide settings                                                    |
 | `profiles/<name>.json`       | one profile of working defaults                                          |
 | `permissions/<name>.jsonl`   | one permission ruleset, one rule per line                                |
-| `keybindings.json`           | your key rebindings; SyPi never creates this file                        |
+| `keybindings.json`           | user key rebindings; SyPi never creates this file                        |
 | `models.json`                | provider API keys and model overrides; SyPi reads it and never writes it |
 | `compaction.json`            | per-model compaction cut points                                          |
 | `redact-allowlist.json`      | values and patterns secret masking should leave alone                    |
-| `themes/<name>.json`         | a theme you wrote                                                        |
-| `skills/<name>/SKILL.md`     | a skill you wrote or installed                                           |
+| `themes/<name>.json`         | a theme created or installed by the user                                 |
+| `skills/<name>/SKILL.md`     | a skill created or installed by the user                                 |
 | `subagents/roster/<name>.md` | a subagent definition                                                    |
-| `ext/index.json`             | your copy of the extension catalog                                       |
+| `ext/index.json`             | the user's copy of the extension catalog                                 |
 
 ## The files SyPi owns
 
@@ -102,7 +102,7 @@ State an extension scopes to one project goes one level deeper:
 ```
 
 `<project-slug>` is the folder's own name, a hyphen, and the first eight hex digits of the SHA-256
-of its absolute path — `app-3f2a91c7`. Two checkouts of one repository never share state.
+of its absolute path, such as `app-3f2a91c7`. Two checkouts of one repository never share state.
 
 Domains in the shipped set include `memory`, `checkpoints`, `subagents`, `reports`, `atlassian`,
 `tasks`, `web`, `survey`, `slop`, `swagger`, `scheduler`, `openrouter`, `plumber`, and `mysql`.
@@ -145,6 +145,6 @@ ruleset it cannot read.
 
 ## Next
 
-- [Change a setting](change-a-setting.md) — what belongs in `settings.json` and what belongs in a profile
-- [Update or remove SyPi](../start/update-and-remove.md) — what an update does to these files
-- [Security](../about/security.md) — what protects the credential store, and what does not
+- [Change a setting](change-a-setting.md): what belongs in `settings.json` and what belongs in a profile
+- [Update or remove SyPi](../start/update-and-remove.md): what an update does to these files
+- [Security](../about/security.md): what protects the credential store, and what does not

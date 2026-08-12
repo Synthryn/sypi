@@ -169,7 +169,7 @@ The subpath is a barrel over eighteen groups. Import only what you use.
 | `catalog`      | catalog document types, layered reads, migration, integrity verification, and search                                              |
 | `barrel`       | `EXTENSION_API_VERSION`, the running extension API version                                                                        |
 
-The full generated export list is [docs/extension-api.md](https://github.com/Synthryn/sypi/blob/master/docs/extension-api.md).
+The full generated export list is [the full API export list](../extend/extension-api-surface.md).
 
 ## The entry module
 
@@ -199,13 +199,51 @@ Every method below is on the `sypi` object the factory receives.
 | `registerCommand(name, options)`          | a slash command                                     |
 | `registerShortcut(key, options)`          | a keybinding                                        |
 | `registerFlag(name, options)`             | a command-line flag, read back with `getFlag(name)` |
-| `registerSettingsRoute(route)`            | a row in the Settings screen                        |
+| `registerSettingsTab(tab)`                | an extension-owned tab in Settings                  |
+| `registerSettingsRow(row)`                | a declarative row in a Settings tab                 |
+| `registerSettingsRoute(route)`            | a routed row in a built-in Settings tab             |
 | `registerMessageRenderer(type, renderer)` | how a custom message draws                          |
 | `registerEntryRenderer(type, renderer)`   | how a custom session entry draws                    |
 | `registerProvider(name, config)`          | a model provider, or an override of one             |
 | `unregisterProvider(name)`                | removal of a provider you registered                |
 
 `sypi` also carries session actions: `sendMessage`, `sendUserMessage`, `appendEntry`, `setSessionName`, `getSessionName`, `setLabel`, `exec`, `getActiveTools`, `getAllTools`, `setActiveTools`, `getCommands`, `setModel`, `getThinkingLevel`, `setThinkingLevel`, and the shared `events` bus.
+
+### Add a Settings tab and rows
+
+Settings tabs are host-rendered so extensions inherit the same keyboard, mouse,
+responsive layout, search, and statusline icon vocabulary as built-in tabs.
+Register the tab before rows that target it:
+
+```ts
+sypi.registerSettingsTab({
+  id: "extension-lab",
+  label: "Lab",
+  description: "Experimental controls",
+  icon: "gauge",
+});
+
+sypi.registerSettingsRow({
+  id: "extension-lab-mode",
+  tab: "extension-lab",
+  group: "Experiments",
+  label: "Lab mode",
+  description: "Toggle the experimental mode",
+  currentValue: () => "off",
+  values: ["off", "on"],
+  change: async (value, ctx) => {
+    ctx.ui.notify(`lab mode: ${value}`, "info");
+  },
+});
+```
+
+Tab and row ids use `extension-` followed by lowercase kebab-case. A row can
+target a built-in tab such as `models` or an extension tab. Use `open(ctx)` for
+a row that launches a richer extension-owned flow instead of `values` and
+`change`. `currentValue()` must be fast and side-effect free; the host calls it
+when rebuilding Settings. The `icon` is a key from SyPi’s shared statusline
+icon set (`agent`, `gauge`, `warning`, `ultra`, and the other exported names),
+not a raw terminal glyph.
 
 ### Register a slash command
 
@@ -280,7 +318,30 @@ sypi.registerFlag("preset", {
 
 ### Register a Settings row
 
-A route id starts with `extension-` and continues in lowercase words joined by hyphens. The category is `models` or `diagnostics`. The host rejects a malformed or colliding id before Settings draws.
+Rows are the declarative settings surface. A row id starts with `extension-` and continues in
+lowercase words joined by hyphens. It can target a built-in tab such as `context`, `tools`,
+`files`, `shell`, `models`, or `integrations`, or an extension tab registered with
+`registerSettingsTab`. The host rejects a malformed or colliding id before Settings draws.
+
+```ts
+sypi.registerSettingsRow({
+  id: "extension-tally-window",
+  tab: "tools",
+  group: "loop guard",
+  label: "signature window",
+  description: "recent calls considered when detecting repeated work",
+  currentValue: () => String(readWindow(sypi.readRegistrationScopedSettings("tally"))),
+  values: ["6", "12", "20"],
+  change: (value, ctx) => {
+    ctx.updateScopedSettings("tally", (current) => ({ ...current, window: Number(value) }));
+  },
+});
+```
+
+Use `open(ctx)` instead of `values` and `change` when the row launches a richer extension-owned
+picker or board. `currentValue()` must be fast and side-effect free; the host calls it whenever
+Settings rebuilds. Read and write through the scoped settings API so global settings and trusted
+project overrides keep their normal precedence.
 
 ## Events you can subscribe to
 
@@ -467,21 +528,21 @@ Host libraries resolve from peer dependencies and are aliased to the host instal
 
 The scaffolded `test.ts` runs the entry module against a deterministic mock host. `createHarness()` builds an isolated state root, hands your factory a fake extension API object, and records everything the extension registers and does.
 
-| Harness member                                                    | Use                                                         |
-| ----------------------------------------------------------------- | ----------------------------------------------------------- |
-| `load(factory)`                                                   | run your entry module                                       |
-| `tools`, `commands`, `shortcuts`, `settingsRoutes`                | what registered                                             |
-| `callTool(name, params)`                                          | execute one tool                                            |
-| `runCommand(name, args)`, `runShortcut(key)`                      | drive a command or a keybinding                             |
-| `emit(event, payload)`                                            | fire one event and collect every handler result             |
-| `emitToolCall(payload)`                                           | run the `tool_call` chain and return the first block        |
-| `authorize(tool, input)`                                          | drive the real tool authority the way the agent loop does   |
-| `runToolCall(payload)`                                            | the chain and the authority, in the order the loop uses     |
-| `emitToolResult(payload)`                                         | run the `tool_result` chain with the host's patch semantics |
-| `queueConfirm`, `queueSelect`, `queueInput`, `queueCustom`        | answer the next dialog                                      |
-| `notifications`, `entries`, `statuses`, `widgets`, `sentMessages` | what the extension produced                                 |
-| `scopedSettings`                                                  | the settings block the fake host resolves for you           |
-| `cleanup()`                                                       | restore process state and remove the temporary root         |
+| Harness member                                                                     | Use                                                         |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `load(factory)`                                                                    | run your entry module                                       |
+| `tools`, `commands`, `shortcuts`, `settingsTabs`, `settingsRows`, `settingsRoutes` | what registered                                             |
+| `callTool(name, params)`                                                           | execute one tool                                            |
+| `runCommand(name, args)`, `runShortcut(key)`                                       | drive a command or a keybinding                             |
+| `emit(event, payload)`                                                             | fire one event and collect every handler result             |
+| `emitToolCall(payload)`                                                            | run the `tool_call` chain and return the first block        |
+| `authorize(tool, input)`                                                           | drive the real tool authority the way the agent loop does   |
+| `runToolCall(payload)`                                                             | the chain and the authority, in the order the loop uses     |
+| `emitToolResult(payload)`                                                          | run the `tool_result` chain with the host's patch semantics |
+| `queueConfirm`, `queueSelect`, `queueInput`, `queueCustom`                         | answer the next dialog                                      |
+| `notifications`, `entries`, `statuses`, `widgets`, `sentMessages`                  | what the extension produced                                 |
+| `scopedSettings`                                                                   | the settings block the fake host resolves for you           |
+| `cleanup()`                                                                        | restore process state and remove the temporary root         |
 
 Call `cleanup()` in a `finally` block or an `afterEach`. Each harness sets `SYPI_CODING_AGENT_DIR` to its own temporary root and resets the process-global tool authority, so no test inherits another's state.
 

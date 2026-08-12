@@ -37,6 +37,8 @@ A provider registered during this phase is queued and applied once the runner bi
 | `registerCommand(name, options)`          | a slash command                                     |
 | `registerShortcut(key, options)`          | a keybinding                                        |
 | `registerFlag(name, options)`             | a command-line flag, read back with `getFlag(name)` |
+| `registerSettingsTab(tab)`                | an extension-owned tab in Settings                  |
+| `registerSettingsRow(row)`                | a declarative row in a Settings tab                 |
 | `registerSettingsRoute(route)`            | a row in the Settings screen                        |
 | `registerMessageRenderer(type, renderer)` | how a custom message draws                          |
 | `registerEntryRenderer(type, renderer)`   | how a custom session entry draws                    |

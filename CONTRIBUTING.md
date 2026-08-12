@@ -62,8 +62,11 @@ reviewer judges focus and test quality.
 
 - [Full contributor guide](https://synthryn.com/sypi/build/contribute/) — the
   detailed checkout, gate, test, CI, and pull-request workflow.
-- [docs/README.md](docs/README.md) — the contributor design notes.
+- [Design principles](site/docs/about/philosophy.md) — the values behind the
+  product and its boundaries.
 - [spec/README.md](spec/README.md) — what counts as a contract, and how to
   change one.
-- [docs/command-bar.md](docs/command-bar.md) — the bar a new command or tool
+- [Command and tool design](site/docs/build/command-bar.md) — the bar a new command or tool
   must clear.
+- [Extension architecture](site/docs/build/extension-architecture.md) — the
+  package tiers, catalog, and install chain.

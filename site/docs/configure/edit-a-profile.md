@@ -33,16 +33,29 @@ Set `SYPI_CODING_AGENT_DIR` to move the state directory. The `profiles/` directo
 
 ## Edit a profile in the terminal interface
 
-Open the profiles category, select a profile, and choose `edit profile`.
+Open the profiles category, select a profile, and choose `edit settings` for the guided field
+browser, or `edit profile` for the complete JSON document.
 
 ```
 /settings profiles
 ```
 
-SyPi opens the profile as pretty-printed JSON with the title `profile · <name> · edit JSON object`.
+The guided browser exposes every typed field in the profile registry, including extension-owned
+profile blocks. Search by field name, then choose from the safe values shown in the field modal;
+`inherit` removes an override. Only open-ended values such as model IDs, paths, URLs, and commands
+offer custom input. Structured values such as hooks, provider maps, or command policies open a
+validated JSON editor. The browser groups fields by profile block so the advanced controls remain
+discoverable without making the main settings list unwieldy.
+
+The profile picker also includes `new profile` for a guided blank profile and `save current as new
+profile` when you want a copy of the effective profile without switching to it. From a profile's
+action list, `save as new profile` does the same for that selected profile.
+
+Choose `edit profile` to open the profile as pretty-printed JSON with the title
+`profile · <name> · edit JSON object`.
 Press `ctrl+g` to open the same text in your external editor. Press esc to go back without saving.
 
-On save, SyPi validates the text and writes the file:
+On save, SyPi validates the JSON shape and every declared value before writing the file:
 
 ```
 profile: economy saved

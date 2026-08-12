@@ -18,22 +18,32 @@ Apply one directly by name:
 theme: applied slate
 ```
 
-## What ships
+## Dark catalog
 
-SyPi seeds 62 theme files into `~/.sypi/themes/`, grouped into 28 visual identities. Each identity
-carries a dark and a light rendering, and some carry 256-colour and 16-colour renderings as well.
+The dark catalog keeps `synthryn` as the default and gives each identity a recognizable palette
+voice. All of them stay on the shared dark canvas; the editor, messages, tools, diffs, markdown, and
+syntax change with the identity without ever turning the screen white.
 
-| Identity                    | What it looks like                               |
-| --------------------------- | ------------------------------------------------ |
-| `synthryn`                  | the default: brand indigo and terracotta         |
-| `synthryn-contrast`         | the same palette at a wider contrast margin      |
-| `slate`                     | cool and low-chroma, for long sessions           |
-| `maple`                     | deep warm ambers on near-black                   |
-| `parchment`                 | warm light, softer than the brand light theme    |
-| `sypi-axis` … `sypi-zenith` | 24 further identities, each with a light pairing |
+| Identity            | What it looks like                         |
+| ------------------- | ------------------------------------------ |
+| `synthryn`          | the default Synthryn indigo and terracotta |
+| `synthryn-contrast` | a higher-contrast Synthryn palette         |
+| `maple`             | deep warm ambers                           |
+| `slate`             | cool, low-chroma blue-gray                 |
+| `dracula`           | saturated purple, pink, and cyan           |
+| `one-dark`          | balanced editor-style blue, gold, and red  |
+| `gruvbox-dark`      | earthy ochres, greens, and reds            |
+| `nord`              | restrained arctic blue-gray                |
+| `tokyo-night`       | electric blue and violet                   |
+| `catppuccin-mocha`  | soft pastel accents on espresso            |
+| `rose-pine`         | muted pine green, rose, and gold           |
+| `solarized-dark`    | classic teal, blue, and yellow             |
+| `monokai`           | neon green, pink, and yellow               |
+| `github-dark`       | familiar cool blue-gray contrast           |
+| `ayu-mirage`        | warm orange against deep blue              |
 
-`synthryn` is the theme a session starts on when nothing is pinned and your terminal reports 24-bit
-colour on a dark background.
+`synthryn` is the default. 256-colour and 16-colour variants are selected automatically when the
+terminal cannot carry the full palette.
 
 ## Pin a theme
 
@@ -57,21 +67,19 @@ Pinning stops the detection below from running.
 
 ## How SyPi picks a theme when nothing is pinned
 
-SyPi reads two environment variables and nothing else.
+SyPi reads terminal colour capability and keeps the canvas dark regardless of the terminal's own
+background hint.
 
-| What it sees                           | What it uses             |
-| -------------------------------------- | ------------------------ |
-| `COLORTERM` is `truecolor` or `24bit`  | the 24-bit rendering     |
-| `TERM` contains `256color`             | the 256-colour rendering |
-| anything else                          | the 16-colour rendering  |
-| `COLORFGBG` reports a light background | the light rendering      |
-| `COLORFGBG` is unset                   | the dark rendering       |
+| What it sees                          | What it uses             |
+| ------------------------------------- | ------------------------ |
+| `COLORTERM` is `truecolor` or `24bit` | the 24-bit rendering     |
+| `TERM` contains `256color`            | the 256-colour rendering |
+| anything else                         | the 16-colour rendering  |
+| `COLORFGBG` reports any background    | the dark rendering       |
+| `COLORFGBG` is unset                  | the dark rendering       |
 
 An unset `COLORTERM` is read as "not 24-bit" on purpose. SSH drops the variable, and a terminal that
 claims 24-bit and then quantises it renders a derived palette as something else.
-
-Force the light or dark side without pinning a theme by setting `ui.appearance` in `settings.json`
-to `system`, `dark`, or `light`.
 
 ## Write your own theme
 
@@ -86,6 +94,7 @@ Drop a `.json` file into `~/.sypi/themes/`:
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
   "name": "midnight",
+  "canvas": "dark",
   "vars": { "ink": "#e6dfd0", "edge": "#49475b" },
   "colors": {
     "text": "ink",
@@ -118,8 +127,8 @@ Point your editor's `$schema` at it for completion while you write.
 
 ## What a shipped theme is held to
 
-Every theme in the shipped set declares the darkest and lightest terminal background it promises to
-be readable on, and the test suite holds it to that:
+Every theme in the shipped set declares the single dark canvas it is readable on, and the test suite
+holds it to that:
 
 - **Contrast** against both ends of that range: 4.5:1 for readable text, 3:1 for
   deliberately quiet text and for glyphs whose colour carries the meaning.
@@ -172,5 +181,5 @@ seeding failure means it could not write `~/.sypi/themes/`.
 ## Next
 
 - [The terminal looks wrong](../fix/the-terminal-looks-wrong.md): images, links, motion, and spacing
-- [Change a setting](change-a-setting.md): the `theme` and `ui.appearance` keys, and where they live
+- [Change a setting](change-a-setting.md): the `theme` key and where it lives
 - [Settings fields](../reference/settings-fields.md): every key `settings.json` accepts

@@ -92,7 +92,7 @@ const CHAIN_GATES: readonly GateRemedy[] = [
       "delete the entry",
       "set aliasOf to the name of the command it points at",
       "point aliasOf at a live command",
-      "record b1, b2, b3, and b4 per docs/command-bar.md",
+      "record b1, b2, b3, and b4 per site/docs/build/command-bar.md",
       "set both fields so the retirement stays scheduled",
       "register the tool or delete the registry entry",
       "merge them into one tool with a discriminated op",

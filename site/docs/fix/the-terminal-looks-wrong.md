@@ -96,9 +96,11 @@ Two environment variables override the setting for one run. `NO_MOTION` set to a
 NO_MOTION=1 sypi
 ```
 
-## Force light or dark
+## Keep the canvas dark
 
-Set `ui.appearance` in `settings.json` to `system`, `dark`, or `light`.
+Set `ui.appearance` in `settings.json` to `dark`. SyPi keeps every semantic
+surface on the same near-black canvas; choose a different palette identity in
+`/settings` instead.
 
 ## Change the spacing
 

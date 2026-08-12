@@ -14,15 +14,7 @@ node ~/code/sypi/packages/coding-agent/dist/cli.js
 The first start opens setup:
 
 ```
-                                          ████
-                                          sypi
-                                          ----
-
-                                    welcome to sypi
-                     your code stays yours; choices stay reversible
-                  edit choices in /settings; replay with sypi --setup
-
-                             enter begin  esc setup options
+                                      sypi by synthryn
 ```
 
 Press `enter`.
@@ -33,7 +25,7 @@ Setup runs on the first start only. It shows six dots at the bottom of the scree
 
 | Step | Screen title                                                    | What you choose                                                              |
 | ---- | --------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| 1    | `setup · appearance`                                            | A dark or a light terminal palette                                           |
+| 1    | `setup · theme`                                                 | The palette SyPi should use                                                  |
 | 2    | `setup · diagnostics`                                           | Keep diagnostics local, or share anonymous diagnostics                       |
 | 3    | `setup · model access`                                          | Use a configured provider, connect one, pick a known model, or start offline |
 | 4    | `setup · connect a provider`, or `setup · configured providers` | Which provider to use                                                        |
@@ -55,11 +47,10 @@ The model-access screen adds two more: `r` reloads the provider catalog, and `o`
 This is step 1:
 
 ```
-setup · appearance
+setup · theme
 ────────────────────────────────────────────────────────────────────────────
-start with dark; change it later in /settings
-> dark terminal palette
-  light terminal palette
+choose the palette that should be used by SyPi
+> Synthryn (default)
 
 ● ○ ○ ○ ○ ○
 up/down move  enter continue  esc setup options
@@ -107,7 +98,7 @@ After setup, SyPi opens on the home screen:
 
 enter send · esc cancel · f2 select text
 
-╭─ sypi input active ──────────────────────────────────────────────────────╮
+╭──────────────────────────────────────────────────────────────────────────╮
 │                                                                          │
 ╰─ enter send  / palette  tab complete  shift+tab plan ────────────────────╯
  Mock medium ▏ context ░░░░░ 0% 200k ▏ personal
