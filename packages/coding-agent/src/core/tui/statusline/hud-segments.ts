@@ -307,9 +307,6 @@ export function buildSoft(
       { spans: [{ color: "muted", text: `${ICONS.tempo} ` }, ...tempoSpans(state.tempo)] },
     ];
   }
-  if (state.goal !== undefined) {
-    soft["goal"] = [{ spans: [{ color: "borderAccent", text: `${ICONS.goal} ${state.goal}` }] }];
-  }
   if (state.dir !== undefined)
     soft["dir"] = [{ spans: [{ color: "dim", text: `${ICONS.directory} ${state.dir}` }] }];
   // plan mode is a session mode indicator, so it is sticky: it stays visible in

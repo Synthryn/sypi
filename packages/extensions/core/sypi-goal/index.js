@@ -6,7 +6,6 @@ export const DEFAULT_GOAL_CONFIG = Object.freeze({
 });
 
 const ENTRY_TYPE = "sypi.goal";
-const STATUS_KEY = "sypi-goal";
 
 const PARAMETERS = {
   type: "object",
@@ -83,10 +82,6 @@ export function setup(api) {
     api.appendEntry(ENTRY_TYPE, { goal: activeGoal });
   };
 
-  const render = (ctx) => {
-    ctx.ui.setStatus(STATUS_KEY, activeGoal === null ? undefined : ` ${activeGoal.text}`);
-  };
-
   const clear = () => {
     const prior = activeGoal?.text;
     activeGoal = null;
@@ -102,7 +97,6 @@ export function setup(api) {
       ...(criteria === undefined ? {} : { criteria }),
     };
     persist();
-    render(ctx);
   };
 
   api.registerTool({
@@ -159,7 +153,6 @@ export function setup(api) {
       }
       if (text.toLowerCase() === "clear" || text.toLowerCase() === "done") {
         const prior = clear();
-        render(ctx);
         ctx.ui.notify(
           prior === undefined ? "no goal was active" : `goal cleared: ${prior}`,
           "info",
@@ -177,7 +170,6 @@ export function setup(api) {
       const restored = goalFromEntry(entry);
       if (restored !== undefined) activeGoal = restored;
     }
-    render(ctx);
   });
 
   api.on("agent_settled", async (_event, ctx) => {

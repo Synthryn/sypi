@@ -138,6 +138,49 @@ describe("package composer", () => {
     expect(composer.render(80).join("\n")).not.toContain("Ask anything, edit files, run tools");
   });
 
+  it("keeps the active goal on the right side of the composer frame", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(80, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.setGoal("ship the release");
+
+    const top = stripSgr(composer.render(80)[0] ?? "");
+    expect(top).toContain(" ship the release");
+    expect(top.indexOf(" ship the release")).toBeGreaterThan(top.indexOf("message"));
+    expect(top.endsWith("╮")).toBe(true);
+    expect(visibleWidth(top)).toBe(80);
+  });
+
+  it("truncates a long goal without overflowing a narrow composer", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(20, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.setGoal("ship the release before the deadline");
+
+    const top = stripSgr(composer.render(20)[0] ?? "");
+    expect(top).toContain("");
+    expect(top.endsWith("╮")).toBe(true);
+    expect(visibleWidth(top)).toBe(20);
+  });
+
+  it("keeps the frame bounded when the terminal is below the normal minimum", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(5, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.setGoal("goal");
+
+    expect(composer.render(5).every((line) => visibleWidth(line) <= 5)).toBe(true);
+  });
+
   it("draws a fully bordered field, sides included, at every realistic width", () => {
     initTheme("dark");
     const composer = new ComposerEditor(

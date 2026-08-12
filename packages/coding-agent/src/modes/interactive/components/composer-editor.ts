@@ -31,6 +31,7 @@ const RAIL_PAD = 2;
  */
 const FRAME_MIN_COLUMNS = RAIL_COLUMNS + 1;
 const PROMPT_STARTER = "Ask anything, edit files, run tools";
+const GOAL_ICON = "";
 
 function padToWidth(value: string, width: number): string {
   const clipped = truncateToWidth(value, width, "");
@@ -47,6 +48,7 @@ export class ComposerEditor extends CustomEditor {
   private readonly composerTheme: NonNullable<EditorTheme["composer"]>;
   private queueActive = false;
   private planMode = false;
+  private goal: string | undefined;
 
   constructor(
     tui: TUI,
@@ -72,6 +74,19 @@ export class ComposerEditor extends CustomEditor {
   setPlanMode(planMode: boolean): void {
     if (this.planMode === planMode) return;
     this.planMode = planMode;
+    this.invalidate();
+  }
+
+  setGoal(goal: string | undefined): void {
+    const normalized =
+      goal === undefined
+        ? undefined
+        : stripAnsi(goal)
+            .replace(/[\r\n\t]/gu, " ")
+            .replace(/ +/gu, " ")
+            .trim() || undefined;
+    if (this.goal === normalized) return;
+    this.goal = normalized;
     this.invalidate();
   }
 
@@ -120,7 +135,9 @@ export class ComposerEditor extends CustomEditor {
 
   private renderTopEdge(width: number): string {
     const label = this.planMode ? " plan" : this.queueActive ? " follow-up" : " message";
-    return this.edge(this.composerTheme.label(label), width, TL, TR);
+    const goal =
+      this.goal === undefined ? "" : theme.fg("borderAccent", `${GOAL_ICON} ${this.goal}`);
+    return this.edge(this.composerTheme.label(label), width, TL, TR, goal);
   }
 
   private renderBottomEdge(width: number): string {
@@ -165,10 +182,31 @@ export class ComposerEditor extends CustomEditor {
    * fits, truncated when it does not — the label never loses columns to
    * decoration.
    */
-  private edge(label: string, width: number, left: string, right: string): string {
+  private edge(label: string, width: number, left: string, right: string, rightLabel = ""): string {
     const frame = this.composerTheme.frame;
     const span = Math.max(0, Math.floor(width) - 2);
     if (span === 0) return frame(truncateToWidth(left + right, Math.max(0, width), ""));
+    if (rightLabel !== "" && width < 9) {
+      return frame(`${left}${H.repeat(span)}${right}`);
+    }
+    if (rightLabel !== "") {
+      const leftWidth = visibleWidth(label);
+      const rightWidth = visibleWidth(rightLabel);
+      let clippedLeft = label;
+      let clippedRight = rightLabel;
+      if (leftWidth + rightWidth + 8 > width) {
+        const rightBudget = Math.min(rightWidth, Math.max(1, width - 8));
+        clippedRight = truncateToWidth(rightLabel, rightBudget, "");
+        const remainingLeft = Math.max(0, width - visibleWidth(clippedRight) - 8);
+        clippedLeft = truncateToWidth(label, remainingLeft, "");
+      }
+      const clippedLeftWidth = visibleWidth(clippedLeft);
+      const clippedRightWidth = visibleWidth(clippedRight);
+      const fill = Math.max(0, width - clippedLeftWidth - clippedRightWidth - 8);
+      return `${frame(`${left}${H} `)}${clippedLeft}${frame(
+        ` ${H.repeat(fill)} `,
+      )}${clippedRight}${frame(` ${H}${right}`)}`;
+    }
     if (label === "") return frame(`${left}${H.repeat(span)}${right}`);
     const labelWidth = visibleWidth(label);
     if (labelWidth + 3 <= span) {

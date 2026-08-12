@@ -32,6 +32,9 @@ export interface EditorComponent extends Component {
 
   onChange?: (text: string) => void;
 
+  /** Update the optional persistent goal decoration shown by the composer. */
+  setGoal?(goal: string | undefined): void;
+
   /** Add text to history for up/down navigation */
   addToHistory?(text: string): void;
 

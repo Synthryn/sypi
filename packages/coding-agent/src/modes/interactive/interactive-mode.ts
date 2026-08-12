@@ -111,6 +111,7 @@ import {
   type OverlayHostOptions,
 } from "../../core/tui/overlay.ts";
 import { isPlanMode, setPlanMode } from "../../core/plan-mode.ts";
+import { readActiveGoal } from "../../core/session-usage.ts";
 import { FooterSlot } from "../../core/tui/footer-slot.ts";
 import { createStatuslineLiveHooks } from "../../core/tui/statusline/controller.ts";
 import { formatTokens } from "../../core/tui/statusline/hud-render.ts";
@@ -1155,6 +1156,7 @@ export class InteractiveMode {
     this.defaultEditor.setPaddingX(editorPaddingX);
     this.defaultEditor.setAutocompleteMaxVisible(autocompleteMaxVisible);
     this.defaultEditor.setQueueActive(this.session.isStreaming || this.session.isCompacting);
+    this.updateGoalDisplay();
     if (this.editor !== this.defaultEditor) {
       this.editor.setPaddingX?.(editorPaddingX);
       this.editor.setAutocompleteMaxVisible?.(autocompleteMaxVisible);
@@ -1196,6 +1198,12 @@ export class InteractiveMode {
     this.updateAvailableProviderCount();
     this.updateEditorBorderColor();
     this.updateTerminalTitle();
+  }
+
+  private updateGoalDisplay(): void {
+    const goal = readActiveGoal(this.sessionManager.getEntries());
+    this.defaultEditor.setGoal(goal);
+    if (this.editor !== this.defaultEditor) this.editor.setGoal?.(goal);
   }
 
   private async handleFatalRuntimeError(prefix: string, error: unknown): Promise<never> {
@@ -1798,6 +1806,7 @@ export class InteractiveMode {
     if (onChange === undefined) delete editor.onChange;
     else editor.onChange = onChange;
     if (editor.borderColor !== undefined) editor.borderColor = this.defaultEditor.borderColor;
+    editor.setGoal?.(readActiveGoal(this.sessionManager.getEntries()));
     editor.setPaddingX?.(this.defaultEditor.getPaddingX());
     editor.setAutocompleteMaxVisible?.(this.defaultEditor.getAutocompleteMaxVisible());
     if (this.autocompleteProvider) editor.setAutocompleteProvider?.(this.autocompleteProvider);
@@ -2133,6 +2142,7 @@ export class InteractiveMode {
       case "entry_appended":
         if (event.entry.type === "custom") {
           this.addCustomEntryToChat(event.entry);
+          this.updateGoalDisplay();
           this.ui.requestRender();
         }
         break;
@@ -4112,6 +4122,7 @@ export class InteractiveMode {
         this.statusContainer.clear();
       }
       this.setupAutocompleteProvider();
+      this.updateGoalDisplay();
       const runner = this.session.extensionRunner;
       this.setupExtensionShortcuts(runner);
       this.showLoadedResources();

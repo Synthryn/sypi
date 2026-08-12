@@ -3,6 +3,7 @@ import {
   createSessionFold,
   createTpsTracker,
   foldSessionUsage,
+  readActiveGoal,
   sessionCost,
   sessionTotals,
 } from "../src/core/session-usage.ts";
@@ -91,6 +92,16 @@ describe("core/session-usage foldSessionUsage (single-pass)", () => {
     expect(fold.bypass).toBe(true);
     expect(fold.ultracode).toBe(true);
     expect(fold.subagentTps).toBe(50); // 500 / 10s window
+  });
+
+  it("reads the latest goal entry and treats a clear entry as inactive", () => {
+    expect(readActiveGoal(entries)).toBe("ship v2");
+    expect(
+      readActiveGoal([
+        ...entries,
+        { type: "custom", customType: "sypi.goal", data: { goal: null } },
+      ]),
+    ).toBeUndefined();
   });
 
   it("honors OAuth (subscription) turns and empty transcripts", () => {

@@ -111,6 +111,16 @@ function activeGoal(data: Record<string, unknown> | undefined): string | undefin
   return String((goal as { readonly text: unknown }).text);
 }
 
+/** Read the latest persisted goal without paying for the rest of the session fold. */
+export function readActiveGoal(entries: readonly unknown[]): string | undefined {
+  let goalData: Record<string, unknown> | undefined;
+  for (const entry of entries) {
+    const custom = customData(entry);
+    if (custom?.type === "sypi.goal") goalData = custom.data;
+  }
+  return activeGoal(goalData);
+}
+
 function activeAgent(data: Record<string, unknown> | undefined): string | undefined {
   const name = data?.["name"];
   return typeof name === "string" && name !== "" ? name : undefined;
