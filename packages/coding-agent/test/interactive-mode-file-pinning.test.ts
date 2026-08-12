@@ -174,6 +174,7 @@ type PinContext = {
   };
   sessionManager: { getCwd: () => string };
   flushPendingBashComponents: () => void;
+  confirmPromptCacheIdle: () => Promise<boolean>;
   showError: (message: string) => void;
   pendingUserInputs: Array<{ text: string; images: unknown[] }>;
 };
@@ -196,6 +197,7 @@ function createPinContext(cwd: string): PinContext {
     },
     sessionManager: { getCwd: () => cwd },
     flushPendingBashComponents: vi.fn<() => void>(),
+    confirmPromptCacheIdle: vi.fn<() => Promise<boolean>>(async () => true),
     showError: vi.fn<(message: string) => void>(),
     pendingUserInputs: [],
   };

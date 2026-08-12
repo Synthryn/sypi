@@ -193,6 +193,7 @@ function configureStopContext(fixture: SurfaceFixture): ReturnType<typeof vi.spy
     isStopped: false,
     runtimeHost: { session: { settingsManager: { getShowTerminalProgress: () => false } } },
     clearStatusIndicator: vi.fn<() => void>(),
+    streamingRenderGate: { clear: vi.fn<() => void>() },
     themeController: { disableAutoSync: vi.fn<() => void>() },
     clearExtensionTerminalInputListeners: vi.fn<() => void>(),
     herdrReporter: { dispose: vi.fn<() => Promise<void>>().mockResolvedValue(undefined) },

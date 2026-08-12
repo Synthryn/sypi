@@ -15,6 +15,7 @@ type SubmitContext = {
   };
   sessionManager: { getCwd: () => string };
   flushPendingBashComponents: () => void;
+  confirmPromptCacheIdle: () => Promise<boolean>;
   onInputCallback?: (input: { text: string; images: unknown[] }) => void;
   pendingUserInputs: Array<{ text: string; images: unknown[] }>;
 };
@@ -56,6 +57,7 @@ function createSubmitContext(): SubmitContext {
     },
     sessionManager: { getCwd: () => "/" },
     flushPendingBashComponents: vi.fn<() => void>(),
+    confirmPromptCacheIdle: vi.fn<() => Promise<boolean>>(async () => true),
     pendingUserInputs: [],
   };
 }

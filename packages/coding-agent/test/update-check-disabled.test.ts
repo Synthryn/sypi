@@ -20,6 +20,7 @@ type StartupFixture = {
     initialMessages?: string[];
   };
   checkTmuxKeyboardSetup: () => Promise<undefined>;
+  startPerformanceProfile: () => Promise<void>;
   showWarning: (message: string) => void;
   showError: (message: string) => void;
   maybeWarnAboutAnthropicSubscriptionAuth: () => Promise<void>;
@@ -59,6 +60,7 @@ describe("startup update check", () => {
       },
       options: {},
       checkTmuxKeyboardSetup: vi.fn<() => Promise<undefined>>(async () => undefined),
+      startPerformanceProfile: vi.fn<() => Promise<void>>(async () => {}),
       showWarning: vi.fn<(message: string) => void>(),
       showError: vi.fn<(message: string) => void>(),
       maybeWarnAboutAnthropicSubscriptionAuth: vi.fn<() => Promise<void>>(async () => {}),

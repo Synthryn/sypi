@@ -18,8 +18,10 @@ import {
   writeProfileDocument,
 } from "../../../core/profile.ts";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
+import { PROFILE_DOC_SCHEMA } from "../../../core/profile-schema.ts";
 import { getSelectListTheme, theme } from "../theme/theme.ts";
 import { ExtensionEditorComponent } from "./extension-editor.ts";
+import { ProfileSettingsComponent } from "./profile-settings.ts";
 import {
   padVisible,
   profileDescription,
@@ -28,8 +30,10 @@ import {
   profilePurpose,
   rawDocumentHint,
 } from "./profile-inspector.ts";
+import { Check, Errors } from "typebox/value";
 
 const NEW_PROFILE = "__new_profile__";
+const SAVE_CURRENT_PROFILE = "__save_current_profile__";
 const DELETE_PROFILE = "__delete_profile__";
 const CANCEL = "__cancel__";
 const PROFILE_LIST_ROWS = 10;
@@ -43,7 +47,7 @@ const SIDEBAR_MAX_COLUMNS = 56;
  */
 const PROFILE_LIST_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 12,
-  maxPrimaryColumnWidth: 32,
+  maxPrimaryColumnWidth: 20,
 };
 
 /**
@@ -61,7 +65,7 @@ const EDITOR_TUI_STUB: TUI = {
   terminal: { rows: process.stdout.rows ?? 40 },
 } as unknown as TUI;
 
-type ProfileScene = "picker" | "editor" | "create" | "edit" | "delete";
+type ProfileScene = "picker" | "editor" | "fields" | "create" | "edit" | "delete";
 
 function parseProfileDocument(input: string): Readonly<Record<string, unknown>> {
   const parsed: unknown = JSON.parse(input);
@@ -73,9 +77,21 @@ function parseProfileDocument(input: string): Readonly<Record<string, unknown>> 
   return document;
 }
 
+function validateProfileDocument(document: Readonly<Record<string, unknown>>): void {
+  if (Check(PROFILE_DOC_SCHEMA, document)) return;
+  const errors = [...Errors(PROFILE_DOC_SCHEMA, document)];
+  const error = errors.find((entry) => entry.keyword === "anyOf") ?? errors[0];
+  if (error === undefined) throw new Error("profile JSON contains an invalid setting");
+  const path =
+    error.instancePath === "" ? "document" : error.instancePath.slice(1).replaceAll("/", ".");
+  throw new Error(`profile JSON ${path}: ${error.message}`);
+}
+
 export interface ProfileWorkspaceOptions {
   readonly agentDir: string;
   readonly activeProfile: () => string;
+  /** Effective profile body, including a trusted project overlay when present. */
+  readonly currentProfile?: () => Readonly<Record<string, unknown>>;
   readonly onUse: (name: string) => void | Promise<void>;
   readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
   readonly onClose: () => void;
@@ -102,8 +118,11 @@ export class ProfileWorkspaceComponent implements Component {
   private scene: ProfileScene = "picker";
   private selected: string | undefined;
   private nameInput = "";
+  private creationSource: string | undefined;
+  private copyEffectiveProfile = false;
   private usePending = false;
   private editor: ExtensionEditorComponent | undefined;
+  private fields: ProfileSettingsComponent | undefined;
   private list: SelectList;
 
   constructor(options: ProfileWorkspaceOptions) {
@@ -113,16 +132,36 @@ export class ProfileWorkspaceComponent implements Component {
   }
 
   invalidate(): void {
+    if (this.scene === "fields") {
+      this.fields?.invalidate();
+      return;
+    }
     this.list.invalidate();
   }
 
   render(width: number, context?: RenderContext): string[] {
     const header = this.header();
     if (this.scene === "create") {
+      const title =
+        this.creationSource === undefined
+          ? "profiles · create profile"
+          : "profiles · save as new profile";
+      const source =
+        this.creationSource === undefined
+          ? "starts blank; unset settings inherit the defaults"
+          : `copies ${this.creationSource}; you can edit the copy after saving`;
       return [
-        theme.bold(theme.fg("accent", truncateToWidth("profiles · new", width, ""))),
-        theme.fg("muted", truncateToWidth("type a name; enter create; esc back", width, "")),
-        theme.fg("text", truncateToWidth(`> ${this.nameInput}`, width, "")),
+        theme.bold(theme.fg("accent", truncateToWidth(title, width, "…"))),
+        theme.fg("muted", truncateToWidth("name the profile; enter save; esc back", width, "…")),
+        "",
+        theme.fg("dim", truncateToWidth("name", width, "…")),
+        theme.fg("text", truncateToWidth(`> ${this.nameInput}`, width, "…")),
+        "",
+        theme.fg("muted", truncateToWidth(source, width, "…")),
+        theme.fg(
+          "dim",
+          truncateToWidth("after saving: choose use, edit settings, or edit JSON", width, "…"),
+        ),
       ];
     }
     if (this.scene === "edit") {
@@ -131,8 +170,17 @@ export class ProfileWorkspaceComponent implements Component {
       }
       return this.editor.render(width, context);
     }
+    if (this.scene === "fields") {
+      return (
+        this.fields?.render(width, context) ?? [theme.fg("warning", "profile fields unavailable")]
+      );
+    }
     if (width < INSPECTOR_COLUMNS || this.scene === "delete") {
-      return [...header, ...this.list.render(width, context?.offset(header.length, 0))];
+      const visibleHeader = this.scene === "picker" && width <= 20 ? header.slice(0, 1) : header;
+      return [
+        ...visibleHeader,
+        ...this.list.render(width, context?.offset(visibleHeader.length, 0)),
+      ];
     }
     return this.renderWithInspector(width, header, context);
   }
@@ -151,7 +199,16 @@ export class ProfileWorkspaceComponent implements Component {
       this.editor?.handleInput(data);
       return;
     }
+    if (this.scene === "fields") {
+      this.fields?.handleInput(data);
+      return;
+    }
     this.list.handleInput(data);
+  }
+
+  setMaxVisible(rows: number): void {
+    this.list.setMaxVisible(rows);
+    this.fields?.setMaxVisible(rows);
   }
 
   private handleTuiInput(event: TuiInputEvent): void {
@@ -170,6 +227,8 @@ export class ProfileWorkspaceComponent implements Component {
           theme.bold(theme.fg("accent", `profile · ${this.selected ?? "unknown"}`)),
           theme.fg("muted", "enter or click choose  esc profiles"),
         ];
+      case "fields":
+        return [];
       case "delete":
         return [
           theme.bold(theme.fg("warning", `delete ${this.selected ?? "profile"}?`)),
@@ -194,7 +253,7 @@ export class ProfileWorkspaceComponent implements Component {
     );
     const inspectorWidth = Math.max(20, width - sidebarWidth - 3);
     const listLines = this.list.render(sidebarWidth, context?.offset(header.length, 0));
-    const selected = this.scene === "picker" ? this.selectedProfileName() : this.selected;
+    const selected = this.scene === "picker" ? this.selectedPickerValue() : this.selected;
     const inspector = this.inspectorLines(selected, inspectorWidth);
     const rows = Math.max(listLines.length, inspector.length);
     const body: string[] = [];
@@ -206,18 +265,25 @@ export class ProfileWorkspaceComponent implements Component {
     return [...header, ...body];
   }
 
-  private selectedProfileName(): string | undefined {
-    const item = this.list.getSelectedItem();
-    return item?.value === NEW_PROFILE ? undefined : item?.value;
+  private selectedPickerValue(): string | undefined {
+    return this.list.getSelectedItem()?.value;
   }
 
-  private inspectorLines(name: string | undefined, width: number): string[] {
-    if (name === undefined) {
+  private inspectorLines(selection: string | undefined, width: number): string[] {
+    if (selection === NEW_PROFILE) {
       return [
-        theme.bold(theme.fg("accent", "new profile")),
-        theme.fg("muted", "creates a global profile document"),
+        theme.bold(theme.fg("accent", "create profile")),
+        theme.fg("muted", "start blank, then edit typed settings or the raw JSON"),
       ];
     }
+    if (selection === SAVE_CURRENT_PROFILE) {
+      return [
+        theme.bold(theme.fg("accent", "save current as new profile")),
+        theme.fg("muted", "copy the effective profile without switching away from it"),
+      ];
+    }
+    const name = selection;
+    if (name === undefined) return [];
     const body = readProfileDocument(this.options.agentDir, name);
     if (body === undefined) {
       return [
@@ -256,7 +322,16 @@ export class ProfileWorkspaceComponent implements Component {
           label: name === active ? `${name} (active)` : name,
           description: profileDescription(readProfileDocument(this.options.agentDir, name)),
         })),
-        { value: NEW_PROFILE, label: "new profile", description: "create a named profile" },
+        {
+          value: NEW_PROFILE,
+          label: "new profile",
+          description: "start blank, then choose typed settings or raw JSON",
+        },
+        {
+          value: SAVE_CURRENT_PROFILE,
+          label: "save current as new profile",
+          description: `copy ${active} into a new profile without switching profiles`,
+        },
       ],
       PROFILE_LIST_ROWS,
       getSelectListTheme(),
@@ -277,7 +352,17 @@ export class ProfileWorkspaceComponent implements Component {
         { value: "duplicate", label: "duplicate", description: "create a copy and open it" },
         { value: "delete", label: "delete", description: "move it to a timestamped backup" },
         { value: "edit", label: "edit profile", description: "change any profile setting as JSON" },
+        {
+          value: "fields",
+          label: "edit settings",
+          description: "browse the typed profile and extension settings",
+        },
         { value: "back", label: "back to profiles", description: "leave this editor" },
+        {
+          value: "save-as",
+          label: "save as new profile",
+          description: "copy this profile under another name without switching",
+        },
       ],
       PROFILE_LIST_ROWS,
       getSelectListTheme(),
@@ -308,8 +393,11 @@ export class ProfileWorkspaceComponent implements Component {
 
   private openPickerItem(value: string): void {
     if (value === NEW_PROFILE) {
-      this.scene = "create";
-      this.nameInput = "";
+      this.beginCreate();
+      return;
+    }
+    if (value === SAVE_CURRENT_PROFILE) {
+      this.beginCreate(this.options.activeProfile(), true);
       return;
     }
     this.selected = value;
@@ -333,6 +421,17 @@ export class ProfileWorkspaceComponent implements Component {
       this.editor.focused = true;
       return;
     }
+    if (value === "fields") {
+      this.scene = "fields";
+      this.fields = new ProfileSettingsComponent({
+        agentDir: this.options.agentDir,
+        name,
+        ...(this.options.editor === undefined ? {} : { editor: this.options.editor }),
+        onNotice: this.options.onNotice,
+        onClose: () => this.showEditor(),
+      });
+      return;
+    }
     if (value === "duplicate") {
       const copy = nextProfileName(name, listProfileNames(this.options.agentDir));
       const body = readProfileDocument(this.options.agentDir, name);
@@ -341,6 +440,10 @@ export class ProfileWorkspaceComponent implements Component {
       this.selected = copy;
       this.options.onNotice(`profile: duplicated ${name} to ${copy}`, "info");
       this.showEditor();
+      return;
+    }
+    if (value === "save-as") {
+      this.beginCreate(name);
       return;
     }
     if (value === "delete") {
@@ -366,9 +469,26 @@ export class ProfileWorkspaceComponent implements Component {
         );
         return;
       }
-      writeProfileDocument(this.options.agentDir, name, {});
+      const sourceName = this.creationSource;
+      const body =
+        sourceName === undefined
+          ? {}
+          : this.copyEffectiveProfile && this.options.currentProfile !== undefined
+            ? this.options.currentProfile()
+            : readProfileDocument(this.options.agentDir, sourceName);
+      if (body === undefined) {
+        this.options.onNotice(`profile: could not read ${sourceName}`, "error");
+        return;
+      }
+      writeProfileDocument(this.options.agentDir, name, body);
       this.selected = name;
-      this.options.onNotice(`profile: created ${name}`, "info");
+      this.options.onNotice(
+        sourceName === undefined
+          ? `profile: created ${name}`
+          : `profile: saved ${sourceName} as ${name}`,
+        "info",
+      );
+      this.creationSource = undefined;
       this.showEditor();
       return;
     }
@@ -405,6 +525,7 @@ export class ProfileWorkspaceComponent implements Component {
     if (name === undefined) return;
     try {
       const document = parseProfileDocument(input);
+      validateProfileDocument(document);
       writeProfileDocument(this.options.agentDir, name, document);
       this.options.onNotice(`profile: ${name} saved`, "info");
       this.showEditor();
@@ -458,16 +579,29 @@ export class ProfileWorkspaceComponent implements Component {
 
   private showPicker(): void {
     this.scene = "picker";
+    this.creationSource = undefined;
+    this.copyEffectiveProfile = false;
     if (this.editor !== undefined) this.editor.focused = false;
     this.editor = undefined;
+    this.fields = undefined;
     this.list = this.makePicker();
   }
 
   private showEditor(): void {
     this.scene = "editor";
+    this.creationSource = undefined;
+    this.copyEffectiveProfile = false;
     if (this.editor !== undefined) this.editor.focused = false;
     this.editor = undefined;
+    this.fields = undefined;
     this.list = this.makeEditor();
+  }
+
+  private beginCreate(sourceName?: string, copyEffective = false): void {
+    this.scene = "create";
+    this.nameInput = "";
+    this.creationSource = sourceName;
+    this.copyEffectiveProfile = copyEffective;
   }
 
   private async useProfile(name: string): Promise<void> {

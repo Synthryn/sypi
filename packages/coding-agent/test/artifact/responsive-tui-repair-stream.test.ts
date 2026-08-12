@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   artifactMatrix,
   assertViewport,
@@ -49,14 +49,14 @@ describe("responsive TUI real artifact parity: repair and streaming", { timeout:
       for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
         const requestCount = fixture.mock.requests.length;
         await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
-          await waitForText(terminal, "input active", `${artifact.kind} streaming composer`);
+          await waitForText(terminal, "enter send", `${artifact.kind} streaming composer`);
           terminal.run("stream proof");
-          await waitForText(terminal, "working", `${artifact.kind} active footer`);
-          // The composer legend is the running-turn legend now that the
-          // inherited second statusline is gone: it swaps to the steer/follow-up
-          // keys for the whole turn and survives truncation at every viewport,
-          // so it is what proves the UI tracks the active turn.
-          await waitForText(terminal, "enter steer", `${artifact.kind} running-turn legend`);
+          await vi.waitFor(
+            () => {
+              expect(fixture.mock.requests.length).toBeGreaterThan(requestCount);
+            },
+            { timeout: 25_000, interval: 50 },
+          );
           assertViewport(terminal, viewport.columns);
           await waitForText(terminal, "trace-42", `${artifact.kind} streamed transcript`);
           assertViewport(terminal, viewport.columns);

@@ -24,6 +24,7 @@ type CommandContext = {
     extensionRunner: { getCommand: (name: string) => unknown };
   };
   flushPendingBashComponents: () => void;
+  confirmPromptCacheIdle: () => Promise<boolean>;
   isExtensionCommand: (text: string) => boolean;
   handleModelCommand: (searchTerm?: string) => Promise<void>;
   handleProfileCommand: (name: string) => Promise<void>;
@@ -94,6 +95,7 @@ function createContext(ownedCommands: readonly string[] = []): CommandContext {
       },
     },
     flushPendingBashComponents: vi.fn<() => void>(),
+    confirmPromptCacheIdle: vi.fn<() => Promise<boolean>>(async () => true),
     isExtensionCommand: (text: string) => {
       const spaceIndex = text.indexOf(" ");
       const name = spaceIndex === -1 ? text.slice(1) : text.slice(1, spaceIndex);

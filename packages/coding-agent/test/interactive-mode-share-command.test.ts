@@ -15,6 +15,7 @@ type ShareCommandContext = {
     prompt: (text: string, options?: unknown) => Promise<void>;
   };
   flushPendingBashComponents: () => void;
+  confirmPromptCacheIdle: () => Promise<boolean>;
   isExtensionCommand: (text: string) => boolean;
   onInputCallback?: (input: { text: string; images: unknown[] }) => void;
   pendingUserInputs: Array<{ text: string; images: unknown[] }>;
@@ -45,6 +46,7 @@ describe("InteractiveMode /share", () => {
         prompt: vi.fn<(text: string, options?: unknown) => Promise<void>>(async () => {}),
       },
       flushPendingBashComponents: vi.fn<() => void>(),
+      confirmPromptCacheIdle: vi.fn<() => Promise<boolean>>(async () => true),
       isExtensionCommand: () => false,
       pendingUserInputs: [],
     };

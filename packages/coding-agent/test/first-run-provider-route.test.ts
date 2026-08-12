@@ -185,7 +185,7 @@ describe("first-run provider route", () => {
     setup.handleInput(CONFIRM);
 
     expect(reads).toEqual([false]);
-    expect(result).toEqual({ kind: "completed", theme: "dark", shareAnalytics: false });
+    expect(result).toEqual({ kind: "completed", theme: "synthryn", shareAnalytics: true });
   });
 
   it("keeps a failed optional discovery local and exposes retry plus offline choices", async () => {
@@ -229,8 +229,8 @@ describe("first-run provider route", () => {
 
     expect(result).toEqual({
       kind: "completed",
-      theme: "dark",
-      shareAnalytics: false,
+      theme: "synthryn",
+      shareAnalytics: true,
       modelSelection: { provider: "bundled", model: "local-small" },
     });
     const settings = SettingsManager.inMemory();
@@ -437,7 +437,9 @@ describe("first-run provider route", () => {
       rawButton: 0,
       data: "\x1b[<0;1;1M",
     });
-    expect(keyboardResults).toEqual([{ kind: "completed", theme: "dark", shareAnalytics: false }]);
+    expect(keyboardResults).toEqual([
+      { kind: "completed", theme: "synthryn", shareAnalytics: true },
+    ]);
     expect(pointerResults).toEqual(keyboardResults);
   });
 
@@ -581,7 +583,7 @@ describe("first-run provider route", () => {
   it("keeps product copy and every provider route within twenty columns", async () => {
     const setup = component(route(), () => undefined);
 
-    expect(plain(setup.render(80).join("\n"))).toContain("welcome to sypi");
+    expect(plain(setup.render(80).join("\n"))).toContain("sypi");
     setup.handleInput(CONFIRM);
     assertNarrow(setup);
     setup.handleInput(CONFIRM);

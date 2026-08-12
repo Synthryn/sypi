@@ -15,6 +15,7 @@ type ChangelogCommandContext = {
     prompt: (text: string, options?: unknown) => Promise<void>;
   };
   flushPendingBashComponents: () => void;
+  confirmPromptCacheIdle: () => Promise<boolean>;
   isExtensionCommand: (text: string) => boolean;
   onInputCallback?: (text: string) => void;
   pendingUserInputs: Array<{ text: string; images: unknown[] }>;
@@ -48,6 +49,7 @@ describe("InteractiveMode /changelog", () => {
         prompt: vi.fn<() => Promise<void>>(async () => {}),
       },
       flushPendingBashComponents: vi.fn<() => void>(),
+      confirmPromptCacheIdle: vi.fn<() => Promise<boolean>>(async () => true),
       isExtensionCommand: () => false,
       pendingUserInputs: [],
       showStatus,

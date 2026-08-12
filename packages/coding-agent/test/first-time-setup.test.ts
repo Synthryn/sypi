@@ -30,6 +30,7 @@ import {
   FirstTimeSetupComponent,
   type FirstTimeSetupResult,
 } from "../src/modes/interactive/components/first-time-setup.ts";
+import { renderSweep } from "../src/modes/interactive/components/first-time-setup-motion.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
 
@@ -453,7 +454,7 @@ describe("first-run startup bootstrap", () => {
       status: "pending",
       defaults: { shareAnalytics: false },
     });
-    expect(resolveStartupTheme(bootstrap.settingsManager, "light")).toBe("light");
+    expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("synthryn");
     expect(shouldRunFirstTimeSetup(bootstrap.settingsManager)).toBe(true);
   });
 
@@ -473,8 +474,8 @@ describe("first-run startup bootstrap", () => {
       status: "pending",
       defaults: { theme: "light", shareAnalytics: false },
     });
-    expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("light");
-    expect(resolveStartupChoiceTheme(bootstrap.settingsManager, "dark")).toBe("light");
+    expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("synthryn");
+    expect(resolveStartupChoiceTheme(bootstrap.settingsManager, "dark")).toBe("synthryn");
     expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
       "cautious.json",
       "focused.json",
@@ -505,7 +506,7 @@ describe("first-run startup bootstrap", () => {
     const bootstrap = bootstrapStartupSettings(projectDir, agentDir, { profileName: "focused" });
 
     expect(bootstrap.profileName).toBe("focused");
-    expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("light");
+    expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("synthryn");
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ settings: { theme: "light" } });
   });
 
@@ -688,10 +689,8 @@ describe("first-time setup analytics default", () => {
 
     component.handleInput(CONFIRM);
     const resumed = component.render(80).map(plain);
-    expect(resumed.join("\n")).toContain("appearance");
-    expect(resumed.find((line) => line.trimStart().startsWith("> "))).toContain(
-      "light terminal palette",
-    );
+    expect(resumed.join("\n")).toContain("theme");
+    expect(resumed.find((line) => line.trimStart().startsWith("> "))).toContain("Dracula");
   });
 
   it("gives exit options identical pointer and keyboard outcomes", () => {
@@ -772,7 +771,7 @@ describe("first-time setup analytics default", () => {
     assertNarrow();
   });
 
-  it("teaches current settings, model, login, and replay routes without a command dump", () => {
+  it("keeps the intro to the brand line before teaching setup routes", () => {
     const component = new FirstTimeSetupComponent({
       detectedTheme: "dark",
       motionLevel: "none",
@@ -785,18 +784,18 @@ describe("first-time setup analytics default", () => {
       onCancel: () => undefined,
     });
 
-    expect(component.render(80).join("\n")).toContain(
-      "edit choices in /settings; replay with sypi --setup",
-    );
-    expect(component.render(80).join("\n")).toContain(
-      "type $<skill> to launch skills; / opens commands",
-    );
+    const intro = component.render(80).join("\n");
+    expect(plain(intro)).toContain("sypi");
+    expect(plain(intro)).toContain("----");
+    expect(plain(intro)).not.toContain("welcome to");
+    expect(plain(intro)).not.toContain("edit choices");
+    expect(plain(intro)).not.toContain("type $<skill>");
     component.handleInput(CONFIRM);
-    expect(component.render(80).join("\n")).toContain("/settings");
+    expect(component.render(80).join("\n")).toContain("choose the palette");
     component.handleInput(CONFIRM);
-    expect(component.render(80).join("\n")).toContain("/settings");
+    expect(component.render(80).join("\n")).toContain("optional and off by default");
     component.handleInput(CONFIRM);
-    expect(component.render(80).join("\n")).toContain("/model and /login stay");
+    expect(component.render(80).join("\n")).toContain("choose a provider");
   });
 
   it("settles signature motion immediately for reduced and none", () => {
@@ -813,7 +812,7 @@ describe("first-time setup analytics default", () => {
         onSubmit: () => undefined,
         onCancel: () => undefined,
       });
-      expect(component.render(20).join("\n")).toContain("sypi");
+      expect(plain(component.render(20).join("\n"))).toContain("sypi");
       expect(scheduled).toBe(0);
     }
   });
@@ -837,17 +836,23 @@ describe("first-time setup analytics default", () => {
       onCancel: () => undefined,
     });
 
-    const revealed = () => component.render(20).some((line) => plain(line).trim() === "sypi");
-    expect(revealed()).toBe(false);
+    const rendered = () => component.render(20).join("\n");
+    const first = rendered();
+    clock.now = ONBOARDING_MOTION.periodMs;
+    const next = rendered();
+    expect(plain(first)).toContain("s");
+    expect(next).not.toBe(first);
     component.handleInput("x");
-    expect(revealed()).toBe(true);
+    const settled = rendered();
+    expect(plain(settled)).toContain("sypi");
+    expect(settled).not.toBe(next);
     expect(stopped).toBe(1);
     expect(renderRequests).toBe(1);
     component.dispose();
     expect(stopped).toBe(1);
   });
 
-  it("keeps setup title highlights moving without delaying keyboard input", () => {
+  it("keeps the intro atmosphere moving without delaying keyboard input", () => {
     const clock = { now: 0 };
     const component = new FirstTimeSetupComponent({
       detectedTheme: "dark",
@@ -859,31 +864,43 @@ describe("first-time setup analytics default", () => {
       onCancel: () => undefined,
     });
 
-    component.handleInput(CONFIRM);
     const first = component.render(80).join("\n");
     clock.now = ONBOARDING_MOTION.periodMs;
     const next = component.render(80).join("\n");
-    clock.now = 2_080;
-    const longRunning = component.render(80).join("\n");
+    const durationMs = ONBOARDING_MOTION.durationMs;
+    if (typeof durationMs !== "number")
+      throw new Error("onboarding motion must have a finite duration");
+    clock.now = durationMs;
+    const revealed = component.render(80).join("\n");
     clock.now += ONBOARDING_MOTION.periodMs;
     const later = component.render(80).join("\n");
 
-    const brandLine = (frame: string): string | undefined =>
-      frame
-        .split("\n")
-        .map(plain)
-        .find((line) => line.trim().toLowerCase() === "sypi");
-
     expect(next).not.toBe(first);
-    expect(longRunning).not.toBe(next);
-    expect(later).not.toBe(longRunning);
-    expect(brandLine(first)).toBeDefined();
-    expect(brandLine(next)).not.toBe(brandLine(first));
-    expect(component.render(80).join("\n")).toBe(later);
+    expect(plain(revealed).toLowerCase()).toContain("sypi");
+    expect(later).not.toBe(revealed);
     component.dispose();
   });
 
-  it("keeps the intro atmosphere live and disposes its timer", () => {
+  it("paints the shimmer in a short moving chunk", () => {
+    const painted: string[] = [];
+    const rendered = renderSweep(
+      "sypi",
+      1,
+      (chunk) => {
+        painted.push(chunk);
+        return chunk;
+      },
+      (chunk) => {
+        painted.push(chunk);
+        return `[${chunk.toUpperCase()}]`;
+      },
+    );
+
+    expect(rendered).toBe("[S]ypi");
+    expect(painted).toEqual(["s", "ypi"]);
+  });
+
+  it("loops the intro shimmer until input settles it", () => {
     const clock = { now: 0 };
     let tick: (() => void) | undefined;
     let renders = 0;
@@ -906,22 +923,28 @@ describe("first-time setup analytics default", () => {
       onCancel: () => undefined,
     });
 
-    clock.now = ONBOARDING_MOTION.durationMs === "sustained" ? 0 : ONBOARDING_MOTION.durationMs;
     const beforeReveal = component.render(80).join("\n");
+    clock.now = ONBOARDING_MOTION.periodMs;
     tick?.();
     clock.now += ONBOARDING_MOTION.periodMs;
     tick?.();
-    const afterReveal = component.render(80).join("\n");
+    const moving = component.render(80).join("\n");
+    clock.now += ONBOARDING_MOTION.periodMs;
+    tick?.();
+    const late = component.render(80).join("\n");
 
-    expect(renders).toBe(2);
-    expect(afterReveal).not.toBe(beforeReveal);
+    expect(renders).toBe(3);
+    expect(moving).not.toBe(beforeReveal);
+    expect(late).not.toBe(moving);
+    component.handleInput("x");
+    expect(stopped).toBe(1);
     component.dispose();
     expect(stopped).toBe(1);
     tick?.();
-    expect(renders).toBe(2);
+    expect(renders).toBe(4);
   });
 
-  it("repaints a mounted fullscreen setup after the reveal and across live phases", async () => {
+  it("repaints a mounted fullscreen setup through its looping live phase", async () => {
     initTheme("dark");
     const clock = { now: 0 };
     let tick: (() => void) | undefined;
@@ -948,30 +971,33 @@ describe("first-time setup analytics default", () => {
 
     tui.start();
     await terminal.waitForRender();
-    const first = terminal.getViewport().join("\n");
+    const directFirst = component.render(80).join("\n");
 
-    clock.now = 4_000;
+    clock.now = ONBOARDING_MOTION.periodMs;
     tick?.();
     await tui.waitForRenderForTest();
     await terminal.flush();
-    const afterTwoSeconds = terminal.getViewport().join("\n");
+    const directMoving = component.render(80).join("\n");
 
-    clock.now = 4_080;
+    clock.now = ONBOARDING_MOTION.periodMs * 2;
     tick?.();
     await tui.waitForRenderForTest();
     await terminal.flush();
-    const later = terminal.getViewport().join("\n");
+    const directLate = component.render(80).join("\n");
 
-    expect(afterTwoSeconds).not.toBe(first);
-    expect(later).not.toBe(afterTwoSeconds);
-    expect(stopped).toBe(0);
+    expect(directMoving).not.toBe(directFirst);
+    expect(directLate).not.toBe(directMoving);
+    component.handleInput("x");
+    await tui.waitForRenderForTest();
+    await terminal.flush();
+    expect(stopped).toBe(1);
     component.dispose();
     overlay.hide();
     tui.stop();
     expect(stopped).toBe(1);
   });
 
-  it("keeps the production timer requesting repaints after the reveal", async () => {
+  it("keeps the production timer alive for the looping reveal", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     let renderRequests = 0;
     const component = new FirstTimeSetupComponent({
@@ -989,14 +1015,16 @@ describe("first-time setup analytics default", () => {
       const first = component.render(80).join("\n");
 
       await vi.advanceTimersByTimeAsync(4_000);
-      const afterLongRun = component.render(80).join("\n");
+      const late = component.render(80).join("\n");
+      const requestsAfterLoop = renderRequests;
 
       await vi.advanceTimersByTimeAsync(80);
       const later = component.render(80).join("\n");
 
-      expect(renderRequests).toBeGreaterThan(40);
-      expect(afterLongRun).not.toBe(first);
-      expect(later).not.toBe(afterLongRun);
+      expect(renderRequests).toBeGreaterThan(20);
+      expect(late).not.toBe(first);
+      expect(later).not.toBe(late);
+      expect(renderRequests).toBeGreaterThan(requestsAfterLoop);
     } finally {
       component.dispose();
       vi.useRealTimers();
@@ -1016,11 +1044,11 @@ describe("first-time setup analytics default", () => {
     const wideOption = component
       .render(80)
       .map(plain)
-      .find((line) => line.includes("> dark terminal palette"));
+      .find((line) => line.includes("> Synthryn (default)"));
     const narrowOption = component
       .render(20)
       .map(plain)
-      .find((line) => line.includes("> dark terminal"));
+      .find((line) => line.includes("> Synthryn"));
 
     expect(wideOption?.startsWith(" ")).toBe(true);
     expect(narrowOption).toBeDefined();
@@ -1055,7 +1083,7 @@ describe("first-time setup analytics default", () => {
         onCancel: () => undefined,
       });
       keyboard.handleInput(CONFIRM);
-      expect(keyboard.render(width).join("\n")).toContain("appearance");
+      expect(keyboard.render(width).map(plain).join("\n")).toContain("theme");
       expect(keyboardStops).toBe(1);
 
       let pointerStops = 0;
@@ -1079,7 +1107,7 @@ describe("first-time setup analytics default", () => {
         rawButton: 0,
         data: "",
       });
-      expect(pointer.render(width).join("\n")).toContain("appearance");
+      expect(pointer.render(width).map(plain).join("\n")).toContain("theme");
       expect(pointerStops).toBe(1);
     }
   });

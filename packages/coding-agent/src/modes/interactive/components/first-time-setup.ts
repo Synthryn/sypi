@@ -18,7 +18,7 @@ import type {
 } from "../../../core/first-run-provider-route.ts";
 import type { FirstRunModelSelection } from "../../../core/settings-manager.ts";
 import type { MotionLevel } from "../../../core/tui/index.ts";
-import { type TerminalTheme, theme } from "../theme/theme.ts";
+import { theme } from "../theme/theme.ts";
 import { authorizationFailedNotice, authorizedNotice, conciseError } from "./first-run-notices.ts";
 import { FirstTimeSetupAuthorization } from "./first-time-setup-auth.ts";
 import {
@@ -30,7 +30,7 @@ import {
 export type FirstTimeSetupResult =
   | {
       readonly kind: "completed";
-      readonly theme: TerminalTheme;
+      readonly theme: string;
       readonly shareAnalytics: boolean;
       readonly modelSelection?: FirstRunModelSelection;
     }
@@ -46,7 +46,7 @@ export type {
 } from "../../../core/first-run-provider-route.ts";
 
 export interface FirstTimeSetupOptions {
-  readonly detectedTheme: TerminalTheme;
+  readonly detectedTheme: string;
   readonly motionLevel?: MotionLevel;
   readonly now?: () => number;
   readonly schedule?: MotionSchedule;
@@ -59,15 +59,17 @@ export interface FirstTimeSetupOptions {
   readonly providerRoute?: FirstRunProviderRoute;
   readonly copyText?: (text: string) => Promise<void>;
   readonly openUrl?: (url: string) => Promise<void>;
-  readonly onThemePreview: (themeName: TerminalTheme) => void;
+  readonly onThemePreview: (themeName: string) => void;
   readonly onRequestRender?: () => void;
   readonly onSubmit: (result: FirstTimeSetupResult) => void;
   readonly onCancel: () => void;
 }
 
-const THEME_OPTIONS: ReadonlyArray<{ value: TerminalTheme; label: string }> = [
-  { value: "dark", label: "dark terminal palette" },
-  { value: "light", label: "light terminal palette" },
+const THEME_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "synthryn", label: "Synthryn (default)" },
+  { value: "dracula", label: "Dracula" },
+  { value: "one-dark", label: "One Dark" },
+  { value: "maple", label: "Maple" },
 ];
 
 const ANALYTICS_OPTIONS: ReadonlyArray<{ value: boolean; label: string }> = [
@@ -165,10 +167,7 @@ export class FirstTimeSetupComponent implements Component {
     this.options = options;
     this.providerRoute = options.providerRoute ?? unavailableRoute();
     this.providerRouteEnabled = options.providerRoute !== undefined;
-    this.themeIndex = Math.max(
-      0,
-      THEME_OPTIONS.findIndex((option) => option.value === options.detectedTheme),
-    );
+    this.themeIndex = 0;
     this.motion = new FirstTimeSetupMotion({
       level: options.motionLevel ?? "full",
       foreground: (color, text) => theme.fg(color, text),
@@ -486,48 +485,14 @@ export class FirstTimeSetupComponent implements Component {
 
   private renderBody(width: number, viewportRows: number): RenderEntry[] {
     if (this.scene === "intro") {
-      const readinessMessage = this.options.readinessMessage?.();
-      return [
-        ...this.motion.intro
-          .render(width, viewportRows >= 28 ? 4 : viewportRows >= 20 ? 2 : 0)
-          .map((text) => ({ text, center: true })),
-        { text: "" },
-        { text: theme.bold(theme.fg("text", `welcome to ${APP_NAME}`)), center: true },
-        {
-          text:
-            width >= 28 && viewportRows >= 20
-              ? theme.fg("muted", "your code stays yours; choices stay reversible")
-              : "",
-          center: true,
-        },
-        {
-          text:
-            width >= 44 && viewportRows >= 28
-              ? theme.fg("muted", "edit choices in /settings; replay with sypi --setup")
-              : "",
-          center: true,
-        },
-        {
-          text:
-            width >= 48 && viewportRows >= 28
-              ? theme.fg("muted", "type $<skill> to launch skills; / opens commands")
-              : "",
-          center: true,
-        },
-        ...(readinessMessage === undefined
-          ? []
-          : [{ text: theme.fg("warning", readinessMessage), center: true, detail: true }]),
-        {
-          text: theme.fg("dim", this.compactHint("enter begin  esc setup options", width)),
-          center: true,
-          footer: true,
-        },
-      ];
+      return this.motion.intro
+        .render(width, viewportRows >= 28 ? 4 : viewportRows >= 20 ? 2 : 0)
+        .map((text) => ({ text, center: true }));
     }
     if (this.scene === "theme") {
       return this.choiceBody(
-        "setup · appearance",
-        `start with ${this.options.detectedTheme}; change it later in /settings`,
+        "setup · theme",
+        "choose the palette that should be used by SyPi",
         THEME_OPTIONS.map((option) => option.label),
         "up/down move  enter continue  esc setup options",
         width,

@@ -8,6 +8,7 @@ import {
   PROFILE_BOARD_WAIT_MS,
   renderedCell,
   selectedCommandCell,
+  selectedTextCell,
   settleBoard,
   stabilizeFrame,
   VIEWPORTS,
@@ -34,13 +35,13 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
       // The Profiles category pane renders the profile workspace directly, so
       // the workspace hints and board titles anchor each step (width-aware:
       // hints and titles truncate at 20 columns).
-      const pickerHint = "enter or click open";
+      const pickerHint = wide ? "enter or click open" : "locked";
       const editorHint = "profile ·";
       // The source and compiled artifact use equivalent settings-footer copy;
       // the narrow board title remains the stable return anchor.
       for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
         await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
-          await waitForText(terminal, "input active", `${artifact.kind} profile route composer`);
+          await waitForText(terminal, "enter send", `${artifact.kind} profile route composer`);
           await openSettingsPalette(terminal, `${artifact.kind} profile route palette`);
           await stabilizeFrame(terminal, `${artifact.kind} profile route palette`);
           await clickUntil(
@@ -59,7 +60,7 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
           await stabilizeFrame(terminal, `${artifact.kind} profile route category`);
           await clickUntil(
             terminal,
-            () => renderedCell(terminal, "→ profiles"),
+            () => selectedTextCell(terminal, "profiles"),
             "tab/← categories",
             `${artifact.kind} profile route pane`,
             PROFILE_BOARD_WAIT_MS,
@@ -74,13 +75,11 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
             PROFILE_BOARD_WAIT_MS,
           );
           await settleBoard(terminal, `${artifact.kind} profile route workspace`);
-          // The picker lists profiles alphabetically; at 20 columns the narrow
-          // board shows only the first row (cautious), so the pointer target is
-          // that visible profile instead of the below-the-fold active one.
+          // Startup seeds the four bundled profiles and keeps trusted active.
+          // At 20 columns the picker window shows the row immediately above it.
           await clickUntil(
             terminal,
-            () =>
-              wide ? renderedCell(terminal, "→ personal") : renderedCell(terminal, "cautious"),
+            () => (wide ? renderedCell(terminal, "→ trusted") : renderedCell(terminal, "locked")),
             editorHint,
             `${artifact.kind} profile route editor`,
             PROFILE_BOARD_WAIT_MS,
@@ -119,7 +118,7 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
           }
           await settleBoard(terminal, `${artifact.kind} profile route return`);
           terminal.press("escape");
-          await waitForText(terminal, "input active", `${artifact.kind} profile route restore`);
+          await waitForText(terminal, "enter send", `${artifact.kind} profile route restore`);
           assertViewport(terminal, viewport.columns);
         });
       }

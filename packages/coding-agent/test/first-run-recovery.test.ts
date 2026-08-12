@@ -185,7 +185,7 @@ describe("first-run receipt recovery", () => {
 
   it("repairs a receipt only after the startup repair action and preserves valid choices", async () => {
     const storage = new MemorySettingsStorage({
-      theme: "light",
+      theme: "synthryn",
       enableAnalytics: true,
       defaultProvider: "bundled",
       defaultModel: "local-small",
@@ -203,7 +203,7 @@ describe("first-run receipt recovery", () => {
         sceneRevision: FIRST_RUN_SCENE_REVISION,
         outcome: "completed",
         answers: {
-          theme: "light",
+          theme: "synthryn",
           shareAnalytics: true,
           modelSelection: { provider: "bundled", model: "local-small" },
         },

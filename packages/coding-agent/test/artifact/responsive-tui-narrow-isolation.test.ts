@@ -30,7 +30,7 @@ describe(
       const viewport = { columns: 20, rows: 8 } as const;
       for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
         await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
-          await waitForText(terminal, "input active", `${artifact.kind} pointer fallback composer`);
+          await waitForText(terminal, "enter send", `${artifact.kind} pointer fallback composer`);
           await openSettingsPalette(terminal, `${artifact.kind} pointer fallback palette`);
           await stabilizeFrame(terminal, `${artifact.kind} pointer fallback palette`);
           const settingsCell = await selectedCommandCell(terminal, "settings");
@@ -58,7 +58,7 @@ describe(
           await waitForText(terminal, "profiles", `${artifact.kind} restored settings board`);
           assertViewport(terminal, 20);
           terminal.press("escape");
-          await waitForText(terminal, "input active", `${artifact.kind} pointer fallback cancel`);
+          await waitForText(terminal, "enter send", `${artifact.kind} pointer fallback cancel`);
         });
       }
     });
@@ -68,10 +68,10 @@ describe(
       for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
         const requestCount = fixture.mock.requests.length;
         await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
-          await waitForText(terminal, "input active", `${artifact.kind} cancellation composer`);
+          await waitForText(terminal, "enter send", `${artifact.kind} cancellation composer`);
           await openSettingsPalette(terminal, `${artifact.kind} palette open`);
           terminal.press("escape");
-          await waitForText(terminal, "input active", `${artifact.kind} palette cancel`);
+          await waitForText(terminal, "enter send", `${artifact.kind} palette cancel`);
 
           await openSettingsPalette(terminal, `${artifact.kind} picker palette`);
           await stabilizeFrame(terminal, `${artifact.kind} picker palette`);
@@ -87,13 +87,8 @@ describe(
           await waitForText(terminal, "Ask anything", `${artifact.kind} picker cancel`);
 
           terminal.run("abort proof");
-          await waitForText(terminal, "working", `${artifact.kind} live operation`);
-          // agent_start (which renders the working footer) precedes the first
-          // transport POST, so an abort right after "working" can cancel a
-          // request that never left the process and prove nothing. Settle on
-          // the mock having recorded the request: the mock holds its first
-          // text delta for 650ms, so the stream is still live here and the
-          // escape below aborts a real in-flight request.
+          // The compact HUD keeps the composer legend stable during a turn;
+          // the mock request is the deterministic in-flight boundary.
           await vi.waitFor(
             () => {
               expect(fixture.mock.requests.length).toBeGreaterThan(requestCount);
@@ -101,13 +96,13 @@ describe(
             { timeout: 25_000, interval: 50 },
           );
           terminal.press("escape");
-          await waitForText(terminal, "input active", `${artifact.kind} live abort`);
+          await waitForText(terminal, "enter send", `${artifact.kind} live abort`);
 
           terminal.press("escape");
           terminal.press("escape");
           await waitForText(
             terminal,
-            "input active",
+            "enter send",
             `${artifact.kind} repeated escape remains local`,
           );
           expect(terminal.screen().toLowerCase()).not.toContain("no entries in session");

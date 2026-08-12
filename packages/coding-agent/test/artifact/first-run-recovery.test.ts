@@ -485,11 +485,11 @@ describe("first-run recovery real artifact parity", () => {
         const keyboard = await launchRuntime(artifact, "cancel", runtimeMock, viewport);
         const pointer = await launchRuntime(artifact, "cancel", runtimeMock, viewport);
         try {
-          await waitForText(keyboard.terminal, "welcome to", `${artifact.kind} keyboard welcome`);
+          await waitForText(keyboard.terminal, "sypi", `${artifact.kind} keyboard welcome`);
           keyboard.terminal.press("enter");
           await waitForText(keyboard.terminal, "continue", `${artifact.kind} keyboard appearance`);
 
-          await waitForText(pointer.terminal, "welcome to", `${artifact.kind} pointer welcome`);
+          await waitForText(pointer.terminal, "sypi", `${artifact.kind} pointer welcome`);
           pointer.terminal.mouse(1, 1);
           pointer.terminal.mouse(1, 1, { release: true });
           await waitForText(pointer.terminal, "continue", `${artifact.kind} pointer appearance`);
@@ -535,13 +535,13 @@ async function driveCancelRecovery(
   runtime: RuntimeSession,
   artifact: RuntimeArtifact,
 ): Promise<void> {
-  await waitForText(runtime.terminal, "welcome to", `${artifact.kind} first-run welcome`);
+  await waitForText(runtime.terminal, "sypi", `${artifact.kind} first-run welcome`);
   runtime.terminal.press("escape");
   await waitForText(runtime.terminal, "setup options", `${artifact.kind} cancel options`);
   runtime.terminal.press("down");
   runtime.terminal.press("down");
   runtime.terminal.press("enter");
-  await waitForText(runtime.terminal, "input active", `${artifact.kind} pending setup return`);
+  await waitForText(runtime.terminal, "enter send", `${artifact.kind} pending setup return`);
   expect(existsSync(join(runtime.workspace.agentDir, "settings.json"))).toBe(false);
 }
 
@@ -553,7 +553,7 @@ async function driveReplayRecovery(
   await waitForText(runtime.terminal, "replay completed", `${artifact.kind} replay confirmation`);
   runtime.terminal.press("down");
   runtime.terminal.press("enter");
-  await waitForText(runtime.terminal, "input active", `${artifact.kind} replay decline`);
+  await waitForText(runtime.terminal, "enter send", `${artifact.kind} replay decline`);
   expect(readFileSync(join(runtime.workspace.agentDir, "settings.json"), "utf8")).toBe(before);
 }
 
