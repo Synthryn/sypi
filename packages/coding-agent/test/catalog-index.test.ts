@@ -64,6 +64,21 @@ describe("product extension catalog", () => {
     expect(swagger.license).toBe("MIT");
     expect(swagger.homepage).toMatch(/^https:\/\//);
     expect(swagger.docs).toMatch(/^https:\/\//);
+    const remote = requireEntry(index, "remote");
+    expect(remote).toMatchObject({
+      extension: "@synthryn/sypi-remote",
+      summary: "private authenticated web and mobile control surface for SyPi",
+      extensionApi: ">=0.4 <0.5",
+      official: true,
+      core: false,
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-remote@0.5.0",
+      },
+      requirements: [{ kind: "system-tool", name: "npm" }],
+    });
+    if (remote.source.kind !== "remote") throw new Error("remote source is not remote");
+    expect(remote.source.integrity).toMatch(/^sha512-[A-Za-z0-9+/]+={0,2}$/);
     const core = index.extensions.filter((entry) => entry.core === true);
     // The `core` annotation covers exactly the bundled tier: the 28 packages
     // under packages/extensions/core/. The flag is the listing view of that
@@ -184,7 +199,7 @@ describe("product extension catalog", () => {
       name: "third-party",
       extension: "sypi-third-party",
       summary: "a third-party extension contributed by pull request",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: { kind: "remote", spec: "npm:sypi-third-party@0.1.0" },
       author: "someone",
     };

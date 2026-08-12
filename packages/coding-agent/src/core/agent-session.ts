@@ -273,6 +273,10 @@ export interface ExtensionBindings {
   uiContext?: ExtensionUIContext;
   mode?: ExtensionMode;
   commandContextActions?: ExtensionCommandContextActions;
+  prompt?: (
+    text: string,
+    options?: { deliverAs?: "steer" | "followUp"; images?: ImageContent[] },
+  ) => Promise<void>;
   abortHandler?: () => void;
   shutdownHandler?: ShutdownHandler;
   onError?: ExtensionErrorListener;
@@ -343,6 +347,7 @@ export class AgentSession {
 
   private readonly lifecycle: AgentSessionLifecycle;
   private readonly debugTrace = new DebugTraceRecorder();
+  private eventListeners: AgentSessionEventListener[] = [];
 
   /** Tracks pending steering messages for UI display and exact queue mutation. */
   private steeringMessages: PendingUserMessage[] = [];
@@ -2097,6 +2102,15 @@ export class AgentSession {
     if (bindings.commandContextActions !== undefined) {
       this.extensionCommandContextActions = bindings.commandContextActions;
     }
+    this.extensionRunnerValue.bindPrompt(
+      bindings.prompt ??
+        ((text, options) =>
+          this.prompt(text, {
+            source: "extension",
+            ...(options?.deliverAs === undefined ? {} : { streamingBehavior: options.deliverAs }),
+            ...(options?.images === undefined ? {} : { images: options.images }),
+          })),
+    );
     if (bindings.abortHandler !== undefined) {
       this.extensionAbortHandler = bindings.abortHandler;
     }
@@ -2338,6 +2352,16 @@ export class AgentSession {
           void this.abort();
         },
         hasPendingMessages: () => this.pendingMessageCount > 0,
+        subscribeQueueUpdates: (listener) => {
+          const handler = (event: AgentSessionEvent): void => {
+            if (event.type === "queue_update") listener(event);
+          };
+          this.eventListeners.push(handler);
+          return () => {
+            const index = this.eventListeners.indexOf(handler);
+            if (index !== -1) this.eventListeners.splice(index, 1);
+          };
+        },
         rewindConversation: async (targetId) => {
           if (this.sessionManager.getEntry(targetId) === undefined) {
             throw new Error(`Entry ${targetId} not found`);

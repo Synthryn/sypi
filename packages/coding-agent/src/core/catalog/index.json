@@ -1495,6 +1495,33 @@
       "repository": "https://github.com/Synthryn/sypi",
       "author": "Synthryn",
       "license": "MIT"
+    },
+    {
+      "name": "remote",
+      "extension": "@synthryn/sypi-remote",
+      "summary": "private authenticated web and mobile control surface for SyPi",
+      "extensionApi": ">=0.4 <0.5",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-remote@0.5.0",
+        "integrity": "sha512-a2DZ4X952E/dla6bUsWMuXYFY9kOj7+kCYcI63Ie5MVugRDk0dytbMHFyKLFQJZHaMz35IsliQq5fX8oezBD3A=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "remote",
+      "tags": ["remote", "pwa", "mobile", "control"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-remote",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-remote/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     }
   ]
 }

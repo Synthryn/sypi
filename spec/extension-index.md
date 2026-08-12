@@ -27,7 +27,7 @@ An index is a single JSON object:
       "name": "web",
       "extension": "sypi-web",
       "summary": "key-free web fetch and search, ssrf-safe",
-      "extensionApi": ">=0.3 <0.4",
+      "extensionApi": ">=0.4 <0.5",
       "source": { "kind": "bundled", "path": "extensions/sypi-web" },
       "requirements": [{ "kind": "system-tool", "name": "npm" }],
       "official": true,

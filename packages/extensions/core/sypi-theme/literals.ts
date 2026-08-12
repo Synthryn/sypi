@@ -65,6 +65,9 @@ const THEME_DOMAIN = [
   // The palette for the browser page the OAuth callback serves. No terminal
   // theme reaches a browser, so this page carries its own.
   "packages/ai/src/auth/oauth/oauth-page-theme.ts",
+  // The official browser bundle contains its own CSS theme tokens and is
+  // checked separately by the remote package/UI gates.
+  "packages/extensions/optional/sypi-remote/web/app.js",
 ];
 
 const TEST_FILE = /(?:^|\/|\.)test\.[jt]s$/u;

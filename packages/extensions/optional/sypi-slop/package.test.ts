@@ -121,7 +121,7 @@ describe("sypi-slop package", () => {
     const record = catalog.extensions.find((entry) => entry["name"] === "slop");
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-slop",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-slop@0.5.0",

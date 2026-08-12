@@ -320,6 +320,19 @@ export { isActiveAgent } from "../core/subagent-manager.ts";
 export { renderPill } from "../core/subagent-manager.ts";
 /** Manager types. */
 export type { AgentActivitySnapshot, AgentHandle, ManagerDeps } from "../core/subagent-manager.ts";
+/** Shared multi-agent activity and decision seam for optional operator surfaces. */
+export { RemoteAgentRegistry, remoteAgentRegistry } from "../core/remote-agent-registry.ts";
+/** Remote multi-agent provider, command, snapshot, event, and decision contracts. */
+export type {
+  RemoteAgentCommand,
+  RemoteAgentProvider,
+  RemoteAgentRegistryEvent,
+  RemoteAgentSnapshot,
+  RemoteDecisionKind,
+  RemoteDecisionRequest,
+  RemoteDecisionResponder,
+  RemoteDecisionResponse,
+} from "../core/remote-agent-registry.ts";
 /** Default child tool allowlist. */
 export { DEFAULT_CHILD_TOOLS } from "../core/subagent-child.ts";
 /** Effective tool allowlist for a def under a profile. */

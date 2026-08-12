@@ -31,6 +31,7 @@ import {
   rosterKnownTools,
   resolveActiveProfileName,
   describeSubagentStep,
+  describeQuery,
   resolveSubagentProfile,
   rule,
   mountBoard,
@@ -43,7 +44,6 @@ import {
   catalogLine,
   confirmSubagentModelCost,
   DEFAULT_CHILD_TOOLS,
-  describeQuery,
   isSubagentModelCostConfirmed,
   isSubagentRole,
   loadAllSubagentDefinitions,
@@ -73,6 +73,11 @@ import { ensureOrchestratorModelSelection } from "./orchestrator-model-selection
 import { groupRosterToolWarnings } from "./roster-diagnostics.js";
 import { createAgentSplitPicker, createToolsToggle, PICKER_HINT } from "./ui.js";
 import { registerUltracode } from "./ultracode.js";
+import {
+  confirmRemoteModelSpawn,
+  invalidateRemoteAgents,
+  registerRemoteAgentProvider,
+} from "./remote.js";
 import { agentSettingsSummary, formatToolList } from "./widget.js";
 export { createAgentPicker, createToolsToggle, PICKER_HINT, toolsToggleChrome } from "./ui.js";
 export { groupRosterToolWarnings } from "./roster-diagnostics.js";
@@ -244,6 +249,7 @@ export function registerSubagents(api, wiring) {
   const transactions = createInteractiveToolRegistration();
   const managers = new Map();
   const managerStops = new Map();
+  const providerStops = new Map();
   const runtime =
     wiring.runtime?.create({ create: genericToolCard, renderers: toolCardRenderers }, { rule }) ??
     createSubagentAdapterRegistration({
@@ -296,6 +302,7 @@ export function registerSubagents(api, wiring) {
   // second footer pill keeps a duplicate count/state channel alive.
   const refreshActivity = (_text) => {
     pokeWidget?.();
+    invalidateRemoteAgents(liveCtx);
   };
   // When a child settles, the orchestrator MODEL learns at its next turn
   // boundary (before_agent_start below), so it never needs to poll op:status.
@@ -370,6 +377,22 @@ export function registerSubagents(api, wiring) {
       ctx.isProjectTrusted(),
     );
     managers.set(key, created);
+    providerStops.set(
+      key,
+      registerRemoteAgentProvider({
+        ctx,
+        manager: created,
+        currentContext: () => liveCtx,
+        availableAgents: () => [...wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).keys()],
+        spawn: (name, task, context, worktree, ticket) =>
+          spawnAgent(name, task, context, {
+            worktree,
+            ...(ticket === undefined ? {} : { ticket }),
+          }),
+        use: useAgent,
+        currentAgent: () => activeAgent,
+      }),
+    );
     const stop = lifecycle?.track(key, { cancel: () => created.shutdown() });
     if (stop !== undefined) managerStops.set(key, stop);
     return created;
@@ -466,11 +489,10 @@ export function registerSubagents(api, wiring) {
     if (spawnDef.model !== undefined && requiresSubagentCostConfirmation(spawnDef.model)) {
       const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name;
       if (!isSubagentModelCostConfirmed(profile, spawnDef.model)) {
-        const confirmed = await ctx.ui.confirm(
-          "confirm paid model",
-          `${spawnDef.model} is API-only (~$10 in / $50 out per 1M tokens); spawn anyway?`,
-        );
-        if (!confirmed) return `spawn cancelled: ${spawnDef.model} not confirmed by user`;
+        const prompt = `${spawnDef.model} is API-only (~$10 in / $50 out per 1M tokens); spawn anyway?`;
+        if (!(await confirmRemoteModelSpawn(ctx, name, prompt))) {
+          return `spawn cancelled: ${spawnDef.model} not confirmed by user`;
+        }
         confirmSubagentModelCost(profile, spawnDef.model);
       }
     }
@@ -553,6 +575,8 @@ export function registerSubagents(api, wiring) {
     const replacing = lifecycle !== undefined;
     lifecycle = await runtime.start(`session-${generation}`);
     if (replacing) {
+      for (const stop of providerStops.values()) stop();
+      providerStops.clear();
       managers.clear();
       managerStops.clear();
     } else {
@@ -608,6 +632,8 @@ export function registerSubagents(api, wiring) {
     await transactions.shutdown();
     lifecycle = undefined;
     managers.clear();
+    for (const stop of providerStops.values()) stop();
+    providerStops.clear();
     for (const stop of managerStops.values()) stop();
     managerStops.clear();
   });

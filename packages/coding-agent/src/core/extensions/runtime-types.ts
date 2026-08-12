@@ -176,6 +176,9 @@ export interface ExtensionContextActions {
   getSignal: () => AbortSignal | undefined;
   abort: () => void;
   hasPendingMessages: () => boolean;
+  subscribeQueueUpdates?: (
+    listener: (event: { steering: readonly string[]; followUp: readonly string[] }) => void,
+  ) => () => void;
   rewindConversation?: (targetId: string) => Promise<{ cancelled: boolean }>;
   shutdown: () => void;
   getContextUsage: () => ContextUsage | undefined;
