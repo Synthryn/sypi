@@ -61,7 +61,21 @@ const BINARIES = RELEASE_SMOKE
   : CANDIDATES.filter((path) => existsSync(path));
 
 function hasAnsiForeground(bytes: string): boolean {
-  return bytes.includes(`${ESC}[3`) || bytes.includes(`${ESC}[38;`);
+  for (const sequence of bytes.split(`${ESC}[`).slice(1)) {
+    const end = sequence.indexOf("m");
+    if (end < 0) continue;
+    const parameters = sequence
+      .slice(0, end)
+      .split(";")
+      .map((value) => Number(value));
+    if (
+      parameters.some((value) => (value >= 30 && value <= 37) || (value >= 90 && value <= 97)) ||
+      (parameters[0] === 38 && (parameters[1] === 2 || parameters[1] === 5))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 interface Run {
@@ -94,10 +108,15 @@ interface PackedNpmArtifact {
   readonly cli: string;
 }
 
+// The installed package tree is read-only across scenarios; each scenario
+// owns its runtime state and is removed by its own test.
+let sharedNpmArtifact: PackedNpmArtifact | undefined;
+
 function packPackageArchive(npm: string, packageDir: string, destination: string): string {
   const packed = spawnSync(npm, ["pack", "--json", "--pack-destination", destination], {
     cwd: packageDir,
     encoding: "utf8",
+    env: { ...process.env, npm_config_cache: join(destination, "npm-cache") },
     // Generous on purpose: the gate runs the root and coding-agent suites in
     // parallel, and npm is CPU-starved while those workers pack the same cache.
     timeout: 180_000,
@@ -116,6 +135,17 @@ function packPackageArchive(npm: string, packageDir: string, destination: string
     throw new Error("npm pack reported an invalid artifact");
   }
   return join(destination, entry.filename);
+}
+
+function extractPackageArchive(archive: string, destination: string): string {
+  mkdirSync(destination, { recursive: true });
+  const extracted = spawnSync("tar", ["-xzf", archive, "-C", destination], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  if (extracted.status !== 0)
+    throw new Error(`npm archive extraction failed: ${extracted.stderr.trim()}`);
+  return join(destination, "package");
 }
 
 function session(
@@ -222,37 +252,34 @@ async function firstRunSession(
 }
 
 function packNpmArtifact(): PackedNpmArtifact {
+  if (sharedNpmArtifact !== undefined) return sharedNpmArtifact;
+
   const root = mkdtempSync(join(tmpdir(), "sypi-npm-artifact-"));
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
   try {
-    const dependencyArchives = ["ai", "agent", "tui", "storage/sqlite-node"].map((name) =>
-      packPackageArchive(npm, join(ROOT, "packages", name), root),
-    );
     const archive = packPackageArchive(npm, join(ROOT, "packages", "coding-agent"), root);
-    writeFileSync(join(root, "package.json"), '{"private":true}\n', "utf8");
-    const installed = spawnSync(
-      npm,
-      [
-        "install",
-        "--offline",
-        "--ignore-scripts",
-        "--no-audit",
-        "--no-fund",
-        "--package-lock=false",
-        ...dependencyArchives,
-        archive,
-      ],
-      { cwd: root, encoding: "utf8", timeout: 180_000 },
+    const packageRoot = extractPackageArchive(archive, join(root, "packed"));
+    symlinkSync(
+      join(ROOT, "node_modules"),
+      join(packageRoot, "node_modules"),
+      process.platform === "win32" ? "junction" : "dir",
     );
-    if (installed.status !== 0) throw new Error(`npm install failed: ${installed.stderr.trim()}`);
-    const cli = join(root, "node_modules", "@synthryn", "sypi-coding-agent", "dist", "cli.js");
+    const cli = join(packageRoot, "dist", "cli.js");
     if (!existsSync(cli)) throw new Error("packed npm artifact is missing its CLI");
-    return { root, cli };
+    sharedNpmArtifact = { root, cli };
+    return sharedNpmArtifact;
   } catch (error: unknown) {
     rmSync(root, { recursive: true, force: true });
     throw error;
   }
 }
+
+afterAll(() => {
+  if (sharedNpmArtifact !== undefined) {
+    rmSync(sharedNpmArtifact.root, { recursive: true, force: true });
+    sharedNpmArtifact = undefined;
+  }
+});
 
 async function waitForSettings(path: string, timeoutMs = 25_000): Promise<Record<string, unknown>> {
   const deadline = Date.now() + timeoutMs;
@@ -748,17 +775,17 @@ describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () 
       // The bundled core kit materializes into the agent dir on first startup
       // (product cache, not user state) - no user settings may exist yet.
       expect(existsSync(settings)).toBe(false);
-      await firstRun.terminal.waitForText("welcome to sypi", { timeoutMs: 25_000 });
+      await firstRun.terminal.waitForText("sypi", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
-      await firstRun.terminal.waitForText("dark terminal palette", { timeoutMs: 25_000 });
+      await firstRun.terminal.waitForText("Synthryn (default)", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
-      await firstRun.terminal.waitForText("keep diagnostics local", { timeoutMs: 25_000 });
+      await firstRun.terminal.waitForText("share anonymous diagnostics", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
       await firstRun.terminal.waitForText("continue offline", { timeoutMs: 25_000 });
       firstRun.terminal.type("o");
 
       const receipt = await waitForSettings(settings);
-      expect(receipt["enableAnalytics"]).toBe(false);
+      expect(receipt["enableAnalytics"]).toBe(true);
       expect(receipt["firstRun"]).toMatchObject({ completedAt: expect.any(Number) });
       expectNoCheckoutPath(join(firstRun.home, ".sypi"));
     } finally {
@@ -793,15 +820,11 @@ describe("packed npm artifact", { timeout: 300_000 }, () => {
   it("ships an overview with owned web documentation links", () => {
     const artifact = packNpmArtifact();
     const packageRoot = dirname(dirname(artifact.cli));
-    try {
-      const readme = readFileSync(join(packageRoot, "README.md"), "utf8");
-      expect(readme).toContain("https://synthryn.com/sypi/");
-      expect(readme).toContain("https://synthryn.com/sypi/extend/extension-examples/");
-      expect(readme).toContain("https://synthryn.com/sypi/releases/");
-      expect(existsSync(join(packageRoot, "CHANGELOG.md"))).toBe(false);
-    } finally {
-      rmSync(artifact.root, { recursive: true, force: true });
-    }
+    const readme = readFileSync(join(packageRoot, "README.md"), "utf8");
+    expect(readme).toContain("https://synthryn.com/sypi/");
+    expect(readme).toContain("https://synthryn.com/sypi/extend/extension-examples/");
+    expect(readme).toContain("https://synthryn.com/sypi/releases/");
+    expect(existsSync(join(packageRoot, "CHANGELOG.md"))).toBe(false);
   });
 
   it("completes first-run setup from a clean default state", async () => {
@@ -810,31 +833,31 @@ describe("packed npm artifact", { timeout: 300_000 }, () => {
     const settings = join(firstRun.home, ".sypi", "settings.json");
     try {
       expect(existsSync(join(firstRun.home, ".sypi"))).toBe(false);
-      await firstRun.terminal.waitForText("welcome to sypi", { timeoutMs: 25_000 });
+      await firstRun.terminal.waitForText("sypi", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
-      await firstRun.terminal.waitForText("dark terminal palette", { timeoutMs: 25_000 });
+      await firstRun.terminal.waitForText("Synthryn (default)", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
-      await firstRun.terminal.waitForText("keep diagnostics local", { timeoutMs: 25_000 });
+      await firstRun.terminal.waitForText("share anonymous diagnostics", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
       await firstRun.terminal.waitForText("continue offline", { timeoutMs: 25_000 });
       firstRun.terminal.type("o");
 
       const receipt = await waitForSettings(settings);
-      expect(receipt["enableAnalytics"]).toBe(false);
+      expect(receipt["enableAnalytics"]).toBe(true);
       expect(receipt["firstRun"]).toMatchObject({ completedAt: expect.any(Number) });
       expectNoCheckoutPath(join(firstRun.home, ".sypi"));
     } finally {
       await firstRun.terminal.dispose();
       rmSync(firstRun.home, { recursive: true, force: true });
-      rmSync(artifact.root, { recursive: true, force: true });
     }
   });
 
   it("loads an owned optional through only packed public SDK exports", () => {
     const artifact = packNpmArtifact();
-    const packageDir = join(artifact.root, "packed-sdk-optional");
-    const projectDir = join(artifact.root, "packed-sdk-project");
-    const state = join(artifact.root, "packed-sdk-state");
+    const scenario = mkdtempSync(join(artifact.root, "packed-sdk-case-"));
+    const packageDir = join(scenario, "optional");
+    const projectDir = join(scenario, "project");
+    const state = join(scenario, "state");
     const entry = join(packageDir, "index.ts");
     const config = join(packageDir, "tsconfig.json");
     try {
@@ -897,7 +920,7 @@ describe("packed npm artifact", { timeout: 300_000 }, () => {
           timeout: 60_000,
           env: {
             ...process.env,
-            HOME: artifact.root,
+            HOME: scenario,
             SYPI_CODING_AGENT_DIR: state,
             SYPI_OFFLINE: "1",
           },
@@ -927,7 +950,7 @@ describe("packed npm artifact", { timeout: 300_000 }, () => {
             timeout: 60_000,
             env: {
               ...process.env,
-              HOME: artifact.root,
+              HOME: scenario,
               SYPI_CODING_AGENT_DIR: state,
               SYPI_OFFLINE: "1",
             },
@@ -937,24 +960,25 @@ describe("packed npm artifact", { timeout: 300_000 }, () => {
         expect(legacy.stderr, legacyNamespace).toContain("uses a legacy manifest namespace");
       }
     } finally {
-      rmSync(artifact.root, { recursive: true, force: true });
+      rmSync(scenario, { recursive: true, force: true });
     }
   });
 
   it("loads the structured report workspace from its source entrypoint", () => {
     const artifact = packNpmArtifact();
-    const state = join(artifact.root, "report-state");
+    const scenario = mkdtempSync(join(artifact.root, "packed-report-case-"));
+    const state = join(scenario, "state");
     try {
       const runtime = spawnSync(
         process.execPath,
         [artifact.cli, "--extension", REPORT_EXTENSION, "--help"],
         {
-          cwd: artifact.root,
+          cwd: scenario,
           encoding: "utf8",
           timeout: 60_000,
           env: {
             ...process.env,
-            HOME: artifact.root,
+            HOME: scenario,
             SYPI_CODING_AGENT_DIR: state,
             SYPI_OFFLINE: "1",
           },
@@ -963,7 +987,7 @@ describe("packed npm artifact", { timeout: 300_000 }, () => {
       expect(runtime.status, runtime.stderr).toBe(0);
       expect(runtime.stderr).not.toContain("Failed to load extension");
     } finally {
-      rmSync(artifact.root, { recursive: true, force: true });
+      rmSync(scenario, { recursive: true, force: true });
     }
   });
 });

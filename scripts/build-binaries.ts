@@ -324,12 +324,10 @@ function main(): void {
       requested.length > 0 ? TARGETS.filter((target) => requested.includes(target.name)) : TARGETS;
   }
 
-  // Refresh the JavaScript bundle every target compiles from.
+  // Refresh the JavaScript bundle every target compiles from. The package
+  // build is freshness-aware, so already-fresh nightly outputs are reused.
   console.log("binaries: building the host bundle and assets");
-  run(npm, ["--prefix", join(ROOT, "packages", "tui"), "run", "build"], ROOT);
-  run(npm, ["--prefix", join(ROOT, "packages", "ai"), "run", "build:offline"], ROOT);
-  run(npm, ["--prefix", join(ROOT, "packages", "agent"), "run", "build"], ROOT);
-  run(npm, ["--prefix", PACKAGE, "run", "build"], ROOT);
+  run(npm, ["run", "build:packages"], ROOT);
 
   let packageMetadata = requireSypiProductPackageMetadata(
     readFileSync(join(PACKAGE, "package.json"), "utf8"),

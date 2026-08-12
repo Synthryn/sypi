@@ -14,6 +14,7 @@
  * child fails, 0 otherwise.
  */
 import { spawn } from "node:child_process";
+import { availableParallelism } from "node:os";
 import { createInterface } from "node:readline";
 
 const args = process.argv.slice(2);
@@ -33,16 +34,46 @@ if (args.length === 0) {
   process.exit(2);
 }
 
+// GitHub's standard Linux runner exposes two vCPUs. Keep the root and
+// lightweight package lanes at one worker while the coding-agent lane gets
+// both; without this, each independently configured Vitest process creates a
+// full pool and the host spends its time scheduling rather than testing.
+const TWO_CORE_CI_VITEST_WORKERS = new Map([
+  ["test", 1],
+  ["test:pkg:coding-agent", 2],
+  ["test:pkg:ai", 1],
+  ["test:pkg:tui", 1],
+  ["test:pkg:agent", 1],
+  ["test:pkg:storage", 1],
+  ["test:optional-packages", 1],
+]);
+
+function ciVitestWorkerLimit(name) {
+  const cores = availableParallelism();
+  if (process.env["CI"] !== "true" || cores > 2) return undefined;
+  const requested = TWO_CORE_CI_VITEST_WORKERS.get(name);
+  return requested === undefined ? undefined : Math.min(requested, cores);
+}
+
 function runChild(name) {
   return new Promise((resolve) => {
     const started = performance.now();
+    const prefix = `[${name}]`;
+    const workerLimit = ciVitestWorkerLimit(name);
+    const env =
+      workerLimit === undefined
+        ? process.env
+        : { ...process.env, SYPI_VITEST_MAX_WORKERS: String(workerLimit) };
+    if (workerLimit !== undefined) {
+      console.log(`${prefix} vitest worker budget ${workerLimit}`);
+    }
     // Windows resolves `npm` to npm.cmd, which Node refuses to spawn without a
     // shell (CVE-2024-27980 hardening); elsewhere the direct spawn stays.
     const child = spawn("npm", ["run", name], {
       stdio: ["inherit", "pipe", "pipe"],
+      env,
       shell: process.platform === "win32",
     });
-    const prefix = `[${name}]`;
     let settled = false;
     const settle = (code) => {
       if (settled) return;
