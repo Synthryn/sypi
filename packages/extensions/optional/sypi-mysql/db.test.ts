@@ -5,10 +5,6 @@ import {
   type QueryOptions,
   type Runner,
 } from "./src/db.ts";
-import {
-  livePostgresRunner as runtimePostgresRunner,
-  liveRunner as runtimeMysqlRunner,
-} from "./runtime/db.js";
 
 type Call = {
   readonly method: string;
@@ -46,7 +42,11 @@ vi.mock("mysql2/promise", () => ({
 const postgres = vi.hoisted(() => {
   const calls: Array<{ readonly text: string; readonly values?: readonly unknown[] }> = [];
   class Cursor {
-    constructor(readonly text: string) {}
+    readonly text: string;
+
+    constructor(text: string) {
+      this.text = text;
+    }
 
     read(
       _rowCount: number,
@@ -77,6 +77,14 @@ const postgres = vi.hoisted(() => {
 
 vi.mock("pg", () => ({ default: { Client: postgres.Client } }));
 vi.mock("pg-cursor", () => ({ default: postgres.Cursor }));
+
+type RuntimeDb = {
+  readonly livePostgresRunner: Runner;
+  readonly liveRunner: Runner;
+};
+
+const runtimeDb = (await import(new URL("./runtime/db.js", import.meta.url).href)) as RuntimeDb;
+const { livePostgresRunner: runtimePostgresRunner, liveRunner: runtimeMysqlRunner } = runtimeDb;
 
 const CONNECTION = { host: "localhost", port: 3306, user: "reader" };
 const HOSTILE_OPTIONS = {

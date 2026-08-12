@@ -1,12 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  MAX_PROVIDER_REQUESTS,
-  MAX_RUNS,
-  MAX_TOOL_CALLS,
-  MAX_TURNS,
-  pruneAll,
-  resetTelemetryDb,
-} from "./store.js";
 
 const sqlite = vi.hoisted(() => {
   const run = vi.fn<(...params: Array<string | number | null>) => void>();
@@ -25,6 +17,19 @@ const sqlite = vi.hoisted(() => {
 });
 
 vi.mock("./sqlite.js", () => ({ openSqlite: sqlite.openSqlite }));
+
+type TelemetryStore = {
+  readonly MAX_PROVIDER_REQUESTS: number;
+  readonly MAX_RUNS: number;
+  readonly MAX_TOOL_CALLS: number;
+  readonly MAX_TURNS: number;
+  readonly pruneAll: () => Promise<void>;
+  readonly resetTelemetryDb: () => void;
+};
+
+const store = (await import(new URL("./store.js", import.meta.url).href)) as TelemetryStore;
+const { MAX_PROVIDER_REQUESTS, MAX_RUNS, MAX_TOOL_CALLS, MAX_TURNS, pruneAll, resetTelemetryDb } =
+  store;
 
 describe("telemetry store pruning", () => {
   beforeEach(() => {
