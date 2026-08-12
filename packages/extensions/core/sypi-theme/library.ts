@@ -38,7 +38,7 @@ export const BUILTIN_THEME_PROVENANCE = {
 } as const;
 
 /** Number of user-selectable built-in visual identities, independent of runtime variants. */
-export const BUILTIN_THEME_IDENTITY_COUNT = 15;
+export const BUILTIN_THEME_IDENTITY_COUNT = 14;
 
 const bundledThemes = (libraryData.themes as unknown as ThemeSpec[]).filter(
   (spec) => spec.family === "dark",

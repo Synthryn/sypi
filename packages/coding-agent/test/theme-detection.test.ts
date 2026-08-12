@@ -20,7 +20,6 @@ import {
 
 const PLANNED_DARK_IDENTITIES = [
   "synthryn",
-  "synthryn-contrast",
   "maple",
   "slate",
   "dracula",
@@ -316,12 +315,9 @@ describe("theme setting helpers", () => {
   });
 
   it("separates appearance from identity and hides capability variants", () => {
-    const available = ["synthryn", "synthryn-256", "synthryn-contrast"];
+    const available = ["synthryn", "synthryn-256"];
     expect(themeIdentityName("synthryn-light-256")).toBe("synthryn");
     expect(resolveThemeAppearance("synthryn", "dark", "light", available)).toBe("synthryn");
-    expect(resolveThemeAppearance("synthryn-contrast", "dark", "light", available)).toBe(
-      "synthryn-contrast",
-    );
   });
 });
 

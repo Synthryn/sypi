@@ -32,7 +32,7 @@ export const BUILTIN_THEME_PROVENANCE = {
   externalPaletteInput: true,
 };
 /** Number of user-selectable built-in visual identities, independent of runtime variants. */
-export const BUILTIN_THEME_IDENTITY_COUNT = 15;
+export const BUILTIN_THEME_IDENTITY_COUNT = 14;
 const bundledThemes = libraryData.themes.filter((spec) => spec.family === "dark");
 export function libraryThemes() {
   return bundledThemes;

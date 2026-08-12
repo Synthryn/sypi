@@ -69,7 +69,7 @@ describe("build theme environment", () => {
     const { getAvailableThemes, getThemeByName } = await loadThemeModule();
 
     const names = getAvailableThemes();
-    for (const identity of ["synthryn", "synthryn-contrast", "maple", "slate"]) {
+    for (const identity of ["synthryn", "maple", "slate"]) {
       expect(names).toContain(identity);
       expect(getThemeByName(identity)?.name).toBe(identity);
       expect(names).not.toContain(`${identity}-light`);

@@ -17,22 +17,13 @@
       "summary": "canonical Synthryn coral, indigo, mist, and mint"
     },
     {
-      "name": "synthryn-contrast",
-      "file": "themes/synthryn-contrast.json",
-      "family": "dark",
-      "depth": "truecolor",
-      "backgrounds": ["#11101D", "#11101D"],
-      "label": "Synthryn contrast",
-      "summary": "high-contrast Synthryn brand palette"
-    },
-    {
       "name": "maple",
       "file": "themes/maple.json",
       "family": "dark",
       "depth": "truecolor",
-      "backgrounds": ["#302431", "#302431"],
+      "backgrounds": ["#1E1E1F", "#1E1E1F"],
       "label": "Maple",
-      "summary": "warm maple amber and plum on a dark canvas",
+      "summary": "low-saturation slate, blue, green, and peach on a dark canvas",
       "waives": ["separation"],
       "waiver": "authored before the separation rule and kept for its warm direction - its added/removed and attention/danger pairs need the +/- glyph and labels as non-colour cues"
     },
@@ -158,7 +149,7 @@
       "file": "themes/maple-256.json",
       "family": "dark",
       "depth": "palette",
-      "backgrounds": ["#302431", "#302431"],
+      "backgrounds": ["#1E1E1F", "#1E1E1F"],
       "label": "Maple 256",
       "summary": "Maple palette for 256-color terminals",
       "waives": ["separation"],

@@ -1,7 +1,7 @@
 # sypi-theme
 
 Owns the shipped theme library, its on-disk location, and terminal selection.
-Twenty-eight dark visual identities ship (`BUILTIN_THEME_IDENTITY_COUNT` in
+Fourteen dark visual identities ship (`BUILTIN_THEME_IDENTITY_COUNT` in
 `library.ts`), with reduced-colour depth variants where needed. The SyPi theme
 is the default. `/theme` opens a centred board with live
 preview and restores the starting theme on cancel. `/theme <name>` applies one

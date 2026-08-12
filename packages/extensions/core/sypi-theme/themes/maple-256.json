@@ -4,24 +4,24 @@
   "canvas": "dark",
   "vars": {
     "ink": 188,
-    "inkSoft": 151,
-    "muted": 145,
-    "dim": 102,
-    "edge": 59,
+    "inkSoft": 255,
+    "muted": 246,
+    "dim": 246,
+    "edge": 238,
     "edgeSoft": 59,
-    "accent": 173,
-    "accentSoft": 216,
-    "signal": 182,
-    "signalSoft": 139,
-    "ok": 81,
-    "warn": 183,
-    "danger": 209,
-    "surfaceBase": 53,
-    "surfaceLift": 53,
-    "surfaceSelect": 53,
-    "surfacePending": 53,
-    "surfaceOk": 23,
-    "surfaceDanger": 52
+    "accent": 117,
+    "accentSoft": 153,
+    "signal": 108,
+    "signalSoft": 152,
+    "ok": 151,
+    "warn": 189,
+    "danger": 217,
+    "surfaceBase": 234,
+    "surfaceLift": 17,
+    "surfaceSelect": 59,
+    "surfacePending": 16,
+    "surfaceOk": 16,
+    "surfaceDanger": 16
   },
   "colors": {
     "accent": "accent",
@@ -78,8 +78,8 @@
     "toolErrorBg": "surfaceDanger"
   },
   "export": {
-    "pageBg": 53,
-    "cardBg": 53,
-    "infoBg": 53
+    "pageBg": 234,
+    "cardBg": 17,
+    "infoBg": 16
   }
 }

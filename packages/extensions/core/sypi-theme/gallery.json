@@ -23,27 +23,6 @@
       "previewFixture": "synthryn-preview"
     },
     {
-      "name": "synthryn-contrast",
-      "label": "Synthryn contrast",
-      "family": "dark",
-      "depth": "truecolor",
-      "pair": null,
-      "accessibility": {
-        "backgrounds": [
-          "#11101D",
-          "#11101D"
-        ],
-        "contrast": "audited contrast range",
-        "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
-      },
-      "previewFixture": "synthryn-contrast-preview"
-    },
-    {
       "name": "maple",
       "label": "Maple",
       "family": "dark",
@@ -51,8 +30,8 @@
       "pair": null,
       "accessibility": {
         "backgrounds": [
-          "#302431",
-          "#302431"
+          "#1E1E1F",
+          "#1E1E1F"
         ],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
@@ -345,8 +324,8 @@
       "pair": null,
       "accessibility": {
         "backgrounds": [
-          "#302431",
-          "#302431"
+          "#1E1E1F",
+          "#1E1E1F"
         ],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
@@ -384,51 +363,6 @@
     {
       "id": "synthryn-preview",
       "theme": "synthryn",
-      "viewport": {
-        "columns": 20,
-        "rows": 7
-      },
-      "regions": [
-        {
-          "id": "title",
-          "role": "mdHeading",
-          "kind": "foreground"
-        },
-        {
-          "id": "selection",
-          "role": "selectedBg",
-          "kind": "background"
-        },
-        {
-          "id": "success",
-          "role": "success",
-          "kind": "foreground"
-        },
-        {
-          "id": "warning",
-          "role": "warning",
-          "kind": "foreground"
-        },
-        {
-          "id": "error",
-          "role": "error",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-added",
-          "role": "toolDiffAdded",
-          "kind": "foreground"
-        },
-        {
-          "id": "diff-removed",
-          "role": "toolDiffRemoved",
-          "kind": "foreground"
-        }
-      ]
-    },
-    {
-      "id": "synthryn-contrast-preview",
-      "theme": "synthryn-contrast",
       "viewport": {
         "columns": 20,
         "rows": 7

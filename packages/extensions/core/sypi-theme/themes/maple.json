@@ -3,25 +3,25 @@
   "name": "maple",
   "canvas": "dark",
   "vars": {
-    "ink": "#DFE1D5",
-    "inkSoft": "#C3C5B5",
-    "muted": "#A99DAB",
-    "dim": "#8B808D",
-    "edge": "#68596B",
-    "edgeSoft": "#514553",
-    "accent": "#E59B52",
-    "accentSoft": "#F3BC8B",
-    "signal": "#CFA5D8",
-    "signalSoft": "#B891BA",
-    "ok": "#67E3EF",
-    "warn": "#E7B4F2",
-    "danger": "#EC805A",
-    "surfaceBase": "#302431",
-    "surfaceLift": "#302331",
-    "surfaceSelect": "#3f2e40",
-    "surfacePending": "#332434",
-    "surfaceOk": "#173033",
-    "surfaceDanger": "#3e2921"
+    "ink": "#CBD5E1",
+    "inkSoft": "#F3F2F2",
+    "muted": "#999999",
+    "dim": "#999999",
+    "edge": "#44444B",
+    "edgeSoft": "#334155",
+    "accent": "#8FC7FF",
+    "accentSoft": "#A8E0FF",
+    "signal": "#8DBE74",
+    "signalSoft": "#A1E8E5",
+    "ok": "#A4DFAE",
+    "warn": "#D2CCFF",
+    "danger": "#EDABAB",
+    "surfaceBase": "#1E1E1F",
+    "surfaceLift": "#232A39",
+    "surfaceSelect": "#334155",
+    "surfacePending": "#20242f",
+    "surfaceOk": "#1e2c22",
+    "surfaceDanger": "#2f2225"
   },
   "colors": {
     "accent": "accent",
@@ -78,8 +78,8 @@
     "toolErrorBg": "surfaceDanger"
   },
   "export": {
-    "pageBg": "#302431",
-    "cardBg": "#302331",
-    "infoBg": "#332434"
+    "pageBg": "#1E1E1F",
+    "cardBg": "#232A39",
+    "infoBg": "#20242f"
   }
 }

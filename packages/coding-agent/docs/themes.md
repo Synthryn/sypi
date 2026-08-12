@@ -19,7 +19,7 @@ Themes are JSON files that define colors for the TUI.
 
 SyPi loads themes from:
 
-- Built-in: SyPi palette identities, with `synthryn` as default
+- Built-in: a dark catalog, with `synthryn` as default
 - Global: `~/.sypi/themes/*.json`
 - Project: `.sypi/themes/*.json` (only after the project is trusted)
 - Packages: declared `themes` entries or extension theme paths
@@ -66,10 +66,14 @@ Select a theme via `/settings` or in `settings.json`:
 }
 ```
 
-On first run, SyPi detects terminal background and selects the matching Synthryn
-appearance. Settings separates a theme identity from light, dark, or system
-appearance; color-depth variants are selected automatically and are not picker
-choices.
+On first run, SyPi always selects a dark Synthryn palette. Color-depth variants are
+selected automatically and are not picker choices.
+
+The dark catalog keeps these identities stable:
+
+`synthryn`, `maple`, `slate`, `dracula`, `one-dark`,
+`gruvbox-dark`, `nord`, `tokyo-night`, `catppuccin-mocha`, `rose-pine`,
+`solarized-dark`, `monokai`, `github-dark`, and `ayu-mirage`.
 
 ## Creating a Custom Theme
 
@@ -86,6 +90,7 @@ vim ~/.sypi/themes/my-theme.json
 {
   "$schema": "./theme-schema.json",
   "name": "my-theme",
+  "canvas": "dark",
   "vars": {
     "primary": "#00aaff",
     "secondary": 242
@@ -322,9 +327,8 @@ echo $COLORTERM  # Should output "truecolor" or "24bit"
 
 ## Tips
 
-**Dark terminals:** Use bright, saturated colors with higher contrast.
-
-**Light terminals:** Use darker, muted colors with lower contrast.
+**Dark canvas:** Use bright, saturated colors with higher contrast. The canvas is
+owned by SyPi, so terminal background hints never switch the interface to white.
 
 **Color harmony:** Start with an original palette, define it in `vars`, and reference consistently.
 
@@ -337,4 +341,3 @@ echo $COLORTERM  # Should output "truecolor" or "24bit"
 See the built-in themes:
 
 - [synthryn.json](../src/modes/interactive/theme/synthryn.json)
-- [synthryn-light.json](../src/modes/interactive/theme/synthryn-light.json)

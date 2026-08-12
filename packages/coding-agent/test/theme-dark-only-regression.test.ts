@@ -39,7 +39,6 @@ const PUBLIC_THEME_NAMES = [
   "slate",
   "solarized-dark",
   "synthryn",
-  "synthryn-contrast",
   "tokyo-night",
 ] as const;
 
@@ -53,6 +52,7 @@ type ThemeFixture = {
 
 type ThemeFixtureChanges = {
   canvas?: "dark" | "light";
+  vars?: Record<string, string | number>;
   colors?: Record<string, string | number>;
 };
 
@@ -104,6 +104,7 @@ function writeThemeFixture(name: string, changes: ThemeFixtureChanges = {}): str
   const fixture = readThemeFixture();
   fixture.name = name;
   fixture.canvas = changes.canvas ?? "dark";
+  fixture.vars = { ...fixture.vars, ...changes.vars };
   fixture.colors = { ...fixture.colors, ...changes.colors };
   const themePath = join(tempRoot, `${name}.json`);
   writeFileSync(themePath, JSON.stringify(fixture));
@@ -289,6 +290,17 @@ describe("dark-only theme regressions", () => {
     expect(loaded.getBgAnsi("toolPendingBg")).toBe("\x1b[48;2;255;209;102m");
     expect(loaded.getBgAnsi("toolSuccessBg")).toBe("\x1b[48;2;6;214;160m");
     expect(loaded.getBgAnsi("toolErrorBg")).toBe("\x1b[48;2;239;71;111m");
+  });
+
+  it("falls back to the dark canvas when custom shared surfaces are bright", () => {
+    const themePath = writeThemeFixture("bright-canvas", {
+      vars: { surfaceBase: "#ffffff", surfaceLift: "#00aaff" },
+    });
+    const loaded = loadThemeFromPath(themePath, "truecolor");
+    const fallback = loadThemeFromPath(DARK_THEME_PATH, "truecolor");
+
+    expect(loaded.getBgAnsi("canvasBg")).toBe(fallback.getBgAnsi("canvasBg"));
+    expect(loaded.getBgAnsi("cardBg")).toBe(fallback.getBgAnsi("cardBg"));
   });
 
   it("renders the gallery preview through semantic foreground roles", () => {

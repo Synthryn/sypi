@@ -73,8 +73,8 @@ interface PaletteSeed {
   readonly surfaceDanger: string;
 }
 
-/** Keep each theme's background hue while making surfaces darker and quieter. */
-function quietSurface(hex: string, lightnessScale: number, chromaScale: number): string {
+/** Keep status fills quiet without muting canonical editor and card tiers. */
+function quietStatusSurface(hex: string, lightnessScale: number, chromaScale: number): string {
   const { l, c, h } = toLch(parseHex(hex));
   return toHex(fromLch(l * lightnessScale, c * chromaScale, h));
 }
@@ -95,11 +95,11 @@ function paletteFromSeed(seed: PaletteSeed): Readonly<Record<Stop, string>> {
     warn: seed.warn,
     danger: seed.danger,
     surfaceBase: seed.surfaceBase,
-    surfaceLift: quietSurface(seed.surfaceLift, 0.84, 0.72),
-    surfaceSelect: quietSurface(seed.surfaceSelect, 0.8, 0.65),
-    surfacePending: quietSurface(seed.surfacePending, 0.84, 0.72),
-    surfaceOk: quietSurface(seed.surfaceOk, 0.82, 0.65),
-    surfaceDanger: quietSurface(seed.surfaceDanger, 0.82, 0.65),
+    surfaceLift: seed.surfaceLift,
+    surfaceSelect: seed.surfaceSelect,
+    surfacePending: quietStatusSurface(seed.surfacePending, 0.84, 0.72),
+    surfaceOk: quietStatusSurface(seed.surfaceOk, 0.82, 0.65),
+    surfaceDanger: quietStatusSurface(seed.surfaceDanger, 0.82, 0.65),
   };
 }
 
@@ -132,55 +132,33 @@ const SYNTHRYN: PaletteSeed = {
   warn: "#B7B0FF",
   danger: "#F97068",
   surfaceBase: SYNTHRYN_BRAND.ink,
-  surfaceLift: SYNTHRYN_BRAND.deep,
+  surfaceLift: "#26224F",
   surfaceSelect: SYNTHRYN_BRAND.indigo,
-  surfacePending: "#28245E",
+  surfacePending: "#26224F",
   surfaceOk: "#193F3A",
   surfaceDanger: "#4C2630",
 };
 
-const SYNTHRYN_CONTRAST: PaletteSeed = {
-  text: SYNTHRYN_BRAND.paper,
-  textSoft: "#E6E1D6",
-  muted: SYNTHRYN_BRAND.onDeepSoft,
-  dim: "#A7A4E2",
-  edge: SYNTHRYN_BRAND.mist,
-  edgeSoft: SYNTHRYN_BRAND.indigo,
-  accent: "#FF8A66",
-  accentSoft: "#FFB39B",
-  signal: "#B9B4FF",
-  signalSoft: "#A7A4E2",
-  ok: "#79F2C0",
-  warn: "#D4BFFF",
-  danger: "#FF6B6B",
-  surfaceBase: "#11101D",
-  surfaceLift: "#1D1931",
-  surfaceSelect: "#3A3274",
-  surfacePending: "#252044",
-  surfaceOk: "#163A35",
-  surfaceDanger: "#4A1F2A",
-};
-
 const MAPLE: PaletteSeed = {
-  text: "#DFE1D5",
-  textSoft: "#C3C5B5",
-  muted: "#A99DAB",
-  dim: "#8B808D",
-  edge: "#68596B",
-  edgeSoft: "#514553",
-  accent: "#E59B52",
-  accentSoft: "#F3BC8B",
-  signal: "#CFA5D8",
-  signalSoft: "#B891BA",
-  ok: "#67E3EF",
-  warn: "#E7B4F2",
-  danger: "#EC805A",
-  surfaceBase: "#302431",
-  surfaceLift: "#3A283C",
-  surfaceSelect: "#523653",
-  surfacePending: "#3E293F",
-  surfaceOk: "#0A3B3F",
-  surfaceDanger: "#4F2F23",
+  text: "#CBD5E1",
+  textSoft: "#F3F2F2",
+  muted: "#999999",
+  dim: "#999999",
+  edge: "#44444B",
+  edgeSoft: "#334155",
+  accent: "#8FC7FF",
+  accentSoft: "#A8E0FF",
+  signal: "#8DBE74",
+  signalSoft: "#A1E8E5",
+  ok: "#A4DFAE",
+  warn: "#D2CCFF",
+  danger: "#EDABAB",
+  surfaceBase: "#1E1E1F",
+  surfaceLift: "#232A39",
+  surfaceSelect: "#334155",
+  surfacePending: "#232A39",
+  surfaceOk: "#1F3526",
+  surfaceDanger: "#3B272B",
 };
 
 const SLATE: PaletteSeed = {
@@ -512,7 +490,6 @@ const ROLE_STOPS: Readonly<Record<Role, Stop>> = {
 /** Familiar dark identities, authored as palettes rather than hue-shift clones. */
 export const TRUECOLOR_RECIPES: readonly PaletteRecipe[] = [
   { name: "synthryn", plan: DARK, palette: paletteFromSeed(SYNTHRYN) },
-  { name: "synthryn-contrast", plan: DARK, palette: paletteFromSeed(SYNTHRYN_CONTRAST) },
   { name: "maple", plan: DARK, palette: paletteFromSeed(MAPLE) },
   { name: "slate", plan: DARK, palette: paletteFromSeed(SLATE) },
   { name: "dracula", plan: DARK, palette: paletteFromSeed(DRACULA) },

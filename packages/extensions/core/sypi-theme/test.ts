@@ -121,9 +121,7 @@ describe("shipped library", () => {
 
   it("keeps selectable identities unique and dark", () => {
     const identities = builtinThemeIdentities();
-    expect(identities).toEqual(
-      expect.arrayContaining(["synthryn", "synthryn-contrast", "maple", "slate"]),
-    );
+    expect(identities).toEqual(expect.arrayContaining(["synthryn", "maple", "slate"]));
     expect(new Set(identities).size).toBe(identities.length);
     for (const identity of identities) {
       expect(specs().some((spec) => spec.name === identity && spec.family === "dark")).toBe(true);

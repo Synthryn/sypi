@@ -17,8 +17,8 @@
     "warn": "#C7B8FF",
     "danger": "#F97068",
     "surfaceBase": "#20232D",
-    "surfaceLift": "#242830",
-    "surfaceSelect": "#323949",
+    "surfaceLift": "#292E3A",
+    "surfaceSelect": "#3A4660",
     "surfacePending": "#282c36",
     "surfaceOk": "#20302c",
     "surfaceDanger": "#36252c"
@@ -79,7 +79,7 @@
   },
   "export": {
     "pageBg": "#20232D",
-    "cardBg": "#242830",
+    "cardBg": "#292E3A",
     "infoBg": "#282c36"
   }
 }
