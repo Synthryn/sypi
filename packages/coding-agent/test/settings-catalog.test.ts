@@ -111,6 +111,9 @@ describe("Settings catalog", () => {
     expect(icons.debug).not.toBe(icons.diagnostics);
     expect(Object.values(icons).filter((icon) => icon === icons.debug)).toHaveLength(1);
     expect(categorizeSetting("debug-environment")).toBe("debug");
+    expect(categorizeSetting("debug-usage")).toBe("debug");
+    expect(categorizeSetting("debug-network")).toBe("debug");
+    expect(categorizeSetting("debug-recovery")).toBe("debug");
     expect(categorizeSetting("debug-mode")).toBe("advanced");
   });
 

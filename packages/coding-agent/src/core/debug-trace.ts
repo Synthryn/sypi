@@ -24,7 +24,9 @@ export interface DebugTraceRecorderOptions {
 export class DebugTraceRecorder {
   private readonly now: () => number;
   private readonly limit: number;
+  private readonly historyLimit: number;
   private entries: DebugTraceEntry[] = [];
+  private historyEntries: DebugTraceEntry[] = [];
   private readonly activeSpans = new Map<string, ActiveSpan>();
   private runStartedAt: number | undefined;
   private turnStartedAt: number | undefined;
@@ -32,6 +34,7 @@ export class DebugTraceRecorder {
   constructor(options: DebugTraceRecorderOptions = {}) {
     this.now = options.now ?? Date.now;
     this.limit = Math.max(1, Math.floor(options.limit ?? 100));
+    this.historyLimit = Math.max(this.limit, Math.min(500, this.limit * 4));
   }
 
   record(event: AgentSessionEvent): void {
@@ -284,10 +287,19 @@ export class DebugTraceRecorder {
     return [...this.entries].toReversed();
   }
 
+  /** Return bounded lifecycle history across turns without exposing event content. */
+  snapshotHistory(): readonly DebugTraceEntry[] {
+    return [...this.historyEntries].toReversed();
+  }
+
   private push(entry: DebugTraceEntry): void {
     this.entries.push(entry);
     if (this.entries.length > this.limit) {
       this.entries.splice(0, this.entries.length - this.limit);
+    }
+    this.historyEntries.push(entry);
+    if (this.historyEntries.length > this.historyLimit) {
+      this.historyEntries.splice(0, this.historyEntries.length - this.historyLimit);
     }
   }
 }

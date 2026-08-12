@@ -628,6 +628,11 @@ export class AgentSession {
     return this.debugTrace.snapshot();
   }
 
+  /** Session-bounded lifecycle history without prompts, tool arguments, or tool results. */
+  getDebugTraceHistory(): readonly DebugTraceEntry[] {
+    return this.debugTrace.snapshotHistory();
+  }
+
   /** Final provider-bound context for the current request, if context assembly ran. */
   getContextRuntimeSnapshot(): ContextRuntimeSnapshot | undefined {
     return this.contextRuntimeSnapshot;

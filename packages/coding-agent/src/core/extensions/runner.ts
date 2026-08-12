@@ -48,6 +48,8 @@ import {
   type AuthorityDecision,
   type AuthorityRequest,
 } from "../tool-authority.ts";
+import type { AuthorityCeiling } from "../tool-authority-ceiling.ts";
+import type { QuarantineState } from "../permission-quarantine.ts";
 import type {
   BeforeAgentStartEvent,
   BeforeAgentStartEventResult,
@@ -113,6 +115,15 @@ import { ExtensionEventDispatcher } from "./runner-events.ts";
 import { ExtensionRegistrationBindings } from "./runner-registrations.ts";
 
 type ExtensionErrorInput = Omit<ExtensionError, "stack"> & { stack?: string | undefined };
+
+/** Content-free authority state for diagnostics owned by the active session. */
+export interface ToolAuthoritySnapshot {
+  readonly posture: string;
+  readonly bypass: boolean;
+  readonly ceiling: AuthorityCeiling;
+  readonly permissionAuthority: boolean;
+  readonly quarantine: QuarantineState;
+}
 
 function normalizeExtensionError(error: ExtensionErrorInput): ExtensionError {
   const { stack, ...rest } = error;
@@ -767,6 +778,19 @@ export class ExtensionRunner {
 
   authorizeToolCall(request: AuthorityRequest): Promise<AuthorityDecision> {
     return this.runtime.toolAuthority.authorize(request);
+  }
+
+  /** Read session-owned authority posture without exposing policy rules or arguments. */
+  getToolAuthoritySnapshot(): ToolAuthoritySnapshot {
+    const authority = this.runtime.toolAuthority;
+    const permissionAuthority = authority.permissionAuthorityService();
+    return {
+      posture: authority.currentSessionPosture(),
+      bypass: authority.isBypassed(),
+      ceiling: authority.ceiling(),
+      permissionAuthority: permissionAuthority !== undefined,
+      quarantine: permissionAuthority?.quarantineState() ?? { tainted: false },
+    };
   }
 
   resetAuthoritySession(): void {
