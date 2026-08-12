@@ -36,6 +36,7 @@ import {
   type FirstTimeSetupResult,
 } from "../src/modes/interactive/components/first-time-setup.ts";
 import { renderSweep } from "../src/modes/interactive/components/first-time-setup-motion.ts";
+import { SyPiLogoComponent } from "../src/modes/interactive/components/sypi-logo.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
 
@@ -840,6 +841,24 @@ describe("first-time setup analytics default", () => {
     expect(component.render(80).join("\n")).toContain("optional and off by default");
     component.handleInput(CONFIRM);
     expect(component.render(80).join("\n")).toContain("choose a provider");
+  });
+
+  it("uses the shared gem mark on onboarding", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+    const expected = new SyPiLogoComponent({ useImage: false }).render(80);
+    const rendered = component.render(80);
+    const start = rendered.findIndex((line) => line === expected[0]);
+
+    expect(expected).not.toHaveLength(0);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(rendered.slice(start, start + expected.length)).toEqual(expected);
+    component.dispose();
   });
 
   it("settles signature motion immediately for reduced and none", () => {

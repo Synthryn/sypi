@@ -26,6 +26,7 @@ import {
   renderSweep,
   type MotionSchedule,
 } from "./first-time-setup-motion.ts";
+import { SyPiLogoComponent } from "./sypi-logo.ts";
 
 export type FirstTimeSetupResult =
   | {
@@ -146,6 +147,7 @@ export class FirstTimeSetupComponent implements Component {
   private exitIndex = 0;
   private readonly motion: FirstTimeSetupMotion;
   private readonly authorization: FirstTimeSetupAuthorization;
+  private readonly logo = new SyPiLogoComponent({ useImage: false });
   private disposed = false;
   private catalog: FirstRunProviderCatalog = { providers: [] };
   private catalogLoaded = false;
@@ -212,7 +214,9 @@ export class FirstTimeSetupComponent implements Component {
     for (const entry of body) {
       (entry.footer === true ? footerEntries : contentEntries).push(entry);
     }
-    let content = this.renderEntries(contentEntries, columns);
+    const leading =
+      this.scene === "intro" ? this.logo.render(columns, this.motion.animationFrame()) : [];
+    let content = this.renderEntries(contentEntries, columns, leading);
     const footer = this.renderEntries(footerEntries, columns);
     if (
       content.length + footer.length > viewportRows &&
@@ -224,7 +228,7 @@ export class FirstTimeSetupComponent implements Component {
           ? { text: theme.fg("muted", truncateToWidth(entry.text, columns - 2, "…")) }
           : entry,
       );
-      content = this.renderEntries(contentEntries, columns);
+      content = this.renderEntries(contentEntries, columns, leading);
     }
     if (content.length + footer.length > viewportRows) {
       const windowed = this.windowOptionEntries(
@@ -234,7 +238,7 @@ export class FirstTimeSetupComponent implements Component {
       );
       if (windowed !== undefined) {
         this.pointerRows.clear();
-        content = this.renderEntries(windowed, columns);
+        content = this.renderEntries(windowed, columns, leading);
       }
     }
     if (content.length + footer.length < viewportRows) {
@@ -304,8 +308,12 @@ export class FirstTimeSetupComponent implements Component {
     }
   }
 
-  private renderEntries(entries: RenderEntry[], columns: number): string[] {
-    const lines: string[] = [];
+  private renderEntries(
+    entries: RenderEntry[],
+    columns: number,
+    prefix: readonly string[] = [],
+  ): string[] {
+    const lines = [...prefix];
     let row = lines.length;
     for (const entry of entries) {
       if (entry.rule === true) {
