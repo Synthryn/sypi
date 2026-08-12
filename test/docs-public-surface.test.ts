@@ -59,10 +59,10 @@ describe("public documentation surface", () => {
   });
 
   it("keeps the README's public entry points local and truthful", () => {
-    expect(README).toContain("standalone terminal coding agent");
-    expect(README).toMatch(/`master` is production and releases come from master;/u);
-    expect(README).toContain("publishes every package to npm");
-    expect(README).toContain("updates the Homebrew formula in this repository");
+    expect(README).toContain("A focused terminal coding agent");
+    expect(README).toContain("`master` is production and releases come from `master`;");
+    expect(README).toContain("publishes the packages");
+    expect(README).toContain("updates the Homebrew formula");
     expect(README).not.toMatch(/\bjardopi\b/iu);
     for (const link of localMarkdownLinks(README))
       expect(existsSync(resolve(dirname(resolve(ROOT, "README.md")), link))).toBe(true);

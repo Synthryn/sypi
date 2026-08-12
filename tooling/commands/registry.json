@@ -1,6 +1,6 @@
 {
   "budget": {
-    "max": 28,
+    "max": 29,
     "maxUnused": 0,
     "raises": [
       {
@@ -57,6 +57,11 @@
         "date": "2026-08-10",
         "max": 28,
         "reason": "Release tooling consolidation retired /changelog and optional /minimax while adding /discovery; the measured palette now has 28 commands."
+      },
+      {
+        "date": "2026-08-11",
+        "max": 29,
+        "reason": "Added hidden /usage and its /cost migration alias while keeping one usage surface."
       }
     ],
     "tools": {
@@ -171,6 +176,13 @@
         "b4": true
       },
       "why": "Sets a memorable session name so a person can find it again later or replace an automatic name."
+    },
+    {
+      "name": "rename",
+      "kind": "alias",
+      "aliasOf": "name",
+      "surface": "builtin",
+      "why": "Existing session terminology reaches the canonical naming flow without another palette row."
     },
     {
       "name": "session",
@@ -301,6 +313,13 @@
       "why": "Picking up an earlier session is human-initiated and opens a picker."
     },
     {
+      "name": "continue",
+      "kind": "alias",
+      "aliasOf": "resume",
+      "surface": "builtin",
+      "why": "The familiar continuation spelling reaches the canonical resume picker without another palette row."
+    },
+    {
       "name": "reload",
       "kind": "command",
       "surface": "builtin",
@@ -332,6 +351,13 @@
       "why": "Existing muscle memory still exits through the canonical handler without adding a second palette candidate."
     },
     {
+      "name": "q",
+      "kind": "alias",
+      "aliasOf": "exit",
+      "surface": "builtin",
+      "why": "The compact exit spelling reaches the canonical handler without another palette candidate."
+    },
+    {
       "name": "agents",
       "kind": "command",
       "surface": "packages/extensions/core/sypi-subagents",
@@ -357,6 +383,25 @@
       "why": "Where the prefix and conversation budgets stand is standing state with its own board, and no tool exposes it to the model."
     },
     {
+      "name": "usage",
+      "kind": "command",
+      "surface": "builtin",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "Usage details let a person inspect the session ledger without adding another model-facing tool."
+    },
+    {
+      "name": "cost",
+      "kind": "alias",
+      "aliasOf": "usage",
+      "surface": "builtin",
+      "why": "The cost spelling remains a compatibility route to the canonical usage surface."
+    },
+    {
       "name": "ast-edit",
       "kind": "command",
       "optional": true,
@@ -380,6 +425,13 @@
         "b4": true
       },
       "why": "Reading a diff before trusting it is a core review concern. It neither depends on nor alters checkpoint state."
+    },
+    {
+      "name": "code-review",
+      "kind": "alias",
+      "aliasOf": "review",
+      "surface": "builtin",
+      "why": "The explicit review spelling reaches the canonical diff-review workspace without another palette row."
     },
     {
       "name": "undo",
@@ -522,6 +574,27 @@
         "b4": true
       },
       "why": "Pinning which upstream serves a model is a routing choice with cost and latency consequences; no other surface exposes it."
+    },
+    {
+      "name": "providers",
+      "kind": "alias",
+      "aliasOf": "provider",
+      "surface": "builtin",
+      "why": "The plural spelling reaches the canonical provider route without another palette row."
+    },
+    {
+      "name": "permissions",
+      "kind": "alias",
+      "aliasOf": "settings",
+      "surface": "builtin",
+      "why": "Approval settings remain reachable by their security term without another palette surface."
+    },
+    {
+      "name": "setup",
+      "kind": "alias",
+      "aliasOf": "settings",
+      "surface": "builtin",
+      "why": "The setup spelling routes to the canonical settings workspace without another palette row."
     },
     {
       "name": "report",
