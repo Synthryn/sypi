@@ -26,6 +26,7 @@ import { cleanupActiveHarnesses, createHarness, Harness } from "../../../../test
 import extension, {
   buildSkillsMenu,
   createSkillsPicker,
+  formatSearchHitDescription,
   PICKER_HINT,
   type SkillsAction,
 } from "./index.ts";
@@ -852,10 +853,26 @@ describe("sypi-skills /skills toggle picker", () => {
       calls += 1;
       resolved = action;
     });
-    expect(PICKER_HINT).toContain("q/esc close");
+    expect(PICKER_HINT).toContain("q/esc");
     picker.handleInput?.("q");
     expect(calls).toBe(1);
     expect(resolved).toBeUndefined();
+  });
+
+  it("keeps search rows compact and preserves install counts", () => {
+    const hit = {
+      id: "expo/skills/react-native",
+      name: "React Native",
+      repository: "expo/skills",
+      description: "A long registry description belongs in the install preview.",
+      installSource: "expo/skills",
+      skillName: "react-native",
+      installs: 3842,
+      provider: "skills.sh" as const,
+    };
+    expect(formatSearchHitDescription(hit)).toBe("expo/skills · 3,842 installs");
+    expect(formatSearchHitDescription({ ...hit, installs: undefined })).toBe("expo/skills");
+    expect(PICKER_HINT).toContain("↑↓ move");
   });
 
   it("toggles the ACTIVE profile per Enter, stays open across toggles, reloads once on Esc", async () => {

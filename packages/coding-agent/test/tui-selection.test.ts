@@ -126,7 +126,7 @@ describe("core/tui selection mountBoard", () => {
     const ctx = boardCtx((component) => {
       const lines = component.render(60).join("\n");
       expect(lines).toContain(INPUT_STEP_HINT);
-      expect(lines).not.toContain("enter select · q/esc close");
+      expect(lines).not.toContain("↑↓ move · enter select · q/esc close");
       component.handleInput?.("\x1b");
     });
     await runForm(ctx, [{ kind: "input", key: "name", title: "name" }], undefined, "centered");
@@ -149,7 +149,7 @@ describe("core/tui selection mountBoard", () => {
 
   it("keeps the default centered hint when no legend is passed (back-compat)", async () => {
     const ctx = boardCtx((component) => {
-      expect(component.render(60).join("\n")).toContain("enter select · q/esc close");
+      expect(component.render(60).join("\n")).toContain("↑↓ move · enter select · q/esc close");
       component.handleInput?.("\x1b");
     });
     await mountBoard<string | undefined>(ctx, (done) => board(done), { height: "centered" });

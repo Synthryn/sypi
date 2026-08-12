@@ -84,7 +84,7 @@ function frame(
   theme: BoundTheme,
   legend: LineBuilder | undefined,
 ): Component {
-  const defaultHint = "enter select · q/esc close";
+  const defaultHint = "↑↓ move · enter select · q/esc close";
   return {
     // Card body rows start at row 1 (title border is row 0) and column 2
     // (the `│ ` prefix), so pointer regions shift by that frame chrome.
@@ -272,9 +272,11 @@ export function pickValue(
   items: readonly SelectItem[],
   theme?: SelectListTheme,
   height: BoardHeight = "anchored",
+  legend?: LineBuilder,
 ): Promise<string | undefined> {
   return mountBoard<string | undefined>(ctx, (done) => pickerComponent(items, theme, done), {
     height,
+    ...(legend === undefined ? {} : { legend }),
   });
 }
 

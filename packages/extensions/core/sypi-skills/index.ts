@@ -97,7 +97,7 @@ const PICKER_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 18,
   maxPrimaryColumnWidth: 40,
 };
-export const PICKER_HINT = "enter select · u update · q/esc close";
+export const PICKER_HINT = "↑↓ move · enter · u update · q/esc";
 
 /**
  * Sentinel row values for the two always-present action rows. A NUL prefix can
@@ -132,12 +132,12 @@ const ACTION_ITEMS: SelectItem[] = [
   {
     value: INSTALL_VALUE,
     label: "install a skill",
-    description: "from a github url or local path · review before enabling",
+    description: "github url or local path",
   },
   {
     value: SEARCH_VALUE,
     label: "search skills",
-    description: "search skills.sh first · install trusted sources only",
+    description: "skills.sh first, github fallback",
   },
 ];
 
@@ -354,10 +354,12 @@ async function runInstallFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise
   return installFromSource(api, ctx, source.trim());
 }
 
-function searchHitDescription(hit: SkillSearchHit): string {
-  const description = hit.description.trim() === "" ? "(no description)" : hit.description;
-  return `${description} · ${hit.repository} · ${formatInstallCount(hit.installs)}`;
+export function formatSearchHitDescription(hit: SkillSearchHit): string {
+  if (hit.installs === undefined) return hit.repository;
+  return `${hit.repository} · ${formatInstallCount(hit.installs)}`;
 }
+
+const SEARCH_PICKER_HINT = "↑↓ move · enter install · q/esc";
 
 /** The board's search action: query skills.sh, fall back to GitHub, then install from it. */
 async function runSearchFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
@@ -385,9 +387,9 @@ async function runSearchFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<
   const items: SelectItem[] = hits.map((hit) => ({
     value: hit.id,
     label: hit.name,
-    description: searchHitDescription(hit),
+    description: formatSearchHitDescription(hit),
   }));
-  const chosen = await pickValue(ctx, items, undefined, "centered");
+  const chosen = await pickValue(ctx, items, undefined, "centered", () => [SEARCH_PICKER_HINT]);
   if (chosen === undefined) return false;
   const hit = hits.find((candidate) => candidate.id === chosen);
   if (hit === undefined) {

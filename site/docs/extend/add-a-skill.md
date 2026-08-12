@@ -9,7 +9,7 @@ A skill is a Markdown file of instructions the agent reads when your task matche
 The skills board opens. It lists every skill SyPi found, then two action rows that are always there: **install a skill** and **search skills**. The legend reads:
 
 ```
-enter select · u update · q/esc close
+up/down move · enter · u update · q/esc
 ```
 
 `/skills` comes from `sypi-skills`, a core extension. It is already loaded. Do not install it.
