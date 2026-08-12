@@ -503,6 +503,7 @@ export {
   BUNDLED_STARTER_PROFILE_NAMES,
   BUNDLED_STARTER_PROFILES,
   DEFAULT_STARTER_PROFILE,
+  starterProfileDisplayName,
   type BundledStarterProfile,
   type BundledStarterProfileName,
 } from "./core/starter-profiles.ts";

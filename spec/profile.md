@@ -27,8 +27,19 @@ The active profile is resolved in this order, first hit wins:
 2. `activeProfile` in the global state file.
 3. `trusted`, the safe default shipped by SyPi.
 
-SyPi seeds four profiles on first setup: `trusted`, `focused`, `cautious`, and
-`locked`. Seeds are idempotent and never overwrite an existing profile.
+SyPi seeds four profiles on first setup. Their labels are for people; their
+stable ids are used in file names, commands, and permission rulesets:
+
+| Label       | Stable id  | Starting stance                                                                                  |
+| ----------- | ---------- | ------------------------------------------------------------------------------------------------ |
+| Personal    | `trusted`  | broad personal access; unfamiliar actions ask                                                    |
+| Work        | `focused`  | local project work; network, history rewrites, and home/system writes are blocked                |
+| Research    | `cautious` | local research and review; network, history changes, and unfamiliar actions ask                  |
+| Locked down | `locked`   | strict local-only work; network, history changes, home/system writes, and unknown actions refuse |
+
+Seeds are idempotent and never overwrite an existing profile. A picker may use
+the label, but `/profile`, profile paths, and permission rulesets use the
+stable id.
 
 A named profile that does not exist on disk is an error when selected or
 cloned. A malformed profile is reported and falls back to the last safe

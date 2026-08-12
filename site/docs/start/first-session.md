@@ -128,10 +128,12 @@ The agent reads the files it needs, then proposes or makes the change. Each tool
 
 ## What happens when the agent wants to run a command
 
-The active profile decides. A clean install selects the `trusted` profile, whose seeded ruleset allows the standard tool set while unfamiliar actions and the safety floor still stop for review:
+The active profile decides. A clean install selects the Personal (`trusted`)
+profile, whose seeded ruleset allows the standard tool set while unfamiliar
+actions and the safety floor still stop for review:
 
 ```
-# sypi seed: trusted profile — standard tools are allowed; unfamiliar actions still ask.
+# sypi seed: Personal profile (`trusted`) — standard tools are allowed; unfamiliar actions still ask.
 {"action":"allow","tool":"bash"}
 ```
 

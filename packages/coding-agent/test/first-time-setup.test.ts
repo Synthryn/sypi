@@ -451,7 +451,7 @@ describe("first-run startup bootstrap", () => {
     ]);
     expect(JSON.parse(readFileSync(join(agentDir, "profiles", "trusted.json"), "utf8"))).toEqual({
       description:
-        "can run shell commands, edit any file, reach the network, and rewrite git history; anything unfamiliar asks before running",
+        "broad personal access: shell, edits, network, and git history changes; unfamiliar actions ask",
       permissions: "trusted",
     });
     expect(bootstrap.settingsManager.getFirstRunState()).toEqual({
@@ -553,10 +553,17 @@ describe("first-run startup bootstrap", () => {
     expect(BUNDLED_STARTER_PROFILE_NAMES).toEqual(["trusted", "focused", "cautious", "locked"]);
     expect(DEFAULT_STARTER_PROFILE).toBe("trusted");
     expect(Object.keys(BUNDLED_STARTER_PROFILES)).toEqual(BUNDLED_STARTER_PROFILE_NAMES);
+    const displayNames = {
+      trusted: "Personal",
+      focused: "Work",
+      cautious: "Research",
+      locked: "Locked down",
+    } as const;
 
     for (const name of BUNDLED_STARTER_PROFILE_NAMES) {
       const profile = BUNDLED_STARTER_PROFILES[name];
       expect(profile.name).toBe(name);
+      expect(profile.displayName).toBe(displayNames[name]);
       expect(profile.permissions).toBe(name);
       expect(
         `${JSON.stringify({ description: profile.description, permissions: profile.permissions })}\n`,

@@ -10,7 +10,7 @@ Trimmed and reformatted, the seeded `focused` profile reads:
 
 ```json
 {
-  "description": "can run shell and build commands, edit the project, and stage local git changes; cannot use network tools, cannot rewrite git history, and cannot write to home configuration or system locations; anything unfamiliar asks before running",
+  "description": "work-safe local access: project edits, builds, and staged changes; network, history rewrites, and home/system writes are blocked",
   "permissions": "focused"
 }
 ```

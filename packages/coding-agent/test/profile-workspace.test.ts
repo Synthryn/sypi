@@ -10,7 +10,7 @@ import {
   readProfileState,
   writeProfileDocument,
 } from "../src/core/profile.ts";
-import { bootstrapStartupSettings } from "../src/core/startup-bootstrap.ts";
+import { bootstrapStartupSettings, seedStartupProfiles } from "../src/core/startup-bootstrap.ts";
 
 let agentDir: string;
 
@@ -84,6 +84,24 @@ describe("ProfileWorkspaceComponent", () => {
     component.handleInput("\u001b[B");
     component.handleInput("\u001b[B");
     expect(strip(component.render(160).join("\n"))).toContain("new profile");
+  });
+
+  it("shows familiar labels for bundled profiles while preserving their ids", () => {
+    seedStartupProfiles(agentDir);
+    const component = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => "trusted",
+      onUse: () => {},
+      onNotice: () => {},
+      onClose: () => {},
+    });
+    const output = strip(component.render(160).join("\n"));
+
+    expect(output).toContain("Personal (active)");
+    expect(output).toContain("Work");
+    expect(output).toContain("Research");
+    expect(output).toContain("Locked down");
+    expect(output).not.toContain("trusted (active)");
   });
 
   it("confines the profile list to the sidebar so long descriptions cannot cross into the inspector", () => {
@@ -379,7 +397,7 @@ describe("ProfileWorkspaceComponent", () => {
       onClose: () => {},
     });
     // the picker truncates long descriptions to the column width
-    expect(keyboard.render(120).join("\n")).toContain("can read files, edit");
+    expect(keyboard.render(120).join("\n")).toContain("strict local-only access");
     keyboard.handleInput("\u001b[A");
     keyboard.handleInput("\u001b[A");
     keyboard.handleInput("\r");

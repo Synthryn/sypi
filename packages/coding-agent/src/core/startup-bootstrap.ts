@@ -142,7 +142,7 @@ function migrateLegacyProfiles(agentDir: string): string[] {
     }
     if (body !== OLD_BUNDLED_PROFILE_SOURCES[oldName]) {
       notices.push(
-        `profile: kept ${oldName} as-is — a legacy profile you edited still works exactly as before; the bundled stances are now trusted, focused, cautious, and locked`,
+        `profile: kept ${oldName} as-is — a legacy profile you edited still works exactly as before; the bundled profiles are now Personal, Work, Research, and Locked down`,
       );
       continue;
     }

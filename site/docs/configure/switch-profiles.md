@@ -17,15 +17,18 @@ permissions remain in its own namespace.
 
 SyPi seeds these profiles once. Existing files are never overwritten.
 
-| Profile    | Default stance                                                                                                     |
-| ---------- | ------------------------------------------------------------------------------------------------------------------ |
-| `trusted`  | shell, edits, network, and git history are available; unfamiliar actions ask                                       |
-| `focused`  | local shell/build/edit/stage work; network, history rewrites, and home/system writes are restricted                |
-| `cautious` | read/edit/local build and test work; network, history changes, and unfamiliar actions ask                          |
-| `locked`   | read/edit/local build and test work; network, history changes, home/system writes, and unrecognized actions refuse |
+| Picker label | Stable id  | Default stance                                                                                                |
+| ------------ | ---------- | ------------------------------------------------------------------------------------------------------------- |
+| Personal     | `trusted`  | broad personal access to shell, edits, network, and git history; unfamiliar actions ask                       |
+| Work         | `focused`  | work-safe local access to project edits, builds, and staged changes; network and sensitive writes are blocked |
+| Research     | `cautious` | local read, edit, build, and test access; network, history changes, and unfamiliar actions ask                |
+| Locked down  | `locked`   | strict local-only access; network, history changes, sensitive writes, and unknown actions are refused         |
 
 They are starting points, not special immutable modes. Edit or clone one to
 make your own stance.
+
+The picker shows the friendly label. Commands, file names, and permission
+rulesets use the stable id in the table.
 
 ## Create or clone a profile
 

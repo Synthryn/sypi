@@ -129,8 +129,8 @@
       ]
     },
     "profile.md": {
-      "revision": 8,
-      "hash": "sha256:c485fd7b08ce52a0608e039017cc3e8f7eaa8ab982699aeb6e365c065acac96d",
+      "revision": 9,
+      "hash": "sha256:4839ae4e7f0edeb6b04cf99b5c2b9f3d07a0154dbf5be12a1047890bd75175eb",
       "compat": "breaking",
       "status": "provisional",
       "editorial": [
@@ -157,6 +157,12 @@
           "from": "sha256:1f4ecd3343a5edf5d579ff8dc7dd3c38bbe46663fc27503e2193f82f25d36879",
           "to": "sha256:c485fd7b08ce52a0608e039017cc3e8f7eaa8ab982699aeb6e365c065acac96d",
           "reason": "normalize the profile specification with the repository formatter"
+        },
+        {
+          "revision": 9,
+          "from": "sha256:c485fd7b08ce52a0608e039017cc3e8f7eaa8ab982699aeb6e365c065acac96d",
+          "to": "sha256:4839ae4e7f0edeb6b04cf99b5c2b9f3d07a0154dbf5be12a1047890bd75175eb",
+          "reason": "add familiar labels and clearer descriptions for the four bundled profiles"
         }
       ]
     },

@@ -112,7 +112,7 @@ describe("atomic state", () => {
     });
     expect(JSON.parse(readFileSync(join(agentDir, "profiles", "trusted.json"), "utf8"))).toEqual({
       description:
-        "can run shell commands, edit any file, reach the network, and rewrite git history; anything unfamiliar asks before running",
+        "broad personal access: shell, edits, network, and git history changes; unfamiliar actions ask",
       permissions: "trusted",
     });
     expect(

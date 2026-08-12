@@ -18,6 +18,7 @@ import {
   writeProfileDocument,
 } from "../../../core/profile.ts";
 import { cloneProfile } from "../../../core/profile-clone.ts";
+import { starterProfileDisplayName } from "../../../core/starter-profiles.ts";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
 import { getSelectListTheme, theme } from "../theme/theme.ts";
 import { ExtensionEditorComponent } from "./extension-editor.ts";
@@ -254,7 +255,10 @@ export class ProfileWorkspaceComponent implements Component {
       [
         ...names.map((name) => ({
           value: name,
-          label: name === active ? `${name} (active)` : name,
+          label:
+            name === active
+              ? `${starterProfileDisplayName(name)} (active)`
+              : starterProfileDisplayName(name),
           description: profileDescription(readProfileDocument(this.options.agentDir, name)),
         })),
         { value: NEW_PROFILE, label: "new profile", description: "create a named profile" },

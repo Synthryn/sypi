@@ -36,7 +36,7 @@ cat ~/.sypi/profiles/trusted/permissions/trusted.jsonl
 ```
 
 ```
-# sypi seed: trusted profile — unfamiliar actions still ask; the safety floor always applies.
+# sypi seed: Personal profile (`trusted`) — unfamiliar actions still ask; the safety floor always applies.
 {"action":"allow","tool":"read"}
 ```
 

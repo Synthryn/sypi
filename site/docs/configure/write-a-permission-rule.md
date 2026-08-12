@@ -90,9 +90,10 @@ A deny rule for `rm*` therefore still fires on `cd /tmp && rm -rf .`.
 
 SyPi writes both on the first session and never overwrites a file you have edited.
 
-`trusted`, `focused`, `cautious`, and `locked` are the four seeded rulesets.
-Their profile descriptions explain the stance; you can point a custom profile
-at any ruleset with its `permissions` field.
+The four seeded rulesets are `trusted` (Personal), `focused` (Work),
+`cautious` (Research), and `locked` (Locked down). Their profile descriptions
+explain the stance; you can point a custom profile at any ruleset with its
+`permissions` field.
 
 ## Add a rule from a prompt
 

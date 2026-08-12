@@ -40,6 +40,7 @@ describe("public profile facade", () => {
     expect(DEFAULT_PROFILE).toBe("trusted");
     expect(DEFAULT_STARTER_PROFILE).toBe(DEFAULT_PROFILE);
     expect(BUNDLED_STARTER_PROFILE_NAMES).toEqual(["trusted", "focused", "cautious", "locked"]);
+    expect(BUNDLED_STARTER_PROFILES.trusted.displayName).toBe("Personal");
     expect(BUNDLED_STARTER_PROFILES.locked.permissions).toBe("locked");
     expect(resolveActiveProfileName(cwd)).toBe("personal");
     expect(resolveActiveProfileName(cwd, true)).toBe("work");
