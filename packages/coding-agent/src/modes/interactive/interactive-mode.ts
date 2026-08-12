@@ -3941,24 +3941,31 @@ export class InteractiveMode {
     const cwd = this.sessionManager.getCwd();
     const trustStore = new ProjectTrustStore(this.runtimeHost.services.agentDir);
     const savedDecision = trustStore.getEntry(cwd);
-    this.showSelector((done) => {
-      const selector = new TrustSelectorComponent({
-        cwd,
-        savedDecision,
-        projectTrusted: this.settingsManager.isProjectTrusted(),
-        onSelect: (selection) => {
-          trustStore.setMany(selection.updates);
-          done();
-          this.showStatus(
-            `Saved trust decision: ${selection.trusted ? "trusted" : "untrusted"}. Restart sypi for this to take effect.`,
-          );
-        },
-        onCancel: () => {
-          done();
-          this.ui.requestRender();
-        },
-      });
-      return { component: selector, focus: selector };
+    const controller = mountFramedOverlay<undefined>(
+      this.overlayHost(),
+      (_tui, _theme, _keybindings, done) =>
+        new TrustSelectorComponent({
+          cwd,
+          savedDecision,
+          projectTrusted: this.settingsManager.isProjectTrusted(),
+          onSelect: (selection) => {
+            trustStore.setMany(selection.updates);
+            done(undefined);
+            this.showStatus(
+              `trust: saved ${selection.trusted ? "trusted" : "untrusted"}; restart sypi to apply`,
+            );
+          },
+          onCancel: () => done(undefined),
+        }),
+      {
+        title: "project trust",
+        size: "normal",
+        legend: () => ["↑↓ move · enter save · esc close"],
+        cancelValue: () => undefined,
+      },
+    );
+    void controller.result.catch((error: unknown) => {
+      this.showError(error instanceof Error ? error.message : String(error));
     });
   }
 

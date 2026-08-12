@@ -28,6 +28,7 @@ describe("TrustSelectorComponent", () => {
 
     const output = stripAnsi(selector.render(120).join("\n"));
 
+    expect(output).not.toContain("─");
     expect(output).toContain("saved decision: trusted (/project)");
     expect(output).toContain("current session: trusted");
     // The row prefix keeps this from also matching "do not trust ✓".
