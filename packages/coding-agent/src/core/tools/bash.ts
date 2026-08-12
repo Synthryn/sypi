@@ -11,7 +11,6 @@ import type {
   ToolRenderer,
   ToolRenderResultOptions,
 } from "../extensions/types.ts";
-import { toolCardExpandHint } from "../tui/tool-card.ts";
 import { OutputAccumulator } from "./output-accumulator.ts";
 import { getTextOutput, invalidArgText, str, type ToolRenderResultLike } from "./render-utils.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
@@ -202,9 +201,7 @@ function rebuildBashResultRenderComponent(
             state.cachedWidth = width;
           }
           if (state.cachedSkipped && state.cachedSkipped > 0) {
-            const hint =
-              theme.fg("muted", `... (${state.cachedSkipped} earlier lines,`) +
-              ` ${theme.fg("dim", toolCardExpandHint())}${theme.fg("muted", ")")}`;
+            const hint = theme.fg("muted", `... (${state.cachedSkipped} earlier lines)`);
             return ["", truncateToWidth(hint, width, "..."), ...(state.cachedLines ?? [])];
           }
           return ["", ...(state.cachedLines ?? [])];
@@ -230,7 +227,7 @@ function rebuildBashResultRenderComponent(
         );
       } else {
         warnings.push(
-          `Truncated: ${truncation.outputLines} lines shown (${formatSize(truncation.maxBytes ?? DEFAULT_MAX_BYTES)} limit)`,
+          `Truncated: ${truncation.outputLines} ${truncation.outputLines === 1 ? "line" : "lines"} shown (${formatSize(truncation.maxBytes ?? DEFAULT_MAX_BYTES)} limit)`,
         );
       }
     }

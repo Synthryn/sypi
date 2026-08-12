@@ -1693,12 +1693,7 @@ describe("result card (shared core card)", () => {
       2,
     );
     const card = mysqlCard({ op: "query", conn: "dev-acme" }, body, false);
-    expect(card).toContain("mysql");
-    expect(card).toContain("query");
-    expect(card).toContain("2 rows");
-    expect(card).toContain("dev-acme");
-    expect(card).not.toContain("AAA"); // payload stays behind ctrl+o
-    expect(card).toContain("ctrl+o expand");
+    expect(card).toBe(""); // the host owns the collapsed card chrome
   });
 
   it("expanded card shows the full payload, no hint", () => {
@@ -1710,12 +1705,11 @@ describe("result card (shared core card)", () => {
     const card = mysqlCard({ op: "query", conn: "dev-acme" }, body, true);
     expect(card).toContain("AAA");
     expect(card).toContain("BBB");
-    expect(card).not.toContain("ctrl+o expand");
+    expect(card).not.toContain("click to expand");
   });
 
   it("error card keeps the refusal line visible while collapsed", () => {
     const card = mysqlCard({ op: "query" }, "Refused: DELETE is not read-only", false, true);
-    expect(card).toContain("query");
     expect(card).toContain("Refused: DELETE is not read-only");
   });
 
@@ -1735,9 +1729,7 @@ describe("result card (shared core card)", () => {
       )
       .render(120)
       .join("\n");
-    expect(line).toContain("mysql");
-    expect(line).toContain("query");
-    expect(line).toContain("dev-acme · SELECT 1");
+    expect(line).toContain("working");
     expect(line).toContain("…");
   });
 });

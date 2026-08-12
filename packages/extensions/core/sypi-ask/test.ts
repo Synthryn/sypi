@@ -265,7 +265,7 @@ describe("sypi-ask", () => {
         state,
       })
       .render(80);
-    expect(running.join("\n")).toContain("ask_user");
+    expect(running.join("\n")).toContain("working");
 
     const result: ToolResultLike = { content: [{ type: "text", text: "saved answer" }] };
     const collapsed = renderer
@@ -275,9 +275,7 @@ describe("sypi-ask", () => {
         state,
       })
       .render(80);
-    expect(collapsed.join("\n")).toContain("1 line");
-    expect(collapsed.join("\n")).toContain("ctrl+o expand");
-    expect(collapsed.join("\n")).not.toContain("saved answer");
+    expect(collapsed).toEqual([]);
 
     const expanded = renderer
       .renderResult(result, { expanded: true, isPartial: false }, style, {

@@ -118,6 +118,7 @@ describe("edit tool TUI rendering", () => {
     await waitForRender();
 
     component.setArgsComplete();
+    component.setExpanded(true);
     tui.requestRender();
     await waitForRender();
     await waitForRender();
@@ -197,6 +198,7 @@ describe("edit tool TUI rendering", () => {
       },
       false,
     );
+    component.setExpanded(true);
     await waitForRender();
     await waitForRender();
 
@@ -261,6 +263,7 @@ describe("edit tool TUI rendering", () => {
       },
       false,
     );
+    component.setExpanded(true);
 
     const rendered = stripAnsi(component.render(80).join("\n"));
     expect(rendered).toContain("edit patch");

@@ -125,7 +125,7 @@ function hintOf(card, expanded) {
   if (card.kind !== "done") return undefined;
   const parts = [];
   if (card.result !== undefined && card.result.trim() !== "") {
-    parts.push(expanded ? "ctrl+o collapse" : "ctrl+o expand");
+    parts.push(expanded ? "click to collapse" : "click to expand");
   }
   if (card.isolated === true) parts.push(`agent op:merge ${card.id} — fold in`);
   return parts.length === 0 ? undefined : parts.join(" · ");

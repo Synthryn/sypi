@@ -1,9 +1,10 @@
 /**
- * sypi-mysql/render — the mysql tool's `ToolCardSpec`: glyph, header target,
+ * sypi-mysql/render: the mysql tool's `ToolCardSpec`, including its glyph,
+ * header target,
  * and result summary for the shared tool card.
  *
  *   ╭─ <glyph> mysql  ok  query · dev-acme · SELECT … → 42 rows ──╮
- *   ╰─ ctrl+o for full output ─────────────────────────────────────╯
+ *   ╰─ click to expand ────────────────────────────────────────────╯
  *
  * Collapsed, the header carries a count parsed from the result (rows, or
  * connections for op:connections), never the rows themselves.

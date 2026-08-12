@@ -95,20 +95,28 @@ export {
   type TabsOptions,
   type TabsSignal,
 } from "./tabs.ts";
+export { builtInToolCardSpec } from "./built-in-tool-card.ts";
 export {
   genericToolCard,
   readToolCardDuration,
+  renderToolCardBody,
   renderToolCallLine,
   renderToolCard,
+  renderToolCardFrame,
   stampToolCardStart,
   strArg,
+  toolCardColor,
+  toolCardCommandLine,
   toolCardExpandHint,
   toolCardRenderers,
   type ToolCardInput,
+  type ToolCardBody,
+  type ToolCardFrameOptions,
   type ToolCardRenderContext,
   type ToolCardRenderers,
   type ToolCardResultView,
   type ToolCardSpec,
+  type ToolCardStatus,
 } from "./tool-card.ts";
 export {
   ACTIVITY_MOTION,

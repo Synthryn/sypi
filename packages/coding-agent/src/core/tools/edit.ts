@@ -1,5 +1,5 @@
 import type { AgentTool } from "@synthryn/sypi-agent-core";
-import { Box, Container, Spacer, Text } from "@synthryn/sypi-tui";
+import { Box, Container, Text } from "@synthryn/sypi-tui";
 import { constants } from "node:fs";
 import {
   access as fsAccess,
@@ -38,7 +38,6 @@ import {
   type EditToolInput,
 } from "./edit-input.ts";
 import { resolveToCwd } from "./path-utils.ts";
-import { renderToolPath, str } from "./render-utils.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 
 type EditPreview = EditDiffResult | EditDiffError;
@@ -146,12 +145,14 @@ type EditCallRenderComponent = Box & {
   previewArgsKey?: string;
   previewPending?: boolean;
   settledError?: boolean;
+  settled?: boolean;
 };
 
 function createEditCallRenderComponent(): EditCallRenderComponent {
   return Object.assign(new Box(1, 1, (text: string) => text), {
     previewPending: false,
     settledError: false,
+    settled: false,
   });
 }
 
@@ -206,14 +207,6 @@ function getRenderablePreviewInput(
   return null;
 }
 
-function formatEditCall(args: RenderableEditArgs | undefined, theme: Theme, cwd: string): string {
-  if (args?.kind === "patch" && typeof args.patch === "string" && args.patch !== "") {
-    return `${theme.fg("toolTitle", theme.bold("edit"))} ${theme.fg("accent", "patch")}`;
-  }
-  const pathDisplay = renderToolPath(str(args?.file_path ?? args?.path), theme, cwd);
-  return `${theme.fg("toolTitle", theme.bold("edit"))} ${pathDisplay}`;
-}
-
 function formatEditResult(
   preview: EditPreview | undefined,
   result: EditToolResultLike,
@@ -249,43 +242,22 @@ function formatEditResult(
   return undefined;
 }
 
-function getEditHeaderBg(
-  preview: EditPreview | undefined,
-  settledError: boolean | undefined,
-  theme: Theme,
-): (text: string) => string {
-  if (preview) {
-    if ("error" in preview) {
-      return (text: string) => theme.bg("toolErrorBg", text);
-    }
-    return (text: string) => theme.bg("toolSuccessBg", text);
-  }
-  if (settledError) {
-    return (text: string) => theme.bg("toolErrorBg", text);
-  }
-  return (text: string) => theme.bg("toolPendingBg", text);
-}
-
 function buildEditCallComponent(
   component: EditCallRenderComponent,
-  args: RenderableEditArgs | undefined,
   theme: Theme,
-  cwd: string,
+  expanded: boolean,
 ): EditCallRenderComponent {
-  component.setBgFn(getEditHeaderBg(component.preview, component.settledError, theme));
   component.clear();
-  component.addChild(new Text(formatEditCall(args, theme, cwd), 0, 0));
-
-  if (!component.preview) {
-    return component;
-  }
-
-  const body =
-    "error" in component.preview
-      ? theme.fg("error", component.preview.error)
-      : renderDiff(component.preview.diff);
-  component.addChild(new Spacer(1));
-  component.addChild(new Text(body, 0, 0));
+  const previewLines =
+    component.preview === undefined
+      ? [theme.fg("muted", component.previewPending ? "preparing preview …" : "awaiting edits")]
+      : "error" in component.preview
+        ? [theme.fg("error", component.preview.error)]
+        : renderDiff(component.preview.diff).split("\n");
+  const bodyLines = expanded ? previewLines : previewLines.slice(0, 1);
+  const waitingLine = component.previewPending ? "preparing preview …" : "awaiting edits";
+  const lines = component.preview === undefined ? [theme.fg("muted", waitingLine)] : bodyLines;
+  component.addChild(new Text(lines.join("\n"), 0, 0));
   return component;
 }
 
@@ -337,6 +309,7 @@ export function createEditToolRenderer(): ToolRenderer<
         }
         component.previewPending = false;
         component.settledError = false;
+        component.settled = false;
       }
 
       if (context.argsComplete && previewInput && !component.preview && !component.previewPending) {
@@ -353,9 +326,9 @@ export function createEditToolRenderer(): ToolRenderer<
         );
       }
 
-      return buildEditCallComponent(component, args, theme, context.cwd);
+      return buildEditCallComponent(component, theme, context.expanded);
     },
-    renderResult(result, _options, theme, context) {
+    renderResult(result, options, theme, context) {
       const callComponent = context.state.callComponent;
       const previewInput = getRenderablePreviewInput(
         context.args as RenderableEditArgs | undefined,
@@ -379,24 +352,24 @@ export function createEditToolRenderer(): ToolRenderer<
           callComponent.settledError = context.isError;
           changed = true;
         }
+        callComponent.settled = true;
         if (changed) {
-          buildEditCallComponent(
-            callComponent,
-            context.args as RenderableEditArgs | undefined,
-            theme,
-            context.cwd,
-          );
+          buildEditCallComponent(callComponent, theme, context.expanded);
         }
       }
 
-      const output = formatEditResult(callComponent?.preview, typedResult, theme, context.isError);
+      const output =
+        formatEditResult(callComponent?.preview, typedResult, theme, context.isError) ??
+        (callComponent?.preview !== undefined &&
+        !context.isError &&
+        !("error" in callComponent.preview)
+          ? renderDiff(callComponent.preview.diff)
+          : undefined);
       const component = (context.lastComponent as Container | undefined) ?? new Container();
       component.clear();
-      if (!output) {
-        return component;
-      }
-      component.addChild(new Spacer(1));
-      component.addChild(new Text(output, 1, 0));
+      const outputLines = output?.split("\n") ?? [context.isError ? "edit failed" : "done"];
+      const bodyLines = options.expanded ? outputLines : outputLines.slice(0, 1);
+      component.addChild(new Text(bodyLines.join("\n"), 0, 0));
       return component;
     },
   };

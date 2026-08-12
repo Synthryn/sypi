@@ -390,13 +390,14 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
   api.registerEntryRenderer(CARD_ENTRY, (entry, options, theme) => {
     const card = validateCard(entry.data);
     if (card === undefined) return undefined;
-    // ctrl+o re-invokes this factory with options.expanded flipped, so a
-    // done/failed card unfolds its full answer.
-    const expanded = options.expanded;
+    let expanded = options.expanded;
     return {
       render: (width: number): string[] =>
         clampLines(renderCard(card, width, bindTheme(theme).fg, expanded), width),
       invalidate: (): void => {},
+      toggleTranscriptExpansion: (): void => {
+        expanded = !expanded;
+      },
     };
   });
   // Writes through whatever ctx is current, never a captured one — a
@@ -457,8 +458,8 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
         return "";
       }
     },
-    // Carries the full result so ctrl+o can expand it inline; collapsed
-    // shows its first line.
+    // Carries the full result so the transcript card can expand it inline;
+    // collapsed cards show their first line.
     onFinish: (record, outcome): void => {
       emitCard({
         kind: "done",

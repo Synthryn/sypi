@@ -201,7 +201,8 @@ export function buildCells(state: HudState, now: number, order?: readonly string
   }
 
   const tps = tpsText(state.tps, state.subagentTps);
-  if (tps !== undefined) cells["tps"] = [{ spans: [{ color: "dim", text: tps }] }];
+  if (tps !== undefined)
+    cells["tps"] = [{ spans: [{ color: "dim", text: `${ICONS.tps} ${tps}` }] }];
 
   if (state.follow !== undefined) {
     cells["follow"] = [{ spans: [{ color: "muted", text: `${ICONS.follow} ${state.follow}` }] }];
@@ -243,12 +244,14 @@ export function buildSoft(
   const soft: Record<string, Segment[]> = {};
   if (state.costUsd !== undefined) {
     const cost = `$${state.costUsd.toFixed(2)}${compact ? "" : " session"}`;
-    soft["cost"] = [{ spans: [{ color: "text", text: cost }], sticky: true }];
+    soft["cost"] = [{ spans: [{ color: "text", text: `${ICONS.cost} ${cost}` }], sticky: true }];
   }
   if (state.cacheHitPercent !== undefined) {
     soft["cache"] = [
       {
-        spans: [{ color: "muted", text: `cache ${Math.round(state.cacheHitPercent)}%` }],
+        spans: [
+          { color: "muted", text: `${ICONS.cache} cache ${Math.round(state.cacheHitPercent)}%` },
+        ],
         sticky: true,
       },
     ];
@@ -259,7 +262,7 @@ export function buildSoft(
         spans: [
           {
             color: "muted",
-            text: `↑${formatTokens(state.tokensUp ?? 0)} ↓${formatTokens(state.tokensDown ?? 0)}`,
+            text: `${ICONS.tokensUp} ↑${formatTokens(state.tokensUp ?? 0)} ${ICONS.tokensDown} ↓${formatTokens(state.tokensDown ?? 0)}`,
           },
         ],
       },
@@ -301,12 +304,15 @@ export function buildSoft(
     ];
   }
   if (state.tempo !== undefined) {
-    soft["tempo"] = [{ spans: tempoSpans(state.tempo) }];
+    soft["tempo"] = [
+      { spans: [{ color: "muted", text: `${ICONS.tempo} ` }, ...tempoSpans(state.tempo)] },
+    ];
   }
   if (state.goal !== undefined) {
-    soft["goal"] = [{ spans: [{ color: "borderAccent", text: ` ${state.goal}` }] }];
+    soft["goal"] = [{ spans: [{ color: "borderAccent", text: `${ICONS.goal} ${state.goal}` }] }];
   }
-  if (state.dir !== undefined) soft["dir"] = [{ spans: [{ color: "dim", text: state.dir }] }];
+  if (state.dir !== undefined)
+    soft["dir"] = [{ spans: [{ color: "dim", text: `${ICONS.directory} ${state.dir}` }] }];
   // plan mode is a session mode indicator, so it is sticky: it must never be
   // dropped by width fitting while the read-only gate is active. Painted as a
   // chip (amber "plan" + bright "read-only" on the pending surface) so it is

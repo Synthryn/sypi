@@ -1905,7 +1905,7 @@ describe("sypi-atlassian", () => {
       expect(resultText([{ type: "image" }])).toBe("");
     });
 
-    it("collapsed card summarizes in the header and hides the body behind ctrl+o", () => {
+    it("collapsed card summarizes in the header and hides the body behind click", () => {
       const rendered = card(
         { op: "jira_search", jql: "project = X" },
         "3 issue(s)\nAAA\nBBB\nCCC\nDDD",
@@ -1916,7 +1916,7 @@ describe("sypi-atlassian", () => {
       // Shared chrome collapses success to header + footer only; body hidden.
       expect(rendered).not.toContain("AAA");
       expect(rendered).not.toContain("DDD");
-      expect(rendered).toContain("ctrl+o expand");
+      expect(rendered).toContain("click to expand");
     });
 
     it("expanded card shows the full (already-bounded) payload, no hint", () => {
@@ -1928,7 +1928,7 @@ describe("sypi-atlassian", () => {
       expect(rendered).toContain("AAA");
       expect(rendered).toContain("DDD");
       // The first line is the header summary, not repeated in the body.
-      expect(rendered).not.toContain("ctrl+o expand");
+      expect(rendered).not.toContain("click to expand");
     });
 
     it("error card carries the failure line as its summary", () => {

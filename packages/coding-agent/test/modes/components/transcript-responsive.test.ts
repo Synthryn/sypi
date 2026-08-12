@@ -1,9 +1,11 @@
 import {
   Spacer,
   Text,
+  ViewportLayout,
   type Component,
   type PointerIntent,
   type RenderContext,
+  type VirtualizedLines,
   visibleWidth,
 } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,12 +25,14 @@ function text(value: string): Text {
 /** A message-shaped row: notice rows are Text/Spacer and must not open. */
 class MessageRow implements Component {
   readonly lines: string[];
+  renders = 0;
 
   constructor(value: string) {
     this.lines = [value];
   }
 
   render(): string[] {
+    this.renders += 1;
     return this.lines;
   }
 
@@ -37,8 +41,11 @@ class MessageRow implements Component {
 
 class ExpandableRow implements Component {
   expanded = false;
+  private readonly label: string;
 
-  constructor(private readonly label: string) {}
+  constructor(label: string) {
+    this.label = label;
+  }
 
   render(): string[] {
     return this.expanded ? [this.label, `${this.label} detail`] : [`${this.label} preview`];
@@ -46,6 +53,28 @@ class ExpandableRow implements Component {
 
   toggleTranscriptExpansion(): void {
     this.expanded = !this.expanded;
+  }
+
+  invalidate(): void {}
+}
+
+class VirtualizedRow implements Component {
+  renders = 0;
+  readonly reads: number[] = [];
+
+  render(): string[] {
+    this.renders += 1;
+    return Array.from({ length: 10_000 }, (_, index) => `materialized ${index}`);
+  }
+
+  getContentLines(): VirtualizedLines {
+    return {
+      length: 10_000,
+      lineAt: (index) => {
+        this.reads.push(index);
+        return `visible ${index}`;
+      },
+    };
   }
 
   invalidate(): void {}
@@ -96,6 +125,77 @@ describe("responsive transcript", () => {
     expect(transcript.stablePrefixLength()).toBe(4);
   });
 
+  it("reuses settled row layout across repeated repaint passes", () => {
+    const transcript = new TranscriptComponent();
+    const settled = new MessageRow("settled message");
+    const live = new MessageRow("live message");
+    transcript.appendSettled(settled);
+    transcript.appendLive(live);
+
+    transcript.render(40);
+    const settledRenders = settled.renders;
+    const liveRenders = live.renders;
+    transcript.render(40);
+
+    expect(settled.renders).toBe(settledRenders);
+    expect(live.renders).toBeGreaterThan(liveRenders);
+
+    transcript.render(20);
+    expect(settled.renders).toBe(settledRenders + 1);
+
+    transcript.invalidate();
+    transcript.render(20);
+    expect(settled.renders).toBe(settledRenders + 2);
+  });
+
+  it("keeps virtualized viewport refreshes at the live suffix", () => {
+    const transcript = new TranscriptComponent();
+    const history = Array.from({ length: 256 }, (_, index) => new MessageRow(`history ${index}`));
+    const live = new MessageRow("live tail");
+    for (const row of history) transcript.appendSettled(row);
+    transcript.appendLive(live);
+
+    transcript.renderViewport(40, 8);
+    const historyRenders = history.map((row) => row.renders);
+    const liveRenders = live.renders;
+    transcript.renderViewport(40, 8);
+
+    expect(history.map((row) => row.renders)).toEqual(historyRenders);
+    expect(live.renders).toBeGreaterThan(liveRenders);
+  });
+
+  it("uses random-access row lines without materializing a large row", () => {
+    const transcript = new TranscriptComponent();
+    const row = new VirtualizedRow();
+    transcript.appendSettled(row);
+
+    const lines = transcript.renderViewport(40, 8);
+
+    expect(lines).toHaveLength(8);
+    expect(row.renders).toBe(0);
+    expect(row.reads.length).toBeLessThan(32);
+    expect(lines[0]).toContain("visible 9992");
+  });
+
+  it("reuses a viewport measurement only within the current synchronous pass", async () => {
+    const transcript = new TranscriptComponent();
+    const live = new MessageRow("live tail");
+    for (let index = 0; index < 256; index += 1) {
+      transcript.appendSettled(new MessageRow(`history ${index}`));
+    }
+    transcript.appendLive(live);
+
+    transcript.getContentRows(40);
+    transcript.getContentRows(39);
+    const measuredRenders = live.renders;
+    transcript.renderViewport(40, 8);
+    expect(live.renders).toBe(measuredRenders);
+
+    await Promise.resolve();
+    transcript.renderViewport(40, 8);
+    expect(live.renders).toBeGreaterThan(measuredRenders);
+  });
+
   it("reflows ANSI and wide-glyph live content at 20, 40, and 80 columns", () => {
     const transcript = new TranscriptComponent();
     const live = text(
@@ -132,26 +232,32 @@ describe("responsive transcript", () => {
     expect(narrow.length).toBe(3);
   });
 
-  it("anchors the viewport to the live tail and follows new content there", () => {
+  it("accounts for the scrollbar column before deciding whether content overflows", () => {
     const transcript = new TranscriptComponent();
-    for (let index = 0; index < 6; index += 1) {
-      transcript.appendSettled(text(`row ${index}`));
+    transcript.appendSettled(text("1234567890123456789"));
+
+    const lines = transcript.renderViewport(10, 2);
+
+    expect(lines).toHaveLength(2);
+    expect(lines.join("\n")).toMatch(/[│█]/u);
+    expectWidthBound(lines, 10);
+  });
+
+  it("anchors the transcript thumb to conversation start and end", () => {
+    const transcript = new TranscriptComponent();
+    for (let index = 0; index < 20; index += 1) {
+      transcript.appendSettled(text(`conversation row ${index}`));
     }
 
-    const tail = transcript.renderViewport(20, 3).join("\n");
-    expect(tail).toContain("row 5");
-    expect(tail).not.toContain("row 0");
-    expect(transcript.scrollOffset).toBe(0);
+    const atTail = transcript.renderViewport(20, 5);
+    const maxOffset = transcript.getContentRows(19) - 5;
+    transcript.setScrollOffset(maxOffset);
+    const atStart = transcript.renderViewport(20, 5);
+    const tailThumb = atTail.findIndex((line) => line.includes("█"));
+    const startThumb = atStart.findIndex((line) => line.includes("█"));
 
-    transcript.appendLive(text("row 6"));
-    const followedTail = transcript.renderViewport(20, 3).join("\n");
-    expect(followedTail).toContain("row 6");
-    expect(followedTail).not.toContain("row 1");
-
-    transcript.setScrollOffset(2);
-    const older = transcript.renderViewport(20, 3).join("\n");
-    expect(older).toContain("row 3");
-    expect(older).not.toContain("row 6");
+    expect(tailThumb).toBe(atTail.length - 1);
+    expect(startThumb).toBe(0);
   });
 
   it("renders useful empty guidance without taking input focus", () => {
@@ -223,6 +329,42 @@ describe("responsive transcript", () => {
 
     expect(first.expanded).toBe(true);
     expect(second.expanded).toBe(false);
+  });
+
+  it("publishes expandable regions from the real virtualized viewport", () => {
+    const first = new ExpandableRow("older tool");
+    const last = new ExpandableRow("latest tool");
+    const transcript = new TranscriptComponent();
+    for (let index = 0; index < 12; index += 1) {
+      transcript.appendSettled(
+        index === 0 ? first : index === 11 ? last : text(`message ${index}`),
+      );
+    }
+
+    const regions: Array<{
+      readonly id: string;
+      readonly row: number;
+      readonly height: number;
+      readonly handlePointer: (intent: PointerIntent) => void;
+    }> = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: (rows) => ({
+        publish: (region) => regions.push({ ...region, row: region.row + rows }),
+        offset: (nestedRows) => context.offset(rows + nestedRows),
+      }),
+    };
+    const viewport = new ViewportLayout(new Spacer(0), transcript, new Spacer(0));
+
+    viewport.renderViewport(40, 5, context);
+
+    const expand = regions.find((region) => region.id === "transcript-expand-11");
+    if (expand === undefined) throw new Error("virtualized expandable region must publish");
+    expand.handlePointer({ kind: "activate", column: 1, row: 0 });
+    expand.handlePointer({ kind: "drag", phase: "end", column: 1, row: 0 });
+
+    expect(last.expanded).toBe(true);
+    expect(first.expanded).toBe(false);
   });
 
   it("keeps status and banner rows from opening as fullscreen surfaces", () => {

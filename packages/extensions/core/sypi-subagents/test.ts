@@ -5487,7 +5487,7 @@ describe("subagents lifecycle cards", () => {
     await h.callTool("agent", { op: "spawn", name: "reviewer", task: "rename" });
     await tick();
     const done = cardsOf(h).find((card) => card.kind === "done");
-    // The whole answer is stored (not just the first line) so ctrl+o can expand it.
+    // The whole answer is stored (not just the first line) so the card can expand it on click.
     expect(done).toMatchObject({
       kind: "done",
       id: "agent-1",
@@ -5591,7 +5591,7 @@ describe("subagents lifecycle cards", () => {
 const plainFg: Fg = (_color, text) => text;
 
 describe("subagents card rendering", () => {
-  it("renders the collapsed done card: glyph header, first result line, ctrl+o + merge hints", () => {
+  it("renders the collapsed done card: glyph header, first result line, click + merge hints", () => {
     const rows = renderCard(
       {
         kind: "done",
@@ -5611,8 +5611,8 @@ describe("subagents card rendering", () => {
     // Collapsed shows only the FIRST line of the result.
     expect(text).toContain("Renamed newToken → mintToken (manager.ts, 3 sites).");
     expect(text).not.toContain("All tests pass.");
-    // ctrl+o is the inline reading path; merge hint survives for isolated agents.
-    expect(text).toContain("ctrl+o expand");
+    // Click expansion is the inline reading path; merge hint survives for isolated agents.
+    expect(text).toContain("click to expand");
     expect(text).toContain("op:merge agent-3 — fold in");
     expect(rows[0]?.startsWith("╭")).toBe(true);
     expect(rows.at(-1)?.startsWith("╰")).toBe(true);
@@ -5620,7 +5620,7 @@ describe("subagents card rendering", () => {
     for (const row of rows) expect(visibleWidth(row)).toBe(80);
   });
 
-  it("expands the done card to the FULL wrapped answer on ctrl+o", () => {
+  it("expands the done card to the FULL wrapped answer on click", () => {
     const result = [
       "Renamed newToken → mintToken (manager.ts, 3 sites).",
       "",
@@ -5637,7 +5637,7 @@ describe("subagents card rendering", () => {
     // The whole answer is visible, not just the first line.
     expect(text).toContain("Renamed newToken → mintToken (manager.ts, 3 sites).");
     expect(text).toContain("the whole suite stays green.");
-    expect(text).toContain("ctrl+o collapse");
+    expect(text).toContain("click to collapse");
     for (const row of rows) expect(visibleWidth(row)).toBe(80);
   });
 

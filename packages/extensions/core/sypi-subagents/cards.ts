@@ -29,8 +29,7 @@ export type AgentCard =
       name: string;
       ok: boolean;
       elapsedMs: number;
-      /** The child's captured final answer, stored in full: collapsed shows
-       *  only its first line; ctrl+o expands to the whole wrapped body. */
+      /** The child's captured final answer, stored in full for click expansion. */
       result?: string;
       /** Tokens the child consumed (input + output), when its stream was observed. */
       tokens?: number;
@@ -163,7 +162,7 @@ function hintOf(card: AgentCard, expanded: boolean): string | undefined {
   if (card.kind !== "done") return undefined;
   const parts: string[] = [];
   if (card.result !== undefined && card.result.trim() !== "") {
-    parts.push(expanded ? "ctrl+o collapse" : "ctrl+o expand");
+    parts.push(expanded ? "click to collapse" : "click to expand");
   }
   if (card.isolated === true) parts.push(`agent op:merge ${card.id} — fold in`);
   return parts.length === 0 ? undefined : parts.join(" · ");

@@ -6,7 +6,6 @@ import { DEFAULT_MAX_BYTES, formatSize } from "../tools/truncate.ts";
 import type { ActivityDeclaration } from "./activity.ts";
 import {
   genericToolCard,
-  stampToolCardStart,
   type ToolCardResultView,
   type ToolCardSpec,
   toolCardRenderers,
@@ -64,12 +63,23 @@ function describeTarget(name: CardedBuiltIn, args: unknown, cwd: string): string
 }
 
 function nonEmptyLineCount(text: string): number {
-  return text.trim() === ""
-    ? 0
-    : text
-        .trim()
-        .split("\n")
-        .filter((line) => line.trim() !== "").length;
+  let count = 0;
+  let start = 0;
+  while (start <= text.length) {
+    const separator = text.indexOf("\n", start);
+    const end = separator < 0 ? text.length : separator;
+    if (text.slice(start, end).trim() !== "") count += 1;
+    if (separator < 0) break;
+    start = separator + 1;
+  }
+  return count;
+}
+
+function lineCountIncludingEmpty(text: string): number {
+  if (text === "") return 0;
+  let count = 1;
+  for (const character of text) if (character === "\n") count += 1;
+  return count;
 }
 
 function counted(count: number, singular: string, plural = `${singular}s`): string {
@@ -84,11 +94,18 @@ function grepCounts(text: string): { readonly files: number; readonly matches: n
   }
   const files = new Set<string>();
   let matches = 0;
-  for (const line of text.split("\n")) {
+  let start = 0;
+  while (start <= text.length) {
+    const separator = text.indexOf("\n", start);
+    const end = separator < 0 ? text.length : separator;
+    const line = text.slice(start, end);
     const hit = /^(.+?):\d+:/u.exec(line);
-    if (hit?.[1] === undefined) continue;
-    matches += 1;
-    files.add(hit[1]);
+    if (hit?.[1] !== undefined) {
+      matches += 1;
+      files.add(hit[1]);
+    }
+    if (separator < 0) break;
+    start = separator + 1;
   }
   return { matches, files: files.size };
 }
@@ -117,7 +134,9 @@ function readLineCount(view: ToolCardResultView): number {
     /\n\n\[\d+ more lines in file\. Use offset=\d+ to continue\.\]\s*$/u,
     "",
   );
-  return content === "" ? 0 : content.replace(/\n$/u, "").split("\n").length;
+  if (content === "") return 0;
+  const withoutTrailingNewline = content.replace(/\n$/u, "");
+  return withoutTrailingNewline === "" ? 1 : lineCountIncludingEmpty(withoutTrailingNewline);
 }
 
 function summarize(name: CardedBuiltIn, view: ToolCardResultView, theme: BoundTheme): string {
@@ -175,16 +194,12 @@ function bashReceipt(view: ToolCardResultView, theme: BoundTheme): string[] {
   return warnings.length === 0 ? [] : [theme.fg("warning", `[${warnings.join(". ")}]`)];
 }
 
-function bashExpansion(view: ToolCardResultView, target: string, theme: BoundTheme): string[] {
-  const lines = [theme.fg("dim", `$ ${target}`)];
-  if (view.text.trim() === "") return lines;
-  return [
-    ...lines,
-    ...view.text
-      .replace(/\s+$/u, "")
-      .split("\n")
-      .map((line) => theme.fg("toolOutput", line)),
-  ];
+function bashExpansion(view: ToolCardResultView, _target: string, theme: BoundTheme): string[] {
+  if (view.text.trim() === "") return [];
+  return view.text
+    .replace(/\s+$/u, "")
+    .split("\n")
+    .map((line) => theme.fg("toolOutput", line));
 }
 
 function builtInCardSpec(name: CardedBuiltIn, cwd: string): ToolCardSpec {
@@ -208,6 +223,11 @@ function isCardedBuiltIn(name: string): name is CardedBuiltIn {
   return name in FAMILY;
 }
 
+/** Resolve the shared visual contract for the host-owned lifecycle card. */
+export function builtInToolCardSpec(name: string, cwd: string): ToolCardSpec | undefined {
+  return isCardedBuiltIn(name) ? builtInCardSpec(name, cwd) : undefined;
+}
+
 /** Add package-owned compact cards while retaining specialized streaming renderers. */
 export function withBuiltInToolCard<TParams extends TSchema, TDetails, TState>(
   definition: ToolDefinition<TParams, TDetails, TState>,
@@ -218,29 +238,22 @@ export function withBuiltInToolCard<TParams extends TSchema, TDetails, TState>(
   const originalCall = definition.renderCall;
   const originalResult = definition.renderResult;
   const cardRenderers = toolCardRenderers(name, builtInCardSpec(name, cwd));
-  return {
+  const wrapped: ToolDefinition<TParams, TDetails, TState> = {
     ...definition,
     activity: definition.activity ?? {
       ...ACTIVITY[name],
       subject: (args) => describeTarget(name, args, cwd),
     },
     renderShell: "self",
-    renderCall: (args, theme, context) => {
-      if (
-        context.isPartial &&
-        (name === "read" || name === "write") &&
-        originalCall !== undefined
-      ) {
-        if (context.executionStarted) stampToolCardStart(context.state);
-        return originalCall(args, theme, context);
-      }
-      return cardRenderers.renderCall(args, theme, context);
-    },
+    renderCall: (args, theme, context) =>
+      originalCall !== undefined && (name === "read" || name === "write")
+        ? originalCall(args, theme, context)
+        : cardRenderers.renderCall(args, theme, context),
     renderResult: (result, options, theme, context) => {
-      if (options.isPartial && originalResult !== undefined) {
-        return originalResult(result, options, theme, context);
-      }
-      return cardRenderers.renderResult(result, options, theme, context);
+      return originalResult === undefined
+        ? cardRenderers.renderResult(result, options, theme, context)
+        : originalResult(result, options, theme, context);
     },
   };
+  return Object.assign(wrapped, { spec: cardRenderers.spec });
 }

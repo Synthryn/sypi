@@ -4,7 +4,7 @@ import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Type, type Static } from "typebox";
 import type { ExtensionContext, ToolDefinition, ToolRenderer } from "../extensions/types.ts";
 import type { AuthorizeProjectWriteOptions } from "../project-write-authority.ts";
-import { bindTheme, card, span, toolCardExpandHint, tuiComponent } from "../tui/index.ts";
+import { tuiComponent } from "../tui/index.ts";
 import type * as patchTransaction from "./patch-transaction.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 
@@ -113,22 +113,11 @@ function resultText(result: {
     .join("\n");
 }
 
-function hashlineCard(
-  status: string,
+function hashlineBody(
   body: readonly string[],
   theme: Parameters<NonNullable<ToolDefinition["renderCall"]>>[1],
-  hint?: string,
 ) {
-  const boundTheme = bindTheme(theme);
-  return tuiComponent({
-    render: card({
-      title: span("toolTitle", boundTheme.bold("edit")),
-      status: span(status === "error" ? "error" : "muted", status),
-      body,
-      ...(hint === undefined ? {} : { hint }),
-      theme: boundTheme,
-    }),
-  });
+  return tuiComponent({ render: () => body.map((line) => theme.fg("toolOutput", line)) });
 }
 
 /** Reusable hashline presentation, independent of filesystem execution. */
@@ -139,18 +128,13 @@ export function createHashlineToolRenderer(): ToolRenderer<
   return {
     renderShell: "self",
     renderCall(args, theme) {
-      return hashlineCard("pending", [args.path], theme);
+      return hashlineBody([`op ${args.op}`, `target ${args.path}`], theme);
     },
-    renderResult(result, _options, theme, context) {
+    renderResult(result, options, theme, context) {
       const text = resultText(result);
       const lines = text === "" ? [context.isError ? "edit failed" : "done"] : text.split("\n");
-      const body = context.expanded ? lines : lines.slice(0, 1);
-      return hashlineCard(
-        context.isError ? "error" : "done",
-        body,
-        theme,
-        !context.expanded && lines.length > body.length ? toolCardExpandHint() : undefined,
-      );
+      const body = options.expanded || context.expanded ? lines : lines.slice(0, 1);
+      return hashlineBody(body, theme);
     },
   };
 }

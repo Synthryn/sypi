@@ -1,14 +1,14 @@
 /**
  * sypi-atlassian/render: the `atlassian` tool's ToolCardSpec, handed to
  * core's shared tool card (core/toolcard) so results render in the same
- * chrome as read/grep/edit. Frame, collapse, and ctrl+o live in core; only
+ * chrome as read/grep/edit. Frame, collapse, and click expansion live in core; only
  * the domain content (op + target, summary line, expanded body) is here.
  *
  *   ╭─ <glyph> atlassian jira_search project = X → 3 issue(s) ─╮
  *   │ ACME-1  [In Progress] Bug  Fix login  @alice             │
- *   ╰─ ctrl+o for full output ─────────────────────────────────╯
+ *   ╰─ click to expand ─────────────────────────────────────────╯
  *
- * The bounded payload (see api.ts) sits behind ctrl+o; the header's first
+ * The bounded payload (see api.ts) sits behind click expansion; the header's first
  * line is the summary, so the raw result never lands in chat.
  */
 import { genericToolCard } from "@synthryn/sypi-coding-agent/extension-api";

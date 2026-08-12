@@ -55,7 +55,16 @@ export const ICONS = {
   gauge: "\u{f012}", // fa signal - usage-limit peak pill
   follow: "\u{f05b}", // fa crosshairs - file:line the agent is touching
   egress: "\u{f0ac}", // fa globe - egress-ledger host count
+  cost: "\u{f155}", // fa dollar - session spend
+  tokensUp: "\u{f062}", // fa arrow-up - prompt tokens
+  tokensDown: "\u{f063}", // fa arrow-down - output tokens
+  directory: "\u{f07b}", // fa folder - working directory
+  tps: "\u{f144}", // fa play-circle - generation speed
+  tempo: "\u{f017}", // fa clock - response tempo
+  goal: "\u{f140}", // fa bullseye - active goal
 } as const;
+
+export type StatuslineIconName = keyof typeof ICONS;
 
 export interface DiffStat {
   files: number;

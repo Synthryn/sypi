@@ -102,9 +102,8 @@ export class ComposerEditor extends CustomEditor {
     const body = lines.slice(start, bottomRule === -1 ? lines.length : bottomRule);
     const trailing = bottomRule === -1 ? [] : lines.slice(bottomRule + 1);
 
-    const state = this.focused ? "active" : "inactive";
     return [
-      this.renderTopEdge(width, state),
+      this.renderTopEdge(width),
       ...body.map((line) => this.rail(line, inner)),
       this.renderBottomEdge(width),
       ...trailing.map((line) => " ".repeat(RAIL_PAD) + line),
@@ -119,17 +118,9 @@ export class ComposerEditor extends CustomEditor {
     return -1;
   }
 
-  private renderTopEdge(width: number, state: "active" | "inactive"): string {
-    const status = state === "active" ? "input active" : "input inactive";
-    // The brand yields before the status does: on the narrowest terminals
-    // "input inactive" plus corners outruns the row, and which state the
-    // composer is in matters more than repeating the app's name.
-    const span = Math.max(0, Math.floor(width) - 2);
-    const label =
-      visibleWidth(`sypi ${status}`) <= span
-        ? this.composerTheme.label("sypi") + this.composerTheme.hint(` ${status}`)
-        : this.composerTheme.hint(status);
-    return this.edge(label, width, TL, TR);
+  private renderTopEdge(width: number): string {
+    const label = this.planMode ? " plan" : this.queueActive ? " follow-up" : " message";
+    return this.edge(this.composerTheme.label(label), width, TL, TR);
   }
 
   private renderBottomEdge(width: number): string {

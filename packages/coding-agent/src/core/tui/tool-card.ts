@@ -17,6 +17,31 @@ const OK = "";
 const FAIL = "";
 const TOOL_SECTION_MAX_WIDTH = 120;
 const TOOL_SECTION_MIN_WIDTH = 20;
+const COMMAND_ICON = "";
+const TOOL_ICONS: Readonly<Record<string, string>> = {
+  agent: "",
+  apply_patch: "",
+  ask_user: "",
+  bash: "",
+  edit: "",
+  find: "",
+  grep: "",
+  ls: "",
+  plan: "",
+  read: "",
+  scratch: "",
+  subagent: "",
+  write: "",
+};
+const TOOL_COLORS: Readonly<Record<string, ThemeColor>> = {
+  bash: "syntaxKeyword",
+  edit: "syntaxType",
+  write: "syntaxType",
+};
+
+export function toolCardColor(name: string): ThemeColor {
+  return TOOL_COLORS[name] ?? "mdQuote";
+}
 
 export function toolCardExpandHint(expanded = false): string {
   return expanded ? "click to collapse" : "click to expand";
@@ -76,8 +101,29 @@ export interface ToolCardSpec {
 }
 
 function lineCount(text: string): number {
-  const trimmed = text.trim();
-  return trimmed === "" ? 0 : trimmed.split("\n").filter((line) => line.trim() !== "").length;
+  let count = 0;
+  let start = 0;
+  while (start <= text.length) {
+    const separator = text.indexOf("\n", start);
+    const end = separator < 0 ? text.length : separator;
+    if (text.slice(start, end).trim() !== "") count += 1;
+    if (separator < 0) break;
+    start = separator + 1;
+  }
+  return count;
+}
+
+function firstNonEmptyLine(text: string): string | undefined {
+  let start = 0;
+  while (start <= text.length) {
+    const separator = text.indexOf("\n", start);
+    const end = separator < 0 ? text.length : separator;
+    const line = text.slice(start, end).trim();
+    if (line !== "") return line;
+    if (separator < 0) break;
+    start = separator + 1;
+  }
+  return undefined;
 }
 
 /** Read a string argument from an extension tool call without trusting its schema. */
@@ -125,10 +171,7 @@ export function genericToolResultPreview(
   _width: number,
   theme: BoundTheme,
 ): string[] {
-  const firstLine = view.text
-    .split("\n")
-    .map((line) => line.trim())
-    .find((line) => line !== "");
+  const firstLine = firstNonEmptyLine(view.text);
   return firstLine === undefined ? [] : [theme.fg("toolOutput", firstLine)];
 }
 
@@ -145,6 +188,26 @@ export interface ToolCardInput {
 function label(name: string, spec: ToolCardSpec, theme: BoundTheme): string {
   const icon = spec.icon === "" ? "" : `${spec.icon} `;
   return theme.fg(spec.color, `${icon}${name.padEnd(spec.nameWidth)}`);
+}
+
+function effectiveSpec(name: string, spec: ToolCardSpec): ToolCardSpec {
+  if (spec.icon !== "") return spec;
+  return {
+    ...spec,
+    icon: TOOL_ICONS[name] ?? "",
+    nameWidth: Math.max(spec.nameWidth, name.length),
+  };
+}
+
+export function toolCardCommandLine(
+  name: string,
+  target: string,
+  theme: BoundTheme,
+): string | undefined {
+  const value = target.replace(/\s+/gu, " ").trim();
+  if (value === "") return undefined;
+  const prefix = name === "bash" ? "$ " : `${name} `;
+  return `${theme.fg("dim", `${COMMAND_ICON} ${prefix}`)}${theme.fg("toolOutput", value)}`;
 }
 
 function sectionWidth(header: string, body: readonly string[], viewportWidth: number): number {
@@ -177,9 +240,9 @@ export function renderToolCard(
   width: number,
   theme: BoundTheme,
 ): string[] {
+  const cardSpec = effectiveSpec(name, spec);
   const mark = input.isError ? theme.fg("error", FAIL) : theme.fg("success", OK);
-  const target = input.target === "" ? "" : `${theme.fg("dim", input.target)} `;
-  const view = {
+  const view: ToolCardResultView = {
     text: input.text,
     diff: input.diff,
     details: input.details,
@@ -189,26 +252,100 @@ export function renderToolCard(
     input.durationMs === undefined
       ? ""
       : ` ${theme.fg("dim", `· ${formatDuration(input.durationMs)}`)}`;
-  const header = `${label(name, spec, theme)} ${mark} ${target}${theme.fg("dim", "→")} ${spec.summarize(view, theme)}${duration}`;
-  const full = spec.expand(view, input.target, width, theme);
-  const collapsed = spec.collapse?.(view, input.target, width, theme) ?? [];
-  if (input.isError) {
-    const detail = input.text.split("\n").find((line) => line.trim() !== "");
-    if (detail !== undefined) collapsed.push(theme.fg("error", detail.trim()));
-  }
-  const body = input.expanded ? full : collapsed;
-  const more =
-    full.length > (input.isError ? 1 : collapsed.length) ||
-    (spec.alwaysShowExpandHint === true && body.length > 0);
+  const header = `${label(name, cardSpec, theme)} ${mark} ${theme.fg("dim", "→")} ${cardSpec.summarize(view, theme)}${duration}`;
+  const content = renderToolCardBody(name, cardSpec, input, width, theme);
+  const body = content.lines;
+  const more = content.expandable;
+  const command = toolCardCommandLine(name, input.target, theme);
+  const framedBody = command === undefined ? body : [command, ...body];
   const section = sectionLines(
     header,
-    body,
+    framedBody,
     width,
-    input.isError ? "error" : spec.color,
+    input.isError ? "error" : cardSpec.color,
     theme,
     more ? toolCardExpandHint(input.expanded) : undefined,
   );
   return section;
+}
+
+export interface ToolCardBody {
+  readonly lines: string[];
+  readonly expandable: boolean;
+}
+
+/** Render the renderer-owned content without borders; the host supplies the one card. */
+export function renderToolCardBody(
+  name: string,
+  spec: ToolCardSpec,
+  input: ToolCardInput,
+  width: number,
+  theme: BoundTheme,
+): ToolCardBody {
+  const cardSpec = effectiveSpec(name, spec);
+  const view: ToolCardResultView = {
+    text: input.text,
+    diff: input.diff,
+    details: input.details,
+    isError: input.isError,
+  };
+  const full = cardSpec.expand(view, input.target, width, theme);
+  const collapsed = [...(cardSpec.collapse?.(view, input.target, width, theme) ?? [])];
+  if (input.isError) {
+    const detail = input.text.split("\n").find((line) => line.trim() !== "");
+    if (detail !== undefined) collapsed.push(theme.fg("error", detail.trim()));
+  }
+  const lines = input.expanded ? full : collapsed;
+  return {
+    lines,
+    expandable:
+      full.length > collapsed.length ||
+      (cardSpec.alwaysShowExpandHint === true && lines.length > 0),
+  };
+}
+
+export type ToolCardStatus = "running" | "done" | "error";
+
+export interface ToolCardFrameOptions {
+  readonly color?: ThemeColor;
+  readonly durationMs?: number;
+  readonly hint?: string;
+  readonly summary?: string;
+}
+
+/** Frame one complete tool lifecycle. Renderers only provide the body. */
+export function renderToolCardFrame(
+  name: string,
+  target: string,
+  status: ToolCardStatus,
+  body: readonly string[],
+  width: number,
+  theme: BoundTheme,
+  options: ToolCardFrameOptions = {},
+): string[] {
+  const spec = effectiveSpec(
+    name,
+    genericToolCard({ color: options.color ?? toolCardColor(name) }),
+  );
+  const mark = status === "error" ? FAIL : status === "running" ? RUNNING : OK;
+  const markColor = status === "error" ? "error" : status === "running" ? "muted" : "success";
+  const duration =
+    options.durationMs === undefined
+      ? ""
+      : ` ${theme.fg("dim", `· ${formatDuration(options.durationMs)}`)}`;
+  const receipt =
+    options.summary === undefined ? "" : ` ${theme.fg("dim", `· ${options.summary}`)}`;
+  const header = `${label(name, spec, theme)} ${theme.fg(markColor, mark)} ${theme.fg("dim", status)}${receipt}${duration}`;
+  const command = toolCardCommandLine(name, target, theme);
+  const framedBody = command === undefined ? body : [command, ...body];
+  return sectionLines(
+    header,
+    framedBody,
+    width,
+    status === "error" ? "error" : (options.color ?? toolCardColor(name)),
+    theme,
+    options.hint,
+  );
 }
 
 export function renderToolCallLine(
@@ -217,8 +354,9 @@ export function renderToolCallLine(
   target: string,
   theme: BoundTheme,
 ): string {
-  const targetText = target === "" ? "" : `${theme.fg("dim", target)} `;
-  return `${theme.fg("dim", GUTTER)} ${theme.fg("dim", RUNNING)} ${label(name, spec, theme)} ${targetText}${theme.fg("dim", "→ …")}`;
+  const cardSpec = effectiveSpec(name, spec);
+  const targetLine = toolCardCommandLine(name, target, theme);
+  return `${theme.fg("dim", GUTTER)} ${theme.fg("dim", RUNNING)} ${label(name, cardSpec, theme)} ${targetLine ?? theme.fg("dim", "waiting")} ${theme.fg("dim", "→ …")}`;
 }
 
 export interface ToolCardRenderContext {
@@ -231,6 +369,7 @@ export interface ToolCardRenderContext {
 
 export interface ToolCardRenderers {
   readonly renderShell: "self";
+  readonly spec: ToolCardSpec;
   readonly renderCall: (args: unknown, theme: Theme, context: ToolCardRenderContext) => Component;
   readonly renderResult: (
     result: AgentToolResult<unknown>,
@@ -279,34 +418,25 @@ export function toolCardRenderers(
   spec: ToolCardSpec,
   activity: ActivityService = toolActivity,
 ): ToolCardRenderers {
-  if (spec.activity !== undefined) activity.declare(name, spec.activity);
+  const cardSpec = effectiveSpec(name, spec);
+  if (cardSpec.activity !== undefined) activity.declare(name, cardSpec.activity);
   return {
     renderShell: "self",
+    spec: cardSpec,
     renderCall: (args, rawTheme, context) => {
       const theme = bindTheme(rawTheme);
       if (context.isPartial && context.executionStarted) stampToolCardStart(context.state);
-      if (!context.isPartial) return tuiComponent({ render: () => [] });
       reportActivity(name, args, context.state, activity);
-      return tuiComponent({
-        render: (width) =>
-          sectionLines(
-            `${label(name, spec, theme)} ${theme.fg("dim", "running")}`,
-            [renderToolCallLine(name, spec, spec.target(args), theme)],
-            width,
-            spec.color,
-            theme,
-          ),
-      });
+      return tuiComponent({ render: () => [theme.fg("muted", "working …")] });
     },
     renderResult: (result, options, rawTheme, context) => {
-      if (options.isPartial) return tuiComponent({ render: () => [] });
-      endActivity(context.state, activity);
       const theme = bindTheme(rawTheme);
+      if (!options.isPartial) endActivity(context.state, activity);
       return tuiComponent({
         render: (width) =>
-          renderToolCard(
+          renderToolCardBody(
             name,
-            spec,
+            cardSpec,
             {
               text: resultText(result),
               diff: resultDiff(result),
@@ -318,7 +448,7 @@ export function toolCardRenderers(
             },
             width,
             theme,
-          ),
+          ).lines,
       });
     },
   };
