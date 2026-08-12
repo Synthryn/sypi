@@ -10,6 +10,6 @@ code-action operations may edit project files.
 
 ## Requirements
 
-- SyPi extension API `>=0.3 <0.4`
+- SyPi extension API `>=0.4 <0.5`
 - npm for catalog installation
 - A language server on `PATH` for each used language; TypeScript/JavaScript defaults to `typescript-language-server`

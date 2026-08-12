@@ -42,6 +42,7 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/extensions/core/sypi-permissions", name: "@synthryn/sypi-permissions" },
   { path: "packages/extensions/optional/sypi-playbook", name: "@synthryn/sypi-playbook" },
   { path: "packages/extensions/optional/sypi-plumber", name: "@synthryn/sypi-plumber" },
+  { path: "packages/extensions/optional/sypi-remote", name: "@synthryn/sypi-remote" },
   { path: "packages/extensions/core/sypi-plan", name: "@synthryn/sypi-plan" },
   { path: "packages/extensions/core/sypi-redact", name: "@synthryn/sypi-redact" },
   { path: "packages/extensions/core/sypi-report", name: "@synthryn/sypi-report" },

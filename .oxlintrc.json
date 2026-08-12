@@ -103,6 +103,9 @@
     // Compiled extension runtimes are tsc output, not handwritten source; the
     // dist rule above cannot cover them because their output dir is `runtime/`.
     "packages/extensions/optional/*/runtime",
+    // The remote PWA bundle is a byte-pinned Vite artifact; its authored
+    // sources are checked in the frontend workspace before packaging.
+    "packages/extensions/optional/sypi-remote/web/app.js",
     // Benchmark fixtures are scored input trees, not project source
     "test/bench/edit/corpus"
   ]

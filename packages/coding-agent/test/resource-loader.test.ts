@@ -54,7 +54,7 @@ describe("DefaultResourceLoader", () => {
         JSON.stringify({
           name: "provider-package",
           sypi: {
-            extensionApi: ">=0.3 <0.4",
+            extensionApi: ">=0.4 <0.5",
             providerAuth: [
               {
                 provider: "package-example",
@@ -1115,7 +1115,7 @@ export default function(api: ExtensionAPI) {
           JSON.stringify({
             name: `@synthryn/${name}`,
             version: "0.3.0",
-            sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+            sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.ts"] },
           }),
         );
       }
@@ -1125,7 +1125,7 @@ export default function(api: ExtensionAPI) {
           name: "sypi-bundled-core",
           version: "0.0.0",
           sypi: {
-            extensionApi: ">=0.3 <0.4",
+            extensionApi: ">=0.4 <0.5",
             extensions: ["sypi-ask/index.ts", "sypi-sessions/index.ts"],
           },
         }),
@@ -1158,7 +1158,7 @@ export default function(api: ExtensionAPI) {
         JSON.stringify({
           name: "cli-ext",
           sypi: {
-            extensionApi: ">=0.3 <0.4",
+            extensionApi: ">=0.4 <0.5",
             extensions: ["sypi-ask/index.ts"],
           },
         }),

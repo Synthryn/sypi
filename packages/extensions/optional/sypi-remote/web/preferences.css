@@ -1,0 +1,332 @@
+:root {
+  --sypi-density-space: 0.75rem;
+  --sypi-text-size: 1rem;
+  --sypi-code-font-size: 0.9375rem;
+}
+
+:root[data-density="compact"] {
+  --sypi-density-space: 0.5rem;
+}
+
+:root[data-density="spacious"] {
+  --sypi-density-space: 1rem;
+}
+
+:root[data-text-size="small"] {
+  --sypi-text-size: 0.875rem;
+}
+
+:root[data-text-size="large"] {
+  --sypi-text-size: 1.125rem;
+}
+
+:root[data-code-font-size="small"] {
+  --sypi-code-font-size: 0.8125rem;
+}
+
+:root[data-code-font-size="large"] {
+  --sypi-code-font-size: 1.0625rem;
+}
+
+:root[data-color-scheme="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-color-scheme="light"] {
+  color-scheme: light;
+}
+
+:root[data-reduced-motion="reduce"] *,
+:root[data-reduced-motion="reduce"] *::before,
+:root[data-reduced-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.01ms !important;
+}
+
+.sypi-preferences {
+  position: fixed;
+  inset: auto 50% max(0.75rem, env(safe-area-inset-bottom));
+  z-index: 20;
+  width: min(64rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  transform: translateX(-50%);
+  border: 1px solid var(--sypi-ink, #1b1840);
+  background: var(--sypi-paper, #f7f5f0);
+  box-shadow: 0 1rem 3rem rgb(27 24 64 / 18%);
+  color: var(--sypi-ink, #1b1840);
+  font-size: var(--sypi-text-size);
+}
+
+.sypi-preferences-nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin-bottom: 1.1rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--sypi-line, #ded9cf);
+}
+
+.sypi-preferences-nav-button {
+  min-height: 44px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--sypi-line, #ded9cf);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.sypi-preferences-nav-button[aria-selected="true"] {
+  border-color: var(--sypi-indigo, #4a4499);
+  background: var(--sypi-indigo, #4a4499);
+  color: var(--sypi-paper, #f7f5f0);
+}
+
+.sypi-preferences h2 {
+  margin: 0 0 1.25rem;
+  font-family: var(--font-display, Georgia, serif);
+  font-size: clamp(1.45rem, 1.2rem + 0.8vw, 1.9rem);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+
+.sypi-preferences h3 {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sypi-preferences-group {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding-top: 1rem;
+  padding-right: 1rem;
+  padding-bottom: 1rem;
+  padding-left: 1rem;
+  border-top: 1px solid var(--sypi-line, #ded9cf);
+}
+
+.sypi-preferences-panel {
+  border: 1px solid var(--sypi-line, #ded9cf);
+  border-radius: 0.65rem;
+  background: var(--sypi-paper, #f7f5f0);
+}
+
+.sypi-preferences-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1.14fr) minmax(18rem, 0.86fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.sypi-preferences-side-panels {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.sypi-preferences-display-fields {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.sypi-preferences-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, 0.72fr);
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.sypi-preferences-field > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+
+.sypi-preferences select,
+.sypi-preferences button {
+  min-height: 44px;
+  font: inherit;
+}
+
+.sypi-preferences select {
+  width: 100%;
+  min-width: 0;
+  padding: 0 0.65rem;
+  border: 1px solid var(--sypi-line, #ded9cf);
+  border-radius: 4px;
+  background: var(--sypi-paper, #f7f5f0);
+  color: inherit;
+}
+
+.sypi-preferences-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.sypi-preferences-row-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.sypi-preferences-toggle {
+  flex: 0 0 auto;
+  min-width: 4.6rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--sypi-indigo, #4a4499);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sypi-indigo, #4a4499);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.sypi-preferences-toggle[aria-checked="true"] {
+  background: var(--sypi-indigo, #4a4499);
+  color: var(--sypi-paper, #f7f5f0);
+}
+
+.sypi-preferences-description,
+.sypi-preferences-status {
+  margin: 0;
+  color: var(--sypi-muted, #666275);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.67rem;
+  line-height: 1.45;
+}
+
+.sypi-preferences-status[data-kind="warning"],
+.sypi-preferences-status[data-kind="error"] {
+  color: var(--sypi-danger, #a23e2c);
+}
+
+.sypi-preferences-voice-fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+.sypi-preferences-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.sypi-preferences-action {
+  min-width: 44px;
+  padding: 0 0.85rem;
+}
+
+.sypi-preferences-footer {
+  justify-content: flex-end;
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--sypi-line, #ded9cf);
+}
+
+.sypi-preferences .primary {
+  border: 1px solid var(--sypi-coral, #e8623d);
+  background: var(--sypi-coral, #e8623d);
+  color: var(--sypi-ink, #1b1840);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.sypi-preferences .secondary {
+  border: 1px solid var(--sypi-line, #ded9cf);
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.7rem;
+}
+
+.sypi-preferences button:disabled,
+.sypi-preferences select:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.sypi-preferences button:focus-visible,
+.sypi-preferences select:focus-visible,
+.sypi-preferences-nav-button:focus-visible {
+  outline: 2px solid var(--sypi-coral, #e8623d);
+  outline-offset: 2px;
+}
+
+@media (min-width: 700px) {
+  .sypi-preferences-display-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) and (min-width: 521px) {
+  .sypi-preferences-panels {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .sypi-preferences {
+    inset: auto 0 max(0.5rem, env(safe-area-inset-bottom));
+    width: 100%;
+    max-height: calc(100dvh - 1rem);
+    transform: none;
+  }
+
+  .sypi-preferences-nav {
+    position: sticky;
+    top: -1rem;
+    z-index: 1;
+    margin-right: -1rem;
+    margin-left: -1rem;
+    padding: 0.75rem 1rem 0.85rem;
+    background: var(--sypi-paper, #f7f5f0);
+  }
+
+  .sypi-preferences-panels {
+    display: block;
+  }
+
+  .sypi-preferences-side-panels {
+    display: contents;
+  }
+
+  .sypi-preferences-panel {
+    display: none;
+  }
+
+  .sypi-preferences-panel[data-active="true"] {
+    display: grid;
+  }
+
+  .sypi-preferences-display-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .sypi-preferences-field,
+  .sypi-preferences-voice-fields {
+    grid-template-columns: 1fr;
+    gap: 0.35rem;
+  }
+
+  .sypi-preferences-footer .sypi-preferences-action {
+    flex: 1 1 10rem;
+  }
+}

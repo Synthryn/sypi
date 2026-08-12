@@ -1,0 +1,481 @@
+.content-viewer {
+  --content-width: 76ch;
+  color: #292724;
+  font:
+    400 0.95rem/1.65 ui-serif,
+    Georgia,
+    serif;
+  min-width: 0;
+}
+.content-tools {
+  align-items: center;
+  border-bottom: 1px solid #d8d3ca;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.5rem 0;
+  position: sticky;
+  top: 0;
+  background: #f7f5f0;
+  z-index: 2;
+}
+.content-tools label {
+  display: flex;
+  gap: 0.35rem;
+  margin-right: auto;
+  font:
+    600 0.78rem/1 ui-sans-serif,
+    system-ui,
+    sans-serif;
+  align-items: center;
+}
+.content-tools input,
+.content-tools button {
+  border: 1px solid #c9c2b7;
+  border-radius: 0.3rem;
+  background: #fffdfa;
+  color: inherit;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.55rem;
+}
+.content-tools button:focus-visible,
+.content-tools input:focus-visible,
+.content-body :focus-visible {
+  outline: 2px solid #8b461c;
+  outline-offset: 2px;
+}
+.content-layout {
+  display: grid;
+  grid-template-columns: minmax(10rem, 15rem) minmax(0, 1fr);
+  gap: clamp(1rem, 3vw, 3rem);
+}
+.content-outline {
+  border-right: 1px solid #ded8cf;
+  display: flex;
+  flex-direction: column;
+  font:
+    500 0.8rem/1.35 ui-sans-serif,
+    system-ui,
+    sans-serif;
+  gap: 0.35rem;
+  max-height: calc(100vh - 7rem);
+  overflow: auto;
+  padding: 1.3rem 0.8rem 1.3rem 0;
+  position: sticky;
+  top: 3rem;
+}
+.content-outline a {
+  align-items: center;
+  color: #5d5146;
+  display: flex;
+  min-height: 2.75rem;
+  padding-left: 0.3rem;
+  text-decoration: none;
+}
+
+.content-outline a[data-outline-level="2"] {
+  padding-left: 0.95rem;
+}
+
+.content-outline a[data-outline-level="3"] {
+  padding-left: 1.6rem;
+}
+
+.content-outline a[data-outline-level="4"] {
+  padding-left: 2.25rem;
+}
+
+.content-outline a[data-outline-level="5"] {
+  padding-left: 2.9rem;
+}
+
+.content-outline a[data-outline-level="6"] {
+  padding-left: 3.55rem;
+}
+.content-body {
+  max-width: var(--content-width);
+  min-width: 0;
+  padding: 1.4rem 0 4rem;
+  overflow-wrap: anywhere;
+}
+.is-wide {
+  --content-width: none;
+}
+.is-compact .content-body {
+  line-height: 1.42;
+}
+.is-compact .content-body p {
+  margin: 0.55rem 0;
+}
+.content-body h1,
+.content-body h2,
+.content-body h3,
+.content-body h4 {
+  color: #1f1b17;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  line-height: 1.17;
+  margin: 2.25rem 0 0.75rem;
+  scroll-margin-top: 4rem;
+}
+.content-body h1 a,
+.content-body h2 a,
+.content-body h3 a,
+.content-body h4 a {
+  color: inherit;
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  text-decoration: none;
+}
+.content-body img {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  margin: 1rem 0;
+}
+.content-body a {
+  color: #77411d;
+  text-decoration-thickness: 1px;
+}
+.content-body blockquote {
+  border-left: 3px solid #b89c75;
+  color: #5d5146;
+  margin: 1rem 0;
+  padding-left: 1rem;
+}
+.content-body code {
+  background: #ede9e1;
+  border-radius: 0.2rem;
+  font:
+    0.9em ui-monospace,
+    SFMono-Regular,
+    monospace;
+  padding: 0.1em 0.25em;
+}
+.content-task-list {
+  list-style: none;
+  padding-left: 0.2rem;
+}
+.content-task-list input {
+  accent-color: #77411d;
+}
+.content-citation {
+  color: #77411d;
+  font:
+    700 0.7em ui-sans-serif,
+    system-ui,
+    sans-serif;
+}
+.content-code {
+  border: 1px solid #d8d3ca;
+  border-radius: 0.4rem;
+  margin: 1rem 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.content-code > div {
+  align-items: center;
+  background: #ede9e1;
+  display: flex;
+  font:
+    0.72rem ui-sans-serif,
+    system-ui,
+    sans-serif;
+  gap: 0.35rem;
+  justify-content: flex-end;
+  padding: 0.35rem 0.5rem;
+}
+.content-code > div span {
+  margin-right: auto;
+}
+.content-code button {
+  background: transparent;
+  border: 0;
+  color: #50331e;
+  cursor: pointer;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.55rem;
+}
+.content-code pre {
+  margin: 0;
+  max-width: 100%;
+  overflow: auto;
+  padding: 0.85rem;
+}
+.content-code.is-wrapped pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.content-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.content-body table {
+  border-collapse: collapse;
+  min-width: max-content;
+  width: 100%;
+}
+.content-body th,
+.content-body td {
+  border-bottom: 1px solid #d8d3ca;
+  padding: 0.45rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+.content-body th {
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+.content-match {
+  background: #ffed9f;
+}
+.content-state {
+  border: 1px dashed #b8aea1;
+  margin: 2rem 0;
+  padding: 1.25rem;
+}
+.content-state h2 {
+  margin-top: 0;
+  text-transform: capitalize;
+}
+.content-raw {
+  max-width: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+@media (max-width: 680px) {
+  .content-tools {
+    position: static;
+  }
+  .content-tools label {
+    flex-basis: 100%;
+  }
+  .content-tools input {
+    flex: 1;
+    min-width: 0;
+  }
+  .content-layout {
+    display: block;
+  }
+  .content-outline {
+    border-bottom: 1px solid #ded8cf;
+    border-right: 0;
+    flex-direction: row;
+    max-height: none;
+    overflow-x: auto;
+    padding: 0.75rem 0;
+    position: static;
+    white-space: nowrap;
+  }
+  .content-outline a {
+    padding-left: 0.3rem;
+  }
+  .content-body {
+    padding-top: 1rem;
+  }
+}
+
+/* Keep document output and the neighboring project panes on the same dense
+   console surface as the host shell. */
+.content-viewer {
+  --content-ink: var(--sypi-ink, #292724);
+  --content-muted: var(--sypi-muted, #6b6478);
+  --content-line: var(--sypi-line, #d8d3ca);
+  --content-paper: var(--sypi-paper, #fffdfa);
+  --content-wash: var(--sypi-wash, #f2f0f7);
+  color: var(--content-ink);
+  font-family: var(--font-body, ui-sans-serif, system-ui, sans-serif);
+}
+
+.content-tools {
+  gap: 0.35rem;
+  border-color: var(--content-line);
+  background: var(--content-paper);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.content-breadcrumb {
+  display: flex;
+  flex: 1 1 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 0.4rem;
+  overflow: hidden;
+  color: var(--content-muted);
+  font: 700 0.64rem/1.2 var(--font-mono, ui-monospace, monospace);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.content-breadcrumb strong {
+  overflow: hidden;
+  color: var(--content-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.content-view-toggle {
+  display: flex;
+  gap: 0.2rem;
+}
+
+.content-view-toggle button,
+.content-tools button {
+  border-color: var(--content-line);
+  background: transparent;
+  color: var(--content-ink);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.68rem;
+}
+
+.content-view-toggle button[aria-pressed="true"] {
+  border-color: var(--sypi-indigo, #4a4499);
+  color: var(--sypi-indigo, #4a4499);
+  background: var(--content-wash);
+}
+
+.content-layout {
+  grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr);
+  gap: clamp(0.75rem, 2vw, 1.5rem);
+}
+
+.content-outline {
+  border-color: var(--content-line);
+  color: var(--content-muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.content-outline a {
+  color: var(--content-muted);
+}
+
+.content-outline a:hover,
+.content-outline a:focus-visible {
+  color: var(--content-ink);
+  background: var(--content-wash);
+}
+
+.content-body {
+  max-width: var(--content-width);
+  padding-top: 1rem;
+}
+
+.content-body h1,
+.content-body h2,
+.content-body h3,
+.content-body h4,
+.content-body h5,
+.content-body h6 {
+  color: var(--content-ink);
+}
+
+.content-code,
+.content-state {
+  border-color: var(--content-line);
+  background: var(--content-paper);
+}
+
+.content-code > div {
+  background: var(--content-wash);
+  color: var(--content-muted);
+}
+
+.content-state {
+  border-style: dashed;
+  color: var(--content-muted);
+}
+
+.content-state h2 {
+  color: var(--content-ink);
+  font-family: var(--font-body, ui-sans-serif, system-ui, sans-serif);
+}
+
+/* The app owns project routing; these selectors keep its Changes/Files/Output
+   panes visually coherent without duplicating route logic here. */
+.module-root > .view-head {
+  margin-bottom: 0.8rem;
+}
+
+.module-root > .local-tabs {
+  margin-top: -0.2rem;
+}
+
+.module-root .files-surface,
+.module-root .split-view {
+  border-color: var(--content-line);
+  background: var(--content-paper);
+}
+
+.module-root .split-view {
+  min-height: min(62dvh, 760px);
+}
+
+.module-root .split-index,
+.module-root .file-browser-list {
+  border-color: var(--content-line);
+  background: var(--content-wash);
+}
+
+.module-root .artifact-row,
+.module-root .file-row {
+  min-height: 44px;
+  border-bottom: 1px solid var(--content-line);
+}
+
+.module-root .artifact-row:hover,
+.module-root .artifact-row:focus-visible,
+.module-root .file-row:hover,
+.module-root .file-row:focus-visible,
+.module-root .file-row.is-selected {
+  background: var(--content-wash);
+}
+
+.module-root .split-detail,
+.module-root .file-detail {
+  min-width: 0;
+}
+
+.module-root .artifact-content-viewer,
+.module-root .source-view,
+.module-root .file-detail .editor {
+  min-width: 0;
+  border-color: var(--content-line);
+  background: var(--content-paper);
+}
+
+.module-root .source-view,
+.module-root .file-detail .editor {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.76rem;
+  line-height: 1.55;
+}
+
+.module-root .file-breadcrumbs {
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.module-root .file-sensitive,
+.module-root .file-save-state[data-state="conflict"] {
+  color: var(--sypi-coral, #c45d51);
+}
+
+@media (max-width: 680px) {
+  .content-breadcrumb {
+    flex-basis: 100%;
+  }
+
+  .content-layout {
+    display: block;
+  }
+
+  .content-outline {
+    border-bottom: 1px solid var(--content-line);
+  }
+
+  .module-root .split-view {
+    min-height: 0;
+  }
+
+  .module-root .file-browser {
+    min-height: calc(100dvh - 236px - var(--sypi-bottom-nav-height, 0px));
+  }
+}

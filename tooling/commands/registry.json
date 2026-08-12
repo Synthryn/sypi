@@ -609,6 +609,19 @@
       "why": "Filing a report is a one-line human act at the moment of annoyance; making it two steps means it never happens."
     },
     {
+      "name": "remote",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-remote",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "A person starts the private web app when they want remote access; it opens a paired surface, and 'remote' is the word they use."
+    },
+    {
       "name": "btw",
       "kind": "command",
       "surface": "packages/extensions/core/sypi-ask",

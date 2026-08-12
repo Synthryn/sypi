@@ -434,8 +434,17 @@ export class ExtensionRunner {
   private profileIdentityFn: () => ProfileIdentity | undefined = () => undefined;
   private getSignalFn: () => AbortSignal | undefined = () => undefined;
   private waitForIdleFn: () => Promise<void> = async () => {};
+  private promptFn: (
+    text: string,
+    options?: {
+      deliverAs?: "steer" | "followUp";
+      images?: ImageContent[];
+    },
+  ) => Promise<void> = async () => {};
   private abortFn: () => void = () => {};
   private hasPendingMessagesFn: () => boolean = () => false;
+  private subscribeQueueUpdatesFn: NonNullable<ExtensionContextActions["subscribeQueueUpdates"]> =
+    () => () => {};
   private rewindConversationHandler: (targetId: string) => Promise<{ cancelled: boolean }> =
     async () => ({
       cancelled: false,
@@ -561,6 +570,7 @@ export class ExtensionRunner {
     this.getSignalFn = contextActions.getSignal;
     this.abortFn = contextActions.abort;
     this.hasPendingMessagesFn = contextActions.hasPendingMessages;
+    this.subscribeQueueUpdatesFn = contextActions.subscribeQueueUpdates ?? (() => () => {});
     this.rewindConversationHandler =
       contextActions.rewindConversation ?? (async () => ({ cancelled: true }));
     this.shutdownHandler = contextActions.shutdown;
@@ -655,6 +665,15 @@ export class ExtensionRunner {
     this.switchSessionHandler = async () => ({ cancelled: false });
     this.reloadHandler = async () => {};
     this.materializeOptionalPackageHandler = async () => {};
+  }
+
+  bindPrompt(
+    prompt?: (
+      text: string,
+      options?: { deliverAs?: "steer" | "followUp"; images?: ImageContent[] },
+    ) => Promise<void>,
+  ): void {
+    this.promptFn = prompt ?? (async () => {});
   }
 
   setUIContext(uiContext?: ExtensionUIContext, mode: ExtensionMode = "print"): void {
@@ -1129,6 +1148,10 @@ export class ExtensionRunner {
         runner.assertActive();
         return runner.hasPendingMessagesFn();
       },
+      subscribeQueueUpdates: (listener) => {
+        runner.assertActive();
+        return runner.subscribeQueueUpdatesFn(listener);
+      },
       rewindConversation: async (targetId) => {
         runner.assertActive();
         return await runner.rewindConversationHandler(targetId);
@@ -1184,6 +1207,10 @@ export class ExtensionRunner {
       {},
       Object.getOwnPropertyDescriptors(this.createContext()),
     ) as ExtensionCommandContext;
+    context.prompt = (text, options) => {
+      this.assertActive();
+      return this.promptFn(text, options);
+    };
     context.getSystemPromptOptions = () => {
       this.assertActive();
       return this.getSystemPromptOptionsFn();

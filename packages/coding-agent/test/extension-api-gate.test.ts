@@ -79,7 +79,7 @@ describe("extension api gate", () => {
     const entry = join(root, "index.ts");
 
     expect(extensionApiRefusal(entry, "example")).toContain("needs extension api >=1.0");
-    writeManifest(root, { sypi: { extensionApi: "0.3", extensions: ["index.ts"] } });
+    writeManifest(root, { sypi: { extensionApi: "0.4", extensions: ["index.ts"] } });
     expect(extensionApiRefusal(entry, "example")).toContain("needs extension api >=1.0");
 
     clearExtensionApiCache();

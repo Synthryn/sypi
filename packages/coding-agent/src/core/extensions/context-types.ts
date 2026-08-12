@@ -77,6 +77,10 @@ export interface ExtensionContext {
   abort(): void;
   /** Whether there are queued messages waiting */
   hasPendingMessages(): boolean;
+  /** Subscribe to session queue changes without exposing session internals. */
+  subscribeQueueUpdates?: (
+    listener: (event: { steering: readonly string[]; followUp: readonly string[] }) => void,
+  ) => () => void;
   /** Rewind the active conversation after the current tool turn has settled. */
   rewindConversation?(targetId: string): Promise<{ cancelled: boolean }>;
   /** Gracefully shutdown pi and exit. Available in all contexts. */
@@ -104,6 +108,12 @@ export interface ExtensionContext {
  * Includes session control methods only safe in user-initiated commands.
  */
 export interface ExtensionCommandContext extends ExtensionContext {
+  /** Run user text through the same command, skill, and prompt-template path as CLI/TUI input. */
+  prompt?: (
+    text: string,
+    options?: { deliverAs?: "steer" | "followUp"; images?: ImageContent[] },
+  ) => Promise<void>;
+
   /** Get the current base system-prompt construction options. */
   getSystemPromptOptions(): BuildSystemPromptOptions;
 
