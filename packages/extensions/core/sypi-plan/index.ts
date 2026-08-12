@@ -32,6 +32,7 @@ import {
 
 import { materializeTasks } from "./tasks/store.ts";
 import { type DraftBlock, gateDraftToolCall } from "./gate.ts";
+import { registerPlanSettings } from "./settings.ts";
 
 export interface PlanState {
   title?: string;
@@ -276,6 +277,7 @@ const TOOL_DESCRIPTION =
 const DESCRIPTION_TOKENS = estimateTokens(TOOL_DESCRIPTION);
 
 export default function (api: ExtensionAPI): void {
+  registerPlanSettings(api);
   let plan: PlanState | null = null;
   // Tokens the mode itself has injected into model context this session: draft
   // results, op outputs, gate block reasons, and drafting guidance. The roster

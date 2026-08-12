@@ -52,6 +52,8 @@ import {
   probeRuntime,
   probeSandbox,
   probeScratch,
+  probeTerminal,
+  readTerminalEnvironment,
   rollup,
 } from "./src/probes.ts";
 import { GLYPH, renderReport } from "./src/render.ts";
@@ -116,6 +118,15 @@ function makeSeams(overrides: Partial<DoctorSeams> = {}): DoctorSeams {
     },
     extensionNames: ["sypi-doctor", "sypi-tools"],
     roster: { agents: 2, issues: [], toolNames: ["read", "bash"] },
+    terminal: {
+      colorDepth: "truecolor",
+      noColor: false,
+      kitty: true,
+      tty: true,
+      term: "xterm-kitty",
+      colorTerm: "",
+      termProgram: "kitty",
+    },
     ...overrides,
   };
 }
@@ -570,6 +581,50 @@ describe("runtime, extension, roster, and tool facts", () => {
   });
 });
 
+describe("probeTerminal", () => {
+  it("explains that NO_COLOR=0 still disables colors and gives a relaunch command", () => {
+    const result = probeTerminal({
+      colorDepth: "none",
+      noColor: true,
+      kitty: true,
+      tty: true,
+      term: "xterm-kitty",
+      colorTerm: "",
+      termProgram: "kitty",
+    });
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("kitty · none");
+    expect(result.detail.join("\n")).toContain("including 0");
+    expect(result.detail.join("\n")).toContain("env -u NO_COLOR sypi");
+  });
+
+  it("flags a degraded terminal capability and exposes the raw hints", () => {
+    const result = probeTerminal({
+      colorDepth: "16color",
+      noColor: false,
+      kitty: false,
+      tty: true,
+      term: "xterm",
+      colorTerm: "",
+      termProgram: "",
+    });
+    expect(result.health).toBe("warn");
+    expect(result.detail.join("\n")).toContain("TERM=xterm");
+    expect(result.detail.join("\n")).toContain("check TERM and COLORTERM");
+  });
+
+  it("recognizes Kitty's truecolor hints", () => {
+    const result = probeTerminal(
+      readTerminalEnvironment(
+        { TERM: "xterm-kitty", TERM_PROGRAM: "kitty", KITTY_WINDOW_ID: "42" },
+        true,
+      ),
+    );
+    expect(result.health).toBe("ok");
+    expect(result.summary).toBe("kitty · truecolor · tty");
+  });
+});
+
 describe("prompt cache audit", () => {
   it("reports byte-free causes and the inspection path", () => {
     const result = probePromptCacheAudit({
@@ -633,7 +688,7 @@ describe("buildReport + renderReport (acceptance scenarios)", () => {
     // both the auth probe and the cheap-provider catalog, so every probe is ok.
     const report = buildReport(makeSeams());
     expect(report.overall).toBe("ok");
-    expect(report.probes).toHaveLength(15);
+    expect(report.probes).toHaveLength(16);
     const text = renderReport(report);
     expect(text.startsWith(`${GLYPH.ok} sypi doctor — OK`)).toBe(true);
     expect(text).toContain(`${GLYPH.ok} runtime: sypi 0.2.0`);

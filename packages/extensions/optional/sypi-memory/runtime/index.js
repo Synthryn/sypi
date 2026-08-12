@@ -1,15 +1,13 @@
 /**
- * sypi-memory — local vector memory.
+ * sypi-memory: local vector memory.
  *
- * One `memory` tool (op: add | search | forget) plus a `context` hook that
- * auto-retrieves the top-k relevant notes each turn and prepends them, bounded
- * to top-k, never the whole store. Facts are namespaced by project slug (with a
- * shared `global` namespace), embedded with bge-small-en-v1.5, and stored in a
- * single sqlite-vec file under `~/.sypi/memory/`. Nothing is ever
- * written into the user's repo. The store/embedder are injected so the
- * whole surface is testable without a model download. A human-facing `/memory`
- * command (bare = list recent · `<query>` = search · `forget <id>` = delete)
- * shares the same store closure, so tool and command never diverge.
+ * One `memory` tool (op: add | search | forget) and a `context` hook retrieve
+ * the top-k relevant notes each turn. Retrieval is bounded to top-k. Facts use
+ * project-slug namespaces plus a shared `global` namespace. They are embedded
+ * with bge-small-en-v1.5 and stored in one sqlite-vec file under
+ * `~/.sypi/memory/`. Nothing is written into the project repository. Injected
+ * store and embedder dependencies allow testing without a model download. The
+ * `/memory` command shares the store closure with the tool.
  */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -31,6 +29,7 @@ import {
   resolveMemoryRuntimeSettings,
 } from "./config.js";
 import { sanitizeForInjection } from "./scan.js";
+import { registerMemorySettings } from "./settings.js";
 import { MMR_LAMBDA, rankHybrid } from "./score.js";
 import { GLOBAL_NAMESPACE, openStore } from "./store.js";
 import { namespacesFor, wireCapture, wireDream, wireFailures } from "./wiring.js";
@@ -243,6 +242,7 @@ function formatWhy(why) {
 }
 /** Wire the `memory` tool + `/memory` command + context hook onto SyPi, using injected deps. */
 export function registerMemory(api, getDeps, capture, dream, failures) {
+  registerMemorySettings(api);
   api.registerTool({
     ...toolCardRenderers("memory", genericToolCard({ target: (args) => strArg(args, "op") ?? "" })),
     name: "memory",

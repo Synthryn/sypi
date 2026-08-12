@@ -1,23 +1,14 @@
 /**
  * Injection-time budgeting.
  *
- * Two budgets, and they are not the same shape.
+ * The prefix budget is spent once at session start. Sources are ranked by value
+ * and only sources that fit are injected. Later eviction is avoided because it
+ * changes the cached prefix and causes a cache miss on the next request.
  *
- * The PREFIX budget is spent once, at session start. Sources declare a cost and
- * a value, get ranked, and fill the budget; what does not fit is never injected.
- * It is never enforced by evicting content later, because eviction changes the
- * cached prefix and makes every subsequent turn a cache miss — the saving is
- * paid back several times over at the next request.
- *
- * The CONVERSATION budget is cumulative over the live window, not a per-turn
- * append cap. A per-turn cap bounds the growth RATE; it does not bound the
- * spend, because every prior tool result and memory block is re-sent in full on
- * every later request until compaction releases it. `ConversationLedger` tracks
- * what is resident, so a small append is refused when the window is already
- * full even though the same append would pass any per-turn cap.
- *
- * Admission spends `worstCase`, never the point estimate, so the cap holds at
- * the estimator's stated error bound rather than at its average accuracy.
+ * The conversation budget is cumulative across the live window. A per-turn
+ * append limit does not bound the total because prior content is resent until
+ * compaction. `ConversationLedger` tracks resident content. Admission uses
+ * `worstCase` so the configured cap includes the estimator error bound.
  */
 /**
  * A token count as this domain shows it: exact below a thousand, else "k" with

@@ -64,9 +64,15 @@ export function ttlDays(ctx) {
   return envTtlDays() ?? settingTtlDays(ctx) ?? DEFAULT_TTL_DAYS;
 }
 
-export function keepOnExit() {
+function settingKeepOnExit(ctx) {
+  const value = ctx?.readScopedSettings("scratch")?.keepOnExit;
+  return typeof value === "boolean" ? value : false;
+}
+
+export function keepOnExit(ctx) {
   const raw = process.env["SYPI_SCRATCH_KEEP"];
-  return raw === "1" || raw === "true";
+  if (raw !== undefined && raw !== "") return raw === "1" || raw === "true";
+  return settingKeepOnExit(ctx);
 }
 
 export function sessionKey(ctx) {
@@ -179,7 +185,47 @@ export function scratchContextMessage(directory) {
   );
 }
 
+function registerSettings(api) {
+  if (typeof api.registerSettingsRow !== "function") return;
+  const readSettings = (name) => api.readRegistrationScopedSettings(name);
+  const currentTtl = () => String(ttlDays({ readScopedSettings: readSettings }));
+  api.registerSettingsRow({
+    id: "extension-scratch-ttl",
+    tab: "files",
+    group: "scratch workspace",
+    label: "scratch retention",
+    description: "days to retain inactive scratch workspaces before sweeping them",
+    currentValue: currentTtl,
+    values: [...new Set(["1", "3", "7", "14", "30", currentTtl()])],
+    change: (value, ctx) => {
+      const days = Number(value);
+      if (Number.isFinite(days) && days > 0) {
+        ctx.updateScopedSettings("scratch", (current) => ({ ...current, ttlDays: days }));
+      }
+    },
+  });
+  api.registerSettingsRow({
+    id: "extension-scratch-keep",
+    tab: "files",
+    group: "scratch workspace",
+    label: "keep workspace on exit",
+    description:
+      "keep the current scratch workspace after shutdown; SYPI_SCRATCH_KEEP overrides it",
+    currentValue: () => String(keepOnExit({ readScopedSettings: readSettings })),
+    values: ["true", "false"],
+    change: (value, ctx) => {
+      if (value === "true" || value === "false") {
+        ctx.updateScopedSettings("scratch", (current) => ({
+          ...current,
+          keepOnExit: value === "true",
+        }));
+      }
+    },
+  });
+}
+
 export default function scratch(api) {
+  registerSettings(api);
   api.registerTool({
     name: "scratch",
     label: "Scratch",
@@ -211,7 +257,7 @@ export default function scratch(api) {
   });
 
   api.on("session_shutdown", async (_event, ctx) => {
-    if (!keepOnExit()) rmSync(scratchDir(sessionKey(ctx)), { recursive: true, force: true });
+    if (!keepOnExit(ctx)) rmSync(scratchDir(sessionKey(ctx)), { recursive: true, force: true });
     return undefined;
   });
 }

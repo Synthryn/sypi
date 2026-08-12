@@ -1,17 +1,15 @@
 /**
- * sypi-mysql/dialect — the per-engine facts the read-only gate needs.
+ * sypi-mysql/dialect: per-engine facts required by the read-only gate.
  *
- * The gate's shape is engine-independent: one statement, a read-only type, a
- * permitted schema qualifier, a table policy. What varies per engine is which
- * raw-text constructs are unsafe, which parsed statement types count as reads,
- * which types hide their schema qualifier from the AST, and which parser
- * dialect node-sql-parser must be told to use. Those live here, one entry per
- * engine, so supporting an engine is adding a row rather than editing the
- * boundary.
+ * The gate accepts one statement, a read-only type, a permitted schema
+ * qualifier, and a table policy for every engine. Each engine defines its
+ * unsafe raw-text constructs, read statement types, AST schema qualifiers, and
+ * node-sql-parser dialect here. Supporting an engine adds one entry without
+ * changing the boundary.
  *
- * An unrecognised engine has no entry and is refused. Never fall back to a
- * default: gating a Postgres connection with MySQL's rules is a fail-open,
- * because the rules that matter are exactly the ones that differ.
+ * An unrecognised engine has no entry and is refused. The gate has no default
+ * engine. Applying MySQL rules to a Postgres connection would fail open because
+ * the relevant rules differ.
  */
 /**
  * MySQL. Every rule below was confirmed empirically against a live server and

@@ -117,6 +117,49 @@ export default function sypiCheckpoint(api: ExtensionAPI): void {
   const rememberContext = (ctx: ExtensionContext): void => {
     configByCwd.set(ctx.cwd, readCheckpointConfig(ctx));
   };
+
+  const registrationConfig = (): CheckpointConfig =>
+    readCheckpointConfig({
+      readScopedSettings:
+        typeof api.readRegistrationScopedSettings === "function"
+          ? (name) => api.readRegistrationScopedSettings(name)
+          : () => undefined,
+    });
+  const initialConfig = registrationConfig();
+
+  if (typeof api.registerSettingsRow === "function") {
+    api.registerSettingsRow({
+      id: "extension-checkpoint-list-limit",
+      tab: "diagnostics",
+      group: "checkpoint recovery",
+      label: "checkpoint list size",
+      description: "maximum recent snapshots shown by the checkpoint list operation",
+      currentValue: () => String(registrationConfig().listLimit),
+      values: [...new Set(["10", "20", "50", "100", String(initialConfig.listLimit)])],
+      change: (value, ctx): void => {
+        const listLimit = Number(value);
+        if (!Number.isInteger(listLimit) || listLimit <= 0) return;
+        ctx.updateScopedSettings("checkpoint", (current) => ({ ...current, listLimit }));
+        rememberContext(ctx);
+      },
+    });
+    api.registerSettingsRow({
+      id: "extension-checkpoint-output-clamp",
+      tab: "diagnostics",
+      group: "checkpoint recovery",
+      label: "checkpoint command output",
+      description: "maximum characters retained from git command output during recovery",
+      currentValue: () => String(registrationConfig().execOutputClamp),
+      values: [...new Set(["200", "500", "1000", "2000", String(initialConfig.execOutputClamp)])],
+      change: (value, ctx): void => {
+        const execOutputClamp = Number(value);
+        if (!Number.isInteger(execOutputClamp) || execOutputClamp <= 0) return;
+        ctx.updateScopedSettings("checkpoint", (current) => ({ ...current, execOutputClamp }));
+        rememberContext(ctx);
+      },
+    });
+  }
+
   const lifecycle = new CheckpointLifecycle({
     run,
     config: (cwd) => {

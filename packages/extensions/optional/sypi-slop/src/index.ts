@@ -263,6 +263,47 @@ function fixFor(report: ScanReport, ruleId: string): string {
   return report.rules.find((rule) => rule.id === ruleId)?.fix ?? "";
 }
 
+function numericSettingChoices(current: number, defaults: readonly number[]): string[] {
+  return [...new Set([...defaults, current].map((value) => String(value)))];
+}
+
+function registerSlopSettings(api: ExtensionAPI): void {
+  if (typeof api.registerSettingsRow !== "function") return;
+  const settings = (): SlopConfig =>
+    readSlopConfig({
+      readScopedSettings: (name) => api.readRegistrationScopedSettings(name),
+      ui: { notify: () => undefined },
+    });
+  api.registerSettingsRow({
+    id: "extension-slop-git-timeout",
+    tab: "diagnostics",
+    group: "slop scanning",
+    label: "slop git timeout",
+    description: "maximum time for one git file enumeration during a slop scan",
+    currentValue: () => String(settings().gitTimeoutMs),
+    values: numericSettingChoices(settings().gitTimeoutMs, [1000, 5000, 10000, 30000]),
+    change: (value, ctx): void => {
+      const gitTimeoutMs = Number(value);
+      if (!Number.isInteger(gitTimeoutMs) || gitTimeoutMs <= 0) return;
+      ctx.updateScopedSettings("slop", (current) => ({ ...current, gitTimeoutMs }));
+    },
+  });
+  api.registerSettingsRow({
+    id: "extension-slop-directory-limit",
+    tab: "diagnostics",
+    group: "slop scanning",
+    label: "slop directory expansion",
+    description: "maximum tracked files expanded from one explicit directory path",
+    currentValue: () => String(settings().maxDirExpansionFiles),
+    values: numericSettingChoices(settings().maxDirExpansionFiles, [500, 1000, 2000, 5000, 10000]),
+    change: (value, ctx): void => {
+      const maxDirExpansionFiles = Number(value);
+      if (!Number.isInteger(maxDirExpansionFiles) || maxDirExpansionFiles <= 0) return;
+      ctx.updateScopedSettings("slop", (current) => ({ ...current, maxDirExpansionFiles }));
+    },
+  });
+}
+
 /**
  * Copy each bundled `rules/*.json` into the user dir only when absent —
  * idempotent, never overwriting a hand-edited file. Returns
@@ -296,6 +337,7 @@ function seedRules(): string[] {
 /** Wire the `slop` tool + `/slop` command against injected deps. */
 export function buildSlop(deps: SlopDeps): (api: ExtensionAPI) => void {
   return function registerSlop(api: ExtensionAPI): void {
+    registerSlopSettings(api);
     api.on("session_start", (_event, ctx): void => {
       for (const notice of seedRules()) ctx.ui.notify(notice, "warning");
       for (const diagnostic of loadRules(ctx.cwd, ctx.isProjectTrusted()).diagnostics) {

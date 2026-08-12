@@ -1,12 +1,12 @@
 /**
- * sypi-memory/wiring — the boundary-hook plumbing.
+ * sypi-memory/wiring: boundary-hook plumbing.
  *
- * Auto-capture, dream consolidation, and failure memory all ride host event
- * hooks that fire at session boundaries. Each is wired here with injectable
- * fakes for tests and production defaults that resolve the host seams live:
- * the bounded query (`ctx.cheapQuery`) and the effective profile
- * (`ctx.readScopedSettings`). Kept out of `index.ts` so the facade stays under
- * the repo's oversize gate.
+ * Auto-capture, dream consolidation, and failure memory use host event hooks
+ * that fire at session boundaries. This module wires them with injectable fakes
+ * for tests and production defaults that resolve the host seams live: the
+ * bounded query (`ctx.cheapQuery`) and effective profile
+ * (`ctx.readScopedSettings`). The wiring stays out of `index.ts` to keep the
+ * facade below the repository's size gate.
  */
 import { join } from "node:path";
 import { extensionStateDir, projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";

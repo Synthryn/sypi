@@ -1,14 +1,14 @@
 /**
  * sypi-atlassian/board: the `/atlassian` Convention-A board.
  *
- * Bare `/atlassian` mounts one `SelectList`-backed overlay with three rows —
- * auth/login state, granted scopes (drill-in), live tool catalogue (drill-in,
- * lazily fetched, never on render) — plus a write step-up row when the stored
- * token can't write. Login/logout re-render the same overlay in place; `Esc`
- * backs out of a drill-in before closing the board.
+ * Bare `/atlassian` mounts one `SelectList`-backed overlay. Its rows show
+ * auth/login state, granted scopes, and the live tool catalogue. Scope and tool
+ * views drill in and fetch their data lazily. A write step-up row appears when
+ * the stored token cannot write. Login and logout re-render the same overlay.
+ * `Esc` backs out of a drill-in before closing the board.
  *
- * Every side effect is injected via {@link AtlassianBoardDeps}, so
- * `createAtlassianBoard` tests fully offline with no real TUI.
+ * {@link AtlassianBoardDeps} injects every side effect. Tests for
+ * `createAtlassianBoard` run offline without a real TUI.
  */
 import { SelectList } from "@synthryn/sypi-tui";
 import { clampLines } from "@synthryn/sypi-coding-agent/extension-api";

@@ -1,18 +1,17 @@
 /**
- * sypi-memory/capture — the growth engine.
+ * sypi-memory/capture: the automatic growth path.
  *
- * The store only grows when the model chooses to call `memory op:add`, which it
- * rarely does. This module grows it AUTOMATICALLY: at a session boundary
- * (shutdown / pre-compaction) it reads the recent transcript, runs ONE cheap-LLM
- * pass (the host's bounded query seam) to extract a bounded list of durable
- * facts, semantically dedups them against what's already stored, and saves the
- * rest through the same bge-small + sqlite-vec store. No per-turn token cost:
- * the only LLM call happens at the boundary, on the cheapest authed provider.
+ * The store previously grew only when the model called `memory op:add`. This
+ * module adds automatic growth at a session boundary. It reads the recent
+ * transcript, runs one cheap-LLM pass through the host's bounded query seam,
+ * extracts a bounded list of durable facts, removes duplicates, and saves the
+ * rest through the bge-small and sqlite-vec store. The only LLM call occurs at
+ * the boundary on the cheapest authenticated provider.
  *
- * The LLM's output is UNTRUSTED: it is fence-stripped, JSON-parsed, Typebox-
- * validated, and hard-capped (fact count + per-fact char length) before anything
- * touches the store. Every failure path is a safe no-op: capture must never
- * break a shutdown or a compaction.
+ * The LLM output is UNTRUSTED. It is fence-stripped, JSON-parsed, Typebox-
+ * validated, and hard-capped by fact count and per-fact length before it reaches
+ * the store. Every failure path is a safe no-op. Capture must not break shutdown
+ * or compaction.
  */
 import { randomUUID } from "node:crypto";
 import { Type } from "typebox";

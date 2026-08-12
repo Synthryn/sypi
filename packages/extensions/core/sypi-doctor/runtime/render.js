@@ -5,8 +5,7 @@ export const GLYPH = {
 };
 /**
  * Render a report as a glyph-prefixed block. Healthy probes are folded into
- * four scan groups, preserving runtime facts without flooding a clean report;
- * warn/fail probes keep their full title + detail lines.
+ * four scan groups. Warning and failure probes retain their title and details.
  */
 export function renderReport(report) {
   const lines = [`${GLYPH[report.overall]} sypi doctor — ${report.overall.toUpperCase()}`];
@@ -16,7 +15,7 @@ export function renderReport(report) {
     for (const detail of probe.detail) lines.push(`    ${detail}`);
   }
   const groups = [
-    { label: "runtime", ids: ["runtime", "profiles", "config", "sandbox"] },
+    { label: "runtime", ids: ["runtime", "terminal", "profiles", "config", "sandbox"] },
     { label: "capabilities", ids: ["extensions", "roster", "rtk", "mcp"] },
     { label: "providers", ids: ["auth", "cheap-query", "cheap-failures"] },
     { label: "workspace", ids: ["gate", "scratch", "codegraph", "prompt-cache-audit"] },

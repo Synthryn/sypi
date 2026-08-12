@@ -7,9 +7,9 @@
  * counted but never executed or loaded, and TS/JS tool modules are reported
  * but not loaded in v1.
  *
- * Settings live in the profile `discovery` block (settings → integrations →
- * discovery). Disabled means zero scanning — only the /discovery command and
- * the settings route stay live so the user can re-enable.
+ * Settings live in the profile `discovery` block under settings and
+ * integrations. Disabled discovery performs no scanning. The `/discovery`
+ * command and settings route remain live so the feature can be re-enabled.
  */
 import { homedir } from "node:os";
 import { getAgentDir } from "@synthryn/sypi-coding-agent/extension-api";
@@ -156,6 +156,68 @@ export function setup(api, options = {}) {
     },
     open: openSettingsRoute,
   });
+  if (typeof api.registerSettingsRow === "function") {
+    api.registerSettingsRow({
+      id: "extension-discovery-enabled",
+      tab: "integrations",
+      group: "external discovery",
+      label: "discovery scanning",
+      description: "scan trusted external harness locations for skills, MCP, commands, and tools",
+      currentValue: () =>
+        String(normalizeDiscoverySettings(api.readRegistrationScopedSettings("discovery")).enabled),
+      values: ["true", "false"],
+      change: (value, ctx) => {
+        if (value === "true" || value === "false") {
+          ctx.updateScopedSettings("discovery", (current) =>
+            updateEnabled(current, value === "true"),
+          );
+        }
+      },
+    });
+    api.registerSettingsRow({
+      id: "extension-discovery-untrusted",
+      tab: "integrations",
+      group: "external discovery",
+      label: "allow untrusted sources",
+      description: "load discovered resources without the project-trust warning",
+      currentValue: () =>
+        String(
+          normalizeDiscoverySettings(api.readRegistrationScopedSettings("discovery"))
+            .allowUntrusted,
+        ),
+      values: ["true", "false"],
+      change: (value, ctx) => {
+        if (value === "true" || value === "false") {
+          ctx.updateScopedSettings("discovery", (current) =>
+            updateAllowUntrusted(current, value === "true"),
+          );
+        }
+      },
+    });
+    for (const kind of DISCOVERY_KIND_NAMES) {
+      api.registerSettingsRow({
+        id: `extension-discovery-kind-${kind}`,
+        tab: "integrations",
+        group: "discovery resource kinds",
+        label: `import ${kind}`,
+        description: `include ${kind} from the configured external harness sources`,
+        currentValue: () =>
+          String(
+            normalizeDiscoverySettings(api.readRegistrationScopedSettings("discovery")).kinds[
+              kind
+            ] !== false,
+          ),
+        values: ["true", "false"],
+        change: (value, ctx) => {
+          if (value === "true" || value === "false") {
+            ctx.updateScopedSettings("discovery", (current) =>
+              updateKind(current, kind, value === "true"),
+            );
+          }
+        },
+      });
+    }
+  }
   api.registerCommand("discovery", {
     description:
       "External harness discovery: status, and quick toggles (enable, disable, allow, deny, rescan)",

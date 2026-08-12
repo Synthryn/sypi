@@ -16,6 +16,8 @@ action. Severity (`info`, `warning`, or `error`) follows the worst probe.
 
 - `auth` -- per-provider validity and OAuth expiry from `auth.json`.
 - `runtime` -- product identity and version, cwd, active profile, and state path.
+- `terminal` -- reports `NO_COLOR`, TTY state, Kitty detection, effective color
+  depth, and the exact relaunch hint when the environment suppresses colors.
 - `extensions` -- confirms that `sypi-doctor` is loaded and counts installed packages.
 - `roster` -- counts agent definitions, reports unknown roster tools and profiles,
   and reports live host-tool availability.

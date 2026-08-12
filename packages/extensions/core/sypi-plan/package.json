@@ -19,6 +19,8 @@
     "gate.ts",
     "index.js",
     "index.ts",
+    "settings.js",
+    "settings.ts",
     "tasks/board.js",
     "tasks/board.ts",
     "tasks/command.js",

@@ -1,12 +1,10 @@
 /**
- * sypi-doctor/probes — deterministic, read-only health probes behind
- * `/doctor`, aggregated by the pure `buildReport`. Impure filesystem reads
- * live in `collect.ts`, injected as seams, so every probe here is pure.
+ * Deterministic, read-only probes behind `/doctor`.
  *
- * The probes themselves live in sibling `probes-*.ts` modules split by what
- * they inspect (auth/credentials, environment/runtime, network, storage,
- * natives); this file re-exports their public surface, adds the tiny
- * config-validation wrapper, and owns the seam contract and aggregation.
+ * Filesystem reads live in `collect.ts` and enter through injected seams. The
+ * sibling `probes-*.ts` modules cover auth, environment, network, storage, and
+ * native features. This file defines the seam contract, config wrapper, and
+ * report aggregation.
  */
 import { PROFILE_DOC_SCHEMA } from "@synthryn/sypi-coding-agent/extension-api";
 import { probeConfig as buildConfigProbe } from "./render.js";
@@ -17,6 +15,8 @@ import {
   probeProfiles,
   probeRoster,
   probeRuntime,
+  probeTerminal,
+  readTerminalEnvironment,
 } from "./probes-environment.js";
 import { mcpRows, probeMcp } from "./probes-mcp.js";
 import { probeRtk, probeSandbox } from "./probes-natives.js";
@@ -30,7 +30,15 @@ import {
 } from "./probes-storage.js";
 export { formatBytes, formatDuration, rollup };
 export { authRows, probeAuth, probeCheapFailures, probeCheapQuery };
-export { probeExtensions, probeGate, probeProfiles, probeRoster, probeRuntime };
+export {
+  probeExtensions,
+  probeGate,
+  probeProfiles,
+  probeRoster,
+  probeRuntime,
+  probeTerminal,
+  readTerminalEnvironment,
+};
 export { mcpRows, probeMcp };
 export { probeRtk, probeSandbox };
 export { probePromptCacheAudit };
@@ -59,6 +67,7 @@ export function buildReport(seams) {
     probeRtk(seams.rtkBinary, seams.binaryExists),
     probeMcp(seams.activeProfile, seams.activeProfileName, seams.binaryExists),
     probeRoster(seams.roster),
+    probeTerminal(seams.terminal),
     probeProfiles(seams.profileNames, seams.readProfileByName, seams.stateHealth),
     probeConfig(seams.activeProfileRaw, seams.configResources),
     probeSandbox(seams.sandboxSupport, seams.sandboxConfig),

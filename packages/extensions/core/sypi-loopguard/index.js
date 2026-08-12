@@ -64,6 +64,82 @@ export function readLoopguardConfig(ctx) {
   };
 }
 
+function registrationConfig(api) {
+  return readLoopguardConfig({
+    readScopedSettings: (name) => api.readRegistrationScopedSettings(name),
+  });
+}
+
+function choicesWithCurrent(choices, current) {
+  return choices.includes(current) ? choices : [...choices, current];
+}
+
+function registerSettings(api) {
+  if (typeof api.registerSettingsRow !== "function") return;
+  api.registerSettingsRow({
+    id: "extension-loopguard-window",
+    tab: "tools",
+    group: "loop guard",
+    label: "signature window",
+    description: "number of recent tool calls used to detect repeated work",
+    currentValue: () => String(registrationConfig(api).window),
+    values: choicesWithCurrent(["6", "12", "20", "40"], String(registrationConfig(api).window)),
+    change: (value, ctx) => {
+      const window = Number(value);
+      if (Number.isInteger(window) && window > 0) {
+        ctx.updateScopedSettings("loopguard", (current) => ({ ...current, window }));
+      }
+    },
+  });
+  api.registerSettingsRow({
+    id: "extension-loopguard-repeat-limit",
+    tab: "tools",
+    group: "loop guard",
+    label: "repeat limit",
+    description: "repeated non-read tool calls before SyPi pauses the loop",
+    currentValue: () => String(registrationConfig(api).repeatLimit),
+    values: choicesWithCurrent(["2", "3", "4", "5"], String(registrationConfig(api).repeatLimit)),
+    change: (value, ctx) => {
+      const repeatLimit = Number(value);
+      if (Number.isInteger(repeatLimit) && repeatLimit > 0) {
+        ctx.updateScopedSettings("loopguard", (current) => ({ ...current, repeatLimit }));
+      }
+    },
+  });
+  api.registerSettingsRow({
+    id: "extension-loopguard-budget",
+    tab: "tools",
+    group: "loop guard",
+    label: "spend cap",
+    description: "optional session spend cap; tool calls pause when the cap is reached",
+    currentValue: () => {
+      const budgetUsd = registrationConfig(api).budgetUsd;
+      return budgetUsd === undefined ? "off" : String(budgetUsd);
+    },
+    values: choicesWithCurrent(
+      ["off", "1", "5", "10", "25", "50"],
+      (() => {
+        const budgetUsd = registrationConfig(api).budgetUsd;
+        return budgetUsd === undefined ? "off" : String(budgetUsd);
+      })(),
+    ),
+    change: (value, ctx) => {
+      if (value === "off") {
+        ctx.updateScopedSettings("loopguard", (current) => {
+          const next = { ...current };
+          delete next.budgetUsd;
+          return next;
+        });
+        return;
+      }
+      const budgetUsd = Number(value);
+      if (Number.isFinite(budgetUsd) && budgetUsd > 0) {
+        ctx.updateScopedSettings("loopguard", (current) => ({ ...current, budgetUsd }));
+      }
+    },
+  });
+}
+
 export function loopBlockReason(toolName, repeatLimit = DEFAULT_LOOPGUARD_CONFIG.repeatLimit) {
   return (
     `loopguard: this \`${toolName}\` call repeats one you already made ` +
@@ -122,6 +198,7 @@ function sessionSpend(ctx, meter) {
 }
 
 export default function loopguard(api) {
+  registerSettings(api);
   let detector;
   let repeatLimit = DEFAULT_LOOPGUARD_CONFIG.repeatLimit;
   const meter = createSpendMeter();

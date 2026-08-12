@@ -418,17 +418,30 @@ export default function (api: ExtensionAPI): void {
     return next === event.payload ? undefined : next;
   });
 
-  api.registerSettingsRoute({
-    id: "extension-provider-routing",
-    category: "models",
-    label: "Provider routing",
-    description: "Optional upstream pins for OpenRouter models",
-    currentValue: () => {
-      const count = Object.keys(loadPins(api.readRegistrationScopedSettings("openrouter"))).length;
-      return count === 0 ? "automatic · profile" : `${count} pinned · profile`;
-    },
-    open: runPicker,
-  });
+  const currentValue = (): string => {
+    const count = Object.keys(loadPins(api.readRegistrationScopedSettings("openrouter"))).length;
+    return count === 0 ? "automatic · profile" : `${count} pinned · profile`;
+  };
+  if (typeof api.registerSettingsRow === "function") {
+    api.registerSettingsRow({
+      id: "extension-provider-routing",
+      tab: "models",
+      group: "provider routing",
+      label: "provider routing",
+      description: "optional upstream pins for OpenRouter models",
+      currentValue,
+      open: runPicker,
+    });
+  } else {
+    api.registerSettingsRoute({
+      id: "extension-provider-routing",
+      category: "models",
+      label: "provider routing",
+      description: "optional upstream pins for OpenRouter models",
+      currentValue,
+      open: runPicker,
+    });
+  }
 
   api.registerCommand("provider", {
     description: "Compatibility fast path for OpenRouter provider pins",

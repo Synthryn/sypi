@@ -270,12 +270,37 @@ export function seedRulesets(): string[] {
 
 /** Registered name of this policy source; the authority records it on every decision. */
 const DECIDER_NAME = "sypi-approvals";
+const APPROVAL_POSTURES = ["suggest", "copilot", "autopilot"] as const;
+
+function registeredPosture(api: ExtensionAPI): (typeof APPROVAL_POSTURES)[number] {
+  const value = api.readRegistrationScopedSettings("approval")?.["posture"];
+  return APPROVAL_POSTURES.includes(value as (typeof APPROVAL_POSTURES)[number])
+    ? (value as (typeof APPROVAL_POSTURES)[number])
+    : "suggest";
+}
 
 export function registerPermissions(api: ExtensionAPI, options?: PermissionsOptions): void {
   // The subagent reply channel: injected in tests, else auto-detected
   // from the channel env marker + reply dir. Present ⇒ this process is a subagent
   // child that can escalate an ask to its owner instead of self-deciding headless.
   const channel = options?.channel ?? autoChannel();
+
+  if (typeof api.registerSettingsRow === "function") {
+    api.registerSettingsRow({
+      id: "extension-permissions-posture",
+      tab: "permissions",
+      group: "approval policy",
+      label: "approval posture",
+      description:
+        "choose how broadly safe in-project actions may fast-path; catastrophic and quarantine floors still apply",
+      currentValue: () => registeredPosture(api),
+      values: [...APPROVAL_POSTURES],
+      change: (value, ctx): void => {
+        if (!APPROVAL_POSTURES.includes(value as (typeof APPROVAL_POSTURES)[number])) return;
+        ctx.updateScopedSettings("approval", (current) => ({ ...current, posture: value }));
+      },
+    });
+  }
 
   // The session-wide bypass belongs to the authority, which starts every session
   // with it off and refuses it outright where the ceiling withholds it. This

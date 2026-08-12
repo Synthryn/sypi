@@ -1,8 +1,14 @@
-import { getSelectListTheme, mountBoard } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  frameCard,
+  getSelectListTheme,
+  mountBoard,
+  modalOverlayOptions,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { Input, SelectList } from "@synthryn/sypi-tui";
 import {
   assignTask,
   blockingDeps,
+  buildBoard,
   createTask,
   listTasks,
   moveTask,
@@ -11,7 +17,7 @@ import {
   updateTask,
 } from "./store.js";
 import { showTask } from "./task-operations.js";
-import { BOARD_HINT, buildTaskRows, createTaskBoard, taskDetail } from "./index.js";
+import { TASK_KANBAN_HINT, createTaskKanbanBoard, createTaskModal } from "./index.js";
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT = {
   minPrimaryColumnWidth: 12,
@@ -65,11 +71,12 @@ async function pickValue(ctx, items, listTheme = getSelectListTheme(), title) {
  * `ctx.ui.input` (off-center from the centered board it drills in from).
  * Same contract: resolves the typed value, or undefined on Esc.
  */
-async function askInput(ctx, title, placeholder) {
+async function askInput(ctx, title, placeholder, prefill = false) {
   return mountBoard(
     ctx,
     (done, host) => {
       const input = new Input();
+      if (prefill && placeholder !== undefined) input.setValue(placeholder);
       input.focused = true;
       input.onSubmit = (value) => {
         done(value);
@@ -80,7 +87,7 @@ async function askInput(ctx, title, placeholder) {
       return {
         render: (width) => {
           const lines = input.render(width);
-          if (placeholder === undefined || input.getValue() !== "") return lines;
+          if (prefill || placeholder === undefined || input.getValue() !== "") return lines;
           return [...lines, host.fg("dim", placeholder)];
         },
         invalidate: () => {
@@ -113,13 +120,22 @@ async function editTask(store, ctx, id) {
     const doc = readTask(store, id);
     switch (field) {
       case "title": {
-        const title = (await askInput(ctx, `New title for ${id}`, doc.meta.title))?.trim();
+        const title = (await askInput(ctx, `New title for ${id}`, doc.meta.title, true))?.trim();
         if (title === undefined || title === "") return;
         updateTask(store, id, { title });
         break;
       }
       case "description": {
-        const text = (await askInput(ctx, `Description for ${id} (replaces body)`))?.trim();
+        const text =
+          typeof ctx.ui.editor === "function"
+            ? (await ctx.ui.editor(`Description for ${id} (replaces body)`, doc.body))?.trim()
+            : (
+                await askInput(
+                  ctx,
+                  `Description for ${id} (replaces body)`,
+                  doc.body.trim() === "" ? "(empty body)" : doc.body.trim(),
+                )
+              )?.trim();
         if (text === undefined || text === "") return;
         updateTask(store, id, { body: `\n${text}\n` });
         break;
@@ -135,6 +151,7 @@ async function editTask(store, ctx, id) {
           ctx,
           `Tags for ${id} (comma-separated, blank = clear)`,
           doc.meta.tags.join(","),
+          true,
         );
         if (raw === undefined) return;
         const tags = raw
@@ -151,7 +168,14 @@ async function editTask(store, ctx, id) {
         break;
       }
       case "assignee": {
-        const name = (await askInput(ctx, `Assign ${id} to (blank = unassign)`))?.trim();
+        const name = (
+          await askInput(
+            ctx,
+            `Assign ${id} to (blank = unassign)`,
+            doc.meta.assignee ?? "",
+            doc.meta.assignee !== null,
+          )
+        )?.trim();
         if (name === undefined) return;
         assignTask(store, id, name === "" ? null : name);
         break;
@@ -164,18 +188,130 @@ async function editTask(store, ctx, id) {
     ctx.ui.notify(error.message, "warning");
   }
 }
-function buildInteractiveTaskBoard(store, done, requestRender, fg) {
-  const docs = listTasks(store);
-  const terminal = terminalStatus(store);
-  const details = new Map();
-  for (const doc of docs) {
-    details.set(doc.meta.id, taskDetail(doc, blockingDeps(doc, docs, terminal), fg));
-  }
-  return createTaskBoard(buildTaskRows(docs), getSelectListTheme(), done, details, {
+function buildInteractiveTaskBoard(store, done, requestRender, fg, openTicket) {
+  return createTaskKanbanBoard(buildBoard(store), done, {
     fullScreen: true,
     requestRender,
     fg,
+    openTicket,
+    readData: () => buildBoard(store),
   });
+}
+const TASK_MODAL_HINT = "↑↓/wheel scroll · q/esc close";
+function frameTaskModal(inner, title, fg) {
+  return {
+    render: (width, context) =>
+      frameCard(
+        title,
+        inner.render(Math.max(1, width - 4), context?.offset(1, 2)),
+        TASK_MODAL_HINT,
+        width,
+        fg,
+      ),
+    invalidate: () => inner.invalidate(),
+    ...(inner.handleInput === undefined
+      ? {}
+      : { handleInput: (data) => inner.handleInput?.(data) }),
+    ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
+    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
+    ...(inner.pointerPolicy === undefined ? {} : { pointerPolicy: inner.pointerPolicy }),
+  };
+}
+function openNestedTaskModal(store, tui, fg, id) {
+  const doc = readTask(store, id);
+  const docs = listTasks(store);
+  const blocking = blockingDeps(doc, docs, terminalStatus(store));
+  return new Promise((resolve) => {
+    let hideOverlay;
+    let hideRequested = false;
+    let settled = false;
+    const finish = (action) => {
+      if (settled) return;
+      settled = true;
+      hideRequested = true;
+      hideOverlay?.();
+      resolve(action);
+    };
+    const inner = createTaskModal(doc, blocking, finish, fg, {
+      requestRender: () => tui.requestRender(),
+      showIdentity: false,
+    });
+    const overlay = frameTaskModal(inner, `tasks · ${doc.meta.id}`, fg);
+    const handle = tui.showOverlay(overlay, {
+      ...modalOverlayOptions("large", {
+        columns: process.stdout.columns,
+        rows: process.stdout.rows,
+      }),
+      pointerPolicy: "full",
+    });
+    hideOverlay = () => handle.hide();
+    if (hideRequested) handle.hide();
+  });
+}
+async function openTaskModal(store, ctx, id) {
+  const doc = readTask(store, id);
+  const docs = listTasks(store);
+  const blocking = blockingDeps(doc, docs, terminalStatus(store));
+  const detail = () => showTask(store, id);
+  let mounted = false;
+  let fallbackNotified = false;
+  const result = await mountBoard(
+    ctx,
+    (done, host) => {
+      mounted = true;
+      return createTaskModal(doc, blocking, done, (color, text) => host.fg(color, text), {
+        requestRender: host.requestRender,
+      });
+    },
+    {
+      height: "centered",
+      title: `tasks · ${doc.meta.id}`,
+      legend: () => [TASK_MODAL_HINT],
+      cancelValue: () => undefined,
+      dialog: async () => {
+        fallbackNotified = true;
+        ctx.ui.notify(detail(), "info");
+        return undefined;
+      },
+      headless: () => {
+        fallbackNotified = true;
+        ctx.ui.notify(detail(), "info");
+        return undefined;
+      },
+    },
+  );
+  // Hosts that report an overlay route without invoking its factory still need
+  // the detail fallback; a real modal owns the presentation until it closes.
+  if (!mounted && !fallbackNotified) ctx.ui.notify(detail(), "info");
+  return result;
+}
+async function applyTaskModalAction(store, ctx, id, modalAction) {
+  if (modalAction?.kind === "edit") {
+    await editTask(store, ctx, id);
+  } else if (modalAction?.kind === "move") {
+    const status = await pickValue(ctx, statusItems(store), undefined, "status");
+    if (status !== undefined) {
+      try {
+        moveTask(store, id, status);
+        ctx.ui.notify(`tasks: ${id} → ${status}`, "info");
+      } catch (error) {
+        ctx.ui.notify(error.message, "warning");
+      }
+    }
+  } else if (modalAction?.kind === "assign") {
+    const name = (await askInput(ctx, `Assign ${id} to (blank = unassign)`))?.trim();
+    if (name !== undefined) {
+      try {
+        const doc = assignTask(store, id, name === "" ? null : name);
+        ctx.ui.notify(
+          name === "" ? `tasks: ${doc.meta.id} unassigned` : `tasks: ${doc.meta.id} → @${name}`,
+          "info",
+        );
+      } catch (error) {
+        ctx.ui.notify(error.message, "warning");
+      }
+    }
+  }
 }
 /**
  * Bare `/tasks` (interactive): open the board, loop until Esc. Enter shows a
@@ -194,11 +330,31 @@ export async function runBoard(store, ctx) {
                   done,
                   () => tui.requestRender(),
                   (color, text) => theme.fg(color, text),
+                  (id, mode = "view") => {
+                    const modalPromise =
+                      mode === "edit"
+                        ? Promise.resolve({ kind: "edit" })
+                        : openNestedTaskModal(
+                            store,
+                            tui,
+                            (color, text) => theme.fg(color, text),
+                            id,
+                          );
+                    void modalPromise
+                      .then((modalAction) => applyTaskModalAction(store, ctx, id, modalAction))
+                      .then(() => tui.requestRender())
+                      .catch((error) => {
+                        ctx.ui.notify(
+                          error instanceof Error ? error.message : String(error),
+                          "warning",
+                        );
+                      });
+                  },
                 ),
               frame: {
                 title: "tasks",
                 size: "fullscreen",
-                legend: () => [BOARD_HINT],
+                legend: () => [TASK_KANBAN_HINT],
                 cancelValue: () => undefined,
               },
               dialog: async () => undefined,
@@ -212,13 +368,36 @@ export async function runBoard(store, ctx) {
                 done,
                 () => tui.requestRender(),
                 (color, text) => theme.fg(color, text),
+                (id, mode = "view") => {
+                  const modalPromise =
+                    mode === "edit"
+                      ? Promise.resolve({ kind: "edit" })
+                      : openNestedTaskModal(store, tui, (color, text) => theme.fg(color, text), id);
+                  void modalPromise
+                    .then((modalAction) => applyTaskModalAction(store, ctx, id, modalAction))
+                    .then(() => tui.requestRender())
+                    .catch((error) => {
+                      ctx.ui.notify(
+                        error instanceof Error ? error.message : String(error),
+                        "warning",
+                      );
+                    });
+                },
               ),
-            { overlay: true },
+            {
+              overlay: true,
+              overlayOptions: () =>
+                modalOverlayOptions("fullscreen", {
+                  columns: process.stdout.columns,
+                  rows: process.stdout.rows,
+                }),
+            },
           );
     if (action === undefined) return;
     if (action.kind === "show") {
       try {
-        ctx.ui.notify(showTask(store, action.id), "info");
+        const modalAction = await openTaskModal(store, ctx, action.id);
+        await applyTaskModalAction(store, ctx, action.id, modalAction);
       } catch (error) {
         ctx.ui.notify(error.message, "warning");
       }

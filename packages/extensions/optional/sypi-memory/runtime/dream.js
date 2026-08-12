@@ -1,25 +1,25 @@
 /**
- * sypi-memory/dream — consolidation, the CURATION pass.
+ * sypi-memory/dream: consolidation and curation.
  *
- * Capture makes the store GROW; left alone it accretes near-duplicate,
- * scattered facts and search quality decays. Dream is the counterweight: a
- * gated background pass that clusters near-duplicate facts, merges each cluster
- * into one consolidated fact (with an optional topic heading), re-embeds the
- * merged text, and prunes the originals: curate, not grow.
+ * Capture grows the store. Without curation, it accumulates near-duplicate
+ * facts and search quality decays. Dream is a gated background pass that
+ * clusters near-duplicate facts, merges each cluster into one consolidated fact
+ * with an optional topic heading, re-embeds the merged text, and prunes the
+ * originals.
  *
- * Two gates keep it cheap and rare: at least `minHours` of wall-clock AND at
+ * Two gates control frequency: at least `minHours` of wall-clock time and at
  * least `minSessions` sessions must have elapsed since the last run. A lock file
- * (with a stale-takeover TTL, so a crashed run self-heals) means two passes can
- * never overlap. The ONE LLM call is the host's bounded query seam on the
- * cheapest authed provider; its output is UNTRUSTED: fence-stripped,
- * JSON-parsed, Typebox-validated, and hard-bounded (cluster count, members,
- * merged length, in-range indices) before anything touches the store.
+ * with a stale-takeover TTL prevents overlapping passes and recovers after a
+ * crash. One LLM call uses the host's bounded query seam on the cheapest
+ * authenticated provider. Its output is UNTRUSTED. It is fence-stripped,
+ * JSON-parsed, Typebox-validated, and bounded by cluster count, member count,
+ * merged length, and index range before reaching the store.
  *
- * NO DATA LOSS is the invariant: a merged fact is WRITTEN FORWARD before its
- * originals are forgotten, and a "cluster" of fewer than two known facts is
- * dropped, so a fact is never deleted without its content surviving in a
- * replacement. Every failure path (no auth, timeout, malformed output, too few
- * facts) is a safe no-op: dream must never break a shutdown.
+ * No data loss is the invariant. A merged fact is written forward before its
+ * originals are forgotten. A cluster with fewer than two known facts is
+ * dropped, so a fact is not deleted without a replacement. Every failure path,
+ * including missing auth, timeout, malformed output, and too few facts, is a
+ * safe no-op. Dream must not break shutdown.
  */
 import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";

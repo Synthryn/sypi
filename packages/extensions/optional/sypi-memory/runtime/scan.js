@@ -1,16 +1,16 @@
 /**
- * sypi-memory/scan — prompt-injection scan at injection time.
+ * sypi-memory/scan: prompt-injection scan at injection time.
  *
- * Recalled memory text is placed into model context, so a poisoned memory is
- * a prompt-injection vector. Every recalled entry is scanned just before it is
- * rendered; a hit swaps that entry's text for a `[BLOCKED: <class>]`
- * placeholder and logs the event. The on-disk store is never modified: the
- * raw note is still visible via `/memory` (deliberately unscanned) and can be forgotten.
+ * Recalled memory text is placed into model context, so poisoned memory can act
+ * as a prompt-injection vector. Every recalled entry is scanned before it is
+ * rendered. A hit replaces the entry text with a `[BLOCKED: <class>]`
+ * placeholder and logs the event. The on-disk store is not modified. The raw
+ * note remains visible through `/memory` and can be forgotten.
  *
- * Conservative bias: every pattern is deliberately tight, preferring to MISS
- * an exotic attack over blocking a legitimate memory (which holds code
- * snippets, URLs, and non-Latin prose, where a false positive silently
- * destroys recall value). Per-pattern rationale lives inline below.
+ * The scanner uses a conservative bias. Each pattern is tight and may miss an
+ * exotic attack to avoid blocking a legitimate memory. Code snippets, URLs, and
+ * non-Latin prose can otherwise lose recall value through false positives.
+ * Per-pattern rationale is inline below.
  */
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";

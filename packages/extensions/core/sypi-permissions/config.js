@@ -1,10 +1,9 @@
 /**
- * sypi-permissions/config — approval ergonomics off the active profile.
+ * Approval settings from the active profile.
  *
- * Reads an approval posture and autoApprove path globs from the profile's
- * `approval` key, validated defensively so a broken profile falls back to the
- * safe default (`suggest`, no globs). Never auto-approves alone — the caller
- * still runs the catastrophic floor, learned-deny, and quarantine.
+ * Reads the approval posture and `autoApprove` path globs from `approval`.
+ * Invalid profiles use the safe default (`suggest`, no globs). The caller still
+ * runs the catastrophic floor, learned-deny, and quarantine checks.
  */
 import {
   DEFAULT_PERMISSION_APPROVAL,

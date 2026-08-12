@@ -22,6 +22,41 @@ export function buildNotification(cwd, elapsedMilliseconds, environment) {
   return notification;
 }
 
+function registerNotifySettings(api) {
+  if (typeof api.registerSettingsRow !== "function") return;
+  const settings = () =>
+    readNotifyConfig({
+      readScopedSettings: (name) => api.readRegistrationScopedSettings(name),
+      ui: { notify: () => undefined },
+    });
+  api.registerSettingsRow({
+    id: "extension-notify-enabled",
+    tab: "integrations",
+    group: "desktop notifications",
+    label: "desktop notifications",
+    description: "notify when a long-running turn finishes",
+    currentValue: () => String(settings().enabled),
+    values: ["false", "true"],
+    change: (value, ctx) => {
+      ctx.updateScopedSettings("notify", (current) => ({ ...current, enabled: value === "true" }));
+    },
+  });
+  api.registerSettingsRow({
+    id: "extension-notify-minimum-duration",
+    tab: "integrations",
+    group: "desktop notifications",
+    label: "notification threshold",
+    description: "minimum turn duration before a desktop notification is sent",
+    currentValue: () => String(settings().minSeconds),
+    values: [...new Set([0, 15, 30, 60, 120, settings().minSeconds].map(String))],
+    change: (value, ctx) => {
+      const minSeconds = Number(value);
+      if (!Number.isFinite(minSeconds) || minSeconds < 0) return;
+      ctx.updateScopedSettings("notify", (current) => ({ ...current, minSeconds }));
+    },
+  });
+}
+
 async function deliver(exec, platform, notification) {
   for (const candidate of localNotifyCandidates(platform, notification)) {
     try {
@@ -34,6 +69,7 @@ async function deliver(exec, platform, notification) {
 }
 
 export function registerNotify(api, options = {}) {
+  registerNotifySettings(api);
   const now = options.now ?? Date.now;
   const platform = options.platform ?? process.platform;
   const environment = options.environment ?? process.env;

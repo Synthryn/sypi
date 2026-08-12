@@ -2,8 +2,8 @@
  * sypi-tasks — native markdown store: ordna byte-compatible
  * round-trip, repo-agnostic store detection (interop vs native ~/.pi),
  * mixed-prefix ids, dependency-edge hiding, the `/tasks board` Kanban, and the
- * `tasks` tool + `/tasks` command (board-on-enter with inline editing). Temp
- * dirs only; never the repo's real tasks/ or a real ~/.pi.
+ * `tasks` tool + `/tasks` command (multi-column board with modal actions). Temp
+ * dirs only; never the repo's real tasks/ or a real ~/.sypi.
  */
 import { execFile, execFileSync } from "node:child_process";
 import {
@@ -62,6 +62,8 @@ import extension, {
   BOARD_HINT,
   type BoardAction,
   buildTaskRows,
+  createTaskKanbanBoard,
+  createTaskModal,
   createTaskBoard,
 } from "./index.ts";
 
@@ -952,6 +954,278 @@ describe("board / Kanban", () => {
     component.handleInput?.("\x1b"); // esc byte
     expect(closed).toBe(2);
   });
+
+  it("interactive Kanban renders ticket metadata and opens the focused card", () => {
+    const store = openStore(makeProject());
+    const first = createTask(store, { title: "ship the board", priority: "high", tags: ["ui"] });
+    first.body = "\n- [x] sketch\n- [ ] polish\n";
+    writeTask(store, first);
+    createTask(store, { title: "review the modal", status: "doing", assignee: "jarod" });
+    createTask(store, { title: "archive the notes", status: "done" });
+    const results: Array<BoardAction | undefined> = [];
+    const board = createTaskKanbanBoard(buildBoard(store), (result) => results.push(result), {
+      fullScreen: true,
+    });
+
+    const lines = board.renderViewport?.(120, 32) ?? [];
+    const text = lines.join("\n");
+    expect(text).toContain("TODO  1");
+    expect(text).toContain("DOING  1");
+    expect(text).toContain("DONE  1");
+    expect(text).toContain("T-001 !!");
+    expect(text).toContain("#ui");
+    expect(text).toContain("1/2");
+    expect(text).toContain("@jarod");
+    expect(lines.every((line) => visibleWidth(line) <= 120)).toBe(true);
+
+    board.handleInput?.("\r");
+    board.handleInput?.("l");
+    board.handleInput?.("\r");
+    expect(results).toEqual([
+      { kind: "show", id: "T-001" },
+      { kind: "show", id: "T-002" },
+    ]);
+  });
+
+  it("interactive Kanban keeps cards clickable and stacks safely at 20 columns", () => {
+    const store = openStore(makeProject());
+    createTask(store, { title: "first", status: "todo" });
+    createTask(store, { title: "second", status: "doing" });
+    const results: Array<BoardAction | undefined> = [];
+    const regions: RenderedRegion[] = [];
+    const board = createTaskKanbanBoard(buildBoard(store), (result) => results.push(result), {
+      fullScreen: true,
+    });
+    const lines = board.renderViewport?.(20, 12, shiftedContext(regions)) ?? [];
+    expect(lines).toHaveLength(12);
+    expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(lines.join("\n")).toContain("q close");
+
+    const second = regions.find((region) => region.id === "task-T-002");
+    expect(second).toBeDefined();
+    second?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    second?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(results).toEqual([{ kind: "show", id: "T-002" }]);
+  });
+
+  it("windows a 500-ticket board, searches it, and keeps ticket opening nested", () => {
+    const statuses = ["todo", "doing", "done"];
+    const columns = new Map(
+      statuses.map((status) => [
+        status,
+        Array.from({ length: 166 + (status === "todo" ? 2 : 0) }, (_, index) => ({
+          meta: {
+            id: `${status[0]?.toUpperCase() ?? "T"}-${index + 1}`,
+            title:
+              status === "todo" && index === 37
+                ? "find this needle"
+                : `${status} task ${index + 1}`,
+            status,
+            assignee: index % 9 === 0 ? "jarod" : null,
+            priority: index % 11 === 0 ? "high" : null,
+            tags: index % 7 === 0 ? ["ui"] : [],
+            depends_on: [],
+            created_at: "2026-08-11",
+            updated_at: "2026-08-11",
+          },
+          body: "",
+        })),
+      ]),
+    );
+    const boardData = { statuses, columns, blocked: [], skipped: [] };
+    const opened: Array<{ id: string; mode: "view" | "edit" | undefined }> = [];
+    const regions: RenderedRegion[] = [];
+    const board = createTaskKanbanBoard(boardData, () => undefined, {
+      fullScreen: true,
+      openTicket: (id, mode) => opened.push({ id, mode }),
+    });
+    const lines = board.renderViewport?.(120, 24, shiftedContext(regions)) ?? [];
+    expect(lines.join("\n")).toContain("500/500 tickets");
+    expect(lines.join("\n")).toContain("+164 below");
+    expect(regions.filter((region) => region.id.startsWith("task-T-")).length).toBeLessThan(15);
+    board.handleInput?.("\r");
+    expect(opened).toEqual([{ id: "T-1", mode: "view" }]);
+    board.handleInput?.("e");
+    expect(opened).toEqual([
+      { id: "T-1", mode: "view" },
+      { id: "T-1", mode: "edit" },
+    ]);
+
+    board.handleInput?.("/");
+    board.handleInput?.("needle");
+    board.handleInput?.("\n");
+    expect(board.renderViewport?.(120, 24).join("\n")).toContain("1/500 tickets");
+    expect(board.renderViewport?.(120, 24).join("\n")).toContain("find this needle");
+  });
+
+  it("opens the filter menu and applies a pointer-selected view", () => {
+    const board = createTaskKanbanBoard(
+      {
+        statuses: ["todo", "done"],
+        columns: new Map([
+          ["todo", [sidebarTestTask("T-001", "todo", ["ui"])]],
+          ["done", [sidebarTestTask("T-002", "done", [])]],
+        ]),
+        blocked: [],
+        skipped: [],
+      },
+      () => undefined,
+      { fullScreen: true },
+    );
+    const regions: RenderedRegion[] = [];
+    const lines = board.renderViewport?.(160, 20, shiftedContext(regions)) ?? [];
+    const text = lines.join("\n");
+    expect(text).toContain("filters");
+    expect(text).toContain("[ filters ] all tickets");
+    expect(lines.findIndex((line) => line.includes("TODO"))).toBeLessThan(
+      lines.findIndex((line) => line.includes("filters")),
+    );
+    const filterButton = regions.find((region) => region.id === "task-filter-button");
+    expect(filterButton).toBeDefined();
+    filterButton?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    const menuRegions: RenderedRegion[] = [];
+    board.renderViewport?.(160, 20, shiftedContext(menuRegions));
+    const doneFilter = menuRegions.find((region) => region.id === "task-filter-status:done");
+    expect(doneFilter).toBeDefined();
+    doneFilter?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(board.renderViewport?.(160, 20).join("\n")).toContain("1/2 tickets");
+    expect(board.renderViewport?.(160, 20).join("\n")).toContain("T-002");
+  });
+
+  it("cancels the filter menu with Esc without closing the board", () => {
+    let closed = 0;
+    const board = createTaskKanbanBoard(
+      {
+        statuses: ["todo"],
+        columns: new Map([["todo", [sidebarTestTask("T-001", "todo", [])]]]),
+        blocked: [],
+        skipped: [],
+      },
+      () => {
+        closed += 1;
+      },
+      { fullScreen: true },
+    );
+
+    board.handleInput?.("f");
+    expect(board.renderViewport?.(120, 20).join("\n")).toContain("filter by");
+    board.cancelClaim?.settle({ kind: "keyboard", data: "\x1b" });
+
+    expect(closed).toBe(0);
+    expect(board.renderViewport?.(120, 20).join("\n")).not.toContain("filter by");
+    board.handleInput?.("f");
+    board.handleInput?.("\x1b");
+    expect(closed).toBe(0);
+  });
+
+  it("navigates and confirms the filter sidebar with terminal arrow sequences", () => {
+    const board = createTaskKanbanBoard(
+      {
+        statuses: ["todo", "done"],
+        columns: new Map([
+          ["todo", [sidebarTestTask("T-001", "todo", [])]],
+          ["done", [sidebarTestTask("T-002", "done", [])]],
+        ]),
+        blocked: [],
+        skipped: [],
+      },
+      () => undefined,
+      { fullScreen: true },
+    );
+
+    board.renderViewport?.(160, 20);
+    board.handleInput?.("\t");
+    board.handleInput?.("\x1b[B");
+    board.handleInput?.("\x1b[B");
+    board.handleInput?.("\r");
+
+    const text = board.renderViewport?.(160, 20).join("\n") ?? "";
+    expect(text).toContain("1/2 tickets");
+    expect(text).toContain("T-002");
+    expect(text).not.toContain("T-001");
+  });
+
+  it("fills the fullscreen board viewport instead of leaving terminal gaps", () => {
+    const board = createTaskKanbanBoard(
+      {
+        statuses: ["todo"],
+        columns: new Map([["todo", [sidebarTestTask("T-001", "todo", [])]]]),
+        blocked: [],
+        skipped: [],
+      },
+      () => undefined,
+      { fullScreen: true },
+    );
+
+    const lines = board.renderViewport?.(120, 30) ?? [];
+    expect(lines).toHaveLength(30);
+    expect(lines.every((line) => visibleWidth(line) === 120)).toBe(true);
+  });
+
+  it("scrolls a long ticket body without losing the modal actions", () => {
+    const originalRows = process.stdout.rows;
+    try {
+      process.stdout.rows = 24;
+      let renders = 0;
+      const doc = parseTask(taskMd({ id: "T-010", title: "Long body" }));
+      doc.body = Array.from({ length: 40 }, (_, index) => `line ${index + 1}`).join("\n");
+      const modal = createTaskModal(
+        doc,
+        [],
+        () => undefined,
+        (_color, text) => text,
+        {
+          requestRender: () => {
+            renders += 1;
+          },
+        },
+      );
+      const beforeScroll = modal.render(60);
+      expect(beforeScroll.join("\n")).toContain("line 1");
+      modal.handleInput?.("\x1b[B");
+      expect(renders).toBe(1);
+      const afterScroll = modal.render(60);
+      expect(afterScroll.join("\n")).toContain("line 2");
+      expect(afterScroll.join("\n")).toContain("e edit  m move  a assign");
+      expect(afterScroll).toHaveLength(beforeScroll.length);
+    } finally {
+      process.stdout.rows = originalRows;
+    }
+  });
+
+  it("ticket modal exposes metadata, body, keyboard actions, and safe cancel", () => {
+    const doc = parseTask(
+      taskMd({
+        id: "T-009",
+        title: "Inspect the board",
+        status: "doing",
+        priority: "medium",
+        assignee: "jarod",
+        tags: ["ui", "tui"],
+      }),
+    );
+    doc.body = "\n## Goal\n\nOpen the card in context.\n";
+    const results: Array<{ kind: "edit" | "move" | "assign" } | undefined> = [];
+    const modal = createTaskModal(
+      doc,
+      ["T-001"],
+      (result) => results.push(result),
+      (_color, text) => text,
+    );
+    const lines = modal.render(34);
+    expect(lines.join("\n")).toContain("T-009");
+    expect(lines.join("\n")).toContain("Inspect the board");
+    expect(lines.join("\n")).toContain("blocked by: T-001");
+    expect(lines.join("\n")).toContain("Open the card in context.");
+    expect(lines.every((line) => visibleWidth(line) <= 34)).toBe(true);
+
+    modal.handleInput?.("e");
+    expect(results).toEqual([{ kind: "edit" }]);
+    modal.handleInput?.("q");
+    expect(results).toEqual([{ kind: "edit" }, undefined]);
+    modal.handleInput?.("q");
+    expect(results).toEqual([{ kind: "edit" }, undefined]);
+  });
 });
 
 describe("tasks tool + /tasks command", () => {
@@ -1200,6 +1474,23 @@ function shiftedContext(regions: RenderedRegion[]): RenderContext {
     offset: (rows, columns = 0): RenderContext => build(rowOffset + rows, columnOffset + columns),
   });
   return build(0, 0);
+}
+
+function sidebarTestTask(id: string, status: string, tags: string[]) {
+  return {
+    meta: {
+      id,
+      title: id,
+      status,
+      assignee: null,
+      priority: null,
+      tags,
+      depends_on: [],
+      created_at: "2026-08-11",
+      updated_at: "2026-08-11",
+    },
+    body: "",
+  };
 }
 
 describe("/tasks board", () => {

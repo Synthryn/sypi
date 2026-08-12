@@ -25,7 +25,7 @@ export function renderReport(report: DoctorReport): string {
     for (const detail of probe.detail) lines.push(`    ${detail}`);
   }
   const groups: ReadonlyArray<{ readonly label: string; readonly ids: readonly string[] }> = [
-    { label: "runtime", ids: ["runtime", "profiles", "config", "sandbox"] },
+    { label: "runtime", ids: ["runtime", "terminal", "profiles", "config", "sandbox"] },
     { label: "capabilities", ids: ["extensions", "roster", "rtk", "mcp"] },
     { label: "providers", ids: ["auth", "cheap-query", "cheap-failures"] },
     { label: "workspace", ids: ["gate", "scratch", "codegraph", "prompt-cache-audit"] },

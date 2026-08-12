@@ -265,6 +265,44 @@ async function runResearch(request, topK, maxChars, provision) {
  * optional Crawl4AI tier (reaped on `session_shutdown`).
  */
 export function registerWeb(api, io, crawler = new Crawl4aiManager()) {
+  if (typeof api.registerSettingsRow === "function") {
+    api.registerSettingsRow({
+      id: "extension-web-fetch-backend",
+      tab: "tools",
+      group: "web access",
+      label: "page fetch backend",
+      description: "use plain HTTP or the optional browser-backed Crawl4AI tier for JS-heavy pages",
+      currentValue: () => webConfig(api.readRegistrationScopedSettings("web")).fetchBackend,
+      values: ["plain", "crawl4ai"],
+      change: (value, ctx) => {
+        if (value === "plain" || value === "crawl4ai") {
+          ctx.updateScopedSettings("web", (current) => ({ ...current, fetchBackend: value }));
+        }
+      },
+    });
+    api.registerSettingsRow({
+      id: "extension-web-search-backend",
+      tab: "tools",
+      group: "web access",
+      label: "search backend",
+      description:
+        "choose the first search backend; the fallback chain remains available as default",
+      currentValue: () => {
+        const chain = webConfig(api.readRegistrationScopedSettings("web")).searchChain;
+        return chain.length === 1 ? (chain[0] ?? "fallback chain") : "fallback chain";
+      },
+      values: ["fallback chain", ...SEARCH_BACKEND_NAMES],
+      change: (value, ctx) => {
+        const nextSearchChain = value === "fallback chain" ? DEFAULT_SEARCH_CHAIN : [value];
+        if (value === "fallback chain" || SEARCH_BACKEND_NAMES.includes(value)) {
+          ctx.updateScopedSettings("web", (current) => ({
+            ...current,
+            searchChain: nextSearchChain,
+          }));
+        }
+      },
+    });
+  }
   api.on("session_shutdown", () => {
     crawler.shutdown();
   });

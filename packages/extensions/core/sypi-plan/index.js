@@ -19,6 +19,7 @@ import { getSelectListTheme, mountBoard } from "@synthryn/sypi-coding-agent/exte
 import { Input, SelectList, truncateToWidth } from "@synthryn/sypi-tui";
 import { materializeTasks } from "./tasks/store.js";
 import { gateDraftToolCall } from "./gate.js";
+import { registerPlanSettings } from "./settings.js";
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 48 };
 const TASK_GROUP_SLUG_LENGTH = 48;
@@ -208,6 +209,7 @@ const TOOL_DESCRIPTION =
 /** Standing per-session cost of having the mode: the tool description in the roster. */
 const DESCRIPTION_TOKENS = estimateTokens(TOOL_DESCRIPTION);
 export default function (api) {
+  registerPlanSettings(api);
   let plan = null;
   // Tokens the mode itself has injected into model context this session: draft
   // results, op outputs, gate block reasons, and drafting guidance. The roster

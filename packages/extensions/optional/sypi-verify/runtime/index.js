@@ -50,6 +50,7 @@ import {
   parsePorcelainPaths,
   whereLabel,
 } from "./runtime-helpers.js";
+import { registerVerifySettings } from "./settings.js";
 const TRIPWIRE_TYPE = "sypi.verify.tripwire";
 const DONE_GATE_TYPE = "sypi.verify.donegate";
 const TEST_TYPE = "sypi.verify.test";
@@ -94,6 +95,7 @@ export function registerVerify(api, deps = {}) {
         : deps.readConfig(ctx?.cwd ?? "", ctx?.isProjectTrusted() ?? false);
     return activeConfig;
   };
+  registerVerifySettings(api, deps);
   const probeFile = deps.probeFile ?? probeFileOnDisk;
   const now = deps.now ?? (() => Date.now());
   const surveyToolchain = deps.surveyToolchain ?? readSurveyToolchain;

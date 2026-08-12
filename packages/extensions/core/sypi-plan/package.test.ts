@@ -20,7 +20,7 @@ const temporaryRoots: string[] = [];
 const initialStateRoot = process.env["SYPI_CODING_AGENT_DIR"];
 
 /** Runtime modules: source plus adjacent compiled .js/.d.ts, no tests. */
-const RUNTIME_MODULES = ["gate", "index"] as const;
+const RUNTIME_MODULES = ["gate", "index", "settings"] as const;
 const TASK_MODULES = [
   "board",
   "command",

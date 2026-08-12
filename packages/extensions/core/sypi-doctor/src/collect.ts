@@ -32,6 +32,7 @@ import type {
   ScratchUsage,
   StateHealth,
 } from "./probes.ts";
+import { readTerminalEnvironment } from "./probes-environment.ts";
 
 function isExecutable(path: string): boolean {
   try {
@@ -392,6 +393,7 @@ export function realSeams(
     },
     extensionNames: extensions,
     roster: inspectRoster(activeProfileName, profileNames, toolNames),
+    terminal: readTerminalEnvironment(),
     ...(promptCacheAudit === undefined ? {} : { promptCacheAudit }),
   };
 }

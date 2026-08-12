@@ -1,22 +1,21 @@
 /**
- * sypi-memory/failures — Reflexion-style failure memory.
+ * sypi-memory/failures: failure memory.
  *
- * The capture engine remembers durable FACTS. This remembers durable
- * MISTAKES: it pairs a failed tool call (`tool_result.isError`) with the fix that
- * followed and stores a terse lesson keyed by a hash of the failing command. On a
- * later session, when that exact command RECURS, one short hint is injected before
- * it runs: "this failed before; last time X worked". Reflexion, cheaply.
+ * The capture engine remembers durable facts. This module remembers mistakes.
+ * It pairs a failed tool call (`tool_result.isError`) with the following fix and
+ * stores a terse lesson keyed by a hash of the failing command. In a later
+ * session, the exact command receives one short hint before it runs: "this
+ * failed before; last time X worked".
  *
- * Standing cost is ~0: detection is deterministic (no LLM). The per-call work is a
- * string normalize + a sha256 + a Map push at `tool_result`, and a Map lookup at
- * `tool_call`. Pairing + persistence happen once, at a session boundary, alongside
- * the capture pass that already runs there. Lessons live in a single JSON file
- * under `~/.sypi/memory/`, a distinct record type, so existing
- * vector facts are untouched.
+ * Standing cost is near zero. Detection is deterministic and uses no LLM. Each
+ * `tool_result` normalizes the command, computes a sha256, and updates a Map.
+ * Each `tool_call` performs a Map lookup. Pairing and persistence happen once at
+ * a session boundary alongside the capture pass. Lessons use a distinct record
+ * type in one JSON file under `~/.sypi/memory/`; vector facts remain untouched.
  *
- * The store file is treated as untrusted: malformed/off-shape entries are dropped
- * on read, and every path is best-effort: failure memory must never break a tool
- * call or a boundary.
+ * The store file is untrusted. Malformed or off-shape entries are dropped on
+ * read. Every path is best-effort, and failure memory must not break a tool call
+ * or a boundary.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

@@ -1,5 +1,5 @@
 /**
- * sypi-scheduler — schedule a prompt on cron / interval / once, injected
+ * sypi-scheduler: schedule a prompt by cron, interval, or one-time trigger.
  * into the live session when it fires.
  *
  * One op-dispatch tool (`schedule`: add | list | remove | run-now). Firing

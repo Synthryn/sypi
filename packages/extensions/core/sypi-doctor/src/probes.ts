@@ -31,8 +31,12 @@ import {
   probeProfiles,
   probeRoster,
   probeRuntime,
+  probeTerminal,
+  readTerminalEnvironment,
   type RosterSnapshot,
   type RuntimeFacts,
+  type TerminalEnvironment,
+  type TerminalColorDepth,
 } from "./probes-environment.ts";
 import { mcpRows, probeMcp, type McpRow, type McpState } from "./probes-mcp.ts";
 import { probeRtk, probeSandbox } from "./probes-natives.ts";
@@ -59,8 +63,16 @@ export type { Health, ProbeResult, StateHealth };
 export { formatBytes, formatDuration, rollup };
 export { authRows, probeAuth, probeCheapFailures, probeCheapQuery };
 export type { AuthRow };
-export { probeExtensions, probeGate, probeProfiles, probeRoster, probeRuntime };
-export type { RosterSnapshot, RuntimeFacts };
+export {
+  probeExtensions,
+  probeGate,
+  probeProfiles,
+  probeRoster,
+  probeRuntime,
+  probeTerminal,
+  readTerminalEnvironment,
+};
+export type { RosterSnapshot, RuntimeFacts, TerminalEnvironment, TerminalColorDepth };
 export { mcpRows, probeMcp };
 export type { McpRow, McpState };
 export { probeRtk, probeSandbox };
@@ -128,6 +140,8 @@ export interface DoctorSeams {
   extensionNames: readonly string[] | undefined;
   /** Read-only roster diagnostics plus host live-tool inventory. */
   roster: RosterSnapshot;
+  /** Terminal environment hints used to explain missing or degraded colors. */
+  terminal: TerminalEnvironment;
   /** Last session-local prompt-cache audit; prompt bytes never cross the seam. */
   promptCacheAudit?: PromptCacheAuditSummary;
 }
@@ -147,6 +161,7 @@ export function buildReport(seams: DoctorSeams): DoctorReport {
     probeRtk(seams.rtkBinary, seams.binaryExists),
     probeMcp(seams.activeProfile, seams.activeProfileName, seams.binaryExists),
     probeRoster(seams.roster),
+    probeTerminal(seams.terminal),
     probeProfiles(seams.profileNames, seams.readProfileByName, seams.stateHealth),
     probeConfig(seams.activeProfileRaw, seams.configResources),
     probeSandbox(seams.sandboxSupport, seams.sandboxConfig),

@@ -147,7 +147,32 @@ export function createOscExtension(api, { write, caps, readConfig }) {
   }
 }
 
+function registerOscSettings(api) {
+  if (typeof api.registerSettingsRow !== "function") return;
+  const settings = () =>
+    readOscConfig({ readScopedSettings: (name) => api.readRegistrationScopedSettings(name) });
+  for (const [key, label, description] of [
+    ["hyperlinks", "terminal hyperlinks", "turn citation paths into clickable terminal links"],
+    ["marks", "shell command marks", "emit terminal prompt and command-complete markers"],
+    ["progress", "terminal progress", "show native progress indicators while the agent works"],
+  ]) {
+    api.registerSettingsRow({
+      id: `extension-osc-${key}`,
+      tab: "integrations",
+      group: "terminal OSC",
+      label,
+      description,
+      currentValue: () => String(settings()[key]),
+      values: ["false", "true"],
+      change: (value, ctx) => {
+        ctx.updateScopedSettings("osc", (current) => ({ ...current, [key]: value === "true" }));
+      },
+    });
+  }
+}
+
 export default function osc(api) {
+  registerOscSettings(api);
   createOscExtension(api, {
     write: (bytes) => process.stdout.write(bytes),
     caps: detectTerminal(process.env, process.stdout.isTTY === true),

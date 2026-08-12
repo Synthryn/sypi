@@ -91,7 +91,7 @@ export class NetworkBuffer {
   /** CDP requestId → netpeek id, per client, so events correlate to entries. */
   private readonly byRequest = new Map<string, string>();
   private counter = 0;
-  private readonly maxEntries: number;
+  private maxEntries: number;
 
   constructor(maxEntries: number = DEFAULT_NETPEEK_CONFIG.maxEntries) {
     this.maxEntries = maxEntries;
@@ -99,6 +99,12 @@ export class NetworkBuffer {
 
   get size(): number {
     return this.entries.size;
+  }
+
+  setMaxEntries(maxEntries: number): void {
+    if (!Number.isInteger(maxEntries) || maxEntries <= 0) return;
+    this.maxEntries = maxEntries;
+    this.trim();
   }
 
   clear(): void {

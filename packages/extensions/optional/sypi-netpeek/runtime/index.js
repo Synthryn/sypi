@@ -1,9 +1,7 @@
 /**
- * sypi-netpeek: read the browser's Network tab directly, killing the
- * copy-paste-cURL-and-response-into-the-agent loop.
+ * sypi-netpeek: read the browser's Network tab directly.
  *
- * ONE model tool, `netpeek`, with five ops (one tool per domain, behaviour
- * via `op`):
+ * One model tool, `netpeek`, exposes five operations selected by `op`:
  *   attach: connect to a Chromium browser's CDP over ws://localhost:9222,
  *           subscribe to the Network domain, and buffer request/response
  *           events into in-memory ext state (nothing on disk or in the repo).
@@ -14,9 +12,9 @@
  *   har: import a DevTools "Export HAR" file (fallback for locked-down
  *        browsers where the debug flag is blocked).
  *
- * The CDP client is built over an injectable transport seam (`./cdp.ts`), so
- * the whole flow is tested against an in-memory fake with no live browser. Zero
- * runtime deps (raw WebSocket + JSON).
+ * The CDP client uses an injectable transport seam (`./cdp.ts`). Tests cover
+ * the flow with an in-memory fake and no live browser. Runtime dependencies are
+ * limited to WebSocket and JSON.
  *
  * SECURITY: every captured request/response is scrubbed by `./redact.ts` before
  * it enters model context: cookies, auth headers, and embedded tokens never
@@ -40,6 +38,9 @@ import { DEFAULT_PORT, defaultDetectDeps, detectBrowsers, launchHelp } from "./b
 import { parseHar } from "./har.js";
 function configFor(deps, ctx) {
   return deps.config !== undefined ? deps.config(ctx) : readNetpeekConfig(ctx);
+}
+function numericChoices(current, defaults) {
+  return [...new Set([...defaults, current])].map((value) => String(value));
 }
 function bufferFor(state, config) {
   state.buffer ??= new NetworkBuffer(config.maxEntries);
@@ -225,6 +226,55 @@ const PARAMETERS = Type.Object({
 /** Wire the extension against injected deps (tests pass fakes). */
 export function activate(api, deps) {
   const state = { buffer: undefined, clients: new Map() };
+  const registrationConfig = () =>
+    readNetpeekConfig({
+      readScopedSettings: (name) => api.readRegistrationScopedSettings(name),
+    });
+  if (typeof api.registerSettingsRow === "function") {
+    api.registerSettingsRow({
+      id: "extension-netpeek-buffer-size",
+      tab: "tools",
+      group: "browser network capture",
+      label: "capture buffer size",
+      description: "number of redacted browser requests kept in memory",
+      currentValue: () => String(registrationConfig().maxEntries),
+      values: numericChoices(registrationConfig().maxEntries, [100, 500, 1000, 2000]),
+      change: (value, ctx) => {
+        const maxEntries = Number(value);
+        if (!Number.isInteger(maxEntries) || maxEntries <= 0) return;
+        ctx.updateScopedSettings("netpeek", (current) => ({ ...current, maxEntries }));
+        state.buffer?.setMaxEntries(maxEntries);
+      },
+    });
+    api.registerSettingsRow({
+      id: "extension-netpeek-list-limit",
+      tab: "tools",
+      group: "browser network capture",
+      label: "request list size",
+      description: "maximum requests shown when netpeek list has no explicit limit",
+      currentValue: () => String(registrationConfig().listLimit),
+      values: numericChoices(registrationConfig().listLimit, [25, 50, 100]),
+      change: (value, ctx) => {
+        const listLimit = Number(value);
+        if (!Number.isInteger(listLimit) || listLimit <= 0) return;
+        ctx.updateScopedSettings("netpeek", (current) => ({ ...current, listLimit }));
+      },
+    });
+    api.registerSettingsRow({
+      id: "extension-netpeek-timeout",
+      tab: "tools",
+      group: "browser network capture",
+      label: "CDP timeout",
+      description: "maximum time to wait for one browser debugging command",
+      currentValue: () => String(registrationConfig().timeoutMs),
+      values: numericChoices(registrationConfig().timeoutMs, [5000, 10_000, 30_000]),
+      change: (value, ctx) => {
+        const timeoutMs = Number(value);
+        if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) return;
+        ctx.updateScopedSettings("netpeek", (current) => ({ ...current, timeoutMs }));
+      },
+    });
+  }
   api.registerTool({
     ...toolCardRenderers(
       "netpeek",

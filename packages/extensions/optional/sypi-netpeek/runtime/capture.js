@@ -1,13 +1,13 @@
 /**
- * sypi-netpeek/capture: the in-memory network buffer and the pure
- * formatters behind the `list` / `get` / `curl` ops.
+ * sypi-netpeek/capture: the in-memory network buffer and formatters for
+ * `list`, `get`, and `curl`.
  *
- * A `NetworkBuffer` folds CDP Network events (or HAR-imported entries) into one
- * `NetworkEntry` per request, keyed by a stable netpeek id (`n1`, `n2`, …). It
- * stays purely in-memory, capped so a long session cannot grow without
- * bound, never written to disk or the repo. Every
- * formatter routes its output through `./redact.ts` first, so no captured
- * cookie/auth header/token reaches model context unmasked.
+ * A `NetworkBuffer` folds CDP Network events or HAR entries into one
+ * `NetworkEntry` per request, keyed by a stable netpeek ID (`n1`, `n2`, ...).
+ * It remains in memory and is capped. It is not written to disk or the
+ * repository. Every formatter routes output through `./redact.ts` first, so
+ * captured cookies, auth headers, and tokens do not reach model context
+ * unmasked.
  */
 import { DEFAULT_NETPEEK_CONFIG } from "./config.js";
 import { redactBody, redactEntry, redactUrl } from "./redact.js";
@@ -54,6 +54,11 @@ export class NetworkBuffer {
   }
   get size() {
     return this.entries.size;
+  }
+  setMaxEntries(maxEntries) {
+    if (!Number.isInteger(maxEntries) || maxEntries <= 0) return;
+    this.maxEntries = maxEntries;
+    this.trim();
   }
   clear() {
     this.entries.clear();

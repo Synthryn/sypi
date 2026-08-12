@@ -1,5 +1,5 @@
 /**
- * sypi-memory/embed — text -> vector.
+ * sypi-memory/embed: text to vector.
  *
  * Default is fastembed (bge-small-en-v1.5, 384-dim), loaded lazily. Tests use
  * `hashEmbedder`, a deterministic lexical embedder needing no model download.

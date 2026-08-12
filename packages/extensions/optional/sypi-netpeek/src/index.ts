@@ -70,6 +70,10 @@ function configFor(deps: NetpeekDeps, ctx: ExtensionContext): NetpeekConfig {
   return deps.config !== undefined ? deps.config(ctx) : readNetpeekConfig(ctx);
 }
 
+function numericChoices(current: number, defaults: readonly number[]): string[] {
+  return [...new Set([...defaults, current])].map((value) => String(value));
+}
+
 function bufferFor(state: NetpeekState, config: NetpeekConfig): NetworkBuffer {
   state.buffer ??= new NetworkBuffer(config.maxEntries);
   return state.buffer;
@@ -298,6 +302,55 @@ const PARAMETERS = Type.Object({
 /** Wire the extension against injected deps (tests pass fakes). */
 export function activate(api: ExtensionAPI, deps: NetpeekDeps): void {
   const state: NetpeekState = { buffer: undefined, clients: new Map() };
+  const registrationConfig = (): NetpeekConfig =>
+    readNetpeekConfig({
+      readScopedSettings: (name) => api.readRegistrationScopedSettings(name),
+    });
+  if (typeof api.registerSettingsRow === "function") {
+    api.registerSettingsRow({
+      id: "extension-netpeek-buffer-size",
+      tab: "tools",
+      group: "browser network capture",
+      label: "capture buffer size",
+      description: "number of redacted browser requests kept in memory",
+      currentValue: () => String(registrationConfig().maxEntries),
+      values: numericChoices(registrationConfig().maxEntries, [100, 500, 1000, 2000]),
+      change: (value, ctx): void => {
+        const maxEntries = Number(value);
+        if (!Number.isInteger(maxEntries) || maxEntries <= 0) return;
+        ctx.updateScopedSettings("netpeek", (current) => ({ ...current, maxEntries }));
+        state.buffer?.setMaxEntries(maxEntries);
+      },
+    });
+    api.registerSettingsRow({
+      id: "extension-netpeek-list-limit",
+      tab: "tools",
+      group: "browser network capture",
+      label: "request list size",
+      description: "maximum requests shown when netpeek list has no explicit limit",
+      currentValue: () => String(registrationConfig().listLimit),
+      values: numericChoices(registrationConfig().listLimit, [25, 50, 100]),
+      change: (value, ctx): void => {
+        const listLimit = Number(value);
+        if (!Number.isInteger(listLimit) || listLimit <= 0) return;
+        ctx.updateScopedSettings("netpeek", (current) => ({ ...current, listLimit }));
+      },
+    });
+    api.registerSettingsRow({
+      id: "extension-netpeek-timeout",
+      tab: "tools",
+      group: "browser network capture",
+      label: "CDP timeout",
+      description: "maximum time to wait for one browser debugging command",
+      currentValue: () => String(registrationConfig().timeoutMs),
+      values: numericChoices(registrationConfig().timeoutMs, [5000, 10_000, 30_000]),
+      change: (value, ctx): void => {
+        const timeoutMs = Number(value);
+        if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) return;
+        ctx.updateScopedSettings("netpeek", (current) => ({ ...current, timeoutMs }));
+      },
+    });
+  }
 
   api.registerTool({
     ...toolCardRenderers(

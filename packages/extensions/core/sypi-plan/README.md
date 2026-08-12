@@ -25,8 +25,12 @@ draft is approved. Existing task files are unchanged.
 The repo-agnostic store uses an existing in-repo `.ordna`/`tasks` source when
 present. Otherwise it keeps per-repo state under `~/.sypi`. One `tasks` tool
 (`op: list|show|create|move|assign|commit|reconcile`) and `/tasks` use the same
-store. Bare `/tasks` opens the editable board. `/tasks board` renders the
-read-only Kanban. Other subcommands keep the existing flag grammar.
+store. Bare `/tasks` and `/tasks board` open the editable multi-column board in
+TUI mode; the board keeps a filter/search sidebar and only renders the visible
+ticket window, so large boards remain navigable. Selecting a ticket opens a
+large, scrollable detail surface nested over the board; edit fields are
+prefilled from the current task. Headless `/tasks board` renders the read-only
+Kanban. Other subcommands keep the existing flag grammar.
 
 Standalone tasks and approved `/plan` groups use the same store and board.
 

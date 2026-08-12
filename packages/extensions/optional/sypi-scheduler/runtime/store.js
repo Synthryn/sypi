@@ -1,11 +1,11 @@
 /**
- * sypi-scheduler/store — schedule persistence and the single-runner lock.
+ * sypi-scheduler/store: schedule persistence and the single-runner lock.
  *
  * All state is global under `~/.sypi/scheduler/`: schedules in
  * `schedules.json`, the runner lock in `runner.lock`, both through the public
  * crash-safe atomic state helpers. The lock record carries
  * the holder's pid and a heartbeat; a candidate takes over when it's empty,
- * its own, held by a dead pid, or stale — so a crashed runner self-heals.
+ * its own, held by a dead PID, or stale. A crashed runner can then self-heal.
  */
 import { join } from "node:path";
 import {

@@ -1,18 +1,11 @@
 /**
- * Where the prefix tokens went, and proof that the answer is complete.
+ * Attributes prefix tokens to admitted sources and checks the result against
+ * the measured prefix.
  *
- * Attribution that does not reconcile is decoration: a breakdown summing to
- * less than the real prefix invites the reader to trust a number that is
- * missing whatever was never carved. So the residue — measured prefix minus
- * everything attributed — is a row of the report rather than a rounding error,
- * and it is checked against the estimator's own aggregate bound. Inside the
- * bound the breakdown is complete and the gap is estimator noise; outside it,
- * something real is being injected that no source declared, and the surface
- * says so instead of quietly absorbing it.
- *
- * Reduction is ranked on what a user can actually drop. The system prompt is
- * the largest row in almost every session and is also the one row nobody can
- * remove, so ranking on raw size would name it every time and be useless.
+ * The residue is reported separately and compared with the estimator bound.
+ * A residue within the bound means the breakdown is complete. A larger residue
+ * indicates content that no source declared. Reducible sources are ranked by
+ * estimated size; the system prompt is excluded from that ranking.
  */
 import { PREFIX_AGGREGATE_BOUND } from "@synthryn/sypi-ai";
 /**

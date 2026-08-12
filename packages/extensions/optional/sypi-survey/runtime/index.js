@@ -1,11 +1,11 @@
 /**
- * sypi-survey — the session-start repo map.
+ * sypi-survey: the session-start repository map.
  *
  * The agent opens a session blind and burns dozens of serial recon calls
  * (`ls`, `cat package.json`, `.git` probes) rebuilding facts code can
- * compute for free. This computes them once — git roots, each repo's
+ * compute for free. This computes them once: git roots, each repo's
  * name@version, its formatter/lint/test commands, and a shallow dir
- * skeleton — and injects them as one compact block on the first context
+ * skeleton. It injects them as one compact block on the first context
  * event. Hard-capped by `survey.tokenCap`; every failure degrades to no
  * injection, never a startup error.
  */

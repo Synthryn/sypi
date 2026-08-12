@@ -1,8 +1,8 @@
 /**
- * sypi-survey/render — the survey as injected text, under a hard token cap.
+ * sypi-survey/render: survey text under a hard token cap.
  *
  * The cap is the contract: the rendered block never exceeds it. Fitting is
- * done by degrading, in order — drop skeleton depth a level at a time, then
+ * done by degrading in order: drop skeleton depth a level at a time, then
  * drop the skeleton entirely, then trim the repo list with an honest "+N more"
  * tail. If even one repo line will not fit, nothing is injected at all rather
  * than a mangled half-block.

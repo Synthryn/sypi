@@ -30,6 +30,7 @@ import {
   resolveMemoryRuntimeSettings,
 } from "./config.ts";
 import { sanitizeForInjection } from "./scan.ts";
+import { registerMemorySettings } from "./settings.ts";
 import { MMR_LAMBDA, rankHybrid } from "./score.ts";
 import {
   GLOBAL_NAMESPACE,
@@ -374,6 +375,7 @@ export function registerMemory(
   dream?: DreamConfig,
   failures?: FailureConfig,
 ): void {
+  registerMemorySettings(api);
   api.registerTool({
     ...toolCardRenderers(
       "memory",

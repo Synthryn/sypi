@@ -190,6 +190,68 @@ export function setup(api: ExtensionAPI, options: { homeDir?: string } = {}): vo
     },
     open: openSettingsRoute,
   });
+  if (typeof api.registerSettingsRow === "function") {
+    api.registerSettingsRow({
+      id: "extension-discovery-enabled",
+      tab: "integrations",
+      group: "external discovery",
+      label: "discovery scanning",
+      description: "scan trusted external harness locations for skills, MCP, commands, and tools",
+      currentValue: () =>
+        String(normalizeDiscoverySettings(api.readRegistrationScopedSettings("discovery")).enabled),
+      values: ["true", "false"],
+      change: (value, ctx): void => {
+        if (value === "true" || value === "false") {
+          ctx.updateScopedSettings("discovery", (current) =>
+            updateEnabled(current, value === "true"),
+          );
+        }
+      },
+    });
+    api.registerSettingsRow({
+      id: "extension-discovery-untrusted",
+      tab: "integrations",
+      group: "external discovery",
+      label: "allow untrusted sources",
+      description: "load discovered resources without the project-trust warning",
+      currentValue: () =>
+        String(
+          normalizeDiscoverySettings(api.readRegistrationScopedSettings("discovery"))
+            .allowUntrusted,
+        ),
+      values: ["true", "false"],
+      change: (value, ctx): void => {
+        if (value === "true" || value === "false") {
+          ctx.updateScopedSettings("discovery", (current) =>
+            updateAllowUntrusted(current, value === "true"),
+          );
+        }
+      },
+    });
+    for (const kind of DISCOVERY_KIND_NAMES) {
+      api.registerSettingsRow({
+        id: `extension-discovery-kind-${kind}`,
+        tab: "integrations",
+        group: "discovery resource kinds",
+        label: `import ${kind}`,
+        description: `include ${kind} from the configured external harness sources`,
+        currentValue: () =>
+          String(
+            normalizeDiscoverySettings(api.readRegistrationScopedSettings("discovery")).kinds[
+              kind
+            ] !== false,
+          ),
+        values: ["true", "false"],
+        change: (value, ctx): void => {
+          if (value === "true" || value === "false") {
+            ctx.updateScopedSettings("discovery", (current) =>
+              updateKind(current, kind, value === "true"),
+            );
+          }
+        },
+      });
+    }
+  }
 
   api.registerCommand("discovery", {
     description:

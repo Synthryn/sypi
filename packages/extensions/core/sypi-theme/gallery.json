@@ -8,17 +8,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#1B1840",
-          "#1B1840"
-        ],
+        "backgrounds": ["#1B1840", "#1B1840"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "synthryn-preview"
     },
@@ -29,17 +22,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#1E1E1F",
-          "#1E1E1F"
-        ],
+        "backgrounds": ["#1E1E1F", "#1E1E1F"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "maple-preview"
     },
@@ -50,17 +36,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#20232D",
-          "#20232D"
-        ],
+        "backgrounds": ["#20232D", "#20232D"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "slate-preview"
     },
@@ -71,17 +50,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#282A36",
-          "#282A36"
-        ],
+        "backgrounds": ["#282A36", "#282A36"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "dracula-preview"
     },
@@ -92,17 +64,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#282C34",
-          "#282C34"
-        ],
+        "backgrounds": ["#282C34", "#282C34"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "one-dark-preview"
     },
@@ -113,17 +78,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#282828",
-          "#282828"
-        ],
+        "backgrounds": ["#282828", "#282828"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "gruvbox-dark-preview"
     },
@@ -134,17 +92,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#2E3440",
-          "#2E3440"
-        ],
+        "backgrounds": ["#2E3440", "#2E3440"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "nord-preview"
     },
@@ -155,17 +106,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#1A1B26",
-          "#1A1B26"
-        ],
+        "backgrounds": ["#1A1B26", "#1A1B26"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "tokyo-night-preview"
     },
@@ -176,17 +120,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#1E1E2E",
-          "#1E1E2E"
-        ],
+        "backgrounds": ["#1E1E2E", "#1E1E2E"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "catppuccin-mocha-preview"
     },
@@ -197,17 +134,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#191724",
-          "#191724"
-        ],
+        "backgrounds": ["#191724", "#191724"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "rose-pine-preview"
     },
@@ -218,17 +148,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#002B36",
-          "#002B36"
-        ],
+        "backgrounds": ["#002B36", "#002B36"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "solarized-dark-preview"
     },
@@ -239,17 +162,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#272822",
-          "#272822"
-        ],
+        "backgrounds": ["#272822", "#272822"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "monokai-preview"
     },
@@ -260,17 +176,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#0D1117",
-          "#0D1117"
-        ],
+        "backgrounds": ["#0D1117", "#0D1117"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "github-dark-preview"
     },
@@ -281,17 +190,10 @@
       "depth": "truecolor",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#1F2430",
-          "#1F2430"
-        ],
+        "backgrounds": ["#1F2430", "#1F2430"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "ayu-mirage-preview"
     },
@@ -302,17 +204,10 @@
       "depth": "256color",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#1B1840",
-          "#1B1840"
-        ],
+        "backgrounds": ["#1B1840", "#1B1840"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "synthryn-256-preview"
     },
@@ -323,17 +218,10 @@
       "depth": "256color",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#1E1E1F",
-          "#1E1E1F"
-        ],
+        "backgrounds": ["#1E1E1F", "#1E1E1F"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "maple-256-preview"
     },
@@ -344,17 +232,10 @@
       "depth": "16color",
       "pair": null,
       "accessibility": {
-        "backgrounds": [
-          "#1B1840",
-          "#1B1840"
-        ],
+        "backgrounds": ["#1B1840", "#1B1840"],
         "contrast": "audited contrast range",
         "colorVision": "audited signal separation",
-        "nonColorCues": [
-          "labels",
-          "cursor",
-          "diff markers"
-        ]
+        "nonColorCues": ["labels", "cursor", "diff markers"]
       },
       "previewFixture": "synthryn-16-preview"
     }

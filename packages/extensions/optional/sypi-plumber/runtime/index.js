@@ -1,15 +1,13 @@
 /**
- * sypi-plumber — query a huge JSON/CSV/tool-response as SQL, get back only
- * the rows you asked for.
+ * sypi-plumber: query a large JSON/CSV/tool response as SQL and return rows.
  *
- * Ingests a blob once into a normalized relational view persisted under
- * `~/.sypi` (never the repo, never context), then runs a small deterministic
- * SQL subset over it and returns the compact result set — the source never
- * enters context, only the queried rows do. Each op re-reads and revalidates
- * that file, so the saving is context, not I/O. One tool, behaviors behind
+ * Ingests a blob once into a normalized relational view under `~/.sypi`. The
+ * source does not enter the repository or context. It runs a small deterministic
+ * SQL subset and returns a compact result set. Each op re-reads and revalidates
+ * the file. The saved resource is context, not I/O. One tool exposes behavior by
  * `op:`.
  * Dependency-free: the parser and engine are hand-rolled, bounded (see
- * LIMITS) for an 8GB-RAM ceiling.
+ * LIMITS) for an 8GB RAM ceiling.
  */
 import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";

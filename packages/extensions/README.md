@@ -27,7 +27,7 @@ reaches for the OS keyring or a raw credential-store binding.
 
 ## Next
 
-- [`../../docs/extensions-map.md`](../../docs/extensions-map.md) — the tiers,
+- [`../../site/docs/build/extension-architecture.md`](../../site/docs/build/extension-architecture.md) — the tiers,
   the catalog, and the chain that installs and loads an extension.
 - [`../../spec/extension-api.md`](../../spec/extension-api.md) — how an
   extension is declared, loaded, and activated.

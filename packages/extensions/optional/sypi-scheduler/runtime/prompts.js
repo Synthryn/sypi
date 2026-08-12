@@ -1,4 +1,4 @@
-/** sypi-scheduler/prompts — reusable composer text beside scheduled prompts. */
+/** sypi-scheduler/prompts: reusable composer text for scheduled prompts. */
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";

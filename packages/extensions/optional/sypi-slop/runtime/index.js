@@ -1,11 +1,11 @@
 /**
- * sypi-slop — scan a repo/diff for AI-"slop" tells and report them.
+ * sypi-slop: scan a repository or diff for AI-"slop" tells and report them.
  *
  * Tool `slop` (op:scan) returns flagged items (file:line + ruleId) plus fix
  * guidance, including `engine:'agent'` model-judgment rules; report-only, the
  * agent fixes via its normal tools. Command `/slop` boards the flagged items,
  * or prints a text readout without a UI. The ruleset is seeded, hand-editable
- * JSON under `~/.sypi/slop/` — tuning a trope is a file edit,
+ * JSON under `~/.sypi/slop/`. Tuning a trope is a file edit,
  * never a code change. ~30 CSS/frontend tropes fire only on frontend files/repos.
  */
 import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -167,6 +167,45 @@ function parseCommandArgs(args) {
 function fixFor(report, ruleId) {
   return report.rules.find((rule) => rule.id === ruleId)?.fix ?? "";
 }
+function numericSettingChoices(current, defaults) {
+  return [...new Set([...defaults, current].map((value) => String(value)))];
+}
+function registerSlopSettings(api) {
+  if (typeof api.registerSettingsRow !== "function") return;
+  const settings = () =>
+    readSlopConfig({
+      readScopedSettings: (name) => api.readRegistrationScopedSettings(name),
+      ui: { notify: () => undefined },
+    });
+  api.registerSettingsRow({
+    id: "extension-slop-git-timeout",
+    tab: "diagnostics",
+    group: "slop scanning",
+    label: "slop git timeout",
+    description: "maximum time for one git file enumeration during a slop scan",
+    currentValue: () => String(settings().gitTimeoutMs),
+    values: numericSettingChoices(settings().gitTimeoutMs, [1000, 5000, 10000, 30000]),
+    change: (value, ctx) => {
+      const gitTimeoutMs = Number(value);
+      if (!Number.isInteger(gitTimeoutMs) || gitTimeoutMs <= 0) return;
+      ctx.updateScopedSettings("slop", (current) => ({ ...current, gitTimeoutMs }));
+    },
+  });
+  api.registerSettingsRow({
+    id: "extension-slop-directory-limit",
+    tab: "diagnostics",
+    group: "slop scanning",
+    label: "slop directory expansion",
+    description: "maximum tracked files expanded from one explicit directory path",
+    currentValue: () => String(settings().maxDirExpansionFiles),
+    values: numericSettingChoices(settings().maxDirExpansionFiles, [500, 1000, 2000, 5000, 10000]),
+    change: (value, ctx) => {
+      const maxDirExpansionFiles = Number(value);
+      if (!Number.isInteger(maxDirExpansionFiles) || maxDirExpansionFiles <= 0) return;
+      ctx.updateScopedSettings("slop", (current) => ({ ...current, maxDirExpansionFiles }));
+    },
+  });
+}
 /**
  * Copy each bundled `rules/*.json` into the user dir only when absent —
  * idempotent, never overwriting a hand-edited file. Returns
@@ -199,6 +238,7 @@ function seedRules() {
 /** Wire the `slop` tool + `/slop` command against injected deps. */
 export function buildSlop(deps) {
   return function registerSlop(api) {
+    registerSlopSettings(api);
     api.on("session_start", (_event, ctx) => {
       for (const notice of seedRules()) ctx.ui.notify(notice, "warning");
       for (const diagnostic of loadRules(ctx.cwd, ctx.isProjectTrusted()).diagnostics) {

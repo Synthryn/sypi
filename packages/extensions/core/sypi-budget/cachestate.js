@@ -1,18 +1,10 @@
 /**
- * Cache state, told to the user as it actually is.
+ * Classifies cache state from provider usage and the observed prefix change.
  *
- * The provider reports two numbers per turn — tokens read from the cache and
- * tokens written into it — and those two numbers alone cannot tell a rewrite
- * apart from an expiry: both look like "read nothing, wrote everything". What
- * separates them is whether the prefix changed, which this domain already knows
- * from its own fingerprint diff. So classification takes the usage numbers AND
- * the observed cause, and only then can say `stale` (nothing changed, the entry
- * simply aged out) rather than blaming the user for a rewrite they did not
- * trigger.
- *
- * Every provider that caches reports the same two quantities under its own
- * names, so nothing here is provider-specific; a provider reporting neither
- * lands in `uncached`, which is also the truth.
+ * Read and write totals alone cannot distinguish a rewrite from expiry. The
+ * prefix fingerprint supplies that cause. Providers use different field names,
+ * but the classification uses the same two quantities. Missing both means
+ * `uncached`.
  */
 import { compactTokens } from "./budget.js";
 import { invalidationEvent } from "./invalidation.js";

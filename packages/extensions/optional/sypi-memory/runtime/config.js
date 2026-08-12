@@ -18,7 +18,7 @@ var __rewriteRelativeImportExtension =
     return path;
   };
 /**
- * sypi-memory/config — live memory settings through the host's effective
+ * sypi-memory/config: live memory settings through the host's effective
  * scoped-settings seam (`ctx.readScopedSettings`), which resolves the active
  * global profile plus the trusted project layer exactly as the legacy
  * `readProfileBlock` reader did.
