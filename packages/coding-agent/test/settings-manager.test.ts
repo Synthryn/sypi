@@ -274,6 +274,21 @@ describe("SettingsManager", () => {
     });
   });
 
+  describe("debug setting", () => {
+    it("uses the launch flag as an opt-in override and persists the advanced toggle", async () => {
+      const manager = SettingsManager.inMemory({ debug: false });
+
+      expect(manager.getDebugEnabled({})).toBe(false);
+      expect(manager.getDebugEnabled({ SYPI_DEBUG: "yes" })).toBe(true);
+
+      manager.setDebugEnabled(true);
+      await manager.flush();
+
+      expect(manager.getGlobalSettings().debug).toBe(true);
+      expect(manager.getDebugEnabled({ SYPI_DEBUG: "0" })).toBe(true);
+    });
+  });
+
   describe("first-run reset", () => {
     it("clears the first-run receipt so the next launch replays onboarding", async () => {
       const settingsPath = join(agentDir, "settings.json");

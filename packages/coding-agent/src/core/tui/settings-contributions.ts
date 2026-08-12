@@ -13,6 +13,7 @@ export type SettingsBuiltinTab =
   | "extensions"
   | "permissions"
   | "diagnostics"
+  | "debug"
   | "advanced"
   | "agent";
 
@@ -64,6 +65,7 @@ const BUILTIN_TABS: ReadonlySet<string> = new Set<SettingsBuiltinTab>([
   "extensions",
   "permissions",
   "diagnostics",
+  "debug",
   "advanced",
   "agent",
 ]);

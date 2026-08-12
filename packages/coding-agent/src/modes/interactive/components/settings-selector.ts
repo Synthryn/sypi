@@ -77,7 +77,9 @@ export class SettingsSelectorComponent extends Container {
     super();
 
     const catalog = buildSettingsRowCatalog(config, callbacks);
-    this.categories = settingsCategories(catalog.tabs);
+    this.categories = settingsCategories(catalog.tabs).filter(
+      (category) => category !== "debug" || config.debug !== undefined,
+    );
     this.settingsTabMap = new Map(catalog.tabs.map((tab) => [tab.id, tab]));
     this.categoryById = catalog.categoryById;
     const deepLink = resolveSettingsDeepLink(config.settingsDeepLink, new Set(this.categories));

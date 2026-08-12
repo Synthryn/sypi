@@ -19,6 +19,7 @@ const STATUSLINE_CATEGORY_ICONS: Readonly<Record<SettingsBuiltinTab, string>> = 
   extensions: ICONS.ultra,
   permissions: ICONS.warning,
   diagnostics: ICONS.gauge,
+  debug: ICONS.gauge,
   advanced: ICONS.reset,
   agent: ICONS.agent,
 };
@@ -36,6 +37,7 @@ const PORTABLE_CATEGORY_ICONS: Readonly<Record<SettingsBuiltinTab, string>> = {
   extensions: "%",
   permissions: "!",
   diagnostics: "?",
+  debug: "!",
   advanced: "~",
   agent: "&",
 };
@@ -53,7 +55,8 @@ const CATEGORY_DESCRIPTIONS: Readonly<Record<SettingsBuiltinTab, string>> = {
   extensions: "skills and installed extension behavior",
   permissions: "trust and permission rules for project actions",
   diagnostics: "warnings, retries, progress, and health signals",
-  advanced: "startup, reset, shell, and file-system details",
+  debug: "environment flags, runtime state, and terminal render capture",
+  advanced: "startup, reset, debug access, and file-system details",
   agent: "profile selection and all profile editing live inside the Profiles workspace",
 };
 

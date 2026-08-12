@@ -609,6 +609,20 @@ export class SettingsManager extends SettingsManagerStorage {
     return this.settings["enableAnalytics"] ?? false;
   }
 
+  getDebugEnabled(
+    environment: Readonly<Record<string, string | undefined>> = process.env,
+  ): boolean {
+    const flag = environment["SYPI_DEBUG"]?.trim().toLowerCase();
+    if (flag === "1" || flag === "true" || flag === "yes" || flag === "on") return true;
+    return this.settings.debug ?? false;
+  }
+
+  setDebugEnabled(enabled: boolean): void {
+    this.globalSettings.debug = enabled;
+    this.markModified("debug");
+    this.save();
+  }
+
   getFirstRunCompletion(): FirstRunCompletion | undefined {
     if (getFirstRunRepairError(this.globalSettings, this.globalSettingsLoadError)) return undefined;
     const completion = this.globalSettings.firstRun;

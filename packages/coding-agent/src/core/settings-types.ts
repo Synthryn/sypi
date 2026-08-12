@@ -142,6 +142,7 @@ export interface Settings {
   collapseChangelog?: boolean; // Show condensed changelog after update
   enableInstallTelemetry?: boolean; // default: false - provider attribution headers on OpenRouter, Cloudflare, and NVIDIA NIM requests
   enableAnalytics?: boolean; // default: false - opt-in analytics data sharing
+  debug?: boolean; // default: false - enable the interactive debug surface and richer debug logs
   firstRun?: FirstRunCompletion;
   packages?: PackageSource[]; // Array of npm/git package sources (string or object with filtering)
   skills?: string[]; // Array of local skill file paths or directories

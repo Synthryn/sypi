@@ -27,6 +27,7 @@ import type { ProfileWorkspaceOptions } from "./profile-workspace.ts";
 import type { StatuslineSettings } from "../../../core/tui/statusline/statusline-state.ts";
 import type { PresentationProfileSelectorComponent } from "./presentation-profile-selector.ts";
 import type { ModelsJsonDocument } from "../../../core/model-config.ts";
+import type { DebugSettingsConfig } from "./settings-debug.ts";
 
 export interface RetryConfig {
   enabled: boolean;
@@ -130,6 +131,8 @@ export interface SettingsConfig {
   configuration?: SettingsDocumentConfig;
   /** Credential-blind editor for custom provider/model definitions in models.json. */
   modelsDocument?: ModelsDocumentConfig;
+  /** Runtime diagnostics and launch-environment inspection for debugging. */
+  debug?: DebugSettingsConfig;
   /** Global motion preference; environment overrides remain visible in the description. */
   motion?: {
     readonly currentValue: MotionLevel;

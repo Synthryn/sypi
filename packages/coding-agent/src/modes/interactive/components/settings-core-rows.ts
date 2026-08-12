@@ -1,6 +1,11 @@
 import { type SettingItem } from "@synthryn/sypi-tui";
 import { isModelsJsonDocument, type ModelsJsonDocument } from "../../../core/model-config.ts";
 import type { SettingsConfig } from "./settings-config.ts";
+import {
+  DebugEnvironmentComponent,
+  DebugLogComponent,
+  DebugRuntimeComponent,
+} from "./settings-debug.ts";
 import { SettingsDocumentEditorComponent } from "./settings-document.ts";
 
 function modelsDocumentSummary(document: ModelsJsonDocument): string {
@@ -17,6 +22,54 @@ function modelsDocumentSummary(document: ModelsJsonDocument): string {
 export function settingsCoreRows(config: SettingsConfig): SettingItem[] {
   const rows: SettingItem[] = [];
   const modelsDocument = config.modelsDocument;
+  const debug = config.debug;
+  if (debug !== undefined) {
+    rows.push({
+      id: "debug-mode",
+      label: "debug mode",
+      description:
+        "enable richer debug captures and keep the debug tab ready; SYPI_DEBUG=1 turns it on for this launch",
+      searchTerms: "debug diagnostics environment variables runtime log instrumentation",
+      currentValue: debug.enabled ? "true" : "false",
+      values: ["true", "false"],
+      onChange: (value: string) => debug.setEnabled(value === "true"),
+    });
+    rows.push(
+      {
+        id: "debug-log",
+        label: "write debug log",
+        description:
+          "capture the current terminal render, runtime facts, safe environment flags, and session messages when debug mode is on",
+        searchTerms: "debug report terminal render session log",
+        currentValue: "open",
+        values: ["open"],
+        submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+          new DebugLogComponent(debug.writeLog, debug.onNotice, () => done()),
+      },
+      {
+        id: "debug-environment",
+        label: "environment variables",
+        description:
+          "inspect allowlisted process flags and provider-variable presence; credential-shaped values stay masked",
+        searchTerms: "env env var api key token offline timing profile motion",
+        currentValue: "inspect",
+        values: ["inspect"],
+        submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+          new DebugEnvironmentComponent(debug.readEnvironment, () => done()),
+      },
+      {
+        id: "debug-runtime",
+        label: "runtime snapshot",
+        description:
+          "inspect live process, session, model, terminal, settings, and feature-flag facts",
+        searchTerms: "runtime process session model terminal settings flags",
+        currentValue: "inspect",
+        values: ["inspect"],
+        submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+          new DebugRuntimeComponent(debug.readRuntime, () => done()),
+      },
+    );
+  }
   if (modelsDocument !== undefined) {
     rows.push({
       id: "model-catalog",

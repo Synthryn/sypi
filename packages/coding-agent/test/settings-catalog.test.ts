@@ -103,6 +103,9 @@ describe("Settings catalog", () => {
     expect(categorizeSetting("skill-commands")).toBe("tools");
     expect(categorizeSetting("session-dir")).toBe("files");
     expect(categorizeSetting("shell")).toBe("shell");
+    expect(settingsCategories()).toContain("debug");
+    expect(categorizeSetting("debug-environment")).toBe("debug");
+    expect(categorizeSetting("debug-mode")).toBe("advanced");
   });
 
   it("keeps model choices focused and routes transport to integrations", () => {

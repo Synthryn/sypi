@@ -17,6 +17,7 @@ import {
 } from "../src/modes/interactive/components/settings-catalog.ts";
 import { applySettingChange } from "../src/modes/interactive/components/settings-apply.ts";
 import { buildSettingsRowCatalog } from "../src/modes/interactive/components/settings-rows.ts";
+import { debugEnvironmentRows } from "../src/modes/interactive/components/settings-debug.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 const widths = [20, 80, 160] as const;
@@ -229,6 +230,68 @@ describe("Settings consolidation", () => {
     expect(
       rows.filter((item) => categorizeSetting(item.id) === "models").map((item) => item.id),
     ).toEqual(["models", "thinking"]);
+  });
+
+  it("opens a rich debug tab and masks provider environment values", () => {
+    const notices: string[] = [];
+    const debug = {
+      enabled: false,
+      setEnabled: (enabled: boolean) => {
+        debug.enabled = enabled;
+      },
+      readEnvironment: () => ({
+        SYPI_DEBUG: "1",
+        OPENAI_API_KEY: "sk-test-secret-value",
+        TERM: "xterm-256color",
+      }),
+      readRuntime: () => [
+        {
+          title: "test",
+          rows: [{ label: "probe", value: "ok", detail: "deterministic test fact" }],
+        },
+      ],
+      writeLog: () => "/tmp/sypi-debug.log",
+      onNotice: (message: string, level: "info" | "warning" | "error") => {
+        notices.push(`${level}:${message}`);
+      },
+    };
+    const selector = new SettingsSelectorComponent(
+      { ...config(), debug, settingsDeepLink: "debug" },
+      callbacks(),
+    );
+
+    const debugText = selector.render(80).join("\n");
+    expect(debugText).toContain("write debug log");
+    expect(debugText).toContain("environment variables");
+    expect(debugText).toContain("runtime snapshot");
+    for (const width of widths) {
+      expect(selector.render(width).every((line) => visibleWidth(line) <= width)).toBe(true);
+    }
+
+    const advanced = new SettingsSelectorComponent(
+      { ...config(), debug, settingsDeepLink: "advanced" },
+      callbacks(),
+    );
+    advanced.handleInput("\r");
+    expect(debug.enabled).toBe(true);
+
+    selector.handleInput("\r");
+    expect(selector.render(80).join("\n")).toContain("write capture");
+    selector.handleInput("\u001b");
+    selector.handleInput("\u001b[B");
+    selector.handleInput("\r");
+    for (const character of "openai") selector.handleInput(character);
+    const environmentText = selector.render(80).join("\n");
+    expect(environmentText).toContain("OPENAI_API_KEY");
+    expect(environmentText).toContain("set · masked");
+    expect(environmentText).not.toContain("sk-test-secret-value");
+
+    const rows = debugEnvironmentRows({
+      OPENAI_API_KEY: "sk-test-secret-value",
+      SYPI_DEBUG: "1",
+    });
+    expect(rows.find((row) => row.name === "OPENAI_API_KEY")?.displayValue).toBe("set · masked");
+    expect(notices).toEqual([]);
   });
 
   it("routes newly surfaced row values to their callbacks", () => {

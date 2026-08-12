@@ -1,0 +1,296 @@
+import {
+  Container,
+  getKeybindings,
+  SelectList,
+  SettingsList,
+  Spacer,
+  Text,
+  type SettingItem,
+} from "@synthryn/sypi-tui";
+import { looksLikeSecretKey, looksSecret } from "../../../core/secrets.ts";
+import { getSelectListTheme, getSettingsListTheme, theme } from "../theme/theme.ts";
+
+export interface DebugEnvironmentRow {
+  readonly name: string;
+  readonly displayValue: string;
+  readonly detail: string;
+}
+
+export interface DebugSnapshotRow {
+  readonly label: string;
+  readonly value: string;
+  readonly detail?: string;
+}
+
+export interface DebugSnapshotSection {
+  readonly title: string;
+  readonly rows: readonly DebugSnapshotRow[];
+}
+
+export type DebugEnvironment = Readonly<Record<string, string | undefined>>;
+
+export interface DebugSettingsConfig {
+  readonly enabled: boolean;
+  readonly setEnabled: (enabled: boolean) => void;
+  readonly readEnvironment: () => DebugEnvironment;
+  readonly readRuntime: () => readonly DebugSnapshotSection[];
+  readonly writeLog: () => string;
+  readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
+}
+
+const DEBUG_ENVIRONMENT_KEYS = [
+  "COLORTERM",
+  "EDITOR",
+  "HTTPS_PROXY",
+  "HTTP_PROXY",
+  "NODE_OPTIONS",
+  "NO_MOTION",
+  "SHELL",
+  "SYPI_CODING_AGENT",
+  "SYPI_CODING_AGENT_DIR",
+  "SYPI_CODING_AGENT_SESSION_DIR",
+  "SYPI_DEBUG",
+  "SYPI_DUMP_PROMPT",
+  "SYPI_HARDWARE_CURSOR",
+  "SYPI_MOTION",
+  "SYPI_OFFLINE",
+  "SYPI_PACKAGE_DIR",
+  "SYPI_PROFILE",
+  "SYPI_STARTUP_BENCHMARK",
+  "SYPI_TELEMETRY",
+  "SYPI_TIMING",
+  "TERM",
+  "TERM_PROGRAM",
+  "VISUAL",
+] as const;
+
+const DEBUG_ENVIRONMENT_KEY_SET = new Set<string>(DEBUG_ENVIRONMENT_KEYS);
+const PROVIDER_ENVIRONMENT_SUFFIXES = ["_API_KEY", "_AUTH_TOKEN", "_TOKEN"] as const;
+
+function isProviderEnvironmentKey(name: string): boolean {
+  return PROVIDER_ENVIRONMENT_SUFFIXES.some((suffix) => name.endsWith(suffix));
+}
+
+function compactValue(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f\u001b]+/gu, " ").trim();
+}
+
+function environmentDisplayValue(name: string, value: string | undefined): DebugEnvironmentRow {
+  if (value === undefined) {
+    return {
+      name,
+      displayValue: "unset",
+      detail:
+        "not present in the current SyPi process; set it before launch when the flag is startup-only",
+    };
+  }
+  if (looksLikeSecretKey(name) || looksSecret(value)) {
+    return {
+      name,
+      displayValue: "set · masked",
+      detail: "credential-shaped value hidden; only presence is reported",
+    };
+  }
+  const compact = compactValue(value);
+  return {
+    name,
+    displayValue: compact === "" ? "set · empty" : compact,
+    detail: "read from the current SyPi process environment",
+  };
+}
+
+/** Return the diagnostic environment allowlist without exposing credentials. */
+export function debugEnvironmentRows(environment: DebugEnvironment): DebugEnvironmentRow[] {
+  const names = new Set(
+    Object.keys(environment).filter(
+      (name) =>
+        DEBUG_ENVIRONMENT_KEY_SET.has(name) ||
+        name.startsWith("SYPI_") ||
+        isProviderEnvironmentKey(name),
+    ),
+  );
+  for (const name of DEBUG_ENVIRONMENT_KEYS) names.add(name);
+  return [...names]
+    .toSorted((left, right) => left.localeCompare(right))
+    .map((name) => environmentDisplayValue(name, environment[name]));
+}
+
+class DebugValueComponent extends Container {
+  readonly #done: () => void;
+  readonly #list: SelectList;
+
+  constructor(title: string, value: string, detail: string | undefined, done: () => void) {
+    super();
+    this.#done = done;
+    this.addChild(new Text(theme.bold(theme.fg("accent", title)), 0, 0));
+    this.addChild(new Spacer(1));
+    this.addChild(new Text(theme.fg("text", value), 0, 0));
+    if (detail !== undefined && detail !== "") {
+      this.addChild(new Spacer(1));
+      this.addChild(new Text(theme.fg("muted", detail), 0, 0));
+    }
+    this.addChild(new Spacer(1));
+    this.#list = new SelectList(
+      [{ value: "back", label: "back", description: "return to the debug snapshot" }],
+      1,
+      getSelectListTheme(),
+    );
+    this.#list.onSelect = () => this.#done();
+    this.#list.onCancel = () => this.#done();
+    this.addChild(this.#list);
+  }
+
+  handleInput(data: string): void {
+    if (getKeybindings().matches(data, "tui.select.cancel")) {
+      this.#done();
+      return;
+    }
+    this.#list.handleInput(data);
+  }
+}
+
+abstract class DebugSnapshotComponent extends Container {
+  readonly #readRows: () => readonly DebugSnapshotRow[];
+  readonly #title: string;
+  readonly #description: string;
+  #list: SettingsList | undefined;
+
+  constructor(
+    title: string,
+    description: string,
+    readRows: () => readonly DebugSnapshotRow[],
+    done: () => void,
+  ) {
+    super();
+    this.#readRows = readRows;
+    this.#title = title;
+    this.#description = description;
+    this.rebuild(done);
+  }
+
+  handleInput(data: string): void {
+    this.#list?.handleInput(data);
+  }
+
+  private rebuild(done: () => void): void {
+    this.clear();
+    this.addChild(new Text(theme.bold(theme.fg("accent", this.#title)), 0, 0));
+    this.addChild(new Spacer(1));
+    this.addChild(new Text(theme.fg("muted", this.#description), 0, 0));
+    this.addChild(new Spacer(1));
+
+    const rows: SettingItem[] = [
+      {
+        id: "refresh",
+        label: "refresh snapshot",
+        description: "read the current process state again",
+        currentValue: "refresh",
+        values: ["refresh"],
+        onChange: () => this.rebuild(done),
+      },
+      ...this.#readRows().map((row, index) => ({
+        id: `value-${index}`,
+        label: row.label,
+        description: row.detail,
+        currentValue: compactValue(row.value),
+        submenu: (_currentValue: string, close: (selectedValue?: string) => void) =>
+          new DebugValueComponent(row.label, row.value, row.detail, () => close()),
+      })),
+    ];
+
+    this.#list = new SettingsList(rows, 10, getSettingsListTheme(), () => {}, done, {
+      enableSearch: true,
+    });
+    this.addChild(this.#list);
+    this.addChild(new Spacer(1));
+    this.addChild(new Text(theme.fg("dim", "  enter inspect  esc back"), 0, 0));
+  }
+}
+
+/** Searchable, masked view of launch-time and provider environment values. */
+export class DebugEnvironmentComponent extends DebugSnapshotComponent {
+  constructor(environment: () => DebugEnvironment, done: () => void) {
+    super(
+      "environment variables",
+      "allowlisted process flags and provider-variable presence; secret-shaped values stay masked",
+      () =>
+        debugEnvironmentRows(environment()).map((row) => ({
+          label: row.name,
+          value: row.displayValue,
+          detail: row.detail,
+        })),
+      done,
+    );
+  }
+}
+
+/** Searchable view of live process, session, terminal, and feature facts. */
+export class DebugRuntimeComponent extends DebugSnapshotComponent {
+  constructor(runtime: () => readonly DebugSnapshotSection[], done: () => void) {
+    super(
+      "runtime snapshot",
+      "live facts from the current process; refresh after changing settings or switching models",
+      () =>
+        runtime().flatMap((section) =>
+          section.rows.map((row) => ({
+            label: `${section.title} · ${row.label}`,
+            value: row.value,
+            detail: row.detail,
+          })),
+        ),
+      done,
+    );
+  }
+}
+
+/** Confirmation surface for the full terminal/session debug capture. */
+export class DebugLogComponent extends Container {
+  readonly #list: SelectList;
+
+  constructor(writeLog: () => string, onNotice: DebugSettingsConfig["onNotice"], done: () => void) {
+    super();
+    this.addChild(new Text(theme.bold(theme.fg("accent", "write debug log")), 0, 0));
+    this.addChild(new Spacer(1));
+    this.addChild(
+      new Text(
+        theme.fg(
+          "muted",
+          "captures terminal dimensions, rendered line widths, runtime facts, safe environment flags, and session messages when debug mode is on",
+        ),
+        0,
+        0,
+      ),
+    );
+    this.addChild(new Spacer(1));
+    this.#list = new SelectList(
+      [
+        {
+          value: "write",
+          label: "write capture",
+          description: "save the report to the SyPi state directory",
+        },
+        { value: "cancel", label: "cancel", description: "return without writing" },
+      ],
+      2,
+      getSelectListTheme(),
+    );
+    this.#list.setSelectedIndex(1);
+    this.#list.onSelect = (item) => {
+      if (item.value === "write") {
+        try {
+          const path = writeLog();
+          onNotice(`debug: wrote log to ${path}`, "info");
+        } catch (error: unknown) {
+          onNotice(error instanceof Error ? error.message : String(error), "error");
+        }
+      }
+      done();
+    };
+    this.#list.onCancel = done;
+    this.addChild(this.#list);
+  }
+
+  handleInput(data: string): void {
+    this.#list.handleInput(data);
+  }
+}
