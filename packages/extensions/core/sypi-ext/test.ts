@@ -102,7 +102,7 @@ async function runExt(
  */
 async function runExtBoard(
   h: Harness,
-  drive: (component: Component) => void,
+  drive: (component: Component) => void | Promise<void>,
   materialize: (receipt: RequirementDisclosure) => Promise<void>,
 ): Promise<{ reloads: number }> {
   const route = h.settingsRoutes.get("extension-ext-catalog") as
@@ -126,15 +126,17 @@ async function runExtBoard(
           done: (result: PickerResult | undefined) => void,
         ) => Component;
       }): Promise<unknown> =>
-        new Promise((resolve) => {
-          drive(
+        new Promise((resolve, reject) => {
+          void Promise.resolve(
             factory(
               { requestRender: (): void => {} },
               { fg: identity, bg: identity, bold: (text) => text },
               new KeybindingsManager(TUI_KEYBINDINGS),
               (result) => resolve({ route: "overlay", value: result }),
             ),
-          );
+          )
+            .then(drive)
+            .catch(reject);
         }),
     },
     reload: (): Promise<void> => {
@@ -1616,9 +1618,55 @@ describe("sypi-ext picker", () => {
     release?.({ message: `ext added ${SAMPLE_SOURCE}`, ok: true });
     await Promise.resolve();
     await Promise.resolve();
+    expect(render().join("\n")).toContain("install results");
+    picker.handleInput("\r");
     expect(done).toEqual([
       { source: SAMPLE_SOURCE, message: `ext added ${SAMPLE_SOURCE}`, ok: true },
     ]);
+    picker.dispose();
+  });
+
+  it("marks several rows and installs them in order with a visible receipt", async () => {
+    const installed: string[] = [];
+    const alpha = availableRow(
+      pickerEntry({
+        name: "alpha",
+        source: { kind: "remote", spec: "npm:@synthryn/sypi-alpha@0.4.0", integrity: "sha512-A" },
+      }),
+    );
+    const beta = availableRow(
+      pickerEntry({
+        name: "beta",
+        source: { kind: "remote", spec: "npm:@synthryn/sypi-beta@0.4.0", integrity: "sha512-B" },
+      }),
+    );
+    const { picker, done, render } = makePicker({
+      rows: [alpha, beta],
+      performInstall: async (row, onStage) => {
+        installed.push(row.entry.name);
+        onStage("done");
+        return { message: `ext added ${row.source}`, ok: row.entry.name === "alpha" };
+      },
+    });
+
+    picker.handleInput(" ");
+    picker.handleInput("\u001b[B");
+    picker.handleInput(" ");
+    expect(render().join("\n")).toContain("*");
+    picker.handleInput("i");
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(installed).toEqual(["alpha", "beta"]);
+    expect(render().join("\n")).toContain("install results");
+    expect(render().join("\n")).toContain("[ok]");
+    expect(render().join("\n")).toContain("[failed]");
+    expect(done).toHaveLength(0);
+
+    picker.handleInput("\r");
+    expect(done[0]?.ok).toBe(false);
+    expect(done[0]?.results).toHaveLength(2);
     picker.dispose();
   });
 
@@ -1828,7 +1876,7 @@ describe("sypi-ext picker", () => {
           performInstall: async (row) => ({ message: `ext added ${row.source}`, ok: true }),
           performRemove: (row) => ({ message: `ext removed ${row.source}`, ok: true }),
         }),
-      { height: "centered", title: "extensions", legend: () => [""] },
+      { height: "centered", title: "official extensions", legend: () => [""] },
     );
     const text = framed.join("\n");
     expect(text).not.toContain("enter select");
@@ -1923,7 +1971,7 @@ describe("sypi-ext picker", () => {
           performInstall: async (row) => ({ message: `ext added ${row.source}`, ok: true }),
           performRemove: (row) => ({ message: `ext removed ${row.source}`, ok: true }),
         }),
-      { height: "centered", title: "extensions" },
+      { height: "centered", title: "official extensions" },
     );
     expect(chosen).toBeUndefined();
     // Frame chrome shifts rows by 1 (title border) and columns by 2 (`│ `);
@@ -2097,9 +2145,12 @@ describe("sypi-ext board", () => {
     await h.load(registerExt);
     const { reloads } = await runExtBoard(
       h,
-      (component) => {
+      async (component) => {
         component.handleInput?.("\r"); // open the install confirm
         component.handleInput?.("\r"); // accept: npm install
+        await Promise.resolve();
+        await Promise.resolve();
+        component.handleInput?.("\r"); // close the visible failure receipt
       },
       () => {
         throw new Error("registry 404");

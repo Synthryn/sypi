@@ -95,6 +95,14 @@ export interface PickerResult {
   readonly source: string;
   readonly message: string;
   readonly ok: boolean;
+  readonly results?: readonly PickerInstallResult[];
+}
+
+export interface PickerInstallResult {
+  readonly name: string;
+  readonly source: string;
+  readonly message: string;
+  readonly ok: boolean;
 }
 
 /** Install runs with staged progress reported through this seam. */
@@ -182,9 +190,9 @@ export function pickerHeader(
   const headline = searchQuery === "" ? selectedName : `search: ${searchQuery}`;
   const note = catalogNote === undefined ? "" : ` · ${catalogNote}`;
   return [
-    `${fg("accent", "extensions")}${fg(
+    `${fg("accent", "official extensions")}${fg(
       "muted",
-      truncateToWidth(`${note} · ${headline}`, Math.max(1, width - 10), ""),
+      truncateToWidth(`${note} · ${headline}`, Math.max(1, width - 19), ""),
     )}`,
     "",
   ];
@@ -520,6 +528,7 @@ export interface LegendState {
   readonly detailFocused?: boolean;
   /** What enter does on the selected row; "none" leaves enter unadvertised. */
   readonly action: RowAction;
+  readonly selectedCount?: number;
 }
 
 /** The keys a legend names, resolved through the table the input goes through. */
@@ -554,6 +563,10 @@ export function legendSegments(state: LegendState, keys: LegendKeys): string[] {
   return [
     `${keys.move} move`,
     "type to search",
+    "space mark",
+    ...(state.selectedCount === undefined || state.selectedCount === 0
+      ? []
+      : [`i install ${state.selectedCount}`]),
     ...actionSegment(keys, state.action),
     `q/${keys.cancel} close`,
   ];

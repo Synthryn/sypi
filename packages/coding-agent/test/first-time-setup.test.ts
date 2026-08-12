@@ -957,8 +957,12 @@ describe("first-time setup analytics default", () => {
     component.handleInput("\n");
     component.handleInput("\n");
     component.handleInput("\n");
-    expect(plain(component.render(80).join("\n"))).toContain("setup · extensions");
-    expect(plain(component.render(80).join("\n"))).toContain("Calendar API key");
+    const extensionLines = component.render(80).map(plain);
+    expect(extensionLines.join("\n")).toContain("setup · official extensions");
+    expect(extensionLines.join("\n")).toContain("Calendar API key");
+    expect(extensionLines.find((line) => line.includes("setup · official extensions"))).toBe(
+      "setup · official extensions",
+    );
 
     component.handleInput(" ");
     component.handleInput("\n");

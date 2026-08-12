@@ -8,6 +8,7 @@ import type {
   TUI,
 } from "@synthryn/sypi-tui";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
+import { withManagedCommandOutputCapture } from "../output-guard.ts";
 import { card } from "./card.ts";
 import type { LineBuilder } from "./component.ts";
 import { bindTheme, span } from "./span.ts";
@@ -152,11 +153,13 @@ export function modalOverlayOptions(
   size: ModalSize,
   viewport: OverlayViewport = {},
 ): OverlayOptions {
+  const minWidth = viewport.columns === undefined && size === "large" ? LARGE_MIN_WIDTH : undefined;
   return {
     anchor: "center",
     width: modalOverlayWidth(size, viewport.columns),
     maxHeight: modalOverlayMaxHeight(size, viewport.rows),
     dimBackground: true,
+    ...(minWidth === undefined ? {} : { minWidth }),
     ...(size === "fullscreen" ? { fullscreen: true, pointerPolicy: "full" } : {}),
   };
 }
@@ -168,6 +171,41 @@ function framedOverlay(
 ): OverlayComponent {
   const bound = bindTheme(theme);
   let disposed = false;
+  const renderInner = (
+    width: number,
+    rows: number | undefined,
+    context: RenderContext | undefined,
+  ): string[] => {
+    if (rows === undefined || inner.renderViewport === undefined)
+      return inner.render(Math.max(1, width), context);
+    return inner.renderViewport(Math.max(1, width), Math.max(1, rows), context);
+  };
+  const renderCard = (
+    width: number,
+    rows: number | undefined,
+    context: RenderContext | undefined,
+  ): string[] => {
+    const frameInner = Math.max(1, width - 4);
+    const contentWidth = Math.max(1, frameInner - CENTERED_BODY_PADDING);
+    const indentation = " ".repeat(CENTERED_BODY_PADDING);
+    const legend = options.legend?.(frameInner)[0];
+    const bodyRows = rows === undefined ? undefined : Math.max(1, rows - 4);
+    return card({
+      title: span("accent", options.title),
+      body: [
+        "",
+        ...renderInner(contentWidth, bodyRows, context?.offset(2, 2 + CENTERED_BODY_PADDING)).map(
+          (line) => indentation + line,
+        ),
+        "",
+      ],
+      theme: bound,
+      ...(typeof theme.surface === "function"
+        ? { panelBackground: (line: string) => theme.surface("panelBg", line, width) }
+        : {}),
+      ...(legend === undefined || legend === "" ? {} : { hint: legend }),
+    })(width);
+  };
   const framed: OverlayComponent = {
     render(width: number, context?: RenderContext): string[] {
       if (options.size === "fullscreen") {
@@ -177,25 +215,13 @@ function framedOverlay(
         // rows, so mouse coordinates map 1:1 from screen row 0.
         return inner.render(Math.max(1, width), context);
       }
-      const frameInner = Math.max(1, width - 4);
-      const contentWidth = Math.max(1, frameInner - CENTERED_BODY_PADDING);
-      const indentation = " ".repeat(CENTERED_BODY_PADDING);
-      const legend = options.legend?.(frameInner)[0];
-      return card({
-        title: span("accent", options.title),
-        body: [
-          "",
-          ...inner
-            .render(contentWidth, context?.offset(2, 2 + CENTERED_BODY_PADDING))
-            .map((line) => indentation + line),
-          "",
-        ],
-        theme: bound,
-        ...(typeof theme.surface === "function"
-          ? { panelBackground: (line: string) => theme.surface("panelBg", line, width) }
-          : {}),
-        ...(legend === undefined || legend === "" ? {} : { hint: legend }),
-      })(width);
+      return renderCard(width, undefined, context);
+    },
+    renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+      if (options.size === "fullscreen") {
+        return renderInner(width, rows, context);
+      }
+      return renderCard(width, rows, context);
     },
     invalidate(): void {
       inner.invalidate();
@@ -296,13 +322,7 @@ export function mountFramedOverlay<T>(
         ...(overlay
           ? {
               overlayOptions: () =>
-                modalOverlayOptions(
-                  options.size ?? "normal",
-                  options.viewport?.() ?? {
-                    columns: process.stdout.columns,
-                    rows: process.stdout.rows,
-                  },
-                ),
+                modalOverlayOptions(options.size ?? "normal", options.viewport?.() ?? {}),
             }
           : {}),
       },
@@ -343,7 +363,9 @@ export async function runBoard<T>(options: RunBoardOptions<T>): Promise<BoardRun
   try {
     return {
       route: "overlay",
-      value: await mountFramedOverlay(options.host, options.factory, options.frame).result,
+      value: await withManagedCommandOutputCapture(
+        () => mountFramedOverlay(options.host, options.factory, options.frame).result,
+      ),
     };
   } finally {
     openBoards -= 1;

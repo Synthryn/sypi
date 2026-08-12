@@ -64,6 +64,10 @@ export class ExtensionPicker {
   installStage = "check";
   installStartedAt = 0;
   ticker;
+  selectedNames = new Set();
+  installQueue = [];
+  installIndex = 0;
+  installResults = [];
   inputLayer = {
     pointerPolicy: "full",
     handleInput: (event) => {
@@ -121,6 +125,24 @@ export class ExtensionPicker {
     const row = this.items[this.selected];
     if (row !== undefined) this.beginAction(row);
   }
+  toggleSelected() {
+    const row = this.items[this.selected];
+    if (row === undefined || rowAction(row) !== "install") return;
+    if (this.selectedNames.has(row.entry.name)) this.selectedNames.delete(row.entry.name);
+    else this.selectedNames.add(row.entry.name);
+    this.requestRender();
+  }
+  beginBatchInstall() {
+    const targets = this.rows
+      .filter((row) => this.selectedNames.has(row.entry.name) && rowAction(row) === "install")
+      .map((row) => ({
+        row,
+        source: installSourceForRow(row, "npm") ?? row.source,
+      }));
+    if (targets.length === 0) return;
+    this.selectedNames.clear();
+    this.startInstallQueue(targets);
+  }
   /**
    * Open the confirm step for whichever way this row goes. Removal confirms
    * on the same surface as installation: one enter is not a mandate to drop
@@ -138,28 +160,67 @@ export class ExtensionPicker {
     const result = this.performRemove(row);
     this.done({ source: row.source, message: result.message, ok: result.ok });
   }
-  async startInstall(row, source) {
-    const installRow = source === row.source ? row : { ...row, source };
+  startInstall(row, source) {
+    this.selectedNames.delete(row.entry.name);
+    this.startInstallQueue([{ row: source === row.source ? row : { ...row, source }, source }]);
+  }
+  startInstallQueue(targets) {
+    const first = targets[0];
+    if (first === undefined) return;
+    this.installQueue = targets;
+    this.installIndex = 0;
+    this.installResults = [];
+    this.selectedName = first.row.entry.name;
+    const visibleIndex = this.items.findIndex((row) => row.entry.name === this.selectedName);
+    if (visibleIndex >= 0) this.selected = visibleIndex;
     this.mode = "installing";
     this.installStage = "check";
     this.installStartedAt = this.now();
     this.ticker = setInterval(() => this.requestRender(), INSTALL_TICK_MS);
     this.ticker.unref?.();
-    try {
-      const result = await this.performInstall(installRow, (stage) => {
-        this.installStage = stage;
-        this.requestRender();
+    void this.runInstallQueue();
+  }
+  async runInstallQueue() {
+    while (this.installIndex < this.installQueue.length) {
+      const target = this.installQueue[this.installIndex];
+      if (target === undefined) break;
+      this.selectedName = target.row.entry.name;
+      const visibleIndex = this.items.findIndex((row) => row.entry.name === this.selectedName);
+      if (visibleIndex >= 0) this.selected = visibleIndex;
+      this.installStage = "check";
+      this.installStartedAt = this.now();
+      this.requestRender();
+      let result;
+      try {
+        result = await this.performInstall(target.row, (stage) => {
+          this.installStage = stage;
+          this.requestRender();
+        });
+      } catch (error) {
+        result = {
+          message: `ext install failed for ${target.source}: ${error instanceof Error ? error.message : String(error)}`,
+          ok: false,
+        };
+      }
+      this.installResults.push({
+        name: target.row.entry.name,
+        source: target.source,
+        message: result.message,
+        ok: result.ok,
       });
-      this.stopTicker();
-      this.done({ source, message: result.message, ok: result.ok });
-    } catch (error) {
-      this.stopTicker();
-      this.done({
-        source,
-        message: `ext install failed for ${source}: ${error instanceof Error ? error.message : String(error)}`,
-        ok: false,
-      });
+      this.installIndex += 1;
     }
+    this.stopTicker();
+    this.mode = "result";
+    this.requestRender();
+  }
+  showInstallResult(result) {
+    this.stopTicker();
+    this.installQueue = [];
+    this.installIndex = 0;
+    this.installResults = [result];
+    this.mode = "result";
+    this.requestRender();
   }
   stopTicker() {
     if (this.ticker !== undefined) clearInterval(this.ticker);
@@ -172,12 +233,21 @@ export class ExtensionPicker {
     switch (this.mode) {
       case "installing":
         return;
+      case "result":
+        this.handleResultKey(key);
+        return;
       case "confirm":
         this.handleConfirmKey(key);
         return;
       case "browse":
         this.handleBrowseKey(key);
         return;
+    }
+  }
+  handleResultKey(key) {
+    const kb = getKeybindings();
+    if (kb.matches(key, "tui.select.confirm") || kb.matches(key, "tui.select.cancel")) {
+      this.done(this.installResult());
     }
   }
   handleConfirmKey(key) {
@@ -207,14 +277,15 @@ export class ExtensionPicker {
         const method = this.confirmAction === 1 ? "git" : "npm";
         const source = installSourceForRow(row, method);
         if (source === undefined) {
-          this.done({
+          this.showInstallResult({
+            name: row.entry.name,
             source: row.source,
             message: `ext cannot install ${row.entry.name} - catalog has no ${method}: source`,
             ok: false,
           });
           return;
         }
-        void this.startInstall(row, source);
+        this.startInstall(row, source);
       }
     }
   }
@@ -260,6 +331,14 @@ export class ExtensionPicker {
         this.rebuildList();
         this.requestRender();
       }
+      return;
+    }
+    if (key === " ") {
+      this.toggleSelected();
+      return;
+    }
+    if (this.searchQuery === "" && key === "i") {
+      this.beginBatchInstall();
       return;
     }
     if (isSearchCharacter(key)) {
@@ -377,13 +456,17 @@ export class ExtensionPicker {
   nameLine(row, index, width) {
     const state = `[${presentGroup(row)}]`;
     const prefix = index === this.selected ? "→ " : "  ";
+    const marker = this.selectedNames.has(row.entry.name) ? " *" : "";
     const nameWidth = Math.max(1, width - visibleWidth(prefix) - visibleWidth(state) - 1);
-    const name = truncateToWidth(row.entry.name, nameWidth, "…");
+    const name = truncateToWidth(row.entry.name, Math.max(1, nameWidth - marker.length), "…");
     const gap = " ".repeat(
-      Math.max(1, width - visibleWidth(prefix) - visibleWidth(name) - visibleWidth(state)),
+      Math.max(
+        1,
+        width - visibleWidth(prefix) - visibleWidth(name) - marker.length - visibleWidth(state),
+      ),
     );
     const title = index === this.selected ? this.fg("accent", name) : this.fg("text", name);
-    return `${this.fg(index === this.selected ? "accent" : "dim", prefix)}${title}${gap}${this.fg(isPresentRow(row) ? "success" : "muted", state)}`;
+    return `${this.fg(index === this.selected ? "accent" : "dim", prefix)}${title}${this.fg(this.selectedNames.has(row.entry.name) ? "success" : "dim", marker)}${gap}${this.fg(isPresentRow(row) ? "success" : "muted", state)}`;
   }
   publishRowRegion(context, row, index, height, width) {
     if (context === undefined) return;
@@ -422,6 +505,7 @@ export class ExtensionPicker {
     }
   }
   renderPane(width, budget) {
+    if (this.mode === "result") return this.renderInstallResult(width);
     const row = this.selectedRow();
     if (row === undefined) return [];
     switch (this.mode) {
@@ -462,6 +546,8 @@ export class ExtensionPicker {
     ];
   }
   renderInstalling(row, width) {
+    const position =
+      this.installQueue.length > 1 ? ` (${this.installIndex + 1}/${this.installQueue.length})` : "";
     const status = installStatusLine(
       this.installStage,
       this.now() - this.installStartedAt,
@@ -469,12 +555,60 @@ export class ExtensionPicker {
       fillMeter,
     );
     return [
-      this.fg("accent", truncateToWidth(`installing ${row.entry.name}`, width, "")),
+      this.fg("accent", truncateToWidth(`installing ${row.entry.name}${position}`, width, "")),
       "",
       this.fg("text", truncateToWidth(status, width, "")),
       "",
       this.fg("dim", "install in progress - esc cannot cancel"),
     ];
+  }
+  renderInstallResult(width) {
+    const successCount = this.installResults.filter((result) => result.ok).length;
+    const total = this.installResults.length;
+    const heading =
+      successCount === total
+        ? `installed ${total} selected`
+        : `${successCount}/${total} selected installed`;
+    const messageWidth = Math.max(1, width - 8);
+    return [
+      this.fg("accent", truncateToWidth(`install results · ${heading}`, width, "")),
+      "",
+      ...this.installResults.map((result) =>
+        this.fg(
+          result.ok ? "success" : "error",
+          `${result.ok ? "[ok]" : "[failed]"} ${truncateToWidth(result.message, messageWidth, "…")}`,
+        ),
+      ),
+      "",
+      this.fg("dim", "enter/esc close"),
+    ];
+  }
+  installResult() {
+    if (this.installResults.length === 0) return undefined;
+    if (this.installResults.length === 1) {
+      const result = this.installResults[0];
+      if (result === undefined) return undefined;
+      return { source: result.source, message: result.message, ok: result.ok };
+    }
+    const succeeded = this.installResults.filter((result) => result.ok);
+    const failed = this.installResults.filter((result) => !result.ok);
+    const source = this.installResults.map((result) => result.source).join(", ");
+    const message =
+      failed.length === 0
+        ? `ext installed ${succeeded.length} selected extensions`
+        : succeeded.length === 0
+          ? `ext install failed for ${failed.length} selected extensions: ${failed
+              .map((result) => result.name)
+              .join(", ")}`
+          : `ext installed ${succeeded.length} selected extensions; ${failed.length} failed: ${failed
+              .map((result) => result.name)
+              .join(", ")}`;
+    return {
+      source,
+      message,
+      ok: failed.length === 0,
+      results: this.installResults,
+    };
   }
   confirmLine(label, action) {
     return this.confirmAction === action
@@ -483,6 +617,7 @@ export class ExtensionPicker {
   }
   footer(width) {
     const kb = getKeybindings();
+    if (this.mode === "result") return [this.fg("dim", "enter/esc close")];
     const up = keyHint(kb.getKeys("tui.select.up"), "↑");
     const down = keyHint(kb.getKeys("tui.select.down"), "↓");
     const row = this.selectedRow();
@@ -492,6 +627,7 @@ export class ExtensionPicker {
         searching: this.searchQuery !== "",
         detailFocused: this.detailFocused,
         action: row === undefined ? "none" : rowAction(row),
+        selectedCount: this.selectedNames.size,
       },
       {
         move: `${up}${down}` === "↑↓" ? "↑↓" : `${up}/${down}`,

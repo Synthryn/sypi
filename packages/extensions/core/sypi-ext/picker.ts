@@ -40,6 +40,7 @@ import {
   type Fg,
   type PerformInstall,
   type PerformRemove,
+  type PickerInstallResult,
   type PickerResult,
   type PickerRow,
   type TokenFact,
@@ -61,10 +62,16 @@ export {
   type InstallStage,
   type PerformInstall,
   type PerformRemove,
+  type PickerInstallResult,
   type PickerResult,
   type PickerRow,
   type TokenFact,
 };
+
+interface InstallTarget {
+  readonly row: PickerRow;
+  readonly source: string;
+}
 
 /** Browse/confirm/install state machine; esc walks back a step at a time. */
 export class ExtensionPicker implements Component {
@@ -80,7 +87,7 @@ export class ExtensionPicker implements Component {
   private readonly performRemove: PerformRemove;
   private readonly catalogNote: string | undefined;
   private readonly now: () => number;
-  private mode: "browse" | "confirm" | "installing" = "browse";
+  private mode: "browse" | "confirm" | "installing" | "result" = "browse";
   private confirmKind: "install" | "remove" = "install";
   private selectedName: string;
   private searchQuery = "";
@@ -91,6 +98,10 @@ export class ExtensionPicker implements Component {
   private installStage: InstallStage = "check";
   private installStartedAt = 0;
   private ticker: ReturnType<typeof setInterval> | undefined;
+  private readonly selectedNames = new Set<string>();
+  private installQueue: readonly InstallTarget[] = [];
+  private installIndex = 0;
+  private installResults: PickerInstallResult[] = [];
 
   readonly inputLayer: TuiInputLayer = {
     pointerPolicy: "full",
@@ -156,6 +167,26 @@ export class ExtensionPicker implements Component {
     if (row !== undefined) this.beginAction(row);
   }
 
+  private toggleSelected(): void {
+    const row = this.items[this.selected];
+    if (row === undefined || rowAction(row) !== "install") return;
+    if (this.selectedNames.has(row.entry.name)) this.selectedNames.delete(row.entry.name);
+    else this.selectedNames.add(row.entry.name);
+    this.requestRender();
+  }
+
+  private beginBatchInstall(): void {
+    const targets = this.rows
+      .filter((row) => this.selectedNames.has(row.entry.name) && rowAction(row) === "install")
+      .map((row) => ({
+        row,
+        source: installSourceForRow(row, "npm") ?? row.source,
+      }));
+    if (targets.length === 0) return;
+    this.selectedNames.clear();
+    this.startInstallQueue(targets);
+  }
+
   /**
    * Open the confirm step for whichever way this row goes. Removal confirms
    * on the same surface as installation: one enter is not a mandate to drop
@@ -174,30 +205,72 @@ export class ExtensionPicker implements Component {
     this.done({ source: row.source, message: result.message, ok: result.ok });
   }
 
-  private async startInstall(row: PickerRow, source: string): Promise<void> {
-    const installRow = source === row.source ? row : { ...row, source };
+  private startInstall(row: PickerRow, source: string): void {
+    this.selectedNames.delete(row.entry.name);
+    this.startInstallQueue([{ row: source === row.source ? row : { ...row, source }, source }]);
+  }
+
+  private startInstallQueue(targets: readonly InstallTarget[]): void {
+    const first = targets[0];
+    if (first === undefined) return;
+    this.installQueue = targets;
+    this.installIndex = 0;
+    this.installResults = [];
+    this.selectedName = first.row.entry.name;
+    const visibleIndex = this.items.findIndex((row) => row.entry.name === this.selectedName);
+    if (visibleIndex >= 0) this.selected = visibleIndex;
     this.mode = "installing";
     this.installStage = "check";
     this.installStartedAt = this.now();
     this.ticker = setInterval(() => this.requestRender(), INSTALL_TICK_MS);
     this.ticker.unref?.();
-    try {
-      const result = await this.performInstall(installRow, (stage) => {
-        this.installStage = stage;
-        this.requestRender();
+    void this.runInstallQueue();
+  }
+
+  private async runInstallQueue(): Promise<void> {
+    while (this.installIndex < this.installQueue.length) {
+      const target = this.installQueue[this.installIndex];
+      if (target === undefined) break;
+      this.selectedName = target.row.entry.name;
+      const visibleIndex = this.items.findIndex((row) => row.entry.name === this.selectedName);
+      if (visibleIndex >= 0) this.selected = visibleIndex;
+      this.installStage = "check";
+      this.installStartedAt = this.now();
+      this.requestRender();
+      let result: { readonly message: string; readonly ok: boolean };
+      try {
+        result = await this.performInstall(target.row, (stage) => {
+          this.installStage = stage;
+          this.requestRender();
+        });
+      } catch (error: unknown) {
+        result = {
+          message: `ext install failed for ${target.source}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+          ok: false,
+        };
+      }
+      this.installResults.push({
+        name: target.row.entry.name,
+        source: target.source,
+        message: result.message,
+        ok: result.ok,
       });
-      this.stopTicker();
-      this.done({ source, message: result.message, ok: result.ok });
-    } catch (error: unknown) {
-      this.stopTicker();
-      this.done({
-        source,
-        message: `ext install failed for ${source}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-        ok: false,
-      });
+      this.installIndex += 1;
     }
+    this.stopTicker();
+    this.mode = "result";
+    this.requestRender();
+  }
+
+  private showInstallResult(result: PickerInstallResult): void {
+    this.stopTicker();
+    this.installQueue = [];
+    this.installIndex = 0;
+    this.installResults = [result];
+    this.mode = "result";
+    this.requestRender();
   }
 
   private stopTicker(): void {
@@ -212,12 +285,22 @@ export class ExtensionPicker implements Component {
     switch (this.mode) {
       case "installing":
         return;
+      case "result":
+        this.handleResultKey(key);
+        return;
       case "confirm":
         this.handleConfirmKey(key);
         return;
       case "browse":
         this.handleBrowseKey(key);
         return;
+    }
+  }
+
+  private handleResultKey(key: string): void {
+    const kb = getKeybindings();
+    if (kb.matches(key, "tui.select.confirm") || kb.matches(key, "tui.select.cancel")) {
+      this.done(this.installResult());
     }
   }
 
@@ -248,14 +331,15 @@ export class ExtensionPicker implements Component {
         const method = this.confirmAction === 1 ? "git" : "npm";
         const source = installSourceForRow(row, method);
         if (source === undefined) {
-          this.done({
+          this.showInstallResult({
+            name: row.entry.name,
             source: row.source,
             message: `ext cannot install ${row.entry.name} - catalog has no ${method}: source`,
             ok: false,
           });
           return;
         }
-        void this.startInstall(row, source);
+        this.startInstall(row, source);
       }
     }
   }
@@ -302,6 +386,14 @@ export class ExtensionPicker implements Component {
         this.rebuildList();
         this.requestRender();
       }
+      return;
+    }
+    if (key === " ") {
+      this.toggleSelected();
+      return;
+    }
+    if (this.searchQuery === "" && key === "i") {
+      this.beginBatchInstall();
       return;
     }
     if (isSearchCharacter(key)) {
@@ -425,16 +517,20 @@ export class ExtensionPicker implements Component {
   private nameLine(row: PickerRow, index: number, width: number): string {
     const state = `[${presentGroup(row)}]`;
     const prefix = index === this.selected ? "→ " : "  ";
+    const marker = this.selectedNames.has(row.entry.name) ? " *" : "";
     const nameWidth = Math.max(1, width - visibleWidth(prefix) - visibleWidth(state) - 1);
-    const name = truncateToWidth(row.entry.name, nameWidth, "…");
+    const name = truncateToWidth(row.entry.name, Math.max(1, nameWidth - marker.length), "…");
     const gap = " ".repeat(
-      Math.max(1, width - visibleWidth(prefix) - visibleWidth(name) - visibleWidth(state)),
+      Math.max(
+        1,
+        width - visibleWidth(prefix) - visibleWidth(name) - marker.length - visibleWidth(state),
+      ),
     );
     const title = index === this.selected ? this.fg("accent", name) : this.fg("text", name);
-    return `${this.fg(index === this.selected ? "accent" : "dim", prefix)}${title}${gap}${this.fg(
-      isPresentRow(row) ? "success" : "muted",
-      state,
-    )}`;
+    return `${this.fg(index === this.selected ? "accent" : "dim", prefix)}${title}${this.fg(
+      this.selectedNames.has(row.entry.name) ? "success" : "dim",
+      marker,
+    )}${gap}${this.fg(isPresentRow(row) ? "success" : "muted", state)}`;
   }
 
   private publishRowRegion(
@@ -482,6 +578,7 @@ export class ExtensionPicker implements Component {
   }
 
   private renderPane(width: number, budget: number): string[] {
+    if (this.mode === "result") return this.renderInstallResult(width);
     const row = this.selectedRow();
     if (row === undefined) return [];
     switch (this.mode) {
@@ -526,6 +623,8 @@ export class ExtensionPicker implements Component {
   }
 
   private renderInstalling(row: PickerRow, width: number): string[] {
+    const position =
+      this.installQueue.length > 1 ? ` (${this.installIndex + 1}/${this.installQueue.length})` : "";
     const status = installStatusLine(
       this.installStage,
       this.now() - this.installStartedAt,
@@ -533,12 +632,62 @@ export class ExtensionPicker implements Component {
       fillMeter,
     );
     return [
-      this.fg("accent", truncateToWidth(`installing ${row.entry.name}`, width, "")),
+      this.fg("accent", truncateToWidth(`installing ${row.entry.name}${position}`, width, "")),
       "",
       this.fg("text", truncateToWidth(status, width, "")),
       "",
       this.fg("dim", "install in progress - esc cannot cancel"),
     ];
+  }
+
+  private renderInstallResult(width: number): string[] {
+    const successCount = this.installResults.filter((result) => result.ok).length;
+    const total = this.installResults.length;
+    const heading =
+      successCount === total
+        ? `installed ${total} selected`
+        : `${successCount}/${total} selected installed`;
+    const messageWidth = Math.max(1, width - 8);
+    return [
+      this.fg("accent", truncateToWidth(`install results · ${heading}`, width, "")),
+      "",
+      ...this.installResults.map((result) =>
+        this.fg(
+          result.ok ? "success" : "error",
+          `${result.ok ? "[ok]" : "[failed]"} ${truncateToWidth(result.message, messageWidth, "…")}`,
+        ),
+      ),
+      "",
+      this.fg("dim", "enter/esc close"),
+    ];
+  }
+
+  private installResult(): PickerResult | undefined {
+    if (this.installResults.length === 0) return undefined;
+    if (this.installResults.length === 1) {
+      const result = this.installResults[0];
+      if (result === undefined) return undefined;
+      return { source: result.source, message: result.message, ok: result.ok };
+    }
+    const succeeded = this.installResults.filter((result) => result.ok);
+    const failed = this.installResults.filter((result) => !result.ok);
+    const source = this.installResults.map((result) => result.source).join(", ");
+    const message =
+      failed.length === 0
+        ? `ext installed ${succeeded.length} selected extensions`
+        : succeeded.length === 0
+          ? `ext install failed for ${failed.length} selected extensions: ${failed
+              .map((result) => result.name)
+              .join(", ")}`
+          : `ext installed ${succeeded.length} selected extensions; ${failed.length} failed: ${failed
+              .map((result) => result.name)
+              .join(", ")}`;
+    return {
+      source,
+      message,
+      ok: failed.length === 0,
+      results: this.installResults,
+    };
   }
 
   private confirmLine(label: string, action: 0 | 1 | 2): string {
@@ -549,6 +698,7 @@ export class ExtensionPicker implements Component {
 
   private footer(width: number): string[] {
     const kb = getKeybindings();
+    if (this.mode === "result") return [this.fg("dim", "enter/esc close")];
     const up = keyHint(kb.getKeys("tui.select.up"), "↑");
     const down = keyHint(kb.getKeys("tui.select.down"), "↓");
     const row = this.selectedRow();
@@ -558,6 +708,7 @@ export class ExtensionPicker implements Component {
         searching: this.searchQuery !== "",
         detailFocused: this.detailFocused,
         action: row === undefined ? "none" : rowAction(row),
+        selectedCount: this.selectedNames.size,
       },
       {
         move: `${up}${down}` === "↑↓" ? "↑↓" : `${up}/${down}`,

@@ -223,10 +223,10 @@ export class FirstTimeSetupComponent implements Component {
     }
     const contentRows = content.length + footer.length;
     const remainingRows = Math.max(0, viewportRows - contentRows);
-    const padTop = Math.max(
-      Math.min(SETUP_TOP_PADDING, remainingRows),
-      Math.floor(remainingRows / 2),
-    );
+    const padTop =
+      this.scene === "extensions"
+        ? Math.min(SETUP_TOP_PADDING, remainingRows)
+        : Math.max(Math.min(SETUP_TOP_PADDING, remainingRows), Math.floor(remainingRows / 2));
     const bottomPad = Math.max(0, viewportRows - padTop - contentRows);
     this.shiftPointerRows(padTop);
     return [
@@ -651,14 +651,18 @@ export class FirstTimeSetupComponent implements Component {
           ? `${selectedCount} selected · optional; enter continues without adding extensions`
           : `${selected.summary} · ${firstRunExtensionRequirements(selected)} · selected choices are saved for first launch`;
       return this.choiceBody(
-        "setup · extensions",
+        "setup · official extensions",
         detail,
         this.extensionCandidates.map((extension) =>
           firstRunExtensionLabel(extension, this.selectedExtensions.has(extension.source)),
         ),
         "space toggle  enter continue  / search  esc back",
         width,
-        { query: this.search.query("extensions"), active: this.search.isActive("extensions") },
+        {
+          query: this.search.query("extensions"),
+          active: this.search.isActive("extensions"),
+          alignLeft: true,
+        },
       );
     }
     if (this.scene === "auth") return this.authBody(width);
@@ -677,18 +681,23 @@ export class FirstTimeSetupComponent implements Component {
     labels: readonly string[],
     hint: string,
     columns: number,
-    search?: { readonly query: string; readonly active: boolean },
+    search?: {
+      readonly query: string;
+      readonly active: boolean;
+      readonly alignLeft?: boolean;
+    },
   ): RenderEntry[] {
+    const alignLeft = search?.alignLeft === true;
     const indicator = this.stepIndicator(columns);
     const entries: RenderEntry[] = [
       {
         text: theme.fg("dim", `${APP_NAME}  ·  setup${indicator === "" ? "" : `  ${indicator}`}`),
-        center: true,
+        center: !alignLeft,
         fit: true,
       },
-      { text: this.renderTitle(title), center: true, fit: true },
-      { text: this.renderSceneRule(columns), center: true, fit: true },
-      { text: theme.fg("muted", detail), center: true, detail: true },
+      { text: this.renderTitle(title), center: !alignLeft, fit: true },
+      { text: this.renderSceneRule(columns), center: !alignLeft, fit: true },
+      { text: theme.fg("muted", detail), center: !alignLeft, detail: true },
       { text: "" },
     ];
     if (search !== undefined) {
@@ -697,7 +706,7 @@ export class FirstTimeSetupComponent implements Component {
           search.active ? "accent" : "dim",
           search.query === "" ? "search  / to filter" : `search  ${search.query}`,
         ),
-        center: true,
+        center: !alignLeft,
         fit: true,
       });
       entries.push({ text: "" });
@@ -705,7 +714,7 @@ export class FirstTimeSetupComponent implements Component {
     labels.forEach((label, index) => {
       entries.push({
         text: this.optionLine(label, index),
-        center: true,
+        center: !alignLeft,
         option: index,
         fit: true,
       });
