@@ -72,7 +72,7 @@ Each dependency is tested by doing its job, not by importing it. The keyring tes
 SyPi keeps your active profile in `~/.sypi/state.json`. When that file is unreadable, SyPi holds the last profile it knew and names the repair:
 
 ```
-profile: state.json malformed at ~/.sypi/state.json; keeping last active profile "work", not resetting to default; recovery: repair ~/.sypi/state.json or replace it with {"activeProfile":"work"}
+profile: state.json malformed at ~/.sypi/state.json; keeping last active profile "focused", not resetting to default; recovery: repair ~/.sypi/state.json or replace it with {"activeProfile":"focused"}
 ```
 
 The middle clause changes with the cause. A permissions problem asks you to restore read permission for the path. A directory where a file belongs asks you to replace it with a regular JSON file.
@@ -80,10 +80,10 @@ The middle clause changes with the cause. A permissions problem asks you to rest
 The file is small. This is a valid one:
 
 ```json
-{ "activeProfile": "personal" }
+{ "activeProfile": "trusted" }
 ```
 
-Delete the file to return to the default profile, `personal`.
+Delete the file to return to the default profile, `trusted`.
 
 ## If a profile file will not parse
 

@@ -1,154 +1,104 @@
 # Switch profiles
 
-A profile is a named set of working defaults. SyPi ships four of them, and one is always active.
+A profile is the boundary for your working context: permissions, logins, model
+configuration, enabled extensions and skills, MCP settings, sessions, and
+profile-owned state.
 
-```
-/profile work
-```
-
-SyPi answers with a status line:
-
-```
-profile: work
+```text
+/profile focused
 ```
 
-The switch applies to the session you are in. SyPi reloads extensions, skills, prompt templates,
-permission rules, and settings, and clears any permission quarantine.
+In a managed runtime, switching is hot. SyPi saves the selection, tears down
+the old profile runtime, opens the target profile's session namespace, and
+starts a fresh runtime generation. The previous profile's conversation and
+permissions remain in its own namespace.
 
-## What a profile holds
+## The four starting profiles
 
-A profile is one JSON file of working defaults. It can set the permission ruleset, the approval
-posture, the default effort, compaction limits, scope limits, statusline segments, and about fifty
-other blocks. See [Profile fields](../reference/profile-fields.md) for the full list.
+SyPi seeds these profiles once. Existing files are never overwritten.
 
-A profile holds no credentials. Keys and tokens stay in the credential store.
+| Profile    | Default stance                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------ |
+| `trusted`  | shell, edits, network, and git history are available; unfamiliar actions ask                                       |
+| `focused`  | local shell/build/edit/stage work; network, history rewrites, and home/system writes are restricted                |
+| `cautious` | read/edit/local build and test work; network, history changes, and unfamiliar actions ask                          |
+| `locked`   | read/edit/local build and test work; network, history changes, home/system writes, and unrecognized actions refuse |
 
-## The four profiles SyPi seeds
+They are starting points, not special immutable modes. Edit or clone one to
+make your own stance.
 
-SyPi writes these four files when it first sets up your state directory. It never overwrites a file
-that already exists, so your edits survive every later launch.
+## Create or clone a profile
 
-| Profile    | Its own description                                                                                                                                                        | What it turns on                                                                                                                                                                                                                                        |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `personal` | your own machine - can run shell commands, edit any file, reach the network, and rewrite git history; only the safety floor refuses destructive commands                   | the `personal` permission ruleset (a blanket allow; the safety floor is the only refusal), memory capture and re-search, terminal hyperlinks and marks, the context meter and the usage peak                                                            |
-| `work`     | someone else's codebase - can run shell commands, edit files, and reach the network; cannot commit or rewrite git history, cannot run database commands                    | the `work` permission ruleset, `suggest` approvals, a shadow sandbox that asks on request, a 3-file 80-line scope cap, memory off, the context meter and the egress counter                                                                             |
-| `frontier` | a top-tier model - can run local shell commands, edit any file, and rewrite git history; network commands and anything unfamiliar ask before running                       | the `frontier` permission ruleset (local read/build + git allowed, unknown and network commands ask), `high` effort, compaction at 0.85 with segments, a 12-file 600-line scope cap, memory including consolidation, the done gate and receipts         |
-| `economy`  | a small or cheap model - can read files, edit the project, and run local build and test commands; refuses network commands, git history changes, and anything unrecognized | the `economy` permission ruleset (local read/build + read-only git allowed, everything else refused), `low` effort, compaction at 0.7 with tool-result truncation, a 2-file 60-line scope cap, a 5-step plan minimum, the done gate and test-on-nonzero |
+Open the profile board:
 
-`personal` is the profile SyPi selects on a clean install.
-
-## Switch from the Settings screen
-
-Open the Settings screen and pick the `profiles` category.
-
-```
+```text
 /settings profiles
 ```
 
-The left pane lists every profile in your state directory. The right pane shows the selected
-profile's description, where it came from, and four facts drawn from its fields: `model`,
-`permissions`, `memory`, and `changes`. Fields the summary does not cover are counted, and
-`edit profile` shows the raw JSON.
+Select `new profile` or choose an existing profile and select `duplicate`.
+Clone checks the name for collisions, preserves editable profile fields, and
+does not copy credentials or live session/runtime state. A duplicate starts
+with its own permissions, login files, sessions, memory, scratch, and cache
+namespace.
 
-Press enter on a profile to open its actions:
+## Where profile state lives
 
-| Action           | What it does                               |
-| ---------------- | ------------------------------------------ |
-| use this profile | applies it to this session                 |
-| duplicate        | copies it to `<name>-2` and opens the copy |
-| delete           | moves it to a timestamped backup           |
-| edit profile     | opens the JSON editor                      |
-| back to profiles | returns to the list                        |
-
-## Where your choice is saved
-
-The active profile name lives in the global state file.
-
-```bash
-cat ~/.sypi/state.json
+```text
+~/.sypi/profiles/<name>.json
+~/.sypi/profiles/<name>/permissions/
+~/.sypi/profiles/<name>/auth.json
+~/.sypi/profiles/<name>/models.json
+~/.sypi/profiles/<name>/sessions/<cwd-key>/
 ```
+
+Set `SYPI_CODING_AGENT_DIR` to move the state root. The profile tree moves
+with it.
+
+The global `settings.json`, active-profile pointer, project-trust records,
+installed package catalog, bundled binaries, and extension-owned stores remain
+shared. They are machine or product substrate, not profile authority. A
+profile gate can disable an installed extension, but cloning a profile does
+not duplicate the extension package itself.
+
+The active name is stored globally in `state.json` because it is a pointer,
+not profile-owned data:
 
 ```json
-{
-  "cache": {
-    "effortMigratedFromModels": true
-  },
-  "activeProfile": "work"
-}
+{ "activeProfile": "focused" }
 ```
 
-Profile files themselves live one directory down.
+## Pin one project
+
+Write a profile name into a trusted project's `.sypi/profile` file:
 
 ```bash
-ls ~/.sypi/profiles/
+mkdir -p .sypi && printf '%s\n' focused > .sypi/profile
 ```
 
-```
-economy.json  frontier.json  personal.json  work.json
-```
+SyPi ignores that pin until project trust is granted. Once trusted, the project
+pin outranks the global active profile for that project only.
 
-## Pin a profile to one project
+## Permission answers
 
-Write the profile name into a file in the repository's own `.sypi/` directory.
+`allow once` and `deny once` live only in the current runtime ledger. `always
+allow` and `always deny` are saved under the active profile's permission
+namespace. Safety floors and a child agent's parent-granted tool ceiling still
+override profile rules.
 
-```bash
-mkdir -p .sypi && echo work > .sypi/profile
-```
+The `agent` delegation tool is handled as an internal capability. A child never
+asks the user to grant delegation, and it cannot prompt to widen a tool set its
+parent did not grant. Children inherit the calling profile name and runtime
+identity, then may narrow authority further.
 
-SyPi reads that pin only after you grant project trust. A pin beats the saved global choice, so
-`/profile personal` in a pinned project reports the switch and then keeps using the pinned profile:
+## Explicit legacy paths
 
-```
-profile: personal saved; effective profile remains work due to project profile pin
-```
-
-SyPi resolves the active profile in this order, first hit wins:
-
-1. `.sypi/profile` in the current directory, when the project is trusted.
-2. `activeProfile` in `~/.sypi/state.json`.
-3. `personal`.
-
-## Create a profile
-
-Open `/settings profiles`, select `new profile`, type a name, and press enter. SyPi writes an empty
-profile and opens it in the JSON editor.
-
-A profile name starts with a letter or a digit and then uses letters, digits, dots, dashes, and
-underscores, up to 48 characters.
-
-## If a profile name is rejected
-
-SyPi shows this when the name breaks the pattern or is already taken:
-
-```
-profile: use a unique name with letters, digits, dot, dash, or underscore
-```
-
-Pick a different name.
-
-## If you delete a profile
-
-Deleting renames the file to a timestamped backup beside it, so nothing is lost:
-
-```
-profile: deleted nite - backed up to ~/.sypi/profiles/nite.json.bak-2026-08-05T14-08-11-004Z
-```
-
-SyPi refuses to delete the last remaining profile. If the deleted profile was active, SyPi switches
-to another one and reloads.
-
-## If a named profile does not exist
-
-`/profile <name>` fails when there is no file for that name:
-
-```
-profile "night" does not exist at ~/.sypi/profiles/night.json
-```
-
-Run `ls ~/.sypi/profiles/` to see the names you have.
+Custom `--session-dir` values, SDK-provided session managers, and explicit auth
+or model paths are caller-owned overrides. They are intentionally not moved by
+a profile switch. Migration callers can explicitly request the old global
+paths; normal profile startup uses the profile namespace.
 
 ## Next
 
-- [Change a profile setting](edit-a-profile.md) — edit a profile field and see the effect
-- [Profile fields](../reference/profile-fields.md) — every field, its default, and what it controls
-- [Change a setting](change-a-setting.md) — the Settings screen and `settings.json`
+- [Change a profile setting](edit-a-profile.md)
+- [Profile fields](../reference/profile-fields.md)
+- [Write a permission rule](write-a-permission-rule.md)

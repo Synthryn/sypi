@@ -129,9 +129,9 @@
       ]
     },
     "profile.md": {
-      "revision": 5,
-      "hash": "sha256:b93c795ca187900df806eec5d730a937039b52f4222931edd66d8aa8a985eabc",
-      "compat": "compatible",
+      "revision": 8,
+      "hash": "sha256:c485fd7b08ce52a0608e039017cc3e8f7eaa8ab982699aeb6e365c065acac96d",
+      "compat": "breaking",
       "status": "provisional",
       "editorial": [
         {
@@ -145,13 +145,25 @@
           "from": "sha256:13dfb1a837a1289de15ae145ff25ad679e39ab78cd3628847271cc6f0e9d7675",
           "to": "sha256:b93c795ca187900df806eec5d730a937039b52f4222931edd66d8aa8a985eabc",
           "reason": "rewrote editorial prose for direct technical wording"
+        },
+        {
+          "revision": 7,
+          "from": "sha256:4902695de411175c5dd5d5989fa8a50c1468cd70ff4d2cc3ef0437c438348d9b",
+          "to": "sha256:1f4ecd3343a5edf5d579ff8dc7dd3c38bbe46663fc27503e2193f82f25d36879",
+          "reason": "document machine-wide settings and extension-owned stores that remain outside profile authority"
+        },
+        {
+          "revision": 8,
+          "from": "sha256:1f4ecd3343a5edf5d579ff8dc7dd3c38bbe46663fc27503e2193f82f25d36879",
+          "to": "sha256:c485fd7b08ce52a0608e039017cc3e8f7eaa8ab982699aeb6e365c065acac96d",
+          "reason": "normalize the profile specification with the repository formatter"
         }
       ]
     },
     "state-layout.md": {
-      "revision": 8,
-      "hash": "sha256:3db328ca6a35139b51e1b4a005879ad3f97f62a9a3484ab821b9b0f03961c4c8",
-      "compat": "compatible",
+      "revision": 10,
+      "hash": "sha256:37db3787375869a5ca46e21f6caacdeebdb85d3f88aba246fde59c3bfd1d2387",
+      "compat": "breaking",
       "status": "provisional",
       "editorial": [
         {
@@ -159,6 +171,12 @@
           "from": "sha256:37e56479d400d284faa83aba01cde186a67cff97441a53a908d56fa9cbf58dfd",
           "to": "sha256:3db328ca6a35139b51e1b4a005879ad3f97f62a9a3484ab821b9b0f03961c4c8",
           "reason": "rewrote editorial prose for direct technical wording"
+        },
+        {
+          "revision": 10,
+          "from": "sha256:6212146a4f1c1fb4f930617eff6b0839279139481a239e75594d30a393784687",
+          "to": "sha256:37db3787375869a5ca46e21f6caacdeebdb85d3f88aba246fde59c3bfd1d2387",
+          "reason": "document global and extension-owned stores that have not adopted profile namespaces"
         }
       ]
     }

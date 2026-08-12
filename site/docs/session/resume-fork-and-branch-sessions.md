@@ -201,7 +201,7 @@ Three tab-separated columns: id, name or first message, last activity. With no s
   "sessions": [
     {
       "id": "0198f2c1-2b40-7a1e-9f10-6a3c4d5e6f70",
-      "path": "~/.sypi/sessions/--Users-you-projects-app--/2026-08-05T09-12-44-031Z_0198f2c1-2b40-7a1e-9f10-6a3c4d5e6f70.jsonl",
+      "path": "~/.sypi/profiles/trusted/sessions/--Users-you-projects-app--/2026-08-05T09-12-44-031Z_0198f2c1-2b40-7a1e-9f10-6a3c4d5e6f70.jsonl",
       "cwd": "/Users/you/projects/app",
       "name": "Fix storage test",
       "created": "2026-08-05T09:12:44.031Z",
@@ -222,7 +222,7 @@ An id prefix that matches two sessions is refused: `Session ID prefix is ambiguo
 One directory per project folder, under the state directory:
 
 ```
-~/.sypi/sessions/--Users-you-projects-app--/
+~/.sypi/profiles/trusted/sessions/--Users-you-projects-app--/
 ```
 
 The directory name is the absolute path with the leading separator removed and every `/`, `\`, and `:` replaced by `-`, wrapped in `--`. Two checkouts of one repository at different paths get different directories.
@@ -236,6 +236,9 @@ Three ways to move the directory, highest precedence first:
 1. `--session-dir <path>` on the command line.
 2. the `SYPI_CODING_AGENT_SESSION_DIR` environment variable.
 3. the `sessionDir` setting in `settings.json`.
+
+When none of those overrides is present, SyPi uses the active profile's
+session directory, such as `~/.sypi/profiles/trusted/sessions/<cwd-key>/`.
 
 `--no-session` keeps the session in memory and writes nothing.
 

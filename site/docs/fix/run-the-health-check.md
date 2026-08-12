@@ -10,7 +10,7 @@ The health check opens a board with one row per group. The worst result inside a
 
 ```
 Runtime - ok               4 checks
-Connectivity - warning     no credentials in auth.json (run the provider OAuth logins on this box); no cheap provider authed — offline capture/dream passes will no-op
+Connectivity - warning     no credentials in the active profile (run the provider OAuth logins on this box); no cheap provider authed — offline capture/dream passes will no-op
 Workspace - warning        no index built yet
 Optional features - ok     2 checks
 ```
@@ -42,7 +42,7 @@ Open `Connectivity`:
 
 ```
 warning: provider auth
-  no credentials in auth.json (run the provider OAuth logins on this box)
+  no credentials in the active profile (run the provider OAuth logins on this box)
 warning: background LLM (capture/dream)
   no cheap provider authed — offline capture/dream passes will no-op
   tried: kimi-coding, minimax, xai, openrouter
@@ -57,22 +57,22 @@ A line that starts with `next:` is the action. Do that one first.
 
 ## What each check reads
 
-| Check                            | Group             | What it reads                                                        | It warns when                                                                                  |
-| -------------------------------- | ----------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `runtime`                        | Runtime           | product name, version, current directory, active profile, state path | never — it always reports `ok`                                                                 |
-| `profile / state parse`          | Runtime           | `~/.sypi/state.json` and every `~/.sypi/profiles/*.json`             | it fails when `state.json` or a profile file does not parse                                    |
-| `profile config`                 | Runtime           | the active profile file, as written                                  | a value is invalid, or a name points at nothing on disk                                        |
-| `filesystem sandbox`             | Runtime           | the platform's sandbox support and the profile `sandbox` block       | the profile asks for a sandbox this platform does not provide                                  |
-| `provider auth`                  | Connectivity      | `~/.sypi/auth.json`                                                  | the file holds no credential; it fails when every credential is invalid or the file is corrupt |
-| `background LLM (capture/dream)` | Connectivity      | `auth.json` against the cheapest-first provider list                 | no listed provider has a valid credential                                                      |
-| `background LLM failures`        | Connectivity      | the failure ring this session recorded in memory                     | one or more background calls failed                                                            |
-| `MCP servers`                    | Connectivity      | the `mcp` block of the active profile                                | a stdio server's command is not on `PATH`, or an entry is malformed                            |
-| `verification gate`              | Workspace         | the check command discovered for the current directory               | no gate is found                                                                               |
-| `scratch dir`                    | Workspace         | `~/.sypi/scratch/`                                                   | the tree is larger than 512 MB                                                                 |
-| `codegraph index`                | Workspace         | `~/.sypi/codegraph/<project-slug>.json`                              | no index exists, or the index is older than 24 hours                                           |
-| `agent roster`                   | Workspace         | agent definitions, and the live tool names the session registered    | a roster file names a tool or profile that does not exist                                      |
-| `extension packages`             | Optional features | the installed extension package directories                          | the directory cannot be read                                                                   |
-| `rtk proxy binary`               | Optional features | the profile's `rtk.binary`, default `rtk`, on `PATH`                 | the binary is not found, so `bash` runs unproxied                                              |
+| Check                            | Group             | What it reads                                                          | It warns when                                                                                     |
+| -------------------------------- | ----------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `runtime`                        | Runtime           | product name, version, current directory, active profile, state path   | never — it always reports `ok`                                                                    |
+| `profile / state parse`          | Runtime           | `~/.sypi/state.json` and every `~/.sypi/profiles/*.json`               | it fails when `state.json` or a profile file does not parse                                       |
+| `profile config`                 | Runtime           | the active profile file, as written                                    | a value is invalid, or a name points at nothing on disk                                           |
+| `filesystem sandbox`             | Runtime           | the platform's sandbox support and the profile `sandbox` block         | the profile asks for a sandbox this platform does not provide                                     |
+| `provider auth`                  | Connectivity      | `~/.sypi/profiles/<name>/auth.json` and the active profile model store | the profile holds no credential; it fails when every credential is invalid or the file is corrupt |
+| `background LLM (capture/dream)` | Connectivity      | the active profile auth store against the cheapest-first provider list | no listed provider has a valid credential                                                         |
+| `background LLM failures`        | Connectivity      | the failure ring this session recorded in memory                       | one or more background calls failed                                                               |
+| `MCP servers`                    | Connectivity      | the `mcp` block of the active profile                                  | a stdio server's command is not on `PATH`, or an entry is malformed                               |
+| `verification gate`              | Workspace         | the check command discovered for the current directory                 | no gate is found                                                                                  |
+| `scratch dir`                    | Workspace         | `~/.sypi/profiles/<name>/scratch/`                                     | the tree is larger than 512 MB                                                                    |
+| `codegraph index`                | Workspace         | `~/.sypi/codegraph/<project-slug>.json`                                | no index exists, or the index is older than 24 hours                                              |
+| `agent roster`                   | Workspace         | agent definitions, and the live tool names the session registered      | a roster file names a tool or profile that does not exist                                         |
+| `extension packages`             | Optional features | the installed extension package directories                            | the directory cannot be read                                                                      |
+| `rtk proxy binary`               | Optional features | the profile's `rtk.binary`, default `rtk`, on `PATH`                   | the binary is not found, so `bash` runs unproxied                                                 |
 
 ## The text report
 
@@ -80,7 +80,7 @@ Without a board — a headless run, or a host with no interactive surface — `/
 
 ```
 sypi doctor — WARN
-provider auth: no credentials in auth.json (run the provider OAuth logins on this box)
+provider auth: no credentials in the active profile (run the provider OAuth logins on this box)
 background LLM (capture/dream): no cheap provider authed — offline capture/dream passes will no-op
     tried: kimi-coding, minimax, xai, openrouter
     next: sign in to one listed provider or leave background passes disabled
@@ -122,7 +122,10 @@ An unknown top-level key is reported and never fails the check. Unknown keys sta
 
 ## If provider auth reports no credentials
 
-The check reads `~/.sypi/auth.json` and nothing else. SyPi moves stored credentials into `~/.sypi/credentials.sqlite` the first time that store opens, and leaves `auth.json` holding `{}`. On such a machine this check reports no credentials while your sign-ins work.
+The check reads the active profile's credential store, normally
+`~/.sypi/profiles/<name>/auth.json`, and its model configuration. It does not
+fall back to another profile or to the legacy root `auth.json`. Sign in again
+after switching profiles if the selected profile has no credentials.
 
 Confirm a sign-in from the command line instead:
 

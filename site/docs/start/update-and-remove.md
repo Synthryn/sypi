@@ -56,7 +56,7 @@ Release tags live on GitHub and are not fetched by a plain clone. `git fetch --t
 
 ## What updating does to your data
 
-Your profiles, sessions, credentials, permission rulesets, and extension selections live in the state directory at `~/.sypi/`. The checkout holds code. Updating one does not delete the other.
+Your profiles, profile-owned sessions, credentials, permission rulesets, and extension selections live in the state directory at `~/.sypi/`. The checkout holds code. Updating one does not delete the other.
 
 The first start after an update can still change files under `~/.sypi/`:
 
@@ -112,12 +112,12 @@ Removing SyPi leaves the state directory untouched. Delete it when you want the 
 rm -rf ~/.sypi
 ```
 
-That deletes your profiles, permission rulesets, saved sessions, checkpoints, subagent roster, and stored credentials. There is no undo.
+That deletes your profiles, profile-owned permission rulesets, saved sessions, checkpoints, subagent roster, and stored credentials. There is no undo.
 
 Delete the credentials and keep everything else:
 
 ```bash
-rm ~/.sypi/credentials.sqlite ~/.sypi/auth.json
+rm ~/.sypi/profiles/trusted/auth.json ~/.sypi/profiles/trusted/models.json
 ```
 
 If you moved the state directory with `SYPI_CODING_AGENT_DIR`, delete that path instead of `~/.sypi`.

@@ -97,7 +97,7 @@ Move to a skill row and press `enter` to flip it. The same change from the comma
 ```
 
 ```
-skills: release-notes disabled (profile personal)
+skills: release-notes disabled (profile trusted)
 ```
 
 The toggle is written to the active profile's `skills` block, so a profile can carry its own set:
@@ -145,7 +145,7 @@ skills: "foo" is not an enabled sypi skill — see /skills
 In a non-interactive context `/skills` prints text instead of opening the board:
 
 ```
-skills: on (global — /skills on|off) · toggles: profile "personal"
+skills: on (global — /skills on|off) · toggles: profile "trusted"
 on  release-notes — Draft release notes from a range of commits [user, trusted]
 off help-desk — Answer support tickets from the runbook [project, trusted, manual]
 ```

@@ -17,7 +17,7 @@ effort
 SyPi confirms the change and names the profile it saved into:
 
 ```
-effort: high (saved to profile personal)
+effort: high (saved to profile trusted)
 ```
 
 ## The seven levels
@@ -81,7 +81,9 @@ Put it in the profile file rather than saving it per session:
 }
 ```
 
-Two shipped profiles do this. `frontier` sets `high`; `economy` sets `low`.
+The seeded profiles leave effort at the normal default so you can shape them
+for your own work. A custom profile can set `"effort": "high"` or
+`"effort": "low"`.
 
 A level you pick with `/effort` wins over the profile field until you change it.
 

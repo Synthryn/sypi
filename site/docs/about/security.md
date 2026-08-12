@@ -227,12 +227,17 @@ For a single run, `--approve` trusts the project-local files and `--no-approve` 
 
 Model provider credentials live in SyPi's own store under the state directory:
 
-| Path                         | Contents                                                      |
-| ---------------------------- | ------------------------------------------------------------- |
-| `~/.sypi/credentials.sqlite` | The provider credential table. Mode `0600`.                   |
-| `~/.sypi/auth.json`          | The fallback when the database cannot be opened. Mode `0600`. |
+| Path                                  | Contents                                                  |
+| ------------------------------------- | --------------------------------------------------------- |
+| `~/.sypi/profiles/<name>/auth.json`   | The active profile's provider credentials. Mode `0600`.   |
+| `~/.sypi/profiles/<name>/models.json` | The active profile's model configuration.                 |
+| `~/.sypi/auth.json`                   | Legacy caller-owned auth path, only when explicitly used. |
 
-The state directory itself is set to mode `0700` when the store opens. Values inside the database and the file are stored as plain text. The protection is filesystem permissions, not encryption. Anyone who can read your user account can read them.
+The state directory and profile credential directory are set to mode `0700`.
+Credential values are stored as plain text in the profile file; the protection
+is filesystem permissions, not encryption. Anyone who can read your user
+account can read them. Environment credentials and external keyring entries
+remain outside profile storage.
 
 `SYPI_CODING_AGENT_DIR` moves the state directory, and both credential files move with it. No environment variable and no setting moves provider credentials out of that pair today. `SYPI_CREDENTIAL_STORE=file` is read by the health check's keyring probe only, and it does not change where a provider credential is written.
 
