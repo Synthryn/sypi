@@ -123,7 +123,6 @@ export function setup(api) {
       }
       if (params.op === "clear") {
         const prior = clear();
-        render(ctx);
         return {
           content: [
             {

@@ -18,6 +18,18 @@ describe("sypi-goal", () => {
     );
   });
 
+  it("clears a goal through the tool without a runtime error", async () => {
+    const harness = createHarness();
+    await harness.load(goal);
+    await harness.callTool("goal", { op: "write", text: "ship v1" });
+
+    const result = await harness.callTool("goal", { op: "clear" });
+    expect(result.content[0]?.text).toBe("goal cleared: ship v1");
+    expect((await harness.callTool("goal", { op: "read" })).content[0]?.text).toBe(
+      "no active goal",
+    );
+  });
+
   it("restores session goal and preserves it through compaction", async () => {
     const harness = createHarness();
     harness.entries.push({
