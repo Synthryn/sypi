@@ -14,6 +14,7 @@ export interface SettingsDeepLink {
 
 export const SETTINGS_CATEGORY_ORDER: readonly SettingsBuiltinTab[] = [
   "profiles",
+  "system-prompt",
   "models",
   "appearance",
   "interaction",
@@ -31,6 +32,7 @@ export const SETTINGS_CATEGORY_ORDER: readonly SettingsBuiltinTab[] = [
 
 const CATEGORY_LABELS: Readonly<Record<SettingsBuiltinTab, string>> = {
   profiles: "profiles",
+  "system-prompt": "system prompt",
   appearance: "appearance",
   interaction: "interaction",
   context: "context",
@@ -39,7 +41,7 @@ const CATEGORY_LABELS: Readonly<Record<SettingsBuiltinTab, string>> = {
   shell: "shell & commands",
   models: "models & providers",
   integrations: "integrations",
-  extensions: "extensions",
+  extensions: "official extensions",
   permissions: "permissions",
   diagnostics: "diagnostics",
   debug: "debug",
@@ -49,6 +51,7 @@ const CATEGORY_LABELS: Readonly<Record<SettingsBuiltinTab, string>> = {
 
 const CATEGORY_BY_SETTING: Readonly<Record<string, SettingsCategory>> = {
   profiles: "profiles",
+  "system-prompt": "system-prompt",
   theme: "appearance",
   "theme-packages": "appearance",
   motion: "appearance",
@@ -265,6 +268,7 @@ const GROUP_BY_SETTING: Readonly<Record<string, string>> = {
 const CATEGORY_ALIASES: Readonly<Record<string, SettingsCategory>> = {
   profiles: "profiles",
   profile: "profiles",
+  "system-prompt": "system-prompt",
   appearance: "appearance",
   theme: "appearance",
   interaction: "interaction",
