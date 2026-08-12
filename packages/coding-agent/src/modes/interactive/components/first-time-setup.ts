@@ -21,11 +21,7 @@ import type { MotionLevel } from "../../../core/tui/index.ts";
 import { theme } from "../theme/theme.ts";
 import { authorizationFailedNotice, authorizedNotice, conciseError } from "./first-run-notices.ts";
 import { FirstTimeSetupAuthorization } from "./first-time-setup-auth.ts";
-import {
-  FirstTimeSetupMotion,
-  renderSweep,
-  type MotionSchedule,
-} from "./first-time-setup-motion.ts";
+import { FirstTimeSetupMotion, type MotionSchedule } from "./first-time-setup-motion.ts";
 import { SyPiLogoComponent } from "./sypi-logo.ts";
 
 export type FirstTimeSetupResult =
@@ -195,7 +191,7 @@ export class FirstTimeSetupComponent implements Component {
     const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
     const viewportRows = Math.max(8, this.options.viewportRows?.() ?? process.stdout.rows ?? 40);
     this.lastViewportRows = viewportRows;
-    const body = this.renderBody(columns, viewportRows);
+    const body = this.renderBody(columns);
     const lines = this.layoutScene(body, columns, viewportRows);
     this.publishRegions(context, columns);
     return lines;
@@ -491,11 +487,9 @@ export class FirstTimeSetupComponent implements Component {
     this.handleOptionPointer(this.scene, option, intent);
   }
 
-  private renderBody(width: number, viewportRows: number): RenderEntry[] {
+  private renderBody(width: number): RenderEntry[] {
     if (this.scene === "intro") {
-      return this.motion.intro
-        .render(width, viewportRows >= 28 ? 4 : viewportRows >= 20 ? 2 : 0)
-        .map((text) => ({ text, center: true }));
+      return this.motion.intro.render(width).map((text) => ({ text, center: true }));
     }
     if (this.scene === "theme") {
       return this.choiceBody(
@@ -570,8 +564,8 @@ export class FirstTimeSetupComponent implements Component {
   ): RenderEntry[] {
     const indicator = this.stepIndicator(columns);
     const entries: RenderEntry[] = [
-      { text: this.animatedBrand(), center: true, fit: true },
-      { text: this.animatedTitle(title), center: true, fit: true },
+      { text: this.renderBrand(), center: true, fit: true },
+      { text: this.renderTitle(title), center: true, fit: true },
       { text: "", rule: true },
       { text: theme.fg("muted", detail), center: true, detail: true },
       ...labels.map((label, index) => ({
@@ -594,29 +588,12 @@ export class FirstTimeSetupComponent implements Component {
     return entries;
   }
 
-  private animatedTitle(title: string): string {
-    return renderSweep(
-      title,
-      this.motion.frame(),
-      (text) => theme.fg("accent", text),
-      (text) =>
-        theme.getColorMode() === "none"
-          ? text.toUpperCase()
-          : theme.inverse(theme.bold(theme.fg("text", text.toUpperCase()))),
-    );
+  private renderTitle(title: string): string {
+    return theme.fg("accent", title);
   }
 
-  /** Keep the small brand thread visible after the intro mark leaves the scene. */
-  private animatedBrand(): string {
-    return renderSweep(
-      APP_NAME,
-      this.motion.frame(),
-      (text) => theme.fg("dim", text),
-      (text) =>
-        theme.getColorMode() === "none"
-          ? theme.fg("accent", text.toUpperCase())
-          : theme.inverse(theme.bold(theme.fg("accent", text.toUpperCase()))),
-    );
+  private renderBrand(): string {
+    return theme.fg("dim", APP_NAME);
   }
 
   /** Preserve the primary action in the eight-row recovery viewport. */
@@ -649,9 +626,9 @@ export class FirstTimeSetupComponent implements Component {
     const prompt = this.authorization.prompt;
     const indicator = this.stepIndicator(width);
     const entries: RenderEntry[] = [
-      { text: this.animatedBrand(), center: true, fit: true },
+      { text: this.renderBrand(), center: true, fit: true },
       {
-        text: this.animatedTitle(
+        text: this.renderTitle(
           `setup · connect ${this.authorization.provider?.name ?? "provider"}`,
         ),
         center: true,

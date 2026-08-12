@@ -75,6 +75,16 @@ void describe("Loader motion", () => {
     assert.strictEqual(renders.length, 1);
   });
 
+  void it("keeps animated message renderers in their still state under no motion", () => {
+    const scheduler = new FakeScheduler();
+    const { loader } = createLoader(scheduler, 0);
+
+    loader.setMessageRenderer((message, frame) => `${message}:${frame}`);
+
+    assert.deepStrictEqual(loader.render(20), ["", " a working".padEnd(20)]);
+    loader.dispose();
+  });
+
   void it("uses caller cadence and never repaints after stop", () => {
     const scheduler = new FakeScheduler();
     const { loader, renders } = createLoader(scheduler, 320);

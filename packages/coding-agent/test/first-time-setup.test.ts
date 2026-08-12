@@ -35,7 +35,6 @@ import {
   FirstTimeSetupComponent,
   type FirstTimeSetupResult,
 } from "../src/modes/interactive/components/first-time-setup.ts";
-import { renderSweep } from "../src/modes/interactive/components/first-time-setup-motion.ts";
 import { SyPiLogoComponent } from "../src/modes/interactive/components/sypi-logo.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
@@ -901,7 +900,7 @@ describe("first-time setup analytics default", () => {
 
     const rendered = () => component.render(20).join("\n");
     const first = rendered();
-    clock.now = ONBOARDING_MOTION.periodMs;
+    clock.now = ONBOARDING_MOTION.periodMs * 2;
     const next = rendered();
     expect(plain(first)).toContain("s");
     expect(next).not.toBe(first);
@@ -915,7 +914,7 @@ describe("first-time setup analytics default", () => {
     expect(stopped).toBe(1);
   });
 
-  it("keeps the intro atmosphere moving without delaying keyboard input", () => {
+  it("settles the intro at its declared duration without delaying keyboard input", () => {
     const clock = { now: 0 };
     const component = new FirstTimeSetupComponent({
       detectedTheme: "dark",
@@ -940,30 +939,33 @@ describe("first-time setup analytics default", () => {
 
     expect(next).not.toBe(first);
     expect(plain(revealed).toLowerCase()).toContain("sypi");
-    expect(later).not.toBe(revealed);
+    expect(later).toBe(revealed);
     component.dispose();
   });
 
-  it("paints the shimmer in a short moving chunk", () => {
-    const painted: string[] = [];
-    const rendered = renderSweep(
-      "sypi",
-      1,
-      (chunk) => {
-        painted.push(chunk);
-        return chunk;
-      },
-      (chunk) => {
-        painted.push(chunk);
-        return `[${chunk.toUpperCase()}]`;
-      },
-    );
+  it("keeps choice titles still after the intro", () => {
+    const clock = { now: 0 };
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "full",
+      now: () => clock.now,
+      schedule: () => () => undefined,
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
 
-    expect(rendered).toBe("[S]ypi");
-    expect(painted).toEqual(["s", "ypi"]);
+    component.handleInput(CONFIRM);
+    const first = component.render(80).join("\n");
+    clock.now = ONBOARDING_MOTION.durationMs === "sustained" ? 0 : ONBOARDING_MOTION.durationMs;
+    const later = component.render(80).join("\n");
+
+    expect(first).toBe(later);
+    expect(plain(first)).toContain("setup · theme");
+    component.dispose();
   });
 
-  it("loops the intro shimmer until input settles it", () => {
+  it("stops the intro timer at the finite reveal", () => {
     const clock = { now: 0 };
     let tick: (() => void) | undefined;
     let renders = 0;
@@ -992,22 +994,25 @@ describe("first-time setup analytics default", () => {
     clock.now += ONBOARDING_MOTION.periodMs;
     tick?.();
     const moving = component.render(80).join("\n");
-    clock.now += ONBOARDING_MOTION.periodMs;
+    const durationMs = ONBOARDING_MOTION.durationMs;
+    if (typeof durationMs !== "number")
+      throw new Error("onboarding motion must have a finite duration");
+    clock.now = durationMs;
     tick?.();
-    const late = component.render(80).join("\n");
+    const settled = component.render(80).join("\n");
 
     expect(renders).toBe(3);
     expect(moving).not.toBe(beforeReveal);
-    expect(late).not.toBe(moving);
-    component.handleInput("x");
+    expect(settled).not.toBe(moving);
     expect(stopped).toBe(1);
+    clock.now += ONBOARDING_MOTION.periodMs;
+    expect(component.render(80).join("\n")).toBe(settled);
     component.dispose();
-    expect(stopped).toBe(1);
     tick?.();
-    expect(renders).toBe(4);
+    expect(renders).toBe(3);
   });
 
-  it("repaints a mounted fullscreen setup through its looping live phase", async () => {
+  it("repaints a mounted fullscreen setup through its finite reveal", async () => {
     initTheme("dark");
     const clock = { now: 0 };
     let tick: (() => void) | undefined;
@@ -1042,14 +1047,19 @@ describe("first-time setup analytics default", () => {
     await terminal.flush();
     const directMoving = component.render(80).join("\n");
 
-    clock.now = ONBOARDING_MOTION.periodMs * 2;
+    const durationMs = ONBOARDING_MOTION.durationMs;
+    if (typeof durationMs !== "number")
+      throw new Error("onboarding motion must have a finite duration");
+    clock.now = durationMs;
     tick?.();
     await tui.waitForRenderForTest();
     await terminal.flush();
-    const directLate = component.render(80).join("\n");
+    const directSettled = component.render(80).join("\n");
 
     expect(directMoving).not.toBe(directFirst);
-    expect(directLate).not.toBe(directMoving);
+    expect(directSettled).not.toBe(directMoving);
+    clock.now += ONBOARDING_MOTION.periodMs;
+    expect(component.render(80).join("\n")).toBe(directSettled);
     component.handleInput("x");
     await tui.waitForRenderForTest();
     await terminal.flush();
@@ -1060,7 +1070,7 @@ describe("first-time setup analytics default", () => {
     expect(stopped).toBe(1);
   });
 
-  it("keeps the production timer alive for the looping reveal", async () => {
+  it("stops the production timer after the finite reveal", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     let renderRequests = 0;
     const component = new FirstTimeSetupComponent({
@@ -1077,17 +1087,20 @@ describe("first-time setup analytics default", () => {
     try {
       const first = component.render(80).join("\n");
 
-      await vi.advanceTimersByTimeAsync(4_000);
-      const late = component.render(80).join("\n");
-      const requestsAfterLoop = renderRequests;
+      const durationMs = ONBOARDING_MOTION.durationMs;
+      if (typeof durationMs !== "number")
+        throw new Error("onboarding motion must have a finite duration");
+      await vi.advanceTimersByTimeAsync(durationMs);
+      const settled = component.render(80).join("\n");
+      const requestsAtFinish = renderRequests;
 
       await vi.advanceTimersByTimeAsync(80);
       const later = component.render(80).join("\n");
 
-      expect(renderRequests).toBeGreaterThan(20);
-      expect(late).not.toBe(first);
-      expect(later).not.toBe(late);
-      expect(renderRequests).toBeGreaterThan(requestsAfterLoop);
+      expect(renderRequests).toBeGreaterThan(0);
+      expect(settled).not.toBe(first);
+      expect(later).toBe(settled);
+      expect(renderRequests).toBe(requestsAtFinish);
     } finally {
       component.dispose();
       vi.useRealTimers();

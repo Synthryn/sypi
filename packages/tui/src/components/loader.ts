@@ -111,7 +111,7 @@ export class Loader extends Text {
 
   private restartAnimation(): void {
     this.stop();
-    const periodMs = this.motion?.periodMs ?? this.intervalMs;
+    const periodMs = this.animationPeriodMs();
     if ((this.frames.length <= 1 && this.messageRenderer === undefined) || periodMs <= 0) {
       return;
     }
@@ -127,10 +127,17 @@ export class Loader extends Text {
     const frame = this.frames[this.currentFrame] ?? "";
     const renderedFrame = this.renderIndicatorVerbatim ? frame : this.spinnerColorFn(frame);
     const indicator = frame.length > 0 ? `${renderedFrame} ` : "";
-    const renderedMessage = this.messageRenderer?.(this.message, this.animationFrame);
+    const renderedMessage =
+      this.animationPeriodMs() > 0
+        ? this.messageRenderer?.(this.message, this.animationFrame)
+        : undefined;
     this.setText(`${indicator}${renderedMessage ?? this.messageColorFn(this.message)}`);
     if (this.ui) {
       this.ui.requestRender();
     }
+  }
+
+  private animationPeriodMs(): number {
+    return this.motion?.periodMs ?? this.intervalMs;
   }
 }

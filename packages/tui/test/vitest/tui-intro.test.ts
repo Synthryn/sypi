@@ -42,42 +42,34 @@ describe("Intro", () => {
     expect(settled.trim().length).toBe(ONBOARDING_MOTION.still.length);
   });
 
-  it("adds moving rain and smoke lanes only when the frame has room", () => {
+  it("keeps the intro to its compact signature on wide and narrow terminals", () => {
     const clock = { now: 0 };
     const reveal = intro("full", clock);
     reveal.start();
     const first = reveal.render(60);
-    clock.now = ONBOARDING_MOTION.periodMs;
+    clock.now = ONBOARDING_MOTION.periodMs * 2;
     const next = reveal.render(60);
 
-    expect(first).toHaveLength(6);
-    expect(next).toHaveLength(6);
-    expect(first.slice(2).join("\n")).not.toBe(next.slice(2).join("\n"));
+    expect(first).toHaveLength(2);
+    expect(next).toHaveLength(2);
+    expect(first.join("\n")).not.toBe(next.join("\n"));
     expect(reveal.render(20)).toHaveLength(2);
   });
 
-  it("keeps the atmosphere and wordmark highlight moving after the reveal", () => {
+  it("settles the wordmark after its finite reveal", () => {
     const clock = { now: 0 };
-    const roles: string[] = [];
-    const reveal = new Intro({
-      level: "full",
-      foreground: (role, text) => {
-        roles.push(role);
-        return text;
-      },
-      now: () => clock.now,
-    });
+    const reveal = intro("full", clock);
     reveal.start();
     clock.now = ONBOARDING_MOTION.durationMs === "sustained" ? 0 : ONBOARDING_MOTION.durationMs;
     const afterReveal = reveal.render(60);
     clock.now += ONBOARDING_MOTION.periodMs;
     const next = reveal.render(60);
 
-    expect(afterReveal.slice(2).join("\n")).not.toBe(next.slice(2).join("\n"));
-    expect(roles).toContain("text");
+    expect(afterReveal).toEqual(next);
+    expect(reveal.periodMs).toBe(0);
   });
 
-  it("keeps a narrow no-color wordmark visibly moving after the reveal", () => {
+  it("holds the settled wordmark still in a narrow terminal", () => {
     const clock = { now: 0 };
     const reveal = intro("full", clock);
     reveal.start();
@@ -86,7 +78,7 @@ describe("Intro", () => {
     clock.now += ONBOARDING_MOTION.periodMs;
     const next = reveal.render(20)[0] ?? "";
 
-    expect(first).not.toBe(next);
+    expect(first).toBe(next);
     expect(first.toLowerCase().trim()).toBe(ONBOARDING_MOTION.still);
     expect(next.toLowerCase().trim()).toBe(ONBOARDING_MOTION.still);
   });
