@@ -33,7 +33,6 @@ export {
   trustDisclosure,
   trustLine,
 };
-/** Browse/confirm/install state machine; esc walks back a step at a time. */
 export class ExtensionPicker {
   /** All rows in stable scan order; `items` is the search-filtered view. */
   rows;
