@@ -30,6 +30,13 @@ import type {
   SessionMessageEntry,
 } from "./session-manager.ts";
 
+const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
+
+function sessionCwdKey(cwd: string): string {
+  const resolvedCwd = resolvePath(cwd);
+  return `--${resolvedCwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+}
+
 /**
  * Compute the default session directory for a cwd.
  * Encodes cwd into a safe directory name under ~/.sypi/sessions/.
@@ -38,10 +45,21 @@ export function getDefaultSessionDirPath(
   cwd: string,
   agentDir: string = getDefaultAgentDir(),
 ): string {
-  const resolvedCwd = resolvePath(cwd);
   const resolvedAgentDir = resolvePath(agentDir);
-  const safePath = `--${resolvedCwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
-  return join(resolvedAgentDir, "sessions", safePath);
+  return join(resolvedAgentDir, "sessions", sessionCwdKey(cwd));
+}
+
+/** Compute a profile-scoped session directory without creating it. */
+export function getProfileSessionDirPath(
+  cwd: string,
+  profile: string,
+  agentDir: string = getDefaultAgentDir(),
+): string {
+  if (!PROFILE_NAME_PATTERN.test(profile)) {
+    throw new Error(`invalid profile name ${JSON.stringify(profile)}`);
+  }
+
+  return join(resolvePath(agentDir), "profiles", profile, "sessions", sessionCwdKey(cwd));
 }
 
 export function getDefaultSessionDir(cwd: string, agentDir: string = getDefaultAgentDir()): string {
