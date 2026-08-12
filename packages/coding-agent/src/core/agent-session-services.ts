@@ -8,6 +8,7 @@ import type { ProviderAuthHost } from "./extensions/types.ts";
 import type { CheckpointLifecycleHost } from "./checkpoint-lifecycle.ts";
 import type { SubagentToolAdapter } from "./tools/subagent.ts";
 import { ModelRuntime } from "./model-runtime.ts";
+import { createProfileContext, type ProfileContext } from "./profile-context.ts";
 import {
   DefaultResourceLoader,
   type DefaultResourceLoaderOptions,
@@ -46,6 +47,7 @@ export interface CreateAgentSessionServicesOptions {
   agentDir?: string;
   settingsManager?: SettingsManager;
   modelRuntime?: ModelRuntime;
+  runtimeGeneration?: number;
   extensionFlagValues?: Map<string, boolean | string>;
   resourceLoaderOptions?: Omit<
     DefaultResourceLoaderOptions,
@@ -88,6 +90,7 @@ export interface CreateAgentSessionFromServicesOptions {
 export interface AgentSessionServices {
   cwd: string;
   agentDir: string;
+  readonly profileContext: ProfileContext;
   modelRuntime: ModelRuntime;
   settingsManager: SettingsManager;
   resourceLoader: ResourceLoader;
@@ -159,6 +162,12 @@ export async function createAgentSessionServices(
       modelsPath: join(agentDir, "models.json"),
     }));
   const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
+  const profileContext = createProfileContext({
+    cwd,
+    agentDir,
+    projectTrusted: settingsManager.isProjectTrusted(),
+    runtimeGeneration: options.runtimeGeneration ?? 0,
+  });
   const resourceLoader = new DefaultResourceLoader({
     ...options.resourceLoaderOptions,
     cwd,
@@ -201,6 +210,7 @@ export async function createAgentSessionServices(
   return {
     cwd,
     agentDir,
+    profileContext,
     modelRuntime,
     settingsManager,
     resourceLoader,
