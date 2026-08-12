@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -528,6 +528,21 @@ describe("sypi-memory SqliteVecStore — importance + provenance", () => {
       expect(store.get("new")?.importance).toBe(0.7);
       expect(store.get("new")?.source).toEqual({ trigger: "manual" });
       store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("sypi-memory SqliteVecStore input validation", () => {
+  it("rejects an injected vector dimension before opening SQLite", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-mem-"));
+    try {
+      const hostile = "384); drop table memories; --";
+      await expect(
+        SqliteVecStore.open(join(dir, "memory.db"), hostile as unknown as number),
+      ).rejects.toThrow("sypi-memory: vector dimension must be a positive safe integer");
+      expect(existsSync(join(dir, "memory.db"))).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

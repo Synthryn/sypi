@@ -114,11 +114,18 @@ function rowToRecord(row) {
     ...(source !== undefined ? { source } : {}),
   };
 }
-/** Add `column` to `table` if an older DB predates it (back-compat migration). */
-function ensureColumn(db, table, column, type) {
-  const cols = db.prepare(`pragma table_info(${table})`).all();
-  const has = cols.some((col) => asString(col["name"]) === column);
-  if (!has) db.exec(`alter table ${table} add column ${column} ${type}`);
+/** Add the current optional columns if an older DB predates them. */
+function ensureMemoryColumns(db) {
+  const cols = db.prepare("pragma table_info(memories)").all();
+  const names = new Set(cols.map((col) => asString(col["name"])));
+  if (!names.has("importance")) db.exec("alter table memories add column importance real");
+  if (!names.has("source")) db.exec("alter table memories add column source text");
+}
+function validateDimension(dim) {
+  if (!Number.isSafeInteger(dim) || dim <= 0) {
+    throw new Error("sypi-memory: vector dimension must be a positive safe integer");
+  }
+  return dim;
 }
 /** sqlite-vec backed store: native cosine KNN over a single file. */
 export class SqliteVecStore {
@@ -130,6 +137,7 @@ export class SqliteVecStore {
   }
   /** Open (or create) the store at `path`. Throws if sqlite-vec can't load. */
   static async open(path, dim) {
+    const safeDim = validateDimension(dim);
     const handle = await openSqlite(path);
     const library = handle.extensions ? await sqliteVecLibrary() : undefined;
     if (library === undefined) {
@@ -150,13 +158,12 @@ export class SqliteVecStore {
       )`);
     db.exec("create index if not exists memories_ns on memories(namespace)");
     db.exec(`create virtual table if not exists vec_memories using vec0(
-        embedding float[${dim}] distance_metric=cosine
+        embedding float[${safeDim}] distance_metric=cosine
       )`);
     // Back-compat: an older DB created before these columns has the memories table already, so
     // `create table if not exists` above is a no-op: add the new columns here.
-    ensureColumn(db, "memories", "importance", "real");
-    ensureColumn(db, "memories", "source", "text");
-    return new SqliteVecStore(db, dim);
+    ensureMemoryColumns(db);
+    return new SqliteVecStore(db, safeDim);
   }
   add(record, vector) {
     if (vector.length !== this.dim) {
