@@ -6,6 +6,7 @@ import {
   createFirstRunProviderRoute,
   type FirstRunProviderRoute,
 } from "../core/first-run-provider-route.ts";
+import { readCatalog } from "../core/catalog/index.ts";
 import { ModelRuntime } from "../core/model-runtime.ts";
 import { profileAuthPaths } from "../core/profile-auth.ts";
 import { resolveEffectiveProfile } from "../core/profile.ts";
@@ -17,6 +18,7 @@ import { ExtensionSelectorComponent } from "../modes/interactive/components/exte
 import { SyPiLogoComponent } from "../modes/interactive/components/sypi-logo.ts";
 import {
   FirstTimeSetupComponent,
+  type FirstRunExtension,
   type FirstTimeSetupResult,
 } from "../modes/interactive/components/first-time-setup.ts";
 import { copyToClipboard } from "../utils/clipboard.ts";
@@ -57,6 +59,22 @@ async function createStartupFirstRunProviderRoute(): Promise<FirstRunProviderRou
     modelsPath: authPaths.modelsPath,
   });
   return createFirstRunProviderRoute(runtime);
+}
+
+function startupFirstRunExtensions(): readonly FirstRunExtension[] {
+  return readCatalog(process.cwd()).extensions.flatMap((entry) => {
+    if (entry.core === true || entry.source.kind !== "remote") return [];
+    return [
+      {
+        name: entry.name,
+        summary: entry.summary,
+        source: entry.source.spec,
+        requirements: (entry.requirements ?? []).map(
+          (requirement) => `${requirement.kind}: ${requirement.name}`,
+        ),
+      },
+    ];
+  });
 }
 
 function launchBrowser(url: string): Promise<void> {
@@ -398,6 +416,7 @@ export async function showFirstTimeSetup(
         motionLevel: settingsManager.getMotionLevel(),
         viewportRows: () => ui.terminal.rows,
         providerRoute,
+        extensions: startupFirstRunExtensions(),
         copyText: options.copyText ?? copyToClipboard,
         openUrl: options.openUrl ?? launchBrowser,
         onThemePreview: (themeName) => {
@@ -432,6 +451,17 @@ export function persistFirstTimeSetup(
   if (result.kind === "skipped") {
     settingsManager.skipFirstRun(now());
     return;
+  }
+  const selectedExtensions = result.extensionSources ?? [];
+  if (selectedExtensions.length > 0) {
+    const existingPackages = settingsManager.getGlobalSettings().packages ?? [];
+    const configuredSources = new Set(
+      existingPackages.map((packageSource) =>
+        typeof packageSource === "string" ? packageSource : packageSource.source,
+      ),
+    );
+    const additions = selectedExtensions.filter((source) => !configuredSources.has(source));
+    if (additions.length > 0) settingsManager.setPackages([...existingPackages, ...additions]);
   }
   settingsManager.completeFirstRun(
     result.theme,

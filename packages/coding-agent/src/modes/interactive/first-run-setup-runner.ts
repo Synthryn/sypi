@@ -1,5 +1,6 @@
 import type { Component, OverlayOptions, TUI } from "@synthryn/sypi-tui";
 import type { KeybindingsManager } from "../../core/keybindings.ts";
+import { readCatalog } from "../../core/catalog/index.ts";
 import { createFirstRunProviderRoute } from "../../core/first-run-provider-route.ts";
 import { resetToDefaults, type SettingsResetResult } from "../../core/settings-reset.ts";
 import type { SettingsManager } from "../../core/settings-manager.ts";
@@ -9,6 +10,7 @@ import type { Theme } from "./theme/theme.ts";
 import type { InteractiveThemeController } from "./theme/theme-controller.ts";
 import {
   FirstTimeSetupComponent,
+  type FirstRunExtension,
   type FirstTimeSetupOptions,
   type FirstTimeSetupResult,
 } from "./components/first-time-setup.ts";
@@ -29,7 +31,14 @@ type FirstRunSetupSurfaceOptions = {
 
 type FirstRunSetupSettings = Pick<
   SettingsManager,
-  "completeFirstRun" | "flush" | "getMotionLevel" | "reload" | "resetFirstRun" | "skipFirstRun"
+  | "completeFirstRun"
+  | "flush"
+  | "getMotionLevel"
+  | "getGlobalSettings"
+  | "reload"
+  | "resetFirstRun"
+  | "setPackages"
+  | "skipFirstRun"
 >;
 
 type FirstRunSetupThemeController = Pick<
@@ -77,6 +86,19 @@ function setupOptions(
     motionLevel: host.settingsManager.getMotionLevel(),
     viewportRows: () => host.ui.terminal.rows ?? process.stdout.rows ?? 40,
     providerRoute: createFirstRunProviderRoute(host.session.modelRuntime),
+    extensions: readCatalog(process.cwd()).extensions.flatMap((entry): FirstRunExtension[] => {
+      if (entry.core === true || entry.source.kind !== "remote") return [];
+      return [
+        {
+          name: entry.name,
+          summary: entry.summary,
+          source: entry.source.spec,
+          requirements: (entry.requirements ?? []).map(
+            (requirement) => `${requirement.kind}: ${requirement.name}`,
+          ),
+        },
+      ];
+    }),
     copyText: copyToClipboard,
     openUrl: async (url) => {
       openBrowser(url);
@@ -93,6 +115,19 @@ async function persistSetupResult(
   if (result.kind === "skipped") {
     host.settingsManager.skipFirstRun(Date.now());
   } else {
+    const selectedExtensions = result.extensionSources ?? [];
+    if (selectedExtensions.length > 0) {
+      const existingPackages = host.settingsManager.getGlobalSettings().packages ?? [];
+      const configuredSources = new Set(
+        existingPackages.map((packageSource) =>
+          typeof packageSource === "string" ? packageSource : packageSource.source,
+        ),
+      );
+      const additions = selectedExtensions.filter((source) => !configuredSources.has(source));
+      if (additions.length > 0) {
+        host.settingsManager.setPackages([...existingPackages, ...additions]);
+      }
+    }
     host.settingsManager.completeFirstRun(
       result.theme,
       result.shareAnalytics,

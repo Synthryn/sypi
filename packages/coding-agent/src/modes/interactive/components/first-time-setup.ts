@@ -23,6 +23,34 @@ import { theme } from "../theme/theme.ts";
 import { authorizationFailedNotice, authorizedNotice, conciseError } from "./first-run-notices.ts";
 import { FirstTimeSetupAuthorization } from "./first-time-setup-auth.ts";
 import { FirstTimeSetupMotion, type MotionSchedule } from "./first-time-setup-motion.ts";
+import {
+  ANALYTICS_OPTIONS,
+  DEFAULT_ANALYTICS_INDEX,
+  EXIT_OPTIONS,
+  PROVIDER_OPTIONS,
+  SETUP_STEPS,
+  STEP_DOTS_MIN_COLUMNS,
+  THEME_OPTIONS,
+  type ProviderListKind,
+  type SetupScene,
+} from "./first-time-setup-constants.ts";
+import {
+  filterFirstRunExtensions,
+  filterFirstRunModels,
+  filterFirstRunProviders,
+  firstRunExtensionLabel,
+  firstRunExtensionRequirements,
+  FirstTimeSetupSearch,
+  searchableSetupScene,
+  type FirstRunExtension,
+  type SearchScene,
+} from "./first-time-setup-search.ts";
+import {
+  RULE_MAX_COLUMNS,
+  SETUP_TOP_PADDING,
+  type RenderEntry,
+} from "./first-time-setup-layout.ts";
+import { SyPiLogoComponent } from "./sypi-logo.ts";
 
 export type FirstTimeSetupResult =
   | {
@@ -30,8 +58,11 @@ export type FirstTimeSetupResult =
       readonly theme: string;
       readonly shareAnalytics: boolean;
       readonly modelSelection?: FirstRunModelSelection;
+      readonly extensionSources?: readonly string[];
     }
   | { readonly kind: "skipped" };
+
+export type { FirstRunExtension } from "./first-time-setup-search.ts";
 
 export type { MotionSchedule } from "./first-time-setup-motion.ts";
 export type {
@@ -54,72 +85,14 @@ export interface FirstTimeSetupOptions {
   /** Live terminal height; injected so fullscreen centering follows the TUI viewport. */
   readonly viewportRows?: () => number;
   readonly providerRoute?: FirstRunProviderRoute;
+  /** Optional catalog of installable add-ons shown as a final, skippable step. */
+  readonly extensions?: readonly FirstRunExtension[];
   readonly copyText?: (text: string) => Promise<void>;
   readonly openUrl?: (url: string) => Promise<void>;
   readonly onThemePreview: (themeName: string) => void;
   readonly onRequestRender?: () => void;
   readonly onSubmit: (result: FirstTimeSetupResult) => void;
   readonly onCancel: () => void;
-}
-
-const THEME_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: "synthryn", label: "Synthryn (default)" },
-  { value: "dracula", label: "Dracula" },
-  { value: "one-dark", label: "One Dark" },
-  { value: "maple", label: "Maple" },
-];
-
-const ANALYTICS_OPTIONS: ReadonlyArray<{ value: boolean; label: string }> = [
-  { value: true, label: "share anonymous diagnostics" },
-  { value: false, label: "keep diagnostics local" },
-];
-const DEFAULT_ANALYTICS_INDEX = 0;
-
-const PROVIDER_OPTIONS = [
-  "use configured provider",
-  "connect with API key or browser",
-  "choose a known model",
-  "continue offline",
-] as const;
-
-const EXIT_OPTIONS = ["resume setup", "skip future setup", "leave setup pending"] as const;
-
-type SetupScene =
-  | "intro"
-  | "theme"
-  | "analytics"
-  | "provider"
-  | "providers"
-  | "models"
-  | "auth"
-  | "exit";
-type ProviderListKind = "available" | "authorization";
-
-/** The choice scenes in flow order; the step indicator tracks position in this sequence. */
-const SETUP_STEPS: readonly SetupScene[] = [
-  "theme",
-  "analytics",
-  "provider",
-  "providers",
-  "auth",
-  "models",
-];
-
-/** Below this width the step indicator collapses from dots to "n/N". */
-const STEP_DOTS_MIN_COLUMNS = 28;
-const SETUP_TOP_PADDING = 2;
-const RULE_MAX_COLUMNS = 24;
-interface RenderEntry {
-  readonly text: string;
-  readonly option?: number;
-  /** Key legend row rendered after the scene content. */
-  readonly footer?: boolean;
-  /** Detail paragraph; collapsed to one truncated line when the scene overflows. */
-  readonly detail?: boolean;
-  /** Centered horizontally when it fits on one line. */
-  readonly center?: boolean;
-  /** One unbroken line, truncated to the surface width. */
-  readonly fit?: boolean;
 }
 
 function unavailableRoute(): FirstRunProviderRoute {
@@ -134,6 +107,7 @@ export class FirstTimeSetupComponent implements Component {
   private readonly options: FirstTimeSetupOptions;
   private readonly providerRoute: FirstRunProviderRoute;
   private readonly providerRouteEnabled: boolean;
+  private readonly extensionOptions: readonly FirstRunExtension[];
   private scene: SetupScene = "intro";
   private sceneBeforeExit: Exclude<SetupScene, "exit"> = "intro";
   private selectionBeforeExit = 0;
@@ -152,6 +126,13 @@ export class FirstTimeSetupComponent implements Component {
   private modelCandidates: readonly FirstRunProviderModel[] = [];
   private notice: string | undefined;
   private readonly pointerRows = new Map<number, number>();
+  private readonly logo = new SyPiLogoComponent({ useImage: false });
+  private readonly search = new FirstTimeSetupSearch();
+  private providerSourceCandidates: readonly FirstRunProvider[] = [];
+  private modelSourceCandidates: readonly FirstRunProviderModel[] = [];
+  private extensionCandidates: readonly FirstRunExtension[] = [];
+  private readonly selectedExtensions = new Set<string>();
+  private selectedModel: FirstRunProviderModel | undefined;
   /** Viewport height from the last render; intro hit region covers the full screen. */
   private lastViewportRows = 40;
 
@@ -165,6 +146,10 @@ export class FirstTimeSetupComponent implements Component {
     this.options = options;
     this.providerRoute = options.providerRoute ?? unavailableRoute();
     this.providerRouteEnabled = options.providerRoute !== undefined;
+    this.extensionOptions = (options.extensions ?? []).filter(
+      (extension) => extension.source.trim() !== "",
+    );
+    this.extensionCandidates = [...this.extensionOptions];
     this.themeIndex = 0;
     this.motion = new FirstTimeSetupMotion({
       level: options.motionLevel ?? "full",
@@ -380,6 +365,10 @@ export class FirstTimeSetupComponent implements Component {
       this.handleExitInput("\n", false);
       return;
     }
+    if (this.scene === "extensions") {
+      this.toggleExtension();
+      return;
+    }
     this.confirmSelection();
   }
 
@@ -399,7 +388,19 @@ export class FirstTimeSetupComponent implements Component {
       this.handleExitInput(keyData, cancel);
       return;
     }
+    if (this.handleSearchInput(keyData, cancel)) return;
+    if (this.scene === "extensions" && keyData === " ") {
+      this.toggleExtension();
+      return;
+    }
     if (cancel) {
+      if (this.scene === "extensions") {
+        this.search.reset("extensions");
+        this.enterScene(this.selectedModel === undefined ? "provider" : "models");
+        this.selectionIndex = 0;
+        this.requestRender();
+        return;
+      }
       if (this.scene === "providers" || this.scene === "models") {
         // Sub-lists return to the model-access hub, as their "esc back"
         // hint promises; only hub scenes open the setup options menu.
@@ -448,6 +449,57 @@ export class FirstTimeSetupComponent implements Component {
     this.confirmSelection();
   }
 
+  private handleSearchInput(keyData: string, cancel: boolean): boolean {
+    return this.search.handleInput(
+      keyData,
+      cancel,
+      searchableSetupScene(this.scene),
+      (scene) => this.applySearch(scene),
+      () => this.requestRender(),
+    );
+  }
+
+  private applySearch(scene: SearchScene): void {
+    switch (scene) {
+      case "providers":
+        this.providerCandidates = filterFirstRunProviders(
+          this.providerSourceCandidates,
+          this.search.query("providers"),
+        );
+        break;
+      case "models":
+        this.modelCandidates = filterFirstRunModels(
+          this.modelSourceCandidates,
+          this.search.query("models"),
+        );
+        break;
+      case "extensions":
+        this.extensionCandidates = filterFirstRunExtensions(
+          this.extensionOptions,
+          this.search.query("extensions"),
+        );
+        break;
+    }
+    const count =
+      scene === "providers"
+        ? this.providerCandidates.length
+        : scene === "models"
+          ? this.modelCandidates.length
+          : this.extensionCandidates.length;
+    this.selectionIndex = count === 0 ? 0 : Math.min(this.selectionIndex, count - 1);
+  }
+
+  private toggleExtension(): void {
+    const extension = this.extensionCandidates[this.selectionIndex];
+    if (extension === undefined) return;
+    if (this.selectedExtensions.has(extension.source)) {
+      this.selectedExtensions.delete(extension.source);
+    } else {
+      this.selectedExtensions.add(extension.source);
+    }
+    this.requestRender();
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -473,7 +525,10 @@ export class FirstTimeSetupComponent implements Component {
 
   private renderBody(width: number): RenderEntry[] {
     if (this.scene === "intro") {
-      return this.motion.intro.render(width).map((text) => ({ text, center: true }));
+      return [
+        ...this.logo.render(width).map((text) => ({ text, center: true, fit: true })),
+        ...this.motion.intro.render(width).map((text) => ({ text, center: true })),
+      ];
     }
     if (this.scene === "theme") {
       return this.choiceBody(
@@ -514,24 +569,48 @@ export class FirstTimeSetupComponent implements Component {
           ? "setup · configured providers"
           : "setup · connect a provider";
       const detail =
-        this.providerListKind === "available"
-          ? "select access already configured for this machine"
-          : "choose a browser sign-in or add a provider API key";
+        this.providerCandidates.length === 0 && this.search.query("providers") !== ""
+          ? `no providers match "${this.search.query("providers")}"`
+          : this.providerListKind === "available"
+            ? "select access already configured for this machine"
+            : "choose a browser sign-in or add a provider API key";
       return this.choiceBody(
         title,
         detail,
         this.providerCandidates.map((provider) => this.providerLabel(provider)),
-        "up/down move  enter choose  esc back",
+        "up/down move  enter choose  / search  esc back",
         width,
+        { query: this.search.query("providers"), active: this.search.isActive("providers") },
       );
     }
     if (this.scene === "models") {
       return this.choiceBody(
         "setup · known models",
-        this.notice ?? "select a model to save as the default for new sessions",
+        this.modelCandidates.length === 0 && this.search.query("models") !== ""
+          ? `no models match "${this.search.query("models")}"`
+          : (this.notice ?? "select a model to save as the default for new sessions"),
         this.modelCandidates.map((model) => `${model.provider}/${model.model}`),
-        "up/down move  enter choose  esc back",
+        "up/down move  enter choose  / search  esc back",
         width,
+        { query: this.search.query("models"), active: this.search.isActive("models") },
+      );
+    }
+    if (this.scene === "extensions") {
+      const selected = this.extensionCandidates[this.selectionIndex];
+      const selectedCount = this.selectedExtensions.size;
+      const detail =
+        selected === undefined
+          ? `${selectedCount} selected · optional; enter continues without adding extensions`
+          : `${selected.summary} · ${firstRunExtensionRequirements(selected)} · selected choices are saved for first launch`;
+      return this.choiceBody(
+        "setup · extensions",
+        detail,
+        this.extensionCandidates.map((extension) =>
+          firstRunExtensionLabel(extension, this.selectedExtensions.has(extension.source)),
+        ),
+        "space toggle  enter continue  / search  esc back",
+        width,
+        { query: this.search.query("extensions"), active: this.search.isActive("extensions") },
       );
     }
     if (this.scene === "auth") return this.authBody(width);
@@ -550,6 +629,7 @@ export class FirstTimeSetupComponent implements Component {
     labels: readonly string[],
     hint: string,
     columns: number,
+    search?: { readonly query: string; readonly active: boolean },
   ): RenderEntry[] {
     const indicator = this.stepIndicator(columns);
     const entries: RenderEntry[] = [
@@ -563,6 +643,17 @@ export class FirstTimeSetupComponent implements Component {
       { text: theme.fg("muted", detail), center: true, detail: true },
       { text: "" },
     ];
+    if (search !== undefined) {
+      entries.push({
+        text: theme.fg(
+          search.active ? "accent" : "dim",
+          search.query === "" ? "search  / to filter" : `search  ${search.query}`,
+        ),
+        center: true,
+        fit: true,
+      });
+      entries.push({ text: "" });
+    }
     labels.forEach((label, index) => {
       entries.push({
         text: this.optionLine(label, index),
@@ -612,6 +703,7 @@ export class FirstTimeSetupComponent implements Component {
     if (hint.includes("begin")) return "enter begin  esc";
     if (hint.includes("continue")) return "enter continue  esc";
     if (hint.includes("submit")) return "enter submit  esc";
+    if (hint.includes("/ search")) return "/ search  enter  esc";
     if (hint.includes("choose")) return "enter choose  esc";
     return "enter  esc";
   }
@@ -619,17 +711,21 @@ export class FirstTimeSetupComponent implements Component {
   /** Which position in the choice sequence the current scene holds; the exit menu reports the scene it overlays. */
   private stepIndicator(columns: number): string {
     const scene = this.scene === "exit" ? this.sceneBeforeExit : this.scene;
-    const index = SETUP_STEPS.indexOf(scene);
+    const steps =
+      this.extensionOptions.length === 0 ? SETUP_STEPS : [...SETUP_STEPS, "extensions" as const];
+    const index = steps.indexOf(scene);
     if (index === -1) return "";
     const step = index + 1;
-    const total = SETUP_STEPS.length;
+    const total = steps.length;
     if (columns < STEP_DOTS_MIN_COLUMNS) {
       return `${step}/${total}`;
     }
-    return SETUP_STEPS.map((_, dotIndex) => {
-      if (dotIndex === index) return theme.bold(theme.fg("accent", "●"));
-      return dotIndex < index ? theme.fg("accent", "●") : theme.fg("dim", "○");
-    }).join(" ");
+    return steps
+      .map((_, dotIndex) => {
+        if (dotIndex === index) return theme.bold(theme.fg("accent", "●"));
+        return dotIndex < index ? theme.fg("accent", "●") : theme.fg("dim", "○");
+      })
+      .join(" ");
   }
 
   private authBody(width: number): RenderEntry[] {
@@ -740,6 +836,8 @@ export class FirstTimeSetupComponent implements Component {
         return this.providerCandidates.length;
       case "models":
         return this.modelCandidates.length;
+      case "extensions":
+        return this.extensionCandidates.length;
       case "exit":
         return EXIT_OPTIONS.length;
       case "auth":
@@ -809,6 +907,10 @@ export class FirstTimeSetupComponent implements Component {
       if (selection !== undefined && this.isKnownModel(selection)) this.complete(selection);
       return;
     }
+    if (this.scene === "extensions") {
+      this.submitCompletion();
+      return;
+    }
     if (this.scene === "auth") {
       this.authorization.confirmSelection();
     }
@@ -818,8 +920,10 @@ export class FirstTimeSetupComponent implements Component {
     switch (this.selectionIndex) {
       case 0:
         this.providerListKind = "available";
-        this.providerCandidates = this.catalog.providers.filter(
-          (provider) => provider.configured && provider.models.length > 0,
+        this.prepareProviderCandidates(
+          this.catalog.providers.filter(
+            (provider) => provider.configured && provider.models.length > 0,
+          ),
         );
         if (this.providerCandidates.length === 0) {
           this.notice =
@@ -833,13 +937,15 @@ export class FirstTimeSetupComponent implements Component {
         return;
       case 1:
         this.providerListKind = "authorization";
-        this.providerCandidates = this.catalog.providers.flatMap((provider) =>
-          provider.models.length === 0
-            ? []
-            : firstRunProviderAuthorizations(provider).map((authorization) => ({
-                ...provider,
-                authorization,
-              })),
+        this.prepareProviderCandidates(
+          this.catalog.providers.flatMap((provider) =>
+            provider.models.length === 0
+              ? []
+              : firstRunProviderAuthorizations(provider).map((authorization) => ({
+                  ...provider,
+                  authorization,
+                })),
+          ),
         );
         if (this.providerCandidates.length === 0) {
           this.notice =
@@ -864,7 +970,9 @@ export class FirstTimeSetupComponent implements Component {
   }
 
   private showModels(models: readonly FirstRunProviderModel[], notice: string): void {
-    this.modelCandidates = models.filter((model) => this.isKnownModel(model));
+    this.modelSourceCandidates = models.filter((model) => this.isKnownModel(model));
+    this.search.reset("models");
+    this.applySearch("models");
     if (this.modelCandidates.length === 0) {
       this.enterScene("provider");
       this.selectionIndex = 0;
@@ -877,6 +985,12 @@ export class FirstTimeSetupComponent implements Component {
     this.selectionIndex = 0;
     this.notice = notice;
     this.requestRender();
+  }
+
+  private prepareProviderCandidates(providers: readonly FirstRunProvider[]): void {
+    this.providerSourceCandidates = [...providers];
+    this.search.reset("providers");
+    this.applySearch("providers");
   }
 
   private isKnownModel(selection: FirstRunProviderModel): boolean {
@@ -969,13 +1083,38 @@ export class FirstTimeSetupComponent implements Component {
     const selectedTheme = THEME_OPTIONS[this.themeIndex];
     const selectedAnalytics = ANALYTICS_OPTIONS[this.analyticsIndex];
     if (selectedTheme === undefined || selectedAnalytics === undefined) return;
+    this.selectedModel = selection;
+    if (this.extensionOptions.length > 0) {
+      this.extensionCandidates = [...this.extensionOptions];
+      this.search.reset("extensions");
+      this.enterScene("extensions");
+      this.selectionIndex = 0;
+      this.requestRender();
+      return;
+    }
+    this.submitCompletion();
+  }
+
+  private submitCompletion(): void {
+    const selectedTheme = THEME_OPTIONS[this.themeIndex];
+    const selectedAnalytics = ANALYTICS_OPTIONS[this.analyticsIndex];
+    if (selectedTheme === undefined || selectedAnalytics === undefined) return;
+    const extensionSources = this.extensionOptions
+      .filter((extension) => this.selectedExtensions.has(extension.source))
+      .map((extension) => extension.source);
     this.options.onSubmit({
       kind: "completed",
       theme: selectedTheme.value,
       shareAnalytics: selectedAnalytics.value,
-      ...(selection === undefined
+      ...(this.selectedModel === undefined
         ? {}
-        : { modelSelection: { provider: selection.provider, model: selection.model } }),
+        : {
+            modelSelection: {
+              provider: this.selectedModel.provider,
+              model: this.selectedModel.model,
+            },
+          }),
+      ...(extensionSources.length === 0 ? {} : { extensionSources }),
     });
   }
 

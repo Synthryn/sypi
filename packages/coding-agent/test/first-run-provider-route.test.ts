@@ -153,9 +153,10 @@ describe("first-run provider route", () => {
       },
     };
 
-    const anthropic = firstRunProviderCatalog(runtime).providers.find(
-      (provider) => provider.id === "anthropic",
-    );
+    const providerCatalog = firstRunProviderCatalog(runtime);
+    const anthropic = providerCatalog.providers.find((provider) => provider.id === "anthropic");
+    const deepseek = providerCatalog.providers.find((provider) => provider.id === "deepseek");
+    const openrouter = providerCatalog.providers.find((provider) => provider.id === "openrouter");
 
     expect(anthropic).toMatchObject({
       name: "Anthropic",
@@ -164,6 +165,49 @@ describe("first-run provider route", () => {
       authorizations: ["api_key", "oauth"],
     });
     expect(anthropic?.models.some((model) => model.model === "claude-haiku-4-5")).toBe(true);
+    expect(deepseek).toMatchObject({ name: "DeepSeek", authorizations: ["api_key"] });
+    expect(openrouter).toMatchObject({
+      name: "OpenRouter",
+      authorizations: ["api_key", "oauth"],
+    });
+  });
+
+  it("searches the configured provider list by name", async () => {
+    const searchableCatalog: FirstRunProviderCatalog = {
+      providers: [
+        {
+          id: "deepseek",
+          name: "DeepSeek",
+          configured: true,
+          authorizations: ["api_key"],
+          models: [{ provider: "deepseek", model: "deepseek-v4-flash" }],
+        },
+        {
+          id: "openrouter",
+          name: "OpenRouter",
+          configured: true,
+          authorizations: ["api_key", "oauth"],
+          models: [{ provider: "openrouter", model: "deepseek/deepseek-v4-flash" }],
+        },
+      ],
+    };
+    const setup = component(
+      route(
+        async () => {},
+        async () => searchableCatalog,
+      ),
+      () => undefined,
+    );
+
+    await enterProvider(setup);
+    setup.handleInput(CONFIRM);
+    setup.handleInput("/");
+    setup.handleInput("deepseek");
+
+    const rendered = plain(setup.render(80).join("\n"));
+    expect(rendered).toContain("DeepSeek");
+    expect(rendered).not.toContain("OpenRouter");
+    setup.dispose();
   });
 
   it("honors the selected API-key method when a provider also supports browser sign-in", async () => {

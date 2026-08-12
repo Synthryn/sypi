@@ -248,6 +248,29 @@ describe("first-run completion settings", () => {
     });
   });
 
+  it("persists selected extension sources in global packages", async () => {
+    const manager = SettingsManager.inMemory({
+      packages: [{ source: "npm:@synthryn/sypi-notes@1.0.0" }],
+    });
+
+    persistFirstTimeSetup(
+      manager,
+      {
+        kind: "completed",
+        theme: "dark",
+        shareAnalytics: false,
+        extensionSources: ["npm:@synthryn/sypi-notes@1.0.0", "npm:@synthryn/sypi-calendar@1.0.0"],
+      },
+      () => 123,
+    );
+    await manager.flush();
+
+    expect(manager.getGlobalSettings().packages).toEqual([
+      { source: "npm:@synthryn/sypi-notes@1.0.0" },
+      "npm:@synthryn/sypi-calendar@1.0.0",
+    ]);
+  });
+
   it("starts pending with scoped profile defaults and no settings artifact", () => {
     const profileDir = join(agentDir, "profiles");
     mkdirSync(profileDir, { recursive: true });
@@ -851,9 +874,51 @@ describe("first-time setup analytics default", () => {
     });
     const rendered = component.render(80).map(plain);
 
-    expect(rendered.filter((line) => line.trim() !== "")).toHaveLength(2);
+    expect(rendered.filter((line) => line.trim() !== "").length).toBeGreaterThan(2);
     expect(rendered.join("\n")).toContain("sypi");
-    expect(rendered.join("\n")).not.toContain("████");
+    expect(rendered.join("\n")).toMatch(/[█▀▄]/u);
+    component.dispose();
+  });
+
+  it("lets the user opt into extensions after the core setup choices", () => {
+    let result: FirstTimeSetupResult | undefined;
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      extensions: [
+        {
+          name: "calendar",
+          summary: "calendar tools",
+          source: "npm:@synthryn/sypi-calendar@1.0.0",
+          requirements: ["api-key: Calendar API key"],
+        },
+        {
+          name: "notes",
+          summary: "note tools",
+          source: "npm:@synthryn/sypi-notes@1.0.0",
+          requirements: [],
+        },
+      ],
+      onThemePreview: () => undefined,
+      onSubmit: (submitted) => {
+        result = submitted;
+      },
+      onCancel: () => undefined,
+    });
+
+    component.handleInput("\n");
+    component.handleInput("\n");
+    component.handleInput("\n");
+    expect(plain(component.render(80).join("\n"))).toContain("setup · extensions");
+    expect(plain(component.render(80).join("\n"))).toContain("Calendar API key");
+
+    component.handleInput(" ");
+    component.handleInput("\n");
+
+    expect(result).toMatchObject({
+      kind: "completed",
+      extensionSources: ["npm:@synthryn/sypi-calendar@1.0.0"],
+    });
     component.dispose();
   });
 
