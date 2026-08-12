@@ -87,6 +87,23 @@ The Settings screen also exposes the resource-discovery switchboard. `discovery.
 skills, MCP servers, commands, and tools as a whole; `discovery.allowUntrusted` allows project
 resources before trust. Per-source and per-kind switches remain available in the full JSON editor.
 
+### Debugging
+
+The `/settings debug` tab is a read-only diagnostic surface for the current process. It provides:
+
+- a masked, searchable view of SyPi flags, terminal variables, and provider-variable presence;
+- live process, session, model, terminal, and settings facts; and
+- a debug log capture containing terminal render widths and runtime facts.
+
+The Advanced tab contains the `debug` switch. `SYPI_DEBUG=1` (also `true`, `yes`, or `on`) enables
+the same mode for one launch and overrides the persisted switch. Session messages are included in
+the settings debug log only while debug mode is enabled. Credential-shaped environment values are
+never displayed; only their presence is reported.
+
+```json
+{ "debug": true }
+```
+
 ### Network
 
 | Setting     | Type   | Default | Description                                                                    |

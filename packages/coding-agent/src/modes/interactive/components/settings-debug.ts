@@ -72,7 +72,7 @@ function isProviderEnvironmentKey(name: string): boolean {
 }
 
 function compactValue(value: string): string {
-  return value.replace(/[\u0000-\u001f\u007f\u001b]+/gu, " ").trim();
+  return value.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim();
 }
 
 function environmentDisplayValue(name: string, value: string | undefined): DebugEnvironmentRow {
