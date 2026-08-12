@@ -11,6 +11,7 @@ import {
 export type MotionSchedule = (periodMs: number, callback: () => void) => () => void;
 
 const SCENE_FRAME_COUNT = 4;
+const GEM_FRAME_COUNT = 3;
 
 function scheduleInterval(periodMs: number, callback: () => void): () => void {
   let stopped = false;
@@ -102,7 +103,13 @@ export class FirstTimeSetupMotion {
   }
 
   animationFrame(): number | undefined {
-    return this.intro.periodMs === 0 ? undefined : this.intro.animationFrame();
+    return this.gemFrame();
+  }
+
+  gemFrame(): number | undefined {
+    if (this.intro.periodMs === 0) return undefined;
+    const frame = this.intro.animationFrame();
+    return frame < GEM_FRAME_COUNT ? frame : undefined;
   }
 
   sceneFrame(): number | undefined {

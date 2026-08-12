@@ -37,8 +37,8 @@ const MAX_WIDTH_CELLS = 28;
 const GEM_WIDTH = 28;
 const GEM_HEIGHT = 16;
 const GEM_SUBPIXEL_HEIGHT = GEM_HEIGHT * 2;
-const GEM_HIGHLIGHT_WIDTH = 3;
-const GEM_HIGHLIGHT_TRAVEL = GEM_WIDTH + GEM_HIGHLIGHT_WIDTH - 1;
+const GEM_GLINT_CENTER_COLUMN = Math.floor(GEM_WIDTH / 2);
+const GEM_GLINT_CENTER_ROW = Math.floor(GEM_HEIGHT / 2);
 
 type GemFacet = "P" | "O" | "D" | "L";
 type GemPixel = GemFacet | undefined;
@@ -156,15 +156,16 @@ function coloredCell(
 ): string {
   const facet = top ?? bottom;
   if (facet === undefined) return " ";
-  // Keep the sweep legible when a terminal collapses inverse/bold styling.
   if (highlighted) {
-    const cell = `\x1b[${colorCode(facet, mode, "foreground")}m@\x1b[39m`;
-    return `\x1b[7m\x1b[1m${cell}\x1b[22m\x1b[27m`;
+    return `\x1b[1m\x1b[${colorCode(facet, mode, "foreground")}m*\x1b[39;22m`;
   }
-  if (top === bottom) return `\x1b[${colorCode(facet, mode, "foreground")}m█\x1b[39m`;
-  if (top === undefined) return `\x1b[${colorCode(facet, mode, "foreground")}m▄\x1b[39m`;
-  if (bottom === undefined) return `\x1b[${colorCode(facet, mode, "foreground")}m▀\x1b[39m`;
-  return `\x1b[${colorCode(top, mode, "foreground")}m\x1b[${colorCode(bottom, mode, "background")}m▀\x1b[39;49m`;
+  const rendered = (() => {
+    if (top === bottom) return `\x1b[${colorCode(facet, mode, "foreground")}m█\x1b[39m`;
+    if (top === undefined) return `\x1b[${colorCode(facet, mode, "foreground")}m▄\x1b[39m`;
+    if (bottom === undefined) return `\x1b[${colorCode(facet, mode, "foreground")}m▀\x1b[39m`;
+    return `\x1b[${colorCode(top, mode, "foreground")}m\x1b[${colorCode(bottom, mode, "background")}m▀\x1b[39;49m`;
+  })();
+  return rendered;
 }
 
 function triangleSign(point: GemPoint, a: GemPoint, b: GemPoint): number {
@@ -197,7 +198,7 @@ const GEM_RASTER: ReadonlyArray<readonly GemPixel[]> = Array.from(
 );
 
 function uncoloredCell(top: GemPixel, bottom: GemPixel, highlighted: boolean): string {
-  if (highlighted && (top !== undefined || bottom !== undefined)) return "@";
+  if (highlighted && (top !== undefined || bottom !== undefined)) return "*";
   if (top === undefined && bottom === undefined) return " ";
   if (top === bottom && top !== undefined) return GEM_ASCII_SHADE[top];
   if (top === undefined) return "▄";
@@ -205,34 +206,33 @@ function uncoloredCell(top: GemPixel, bottom: GemPixel, highlighted: boolean): s
   return GEM_ASCII_SHADE[top];
 }
 
-/** The 28-cell gem centered in `columns`; empty when the surface is too narrow. */
-function renderTerminalGem(columns: number, frame?: number): string[] {
+function isGlintCell(column: number, row: number, frame: number | undefined): boolean {
+  if (frame === undefined || frame <= 0 || frame >= 3) return false;
+  const radius = frame === 1 ? 0 : 1;
+  return (
+    Math.abs(column - GEM_GLINT_CENTER_COLUMN) + Math.abs(row - GEM_GLINT_CENTER_ROW) <= radius
+  );
+}
+
+/** The 28-cell gem in either a surface-width or fixed mark-width canvas. */
+function renderTerminalGem(columns: number, frame?: number, centered = true): string[] {
   if (columns < GEM_WIDTH) return [];
   const mode = gemColorMode();
-  const pad = " ".repeat(Math.max(0, Math.floor((columns - GEM_WIDTH) / 2)));
+  const pad = centered ? " ".repeat(Math.max(0, Math.floor((columns - GEM_WIDTH) / 2))) : "";
   return Array.from({ length: GEM_HEIGHT }, (_rowValue, rowIndex) => {
     const topRow = GEM_RASTER[rowIndex * 2] ?? [];
     const bottomRow = GEM_RASTER[rowIndex * 2 + 1] ?? [];
     const cells = Array.from({ length: GEM_WIDTH }, (_columnValue, columnIndex) => {
       const top = topRow[columnIndex];
       const bottom = bottomRow[columnIndex];
-      const sweepStart = (() => {
-        if (frame === undefined) return -GEM_HIGHLIGHT_WIDTH;
-        const cycle = GEM_HIGHLIGHT_TRAVEL * 2;
-        const phase = (frame + rowIndex * 2) % cycle;
-        const distance = phase <= GEM_HIGHLIGHT_TRAVEL ? phase : cycle - phase;
-        return distance - GEM_HIGHLIGHT_WIDTH;
-      })();
-      const highlighted =
-        frame !== undefined &&
-        columnIndex >= sweepStart &&
-        columnIndex < sweepStart + GEM_HIGHLIGHT_WIDTH;
+      const highlighted = isGlintCell(columnIndex, rowIndex, frame);
       if (mode === "none") return uncoloredCell(top, bottom, highlighted);
       return coloredCell(top, bottom, mode, highlighted);
     });
-    // Transparent cells at the right edge must stay unwritten: emitting spaces
-    // there would erase a host background or leave a false shadow beside the gem.
-    return (pad + cells.join("")).trimEnd();
+    const line = pad + cells.join("");
+    // Surface canvases avoid painting transparent cells. Fixed mark canvases
+    // retain all 28 cells so a parent can center every raster row as one unit.
+    return centered ? line.trimEnd() : line;
   });
 }
 
@@ -258,7 +258,7 @@ function cellSize(
 let imageId: number | undefined;
 
 /** The PNG mark through the terminal image protocol; undefined when unsupported. */
-function renderImageMark(width: number, frame?: number): string[] | undefined {
+function renderImageMark(width: number, frame?: number, centered = true): string[] | undefined {
   // Image protocols cannot tint an individual cell, so live frames use the
   // equivalent ASCII mark and return to the static asset when settled.
   if (frame !== undefined) return undefined;
@@ -288,7 +288,7 @@ function renderImageMark(width: number, frame?: number): string[] | undefined {
 
   // Centering shifts the cursor before the protocol sequence; trailing
   // padding would paint text over the composited mark, so it is omitted.
-  const pad = " ".repeat(Math.max(0, Math.floor((width - size.columns) / 2)));
+  const pad = centered ? " ".repeat(Math.max(0, Math.floor((width - size.columns) / 2))) : "";
 
   if (caps.images === "kitty") {
     return [pad + result.sequence, ...Array.from({ length: result.rows - 1 }, () => "")];
@@ -298,28 +298,40 @@ function renderImageMark(width: number, frame?: number): string[] | undefined {
   return [...Array.from({ length: rowOffset }, () => ""), pad + moveUp + result.sequence];
 }
 
+export type GemCanvas = "surface" | "mark";
+
 /** Render the SyPi gem mark, with a terminal raster fallback for small hosts. */
-export function renderGemMark(width: number, frame?: number, useImage = true): string[] {
+export function renderGemMark(
+  width: number,
+  frame?: number,
+  useImage = true,
+  canvas: GemCanvas = "surface",
+): string[] {
   const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-  const imageLines = useImage ? renderImageMark(columns, frame) : undefined;
+  const centered = canvas === "surface";
+  const imageLines = useImage ? renderImageMark(columns, frame, centered) : undefined;
   if (imageLines !== undefined) return imageLines;
-  return renderTerminalGem(columns, frame);
+  return renderTerminalGem(columns, frame, centered);
 }
 
 export interface SyPiLogoOptions {
   /** Terminal surfaces opt out of image protocols for stable, seam-free output. */
   readonly useImage?: boolean;
+  /** Use `mark` when the parent owns row centering for a fixed 28-cell canvas. */
+  readonly canvas?: GemCanvas;
 }
 
 /** Cached wrapper around {@link renderGemMark} for components. */
 export class SyPiLogoComponent implements Component {
   private readonly useImage: boolean;
+  private readonly canvas: GemCanvas;
   private cachedLines?: string[];
   private cachedWidth?: number;
   private cachedFrame?: number;
 
   constructor(options: SyPiLogoOptions = {}) {
     this.useImage = options.useImage ?? true;
+    this.canvas = options.canvas ?? "surface";
   }
 
   invalidate(): void {
@@ -340,7 +352,7 @@ export class SyPiLogoComponent implements Component {
     ) {
       return this.cachedLines;
     }
-    const lines = renderGemMark(columns, normalizedFrame, this.useImage);
+    const lines = renderGemMark(columns, normalizedFrame, this.useImage, this.canvas);
     this.cachedLines = lines;
     this.cachedWidth = columns;
     this.cachedFrame = normalizedFrame;
