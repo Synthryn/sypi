@@ -16,7 +16,6 @@
     "packages/coding-agent/src/core/package-manager.ts": 2024,
     "packages/coding-agent/src/core/session-manager.ts": 2015,
     "packages/coding-agent/src/core/settings-manager.ts": 1331,
-    "packages/coding-agent/src/core/tool-results.ts": 728,
     "packages/coding-agent/src/index.ts": 1504,
     "packages/coding-agent/src/main.ts": 1253,
     "packages/coding-agent/src/modes/interactive/components/config-selector.ts": 1009,

@@ -20,6 +20,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { auditGateDecision, auditPostureChange } from "./audit-log.ts";
+import { ceilingRejection, requestForPolicy } from "./tool-authority-guards.ts";
 import {
   bindPermissionApprovalRequest,
   type PermissionApprovalHost,
@@ -390,39 +391,12 @@ export function clearAuthorityLedger(reason: string): void {
   activeAuthority().clearLedger(reason);
 }
 
-/**
- * Deny with the ceiling's own voice. A subagent asking for a tool its parent did not grant is not a
- * policy question, so no decider is consulted and no prompt can widen it.
- */
-function ceilingRejection(
-  authority: ToolAuthority,
-  request: AuthorityRequest,
-): AuthorityVerdict | undefined {
-  const tools = authority.ceiling().tools;
-  if (tools === undefined || tools.includes(request.tool)) return undefined;
-  return {
-    outcome: "reject",
-    gate: "security",
-    reason: `sypi authority: this subagent was not granted the \`${request.tool}\` tool`,
-    remedy: "ask the owning session to run it, or spawn the subagent with that tool granted",
-  };
-}
-
-function permissionPromptMode(authority: ToolAuthority, tool: string): PermissionPromptMode {
+export function permissionPromptMode(authority: ToolAuthority, tool: string): PermissionPromptMode {
   // Delegation is an internal capability: explicit rules and safety floors still decide first,
   // but an unmatched `agent` call never needs user consent. A child may not escalate any other
   // unmatched tool call because its parent already fixed the child's grant in the ceiling.
   if (tool === "agent") return "allow";
   return authority.ceiling().tools === undefined ? "forward" : "deny";
-}
-
-function requestForPolicy(authority: ToolAuthority, request: AuthorityRequest): AuthorityRequest {
-  if (request.prompt === undefined || permissionPromptMode(authority, request.tool) === "forward") {
-    return request;
-  }
-  const promptless: AuthorityRequest = { ...request };
-  Reflect.deleteProperty(promptless, "prompt");
-  return promptless;
 }
 
 /**

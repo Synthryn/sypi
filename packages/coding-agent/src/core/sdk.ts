@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import {
   Agent,
   type AgentMessage,
@@ -24,6 +23,7 @@ import { PermissionRulesetStore } from "./permission-ruleset-store.ts";
 import { PermissionGuardStore } from "./permission-guard-store.ts";
 import { PermissionAuthorityService } from "./permission-authority-service.ts";
 import type { CheckpointLifecycleHost } from "./checkpoint-lifecycle.ts";
+import { createCheckpointHost } from "./checkpoint-host.ts";
 import { PromptCacheAuditService } from "./prompt-cache-audit.ts";
 import { formatNoModelsAvailableMessage } from "./auth-guidance.ts";
 import {
@@ -76,24 +76,6 @@ import {
 // or invoke low-level agent loops without supplying streamFn. Agent core remains
 // provider-agnostic and does not import sypi-ai/compat itself.
 setDefaultStreamFn(streamSimple);
-
-function checkpointExitCode(error: unknown): number {
-  if (typeof error !== "object" || error === null || !("code" in error)) return 1;
-  const code = error.code;
-  return typeof code === "number" ? code : 1;
-}
-
-function createCheckpointHost(): CheckpointLifecycleHost {
-  return {
-    run: async (command, args) =>
-      await new Promise((resolve) => {
-        execFile(command, args, { encoding: "utf8" }, (error, stdout, stderr) => {
-          resolve({ stdout, stderr, code: error === null ? 0 : checkpointExitCode(error) });
-        });
-      }),
-    config: () => ({ listLimit: 20, execOutputClamp: 500 }),
-  };
-}
 
 export interface CreateAgentSessionOptions {
   /** Working directory for project-local discovery. Default: process.cwd() */
@@ -215,12 +197,6 @@ export {
   createLsTool,
 };
 
-// Helper Functions
-
-function getDefaultAgentDir(): string {
-  return getAgentDir();
-}
-
 /**
  * Create an AgentSession with the specified options.
  *
@@ -260,7 +236,7 @@ export async function createAgentSession(
   options: CreateAgentSessionOptions = {},
 ): Promise<CreateAgentSessionResult> {
   const cwd = resolvePath(options.cwd ?? options.sessionManager?.getCwd() ?? process.cwd());
-  const agentDir = options.agentDir ? resolvePath(options.agentDir) : getDefaultAgentDir();
+  const agentDir = options.agentDir ? resolvePath(options.agentDir) : getAgentDir();
   let resourceLoader = options.resourceLoader;
   const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
   const profileContext =
