@@ -4,11 +4,14 @@
  * formats, registry and segment builders it composes are re-exported here, so
  * callers keep importing one module.
  */
-import { rule, visibleWidth } from "../../../extension-api.ts";
+import { rule } from "../../../extension-api.ts";
 import { inlineBarCells } from "./hud-format.ts";
-import { CELL_SEP, fitSegments, joinCells, joinSoft, SEP, segmentsWidth } from "./hud-layout.ts";
+import { CELL_SEP, joinCells, joinSoft, SEP, wrapSegments } from "./hud-layout.ts";
 import { buildCells, buildSoft, warningsRow } from "./hud-segments.ts";
 import type { HudState, HudStyle, Span } from "./hud-types.ts";
+
+/** Provider rows use a shorter icon-led form below this width. */
+const COMPACT_COLUMNS = 96;
 
 export {
   ICONS,
@@ -41,7 +44,9 @@ export { providerRow, tempoSpans, warningsRow, type UsageRowOptions } from "./hu
 export function renderHud(state: HudState, now: number, columns: number): Span[][] {
   const cells = inlineBarCells(columns);
 
-  const l1 = joinCells(fitSegments(buildCells(state, now, state.order), columns, CELL_SEP.text, 2));
+  const l1 = wrapSegments(buildCells(state, now, state.order), columns, CELL_SEP.text, 2).map(
+    joinCells,
+  );
 
   // separator rule between an open Convention-A board and the footer, so the
   // board's last row doesn't visually run into the statusline (core `rule`).
@@ -50,18 +55,16 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
       ? [[{ color: "dim", text: rule()(columns)[0] ?? "" }]]
       : [];
 
-  let soft = fitSegments(buildSoft(state, now, cells, false, state.order), columns, SEP.text);
-  if (segmentsWidth(soft, visibleWidth(SEP.text), 0) > columns) {
-    // sticky segments alone still overflow → re-render them in compact form
-    soft = fitSegments(buildSoft(state, now, cells, true, state.order), columns, SEP.text);
-  }
-  const l2 = joinSoft(soft);
+  const l2 = wrapSegments(
+    buildSoft(state, now, cells, columns < COMPACT_COLUMNS, state.order),
+    columns,
+    SEP.text,
+  ).map(joinSoft);
 
   // An order can list only line-1 ids or only line-2 ids; a line with no
   // segments is left out rather than reserving a blank footer row.
   const body: Span[][] = [];
-  if (l1.length > 0) body.push(l1);
-  if (l2.length > 0) body.push(l2);
+  body.push(...l1, ...l2);
   const warn = warningsRow(state);
   if (warn.length > 0) body.push(warn);
   // The rule only separates a board from the footer, so it needs a footer.

@@ -64,23 +64,23 @@ export function formatTokens(count: number): string {
   return `${(count / 1_000_000).toFixed(1)}M`;
 }
 
-/** Session duration: `under 1m` / `23m` / `1h23m`. */
+/** Session duration: `<1m` / `23m` / `1h23m`. */
 export function formatElapsed(ms: number): string {
-  if (Number.isNaN(ms) || ms < 60_000) return "under 1m";
+  if (Number.isNaN(ms) || ms < 60_000) return "<1m";
   const minutes = Math.floor(ms / 60_000);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return h > 0 ? `${h}h${String(m).padStart(2, "0")}m` : `${m}m`;
 }
 
-/** The `(+M)` tps suffix and main rate, or undefined when neither is present. */
+/** The compact generation rate and subagent suffix, or undefined when absent. */
 export function tpsText(tps: number | undefined, sub: number | undefined): string | undefined {
   const hasMain = tps !== undefined;
   const hasSub = sub !== undefined && sub > 0;
   if (!hasMain && !hasSub) return undefined;
-  const main = `${Math.round(tps ?? 0)} tok/s`;
+  const main = `${Math.round(tps ?? 0)}/s`;
   // `sub` is already a per-second rate (see readSubagentTps); round for display.
-  return hasSub ? `${main} (+${formatTokens(Math.round(sub))})` : main;
+  return hasSub ? `${main} +${formatTokens(Math.round(sub))}/s` : main;
 }
 
 /** A short duration for TTFT: `420ms` under a second, else `1.2s`. */

@@ -35,7 +35,7 @@ import {
 /** fa-lock - the plan-mode read-only gate (NF-patched terminal). */
 const PLAN_LOCK = "\u{f023}";
 
-/** tempo segment: `ttft 420ms · gen 78 tok/s` (either half `—` when unavailable). */
+/** tempo segment: `ttft 420ms · gen 78/s` (either half `—` when unavailable). */
 export function tempoSpans(tempo: HudTempo): Span[] {
   const spans: Span[] = [
     { color: "muted", text: "ttft " },
@@ -44,7 +44,7 @@ export function tempoSpans(tempo: HudTempo): Span[] {
     { color: "muted", text: "gen " },
     {
       color: "text",
-      text: typeof tempo.tps === "number" ? `${Math.round(tempo.tps)} tok/s` : TPS_NONE,
+      text: typeof tempo.tps === "number" ? `${Math.round(tempo.tps)}/s` : TPS_NONE,
     },
   ];
   return spans;
@@ -81,7 +81,7 @@ export interface UsageRowOptions {
   cells: number;
   thresholds: Thresholds;
   freshnessMs: number;
-  /** Narrow form: no icon, no inner `·`, no reset countdown, no spelled-out age. */
+  /** Narrow form: icon-only provider, no inner `·`, reset countdown, or age label. */
   compact?: boolean;
 }
 
@@ -93,7 +93,7 @@ export function providerRow(reading: UsageReading, options: UsageRowOptions): Sp
   const compact = options.compact === true;
   const stale = readingStale(reading, now, freshnessMs);
   const icon = reading.icon;
-  const name = icon === undefined || compact ? reading.label : `${icon} ${reading.label}`;
+  const name = icon === undefined ? reading.label : compact ? icon : `${icon} ${reading.label}`;
   const spans: Span[] = [{ color: "text", text: name }];
   reading.windows.forEach((cell, i) => {
     spans.push({ color: "dim", text: i === 0 ? " " : compact ? " " : " · " });
@@ -131,12 +131,12 @@ function usageFreshnessOf(state: HudState): number {
   return state.usageFreshnessMs ?? DEFAULT_USAGE_FRESHNESS_MS;
 }
 
-/** Line-1 hard cells, left → right in survival order (agents pill drops first). */
+/** Line-1 hard cells, left → right in default display order. */
 export function buildCells(state: HudState, now: number, order?: readonly string[]): Segment[] {
   const cells: Record<string, Segment[]> = {};
 
   // A live back-off leads the line: it is the one reading that changes what the
-  // user does next, so it must survive every width the others are cut at.
+  // user does next, so it stays first in every wrapped layout.
   const blocked = blockedFor(state.usage, now);
   if (blocked !== undefined) {
     cells["blocked"] = [
@@ -150,7 +150,8 @@ export function buildCells(state: HudState, now: number, order?: readonly string
   const model: Span[] = [];
   if (state.modelIcon !== undefined) model.push({ color: "accent", text: `${state.modelIcon} ` });
   model.push({ color: "accent", text: state.modelName });
-  if (state.effort !== undefined) model.push({ color: "muted", text: ` ${state.effort}` });
+  if (state.effort !== undefined)
+    model.push({ color: "muted", text: ` ${ICONS.effort} ${state.effort}` });
   cells["model"] = [{ spans: model, sticky: true }];
 
   if (state.contextPercent !== undefined) {
@@ -163,7 +164,7 @@ export function buildCells(state: HudState, now: number, order?: readonly string
           spans: [
             {
               color: thresholdColor(pct, thresholds),
-              text: `context ${bar(pct)} ${pct}%${window}`,
+              text: `${ICONS.context} ${bar(pct)} ${pct}%${window}`,
             },
           ],
           sticky: true,
@@ -172,7 +173,7 @@ export function buildCells(state: HudState, now: number, order?: readonly string
     } else {
       cells["context"] = [
         {
-          spans: [{ color: contextColor(pct), text: `context ${pct}%${window}` }],
+          spans: [{ color: contextColor(pct), text: `${ICONS.context} ${pct}%${window}` }],
           sticky: true,
         },
       ];
@@ -211,7 +212,7 @@ export function buildCells(state: HudState, now: number, order?: readonly string
   if (state.branch !== undefined) {
     const spans: Span[] = [{ color: "text", text: `${ICONS.branch} ${state.branch}` }];
     if (state.unpushed !== undefined && state.unpushed > 0) {
-      spans.push({ color: "accent", text: ` ahead ${state.unpushed}` });
+      spans.push({ color: "accent", text: ` ↑${state.unpushed}` });
     }
     if (state.diff !== undefined && state.diff.files > 0) {
       spans.push({ color: "dim", text: `  ${state.diff.files}` });
@@ -221,7 +222,7 @@ export function buildCells(state: HudState, now: number, order?: readonly string
     cells["branch"] = [{ spans }];
   }
 
-  cells["profile"] = [{ spans: [{ color: "success", text: state.profile }] }];
+  cells["profile"] = [{ spans: [{ color: "success", text: `${ICONS.profile} ${state.profile}` }] }];
   if (state.activeAgent !== undefined) {
     cells["agent"] = [
       { spans: [{ color: "accent", text: `${ICONS.agent} ${state.activeAgent}` }] },
@@ -233,7 +234,7 @@ export function buildCells(state: HudState, now: number, order?: readonly string
   return orderedSegments(cells, order, CELL_ORDER_DEFAULT);
 }
 
-/** Line-2 soft segments, left → right in survival order (cwd drops first). */
+/** Line-2 soft segments, left → right in default display order. */
 export function buildSoft(
   state: HudState,
   now: number,
@@ -243,15 +244,13 @@ export function buildSoft(
 ): Segment[] {
   const soft: Record<string, Segment[]> = {};
   if (state.costUsd !== undefined) {
-    const cost = `$${state.costUsd.toFixed(2)}${compact ? "" : " session"}`;
+    const cost = `$${state.costUsd.toFixed(2)}`;
     soft["cost"] = [{ spans: [{ color: "text", text: `${ICONS.cost} ${cost}` }], sticky: true }];
   }
   if (state.cacheHitPercent !== undefined) {
     soft["cache"] = [
       {
-        spans: [
-          { color: "muted", text: `${ICONS.cache} cache ${Math.round(state.cacheHitPercent)}%` },
-        ],
+        spans: [{ color: "muted", text: `${ICONS.cache} ${Math.round(state.cacheHitPercent)}%` }],
         sticky: true,
       },
     ];
@@ -313,8 +312,8 @@ export function buildSoft(
   }
   if (state.dir !== undefined)
     soft["dir"] = [{ spans: [{ color: "dim", text: `${ICONS.directory} ${state.dir}` }] }];
-  // plan mode is a session mode indicator, so it is sticky: it must never be
-  // dropped by width fitting while the read-only gate is active. Painted as a
+  // plan mode is a session mode indicator, so it is sticky: it stays visible in
+  // every wrapped layout while the read-only gate is active. Painted as a
   // chip (amber "plan" + bright "read-only" on the pending surface) so it is
   // the loudest HUD segment; the label alone carries the meaning, so the
   // monochrome path still reads as a gate.

@@ -28,24 +28,25 @@ export interface Span {
 /** One footer segment: spans plus whether width degradation may drop it. */
 export interface Segment {
   spans: Span[];
-  /** Sticky segments are never dropped (user-explicit: cost, cache, first provider bars). */
+  /** Sticky segments identify user-important readings for any future degradation. */
   sticky?: boolean;
 }
 
 /**
- * Named HUD prefixes. Persistent branch and elapsed labels stay portable so a
- * terminal without Nerd Font support never renders a replacement box.
+ * Named HUD prefixes. The primary symbols stay in the Unicode symbol blocks so
+ * a terminal without Nerd Font support still gets a meaningful marker.
  */
 export const ICONS = {
-  branch: "branch",
-  elapsed: "elapsed",
+  branch: "⎇",
+  elapsed: "◷",
   reset: "",
   effort: "",
   warning: "",
-  context: "",
+  context: "◔",
   cache: "",
   ultra: "",
   agent: "",
+  profile: "◎",
   claude: "",
   openai: "",
   grok: "",

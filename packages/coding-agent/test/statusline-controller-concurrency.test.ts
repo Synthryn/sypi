@@ -202,8 +202,8 @@ describe("statusline controller: overlapping async builds", () => {
       const rendered = renderFooter(setFooter);
       expect(rendered).toContain("refreshed");
       // subagentTps (10 = 100 tokens / 10s window) must survive the commit —
-      // formatTokens(10) renders as "(+10".
-      expect(rendered).toContain("(+10");
+      // the compact rate renders as "+10/s".
+      expect(rendered).toContain("+10/s");
     } finally {
       vi.useRealTimers();
     }

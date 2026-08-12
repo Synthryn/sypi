@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { clampLines, visibleWidth } from "../src/core/tui/width.ts";
 import {
+  ICONS,
   formatTokens,
   renderHud,
   STATUSLINE_SEGMENT_IDS,
@@ -75,11 +76,78 @@ describe("package-owned statusline components", () => {
     const text = lines.map((line) => line.map((span) => span.text).join(""));
     const allText = text.join("\n");
 
-    expect(text[0]).toContain("context 0% 200k");
-    expect(text[0]).toContain("branch deepseek/cleanup");
-    expect(text[0]).toContain("ahead 33");
-    expect(text[1]).toContain("elapsed under 1m");
+    expect(text[0]).toContain(`${ICONS.context} 0% 200k`);
+    expect(text[0]).toContain(`${ICONS.branch} deepseek/cleanup`);
+    expect(text[0]).toContain("↑33");
+    expect(text[1]).toContain(`${ICONS.elapsed} <1m`);
     expect(allText).not.toMatch(/[\uE000-\uF8FF]/);
+  });
+
+  it("uses icon-first labels for the default HUD vocabulary", () => {
+    const now = Date.UTC(2026, 0, 1);
+    const lines = renderHud(
+      {
+        modelName: "test-model",
+        effort: "low",
+        profile: "personal",
+        usage: [],
+        contextPercent: 42,
+        contextWindow: 200_000,
+        branch: "main",
+        costUsd: 1.23,
+        cacheHitPercent: 87,
+        tokensUp: 4000,
+        tokensDown: 1000,
+        sessionStartMs: now,
+        dir: "~/work",
+      },
+      now,
+      160,
+    ).map((line) => line.map((span) => span.text).join(""));
+
+    expect(lines[0]).toContain(`${ICONS.context} 42% 200k`);
+    expect(lines[0]).toContain(`${ICONS.branch} main`);
+    expect(lines[0]).toContain(`${ICONS.profile} personal`);
+    expect(lines[1]).toContain(`${ICONS.cache} 87%`);
+    expect(lines[1]).toContain(`↑4.0k ${ICONS.tokensDown} ↓1.0k`);
+    expect(lines[1]).toContain(`${ICONS.elapsed} <1m`);
+    expect(lines[1]).not.toContain(" session");
+    expect(lines[1]).not.toContain("cache ");
+    expect(lines[1]).not.toContain("elapsed ");
+  });
+
+  it("wraps complete segments instead of dropping overflow", () => {
+    const now = Date.UTC(2026, 0, 1, 0, 1, 0);
+    const lines = renderHud(
+      {
+        modelName: "test-model",
+        profile: "personal",
+        usage: [],
+        contextPercent: 42,
+        contextWindow: 200_000,
+        branch: "feature/statusline",
+        unpushed: 2,
+        diff: { files: 3, insertions: 24, deletions: 6 },
+        costUsd: 1.23,
+        tokensUp: 4000,
+        tokensDown: 1000,
+        dir: "~/work/sypi",
+        sessionStartMs: now - 60_000,
+      },
+      now,
+      38,
+    ).map((line) => line.map((span) => span.text).join(""));
+
+    expect(lines.length).toBeGreaterThan(2);
+    expect(lines.every((line) => visibleWidth(line) <= 38)).toBe(true);
+    const text = lines.join("\n");
+    expect(text).toContain("feature/statusline");
+    expect(text).toContain("↑2");
+    expect(text).toContain("+24");
+    expect(text).toContain("-6");
+    expect(text).toContain("$1.23");
+    expect(text).toContain("~/work/sypi");
+    expect(lines.every((line) => !line.startsWith(" · "))).toBe(true);
   });
 
   it("reserves warning color for cautionary statusline state", () => {
@@ -100,7 +168,7 @@ describe("package-owned statusline components", () => {
     const colorOf = (text: string): Span["color"] | undefined =>
       lines.find((span) => span.text.includes(text))?.color;
 
-    expect(colorOf("ahead 2")).toBe("accent");
+    expect(colorOf("↑2")).toBe("accent");
     expect(colorOf("2 agents live")).toBe("accent");
     expect(colorOf("!example.com")).toBe("warning");
     expect(colorOf("plan ·")).toBe("warning");

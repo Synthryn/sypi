@@ -1,8 +1,9 @@
 /**
  * sypi-statusline/hud-layout — the segment registry and the width math over it:
- * the default id order per line, the profile whitelist walk, drop-until-it-fits
- * degradation, and the two join idioms (hard chip cells on line 1, soft ` · `
- * separators on line 2). Knows segment widths, never segment contents.
+ * the default id order per line, the profile whitelist walk, responsive
+ * segment wrapping, and the two join idioms (hard chip cells on primary rows,
+ * soft ` · ` separators on detail rows). Knows segment widths, never segment
+ * contents.
  */
 import { visibleWidth } from "../../../extension-api.ts";
 import type { Segment, Span, ThemeBgToken } from "./hud-types.ts";
@@ -22,24 +23,26 @@ export function segmentsWidth(segments: readonly Segment[], sepWidth: number, pa
   return content + Math.max(0, segments.length - 1) * sepWidth;
 }
 
-/** Drops non-sticky segments right-to-left until the joined line fits
- *  `columns`; sticky segments stay even when they still overflow, and the
- *  leftmost segment survives a line that can never fit. Runs up to three times
- *  per paint at once a second, so it stays allocation-light. */
-export function fitSegments(
+/** Pack complete segments into rows without splitting a chip or separator. */
+export function wrapSegments(
   segments: readonly Segment[],
   columns: number,
   separator: string,
   pad: number = 0,
-): Segment[] {
-  const kept = [...segments];
+): Segment[][] {
+  const width = Math.max(1, Math.floor(columns));
   const separatorWidth = visibleWidth(separator);
-  while (kept.length > 1 && segmentsWidth(kept, separatorWidth, pad) > columns) {
-    const drop = kept.findLastIndex((segment) => segment.sticky !== true);
-    if (drop < 0) break;
-    kept.splice(drop, 1);
+  const rows: Segment[][] = [];
+  let row: Segment[] = [];
+  for (const segment of segments) {
+    if (row.length > 0 && segmentsWidth([...row, segment], separatorWidth, pad) > width) {
+      rows.push(row);
+      row = [];
+    }
+    row.push(segment);
   }
-  return kept;
+  if (row.length > 0) rows.push(row);
+  return rows;
 }
 
 /** Join line-2 segments with soft ` · ` separators. */
@@ -64,7 +67,7 @@ export function joinCells(segments: readonly Segment[]): Span[] {
   return line;
 }
 
-/** Line-1 cell ids in default survival order (left → right). */
+/** Line-1 cell ids in default display order (left → right). */
 export const CELL_ORDER_DEFAULT: readonly string[] = [
   "blocked",
   "model",
@@ -78,7 +81,7 @@ export const CELL_ORDER_DEFAULT: readonly string[] = [
   "agentsPill",
 ];
 
-/** Line-2 soft segment ids in default order (left → right). */
+/** Line-2 soft segment ids in default display order (left → right). */
 export const SOFT_ORDER_DEFAULT: readonly string[] = [
   "cost",
   "cache",
