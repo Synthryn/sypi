@@ -218,6 +218,24 @@ describe("sypi logo component", () => {
     expect(component.render(80)[0]).toContain(kittyPrefix);
   });
 
+  it("keeps mark canvases fixed-width and uses a restrained center glint", () => {
+    const previous = process.env.NO_COLOR;
+    process.env.NO_COLOR = "1";
+    try {
+      const component = new SyPiLogoComponent({ useImage: false, canvas: "mark" });
+      const still = component.render(80);
+      const glint = component.render(80, 1);
+      const settled = component.render(80, 3);
+
+      expect(still.every((line) => visibleWidth(line) === 28)).toBe(true);
+      expect(glint.join("\n")).toContain("*");
+      expect(settled.join("\n")).not.toContain("*");
+    } finally {
+      if (previous === undefined) delete process.env.NO_COLOR;
+      else process.env.NO_COLOR = previous;
+    }
+  });
+
   it("draws a centered kitty sequence with reserved rows", () => {
     setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
     const component = new SyPiLogoComponent();

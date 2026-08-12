@@ -715,7 +715,7 @@ describe("first-time setup analytics default", () => {
       },
     });
 
-    component.handleInput("\x1b");
+    component.handleInput("q");
     component.handleInput(DOWN);
     component.handleInput(CONFIRM);
     expect(submitted).toEqual({ kind: "skipped" });
@@ -747,7 +747,7 @@ describe("first-time setup analytics default", () => {
     });
     component.handleInput(CONFIRM);
     component.handleInput(DOWN);
-    component.handleInput("\x1b");
+    component.handleInput("q");
 
     const exitLines = component.render(80).map(plain);
     const highlighted = exitLines.find((line) => line.trimStart().startsWith("> "));
@@ -816,6 +816,31 @@ describe("first-time setup analytics default", () => {
     }
   });
 
+  it("uses escape to move backward through onboarding steps", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      providerRoute: {
+        catalog: async () => ({ providers: [] }),
+        authorize: async () => undefined,
+      },
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+
+    component.handleInput(CONFIRM);
+    component.handleInput(CONFIRM);
+    component.handleInput(ESC);
+    expect(plain(component.render(80).join("\n"))).toContain("choose the palette");
+
+    component.handleInput(CONFIRM);
+    component.handleInput(CONFIRM);
+    component.handleInput(ESC);
+    expect(plain(component.render(80).join("\n"))).toContain("optional and off by default");
+    component.dispose();
+  });
+
   it("renders every first-run scene within twenty columns", () => {
     const component = new FirstTimeSetupComponent({
       detectedTheme: "dark",
@@ -877,6 +902,29 @@ describe("first-time setup analytics default", () => {
     expect(rendered.filter((line) => line.trim() !== "").length).toBeGreaterThan(2);
     expect(rendered.join("\n")).toContain("sypi");
     expect(rendered.join("\n")).toMatch(/[█▀▄]/u);
+    component.dispose();
+  });
+
+  it("keeps each onboarding gem row centered on its canvas", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+    const gemRows = component
+      .render(80)
+      .map(plain)
+      .filter((line) => /[█▀▄%+#.]/u.test(line));
+
+    expect(gemRows.length).toBeGreaterThan(8);
+    for (const line of gemRows) {
+      const left = line.search(/\S/u);
+      const right = line.search(/\s+$/u);
+      const end = right === -1 ? line.length : right;
+      expect(Math.abs((left + end - 1) / 2 - 39.5)).toBeLessThanOrEqual(1.5);
+    }
     component.dispose();
   });
 

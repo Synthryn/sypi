@@ -238,6 +238,22 @@ describe("first-run provider route", () => {
     expect(loginTypes).toEqual(["api_key"]);
   });
 
+  it("returns to provider choices when authorization is cancelled", async () => {
+    const setup = await beginAuthorization("api_key", false, async (_provider, interaction) => {
+      const signal = interaction.signal;
+      if (signal === undefined) throw new Error("test authorization signal missing");
+      await new Promise<void>((resolve) => {
+        signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+    });
+
+    setup.handleInput("\x1b");
+    await settle();
+
+    expect(plain(setup.render(60).join("\n"))).toContain("setup · connect a provider");
+    setup.dispose();
+  });
+
   it("continues offline without a network discovery or default model", async () => {
     const reads: boolean[] = [];
     let result: FirstTimeSetupResult | undefined;

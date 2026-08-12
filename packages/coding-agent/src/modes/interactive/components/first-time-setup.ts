@@ -126,13 +126,15 @@ export class FirstTimeSetupComponent implements Component {
   private modelCandidates: readonly FirstRunProviderModel[] = [];
   private notice: string | undefined;
   private readonly pointerRows = new Map<number, number>();
-  private readonly logo = new SyPiLogoComponent({ useImage: false });
+  private readonly logo = new SyPiLogoComponent({ useImage: false, canvas: "mark" });
   private readonly search = new FirstTimeSetupSearch();
   private providerSourceCandidates: readonly FirstRunProvider[] = [];
   private modelSourceCandidates: readonly FirstRunProviderModel[] = [];
   private extensionCandidates: readonly FirstRunExtension[] = [];
   private readonly selectedExtensions = new Set<string>();
   private selectedModel: FirstRunProviderModel | undefined;
+  private modelReturnScene: "provider" | "providers" = "provider";
+  private modelReturnSelection = 0;
   /** Viewport height from the last render; intro hit region covers the full screen. */
   private lastViewportRows = 40;
 
@@ -393,29 +395,12 @@ export class FirstTimeSetupComponent implements Component {
       this.toggleExtension();
       return;
     }
+    if (keyData.toLowerCase() === "q" || keyData === "\u0003") {
+      this.openExitMenu();
+      return;
+    }
     if (cancel) {
-      if (this.scene === "extensions") {
-        this.search.reset("extensions");
-        this.enterScene(this.selectedModel === undefined ? "provider" : "models");
-        this.selectionIndex = 0;
-        this.requestRender();
-        return;
-      }
-      if (this.scene === "providers" || this.scene === "models") {
-        // Sub-lists return to the model-access hub, as their "esc back"
-        // hint promises; only hub scenes open the setup options menu.
-        this.enterScene("provider");
-        this.selectionIndex = 0;
-        this.notice = undefined;
-        this.requestRender();
-        return;
-      }
-      this.sceneBeforeExit = this.scene;
-      this.selectionBeforeExit = this.selectionIndex;
-      this.enterScene("exit");
-      this.exitIndex = 0;
-      this.selectionIndex = 0;
-      this.requestRender();
+      this.goBack();
       return;
     }
     if (this.scene === "intro") {
@@ -457,6 +442,65 @@ export class FirstTimeSetupComponent implements Component {
       (scene) => this.applySearch(scene),
       () => this.requestRender(),
     );
+  }
+
+  private goBack(): void {
+    switch (this.scene) {
+      case "intro":
+        this.openExitMenu();
+        return;
+      case "theme":
+        this.enterScene("intro");
+        this.selectionIndex = 0;
+        this.requestRender();
+        return;
+      case "analytics":
+        this.enterScene("theme");
+        this.selectionIndex = this.themeIndex;
+        this.requestRender();
+        return;
+      case "provider":
+        this.enterScene("analytics");
+        this.selectionIndex = this.analyticsIndex;
+        this.notice = undefined;
+        this.requestRender();
+        return;
+      case "providers":
+        this.enterScene("provider");
+        this.selectionIndex = 0;
+        this.notice = undefined;
+        this.requestRender();
+        return;
+      case "models":
+        this.enterScene(this.modelReturnScene);
+        this.selectionIndex = this.modelReturnSelection;
+        this.notice = undefined;
+        if (this.modelReturnScene === "providers") {
+          this.search.reset("providers");
+          this.applySearch("providers");
+        }
+        this.requestRender();
+        return;
+      case "extensions":
+        this.search.reset("extensions");
+        this.enterScene(this.selectedModel === undefined ? "provider" : "models");
+        this.selectionIndex = 0;
+        this.requestRender();
+        return;
+      case "auth":
+      case "exit":
+        return;
+    }
+  }
+
+  private openExitMenu(): void {
+    if (this.scene === "exit") return;
+    this.sceneBeforeExit = this.scene;
+    this.selectionBeforeExit = this.selectionIndex;
+    this.enterScene("exit");
+    this.exitIndex = 0;
+    this.selectionIndex = 0;
+    this.requestRender();
   }
 
   private applySearch(scene: SearchScene): void {
@@ -526,7 +570,11 @@ export class FirstTimeSetupComponent implements Component {
   private renderBody(width: number): RenderEntry[] {
     if (this.scene === "intro") {
       return [
-        ...this.logo.render(width).map((text) => ({ text, center: true, fit: true })),
+        ...this.logo.render(width, this.motion.gemFrame()).map((text) => ({
+          text,
+          center: true,
+          fit: true,
+        })),
         ...this.motion.intro.render(width).map((text) => ({ text, center: true })),
       ];
     }
@@ -535,7 +583,7 @@ export class FirstTimeSetupComponent implements Component {
         "setup · theme",
         "choose the palette that should be used by SyPi",
         THEME_OPTIONS.map((option) => option.label),
-        "up/down move  enter continue  esc setup options",
+        "up/down move  enter continue  esc back  q setup options",
         width,
       );
     }
@@ -544,7 +592,7 @@ export class FirstTimeSetupComponent implements Component {
         "setup · diagnostics",
         "optional and off by default; change it later in /settings",
         ANALYTICS_OPTIONS.map((option) => option.label),
-        "up/down move  enter continue  esc setup options",
+        "up/down move  enter continue  esc back  q setup options",
         width,
       );
     }
@@ -559,7 +607,7 @@ export class FirstTimeSetupComponent implements Component {
           : (this.notice ??
               "choose configured access, add an API key, pick a model, or start offline"),
         PROVIDER_OPTIONS,
-        "up/down move  enter choose  r retry catalog  o offline  esc setup options",
+        "up/down move  enter choose  r retry catalog  o offline  esc back  q setup options",
         width,
       );
     }
@@ -670,7 +718,7 @@ export class FirstTimeSetupComponent implements Component {
     }
     entries.push({
       text: theme.fg("dim", this.compactHint(hint, columns)),
-      center: true,
+      center: !alignLeft,
       footer: true,
     });
     return entries;
@@ -700,10 +748,14 @@ export class FirstTimeSetupComponent implements Component {
   /** Preserve the primary action in the eight-row recovery viewport. */
   private compactHint(hint: string, columns: number): string {
     if (columns > 20) return hint;
+    if (hint.includes("setup options")) {
+      if (hint.includes("continue")) return "enter continue  esc back";
+      return "enter choose  esc back";
+    }
     if (hint.includes("begin")) return "enter begin  esc";
     if (hint.includes("continue")) return "enter continue  esc";
     if (hint.includes("submit")) return "enter submit  esc";
-    if (hint.includes("/ search")) return "/ search  enter  esc";
+    if (hint.includes("/ search")) return "/ search  esc back";
     if (hint.includes("choose")) return "enter choose  esc";
     return "enter  esc";
   }
@@ -898,7 +950,12 @@ export class FirstTimeSetupComponent implements Component {
       if (this.providerListKind === "authorization") {
         this.startAuthorization(provider);
       } else {
-        this.showModels(provider.models, `using ${provider.name}`);
+        this.showModels(
+          provider.models,
+          `using ${provider.name}`,
+          "providers",
+          this.selectionIndex,
+        );
       }
       return;
     }
@@ -961,6 +1018,8 @@ export class FirstTimeSetupComponent implements Component {
         this.showModels(
           this.catalog.providers.flatMap((provider) => provider.models),
           "bundled catalog; no credential written",
+          "provider",
+          this.selectionIndex,
         );
         return;
       case 3:
@@ -969,8 +1028,15 @@ export class FirstTimeSetupComponent implements Component {
     }
   }
 
-  private showModels(models: readonly FirstRunProviderModel[], notice: string): void {
+  private showModels(
+    models: readonly FirstRunProviderModel[],
+    notice: string,
+    returnScene: "provider" | "providers" = "provider",
+    returnSelection = 0,
+  ): void {
     this.modelSourceCandidates = models.filter((model) => this.isKnownModel(model));
+    this.modelReturnScene = returnScene;
+    this.modelReturnSelection = returnSelection;
     this.search.reset("models");
     this.applySearch("models");
     if (this.modelCandidates.length === 0) {
@@ -1023,6 +1089,8 @@ export class FirstTimeSetupComponent implements Component {
   }
 
   private startAuthorization(provider: FirstRunProvider): void {
+    this.modelReturnScene = "providers";
+    this.modelReturnSelection = this.selectionIndex;
     this.enterScene("auth");
     this.authorization.start(provider, provider.authorization);
   }
@@ -1033,7 +1101,12 @@ export class FirstTimeSetupComponent implements Component {
     const updatedBase =
       this.catalog.providers.find((candidate) => candidate.id === provider.id) ?? provider;
     const updated = { ...updatedBase, authorization: provider.authorization };
-    this.showModels(updated.models, authorizedNotice(updated));
+    this.showModels(
+      updated.models,
+      authorizedNotice(updated),
+      "providers",
+      this.modelReturnSelection,
+    );
   }
 
   private failAuthorization(error: unknown): void {
@@ -1046,6 +1119,17 @@ export class FirstTimeSetupComponent implements Component {
 
   private cancelAuthorization(notice: string): void {
     if (this.disposed) return;
+    if (
+      notice.includes("authorization cancelled") &&
+      this.modelReturnScene === "providers" &&
+      this.providerCandidates.length > 0
+    ) {
+      this.enterScene("providers");
+      this.selectionIndex = Math.min(this.modelReturnSelection, this.providerCandidates.length - 1);
+      this.notice = undefined;
+      this.requestRender();
+      return;
+    }
     this.enterScene("provider");
     this.selectionIndex = 0;
     this.notice = notice;
