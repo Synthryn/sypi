@@ -250,11 +250,34 @@ describe("Settings consolidation", () => {
           rows: [{ label: "probe", value: "ok", detail: "deterministic test fact" }],
         },
       ],
+      readRenderProbe: () => [
+        { label: "overflow lines", value: "0", detail: "deterministic test fact" },
+      ],
+      copySafeReport: async () => true,
       writeLog: () => "/tmp/sypi-debug.log",
       onNotice: (message: string, level: "info" | "warning" | "error") => {
         notices.push(`${level}:${message}`);
       },
     };
+    const debugRowIds = buildSettingsRowCatalog({ ...config(), debug }, callbacks())
+      .build(noop)
+      .filter((row) => row.id.startsWith("debug-"))
+      .map((row) => row.id);
+    expect(debugRowIds).toEqual([
+      "debug-mode",
+      "debug-log",
+      "debug-environment",
+      "debug-runtime",
+      "debug-copy-safe-report",
+      "debug-terminal",
+      "debug-render",
+      "debug-session",
+      "debug-providers",
+      "debug-paths",
+      "debug-tools",
+      "debug-diagnostics",
+      "debug-performance",
+    ]);
     const selector = new SettingsSelectorComponent(
       { ...config(), debug, settingsDeepLink: "debug" },
       callbacks(),

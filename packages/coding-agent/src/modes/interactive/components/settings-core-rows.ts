@@ -2,9 +2,12 @@ import { type SettingItem } from "@synthryn/sypi-tui";
 import { isModelsJsonDocument, type ModelsJsonDocument } from "../../../core/model-config.ts";
 import type { SettingsConfig } from "./settings-config.ts";
 import {
+  DebugCopyComponent,
   DebugEnvironmentComponent,
   DebugLogComponent,
+  DebugRenderProbeComponent,
   DebugRuntimeComponent,
+  DebugSectionComponent,
 } from "./settings-debug.ts";
 import { SettingsDocumentEditorComponent } from "./settings-document.ts";
 
@@ -24,6 +27,29 @@ export function settingsCoreRows(config: SettingsConfig): SettingItem[] {
   const modelsDocument = config.modelsDocument;
   const debug = config.debug;
   if (debug !== undefined) {
+    const sectionRow = (
+      id: string,
+      label: string,
+      description: string,
+      searchTerms: string,
+      group: string,
+      sectionTitle: string,
+    ): SettingItem => ({
+      id,
+      label,
+      description,
+      searchTerms,
+      group,
+      currentValue: "inspect",
+      values: ["inspect"],
+      submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+        new DebugSectionComponent(
+          label,
+          description,
+          () => debug.readRuntime().find((section) => section.title === sectionTitle),
+          () => done(),
+        ),
+    });
     rows.push({
       id: "debug-mode",
       label: "debug mode",
@@ -68,6 +94,86 @@ export function settingsCoreRows(config: SettingsConfig): SettingItem[] {
         submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
           new DebugRuntimeComponent(debug.readRuntime, () => done()),
       },
+      {
+        id: "debug-copy-safe-report",
+        label: "copy safe report",
+        description:
+          "copy masked environment, runtime, provider, and render facts without session messages",
+        searchTerms: "debug copy clipboard report safe masked environment runtime",
+        group: "debug capture",
+        currentValue: "open",
+        values: ["open"],
+        submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+          new DebugCopyComponent(debug.copySafeReport, debug.onNotice, () => done()),
+      },
+      sectionRow(
+        "debug-terminal",
+        "terminal capabilities",
+        "inspect TTY, alternate-screen, Kitty keyboard, color, size, and terminal identity facts",
+        "terminal tty alternate screen kitty keyboard color term term program",
+        "terminal",
+        "terminal",
+      ),
+      {
+        id: "debug-render",
+        label: "render probe",
+        description:
+          "measure visible widths, line count, blank rows, and overflow risk for the current surface",
+        searchTerms: "render width overflow clipping rows terminal probe",
+        group: "terminal",
+        currentValue: "inspect",
+        values: ["inspect"],
+        submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+          new DebugRenderProbeComponent(debug.readRenderProbe, () => done()),
+      },
+      sectionRow(
+        "debug-session",
+        "session state",
+        "inspect message roles, queue mode, context capture, streaming, and tool-result state",
+        "session messages queue streaming context tools results steering follow up",
+        "session",
+        "session",
+      ),
+      sectionRow(
+        "debug-providers",
+        "provider readiness",
+        "inspect provider inventory, model counts, auth presence, OAuth mode, and model errors",
+        "provider model auth api key oauth available error readiness",
+        "providers",
+        "providers",
+      ),
+      sectionRow(
+        "debug-paths",
+        "paths and files",
+        "inspect state, settings, auth, model, session, and debug-log paths with file status",
+        "path file state settings auth models sessions debug log exists size",
+        "paths",
+        "paths",
+      ),
+      sectionRow(
+        "debug-tools",
+        "tools and extensions",
+        "inspect active tool names, tool-result ledger size, and runtime generation",
+        "tools extensions active ledger runtime generation",
+        "tools",
+        "tools",
+      ),
+      sectionRow(
+        "debug-diagnostics",
+        "startup diagnostics",
+        "inspect non-fatal runtime, provider, and extension diagnostics collected at startup",
+        "diagnostics startup warnings errors extension provider",
+        "startup",
+        "diagnostics",
+      ),
+      sectionRow(
+        "debug-performance",
+        "process performance",
+        "inspect uptime, memory, CPU, and resource counters without capturing content",
+        "performance memory heap rss cpu uptime resource",
+        "performance",
+        "performance",
+      ),
     );
   }
   if (modelsDocument !== undefined) {

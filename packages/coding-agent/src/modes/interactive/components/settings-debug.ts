@@ -34,6 +34,8 @@ export interface DebugSettingsConfig {
   readonly setEnabled: (enabled: boolean) => void;
   readonly readEnvironment: () => DebugEnvironment;
   readonly readRuntime: () => readonly DebugSnapshotSection[];
+  readonly readRenderProbe: () => readonly DebugSnapshotRow[];
+  readonly copySafeReport: () => Promise<boolean>;
   readonly writeLog: () => string;
   readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
 }
@@ -207,6 +209,18 @@ abstract class DebugSnapshotComponent extends Container {
   }
 }
 
+/** Focused view for one live diagnostic section. */
+export class DebugSectionComponent extends DebugSnapshotComponent {
+  constructor(
+    title: string,
+    description: string,
+    section: () => DebugSnapshotSection | undefined,
+    done: () => void,
+  ) {
+    super(title, description, () => section()?.rows ?? [], done);
+  }
+}
+
 /** Searchable, masked view of launch-time and provider environment values. */
 export class DebugEnvironmentComponent extends DebugSnapshotComponent {
   constructor(environment: () => DebugEnvironment, done: () => void) {
@@ -240,6 +254,80 @@ export class DebugRuntimeComponent extends DebugSnapshotComponent {
         ),
       done,
     );
+  }
+}
+
+/** Render-width and terminal-layout probe with no session-content exposure. */
+export class DebugRenderProbeComponent extends DebugSnapshotComponent {
+  constructor(readRows: () => readonly DebugSnapshotRow[], done: () => void) {
+    super(
+      "render probe",
+      "measure the current settings surface for visible-width overflow and terminal clipping",
+      readRows,
+      done,
+    );
+  }
+}
+
+/** Clipboard action for a report that excludes session messages and secrets. */
+export class DebugCopyComponent extends Container {
+  readonly #list: SelectList;
+
+  constructor(
+    copyReport: () => Promise<boolean>,
+    onNotice: DebugSettingsConfig["onNotice"],
+    done: () => void,
+  ) {
+    super();
+    this.addChild(new Text(theme.bold(theme.fg("accent", "copy safe report")), 0, 0));
+    this.addChild(new Spacer(1));
+    this.addChild(
+      new Text(
+        theme.fg(
+          "muted",
+          "copy runtime, terminal, provider, and masked environment facts; session messages stay out",
+        ),
+        0,
+        0,
+      ),
+    );
+    this.addChild(new Spacer(1));
+    this.#list = new SelectList(
+      [
+        {
+          value: "copy",
+          label: "copy report",
+          description: "send the safe report to the clipboard",
+        },
+        { value: "cancel", label: "cancel", description: "return without copying" },
+      ],
+      2,
+      getSelectListTheme(),
+    );
+    this.#list.setSelectedIndex(1);
+    this.#list.onSelect = (item) => {
+      if (item.value === "copy") {
+        void copyReport()
+          .then((verified) =>
+            onNotice(
+              verified
+                ? "debug: copied safe report to clipboard"
+                : "debug: sent safe report to terminal clipboard",
+              "info",
+            ),
+          )
+          .catch((error: unknown) =>
+            onNotice(error instanceof Error ? error.message : String(error), "error"),
+          );
+      }
+      done();
+    };
+    this.#list.onCancel = done;
+    this.addChild(this.#list);
+  }
+
+  handleInput(data: string): void {
+    this.#list.handleInput(data);
   }
 }
 

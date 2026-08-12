@@ -8,6 +8,7 @@ import type { SettingsCategory } from "./settings-catalog.ts";
 
 const STATUSLINE_CATEGORY_ICONS: Readonly<Record<SettingsBuiltinTab, string>> = {
   profiles: ICONS.agent,
+  "system-prompt": ICONS.context,
   appearance: ICONS.context,
   interaction: ICONS.follow,
   context: ICONS.context,
@@ -19,13 +20,14 @@ const STATUSLINE_CATEGORY_ICONS: Readonly<Record<SettingsBuiltinTab, string>> = 
   extensions: ICONS.ultra,
   permissions: ICONS.warning,
   diagnostics: ICONS.gauge,
-  debug: ICONS.gauge,
+  debug: ICONS.debug,
   advanced: ICONS.reset,
   agent: ICONS.agent,
 };
 
 const PORTABLE_CATEGORY_ICONS: Readonly<Record<SettingsBuiltinTab, string>> = {
   profiles: "@",
+  "system-prompt": "~",
   appearance: "*",
   interaction: "=",
   context: "~",
@@ -37,13 +39,14 @@ const PORTABLE_CATEGORY_ICONS: Readonly<Record<SettingsBuiltinTab, string>> = {
   extensions: "%",
   permissions: "!",
   diagnostics: "?",
-  debug: "!",
+  debug: "D",
   advanced: "~",
   agent: "&",
 };
 
 const CATEGORY_DESCRIPTIONS: Readonly<Record<SettingsBuiltinTab, string>> = {
   profiles: "switch model, permission, and context policy per task",
+  "system-prompt": "inspect the exact live prompt and edit profile-owned instructions",
   appearance: "theme, glyphs, spacing, and inline media",
   interaction: "input, follow-ups, and response behavior",
   context: "compaction, branch summaries, and context pressure",
@@ -55,8 +58,8 @@ const CATEGORY_DESCRIPTIONS: Readonly<Record<SettingsBuiltinTab, string>> = {
   extensions: "skills and installed extension behavior",
   permissions: "trust and permission rules for project actions",
   diagnostics: "warnings, retries, progress, and health signals",
-  debug: "environment flags, runtime state, and terminal render capture",
-  advanced: "startup, reset, debug access, and file-system details",
+  debug: "probes, environment, providers, session state, and safe captures",
+  advanced: "startup, reset, and file-system details",
   agent: "profile selection and all profile editing live inside the Profiles workspace",
 };
 

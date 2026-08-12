@@ -42,6 +42,7 @@ export const ICONS = {
   reset: "",
   effort: "",
   warning: "",
+  debug: "\u{f188}", // fa bug - debug probes
   context: "◔",
   cache: "",
   ultra: "",

@@ -1,10 +1,92 @@
-import { spawn } from "node:child_process";
+import xterm from "@xterm/headless";
 const LAZYGIT_COMMAND = "lazygit";
+const HeadlessTerminal = xterm.Terminal;
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
 }
-function liveSpawn(command, args, options) {
-  return spawn(command, [...args], options);
+function isPtyModule(value) {
+  if (typeof value !== "object" || value === null) return false;
+  return typeof Reflect.get(value, "spawn") === "function";
+}
+function environment() {
+  return { ...process.env, TERM: "xterm-256color" };
+}
+function colorSequence(mode, cell) {
+  const prefix = mode === "foreground" ? 38 : 48;
+  const isRgb = mode === "foreground" ? cell.isFgRGB() : cell.isBgRGB();
+  const isPalette = mode === "foreground" ? cell.isFgPalette() : cell.isBgPalette();
+  const color = mode === "foreground" ? cell.getFgColor() : cell.getBgColor();
+  if (isRgb) {
+    const red = (color >> 16) & 0xff;
+    const green = (color >> 8) & 0xff;
+    const blue = color & 0xff;
+    return `\u001b[${prefix};2;${red};${green};${blue}m`;
+  }
+  if (isPalette) return `\u001b[${prefix};5;${color}m`;
+  return "";
+}
+function cellStyle(cell) {
+  if (cell.isAttributeDefault()) return "";
+  const styles = [];
+  if (cell.isBold()) styles.push("1");
+  if (cell.isDim()) styles.push("2");
+  if (cell.isItalic()) styles.push("3");
+  if (cell.isUnderline()) styles.push("4");
+  if (cell.isBlink()) styles.push("5");
+  if (cell.isInverse()) styles.push("7");
+  if (cell.isInvisible()) styles.push("8");
+  if (cell.isStrikethrough()) styles.push("9");
+  if (cell.isOverline()) styles.push("53");
+  const foreground = colorSequence("foreground", cell);
+  const background = colorSequence("background", cell);
+  const attributes = styles.length > 0 ? `\u001b[${styles.join(";")}m` : "";
+  return `${attributes}${foreground}${background}`;
+}
+function renderTerminal(terminal) {
+  const buffer = terminal.buffer.active;
+  const cell = buffer.getNullCell();
+  const lines = [];
+  for (let row = 0; row < terminal.rows; row += 1) {
+    const line = buffer.getLine(buffer.viewportY + row);
+    if (line === undefined) {
+      lines.push("");
+      continue;
+    }
+    let output = "";
+    let style = "";
+    for (let column = 0; column < terminal.cols; column += 1) {
+      const current = line.getCell(column, cell);
+      if (current === undefined) {
+        output += " ";
+        continue;
+      }
+      const nextStyle = cellStyle(current);
+      if (nextStyle !== style) {
+        output += nextStyle === "" ? "\u001b[0m" : nextStyle;
+        style = nextStyle;
+      }
+      const chars = current.getChars();
+      output += chars === "" && current.getWidth() > 0 ? " " : chars;
+    }
+    lines.push(`${output}\u001b[0m`);
+  }
+  return lines;
+}
+async function loadPtySpawn() {
+  let loaded;
+  try {
+    loaded = await import("node-pty");
+  } catch (error) {
+    throw new Error(`node-pty is unavailable: ${errorMessage(error)}`, { cause: error });
+  }
+  const moduleValue =
+    typeof loaded === "object" && loaded !== null && "default" in loaded
+      ? Reflect.get(loaded, "default")
+      : loaded;
+  if (!isPtyModule(moduleValue)) {
+    throw new Error("node-pty is unavailable: the native module did not expose spawn");
+  }
+  return (command, args, options) => moduleValue.spawn(command, [...args], options);
 }
 /** Check PATH without starting the full-screen child process. */
 export async function isLazygitInstalled(api, cwd) {
@@ -15,92 +97,168 @@ export async function isLazygitInstalled(api, cwd) {
     return false;
   }
 }
-/** Run lazygit with inherited terminal streams and no shell interpolation. */
-export function runLazygit(cwd, options = {}) {
+/** Run lazygit in a real pseudo-terminal without taking SyPi's stdin. */
+export async function runLazygit(cwd, options = {}) {
   const command = options.command ?? LAZYGIT_COMMAND;
   const args = options.args ?? [];
-  const spawnProcess = options.spawn ?? liveSpawn;
+  let spawnPty;
+  try {
+    spawnPty = options.ptySpawn ?? (await loadPtySpawn());
+  } catch (error) {
+    return { kind: "error", message: errorMessage(error) };
+  }
   return new Promise((resolve) => {
     let settled = false;
+    let pty;
     const finish = (result) => {
       if (settled) return;
       settled = true;
       resolve(result);
     };
-    let child;
     try {
-      child = spawnProcess(command, args, {
+      pty = spawnPty(command, args, {
+        name: "xterm-256color",
+        cols: Math.max(1, options.columns ?? 80),
+        rows: Math.max(1, options.rows ?? 24),
         cwd,
-        shell: false,
-        stdio: "inherit",
+        env: environment(),
       });
+      pty.onData((data) => {
+        if (settled) return;
+        try {
+          options.onData?.(data);
+        } catch (error) {
+          finish({ kind: "error", message: errorMessage(error) });
+          pty?.kill("SIGTERM");
+        }
+      });
+      pty.onExit((event) => {
+        finish({
+          kind: "exit",
+          code: event.exitCode >= 0 ? event.exitCode : null,
+          signal: event.signal ?? null,
+        });
+      });
+      options.onPty?.(pty);
     } catch (error) {
+      try {
+        pty?.kill("SIGTERM");
+      } catch (killError) {
+        finish({ kind: "error", message: `${errorMessage(error)}; ${errorMessage(killError)}` });
+        return;
+      }
       finish({ kind: "error", message: errorMessage(error) });
-      return;
     }
-    options.onChild?.(child);
-    child.once("error", (error) => {
-      finish({ kind: "error", message: error.message });
-    });
-    child.once("close", (code, signal) => {
-      finish({ kind: "exit", code, signal });
-    });
   });
 }
-function restartTui(tui, stopped) {
-  if (!stopped) return undefined;
-  try {
-    tui.start();
-    tui.requestRender(true);
-    return undefined;
-  } catch (error) {
-    return { kind: "error", message: `could not resume sypi: ${errorMessage(error)}` };
-  }
-}
-/** Temporarily give terminal ownership to lazygit, then restore SyPi. */
+/** Keep SyPi alive while a PTY-backed lazygit surface owns the visible screen. */
 export function openLazygit(ctx, options = {}) {
   return ctx.ui.custom(
-    (tui, _theme, _keybindings, done) => {
-      let child;
-      let stopped = false;
-      let restored = false;
+    async (tui, _theme, _keybindings, done) => {
+      const terminal = new HeadlessTerminal({
+        allowProposedApi: true,
+        cols: Math.max(1, tui.terminal.columns),
+        rows: Math.max(1, tui.terminal.rows),
+        scrollback: 0,
+      });
+      let pty;
+      let pendingInput = "";
+      let launchScheduled = false;
       let finished = false;
-      const restore = () => {
-        if (restored) return undefined;
-        restored = true;
-        return restartTui(tui, stopped);
-      };
+      let lastColumns = 0;
+      let lastRows = 0;
       const finish = (result) => {
         if (finished) return;
         finished = true;
-        done(restore() ?? result);
+        done(result);
       };
-      try {
-        tui.stop();
-        stopped = true;
+      const resizePty = () => {
+        const columns = Math.max(1, tui.terminal.columns);
+        const rows = Math.max(1, tui.terminal.rows);
+        if (columns === lastColumns && rows === lastRows) return;
+        if (columns !== terminal.cols || rows !== terminal.rows) terminal.resize(columns, rows);
+        if (pty === undefined) {
+          lastColumns = columns;
+          lastRows = rows;
+          return;
+        }
+        try {
+          pty.resize(columns, rows);
+          lastColumns = columns;
+          lastRows = rows;
+        } catch (error) {
+          finish({ kind: "error", message: `could not resize lazygit: ${errorMessage(error)}` });
+        }
+      };
+      const start = () => {
+        if (finished) return;
         void runLazygit(ctx.cwd, {
           ...options,
-          onChild: (spawned) => {
-            child = spawned;
-            options.onChild?.(spawned);
+          columns: Math.max(1, tui.terminal.columns),
+          rows: Math.max(1, tui.terminal.rows),
+          onPty: (spawned) => {
+            pty = spawned;
+            options.onPty?.(spawned);
+            if (pendingInput !== "") {
+              spawned.write(pendingInput);
+              pendingInput = "";
+            }
+          },
+          onData: (data) => {
+            if (finished) return;
+            try {
+              terminal.write(data, () => tui.requestRender());
+            } catch (error) {
+              finish({
+                kind: "error",
+                message: `could not render lazygit: ${errorMessage(error)}`,
+              });
+            }
           },
         }).then(finish, (error) => finish({ kind: "error", message: errorMessage(error) }));
-      } catch (error) {
-        finish({ kind: "error", message: errorMessage(error) });
-      }
+      };
       const surface = {
-        render: () => [],
+        inputLayer: {
+          pointerPolicy: "full",
+          directPointer: true,
+          handleInput: (event) => {
+            if (finished) return;
+            if (pty === undefined) {
+              pendingInput += event.data;
+              return;
+            }
+            try {
+              pty.write(event.data);
+            } catch (error) {
+              finish({
+                kind: "error",
+                message: `could not send input to lazygit: ${errorMessage(error)}`,
+              });
+            }
+          },
+        },
+        render: () => {
+          resizePty();
+          if (!launchScheduled) {
+            launchScheduled = true;
+            // Let the host paint the blank fullscreen canvas before lazygit
+            // starts writing terminal control sequences into it.
+            queueMicrotask(start);
+          }
+          return renderTerminal(terminal);
+        },
         invalidate: () => undefined,
         dispose: () => {
-          if (finished) return;
-          finished = true;
-          child?.kill(process.platform === "win32" ? undefined : "SIGTERM");
-          restore();
+          if (!finished) {
+            finished = true;
+            pty?.kill(process.platform === "win32" ? undefined : "SIGTERM");
+          }
+          terminal.dispose();
         },
       };
       return surface;
     },
-    { overlay: false },
+    { overlay: true, overlayOptions: { fullscreen: true, pointerPolicy: "full" } },
   );
 }
 function reportResult(ctx, result) {

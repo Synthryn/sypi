@@ -656,7 +656,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "Git work is a human-directed terminal session; the optional command hands the terminal to the installed lazygit workspace without recreating its UI."
+      "why": "Git work is a human-directed terminal session; the optional command overlays the installed lazygit workspace without recreating its UI or pausing the agent session."
     },
     {
       "name": "prompt",

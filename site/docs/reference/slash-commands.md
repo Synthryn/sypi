@@ -24,7 +24,7 @@ only after you install that extension.
 | `/export [path]`                                         | saves the session as HTML, or as `.jsonl`                                         | built in                     |
 | `/extensions`                                            | installs or removes optional extensions, by name or by source                     | `sypi-ext`                   |
 | `/fork`                                                  | starts a new session from an earlier message                                      | built in                     |
-| `/git`                                                   | opens the installed lazygit workspace for the current project                    | `sypi-lazygit` (optional)    |
+| `/git`                                                   | opens the installed lazygit workspace over SyPi for the current project           | `sypi-lazygit` (optional)    |
 | `/goal [<text> \| clear \| done]`                        | shows, sets, or clears the standing goal                                          | `sypi-goal`                  |
 | `/import <path>`                                         | opens a session file                                                              | built in                     |
 | `/login [<provider>]`                                    | signs in to a model provider                                                      | built in                     |

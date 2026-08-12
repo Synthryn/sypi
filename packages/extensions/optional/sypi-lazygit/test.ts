@@ -1,5 +1,4 @@
 import { EventEmitter } from "node:events";
-import type { ChildProcess } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Component, TUI } from "@synthryn/sypi-tui";
 import type {
@@ -12,15 +11,42 @@ import {
   openLazygit,
   registerLazygit,
   runLazygit,
+  type LazyGitPty,
+  type LazyGitPtyOptions,
   type LazyGitResult,
 } from "./src/index.ts";
 
-class FakeChild extends EventEmitter {
+class FakePty extends EventEmitter implements LazyGitPty {
   killed = false;
+  readonly writes: string[] = [];
+  readonly resizes: Array<readonly [number, number]> = [];
 
-  kill(): boolean {
+  onData(listener: (data: string) => void): void {
+    this.on("data", listener);
+  }
+
+  onExit(listener: (event: { readonly exitCode: number; readonly signal?: number }) => void): void {
+    this.on("exit", listener);
+  }
+
+  write(data: string): void {
+    this.writes.push(data);
+  }
+
+  resize(columns: number, rows: number): void {
+    this.resizes.push([columns, rows]);
+  }
+
+  kill(): void {
     this.killed = true;
-    return true;
+  }
+
+  emitData(data: string): void {
+    this.emit("data", data);
+  }
+
+  emitExit(exitCode: number, signal?: number): void {
+    this.emit("exit", { exitCode, ...(signal === undefined ? {} : { signal }) });
   }
 }
 
@@ -95,86 +121,97 @@ describe("sypi-lazygit", () => {
     await expect(isLazygitInstalled(unavailable, "/repo")).resolves.toBe(false);
   });
 
-  it("launches with inherited stdio and shell-free arguments", async () => {
-    const child = new FakeChild();
+  it("launches through a PTY with shell-free arguments", async () => {
+    const pty = new FakePty();
     let received:
       | {
           readonly command: string;
           readonly args: readonly string[];
-          readonly cwd: unknown;
-          readonly shell: unknown;
-          readonly stdio: unknown;
+          readonly cwd: string;
+          readonly name: string;
+          readonly cols: number;
+          readonly rows: number;
+          readonly term: string | undefined;
         }
       | undefined;
-    let observedChild: ChildProcess | undefined;
+    let observedPty: LazyGitPty | undefined;
     const resultPromise = runLazygit("/repo", {
-      onChild: (value) => {
-        observedChild = value;
+      onPty: (value) => {
+        observedPty = value;
       },
-      spawn: (command, args, options) => {
+      ptySpawn: (command, args, options: LazyGitPtyOptions) => {
         received = {
           command,
           args,
           cwd: options.cwd,
-          shell: options.shell,
-          stdio: options.stdio,
+          name: options.name,
+          cols: options.cols,
+          rows: options.rows,
+          term: options.env.TERM,
         };
-        return child as unknown as ChildProcess;
+        return pty;
       },
     });
-    child.emit("close", 0, null);
+    pty.emitExit(0);
 
     const result = await resultPromise;
     expect(result).toEqual({ kind: "exit", code: 0, signal: null });
-    expect(observedChild).toBe(child);
+    expect(observedPty).toBe(pty);
     expect(received).toEqual({
       command: "lazygit",
       args: [],
       cwd: "/repo",
-      shell: false,
-      stdio: "inherit",
+      name: "xterm-256color",
+      cols: 80,
+      rows: 24,
+      term: "xterm-256color",
     });
   });
 
-  it("can complete a real child-process handoff without lazygit installed", async () => {
-    await expect(
-      runLazygit(process.cwd(), {
-        command: process.execPath,
-        args: ["-e", "process.exit(0)"],
-      }),
-    ).resolves.toEqual({ kind: "exit", code: 0, signal: null });
-  });
-
-  it("pauses and resumes the host TUI around lazygit", async () => {
-    const child = new FakeChild();
-    const calls: string[] = [];
+  it("shows lazygit in a fullscreen overlay without pausing the host TUI", async () => {
+    const pty = new FakePty();
+    let signalRender: (() => void) | undefined;
+    const rendered = new Promise<void>((resolve) => {
+      signalRender = resolve;
+    });
     const tui = {
-      stop: (): void => {
-        calls.push("stop");
+      terminal: {
+        columns: 100,
+        rows: 30,
       },
-      start: (): void => {
-        calls.push("start");
-      },
-      requestRender: (): void => {
-        calls.push("render");
-      },
+      requestRender: (): void => signalRender?.(),
     } as unknown as TUI;
     const custom = async (
       factory: unknown,
       options: unknown,
     ): Promise<LazyGitResult | undefined> => {
-      expect(options).toEqual({ overlay: false });
+      expect(options).toEqual({
+        overlay: true,
+        overlayOptions: { fullscreen: true, pointerPolicy: "full" },
+      });
       const create = factory as (
         hostTui: TUI,
         theme: unknown,
         keybindings: unknown,
         done: (value: LazyGitResult | undefined) => void,
-      ) => Component;
-      return new Promise((resolve) => {
-        const surface = create(tui, {}, {}, resolve);
-        child.emit("close", 0, null);
-        queueMicrotask(() => surface.dispose?.());
+      ) => Component | Promise<Component>;
+      let resolveDone: ((value: LazyGitResult | undefined) => void) | undefined;
+      const done = new Promise<LazyGitResult | undefined>((resolve) => {
+        resolveDone = resolve;
       });
+      const surface = await create(tui, {}, {}, (value) => {
+        resolveDone?.(value);
+      });
+      surface.render(100);
+      await Promise.resolve();
+      surface.inputLayer?.handleInput({ type: "key", data: "j" });
+      pty.emitData("lazygit\n");
+      await rendered;
+      expect(surface.render(100).join("\n")).toContain("lazygit");
+      pty.emitExit(0);
+      const result = await done;
+      surface.dispose?.();
+      return result;
     };
     const ctx = {
       cwd: "/repo",
@@ -182,13 +219,13 @@ describe("sypi-lazygit", () => {
     } as unknown as ExtensionCommandContext;
 
     const result = await openLazygit(ctx, {
-      onChild: (value) => {
-        expect(value).toBe(child);
-      },
-      spawn: () => child as unknown as ChildProcess,
+      onPty: (value) => expect(value).toBe(pty),
+      ptySpawn: () => pty,
     });
 
     expect(result).toEqual({ kind: "exit", code: 0, signal: null });
-    expect(calls).toEqual(["stop", "start", "render"]);
+    expect(pty.writes).toEqual(["j"]);
+    expect(pty.resizes).toEqual([]);
+    expect(pty.killed).toBe(false);
   });
 });
