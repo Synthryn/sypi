@@ -139,12 +139,14 @@ export async function routeInteractiveSubmit(
     return;
   }
   if (text === "/fork") {
-    host.showUserMessageSelector();
+    if (host.hasExtensionCommand("history")) await host.sendPrompt("/history fork");
+    else host.showUserMessageSelector();
     host.editor.setText("");
     return;
   }
   if (text === "/tree") {
-    host.showTreeSelector();
+    if (host.hasExtensionCommand("history")) await host.sendPrompt("/history tree");
+    else host.showTreeSelector();
     host.editor.setText("");
     return;
   }

@@ -1927,8 +1927,8 @@ export class InteractiveMode {
       "app.session.new",
       () => void this.commandHandlers.handleClearCommand(),
     );
-    this.defaultEditor.onAction("app.session.tree", () => this.showTreeSelector());
-    this.defaultEditor.onAction("app.session.fork", () => this.showUserMessageSelector());
+    this.defaultEditor.onAction("app.session.tree", () => this.showHistoryAction("tree"));
+    this.defaultEditor.onAction("app.session.fork", () => this.showHistoryAction("fork"));
     this.defaultEditor.onAction("app.session.resume", () => this.showSessionSelector());
 
     this.defaultEditor.onChange = (text: string) => {
@@ -4042,6 +4042,19 @@ export class InteractiveMode {
 
   private showUserMessageSelector(): void {
     showInteractiveUserMessageSelector(this.sessionNavigationHost());
+  }
+
+  private showHistoryAction(action: "tree" | "fork"): void {
+    if (this.session.extensionRunner.getCommand("history") === undefined) {
+      if (action === "tree") this.showTreeSelector();
+      else this.showUserMessageSelector();
+      return;
+    }
+    void this.session
+      .prompt(`/history ${action}`)
+      .catch((error: unknown) =>
+        this.showError(error instanceof Error ? error.message : String(error)),
+      );
   }
 
   private showTreeSelector(initialSelectedId?: string): void {

@@ -27,10 +27,25 @@ interface CommandDefinition {
   readonly handler: (args: string, ctx: ExtensionContext) => Promise<void> | void;
 }
 
-interface Entry {
+interface CustomEntry {
   readonly type: "custom";
   readonly customType: string;
   readonly data: unknown;
+}
+
+interface UserMessageEntry {
+  readonly type: "message";
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly timestamp: string;
+  readonly message: { readonly role: "user"; readonly content: string };
+}
+
+type Entry = CustomEntry | UserMessageEntry;
+
+interface SessionTreeNode {
+  readonly entry: UserMessageEntry;
+  readonly children: SessionTreeNode[];
 }
 
 interface Notification {
@@ -62,7 +77,14 @@ export class CheckpointHarness {
   readonly notifications: Notification[] = [];
   readonly sentMessages: SentMessage[] = [];
   readonly conversationRewinds: string[] = [];
-  readonly boardFrames: Array<{ readonly size: string | undefined }> = [];
+  readonly navigationTargets: string[] = [];
+  readonly forkTargets: string[] = [];
+  readonly editorTexts: string[] = [];
+  readonly boardFrames: Array<{
+    readonly size: string | undefined;
+    readonly title: string | undefined;
+    readonly legend: string[] | undefined;
+  }> = [];
   readonly scopedSettings = new Map<string, Readonly<Record<string, unknown>>>();
   hasUI = true;
   private readonly customQueue: unknown[] = [];
@@ -94,6 +116,17 @@ export class CheckpointHarness {
 
   queueCustom(value: unknown): void {
     this.customQueue.push(value);
+  }
+
+  addUserMessage(id: string, text: string, parentId: string | null = null): void {
+    const entry: UserMessageEntry = {
+      type: "message",
+      id,
+      parentId,
+      timestamp: "2026-01-01T00:00:00.000Z",
+      message: { role: "user", content: text },
+    };
+    this.entries.push(entry);
   }
 
   cleanup(): void {
@@ -132,7 +165,7 @@ export class CheckpointHarness {
   }
 
   private get context(): ExtensionContext {
-    return {
+    const context = {
       cwd: this.cwd,
       hasUI: this.hasUI,
       mode: "tui",
@@ -145,6 +178,15 @@ export class CheckpointHarness {
       },
       sessionManager: {
         getEntries: (): Entry[] => [...this.entries],
+        getTree: (): SessionTreeNode[] =>
+          this.entries
+            .filter((entry): entry is UserMessageEntry => entry.type === "message")
+            .map((entry) => ({ entry, children: [] })),
+        getEntry: (id: string): Entry | undefined =>
+          this.entries.find((entry) => entry.type === "message" && entry.id === id),
+        getLeafId: (): string | null =>
+          this.entries.findLast((entry): entry is UserMessageEntry => entry.type === "message")
+            ?.id ?? null,
       },
       ui: {
         notify: (message: string, level?: string): void => {
@@ -153,15 +195,39 @@ export class CheckpointHarness {
         theme: {
           fg: (_role: string, text: string): string => text,
         },
+        setEditorText: (text: string): void => {
+          this.editorTexts.push(text);
+        },
         custom: async (): Promise<unknown> => this.customQueue.shift(),
         runBoard: async (options: {
-          readonly frame: { readonly size?: string };
+          readonly frame: {
+            readonly size?: string;
+            readonly title?: string;
+            readonly legend?: (width: number) => string[];
+          };
         }): Promise<unknown> => {
-          this.boardFrames.push({ size: options.frame.size });
+          this.boardFrames.push({
+            size: options.frame.size,
+            title: options.frame.title,
+            legend: options.frame.legend?.(80),
+          });
           return { value: this.customQueue.shift() };
         },
       },
+      navigateTree: async (entryId: string): Promise<{ cancelled: boolean }> => {
+        this.navigationTargets.push(entryId);
+        return { cancelled: false };
+      },
+      fork: async (
+        entryId: string,
+        options?: { withSession?: (ctx: ExtensionContext) => Promise<void> },
+      ): Promise<{ cancelled: boolean }> => {
+        this.forkTargets.push(entryId);
+        await options?.withSession?.(context);
+        return { cancelled: false };
+      },
     } as unknown as ExtensionContext;
+    return context;
   }
 }
 

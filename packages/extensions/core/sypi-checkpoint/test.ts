@@ -163,34 +163,80 @@ describe("sypi-checkpoint", () => {
     expect(unknown.isError).toBe(true);
   });
 
-  it("registers /undo", () => {
+  it("registers the unified history command and /undo compatibility command", () => {
     expect(h.commands.has("undo")).toBe(true);
+    expect(h.commands.has("history")).toBe(true);
   });
 
-  it("/undo reverts files to the package-recorded pre-turn snapshot, honestly labeled files-only", async () => {
-    const preTurn = commitOf(await h.callTool("checkpoint", { op: "snapshot" }));
-    h.entries.push({
-      type: "custom",
-      customType: "sypi.checkpoint",
-      data: { commit: preTurn, trigger: "turn start" },
-    });
+  it("/history files moves through checkpoint history in both directions", async () => {
+    await h.callTool("checkpoint", { op: "snapshot" });
     writeFileSync(join(project, "a.txt"), "two\n");
-    expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("two\n");
+    await h.callTool("checkpoint", { op: "snapshot" });
+    writeFileSync(join(project, "a.txt"), "three\n");
 
-    await h.runCommand("undo", "");
+    await h.runCommand("history", "files older");
     expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("one\n");
+    await h.runCommand("undo", "newer");
+    expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("two\n");
     expect(existsSync(join(project, ".git"))).toBe(false);
     const note = h.notifications.at(-1);
     expect(note?.level).toBe("info");
-    expect(note?.message).toContain("pre-turn");
+    expect(note?.message).toContain("checkpoint");
     expect(note?.message).toContain("conversation not rewound");
   });
 
-  it("/undo reports there is nothing to revert before any turn has started", async () => {
+  it("/undo opens the shared history picker for a bare command", async () => {
+    await h.callTool("checkpoint", { op: "snapshot" });
+    writeFileSync(join(project, "a.txt"), "two\n");
+    await h.callTool("checkpoint", { op: "snapshot" });
+    writeFileSync(join(project, "a.txt"), "three\n");
+    h.queueCustom("1");
+
+    await h.runCommand("undo", "");
+    expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("one\n");
+    expect(h.boardFrames).toHaveLength(1);
+  });
+
+  it("/undo reports there are no checkpoints to browse", async () => {
     await h.runCommand("undo", "");
     const note = h.notifications.at(-1);
     expect(note?.level).toBe("info");
-    expect(note?.message).toContain("no pre-turn snapshot");
+    expect(note?.message).toContain("no checkpoints yet");
+  });
+
+  it("/history navigates to a selected session point", async () => {
+    h.addUserMessage("u1", "first message");
+    h.addUserMessage("u2", "second message", "u1");
+    h.queueCustom("u1");
+
+    await h.runCommand("history", "tree");
+
+    expect(h.navigationTargets).toEqual(["u1"]);
+    expect(h.boardFrames[0]?.title).toBe("session history");
+    expect(h.boardFrames[0]?.legend?.[0]).toContain("click");
+  });
+
+  it("bare /history opens the action picker", async () => {
+    h.addUserMessage("u1", "first message");
+    h.addUserMessage("u2", "second message", "u1");
+    h.queueCustom("tree");
+    h.queueCustom("u1");
+
+    await h.runCommand("history");
+
+    expect(h.boardFrames.map((frame) => frame.title)).toEqual(["history", "session history"]);
+    expect(h.navigationTargets).toEqual(["u1"]);
+  });
+
+  it("/history forks from a selected user message", async () => {
+    h.addUserMessage("u1", "first message");
+    h.queueCustom("u1");
+
+    await h.runCommand("history", "fork");
+
+    expect(h.forkTargets).toEqual(["u1"]);
+    expect(h.editorTexts).toEqual(["first message"]);
+    expect(h.notifications.at(-1)?.message).toContain("forked session");
   });
 
   it("a named label bookmarks a snapshot and is navigable by name on restore", async () => {

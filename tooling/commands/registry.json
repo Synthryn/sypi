@@ -210,6 +210,19 @@
       "instead": "focus-local legends and inline key hints"
     },
     {
+      "name": "history",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/core/sypi-checkpoint",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "One centered history picker gives a person one place to restore files, navigate session branches, or fork a session."
+    },
+    {
       "name": "fork",
       "kind": "command",
       "surface": "builtin",
@@ -219,14 +232,14 @@
         "b3": true,
         "b4": true
       },
-      "why": "Branching the conversation from an earlier point is a deliberate act with a new session as its receipt."
+      "why": "Existing session-branching muscle memory reaches the canonical history picker through a compatibility route."
     },
     {
       "name": "clone",
       "kind": "alias",
       "aliasOf": "fork",
       "surface": "builtin",
-      "why": "Existing muscle memory opens the canonical fork picker without a second session-branching surface."
+      "why": "Existing clone muscle memory reaches the canonical history picker through the fork compatibility route."
     },
     {
       "name": "tree",
@@ -238,7 +251,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "Navigating between branches is standing state with its own surface; fork and clone create, tree moves."
+      "why": "Existing session-tree muscle memory reaches the canonical history picker through a compatibility route."
     },
     {
       "name": "trust",
@@ -444,7 +457,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "Reverting the model's writes is the one action that must never require the model's cooperation, and 'undo' is the only word for it."
+      "why": "Undo remains the familiar files-only compatibility spelling for the canonical history command."
     },
     {
       "name": "tokens",
@@ -843,7 +856,7 @@
       "domain": "checkpoint",
       "optional": true,
       "surface": "packages/extensions/core/sypi-checkpoint",
-      "why": "The model's half of the snapshot domain; the human half is /review and /undo, which is the split, not a duplicate."
+      "why": "The model's half of the snapshot domain; the human half is /history, which is the split, not a duplicate."
     },
     {
       "name": "code_intel",

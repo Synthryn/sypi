@@ -241,12 +241,12 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
   {
     id: "session.fork",
     description: "start from an earlier message",
-    slash: { name: "fork", aliases: ["clone"] },
+    slash: { name: "fork", aliases: ["clone"], hiddenFromAutocomplete: true },
   },
   {
     id: "session.tree",
     description: "browse session branches",
-    slash: { name: "tree" },
+    slash: { name: "tree", hiddenFromAutocomplete: true },
   },
   {
     id: "session.new",

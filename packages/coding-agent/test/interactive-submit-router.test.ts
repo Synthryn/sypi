@@ -79,3 +79,32 @@ describe("routeInteractiveSubmit prompt-cache confirmation", () => {
     expect(state.queued?.text).toBe("send this prompt");
   });
 });
+
+describe("routeInteractiveSubmit history compatibility routes", () => {
+  it("routes /tree through the combined history command when available", async () => {
+    const { host, state } = createHost();
+    const prompts: string[] = [];
+    host.hasExtensionCommand = (name) => name === "history";
+    host.sendPrompt = async (text) => {
+      prompts.push(text);
+    };
+
+    await routeInteractiveSubmit(host, "/tree");
+
+    expect(prompts).toEqual(["/history tree"]);
+    expect(state.editorText).toBe("");
+  });
+
+  it("routes /fork through the combined history command when available", async () => {
+    const { host } = createHost();
+    const prompts: string[] = [];
+    host.hasExtensionCommand = (name) => name === "history";
+    host.sendPrompt = async (text) => {
+      prompts.push(text);
+    };
+
+    await routeInteractiveSubmit(host, "/fork");
+
+    expect(prompts).toEqual(["/history fork"]);
+  });
+});

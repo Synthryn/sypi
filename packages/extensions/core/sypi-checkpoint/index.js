@@ -2,7 +2,8 @@
  * Surface half of the core checkpoint subsystem.
  *
  * Core owns the shadow repository and automatic snapshots. This file owns the
- * tool, `/undo`, and session entries that map snapshots to conversation points.
+ * tool, `/history`, and session entries that map snapshots to conversation points.
+ * `/undo` remains a compatibility command for the files action.
  * Snapshots taken here are `manual`. Conversation restore rewinds to the
  * session entry where the checkpoint was taken.
  */
@@ -11,13 +12,13 @@ import {
   CHECKPOINT_SESSION_ENTRY_TYPE,
   CheckpointLifecycle,
   findCheckpointSessionEntry,
-  isCheckpointSessionEntry,
   lastSessionEntryId,
   validateLabel,
   genericToolCard,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { DEFAULT_CHECKPOINT_CONFIG, readCheckpointConfig } from "./config.js";
+import { registerHistoryCommands } from "./history.js";
 const ENTRY_TYPE = CHECKPOINT_SESSION_ENTRY_TYPE;
 function fail(message) {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
@@ -238,34 +239,5 @@ export default function sypiCheckpoint(api) {
       }
     },
   });
-  // `/undo` — HONEST files-only revert to the pre-turn snapshot. It restores the
-  // working tree via the same shadow checkout as op:restore; it does NOT rewind
-  // the conversation, and the notification says so plainly.
-  api.registerCommand("undo", {
-    description:
-      "revert files to the pre-turn snapshot (files only — does NOT rewind the conversation)",
-    handler: async (_args, ctx) => {
-      let preTurnCommit;
-      for (const entry of ctx.sessionManager.getEntries().toReversed()) {
-        if (isCheckpointSessionEntry(entry) && entry.data.trigger === "turn start") {
-          preTurnCommit = entry.data.commit;
-          break;
-        }
-      }
-      if (preTurnCommit === undefined) {
-        ctx.ui.notify("undo: no pre-turn snapshot yet — nothing to revert", "info");
-        return;
-      }
-      try {
-        const files = await storeFor(ctx).restoreFiles(preTurnCommit);
-        ctx.ui.notify(
-          `undo: reverted files to pre-turn ${preTurnCommit.slice(0, 7)} ` +
-            `(${files} file(s) changed) — conversation not rewound`,
-          "info",
-        );
-      } catch (error) {
-        ctx.ui.notify(`undo: ${error instanceof Error ? error.message : String(error)}`, "error");
-      }
-    },
-  });
+  registerHistoryCommands(api, storeFor);
 }

@@ -125,6 +125,7 @@ const PUBLIC_OPTIONAL_COMMANDS = [
   ["slop", "slop"],
   ["tasks", "tasks"],
   ["tokens", "context"],
+  ["history", "checkpoint"],
   ["undo", "checkpoint"],
 ] as const;
 
@@ -512,7 +513,7 @@ describe("an optional extension installed by path", () => {
   );
 });
 
-const EXPECTED_COMMAND_COUNT = 16;
+const EXPECTED_COMMAND_COUNT = 17;
 const EXPECTED_TOOL_COUNT = 11;
 
 describe("absorbed core ownership", () => {

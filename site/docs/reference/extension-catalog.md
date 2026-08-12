@@ -14,7 +14,7 @@ These 28 packages ship inside the product. They need no install, and `/extension
 | -------------- | ------------------------------------------------------------------------ | ---------------------------------------- |
 | `ask`          | interactive 1–4 question prompt with validated options                   | tool `ask_user`                          |
 | `budget`       | preflight token budgeting and prefix-cache accounting                    | `/budget`                                |
-| `checkpoint`   | working-tree checkpoints and read-only branch review                     | `/undo`, tool `checkpoint`               |
+| `checkpoint`   | working-tree checkpoints, session history, and read-only branch review   | `/history`, `/undo`, tool `checkpoint`   |
 | `compaction`   | model-requested compaction of the session at a natural task boundary     | tool `compact`                           |
 | `context`      | context composition, spend, routing, and cache-savings reports           | `/tokens`, tool `context_report`         |
 | `doctor`       | read-only health aggregator surfacing silent failure classes             | `/doctor`                                |

@@ -162,9 +162,10 @@ Type `/` in the editor to trigger commands. [Extensions](#extensions) can regist
 | `/new`                        | Start a new session                                                        |
 | `/name <name>`                | Set session display name                                                   |
 | `/session`                    | Show session info (file, ID, messages, tokens, cost)                       |
-| `/tree`                       | Jump to any point in the session and continue from there                   |
+| `/history`                    | Restore files, navigate the session tree, or fork from a user message      |
+| `/tree`                       | Jump to any point in the session and continue from there (`/history tree`) |
 | `/trust`                      | Save project trust decision for future sessions (restart required)         |
-| `/fork`                       | Create a new session from a previous user message                          |
+| `/fork`                       | Create a new session from a previous user message (`/history fork`)        |
 | `/clone`                      | Duplicate the current active branch into a new session                     |
 | `/compact [prompt]`           | Manually compact context, optional custom instructions                     |
 | `/export [file]`              | Export session to HTML or JSONL file                                       |
@@ -183,7 +184,7 @@ Controls show relevant shortcuts inline. Customize them via `~/.sypi/keybindings
 | Ctrl+C                | Clear editor                            |
 | Ctrl+C twice          | Quit                                    |
 | Escape                | Cancel/abort                            |
-| Escape twice          | Open `/tree`                            |
+| Escape twice          | Open `/history tree`                    |
 | Ctrl+L                | Open model selector                     |
 | Ctrl+P / Shift+Ctrl+P | Cycle available models forward/backward |
 | Shift+Tab             | Cycle thinking level                    |
@@ -227,7 +228,9 @@ Use `/session` in interactive mode to see the current session ID before reusing 
 
 ### Branching
 
-**`/tree`** - Navigate the session tree in-place. Select any previous point, continue from there, and switch between branches. All history preserved in a single file.
+**`/history`** - Open the shared history action picker. Choose file checkpoints, the session tree, or forking from a user message.
+
+**`/tree`** - Hidden compatibility route to `/history tree`. Navigate the session tree in-place. Select any previous point, continue from there, and switch between branches. All history preserved in a single file.
 
 <p align="center"><img src="docs/images/tree-view.png" alt="Tree View" width="600"></p>
 
@@ -236,7 +239,7 @@ Use `/session` in interactive mode to see the current session ID before reusing 
 - Press Ctrl+X to copy the selected message
 - Press Shift+L to label entries as bookmarks and Shift+T to toggle label timestamps
 
-**`/fork`** - Create a new session file from a previous user message on the active branch. Opens a selector, copies the active path up to that point, and places the selected prompt in the editor for modification.
+**`/fork`** - Hidden compatibility route to `/history fork`. Create a new session file from a previous user message on the active branch. Opens a selector, copies the active path up to that point, and places the selected prompt in the editor for modification.
 
 **`/clone`** - Duplicate the current active branch into a new session file at the current position. The new session keeps the full active-path history and opens with an empty editor.
 

@@ -5,7 +5,7 @@ Every command you can type in a session, what it does, and which extension owns 
 Type `/` at the start of a message to open the palette. It filters as you type. `tab` completes the
 highlighted match, `enter` accepts it, `esc` closes the palette and keeps your text.
 
-SyPi registers 41 commands and 8 aliases. A command whose owner is an optional extension appears
+SyPi registers 42 commands and 8 aliases. A command whose owner is an optional extension appears
 only after you install that extension.
 
 ## Every command
@@ -23,9 +23,10 @@ only after you install that extension.
 | `/exit`                                                  | leaves SyPi                                                                       | built in                     |
 | `/export [path]`                                         | saves the session as HTML, or as `.jsonl`                                         | built in                     |
 | `/extensions`                                            | installs or removes optional extensions, by name or by source                     | `sypi-ext`                   |
-| `/fork`                                                  | starts a new session from an earlier message                                      | built in                     |
+| `/fork`                                                  | starts a new session from an earlier message; hidden compatibility route          | built in                     |
 | `/git`                                                   | opens the installed lazygit workspace over SyPi for the current project           | `sypi-lazygit` (optional)    |
 | `/goal [<text> \| clear \| done]`                        | shows, sets, or clears the standing goal                                          | `sypi-goal`                  |
+| `/history [files\|tree\|fork]`                           | restores files, navigates the session tree, or forks from a user message          | `sypi-checkpoint`            |
 | `/import <path>`                                         | opens a session file                                                              | built in                     |
 | `/login [<provider>]`                                    | signs in to a model provider                                                      | built in                     |
 | `/logout`                                                | signs out of a provider                                                           | built in                     |
@@ -50,11 +51,11 @@ only after you install that extension.
 | `/tasks board\|list\|show\|create\|move\|assign\|commit` | the shared markdown board for plan groups and standalone tasks                    | `sypi-plan`                  |
 | `/theme <name>`                                          | applies a theme by name                                                           | `sypi-theme`                 |
 | `/tokens [spend\|audit\|savings\|metered\|routing]`      | what is filling the context, and what is saving it                                | `sypi-context`               |
-| `/tree`                                                  | browses the session branches                                                      | built in                     |
+| `/tree`                                                  | browses the session branches; hidden route to `/history tree`                     | built in                     |
 | `/trust`                                                 | records a project trust decision                                                  | built in                     |
-| `/undo`                                                  | reverts your files to the snapshot taken before the turn                          | `sypi-checkpoint`            |
+| `/undo [older\|newer\|ref]`                              | hidden compatibility route to `/history files`                                    | `sypi-checkpoint`            |
 
-`/undo` restores files only. It does not rewind the conversation.
+`/history` is the shared history command. Bare `/history` opens an action picker; use `files` for bidirectional checkpoint restore, `tree` to navigate session branches, or `fork` to start a session from a user message. `/undo` remains a hidden files-only compatibility command and does not rewind the conversation.
 
 `/debug` is hidden from autocomplete. Type it in full.
 
