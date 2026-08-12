@@ -84,6 +84,7 @@ export function clampTimeout(requested: number | undefined): number {
 
 type Mysql2Connection = {
   query(sql: string): Promise<[unknown, unknown]>;
+  execute(sql: string, values: readonly number[]): Promise<[unknown, unknown]>;
   end(): Promise<void>;
   destroy(): void;
 };
@@ -149,8 +150,14 @@ export const liveRunner: Runner = async (conn, password, sql, options, tunnel) =
   }
 };
 
-type PgClient = InstanceType<PgModule["Client"]>;
 type PgCursor = PgCursorClass;
+type ParameterizedPgClient = {
+  connect(): Promise<void>;
+  query(text: string): Promise<unknown>;
+  query(text: string, values: readonly string[]): Promise<unknown>;
+  query(cursor: PgCursor): PgCursor;
+  end(): Promise<void>;
+};
 
 /** Both are CJS with a non-analyzable `module.exports`, so only `default` is
  * reliably present however the file is loaded; see pg.d.ts for the types. */
@@ -237,7 +244,7 @@ export const livePostgresRunner: Runner = async (conn, password, sql, options, t
     throw cancelledError();
   }
 
-  const client: PgClient = new pg.Client({
+  const client = new pg.Client({
     host: conn.host,
     port: conn.port,
     user: conn.user,
@@ -248,7 +255,7 @@ export const livePostgresRunner: Runner = async (conn, password, sql, options, t
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     ...sslConfigFor(conn.ssl, false),
     ...(openTunnel !== undefined ? { stream: pgTunnelStream(openTunnel.stream) } : {}),
-  });
+  }) as ParameterizedPgClient;
 
   try {
     await client.connect();
@@ -268,7 +275,7 @@ export const livePostgresRunner: Runner = async (conn, password, sql, options, t
   const started = Date.now();
   try {
     // Server-side query budget; the row cap is the cursor read below.
-    await client.query(`SET statement_timeout = ${timeoutMs}`);
+    await client.query("SELECT set_config('statement_timeout', $1, false)", [String(timeoutMs)]);
     await client.query("BEGIN READ ONLY");
     const cursor = client.query(new Cursor(sql));
     const result = await readPortal(cursor, rowLimit);
@@ -385,8 +392,8 @@ async function runOnce(
   const started = Date.now();
   try {
     // Caps the server applies regardless of what the SQL asks for.
-    await connection.query(`SET SESSION sql_select_limit = ${rowLimit}`);
-    await connection.query(`SET SESSION max_execution_time = ${timeoutMs}`);
+    await connection.execute("SET SESSION sql_select_limit = ?", [rowLimit]);
+    await connection.execute("SET SESSION max_execution_time = ?", [timeoutMs]);
     await connection.query("START TRANSACTION READ ONLY");
     const [rows, fields] = await connection.query(sql);
     return {
