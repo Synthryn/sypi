@@ -104,6 +104,25 @@ describe("PermissionAuthorityService decision matrix", () => {
     ).resolves.toEqual({ outcome: "allow" });
   });
 
+  it("allows core interaction tools without prompting", async () => {
+    const titles: string[] = [];
+    const safeTools = ["ask_user", "compact", "context_report", "goal", "scratch"] as const;
+    for (const tool of safeTools) {
+      await expect(
+        service([], createApprovalHost(undefined, false, titles)).decide(toolRequest(tool, {})),
+      ).resolves.toEqual({ outcome: "allow" });
+    }
+    expect(titles).toHaveLength(0);
+  });
+
+  it("keeps explicit denies above the core interaction fast path", async () => {
+    const verdict = await service(
+      [{ action: "deny", tool: "ask_user" }],
+      createApprovalHost("allow once"),
+    ).decide(toolRequest("ask_user", {}));
+    expect(expectRejected(verdict, "security").reason).toContain('"personal" approval policy');
+  });
+
   it("keeps ask semantics: host auto-approval allows only clean asks", async () => {
     await expect(
       service([], createApprovalHost(undefined, true)).decide(request("git status")),

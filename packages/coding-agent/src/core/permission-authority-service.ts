@@ -44,6 +44,8 @@ function queryFromRequest(request: AuthorityRequest): QuarantineQuery {
 }
 
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "glob", "ls"]);
+/** Core-owned tools whose effects stay inside SyPi state or the user interaction. */
+const NO_APPROVAL_TOOLS = new Set(["ask_user", "compact", "context_report", "goal", "scratch"]);
 
 function describeMcpCall(mcp: NonNullable<QuarantineQuery["mcp"]>): string {
   const target = [mcp.server, mcp.tool].filter((part) => part !== undefined).join("/");
@@ -195,6 +197,9 @@ export class PermissionAuthorityService {
 
     const hits = classification.guardHits;
     const sensitiveRead = sensitiveReadReason(query, request.cwd, this.#options.agentDir);
+    if (hits.length === 0 && sensitiveRead === undefined && NO_APPROVAL_TOOLS.has(query.tool)) {
+      return { outcome: "allow" };
+    }
     try {
       const auto = await approvalHost.operate({
         op: "autoApprove",
