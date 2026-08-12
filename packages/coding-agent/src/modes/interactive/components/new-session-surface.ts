@@ -24,7 +24,7 @@ function center(value: string, width: number): string {
  *  terminals (the ASCII gem renders instead), so the text surface stands
  *  alone. One rotating session hint takes the trailing line. */
 export class NewSessionComponent implements Component {
-  private readonly logo = new SyPiLogoComponent();
+  private readonly logo = new SyPiLogoComponent({ useImage: false });
   private readonly hint: SessionHint;
 
   constructor(hint: SessionHint) {
@@ -35,11 +35,11 @@ export class NewSessionComponent implements Component {
 
   render(width: number): string[] {
     const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-    // The logo caps its own width, so each of its lines must be re-centered in
-    // the full surface width — otherwise the mark sits left of the wordmark.
-    const centeredLogo = this.logo
-      .render(Math.min(columns, MAX_LOGO_WIDTH))
-      .map((line) => center(line, columns));
+    // The logo caps its own width; preserve each raster row's transparent left
+    // cells while moving the fixed mark canvas into the full surface.
+    const logoWidth = Math.min(columns, MAX_LOGO_WIDTH);
+    const logoPad = " ".repeat(Math.max(0, Math.floor((columns - logoWidth) / 2)));
+    const centeredLogo = this.logo.render(logoWidth).map((line) => logoPad + line);
     const wordmark = center(theme.bold(theme.fg("accent", "sypi")), columns);
     const confirmation = center(theme.fg("success", "✓ new session started"), columns);
     const hint = center(theme.fg("muted", PROMPT_STARTER), columns);

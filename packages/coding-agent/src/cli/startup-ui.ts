@@ -253,7 +253,7 @@ export async function showStartupSelector<T>(
       () => void finish(undefined),
       { tui: ui },
     );
-    ui.addChild(new SyPiLogoComponent());
+    ui.addChild(new SyPiLogoComponent({ useImage: false }));
     ui.addChild(selector);
     ui.setFocus(selector);
     startStartupTui(ui, settingsManager);

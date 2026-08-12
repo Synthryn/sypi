@@ -103,6 +103,7 @@ describe("home surface", () => {
         .split("\n")
         .filter((line) => line.trim() === "sypi"),
     ).toHaveLength(1);
+    expect(plain(lines)).toContain("█");
     expect(plain(lines)).not.toContain(ESC);
   });
 

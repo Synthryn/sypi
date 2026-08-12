@@ -112,7 +112,7 @@ describe("sypi logo component", () => {
     }
   });
 
-  it("keeps the official facet and seam colors in the terminal raster", () => {
+  it("keeps the official facet colors without a seam in the terminal raster", () => {
     setCapabilities({ images: null, trueColor: true, hyperlinks: false });
 
     const art = new SyPiLogoComponent().render(80).join("\n");
@@ -121,7 +121,7 @@ describe("sypi logo component", () => {
     expect(art).toContain("\u001b[38;2;232;98;61m");
     expect(art).toContain("\u001b[38;2;27;24;64m");
     expect(art).toContain("\u001b[38;2;135;131;201m");
-    expect(art).toContain("\u001b[38;2;247;245;240m");
+    expect(art).not.toContain("\u001b[38;2;247;245;240m");
     expect(art).toContain("\u001b[48;2;");
   });
 
@@ -153,7 +153,7 @@ describe("sypi logo component", () => {
       expect(art).toContain("\u001b[91m");
       expect(art).toContain("\u001b[34m");
       expect(art).toContain("\u001b[95m");
-      expect(art).toContain("\u001b[97m");
+      expect(art).not.toContain("\u001b[97m");
     } finally {
       if (previousTerm === undefined) delete process.env.TERM;
       else process.env.TERM = previousTerm;
@@ -177,20 +177,20 @@ describe("sypi logo component", () => {
 
       expect(lines).toEqual([
         "             ▄▄",
-        "           ▄|%+|▄",
-        "         ▄|%%%+++|▄",
+        "           ▄%%++▄",
+        "         ▄%%%%++++▄",
         "      ▄▄%%%%%%++++++▄▄",
-        "    ▄|%%%%%%%%++++++++|▄",
-        "    ##||||||%%++||||||%%",
-        "   |########||||%%%%%%%%|",
-        "   ######|||..##|||%%%%%%",
-        "  |###|||.....#####|||%%%|",
-        "  ##|||.......#######|||%%",
-        " |||..........##########|||",
-        "  ▀|..........##########|▀",
-        "     ▀|.......#######|▀",
-        "        ▀|....####|▀",
-        "          ▀▀|.#|▀▀",
+        "    ▄%%%%%%%%%+++++++++▄",
+        "    ###%%%%%%%+++++++%%%",
+        "   ##########%+%%%%%%%%%%",
+        "   #########..##%%%%%%%%%",
+        "  #######.....#####%%%%%%%",
+        "  ####........########%%%%",
+        " ##...........###########%%",
+        "  ▀...........###########▀",
+        "     ▀........########▀",
+        "        ▀.....#####▀",
+        "          ▀▀..##▀▀",
         "             ▀▀",
       ]);
       expect(lines.every((line) => !line.includes("\u001b["))).toBe(true);

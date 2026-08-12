@@ -39,7 +39,7 @@ const GEM_SUBPIXEL_HEIGHT = GEM_HEIGHT * 2;
 const GEM_HIGHLIGHT_WIDTH = 3;
 const GEM_HIGHLIGHT_TRAVEL = GEM_WIDTH + GEM_HIGHLIGHT_WIDTH - 1;
 
-type GemFacet = "P" | "O" | "D" | "L" | "S";
+type GemFacet = "P" | "O" | "D" | "L";
 type GemPixel = GemFacet | undefined;
 
 interface GemPoint {
@@ -48,7 +48,7 @@ interface GemPoint {
 }
 
 interface GemTriangle {
-  readonly facet: Exclude<GemFacet, "S">;
+  readonly facet: GemFacet;
   readonly points: readonly [GemPoint, GemPoint, GemPoint];
 }
 
@@ -69,19 +69,13 @@ const GEM_TRIANGLES: readonly GemTriangle[] = [
   { facet: "D", points: [LOWER_RIGHT, BOTTOM, CENTER] },
 ];
 
-const GEM_EDGES: ReadonlyArray<readonly [GemPoint, GemPoint]> = GEM_TRIANGLES.flatMap(
-  ({ points: [a, b, c] }) => [[a, b] as const, [b, c] as const, [c, a] as const],
-);
-
 const GEM_BOUNDS = { left: -54, right: 54, top: -54, bottom: 69 } as const;
-const GEM_SEAM_RADIUS = 1.8;
 
 const GEM_FACET_COLORS: Readonly<Record<GemFacet, string>> = {
   P: BRAND.violet,
   O: BRAND.terracotta,
   D: BRAND.ground,
   L: BRAND.violetLift,
-  S: "#F7F5F0",
 };
 
 /** Density shades keep the six facets readable when the terminal has no color. */
@@ -90,7 +84,6 @@ const GEM_ASCII_SHADE: Readonly<Record<GemFacet, string>> = {
   O: "+",
   D: "#",
   L: ".",
-  S: "|",
 };
 
 type GemColorMode = "none" | "16color" | "truecolor" | "256color";
@@ -100,7 +93,6 @@ const GEM_FACET_ANSI16: Readonly<Record<GemFacet, { foreground: number; backgrou
   O: { foreground: 91, background: 101 },
   D: { foreground: 34, background: 44 },
   L: { foreground: 95, background: 105 },
-  S: { foreground: 97, background: 107 },
 };
 
 function gemColorMode(): GemColorMode {
@@ -187,22 +179,6 @@ function triangleContains(point: GemPoint, [a, b, c]: GemTriangle["points"]): bo
   return !(hasNegative && hasPositive);
 }
 
-function segmentDistance(point: GemPoint, [start, end]: readonly [GemPoint, GemPoint]): number {
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const lengthSquared = dx * dx + dy * dy;
-  const projection =
-    lengthSquared === 0
-      ? 0
-      : Math.max(
-          0,
-          Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared),
-        );
-  const nearestX = start.x + projection * dx;
-  const nearestY = start.y + projection * dy;
-  return Math.hypot(point.x - nearestX, point.y - nearestY);
-}
-
 function sampleGem(column: number, row: number): GemPixel {
   const point = {
     x: GEM_BOUNDS.left + ((column + 0.5) * (GEM_BOUNDS.right - GEM_BOUNDS.left)) / GEM_WIDTH,
@@ -210,7 +186,6 @@ function sampleGem(column: number, row: number): GemPixel {
   };
   const triangle = GEM_TRIANGLES.find(({ points }) => triangleContains(point, points));
   if (triangle === undefined) return undefined;
-  if (GEM_EDGES.some((edge) => segmentDistance(point, edge) <= GEM_SEAM_RADIUS)) return "S";
   return triangle.facet;
 }
 
@@ -226,7 +201,6 @@ function uncoloredCell(top: GemPixel, bottom: GemPixel, highlighted: boolean): s
   if (top === bottom && top !== undefined) return GEM_ASCII_SHADE[top];
   if (top === undefined) return "▄";
   if (bottom === undefined) return "▀";
-  if (top === "S" || bottom === "S") return "|";
   return GEM_ASCII_SHADE[top];
 }
 
@@ -323,23 +297,29 @@ function renderImageMark(width: number, frame?: number): string[] | undefined {
   return [...Array.from({ length: rowOffset }, () => ""), pad + moveUp + result.sequence];
 }
 
-/**
- * Render the SyPi gem mark: PNG through the image protocol when the
- * terminal supports it, otherwise the terminal gem. Empty only when the surface
- * is narrower than the mark.
- */
-export function renderGemMark(width: number, frame?: number): string[] {
+/** Render the SyPi gem mark, with a terminal raster fallback for small hosts. */
+export function renderGemMark(width: number, frame?: number, useImage = true): string[] {
   const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-  const imageLines = renderImageMark(columns, frame);
+  const imageLines = useImage ? renderImageMark(columns, frame) : undefined;
   if (imageLines !== undefined) return imageLines;
   return renderTerminalGem(columns, frame);
 }
 
+export interface SyPiLogoOptions {
+  /** Terminal surfaces opt out of image protocols for stable, seam-free output. */
+  readonly useImage?: boolean;
+}
+
 /** Cached wrapper around {@link renderGemMark} for components. */
 export class SyPiLogoComponent implements Component {
+  private readonly useImage: boolean;
   private cachedLines?: string[];
   private cachedWidth?: number;
   private cachedFrame?: number;
+
+  constructor(options: SyPiLogoOptions = {}) {
+    this.useImage = options.useImage ?? true;
+  }
 
   invalidate(): void {
     this.cachedLines = undefined;
@@ -359,7 +339,7 @@ export class SyPiLogoComponent implements Component {
     ) {
       return this.cachedLines;
     }
-    const lines = renderGemMark(columns, normalizedFrame);
+    const lines = renderGemMark(columns, normalizedFrame, this.useImage);
     this.cachedLines = lines;
     this.cachedWidth = columns;
     this.cachedFrame = normalizedFrame;

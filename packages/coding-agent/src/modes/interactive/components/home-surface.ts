@@ -9,6 +9,7 @@ import type { StarInviteNotice } from "../../../core/star-invite.ts";
 import { isPrereleaseVersion } from "../../../core/update-check.ts";
 import { theme } from "../theme/theme.ts";
 import { renderSessionHint, type SessionHint } from "./session-hints.ts";
+import { SyPiLogoComponent } from "./sypi-logo.ts";
 
 export type HomeSurfaceAction = "commands" | "settings" | "sessions" | "dismissStar" | "openStar";
 
@@ -64,6 +65,7 @@ function skillLabel(count: number): string {
 export class HomeSurfaceComponent implements Component {
   private facts: HomeSurfaceFacts;
   private readonly onAction: ((action: HomeSurfaceAction) => void) | undefined;
+  private readonly logo = new SyPiLogoComponent({ useImage: false });
 
   constructor(facts: HomeSurfaceFacts, onAction?: (action: HomeSurfaceAction) => void) {
     this.facts = facts;
@@ -133,14 +135,20 @@ export class HomeSurfaceComponent implements Component {
           theme.fg("dim", hintLine),
           center(renderSessionHint(facts.hint), columns),
         ];
+    const logoLines = narrow ? [] : this.logo.render(columns);
+    const leading = logoLines.length > 0 ? logoLines.length + 1 : 0;
+    const body = leading > 0 ? [...logoLines, "", ...lines] : lines;
+    const painted = body.map((line, index) =>
+      index < logoLines.length ? line : theme.surfaceFor("panel", line, columns),
+    );
     this.publishHints(
       context,
-      hintRow,
+      hintRow + leading,
       Math.max(0, hintLine.indexOf(hintsText)),
       hints,
       separator.length,
     );
-    return lines.map((line) => theme.surfaceFor("panel", line, columns));
+    return painted;
   }
 
   private publishHints(

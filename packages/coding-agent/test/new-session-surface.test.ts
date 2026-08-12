@@ -62,7 +62,7 @@ describe("NewSessionComponent (the /new slate surface)", () => {
     const lines = new NewSessionComponent(SESSION_HINTS[0]).render(80);
     // The gem block is the only mark source: one leading gem, one wordmark.
     const gemRows = lines.filter((line) => strip(line).includes("█") || strip(line).includes("%"));
-    expect(gemRows.length).toBeLessThanOrEqual(12);
+    expect(gemRows.length).toBeLessThanOrEqual(14);
     const wordmarks = lines.filter((line) => strip(line).trim() === "sypi");
     expect(wordmarks).toHaveLength(1);
   });
