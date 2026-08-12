@@ -19,7 +19,6 @@
     "packages/coding-agent/src/index.ts": 1504,
     "packages/coding-agent/src/main.ts": 1253,
     "packages/coding-agent/src/modes/interactive/components/config-selector.ts": 1009,
-    "packages/coding-agent/src/modes/interactive/components/first-time-setup.ts": 1134,
     "packages/coding-agent/src/modes/interactive/components/session-selector.ts": 1177,
     "packages/coding-agent/src/modes/interactive/interactive-mode.ts": 5404,
     "packages/coding-agent/src/package-manager-cli.ts": 784,
