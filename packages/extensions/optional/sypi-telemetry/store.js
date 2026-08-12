@@ -70,6 +70,15 @@ const SCHEMA = [
 let db;
 let opening;
 
+const PRUNE_SQL = {
+  runs: "delete from runs where id <= (select coalesce(max(id), 0) from runs) - ?",
+  turns: "delete from turns where id <= (select coalesce(max(id), 0) from turns) - ?",
+  tool_calls:
+    "delete from tool_calls where id <= (select coalesce(max(id), 0) from tool_calls) - ?",
+  provider_requests:
+    "delete from provider_requests where id <= (select coalesce(max(id), 0) from provider_requests) - ?",
+};
+
 async function openDb() {
   if (opening !== undefined) return opening;
   opening = (async () => {
@@ -182,9 +191,7 @@ export async function insertProviderRequest(request) {
 }
 
 function pruneTable(conn, table, cap) {
-  conn.exec(
-    `delete from ${table} where id <= (select coalesce(max(id), 0) from ${table}) - ${cap}`,
-  );
+  conn.prepare(PRUNE_SQL[table]).run(cap);
 }
 
 export async function pruneAll() {
