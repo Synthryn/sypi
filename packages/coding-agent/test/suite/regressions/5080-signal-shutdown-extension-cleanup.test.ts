@@ -21,6 +21,7 @@ type ShutdownThis = {
   herdrReporter: { dispose: () => Promise<void> };
   ui: { terminal: { drainInput: (ms: number) => Promise<void> } };
   themeController: { disableAutoSync: () => void };
+  finishPerformanceProfile: () => Promise<void>;
   stop: () => void;
   sessionManager: SessionManager;
 };
@@ -87,6 +88,7 @@ function createContext(order: string[], sessionManager = createSessionManager())
       },
     },
     themeController: { disableAutoSync: vi.fn<() => void>() },
+    finishPerformanceProfile: vi.fn<() => Promise<void>>(async () => {}),
     stop: vi.fn<() => void>(() => {
       order.push("stop");
     }),

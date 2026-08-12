@@ -13,6 +13,7 @@ type ShutdownThis = {
   herdrReporter: { dispose: () => Promise<void> };
   ui: { terminal: { drainInput: (ms: number) => Promise<void> } };
   themeController: { disableAutoSync: () => void };
+  finishPerformanceProfile: () => Promise<void>;
   stop: () => void;
 };
 
@@ -85,6 +86,7 @@ describe("InteractiveMode SIGTERM shutdown with signal-exit (#5724)", () => {
         },
       },
       themeController: { disableAutoSync: vi.fn<() => void>() },
+      finishPerformanceProfile: vi.fn<() => Promise<void>>(async () => {}),
       stop: vi.fn<() => void>(() => {
         order.push("stop");
       }),
