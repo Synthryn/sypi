@@ -25,8 +25,8 @@ export const SETTINGS_CATEGORY_ORDER: readonly SettingsBuiltinTab[] = [
   "extensions",
   "permissions",
   "diagnostics",
-  "debug",
   "advanced",
+  "debug",
 ];
 
 const CATEGORY_LABELS: Readonly<Record<SettingsBuiltinTab, string>> = {
@@ -114,8 +114,17 @@ const CATEGORY_BY_SETTING: Readonly<Record<string, SettingsCategory>> = {
   "retry-provider-max-delay": "diagnostics",
   retry: "diagnostics",
   "debug-log": "debug",
+  "debug-copy-safe-report": "debug",
   "debug-environment": "debug",
   "debug-runtime": "debug",
+  "debug-terminal": "debug",
+  "debug-render": "debug",
+  "debug-session": "debug",
+  "debug-providers": "debug",
+  "debug-paths": "debug",
+  "debug-tools": "debug",
+  "debug-diagnostics": "debug",
+  "debug-performance": "debug",
   "debug-mode": "advanced",
   "collapse-changelog": "advanced",
   "quiet-startup": "advanced",
@@ -196,8 +205,17 @@ const GROUP_BY_SETTING: Readonly<Record<string, string>> = {
   "retry-provider-max-delay": "resilience",
   retry: "resilience",
   "debug-log": "debug capture",
+  "debug-copy-safe-report": "debug capture",
   "debug-environment": "environment",
-  "debug-runtime": "runtime",
+  "debug-runtime": "overview",
+  "debug-terminal": "terminal",
+  "debug-render": "terminal",
+  "debug-session": "session",
+  "debug-providers": "providers",
+  "debug-paths": "paths",
+  "debug-tools": "tools",
+  "debug-diagnostics": "startup",
+  "debug-performance": "performance",
   "debug-mode": "debug & instrumentation",
   "update-check": "startup & updates",
   "collapse-changelog": "startup & updates",
@@ -251,12 +269,12 @@ export function settingsCategoryLabel(
   return tabs.get(category)?.label ?? category.replace(/^extension-/u, "");
 }
 
-/** Built-in tabs stay first; extension tabs follow their declared order. */
+/** Debug stays last so diagnostic controls never get lost among extensions. */
 export function settingsCategories(
   tabs: readonly SettingsTabContribution[] = [],
 ): readonly SettingsCategory[] {
   return [
-    ...SETTINGS_CATEGORY_ORDER,
+    ...SETTINGS_CATEGORY_ORDER.filter((category) => category !== "debug"),
     ...tabs
       .map((tab, index) => ({ tab, index }))
       .toSorted(
@@ -265,6 +283,7 @@ export function settingsCategories(
             (right.tab.order ?? Number.MAX_SAFE_INTEGER) || left.index - right.index,
       )
       .map(({ tab }) => tab.id),
+    "debug",
   ];
 }
 

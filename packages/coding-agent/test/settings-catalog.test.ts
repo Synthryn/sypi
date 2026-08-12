@@ -5,6 +5,7 @@ import {
   resolveSettingsDeepLink,
   settingsCategories,
 } from "../src/modes/interactive/components/settings-catalog.ts";
+import { categoryIconSet } from "../src/modes/interactive/components/settings-selector-presentation.ts";
 import {
   validateSettingsContributions,
   validateSettingsTabs,
@@ -74,7 +75,8 @@ describe("Settings catalog", () => {
       new Map([[row.id, tab.id]]),
       tabs,
     );
-    expect(settingsCategories([...tabs.values()]).at(-1)).toBe(tab.id);
+    expect(settingsCategories([...tabs.values()]).at(-2)).toBe(tab.id);
+    expect(settingsCategories([...tabs.values()]).at(-1)).toBe("debug");
     expect(contributions.get(row.id)?.tab).toBe(tab.id);
     expect(ordered[0]?.group).toBe("Experiments");
     expect(resolveSettingsDeepLink("extension-lab/lab-mode", new Set(tabs.keys()))).toEqual({
@@ -104,6 +106,10 @@ describe("Settings catalog", () => {
     expect(categorizeSetting("session-dir")).toBe("files");
     expect(categorizeSetting("shell")).toBe("shell");
     expect(settingsCategories()).toContain("debug");
+    expect(settingsCategories().at(-1)).toBe("debug");
+    const icons = categoryIconSet();
+    expect(icons.debug).not.toBe(icons.diagnostics);
+    expect(Object.values(icons).filter((icon) => icon === icons.debug)).toHaveLength(1);
     expect(categorizeSetting("debug-environment")).toBe("debug");
     expect(categorizeSetting("debug-mode")).toBe("advanced");
   });

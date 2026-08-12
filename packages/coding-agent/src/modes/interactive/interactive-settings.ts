@@ -31,7 +31,10 @@ import {
 import type { InteractiveThemeController } from "./theme/theme-controller.ts";
 import type { LoginFlow } from "./login-flow.ts";
 import { createInteractiveModelSettings } from "./interactive-settings-models.ts";
+import { copyToClipboardVerified } from "../../utils/clipboard.ts";
 import {
+  buildSafeDebugReport,
+  debugRenderProbe,
   debugRuntimeSections,
   writeInteractiveDebugLog,
 } from "./components/settings-debug-runtime.ts";
@@ -200,6 +203,8 @@ export function showInteractiveSettings(
             setEnabled: (enabled) => host.settingsManager.setDebugEnabled(enabled),
             readEnvironment: () => process.env,
             readRuntime: () => debugRuntimeSections(host),
+            readRenderProbe: () => debugRenderProbe(host),
+            copySafeReport: () => copyToClipboardVerified(buildSafeDebugReport(host)),
             writeLog: () => writeInteractiveDebugLog(host),
             onNotice: (message, level) => host.showExtensionNotify(message, level),
           },
