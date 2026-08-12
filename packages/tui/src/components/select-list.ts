@@ -196,8 +196,8 @@ export class SelectList implements Component {
     else if (kb.matches(keyData, "tui.select.confirm")) {
       this.activateSelection();
     }
-    // Escape or Ctrl+C
-    else if (kb.matches(keyData, "tui.select.cancel")) {
+    // Escape, q, or Ctrl+C
+    else if (keyData === "q" || kb.matches(keyData, "tui.select.cancel")) {
       if (this.onCancel) {
         this.onCancel();
       }

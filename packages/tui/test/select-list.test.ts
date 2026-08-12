@@ -165,4 +165,14 @@ void describe("SelectList", () => {
     assert.equal(regions.find((region) => region.id === "select-item-1")?.row, 2);
     assert.equal(regions.find((region) => region.id === "select-item-2")?.row, 4);
   });
+
+  void it("treats q as cancel", () => {
+    let cancelled = 0;
+    const list = new SelectList([{ value: "one", label: "one" }], 5, testTheme);
+    list.onCancel = () => {
+      cancelled += 1;
+    };
+    list.handleInput("q");
+    assert.equal(cancelled, 1);
+  });
 });

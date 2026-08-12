@@ -7,7 +7,10 @@ const {
   createToolsToggle,
   FRAME_GLYPHS,
   gateSubagentOfferedModels,
+  getSelectListTheme,
   keyValue,
+  loadAllSubagentDefinitions,
+  mountBoard,
   offeredSubagentModelKeys,
   padTo,
   parseSubagentModelKey,
@@ -54,6 +57,11 @@ const MODEL_LEVELS = [
     frequency: "use when the task earns it; commonly 0-2 calls, orchestrator usually once",
   },
 ];
+const MODEL_LEVEL_ROLES = {
+  scout: ["scout"],
+  builder: ["builder"],
+  strong: ["specialist", "generalist", "orchestrator"],
+};
 async function availableModels(ctx) {
   try {
     const models = ctx.modelRegistry.getAvailable();
@@ -66,31 +74,129 @@ async function availableModels(ctx) {
     return [];
   }
 }
+function createOrchestratorModelLevelsPicker(options) {
+  const { levels, models, availableNote, fg, done } = options;
+  const choices = [KEEP_CURRENT_MODEL, ...models];
+  const selected = new Map();
+  let levelIndex = 0;
+  let list;
+  const finish = () => {
+    const selection = {};
+    for (const level of levels) {
+      const choice = selected.get(level.key);
+      if (choice !== undefined && choice !== KEEP_CURRENT_MODEL) {
+        selection[level.key] = choice;
+      }
+    }
+    done(selection);
+  };
+  const back = () => {
+    if (levelIndex === 0) {
+      done(undefined);
+      return;
+    }
+    levelIndex -= 1;
+    list = buildList();
+  };
+  const advance = (choice) => {
+    const level = levels[levelIndex];
+    if (level === undefined) {
+      finish();
+      return;
+    }
+    selected.set(level.key, choice);
+    if (levelIndex === levels.length - 1) finish();
+    else {
+      levelIndex += 1;
+      list = buildList();
+    }
+  };
+  const buildList = () => {
+    const level = levels[levelIndex];
+    const next = new SelectList(
+      choices.map((value) => ({ value, label: value })),
+      Math.min(Math.max(choices.length, 1), 12),
+      getSelectListTheme(),
+    );
+    const previousChoice = level === undefined ? undefined : selected.get(level.key);
+    if (previousChoice !== undefined) {
+      const previousIndex = choices.indexOf(previousChoice);
+      if (previousIndex >= 0) next.setSelectedIndex(previousIndex);
+    }
+    next.onSelect = (item) => advance(item.value);
+    next.onCancel = back;
+    return next;
+  };
+  list = buildList();
+  const introLines = (width) => {
+    const level = levels[levelIndex];
+    if (level === undefined) return [];
+    const contentWidth = Math.max(1, width);
+    return [
+      fg("accent", `level ${levelIndex + 1}/${levels.length} · ${level.label}`),
+      ...wrapTextWithAnsi(fg("muted", `recommended: ${level.guidance}`), contentWidth),
+      ...wrapTextWithAnsi(fg("muted", `job: ${level.job}`), contentWidth),
+      ...wrapTextWithAnsi(fg("muted", `examples: ${level.examples}`), contentWidth),
+      ...wrapTextWithAnsi(fg("muted", `when: ${level.frequency}`), contentWidth),
+      fg("dim", availableNote),
+      "",
+    ];
+  };
+  return {
+    render(width, context) {
+      const intro = introLines(width);
+      return [...intro, ...list.render(width, context?.offset(intro.length))];
+    },
+    handleInput(data) {
+      if (data === "q") {
+        back();
+        return;
+      }
+      list.handleInput(data);
+    },
+    invalidate() {
+      list.invalidate();
+    },
+    cancelClaim: list.cancelClaim,
+  };
+}
+function configuredModelLevels(ctx) {
+  const definitions = loadAllSubagentDefinitions(ctx.cwd, ctx.isProjectTrusted());
+  return new Set(
+    MODEL_LEVELS.filter((level) =>
+      MODEL_LEVEL_ROLES[level.key].some((role) => {
+        const model = definitions.get(role)?.model;
+        return model !== undefined && model !== "";
+      }),
+    ).map((level) => level.key),
+  );
+}
 export async function selectOrchestratorModelLevels(ctx) {
   const models = await availableModels(ctx);
-  const options = [KEEP_CURRENT_MODEL, ...models];
-  const selected = {};
+  const configured = configuredModelLevels(ctx);
+  const levels = MODEL_LEVELS.filter((level) => !configured.has(level.key));
+  if (levels.length === 0) return {};
   const availableNote =
     models.length === 0
       ? "no configured models found · keep current uses the session model"
       : `${models.length} configured model${models.length === 1 ? "" : "s"} shown below`;
-  for (const level of MODEL_LEVELS) {
-    const choice = await ctx.ui.select(
-      [
-        `orchestrator setup · ${level.label}`,
-        `recommended: ${level.guidance}`,
-        `job: ${level.job}`,
-        `examples: ${level.examples}`,
-        `when: ${level.frequency}`,
+  return mountBoard(
+    ctx,
+    (done, host) =>
+      createOrchestratorModelLevelsPicker({
+        levels,
+        models,
         availableNote,
-        "choose any configured model; recommendation is guidance, not a rule",
-      ].join("\n"),
-      options,
-    );
-    if (choice === undefined) return undefined;
-    if (choice !== KEEP_CURRENT_MODEL) selected[level.key] = choice;
-  }
-  return selected;
+        fg: host.fg,
+        done,
+      }),
+    {
+      height: "centered",
+      title: "orchestrator setup",
+      legend: () => ["up/down move · enter choose · esc/q back"],
+      cancelValue: () => undefined,
+    },
+  );
 }
 const host = {
   roleIds: SUBAGENT_ROLE_IDS,
@@ -213,5 +319,6 @@ export function createAgentSplitPicker(options) {
     invalidate() {
       list.invalidate();
     },
+    cancelClaim: list.cancelClaim,
   };
 }

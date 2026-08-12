@@ -426,8 +426,13 @@ export function registerSubagents(api, wiring) {
   let activeAgent = DEFAULT_AGENT;
   // True only after an EXPLICIT become applied a def's tool allowlist.
   let explicitBecome = false;
-  const ensureOrchestratorModelSelectionForContext = (ctx) =>
-    ensureOrchestratorModelSelection(ctx, runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name);
+  const ensureOrchestratorModelSelectionForContext = (ctx) => {
+    const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name;
+    const configuredModel = wiring
+      .loadDefs(ctx.cwd, ctx.isProjectTrusted())
+      .get("orchestrator")?.model;
+    return ensureOrchestratorModelSelection(ctx, profile, configuredModel);
+  };
   /**
    * Resolve + cost-gate a def and spawn it as a background worktree child. The
    * single spawn path shared by the `agent` tool and the picker's `b` action;

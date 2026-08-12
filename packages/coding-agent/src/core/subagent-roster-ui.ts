@@ -165,6 +165,7 @@ export function createAgentPicker(
     invalidate(): void {
       list.invalidate();
     },
+    cancelClaim: list.cancelClaim,
   };
 }
 
@@ -235,6 +236,7 @@ export function createToolsToggle(
     invalidate(): void {
       list.invalidate();
     },
+    cancelClaim: list.cancelClaim,
   };
 }
 function sameTools(a: readonly string[], b: readonly string[]): boolean {
@@ -266,95 +268,98 @@ export class SubagentRosterEditor {
     roleId: SubagentRoleId,
     toolsEditor?: ToolsEditor,
   ): Promise<void> {
-    const prefs = this.host.readPrefs(profile);
-    const preset = prefs.presets[prefs.preset];
-    if (preset === undefined) return;
-    const config = preset.roles[roleId];
-    const action = await pickValue(
-      ctx,
-      asItems([
-        "change model",
-        `change effort (${config.model.effort ?? "model default"})`,
-        ...(toolsEditor === undefined ? [] : ["tools"]),
-        "add custom model",
-        ...(config.customModels.length === 0 ? [] : ["remove custom model"]),
-      ]),
-      undefined,
-      "centered",
-    );
-    if (action === undefined) return;
-    if (action === "tools" && toolsEditor !== undefined) {
-      await this.editTools(ctx, profile, roleId, toolsEditor);
-      return;
-    }
-    if (action === "change model") {
-      const options = offeredSubagentModelKeys(
-        this.host,
-        ctx.modelRegistry.getAvailable(),
-        config,
-        this.host.readAuth(),
-        Date.now(),
-      );
-      if (options.length === 0) {
-        ctx.ui.notify("roster: no authed providers -> log in to a provider first", "warning");
-        return;
-      }
-      const choice = await pickValue(ctx, asItems(options), undefined, "centered");
-      if (choice !== undefined && parseSubagentModelKey(choice) !== undefined) {
-        this.host.setRoleOverride(profile, roleId, (current) => ({ ...current, model: choice }));
-        ctx.ui.notify(`roster: ${roleId} model -> ${choice} (profile ${profile})`, "info");
-      }
-      return;
-    }
-    if (action.startsWith("change effort")) {
-      const choice = await pickValue(
+    for (;;) {
+      const prefs = this.host.readPrefs(profile);
+      const preset = prefs.presets[prefs.preset];
+      if (preset === undefined) return;
+      const config = preset.roles[roleId];
+      if (config === undefined) return;
+      const action = await pickValue(
         ctx,
-        asItems(["(model default)", ...this.host.effortLevels]),
+        asItems([
+          "change model",
+          `change effort (${config.model.effort ?? "model default"})`,
+          ...(toolsEditor === undefined ? [] : ["tools"]),
+          "add custom model",
+          ...(config.customModels.length === 0 ? [] : ["remove custom model"]),
+        ]),
         undefined,
         "centered",
       );
-      if (choice === undefined) return;
-      const effort = this.host.effortLevels.find((entry) => entry === choice);
-      this.host.setRoleOverride(profile, roleId, (current) =>
-        choice === "(model default)"
-          ? current.model === undefined
-            ? {}
-            : { model: current.model }
-          : effort === undefined
-            ? current
-            : { ...current, effort },
-      );
-      ctx.ui.notify(`roster: ${roleId} effort -> ${choice} (profile ${profile})`, "info");
-      return;
-    }
-    if (action === "add custom model") {
-      const form = await runForm(
-        ctx,
-        [{ kind: "input", key: "model", title: `Custom model for ${roleId} (provider/model)` }],
-        undefined,
-        "centered",
-      );
-      if (form.aborted) return;
-      const key = (form.values["model"] ?? "").trim();
-      if (parseSubagentModelKey(key) === undefined) {
-        ctx.ui.notify("roster: custom model must be provider/model", "error");
-        return;
+      if (action === undefined) return;
+      if (action === "tools" && toolsEditor !== undefined) {
+        await this.editTools(ctx, profile, roleId, toolsEditor);
+        continue;
       }
-      this.host.updatePrefs(profile, (current) =>
-        this.withCustom(current, roleId, (models) =>
-          models.includes(key) ? models : [...models, key],
-        ),
-      );
-      ctx.ui.notify(`roster: ${roleId} custom model + ${key}`, "info");
-      return;
-    }
-    if (action === "remove custom model") {
-      const choice = await pickValue(ctx, asItems(config.customModels), undefined, "centered");
-      if (choice !== undefined) {
-        this.host.updatePrefs(profile, (current) =>
-          this.withCustom(current, roleId, (models) => models.filter((key) => key !== choice)),
+      if (action === "change model") {
+        const options = offeredSubagentModelKeys(
+          this.host,
+          ctx.modelRegistry.getAvailable(),
+          config,
+          this.host.readAuth(),
+          Date.now(),
         );
-        ctx.ui.notify(`roster: ${roleId} custom model - ${choice}`, "info");
+        if (options.length === 0) {
+          ctx.ui.notify("roster: no authed providers -> log in to a provider first", "warning");
+          continue;
+        }
+        const choice = await pickValue(ctx, asItems(options), undefined, "centered");
+        if (choice !== undefined && parseSubagentModelKey(choice) !== undefined) {
+          this.host.setRoleOverride(profile, roleId, (current) => ({ ...current, model: choice }));
+          ctx.ui.notify(`roster: ${roleId} model -> ${choice} (profile ${profile})`, "info");
+        }
+        continue;
+      }
+      if (action.startsWith("change effort")) {
+        const choice = await pickValue(
+          ctx,
+          asItems(["(model default)", ...this.host.effortLevels]),
+          undefined,
+          "centered",
+        );
+        if (choice === undefined) continue;
+        const effort = this.host.effortLevels.find((entry) => entry === choice);
+        this.host.setRoleOverride(profile, roleId, (current) =>
+          choice === "(model default)"
+            ? current.model === undefined
+              ? {}
+              : { model: current.model }
+            : effort === undefined
+              ? current
+              : { ...current, effort },
+        );
+        ctx.ui.notify(`roster: ${roleId} effort -> ${choice} (profile ${profile})`, "info");
+        continue;
+      }
+      if (action === "add custom model") {
+        const form = await runForm(
+          ctx,
+          [{ kind: "input", key: "model", title: `Custom model for ${roleId} (provider/model)` }],
+          undefined,
+          "centered",
+        );
+        if (form.aborted) continue;
+        const key = (form.values["model"] ?? "").trim();
+        if (parseSubagentModelKey(key) === undefined) {
+          ctx.ui.notify("roster: custom model must be provider/model", "error");
+          continue;
+        }
+        this.host.updatePrefs(profile, (current) =>
+          this.withCustom(current, roleId, (models) =>
+            models.includes(key) ? models : [...models, key],
+          ),
+        );
+        ctx.ui.notify(`roster: ${roleId} custom model + ${key}`, "info");
+        continue;
+      }
+      if (action === "remove custom model") {
+        const choice = await pickValue(ctx, asItems(config.customModels), undefined, "centered");
+        if (choice !== undefined) {
+          this.host.updatePrefs(profile, (current) =>
+            this.withCustom(current, roleId, (models) => models.filter((key) => key !== choice)),
+          );
+          ctx.ui.notify(`roster: ${roleId} custom model - ${choice}`, "info");
+        }
       }
     }
   }

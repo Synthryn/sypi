@@ -546,8 +546,13 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
   // True only after an EXPLICIT become applied a def's tool allowlist.
   let explicitBecome = false;
 
-  const ensureOrchestratorModelSelectionForContext = (ctx: ExtensionContext): Promise<boolean> =>
-    ensureOrchestratorModelSelection(ctx, runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name);
+  const ensureOrchestratorModelSelectionForContext = (ctx: ExtensionContext): Promise<boolean> => {
+    const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name;
+    const configuredModel = wiring
+      .loadDefs(ctx.cwd, ctx.isProjectTrusted())
+      .get("orchestrator")?.model;
+    return ensureOrchestratorModelSelection(ctx, profile, configuredModel);
+  };
 
   /**
    * Resolve + cost-gate a def and spawn it as a background worktree child. The

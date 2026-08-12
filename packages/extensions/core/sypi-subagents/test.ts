@@ -2113,45 +2113,59 @@ function writeAuth(h: Harness, auth: AuthMap): void {
 }
 
 describe("subagents roster editor (folded into /agents e)", () => {
-  it("shows model-level guidance and only configured models", async () => {
+  it("opens one modal for model-level guidance and configured models", async () => {
     const h = createHarness();
-    const titles: string[] = [];
-    const optionsSeen: string[][] = [];
-    const choices = ["vendor/fast", "vendor/coder", "vendor/strong"];
-    const base = h.ctx as unknown as Record<string, unknown>;
-    const ui = base["ui"] as Record<string, unknown>;
-    const ctx = {
-      ...base,
-      modelRegistry: {
-        getAvailable: () => [
-          { provider: "vendor", id: "strong" },
-          { provider: "vendor", id: "fast" },
-          { provider: "vendor", id: "coder" },
-        ],
-      },
-      ui: {
-        ...ui,
-        select: async (title: string, options: readonly string[]): Promise<string> => {
-          titles.push(title);
-          optionsSeen.push([...options]);
-          return choices.shift() ?? options[0] ?? "";
-        },
-      },
-    } as unknown as ExtensionContext;
+    h.queueCustom({
+      scout: "vendor/fast",
+      builder: "vendor/coder",
+      strong: "vendor/strong",
+    });
+    const ctx = withRegistry(h, [
+      { provider: "vendor", id: "strong", name: "Strong" },
+      { provider: "vendor", id: "fast", name: "Fast" },
+      { provider: "vendor", id: "coder", name: "Coder" },
+    ]);
     expect(await selectOrchestratorModelLevels(ctx)).toEqual({
       scout: "vendor/fast",
       builder: "vendor/coder",
       strong: "vendor/strong",
     });
-    expect(titles[0]).toContain("sonnet/luna-style");
-    expect(titles[1]).toContain("opus/terra-style");
-    expect(titles[2]).toContain("fable/sol");
-    expect(optionsSeen[0]).toEqual([
-      "keep current model",
-      "vendor/coder",
-      "vendor/fast",
-      "vendor/strong",
-    ]);
+    expect(h.boardFrames).toContainEqual({
+      size: undefined,
+      title: "orchestrator setup",
+      legend: ["up/down move · enter choose · esc/q back"],
+    });
+  });
+
+  it("does not prompt when the orchestrator already has a model", async () => {
+    const h = createHarness();
+    writeAuth(h, { vendor: { type: "api_key", key: "test" } });
+    setSubagentRoleOverride(
+      "trusted",
+      "orchestrator",
+      () => ({ model: "vendor/orchestrator" }),
+      h.home,
+    );
+    registerSubagents(h.pi, testWiring());
+    await h.commands
+      .get("agents")
+      ?.handler("", pickerCtx(h, { kind: "use", name: "orchestrator" }));
+    expect(h.boardFrames.some((frame) => frame.title === "orchestrator setup")).toBe(false);
+    expect(h.entries.find((entry) => entry.customType === ACTIVE_ENTRY)?.data).toEqual({
+      name: "orchestrator",
+    });
+  });
+
+  it("returns to the role edit menu when a nested picker is cancelled", async () => {
+    const h = createHarness();
+    writeAuth(h, { vendor: { type: "api_key", key: "test" } });
+    h.queueCustom("change model");
+    h.queueCustom(undefined);
+    h.queueCustom("change effort (high)");
+    h.queueCustom("low");
+    const ctx = withRegistry(h, [{ provider: "vendor", id: "model", name: "Model" }]);
+    await editRole(ctx, "trusted", "builder");
+    expect(readPrefs("trusted").presets["personal"]?.roles.builder.model.effort).toBe("low");
   });
 
   it("renders the roster table text (non-interactive /agents fallback)", () => {
@@ -5408,6 +5422,7 @@ describe("subagents become applies the tool allowlist", () => {
     const h = createHarness();
     const calls: string[][] = [];
     registerSubagents(toolCapturePi(h, calls), becomeWiring());
+    h.queueCustom({}); // complete the one-time model-level setup board
     await h.commands
       .get("agents")
       ?.handler("", pickerCtx(h, { kind: "use", name: "orchestrator" }));
@@ -5453,6 +5468,7 @@ describe("subagents become applies the tool allowlist", () => {
     // Never become'd: the default main session spawns as today.
     const plain = await h.callTool("agent", { op: "spawn", name: "quick", task: "t" });
     expect(plain.isError).toBeFalsy();
+    h.queueCustom({}); // complete the one-time model-level setup board
     await h.commands
       .get("agents")
       ?.handler("", pickerCtx(h, { kind: "use", name: "orchestrator" }));

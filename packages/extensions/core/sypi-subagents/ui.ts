@@ -7,6 +7,7 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
   type Component,
+  type RenderContext,
   type SelectItem,
   type SelectListTheme,
 } from "@synthryn/sypi-tui";
@@ -16,7 +17,10 @@ const {
   createToolsToggle,
   FRAME_GLYPHS,
   gateSubagentOfferedModels,
+  getSelectListTheme,
   keyValue,
+  loadAllSubagentDefinitions,
+  mountBoard,
   offeredSubagentModelKeys,
   padTo,
   parseSubagentModelKey,
@@ -103,6 +107,12 @@ const MODEL_LEVELS: readonly {
   },
 ];
 
+const MODEL_LEVEL_ROLES: Readonly<Record<OrchestratorModelLevel, readonly string[]>> = {
+  scout: ["scout"],
+  builder: ["builder"],
+  strong: ["specialist", "generalist", "orchestrator"],
+};
+
 async function availableModels(ctx: ExtensionContext): Promise<string[]> {
   try {
     const models = ctx.modelRegistry.getAvailable();
@@ -116,33 +126,152 @@ async function availableModels(ctx: ExtensionContext): Promise<string[]> {
   }
 }
 
+type OrchestratorModelLevelInfo = (typeof MODEL_LEVELS)[number];
+
+interface OrchestratorModelLevelsPickerOptions {
+  readonly levels: readonly OrchestratorModelLevelInfo[];
+  readonly models: readonly string[];
+  readonly availableNote: string;
+  readonly fg: Foreground;
+  readonly done: (selection: OrchestratorModelSelection | undefined) => void;
+}
+
+function createOrchestratorModelLevelsPicker(
+  options: OrchestratorModelLevelsPickerOptions,
+): Component {
+  const { levels, models, availableNote, fg, done } = options;
+  const choices = [KEEP_CURRENT_MODEL, ...models];
+  const selected = new Map<OrchestratorModelLevel, string>();
+  let levelIndex = 0;
+  let list: SelectList;
+
+  const finish = (): void => {
+    const selection: { scout?: string; builder?: string; strong?: string } = {};
+    for (const level of levels) {
+      const choice = selected.get(level.key);
+      if (choice !== undefined && choice !== KEEP_CURRENT_MODEL) {
+        selection[level.key] = choice;
+      }
+    }
+    done(selection);
+  };
+
+  const back = (): void => {
+    if (levelIndex === 0) {
+      done(undefined);
+      return;
+    }
+    levelIndex -= 1;
+    list = buildList();
+  };
+
+  const advance = (choice: string): void => {
+    const level = levels[levelIndex];
+    if (level === undefined) {
+      finish();
+      return;
+    }
+    selected.set(level.key, choice);
+    if (levelIndex === levels.length - 1) finish();
+    else {
+      levelIndex += 1;
+      list = buildList();
+    }
+  };
+
+  const buildList = (): SelectList => {
+    const level = levels[levelIndex];
+    const next = new SelectList(
+      choices.map((value) => ({ value, label: value })),
+      Math.min(Math.max(choices.length, 1), 12),
+      getSelectListTheme(),
+    );
+    const previousChoice = level === undefined ? undefined : selected.get(level.key);
+    if (previousChoice !== undefined) {
+      const previousIndex = choices.indexOf(previousChoice);
+      if (previousIndex >= 0) next.setSelectedIndex(previousIndex);
+    }
+    next.onSelect = (item): void => advance(item.value);
+    next.onCancel = back;
+    return next;
+  };
+
+  list = buildList();
+
+  const introLines = (width: number): string[] => {
+    const level = levels[levelIndex];
+    if (level === undefined) return [];
+    const contentWidth = Math.max(1, width);
+    return [
+      fg("accent", `level ${levelIndex + 1}/${levels.length} · ${level.label}`),
+      ...wrapTextWithAnsi(fg("muted", `recommended: ${level.guidance}`), contentWidth),
+      ...wrapTextWithAnsi(fg("muted", `job: ${level.job}`), contentWidth),
+      ...wrapTextWithAnsi(fg("muted", `examples: ${level.examples}`), contentWidth),
+      ...wrapTextWithAnsi(fg("muted", `when: ${level.frequency}`), contentWidth),
+      fg("dim", availableNote),
+      "",
+    ];
+  };
+
+  return {
+    render(width: number, context?: RenderContext): string[] {
+      const intro = introLines(width);
+      return [...intro, ...list.render(width, context?.offset(intro.length))];
+    },
+    handleInput(data: string): void {
+      if (data === "q") {
+        back();
+        return;
+      }
+      list.handleInput(data);
+    },
+    invalidate(): void {
+      list.invalidate();
+    },
+    cancelClaim: list.cancelClaim,
+  };
+}
+
+function configuredModelLevels(ctx: ExtensionContext): ReadonlySet<OrchestratorModelLevel> {
+  const definitions = loadAllSubagentDefinitions(ctx.cwd, ctx.isProjectTrusted());
+  return new Set(
+    MODEL_LEVELS.filter((level) =>
+      MODEL_LEVEL_ROLES[level.key].some((role) => {
+        const model = definitions.get(role)?.model;
+        return model !== undefined && model !== "";
+      }),
+    ).map((level) => level.key),
+  );
+}
+
 export async function selectOrchestratorModelLevels(
   ctx: ExtensionContext,
 ): Promise<OrchestratorModelSelection | undefined> {
   const models = await availableModels(ctx);
-  const options = [KEEP_CURRENT_MODEL, ...models];
-  const selected: Partial<Record<OrchestratorModelLevel, string>> = {};
+  const configured = configuredModelLevels(ctx);
+  const levels = MODEL_LEVELS.filter((level) => !configured.has(level.key));
+  if (levels.length === 0) return {};
   const availableNote =
     models.length === 0
       ? "no configured models found · keep current uses the session model"
       : `${models.length} configured model${models.length === 1 ? "" : "s"} shown below`;
-  for (const level of MODEL_LEVELS) {
-    const choice = await ctx.ui.select(
-      [
-        `orchestrator setup · ${level.label}`,
-        `recommended: ${level.guidance}`,
-        `job: ${level.job}`,
-        `examples: ${level.examples}`,
-        `when: ${level.frequency}`,
+  return mountBoard<OrchestratorModelSelection | undefined>(
+    ctx,
+    (done, host) =>
+      createOrchestratorModelLevelsPicker({
+        levels,
+        models,
         availableNote,
-        "choose any configured model; recommendation is guidance, not a rule",
-      ].join("\n"),
-      options,
-    );
-    if (choice === undefined) return undefined;
-    if (choice !== KEEP_CURRENT_MODEL) selected[level.key] = choice;
-  }
-  return selected;
+        fg: host.fg,
+        done,
+      }),
+    {
+      height: "centered",
+      title: "orchestrator setup",
+      legend: () => ["up/down move · enter choose · esc/q back"],
+      cancelValue: () => undefined,
+    },
+  );
 }
 
 const host: SubagentRosterUiHost = {
@@ -322,5 +451,6 @@ export function createAgentSplitPicker(options: AgentSplitPickerOptions): Compon
     invalidate(): void {
       list.invalidate();
     },
+    cancelClaim: list.cancelClaim,
   };
 }
