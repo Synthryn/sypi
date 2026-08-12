@@ -75,11 +75,11 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
             PROFILE_BOARD_WAIT_MS,
           );
           await settleBoard(terminal, `${artifact.kind} profile route workspace`);
-          // Startup seeds the four bundled profiles and keeps trusted active.
+          // Startup seeds the four bundled profiles and keeps personal active.
           // At 20 columns the picker window shows the row immediately above it.
           await clickUntil(
             terminal,
-            () => (wide ? renderedCell(terminal, "→ trusted") : renderedCell(terminal, "locked")),
+            () => (wide ? renderedCell(terminal, "→ personal") : renderedCell(terminal, "locked")),
             editorHint,
             `${artifact.kind} profile route editor`,
             PROFILE_BOARD_WAIT_MS,
