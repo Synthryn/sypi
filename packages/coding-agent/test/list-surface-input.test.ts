@@ -41,7 +41,7 @@ describe("package list-surface input runtime", () => {
       keyHint: "",
       get pointers() {
         pointerReads += 1;
-        return ["hover"];
+        return ["hover"] as const;
       },
       pointerHint: "hover",
       action: "move",

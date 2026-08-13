@@ -78,6 +78,16 @@ function expectRejected(
   return verdict;
 }
 
+function expectSecurityRejected(
+  verdict: AuthorityVerdict,
+): Extract<AuthorityVerdict, { readonly outcome: "reject"; readonly gate: "security" }> {
+  expect(verdict.outcome).toBe("reject");
+  if (verdict.outcome !== "reject" || verdict.gate !== "security") {
+    throw new Error("expected security permission rejection");
+  }
+  return verdict;
+}
+
 describe("PermissionAuthorityService decision matrix", () => {
   it("preserves explicit deny above every approval path", async () => {
     const verdict = await service(
@@ -144,7 +154,7 @@ describe("PermissionAuthorityService decision matrix", () => {
       });
 
       const first = await instance.decide(request("git push origin main"));
-      expect(expectRejected(first, "security").transient).toBe(true);
+      expect(expectSecurityRejected(first).transient).toBe(true);
 
       const learnedPath = join(
         agentDir,
