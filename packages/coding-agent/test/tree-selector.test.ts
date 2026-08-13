@@ -421,6 +421,34 @@ describe("TreeSelectorComponent", () => {
   });
 
   describe("label timestamps", () => {
+    test("routes label editing through the shared tree action without losing focus", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-03-28T14:32:00Z"));
+      const changed: Array<{ entryId: string; label: string | undefined }> = [];
+      try {
+        const selector = new TreeSelectorComponent(
+          buildTree([userMessage("user-1", null, "hello")]),
+          "user-1",
+          24,
+          () => {},
+          () => {},
+          (entryId, label) => changed.push({ entryId, label }),
+        );
+        selector.focused = true;
+
+        selector.handleInput("L");
+        expect(selector.pointerPolicy).toBe("none");
+        for (const character of "checkpoint") selector.handleInput(character);
+        selector.handleInput("\r");
+
+        expect(changed).toEqual([{ entryId: "user-1", label: "checkpoint" }]);
+        expect(selector.pointerPolicy).toBe("full");
+        expect(selector.getTreeList().render(80).join("\n")).toContain("[checkpoint]");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     test("toggles label timestamps for labeled nodes", () => {
       const entries = [
         userMessage("user-1", null, "hello"),
@@ -566,6 +594,23 @@ describe("TreeSelectorComponent", () => {
       for (const char of "zzz") selector.handleInput(char);
       const rendered = list.render(80).join("\n");
       expect(rendered).toContain('no entries matching "zzz" — esc clears the search');
+    });
+
+    test("keeps the empty-selection copy signal", () => {
+      const selector = new TreeSelectorComponent(
+        buildTree([userMessage("user-1", null, "hello")]),
+        "user-1",
+        24,
+        () => {},
+        () => {},
+      );
+      const copied: Array<string | undefined> = [];
+      selector.onCopy = (text) => copied.push(text);
+
+      selector.handleInput("\x0c");
+      selector.handleInput("\x18");
+
+      expect(copied).toEqual([undefined]);
     });
   });
 
@@ -844,6 +889,36 @@ describe("TreeSelectorComponent", () => {
 
       selector.handleInput(DOWN); // user-3a → asst-3a (not user-3b)
       expect(list.getSelectedNode()?.entry.id).toBe("asst-3a");
+    });
+
+    test("preserves selection and stable hit regions across terminal resizes", () => {
+      const selector = new TreeSelectorComponent(
+        buildBranchingTree(),
+        "asst-4a",
+        24,
+        () => {},
+        () => {},
+      );
+      const narrowRegions: RenderedRegion[] = [];
+      const narrowContext: RenderContext = {
+        publish: (region) => narrowRegions.push(region),
+        offset: () => narrowContext,
+      };
+      const narrow = selector.getTreeList().render(20, narrowContext);
+      const wideRegions: RenderedRegion[] = [];
+      const wideContext: RenderContext = {
+        publish: (region) => wideRegions.push(region),
+        offset: () => wideContext,
+      };
+      const wide = selector.getTreeList().render(100, wideContext);
+
+      expect(narrow.every((line) => visibleWidth(line) <= 20)).toBe(true);
+      expect(wide.every((line) => visibleWidth(line) <= 100)).toBe(true);
+      expect(selector.getTreeList().getSelectedNode()?.entry.id).toBe("asst-4a");
+      expect(narrowRegions.map((region) => region.id)).toEqual(
+        wideRegions.map((region) => region.id),
+      );
+      expect(narrowRegions.map((region) => region.id)).toContain("tree-entry:asst-4a");
     });
 
     test("filter mode change resets fold state", () => {
