@@ -6,24 +6,29 @@ import {
   Input,
   type PointerIntent,
   type RenderContext,
-  type SelectItem,
-  SelectList,
   Spacer,
   Text,
   type TUI,
-  truncateToWidth,
-  visibleWidth,
 } from "@synthryn/sypi-tui";
 import type { ExtensionCommandContext } from "../../core/extensions/types.ts";
 import type { KeybindingsManager } from "../../core/keybindings.ts";
+import { AsyncStateView } from "../../core/tui/async-state.ts";
+import { ConfirmDialog, type ConfirmDialogResult } from "../../core/tui/confirm-dialog.ts";
+import { legend } from "../../core/tui/legend.ts";
+import {
+  ABORT_BINDING,
+  COMMIT_BINDING,
+  CURSOR_BINDING,
+  DISMISS_BINDING,
+  type Binding,
+} from "../../core/tui/list-surface-event.ts";
+import { modalComponent } from "../../core/tui/modal.ts";
 import { modalOverlayOptions } from "../../core/tui/overlay.ts";
-import { DynamicBorder } from "../../modes/interactive/components/dynamic-border.ts";
-import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
+import { Picker, type PickerItem } from "../../core/tui/picker.ts";
+import { SearchablePicker } from "../../core/tui/searchable-picker.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import type { LlamaModelInfo, LlamaProgress } from "./client.ts";
 import type { HuggingFaceModel } from "./huggingface.ts";
-
-const DOWNLOAD_VALUE = "\0download";
 
 export type LlamaManagerAction =
   | { type: "model"; model: LlamaModelInfo }
@@ -68,17 +73,98 @@ function selectTheme(theme: Theme) {
   };
 }
 
-function frame(theme: Theme, title: string, body: Component[], footer?: string): Container {
+function bindingAction(binding: Binding, action: string): Binding {
+  return { ...binding, action };
+}
+
+function pickerLegend(theme: Theme, action: string, dismiss: string) {
+  return legend({
+    bindings: [
+      CURSOR_BINDING,
+      bindingAction(COMMIT_BINDING, action),
+      bindingAction(DISMISS_BINDING, dismiss),
+    ],
+    style: (text) => theme.fg("dim", text),
+  });
+}
+
+function searchLegend(theme: Theme) {
+  const typeBinding: Binding = {
+    kind: "text",
+    capability: "type",
+    keys: [["text", 0]],
+    keyHint: "type",
+    pointers: [],
+    pointerHint: "",
+    action: "search",
+  };
+  return legend({
+    bindings: [
+      typeBinding,
+      CURSOR_BINDING,
+      bindingAction(COMMIT_BINDING, "select"),
+      bindingAction(DISMISS_BINDING, "back"),
+    ],
+    style: (text) => theme.fg("dim", text),
+  });
+}
+
+function progressLegend(theme: Theme) {
+  return legend({
+    bindings: [ABORT_BINDING],
+    style: (text) => theme.fg("dim", text),
+  });
+}
+
+function splitTitle(value: string): {
+  readonly title: string;
+  readonly details: readonly string[];
+} {
+  const [first = "", ...details] = value.split(/\r?\n/gu);
+  return { title: first.trim() || "llama.cpp", details };
+}
+
+function modalBody(
+  theme: Theme,
+  details: readonly string[],
+  body: readonly Component[],
+): Container {
   const container = new Container();
-  container.addChild(new DynamicBorder((text: string) => theme.fg("accent", text)));
-  container.addChild(new Text(theme.fg("accent", theme.bold(title)), 1, 0));
-  for (const child of body) container.addChild(child);
-  if (footer) {
-    container.addChild(new Spacer(1));
-    container.addChild(new Text(theme.fg("dim", footer), 1, 0));
+  for (const detail of details) {
+    if (detail === "") container.addChild(new Spacer(1));
+    else container.addChild(new Text(theme.fg("muted", detail), 1, 0));
   }
-  container.addChild(new DynamicBorder((text: string) => theme.fg("accent", text)));
+  if (details.length > 0 && body.length > 0) container.addChild(new Spacer(1));
+  for (const child of body) container.addChild(child);
   return container;
+}
+
+function remapContext(
+  context: RenderContext,
+  ids: Readonly<Record<string, string>>,
+): RenderContext {
+  return {
+    publish(region): void {
+      context.publish({ ...region, id: ids[region.id] ?? region.id });
+    },
+    offset(rows, columns = 0): RenderContext {
+      return remapContext(context.offset(rows, columns), ids);
+    },
+  };
+}
+
+function preserveConfirmPointerIds(dialog: ConfirmDialog<boolean>): Component {
+  const ids = {
+    "confirm-dialog-action-confirm": "select-item-0",
+    "confirm-dialog-action-cancel": "select-item-1",
+  } as const;
+  return {
+    render: (width, context) => dialog.render(width, context && remapContext(context, ids)),
+    renderViewport: (width, rows, context) =>
+      dialog.renderViewport(width, rows, context && remapContext(context, ids)),
+    invalidate: () => dialog.invalidate(),
+    dispose: () => dialog.dispose(),
+  };
 }
 
 export interface LlamaUi {
@@ -355,7 +441,7 @@ class LlamaView implements LlamaUi, Focusable {
   private readonly theme: Theme;
   private readonly keybindings: KeybindingsManager;
   private readonly searchCache = new Map<string, HuggingFaceModel[]>();
-  private content: Container;
+  private content: Component;
   private inputHandler: { handleInput?(data: string): void } | undefined;
   private inputTarget: Focusable | undefined;
   private progressPromise: Promise<void> | undefined;
@@ -367,9 +453,15 @@ class LlamaView implements LlamaUi, Focusable {
     this.tui = tui;
     this.theme = theme;
     this.keybindings = keybindings;
-    this.content = frame(theme, "llama.cpp models", [
-      new Text(theme.fg("muted", "Loading…"), 1, 1),
-    ]);
+    const state = new AsyncStateView<void>({
+      state: { status: "loading", message: "loading models" },
+      theme: { loading: (text) => theme.fg("muted", text) },
+    });
+    this.content = modalComponent(state, {
+      title: "llama.cpp models",
+      theme,
+      size: "large",
+    });
   }
 
   get focused(): boolean {
@@ -382,11 +474,12 @@ class LlamaView implements LlamaUi, Focusable {
   }
 
   private setContent(
-    content: Container,
+    content: Component,
     inputHandler?: { handleInput?(data: string): void },
     inputTarget?: Focusable,
   ): void {
     if (this.inputTarget) this.inputTarget.focused = false;
+    this.content.dispose?.();
     this.progressPromise = undefined;
     this.progressResolver = undefined;
     this.showingProgress = false;
@@ -403,67 +496,92 @@ class LlamaView implements LlamaUi, Focusable {
         Number(right.status.value === "loaded") - Number(left.status.value === "loaded");
       return loaded || left.id.localeCompare(right.id);
     });
-    const byId = new Map(sorted.map((model) => [model.id, model]));
-    const items: SelectItem[] = [
+    const items: PickerItem<LlamaManagerAction>[] = [
       ...sorted.map((model) => ({
-        value: model.id,
+        value: { type: "model" as const, model },
         label: model.id,
         description: modelDescription(model),
       })),
       {
-        value: DOWNLOAD_VALUE,
+        value: { type: "download" as const },
         label: "Download model…",
         description: "Hugging Face owner/repository[:quant]",
       },
     ];
     return new Promise((resolve) => {
-      const list = new SelectList(items, Math.min(items.length, 12), selectTheme(this.theme), {
-        minPrimaryColumnWidth: 36,
-        maxPrimaryColumnWidth: 56,
+      const picker = new SearchablePicker<LlamaManagerAction>({
+        items,
+        maxVisibleRows: Math.min(items.length, 12),
+        theme: selectTheme(this.theme),
+        layout: {
+          minPrimaryColumnWidth: 36,
+          maxPrimaryColumnWidth: 56,
+          regionIdPrefix: "select-item",
+        },
+        legend: false,
+        noMatches: "no models match this query",
+        searchText: (item) =>
+          item.description === undefined ? item.label : `${item.label} ${item.description}`,
+        onSelect: ({ value }) => resolve(value),
+        onCancel: () => resolve({ type: "close" }),
       });
-      list.onSelect = (item) => {
-        if (item.value === DOWNLOAD_VALUE) resolve({ type: "download" });
-        else {
-          const model = byId.get(item.value);
-          if (model) resolve({ type: "model", model });
-        }
-      };
-      list.onCancel = () => resolve({ type: "close" });
+      const body = modalBody(
+        this.theme,
+        [],
+        [new Text(this.theme.fg("dim", serverUrl), 1, 0), new Spacer(1), picker],
+      );
       this.setContent(
-        frame(
-          this.theme,
-          "llama.cpp models",
-          [new Text(this.theme.fg("dim", serverUrl), 1, 0), new Spacer(1), list],
-          `${keyHint("tui.select.confirm", "load/unload/download")} • ${keyHint("tui.select.cancel", "close")}`,
-        ),
-        list,
+        modalComponent(body, {
+          title: "llama.cpp models",
+          theme: this.theme,
+          size: "large",
+          legend: pickerLegend(this.theme, "load/unload/download", "close"),
+        }),
+        picker,
       );
     });
   }
 
   select(title: string, options: string[]): Promise<string | undefined> {
     return new Promise((resolve) => {
-      const list = new SelectList(
-        options.map((option) => ({ value: option, label: option })),
-        Math.min(options.length, 12),
-        selectTheme(this.theme),
-      );
-      list.onSelect = (item) => resolve(item.value);
-      list.onCancel = () => resolve(undefined);
+      const heading = splitTitle(title);
+      const picker = new Picker<string>({
+        items: options.map((option) => ({ value: option, label: option })),
+        maxVisibleRows: Math.min(options.length, 12),
+        theme: selectTheme(this.theme),
+        layout: { regionIdPrefix: "select-item" },
+        legend: false,
+        onSelect: ({ value }) => resolve(value),
+        onCancel: () => resolve(undefined),
+      });
       this.setContent(
-        frame(
-          this.theme,
-          title,
-          [new Spacer(1), list],
-          `${keyHint("tui.select.confirm", "select")} • ${keyHint("tui.select.cancel", "cancel")}`,
-        ),
-        list,
+        modalComponent(modalBody(this.theme, heading.details, [picker]), {
+          title: heading.title,
+          theme: this.theme,
+          size: "large",
+          legend: pickerLegend(this.theme, "select", "cancel"),
+        }),
+        picker,
       );
     });
   }
 
-  async confirm(title: string, message: string): Promise<boolean> {
-    return (await this.select(`${title}\n${message}`, ["Yes", "No"])) === "Yes";
+  confirm(title: string, message: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      const dialog = new ConfirmDialog<boolean>({
+        title,
+        message,
+        severity: "reversible",
+        theme: this.theme,
+        size: "large",
+        confirmLabel: "Yes",
+        cancelLabel: "No",
+        defaultAction: "confirm",
+        confirmValue: true,
+        onResult: (result: ConfirmDialogResult<boolean>) => resolve(result.action === "confirm"),
+      });
+      this.setContent(preserveConfirmPointerIds(dialog), dialog);
+    });
   }
 
   async connectionError(serverUrl: string, message: string): Promise<"retry" | "close"> {
@@ -487,12 +605,12 @@ class LlamaView implements LlamaUi, Focusable {
         resolve,
       );
       this.setContent(
-        frame(
-          this.theme,
-          "Download model",
-          [new Spacer(1), component],
-          `${keyHint("tui.select.confirm", "select")} • ${keyHint("tui.select.cancel", "back")}`,
-        ),
+        modalComponent(modalBody(this.theme, [], [component]), {
+          title: "Download model",
+          theme: this.theme,
+          size: "large",
+          legend: searchLegend(this.theme),
+        }),
         component,
         component,
       );
@@ -500,9 +618,11 @@ class LlamaView implements LlamaUi, Focusable {
   }
 
   showStatus(title: string, message: string): void {
-    this.setContent(
-      frame(this.theme, title, [new Spacer(1), new Text(this.theme.fg("muted", message), 1, 0)]),
-    );
+    const state = new AsyncStateView<void>({
+      state: { status: "idle", message },
+      theme: { muted: (text) => this.theme.fg("muted", text) },
+    });
+    this.setContent(modalComponent(state, { title, theme: this.theme, size: "large" }));
   }
 
   progress(state: ProgressState): Promise<void> {
@@ -518,11 +638,18 @@ class LlamaView implements LlamaUi, Focusable {
 
   updateProgress(state: ProgressState): void {
     if (!this.showingProgress) return;
-    const body = [
-      new Text(this.theme.fg("text", state.model), 1, 0),
-      new Spacer(1),
-      new Text(this.theme.fg("muted", state.message), 1, 0),
-    ];
+    this.content.dispose?.();
+    if (this.inputTarget) this.inputTarget.focused = false;
+    this.inputTarget = undefined;
+    const progress = new AsyncStateView<void>({
+      state: {
+        status: "loading",
+        message: `${state.model} · ${state.message}`,
+        ...(state.ratio === undefined ? {} : { progress: state.ratio * 100 }),
+      },
+      theme: { loading: (text) => this.theme.fg("muted", text) },
+    });
+    const body: Component[] = [progress];
     if (state.ratio !== undefined) {
       const available = 40;
       const filled = Math.round(Math.max(0, Math.min(1, state.ratio)) * available);
@@ -538,7 +665,12 @@ class LlamaView implements LlamaUi, Focusable {
       );
     }
     if (state.detail) body.push(new Text(this.theme.fg("dim", state.detail), 1, 0));
-    this.content = frame(this.theme, state.title, body, keyHint("tui.select.cancel", "stop"));
+    this.content = modalComponent(modalBody(this.theme, [], body), {
+      title: state.title,
+      theme: this.theme,
+      size: "large",
+      legend: progressLegend(this.theme),
+    });
     this.inputHandler = undefined;
     this.tui.requestRender();
   }
@@ -556,9 +688,7 @@ class LlamaView implements LlamaUi, Focusable {
   }
 
   render(width: number, context?: RenderContext): string[] {
-    return this.content
-      .render(width, context)
-      .map((line) => (visibleWidth(line) > width ? truncateToWidth(line, width, "") : line));
+    return this.content.render(width, context);
   }
 
   invalidate(): void {

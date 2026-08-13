@@ -2,6 +2,12 @@ import { once } from "node:events";
 import { createServer, type RequestListener, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AuthContext, AuthPrompt, ModelsStoreEntry } from "@synthryn/sypi-ai";
+import {
+  type Component,
+  type RenderContext,
+  type RenderedRegion,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { afterEach, describe, expect, it } from "vitest";
 import { createEventBus } from "../src/core/event-bus.ts";
 import { createExtensionRuntime, loadExtensionFromFactory } from "../src/core/extensions/loader.ts";
@@ -13,9 +19,65 @@ import {
 import { findHuggingFaceToken, HuggingFaceClient } from "../src/extensions/llama/huggingface.ts";
 import llamaExtension, { formatLlamaActionError } from "../src/extensions/llama/index.ts";
 import { createLlamaProvider, LLAMA_PROVIDER_ID } from "../src/extensions/llama/provider.ts";
-import { showLlamaUi } from "../src/extensions/llama/ui.ts";
+import { type LlamaManagerAction, type LlamaUi, showLlamaUi } from "../src/extensions/llama/ui.ts";
 
 const servers: Server[] = [];
+
+interface TestLlamaView extends Component {
+  readonly pointerPolicy?: string;
+  handleInput(data: string): void;
+}
+
+function regionsInto(regions: RenderedRegion[], rows = 0, columns = 0): RenderContext {
+  return {
+    publish(region): void {
+      regions.push({ ...region, row: region.row + rows, column: region.column + columns });
+    },
+    offset(moreRows, moreColumns = 0): RenderContext {
+      return regionsInto(regions, rows + moreRows, columns + moreColumns);
+    },
+  };
+}
+
+async function captureLlamaView(run: (ui: LlamaUi) => Promise<void>): Promise<TestLlamaView> {
+  let component: TestLlamaView | undefined;
+  const ctx = {
+    ui: {
+      custom: async (factory: unknown): Promise<void> => {
+        component = (
+          factory as (
+            tui: { requestRender(): void },
+            theme: unknown,
+            keybindings: unknown,
+            done: () => void,
+          ) => TestLlamaView
+        )(
+          { requestRender: () => {} },
+          {
+            fg: (_role: string, text: string) => text,
+            bg: (_role: string, text: string) => text,
+            bold: (text: string) => text,
+          },
+          {
+            matches: (data: string, action: string) => {
+              if (action === "tui.select.up") return data === "\x1b[A";
+              if (action === "tui.select.down") return data === "\x1b[B";
+              if (action === "tui.select.confirm") return data === "\r" || data === "\n";
+              if (action === "tui.select.cancel") return data === "\x1b" || data === "q";
+              return false;
+            },
+          },
+          () => {},
+        );
+      },
+      notify: () => {},
+    },
+  } as unknown as Parameters<typeof showLlamaUi>[0];
+
+  await showLlamaUi(ctx, run);
+  if (component === undefined) throw new Error("expected llama view");
+  return component;
+}
 
 async function listen(handler: RequestListener): Promise<{ server: Server; url: string }> {
   const server = createServer(handler);
@@ -99,6 +161,55 @@ describe("llama.cpp extension", () => {
     const resolved = typeof overlayOptions === "function" ? overlayOptions() : overlayOptions;
     expect(resolved).toMatchObject({ anchor: "center", dimBackground: true });
     expect(component?.pointerPolicy).toBe("full");
+  });
+
+  it("filters shared model rows without changing pointer ids or narrow-width safety", async () => {
+    let actionPromise: Promise<LlamaManagerAction> | undefined;
+    const view = await captureLlamaView(async (ui) => {
+      actionPromise = ui.showModels("http://127.0.0.1:8080", [
+        { id: "alpha-model", status: { value: "unloaded" } },
+        { id: "beta-model", status: { value: "loaded" }, meta: { n_ctx: 32_000 } },
+      ]);
+      await actionPromise;
+    });
+
+    view.handleInput("a");
+    view.handleInput("l");
+    view.handleInput("p");
+    const regions: RenderedRegion[] = [];
+    const rendered = view.render(20, regionsInto(regions));
+
+    expect(rendered.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(rendered.join("\n")).toContain("alpha-mod");
+    expect(rendered.join("\n")).not.toContain("beta-mod");
+    expect(regions.map((region) => region.id)).toContain("select-item-0");
+
+    view.handleInput("\r");
+    if (actionPromise === undefined) throw new Error("expected model action promise");
+    await expect(actionPromise).resolves.toMatchObject({
+      type: "model",
+      model: { id: "alpha-model" },
+    });
+  });
+
+  it("uses the shared confirmation while preserving yes/no pointer ids and default", async () => {
+    let confirmation: Promise<boolean> | undefined;
+    const view = await captureLlamaView(async (ui) => {
+      confirmation = ui.confirm("Unload model?", "alpha-model");
+      await confirmation;
+    });
+    const regions: RenderedRegion[] = [];
+    const rendered = view.render(20, regionsInto(regions));
+
+    expect(rendered.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(regions.map((region) => region.id)).toEqual(
+      expect.arrayContaining(["select-item-0", "select-item-1"]),
+    );
+    expect(regions.map((region) => region.id)).not.toContain("confirm-dialog-action-confirm");
+
+    view.handleInput("\r");
+    if (confirmation === undefined) throw new Error("expected confirmation promise");
+    await expect(confirmation).resolves.toBe(true);
   });
 
   it("normalizes management and inference URLs", () => {
