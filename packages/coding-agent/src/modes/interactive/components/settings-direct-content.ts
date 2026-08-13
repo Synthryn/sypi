@@ -3,10 +3,16 @@ import type {
   SettingsContentComponent,
   SettingsContribution,
 } from "../../../core/tui/settings-contributions.ts";
+import { FocusScope } from "../../../core/tui/focus-scope.ts";
 import { getSelectListTheme, getSettingsListTheme, theme } from "../theme/theme.ts";
 import type { SettingsCategory } from "./settings-catalog.ts";
 import { formatSettingValue } from "./settings-selector-presentation.ts";
 import { SETTINGS_SUBMENU_SELECT_LIST_LAYOUT } from "./settings-submenus.ts";
+
+interface MountedSettingsContent {
+  readonly content: SettingsContentComponent;
+  readonly focus: FocusScope;
+}
 
 /** Index and validate extension-owned content mounted directly in a tab. */
 export function settingsContentByCategory(
@@ -76,7 +82,7 @@ export function createSettingsCategoryRail(options: {
 
 /** Own the lifecycle of extension content while Settings owns layout and focus. */
 export class SettingsDirectContentController {
-  private readonly mounted = new Map<SettingsCategory, SettingsContentComponent>();
+  private readonly mounted = new Map<SettingsCategory, MountedSettingsContent>();
   private readonly contributions: ReadonlyMap<SettingsCategory, SettingsContribution>;
   private readonly requestRender: () => void;
   private readonly closeSettings: () => void;
@@ -100,19 +106,19 @@ export class SettingsDirectContentController {
   }
 
   handleInput(category: SettingsCategory, data: string): void {
-    this.component(category, true)?.handleInput?.(data);
+    this.component(category, true)?.focus.handleInput(data);
   }
 
   dismiss(category: SettingsCategory): void {
-    this.mounted.get(category)?.dispose?.();
+    this.mounted.get(category)?.focus.dispose();
     this.mounted.delete(category);
     this.closeSettings();
     this.requestRender();
   }
 
   cancelOrDismiss(category: SettingsCategory, data: string): void {
-    const content = this.component(category, true);
-    const claim = content?.cancelClaim;
+    const mounted = this.component(category, true);
+    const claim = mounted?.focus.cancelClaim;
     if (claim?.isActive() === true) {
       claim.settle({ kind: "keyboard", data });
       this.requestRender();
@@ -127,27 +133,34 @@ export class SettingsDirectContentController {
     focused: boolean,
     context?: RenderContext,
   ): string[] {
-    if (!focused) return [theme.fg("muted", "enter to open")];
-    return this.component(category, true)?.render(width, context) ?? [];
+    if (!focused) {
+      const mounted = this.mounted.get(category);
+      if (mounted !== undefined) mounted.focus.focused = false;
+      return [theme.fg("muted", "enter to open")];
+    }
+    const mounted = this.component(category, true);
+    if (mounted === undefined) return [];
+    mounted.focus.focused = true;
+    return mounted.focus.render(width, context);
   }
 
   setViewportRows(category: SettingsCategory, rows: number, focused: boolean): void {
-    this.component(category, focused)?.setViewportRows?.(rows);
+    this.component(category, focused)?.content.setViewportRows?.(rows);
   }
 
   invalidate(): void {
-    for (const content of this.mounted.values()) content.invalidate();
+    for (const mounted of this.mounted.values()) mounted.focus.invalidate();
   }
 
   dispose(): void {
-    for (const content of this.mounted.values()) content.dispose?.();
+    for (const mounted of this.mounted.values()) mounted.focus.dispose();
     this.mounted.clear();
   }
 
   private component(
     category: SettingsCategory,
     mount: boolean,
-  ): SettingsContentComponent | undefined {
+  ): MountedSettingsContent | undefined {
     const existing = this.mounted.get(category);
     if (existing !== undefined || !mount) return existing;
     const factory = this.contributions.get(category)?.content;
@@ -165,7 +178,10 @@ export class SettingsDirectContentController {
       content.dispose?.();
       return undefined;
     }
-    this.mounted.set(category, content);
-    return content;
+    const focus = new FocusScope([content], { childOwnership: "owned" });
+    focus.focused = true;
+    const mounted = { content, focus };
+    this.mounted.set(category, mounted);
+    return mounted;
   }
 }

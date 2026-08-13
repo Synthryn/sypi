@@ -1,14 +1,13 @@
-import {
-  Container,
-  getKeybindings,
-  SelectList,
-  SettingsList,
-  Spacer,
-  Text,
-  type SettingItem,
-} from "@synthryn/sypi-tui";
+import { Container, SettingsList, Spacer, Text, type SettingItem } from "@synthryn/sypi-tui";
 import { looksLikeSecretKey, looksSecret } from "../../../core/secrets.ts";
-import { getSelectListTheme, getSettingsListTheme, theme } from "../theme/theme.ts";
+import { ConfirmDialog, legendComponent, Picker } from "../../../core/tui/index.ts";
+import {
+  CURSOR_BINDING,
+  type Binding,
+  KEY_ENTER,
+  KEY_ESC,
+} from "../../../core/tui/list-surface-event.ts";
+import { getSelectListTheme, getSettingsListTheme, type Theme, theme } from "../theme/theme.ts";
 
 export interface DebugEnvironmentRow {
   readonly name: string;
@@ -41,6 +40,42 @@ export interface DebugSettingsConfig {
   readonly copySafeReport: () => Promise<boolean>;
   readonly writeLog: () => string;
   readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
+}
+
+const DEBUG_BACK_BINDING: Binding = {
+  kind: "cancel",
+  capability: "dismiss",
+  keys: [[KEY_ESC, 0]],
+  keyHint: "esc",
+  pointers: [],
+  pointerHint: "",
+  action: "back",
+};
+
+const DEBUG_INSPECT_BINDING: Binding = {
+  kind: "activate",
+  capability: "commit",
+  keys: [[KEY_ENTER, 0]],
+  keyHint: "enter",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "inspect",
+};
+
+const DEBUG_LEGEND_BINDINGS = [CURSOR_BINDING, DEBUG_INSPECT_BINDING, DEBUG_BACK_BINDING] as const;
+
+const DEBUG_MODAL_THEME = new Proxy(theme, {
+  get(target, property, receiver): unknown {
+    const value: unknown = Reflect.get(target, property, receiver);
+    return typeof value === "function" ? value.bind(target) : value;
+  },
+}) as Theme;
+
+function debugLegend() {
+  return legendComponent({
+    bindings: DEBUG_LEGEND_BINDINGS,
+    style: (text) => theme.fg("dim", `  ${text}`),
+  });
 }
 
 export function withDebugModeRefresh(
@@ -135,12 +170,10 @@ export function debugEnvironmentRows(environment: DebugEnvironment): DebugEnviro
 }
 
 class DebugValueComponent extends Container {
-  readonly #done: () => void;
-  readonly #list: SelectList;
+  readonly #picker: Picker<string>;
 
   constructor(title: string, value: string, detail: string | undefined, done: () => void) {
     super();
-    this.#done = done;
     this.addChild(new Text(theme.bold(theme.fg("accent", title)), 0, 0));
     this.addChild(new Spacer(1));
     this.addChild(new Text(theme.fg("text", value), 0, 0));
@@ -149,22 +182,22 @@ class DebugValueComponent extends Container {
       this.addChild(new Text(theme.fg("muted", detail), 0, 0));
     }
     this.addChild(new Spacer(1));
-    this.#list = new SelectList(
-      [{ value: "back", label: "back", description: "return to the debug snapshot" }],
-      1,
-      getSelectListTheme(),
-    );
-    this.#list.onSelect = () => this.#done();
-    this.#list.onCancel = () => this.#done();
-    this.addChild(this.#list);
+    this.#picker = new Picker({
+      items: [{ value: "back", label: "back", description: "return to the debug snapshot" }],
+      selectedIndex: 0,
+      maxVisibleRows: 1,
+      theme: getSelectListTheme(),
+      legend: false,
+      onSelect: () => done(),
+      onCancel: done,
+    });
+    this.addChild(this.#picker);
+    this.addChild(new Spacer(1));
+    this.addChild(debugLegend());
   }
 
   handleInput(data: string): void {
-    if (getKeybindings().matches(data, "tui.select.cancel")) {
-      this.#done();
-      return;
-    }
-    this.#list.handleInput(data);
+    this.#picker.handleInput(data);
   }
 }
 
@@ -222,9 +255,7 @@ abstract class DebugSnapshotComponent extends Container {
     });
     this.addChild(this.#list);
     this.addChild(new Spacer(1));
-    this.addChild(
-      new Text(theme.fg("dim", "  ↑↓/wheel move  enter/click inspect  esc back"), 0, 0),
-    );
+    this.addChild(debugLegend());
   }
 }
 
@@ -333,7 +364,7 @@ export class DebugRenderProbeComponent extends DebugSnapshotComponent {
 
 /** Clipboard action for a report that excludes session messages and secrets. */
 export class DebugCopyComponent extends Container {
-  readonly #list: SelectList;
+  readonly #dialog: ConfirmDialog<"copy">;
 
   constructor(
     copyReport: () => Promise<boolean>,
@@ -341,106 +372,76 @@ export class DebugCopyComponent extends Container {
     done: () => void,
   ) {
     super();
-    this.addChild(new Text(theme.bold(theme.fg("accent", "copy safe report")), 0, 0));
-    this.addChild(new Spacer(1));
-    this.addChild(
-      new Text(
-        theme.fg(
-          "muted",
-          "copy runtime, terminal, provider, and masked environment facts; session messages stay out",
-        ),
-        0,
-        0,
-      ),
-    );
-    this.addChild(new Spacer(1));
-    this.#list = new SelectList(
-      [
-        {
-          value: "copy",
-          label: "copy report",
-          description: "send the safe report to the clipboard",
-        },
-        { value: "cancel", label: "cancel", description: "return without copying" },
-      ],
-      2,
-      getSelectListTheme(),
-    );
-    this.#list.setSelectedIndex(1);
-    this.#list.onSelect = (item) => {
-      if (item.value === "copy") {
-        void copyReport()
-          .then((verified) =>
-            onNotice(
-              verified
-                ? "debug: copied safe report to clipboard"
-                : "debug: sent safe report to terminal clipboard",
-              "info",
-            ),
-          )
-          .catch((error: unknown) =>
-            onNotice(error instanceof Error ? error.message : String(error), "error"),
-          );
-      }
-      done();
-    };
-    this.#list.onCancel = done;
-    this.addChild(this.#list);
+    this.#dialog = new ConfirmDialog({
+      title: "copy safe report",
+      message:
+        "copy runtime, terminal, provider, and masked environment facts; session messages stay out",
+      details: "send the safe report to the clipboard",
+      severity: "permission",
+      theme: DEBUG_MODAL_THEME,
+      confirmValue: "copy",
+      confirmLabel: "copy report",
+      cancelLabel: "cancel",
+      defaultAction: "cancel",
+      onResult: (result) => {
+        if (result.action === "confirm") {
+          void copyReport()
+            .then((verified) =>
+              onNotice(
+                verified
+                  ? "debug: copied safe report to clipboard"
+                  : "debug: sent safe report to terminal clipboard",
+                "info",
+              ),
+            )
+            .catch((error: unknown) =>
+              onNotice(error instanceof Error ? error.message : String(error), "error"),
+            );
+        }
+        done();
+      },
+    });
+    this.addChild(this.#dialog);
   }
 
   handleInput(data: string): void {
-    this.#list.handleInput(data);
+    this.#dialog.handleInput(data);
   }
 }
 
 /** Confirmation surface for the full terminal/session debug capture. */
 export class DebugLogComponent extends Container {
-  readonly #list: SelectList;
+  readonly #dialog: ConfirmDialog<"write">;
 
   constructor(writeLog: () => string, onNotice: DebugSettingsConfig["onNotice"], done: () => void) {
     super();
-    this.addChild(new Text(theme.bold(theme.fg("accent", "write debug log")), 0, 0));
-    this.addChild(new Spacer(1));
-    this.addChild(
-      new Text(
-        theme.fg(
-          "muted",
-          "captures terminal dimensions, rendered line widths, runtime facts, safe environment flags, and session messages when debug mode is on",
-        ),
-        0,
-        0,
-      ),
-    );
-    this.addChild(new Spacer(1));
-    this.#list = new SelectList(
-      [
-        {
-          value: "write",
-          label: "write capture",
-          description: "save the report to the SyPi state directory",
-        },
-        { value: "cancel", label: "cancel", description: "return without writing" },
-      ],
-      2,
-      getSelectListTheme(),
-    );
-    this.#list.setSelectedIndex(1);
-    this.#list.onSelect = (item) => {
-      if (item.value === "write") {
-        try {
-          const path = writeLog();
-          onNotice(`debug: wrote log to ${path}`, "info");
-        } catch (error: unknown) {
-          onNotice(error instanceof Error ? error.message : String(error), "error");
+    this.#dialog = new ConfirmDialog({
+      title: "write debug log",
+      message:
+        "captures terminal dimensions, rendered line widths, runtime facts, safe environment flags, and session messages when debug mode is on",
+      details: "save the report to the SyPi state directory",
+      severity: "permission",
+      theme: DEBUG_MODAL_THEME,
+      confirmValue: "write",
+      confirmLabel: "write capture",
+      cancelLabel: "cancel",
+      defaultAction: "cancel",
+      onResult: (result) => {
+        if (result.action === "confirm") {
+          try {
+            const path = writeLog();
+            onNotice(`debug: wrote log to ${path}`, "info");
+          } catch (error: unknown) {
+            onNotice(error instanceof Error ? error.message : String(error), "error");
+          }
         }
-      }
-      done();
-    };
-    this.#list.onCancel = done;
-    this.addChild(this.#list);
+        done();
+      },
+    });
+    this.addChild(this.#dialog);
   }
 
   handleInput(data: string): void {
-    this.#list.handleInput(data);
+    this.#dialog.handleInput(data);
   }
 }
