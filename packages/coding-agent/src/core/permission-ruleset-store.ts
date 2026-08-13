@@ -8,7 +8,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { Check } from "typebox/value";
 import { extensionStateDir } from "./state-paths.ts";
 import { PERMISSION_RULE_SCHEMA, type PermissionRule } from "./permission-rules.ts";
@@ -56,23 +56,20 @@ function requireProfileName(profile: string): string {
 }
 
 /**
- * Lazily create the owner-only permission directory for one validated profile.
- * Callers that inject `directory` retain full control for tests and legacy hosts.
+ * Resolve one validated profile's permission directory without creating state.
  */
 export function profilePermissionDirectory(options: ProfilePermissionDirectoryOptions): string {
   if (!isAbsolute(options.agentDir))
     throw new Error(
       `profile permission agent directory must be absolute: ${JSON.stringify(options.agentDir)}`,
     );
-  const directory = join(
-    options.agentDir,
-    "profiles",
-    requireProfileName(options.profile),
-    "permissions",
-  );
+  return join(options.agentDir, "profiles", requireProfileName(options.profile), "permissions");
+}
+
+function ensurePermissionDirectory(path: string): void {
+  const directory = dirname(path);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   chmodSync(directory, 0o700);
-  return directory;
 }
 
 function defaultDirectory(): string {
@@ -135,9 +132,19 @@ export class PermissionRulesetStore {
     // but not the file; nothing in the product injects either, so the two stamps stay
     // independent wherever the staleness check actually runs.
     this.#ctimeMs = options.ctimeMs ?? options.mtimeMs ?? ((path) => statSync(path).ctimeMs);
-    this.#appendText = options.appendText ?? ((path, text) => appendFileSync(path, text));
+    this.#appendText =
+      options.appendText ??
+      ((path, text) => {
+        ensurePermissionDirectory(path);
+        appendFileSync(path, text);
+      });
     this.#listEntries = options.listEntries ?? ((directory) => readdirSync(directory));
-    this.#writeText = options.writeText ?? ((path, text) => writeFileSync(path, text));
+    this.#writeText =
+      options.writeText ??
+      ((path, text) => {
+        ensurePermissionDirectory(path);
+        writeFileSync(path, text);
+      });
   }
 
   path(name: string): string {

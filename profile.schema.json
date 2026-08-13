@@ -27,6 +27,14 @@
       },
       "description": "tool names active for this profile; absent uses the session default tool set"
     },
+    "subagentTools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "maximum child tools; absent uses role tools under the agent ceiling"
+    },
     "extensions": {
       "type": "object",
       "properties": {

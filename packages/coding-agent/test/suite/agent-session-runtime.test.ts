@@ -251,6 +251,7 @@ describe("AgentSessionRuntime characterization", () => {
     // tool through the default "trusted" ruleset to restore the blocking
     // scenario this regression exercises.
     const permissionsDir = profilePermissionDirectory({ agentDir: tempDir, profile: "trusted" });
+    mkdirSync(permissionsDir, { recursive: true });
     writeFileSync(
       join(permissionsDir, "trusted.jsonl"),
       '{"action":"allow","tool":"block"}\n',
@@ -366,6 +367,7 @@ describe("AgentSessionRuntime characterization", () => {
     // prompt. Take the remedy the rejection names, so the cache - not the
     // approval gate - is what this test measures.
     const permissionsDir = profilePermissionDirectory({ agentDir: tempDir, profile: "trusted" });
+    mkdirSync(permissionsDir, { recursive: true });
     writeFileSync(
       join(permissionsDir, "trusted.jsonl"),
       '{"action":"allow","tool":"read"}\n',

@@ -833,6 +833,10 @@ export class ExtensionRunner {
     this.runtime.toolAuthority.resetSession();
   }
 
+  clearAuthorityLedger(reason: string): void {
+    this.runtime.toolAuthority.clearLedger(reason);
+  }
+
   private assertActive(): void {
     if (this.staleMessage) {
       throw new Error(this.staleMessage);

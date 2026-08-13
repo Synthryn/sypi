@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -24,6 +24,7 @@ describe("permission guard store", () => {
       expect(path).toBe(
         join(agentDir, "profiles", "work", "permissions", "work-policy.guard.json"),
       );
+      mkdirSync(join(agentDir, "profiles", "work", "permissions"), { recursive: true });
       writeFileSync(path, JSON.stringify({ disabled: ["rm-root"] }));
       expect(store.load("work-policy")).toEqual({ disabled: ["rm-root"] });
       expect(

@@ -19,6 +19,10 @@ Change a value and save. Use `/reload` for an in-place settings/resource reload,
 or switch away and back when you need a fresh profile runtime and session
 namespace.
 
+For guided permission changes, open `/settings` and choose `permissions`. That
+view edits the same active profile document and shows when a trusted project
+override owns the effective value.
+
 ## Where profile files live
 
 | Layer            | Path                           | Read when              |

@@ -17,6 +17,7 @@ describe("profile field registry", () => {
   it("keeps the strict runtime field roster ordered", () => {
     expect(STRICT_FIELDS).toEqual([
       "tools",
+      "subagentTools",
       "extensions",
       "permissions",
       "mcp",
@@ -56,6 +57,7 @@ describe("profile field registry", () => {
       options: ["low", "default", "high", "max"],
     });
     expect(fields.get("tools")).toMatchObject({ kind: "stringList" });
+    expect(fields.get("subagentTools")).toMatchObject({ kind: "stringList" });
     expect(fields.get("sandbox.mode")).toMatchObject({ kind: "string" });
     expect(fields.get("statusline.order")?.kind).toBe("opaque");
   });

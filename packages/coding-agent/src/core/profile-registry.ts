@@ -2,6 +2,7 @@
 import { Type } from "typebox";
 import { PROFILE_MEMORY_FIELD } from "./profile-registry-memory.ts";
 import { PROFILE_TAIL_FIELDS } from "./profile-registry-tail.ts";
+import { PROFILE_SUBAGENT_TOOLS_FIELD, PROFILE_TOOLS_FIELD } from "./profile-registry-tools.ts";
 export { STRICT_FIELDS } from "./profile-registry-strict.ts";
 
 const optBool = (description: string) => Type.Optional(Type.Boolean({ description }));
@@ -69,11 +70,8 @@ export const PROFILE_FIELDS = {
       { description: "system prompt customization" },
     ),
   ),
-  tools: Type.Optional(
-    Type.Array(Type.String({ minLength: 1 }), {
-      description: "tool names active for this profile; absent uses the session default tool set",
-    }),
-  ),
+  tools: PROFILE_TOOLS_FIELD,
+  subagentTools: PROFILE_SUBAGENT_TOOLS_FIELD,
   extensions: Type.Optional(gateSchema("which extensions load")),
   permissions: optStr("permission ruleset name (sypi/permissions/<name>.jsonl)"),
   mcp: Type.Optional(

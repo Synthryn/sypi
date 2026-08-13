@@ -29,7 +29,6 @@ import {
   lintRosterTools,
   listStoredProfileNames,
   rosterKnownTools,
-  resolveActiveProfileName,
   describeSubagentStep,
   describeQuery,
   resolveSubagentProfile,
@@ -116,9 +115,11 @@ function activeExtensionToolNames(api) {
 /** Resolve a role's host-facing tools without making bundled roster files
  * stale whenever an extension registers a new model-facing tool. */
 function toolsForAgent(api, def, profile) {
-  const tools = allowedToolsFor(def, profile);
-  if (!isSubagentRole(def.name)) return tools;
-  return [...new Set([...tools, ...activeExtensionToolNames(api)])];
+  const declared = allowedToolsFor(def, profile.name);
+  const tools = isSubagentRole(def.name)
+    ? [...new Set([...declared, ...activeExtensionToolNames(api)])]
+    : declared;
+  return allowedToolsFor({ ...def, tools }, profile.name, profile);
 }
 // ── /agents picker + active-agent "become" ───────────────────────────
 /**
@@ -135,7 +136,8 @@ export const DEFAULT_AGENT = "generalist";
  * what the model will really run as given auth/quota.
  */
 function settingsInputFor(api, ctx, def) {
-  const tools = allowedToolsFor(def, resolveActiveProfileName(ctx.cwd));
+  const profile = resolveSubagentProfile(ctx.cwd, ctx.isProjectTrusted());
+  const tools = allowedToolsFor(def, profile.name, profile);
   const known = knownToolSet(api);
   return {
     source: subagentDefinitionSource(ctx.cwd, def.name, ctx.isProjectTrusted()),
@@ -267,11 +269,18 @@ export function registerSubagents(api, wiring) {
   // can escalate an ambiguous fork to its parent via op:ask; absent ⇒ op:ask
   // fails closed (no parent to ask).
   const askChannel = wiring.askChannel ?? autoQuestionChannel();
+  let liveCtx;
   // Shared across every cwd's manager, so token usage aggregates across
   // concurrent agents and flows back to the parent session via appendEntry.
   const accountant = new SubagentUsageAccountant({
     appendEntry: (type, data) => api.appendEntry(type, data),
     now: () => Date.now(),
+    isOAuth: (provider, modelId) => {
+      const ctx = liveCtx;
+      if (ctx === undefined) return false;
+      const model = ctx.modelRegistry.find(provider, modelId);
+      return model !== undefined && ctx.modelRegistry.isUsingOAuth(model);
+    },
   });
   // Display-only lifecycle cards in the chat transcript; never joins LLM context.
   const emitCard = (card) => {
@@ -292,7 +301,6 @@ export function registerSubagents(api, wiring) {
   // Writes through whatever ctx is current, never a captured one — a
   // `/reload` invalidates the old ctx, and a late-finishing agent must not
   // write to it.
-  let liveCtx;
   let sessionGeneration = 0;
   // The belowEditor live-agent strip re-renders via `pokeWidget`, poked on
   // every record change and once a second while an agent is active.
@@ -481,7 +489,7 @@ export function registerSubagents(api, wiring) {
       spawnDef = resolved;
     }
     if (isSubagentRole(spawnDef.name)) {
-      const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name;
+      const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted());
       spawnDef = { ...spawnDef, tools: toolsForAgent(api, spawnDef, profile) };
     }
     // Fable 5 is API-only (~$10/$50 per 1M) — gate the first spawn behind
@@ -536,7 +544,7 @@ export function registerSubagents(api, wiring) {
       const tools = toolsForAgent(
         api,
         resolvedPersonaDef ?? def,
-        runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name,
+        runtime.profile(ctx.cwd, ctx.isProjectTrusted()),
       );
       api.setActiveTools(tools);
       explicitBecome = true;
@@ -803,11 +811,12 @@ export function registerSubagents(api, wiring) {
       // delegate:true must not spawn even if the tool is still reachable.
       if (explicitBecome) {
         const activeDef = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(activeAgent);
+        const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted());
         if (activeDef === undefined || activeDef.delegate !== true) {
           const tools =
             activeDef === undefined
               ? [...DEFAULT_CHILD_TOOLS]
-              : allowedToolsFor(activeDef, runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name);
+              : allowedToolsFor(activeDef, profile.name, profile);
           return fail(
             `persona '${activeAgent}' cannot spawn subagents — its tools: ${tools.join(", ")}`,
           );

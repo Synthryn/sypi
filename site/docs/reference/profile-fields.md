@@ -17,6 +17,7 @@ Profiles live at `~/.sypi/profiles/<name>.json`. See
 | `description`      | string   | one line saying who this profile is for; shown beside its name in the picker      |
 | `prompt`           | object   | profile-owned base and append instructions for the system prompt                  |
 | `tools`            | string[] | active tool names for this profile; absent uses the session default               |
+| `subagentTools`    | string[] | maximum tool names available to every subagent launched by this profile           |
 | `extensions`       | gate     | which extensions load                                                             |
 | `permissions`      | string   | permission ruleset name, resolved under `~/.sypi/profiles/<profile>/permissions/` |
 | `mcp`              | object   | MCP server configurations active under this profile                               |
@@ -90,6 +91,10 @@ tooling.
 `tools` is a typed active-tool list rather than a gate. Each name is matched against the built-in
 and extension tool registry; unknown names are ignored. An empty list intentionally starts the
 profile with no active tools. CLI tool allow/deny flags still narrow the result.
+
+`subagentTools` is an additional ceiling: a subagent receives only the intersection of its role
+tools, `tools` when set, `subagentTools` when set, and the authority its parent received. A
+subagent setting can therefore remove authority but cannot add it.
 
 ## Keys with a stated default
 

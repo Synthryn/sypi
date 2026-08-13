@@ -14,6 +14,24 @@ import { SelectSubmenu } from "./settings-submenus.ts";
 const PERMISSION_ACTIONS: readonly PermissionDecision[] = ["allow", "deny", "ask"];
 
 const RULESET_NAME = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
+const TOOL_NAME = /^[a-z0-9][a-z0-9_.:-]{0,127}$/i;
+type PermissionRuleMatch = "path" | "tool" | "command" | "any";
+
+const PERMISSION_RULE_MATCHES: readonly {
+  readonly value: PermissionRuleMatch;
+  readonly label: string;
+  readonly description: string;
+}[] = [
+  { value: "path", label: "path", description: "match a file path glob" },
+  { value: "tool", label: "tool", description: "match one model-facing tool name" },
+  { value: "command", label: "command", description: "match a shell command glob" },
+  { value: "any", label: "any operation", description: "match every operation below this rule" },
+];
+
+function permissionRuleMatchInputLabel(match: PermissionRuleMatch): string {
+  if (match === "any") return "match";
+  return match === "tool" ? "tool name" : `${match} glob`;
+}
 
 function permissionRuleScope(rule: PermissionRule): string {
   if (rule.path !== undefined) return `path ${rule.path}`;
@@ -45,14 +63,15 @@ function formatPermissionRule(rule: PermissionRule): string {
 
 /**
  * One ruleset's rules: cycle the action or remove each rule, and add a new
- * path-scoped rule. Every mutation rewrites the ruleset through the host seam
+ * guided rule. Every mutation rewrites the ruleset through the host seam
  * and asks the outer list to refresh when this submenu closes.
  */
-class PermissionRulesetSubmenu extends Container {
-  /** The path glob is typed by this component; every other step is a child submenu. */
-  private editingPath = false;
+export class PermissionRulesetSubmenu extends Container {
+  /** The match value is typed here; every choice is delegated to a child submenu. */
+  private editingValue = false;
   private action: PermissionDecision | undefined;
-  private pathInput = "";
+  private match: PermissionRuleMatch | undefined;
+  private valueInput = "";
   private current: Component;
   private readonly name: string;
   private readonly permissions: NonNullable<SettingsConfig["permissions"]>;
@@ -82,12 +101,17 @@ class PermissionRulesetSubmenu extends Container {
       label: permissionRuleScope(rule),
       description: formatPermissionRule(rule),
       currentValue: rule.action,
-      values: [...PERMISSION_ACTIONS, "remove"],
+      values: [
+        ...PERMISSION_ACTIONS,
+        ...(index > 0 ? ["move earlier"] : []),
+        ...(index < rules.length - 1 ? ["move later"] : []),
+        "remove",
+      ],
     }));
     items.push({
       id: "add-rule",
-      label: "add path rule",
-      description: "allow, deny, or ask for paths matching a glob",
+      label: "add rule",
+      description: "allow, deny, or ask for a path, tool, command, or any operation",
       currentValue: "open",
       values: ["open"],
     });
@@ -114,6 +138,19 @@ class PermissionRulesetSubmenu extends Container {
     const rules = this.permissions.rules(this.name);
     const rule = rules[index];
     if (rule === undefined) return;
+    if (value === "move earlier" || value === "move later") {
+      const destination = value === "move earlier" ? index - 1 : index + 1;
+      const reordered = [...rules];
+      [reordered[index], reordered[destination]] = [
+        reordered[destination] ?? rule,
+        reordered[index] ?? rule,
+      ];
+      this.mutated = true;
+      this.permissions.writeRules(this.name, reordered);
+      this.permissions.onNotice(`permission: moved ${permissionRuleScope(rule)} ${value}`, "info");
+      this.showList(`rule-${destination}`);
+      return;
+    }
     if (value === "remove") {
       // One keypress past 'ask' lands here; removal silently weakens policy,
       // so it needs an explicit confirm. Cancel restores the previous action.
@@ -164,7 +201,7 @@ class PermissionRulesetSubmenu extends Container {
     this.swap(
       new SelectSubmenu(
         `add rule · ${this.name}`,
-        "choose whether matching paths are allowed, denied, or asked",
+        "choose whether matches are allowed, denied, or asked",
         PERMISSION_ACTIONS.map((action) => ({
           value: action,
           label: action,
@@ -173,17 +210,48 @@ class PermissionRulesetSubmenu extends Container {
         "ask",
         (action) => {
           this.action = action as PermissionDecision;
-          this.editingPath = true;
-          this.pathInput = "";
+          this.showMatch();
         },
         () => this.showList(),
       ),
     );
   }
 
+  private showMatch(): void {
+    this.editingValue = false;
+    this.swap(
+      new SelectSubmenu(
+        `add rule · ${this.name}`,
+        "choose what this rule matches",
+        [...PERMISSION_RULE_MATCHES],
+        "path",
+        (match) => {
+          this.match = match as PermissionRuleMatch;
+          if (this.match === "any") {
+            this.saveRule({ action: this.action ?? "ask" });
+            return;
+          }
+          this.editingValue = true;
+          this.valueInput = "";
+        },
+        () => this.showAction(),
+      ),
+    );
+  }
+
   private showList(selectId?: string): void {
-    this.editingPath = false;
+    this.editingValue = false;
     this.swap(this.makeList(selectId));
+  }
+
+  private saveRule(rule: PermissionRule): void {
+    this.mutated = true;
+    this.permissions.addRule(this.name, rule);
+    this.permissions.onNotice(
+      `permission: added ${rule.action} ${permissionRuleScope(rule)} to ${this.name}`,
+      "info",
+    );
+    this.showList();
   }
 
   private swap(next: Component): void {
@@ -193,63 +261,75 @@ class PermissionRulesetSubmenu extends Container {
   }
 
   override render(width: number, context?: RenderContext): string[] {
-    if (!this.editingPath) return super.render(width, context);
+    if (!this.editingValue) return super.render(width, context);
+    const match = this.match ?? "path";
     return [
       theme.bold(theme.fg("accent", truncateToWidth(`add rule · ${this.name}`, width, ""))),
-      theme.fg("muted", truncateToWidth("type a path glob; enter saves; esc back", width, "")),
-      theme.fg("text", truncateToWidth(`> ${this.pathInput}`, width, "")),
+      theme.fg(
+        "muted",
+        truncateToWidth(
+          `type a ${permissionRuleMatchInputLabel(match)}; enter saves; esc back`,
+          width,
+          "",
+        ),
+      ),
+      theme.fg("text", truncateToWidth(`> ${this.valueInput}`, width, "")),
     ];
   }
 
   handleInput(data: string): void {
-    if (this.editingPath) {
-      this.handlePathInput(data);
+    if (this.editingValue) {
+      this.handleValueInput(data);
       return;
     }
     this.current.handleInput?.(data);
   }
 
-  private handlePathInput(data: string): void {
+  private handleValueInput(data: string): void {
     if (data === "\u001b") {
-      this.editingPath = false;
-      this.pathInput = "";
+      this.editingValue = false;
+      this.valueInput = "";
       return;
     }
     if (data === "\r" || data === "\n") {
-      const path = this.pathInput.trim();
-      if (path === "") {
-        this.permissions.onNotice("permission: type a path glob to add a rule", "warning");
+      const match = this.match;
+      const value = this.valueInput.trim();
+      if (match === undefined || match === "any") return;
+      if (value === "") {
+        this.permissions.onNotice(
+          `permission: type a ${permissionRuleMatchInputLabel(match)} to add a rule`,
+          "warning",
+        );
         return;
       }
-      this.mutated = true;
-      this.permissions.addRule(this.name, { action: this.action ?? "ask", path });
-      this.permissions.onNotice(
-        `permission: added ${this.action ?? "ask"} ${path} to ${this.name}`,
-        "info",
-      );
-      this.showList();
+      if (match === "tool" && !TOOL_NAME.test(value)) {
+        this.permissions.onNotice(`permission: invalid tool name ${value}`, "warning");
+        return;
+      }
+      this.saveRule({ action: this.action ?? "ask", [match]: value });
       return;
     }
     if (data === "\u007f" || data === "\b") {
-      this.pathInput = Array.from(this.pathInput).slice(0, -1).join("");
+      this.valueInput = Array.from(this.valueInput).slice(0, -1).join("");
       return;
     }
-    if (data.length === 1 && data >= " " && this.pathInput.length < 256) this.pathInput += data;
+    if (data.length === 1 && data >= " " && this.valueInput.length < 256) this.valueInput += data;
   }
 }
 
 /**
  * Top-level add-rule flow: pick an existing ruleset (or create one), choose
- * the action, then type the path glob. Lives on the permissions category even
+ * the action, then choose and type its match. Lives on the permissions category even
  * when no ruleset exists yet.
  */
-class AddPermissionRuleSubmenu extends Container {
-  private scene: "ruleset" | "name" | "action" | "path" = "ruleset";
+export class AddPermissionRuleSubmenu extends Container {
+  private scene: "ruleset" | "name" | "action" | "scope" | "value" = "ruleset";
   private readonly hadRulesetPicker: boolean;
   private rulesetName: string | undefined;
   private action: PermissionDecision | undefined;
+  private match: PermissionRuleMatch | undefined;
   private nameInput = "";
-  private pathInput = "";
+  private valueInput = "";
   private current: Component | undefined;
   private readonly permissions: NonNullable<SettingsConfig["permissions"]>;
   private readonly done: () => void;
@@ -277,7 +357,7 @@ class AddPermissionRuleSubmenu extends Container {
   private makeRulesetPicker(names: readonly string[]): Component {
     return new SelectSubmenu(
       "add rule",
-      "choose the ruleset to add the path rule to",
+      "choose the policy to add the rule to",
       [
         ...names.map((name) => ({
           value: name,
@@ -305,7 +385,7 @@ class AddPermissionRuleSubmenu extends Container {
     this.swap(
       new SelectSubmenu(
         `add rule · ${this.rulesetName ?? ""}`,
-        "choose whether matching paths are allowed, denied, or asked",
+        "choose whether matches are allowed, denied, or asked",
         PERMISSION_ACTIONS.map((action) => ({
           value: action,
           label: action,
@@ -314,10 +394,31 @@ class AddPermissionRuleSubmenu extends Container {
         "ask",
         (action) => {
           this.action = action as PermissionDecision;
-          this.scene = "path";
-          this.pathInput = "";
+          this.showMatch();
         },
         () => this.backToSource(),
+      ),
+    );
+  }
+
+  private showMatch(): void {
+    this.scene = "scope";
+    this.swap(
+      new SelectSubmenu(
+        `add rule · ${this.rulesetName ?? ""}`,
+        "choose what this rule matches",
+        [...PERMISSION_RULE_MATCHES],
+        "path",
+        (match) => {
+          this.match = match as PermissionRuleMatch;
+          if (this.match === "any") {
+            this.saveRule({ action: this.action ?? "ask" });
+            return;
+          }
+          this.scene = "value";
+          this.valueInput = "";
+        },
+        () => this.showAction(),
       ),
     );
   }
@@ -349,13 +450,21 @@ class AddPermissionRuleSubmenu extends Container {
         theme.fg("text", truncateToWidth(`> ${this.nameInput}`, width, "")),
       ];
     }
-    if (this.scene === "path") {
+    if (this.scene === "value") {
+      const match = this.match ?? "path";
       return [
         theme.bold(
           theme.fg("accent", truncateToWidth(`add rule · ${this.rulesetName ?? ""}`, width, "")),
         ),
-        theme.fg("muted", truncateToWidth("type a path glob; enter saves; esc back", width, "")),
-        theme.fg("text", truncateToWidth(`> ${this.pathInput}`, width, "")),
+        theme.fg(
+          "muted",
+          truncateToWidth(
+            `type a ${permissionRuleMatchInputLabel(match)}; enter saves; esc back`,
+            width,
+            "",
+          ),
+        ),
+        theme.fg("text", truncateToWidth(`> ${this.valueInput}`, width, "")),
       ];
     }
     return super.render(width, context);
@@ -365,13 +474,14 @@ class AddPermissionRuleSubmenu extends Container {
     switch (this.scene) {
       case "ruleset":
       case "action":
+      case "scope":
         this.current?.handleInput?.(data);
         return;
       case "name":
         this.handleNameInput(data);
         return;
-      case "path":
-        this.handlePathInput(data);
+      case "value":
+        this.handleValueInput(data);
         return;
     }
   }
@@ -406,65 +516,46 @@ class AddPermissionRuleSubmenu extends Container {
     if (data.length === 1 && data >= " " && this.nameInput.length < 48) this.nameInput += data;
   }
 
-  private handlePathInput(data: string): void {
+  private handleValueInput(data: string): void {
     if (data === "\u001b") {
-      this.scene = "action";
-      this.pathInput = "";
+      this.showMatch();
+      this.valueInput = "";
       return;
     }
     if (data === "\r" || data === "\n") {
-      const path = this.pathInput.trim();
-      if (path === "") {
-        this.permissions.onNotice("permission: type a path glob to add a rule", "warning");
+      const match = this.match;
+      const value = this.valueInput.trim();
+      if (match === undefined || match === "any") return;
+      if (value === "") {
+        this.permissions.onNotice(
+          `permission: type a ${permissionRuleMatchInputLabel(match)} to add a rule`,
+          "warning",
+        );
         return;
       }
-      const name = this.rulesetName;
-      if (name === undefined) return;
-      this.permissions.addRule(name, { action: this.action ?? "ask", path });
-      this.permissions.onNotice(
-        `permission: added ${this.action ?? "ask"} ${path} to ${name}`,
-        "info",
-      );
-      this.onChanged();
-      this.done();
+      if (match === "tool" && !TOOL_NAME.test(value)) {
+        this.permissions.onNotice(`permission: invalid tool name ${value}`, "warning");
+        return;
+      }
+      this.saveRule({ action: this.action ?? "ask", [match]: value });
       return;
     }
     if (data === "\u007f" || data === "\b") {
-      this.pathInput = Array.from(this.pathInput).slice(0, -1).join("");
+      this.valueInput = Array.from(this.valueInput).slice(0, -1).join("");
       return;
     }
-    if (data.length === 1 && data >= " " && this.pathInput.length < 256) this.pathInput += data;
+    if (data.length === 1 && data >= " " && this.valueInput.length < 256) this.valueInput += data;
   }
-}
 
-/**
- * One row per ruleset plus the top-level add-rule row. Re-derived on every
- * rebuild so new rulesets and changed rule counts refresh while the pane is
- * open; `onChanged` asks the owning list for that rebuild.
- */
-export function permissionSettingRows(
-  permissions: NonNullable<SettingsConfig["permissions"]>,
-  onChanged: () => void,
-): SettingItem[] {
-  const rows: SettingItem[] = [];
-  for (const name of permissions.listRulesets()) {
-    const ruleCount = permissions.rules(name).length;
-    rows.push({
-      id: `permission-ruleset-${name}`,
-      label: `ruleset ${name}`,
-      description: "approval policy rules scoped to this profile",
-      currentValue: `${ruleCount} rule${ruleCount === 1 ? "" : "s"}`,
-      submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-        new PermissionRulesetSubmenu(name, permissions, () => done(), onChanged),
-    });
+  private saveRule(rule: PermissionRule): void {
+    const name = this.rulesetName;
+    if (name === undefined) return;
+    this.permissions.addRule(name, rule);
+    this.permissions.onNotice(
+      `permission: added ${rule.action} ${permissionRuleScope(rule)} to ${name}`,
+      "info",
+    );
+    this.onChanged();
+    this.done();
   }
-  rows.push({
-    id: "permission-add-rule",
-    label: "add permission rule",
-    description: "add an allow, deny, or ask rule for paths matching a glob",
-    currentValue: "open",
-    submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-      new AddPermissionRuleSubmenu(permissions, () => done(), onChanged),
-  });
-  return rows;
 }

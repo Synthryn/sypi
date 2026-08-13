@@ -15,6 +15,7 @@ import {
   readProfileState,
   readProfileStateWithWarning,
   readProfileToolNames,
+  readSubagentToolNames,
   readStructuralSummaryThreshold,
   resolveEffectiveProfile,
   resolveProfileName,
@@ -90,13 +91,18 @@ describe("effective profile state", () => {
     });
   });
 
-  it("reads an explicit profile tool list and preserves an intentional empty list", () => {
+  it("reads explicit agent and subagent tool lists and preserves intentional empty lists", () => {
     setActive("work");
-    writeProfile("work", { tools: [" read ", "bash", "read"] });
+    writeProfile("work", {
+      tools: [" read ", "bash", "read"],
+      subagentTools: [" read ", "agent", "read"],
+    });
     expect(readProfileToolNames(options())).toEqual(["read", "bash"]);
+    expect(readSubagentToolNames(options())).toEqual(["read", "agent"]);
 
-    writeProfile("work", { tools: [] });
+    writeProfile("work", { tools: [], subagentTools: [] });
     expect(readProfileToolNames(options())).toEqual([]);
+    expect(readSubagentToolNames(options())).toEqual([]);
   });
 
   it("reads project pins and layers only when the caller confirms trust", () => {

@@ -1,16 +1,14 @@
 # Write a permission rule
 
-A permission rule allows, denies, or asks about one pattern, so SyPi stops putting the same question to you.
+A permission rule allows, denies, or asks about one pattern, so SyPi stops putting the same question to you. Open Settings, choose `permissions`, then open the active policy or choose `add permission rule`:
 
-Rules live one per line in the active ruleset file:
-
-```bash
-echo '{"action":"deny","tool":"bash","command":"git push**"}' >> ~/.sypi/profiles/focused/permissions/focused.jsonl
+```text
+/settings
 ```
 
-SyPi re-reads the file on the next tool call. Nothing needs a restart.
+The guided editor handles path, tool, command, and catch-all rules. Changes take effect on the next tool call; nothing needs a restart.
 
-## Where permission rules are stored
+## Where Settings stores permission rules
 
 Every ruleset is a JSON Lines file in the active profile's permission directory,
 which SyPi creates owner-only:
@@ -107,16 +105,22 @@ Because a command rule also matches as a prefix, that line allows `npm test --wa
 
 ## Add or remove a rule in the terminal interface
 
-Open the permissions category:
+Open Settings and choose `permissions`:
 
 ```
-/settings permissions
+/settings
 ```
 
-Each ruleset gets a row showing its rule count. Open one to cycle a rule
-between `allow`, `deny`, and `ask`, or remove it. Removal asks for confirmation
-because it weakens the ruleset. The `add permission rule` row creates rules
-scoped to a path glob. A command rule must be typed into the file.
+The profile heading names the policy source. `agent policy` selects the active
+profile-owned ruleset, while `agent tools` and `subagent tools` manage the two
+tool ceilings. A subagent ceiling applies to new subagents and can only narrow
+the role and parent limits.
+
+Each policy gets a row showing its rule count. Open one to cycle a rule between
+`allow`, `deny`, and `ask`, or remove it. Removal asks for confirmation because
+it weakens the policy. The `add permission rule` row creates path, tool,
+command, or catch-all rules. Rules combining more than one match field remain
+available in the profile's JSON Lines file.
 
 ## Standing denies SyPi writes for you
 

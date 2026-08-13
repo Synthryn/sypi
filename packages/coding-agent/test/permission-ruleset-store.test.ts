@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -63,7 +63,7 @@ describe("permission ruleset store", () => {
     expect(writes).toEqual([]);
   });
 
-  it("uses a validated private directory for profile-owned rulesets", () => {
+  it("creates a validated private profile directory only on write", () => {
     const agentDir = mkdtempSync(join(tmpdir(), "sypi-profile-permissions-"));
     const store = new PermissionRulesetStore({
       profile: { agentDir, profile: "work" },
@@ -72,7 +72,15 @@ describe("permission ruleset store", () => {
     try {
       const directory = join(agentDir, "profiles", "work", "permissions");
       expect(store.path("strict")).toBe(join(directory, "strict.jsonl"));
+      expect(store.list()).toEqual([]);
+      expect(store.load("strict")).toEqual([]);
+      expect(existsSync(directory)).toBe(false);
+
+      store.append("strict", { action: "deny", tool: "bash" });
       expect(statSync(directory).mode & 0o777).toBe(0o700);
+      expect(readFileSync(join(directory, "strict.jsonl"), "utf8")).toBe(
+        '{"action":"deny","tool":"bash"}\n',
+      );
       expect(
         () =>
           new PermissionRulesetStore({

@@ -79,7 +79,8 @@ whether the command name is a word in it.
 
 **Migration beats novelty.** Users arriving from another harness may already
 know a term for a capability. Use that term when it fits. The approval engine
-is `permissions` for this reason.
+lives in the `permissions` category of Settings; it does not need a parallel
+slash command.
 
 ## Where a failure goes
 

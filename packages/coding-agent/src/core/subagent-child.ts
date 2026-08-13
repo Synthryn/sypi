@@ -105,10 +105,14 @@ function profileIdentityEnv(
  * A def's effective tool allowlist — shared by `childArgs`, `childEnv` and the
  * live "become" restriction so they can never diverge. Bundled roles receive
  * the parent-channel part of `agent` for status pings; only `delegate: true`
- * receives the rest of the agent surface. An empty result falls back to the
- * read-only default.
+ * receives the rest of the agent surface. An empty role falls back to the
+ * read-only default before profile ceilings may narrow the result to zero.
  */
-export function allowedToolsFor(def: SubagentAgentDef, profile?: string): string[] {
+export function allowedToolsFor(
+  def: SubagentAgentDef,
+  profile?: string,
+  effectiveProfile?: SubagentProfile,
+): string[] {
   const resolved = resolveTools(def.tools, profile);
   const declared = resolved !== undefined && resolved.length > 0 ? resolved : DEFAULT_CHILD_TOOLS;
   const declaredWithParentChannel =
@@ -117,7 +121,24 @@ export function allowedToolsFor(def: SubagentAgentDef, profile?: string): string
     def.delegate === true || def.handoffRequired === true
       ? declaredWithParentChannel
       : declaredWithParentChannel.filter((tool) => tool !== "agent");
-  return [...(allowed.length > 0 ? allowed : DEFAULT_CHILD_TOOLS)];
+  return applySubagentProfileToolLimits(
+    allowed.length > 0 ? allowed : DEFAULT_CHILD_TOOLS,
+    effectiveProfile,
+  );
+}
+
+/** Apply profile ceilings after role resolution; a ceiling may narrow to zero tools. */
+export function applySubagentProfileToolLimits(
+  tools: readonly string[],
+  profile: SubagentProfile | undefined,
+): string[] {
+  let allowed = [...new Set(tools)];
+  for (const ceiling of [profile?.tools, profile?.subagentTools]) {
+    if (ceiling === undefined) continue;
+    const names = new Set(ceiling);
+    allowed = allowed.filter((name) => names.has(name));
+  }
+  return allowed;
 }
 
 /**
@@ -125,12 +146,16 @@ export function allowedToolsFor(def: SubagentAgentDef, profile?: string): string
  * is always passed as the child's entire tool surface — a real allowlist
  * enforced by the host, not cosmetic; there's no `--exclude-tools` denylist axis.
  */
-export function childArgs(def: SubagentAgentDef, profile?: string): string[] {
+export function childArgs(
+  def: SubagentAgentDef,
+  profile?: string,
+  effectiveProfile?: SubagentProfile,
+): string[] {
   const args: string[] = [];
   if (def.model !== undefined) args.push("--model", def.model);
   if (def.effort !== undefined) args.push("--thinking", def.effort);
   if (profile !== undefined) args.push("--profile", profile);
-  args.push("--tools", allowedToolsFor(def, profile).join(","));
+  args.push("--tools", allowedToolsFor(def, profile, effectiveProfile).join(","));
   return args;
 }
 
@@ -150,6 +175,7 @@ export function childEnv(
   replyDir: string,
   profile?: string,
   identity?: SubagentProfileIdentity,
+  effectiveProfile?: SubagentProfile,
 ): NodeJS.ProcessEnv {
   const { [SUBAGENT_PROFILE_IDENTITY_ENV]: _inheritedIdentity, ...safeBaseEnv } = baseEnv;
   return {
@@ -157,7 +183,7 @@ export function childEnv(
     SYPI_SUBAGENT: "1",
     SYPI_SUBAGENT_CHANNEL: "1",
     SYPI_SUBAGENT_REPLY_DIR: replyDir,
-    [AUTHORITY_CEILING_ENV]: childCeiling(allowedToolsFor(def, profile)),
+    [AUTHORITY_CEILING_ENV]: childCeiling(allowedToolsFor(def, profile, effectiveProfile)),
     ...(def.delegate === true
       ? { [SUBAGENT_AGENT_OPS_ENV]: "all" }
       : def.handoffRequired === true
@@ -197,7 +223,7 @@ export function buildChildPrompt(
   defs?: ReadonlyMap<string, SubagentAgentDef>,
   effectiveProfile?: SubagentProfile,
 ): string {
-  const tools = allowedToolsFor(def, profile);
+  const tools = allowedToolsFor(def, profile, effectiveProfile);
   const resolvedProfile = effectiveProfile ?? storedChildProfile(profile);
   const style = sessionStyleBlocks({
     terseOutput: resolvedProfile?.style?.terseOutput !== false,
@@ -369,10 +395,10 @@ export function launchChild(
   // end for `--mode json` to build the initial prompt from it, so the
   // parent can't use it as an ongoing channel; the child's gate polls here).
   const replyDir = mkdtempSync(join(extensionStateDir("subagents"), "chan-"));
-  const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def, profile)], {
+  const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def, profile, effectiveProfile)], {
     cwd: record.worktree,
     stdio: ["pipe", "pipe", "pipe"],
-    env: childEnv(process.env, def, replyDir, profile, identity),
+    env: childEnv(process.env, def, replyDir, profile, identity, effectiveProfile),
   });
   // A child that dies while we write its stdin EPIPEs the pipe; an unhandled
   // 'error' on a writable stream would take the host down with it.

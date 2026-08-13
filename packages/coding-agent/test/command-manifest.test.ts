@@ -348,7 +348,6 @@ describe("command manifest", () => {
       },
       { name: "provider", canonicalName: "settings", bare: true, route: "models" },
       { name: "providers", canonicalName: "settings", bare: true, route: "models" },
-      { name: "permissions", canonicalName: "settings", bare: true, route: "permissions" },
       { name: "setup", canonicalName: "settings", bare: true, route: "models" },
       { name: "code-review", canonicalName: "review" },
       { name: "cost", canonicalName: "usage" },

@@ -1084,6 +1084,14 @@ export class AgentSession {
     this.replaceActiveToolsByName(toolNames);
   }
 
+  /** Reapply the active profile's tool list without rebuilding session authority or quarantine. */
+  refreshProfileTools(): void {
+    this.refreshToolRegistry({
+      activeToolNames: this.initialActiveToolNames,
+      includeAllExtensionTools: true,
+    });
+  }
+
   private replaceActiveToolsByName(toolNames: readonly string[]): void {
     const tools: AgentTool[] = [];
     const validToolNames: string[] = [];

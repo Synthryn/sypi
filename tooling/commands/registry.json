@@ -596,13 +596,6 @@
       "why": "The plural spelling reaches the canonical provider route without another palette row."
     },
     {
-      "name": "permissions",
-      "kind": "alias",
-      "aliasOf": "settings",
-      "surface": "builtin",
-      "why": "Approval settings remain reachable by their security term without another palette surface."
-    },
-    {
       "name": "setup",
       "kind": "alias",
       "aliasOf": "settings",

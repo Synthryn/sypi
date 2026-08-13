@@ -269,6 +269,9 @@ export function showInteractiveSettings(
             () => host.sessionManager.getCwd(),
             () => host.settingsManager.isProjectTrusted(),
             (message, level) => host.showExtensionNotify(message, level),
+            () => host.session.getAllTools().map((tool) => tool.name),
+            (reason) => host.session.extensionRunner.clearAuthorityLedger(reason),
+            () => host.session.refreshProfileTools(),
           ),
           themePackages: {
             packages: () => host.settingsManager.getPackages(),

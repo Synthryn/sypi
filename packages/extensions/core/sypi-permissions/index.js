@@ -26,7 +26,7 @@
  * the model.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   authorityBypassed,
@@ -178,6 +178,9 @@ function readSeedHashes() {
  * forever. Idempotent, safe every `session_start`.
  */
 export function seedRulesets() {
+  const directory = permissionState.directory();
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  chmodSync(directory, 0o700);
   const notices = reconcileOldSeeds();
   const hashes = readSeedHashes();
   let dirty = false;

@@ -18,7 +18,7 @@ describe("findUnknownSlashCommand", () => {
     expect(findUnknownSlashCommand("/cost", [])).toBeUndefined();
     expect(findUnknownSlashCommand("/setup", [])).toBeUndefined();
     expect(findUnknownSlashCommand("/providers", [])).toBeUndefined();
-    expect(findUnknownSlashCommand("/permissions", [])).toBeUndefined();
+    expect(findUnknownSlashCommand("/permissions", [])).toMatchObject({ name: "permissions" });
     expect(findUnknownSlashCommand("/debug", [])).toBeUndefined();
     expect(findUnknownSlashCommand("/review changes", ["review"])).toBeUndefined();
   });
@@ -47,7 +47,7 @@ describe("findUnknownSlashCommand", () => {
       "/provider model/provider",
     );
     expect(resolveBuiltinSlashCommandAlias("/providers")).toBe("/settings models");
-    expect(resolveBuiltinSlashCommandAlias("/permissions")).toBe("/settings permissions");
+    expect(resolveBuiltinSlashCommandAlias("/permissions")).toBe("/permissions");
     expect(resolveBuiltinSlashCommandAlias("/setup")).toBe("/settings models");
     expect(resolveBuiltinSlashCommandAlias("/setup providers")).toBe("/setup providers");
     expect(resolveBuiltinSlashCommandAlias("/code-review changes")).toBe("/review changes");

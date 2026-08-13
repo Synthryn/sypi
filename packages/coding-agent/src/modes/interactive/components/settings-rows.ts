@@ -22,7 +22,7 @@ import {
 
 import type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
 import { SelectSubmenu, TextSettingSubmenu } from "./settings-submenus.ts";
-import { permissionSettingRows } from "./settings-permission-rows.ts";
+import { permissionSettingRows } from "./settings-permission-profile-rows.ts";
 import { extensionSettingRows } from "./settings-extension-rows.ts";
 import { resourcePathSettingRows } from "./settings-resource-rows.ts";
 import { settingsCoreRows } from "./settings-core-rows.ts";

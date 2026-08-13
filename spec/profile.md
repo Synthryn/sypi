@@ -54,7 +54,7 @@ The machine-readable schema is `profile.schema.json` at the repository root.
 It is generated from the source of truth in core and guarded against drift by
 a test.
 
-Schema SHA-256: `sha256:c3c222acd578904b698cf5b7ef3e2634e4b47d42d7831b11abb24b2db090a81b`.
+Schema SHA-256: `sha256:29aeb9d8b3742769a97a55d41b0b3b0b138fa34b0b91e7a81cd81c8fa691c85d`.
 
 The digest binds that generated artifact to this normative file. Changing the
 schema requires a classified profile-spec revision as well as schema
@@ -104,6 +104,12 @@ ask its user to grant a tool that its parent did not grant; child tool ceilings
 are enforced before permission prompting. Child processes receive the calling
 profile name, revision, and runtime generation, and launch with that profile
 selected. A child may narrow authority but never widen its parent's ceiling.
+
+The optional `tools` field caps the main agent and every child. The optional
+`subagentTools` field adds a second profile-owned cap for newly launched
+children. A child's effective tool set is the intersection of its role tools,
+both applicable profile caps, and its runtime parent ceiling. An explicit empty
+list grants no tools; an absent field inherits the next broader source.
 
 ## 5. What is not controlled by profiles
 

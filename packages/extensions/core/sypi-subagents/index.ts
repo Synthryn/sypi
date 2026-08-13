@@ -31,10 +31,10 @@ import {
   lintRosterTools,
   listStoredProfileNames,
   rosterKnownTools,
-  resolveActiveProfileName,
   type SubagentAgentDef,
   type SubagentAgentDefDiagnostic,
   type SubagentAgentRecord,
+  type SubagentProfile,
   type ChildMessage,
   type ChildOutcome,
   type SubagentAdapterBinding,
@@ -132,7 +132,7 @@ export interface SubagentWiring {
   loadDefs: (cwd: string, projectTrusted?: boolean) => Map<string, SubagentAgentDef>;
   /** Package-owned runtime factory with concrete policy fixed at registration. */
   runtime?: SubagentAdapterBinding<
-    { readonly name: string },
+    SubagentProfile,
     ReadonlyMap<string, SubagentAgentDef>,
     typeof mountBoard,
     typeof runForm
@@ -200,10 +200,16 @@ function activeExtensionToolNames(api: ExtensionAPI): string[] {
 
 /** Resolve a role's host-facing tools without making bundled roster files
  * stale whenever an extension registers a new model-facing tool. */
-function toolsForAgent(api: ExtensionAPI, def: SubagentAgentDef, profile: string): string[] {
-  const tools = allowedToolsFor(def, profile);
-  if (!isSubagentRole(def.name)) return tools;
-  return [...new Set([...tools, ...activeExtensionToolNames(api)])];
+function toolsForAgent(
+  api: ExtensionAPI,
+  def: SubagentAgentDef,
+  profile: SubagentProfile,
+): string[] {
+  const declared = allowedToolsFor(def, profile.name);
+  const tools = isSubagentRole(def.name)
+    ? [...new Set([...declared, ...activeExtensionToolNames(api)])]
+    : declared;
+  return allowedToolsFor({ ...def, tools }, profile.name, profile);
 }
 
 // ── /agents picker + active-agent "become" ───────────────────────────
@@ -227,7 +233,8 @@ function settingsInputFor(
   ctx: ExtensionContext,
   def: SubagentAgentDef,
 ): AgentSettingsInput {
-  const tools = allowedToolsFor(def, resolveActiveProfileName(ctx.cwd));
+  const profile = resolveSubagentProfile(ctx.cwd, ctx.isProjectTrusted());
+  const tools = allowedToolsFor(def, profile.name, profile);
   const known = knownToolSet(api);
   return {
     source: subagentDefinitionSource(ctx.cwd, def.name, ctx.isProjectTrusted()),
@@ -617,7 +624,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
       spawnDef = resolved;
     }
     if (isSubagentRole(spawnDef.name)) {
-      const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name;
+      const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted());
       spawnDef = { ...spawnDef, tools: toolsForAgent(api, spawnDef, profile) };
     }
     // Fable 5 is API-only (~$10/$50 per 1M) — gate the first spawn behind
@@ -673,7 +680,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
       const tools = toolsForAgent(
         api,
         resolvedPersonaDef ?? def,
-        runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name,
+        runtime.profile(ctx.cwd, ctx.isProjectTrusted()),
       );
       api.setActiveTools(tools);
       explicitBecome = true;
@@ -948,11 +955,12 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
       // delegate:true must not spawn even if the tool is still reachable.
       if (explicitBecome) {
         const activeDef = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(activeAgent);
+        const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted());
         if (activeDef === undefined || activeDef.delegate !== true) {
           const tools =
             activeDef === undefined
               ? [...DEFAULT_CHILD_TOOLS]
-              : allowedToolsFor(activeDef, runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name);
+              : allowedToolsFor(activeDef, profile.name, profile);
           return fail(
             `persona '${activeAgent}' cannot spawn subagents — its tools: ${tools.join(", ")}`,
           );

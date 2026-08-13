@@ -55,7 +55,7 @@ profiles category, `/theme` opens the theme row, and `/presentation` opens the p
 | shell & commands   | shell path, command prefixes, and package commands                                         |
 | integrations       | network and transport, subscription usage, custom model definitions, and external services |
 | extensions         | installed extensions, extension packages, and extension-owned controls                     |
-| permissions        | default project trust, approval posture, and permission rules                              |
+| permissions        | active profile policy, agent and subagent tools, approval posture, trust, and rules        |
 | diagnostics        | warnings, retries, terminal progress, and checkpoint recovery                              |
 | advanced           | changelog, startup, reset, and other low-frequency controls                                |
 

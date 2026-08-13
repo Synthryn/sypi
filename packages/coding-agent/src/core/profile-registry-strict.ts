@@ -1,5 +1,6 @@
 export const STRICT_FIELDS = [
   "tools",
+  "subagentTools",
   "extensions",
   "permissions",
   "mcp",

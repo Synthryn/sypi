@@ -273,7 +273,6 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
         { name: "presentation", bare: true, route: "appearance/presentation" },
         { name: "provider", bare: true, route: "models" },
         { name: "providers", bare: true, route: "models" },
-        { name: "permissions", bare: true, route: "permissions" },
         { name: "setup", bare: true, route: "models" },
       ],
     },

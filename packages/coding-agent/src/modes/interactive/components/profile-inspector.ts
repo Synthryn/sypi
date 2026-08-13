@@ -68,6 +68,10 @@ function permissionsSummary(body: Readonly<Record<string, unknown>>): string {
   const parts: string[] = [];
   const ruleset = stringField(body, "permissions");
   if (ruleset !== undefined) parts.push(`${ruleset} rules`);
+  const subagentTools = body["subagentTools"];
+  if (Array.isArray(subagentTools)) {
+    parts.push(`${subagentTools.length} subagent tool${subagentTools.length === 1 ? "" : "s"}`);
+  }
   const posture = stringField(objectField(body, "approval") ?? {}, "posture");
   if (posture !== undefined) parts.push(`${posture} approvals`);
   const sandbox = stringField(objectField(body, "sandbox") ?? {}, "mode");

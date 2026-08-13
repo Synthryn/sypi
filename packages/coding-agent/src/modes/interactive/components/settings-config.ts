@@ -66,6 +66,21 @@ export interface ModelsDocumentConfig {
   readonly onNotice: SettingsDocumentConfig["onNotice"];
 }
 
+export interface PermissionProfileSnapshot {
+  readonly profile: string;
+  readonly profileSource: "global selection" | "project pin";
+  readonly ruleset: string;
+  readonly rulesetSource: "default" | "profile" | "project override";
+  readonly rulesetPinnedBy?: string;
+  readonly agentTools?: readonly string[];
+  readonly agentToolsSource: "session default" | "profile" | "project override";
+  readonly agentToolsPinnedBy?: string;
+  readonly subagentTools?: readonly string[];
+  readonly subagentToolsSource: "role defaults" | "profile" | "project override";
+  readonly subagentToolsPinnedBy?: string;
+  readonly policyError?: string;
+}
+
 export interface SettingsConfig {
   /** Optional command route, such as `appearance/theme` or `models`. */
   settingsDeepLink?: string;
@@ -191,6 +206,11 @@ export interface SettingsConfig {
   };
   /** Approval-policy ruleset management backed by the permission ruleset store. */
   permissions?: {
+    readonly snapshot: () => PermissionProfileSnapshot;
+    readonly knownTools: () => readonly string[];
+    readonly setRuleset: (name: string) => void;
+    readonly setAgentTools: (tools: readonly string[] | undefined) => void;
+    readonly setSubagentTools: (tools: readonly string[] | undefined) => void;
     readonly listRulesets: () => readonly string[];
     readonly rules: (name: string) => readonly PermissionRule[];
     readonly addRule: (name: string, rule: PermissionRule) => void;

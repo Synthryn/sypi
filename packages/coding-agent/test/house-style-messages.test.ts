@@ -170,8 +170,13 @@ const SURFACES: ReadonlyArray<{
   },
   {
     path: "../src/modes/interactive/components/settings-permission-rows.ts",
-    mustContain: ['label: "add path rule",', 'label: "add permission rule",'],
-    mustNotMatch: /label: "Add path rule"|label: "Add permission rule"/u,
+    mustContain: ['label: "add rule",'],
+    mustNotMatch: /label: "Add rule"/u,
+  },
+  {
+    path: "../src/modes/interactive/components/settings-permission-profile-rows.ts",
+    mustContain: ['label: "add permission rule",'],
+    mustNotMatch: /label: "Add permission rule"/u,
   },
   {
     path: "../src/modes/interactive/components/settings-models.ts",

@@ -509,7 +509,21 @@ export function readProfileBlock(
 export function readProfileToolNames(
   options: EffectiveProfileOptions,
 ): readonly string[] | undefined {
-  const raw = resolveEffectiveProfile(options).body["tools"];
+  return readProfileToolList(options, "tools");
+}
+
+/** Read the optional profile-owned upper bound for every newly launched subagent. */
+export function readSubagentToolNames(
+  options: EffectiveProfileOptions,
+): readonly string[] | undefined {
+  return readProfileToolList(options, "subagentTools");
+}
+
+function readProfileToolList(
+  options: EffectiveProfileOptions,
+  field: "tools" | "subagentTools",
+): readonly string[] | undefined {
+  const raw = resolveEffectiveProfile(options).body[field];
   if (!Array.isArray(raw)) return undefined;
   return [
     ...new Set(

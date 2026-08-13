@@ -19,7 +19,7 @@ import {
   SUBAGENT_PROFILE_IDENTITY_ENV,
   type SubagentProfileIdentity,
 } from "../src/core/subagent-child.ts";
-import type { SubagentAgentDef as AgentDef } from "../src/core/subagent-facade.ts";
+import type { SubagentAgentDef as AgentDef, SubagentProfile } from "../src/core/subagent-facade.ts";
 import {
   AUTHORITY_CEILING_ENV,
   authorityCeiling,
@@ -30,15 +30,24 @@ import {
 const SUBAGENT_ENV = "SYPI_SUBAGENT";
 
 /** The `--tools` value `childArgs` put on the child's command line. */
-function argvTools(agent: AgentDef, profile?: string): string[] {
-  const args = childArgs(agent, profile);
+function argvTools(
+  agent: AgentDef,
+  profile?: string,
+  effectiveProfile?: SubagentProfile,
+): string[] {
+  const args = childArgs(agent, profile, effectiveProfile);
   const at = args.indexOf("--tools");
-  return (args[at + 1] ?? "").split(",");
+  const encoded = args[at + 1] ?? "";
+  return encoded === "" ? [] : encoded.split(",");
 }
 
 /** The ceiling `childEnv` published, parsed back off the wire. */
-function publishedCeiling(agent: AgentDef, profile?: string): Record<string, unknown> {
-  const env = childEnv({}, agent, "/reply", profile);
+function publishedCeiling(
+  agent: AgentDef,
+  profile?: string,
+  effectiveProfile?: SubagentProfile,
+): Record<string, unknown> {
+  const env = childEnv({}, agent, "/reply", profile, undefined, effectiveProfile);
   return JSON.parse(env[AUTHORITY_CEILING_ENV] ?? "") as Record<string, unknown>;
 }
 
@@ -94,6 +103,34 @@ describe("subagent authority ceiling", () => {
     const ceiling = publishedCeiling(def({}));
     expect(ceiling["tools"]).toEqual([...DEFAULT_CHILD_TOOLS]);
     expect(argvTools(def({}))).toEqual([...DEFAULT_CHILD_TOOLS]);
+  });
+
+  it("applies both profile tool ceilings to child argv and enforcement", () => {
+    const profile: SubagentProfile = {
+      name: "work-safe",
+      body: {},
+      tools: ["read", "grep", "bash", "agent"],
+      subagentTools: ["read", "agent"],
+    };
+    const child = def({ tools: ["read", "grep", "bash", "agent"], delegate: true });
+
+    expect(argvTools(child, profile.name, profile)).toEqual(["read", "agent"]);
+    expect(publishedCeiling(child, profile.name, profile)).toMatchObject({
+      tools: ["read", "agent"],
+      bypassAllowed: false,
+    });
+  });
+
+  it("keeps an explicit empty subagent ceiling empty", () => {
+    const profile: SubagentProfile = {
+      name: "locked",
+      body: {},
+      subagentTools: [],
+    };
+    const child = def({ tools: ["read", "bash"] });
+
+    expect(argvTools(child, profile.name, profile)).toEqual([]);
+    expect(publishedCeiling(child, profile.name, profile)["tools"]).toEqual([]);
   });
 
   it("leaves child argv and environment unchanged without a profile identity", () => {
