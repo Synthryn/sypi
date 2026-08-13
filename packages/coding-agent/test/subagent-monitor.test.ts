@@ -351,4 +351,22 @@ describe("package subagent monitor", () => {
     }
     component.dispose();
   });
+
+  it("respects the host viewport height and keeps the legend visible", () => {
+    const component = monitor([
+      record({ id: "a", name: "alpha" }),
+      record({ id: "b", name: "bravo" }),
+      record({ id: "c", name: "charlie" }),
+    ]).component;
+    const lines = component.renderViewport?.(40, 4) ?? [];
+    expect(lines).toHaveLength(4);
+    expect(lines[3]).toContain("q/esc");
+    expect(lines.every((line) => visibleWidth(line) <= 40)).toBe(true);
+
+    component.handleInput?.("\r");
+    const output = component.renderViewport?.(40, 3) ?? [];
+    expect(output).toHaveLength(3);
+    expect(output.join("\n")).toContain("esc back");
+    component.dispose();
+  });
 });

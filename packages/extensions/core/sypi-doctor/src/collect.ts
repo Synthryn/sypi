@@ -10,14 +10,18 @@ import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   DEFAULT_CHEAP_CATALOG,
+  activeSubagentRouting,
   discoverGate,
   getAgentDir,
   inspectAgentRoster,
+  loadAllSubagentDefinitions,
   profileDiagnostics,
   projectSlug,
   readAuthStore,
   recentCheapQueryFailures,
   resolveActiveProfileName,
+  resolveSpawnDef,
+  readSubagentAuthMap,
   resolveConfig,
   sandboxSupport,
   statePath,
@@ -339,13 +343,36 @@ export function inspectRoster(
   activeProfileName: string,
   profileNames: readonly string[],
   toolNames: readonly string[] | undefined,
+  cwd = process.cwd(),
 ): RosterSnapshot {
   const roster = inspectAgentRoster({
     activeProfile: activeProfileName,
     profileNames,
     ...(toolNames === undefined ? {} : { toolNames }),
   });
-  return { ...roster, toolNames };
+  const launchIssues: string[] = [];
+  try {
+    const definitions = loadAllSubagentDefinitions(cwd, false);
+    const auth = readSubagentAuthMap();
+    const routing = activeSubagentRouting(cwd, false);
+    for (const [name, definition] of definitions) {
+      try {
+        const resolved = resolveSpawnDef(definition, {
+          auth,
+          routing,
+          sessionProvider: "",
+        });
+        if (typeof resolved === "string") launchIssues.push(`launch: ${name} — ${resolved}`);
+      } catch (error: unknown) {
+        const detail = error instanceof Error ? error.message : String(error);
+        launchIssues.push(`launch: ${name} — ${detail}`);
+      }
+    }
+  } catch (error: unknown) {
+    const detail = error instanceof Error ? error.message : String(error);
+    launchIssues.push(`launch: roster resolution failed — ${detail}`);
+  }
+  return { ...roster, toolNames, launchChecked: true, launchIssues: launchIssues.toSorted() };
 }
 
 /** Gather the live seams for the current working directory. Read-only. */
@@ -392,7 +419,7 @@ export function realSeams(
       statePath: statePath(),
     },
     extensionNames: extensions,
-    roster: inspectRoster(activeProfileName, profileNames, toolNames),
+    roster: inspectRoster(activeProfileName, profileNames, toolNames, cwd),
     terminal: readTerminalEnvironment(),
     ...(promptCacheAudit === undefined ? {} : { promptCacheAudit }),
   };

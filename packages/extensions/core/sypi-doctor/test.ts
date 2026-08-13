@@ -579,6 +579,19 @@ describe("runtime, extension, roster, and tool facts", () => {
     expect(result.health).toBe("warn");
     expect(result.summary).toContain("live tool list unavailable");
   });
+
+  it("reports launch-policy failures separately from roster shape", () => {
+    const result = probeRoster({
+      agents: 3,
+      toolNames: ["read", "bash"],
+      issues: [],
+      launchChecked: true,
+      launchIssues: ['launch: builder — no available provider for agent "builder"'],
+    });
+    expect(result.health).toBe("warn");
+    expect(result.detail.join("\n")).toContain("launch policy cannot start every loaded role");
+    expect(result.detail.join("\n")).toContain('no available provider for agent "builder"');
+  });
 });
 
 describe("probeTerminal", () => {
@@ -915,7 +928,7 @@ describe("Settings Diagnostics facts", () => {
     expect(h.boardFrames).toHaveLength(1);
     expect(h.boardFrames[0]?.size).toBeUndefined();
     expect(h.boardFrames[0]?.title).toBe("health check");
-    expect(h.boardFrames[0]?.legend?.[0]).toContain("esc close");
+    expect(h.boardFrames[0]?.legend?.[0]).toContain("q/esc");
   });
 
   it("keeps centered board inspection and recheck reachable by keyboard and pointer", () => {

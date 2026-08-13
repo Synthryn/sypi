@@ -110,6 +110,14 @@ export function probeExtensions(names) {
   };
 }
 export function probeRoster(snapshot) {
+  const launchIssues = snapshot.launchIssues ?? [];
+  const launchDetail =
+    snapshot.launchChecked !== true
+      ? []
+      : launchIssues.length === 0
+        ? ["launch policy resolves the loaded roster"]
+        : ["launch policy cannot start every loaded role", ...launchIssues];
+  const issueCount = snapshot.issues.length + launchIssues.length;
   const toolSummary =
     snapshot.toolNames === undefined
       ? "live tool list unavailable"
@@ -120,25 +128,29 @@ export function probeRoster(snapshot) {
       title: "agent roster",
       health: "warn",
       summary: `${snapshot.agents} agent definitions · ${toolSummary}`,
-      detail: ["next: update the host so /doctor can inspect live tool availability"],
+      detail: [
+        ...launchDetail,
+        "next: update the host so /doctor can inspect live tool availability",
+      ],
     };
   }
-  if (snapshot.issues.length === 0) {
+  if (issueCount === 0) {
     return {
       id: "roster",
       title: "agent roster",
       health: "ok",
       summary: `${snapshot.agents} agent definition${snapshot.agents === 1 ? "" : "s"} · ${toolSummary}`,
-      detail: [],
+      detail: launchDetail,
     };
   }
   return {
     id: "roster",
     title: "agent roster",
     health: "warn",
-    summary: `${snapshot.issues.length} roster problem${snapshot.issues.length === 1 ? "" : "s"} across ${snapshot.agents} agent definitions`,
+    summary: `${issueCount} roster problem${issueCount === 1 ? "" : "s"} across ${snapshot.agents} agent definitions`,
     detail: [
       ...snapshot.issues,
+      ...launchDetail,
       "next: correct the named roster tool or profile, then run /doctor again",
     ],
   };

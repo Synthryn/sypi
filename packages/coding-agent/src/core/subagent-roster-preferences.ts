@@ -140,7 +140,7 @@ function personalPreset(): SubagentRosterPreset {
 }
 function workPreset(): SubagentRosterPreset {
   const personal = personalPreset();
-  return { routing: "openrouter-last", roles: personal.roles };
+  return { routing: "openrouter-direct", roles: personal.roles };
 }
 export function seedSubagentRosterPrefs(): SubagentRosterPrefs {
   return {

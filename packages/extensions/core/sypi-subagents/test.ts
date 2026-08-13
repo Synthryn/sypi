@@ -911,7 +911,7 @@ describe("subagents roster", () => {
 
   it("keeps the work preset model-neutral", () => {
     const preset = seedSubagentRosterPrefs().presets["work"];
-    expect(preset?.routing).toBe("openrouter-last");
+    expect(preset?.routing).toBe("openrouter-direct");
     for (const id of ROLE_IDS) {
       expect(preset?.roles[id].model.model).toBe("");
     }
@@ -949,7 +949,7 @@ describe("subagents roster", () => {
     const h = createHarness();
     mkdirSync(join(h.home, "sypi"), { recursive: true });
     writeFileSync(subagentsStatePath(), "not json");
-    expect(readPrefs("personal").presets["work"]?.routing).toBe("openrouter-last");
+    expect(readPrefs("personal").presets["work"]?.routing).toBe("openrouter-direct");
   });
 
   it("enforces the reviewer rule: cross-vendor always, never max", () => {
@@ -5128,7 +5128,7 @@ describe("subagents worktree lifecycle", () => {
     expect(m.status("agent-1")).toBeDefined(); // record kept for resolution
   });
 
-  it("prune discards a finished isolated worktree; shutdown stops + prunes everything", async () => {
+  it("prune discards explicitly; shutdown stops without discarding worktrees", async () => {
     const pruneFake = lifecycleDeps();
     const pM = new AgentManager(pruneFake.deps);
     await pM.spawn(parseAgentDef(DEF_MD, "reviewer"), "t", { worktree: true });
@@ -5143,7 +5143,7 @@ describe("subagents worktree lifecycle", () => {
     const sM = new AgentManager(shut.deps);
     await sM.spawn(parseAgentDef(DEF_MD, "reviewer"), "t", { worktree: true });
     await sM.shutdown();
-    expect(shut.prunes).toEqual(["agent-1"]);
+    expect(shut.prunes).toEqual([]);
   });
 });
 
