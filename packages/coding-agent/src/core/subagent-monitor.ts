@@ -1,9 +1,7 @@
 import {
-  SelectList,
   type Component,
+  getKeybindings,
   type RenderContext,
-  type SelectItem,
-  type SelectListLayoutOptions,
   type SelectListTheme,
 } from "@synthryn/sypi-tui";
 import type { ThemeColor } from "../modes/interactive/theme/theme.ts";
@@ -15,7 +13,11 @@ import {
   statusLabel as label,
 } from "./subagent-activity-strip.ts";
 import type { SubagentMergeResult, SubagentStatus } from "./subagent-facade.ts";
+import { AsyncStateView, type AsyncState } from "./tui/async-state.ts";
 import { rule } from "./tui/frame.ts";
+import { legendLine } from "./tui/legend.ts";
+import type { Binding } from "./tui/list-surface-event.ts";
+import { Table } from "./tui/table.ts";
 import { clampLines } from "./tui/width.ts";
 
 const DETAIL_TAIL_ROWS = 8;
@@ -23,7 +25,6 @@ const MAX_VISIBLE = 8;
 const READ_WINDOW = 16;
 const TICK_MS = 500;
 const SEPARATOR_WIDTH = 48;
-const LAYOUT: SelectListLayoutOptions = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 24 };
 const KEY_ESC = "\u001b";
 const KEY_UP = "\u001b[A";
 const KEY_DOWN = "\u001b[B";
@@ -38,6 +39,87 @@ const POINTER_REORDER_DOWN = -6;
 const POINTER_RENAME = -7;
 const KEY_SHIFT_UP = "\u001b[1;2A";
 const KEY_SHIFT_DOWN = "\u001b[1;2B";
+
+const MONITOR_BINDINGS: readonly Binding[] = [
+  {
+    kind: "move",
+    capability: "cursor",
+    keys: [
+      [KEY_UP, -1],
+      [KEY_DOWN, 1],
+    ],
+    keyHint: "↑↓",
+    pointers: ["wheel", "hover"],
+    pointerHint: "wheel/hover",
+    action: "",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "expand",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["r", 0]],
+    keyHint: "r",
+    pointers: ["click"],
+    pointerHint: "",
+    action: "rename",
+  },
+  {
+    kind: "move",
+    capability: "cursor",
+    keys: [
+      [KEY_SHIFT_UP, -1],
+      [KEY_SHIFT_DOWN, 1],
+    ],
+    keyHint: "shift+↑↓",
+    pointers: ["click"],
+    pointerHint: "",
+    action: "move",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [
+      ["q", 0],
+      [KEY_ESC, 0],
+    ],
+    keyHint: "q/esc",
+    pointers: ["outside"],
+    pointerHint: "",
+    action: "close",
+  },
+];
+
+const MONITOR_READ_BINDINGS: readonly Binding[] = [
+  {
+    kind: "move",
+    capability: "cursor",
+    keys: [
+      [KEY_UP, -1],
+      [KEY_DOWN, 1],
+    ],
+    keyHint: "↑↓",
+    pointers: ["wheel"],
+    pointerHint: "wheel",
+    action: "scroll",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [[KEY_ESC, 0]],
+    keyHint: "esc",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "collapse",
+  },
+];
 
 export type SubagentMonitorStatus = SubagentStatus;
 
@@ -89,9 +171,8 @@ export interface SubagentMonitorComponent extends Component {
   };
 }
 
-export const SUBAGENT_MONITOR_HINT =
-  "↑↓/wheel/hover · enter/click expand · r rename · shift+↑↓ move · q/esc close";
-export const SUBAGENT_MONITOR_READ_HINT = "↑↓/wheel scroll · esc/click collapse";
+export const SUBAGENT_MONITOR_HINT = legendLine(MONITOR_BINDINGS, 100);
+export const SUBAGENT_MONITOR_READ_HINT = legendLine(MONITOR_READ_BINDINGS, 100);
 
 function clampOffset(offset: number, total: number): number {
   return Math.max(0, Math.min(Math.floor(offset), Math.max(0, total - READ_WINDOW)));
@@ -110,12 +191,9 @@ function wrap(text: string, width: number): string[] {
   return lines;
 }
 
-function itemIndex(row: number, selected: number, count: number): number | undefined {
+function tableItemIndex(row: number, selected: number, count: number): number | undefined {
   if (row < 0 || row >= Math.min(MAX_VISIBLE, count)) return undefined;
-  const start = Math.max(
-    0,
-    Math.min(selected - Math.floor(MAX_VISIBLE / 2), Math.max(0, count - MAX_VISIBLE)),
-  );
+  const start = Math.max(0, Math.min(selected - MAX_VISIBLE + 1, count - MAX_VISIBLE));
   const index = start + row;
   return index < count ? index : undefined;
 }
@@ -191,76 +269,113 @@ export function renderSubagentMonitorDetail(
  */
 export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonitorComponent {
   let orderedIds = deps.records.map((record) => record.id);
-  let items: SelectItem[] = [];
-  let list: SelectList;
   let selected = 0;
   let readMode = false;
   let scroll = 0;
-  let notice: string | undefined;
+  let actionVisible = false;
   let pointerActions = new Map<number, number>();
-  const selectedRecord = (): SubagentMonitorRecord | undefined => {
-    const id = list.getSelectedItem()?.value;
-    return id === undefined ? undefined : deps.status(id);
-  };
-  const openSelected = (): void => {
-    if (selectedRecord() === undefined) return;
-    readMode = true;
-    scroll = 0;
-    deps.requestRender();
-  };
-  const rebuildList = (focusedId?: string): void => {
+  const rows = (): SubagentMonitorRecord[] => {
     const known = new Map(deps.records.map((record) => [record.id, record]));
     orderedIds = orderedIds.filter((id) => known.has(id));
     for (const record of deps.records)
       if (!orderedIds.includes(record.id)) orderedIds.push(record.id);
-    items = orderedIds.flatMap((id) => {
+    return orderedIds.flatMap((id) => {
       const record = deps.status(id) ?? known.get(id);
-      return record === undefined
-        ? []
-        : [{ value: id, label: record.name, description: record.task }];
+      return record === undefined ? [] : [record];
     });
-    list = new SelectList(items, MAX_VISIBLE, deps.listTheme, LAYOUT);
-    list.onSelectionChange = (item): void => {
-      const index = items.findIndex((candidate) => candidate.value === item.value);
-      if (index >= 0) selected = index;
-    };
-    list.onCancel = (): void => deps.done(undefined);
-    list.onSelect = openSelected;
-    const target =
-      focusedId === undefined ? selected : items.findIndex((item) => item.value === focusedId);
-    selected = Math.max(0, Math.min(target, Math.max(0, items.length - 1)));
-    list.setSelectedIndex(selected);
   };
-  rebuildList();
-  const timer = items.length === 0 ? undefined : setInterval(deps.requestRender, TICK_MS);
+  const table = new Table<SubagentMonitorRecord>({
+    columns: [
+      { id: "name", header: "agent", render: (record) => record.name, size: 24 },
+      { id: "task", header: "task", render: (record) => record.task, size: "grow" },
+    ],
+    rows: rows(),
+    initialIndex: selected,
+    showHeader: false,
+    gap: 0,
+    legend: false,
+    emptyState: "no subagents this session",
+    theme: {
+      selected: deps.listTheme.selectedText,
+      muted: deps.listTheme.noMatch,
+    },
+    onSelectionChange: (selection): void => {
+      selected = selection.index;
+    },
+    onSelect: (): void => openSelected(),
+    onCancel: (): void => deps.done(undefined),
+  });
+  const actionState = new AsyncStateView<string>({
+    state: { status: "idle" },
+    renderSuccess: (message): string[] => [deps.fg("dim", message)],
+    theme: {
+      muted: (message) => deps.fg("dim", message),
+      loading: (message) => deps.fg("dim", message),
+      error: (message) => deps.fg("dim", message),
+    },
+  });
+  const showAction = (state: AsyncState<string>): void => {
+    actionVisible = true;
+    actionState.setState(state);
+  };
+  const clearAction = (): void => {
+    actionVisible = false;
+  };
+  const selectedRecord = (): SubagentMonitorRecord | undefined => {
+    const record = table.getSelection()?.row;
+    return record === undefined ? undefined : (deps.status(record.id) ?? record);
+  };
+  function openSelected(): void {
+    if (selectedRecord() === undefined) return;
+    readMode = true;
+    scroll = 0;
+    deps.requestRender();
+  }
+  const syncTable = (focusedId?: string): readonly SubagentMonitorRecord[] => {
+    const nextRows = rows();
+    table.setRows(nextRows);
+    const target =
+      focusedId === undefined ? selected : nextRows.findIndex((record) => record.id === focusedId);
+    selected = Math.max(0, Math.min(target, Math.max(0, nextRows.length - 1)));
+    table.setSelectedIndex(selected);
+    return nextRows;
+  };
+  const timer = deps.records.length === 0 ? undefined : setInterval(deps.requestRender, TICK_MS);
   timer?.unref?.();
   const select = (index: number): void => {
-    selected = Math.max(0, Math.min(index, Math.max(0, items.length - 1)));
-    list.setSelectedIndex(selected);
+    const count = rows().length;
+    selected = Math.max(0, Math.min(index, Math.max(0, count - 1)));
+    table.setSelectedIndex(selected);
   };
   const runAction = (kind: "merge" | "prune"): void => {
     const record = selectedRecord();
     if (record === undefined) return;
     if (record.status === "running" || record.status === "needs-approval") {
-      notice = `agent still running — ${kind} after it settles`;
+      showAction({ status: "error", message: `agent still running — ${kind} after it settles` });
       deps.requestRender();
       return;
     }
     const action = kind === "merge" ? deps.merge : deps.prune;
     if (action === undefined) return;
-    notice = `${kind}…`;
+    showAction({ status: "loading", message: `${kind}…` });
     void action(record.id)
       .then((result) => {
-        notice = result.ok
-          ? result.noop === true
-            ? `${kind}d — no changes`
-            : `${kind}d`
-          : `${kind} failed: ${result.reason ?? "unknown"}`;
+        if (result.ok) {
+          showAction({
+            status: "success",
+            value: result.noop === true ? `${kind}d — no changes` : `${kind}d`,
+          });
+        } else {
+          showAction({ status: "error", message: `${kind} failed: ${result.reason ?? "unknown"}` });
+        }
         deps.requestRender();
         return undefined;
       })
       .catch((error: unknown) => {
-        notice = `${kind} failed: ${error instanceof Error ? error.message : "unknown"}`;
+        showAction({
+          status: "error",
+          message: `${kind} failed: ${error instanceof Error ? error.message : "unknown"}`,
+        });
         deps.requestRender();
       });
     deps.requestRender();
@@ -271,36 +386,41 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
     const from = orderedIds.indexOf(record.id);
     const to = from + direction;
     if (from < 0 || to < 0 || to >= orderedIds.length) {
-      notice = "agent already at edge";
+      showAction({ status: "error", message: "agent already at edge" });
       deps.requestRender();
       return;
     }
     const result = deps.reorder(record.id, direction);
     if (!result.ok) {
-      notice = `move failed: ${result.reason ?? "unknown"}`;
+      showAction({ status: "error", message: `move failed: ${result.reason ?? "unknown"}` });
       deps.requestRender();
       return;
     }
     const moved = orderedIds.splice(from, 1)[0];
     if (moved !== undefined) orderedIds.splice(to, 0, moved);
-    rebuildList(record.id);
-    notice = direction < 0 ? "moved up" : "moved down";
+    syncTable(record.id);
+    showAction({ status: "success", value: direction < 0 ? "moved up" : "moved down" });
     deps.requestRender();
   };
   const renameSelected = (): void => {
     const record = selectedRecord();
     if (record === undefined || deps.rename === undefined) return;
-    notice = "rename…";
+    showAction({ status: "loading", message: "rename…" });
     void deps
       .rename(record.id)
       .then((result) => {
-        notice = result.ok ? "renamed" : `rename failed: ${result.reason ?? "unknown"}`;
-        rebuildList(record.id);
+        if (result.ok) showAction({ status: "success", value: "renamed" });
+        else
+          showAction({ status: "error", message: `rename failed: ${result.reason ?? "unknown"}` });
+        syncTable(record.id);
         deps.requestRender();
         return undefined;
       })
       .catch((error: unknown) => {
-        notice = `rename failed: ${error instanceof Error ? error.message : "unknown"}`;
+        showAction({
+          status: "error",
+          message: `rename failed: ${error instanceof Error ? error.message : "unknown"}`,
+        });
         deps.requestRender();
       });
     deps.requestRender();
@@ -314,10 +434,6 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
     readMode = false;
     deps.requestRender();
   };
-  /** Footer chrome is clamped against its text width, never its paint markup,
-   *  so a hint that fits the columns is not truncated by a color wrapper. */
-  const clampHint = (hint: string, columns: number): string =>
-    deps.fg("dim", clampLines([hint], columns)[0] ?? hint);
   const pointerAction = (index: number): void => {
     switch (index) {
       case POINTER_STOP:
@@ -339,6 +455,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
   return {
     render(width: number, context?: RenderContext): string[] {
       pointerActions = new Map<number, number>();
+      const tableRows = syncTable(selectedRecord()?.id);
       const record = selectedRecord();
       if (readMode && record !== undefined) {
         const body = wrap(subagentMonitorOutput(record), width);
@@ -357,8 +474,8 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
             ],
             width,
           ),
-          deps.fg("dim", "actions · esc back"),
-          clampHint(SUBAGENT_MONITOR_READ_HINT, width),
+          deps.fg("dim", clampLines(["actions · esc back"], width)[0] ?? ""),
+          legendLine(MONITOR_READ_BINDINGS, width, (hint) => deps.fg("dim", hint)),
         ];
         pointerActions.set(lines.length - 2, POINTER_BACK);
         context?.publish({
@@ -386,22 +503,24 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
         });
         return lines;
       }
-      if (items.length === 0)
+      if (tableRows.length === 0)
         return clampLines(
           [
             deps.fg("dim", "no subagents this session"),
             deps.fg("dim", "start background work from /agents"),
-            deps.fg("dim", SUBAGENT_MONITOR_HINT),
+            legendLine(MONITOR_BINDINGS, width, (hint) => deps.fg("dim", hint)),
           ],
           width,
         );
-      const listLines = list.render(width, context);
+      const currentPersona = personaLine(deps);
+      const listContext = currentPersona === undefined ? context : context?.offset(1);
+      const listLines = table.renderViewport(width, MAX_VISIBLE, listContext);
       const detail =
         record === undefined
           ? [deps.fg("dim", "no agent selected")]
           : renderSubagentMonitorDetail(record, deps.now(), deps.fg, deps.settings?.(record.name));
       const actions = actionLines(record, deps);
-      const currentPersona = personaLine(deps);
+      const actionStatus = actionVisible ? actionState.render(width) : [];
       const lines = [
         ...clampLines(
           [
@@ -410,11 +529,11 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
             deps.fg("dim", rule()(Math.min(Math.max(1, width), SEPARATOR_WIDTH))[0] ?? ""),
             ...detail,
             ...actions.map((action) => deps.fg("dim", action.text)),
-            ...(notice === undefined ? [] : [deps.fg("dim", notice)]),
+            ...actionStatus,
           ],
           width,
         ),
-        clampHint(SUBAGENT_MONITOR_HINT, width),
+        legendLine(MONITOR_BINDINGS, width, (hint) => deps.fg("dim", hint)),
       ];
       const actionRow =
         (currentPersona === undefined ? 0 : 1) + listLines.length + 1 + detail.length;
@@ -435,6 +554,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
       return lines;
     },
     handleInput(data: string): void {
+      syncTable(selectedRecord()?.id);
       if (readMode) {
         if (data === KEY_ESC) readMode = false;
         else if (data === KEY_UP || data === "k") scroll -= 1;
@@ -449,25 +569,37 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
       if (data === "m") return runAction("merge");
       if (data === "p") return runAction("prune");
       if (data === "r") return renameSelected();
-      if (data === "q") return deps.done(undefined);
+      const keybindings = getKeybindings();
+      if (data === "q" || keybindings.matches(data, "tui.select.cancel"))
+        return deps.done(undefined);
       if (data === KEY_SHIFT_UP) return reorderSelected(-1);
       if (data === KEY_SHIFT_DOWN) return reorderSelected(1);
-      if (data === "\r" || data === "\n") return openSelected();
-      notice = undefined;
-      list.handleInput(data);
+      if (data === "\n" || keybindings.matches(data, "tui.select.confirm")) return openSelected();
+      const count = rows().length;
+      if (count === 0) return;
+      clearAction();
+      if (keybindings.matches(data, "tui.select.up")) select((selected + count - 1) % count);
+      else if (keybindings.matches(data, "tui.select.down")) select((selected + 1) % count);
+      else if (keybindings.matches(data, "tui.select.pageUp")) select(selected - MAX_VISIBLE + 1);
+      else if (keybindings.matches(data, "tui.select.pageDown")) select(selected + MAX_VISIBLE - 1);
     },
     invalidate(): void {
-      list.invalidate();
+      table.invalidate();
+      actionState.invalidate();
     },
     mouseTarget: {
       hitTest: (row) =>
         pointerActions.get(row) ??
         (readMode
           ? undefined
-          : itemIndex(row - (personaLine(deps) === undefined ? 0 : 1), selected, items.length)),
+          : tableItemIndex(
+              row - (personaLine(deps) === undefined ? 0 : 1),
+              selected,
+              rows().length,
+            )),
       scrollBy: (delta) => {
         if (readMode) scroll += delta;
-        else if (items.length > 0) select(selected + delta);
+        else if (rows().length > 0) select(selected + delta);
         deps.requestRender();
       },
       hover: (index) => {
@@ -486,6 +618,8 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
     },
     dispose(): void {
       if (timer !== undefined) clearInterval(timer);
+      table.dispose();
+      actionState.dispose();
     },
   };
 }

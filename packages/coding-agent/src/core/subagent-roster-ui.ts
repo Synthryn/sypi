@@ -9,6 +9,9 @@ import { clampLines } from "./tui/width.ts";
 import { pickValue, runForm } from "./tui/selection.ts";
 import type { ExtensionContext } from "./extensions/types.ts";
 import type { LineBuilder } from "./tui/component.ts";
+import { legendLine } from "./tui/legend.ts";
+import type { Binding } from "./tui/list-surface-event.ts";
+import { SearchablePicker } from "./tui/searchable-picker.ts";
 import {
   type Component,
   getKeybindings,
@@ -17,6 +20,7 @@ import {
   type SelectListLayoutOptions,
   type SelectListTheme,
   SelectList,
+  type TuiInputLayer,
 } from "@synthryn/sypi-tui";
 
 import {
@@ -97,7 +101,54 @@ export type AgentAction =
 
 const asItems = (values: readonly string[]): SelectItem[] =>
   values.map((value) => ({ value, label: value }));
-export const PICKER_HINT = "↑↓/wheel · enter/click · b task/e edit · q/esc";
+const AGENT_PICKER_BINDINGS: readonly Binding[] = [
+  {
+    kind: "move",
+    capability: "cursor",
+    keys: [
+      ["\u001b[A", -1],
+      ["\u001b[B", 1],
+    ],
+    keyHint: "↑↓",
+    pointers: ["wheel", "hover"],
+    pointerHint: "wheel",
+    action: "",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [
+      ["b", 0],
+      ["e", 0],
+    ],
+    keyHint: "b task/e edit",
+    pointers: [],
+    pointerHint: "",
+    action: "",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [
+      ["q", 0],
+      ["\u001b", 0],
+    ],
+    keyHint: "q/esc",
+    pointers: ["outside"],
+    pointerHint: "",
+    action: "",
+  },
+];
+export const PICKER_HINT = legendLine(AGENT_PICKER_BINDINGS, 50);
 const PICKER_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 12,
   maxPrimaryColumnWidth: 24,
@@ -140,35 +191,57 @@ export function createAgentPicker(
   details?: ReadonlyMap<string, LineBuilder>,
   framed = false,
 ): Component {
-  const list = new SelectList(items, 12, listTheme, PICKER_LAYOUT);
-  list.onSelect = (item): void => done({ kind: "use", name: item.value });
-  list.onCancel = (): void => done(undefined);
+  const picker = new SearchablePicker<string>({
+    items,
+    maxVisibleRows: 12,
+    layout: PICKER_LAYOUT,
+    theme: listTheme,
+    legend: false,
+    emptyState: "no agents available",
+    noMatches: "no matching agents",
+    onSelect: (selection): void => done({ kind: "use", name: selection.value }),
+    onCancel: (): void => done(undefined),
+  });
+  const handleKey = (data: string): void => {
+    const queryEmpty = picker.getQuery() === "";
+    if ((data === "b" || data === "e") && queryEmpty) {
+      const selection = picker.getSelection();
+      if (selection !== undefined)
+        done({ kind: data === "b" ? "task" : "edit", name: selection.value });
+      return;
+    }
+    if (data === "q" && queryEmpty) {
+      done(undefined);
+      return;
+    }
+    picker.handleInput(data);
+  };
+  const inputLayer: TuiInputLayer = {
+    pointerPolicy: picker.pointerPolicy,
+    handleInput: (event): void => {
+      if (event.type === "key") handleKey(event.data);
+      else picker.inputLayer.handleInput(event);
+    },
+  };
   return {
-    pointerPolicy: "full",
+    pointerPolicy: picker.pointerPolicy,
+    inputLayer,
     render(width, context?: RenderContext): string[] {
-      const lines = [...list.render(width, context)];
-      const selected = list.getSelectedItem();
-      const build = selected === null ? undefined : details?.get(selected.value);
+      const lines = [...picker.render(width, context)];
+      const selected = picker.getSelection();
+      const build = selected === undefined ? undefined : details?.get(selected.value);
       if (build !== undefined) lines.push(...build(width));
-      if (!framed) lines.push(PICKER_HINT);
+      if (!framed) lines.push(legendLine(AGENT_PICKER_BINDINGS, width));
       return clampLines(lines, width);
     },
-    handleInput(data): void {
-      if (data === "b" || data === "e") {
-        const item = list.getSelectedItem();
-        if (item !== null) done({ kind: data === "b" ? "task" : "edit", name: item.value });
-        return;
-      }
-      if (data === "q") {
-        done(undefined);
-        return;
-      }
-      list.handleInput(data);
-    },
+    handleInput: handleKey,
     invalidate(): void {
-      list.invalidate();
+      picker.invalidate();
     },
-    cancelClaim: list.cancelClaim,
+    dispose(): void {
+      picker.dispose();
+    },
+    cancelClaim: picker.cancelClaim,
   };
 }
 

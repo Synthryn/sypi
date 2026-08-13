@@ -1,4 +1,4 @@
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import { type SelectListTheme, visibleWidth } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import {
   createSubagentMonitor,
@@ -264,6 +264,7 @@ describe("package subagent monitor", () => {
       },
     };
     component.render(80, context as never);
+    expect(regions.map((region) => region.id)).toContain("table-row-0");
     regions
       .find((region) => region.id === "subagent-monitor--2")
       ?.handlePointer({ kind: "activate" });
@@ -323,5 +324,31 @@ describe("package subagent monitor", () => {
     const output = renderSubagentMonitorDetail(record({ tail }), 0, fg).join("\n");
     expect(output).toContain("step 11");
     expect(output).not.toContain("step 0");
+  });
+
+  it("keeps table, detail, async notice, and output lines within narrow widths", async () => {
+    const component = createSubagentMonitor({
+      records: [record({ id: "done", status: "done", result: "a very long output line" })],
+      status: () => record({ id: "done", status: "done", result: "a very long output line" }),
+      now: () => 2_000,
+      cancel: () => {},
+      merge: async () => ({ ok: true }),
+      fg,
+      listTheme: theme,
+      requestRender: () => {},
+      done: () => {},
+    });
+
+    component.handleInput?.("m");
+    await Promise.resolve();
+    for (const width of [20, 8, 1]) {
+      expect(component.render(width).every((line) => visibleWidth(line) <= width)).toBe(true);
+    }
+
+    component.handleInput?.("\r");
+    for (const width of [20, 8, 1]) {
+      expect(component.render(width).every((line) => visibleWidth(line) <= width)).toBe(true);
+    }
+    component.dispose();
   });
 });
