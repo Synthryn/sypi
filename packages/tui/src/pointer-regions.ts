@@ -69,10 +69,18 @@ export interface RenderedRegion {
   handlePointer(intent: PointerIntent): void;
 }
 
+/** Rendered size reported by components that own terminal-anchored overlays. */
+export interface RenderedBounds {
+  readonly width: number;
+  readonly height: number;
+}
+
 /** Render-time publisher. Context offsets are structural, never hand-counted input offsets. */
 export interface RenderContext {
   /** Publish a region relative to this context's origin. */
   publish(region: RenderedRegion): void;
   /** Translate a child context by rendered rows and columns. */
   offset(rows: number, columns?: number): RenderContext;
+  /** Record this component's rendered size for a component-anchored overlay. */
+  setBounds?(bounds: RenderedBounds): void;
 }

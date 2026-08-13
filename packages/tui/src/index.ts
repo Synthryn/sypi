@@ -102,7 +102,12 @@ export {
   type TuiEventAuthorityAdapter,
   type TuiEventAuthorityAdapterOptions,
 } from "./event-authority-adapter.ts";
-export { type PointerIntent, type RenderContext, type RenderedRegion } from "./pointer-regions.ts";
+export {
+  type PointerIntent,
+  type RenderContext,
+  type RenderedBounds,
+  type RenderedRegion,
+} from "./pointer-regions.ts";
 export { type FuzzyMatch, fuzzyFilter, fuzzyMatch } from "./fuzzy.ts";
 export {
   getKeybindings,

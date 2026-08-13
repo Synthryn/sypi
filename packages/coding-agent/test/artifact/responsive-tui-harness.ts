@@ -455,6 +455,19 @@ export async function openSettingsPalette(terminal: TerminalSession, label: stri
   }
 }
 
+export function assertPaletteAboveComposer(terminal: TerminalSession, label: string): void {
+  const lines = terminal.viewport();
+  const top = lines.findIndex(
+    (line) => line.includes("command palette") || line.includes("commands"),
+  );
+  const bottom = lines.findIndex((line, index) => index > top && line.includes("╰"));
+  const draft = lines.findIndex((line) => line.includes("│ /settings"));
+
+  expect(top, `${label}: palette top frame`).toBeGreaterThanOrEqual(0);
+  expect(bottom, `${label}: palette bottom frame`).toBeGreaterThan(top);
+  expect(draft, `${label}: composer draft`).toBeGreaterThan(bottom);
+}
+
 function click(
   terminal: TerminalSession,
   cell: { readonly column: number; readonly row: number },

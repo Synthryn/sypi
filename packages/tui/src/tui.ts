@@ -18,7 +18,12 @@ import {
 } from "./input-authority.ts";
 import { getKeybindings } from "./keybindings.ts";
 import { matchesKey } from "./keys.ts";
-import type { PointerIntent, RenderContext, RenderedRegion } from "./pointer-regions.ts";
+import type {
+  PointerIntent,
+  RenderContext,
+  RenderedBounds,
+  RenderedRegion,
+} from "./pointer-regions.ts";
 import type { Terminal } from "./terminal.ts";
 import {
   isOsc11BackgroundColorResponse,
@@ -241,6 +246,7 @@ function acceptsEffectivePointer(
 /** Collects one frame's regions while components render, before screen placement. */
 class RegionCollector {
   private readonly regions: PublishedPointerRegion[] = [];
+  private readonly bounds = new Map<Component, RenderedBounds & { row: number; column: number }>();
   private shiftCount = 0;
   private shiftDelta = 0;
 
@@ -255,7 +261,12 @@ class RegionCollector {
     return {
       publish: (region) => this.publish(owner, row, column, region),
       offset: (rows, columns = 0) => this.context(owner, row + rows, column + columns),
+      setBounds: (bounds) => this.setBounds(owner, row, column, bounds),
     };
+  }
+
+  getBounds(owner: Component): (RenderedBounds & { row: number; column: number }) | undefined {
+    return this.bounds.get(owner);
   }
 
   append(other: readonly PublishedPointerRegion[], rowOffset = 0, columnOffset = 0): void {
@@ -311,6 +322,32 @@ class RegionCollector {
       supportsDrag: region.supportsDrag === true,
       textSelectionSurface: region.textSelectionSurface === true,
       handlePointer: (intent) => region.handlePointer(intent),
+    });
+  }
+
+  private setBounds(
+    owner: Component,
+    rowOffset: number,
+    columnOffset: number,
+    bounds: RenderedBounds,
+  ): void {
+    if (
+      !Number.isSafeInteger(rowOffset) ||
+      !Number.isSafeInteger(columnOffset) ||
+      !Number.isSafeInteger(bounds.width) ||
+      !Number.isSafeInteger(bounds.height) ||
+      rowOffset < 0 ||
+      columnOffset < 0 ||
+      bounds.width < 0 ||
+      bounds.height < 0
+    ) {
+      return;
+    }
+    this.bounds.set(owner, {
+      row: rowOffset,
+      column: columnOffset,
+      width: bounds.width,
+      height: bounds.height,
     });
   }
 }
@@ -487,6 +524,8 @@ export interface OverlayOptions {
   minWidth?: number;
   /** Maximum height in rows, or percentage of terminal height (e.g., "50%") */
   maxHeight?: SizeValue;
+  /** Minimum height required for the overlay to render. */
+  minHeight?: number;
 
   // === Positioning - anchor-based ===
   /** Anchor point for positioning (default: 'center') */
@@ -495,6 +534,10 @@ export interface OverlayOptions {
   offsetX?: number;
   /** Vertical offset from anchor position (positive = down) */
   offsetY?: number;
+  /** Keep this overlay above the component's rendered boundary. */
+  anchorComponent?: Component;
+  /** Rows to leave between an anchored overlay and its component. */
+  anchorGap?: number;
 
   // === Positioning - percentage or absolute ===
   /** Row position: absolute number, or percentage (e.g., "25%" = 25% from top) */
@@ -2213,6 +2256,7 @@ export class TUI extends Container {
     overlayHeight: number,
     termWidth: number,
     termHeight: number,
+    anchorBounds?: { readonly row: number },
   ): { width: number; row: number; col: number; maxHeight: number | undefined } {
     const opt = options ?? {};
     if (opt.fullscreen) {
@@ -2242,11 +2286,20 @@ export class TUI extends Container {
     // Clamp to available space
     width = Math.max(1, Math.min(width, availWidth));
 
+    const anchorGap = Number.isFinite(opt.anchorGap)
+      ? Math.max(0, Math.floor(opt.anchorGap ?? 0))
+      : 1;
+    const hasComponentAnchor = opt.anchorComponent !== undefined && anchorBounds !== undefined;
+
     // === Resolve maxHeight ===
     let maxHeight = parseSizeValue(opt.maxHeight, termHeight);
+    if (hasComponentAnchor) {
+      const availableAbove = Math.max(0, anchorBounds.row - marginTop - anchorGap);
+      maxHeight = maxHeight === undefined ? availableAbove : Math.min(maxHeight, availableAbove);
+    }
     // Clamp to available space
     if (maxHeight !== undefined) {
-      maxHeight = Math.max(1, Math.min(maxHeight, availHeight));
+      maxHeight = Math.max(hasComponentAnchor ? 0 : 1, Math.min(maxHeight, availHeight));
     }
 
     // Effective overlay height (may be clamped by maxHeight)
@@ -2273,6 +2326,8 @@ export class TUI extends Container {
         // Absolute row position
         row = opt.row;
       }
+    } else if (hasComponentAnchor) {
+      row = anchorBounds.row - anchorGap - effectiveHeight;
     } else {
       // Anchor-based (default: center)
       const anchor = opt.anchor ?? "center";
@@ -2302,7 +2357,7 @@ export class TUI extends Container {
     }
 
     // Apply offsets
-    if (opt.offsetY !== undefined) row += opt.offsetY;
+    if (!hasComponentAnchor && opt.offsetY !== undefined) row += opt.offsetY;
     if (opt.offsetX !== undefined) col += opt.offsetX;
 
     // Clamp to terminal bounds (respecting margins)
@@ -2383,6 +2438,23 @@ export class TUI extends Container {
       collector.shiftRows(framePad);
     }
 
+    const getAnchorBounds = (
+      options: OverlayOptions | undefined,
+    ): { readonly row: number } | undefined => {
+      const anchorComponent = options?.anchorComponent;
+      if (anchorComponent === undefined) return undefined;
+      const bounds = collector.getBounds(anchorComponent);
+      if (bounds === undefined) return undefined;
+      // Streaming frames render from the top and may leave the editor at row
+      // zero; retain their legacy tail placement when there is no space above.
+      const gap = Number.isFinite(options?.anchorGap)
+        ? Math.max(0, Math.floor(options?.anchorGap ?? 0))
+        : 1;
+      const row = bounds.row + framePad - viewportStart;
+      if (!this.applicationViewport && row <= gap) return undefined;
+      return { row };
+    };
+
     // Pre-render all visible overlays and calculate positions
     const rendered: {
       overlayLines: string[];
@@ -2400,10 +2472,22 @@ export class TUI extends Container {
     visibleEntries.sort((a, b) => a.focusOrder - b.focusOrder);
     for (const entry of visibleEntries) {
       const { component, options } = entry;
+      const anchorBounds = getAnchorBounds(options);
 
       // Get layout with height=0 first to determine width and maxHeight
       // (width and maxHeight don't depend on overlay height)
-      const { width, maxHeight } = this.resolveOverlayLayout(options, 0, termWidth, termHeight);
+      const { width, maxHeight } = this.resolveOverlayLayout(
+        options,
+        0,
+        termWidth,
+        termHeight,
+        anchorBounds,
+      );
+      const minHeight =
+        options?.minHeight !== undefined && Number.isFinite(options.minHeight)
+          ? Math.max(0, Math.floor(options.minHeight))
+          : undefined;
+      if (minHeight !== undefined && maxHeight !== undefined && maxHeight < minHeight) continue;
 
       // Render component at calculated width
       const overlayCollector = new RegionCollector();
@@ -2423,6 +2507,7 @@ export class TUI extends Container {
         overlayLines.length,
         termWidth,
         termHeight,
+        anchorBounds,
       );
 
       rendered.push({

@@ -376,6 +376,7 @@ function createScrollBorder(direction: "↑" | "↓", hiddenLineCount: number, w
 class AutocompleteOverlayList implements Component {
   private readonly getList: () => SelectList | undefined;
   private readonly getPaddingX: () => number;
+  private readonly getMaxVisible: () => number;
   private readonly framed: boolean;
   private readonly getTitle: () => string;
   private readonly getBorderColor: () => (text: string) => string;
@@ -385,6 +386,7 @@ class AutocompleteOverlayList implements Component {
   constructor(
     getList: () => SelectList | undefined,
     getPaddingX: () => number,
+    getMaxVisible: () => number,
     framed: boolean,
     getTitle: () => string,
     getBorderColor: () => (text: string) => string,
@@ -393,6 +395,7 @@ class AutocompleteOverlayList implements Component {
   ) {
     this.getList = getList;
     this.getPaddingX = getPaddingX;
+    this.getMaxVisible = getMaxVisible;
     this.framed = framed;
     this.getTitle = getTitle;
     this.getBorderColor = getBorderColor;
@@ -403,10 +406,16 @@ class AutocompleteOverlayList implements Component {
   invalidate(): void {}
 
   render(width: number, context?: RenderContext): string[] {
+    return this.renderViewport(width, Number.POSITIVE_INFINITY, context);
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
     const list = this.getList();
     if (list === undefined) return [];
+    const maxRows = Number.isFinite(rows) ? Math.max(0, Math.floor(rows)) : undefined;
+    if (maxRows === 0) return [];
     if (!this.framed || width < PALETTE_FRAME_MIN_WIDTH) {
-      return this.renderList(list, width, context);
+      return this.renderList(list, width, context, this.getPaddingX(), maxRows);
     }
 
     const frameWidth = Math.max(1, Math.floor(width));
@@ -416,15 +425,29 @@ class AutocompleteOverlayList implements Component {
       Math.max(0, Math.floor((innerWidth - 1) / 2)),
     );
     const contentWidth = Math.max(1, innerWidth - paddingX * 2);
-    const listLines = this.renderList(list, contentWidth, context?.offset(1, 2 + paddingX), 0);
-    const bodyLines = listLines.length > 0 ? listLines : [""];
     const title = this.styleTitle(frameWidth < 22 ? "commands" : this.getTitle());
     const hint = this.styleHint(this.getFooterHint(innerWidth));
+    const top = this.renderEdge(frameWidth, title, PALETTE_FRAME.topLeft, PALETTE_FRAME.topRight);
+    const bottom = this.renderEdge(
+      frameWidth,
+      hint,
+      PALETTE_FRAME.bottomLeft,
+      PALETTE_FRAME.bottomRight,
+    );
+    if (maxRows !== undefined && maxRows < PALETTE_FRAME_ROWS) return [];
+
+    const bodyRows = maxRows === undefined ? undefined : maxRows - PALETTE_FRAME_ROWS;
+    const listLines =
+      bodyRows === 0
+        ? []
+        : this.renderList(list, contentWidth, context?.offset(1, 2 + paddingX), 0, bodyRows);
+    const bodyLines =
+      bodyRows === 0 ? [] : (listLines.length > 0 ? listLines : [""]).slice(0, bodyRows);
 
     return [
-      this.renderEdge(frameWidth, title, PALETTE_FRAME.topLeft, PALETTE_FRAME.topRight),
+      top,
       ...bodyLines.map((line) => this.renderBodyLine(line, frameWidth, contentWidth, paddingX)),
-      this.renderEdge(frameWidth, hint, PALETTE_FRAME.bottomLeft, PALETTE_FRAME.bottomRight),
+      bottom,
     ];
   }
 
@@ -433,19 +456,27 @@ class AutocompleteOverlayList implements Component {
     width: number,
     context?: RenderContext,
     padding = this.getPaddingX(),
+    maxRows?: number,
   ): string[] {
     const paddingX = Math.max(0, padding);
     const contentWidth = Math.max(1, width - paddingX * 2);
     const leftPadding = " ".repeat(paddingX);
     const rightPadding = leftPadding;
     const result: string[] = [];
-    const listLines = list.render(contentWidth, context?.offset(0, paddingX));
+    const previousMaxVisible = maxRows === undefined ? undefined : this.getMaxVisible();
+    if (maxRows !== undefined) list.setMaxVisible(Math.max(1, Math.floor(maxRows)));
+    let listLines: string[] = [];
+    try {
+      listLines = list.render(contentWidth, context?.offset(0, paddingX));
+    } finally {
+      if (previousMaxVisible !== undefined) list.setMaxVisible(previousMaxVisible);
+    }
     for (const line of listLines) {
       const lineWidth = visibleWidth(line);
       const linePadding = " ".repeat(Math.max(0, contentWidth - lineWidth));
       result.push(`${leftPadding}${line}${linePadding}${rightPadding}`);
     }
-    return result;
+    return maxRows === undefined ? result : result.slice(0, maxRows);
   }
 
   private renderBodyLine(
@@ -777,7 +808,7 @@ export class Editor implements Component, Focusable {
 
   invalidate(): void {}
 
-  render(width: number, _context?: RenderContext): string[] {
+  render(width: number, context?: RenderContext): string[] {
     if (this.isDisposed) return [];
     const maxPadding = Math.max(0, Math.floor((width - 1) / 2));
     const paddingX = Math.min(this.paddingX, maxPadding);
@@ -889,10 +920,7 @@ export class Editor implements Component, Focusable {
     // The autocomplete palette renders as an overlay (see
     // showAutocompleteOverlay), never inside the editor's own layout.
     this.lastRenderHeight = result.length;
-    // Re-anchor the floating palette above the composer every frame so it
-    // tracks the editor's current height and width before overlay
-    // compositing reads them (a wide terminal would otherwise clamp the
-    // overlay to the 80-column default).
+    context?.setBounds?.({ width, height: result.length });
     if (this.paletteOverlayOptions !== undefined) {
       this.paletteOverlayOptions.offsetY = -(this.lastRenderHeight + 1);
       this.paletteOverlayOptions.width = this.paletteOverlayFramed
@@ -2863,6 +2891,9 @@ export class Editor implements Component, Focusable {
       pointerPolicy: "full",
       anchor: "bottom-left",
       offsetY: -(this.lastRenderHeight + 1),
+      anchorComponent: this,
+      anchorGap: 1,
+      minHeight: 2,
       // The list gets one optional scroll-info row; framed palettes add their
       // two board edges to the same height constraint.
       maxHeight: this.autocompleteMaxVisible + (framed ? PALETTE_FRAME_ROWS + 1 : 1),
@@ -2875,6 +2906,7 @@ export class Editor implements Component, Focusable {
     const overlay = new AutocompleteOverlayList(
       () => this.autocompleteList,
       () => this.paddingX,
+      () => this.autocompleteMaxVisible,
       framed,
       () => (framed ? "command palette" : "suggestions"),
       () => this.borderColor,

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   artifactMatrix,
+  assertPaletteAboveComposer,
   assertViewport,
   bootArtifacts,
   clickUntil,
@@ -37,6 +38,7 @@ describe(
             await waitForText(terminal, "Ask anything", `${artifact.kind} home surface`);
             await openSettingsPalette(terminal, `${artifact.kind} slash palette`);
             await waitForText(terminal, paletteHint, `${artifact.kind} slash palette legend`);
+            assertPaletteAboveComposer(terminal, `${artifact.kind} slash palette`);
             assertViewport(terminal, viewport.columns);
             await stabilizeFrame(terminal, `${artifact.kind} pointer-selected palette`);
             await clickUntil(

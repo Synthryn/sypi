@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 import { type AutocompleteProvider, CombinedAutocompleteProvider } from "../src/autocomplete.ts";
 import { Editor, wordWrapLine } from "../src/components/editor.ts";
-import { TUI } from "../src/tui.ts";
+import { TUI, type Component } from "../src/tui.ts";
 import { visibleWidth } from "../src/utils.ts";
 import { defaultEditorTheme } from "./test-themes.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
@@ -73,6 +73,51 @@ function bigPaste(tag: string): string {
 async function flushAutocomplete(): Promise<void> {
   await Promise.resolve();
   await new Promise((resolve) => setImmediate(resolve));
+}
+
+function fixedRows(rows: number): Component {
+  return {
+    render: () => Array.from({ length: rows }, () => ""),
+    invalidate: () => {},
+  };
+}
+
+async function renderAnchoredPalette(
+  columns: number,
+  rows: number,
+  rowsAbove: number,
+  rowsBelow: number,
+): Promise<string[]> {
+  const terminal = new VirtualTerminal(columns, rows);
+  const tui = new TUI(terminal);
+  tui.setApplicationViewport(true);
+  const editor = new Editor(tui, defaultEditorTheme);
+  editor.setAutocompleteProvider({
+    getSuggestions: async () => ({
+      items: Array.from({ length: 8 }, (_, index) => ({
+        value: `/command-${index}`,
+        label: `command-${index}`,
+      })),
+      prefix: "/",
+    }),
+    applyCompletion,
+  });
+  tui.addChild(fixedRows(rowsAbove));
+  tui.addChild(editor);
+  tui.addChild(fixedRows(rowsBelow));
+  tui.setFocus(editor);
+  tui.start();
+
+  try {
+    await terminal.waitForRender();
+    editor.handleInput("/");
+    editor.handleInput("z");
+    await flushAutocomplete();
+    await terminal.waitForRender();
+    return terminal.getViewport().map((line) => stripVTControlCharacters(line));
+  } finally {
+    tui.stop();
+  }
 }
 
 void describe("Editor component", () => {
@@ -2512,6 +2557,30 @@ void describe("Editor component", () => {
       editor.handleInput("\x1b");
       assert.strictEqual(editor.isShowingAutocomplete(), false);
       assert.strictEqual(editor.getText(), "/");
+    });
+
+    void it("keeps the draft below a compact palette at 20x10", async () => {
+      const viewport = await renderAnchoredPalette(20, 10, 6, 1);
+      const top = viewport.findIndex((line) => line.startsWith("╭"));
+      const bottom = viewport.findIndex((line, index) => index > top && line.startsWith("╰"));
+      const draft = viewport.findIndex((line) => line.includes("/z"));
+
+      assert.ok(top >= 0, "compact palette should keep its top frame");
+      assert.ok(bottom > top, "compact palette should keep its bottom frame");
+      assert.ok(draft > bottom, "palette should end above the typed draft");
+      assert.ok(viewport.slice(top, bottom + 1).every((line) => visibleWidth(line) <= 20));
+    });
+
+    void it("accounts for rows below the composer at 40x16", async () => {
+      const viewport = await renderAnchoredPalette(40, 16, 9, 4);
+      const top = viewport.findIndex((line) => line.startsWith("╭"));
+      const bottom = viewport.findIndex((line, index) => index > top && line.startsWith("╰"));
+      const draft = viewport.findIndex((line) => line.includes("/z"));
+
+      assert.ok(top >= 0, "palette should keep its top frame");
+      assert.ok(bottom > top, "palette should keep its bottom frame");
+      assert.ok(draft > bottom, "palette should end above the typed draft");
+      assert.ok(viewport.slice(top, bottom + 1).every((line) => visibleWidth(line) <= 40));
     });
 
     void it("renders the same left-aligned board for slash and dollar palettes", async () => {

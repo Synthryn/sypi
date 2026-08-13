@@ -95,7 +95,9 @@ export class ComposerEditor extends CustomEditor {
       // No room for the frame's own sides: fall back to the base editor's
       // plain top/bottom rules (no corners, no verticals, no status/legend)
       // rather than draw a box that would truncate its own walls away.
-      return super.render(width, context).map((line) => this.paint(line, width));
+      const rendered = super.render(width, context).map((line) => this.paint(line, width));
+      context?.setBounds?.({ width, height: rendered.length });
+      return rendered;
     }
 
     const inner = Math.max(1, width - RAIL_COLUMNS);
@@ -117,12 +119,14 @@ export class ComposerEditor extends CustomEditor {
     const body = lines.slice(start, bottomRule === -1 ? lines.length : bottomRule);
     const trailing = bottomRule === -1 ? [] : lines.slice(bottomRule + 1);
 
-    return [
+    const rendered = [
       this.renderTopEdge(width),
       ...body.map((line) => this.rail(line, inner)),
       this.renderBottomEdge(width),
       ...trailing.map((line) => " ".repeat(RAIL_PAD) + line),
     ].map((line) => this.paint(line, width));
+    context?.setBounds?.({ width, height: rendered.length });
+    return rendered;
   }
 
   private findBottomRule(lines: readonly string[]): number {

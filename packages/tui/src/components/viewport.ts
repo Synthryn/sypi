@@ -63,6 +63,7 @@ function clippedContext(
     },
     offset: (rows, columns = 0) =>
       clippedContext(context.offset(rows, columns), start, end, relativeRow + rows),
+    setBounds: (bounds) => context.setBounds?.(bounds),
   };
 }
 
