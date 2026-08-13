@@ -318,7 +318,12 @@ const ATTACHMENT_AUTOCOMPLETE_DEBOUNCE_MS = 20;
 const DEFAULT_AUTOCOMPLETE_TRIGGER_CHARACTERS = ["@", "#"];
 
 function isCommandPalettePrefix(prefix: string): boolean {
-  return prefix.startsWith("/") || prefix.startsWith("$") || prefix.startsWith("!");
+  return (
+    prefix.startsWith("/") ||
+    prefix.startsWith("$") ||
+    prefix.startsWith("!") ||
+    prefix.startsWith(":")
+  );
 }
 
 function escapeCharacterClass(value: string): string {
@@ -595,8 +600,8 @@ export class Editor implements Component, Focusable {
   private autocompleteRequestId: number = 0;
   private isDisposed: boolean = false;
 
-  // Palette overlay state: slash commands and skill launchers share one framed
-  // board; file and symbol completion retain the compact overlay.
+  // Palette overlay state: command launchers share one framed board; file and
+  // symbol completion retain the compact overlay.
   private lastRenderHeight: number = 0;
   private paletteOverlayOptions: OverlayOptions | undefined;
   private paletteOverlayHandle: OverlayHandle | undefined;
@@ -1574,8 +1579,8 @@ export class Editor implements Component, Focusable {
       else if (/[a-zA-Z0-9.\-_]/.test(char)) {
         const currentLine = this.state.lines[this.state.cursorLine] || "";
         const textBeforeCursor = currentLine.slice(0, this.state.cursorCol);
-        // Check if we're in a slash command (with or without space for arguments)
-        if (this.isInSlashCommandContext(textBeforeCursor)) {
+        // Check if we're in a command palette (with or without arguments)
+        if (this.isInCommandPaletteContext(textBeforeCursor)) {
           this.tryTriggerAutocomplete();
         }
         // Check if we're in a symbol-based completion context like @, #, or provider triggers
@@ -1793,8 +1798,8 @@ export class Editor implements Component, Focusable {
       // If autocomplete was cancelled (no matches), re-trigger if we're in a completable context
       const currentLine = this.state.lines[this.state.cursorLine] || "";
       const textBeforeCursor = currentLine.slice(0, this.state.cursorCol);
-      // Slash command context
-      if (this.isInSlashCommandContext(textBeforeCursor)) {
+      // Command palette context
+      if (this.isInCommandPaletteContext(textBeforeCursor)) {
         this.tryTriggerAutocomplete();
       }
       // Symbol-based completion context like @, #, or provider triggers
@@ -2176,8 +2181,8 @@ export class Editor implements Component, Focusable {
     } else {
       const activeLine = this.state.lines[this.state.cursorLine] || "";
       const textBeforeCursor = activeLine.slice(0, this.state.cursorCol);
-      // Slash command context
-      if (this.isInSlashCommandContext(textBeforeCursor)) {
+      // Command palette context
+      if (this.isInCommandPaletteContext(textBeforeCursor)) {
         this.tryTriggerAutocomplete();
       }
       // Symbol-based completion context like @, #, or provider triggers
@@ -2592,7 +2597,7 @@ export class Editor implements Component, Focusable {
     );
   }
 
-  // Slash menu only allowed on the first line of the editor
+  // Command palette only allowed on the first line of the editor
   private isSlashMenuAllowed(): boolean {
     return this.state.cursorLine === 0;
   }
@@ -2605,15 +2610,16 @@ export class Editor implements Component, Focusable {
     return beforeCursor.trim() === "" || beforeCursor.trim() === "/";
   }
 
-  private isInSlashCommandContext(textBeforeCursor: string): boolean {
-    return this.isSlashMenuAllowed() && textBeforeCursor.trimStart().startsWith("/");
+  private isInCommandPaletteContext(textBeforeCursor: string): boolean {
+    const trimmed = textBeforeCursor.trimStart();
+    return this.isSlashMenuAllowed() && (trimmed.startsWith("/") || trimmed.startsWith(":"));
   }
 
-  private getSlashCommandPrefix(snapshot: AutocompleteRequestSnapshot): string | undefined {
+  private getCommandPalettePrefix(snapshot: AutocompleteRequestSnapshot): string | undefined {
     if (snapshot.cursor.line !== 0) return undefined;
     const line = snapshot.lines[snapshot.cursor.line] ?? "";
     const textBeforeCursor = line.slice(0, snapshot.cursor.col);
-    return /^\s*(\/[^\s]*)$/.exec(textBeforeCursor)?.[1];
+    return /^\s*((?:\/|:)[^\s]*)$/u.exec(textBeforeCursor)?.[1];
   }
 
   // Autocomplete methods
@@ -2669,14 +2675,14 @@ export class Editor implements Component, Focusable {
     const currentLine = this.state.lines[this.state.cursorLine] || "";
     const beforeCursor = currentLine.slice(0, this.state.cursorCol);
 
-    if (this.isInSlashCommandContext(beforeCursor) && !beforeCursor.trimStart().includes(" ")) {
-      this.handleSlashCommandCompletion();
+    if (this.isInCommandPaletteContext(beforeCursor) && !beforeCursor.trimStart().includes(" ")) {
+      this.handleCommandPaletteCompletion();
     } else {
       this.forceFileAutocomplete();
     }
   }
 
-  private handleSlashCommandCompletion(): void {
+  private handleCommandPaletteCompletion(): void {
     this.requestAutocomplete({ force: false, explicitTab: true });
   }
 
@@ -2809,11 +2815,11 @@ export class Editor implements Component, Focusable {
     this.autocompleteRequestPending = false;
 
     if (!suggestions || !Array.isArray(suggestions.items) || suggestions.items.length === 0) {
-      const slashPrefix = this.getSlashCommandPrefix(snapshot);
+      const commandPrefix = this.getCommandPalettePrefix(snapshot);
       const emptyPrefix =
         suggestions !== null && typeof suggestions.prefix === "string"
           ? suggestions.prefix
-          : slashPrefix;
+          : commandPrefix;
       if (emptyPrefix !== undefined) {
         this.applyAutocompleteSuggestions({ items: [], prefix: emptyPrefix }, "regular");
       } else {
@@ -2976,8 +2982,8 @@ export class Editor implements Component, Focusable {
     if (!this.autocompleteProvider || this.isDisposed) return;
     const currentLine = this.state.lines[this.state.cursorLine] ?? "";
     const beforeCursor = currentLine.slice(0, this.state.cursorCol);
-    if (this.isInSlashCommandContext(beforeCursor) && !beforeCursor.trimStart().includes(" ")) {
-      this.handleSlashCommandCompletion();
+    if (this.isInCommandPaletteContext(beforeCursor) && !beforeCursor.trimStart().includes(" ")) {
+      this.handleCommandPaletteCompletion();
     } else if (this.autocompleteTriggerPattern.test(beforeCursor)) {
       this.tryTriggerAutocomplete();
     }

@@ -191,6 +191,17 @@ describe("InteractiveMode canonical command aliases", () => {
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("permissions");
   });
 
+  it("routes colon settings deep links without sending them as prompts", async () => {
+    const context = createContext();
+
+    await interactiveModePrototype.routeEditorSubmit.call(context, ":appearance/theme");
+    await interactiveModePrototype.routeEditorSubmit.call(context, ":");
+
+    expect(context.showSettingsSelector).toHaveBeenNthCalledWith(1, "appearance/theme");
+    expect(context.showSettingsSelector).toHaveBeenNthCalledWith(2, undefined);
+    expect(context.pendingUserInputs).toEqual([]);
+  });
+
   it("routes a direct profile selection through the core profile route", async () => {
     const context = createContext();
 
@@ -315,7 +326,7 @@ describe("InteractiveMode canonical command aliases", () => {
     expect(canonical?.description).toContain("via /quit");
   });
 
-  it("does not give a hidden extension-registered alias its own palette row", async () => {
+  it("keeps installed commands and prompt templates out of the core palette", async () => {
     const sourceInfo = {
       path: "packages/extensions/core/sypi-ext",
       source: "local",
@@ -326,16 +337,23 @@ describe("InteractiveMode canonical command aliases", () => {
       createAutocompleteProviderOptions({
         extensionCommands: [
           {
-            name: "extensions",
-            invocationName: "extensions",
-            description: "Install or remove optional extensions, by name or by source",
+            name: "ast-grep",
+            invocationName: "ast-grep",
+            description: "Search code structurally",
             sourceInfo,
           },
           {
             name: "ext",
             invocationName: "ext",
-            description: "Install or remove optional extensions, by name or by source",
+            description: "An installed extension command",
             hidden: true,
+            sourceInfo,
+          },
+        ],
+        promptTemplates: [
+          {
+            name: "markdown-review",
+            description: "Review a change from a Markdown prompt",
             sourceInfo,
           },
         ],
@@ -347,7 +365,8 @@ describe("InteractiveMode canonical command aliases", () => {
     });
 
     const names = suggestions?.items.map((item) => item.value) ?? [];
-    expect(names).toContain("extensions");
+    expect(names).not.toContain("ast-grep");
+    expect(names).not.toContain("markdown-review");
     expect(names).not.toContain("ext");
   });
 });

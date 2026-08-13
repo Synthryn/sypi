@@ -66,18 +66,18 @@ For project-level Claude Code skills, add to `.sypi/settings.json`:
 
 1. At startup, sypi scans skill locations and extracts names and descriptions
 2. The system prompt includes available skills in XML format per the [specification](https://agentskills.io/integrate-skills)
-3. When a task matches, the agent uses `read` to load the full SKILL.md (models don't always do this; use prompting or `/skill:name` to force it)
+3. When a task matches, the agent uses `read` to load the full SKILL.md (models don't always do this; use prompting or `$name` to force it)
 4. The agent follows the instructions, using relative paths to reference scripts and assets
 
 This is progressive disclosure: only descriptions are always in context, full instructions load on-demand.
 
 ## Skill Commands
 
-Skills register as `/skill:name` commands:
+Skills use the `$name` launcher:
 
 ```bash
-/skill:brave-search           # Load and execute the skill
-/skill:pdf-tools extract      # Load skill with arguments
+$brave-search           # Load and execute the skill
+$pdf-tools extract      # Load skill with arguments
 ```
 
 Arguments after the command are appended to the skill content as `User: <args>`.
@@ -148,7 +148,7 @@ Per the [Agent Skills specification](https://agentskills.io/specification#frontm
 | `compatibility`            | No       | Max 500 chars. Environment requirements.                                                             |
 | `metadata`                 | No       | Arbitrary key-value mapping.                                                                         |
 | `allowed-tools`            | No       | Space-delimited list of pre-approved tools (experimental).                                           |
-| `disable-model-invocation` | No       | When `true`, skill is hidden from system prompt. Users must use `/skill:name`.                       |
+| `disable-model-invocation` | No       | When `true`, skill is hidden from system prompt. Users must use `$name`.                             |
 
 ### Name Rules
 

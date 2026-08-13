@@ -9,6 +9,7 @@ describe("composer quick actions", () => {
   it("keeps every quick entry point discoverable", () => {
     expect(composerHelpItems().map((item) => item.value)).toEqual([
       "/",
+      ":",
       "$",
       "@",
       "!",
@@ -35,15 +36,11 @@ describe("composer quick actions", () => {
     const items = quickControlItems({
       model: "provider/model",
       effort: "high",
-      profile: "default",
       plan: "off",
       permissions: "trusted",
-      theme: "dark",
-      context: "42%",
-      usage: "$1.00",
     });
 
     expect(items.find((item) => item.value === "model")?.description).toBe("provider/model");
-    expect(items.find((item) => item.value === "settings")?.label).toBe("all settings");
+    expect(items.map((item) => item.value)).toEqual(["model", "effort", "plan", "permissions"]);
   });
 });

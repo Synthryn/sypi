@@ -1,6 +1,7 @@
 import type { ImageContent } from "@synthryn/sypi-ai/compat";
 import { resolveBuiltinSlashCommandAlias } from "../../core/slash-commands.ts";
 import type { CommandHandlers } from "./command-handlers.ts";
+import { resolveSettingsDeepLink } from "./components/settings-catalog.ts";
 
 export interface InteractiveSubmitPrompt {
   text: string;
@@ -74,6 +75,17 @@ export async function routeInteractiveSubmit(
   let text = input.trim();
   if (!text) return;
   text = resolveBuiltinSlashCommandAlias(text);
+  if (text === ":") {
+    host.showSettingsSelector(undefined);
+    host.editor.setText("");
+    return;
+  }
+  const settingsRoute = /^:([^\s]+)$/u.exec(text)?.[1];
+  if (settingsRoute !== undefined && resolveSettingsDeepLink(settingsRoute) !== undefined) {
+    host.showSettingsSelector(settingsRoute);
+    host.editor.setText("");
+    return;
+  }
   const slashCommand = /^\/([a-z0-9_:-]+)(?:\s|$)/.exec(text);
   if (slashCommand !== null && !host.isExtensionCommand(text)) {
     host.recordBuiltinCommand(slashCommand[1]);

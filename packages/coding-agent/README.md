@@ -155,10 +155,10 @@ opens the same picker or settings destination available from the keyboard.
 
 ### Commands
 
-Type `/` in the editor to trigger commands. It also searches individual settings by name, category,
-and current value, then deep-links to the selected row. [Extensions](#extensions) can register custom
-commands, [skills](#skills) are available as `/skill:name`, and [prompt templates](#prompt-templates)
-expand via `/templatename`.
+Type `/` in the editor to trigger built-in commands. Installed [extensions](#extensions) and [prompt
+templates](#prompt-templates) remain directly invokable as `/name` without adding rows to the core
+palette. Type `:` to search settings by name, category, or current value and deep-link to the selected
+row. [Skills](#skills) are available as `$name`.
 
 | Command                       | Description                                                                |
 | ----------------------------- | -------------------------------------------------------------------------- |
@@ -326,7 +326,7 @@ Place in `~/.sypi/prompts/`, `.sypi/prompts/`, or a [SyPi package](#sypi-package
 
 ### Skills
 
-On-demand capability packages following the [Agent Skills standard](https://agentskills.io). Invoke via `/skill:name` or let the agent load them automatically.
+On-demand capability packages following the [Agent Skills standard](https://agentskills.io). Invoke via `$name` or let the agent load them automatically.
 
 ```markdown
 <!-- ~/.sypi/skills/my-skill/SKILL.md -->

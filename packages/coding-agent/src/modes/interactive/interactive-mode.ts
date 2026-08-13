@@ -3821,14 +3821,6 @@ export class InteractiveMode {
 
   private showQuickControls(): void {
     const model = this.session.model;
-    const context = this.session.getContextUsage();
-    const stats = this.session.getSessionStats();
-    const contextValue =
-      context === undefined
-        ? "unavailable"
-        : `${context.tokens === null ? "pending" : formatTokens(context.tokens)} / ${formatTokens(context.contextWindow)}${
-            context.percent === null ? "" : ` · ${Math.round(context.percent)}%`
-          }`;
     openComposerQuickPalette({
       host: this.overlayHost(),
       title: "quick controls",
@@ -3837,12 +3829,8 @@ export class InteractiveMode {
       items: quickControlItems({
         model: model === undefined ? "not selected" : `${model.provider}/${model.id}`,
         effort: this.session.thinkingLevel,
-        profile: this.session.getActiveProfileName(),
         plan: isPlanMode() ? "on · edits and side effects blocked" : "off",
         permissions: this.settingsManager.isProjectTrusted() ? "trusted" : "untrusted",
-        theme: this.settingsManager.getTheme() ?? "default",
-        context: contextValue,
-        usage: `${formatTokens(stats.tokens.total)} tokens · $${stats.cost.toFixed(3)}`,
       }),
       onSelect: (item) => {
         switch (item.value) {
@@ -3852,26 +3840,12 @@ export class InteractiveMode {
           case "effort":
             void this.commandHandlers.handleEffortCommand("");
             return;
-          case "profile":
-            this.showSettingsSelector("profiles");
-            return;
           case "plan":
             this.togglePlanMode();
             return;
           case "permissions":
             this.showTrustSelector();
             return;
-          case "theme":
-            this.showSettingsSelector("appearance/theme");
-            return;
-          case "context":
-            this.showSettingsSelector("context");
-            return;
-          case "usage":
-            this.showSettingsSelector("usage");
-            return;
-          case "settings":
-            this.showSettingsSelector();
         }
       },
       onError: (error) => this.showError(error instanceof Error ? error.message : String(error)),

@@ -147,7 +147,8 @@ describe("package composer", () => {
     );
 
     const bottom = stripSgr(composer.render(100).at(-1) ?? "");
-    expect(bottom).toContain("/ actions");
+    expect(bottom).toContain("/ commands");
+    expect(bottom).toContain(": settings");
     expect(bottom).toContain("$ skills");
     expect(bottom).toContain("@ context");
     expect(bottom).toContain("! shell");
