@@ -1,5 +1,5 @@
 /** Settings extensions board with grouped state, selected details, and inline install progress. */
-import { getKeybindings, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import { getKeybindings } from "@synthryn/sypi-tui";
 import { searchIndex } from "./catalog.js";
 import {
   authorText,
@@ -8,13 +8,11 @@ import {
   HEADER_ROWS,
   INSTALL_TICK_MS,
   installSourceForRow,
-  isPresentRow,
   isSearchCharacter,
   licenseText,
   measureTokenFacts,
   pickerHeader,
   pickerViewportRows,
-  presentGroup,
   requirementDisclosure,
   rowAction,
   SQ,
@@ -23,7 +21,12 @@ import {
   trustLine,
 } from "./picker-support.js";
 import { renderPickerSurface } from "./picker-layout.js";
-import { buildInstallResult, renderPickerFooter, renderPickerPane } from "./picker-render.js";
+import {
+  buildInstallResult,
+  renderPickerFooter,
+  renderPickerList,
+  renderPickerPane,
+} from "./picker-render.js";
 import { createPickerInputLayer } from "./picker-input.js";
 export {
   authorText,
@@ -444,83 +447,17 @@ export class ExtensionPicker {
     });
   }
   renderList(width, budget, context) {
-    const count = this.items.length;
-    if (count === 0) {
-      return [
-        this.fg(
-          "muted",
-          truncateToWidth(`no extensions match ${this.searchQuery.trim()}`, width, "…"),
-        ),
-        this.fg("muted", "esc clears"),
-      ];
-    }
-    let maxItems = Math.max(1, budget - 1);
-    let start = 0;
-    for (;;) {
-      start = Math.max(0, Math.min(this.selected - Math.floor(maxItems / 2), count - maxItems));
-      const clipped = start > 0 || start + maxItems < count;
-      if (this.estimateLines(start, maxItems) + (clipped ? 1 : 0) <= budget || maxItems === 1) {
-        break;
-      }
-      maxItems -= 1;
-    }
-    const lines = [];
-    let remaining = budget;
-    for (let index = start; index < start + maxItems && remaining > 0; index += 1) {
-      const row = this.items[index];
-      if (row === undefined) continue;
-      const previous = index > start ? this.items[index - 1] : undefined;
-      if (
-        index === start ||
-        previous === undefined ||
-        presentGroup(previous) !== presentGroup(row)
-      ) {
-        lines.push(this.fg("muted", `  ${presentGroup(row)}`));
-        remaining -= 1;
-      }
-      lines.push(this.nameLine(row, index, width));
-      remaining -= 1;
-      const nameRow = lines.length - 1;
-      this.publishRowRegion(context, nameRow, index, 1, width);
-    }
-    if (start > 0 || start + maxItems < count) {
-      if (remaining > 0) lines.push(this.fg("muted", `  (${this.selected + 1}/${count})`));
-    }
-    return lines;
-  }
-  /** Lines the window needs: one per item, plus visible group headers. */
-  estimateLines(start, count) {
-    let lines = 0;
-    for (let index = start; index < start + count; index += 1) {
-      const row = this.items[index];
-      if (row === undefined) continue;
-      const previous = index > start ? this.items[index - 1] : undefined;
-      if (
-        index === start ||
-        previous === undefined ||
-        presentGroup(previous) !== presentGroup(row)
-      ) {
-        lines += 1;
-      }
-      lines += 1;
-    }
-    return lines;
-  }
-  /** One row's scan line: selection, title, and a right-aligned state. */
-  nameLine(row, index, width) {
-    const state = `[${presentGroup(row)}]`;
-    const prefix = index === this.selected ? "→ " : "  ";
-    const marker = this.selectedNames.has(row.entry.name) ? " *" : "";
-    const nameWidth = Math.max(1, width - visibleWidth(prefix) - visibleWidth(state) - 1);
-    const name = truncateToWidth(row.entry.name, Math.max(1, nameWidth - marker.length), "…");
-    const gap = " ".repeat(
-      Math.max(
-        1,
-        width - visibleWidth(prefix) - visibleWidth(name) - marker.length - visibleWidth(state),
-      ),
-    );
-    const title = index === this.selected ? this.fg("accent", name) : this.fg("text", name);
-    return `${this.fg(index === this.selected ? "accent" : "dim", prefix)}${title}${this.fg(this.selectedNames.has(row.entry.name) ? "success" : "dim", marker)}${gap}${this.fg(isPresentRow(row) ? "success" : "muted", state)}`;
+    return renderPickerList({
+      items: this.items,
+      selected: this.selected,
+      selectedNames: this.selectedNames,
+      searchQuery: this.searchQuery,
+      width,
+      budget,
+      fg: this.fg,
+      publishRowRegion: (row, index, height, rowWidth) =>
+        this.publishRowRegion(context, row, index, height, rowWidth),
+    });
   }
   publishRowRegion(context, row, index, height, width) {
     if (context === undefined) return;

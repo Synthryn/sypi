@@ -1,15 +1,16 @@
 import { fillMeter, keyValue, span } from "@synthryn/sypi-coding-agent/extension-api";
-import { getKeybindings, truncateToWidth } from "@synthryn/sypi-tui";
+import { getKeybindings, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import {
   installConfirmLines,
   installStatusLine,
+  isPresentRow,
   keyHint,
-  legendSegments,
+  presentGroup,
   removalDisclosure,
   rowAction,
 } from "./picker-support.js";
 import { renderPickerInfo } from "./picker-details.js";
-import { wrapLegend } from "./picker-legend.js";
+import { legendSegments, wrapLegend } from "./picker-legend.js";
 export function renderPickerPane(options) {
   if (options.mode === "result") {
     return renderInstallResult(options.fg, options.width, options.installResults);
@@ -157,4 +158,73 @@ export function renderPickerFooter(options) {
     },
   );
   return wrapLegend(segments, options.width).map((line) => options.fg("dim", line));
+}
+/** Render the grouped list and keep row hit regions aligned with its lines. */
+export function renderPickerList(options) {
+  const { items, selected, selectedNames, searchQuery, width, budget, fg } = options;
+  const count = items.length;
+  if (count === 0) {
+    return [
+      fg("muted", truncateToWidth(`no extensions match ${searchQuery.trim()}`, width, "…")),
+      fg("muted", "esc clears"),
+    ];
+  }
+  const estimateLines = (start, itemCount) => {
+    let lines = 0;
+    for (let index = start; index < start + itemCount; index += 1) {
+      const row = items[index];
+      if (row === undefined) continue;
+      const previous = index > start ? items[index - 1] : undefined;
+      if (
+        index === start ||
+        previous === undefined ||
+        presentGroup(previous) !== presentGroup(row)
+      ) {
+        lines += 1;
+      }
+      lines += 1;
+    }
+    return lines;
+  };
+  let maxItems = Math.max(1, budget - 1);
+  let start = 0;
+  for (;;) {
+    start = Math.max(0, Math.min(selected - Math.floor(maxItems / 2), count - maxItems));
+    const clipped = start > 0 || start + maxItems < count;
+    if (estimateLines(start, maxItems) + (clipped ? 1 : 0) <= budget || maxItems === 1) break;
+    maxItems -= 1;
+  }
+  const nameLine = (row, index) => {
+    const state = `[${isPresentRow(row) ? "installed" : "available"}]`;
+    const prefix = index === selected ? "→ " : "  ";
+    const marker = selectedNames.has(row.entry.name) ? " *" : "";
+    const nameWidth = Math.max(1, width - visibleWidth(prefix) - visibleWidth(state) - 1);
+    const name = truncateToWidth(row.entry.name, Math.max(1, nameWidth - marker.length), "…");
+    const gap = " ".repeat(
+      Math.max(
+        1,
+        width - visibleWidth(prefix) - visibleWidth(name) - marker.length - visibleWidth(state),
+      ),
+    );
+    const title = index === selected ? fg("accent", name) : fg("text", name);
+    return `${fg(index === selected ? "accent" : "dim", prefix)}${title}${fg(selectedNames.has(row.entry.name) ? "success" : "dim", marker)}${gap}${fg(isPresentRow(row) ? "success" : "muted", state)}`;
+  };
+  const lines = [];
+  let remaining = budget;
+  for (let index = start; index < start + maxItems && remaining > 0; index += 1) {
+    const row = items[index];
+    if (row === undefined) continue;
+    const previous = index > start ? items[index - 1] : undefined;
+    if (index === start || previous === undefined || presentGroup(previous) !== presentGroup(row)) {
+      lines.push(fg("muted", `  ${presentGroup(row)}`));
+      remaining -= 1;
+    }
+    lines.push(nameLine(row, index));
+    remaining -= 1;
+    options.publishRowRegion(lines.length - 1, index, 1, width);
+  }
+  if (start > 0 || start + maxItems < count) {
+    if (remaining > 0) lines.push(fg("muted", `  (${selected + 1}/${count})`));
+  }
+  return lines;
 }

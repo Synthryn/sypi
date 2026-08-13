@@ -39,7 +39,7 @@ const CATEGORY_LABELS: Readonly<Record<SettingsBuiltinTab, string>> = {
   shell: "shell & commands",
   models: "models & providers",
   integrations: "integrations",
-  extensions: "official extensions",
+  extensions: "extensions",
   permissions: "permissions",
   diagnostics: "diagnostics",
   debug: "debug",

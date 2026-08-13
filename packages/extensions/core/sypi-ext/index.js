@@ -142,6 +142,11 @@ function enableInstalledSource(source, cwd, projectTrusted) {
     .toSorted();
   return written.length === 0 ? "" : ` and enabled ${written.join(", ")} in this profile`;
 }
+/** Let an active turn finish before reload invalidates its extension context. */
+async function reloadAfterExtensionChange(ctx) {
+  if (!ctx.isIdle()) await ctx.waitForIdle();
+  await ctx.reload();
+}
 /** Resolve names through the index while passing explicit sources through unchanged. */
 function resolveTarget(cwd, projectTrusted, argument) {
   if (looksLikeSource(argument)) {
@@ -277,7 +282,9 @@ async function runBoard(ctx, notify, getAllTools) {
       ));
   if (chosen === undefined) return;
   notify(chosen.message, chosen.ok ? "info" : "warning");
-  if (chosen.ok || chosen.results?.some((result) => result.ok) === true) await ctx.reload();
+  if (chosen.ok || chosen.results?.some((result) => result.ok) === true) {
+    await reloadAfterExtensionChange(ctx);
+  }
 }
 function registerSettingsRoute(api, getAllTools) {
   api.registerSettingsRoute({
@@ -326,7 +333,7 @@ function installReceipt(source, requirements) {
 }
 /** The trust statement the argument-path confirm carries for an indexed source. */
 function trustDisclosureForConfirm(entry) {
-  return entry?.official === true
+  return entry?.core === true || entry?.official === true
     ? "indexed and pinned by sypi - the recorded integrity is verified at install."
     : "this is third-party code not reviewed or verified by sypi.";
 }
@@ -396,7 +403,7 @@ async function runArgument(ctx, notify, args) {
       );
       return;
     }
-    await ctx.reload();
+    await reloadAfterExtensionChange(ctx);
     notify(
       `ext installed ${resolved.source}${enableInstalledSource(resolved.source, ctx.cwd, projectTrusted)}`,
       "info",
@@ -411,7 +418,7 @@ async function runArgument(ctx, notify, args) {
     resolved.indexed,
   );
   notify(result.message, result.ok ? "info" : "warning");
-  if (result.ok) await ctx.reload();
+  if (result.ok) await reloadAfterExtensionChange(ctx);
 }
 export function registerExt(api) {
   // On load, not at install time: an index written by an older build has to be

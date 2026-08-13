@@ -154,26 +154,31 @@ export function isPresentRow(row: PickerRow): boolean {
   return row.installed || isCoreRow(row);
 }
 
-/** The visible group a row lists under; doubles as the group header text. */
-export type PresentGroup = "installed" | "available";
+/** The visible ownership group a row lists under; doubles as the group header text. */
+export type PresentGroup = "core" | "optional (official)" | "third-party";
 
-/** Which group a row lists under: present code first, everything else after. */
+/** Which ownership group a row lists under. */
 export function presentGroup(row: PickerRow): PresentGroup {
-  return isPresentRow(row) ? "installed" : "available";
+  if (row.entry.core === true) return "core";
+  return row.entry.official === true ? "optional (official)" : "third-party";
 }
 
 /**
- * Stable scan order: installed rows first, core rows before optional within
- * a group, then alphabetical by name — byte order, so a row never moves
- * between sessions on the same install state.
+ * Stable scan order: core, official optional, then third-party; installed rows
+ * lead within each group, then alphabetical by name.
  */
 export function comparePickerRows(a: PickerRow, b: PickerRow): number {
-  const aGroup = presentGroup(a) === "installed" ? 0 : 1;
-  const bGroup = presentGroup(b) === "installed" ? 0 : 1;
+  const groupOrder: Readonly<Record<PresentGroup, number>> = {
+    core: 0,
+    "optional (official)": 1,
+    "third-party": 2,
+  };
+  const aGroup = groupOrder[presentGroup(a)];
+  const bGroup = groupOrder[presentGroup(b)];
   if (aGroup !== bGroup) return aGroup - bGroup;
-  const aCore = a.entry.core === true ? 0 : 1;
-  const bCore = b.entry.core === true ? 0 : 1;
-  if (aCore !== bCore) return aCore - bCore;
+  const aPresence = isPresentRow(a) ? 0 : 1;
+  const bPresence = isPresentRow(b) ? 0 : 1;
+  if (aPresence !== bPresence) return aPresence - bPresence;
   if (a.entry.name < b.entry.name) return -1;
   if (a.entry.name > b.entry.name) return 1;
   return 0;
@@ -347,14 +352,14 @@ export function removalDisclosure(source: string): string {
 
 /** The one-line trust statement the info pane shows under the key-value fields. */
 export function trustLine(entry: IndexEntry): string {
-  return entry.official === true
+  return entry.core === true || entry.official === true
     ? "official entry - source pinned and integrity-checked at install"
     : "third-party - not reviewed or verified by sypi";
 }
 
 /** The full trust disclosure the install confirm carries. */
 export function trustDisclosure(entry: IndexEntry): string {
-  return entry.official === true
+  return entry.core === true || entry.official === true
     ? "indexed and pinned by sypi - the recorded integrity is verified at install. it will run with your user privileges."
     : "third-party code not reviewed or verified by sypi. it will run with your user privileges.";
 }
@@ -538,63 +543,5 @@ export function capabilityText(entry: Pick<IndexEntry, "summary">): string {
   return capability === "" ? "see description" : capability;
 }
 
-/** The board state one legend describes. */
-export interface LegendState {
-  readonly mode: "browse" | "confirm" | "bulk-confirm" | "installing";
-  readonly searching: boolean;
-  readonly detailFocused?: boolean;
-  /** What enter does on the selected row; "none" leaves enter unadvertised. */
-  readonly action: RowAction;
-  readonly selectedCount?: number;
-  readonly debugInstallAll?: boolean;
-}
-
-/** The keys a legend names, resolved through the table the input goes through. */
-export interface LegendKeys {
-  readonly move: string;
-  readonly confirm: string;
-  readonly cancel: string;
-}
-
-function actionSegment(keys: LegendKeys, action: RowAction): string[] {
-  if (action === "none") return [];
-  return [`${keys.confirm} ${action === "remove" ? "removes" : "installs"}`];
-}
-
-/**
- * The board's single legend, as separator-joined segments. Every segment names
- * a key that is bound in the state it is shown in — a core row binds enter to
- * nothing, so enter goes unadvertised there rather than promising an install
- * the product already ships.
- */
-export function legendSegments(state: LegendState, keys: LegendKeys): string[] {
-  if (state.mode === "installing") return [`installing - ${keys.cancel} cannot cancel`];
-  if (state.mode === "confirm" || state.mode === "bulk-confirm") {
-    return [`${keys.move} choose`, `${keys.confirm} confirms`, `${keys.cancel} back`];
-  }
-  if (state.searching) {
-    return ["type to refine", "backspace edits", `${keys.cancel} clears search`];
-  }
-  if (state.detailFocused === true) {
-    return [`${keys.move} scroll`, "tab list", `${keys.cancel} back`];
-  }
-  return [
-    `${keys.move} move`,
-    "type to search",
-    "space mark",
-    ...(state.debugInstallAll === true ? ["A install all (debug)"] : []),
-    ...(state.selectedCount === undefined || state.selectedCount === 0
-      ? []
-      : [`i/I install ${state.selectedCount}`]),
-    ...actionSegment(keys, state.action),
-    `q/${keys.cancel} close`,
-  ];
-}
-
-/**
- * Pack legend segments into lines that fit `width`. The legend wraps rather
- * than truncating: a clipped legend hides the very keys it exists to teach,
- * and the modal caps its own width well below the terminal's.
- */
 /** The barrel's `spinnerFrame`, re-exported for the picker. */
 export { spinnerFrame };

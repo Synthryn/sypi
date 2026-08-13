@@ -214,6 +214,12 @@ function enableInstalledSource(source: string, cwd: string, projectTrusted: bool
   return written.length === 0 ? "" : ` and enabled ${written.join(", ")} in this profile`;
 }
 
+/** Let an active turn finish before reload invalidates its extension context. */
+async function reloadAfterExtensionChange(ctx: ExtensionCommandContext): Promise<void> {
+  if (!ctx.isIdle()) await ctx.waitForIdle();
+  await ctx.reload();
+}
+
 /** Resolve names through the index while passing explicit sources through unchanged. */
 function resolveTarget(
   cwd: string,
@@ -371,7 +377,9 @@ async function runBoard(
 
   if (chosen === undefined) return;
   notify(chosen.message, chosen.ok ? "info" : "warning");
-  if (chosen.ok || chosen.results?.some((result) => result.ok) === true) await ctx.reload();
+  if (chosen.ok || chosen.results?.some((result) => result.ok) === true) {
+    await reloadAfterExtensionChange(ctx);
+  }
 }
 
 function registerSettingsRoute(api: ExtensionAPI, getAllTools: () => readonly ToolInfo[]): void {
@@ -432,7 +440,7 @@ function installReceipt(
 
 /** The trust statement the argument-path confirm carries for an indexed source. */
 function trustDisclosureForConfirm(entry: IndexEntry | undefined): string {
-  return entry?.official === true
+  return entry?.core === true || entry?.official === true
     ? "indexed and pinned by sypi - the recorded integrity is verified at install."
     : "this is third-party code not reviewed or verified by sypi.";
 }
@@ -512,7 +520,7 @@ async function runArgument(
       );
       return;
     }
-    await ctx.reload();
+    await reloadAfterExtensionChange(ctx);
     notify(
       `ext installed ${resolved.source}${enableInstalledSource(resolved.source, ctx.cwd, projectTrusted)}`,
       "info",
@@ -527,7 +535,7 @@ async function runArgument(
     resolved.indexed,
   );
   notify(result.message, result.ok ? "info" : "warning");
-  if (result.ok) await ctx.reload();
+  if (result.ok) await reloadAfterExtensionChange(ctx);
 }
 
 export function registerExt(api: ExtensionAPI): void {

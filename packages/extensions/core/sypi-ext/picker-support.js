@@ -71,22 +71,27 @@ export function isCoreRow(row) {
 export function isPresentRow(row) {
   return row.installed || isCoreRow(row);
 }
-/** Which group a row lists under: present code first, everything else after. */
+/** Which ownership group a row lists under. */
 export function presentGroup(row) {
-  return isPresentRow(row) ? "installed" : "available";
+  if (row.entry.core === true) return "core";
+  return row.entry.official === true ? "optional (official)" : "third-party";
 }
 /**
- * Stable scan order: installed rows first, core rows before optional within
- * a group, then alphabetical by name — byte order, so a row never moves
- * between sessions on the same install state.
+ * Stable scan order: core, official optional, then third-party; installed rows
+ * lead within each group, then alphabetical by name.
  */
 export function comparePickerRows(a, b) {
-  const aGroup = presentGroup(a) === "installed" ? 0 : 1;
-  const bGroup = presentGroup(b) === "installed" ? 0 : 1;
+  const groupOrder = {
+    core: 0,
+    "optional (official)": 1,
+    "third-party": 2,
+  };
+  const aGroup = groupOrder[presentGroup(a)];
+  const bGroup = groupOrder[presentGroup(b)];
   if (aGroup !== bGroup) return aGroup - bGroup;
-  const aCore = a.entry.core === true ? 0 : 1;
-  const bCore = b.entry.core === true ? 0 : 1;
-  if (aCore !== bCore) return aCore - bCore;
+  const aPresence = isPresentRow(a) ? 0 : 1;
+  const bPresence = isPresentRow(b) ? 0 : 1;
+  if (aPresence !== bPresence) return aPresence - bPresence;
   if (a.entry.name < b.entry.name) return -1;
   if (a.entry.name > b.entry.name) return 1;
   return 0;
@@ -222,13 +227,13 @@ export function removalDisclosure(source) {
 }
 /** The one-line trust statement the info pane shows under the key-value fields. */
 export function trustLine(entry) {
-  return entry.official === true
+  return entry.core === true || entry.official === true
     ? "official entry - source pinned and integrity-checked at install"
     : "third-party - not reviewed or verified by sypi";
 }
 /** The full trust disclosure the install confirm carries. */
 export function trustDisclosure(entry) {
-  return entry.official === true
+  return entry.core === true || entry.official === true
     ? "indexed and pinned by sypi - the recorded integrity is verified at install. it will run with your user privileges."
     : "third-party code not reviewed or verified by sypi. it will run with your user privileges.";
 }
@@ -388,43 +393,5 @@ export function capabilityText(entry) {
   const capability = entry.summary.slice(start + marker.length).trim();
   return capability === "" ? "see description" : capability;
 }
-function actionSegment(keys, action) {
-  if (action === "none") return [];
-  return [`${keys.confirm} ${action === "remove" ? "removes" : "installs"}`];
-}
-/**
- * The board's single legend, as separator-joined segments. Every segment names
- * a key that is bound in the state it is shown in — a core row binds enter to
- * nothing, so enter goes unadvertised there rather than promising an install
- * the product already ships.
- */
-export function legendSegments(state, keys) {
-  if (state.mode === "installing") return [`installing - ${keys.cancel} cannot cancel`];
-  if (state.mode === "confirm" || state.mode === "bulk-confirm") {
-    return [`${keys.move} choose`, `${keys.confirm} confirms`, `${keys.cancel} back`];
-  }
-  if (state.searching) {
-    return ["type to refine", "backspace edits", `${keys.cancel} clears search`];
-  }
-  if (state.detailFocused === true) {
-    return [`${keys.move} scroll`, "tab list", `${keys.cancel} back`];
-  }
-  return [
-    `${keys.move} move`,
-    "type to search",
-    "space mark",
-    ...(state.debugInstallAll === true ? ["A install all (debug)"] : []),
-    ...(state.selectedCount === undefined || state.selectedCount === 0
-      ? []
-      : [`i/I install ${state.selectedCount}`]),
-    ...actionSegment(keys, state.action),
-    `q/${keys.cancel} close`,
-  ];
-}
-/**
- * Pack legend segments into lines that fit `width`. The legend wraps rather
- * than truncating: a clipped legend hides the very keys it exists to teach,
- * and the modal caps its own width well below the terminal's.
- */
 /** The barrel's `spinnerFrame`, re-exported for the picker. */
 export { spinnerFrame };

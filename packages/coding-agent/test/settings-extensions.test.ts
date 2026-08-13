@@ -6,6 +6,7 @@ import {
   type SettingsCallbacks,
   type SettingsConfig,
 } from "../src/modes/interactive/components/settings-selector.ts";
+import { settingsCategoryLabel } from "../src/modes/interactive/components/settings-catalog.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 const noop = (): void => {};
@@ -156,6 +157,10 @@ function activate(
 
 describe("Settings extensions surface", () => {
   beforeEach(() => initTheme("dark"));
+
+  it("names the settings tab extensions", () => {
+    expect(settingsCategoryLabel("extensions")).toBe("extensions");
+  });
 
   it("shows the loaded extension registry and package count", () => {
     const { seam } = extensionsSeam();

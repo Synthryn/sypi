@@ -73,14 +73,24 @@ async function runExt(
   h: Harness,
   args: string,
   materialize?: (receipt: RequirementDisclosure) => Promise<void>,
-): Promise<{ materializations: RequirementDisclosure[]; reloads: number }> {
+  options: { readonly activeTurn?: boolean } = {},
+): Promise<{
+  materializations: RequirementDisclosure[];
+  reloads: number;
+  waitForIdleCalls: number;
+}> {
   const command = h.commands.get("ext");
   if (command === undefined) throw new Error("ext command not registered");
   let reloads = 0;
+  let waitForIdleCalls = 0;
   const materializations: RequirementDisclosure[] = [];
   const base = h.ctx as unknown as Record<string, unknown>;
   const ctx = {
     ...base,
+    isIdle: (): boolean => options.activeTurn !== true,
+    waitForIdle: async (): Promise<void> => {
+      waitForIdleCalls += 1;
+    },
     reload: (): Promise<void> => {
       reloads += 1;
       return Promise.resolve();
@@ -92,7 +102,7 @@ async function runExt(
     },
   } as unknown as ExtensionContext;
   await command.handler(args, ctx);
-  return { materializations, reloads };
+  return { materializations, reloads, waitForIdleCalls };
 }
 
 /**
@@ -964,6 +974,18 @@ describe("sypi-ext command and settings route", () => {
     expect(h.notifications.at(-1)?.level).toBe("info");
   });
 
+  it("waits for an active conversation before reloading after install", async () => {
+    const h = createHarness();
+    writeRemoteIndex();
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
+    await h.load(registerExt);
+    const { reloads, waitForIdleCalls } = await runExt(h, "install extra", undefined, {
+      activeTurn: true,
+    });
+    expect(waitForIdleCalls).toBe(1);
+    expect(reloads).toBe(1);
+  });
+
   it("installs an indexed extension from the current checkout without fetching", async () => {
     const h = createHarness();
     execFileSync("git", ["init", "--initial-branch=feature/lazygit"], {
@@ -1505,7 +1527,7 @@ describe("sypi-ext picker", () => {
       ]),
     });
     const text = render().join("\n");
-    expect(text).toContain("  installed");
+    expect(text).toContain("  third-party");
     expect(text).toContain("→ sample");
     expect(text).toContain("[installed]");
     expect(text).toContain("description");
@@ -1557,7 +1579,7 @@ describe("sypi-ext picker", () => {
   it("shows an em dash for an available entry with no installed code", () => {
     const { render } = makePicker({ rows: [availableRow()] });
     const text = render().join("\n");
-    expect(text).toContain("  available");
+    expect(text).toContain("  third-party");
     expect(text).toContain("→ sample");
     expect(text).toContain("[available]");
     expect(text).toContain("action  enter to install");
@@ -1565,30 +1587,31 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("not installed - no code to measure");
   });
 
-  it("groups installed first with a visible header, core before optional, then alphabetical", () => {
+  it("groups core, official optional, then third-party with installed rows first", () => {
     const { render } = makePicker({
       rows: [
         availableRow(pickerEntry({ name: "zeta" })),
         installedRow(pickerEntry({ name: "alpha" })),
-        installedRow(pickerEntry({ name: "beta", core: true })),
-        availableRow(pickerEntry({ name: "gamma" })),
+        availableRow(pickerEntry({ name: "gamma", official: true })),
+        installedRow(pickerEntry({ name: "beta", official: true })),
+        installedRow(pickerEntry({ name: "core", core: true })),
       ],
     });
     const text = render().join("\n");
     const at = (needle: string): number => text.indexOf(needle);
-    expect(at("  installed")).toBeGreaterThanOrEqual(0);
-    // Installed group: the core row before the optional row, both alphabetical.
-    expect(at("→ beta")).toBeGreaterThan(at("  installed"));
-    expect(at("  alpha")).toBeGreaterThan(at("→ beta"));
-    // Available group after the installed one, alphabetical within.
-    expect(at("  available")).toBeGreaterThan(at("  alpha"));
-    expect(at("  gamma")).toBeGreaterThan(at("  available"));
-    expect(at("  zeta")).toBeGreaterThan(at("  gamma"));
-    // A search keeps the group order stable within the matches.
+    expect(at("  core")).toBeGreaterThanOrEqual(0);
+    expect(at("  optional (official)")).toBeGreaterThan(at("  core"));
+    expect(at("  third-party")).toBeGreaterThan(at("  optional (official)"));
+    expect(at("→ core")).toBeGreaterThan(at("  core"));
+    expect(at("  beta")).toBeGreaterThan(at("  optional (official)"));
+    expect(at("  gamma")).toBeGreaterThan(at("  beta"));
+    expect(at("  alpha")).toBeGreaterThan(at("  third-party"));
+    expect(at("  zeta")).toBeGreaterThan(at("  alpha"));
+    // A search keeps the ownership group stable within the matches.
     const second = makePicker({
       rows: [
-        installedRow(pickerEntry({ name: "alpha" })),
-        availableRow(pickerEntry({ name: "gamma" })),
+        installedRow(pickerEntry({ name: "alpha", official: true })),
+        availableRow(pickerEntry({ name: "gamma", official: true })),
       ],
     });
     for (const char of "alp") second.picker.handleInput(char);
@@ -2003,10 +2026,11 @@ describe("sypi-ext picker", () => {
       rows: [availableRow(pickerEntry({ core: true }))],
     });
     const text = render().join("\n");
-    expect(text).toContain("  installed");
+    expect(text).toContain("  core");
     expect(text).toContain("→ sample");
     expect(text).not.toContain("  available");
     expect(text).toContain("core - ships in product");
+    expect(text).toContain("official entry - source pinned and integrity-checked at install");
     expect(text).toContain("ships in product - nothing to install");
     // Enter offers nothing to confirm, so the legend never advertises it.
     expect(render().at(-1)).not.toContain("installs");
@@ -2337,7 +2361,7 @@ describe("sypi-ext board", () => {
       () => Promise.reject(new Error("no fetch expected")),
     );
     const text = rendered.join("\n");
-    expect(text).toContain("  installed");
+    expect(text).toContain("  third-party");
     expect(text).toContain("third-party-ext");
     expect(text).toContain("npm:third-party-ext@1.2.3");
     expect(text).toContain("A. Third Party");
