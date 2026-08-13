@@ -3,11 +3,11 @@ import {
   Key,
   matchesKey,
   type RenderContext,
-  ScrollView,
   SelectList,
   type SelectListTheme,
   Text,
 } from "@synthryn/sypi-tui";
+import { ScrollFrame } from "../../../core/tui/scroll-frame.ts";
 
 export type SessionBoardAction = "export" | "import";
 
@@ -23,10 +23,14 @@ export function createSessionBoard(
   done: (action: SessionBoardAction | undefined) => void,
 ): Component {
   const text = new Text(info, 0, 0);
-  const stats = new ScrollView([], {
-    height: 1,
+  const stats = new ScrollFrame({
+    child: text,
+    childOwnership: "borrowed",
+    columns: 1,
+    rows: 1,
+    id: "session-stats-scroll",
     scrollbar: "auto",
-    theme: {
+    scrollbarTheme: {
       track: listTheme.scrollInfo,
       thumb: listTheme.selectedText,
     },
@@ -80,22 +84,10 @@ export function createSessionBoard(
 
     const separatorRows = availableRows > actionLines.length + 1 ? 1 : 0;
     const statsRows = Math.max(1, availableRows - actionLines.length - separatorRows);
-    stats.setLines(text.render(width));
-    stats.setHeight(statsRows);
-    context?.publish({
-      id: "session-stats-scroll",
-      column: 0,
-      row: 0,
-      width: Math.max(1, width),
-      height: statsRows,
-      wheelOnly: true,
-      handlePointer: (intent): void => {
-        if (intent.kind === "scroll") stats.scrollBy(intent.delta);
-      },
-    });
+    stats.setViewport(width, statsRows);
     const separator = separatorRows === 0 ? [] : [""];
     return [
-      ...stats.render(width),
+      ...stats.renderViewport(width, statsRows, sessionStatsContext(context)),
       ...separator,
       ...actions.render(width, context?.offset(statsRows + separatorRows)),
     ];
@@ -107,7 +99,6 @@ export function createSessionBoard(
     renderViewport,
     handleInput,
     invalidate: (): void => {
-      text.invalidate();
       stats.invalidate();
       actions.invalidate();
     },
@@ -119,4 +110,26 @@ export function createSessionBoard(
       },
     },
   };
+}
+
+function remapSessionStatsContext(current: RenderContext): RenderContext {
+  return {
+    publish: (region): void => {
+      current.publish({
+        ...region,
+        id: region.id === "session-stats-scroll-viewport" ? "session-stats-scroll" : region.id,
+      });
+    },
+    offset: (rows, columns = 0): RenderContext =>
+      remapSessionStatsContext(current.offset(rows, columns)),
+    ...(current.setBounds === undefined
+      ? {}
+      : {
+          setBounds: (bounds, anchor): void => current.setBounds?.(bounds, anchor),
+        }),
+  };
+}
+
+function sessionStatsContext(context: RenderContext | undefined): RenderContext | undefined {
+  return context === undefined ? undefined : remapSessionStatsContext(context);
 }

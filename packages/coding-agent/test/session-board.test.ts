@@ -25,8 +25,10 @@ describe("session board", () => {
 
   it("keeps stats and both actions visible in a constrained viewport", () => {
     const board = createSessionBoard(infoLines(), getSelectListTheme(), () => {});
-    const rendered = board.renderViewport?.(80, 8).join("\n") ?? "";
+    const lines = board.renderViewport?.(80, 8) ?? [];
+    const rendered = lines.join("\n");
 
+    expect(lines).toHaveLength(8);
     expect(rendered).toContain("stat 1");
     expect(rendered).toContain("export");
     expect(rendered).toContain("import");
@@ -60,6 +62,7 @@ describe("session board", () => {
     regions
       .find((region) => region.id === "session-stats-scroll")
       ?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    expect(regions.some((region) => region.id === "session-stats-scroll-scrollbar")).toBe(true);
 
     const rendered = board.renderViewport?.(60, 6).join("\n") ?? "";
     expect(rendered).not.toContain("stat 1");

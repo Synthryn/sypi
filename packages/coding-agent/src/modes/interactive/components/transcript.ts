@@ -1,6 +1,5 @@
 import {
   Container,
-  ScrollView,
   Spacer,
   Text,
   type CancelClaim,
@@ -12,6 +11,7 @@ import {
   getKeybindings,
 } from "@synthryn/sypi-tui";
 
+import { ScrollFrame } from "../../../core/tui/scroll-frame.ts";
 import { theme } from "../theme/theme.ts";
 import { formatKeyText } from "./keybinding-hints.ts";
 import {
@@ -56,6 +56,21 @@ function columnsFor(value: number): number {
 
 function rowsFor(value: number): number {
   return Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 1;
+}
+
+function transcriptViewportLines(
+  currentIndex: () => TranscriptLineIndex | undefined,
+  lineAt: (index: TranscriptLineIndex, line: number) => string | undefined,
+): VirtualizedLines {
+  return {
+    get length(): number {
+      return currentIndex()?.totalRows ?? 0;
+    },
+    lineAt: (line) => {
+      const index = currentIndex();
+      return index === undefined ? undefined : lineAt(index, line);
+    },
+  };
 }
 
 function rowForLine(index: TranscriptLineIndex, line: number): number {
@@ -104,6 +119,8 @@ export class TranscriptComponent extends Container {
   private volatileStart = -1;
   private renderedLineOffset = 0;
   private renderedColumns = 1;
+  private viewportIndex: TranscriptLineIndex | undefined;
+  private readonly viewportFrame: ScrollFrame;
   private readonly selectionController: TranscriptSelectionController;
   readonly cancelClaim: CancelClaim = {
     rung: "request",
@@ -121,6 +138,20 @@ export class TranscriptComponent extends Container {
     super();
     this.onOpen = options.onOpen;
     this.requestRender = options.requestRender ?? ((): void => {});
+    this.viewportFrame = new ScrollFrame({
+      columns: 1,
+      rows: 1,
+      id: "transcript-scroll",
+      scrollbar: "auto",
+      scrollbarTheme: {
+        track: (text) => theme.fg("dim", text),
+        thumb: (text) => theme.fg("accent", text),
+      },
+      lines: transcriptViewportLines(
+        () => this.viewportIndex,
+        (index, line) => this.lineAt(index, line),
+      ),
+    });
     this.selectionController = new TranscriptSelectionController(
       {
         getRenderedRawLines: () => this.renderedRawLines,
@@ -257,6 +288,8 @@ export class TranscriptComponent extends Container {
   override clear(): void {
     this.rows = [];
     this.scroll = 0;
+    this.viewportIndex = undefined;
+    this.viewportFrame.scrollToStart();
     this.renderCache.clear();
     this.invalidateLineIndexes();
     this.refreshVolatileStart();
@@ -500,6 +533,9 @@ export class TranscriptComponent extends Container {
         columns,
       );
       this.scroll = 0;
+      this.viewportIndex = undefined;
+      this.viewportFrame.setViewport(columns, budget);
+      this.viewportFrame.scrollToStart();
       this.renderedRawLines = empty;
       this.renderedLineRows = [];
       this.renderedLineOffset = 0;
@@ -515,33 +551,64 @@ export class TranscriptComponent extends Container {
       if (fullIndex.totalRows <= budget) {
         this.selectionController.clearIfColumnsChanged(fullIndex.columns);
         this.scroll = 0;
+        this.viewportIndex = fullIndex;
+        this.viewportFrame.setViewport(columns, budget);
+        this.viewportFrame.scrollToStart();
         const window = this.materializeWindow(fullIndex, 0, budget, context);
-        return this.paint(window.lines, columns, window.startRow);
+        const lines = this.viewportFrame
+          .renderViewport(columns, budget, this.viewportContext(context, 0))
+          .slice(0, window.lines.length);
+        return this.paint(clampLines(lines, columns), columns, window.startRow);
       }
       index = fullIndex;
     }
     this.selectionController.clearIfColumnsChanged(index.columns);
 
-    const maxScrollOffset = Math.max(0, index.totalRows - budget);
+    this.viewportIndex = index;
+    this.viewportFrame.setViewport(columns, budget);
+    const maxScrollOffset = this.viewportFrame.maxScrollOffset;
     const tailOffset = Math.max(0, Math.min(Math.floor(this.scroll), maxScrollOffset));
     const topOffset = maxScrollOffset - tailOffset;
-    const window = this.materializeWindow(index, topOffset, budget, context, index.columns);
-    const source: VirtualizedLines = {
-      length: index.totalRows,
-      lineAt: (line) => this.lineAt(index, line),
-    };
-    const scrollView = new ScrollView(source, {
-      height: budget,
-      scrollbar: "always",
-      theme: {
-        track: (text) => theme.fg("dim", text),
-        thumb: (text) => theme.fg("accent", text),
-      },
-    });
-    scrollView.setScrollOffset(topOffset);
-    const lines = scrollView.render(columns);
-    this.scroll = maxScrollOffset - scrollView.scrollOffset;
+    this.viewportFrame.setScrollOffset(topOffset);
+    const window = this.materializeWindow(
+      index,
+      this.viewportFrame.scrollOffset,
+      budget,
+      context,
+      index.columns,
+    );
+    const lines = this.viewportFrame.renderViewport(
+      columns,
+      budget,
+      this.viewportContext(context, maxScrollOffset),
+    );
+    this.scroll = maxScrollOffset - this.viewportFrame.scrollOffset;
     return this.paint(clampLines(lines, columns), columns, window.startRow, index.columns);
+  }
+
+  private viewportContext(
+    context: RenderContext | undefined,
+    maxScrollOffset: number,
+  ): RenderContext | undefined {
+    if (context === undefined) return undefined;
+    const wrap = (current: RenderContext): RenderContext => ({
+      publish: (region): void => {
+        current.publish({
+          ...region,
+          handlePointer: (intent): void => {
+            region.handlePointer(intent);
+            this.scroll = Math.max(0, maxScrollOffset - this.viewportFrame.scrollOffset);
+          },
+        });
+      },
+      offset: (rows, columns = 0): RenderContext => wrap(current.offset(rows, columns)),
+      ...(current.setBounds === undefined
+        ? {}
+        : {
+            setBounds: (bounds, anchor): void => current.setBounds?.(bounds, anchor),
+          }),
+    });
+    return wrap(context);
   }
 
   private append(

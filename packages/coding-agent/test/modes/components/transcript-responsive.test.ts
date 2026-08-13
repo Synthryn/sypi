@@ -233,9 +233,18 @@ describe("responsive transcript", () => {
   });
 
   it("keeps the selectable surface out of the scrollbar column", () => {
-    const regions: Array<{ readonly id: string; readonly width: number }> = [];
+    const regions: Array<{
+      readonly id: string;
+      readonly width: number;
+      readonly handlePointer: (intent: PointerIntent) => void;
+    }> = [];
     const context: RenderContext = {
-      publish: (region) => regions.push({ id: region.id, width: region.width }),
+      publish: (region) =>
+        regions.push({
+          id: region.id,
+          width: region.width,
+          handlePointer: (intent) => region.handlePointer(intent),
+        }),
       offset: () => context,
     };
     const transcript = new TranscriptComponent();
@@ -246,6 +255,11 @@ describe("responsive transcript", () => {
     transcript.renderViewport(20, 3, context);
 
     expect(regions.find((region) => region.id === "transcript-select-surface")?.width).toBe(19);
+    expect(regions.find((region) => region.id === "transcript-scroll-scrollbar")?.width).toBe(1);
+    const viewport = regions.find((region) => region.id === "transcript-scroll-viewport");
+    if (viewport === undefined) throw new Error("shared transcript viewport must publish");
+    viewport.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    expect(transcript.scrollOffset).toBe(1);
   });
 
   it("accounts for the scrollbar column before deciding whether content overflows", () => {
