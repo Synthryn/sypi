@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it } from "vitest";
-import type { Component, TUI } from "@synthryn/sypi-tui";
+import { visibleWidth, type Component, type TUI } from "@synthryn/sypi-tui";
 import type {
   ExtensionAPI,
   ExtensionCommandContext,
@@ -18,6 +18,7 @@ import {
 
 class FakePty extends EventEmitter implements LazyGitPty {
   killed = false;
+  readonly killSignals: Array<string | undefined> = [];
   readonly writes: string[] = [];
   readonly resizes: Array<readonly [number, number]> = [];
 
@@ -37,8 +38,9 @@ class FakePty extends EventEmitter implements LazyGitPty {
     this.resizes.push([columns, rows]);
   }
 
-  kill(): void {
+  kill(signal?: string): void {
     this.killed = true;
+    this.killSignals.push(signal);
   }
 
   emitData(data: string): void {
@@ -171,61 +173,206 @@ describe("sypi-lazygit", () => {
     });
   });
 
-  it("shows lazygit in a centered modal without pausing the host TUI", async () => {
-    const pty = new FakePty();
-    let signalRender: (() => void) | undefined;
-    const rendered = new Promise<void>((resolve) => {
-      signalRender = resolve;
-    });
-    const tui = {
-      terminal: {
-        columns: 100,
-        rows: 30,
+  it("frames and fits the PTY viewport from 20 columns through large terminals", async () => {
+    const cases = [
+      {
+        terminal: { columns: 20, rows: 12 },
+        modal: { columns: 20, rows: 12 },
+        inner: { columns: 14, rows: 8 },
+        maxHeight: "100%",
+        legend: "esc close",
       },
-      requestRender: (): void => signalRender?.(),
+      {
+        terminal: { columns: 80, rows: 24 },
+        modal: { columns: 72, rows: 21 },
+        inner: { columns: 66, rows: 17 },
+        maxHeight: "90%",
+        legend: "esc close · other keys + mouse control lazygit",
+      },
+      {
+        terminal: { columns: 120, rows: 40 },
+        modal: { columns: 108, rows: 36 },
+        inner: { columns: 102, rows: 32 },
+        maxHeight: "90%",
+        legend: "esc close · other keys + mouse control lazygit",
+      },
+      {
+        terminal: { columns: 200, rows: 60 },
+        modal: { columns: 120, rows: 54 },
+        inner: { columns: 114, rows: 50 },
+        maxHeight: "90%",
+        legend: "esc close · other keys + mouse control lazygit",
+      },
+    ] as const;
+
+    for (const testCase of cases) {
+      const pty = new FakePty();
+      let spawnedWith: LazyGitPtyOptions | undefined;
+      let signalRender: (() => void) | undefined;
+      const rendered = new Promise<void>((resolve) => {
+        signalRender = resolve;
+      });
+      const tui = {
+        terminal: testCase.terminal,
+        requestRender: (): void => signalRender?.(),
+      } as unknown as TUI;
+      const custom = async (
+        factory: unknown,
+        options: unknown,
+      ): Promise<LazyGitResult | undefined> => {
+        if (typeof options !== "object" || options === null) {
+          throw new Error("expected lazygit modal options");
+        }
+        const overlayOptions = Reflect.get(options, "overlayOptions");
+        if (typeof overlayOptions !== "function") {
+          throw new Error("expected lazygit overlay options function");
+        }
+        const create = factory as (
+          hostTui: TUI,
+          theme: unknown,
+          keybindings: unknown,
+          done: (value: LazyGitResult | undefined) => void,
+        ) => Component | Promise<Component>;
+        let resolveDone: ((value: LazyGitResult | undefined) => void) | undefined;
+        const done = new Promise<LazyGitResult | undefined>((resolve) => {
+          resolveDone = resolve;
+        });
+        const surface = await create(
+          tui,
+          {
+            fg: (_color: string, text: string): string => text,
+            bg: (_color: string, text: string): string => text,
+            bold: (text: string): string => text,
+          },
+          {},
+          (value) => resolveDone?.(value),
+        );
+        expect(overlayOptions()).toEqual({
+          anchor: "center",
+          width: testCase.modal.columns,
+          maxHeight: testCase.maxHeight,
+          dimBackground: true,
+          pointerPolicy: "full",
+        });
+        expect(overlayOptions()).not.toHaveProperty("fullscreen");
+
+        const initialLines = surface.renderViewport?.(testCase.modal.columns, testCase.modal.rows);
+        if (initialLines === undefined) throw new Error("expected lazygit viewport renderer");
+        await Promise.resolve();
+        expect(spawnedWith?.cols).toBe(testCase.inner.columns);
+        expect(spawnedWith?.rows).toBe(testCase.inner.rows);
+
+        const overlayColumn = Math.floor((testCase.terminal.columns - testCase.modal.columns) / 2);
+        const overlayRow = Math.floor((testCase.terminal.rows - testCase.modal.rows) / 2);
+        const innerColumn = overlayColumn + 4;
+        const innerRow = overlayRow + 2;
+        surface.inputLayer?.handleInput({ type: "key", data: "j" });
+        surface.inputLayer?.handleInput({
+          type: "pointer",
+          action: "press",
+          button: 0,
+          rawButton: 0,
+          column: innerColumn + 2,
+          row: innerRow + 3,
+          data: "",
+        });
+        surface.inputLayer?.handleInput({
+          type: "pointer",
+          action: "press",
+          button: 0,
+          rawButton: 0,
+          column: innerColumn - 1,
+          row: innerRow,
+          data: "",
+        });
+        expect(pty.writes).toEqual(["j", "\u001b[<0;3;4M"]);
+
+        pty.emitData(
+          `\u001b[1;1H${"L".repeat(testCase.inner.columns)}` +
+            `\u001b[${testCase.inner.rows};1H${"Z".repeat(testCase.inner.columns)}`,
+        );
+        await rendered;
+        const modalLines = surface.renderViewport?.(testCase.modal.columns, testCase.modal.rows);
+        if (modalLines === undefined) throw new Error("expected lazygit viewport renderer");
+        expect(modalLines).toHaveLength(testCase.modal.rows);
+        expect(modalLines.every((line) => visibleWidth(line) === testCase.modal.columns)).toBe(
+          true,
+        );
+        expect(modalLines[0]).toContain("lazygit");
+        expect(modalLines[0]?.startsWith("╭─ ")).toBe(true);
+        expect(modalLines.at(-1)).toContain(testCase.legend);
+        expect(modalLines.at(-1)?.startsWith("╰─ ")).toBe(true);
+        expect(modalLines.at(-1)?.endsWith("╯")).toBe(true);
+        expect(modalLines[2]).toContain("L".repeat(testCase.inner.columns));
+        expect(modalLines.at(-3)).toContain("Z".repeat(testCase.inner.columns));
+        expect(modalLines.slice(2, -2).join("\n")).not.toContain("…");
+
+        pty.emitExit(0);
+        const result = await done;
+        surface.dispose?.();
+        return result;
+      };
+      const ctx = {
+        cwd: "/repo",
+        ui: { custom },
+      } as unknown as ExtensionCommandContext;
+
+      await expect(
+        openLazygit(ctx, {
+          onPty: (value) => expect(value).toBe(pty),
+          ptySpawn: (_command, _args, spawnOptions) => {
+            spawnedWith = spawnOptions;
+            return pty;
+          },
+        }),
+      ).resolves.toEqual({ kind: "exit", code: 0, signal: null });
+      expect(pty.resizes).toEqual([]);
+      expect(pty.killed).toBe(false);
+    }
+  });
+
+  it("settles Escape and disposes the running lazygit PTY without forwarding it", async () => {
+    const pty = new FakePty();
+    const tui = {
+      terminal: { columns: 100, rows: 30 },
+      requestRender: (): void => undefined,
     } as unknown as TUI;
     const custom = async (
       factory: unknown,
-      options: unknown,
+      _options: unknown,
     ): Promise<LazyGitResult | undefined> => {
-      if (typeof options !== "object" || options === null) {
-        throw new Error("expected lazygit modal options");
-      }
-      const overlayOptions = Reflect.get(options, "overlayOptions");
-      if (typeof overlayOptions !== "function") {
-        throw new Error("expected lazygit overlay options function");
-      }
-      expect(overlayOptions()).toMatchObject({
-        anchor: "center",
-        width: 90,
-        maxHeight: 30,
-        dimBackground: true,
-        pointerPolicy: "full",
-      });
-      expect(overlayOptions()).not.toHaveProperty("fullscreen");
       const create = factory as (
         hostTui: TUI,
         theme: unknown,
         keybindings: unknown,
         done: (value: LazyGitResult | undefined) => void,
       ) => Component | Promise<Component>;
+      let surface: Component | undefined;
       let resolveDone: ((value: LazyGitResult | undefined) => void) | undefined;
       const done = new Promise<LazyGitResult | undefined>((resolve) => {
         resolveDone = resolve;
       });
-      const surface = await create(tui, {}, {}, (value) => {
-        resolveDone?.(value);
-      });
-      surface.renderViewport?.(90, 30);
+      surface = await create(
+        tui,
+        {
+          fg: (_color: string, text: string): string => text,
+          bg: (_color: string, text: string): string => text,
+          bold: (text: string): string => text,
+        },
+        {},
+        (value) => {
+          surface?.dispose?.();
+          resolveDone?.(value);
+        },
+      );
+      surface.renderViewport?.(90, 27);
       await Promise.resolve();
       surface.inputLayer?.handleInput({ type: "key", data: "j" });
-      pty.emitData("lazygit\n");
-      await rendered;
-      const modalLines = surface.renderViewport?.(90, 30);
-      if (modalLines === undefined) throw new Error("expected lazygit viewport renderer");
-      expect(modalLines.join("\n")).toContain("lazygit");
-      pty.emitExit(0);
+      expect(surface.cancelClaim?.rung).toBe("focused-layer");
+      expect(surface.cancelClaim?.isActive()).toBe(true);
+      surface.cancelClaim?.settle({ kind: "keyboard", data: "\u001b" });
       const result = await done;
+      expect(surface.cancelClaim?.isActive()).toBe(false);
       surface.dispose?.();
       return result;
     };
@@ -234,14 +381,8 @@ describe("sypi-lazygit", () => {
       ui: { custom },
     } as unknown as ExtensionCommandContext;
 
-    const result = await openLazygit(ctx, {
-      onPty: (value) => expect(value).toBe(pty),
-      ptySpawn: () => pty,
-    });
-
-    expect(result).toEqual({ kind: "exit", code: 0, signal: null });
+    await expect(openLazygit(ctx, { ptySpawn: () => pty })).resolves.toBeUndefined();
     expect(pty.writes).toEqual(["j"]);
-    expect(pty.resizes).toEqual([]);
-    expect(pty.killed).toBe(false);
+    expect(pty.killSignals).toEqual([process.platform === "win32" ? undefined : "SIGTERM"]);
   });
 });

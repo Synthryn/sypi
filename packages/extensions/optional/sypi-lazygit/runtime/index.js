@@ -1,9 +1,23 @@
+import { basename } from "node:path";
 import xterm from "@xterm/headless";
-import { modalOverlayOptions } from "@synthryn/sypi-coding-agent/extension-api";
+import { matchesKey } from "@synthryn/sypi-tui";
+import {
+  mountFramedOverlay,
+  tuiComponent,
+  visibleWidth,
+} from "@synthryn/sypi-coding-agent/extension-api";
 const LAZYGIT_COMMAND = "lazygit";
-const LEGACY_SLASH_COMMAND = "git";
-const LAZYGIT_MODAL_COLUMNS = 90;
-const LAZYGIT_MODAL_ROWS = 30;
+// Shared framed overlays reserve these asymmetric insets around their body.
+// Pointer reports remain screen-relative, so this geometry is load-bearing.
+const MODAL_FRAME_COLUMNS = 6;
+const MODAL_FRAME_ROWS = 4;
+const MODAL_CONTENT_COLUMN = 4;
+const MODAL_CONTENT_ROW = 2;
+const LAZYGIT_LEGENDS = [
+  "esc close · other keys + mouse control lazygit",
+  "esc close · keys + mouse to lazygit",
+  "esc close",
+];
 const HeadlessTerminal = xterm.Terminal;
 /*
  * The host decodes pointer reports in screen coordinates. A PTY application
@@ -23,28 +37,27 @@ function inputData(event, viewport) {
   return event.type === "key" ? event.data : pointerData(event, viewport);
 }
 function modalViewport(terminalColumns, terminalRows, columns, rows) {
+  const modalColumns = columns + MODAL_FRAME_COLUMNS;
+  const modalRows = rows + MODAL_FRAME_ROWS;
   return {
     columns,
     rows,
-    screenColumn: Math.max(0, Math.floor((terminalColumns - columns) / 2)),
-    screenRow: Math.max(0, Math.floor((terminalRows - rows) / 2)),
+    screenColumn: Math.max(
+      0,
+      Math.floor((terminalColumns - modalColumns) / 2) + MODAL_CONTENT_COLUMN,
+    ),
+    screenRow: Math.max(0, Math.floor((terminalRows - modalRows) / 2) + MODAL_CONTENT_ROW),
   };
 }
-/*
- * Lazygit needs more room than a picker, but a fixed cap keeps it reading as a
- * modal on large terminals. Overlay layout clamps these dimensions to the
- * viewport, including narrow terminals, without entering fullscreen mode.
- */
-function lazygitOverlayOptions() {
-  return {
-    ...modalOverlayOptions("normal"),
-    width: LAZYGIT_MODAL_COLUMNS,
-    maxHeight: LAZYGIT_MODAL_ROWS,
-    pointerPolicy: "full",
-  };
+function lazygitLegend(width) {
+  const available = Math.max(0, Math.floor(width) - 2);
+  return [LAZYGIT_LEGENDS.find((legend) => visibleWidth(legend) <= available) ?? ""];
 }
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
+}
+function terminatePty(pty) {
+  pty.kill(process.platform === "win32" ? undefined : "SIGTERM");
 }
 function isPtyModule(value) {
   if (typeof value !== "object" || value === null) return false;
@@ -195,14 +208,12 @@ export async function runLazygit(cwd, options = {}) {
 }
 /** Keep SyPi alive while a PTY-backed lazygit surface owns a centered overlay. */
 export function openLazygit(ctx, options = {}) {
-  return ctx.ui.custom(
-    async (tui, _theme, _keybindings, done) => {
-      let viewport = modalViewport(
-        tui.terminal.columns,
-        tui.terminal.rows,
-        Math.max(1, tui.terminal.columns),
-        Math.max(1, tui.terminal.rows),
-      );
+  let hostTui;
+  const controller = mountFramedOverlay(
+    ctx.ui,
+    (tui, _theme, _keybindings, done) => {
+      hostTui = tui;
+      let viewport = modalViewport(tui.terminal.columns, tui.terminal.rows, 1, 1);
       const terminal = new HeadlessTerminal({
         allowProposedApi: true,
         cols: viewport.columns,
@@ -214,14 +225,31 @@ export function openLazygit(ctx, options = {}) {
       let launchScheduled = false;
       let finished = false;
       let childExited = false;
+      let disposed = false;
+      let renderRevision = 0;
       let lastColumns = 0;
       let lastRows = 0;
       const finish = (result) => {
         if (finished) return;
         finished = true;
-        childExited = result.kind === "exit";
+        childExited = result?.kind === "exit";
         done(result);
       };
+      const managed = tuiComponent({
+        render: () => renderTerminal(terminal),
+        stateKey: () => `${terminal.cols}:${terminal.rows}:${renderRevision}`,
+        dispose: () => {
+          if (disposed) return;
+          disposed = true;
+          const runningPty = childExited ? undefined : pty;
+          finished = true;
+          try {
+            if (runningPty !== undefined) terminatePty(runningPty);
+          } finally {
+            terminal.dispose();
+          }
+        },
+      });
       const resizePty = (rawColumns, rawRows) => {
         const columns = Math.max(1, Math.floor(rawColumns));
         const rows = Math.max(1, Math.floor(rawRows));
@@ -248,6 +276,10 @@ export function openLazygit(ctx, options = {}) {
           columns: viewport.columns,
           rows: viewport.rows,
           onPty: (spawned) => {
+            if (finished || disposed) {
+              terminatePty(spawned);
+              return;
+            }
             pty = spawned;
             options.onPty?.(spawned);
             if (pendingInput !== "") {
@@ -258,7 +290,11 @@ export function openLazygit(ctx, options = {}) {
           onData: (data) => {
             if (finished) return;
             try {
-              terminal.write(data, () => tui.requestRender());
+              terminal.write(data, () => {
+                renderRevision += 1;
+                managed.invalidate();
+                tui.requestRender();
+              });
             } catch (error) {
               finish({
                 kind: "error",
@@ -268,12 +304,23 @@ export function openLazygit(ctx, options = {}) {
           },
         }).then(finish, (error) => finish({ kind: "error", message: errorMessage(error) }));
       };
+      const close = () => finish(undefined);
+      const cancelClaim = {
+        rung: "focused-layer",
+        isActive: () => !finished,
+        settle: close,
+      };
       const surface = {
+        cancelClaim,
         inputLayer: {
           pointerPolicy: "full",
           directPointer: true,
           handleInput: (event) => {
             if (finished) return;
+            if (event.type === "key" && matchesKey(event.data, "escape")) {
+              close();
+              return;
+            }
             const data = inputData(event, viewport);
             if (data === undefined) return;
             if (pty === undefined) {
@@ -296,7 +343,7 @@ export function openLazygit(ctx, options = {}) {
             launchScheduled = true;
             queueMicrotask(start);
           }
-          return renderTerminal(terminal);
+          return managed.render(width);
         },
         renderViewport: (width, rows) => {
           resizePty(width, rows);
@@ -304,23 +351,26 @@ export function openLazygit(ctx, options = {}) {
             launchScheduled = true;
             queueMicrotask(start);
           }
-          return renderTerminal(terminal);
+          return managed.render(width);
         },
-        invalidate: () => undefined,
-        dispose: () => {
-          const runningPty = childExited ? undefined : pty;
-          finished = true;
-          try {
-            runningPty?.kill(process.platform === "win32" ? undefined : "SIGTERM");
-          } finally {
-            terminal.dispose();
-          }
-        },
+        invalidate: () => managed.invalidate(),
+        dispose: () => managed.dispose?.(),
       };
       return surface;
     },
-    { overlay: true, overlayOptions: lazygitOverlayOptions },
+    {
+      title: `lazygit · ${basename(ctx.cwd) || "repository"}`,
+      size: "large",
+      pointerPolicy: "full",
+      legend: lazygitLegend,
+      cancelValue: () => undefined,
+      viewport: () =>
+        hostTui === undefined
+          ? {}
+          : { columns: hostTui.terminal.columns, rows: hostTui.terminal.rows },
+    },
   );
+  return controller.result;
 }
 function reportResult(ctx, result) {
   if (result === undefined || (result.kind === "exit" && result.code === 0)) return;
@@ -364,8 +414,8 @@ export function registerLazygit(api, dependencies = {}) {
       }
     },
   };
-  api.registerCommand(LAZYGIT_COMMAND, command);
-  api.registerCommand(LEGACY_SLASH_COMMAND, { ...command, hidden: true });
+  api.registerCommand("lazygit", command);
+  api.registerCommand("git", { ...command, hidden: true });
 }
 export default function lazygit(api) {
   registerLazygit(api);

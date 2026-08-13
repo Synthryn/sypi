@@ -51,6 +51,8 @@ export type {
 
 // ── overlays ──
 
+/** Mount a width-safe component with render caching and explicit invalidation. */
+export { tuiComponent } from "../core/tui/component.ts";
 /** Number of package-routed boards whose focused lifecycle is still open. */
 export { openBoardCount } from "../core/tui/overlay.ts";
 /** Visible list rows after centered-board chrome, capped for stable navigation. */

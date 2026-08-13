@@ -2,7 +2,8 @@
 
 Optional `/lazygit` integration for SyPi. When invoked from the interactive
 terminal, it checks that `lazygit` is available on `PATH` and shows the
-installed lazygit session in a fullscreen PTY overlay. SyPi keeps its TUI and
+installed lazygit session in a framed, centered PTY modal. Escape closes the
+modal; other keys and pointer input control lazygit. SyPi keeps its TUI and
 agent session alive underneath. SyPi does not bundle, reimplement, download,
 or configure lazygit.
 

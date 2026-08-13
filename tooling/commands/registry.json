@@ -673,7 +673,7 @@
       "why": "A person may want to improve their own draft before submitting it; the optional review flow makes the model call and editor replacement explicit without adding a model tool."
     },
     {
-      "name": "git",
+      "name": "lazygit",
       "kind": "command",
       "optional": true,
       "surface": "packages/extensions/optional/sypi-lazygit",
@@ -684,6 +684,14 @@
         "b4": true
       },
       "why": "Git work is a human-directed terminal session; the optional command overlays the installed lazygit workspace without recreating its UI or pausing the agent session."
+    },
+    {
+      "name": "git",
+      "kind": "alias",
+      "aliasOf": "lazygit",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-lazygit",
+      "why": "The legacy git spelling reaches the canonical lazygit modal without adding a second palette command."
     },
     {
       "name": "prompt",
