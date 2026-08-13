@@ -335,7 +335,8 @@ describe("sypi-lazygit", () => {
       await expect(
         openLazygit(ctx, {
           onPty: (value) => expect(value).toBe(pty),
-          ptySpawn: (_command, _args, spawnOptions) => {
+          ptySpawn: (_command, args, spawnOptions) => {
+            expect(args).toEqual(["--screen-mode", "full"]);
             spawnedWith = spawnOptions;
             return pty;
           },

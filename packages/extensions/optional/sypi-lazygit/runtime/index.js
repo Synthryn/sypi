@@ -9,6 +9,7 @@ import {
   visibleWidth,
 } from "@synthryn/sypi-coding-agent/extension-api";
 const LAZYGIT_COMMAND = "lazygit";
+const LAZYGIT_EMBEDDED_ARGS = ["--screen-mode", "full"];
 // Shared framed overlays reserve these asymmetric insets around their body.
 // Pointer reports remain screen-relative, so this geometry is load-bearing.
 const MODAL_FRAME_COLUMNS = 6;
@@ -296,6 +297,7 @@ export function openLazygit(ctx, options = {}) {
         if (finished) return;
         void runLazygit(ctx.cwd, {
           ...options,
+          args: options.args ?? LAZYGIT_EMBEDDED_ARGS,
           columns: viewport.columns,
           rows: viewport.rows,
           onPty: (spawned) => {

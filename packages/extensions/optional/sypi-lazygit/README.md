@@ -5,8 +5,11 @@ terminal, it checks that `lazygit` is available on `PATH` and shows the
 installed lazygit session in a framed PTY modal. The frame is centered when
 there is room, fills a short usable terminal, and shows a resize prompt before
 launching if the terminal is too short. Escape closes the modal; other keys and
-pointer input control lazygit. SyPi keeps its TUI and agent session alive
-underneath. SyPi does not bundle, reimplement, download, or configure lazygit.
+pointer input control lazygit. The embedded session starts in lazygit's full
+screen mode so only the focused panel is rendered; use `_` and `+` to cycle
+through lazygit's screen modes. SyPi keeps its TUI and agent session alive
+underneath. SyPi does not bundle, reimplement, download, or persistently
+configure lazygit.
 
 Install lazygit separately with the package manager for your platform, then
 install this extension. If lazygit is missing, `/lazygit` reports the missing
