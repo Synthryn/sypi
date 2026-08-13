@@ -4184,16 +4184,21 @@ describe("subagents /agents picker", () => {
     expect(applied).toEqual(["generalist"]);
   });
 
-  it("b: centered runForm task input spawns a background worktree child", async () => {
+  it("b: centered TextPrompt task input spawns a background worktree child", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
-    h.queueCustom("review the diff"); // centered runForm bg-task input
+    h.queueCustom("review the diff");
     await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "task", name: "reviewer" }));
+    expect(h.boardFrames.at(-1)).toEqual({
+      size: "normal",
+      title: "background task for reviewer",
+      legend: ["type the task · enter spawn · esc close"],
+    });
     expect(h.statuses.get("subagents")).toBeUndefined();
     expect(h.notifications.at(-1)?.message).toContain("background");
   });
 
-  it("b: esc-cancel on the centered runForm task input spawns nothing", async () => {
+  it("b: esc-cancel on the centered TextPrompt task input spawns nothing", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     // no queued custom result — the harness resolves undefined, matching esc.

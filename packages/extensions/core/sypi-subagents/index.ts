@@ -17,6 +17,7 @@ import {
   projectStateDir,
   clampLines,
   bindTheme,
+  TextPrompt,
   createSubagentAdapterRegistration,
   createSubagentMonitor,
   createSubagentToolAdapter,
@@ -82,7 +83,7 @@ import {
   renderCollisionReport,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
-import { Input, type SelectItem } from "@synthryn/sypi-tui";
+import type { SelectItem } from "@synthryn/sypi-tui";
 
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
 import { effectiveModelFor, realWiring } from "./adapter.ts";
@@ -1048,19 +1049,17 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
       // drills in from — escape aborts cleanly (no spawn), same as an empty
       // submission.
       const taskRun = await ctx.ui.runBoard<string | undefined>({
-        factory: (_tui, _theme, _keybindings, done) => {
-          const input = new Input();
-          input.focused = true;
-          input.onSubmit = (value: string): void => done(value);
-          input.onEscape = (): void => done(undefined);
-          return {
-            render: (width: number): string[] => [
-              ...input.render(Math.max(1, Math.floor(width) - 4)),
-            ],
-            invalidate: (): void => input.invalidate(),
-            handleInput: (data: string): void => input.handleInput(data),
-          };
-        },
+        factory: (tui, theme, _keybindings, done) =>
+          new TextPrompt({
+            theme: bindTheme(theme),
+            initialValue: "",
+            submitLabel: "spawn",
+            cancelLabel: "close",
+            regionIdPrefix: "subagents-task",
+            requestRender: (): void => tui.requestRender(),
+            onSubmit: done,
+            onCancel: (): void => done(undefined),
+          }),
         frame: {
           title: `background task for ${action.name}`,
           size: "normal",
