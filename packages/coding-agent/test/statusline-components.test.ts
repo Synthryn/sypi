@@ -176,6 +176,22 @@ describe("package-owned statusline components", () => {
     expect(lines[1]).not.toContain("elapsed ");
   });
 
+  it("keeps persistent statuses inside the HUD footer", () => {
+    const lines = renderHud(
+      {
+        modelName: "test-model",
+        profile: "personal",
+        usage: [],
+        footerStatuses: ["caffeinate: display awake", "sqlite-vec: fallback pure-js"],
+      },
+      Date.UTC(2026, 0, 1),
+      160,
+    ).map((line) => line.map((span) => span.text).join(""));
+
+    expect(lines.at(-1)).toBe("caffeinate: display awake · sqlite-vec: fallback pure-js");
+    expect(lines.every((line) => visibleWidth(line) <= 160)).toBe(true);
+  });
+
   it("wraps complete segments instead of dropping overflow", () => {
     const now = Date.UTC(2026, 0, 1, 0, 1, 0);
     const lines = renderHud(

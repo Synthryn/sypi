@@ -181,7 +181,7 @@ export class NotificationCenter implements Component {
     const count = notice.count > 1 ? theme.fg("muted", ` x${notice.count}`) : "";
     const message = notice.sanitizedMessage === "" ? "" : ` ${notice.sanitizedMessage}`;
     const line = truncateToWidth(`${label}${count}${message}`, columns, theme.fg("dim", "..."));
-    return [theme.surfaceFor("footer", line, columns)];
+    return [theme.surfaceFor("panel", line, columns)];
   }
 
   invalidate(): void {}
