@@ -78,6 +78,8 @@ export interface InteractiveAutocompleteProviderOptions {
 }
 
 const SETTINGS_CANDIDATE_PREFIX = "settings:";
+const SETTINGS_PREFIX = ":";
+const SETTINGS_ROUTE_PATTERN = /^\s*:([^\s]*)$/u;
 const CONTEXT_CANDIDATE_PREFIX = "context:";
 
 function replacePrefix(
@@ -275,6 +277,7 @@ export function createInteractiveAutocompleteProvider(
       ...(command.argumentHint ? { argumentHint: command.argumentHint } : {}),
       ...(command.description ? { inlineHint: command.description } : {}),
     },
+    hiddenFromCommandPalette: true,
   }));
 
   const builtinCommandNames = new Set([
@@ -295,7 +298,7 @@ export function createInteractiveAutocompleteProvider(
         ...(command.disabledRemedy ? { disabledRemedy: command.disabledRemedy } : {}),
         ...(command.description ? { inlineHint: command.description } : {}),
       },
-      ...(command.hidden === true ? { hiddenFromCommandPalette: true } : {}),
+      hiddenFromCommandPalette: true,
       ...(command.getArgumentCompletions === undefined
         ? {}
         : { getArgumentCompletions: command.getArgumentCompletions }),
@@ -317,15 +320,14 @@ export function createInteractiveAutocompleteProvider(
     options.fdPath,
   );
 
-  provider = createSettingsRouteProvider(provider, options.getSettingValue);
   provider = createContextReferenceProvider(provider);
   provider = createShellLauncherProvider(
     provider,
     options.getComposerHistory,
     options.getShellCommands,
   );
-
-  return createSkillLauncherProvider(provider, launcherSkills);
+  provider = createSkillLauncherProvider(provider, launcherSkills);
+  return createSettingsRouteProvider(provider, options.getSettingValue);
 }
 
 function createSettingsRouteProvider(
@@ -333,24 +335,20 @@ function createSettingsRouteProvider(
   getValue: (id: string) => string | undefined,
 ): AutocompleteProvider {
   return {
-    ...(provider.triggerCharacters === undefined
-      ? {}
-      : { triggerCharacters: provider.triggerCharacters }),
+    triggerCharacters: [...new Set([...(provider.triggerCharacters ?? []), SETTINGS_PREFIX])],
     getSuggestions: async (lines, cursorLine, cursorCol, requestOptions) => {
       const currentLine = lines[cursorLine] ?? "";
       const beforeCursor = currentLine.slice(0, cursorCol);
-      const match = /^\s*\/([^\s]*)$/u.exec(beforeCursor);
+      const match = SETTINGS_ROUTE_PATTERN.exec(beforeCursor);
+      if (match !== null) {
+        const query = match[1] ?? "";
+        const settings = settingAutocompleteItems(query, getValue);
+        return settings.length === 0
+          ? null
+          : { items: settings, prefix: `${SETTINGS_PREFIX}${query}` };
+      }
       const base = await provider.getSuggestions(lines, cursorLine, cursorCol, requestOptions);
-      const query = match?.[1];
-      if (query === undefined || query.length < 2) return base;
-      const settings = settingAutocompleteItems(query, getValue);
-      if (settings.length === 0) return base;
-      const existing = new Set(base?.items.map((item) => item.candidate?.id ?? item.value) ?? []);
-      const merged = [
-        ...(base?.items ?? []),
-        ...settings.filter((item) => !existing.has(item.candidate?.id ?? item.value)),
-      ];
-      return { items: merged, prefix: `/${query}` };
+      return base;
     },
     applyCompletion: (lines, cursorLine, cursorCol, item, prefix) => {
       if (item.candidate?.id.startsWith(SETTINGS_CANDIDATE_PREFIX) === true) {

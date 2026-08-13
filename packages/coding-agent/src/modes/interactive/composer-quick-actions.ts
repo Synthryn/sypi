@@ -4,27 +4,14 @@ import {
   type ComposerQuickPaletteItem,
 } from "./components/composer-quick-palette.ts";
 
-export type ComposerHelpAction = "/" | "$" | "@" | "!" | "!!" | "controls" | "history";
-export type QuickControlAction =
-  | "model"
-  | "effort"
-  | "profile"
-  | "plan"
-  | "permissions"
-  | "theme"
-  | "context"
-  | "usage"
-  | "settings";
+export type ComposerHelpAction = "/" | ":" | "$" | "@" | "!" | "!!" | "controls" | "history";
+export type QuickControlAction = "model" | "effort" | "plan" | "permissions";
 
 export interface QuickControlValues {
   readonly model: string;
   readonly effort: string;
-  readonly profile: string;
   readonly plan: string;
   readonly permissions: string;
-  readonly theme: string;
-  readonly context: string;
-  readonly usage: string;
 }
 
 interface OpenComposerQuickPaletteOptions {
@@ -76,7 +63,8 @@ export function openComposerQuickPalette(options: OpenComposerQuickPaletteOption
 
 export function composerHelpItems(): readonly ComposerQuickPaletteItem[] {
   return [
-    paletteItem("/", "/ actions", "commands, settings rows, sessions, models, and extensions"),
+    paletteItem("/", "/ commands", "built-in commands and command arguments"),
+    paletteItem(":", ": settings", "deep-link to a settings category or row"),
     paletteItem("$", "$ skills", "invoke an installed skill inline"),
     paletteItem(
       "@",
@@ -89,11 +77,7 @@ export function composerHelpItems(): readonly ComposerQuickPaletteItem[] {
       "!! private shell",
       "run a command without adding its output to model context",
     ),
-    paletteItem(
-      "controls",
-      "= controls",
-      "model, effort, profile, plan, trust, theme, context, and usage",
-    ),
+    paletteItem("controls", "= controls", "model, effort, plan, and project trust"),
     paletteItem(
       "history",
       "ctrl+r history",
@@ -106,13 +90,8 @@ export function quickControlItems(values: QuickControlValues): readonly Composer
   return [
     paletteItem("model", "model", values.model),
     paletteItem("effort", "effort", values.effort),
-    paletteItem("profile", "profile", values.profile),
     paletteItem("plan", "plan mode", values.plan),
     paletteItem("permissions", "project trust", values.permissions),
-    paletteItem("theme", "theme", values.theme),
-    paletteItem("context", "context", values.context),
-    paletteItem("usage", "usage", values.usage),
-    paletteItem("settings", "all settings", "open the complete settings board"),
   ];
 }
 

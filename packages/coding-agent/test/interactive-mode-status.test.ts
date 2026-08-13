@@ -838,7 +838,7 @@ describe("createInteractiveAutocompleteProvider", () => {
     );
     const signal = new AbortController().signal;
 
-    expect(provider.triggerCharacters).toEqual(["@", "!", "$"]);
+    expect(provider.triggerCharacters).toEqual(["@", "!", "$", ":"]);
     const slash = await provider.getSuggestions(["/skill"], 0, 6, { signal });
     expect(slash?.items.some((item) => item.value === "skill:review-code") ?? false).toBe(false);
     const slashArgument = "/model $review";
@@ -869,13 +869,13 @@ describe("createInteractiveAutocompleteProvider", () => {
     );
   });
 
-  test("searches settings rows from the slash palette and shows current values", async () => {
+  test("searches settings rows from the colon palette and shows current values", async () => {
     const provider = createInteractiveAutocompleteProvider(
       createAutocompleteProviderOptions({
         getSettingValue: (id) => (id === "cache-miss-notices" ? "on" : undefined),
       }),
     );
-    const line = "/cache";
+    const line = ":cache";
     const suggestions = await provider.getSuggestions([line], 0, line.length, {
       signal: new AbortController().signal,
     });
@@ -891,8 +891,15 @@ describe("createInteractiveAutocompleteProvider", () => {
     expect(provider.applyCompletion([line], 0, line.length, item, suggestions.prefix)).toEqual({
       lines: ["/settings interaction/cache-miss-notices"],
       cursorLine: 0,
-      cursorCol: 40,
+      cursorCol: "/settings interaction/cache-miss-notices".length,
     });
+
+    const slash = await provider.getSuggestions(["/cache"], 0, 6, {
+      signal: new AbortController().signal,
+    });
+    expect(
+      slash?.items.some((candidate) => candidate.candidate?.id.startsWith("settings:")) ?? false,
+    ).toBe(false);
   });
 
   test("merges virtual context references with @file completion", async () => {

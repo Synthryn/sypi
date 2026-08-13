@@ -2321,6 +2321,35 @@ void describe("Editor component", () => {
       assert.strictEqual(editor.getText(), "Work");
     });
 
+    void it("uses command-palette completion for colon settings routes", async () => {
+      const editor = new Editor(createTestTUI(), defaultEditorTheme);
+      const forceValues: boolean[] = [];
+      const mockProvider: AutocompleteProvider = {
+        triggerCharacters: [":"],
+        getSuggestions: async (lines, _cursorLine, cursorCol, options) => {
+          const prefix = (lines[0] || "").slice(0, cursorCol);
+          if (prefix !== ":ap") return null;
+          forceValues.push(options.force ?? false);
+          if (options.force) return null;
+          return {
+            items: [{ value: ":appearance/theme", label: "theme" }],
+            prefix,
+          };
+        },
+        applyCompletion,
+      };
+
+      editor.setAutocompleteProvider(mockProvider);
+      editor.setText(":ap");
+      editor.handleInput("\t");
+      await flushAutocomplete();
+
+      assert.deepStrictEqual(forceValues, [false]);
+      assert.strictEqual(editor.isShowingAutocomplete(), true);
+      editor.handleInput("\t");
+      assert.strictEqual(editor.getText(), ":appearance/theme");
+    });
+
     void it("shows menu when force-file has multiple suggestions", async () => {
       const editor = new Editor(createTestTUI(), defaultEditorTheme);
 

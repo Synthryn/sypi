@@ -27,6 +27,7 @@ The editor can be replaced temporarily by built-in UI such as `/settings` or by 
 | Skills               | Type `$` to fuzzy-search installed skills                                                    |
 | Shell command        | Type `!` for recent commands and package scripts; output is sent to the model                |
 | Hidden shell command | Type `!!` for the same launcher without sending output to the model                          |
+| Settings deep links  | Type `:` to fuzzy-search a settings category or row                                          |
 | Contextual help      | Type `?` on empty input                                                                      |
 | Quick controls       | Type `=` on empty input                                                                      |
 | History search       | Ctrl+R fuzzy-searches sent prompts, or shell history when the draft starts with `!`          |
@@ -42,15 +43,15 @@ Virtual context references are resolved only when a prompt is sent:
 - `@last-output` attaches the latest shell or tool result.
 - `@symbol:Name` asks CodeGraph for an indexed symbol when CodeGraph is available in the project.
 
-Click model, effort, profile, plan, context, or usage in the footer to open its live control. Every
-click target has the same keyboard-accessible destination in `=` quick controls.
+Click model, effort, profile, plan, context, or usage in the footer to open its live control. The
+model, effort, plan, and project-trust controls also have immediate actions in `=` quick controls.
 
 ## Slash Commands
 
-Type `/` in the editor to open command completion. The same palette searches individual settings
-rows and displays their current values; choosing one opens `/settings` at that row. Extensions can
-register custom commands, skills are available as `/skill:name`, and prompt templates expand via
-`/templatename`.
+Type `/` in the editor to open the built-in command palette. Installed extension commands and
+prompt templates remain directly invokable as `/name`, but do not add rows to this core palette.
+Type `:` to search settings categories and rows; choosing one inserts `/settings` at that location.
+Skills are available as `$name`, and prompt templates expand via `/templatename`.
 
 | Command                  | Description                                                                |
 | ------------------------ | -------------------------------------------------------------------------- |
