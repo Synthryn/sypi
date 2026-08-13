@@ -6228,7 +6228,7 @@ pre.conversation-code-block {
 .toast {
   border: 1px solid var(--line-strong);
   background: var(--surface);
-  width: min(620px, 100%);
+  width: min(100%, 72ch);
   max-width: 100%;
   color: var(--ink);
   box-shadow: var(--shadow-soft);
