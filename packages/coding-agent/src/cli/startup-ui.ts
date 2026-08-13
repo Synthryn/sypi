@@ -44,6 +44,10 @@ const OFFICIAL_CONFIG_DIR_NAME = ".sypi";
 
 type BrowserLauncher = (url: string) => Promise<void>;
 
+function syncTerminalCanvas(ui: TUI): void {
+  ui.setTerminalBackgroundColor(theme.getBgRgb("canvasBg"));
+}
+
 async function createStartupFirstRunProviderRoute(): Promise<FirstRunProviderRoute> {
   const agentDir = getAgentDir();
   const profileName = resolveEffectiveProfile({
@@ -147,6 +151,7 @@ export async function createStartupTui(settingsManager: SettingsManager): Promis
   // Fullscreen startup surfaces (first-run setup) paint the themed canvas
   // background, matching the main TUI host (interactive-mode.ts).
   ui.setLinePainter((line, width) => theme.surface("canvasBg", line, width));
+  syncTerminalCanvas(ui);
   return ui;
 }
 
@@ -183,6 +188,7 @@ async function applyDetectedStartupTheme(ui: TUI, settingsManager: SettingsManag
 
   const terminalTheme = await detectTerminalThemeForAuto({ ui, timeoutMs: 100 });
   setTheme(resolveStartupTheme(settingsManager, terminalTheme));
+  syncTerminalCanvas(ui);
   ui.invalidate();
   ui.requestRender();
 }
@@ -383,6 +389,7 @@ export async function showFirstTimeSetup(
       ui.start();
       const detectedTheme = await detectTerminalThemeForAuto({ ui, timeoutMs: 100 });
       setTheme(resolveStartupTheme(settingsManager, detectedTheme));
+      syncTerminalCanvas(ui);
       let providerRoute = options.providerRoute;
       if (providerRoute === undefined) {
         try {
@@ -404,6 +411,7 @@ export async function showFirstTimeSetup(
         openUrl: options.openUrl ?? openBrowser,
         onThemePreview: (themeName) => {
           setTheme(themeName);
+          syncTerminalCanvas(ui);
           ui.requestRender();
         },
         onRequestRender: () => ui.requestRender(),

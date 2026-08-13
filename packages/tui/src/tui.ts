@@ -58,7 +58,27 @@ const KITTY_SEQUENCE_PREFIX = "\x1b_G";
 // regex literal trip eslint's no-control-regex, so the ESC byte comes from a
 // string constant instead.
 const ESC = "\u{1b}";
+const OSC = `${ESC}]`;
+const STRING_TERMINATOR = `${ESC}\\`;
+const RESET_DYNAMIC_BACKGROUND = `${OSC}111${STRING_TERMINATOR}`;
 const CELL_SIZE_RESPONSE_PATTERN = new RegExp(`^${ESC}\\[6;(\\d+);(\\d+)t$`);
+
+function assertRgbChannel(channel: number, name: string): void {
+  if (!Number.isInteger(channel) || channel < 0 || channel > 255) {
+    throw new RangeError(`terminal background ${name} channel must be an integer from 0 to 255`);
+  }
+}
+
+function hexChannel(channel: number): string {
+  return channel.toString(16).padStart(2, "0");
+}
+
+function dynamicBackgroundSequence(color: RgbColor): string {
+  assertRgbChannel(color.r, "red");
+  assertRgbChannel(color.g, "green");
+  assertRgbChannel(color.b, "blue");
+  return `${OSC}11;rgb:${hexChannel(color.r)}/${hexChannel(color.g)}/${hexChannel(color.b)}${STRING_TERMINATOR}`;
+}
 
 function dimLine(line: string): string {
   if (line.length === 0) return line;
@@ -707,6 +727,8 @@ export class TUI extends Container {
   private textSelectionBannerRow: number | undefined;
   private inputListeners = new Set<InputListener>();
   private linePainter: ((line: string, width: number) => string) | undefined;
+  private terminalBackgroundColor: RgbColor | undefined;
+  private terminalBackgroundApplied = false;
 
   /** Global callback for debug key (Shift+Ctrl+D). Called before input is forwarded to focused component. */
   public onDebug?: () => void;
@@ -881,6 +903,29 @@ export class TUI extends Container {
   setLinePainter(painter: ((line: string, width: number) => string) | undefined): void {
     this.linePainter = painter;
     this.requestRender(true);
+  }
+
+  /** Match terminal-owned pixel margins to the application canvas while this TUI is active. */
+  setTerminalBackgroundColor(color: RgbColor | undefined): void {
+    if (color !== undefined) {
+      assertRgbChannel(color.r, "red");
+      assertRgbChannel(color.g, "green");
+      assertRgbChannel(color.b, "blue");
+    }
+    const unchanged =
+      color === undefined
+        ? this.terminalBackgroundColor === undefined
+        : this.terminalBackgroundColor?.r === color.r &&
+          this.terminalBackgroundColor.g === color.g &&
+          this.terminalBackgroundColor.b === color.b;
+    if (unchanged) return;
+    this.terminalBackgroundColor = color === undefined ? undefined : { ...color };
+    if (this.lifecycle !== "running") return;
+    if (this.terminalBackgroundColor === undefined) {
+      this.resetTerminalBackgroundColor();
+    } else {
+      this.applyTerminalBackgroundColor();
+    }
   }
 
   /**
@@ -1783,6 +1828,7 @@ export class TUI extends Container {
         },
       );
       this.lifecycle = "running";
+      this.applyTerminalBackgroundColor();
       this.terminal.hideCursor();
       this.syncPointerTracking();
       if (this.terminalColorSchemeNotificationsEnabled) {
@@ -1794,6 +1840,7 @@ export class TUI extends Container {
       this.lifecycle = "paused";
       const failures: unknown[] = [error];
       this.restorePointerTracking(failures);
+      this.restoreTerminalBackgroundColor(failures);
       try {
         this.terminal.stop();
       } catch (stopError: unknown) {
@@ -1928,6 +1975,7 @@ export class TUI extends Container {
         collectFailure(failures, error);
       }
     }
+    this.restoreTerminalBackgroundColor(failures);
     // Move cursor to the end of the content to prevent overwriting/artifacts on exit
     if (!usedAlternateScreen && this.previousLines.length > 0) {
       // Overwrite the inverted cursor with a normal space to clear the artifact
@@ -1961,6 +2009,26 @@ export class TUI extends Container {
     }
     try {
       this.terminal.stop();
+    } catch (error: unknown) {
+      collectFailure(failures, error);
+    }
+  }
+
+  private applyTerminalBackgroundColor(): void {
+    if (this.terminalBackgroundColor === undefined) return;
+    this.terminal.write(dynamicBackgroundSequence(this.terminalBackgroundColor));
+    this.terminalBackgroundApplied = true;
+  }
+
+  private resetTerminalBackgroundColor(): void {
+    if (!this.terminalBackgroundApplied) return;
+    this.terminal.write(RESET_DYNAMIC_BACKGROUND);
+    this.terminalBackgroundApplied = false;
+  }
+
+  private restoreTerminalBackgroundColor(failures: unknown[]): void {
+    try {
+      this.resetTerminalBackgroundColor();
     } catch (error: unknown) {
       collectFailure(failures, error);
     }

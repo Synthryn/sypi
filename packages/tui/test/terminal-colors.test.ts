@@ -251,3 +251,40 @@ void describe("TUI.queryTerminalBackgroundColor", () => {
     }
   });
 });
+
+void describe("TUI.setTerminalBackgroundColor", () => {
+  void it("applies the canvas color while active and restores the terminal default", () => {
+    const terminal = new TestTerminal();
+    const tui = new TUI(terminal);
+    const first = "\x1b]11;rgb:15/12/1f\x1b\\";
+    const second = "\x1b]11;rgb:1a/1b/26\x1b\\";
+    const reset = "\x1b]111\x1b\\";
+
+    tui.setTerminalBackgroundColor({ r: 21, g: 18, b: 31 });
+    assert.ok(!terminal.writes.includes(first));
+    tui.start();
+    assert.strictEqual(terminal.writes.filter((write) => write === first).length, 1);
+
+    tui.setTerminalBackgroundColor({ r: 21, g: 18, b: 31 });
+    assert.strictEqual(terminal.writes.filter((write) => write === first).length, 1);
+    tui.setTerminalBackgroundColor({ r: 26, g: 27, b: 38 });
+    assert.strictEqual(terminal.writes.filter((write) => write === second).length, 1);
+
+    tui.stop();
+    assert.strictEqual(terminal.writes.filter((write) => write === reset).length, 1);
+    tui.start();
+    assert.strictEqual(terminal.writes.filter((write) => write === second).length, 2);
+    tui.setTerminalBackgroundColor(undefined);
+    assert.strictEqual(terminal.writes.filter((write) => write === reset).length, 2);
+    tui.stop();
+    assert.strictEqual(terminal.writes.filter((write) => write === reset).length, 2);
+  });
+
+  void it("rejects invalid color channels", () => {
+    const tui = new TUI(new TestTerminal());
+    assert.throws(
+      () => tui.setTerminalBackgroundColor({ r: 256, g: 0, b: 0 }),
+      /red channel must be an integer from 0 to 255/,
+    );
+  });
+});

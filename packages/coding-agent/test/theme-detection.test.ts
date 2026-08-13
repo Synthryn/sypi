@@ -233,6 +233,9 @@ describe("theme color mode", () => {
     expect(ansi256.getFgAnsi("accent")).toMatch(/^\u001b\[38;5;\d+m$/u);
     // oxlint-disable-next-line eslint/no-control-regex -- asserting ANSI 16/256/truecolor codes requires matching the ESC control byte
     expect(truecolor.getFgAnsi("accent")).toMatch(/^\u001b\[38;2;\d+;\d+;\d+m$/u);
+    expect(truecolor.getBgRgb("canvasBg")).toEqual({ r: 21, g: 18, b: 31 });
+    expect(ansi256.getBgRgb("canvasBg")).toEqual({ r: 0, g: 0, b: 0 });
+    expect(ansi16.getBgRgb("canvasBg")).toBeUndefined();
   });
 
   it("keeps a neutral 16-color conversion in the bright-black slot", () => {

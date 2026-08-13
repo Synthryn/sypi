@@ -718,9 +718,13 @@ export class InteractiveMode {
       this.ui,
       this.settingsManager,
       (message) => this.showError(message),
-      () => this.updateEditorBorderColor(),
+      () => {
+        this.ui.setTerminalBackgroundColor(theme.getBgRgb("canvasBg"));
+        this.updateEditorBorderColor();
+      },
     );
     this.ui.setLinePainter((line, width) => theme.surface("canvasBg", line, width));
+    this.ui.setTerminalBackgroundColor(theme.getBgRgb("canvasBg"));
 
     this.loginFlow = new LoginFlow({
       ui: this.ui,
@@ -921,6 +925,7 @@ export class InteractiveMode {
     // Set up theme file watcher
     onThemeChange(() => {
       this.ui.invalidate();
+      this.ui.setTerminalBackgroundColor(theme.getBgRgb("canvasBg"));
       this.updateEditorBorderColor();
       this.ui.requestRender();
     });
