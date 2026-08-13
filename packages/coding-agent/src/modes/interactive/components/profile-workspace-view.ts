@@ -1,11 +1,13 @@
 import {
   type Component,
   type RenderContext,
-  SelectList,
   type SelectListLayoutOptions,
   truncateToWidth,
   wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
+import { Picker, type PickerItem, type PickerSelection } from "../../../core/tui/picker.ts";
+import type { Binding } from "../../../core/tui/list-surface-event.ts";
+import { legendLine } from "../../../core/tui/legend.ts";
 import {
   padVisible,
   profileDescription,
@@ -15,7 +17,7 @@ import {
 } from "./profile-inspector.ts";
 import { type ProfileSettingsComponent, type ProfileRepairComponent } from "./profile-settings.ts";
 import { starterProfileDisplayName } from "../../../core/starter-profiles.ts";
-import { getSelectListTheme, theme } from "../theme/theme.ts";
+import { theme } from "../theme/theme.ts";
 import { cloneProfile } from "../../../core/profile-clone.ts";
 import {
   isProfileName,
@@ -40,6 +42,89 @@ export const PROFILE_LIST_LAYOUT: SelectListLayoutOptions = {
 };
 const CANCEL = "__cancel__";
 
+const PROFILE_PREVIEW_BINDING: Binding = {
+  kind: "move",
+  capability: "cursor",
+  keys: [
+    ["\x1b[A", -1],
+    ["\x1b[B", 1],
+  ],
+  keyHint: "↑↓",
+  pointers: ["wheel"],
+  pointerHint: "wheel",
+  action: "preview",
+};
+const PROFILE_USE_BINDING: Binding = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["\r", 0]],
+  keyHint: "enter",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "use",
+};
+const PROFILE_ACTIONS_BINDING: Binding = {
+  kind: "point",
+  capability: "pin",
+  keys: [["\t", 0]],
+  keyHint: "tab",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "actions",
+};
+const PROFILE_SEARCH_BINDING: Binding = {
+  kind: "text",
+  capability: "type",
+  keys: [["/", 0]],
+  keyHint: "/",
+  pointers: [],
+  pointerHint: "",
+  action: "search",
+};
+const PROFILE_EDIT_BINDING: Binding = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["e", 0]],
+  keyHint: "e",
+  pointers: [],
+  pointerHint: "",
+  action: "edit",
+};
+const PROFILE_NEW_BINDING: Binding = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["n", 0]],
+  keyHint: "n",
+  pointers: [],
+  pointerHint: "",
+  action: "new",
+};
+const PROFILE_BACK_BINDING: Binding = {
+  kind: "cancel",
+  capability: "dismiss",
+  keys: [["\x1b", 0]],
+  keyHint: "esc",
+  pointers: [],
+  pointerHint: "",
+  action: "back",
+};
+
+function profileCommitBinding(action: string): Binding {
+  return {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action,
+  };
+}
+
+function profileLegend(bindings: readonly Binding[], width: number): string {
+  return theme.fg("muted", legendLine(bindings, width));
+}
+
 export interface ProfileWorkspaceListOptions {
   readonly names: readonly string[];
   readonly selected: string | undefined;
@@ -52,7 +137,84 @@ export interface ProfileWorkspaceListOptions {
   readonly onClose: () => void;
 }
 
-export function makeProfilePicker(options: ProfileWorkspaceListOptions): SelectList {
+interface SharedProfilePickerOptions {
+  readonly items: readonly PickerItem<string>[];
+  readonly selected?: string;
+  readonly maxVisibleRows: number;
+  readonly layout: SelectListLayoutOptions;
+  readonly emptyState?: string;
+  readonly onSelectionChange?: (selection: PickerSelection<string>) => void;
+  readonly onSelect: (selection: PickerSelection<string>) => void;
+  readonly onCancel: () => void;
+}
+
+export interface ProfileWorkspacePicker extends Component {
+  getSelection(): PickerSelection<string> | undefined;
+  handleInput(data: string): void;
+  setMaxVisible(rows: number): void;
+}
+
+class SharedProfilePicker implements ProfileWorkspacePicker {
+  private readonly options: SharedProfilePickerOptions;
+  private picker: Picker<string>;
+  private selected: string | undefined;
+  private maxVisibleRows: number;
+
+  constructor(options: SharedProfilePickerOptions) {
+    this.options = options;
+    this.selected = options.selected;
+    this.maxVisibleRows = options.maxVisibleRows;
+    this.picker = this.createPicker();
+  }
+
+  getSelection(): PickerSelection<string> | undefined {
+    return this.picker.getSelection();
+  }
+
+  setMaxVisible(rows: number): void {
+    const next = Number.isFinite(rows) ? Math.max(1, Math.floor(rows)) : 1;
+    if (next === this.maxVisibleRows) return;
+    this.selected = this.picker.getSelection()?.value;
+    this.maxVisibleRows = next;
+    this.picker = this.createPicker();
+  }
+
+  handleInput(data: string): void {
+    this.picker.handleInput(data);
+  }
+
+  invalidate(): void {
+    this.picker.invalidate();
+  }
+
+  render(width: number, context?: RenderContext): string[] {
+    return this.picker.render(width, context);
+  }
+
+  private createPicker(): Picker<string> {
+    const common = {
+      items: this.options.items,
+      maxVisibleRows: this.maxVisibleRows,
+      layout: this.options.layout,
+      legend: false as const,
+      ...(this.options.emptyState === undefined ? {} : { emptyState: this.options.emptyState }),
+      onSelectionChange: (selection: PickerSelection<string>): void => {
+        this.selected = selection.value;
+        this.options.onSelectionChange?.(selection);
+      },
+      onSelect: (selection: PickerSelection<string>): void => {
+        this.selected = selection.value;
+        this.options.onSelect(selection);
+      },
+      onCancel: this.options.onCancel,
+    };
+    return this.selected === undefined
+      ? new Picker({ ...common, selectedIndex: 0 })
+      : new Picker({ ...common, selectedValue: this.selected });
+  }
+}
+
+export function makeProfilePicker(options: ProfileWorkspaceListOptions): ProfileWorkspacePicker {
   const items = options.names.map((name) => {
     const body = options.readProfile(name);
     const stored = options.isStored(name);
@@ -69,15 +231,19 @@ export function makeProfilePicker(options: ProfileWorkspaceListOptions): SelectL
       ...(stored ? {} : { disabled: true }),
     };
   });
-  const list = new SelectList(items, PROFILE_LIST_ROWS, getSelectListTheme(), PROFILE_LIST_LAYOUT);
-  const initialIndex = options.names.indexOf(options.selected ?? options.activeProfile);
-  if (initialIndex >= 0) list.setSelectedIndex(initialIndex);
-  list.onSelectionChange = (item) => options.onSelectionChange(item.value);
-  list.onSelect = (item) => {
-    if (!item.disabled) void options.onUse(item.value);
-  };
-  list.onCancel = options.onClose;
-  return list;
+  const selected = options.selected ?? options.activeProfile;
+  return new SharedProfilePicker({
+    items,
+    ...(options.names.includes(selected) ? { selected } : {}),
+    maxVisibleRows: PROFILE_LIST_ROWS,
+    layout: { ...PROFILE_LIST_LAYOUT, regionIdPrefix: "select-item" },
+    emptyState: "no profiles yet",
+    onSelectionChange: (selection) => options.onSelectionChange(selection.value),
+    onSelect: (selection) => {
+      if (selection.item.disabled !== true) void options.onUse(selection.value);
+    },
+    onCancel: options.onClose,
+  });
 }
 
 export function makeProfileActionList(options: {
@@ -88,7 +254,7 @@ export function makeProfileActionList(options: {
   readonly isStored: (name: string) => boolean;
   readonly onAction: (action: string) => void;
   readonly onCancel: () => void;
-}): SelectList | undefined {
+}): ProfileWorkspacePicker | undefined {
   const name = options.selected;
   if (name === undefined || !options.names.includes(name)) return undefined;
   const body = options.readProfile(name);
@@ -149,13 +315,13 @@ export function makeProfileActionList(options: {
       disabled: body === undefined,
     },
   ];
-  const list = new SelectList(items, items.length, getSelectListTheme(), {
-    ...PROFILE_LIST_LAYOUT,
-    regionIdPrefix: "profile-action-item",
+  return new SharedProfilePicker({
+    items,
+    maxVisibleRows: items.length,
+    layout: { ...PROFILE_LIST_LAYOUT, regionIdPrefix: "profile-action-item" },
+    onSelect: (selection) => options.onAction(selection.value),
+    onCancel: options.onCancel,
   });
-  list.onSelect = (item) => options.onAction(item.value);
-  list.onCancel = options.onCancel;
-  return list;
 }
 
 export function makeProfileStartingPointList(options: {
@@ -166,7 +332,7 @@ export function makeProfileStartingPointList(options: {
   readonly globalProfile: string | undefined;
   readonly onSelect: (source: string | undefined) => void;
   readonly onCancel: () => void;
-}): SelectList {
+}): ProfileWorkspacePicker {
   const choices = [
     {
       value: "blank",
@@ -193,13 +359,14 @@ export function makeProfileStartingPointList(options: {
   addSource(options.selected, "selected profile", "copy the profile currently previewed");
   addSource(options.activeProfile, "active here", "copy the profile this session is using");
   addSource(options.globalProfile, "global default", "copy the profile in state.json");
-  const list = new SelectList(choices, choices.length, getSelectListTheme(), {
-    ...PROFILE_LIST_LAYOUT,
-    regionIdPrefix: "profile-source-item",
+  return new SharedProfilePicker({
+    items: choices,
+    maxVisibleRows: choices.length,
+    layout: { ...PROFILE_LIST_LAYOUT, regionIdPrefix: "profile-source-item" },
+    onSelect: (selection) =>
+      options.onSelect(selection.value === "blank" ? undefined : selection.value),
+    onCancel: options.onCancel,
   });
-  list.onSelect = (item) => options.onSelect(item.value === "blank" ? undefined : item.value);
-  list.onCancel = options.onCancel;
-  return list;
 }
 
 export function makeProfileDeleteList(options: {
@@ -210,7 +377,7 @@ export function makeProfileDeleteList(options: {
   readonly projectPinnedProfile: string | undefined;
   readonly onDelete: (successor?: string) => void;
   readonly onCancel: () => void;
-}): SelectList {
+}): ProfileWorkspacePicker {
   const needsSuccessor =
     options.name === options.activeProfile ||
     options.name === options.globalProfile ||
@@ -227,22 +394,17 @@ export function makeProfileDeleteList(options: {
           }))
       : [{ value: "delete", label: "delete profile", description: "move it to backup" }]),
   ];
-  const list = new SelectList(
+  return new SharedProfilePicker({
     items,
-    Math.min(items.length, PROFILE_LIST_ROWS),
-    getSelectListTheme(),
-    {
-      ...PROFILE_LIST_LAYOUT,
-      regionIdPrefix: "profile-delete-item",
+    maxVisibleRows: Math.min(items.length, PROFILE_LIST_ROWS),
+    layout: { ...PROFILE_LIST_LAYOUT, regionIdPrefix: "profile-delete-item" },
+    onSelect: (selection) => {
+      if (selection.value === CANCEL) options.onCancel();
+      else if (selection.value === "delete") options.onDelete();
+      else options.onDelete(selection.value.slice("successor:".length));
     },
-  );
-  list.onSelect = (item) => {
-    if (item.value === CANCEL) options.onCancel();
-    else if (item.value === "delete") options.onDelete();
-    else options.onDelete(item.value.slice("successor:".length));
-  };
-  list.onCancel = options.onCancel;
-  return list;
+    onCancel: options.onCancel,
+  });
 }
 
 type ProfileNotice = (message: string, level: "info" | "warning" | "error") => void;
@@ -344,10 +506,10 @@ export interface ProfileWorkspaceRenderState {
   readonly globalProfile: string | undefined;
   readonly projectPinnedProfile: string | undefined;
   readonly agentDir: string;
-  readonly list: SelectList;
-  readonly actionList: SelectList | undefined;
-  readonly sourceList: SelectList | undefined;
-  readonly deleteList: SelectList | undefined;
+  readonly list: ProfileWorkspacePicker;
+  readonly actionList: ProfileWorkspacePicker | undefined;
+  readonly sourceList: ProfileWorkspacePicker | undefined;
+  readonly deleteList: ProfileWorkspacePicker | undefined;
   readonly fields: Component | undefined;
   readonly profileNames: readonly string[];
   readonly isStored: (name: string) => boolean;
@@ -409,9 +571,15 @@ function renderBrowseSplit(
 ): string[] {
   const header = [
     theme.bold(theme.fg("accent", "profiles")),
-    theme.fg(
-      "muted",
-      "↑↓/wheel preview · enter/click use · tab/click actions · / search · esc back",
+    profileLegend(
+      [
+        PROFILE_PREVIEW_BINDING,
+        PROFILE_USE_BINDING,
+        PROFILE_ACTIONS_BINDING,
+        PROFILE_SEARCH_BINDING,
+        PROFILE_BACK_BINDING,
+      ],
+      width,
     ),
   ];
   const sidebarWidth = Math.min(
@@ -425,7 +593,7 @@ function renderBrowseSplit(
   );
   const detail = renderDetail(
     state,
-    state.list.getSelectedItem()?.value,
+    state.list.getSelection()?.value,
     detailWidth,
     context?.offset(header.length, sidebarWidth + 3),
   );
@@ -439,7 +607,16 @@ function renderBrowseNarrow(
 ): string[] {
   const header = [
     theme.bold(theme.fg("accent", "profiles")),
-    theme.fg("muted", "↑↓/wheel preview · enter/click use · e edit · n new · esc back"),
+    profileLegend(
+      [
+        PROFILE_PREVIEW_BINDING,
+        PROFILE_USE_BINDING,
+        PROFILE_EDIT_BINDING,
+        PROFILE_NEW_BINDING,
+        PROFILE_BACK_BINDING,
+      ],
+      width,
+    ),
   ];
   if (state.profileNames.length === 0)
     return [
@@ -454,7 +631,7 @@ function renderBrowseNarrow(
   );
   const detail = renderDetail(
     state,
-    state.list.getSelectedItem()?.value,
+    state.list.getSelection()?.value,
     width,
     context?.offset(header.length + listLines.length + 2, 0),
   );
@@ -468,7 +645,14 @@ function renderFieldsSplit(
 ): string[] {
   const header = [
     theme.bold(theme.fg("accent", "profiles")),
-    theme.fg("muted", `editing ${state.selected ?? "profile"} · list stays visible · esc back`),
+    theme.fg(
+      "muted",
+      truncateToWidth(
+        `editing ${state.selected ?? "profile"} · list stays visible · ${legendLine([PROFILE_BACK_BINDING], width)}`,
+        width,
+        "…",
+      ),
+    ),
   ];
   const sidebarWidth = Math.min(
     SIDEBAR_MAX_COLUMNS,
@@ -528,7 +712,17 @@ function renderDetail(
           "",
           ...profileFacetLines(profileFacets(body), width),
           "",
-          theme.fg("dim", "enter/click use · e edit · / search all profile fields"),
+          theme.fg(
+            "dim",
+            legendLine(
+              [
+                PROFILE_USE_BINDING,
+                PROFILE_EDIT_BINDING,
+                { ...PROFILE_SEARCH_BINDING, action: "search all profile fields" },
+              ],
+              width,
+            ),
+          ),
         ];
   if (state.actionList === undefined) return detail;
   const prefix = [
@@ -561,7 +755,11 @@ function renderName(state: ProfileWorkspaceRenderState, width: number): string[]
     theme.bold(theme.fg("accent", truncateToWidth(title, width, "…"))),
     theme.fg(
       "muted",
-      truncateToWidth("name the profile; enter create and edit · esc back", width, "…"),
+      truncateToWidth(
+        `name the profile; ${legendLine([profileCommitBinding("create and edit"), PROFILE_BACK_BINDING], width)}`,
+        width,
+        "…",
+      ),
     ),
     "",
     theme.fg("dim", "name"),
@@ -589,7 +787,11 @@ function renderSource(
     ),
     theme.fg(
       "muted",
-      truncateToWidth("choose a starting point · enter/click continue · esc back", width, "…"),
+      truncateToWidth(
+        `choose a starting point · ${legendLine([profileCommitBinding("continue"), PROFILE_BACK_BINDING], width)}`,
+        width,
+        "…",
+      ),
     ),
     "",
     ...(state.sourceList?.render(width, focusContext(state, context?.offset(3, 0), "fields")) ??

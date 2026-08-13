@@ -222,4 +222,20 @@ describe("config selector", () => {
     const body = stripAnsi(selector.render(80).join("\n"));
     expect(body).toContain('no resources matching "zzz" — backspace to clear');
   });
+
+  it("filters grouped resources through the shared picker and toggles the visible match", () => {
+    const { selector, settingsManager } = createSelector({
+      resolvedPaths: userThemePaths(["alpha.json", "beta.json"]),
+    });
+    const list = selector.getResourceList();
+
+    for (const character of "beta") list.handleInput(character);
+    const body = stripAnsi(selector.render(80).join("\n"));
+    expect(body).toContain("themes");
+    expect(body).toContain(">     [x] beta.json");
+    expect(body).not.toContain("alpha.json");
+
+    list.handleInput("\r");
+    expect(settingsManager.getGlobalSettings().themes).toEqual(["-beta.json"]);
+  });
 });

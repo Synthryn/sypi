@@ -102,6 +102,19 @@ describe("ProfileWorkspaceComponent", () => {
     expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
   });
 
+  it("preserves the selected profile when the shared picker viewport resizes", async () => {
+    writeProfileDocument(agentDir, "work", { model: "provider/work" });
+    const { component, active, onUse } = workspace();
+
+    component.handleInput("\u001b[B");
+    component.setMaxVisible(1);
+    component.handleInput("\r");
+    await Promise.resolve();
+
+    expect(active.value).toBe("work");
+    expect(onUse).toHaveBeenCalledWith("work");
+  });
+
   it("keeps effective, global, project-pin, and missing states distinct", () => {
     writeProfileDocument(agentDir, "work", { model: "provider/work" });
     const output = strip(

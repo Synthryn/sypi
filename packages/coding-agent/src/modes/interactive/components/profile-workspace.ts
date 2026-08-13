@@ -1,9 +1,4 @@
-import {
-  type Component,
-  type RenderContext,
-  type SelectList,
-  type TuiInputLayer,
-} from "@synthryn/sypi-tui";
+import { type Component, type RenderContext, type TuiInputLayer } from "@synthryn/sypi-tui";
 import {
   isProfileName,
   listProfileNames,
@@ -28,6 +23,7 @@ import {
   type ProfileWorkspaceFields,
   type ProfileWorkspaceFocus,
   type ProfileWorkspaceNameMode,
+  type ProfileWorkspacePicker,
   type ProfileWorkspaceScene,
 } from "./profile-workspace-view.ts";
 export interface ProfileWorkspaceOptions {
@@ -63,10 +59,10 @@ export class ProfileWorkspaceComponent implements Component {
   private creationSource: string | undefined;
   private usePending = false;
   private fields: ProfileWorkspaceFields | undefined;
-  private sourceList: SelectList | undefined;
-  private deleteList: SelectList | undefined;
-  private list: SelectList;
-  private actionList: SelectList | undefined;
+  private sourceList: ProfileWorkspacePicker | undefined;
+  private deleteList: ProfileWorkspacePicker | undefined;
+  private list: ProfileWorkspacePicker;
+  private actionList: ProfileWorkspacePicker | undefined;
 
   constructor(options: ProfileWorkspaceOptions) {
     this.options = options;
@@ -239,7 +235,7 @@ export class ProfileWorkspaceComponent implements Component {
     return labels.join(" · ");
   }
 
-  private createPicker(preferred?: string): SelectList {
+  private createPicker(preferred?: string): ProfileWorkspacePicker {
     return makeProfilePicker({
       names: this.profileNames(),
       selected: preferred,
@@ -256,7 +252,7 @@ export class ProfileWorkspaceComponent implements Component {
     });
   }
 
-  private createActionList(): SelectList | undefined {
+  private createActionList(): ProfileWorkspacePicker | undefined {
     return makeProfileActionList({
       selected: this.selected,
       names: this.profileNames(),
