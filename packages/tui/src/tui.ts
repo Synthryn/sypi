@@ -1049,6 +1049,10 @@ export class TUI extends Container {
 
     this.inputAuthority.setOwner(nextFocus);
 
+    if (this.pointerDragCapture?.owner !== nextFocus) {
+      this.pointerDragCapture = undefined;
+    }
+
     if (isFocusable(nextFocus)) {
       nextFocus.focused = true;
     }
@@ -1314,6 +1318,19 @@ export class TUI extends Container {
     this.pointerRegions = visibleRegions.filter(
       (region) => region.row + region.height > 0 && region.row < this.terminal.rows,
     );
+    const dragCapture = this.pointerDragCapture;
+    if (dragCapture !== undefined) {
+      const currentRegion = regions.find(
+        (region) =>
+          region.owner === dragCapture.region.owner && region.id === dragCapture.region.id,
+      );
+      if (currentRegion !== undefined) {
+        this.pointerDragCapture = {
+          owner: dragCapture.owner,
+          region: { ...currentRegion, row: currentRegion.row - viewportTop },
+        };
+      }
+    }
     this.pointerRegionsWidth = this.terminal.columns;
     this.pointerRegionsHeight = this.terminal.rows;
     this.pointerCoverage = coverage
@@ -1350,16 +1367,21 @@ export class TUI extends Container {
       }
       return this.hasReachablePointerRegion() ? "click-only" : "none";
     }
-    const visibleOverlay = this.overlayStack.find(
+    const ownerOverlay = this.overlayStack.find(
       (entry) =>
         this.isOverlayVisible(entry) &&
         (entry.component === owner || entry.options?.focusDescendants?.includes(owner) === true),
     );
     const ownerPolicy = owner.inputLayer?.pointerPolicy ?? owner.pointerPolicy;
+    const visibleOverlay = this.getTopmostVisibleOverlay();
     if (visibleOverlay !== undefined) {
+      const overlayPolicy =
+        visibleOverlay.component.inputLayer?.pointerPolicy ??
+        visibleOverlay.component.pointerPolicy;
       return (
         visibleOverlay.options?.pointerPolicy ??
-        ownerPolicy ??
+        (ownerOverlay === visibleOverlay ? ownerPolicy : undefined) ??
+        overlayPolicy ??
         (visibleOverlay.options?.fullscreen ? "full" : "click-only")
       );
     }
@@ -1503,6 +1525,7 @@ export class TUI extends Container {
   private routePointer(event: TuiPointerInputEvent): InputDispatchResult {
     const owner = this.inputAuthority.owner;
     const policy = this.getPointerPolicy(owner);
+    const capturingOverlay = this.getTopmostVisibleOverlay();
     if (!acceptsEffectivePointer(policy, event)) {
       // Shift-click is reserved for terminal selection. Its release still
       // ends an earlier application drag, but must not reach the component.
@@ -1591,6 +1614,20 @@ export class TUI extends Container {
     if (region === undefined) {
       if (event.action === "move") this.pointerHoverTarget = undefined;
       if (
+        capturingOverlay !== undefined &&
+        event.action === "press" &&
+        (event.button === 0 || event.button === 2) &&
+        this.resolveCancel({
+          kind: "pointer",
+          data: event.data,
+          column: event.column,
+          row: event.row,
+        })
+      ) {
+        this.pointerHoverTarget = undefined;
+        return "delivered";
+      }
+      if (
         directPointer &&
         policy !== "copy" &&
         policy !== "wheel-only" &&
@@ -1624,6 +1661,11 @@ export class TUI extends Container {
     }
     const intent = this.toPointerIntent(event, region);
     if (intent === undefined) return "filtered";
+    if (intent.kind === "scroll") {
+      // Scrolling can replace the item under a stationary pointer. Do not
+      // suppress its next motion just because the rectangle stayed stable.
+      this.pointerHoverTarget = undefined;
+    }
     if (intent.kind === "activate" || intent.kind === "dismiss") {
       this.pointerHoverTarget = undefined;
     }
