@@ -11,7 +11,12 @@ import {
 import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanupActiveHarnesses, createHarness } from "../../../../test/harness.ts";
-import { createReviewBoard, type RefineReviewAction } from "./src/board.ts";
+import {
+  createHomeBoard,
+  createReviewBoard,
+  type RefineHomeAction,
+  type RefineReviewAction,
+} from "./src/board.ts";
 import {
   configuredModelLabel,
   parseModelReference,
@@ -283,6 +288,23 @@ describe("bounded rewrite call", () => {
 });
 
 describe("review board", () => {
+  it("keeps home choices width-safe with keyboard and pointer parity", () => {
+    const harness = createHarness();
+    const actions: Array<RefineHomeAction | undefined> = [];
+    const board = createHomeBoard(bindTheme(harness.ctx.ui.theme), (action) =>
+      actions.push(action),
+    );
+    const regions: RenderedRegion[] = [];
+    const narrow = board.render(20, pointerContext(regions));
+    expect(narrow.every((line) => visibleWidth(line) <= 20)).toBe(true);
+
+    const model = regions.find((region) => region.id === "refine-home-1");
+    if (model === undefined) throw new Error("test: model pointer region missing");
+    model.handlePointer({ kind: "activate", column: model.column, row: model.row });
+    board.handleInput?.("\x1b");
+    expect(actions).toEqual(["model", undefined]);
+  });
+
   it("stays within narrow terminals and exposes mouse actions", () => {
     const harness = createHarness();
     const actions: RefineReviewAction[] = [];

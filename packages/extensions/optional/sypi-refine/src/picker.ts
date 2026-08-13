@@ -1,15 +1,14 @@
 import {
   getSelectListTheme,
   mountBoard,
+  SearchablePicker,
   type ExtensionContext,
+  type PickerItem,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
-  decodeKittyPrintable,
   getKeybindings,
-  SelectList,
   type Component,
   type RenderContext,
-  type SelectItem,
   type TuiInputLayer,
 } from "@synthryn/sypi-tui";
 import {
@@ -24,71 +23,53 @@ import { sanitizePromptText } from "./model.ts";
 const CURRENT_MODEL = "current session model";
 const PICKER_HINT = "type filter · up/down move · enter/click select · esc clear/close";
 
-function printable(value: string): boolean {
-  if (value === "") return false;
-  return !Array.from(value).some((character) => {
-    const code = character.charCodeAt(0);
-    return code < 32 || code === 0x7f || (code >= 0x80 && code <= 0x9f);
-  });
-}
-
-class ModelList implements Component {
-  readonly cancelClaim;
+class ModelPicker implements Component {
   readonly inputLayer: TuiInputLayer;
-  private filter = "";
-  private readonly list: SelectList;
+  private readonly picker: SearchablePicker<string>;
   private readonly requestRender: () => void;
-  private readonly styleFilter: (value: string) => string;
 
-  constructor(list: SelectList, requestRender: () => void, styleFilter: (value: string) => string) {
-    this.list = list;
+  constructor(picker: SearchablePicker<string>, requestRender: () => void) {
+    this.picker = picker;
     this.requestRender = requestRender;
-    this.styleFilter = styleFilter;
-    this.cancelClaim = list.cancelClaim;
     this.inputLayer = {
-      pointerPolicy: list.inputLayer.pointerPolicy,
+      pointerPolicy: picker.inputLayer.pointerPolicy,
       handleInput: (event): void => {
         if (event.type === "key") this.handleInput(event.data);
-        else list.inputLayer.handleInput(event);
+        else picker.inputLayer.handleInput(event);
       },
     };
   }
 
+  get cancelClaim() {
+    return this.picker.cancelClaim;
+  }
+
   render(width: number, context?: RenderContext): string[] {
-    const offset = this.filter === "" ? 0 : 1;
-    return [
-      ...(this.filter === "" ? [] : [this.styleFilter(`filter: ${this.filter}`)]),
-      ...this.list.render(width, context?.offset(offset)),
-    ];
+    return this.picker.render(width, context);
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    return this.picker.renderViewport(width, rows, context);
   }
 
   invalidate(): void {
-    this.list.invalidate();
+    this.picker.invalidate();
   }
 
   handleInput(data: string): void {
     const keybindings = getKeybindings();
-    if (keybindings.matches(data, "tui.select.cancel")) {
-      if (this.filter !== "") this.apply("");
-      else this.list.handleInput(data);
+    if (keybindings.matches(data, "tui.select.cancel") && this.picker.getQuery() !== "") {
+      this.picker.setQuery("");
+      this.requestRender();
       return;
     }
-    if (keybindings.matches(data, "tui.editor.deleteCharBackward")) {
-      if (this.filter !== "") this.apply(Array.from(this.filter).slice(0, -1).join(""));
-      return;
-    }
-    const character = decodeKittyPrintable(data) ?? data;
-    if (printable(character)) {
-      this.apply(this.filter + character);
-      return;
-    }
-    this.list.handleInput(data);
+    const previousQuery = this.picker.getQuery();
+    this.picker.handleInput(data);
+    if (this.picker.getQuery() !== previousQuery) this.requestRender();
   }
 
-  private apply(next: string): void {
-    this.filter = next;
-    this.list.setFilter(next);
-    this.requestRender();
+  dispose(): void {
+    this.picker.dispose();
   }
 }
 
@@ -161,7 +142,7 @@ export async function chooseRefineModel(ctx: ExtensionContext): Promise<void> {
     ctx.model === undefined
       ? "follow the session when a model is available"
       : sanitizePromptText(`currently ${ctx.model.provider}/${ctx.model.id}`);
-  const items: SelectItem[] = [
+  const items: PickerItem<string>[] = [
     { value: CURRENT_MODEL, label: "current session model", description: currentDescription },
     ...models.map((model) => ({
       value: modelReference(model),
@@ -173,16 +154,28 @@ export async function chooseRefineModel(ctx: ExtensionContext): Promise<void> {
   const chosen = await mountBoard<string | undefined>(
     ctx,
     (done, host) => {
-      const list = new SelectList(items, 12, getSelectListTheme(), {
-        minPrimaryColumnWidth: 22,
-        maxPrimaryColumnWidth: 52,
-        regionIdPrefix: "refine-model",
+      const baseTheme = getSelectListTheme();
+      const picker = new SearchablePicker<string>({
+        items,
+        selectedValue: configuredReference,
+        theme: {
+          ...baseTheme,
+          title: (text) => host.fg("muted", text),
+          legend: (text) => host.fg("muted", text),
+          match: (text) => host.fg("accent", text),
+        },
+        layout: {
+          minPrimaryColumnWidth: 22,
+          maxPrimaryColumnWidth: 52,
+          regionIdPrefix: "refine-model",
+        },
+        maxVisibleRows: 12,
+        legend: false,
+        searchText: (item) => item.value,
+        onSelect: ({ value }): void => done(value),
+        onCancel: (): void => done(undefined),
       });
-      const active = items.findIndex((item) => item.value === configuredReference);
-      if (active >= 0) list.setSelectedIndex(active);
-      list.onSelect = (item): void => done(item.value);
-      list.onCancel = (): void => done(undefined);
-      return new ModelList(list, host.requestRender, (value) => host.fg("muted", value));
+      return new ModelPicker(picker, host.requestRender);
     },
     {
       height: "centered",
