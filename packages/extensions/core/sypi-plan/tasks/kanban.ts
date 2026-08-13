@@ -1,11 +1,15 @@
-import type { ThemeColor } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  ActionBar,
+  boardShell,
+  composeComponent,
+  type ThemeColor,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import {
   type CancelClaim,
   getKeybindings,
   type Component,
   type RenderContext,
   type TuiInputLayer,
-  clampLines,
 } from "@synthryn/sypi-tui";
 import type { TaskDoc } from "./frontmatter.ts";
 import { renderFilterButton, renderFilterMenu, renderSearchBar } from "./kanban-controls.ts";
@@ -182,6 +186,62 @@ export function createTaskKanbanBoard(
     updateSearch("");
   };
 
+  type KanbanAction = "create" | "filters" | "reset" | "edit" | "move" | "assign";
+  const actionKeys = new Set(["c", "f", "r", "e", "m", "a"]);
+  const actionBar = new ActionBar<KanbanAction, TaskDoc | undefined>({
+    actions: [
+      { id: "create", value: "create", keys: ["c"], label: "create" },
+      { id: "filters", value: "filters", keys: ["f"], label: "filters" },
+      { id: "reset", value: "reset", keys: ["r"], label: "reset" },
+      {
+        id: "edit",
+        value: "edit",
+        keys: ["e"],
+        label: "edit",
+        enabled: (task) => task !== undefined,
+      },
+      {
+        id: "move",
+        value: "move",
+        keys: ["m"],
+        label: "move",
+        enabled: (task) => task !== undefined,
+      },
+      {
+        id: "assign",
+        value: "assign",
+        keys: ["a"],
+        label: "assign",
+        enabled: (task) => task !== undefined,
+      },
+    ],
+    getState: current,
+    onAction: ({ value }) => {
+      if (value === "create") {
+        finish({ kind: "create" });
+        return;
+      }
+      if (value === "filters") {
+        openFilterMenu();
+        return;
+      }
+      if (value === "reset") {
+        resetFilters();
+        return;
+      }
+      const task = current();
+      if (task === undefined) return;
+      if (value === "edit" && options.openTicket !== undefined) {
+        open(task.meta.id, "edit");
+        return;
+      }
+      finish({ kind: value, id: task.meta.id });
+    },
+    onCancel: () => undefined,
+    regionIdPrefix: "task-action",
+    legend: false,
+  });
+
   const renderLegend = (width: number): string[] => {
     if (!fullScreen && options.framed === true) return [];
     const segments =
@@ -278,55 +338,42 @@ export function createTaskKanbanBoard(
     return [...board.slice(0, boardBudget), ...controls].slice(0, Math.max(1, budget));
   };
 
-  const renderSurface = (width: number, rows: number, context?: RenderContext): string[] => {
+  const renderHeader = (width: number, context?: RenderContext): string[] => {
+    const view = currentBoard();
+    return renderSearchBar({
+      width,
+      shown: ticketCount(view),
+      total: ticketCount(latestData),
+      context,
+      searchMode,
+      searchQuery,
+      paint,
+      activate: () => {
+        filterMenuOpen = false;
+        searchMode = !searchMode;
+        focus = "board";
+        requestRender();
+      },
+    });
+  };
+
+  const renderActionFooter = (width: number, context?: RenderContext): string[] => {
+    if (searchMode || filterMenuOpen || (!fullScreen && options.framed === true)) return [];
+    return actionBar.render(width, context);
+  };
+
+  const renderBody = (
+    width: number,
+    budget: number,
+    context: RenderContext | undefined,
+  ): string[] => renderBoardBody(width, budget, context, currentBoard(), latestData);
+
+  const withSnapshot = <Value>(render: () => Value): Value => {
     latestData = sourceData();
     renderSnapshot = latestData;
     viewCache = undefined;
     try {
-      const availableWidth = Math.max(1, Math.floor(width));
-      const viewportRows = taskBoardViewportRows(rows);
-      const view = currentBoard();
-      const total = ticketCount(latestData);
-      const shown = ticketCount(view);
-      const searchBar = renderSearchBar({
-        width: availableWidth,
-        shown,
-        total,
-        context,
-        searchMode,
-        searchQuery,
-        paint,
-        activate: () => {
-          filterMenuOpen = false;
-          searchMode = !searchMode;
-          focus = "board";
-          requestRender();
-        },
-      });
-      const legend = renderLegend(availableWidth);
-      const bodyBudget = Math.max(0, viewportRows - legend.length - searchBar.length);
-      const body =
-        bodyBudget === 0
-          ? []
-          : renderBoardBody(
-              availableWidth,
-              bodyBudget,
-              context?.offset(searchBar.length),
-              view,
-              latestData,
-            );
-      if (!fullScreen) {
-        return clampLines([...searchBar, ...body, ...legend], availableWidth).slice(
-          0,
-          viewportRows,
-        );
-      }
-      const lines = clampLines([...searchBar, ...body, ...legend], availableWidth).slice(
-        0,
-        viewportRows,
-      );
-      while (lines.length < viewportRows) lines.push("");
-      return lines.map((line) => padKanbanLine(line, availableWidth));
+      return render();
     } finally {
       renderSnapshot = undefined;
     }
@@ -398,13 +445,12 @@ export function createTaskKanbanBoard(
       finish(undefined);
       return;
     }
-    if (dataKey === "c") {
-      finish({ kind: "create" });
-      return;
-    }
-    if (dataKey === "f") {
-      openFilterMenu();
-      return;
+    if (
+      actionKeys.has(dataKey) &&
+      (focus !== "sidebar" || dataKey === "c" || dataKey === "f" || dataKey === "r")
+    ) {
+      const action = actionBar.handleInput(dataKey);
+      if (action !== "ignored") return;
     }
     if (dataKey === "\t" || dataKey === "\x1b[Z") {
       focus = focus === "board" ? "sidebar" : "board";
@@ -418,10 +464,6 @@ export function createTaskKanbanBoard(
       filterMenuOpen = false;
       focus = "board";
       requestRender();
-      return;
-    }
-    if (dataKey === "r") {
-      resetFilters();
       return;
     }
     if (focus === "sidebar") {
@@ -438,20 +480,6 @@ export function createTaskKanbanBoard(
       if (isConfirm) {
         openFilterMenu();
         return;
-      }
-      return;
-    }
-    if (dataKey === "e" || dataKey === "m" || dataKey === "a") {
-      const task = current();
-      if (task !== undefined) {
-        if (dataKey === "e" && options.openTicket !== undefined) {
-          open(task.meta.id, "edit");
-          return;
-        }
-        finish({
-          kind: dataKey === "e" ? "edit" : dataKey === "m" ? "move" : "assign",
-          id: task.meta.id,
-        });
       }
       return;
     }
@@ -501,14 +529,41 @@ export function createTaskKanbanBoard(
       if (event.type === "key") handleInput(event.data);
     },
   };
-  return {
+
+  const boardBody: Component = {
     inputLayer,
     cancelClaim,
-    render: (width, context) => renderSurface(width, taskBoardViewportRows(), context),
-    renderViewport: (width, rows, context) => renderSurface(width, rows, context),
+    render: (width, context) => renderBody(width, taskBoardViewportRows(), context),
+    renderViewport: (width, rows, context) =>
+      renderBody(width, taskBoardViewportRows(rows), context),
     handleInput,
     invalidate(): void {
+      viewCache = undefined;
       requestRender();
     },
+    dispose(): void {
+      actionBar.dispose();
+    },
   };
+  const shell = boardShell({
+    header: renderHeader,
+    body: boardBody,
+    footer: renderActionFooter,
+    legend: renderLegend,
+    placement: fullScreen ? "full" : "anchored",
+    minimumBodyRows: 4,
+  });
+  return composeComponent(shell, {
+    childOwnership: "owned",
+    render: (child, width, context) =>
+      withSnapshot(() => {
+        const lines = child.render(width, context);
+        return fullScreen ? lines.map((line) => padKanbanLine(line, width)) : lines;
+      }),
+    renderViewport: (child, width, rows, context) =>
+      withSnapshot(() => {
+        const lines = child.renderViewport(width, rows, context);
+        return fullScreen ? lines.map((line) => padKanbanLine(line, width)) : lines;
+      }),
+  });
 }
