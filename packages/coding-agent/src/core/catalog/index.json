@@ -539,7 +539,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-cd@0.5.0",
-        "integrity": "sha512-ojh2buHLHHMDGYu7aEehAt8MrUfhfHfnGPAYS1BwAQrUXuaMFOYWjgfIuOGekIBK+6Rw+bd4bcxKriYQzYqkMA=="
+        "integrity": "sha512-m+w432zNd8p4un6bmBFv0FblnSAblLExEy2PwO2E96FvqXwANSCsyQC0EECTl4aLHAnPybCkQr8rn9SLIhLIOw=="
       },
       "requirements": [
         {

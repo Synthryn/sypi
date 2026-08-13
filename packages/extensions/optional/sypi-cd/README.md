@@ -8,7 +8,10 @@ shell commands, and terminal status to the selected directory.
 Run `/cd path/to/project` to change directly. Relative paths resolve from the
 current working directory, `~` resolves from the user home, and paths containing
 spaces may be entered directly or wrapped in matching quotes. Bare `/cd` opens
-a single directory input; cancelling it leaves the session unchanged.
+a centered directory-tree modal: arrows or `j`/`k` move, `enter` chooses the
+highlighted directory, `h`/left moves to the parent, `l`/right opens a folder,
+and `c` chooses the current directory. Files remain visible as context but are
+not selectable; cancelling leaves the session unchanged.
 
 The target must already exist and be a directory. The active session file stays
 where it was created, so changing directories does not move or duplicate saved
