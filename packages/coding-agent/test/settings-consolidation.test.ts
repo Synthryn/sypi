@@ -288,10 +288,11 @@ describe("Settings consolidation", () => {
 
   it("opens a rich debug tab and masks provider environment values", () => {
     const notices: string[] = [];
+    let debugEnabled = false;
     const debug = {
-      enabled: false,
+      isEnabled: () => debugEnabled,
       setEnabled: (enabled: boolean) => {
-        debug.enabled = enabled;
+        debugEnabled = enabled;
       },
       readEnvironment: () => ({
         SYPI_DEBUG: "1",
@@ -359,6 +360,18 @@ describe("Settings consolidation", () => {
       "debug-diagnostics",
       "debug-performance",
     ]);
+    const advanced = new SettingsSelectorComponent(
+      { ...config(), debug, settingsDeepLink: "advanced" },
+      callbacks(),
+    );
+    advanced.handleInput("\u001b[D");
+    expect(advanced.render(80).join("\n")).not.toContain(" debug");
+    advanced.handleInput("\u001b[C");
+    advanced.handleInput("\r");
+    expect(debug.isEnabled()).toBe(true);
+    advanced.handleInput("\u001b[D");
+    expect(advanced.render(80).join("\n")).toContain(" debug");
+
     const selector = new SettingsSelectorComponent(
       { ...config(), debug, settingsDeepLink: "debug" },
       callbacks(),
@@ -371,13 +384,6 @@ describe("Settings consolidation", () => {
     for (const width of widths) {
       expect(selector.render(width).every((line) => visibleWidth(line) <= width)).toBe(true);
     }
-
-    const advanced = new SettingsSelectorComponent(
-      { ...config(), debug, settingsDeepLink: "advanced" },
-      callbacks(),
-    );
-    advanced.handleInput("\r");
-    expect(debug.enabled).toBe(true);
 
     selector.handleInput("\r");
     expect(selector.render(80).join("\n")).toContain("write capture");
@@ -396,6 +402,12 @@ describe("Settings consolidation", () => {
     });
     expect(rows.find((row) => row.name === "OPENAI_API_KEY")?.displayValue).toBe("set · masked");
     expect(notices).toEqual([]);
+
+    advanced.handleInput("\u001b[C");
+    advanced.handleInput("\r");
+    expect(debug.isEnabled()).toBe(false);
+    advanced.handleInput("\u001b[D");
+    expect(advanced.render(80).join("\n")).not.toContain(" debug");
   });
 
   it("routes newly surfaced row values to their callbacks", () => {

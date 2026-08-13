@@ -30,7 +30,7 @@ export interface DebugSnapshotSection {
 export type DebugEnvironment = Readonly<Record<string, string | undefined>>;
 
 export interface DebugSettingsConfig {
-  readonly enabled: boolean;
+  readonly isEnabled: () => boolean;
   readonly setEnabled: (enabled: boolean) => void;
   readonly readEnvironment: () => DebugEnvironment;
   readonly readRuntime: () => readonly DebugSnapshotSection[];
@@ -41,6 +41,20 @@ export interface DebugSettingsConfig {
   readonly copySafeReport: () => Promise<boolean>;
   readonly writeLog: () => string;
   readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
+}
+
+export function withDebugModeRefresh(
+  config: DebugSettingsConfig | undefined,
+  refresh: (enabled: boolean) => void,
+): DebugSettingsConfig | undefined {
+  if (config === undefined) return undefined;
+  return {
+    ...config,
+    setEnabled: (enabled) => {
+      config.setEnabled(enabled);
+      refresh(config.isEnabled());
+    },
+  };
 }
 
 const DEBUG_ENVIRONMENT_KEYS = [

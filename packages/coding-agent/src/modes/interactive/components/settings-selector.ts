@@ -42,6 +42,7 @@ import {
   type SettingsFocus,
 } from "./settings-selector-layout.ts";
 import { renderNarrowPane, renderProfileFocusPane } from "./settings-selector-responsive.ts";
+import { withDebugModeRefresh } from "./settings-debug.ts";
 import {
   renderSettingsSearch,
   SETTINGS_COLUMN_GUTTER,
@@ -59,7 +60,7 @@ export class SettingsSelectorComponent extends Container {
   private settingsList: SettingsList;
   private activeCategory: SettingsCategory;
   private focus: SettingsFocus;
-  private readonly categories: readonly SettingsCategory[];
+  private categories: readonly SettingsCategory[];
   private readonly settingsTabMap: ReadonlyMap<string, SettingsTabContribution>;
   private readonly categoryById: Map<string, SettingsCategory>;
   private readonly directContent: SettingsDirectContentController;
@@ -74,9 +75,16 @@ export class SettingsSelectorComponent extends Container {
 
   constructor(config: SettingsConfig, callbacks: SettingsCallbacks) {
     super();
-    const catalog = buildSettingsRowCatalog(config, callbacks);
+    const debug = config.debug;
+    const liveDebug = withDebugModeRefresh(debug, (enabled) =>
+      this.refreshDebugMode(enabled, callbacks),
+    );
+    const catalog = buildSettingsRowCatalog(
+      liveDebug === undefined ? config : { ...config, debug: liveDebug },
+      callbacks,
+    );
     this.categories = settingsCategories(catalog.tabs).filter(
-      (category) => category !== "debug" || config.debug !== undefined,
+      (category) => category !== "debug" || debug?.isEnabled() === true,
     );
     this.settingsTabMap = new Map(catalog.tabs.map((tab) => [tab.id, tab]));
     this.categoryById = new Map(catalog.categoryById);
@@ -97,6 +105,10 @@ export class SettingsSelectorComponent extends Container {
           : profileSettingRows(config.profiles).map(({ item }) => item);
       for (const row of profileRows) this.categoryById.set(row.id, "profiles");
       this.allItems = [...rows, ...profileRows];
+      const debugMode = this.allItems.find((item) => item.id === "debug-mode");
+      if (debugMode !== undefined && liveDebug !== undefined) {
+        debugMode.currentValue = liveDebug.isEnabled() ? "true" : "false";
+      }
     };
     this.rebuildAllItems();
     this.changeSetting = (id, newValue) =>
@@ -119,18 +131,7 @@ export class SettingsSelectorComponent extends Container {
     if (deepLink?.category === "profiles" && deepLink.settingId?.startsWith("profile:")) {
       this.profilesWorkspace?.openField(deepLink.settingId.slice("profile:".length));
     }
-    this.categoryList = createSettingsCategoryRail({
-      categories: this.categories,
-      selected: this.activeCategory,
-      label: (category) => this.categoryDisplayLabel(category),
-      description: (category) =>
-        category === "profiles" && this.profilesWorkspace !== undefined
-          ? "profile workspace"
-          : (this.directContent.description(category) ??
-            `${this.itemsForCategory(category).length} settings`),
-      select: (category, open) => this.selectCategory(category, open),
-      cancel: callbacks.onCancel,
-    });
+    this.categoryList = this.createCategoryList(callbacks);
     const initialItemId = deepLink?.settingId ?? this.itemsForCategory(this.activeCategory)[0]?.id;
     this.settingsList = this.createSettingsList(initialItemId);
   }
@@ -214,7 +215,9 @@ export class SettingsSelectorComponent extends Container {
 
   private openSearchPalette(): void {
     this.searchPalette = new SettingsSearchComponent({
-      items: this.allItems,
+      items: this.allItems.filter((item) =>
+        this.categories.includes(this.categoryById.get(item.id) ?? categorizeSetting(item.id)),
+      ),
       categoryLabel: (id) => {
         const category = this.categoryById.get(id) ?? categorizeSetting(id);
         return `${this.categoryIcons[category] ?? "?"} ${settingsCategoryLabel(category, this.settingsTabMap)}`;
@@ -263,6 +266,21 @@ export class SettingsSelectorComponent extends Container {
     };
   }
 
+  private createCategoryList(callbacks: SettingsCallbacks): SelectList {
+    return createSettingsCategoryRail({
+      categories: this.categories,
+      selected: this.activeCategory,
+      label: (category) => this.categoryDisplayLabel(category),
+      description: (category) =>
+        category === "profiles" && this.profilesWorkspace !== undefined
+          ? "profile workspace"
+          : (this.directContent.description(category) ??
+            `${this.itemsForCategory(category).length} settings`),
+      select: (category, open) => this.selectCategory(category, open),
+      cancel: callbacks.onCancel,
+    });
+  }
+
   private createSettingsList(initialItemId: string | undefined): SettingsList {
     const categoryLabel = settingsCategoryLabel(this.activeCategory, this.settingsTabMap);
     return createCategorySettingsList({
@@ -293,6 +311,14 @@ export class SettingsSelectorComponent extends Container {
   private refreshSettingsList(): void {
     this.rebuildAllItems();
     this.settingsList = this.createSettingsList(this.settingsList.selectedItemId());
+  }
+
+  private refreshDebugMode(enabled: boolean, callbacks: SettingsCallbacks): void {
+    this.settingsList.updateValue("debug-mode", enabled ? "true" : "false");
+    this.categories = settingsCategories([...this.settingsTabMap.values()]).filter(
+      (category) => category !== "debug" || enabled,
+    );
+    this.categoryList = this.createCategoryList(callbacks);
   }
 
   private itemsForCategory(category: SettingsCategory): SettingItem[] {

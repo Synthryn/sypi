@@ -57,9 +57,9 @@ export function settingsCoreRows(config: SettingsConfig): SettingItem[] {
       id: "debug-mode",
       label: "debug mode",
       description:
-        "enable richer debug captures and keep the debug tab ready; SYPI_DEBUG=1 turns it on for this launch",
+        "enable richer debug captures and show the debug tab immediately; SYPI_DEBUG=1 turns it on for this launch",
       searchTerms: "debug diagnostics environment variables runtime log instrumentation",
-      currentValue: debug.enabled ? "true" : "false",
+      currentValue: debug.isEnabled() ? "true" : "false",
       values: ["true", "false"],
       onChange: (value: string) => debug.setEnabled(value === "true"),
     });

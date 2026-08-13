@@ -210,7 +210,7 @@ export function showInteractiveSettings(
             keepRecentTokens: host.settingsManager.getCompactionKeepRecentTokens(),
           },
           debug: {
-            enabled: host.settingsManager.getDebugEnabled(),
+            isEnabled: () => host.settingsManager.getDebugEnabled(),
             setEnabled: (enabled) => host.settingsManager.setDebugEnabled(enabled),
             readEnvironment: () => process.env,
             readRuntime: () => debugRuntimeSections(host),
