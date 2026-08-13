@@ -21,6 +21,7 @@ import {
   buildReportMarkdown,
   ConfirmDialog,
   Form,
+  createFormTheme,
   getSelectListTheme,
   isStructuredReportRecord,
   legend,
@@ -30,10 +31,8 @@ import {
   screenTextSecrets,
   ScrollFrame,
   VERSION,
-  type BoardHost,
   type ExtensionAPI,
   type ExtensionContext,
-  type FormTheme,
   type ReportBoardAction,
   type SafeContextKey,
   type SafeContextSource,
@@ -152,26 +151,6 @@ function safeContextSource(ctx: ExtensionContext, git: GitInfo): SafeContextSour
   if (git.repo !== undefined)
     source.repository = git.branch === undefined ? git.repo : `${git.repo}@${git.branch}`;
   return source;
-}
-
-function formTheme(host: BoardHost): FormTheme {
-  const listTheme = getSelectListTheme();
-  return {
-    ...listTheme,
-    selectedPrefix: (text): string => host.fg("accent", text),
-    selectedText: (text): string => host.fg("accent", text),
-    description: (text): string => host.fg("muted", text),
-    scrollInfo: (text): string => host.fg("muted", text),
-    noMatch: (text): string => host.fg("muted", text),
-    label: (text, focused): string =>
-      focused ? host.fg("accent", host.bold(text)) : host.bold(text),
-    value: (text, focused): string => host.fg(focused ? "accent" : "muted", text),
-    fieldDescription: (text): string => host.fg("muted", text),
-    error: (text): string => host.fg("error", text),
-    action: (text, enabled): string =>
-      enabled ? host.fg("accent", host.bold(text)) : host.fg("dim", text),
-    legend: (text): string => host.fg("dim", text),
-  };
 }
 
 const EMPTY_MODAL_LEGEND = (): string[] => [""];
@@ -357,7 +336,7 @@ async function captureText(ctx: ExtensionContext, deps: ReportDeps): Promise<voi
       ] as const;
       return new Form({
         fields,
-        theme: formTheme(host),
+        theme: createFormTheme(host),
         requestRender: host.requestRender,
         onSubmit: ({ details }): void => done(details),
         onCancel: (): void => done(undefined),

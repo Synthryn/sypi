@@ -1,13 +1,14 @@
 import {
   Form,
   SearchablePicker,
+  createFormTheme,
+  createPickerTheme,
   legend,
   mountBoard,
   modalComponent,
   modalOverlayOptions,
   type BoardHost,
   type ExtensionCommandContext,
-  type FormTheme,
   type PickerItem,
   type SearchablePickerTheme,
   type Theme,
@@ -42,27 +43,8 @@ const EMPTY_MODAL_LEGEND = (): string[] => [""];
 
 function pickerTheme(host: BoardHost): SearchablePickerTheme {
   return {
-    selectedPrefix: (text): string => host.fg("accent", text),
-    selectedText: (text): string => host.fg("accent", text),
-    description: (text): string => host.fg("muted", text),
-    scrollInfo: (text): string => host.fg("muted", text),
-    noMatch: (text): string => host.fg("muted", text),
+    ...createPickerTheme(host),
     match: (text): string => host.fg("accent", host.bold(text)),
-    legend: (text): string => host.fg("dim", text),
-  };
-}
-
-function textFormTheme(host: BoardHost): FormTheme {
-  return {
-    ...pickerTheme(host),
-    label: (text, focused): string =>
-      focused ? host.fg("accent", host.bold(text)) : host.bold(text),
-    value: (text, focused): string => host.fg(focused ? "accent" : "muted", text),
-    fieldDescription: (text): string => host.fg("muted", text),
-    error: (text): string => host.fg("error", text),
-    action: (text, enabled): string =>
-      enabled ? host.fg("accent", host.bold(text)) : host.fg("dim", text),
-    legend: (text): string => host.fg("dim", text),
   };
 }
 
@@ -154,7 +136,7 @@ async function askInput(
       ] as const;
       return new Form({
         fields,
-        theme: textFormTheme(host),
+        theme: createFormTheme(host),
         requestRender: host.requestRender,
         onSubmit: ({ value }): void => {
           done(value);
