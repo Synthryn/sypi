@@ -91,6 +91,7 @@ export type {
   ModalComponent,
   ModalComponentOptions,
   ModalGeometry,
+  ModalTheme,
   ModalViewport,
 } from "../core/tui/modal.ts";
 
@@ -122,6 +123,106 @@ export type {
   PickerSelection,
   PickerTheme,
 } from "../core/tui/picker.ts";
+/** Picker with live query filtering and match highlighting. */
+export { SearchablePicker } from "../core/tui/searchable-picker.ts";
+/** Searchable picker configuration and theme contracts. */
+export type {
+  SearchablePickerOptions,
+  SearchablePickerTheme,
+} from "../core/tui/searchable-picker.ts";
+/** Ordered focus trap that routes keyboard and pointer focus to one child. */
+export { FocusScope } from "../core/tui/focus-scope.ts";
+/** Focus scope rendering and lifecycle contracts. */
+export type {
+  FocusScopeOptions,
+  FocusScopeRenderHook,
+  FocusScopeRenderState,
+} from "../core/tui/focus-scope.ts";
+/** Binding-derived responsive footer legend helpers. */
+export { legend, legendComponent, legendLine } from "../core/tui/legend.ts";
+/** Legend builder and cached-component contracts. */
+export type { LegendComponentOptions, LegendOptions, LegendStyle } from "../core/tui/legend.ts";
+/** Fixed-row keyboard and wheel scroll viewport. */
+export { ScrollFrame } from "../core/tui/scroll-frame.ts";
+/** Scroll-frame geometry and state contracts. */
+export type {
+  ScrollFrameMessage,
+  ScrollFrameOptions,
+  ScrollFrameState,
+} from "../core/tui/scroll-frame.ts";
+/** Typed modal confirmation with severity-aware defaults. */
+export { ConfirmDialog } from "../core/tui/confirm-dialog.ts";
+/** Confirmation result and configuration contracts. */
+export type {
+  ConfirmDialogAction,
+  ConfirmDialogOptions,
+  ConfirmDialogResult,
+  ConfirmDialogSeverity,
+} from "../core/tui/confirm-dialog.ts";
+/** Typed, staged form over shared text and selection controls. */
+export { Form } from "../core/tui/form.ts";
+/** Form field, value, theme, and submission contracts. */
+export type {
+  BooleanFormField,
+  ChoiceFormField,
+  ConfirmFormField,
+  FormChoice,
+  FormFieldDefinition,
+  FormOptions,
+  FormSubmitContext,
+  FormTheme,
+  TextFormField,
+  FormValues,
+} from "../core/tui/form.ts";
+/** Deduplicating severity-aware notices with deterministic expiry injection. */
+export { NoticeStack } from "../core/tui/notice-stack.ts";
+/** Notice data, scheduling, host, and theme contracts. */
+export type {
+  Notice,
+  NoticeAction,
+  NoticeClock,
+  NoticeLevel,
+  NoticeLifetime,
+  NoticeScheduler,
+  NoticeSnapshot,
+  NoticeStackHost,
+  NoticeStackOptions,
+  NoticeStackTheme,
+  NoticeTimer,
+  NoticeUpdate,
+} from "../core/tui/notice-stack.ts";
+/** Responsive split or focused stack for pane-based surfaces. */
+export { splitPane } from "../core/tui/split-pane.ts";
+/** Split-pane sizing, focus, and lifecycle contracts. */
+export type {
+  SplitPaneChild,
+  SplitPaneChildren,
+  SplitPaneComponent,
+  SplitPaneConstraint,
+  SplitPaneLayoutMode,
+  SplitPaneNarrowMode,
+  SplitPaneOptions,
+  SplitPaneOwnership,
+} from "../core/tui/split-pane.ts";
+/** Selectable width-safe data table. */
+export { Table } from "../core/tui/table.ts";
+/** Table columns, selection, theme, and configuration contracts. */
+export type {
+  TableColumn,
+  TableColumnAlign,
+  TableColumnSize,
+  TableOptions,
+  TableSelection,
+  TableTheme,
+} from "../core/tui/table.ts";
+/** Expandable hierarchical tree surface. */
+export { Tree } from "../core/tui/tree.ts";
+/** Tree node, selection, theme, and configuration contracts. */
+export type { TreeNode, TreeOptions, TreeSelection, TreeTheme } from "../core/tui/tree.ts";
+/** Deterministic idle/loading/success/error state surface. */
+export { AsyncStateView } from "../core/tui/async-state.ts";
+/** Async state, theme, and configuration contracts. */
+export type { AsyncState, AsyncStateOptions, AsyncStateTheme } from "../core/tui/async-state.ts";
 /** Responsive dimensions and body-budget helpers for custom surfaces. */
 export {
   boundedBodyRows,

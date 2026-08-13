@@ -1,14 +1,14 @@
 import {
-  frameCard,
   getSelectListTheme,
   mountBoard,
+  modalComponent,
   modalOverlayOptions,
   type ExtensionCommandContext,
+  type Theme,
   type ThemeColor,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   type Component,
-  type RenderContext,
   type TUI,
   Input,
   SelectList,
@@ -242,37 +242,10 @@ function buildInteractiveTaskBoard(
 
 const TASK_MODAL_HINT = "↑↓/wheel scroll · q/esc close";
 
-function frameTaskModal(inner: Component, title: string, fg: Fg): Component {
-  const framed: Component = {
-    render: (width: number, context?: RenderContext): string[] =>
-      frameCard(
-        title,
-        inner.render(Math.max(1, width - 4), context?.offset(1, 2)),
-        TASK_MODAL_HINT,
-        width,
-        fg,
-      ),
-    invalidate: (): void => inner.invalidate(),
-    ...(inner.handleInput === undefined
-      ? {}
-      : { handleInput: (data: string): void => inner.handleInput?.(data) }),
-    ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
-    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
-  };
-  if (inner.pointerPolicy !== undefined) {
-    Object.defineProperty(framed, "pointerPolicy", {
-      configurable: true,
-      enumerable: true,
-      get: () => inner.pointerPolicy,
-    });
-  }
-  return framed;
-}
-
 function openNestedTaskModal(
   store: TaskStore,
   tui: TUI,
-  fg: Fg,
+  theme: Theme,
   id: string,
 ): Promise<TaskModalAction | undefined> {
   const doc = readTask(store, id);
@@ -289,11 +262,17 @@ function openNestedTaskModal(
       hideOverlay?.();
       resolve(action);
     };
+    const fg: Fg = (color, text): string => theme.fg(color, text);
     const inner = createTaskModal(doc, blocking, finish, fg, {
       requestRender: (): void => tui.requestRender(),
       showIdentity: false,
     });
-    const overlay = frameTaskModal(inner, `tasks · ${doc.meta.id}`, fg);
+    const overlay = modalComponent(inner, {
+      title: `tasks · ${doc.meta.id}`,
+      theme,
+      size: "large",
+      legend: () => [TASK_MODAL_HINT],
+    });
     const handle = tui.showOverlay(overlay, {
       ...modalOverlayOptions("large", {
         columns: process.stdout.columns,
@@ -403,12 +382,7 @@ export async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): 
                     const modalPromise =
                       mode === "edit"
                         ? Promise.resolve<TaskModalAction>({ kind: "edit" })
-                        : openNestedTaskModal(
-                            store,
-                            tui,
-                            (color, text) => theme.fg(color, text),
-                            id,
-                          );
+                        : openNestedTaskModal(store, tui, theme, id);
                     void modalPromise
                       .then((modalAction) => applyTaskModalAction(store, ctx, id, modalAction))
                       .then(() => tui.requestRender())
@@ -441,7 +415,7 @@ export async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): 
                   const modalPromise =
                     mode === "edit"
                       ? Promise.resolve<TaskModalAction>({ kind: "edit" })
-                      : openNestedTaskModal(store, tui, (color, text) => theme.fg(color, text), id);
+                      : openNestedTaskModal(store, tui, theme, id);
                   void modalPromise
                     .then((modalAction) => applyTaskModalAction(store, ctx, id, modalAction))
                     .then(() => tui.requestRender())

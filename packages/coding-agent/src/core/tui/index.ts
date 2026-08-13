@@ -18,6 +18,7 @@ export {
   type ModalComponent,
   type ModalComponentOptions,
   type ModalGeometry,
+  type ModalTheme,
   type ModalViewport,
 } from "./modal.ts";
 export {
@@ -41,6 +42,99 @@ export {
   type PickerSelection,
   type PickerTheme,
 } from "./picker.ts";
+export {
+  SearchablePicker,
+  type SearchablePickerOptions,
+  type SearchablePickerTheme,
+} from "./searchable-picker.ts";
+export {
+  FocusScope,
+  type FocusScopeOptions,
+  type FocusScopeRenderHook,
+  type FocusScopeRenderState,
+} from "./focus-scope.ts";
+export {
+  legend,
+  legendComponent,
+  legendLine,
+  type LegendComponentOptions,
+  type LegendOptions,
+  type LegendStyle,
+} from "./legend.ts";
+export {
+  ScrollFrame,
+  type ScrollFrameMessage,
+  type ScrollFrameOptions,
+  type ScrollFrameState,
+} from "./scroll-frame.ts";
+export {
+  ConfirmDialog,
+  type ConfirmDialogAction,
+  type ConfirmDialogOptions,
+  type ConfirmDialogResult,
+  type ConfirmDialogSeverity,
+} from "./confirm-dialog.ts";
+export {
+  Form,
+  type BooleanFormField,
+  type ChoiceFormField,
+  type ConfirmFormField,
+  type FormChoice,
+  type FormFieldDefinition,
+  type FormOptions,
+  type FormSubmitContext,
+  type FormTheme,
+  type TextFormField,
+  type FormValues,
+} from "./form.ts";
+export {
+  NoticeStack,
+  type Notice,
+  type NoticeAction,
+  type NoticeClock,
+  type NoticeLevel,
+  type NoticeLifetime,
+  type NoticeScheduler,
+  type NoticeSnapshot,
+  type NoticeStackHost,
+  type NoticeStackOptions,
+  type NoticeStackTheme,
+  type NoticeTimer,
+  type NoticeUpdate,
+} from "./notice-stack.ts";
+export {
+  splitPane,
+  type SplitPaneChild,
+  type SplitPaneChildren,
+  type SplitPaneComponent,
+  type SplitPaneConstraint,
+  type SplitPaneLayoutMode,
+  type SplitPaneNarrowMode,
+  type SplitPaneOptions,
+  type SplitPaneOwnership,
+} from "./split-pane.ts";
+export {
+  Table,
+  type TableColumn,
+  type TableColumnAlign,
+  type TableColumnSize,
+  type TableOptions,
+  type TableSelection,
+  type TableTheme,
+} from "./table.ts";
+export {
+  Tree,
+  type TreeNode,
+  type TreeOptions,
+  type TreeSelection,
+  type TreeTheme,
+} from "./tree.ts";
+export {
+  AsyncStateView,
+  type AsyncState,
+  type AsyncStateOptions,
+  type AsyncStateTheme,
+} from "./async-state.ts";
 export {
   boundedBodyRows,
   COMPACT_BODY_ROW_BOUNDS,

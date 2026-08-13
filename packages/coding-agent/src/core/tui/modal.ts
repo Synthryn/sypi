@@ -22,9 +22,17 @@ export interface ModalGeometry {
 
 export interface ModalComponentOptions {
   readonly title: string;
-  readonly theme: Theme;
+  readonly theme: ModalTheme;
   readonly size?: ModalSize;
   readonly legend?: LineBuilder;
+}
+
+/** Structural theme seam used by modal chrome and extension-owned surfaces. */
+export interface ModalTheme {
+  readonly fg: Theme["fg"];
+  readonly bg: Theme["bg"];
+  readonly bold: Theme["bold"];
+  readonly surface?: Theme["surface"];
 }
 
 export interface ModalComponent extends Component {
@@ -93,16 +101,16 @@ export function modalComponent(inner: Component, options: ModalComponentOptions)
       (line) => `${" ".repeat(BODY_PADDING)}${line}`,
     );
     const legend = options.legend?.(frameInner)[0];
+    const surface = options.theme.surface;
     return card({
       title: span("accent", options.title),
       body: ["", ...body, ""],
       theme,
-      ...(typeof options.theme.surface === "function"
-        ? {
-            panelBackground: (line: string): string =>
-              options.theme.surface("panelBg", line, width),
-          }
-        : {}),
+      ...(surface === undefined
+        ? {}
+        : {
+            panelBackground: (line: string): string => surface("panelBg", line, width),
+          }),
       ...(legend === undefined || legend === "" ? {} : { hint: legend }),
     })(width);
   };

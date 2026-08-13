@@ -1,6 +1,7 @@
-import { type Component, type TUI, truncateToWidth } from "@synthryn/sypi-tui";
+import { type Component, type RenderContext } from "@synthryn/sypi-tui";
+import { NoticeStack } from "../../../core/tui/notice-stack.ts";
 import { stripAnsi } from "../../../utils/ansi.ts";
-import { theme, type ThemeColor } from "../theme/theme.ts";
+import { theme } from "../theme/theme.ts";
 
 export type NotificationLevel = "info" | "warning" | "error";
 
@@ -34,12 +35,6 @@ export const DEFAULT_NOTIFICATION_DURATIONS: Readonly<Record<NotificationLevel, 
 };
 
 const DEFAULT_HISTORY_LIMIT = 100;
-const LEVEL_COLORS = {
-  info: "accent",
-  warning: "warning",
-  error: "error",
-} satisfies Readonly<Record<NotificationLevel, ThemeColor>>;
-
 const systemScheduler: NotificationScheduler = {
   now: () => Date.now(),
   setTimeout: (callback, delayMs) => {
@@ -50,6 +45,7 @@ const systemScheduler: NotificationScheduler = {
 };
 
 interface VisibleNotice extends NotificationHistoryEntry {
+  readonly stackId: string;
   readonly sanitizedMessage: string;
 }
 
@@ -58,10 +54,6 @@ function sanitizeMessage(message: string): string {
     .replace(/[\p{Cc}\p{Cf}]/gu, " ")
     .replace(/\s+/gu, " ")
     .trim();
-}
-
-function normalizeWidth(width: number): number {
-  return Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
 }
 
 function validateWholeNumber(value: number, name: string): number {
@@ -93,20 +85,22 @@ function toHistoryEntry(notice: VisibleNotice): NotificationHistoryEntry {
 }
 
 export class NotificationCenter implements Component {
-  private readonly ui: Pick<TUI, "requestRender">;
+  private readonly ui: { readonly requestRender: () => void };
   private readonly scheduler: NotificationScheduler;
   private readonly durations: Readonly<Record<NotificationLevel, number>>;
   private readonly historyLimit: number;
   private readonly history: NotificationHistoryEntry[] = [];
+  private readonly stack: NoticeStack;
   private lastNotice: VisibleNotice | undefined;
   private visibleNotice: VisibleNotice | undefined;
-  private timer: NotificationTimer | undefined;
-  private timerGeneration = 0;
+  private nextNoticeId = 0;
+  private suppressStackRender = false;
   private disposed = false;
 
-  constructor(ui: Pick<TUI, "requestRender">, options: NotificationCenterOptions = {}) {
+  constructor(ui: { readonly requestRender: () => void }, options: NotificationCenterOptions = {}) {
     this.ui = ui;
-    this.scheduler = options.scheduler ?? systemScheduler;
+    const scheduler = options.scheduler ?? systemScheduler;
+    this.scheduler = scheduler;
     this.historyLimit = validateWholeNumber(
       options.historyLimit ?? DEFAULT_HISTORY_LIMIT,
       "historyLimit",
@@ -125,6 +119,30 @@ export class NotificationCenter implements Component {
         "error duration",
       ),
     };
+    this.stack = new NoticeStack(
+      {
+        requestRender: (): void => {
+          if (this.suppressStackRender) return;
+          this.visibleNotice = undefined;
+          this.lastNotice = undefined;
+          this.ui.requestRender();
+        },
+      },
+      {
+        theme: {
+          fg: (color, text): string => theme.fg(color, text),
+          surfaceFor: (surface, text, width): string => theme.surfaceFor(surface, text, width),
+        },
+        clock: { now: (): number => scheduler.now() },
+        scheduler: {
+          setTimeout: (callback, delayMs): NotificationTimer =>
+            scheduler.setTimeout(callback, delayMs),
+          clearTimeout: (timer): void => scheduler.clearTimeout(timer),
+        },
+        maxVisible: 1,
+        showHints: false,
+      },
+    );
   }
 
   publish(level: NotificationLevel, message: string): void {
@@ -134,10 +152,18 @@ export class NotificationCenter implements Component {
     const timestamp = this.scheduler.now();
     const sanitizedMessage = sanitizeMessage(message);
     const previous = this.lastNotice;
+    const same = previous?.level === level && previous.message === message;
     const next: VisibleNotice =
-      previous?.level === level && previous.message === message
+      same && previous !== undefined
         ? { ...previous, timestamp, count: previous.count + 1 }
-        : { level, message, sanitizedMessage, timestamp, count: 1 };
+        : {
+            level,
+            message,
+            sanitizedMessage,
+            timestamp,
+            count: 1,
+            stackId: `notification-${this.nextNoticeId++}`,
+          };
 
     if (previous === undefined || next.count === 1) {
       this.history.push(toHistoryEntry(next));
@@ -150,7 +176,15 @@ export class NotificationCenter implements Component {
 
     this.lastNotice = next;
     this.visibleNotice = next;
-    this.scheduleDismiss(level);
+    this.suppressStackRender = true;
+    if (!same && previous !== undefined) this.stack.dismiss(previous.stackId);
+    this.stack.add({
+      id: next.stackId,
+      level,
+      message: sanitizedMessage === "" ? " " : message,
+      lifetime: { kind: "transient", durationMs: this.durations[level] },
+    });
+    this.suppressStackRender = false;
     if (!sameVisibleNotice(previousVisible, next)) this.ui.requestRender();
   }
 
@@ -165,23 +199,18 @@ export class NotificationCenter implements Component {
 
   clear(): void {
     const wasVisible = this.visibleNotice !== undefined;
-    this.cancelTimer();
+    this.suppressStackRender = true;
+    this.stack.clear();
+    this.suppressStackRender = false;
     this.history.length = 0;
     this.lastNotice = undefined;
     this.visibleNotice = undefined;
     if (wasVisible && !this.disposed) this.ui.requestRender();
   }
 
-  render(width: number): string[] {
-    const notice = this.visibleNotice;
-    if (notice === undefined) return [];
-
-    const columns = normalizeWidth(width);
-    const label = theme.fg(LEVEL_COLORS[notice.level], `[${notice.level}]`);
-    const count = notice.count > 1 ? theme.fg("muted", ` x${notice.count}`) : "";
-    const message = notice.sanitizedMessage === "" ? "" : ` ${notice.sanitizedMessage}`;
-    const line = truncateToWidth(`${label}${count}${message}`, columns, theme.fg("dim", "..."));
-    return [theme.surfaceFor("panel", line, columns)];
+  render(width: number, context?: RenderContext): string[] {
+    if (this.visibleNotice === undefined) return [];
+    return this.stack.render(width, context);
   }
 
   invalidate(): void {}
@@ -189,31 +218,7 @@ export class NotificationCenter implements Component {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.cancelTimer();
+    this.stack.dispose();
     this.visibleNotice = undefined;
-  }
-
-  private scheduleDismiss(level: NotificationLevel): void {
-    this.cancelTimer();
-    const generation = this.timerGeneration;
-    this.timer = this.scheduler.setTimeout(() => {
-      if (
-        this.disposed ||
-        generation !== this.timerGeneration ||
-        this.visibleNotice === undefined
-      ) {
-        return;
-      }
-      this.timer = undefined;
-      this.visibleNotice = undefined;
-      this.ui.requestRender();
-    }, this.durations[level]);
-  }
-
-  private cancelTimer(): void {
-    this.timerGeneration += 1;
-    const timer = this.timer;
-    this.timer = undefined;
-    if (timer !== undefined) this.scheduler.clearTimeout(timer);
   }
 }
