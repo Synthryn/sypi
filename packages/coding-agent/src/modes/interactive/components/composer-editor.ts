@@ -183,7 +183,7 @@ export class ComposerEditor extends CustomEditor {
             ? "enter send  / commands  @ context  ! shell  ? help"
             : width < 90
               ? "enter send  / commands  @ context  ! shell  ? help  shift+tab plan"
-              : "enter send  / commands  : settings  $ skills  @ context  ! shell  ? help  = controls";
+              : "enter send  / commands  : settings  > extensions  $ skills  @ context  ! shell  ? help  = controls";
     const completion = width >= 120 ? `${base}  tab complete  shift+tab plan` : base;
     const selection =
       selectionKey === undefined ? "" : `  ${formatKeyText(selectionKey)} select text`;

@@ -2614,13 +2614,13 @@ void describe("Editor component", () => {
       assert.ok(viewport.slice(top, bottom + 1).every((line) => visibleWidth(line) <= 40));
     });
 
-    void it("renders the same left-aligned board for slash and dollar palettes", async () => {
-      const renderPalette = async (trigger: "/" | "$"): Promise<string[]> => {
+    void it("renders the same left-aligned board for launcher palettes", async () => {
+      const renderPalette = async (trigger: "/" | "$" | "!" | ">"): Promise<string[]> => {
         const terminal = new VirtualTerminal(20, 12);
         const tui = new TUI(terminal);
         const editor = new Editor(tui, defaultEditorTheme);
         const provider: AutocompleteProvider = {
-          triggerCharacters: ["$"],
+          triggerCharacters: ["$", "!", ">"],
           getSuggestions: async (lines, _line, col) => {
             const before = (lines[0] ?? "").slice(0, col);
             if (!before.startsWith(trigger)) return null;
@@ -2636,7 +2636,7 @@ void describe("Editor component", () => {
         try {
           await terminal.waitForRender();
           editor.handleInput(trigger);
-          if (trigger === "$") {
+          if (trigger !== "/") {
             await new Promise((resolve) => setTimeout(resolve, 30));
           }
           await flushAutocomplete();
@@ -2670,7 +2670,55 @@ void describe("Editor component", () => {
 
       const slashBoard = await renderPalette("/");
       const dollarBoard = await renderPalette("$");
+      const shellBoard = await renderPalette("!");
+      const extensionBoard = await renderPalette(">");
       assert.deepStrictEqual(dollarBoard, slashBoard, "slash and dollar boards should match");
+      assert.deepStrictEqual(shellBoard, slashBoard, "slash and shell boards should match");
+      assert.deepStrictEqual(extensionBoard, slashBoard, "slash and extension boards should match");
+    });
+
+    void it("confirms shell palette entries as ! and !! submissions", async () => {
+      for (const marker of ["!", "!!"] as const) {
+        const editor = new Editor(createTestTUI(), defaultEditorTheme);
+        let submitted = "";
+        editor.onSubmit = (text) => {
+          submitted = text;
+        };
+        editor.setAutocompleteProvider({
+          triggerCharacters: ["!"],
+          getSuggestions: async (lines, _line, col) => {
+            const before = (lines[0] ?? "").slice(0, col);
+            if (before !== marker) return null;
+            return {
+              items: [
+                {
+                  value: "echo hi",
+                  label: "echo hi",
+                  candidate: {
+                    kind: "shell",
+                    id: "shell:" + marker,
+                    displayLabel: "echo hi",
+                    invocationText: marker + "echo hi",
+                    source: "shell",
+                  },
+                },
+              ],
+              prefix: marker,
+            };
+          },
+          applyCompletion,
+        });
+
+        editor.handleInput("!");
+        if (marker === "!!") editor.handleInput("!");
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        await flushAutocomplete();
+        assert.strictEqual(editor.isShowingAutocomplete(), true);
+
+        editor.handleInput("\r");
+        assert.strictEqual(submitted, marker + "echo hi");
+        assert.strictEqual(editor.getText(), "");
+      }
     });
 
     void it("debounces # autocomplete while typing", async () => {

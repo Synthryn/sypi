@@ -838,7 +838,7 @@ describe("createInteractiveAutocompleteProvider", () => {
     );
     const signal = new AbortController().signal;
 
-    expect(provider.triggerCharacters).toEqual(["@", "!", "$", ":"]);
+    expect(provider.triggerCharacters).toEqual(["@", "$", ":", "!"]);
     const slash = await provider.getSuggestions(["/skill"], 0, 6, { signal });
     expect(slash?.items.some((item) => item.value === "skill:review-code") ?? false).toBe(false);
     const slashArgument = "/model $review";
@@ -929,10 +929,25 @@ describe("createInteractiveAutocompleteProvider", () => {
     });
     const item = suggestions?.items.find((candidate) => candidate.value === "npm run check");
 
-    expect(item).toMatchObject({ label: "check", description: "project script" });
+    expect(suggestions?.prefix).toBe("!!check");
+    expect(item).toMatchObject({
+      label: "check",
+      description: "project script",
+      candidate: {
+        kind: "shell",
+        invocationText: "!!npm run check",
+      },
+    });
     if (suggestions === null || item === undefined) throw new Error("shell command missing");
     expect(
       provider.applyCompletion([line], 0, line.length, item, suggestions.prefix).lines,
     ).toEqual(["!!npm run check"]);
+
+    const shellText = "!!echo $HOME";
+    expect(
+      await provider.getSuggestions([shellText], 0, shellText.length, {
+        signal: new AbortController().signal,
+      }),
+    ).toBeNull();
   });
 });

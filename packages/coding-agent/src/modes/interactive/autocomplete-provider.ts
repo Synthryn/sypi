@@ -61,6 +61,10 @@ export interface AutocompleteSkillCommand {
   readonly sourceInfo: SourceInfo;
 }
 
+type ExtensionPaletteCommand = PaletteSlashCommand & {
+  readonly hiddenFromExtensionPalette?: boolean;
+};
+
 export interface InteractiveAutocompleteProviderOptions {
   readonly getModels: () => Promise<readonly AutocompleteModel[]>;
   readonly getLoginProviderOptions: () => readonly AuthSelectorProvider[];
@@ -80,6 +84,8 @@ export interface InteractiveAutocompleteProviderOptions {
 const SETTINGS_CANDIDATE_PREFIX = "settings:";
 const SETTINGS_PREFIX = ":";
 const SETTINGS_ROUTE_PATTERN = /^\s*:([^\s]*)$/u;
+const EXTENSION_PREFIX = ">";
+const EXTENSION_ROUTE_PATTERN = /^\s*>([^\s]*)$/u;
 const CONTEXT_CANDIDATE_PREFIX = "context:";
 
 function replacePrefix(
@@ -285,7 +291,7 @@ export function createInteractiveAutocompleteProvider(
     profileRoute.candidate.invocationText,
     ...BUILTIN_SLASH_COMMAND_ALIASES.map((command) => command.name),
   ]);
-  const extensionCommands: PaletteSlashCommand[] = options.extensionCommands
+  const extensionCommands: ExtensionPaletteCommand[] = options.extensionCommands
     .filter((command) => !builtinCommandNames.has(command.name) && command.name !== "provider")
     .map((command) => ({
       candidate: {
@@ -299,10 +305,15 @@ export function createInteractiveAutocompleteProvider(
         ...(command.description ? { inlineHint: command.description } : {}),
       },
       hiddenFromCommandPalette: true,
+      ...(command.hidden === true ? { hiddenFromExtensionPalette: true } : {}),
       ...(command.getArgumentCompletions === undefined
         ? {}
         : { getArgumentCompletions: command.getArgumentCompletions }),
     }));
+  const extensionPaletteCommands: PaletteSlashCommand[] = [
+    ...extensionCommands.filter((command) => command.hiddenFromExtensionPalette !== true),
+    ...templateCommands,
+  ];
 
   options.skillCommands.clear();
   const launcherSkills: AutocompleteSkillCommand[] = [];
@@ -321,13 +332,14 @@ export function createInteractiveAutocompleteProvider(
   );
 
   provider = createContextReferenceProvider(provider);
-  provider = createShellLauncherProvider(
+  provider = createSkillLauncherProvider(provider, launcherSkills);
+  provider = createSettingsRouteProvider(provider, options.getSettingValue);
+  provider = createExtensionLauncherProvider(provider, extensionPaletteCommands);
+  return createShellLauncherProvider(
     provider,
     options.getComposerHistory,
     options.getShellCommands,
   );
-  provider = createSkillLauncherProvider(provider, launcherSkills);
-  return createSettingsRouteProvider(provider, options.getSettingValue);
 }
 
 function createSettingsRouteProvider(
@@ -428,6 +440,66 @@ function recentShellCommands(history: readonly string[]): ComposerShellCommand[]
   });
 }
 
+function createExtensionLauncherProvider(
+  provider: AutocompleteProvider,
+  commands: readonly PaletteSlashCommand[],
+): AutocompleteProvider {
+  return {
+    triggerCharacters: [
+      ...new Set([
+        ...(provider.triggerCharacters ?? []),
+        ...(commands.length === 0 ? [] : [EXTENSION_PREFIX]),
+      ]),
+    ],
+    getSuggestions: async (lines, cursorLine, cursorCol, requestOptions) => {
+      const beforeCursor = (lines[cursorLine] ?? "").slice(0, cursorCol);
+      const launcherMatch = EXTENSION_ROUTE_PATTERN.exec(beforeCursor);
+      if (launcherMatch === null) {
+        return provider.getSuggestions(lines, cursorLine, cursorCol, requestOptions);
+      }
+
+      const query = launcherMatch[1] ?? "";
+      const matches = fuzzyFilter(
+        [...commands],
+        query,
+        (command) => command.candidate.invocationText + " " + (command.candidate.inlineHint ?? ""),
+      );
+      if (matches.length === 0) return null;
+
+      return {
+        items: matches.map((command) => {
+          const disabledHint = command.candidate.disabled
+            ? "disabled" +
+              (command.candidate.disabledRemedy === undefined
+                ? ""
+                : ": " + command.candidate.disabledRemedy)
+            : undefined;
+          const description = [command.candidate.inlineHint, disabledHint]
+            .filter((hint): hint is string => hint !== undefined)
+            .join(" ");
+          return {
+            value: command.candidate.invocationText,
+            label: command.candidate.disabled
+              ? command.candidate.displayLabel + " [disabled]"
+              : command.candidate.displayLabel,
+            ...(description ? { description } : {}),
+            candidate: command.candidate,
+          };
+        }),
+        prefix: EXTENSION_PREFIX + query,
+      };
+    },
+    applyCompletion: (lines, cursorLine, cursorCol, item, prefix) => {
+      if (!prefix.startsWith(EXTENSION_PREFIX)) {
+        return provider.applyCompletion(lines, cursorLine, cursorCol, item, prefix);
+      }
+      return replacePrefix(lines, cursorLine, cursorCol, prefix, "/" + item.value);
+    },
+    shouldTriggerFileCompletion: (lines, cursorLine, cursorCol) =>
+      provider.shouldTriggerFileCompletion?.(lines, cursorLine, cursorCol) ?? true,
+  };
+}
+
 function createShellLauncherProvider(
   provider: AutocompleteProvider,
   getHistory: () => readonly string[],
@@ -442,7 +514,9 @@ function createShellLauncherProvider(
         return provider.getSuggestions(lines, cursorLine, cursorCol, requestOptions);
       }
       const marker = match[1] ?? "!";
-      const query = (match[2] ?? "").trimStart();
+      const shellText = match[2] ?? "";
+      if (/\s/u.test(shellText)) return null;
+      const query = shellText;
       const seen = new Set<string>();
       const commands = [...recentShellCommands(getHistory()), ...getCommands()].filter(
         (command) => {
@@ -461,6 +535,13 @@ function createShellLauncherProvider(
           value: command.command,
           label: command.label,
           description: command.description,
+          candidate: {
+            kind: "shell",
+            id: "shell:" + marker + ":" + command.command,
+            displayLabel: command.label,
+            invocationText: marker + command.command,
+            source: "shell",
+          },
         })),
         prefix: `${marker}${match[2] ?? ""}`,
       };
