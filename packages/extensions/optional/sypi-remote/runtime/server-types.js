@@ -1,5 +1,6 @@
 export const DECISION_TIMEOUT_MS = 5 * 60_000;
 export const ENTRY_WINDOW_SIZE = 240;
+export const MAX_INTERACTIVE_STREAMS = 32;
 export function record(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : undefined;
 }

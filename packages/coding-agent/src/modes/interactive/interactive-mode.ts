@@ -3376,6 +3376,8 @@ export class InteractiveMode {
       });
       if (result.status === "complete") {
         this.editor.setText(result.content);
+      } else if (result.error !== undefined) {
+        this.showError(result.error);
       }
     } finally {
       this.ui.start();

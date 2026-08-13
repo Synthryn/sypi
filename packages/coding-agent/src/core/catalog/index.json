@@ -1504,7 +1504,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-remote@0.5.0",
-        "integrity": "sha512-jJndU9Y6x9XKDAPvQ1BkXJRkFul8Wyb3Cz3u1kiHxllxZl/hOlrQokMGVi0AksMUw2fw5FYzVyoZ90TOmKpm/g=="
+        "integrity": "sha512-x+pcYkVl7vd1D6ZXgctKVEpE9Uk/kukNUD6Eklge4AKAiI3M54cK7ZXgC71tjV2P5q5rQiBLaFpg0qoyrSl8Tw=="
       },
       "requirements": [
         {

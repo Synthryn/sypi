@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseJson } from "./protocol.js";
 const BODY_LIMIT = 8_000_000;
 const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../web");
 const STATIC_FILES = new Map([
@@ -70,6 +71,14 @@ export function json(response, status, body) {
     "content-type": "application/json; charset=utf-8",
   });
   response.end(data);
+}
+export function parseRequestJson(body, response, error) {
+  try {
+    return parseJson(body);
+  } catch {
+    json(response, 400, { error });
+    return undefined;
+  }
 }
 export function routePath(request) {
   return request.url ?? "/";

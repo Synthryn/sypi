@@ -8,16 +8,18 @@ export interface ExternalEditorOptions {
   content: string;
 }
 
-export type ExternalEditorResult = { status: "complete"; content: string } | { status: "failed" };
+export type ExternalEditorResult =
+  | { status: "complete"; content: string }
+  | { status: "failed"; error?: string };
 
 /**
  * Characters a shell reads as syntax rather than as part of a file name:
  * cmd.exe's operators and escapes (`&`, `|`, `<`, `>`, `^`, `!`) plus the
- * POSIX ones (`;`, `$`, backtick, newline). Parentheses are left out
+ * POSIX ones (`;`, `$`, `%`, backtick, newline). Parentheses are left out
  * because Windows install paths legitimately contain them and neither shell
  * can chain a command with them alone.
  */
-const SHELL_METACHARACTER = /[&|;<>^`$!\r\n]/u;
+const SHELL_METACHARACTER = /[&|;<>^`$%!\r\n]/u;
 
 /** Terminal notice shown while the editor owns the session input. */
 export function externalEditorLaunchNotice(command: string): string {
@@ -35,6 +37,11 @@ export function externalEditorLaunchNotice(command: string): string {
  */
 export function isSpawnableEditorCommand(command: string): boolean {
   return !SHELL_METACHARACTER.test(command) && parseEditorCommand(command) !== undefined;
+}
+
+/** Reject a temporary path that cmd.exe would interpret as shell syntax. */
+export function isSafeExternalEditorPath(filePath: string): boolean {
+  return !SHELL_METACHARACTER.test(filePath);
 }
 
 function parseEditorCommand(command: string): string[] | undefined {
@@ -95,22 +102,27 @@ export async function editInExternalEditor(
     const editorArgs = parsedCommand?.slice(1) ?? [];
     process.stdout.write(externalEditorLaunchNotice(options.command));
     if (editor === undefined || editor.length === 0) return { status: "failed" };
+    if (process.platform === "win32" && !isSafeExternalEditorPath(filePath)) {
+      return { status: "failed", error: "temporary editor path contains shell syntax" };
+    }
 
     // Do not use spawnSync here. On Windows, synchronous child_process calls can keep
     // Node/libuv's console input read active after the parent pauses stdin, racing
     // vim/nvim for the console input buffer until Ctrl+C cancels the pending read.
-    const exitCode = await new Promise<number | null>((resolve) => {
+    const launch = await new Promise<{ exitCode: number | null; error?: string }>((resolve) => {
       const args = [...editorArgs, filePath];
       let child: ChildProcess;
       if (process.platform === "win32")
         child = spawn(editor, args, { stdio: "inherit", shell: true });
       else child = spawn(editor, args, { stdio: "inherit" });
-      child.on("error", () => resolve(null));
-      child.on("close", (code) => resolve(code));
+      child.on("error", (error: Error) => resolve({ exitCode: null, error: error.message }));
+      child.on("close", (exitCode) => resolve({ exitCode }));
     });
 
-    if (exitCode !== 0) {
-      return { status: "failed" };
+    if (launch.exitCode !== 0) {
+      return launch.error === undefined
+        ? { status: "failed" }
+        : { status: "failed", error: `could not launch external editor: ${launch.error}` };
     }
 
     return { status: "complete", content: readFileSync(filePath, "utf-8").replace(/\n$/, "") };

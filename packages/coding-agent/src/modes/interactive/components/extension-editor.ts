@@ -137,6 +137,8 @@ export class ExtensionEditorComponent extends Container implements Focusable {
       });
       if (result.status === "complete") {
         this.editor.setText(result.content);
+      } else if (result.error !== undefined) {
+        process.stderr.write(`external editor: ${result.error}\n`);
       }
     } finally {
       this.tui.start();

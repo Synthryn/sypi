@@ -60,6 +60,10 @@ void describe("visibleWidth", () => {
     assert.strictEqual(visibleWidth("\t\x1b[31m界\x1b[0m"), 5);
   });
 
+  void it("skips cursor CSI controls outside styling sequences", () => {
+    assert.strictEqual(visibleWidth("\x1b[?25lX\x1b[1A"), 1);
+  });
+
   void it("keeps Thai and Lao AM clusters at their normal cell width", () => {
     assert.strictEqual(visibleWidth("ำ"), 1);
     assert.strictEqual(visibleWidth("ຳ"), 1);

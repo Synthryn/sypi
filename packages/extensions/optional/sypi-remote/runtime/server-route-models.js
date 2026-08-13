@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { json } from "./http.js";
 import { ModelSelectionRequestSchema, matches, parseJson } from "./protocol.js";
+import { MAX_INTERACTIVE_STREAMS } from "./server-types.js";
 export function handleWorkspaceReadRoute(host, response, context, pathname, method) {
   if (pathname === "/api/todos" && method === "GET") {
     json(response, 200, host.store.todos(resolve(context.cwd)));
@@ -20,6 +21,10 @@ export function handleWorkspaceReadRoute(host, response, context, pathname, meth
   return false;
 }
 export function openEventStream(host, response, url, authenticated) {
+  if (host.interactiveStreams() >= MAX_INTERACTIVE_STREAMS) {
+    json(response, 429, { error: "event stream capacity reached; close another stream and retry" });
+    return;
+  }
   const after = Number(url.searchParams.get("after") ?? "0");
   host.incrementInteractiveStreams();
   host.refreshResponder();

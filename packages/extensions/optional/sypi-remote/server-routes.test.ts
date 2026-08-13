@@ -222,6 +222,21 @@ async function postMessageWithSession(
   return response;
 }
 
+async function postRaw(
+  route: RemoteRouteService,
+  path: string,
+  body: string,
+): Promise<JsonResponse> {
+  const response = new JsonResponse();
+  await route.handle(
+    { method: "POST" } as unknown as IncomingMessage,
+    response as unknown as ServerResponse,
+    new URL(`http://127.0.0.1${path}`),
+    { deviceId: "device", body: Buffer.from(body) },
+  );
+  return response;
+}
+
 async function deleteDevice(route: RemoteRouteService, id: string): Promise<JsonResponse> {
   const response = new JsonResponse();
   await route.handle(
@@ -334,6 +349,28 @@ describe("remote routes", () => {
     expect(JSON.parse(response.body)).toMatchObject({ accepted: true });
     expect(prompt).toHaveBeenCalledOnce();
     expect(sendUserMessage).not.toHaveBeenCalled();
+  });
+
+  it("returns a client error for malformed message JSON", async () => {
+    const response = await postRaw(messageSessionRoute().route, "/api/messages", "{");
+
+    expect(response.status).toBe(400);
+    expect(JSON.parse(response.body)).toEqual({ error: "invalid message" });
+  });
+
+  it("rejects oversized remote agent text before dispatch", async () => {
+    const command = vi.fn<() => Promise<{ readonly ok: boolean; readonly reason: string }>>(
+      async () => ({ ok: true, reason: "" }),
+    );
+    const response = await postAgent(agentRoute(command), {
+      op: "send",
+      agentId: "agent",
+      text: "x".repeat(128_001),
+    });
+
+    expect(response.status).toBe(400);
+    expect(JSON.parse(response.body)).toEqual({ error: "invalid agent command" });
+    expect(command).not.toHaveBeenCalled();
   });
 
   it("uses the host command API for thinking level and abort", async () => {

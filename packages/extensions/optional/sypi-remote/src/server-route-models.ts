@@ -2,7 +2,11 @@ import type { ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { json } from "./http.ts";
 import { ModelSelectionRequestSchema, matches, parseJson } from "./protocol.ts";
-import type { AuthenticatedRequest, RemoteRouteHost } from "./server-types.ts";
+import {
+  MAX_INTERACTIVE_STREAMS,
+  type AuthenticatedRequest,
+  type RemoteRouteHost,
+} from "./server-types.ts";
 
 export function handleWorkspaceReadRoute(
   host: RemoteRouteHost,
@@ -35,6 +39,10 @@ export function openEventStream(
   url: URL,
   authenticated: AuthenticatedRequest,
 ): void {
+  if (host.interactiveStreams() >= MAX_INTERACTIVE_STREAMS) {
+    json(response, 429, { error: "event stream capacity reached; close another stream and retry" });
+    return;
+  }
   const after = Number(url.searchParams.get("after") ?? "0");
   host.incrementInteractiveStreams();
   host.refreshResponder();

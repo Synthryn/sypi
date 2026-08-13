@@ -155,22 +155,39 @@ export const RemoteEventSchema = Type.Object(
 export const AgentCommandSchema = Type.Union([
   Type.Object({
     op: Type.Literal("spawn"),
-    name: Type.String({ minLength: 1 }),
-    task: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1, maxLength: 128 }),
+    task: Type.String({ minLength: 1, maxLength: 128_000 }),
     worktree: Type.Boolean(),
-    ticket: Type.Optional(Type.String()),
+    ticket: Type.Optional(Type.String({ maxLength: 256 })),
   }),
-  Type.Object({ op: Type.Literal("use"), name: Type.String({ minLength: 1 }) }),
-  Type.Object({ op: Type.Literal("send"), agentId: Type.String(), text: Type.String() }),
-  Type.Object({ op: Type.Literal("cancel"), agentId: Type.String() }),
-  Type.Object({ op: Type.Literal("rename"), agentId: Type.String(), name: Type.String() }),
+  Type.Object({ op: Type.Literal("use"), name: Type.String({ minLength: 1, maxLength: 128 }) }),
+  Type.Object({
+    op: Type.Literal("send"),
+    agentId: Type.String({ minLength: 1, maxLength: 256 }),
+    text: Type.String({ maxLength: 128_000 }),
+  }),
+  Type.Object({
+    op: Type.Literal("cancel"),
+    agentId: Type.String({ minLength: 1, maxLength: 256 }),
+  }),
+  Type.Object({
+    op: Type.Literal("rename"),
+    agentId: Type.String({ minLength: 1, maxLength: 256 }),
+    name: Type.String({ minLength: 1, maxLength: 128 }),
+  }),
   Type.Object({
     op: Type.Literal("reorder"),
-    agentId: Type.String(),
+    agentId: Type.String({ minLength: 1, maxLength: 256 }),
     direction: Type.Union([Type.Literal(-1), Type.Literal(1)]),
   }),
-  Type.Object({ op: Type.Literal("merge"), agentId: Type.String() }),
-  Type.Object({ op: Type.Literal("prune"), agentId: Type.String() }),
+  Type.Object({
+    op: Type.Literal("merge"),
+    agentId: Type.String({ minLength: 1, maxLength: 256 }),
+  }),
+  Type.Object({
+    op: Type.Literal("prune"),
+    agentId: Type.String({ minLength: 1, maxLength: 256 }),
+  }),
 ]);
 export const AgentCommandRequestSchema = Type.Intersect([
   AgentCommandSchema,

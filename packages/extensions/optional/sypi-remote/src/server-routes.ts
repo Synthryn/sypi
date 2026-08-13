@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
-import { applicationPath, json } from "./http.ts";
+import { applicationPath, json, parseRequestJson } from "./http.ts";
 import { listFiles, projectDiff, readProjectFile, writeProjectFile } from "./files.ts";
 import { failureMessageEndEvent } from "./message-failures.ts";
 import {
@@ -12,13 +12,11 @@ import {
   PushSubscriptionSchema,
   SessionCommandSchema,
   SessionSwitchRequestSchema,
-  SettingsSchema,
   TerminalCommandSchema,
   TodoUpdateRequestSchema,
   parseJson,
   type SessionCommand,
 } from "./protocol.ts";
-import { exposeWithTailscale } from "./tailscale.ts";
 import {
   compactSession,
   isThinkingLevel,
@@ -28,6 +26,7 @@ import {
   selectModel,
   sessionState,
 } from "./server-route-models.ts";
+import { handleSettingsRoute } from "./server-route-settings.ts";
 import {
   clampedInteger,
   ENTRY_WINDOW_SIZE,
@@ -129,7 +128,8 @@ export class RemoteRouteService {
       return;
     }
     if (pathname === "/api/messages" && request.method === "POST") {
-      const value = parseJson(authenticated.body);
+      const value = parseRequestJson(authenticated.body, response, "invalid message");
+      if (value === undefined) return;
       if (!matches(MessageRequestSchema, value)) {
         json(response, 400, { error: "invalid message" });
         return;
@@ -193,12 +193,14 @@ export class RemoteRouteService {
                 images: imageAttachments,
               });
         void Promise.resolve(result).catch((error: unknown) => {
+          this.#host.forgetIdempotency?.(value.idempotencyKey);
           this.#host.events.publish(
             "message.ended",
             failureMessageEndEvent(error, Date.now(), sessionId),
           );
         });
       } catch (error: unknown) {
+        this.#host.forgetIdempotency?.(value.idempotencyKey);
         this.#host.events.publish(
           "message.ended",
           failureMessageEndEvent(error, Date.now(), context.sessionManager.getSessionId()),
@@ -373,7 +375,8 @@ export class RemoteRouteService {
       return;
     }
     if (pathname === "/api/agents" && request.method === "POST") {
-      const value = parseJson(authenticated.body);
+      const value = parseRequestJson(authenticated.body, response, "invalid agent command");
+      if (value === undefined) return;
       if (!matches(AgentCommandRequestSchema, value)) {
         json(response, 400, { error: "invalid agent command" });
         return;
@@ -401,7 +404,8 @@ export class RemoteRouteService {
       return;
     }
     if (pathname === "/api/decisions" && request.method === "POST") {
-      const value = parseJson(authenticated.body);
+      const value = parseRequestJson(authenticated.body, response, "invalid decision response");
+      if (value === undefined) return;
       if (!matches(DecisionResponseSchema, value)) {
         json(response, 400, { error: "invalid decision response" });
         return;
@@ -495,7 +499,8 @@ export class RemoteRouteService {
         json(response, 403, { error: "file writes require a trusted project" });
         return;
       }
-      const value = parseJson(authenticated.body);
+      const value = parseRequestJson(authenticated.body, response, "invalid file write");
+      if (value === undefined) return;
       if (!matches(FileWriteRequestSchema, value)) {
         json(response, 400, { error: "invalid file write" });
         return;
@@ -524,13 +529,21 @@ export class RemoteRouteService {
         json(response, 403, { error: "terminal access requires a trusted project" });
         return;
       }
-      const value = parseJson(authenticated.body);
+      const value = parseRequestJson(authenticated.body, response, "invalid terminal command");
+      if (value === undefined) return;
       if (!matches(TerminalCommandSchema, value)) {
         json(response, 400, { error: "invalid terminal command" });
         return;
       }
       if (value.op === "start") {
-        json(response, 201, await this.#host.terminal.start(value.columns, value.rows));
+        const terminal = await this.#host.terminal.start(value.columns, value.rows);
+        if (terminal === undefined) {
+          json(response, 429, {
+            error: "remote terminal capacity reached; stop another terminal and retry",
+          });
+          return;
+        }
+        json(response, 201, terminal);
         return;
       }
       const ok =
@@ -543,7 +556,8 @@ export class RemoteRouteService {
       return;
     }
     if (pathname === "/api/push" && request.method === "POST") {
-      const value = parseJson(authenticated.body);
+      const value = parseRequestJson(authenticated.body, response, "invalid push subscription");
+      if (value === undefined) return;
       if (!matches(PushSubscriptionSchema, value)) {
         json(response, 400, { error: "invalid push subscription" });
         return;
@@ -553,7 +567,9 @@ export class RemoteRouteService {
       return;
     }
     if (pathname === "/api/push" && request.method === "DELETE") {
-      const endpoint = record(parseJson(authenticated.body))?.["endpoint"];
+      const value = parseRequestJson(authenticated.body, response, "invalid push endpoint");
+      if (value === undefined) return;
+      const endpoint = record(value)?.["endpoint"];
       if (
         typeof endpoint !== "string" ||
         endpoint.length > 2_048 ||
@@ -567,20 +583,7 @@ export class RemoteRouteService {
       return;
     }
     if (pathname === "/api/settings" && request.method === "PUT") {
-      const value = parseJson(authenticated.body);
-      if (!matches(SettingsSchema, value)) {
-        json(response, 400, { error: "invalid settings" });
-        return;
-      }
-      const previous = this.#host.store.settings();
-      this.#host.store.saveSettings(value);
-      if (previous.exposure !== value.exposure) {
-        await exposeWithTailscale(value.port, value.exposure);
-      }
-      json(response, 200, {
-        settings: value,
-        restartRequired: previous.port !== value.port,
-      });
+      handleSettingsRoute(this.#host, response, authenticated.body);
       return;
     }
     if (pathname.startsWith("/api/devices/") && request.method === "DELETE") {

@@ -149,6 +149,9 @@ function routeFor(
     rememberIdempotency: (key: string) => {
       idempotency.add(key);
     },
+    forgetIdempotency: (key: string) => {
+      idempotency.delete(key);
+    },
   };
   return new RemoteRouteService(host, "0.2");
 }
@@ -280,6 +283,16 @@ describe("remote message flow", () => {
       },
     });
     expect(JSON.stringify(failure)).not.toContain("credential-sentinel");
+
+    const retryResponse = new JsonResponse();
+    await failingRoute.handle(
+      request,
+      retryResponse as unknown as ServerResponse,
+      new URL("http://127.0.0.1/api/messages"),
+      { deviceId: device.id, body: failureBody },
+    );
+    expect(retryResponse.status).toBe(202);
+    expect(JSON.parse(retryResponse.body)).toEqual({ accepted: true });
 
     const secondSession = publish(events, "message.ended", {
       sessionId: "session-b",

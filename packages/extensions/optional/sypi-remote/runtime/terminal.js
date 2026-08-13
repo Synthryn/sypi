@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { platform } from "node:os";
 import { StringDecoder } from "node:string_decoder";
 export const MAX_TERMINAL_OUTPUT_CHUNK_BYTES = 12 * 1024;
+export const MAX_REMOTE_TERMINALS = 8;
+export const MAX_REMOTE_TERMINAL_LIFETIME_MS = 30 * 60_000;
 /** Split output at Unicode code-point boundaries before event serialization. */
 export function terminalOutputChunks(text, maxBytes = MAX_TERMINAL_OUTPUT_CHUNK_BYTES) {
   if (maxBytes < 1) throw new Error("terminal output chunk size must be positive");
@@ -48,58 +50,72 @@ export class TerminalService {
   #cwd;
   #events;
   #terminals = new Map();
+  #terminalTimers = new Map();
+  #starting = 0;
   constructor(cwd, events) {
     this.#cwd = cwd;
     this.#events = events;
   }
   async start(columns = 100, rows = 28) {
-    const id = randomUUID();
-    const safeColumns = Math.min(400, Math.max(20, Math.trunc(columns)));
-    const safeRows = Math.min(200, Math.max(5, Math.trunc(rows)));
-    const pty = await ptyModule();
-    if (pty !== undefined) {
-      const child = pty.spawn(shell(), [], {
-        name: "xterm-256color",
-        cols: safeColumns,
-        rows: safeRows,
-        cwd: this.#cwd(),
-        env: environment(),
-      });
-      child.onData((text) => this.#publishOutput(id, text));
-      child.onExit((event) => {
-        this.#terminals.delete(id);
-        this.#events.publish("terminal.exit", { id, code: event.exitCode });
-      });
-      this.#terminals.set(id, child);
-      return { id, pty: true };
+    if (this.#terminals.size + this.#starting >= MAX_REMOTE_TERMINALS) {
+      return undefined;
     }
-    const child = spawn(shell(), [], {
-      cwd: this.#cwd(),
-      env: process.env,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    const stdoutDecoder = new StringDecoder("utf8");
-    const stderrDecoder = new StringDecoder("utf8");
-    const finish = (code) => {
-      this.#publishOutput(id, stdoutDecoder.end());
-      this.#publishOutput(id, stderrDecoder.end());
-      this.#terminals.delete(id);
-      this.#events.publish("terminal.exit", { id, code: code ?? -1 });
-    };
-    child.stdout.on("data", (data) => this.#publishOutput(id, stdoutDecoder.write(data)));
-    child.stderr.on("data", (data) => this.#publishOutput(id, stderrDecoder.write(data)));
-    child.once("error", (error) =>
-      this.#publishOutput(id, `\n[terminal error: ${error.message}]\n`),
-    );
-    child.once("close", finish);
-    this.#terminals.set(id, {
-      write: (text) => {
-        child.stdin.write(text);
-      },
-      resize: () => {},
-      kill: () => child.kill(),
-    });
-    return { id, pty: false };
+    this.#starting += 1;
+    const id = randomUUID();
+    try {
+      const safeColumns = Math.min(400, Math.max(20, Math.trunc(columns)));
+      const safeRows = Math.min(200, Math.max(5, Math.trunc(rows)));
+      const pty = await ptyModule();
+      if (pty !== undefined) {
+        const child = pty.spawn(shell(), [], {
+          name: "xterm-256color",
+          cols: safeColumns,
+          rows: safeRows,
+          cwd: this.#cwd(),
+          env: environment(),
+        });
+        child.onData((text) => this.#publishOutput(id, text));
+        child.onExit((event) => {
+          this.#clearLifetime(id);
+          this.#terminals.delete(id);
+          this.#events.publish("terminal.exit", { id, code: event.exitCode });
+        });
+        this.#terminals.set(id, child);
+        this.#scheduleLifetime(id);
+        return { id, pty: true };
+      }
+      const child = spawn(shell(), [], {
+        cwd: this.#cwd(),
+        env: process.env,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      const stdoutDecoder = new StringDecoder("utf8");
+      const stderrDecoder = new StringDecoder("utf8");
+      const finish = (code) => {
+        this.#clearLifetime(id);
+        this.#publishOutput(id, stdoutDecoder.end());
+        this.#publishOutput(id, stderrDecoder.end());
+        this.#terminals.delete(id);
+        this.#events.publish("terminal.exit", { id, code: code ?? -1 });
+      };
+      child.stdout.on("data", (data) => this.#publishOutput(id, stdoutDecoder.write(data)));
+      child.stderr.on("data", (data) => this.#publishOutput(id, stderrDecoder.write(data)));
+      child.once("error", (error) =>
+        this.#publishOutput(id, `\n[terminal error: ${error.message}]\n`),
+      );
+      child.once("close", finish);
+      this.#terminals.set(id, {
+        write: (text) => {
+          child.stdin.write(text);
+        },
+        resize: () => {},
+        kill: () => child.kill(),
+      });
+      this.#scheduleLifetime(id);
+      return { id, pty: false };
+    } finally {
+      this.#starting -= 1;
+    }
   }
   write(id, text) {
     const terminal = this.#terminals.get(id);
@@ -128,12 +144,29 @@ export class TerminalService {
     const terminal = this.#terminals.get(id);
     if (terminal === undefined) return false;
     terminal.kill();
+    this.#clearLifetime(id);
     this.#terminals.delete(id);
     return true;
   }
   close() {
-    for (const terminal of this.#terminals.values()) terminal.kill();
+    for (const [id, terminal] of this.#terminals) {
+      terminal.kill();
+      this.#clearLifetime(id);
+    }
     this.#terminals.clear();
+  }
+  #scheduleLifetime(id) {
+    const timer = setTimeout(() => {
+      this.stop(id);
+    }, MAX_REMOTE_TERMINAL_LIFETIME_MS);
+    timer.unref?.();
+    this.#terminalTimers.set(id, timer);
+  }
+  #clearLifetime(id) {
+    const timer = this.#terminalTimers.get(id);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    this.#terminalTimers.delete(id);
   }
   #publishOutput(id, text) {
     for (const chunk of terminalOutputChunks(text)) {

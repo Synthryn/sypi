@@ -173,8 +173,8 @@
       ]
     },
     "remote-api.md": {
-      "revision": 2,
-      "hash": "sha256:d6eb352657e53fc89a83a041528b0d82bbee57e9794d023ddc7c6c292b00da1f",
+      "revision": 3,
+      "hash": "sha256:fe73a9bd026bb5a725582cd34a223ea13468dac2f2c1fb4a77d66e0c5c52b2d6",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [

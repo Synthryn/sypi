@@ -118,6 +118,8 @@ UTF-8 bytes. Payload strings are capped at 16 KiB, payload depth at 6 levels,
 arrays and objects at 64 items, and payload nodes at 512. Replay retains at
 most 1,000 events or 8 MiB. A slow stream queues at most 512 KiB: transient
 frames are dropped first, and the stream closes if replayable data cannot fit.
+At most 32 authenticated event streams are open at once; additional requests
+receive `429` until an existing stream closes.
 
 ## 4. Routes and limits
 
@@ -158,5 +160,15 @@ failures return `500` with an error string.
 Project paths are resolved and symlink-checked inside the trusted project.
 Sensitive files require explicit acknowledgement, file writes revalidate the
 observed etag, and terminal dimensions are bounded to 20-400 columns and 5-200
-rows. Optional `node-pty` changes terminal presentation only; it does not
-change this route or trust boundary.
+rows. At most eight remote terminals may run at once, and each terminal is
+stopped after 30 minutes. Agent names are capped at 128 characters, agent ids
+at 256, tickets at 256, and task/message text at 128,000 characters.
+Optional `node-pty` changes terminal presentation only; it does not change this
+route or trust boundary.
+
+Port or exposure changes are persisted while a server is running but return
+`restartRequired: true`; the active listener and Tailscale Serve mapping are
+not changed until the server is stopped and started again.
+
+Message idempotency keys are reserved while delivery is pending and released
+when delivery fails, so a client may retry a failed message with the same key.

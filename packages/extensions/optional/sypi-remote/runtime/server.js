@@ -99,6 +99,9 @@ export class RemoteServer {
         },
         hasIdempotency: (key) => this.#idempotency.has(key),
         rememberIdempotency: (key) => this.#rememberIdempotency(key),
+        forgetIdempotency: (key) => {
+          this.#idempotency.delete(key);
+        },
       },
       REMOTE_PROTOCOL_VERSION,
     );

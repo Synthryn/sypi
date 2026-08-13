@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseJson } from "./protocol.ts";
 
 const BODY_LIMIT = 8_000_000;
 const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../web");
@@ -76,6 +77,19 @@ export function json(response: ServerResponse, status: number, body: unknown): v
     "content-type": "application/json; charset=utf-8",
   });
   response.end(data);
+}
+
+export function parseRequestJson(
+  body: Uint8Array,
+  response: ServerResponse,
+  error: string,
+): unknown {
+  try {
+    return parseJson(body);
+  } catch {
+    json(response, 400, { error });
+    return undefined;
+  }
 }
 
 export function routePath(request: IncomingMessage): string {

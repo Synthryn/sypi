@@ -8,6 +8,7 @@ import {
   editInExternalEditor,
   externalEditorLaunchNotice,
   isSpawnableEditorCommand,
+  isSafeExternalEditorPath,
 } from "../src/modes/interactive/external-editor.ts";
 
 const editorFixturePath = fileURLToPath(
@@ -122,5 +123,13 @@ describe("isSpawnableEditorCommand", () => {
     expect(isSpawnableEditorCommand('vim "a b"')).toBe(true);
     expect(isSpawnableEditorCommand("vim 'a b'")).toBe(true);
     expect(isSpawnableEditorCommand('vim "a b')).toBe(false);
+  });
+});
+
+describe("isSafeExternalEditorPath", () => {
+  it("rejects cmd.exe syntax in a generated Windows path", () => {
+    expect(isSafeExternalEditorPath(String.raw`C:\Users\A&B\sypi-editor\prompt.md`)).toBe(false);
+    expect(isSafeExternalEditorPath(String.raw`C:\Users\A%B\sypi-editor\prompt.md`)).toBe(false);
+    expect(isSafeExternalEditorPath(String.raw`C:\Users\A B\sypi-editor\prompt.md`)).toBe(true);
   });
 });

@@ -322,13 +322,16 @@ export function extractAnsiCode(str: string, pos: number): { code: string; lengt
 
   const next = str[pos + 1];
 
-  // CSI sequence: ESC [ ... m/G/K/H/J
+  // CSI sequence: ESC [ parameters/intermediates + a final byte (@ through ~).
+  // Restricting this to styling and a few cursor codes mismeasures embedded
+  // cursor controls such as ?25l and 1A as visible text.
   if (next === "[") {
     let j = pos + 2;
     while (j < str.length) {
       const ch = str[j];
       if (ch === undefined) break;
-      if (/[mGKHJ]/.test(ch)) break;
+      const code = ch.charCodeAt(0);
+      if (code >= 0x40 && code <= 0x7e) break;
       j++;
     }
     if (j < str.length) return { code: str.substring(pos, j + 1), length: j + 1 - pos };
