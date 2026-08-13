@@ -6,7 +6,12 @@ import { describe, expect, it } from "vitest";
 import type { Fg } from "../../../coding-agent/src/core/card.ts";
 import type { CancelGesture } from "../../src/cancel-resolver.ts";
 import type { PointerIntent, RenderContext } from "../../src/pointer-regions.ts";
-import { type Component, POINTER_TRACKING_FULL, TUI } from "../../src/tui.ts";
+import {
+  type Component,
+  POINTER_TRACKING_CLICK,
+  POINTER_TRACKING_FULL,
+  TUI,
+} from "../../src/tui.ts";
 import { RecordingTerminal } from "../recording-terminal.ts";
 import {
   LIST_SURFACE_MOUSE_OFF,
@@ -256,6 +261,32 @@ class MovingDragSurface implements Component {
   invalidate(): void {}
 }
 
+class VanishingDragSurface implements Component {
+  readonly intents: PointerIntent[] = [];
+  readonly pointerPolicy = "click-only" as const;
+  private visible = true;
+
+  render(width: number, context?: RenderContext): string[] {
+    if (this.visible) {
+      context?.publish({
+        id: "vanishing-drag-surface",
+        column: 0,
+        row: 0,
+        width,
+        height: 1,
+        supportsDrag: true,
+        handlePointer: (intent) => {
+          this.intents.push(intent);
+          if (intent.kind === "activate") this.visible = false;
+        },
+      });
+    }
+    return ["drag surface"];
+  }
+
+  invalidate(): void {}
+}
+
 class ScrollHoverSurface implements Component {
   readonly intents: Array<{ kind: PointerIntent["kind"]; item: number | undefined }> = [];
   readonly pointerPolicy = "full" as const;
@@ -333,6 +364,49 @@ describe("TUI pointer routing", () => {
       { kind: "activate", column: 0, row: 0 },
       { kind: "drag", phase: "move", column: 0, row: 0 },
     ]);
+    tui.stop();
+  });
+
+  it("suspends a drag across resize and rebinds it to the resized frame", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const dragSurface = new MovingDragSurface();
+    tui.addChild(dragSurface);
+    tui.setFocus(dragSurface);
+    tui.start();
+    await tui.waitForRenderForTest();
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.resize(30, 10);
+    terminal.sendInput("\x1b[<32;1;2M");
+    await tui.waitForRenderForTest();
+    terminal.sendInput("\x1b[<32;1;2M");
+    terminal.sendInput("\x1b[<0;1;2m");
+
+    expect(dragSurface.intents).toEqual([
+      { kind: "activate", column: 0, row: 0 },
+      { kind: "drag", phase: "move", column: 0, row: 0 },
+      { kind: "drag", phase: "end", column: 0, row: 0 },
+    ]);
+    tui.stop();
+  });
+
+  it("drops a drag capture when its region vanishes on the next frame", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const dragSurface = new VanishingDragSurface();
+    tui.addChild(dragSurface);
+    tui.setFocus(dragSurface);
+    tui.start();
+    await tui.waitForRenderForTest();
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    await tui.waitForRenderForTest();
+    terminal.sendInput("\x1b[<32;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+
+    expect(dragSurface.intents).toEqual([{ kind: "activate", column: 0, row: 0 }]);
+    expect(terminal.writes[terminal.writes.length - 1]).toBe(POINTER_TRACKING_CLICK);
     tui.stop();
   });
 

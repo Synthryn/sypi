@@ -696,6 +696,7 @@ export class TUI extends Container {
   private pointerRegions: readonly PublishedPointerRegion[] = [];
   private pointerCoverage: readonly PointerCoverage[] = [];
   private pointerDragCapture: PointerDragCapture | undefined;
+  private pointerDragCaptureSuspended = false;
   private pointerHoverTarget:
     | Pick<PublishedPointerRegion, "owner" | "id" | "column" | "row" | "width" | "height">
     | undefined;
@@ -788,7 +789,7 @@ export class TUI extends Container {
     if (detachedOwner) this.setFocus(null);
     this.pointerRegions = [];
     this.pointerCoverage = [];
-    this.pointerDragCapture = undefined;
+    this.clearPointerDragCapture();
     this.pointerHoverTarget = undefined;
     this.refreshRootMount();
   }
@@ -801,6 +802,9 @@ export class TUI extends Container {
     this.pointerCoverage = this.pointerCoverage.filter((coverage) => !owned(coverage.owner));
     if (this.pointerHoverTarget !== undefined && owned(this.pointerHoverTarget.owner)) {
       this.pointerHoverTarget = undefined;
+    }
+    if (this.pointerDragCapture !== undefined && owned(this.pointerDragCapture.region.owner)) {
+      this.clearPointerDragCapture();
     }
   }
 
@@ -906,7 +910,7 @@ export class TUI extends Container {
   setTextSelectionMode(active: boolean): void {
     if (this.textSelectionMode === active) return;
     this.textSelectionMode = active;
-    this.pointerDragCapture = undefined;
+    this.clearPointerDragCapture();
     this.syncPointerTracking();
     this.onTextSelectionModeChange?.(active);
     this.requestRender(true);
@@ -1050,7 +1054,7 @@ export class TUI extends Container {
     this.inputAuthority.setOwner(nextFocus);
 
     if (this.pointerDragCapture?.owner !== nextFocus) {
-      this.pointerDragCapture = undefined;
+      this.clearPointerDragCapture();
     }
 
     if (isFocusable(nextFocus)) {
@@ -1324,11 +1328,18 @@ export class TUI extends Container {
         (region) =>
           region.owner === dragCapture.region.owner && region.id === dragCapture.region.id,
       );
-      if (currentRegion !== undefined) {
+      const capturingOverlay = this.getTopmostVisibleOverlay();
+      if (
+        currentRegion?.supportsDrag === true &&
+        (capturingOverlay === undefined || currentRegion.owner === capturingOverlay.component)
+      ) {
         this.pointerDragCapture = {
           owner: dragCapture.owner,
           region: { ...currentRegion, row: currentRegion.row - viewportTop },
         };
+        this.pointerDragCaptureSuspended = false;
+      } else {
+        this.clearPointerDragCapture();
       }
     }
     this.pointerRegionsWidth = this.terminal.columns;
@@ -1338,13 +1349,22 @@ export class TUI extends Container {
       .filter((region) => region.row + region.height > 0 && region.row < this.terminal.rows);
   }
 
-  private clearPointerRegions(): void {
+  private clearPointerRegions(preserveDragCapture = false): void {
     this.pointerRegions = [];
     this.pointerCoverage = [];
-    this.pointerDragCapture = undefined;
+    if (preserveDragCapture && this.pointerDragCapture !== undefined) {
+      this.pointerDragCaptureSuspended = true;
+    } else {
+      this.clearPointerDragCapture();
+    }
     this.pointerHoverTarget = undefined;
     this.pointerRegionsWidth = 0;
     this.pointerRegionsHeight = 0;
+  }
+
+  private clearPointerDragCapture(): void {
+    this.pointerDragCapture = undefined;
+    this.pointerDragCaptureSuspended = false;
   }
 
   private getPointerPolicy(owner: Component | null): EffectivePointerPolicy {
@@ -1530,25 +1550,39 @@ export class TUI extends Container {
       // Shift-click is reserved for terminal selection. Its release still
       // ends an earlier application drag, but must not reach the component.
       if (event.action === "release" && event.button === 0) {
-        this.pointerDragCapture = undefined;
+        this.clearPointerDragCapture();
         this.syncPointerTracking();
       }
       return "filtered";
     }
     const dragCapture = this.pointerDragCapture;
+    const pointerGeometryCurrent =
+      this.pointerRegionsWidth === this.terminal.columns &&
+      this.pointerRegionsHeight === this.terminal.rows;
+    if (
+      dragCapture !== undefined &&
+      (this.pointerDragCaptureSuspended || !pointerGeometryCurrent)
+    ) {
+      this.pointerDragCaptureSuspended = true;
+      if (event.action === "release" && event.button === 0) {
+        this.clearPointerDragCapture();
+        this.syncPointerTracking();
+      }
+      return "filtered";
+    }
     if (
       event.action === "release" &&
       event.button === 0 &&
       dragCapture !== undefined &&
       dragCapture.owner !== owner
     ) {
-      this.pointerDragCapture = undefined;
+      this.clearPointerDragCapture();
       this.syncPointerTracking();
     }
     if (dragCapture !== undefined && dragCapture.owner === owner && this.isDragEvent(event)) {
       const intent = this.toDragIntent(event, dragCapture.region);
       if (event.action === "release") {
-        this.pointerDragCapture = undefined;
+        this.clearPointerDragCapture();
         this.syncPointerTracking();
       }
       if (intent === undefined) return "filtered";
@@ -1559,10 +1593,7 @@ export class TUI extends Container {
     // direct-pointer escape hatch is unavailable; rendered regions alone
     // keep clicks and wheel alive without a keyboard focus.
     const directPointer = owner !== null && owner.inputLayer?.directPointer === true;
-    if (
-      this.pointerRegionsWidth !== this.terminal.columns ||
-      this.pointerRegionsHeight !== this.terminal.rows
-    ) {
+    if (!pointerGeometryCurrent) {
       if (
         directPointer &&
         policy !== "copy" &&
@@ -1693,6 +1724,7 @@ export class TUI extends Container {
       region.supportsDrag === true
     ) {
       this.pointerDragCapture = { owner, region };
+      this.pointerDragCaptureSuspended = false;
       this.syncPointerTracking();
     }
     region.handlePointer(intent);
@@ -1820,7 +1852,7 @@ export class TUI extends Container {
       this.terminal.start(
         (data) => this.handleInput(data),
         () => {
-          this.clearPointerRegions();
+          this.clearPointerRegions(true);
           this.requestRender();
         },
       );

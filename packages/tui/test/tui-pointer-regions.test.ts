@@ -540,7 +540,7 @@ void describe("TUI rendered pointer regions", () => {
     tui.stop();
   });
 
-  void it("cancels an active drag when the terminal resizes", async () => {
+  void it("suspends an active drag while resized geometry is stale", async () => {
     const terminal = new RecordingTerminal(20, 8);
     const tui = new TUI(terminal);
     const overlay = new PassiveInteractiveOverlay(true);
