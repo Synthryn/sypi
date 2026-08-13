@@ -17,7 +17,7 @@ import {
 } from "../src/core/local-telemetry-summary.ts";
 import { DefaultResourceLoader } from "../src/core/resource-loader.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
-import type { SqliteValue } from "../src/core/sqlite.ts";
+import { openSqlite, type SqliteDatabase, type SqliteValue } from "../src/core/sqlite.ts";
 import { createHarness, type Harness } from "./harness.ts";
 
 let harness: Harness;
@@ -48,29 +48,42 @@ async function loadTelemetry(enabled: () => boolean = () => true): Promise<void>
 
 describe("core local telemetry", () => {
   it("records lifecycle data in the product state directory", async () => {
-    await loadTelemetry();
+    let currentTime = 1_000;
+    const extension = createLocalTelemetryExtension({
+      agentDir: harness.home,
+      enabled: () => true,
+      now: () => currentTime,
+      runId: () => "run-1",
+      store,
+    });
+    await harness.load(extension.factory);
     await harness.emit("session_start", { type: "session_start", reason: "startup" });
     await harness.emit("agent_start", { type: "agent_start" });
+    currentTime = 1_010;
     await harness.emit("turn_start", {
       type: "turn_start",
       turnIndex: 0,
-      timestamp: Date.now() - 10,
+      timestamp: currentTime,
     });
+    currentTime = 1_020;
     await harness.emit("before_provider_request", {
       type: "before_provider_request",
       payload: {},
     });
+    currentTime = 1_030;
     await harness.emit("after_provider_response", {
       type: "after_provider_response",
       status: 200,
       headers: {},
     });
+    currentTime = 1_040;
     await harness.emit("tool_execution_start", {
       type: "tool_execution_start",
       toolCallId: "call-1",
       toolName: "read",
       args: {},
     });
+    currentTime = 1_050;
     await harness.emit("tool_execution_end", {
       type: "tool_execution_end",
       toolCallId: "call-1",
@@ -78,6 +91,7 @@ describe("core local telemetry", () => {
       result: {},
       isError: false,
     });
+    currentTime = 1_060;
     await harness.emit("turn_end", {
       type: "turn_end",
       turnIndex: 0,
@@ -88,7 +102,7 @@ describe("core local telemetry", () => {
         provider: "test",
         model: "test",
         stopReason: "stop",
-        timestamp: Date.now(),
+        timestamp: currentTime,
         usage: {
           input: 11,
           output: 7,
@@ -100,6 +114,7 @@ describe("core local telemetry", () => {
       },
       toolResults: [],
     });
+    currentTime = 1_070;
     await harness.emit("agent_settled", { type: "agent_settled" });
 
     const db = database();
@@ -216,6 +231,32 @@ describe("core local telemetry", () => {
     expect(enabledLoader.getExtensions().extensions).toMatchObject([
       { path: "<inline:core-telemetry>", hidden: true },
     ]);
+  });
+
+  it("initializes two handles for the same telemetry database", async () => {
+    const connections: SqliteDatabase[] = [];
+    const open = async (path: string) => {
+      const handle = await openSqlite(path);
+      connections.push(handle.db);
+      return handle;
+    };
+    const first = new LocalTelemetryStore({ agentDir: harness.home, open });
+    const second = new LocalTelemetryStore({ agentDir: harness.home, open });
+    await Promise.all([
+      first.insertRun({ runId: "run-a", sessionId: "a", cwd: "/a", startedAt: 1 }),
+      second.insertRun({ runId: "run-b", sessionId: "b", cwd: "/b", startedAt: 2 }),
+    ]);
+
+    expect(connections).toHaveLength(2);
+    for (const connection of connections) {
+      expect(connection.prepare("pragma journal_mode").get()).toEqual({ journal_mode: "wal" });
+      expect(connection.prepare("pragma busy_timeout").get()).toEqual({ timeout: 5000 });
+    }
+    const db = database();
+    expect(db.prepare("select count(*) as count from runs").get()).toEqual({ count: 2 });
+    db.close();
+    first.close();
+    second.close();
   });
 
   it("uses bound retention caps and stable summary formatting", async () => {

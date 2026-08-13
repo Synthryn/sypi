@@ -174,9 +174,7 @@ export class ResourceLoaderExtensions {
       loadedByPath.set(extension.resolvedPath, extension);
     }
 
-    const inlineExtensions = preTrustExtensions.extensions.filter((extension) =>
-      extension.path.startsWith("<inline:"),
-    );
+    const inlineExtensions = await this.loadExtensionFactories(preTrustExtensions.runtime);
     const providerAuthPaths = new Set(providerAuth.map((entry) => entry.path));
     const preloadedProviderAuth = preTrustExtensions.extensions.filter((extension) =>
       providerAuthPaths.has(extension.path),
@@ -191,7 +189,7 @@ export class ResourceLoaderExtensions {
     const orderedExtensions = extensionPaths
       .map((path) => loadedByPath.get(this.resolveExtensionLoadPath(path)))
       .filter((extension): extension is Extension => extension !== undefined);
-    orderedExtensions.push(...inlineExtensions);
+    orderedExtensions.push(...inlineExtensions.extensions);
     orderedExtensions.push(...preloadedProviderAuth, ...providerAuthExtensions.extensions);
 
     const extensionsResult: LoadExtensionsResult = {
@@ -199,6 +197,7 @@ export class ResourceLoaderExtensions {
       errors: [
         ...preTrustExtensions.errors,
         ...remainingExtensions.errors,
+        ...inlineExtensions.errors,
         ...providerAuthExtensions.errors,
       ],
       runtime: preTrustExtensions.runtime,

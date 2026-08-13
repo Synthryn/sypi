@@ -410,6 +410,68 @@ export default function(api) {
       Reflect.deleteProperty(globalState, projectLoadCountKey);
     });
 
+    it.each([
+      { global: false, project: true, trusted: true, expected: true },
+      { global: true, project: false, trusted: true, expected: false },
+      { global: true, project: false, trusted: false, expected: true },
+      { global: false, project: true, trusted: false, expected: false },
+    ])(
+      "rebuilds inline telemetry for global=$global project=$project trusted=$trusted",
+      async ({ global, project, trusted, expected }) => {
+        writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ enableTelemetry: global }));
+        mkdirSync(join(cwd, ".sypi"), { recursive: true });
+        writeFileSync(
+          join(cwd, ".sypi", "settings.json"),
+          JSON.stringify({ enableTelemetry: project }),
+        );
+        const settingsManager = SettingsManager.create(cwd, agentDir);
+        const loader = new DefaultResourceLoader({
+          cwd,
+          agentDir,
+          settingsManager,
+          noSkills: true,
+          noPromptTemplates: true,
+          noThemes: true,
+        });
+
+        await loader.reload({ resolveProjectTrust: async () => trusted });
+
+        expect(
+          loader
+            .getExtensions()
+            .extensions.some((extension) => extension.path === "<inline:core-telemetry>"),
+        ).toBe(expected);
+      },
+    );
+
+    it("activates core telemetry after trusting a migrated project package", async () => {
+      writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ enableTelemetry: false }));
+      mkdirSync(join(cwd, ".sypi"), { recursive: true });
+      writeFileSync(
+        join(cwd, ".sypi", "settings.json"),
+        JSON.stringify({ packages: ["npm:@synthryn/sypi-telemetry@0.5.0"] }),
+      );
+      const settingsManager = SettingsManager.create(cwd, agentDir);
+      const loader = new DefaultResourceLoader({
+        cwd,
+        agentDir,
+        settingsManager,
+        noSkills: true,
+        noPromptTemplates: true,
+        noThemes: true,
+      });
+
+      await loader.reload({ resolveProjectTrust: async () => true });
+
+      expect(settingsManager.getEnableTelemetry()).toBe(true);
+      expect(settingsManager.getPackages()).toEqual([]);
+      expect(
+        loader
+          .getExtensions()
+          .extensions.some((extension) => extension.path === "<inline:core-telemetry>"),
+      ).toBe(true);
+    });
+
     it("should not evaluate project extensions when trust is rejected", async () => {
       const projectExtDir = join(cwd, ".sypi", "extensions");
       mkdirSync(projectExtDir, { recursive: true });

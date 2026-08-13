@@ -260,6 +260,8 @@ export class LocalTelemetryStore {
   async #openDatabase(): Promise<SqliteDatabase> {
     const path = join(stateDir("telemetry", this.#agentDir), "telemetry.db");
     const handle = await this.#open(path);
+    handle.db.exec("pragma busy_timeout = 5000");
+    handle.db.exec("pragma journal_mode = WAL");
     for (const statement of SCHEMA) handle.db.exec(statement);
     this.#database = handle.db;
     return handle.db;
