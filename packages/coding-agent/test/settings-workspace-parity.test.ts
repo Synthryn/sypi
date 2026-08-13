@@ -225,7 +225,7 @@ describe("Settings workspace parity", () => {
     // Wide surfaces start their pointer rail on the second header row; narrow
     // surfaces spend that row on content so nested pickers remain usable.
     expect(lines.length).toBe(40);
-    const category = regions.find((region) => region.id === "select-item-0");
+    const category = regions.find((region) => region.id === "settings-item-category:profiles");
     expect(category).toBeDefined();
     expect(category?.row).toBe(width < 88 ? 1 : 2);
     expect(category?.column).toBe(0);
@@ -353,9 +353,8 @@ describe("Settings workspace parity", () => {
       const regions: RenderedRegion[] = [];
       const lines = pointer.render(width, context(regions));
       expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
-      const contextIndex = settingsCategories().indexOf("context");
       regions
-        .find((region) => region.id === `select-item-${contextIndex}`)
+        .find((region) => region.id === "settings-item-category:context")
         ?.handlePointer({ kind: "activate", column: 0, row: 0 });
       const settingsRegions: RenderedRegion[] = [];
       pointer.render(width, context(settingsRegions));
@@ -384,8 +383,9 @@ describe("Settings workspace parity", () => {
       const pointer = new SettingsSelectorComponent(config(), callbacks([]));
       const regions: RenderedRegion[] = [];
       pointer.render(width, context(regions));
-      const appearanceIndex = settingsCategories().indexOf("appearance");
-      const appearance = regions.find((region) => region.id === `select-item-${appearanceIndex}`);
+      const appearance = regions.find(
+        (region) => region.id === "settings-item-category:appearance",
+      );
       expect(appearance).toBeDefined();
       appearance?.handlePointer({ kind: "activate", column: 0, row: 0 });
       const settingsRegions: RenderedRegion[] = [];
@@ -411,9 +411,8 @@ describe("Settings workspace parity", () => {
     const pointer = new SettingsSelectorComponent(config(), callbacks([]));
     const regions: RenderedRegion[] = [];
     pointer.render(80, context(regions));
-    const permissionsIndex = settingsCategories().indexOf("permissions");
     regions
-      .find((region) => region.id === `select-item-${permissionsIndex}`)
+      .find((region) => region.id === "settings-item-category:permissions")
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     const settingsRegions: RenderedRegion[] = [];
     const rendered = pointer.render(80, context(settingsRegions));
@@ -447,9 +446,8 @@ describe("Settings workspace parity", () => {
     const pointer = new SettingsSelectorComponent({ ...config(), usage }, callbacks([]));
     const regions: RenderedRegion[] = [];
     pointer.render(80, context(regions));
-    const integrationsIndex = settingsCategories().indexOf("integrations");
     regions
-      .find((region) => region.id === `select-item-${integrationsIndex}`)
+      .find((region) => region.id === "settings-item-category:integrations")
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     const settingsRegions: RenderedRegion[] = [];
     pointer.render(80, context(settingsRegions));
@@ -522,7 +520,7 @@ describe("Settings workspace parity", () => {
         const categories: RenderedRegion[] = [];
         pointer.render(width, context(categories));
         categories
-          .find((region) => region.id === "select-item-0")
+          .find((region) => region.id === "settings-item-category:profiles")
           ?.handlePointer({
             kind: "activate",
             column: 0,
@@ -627,9 +625,7 @@ describe("Settings workspace parity", () => {
       const regions: RenderedRegion[] = [];
       pointer.render(width, context(regions));
       regions
-        .find(
-          (region) => region.id === `select-item-${settingsCategories().indexOf("diagnostics")}`,
-        )
+        .find((region) => region.id === "settings-item-category:diagnostics")
         ?.handlePointer({ kind: "activate", column: 0, row: 0 });
       const settingsRegions: RenderedRegion[] = [];
       const lines = pointer.render(width, context(settingsRegions));

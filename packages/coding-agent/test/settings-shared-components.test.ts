@@ -15,8 +15,8 @@ import {
   DebugLogComponent,
 } from "../src/modes/interactive/components/settings-debug.ts";
 import {
-  createCategorySettingsList,
-  createSettingsCategoryRail,
+  createCategorySettingsPanel,
+  createSettingsCategoryPanel,
   SettingsDirectContentController,
 } from "../src/modes/interactive/components/settings-direct-content.ts";
 import { SettingsSearchComponent } from "../src/modes/interactive/components/settings-search.ts";
@@ -122,15 +122,13 @@ describe("settings shared component migrations", () => {
     expect(selections).toEqual(["one"]);
   });
 
-  it("adapts the category rail to the shared picker without changing its contract", () => {
-    const selections: { readonly category: SettingsCategory; readonly open: boolean }[] = [];
+  it("renders category navigation through the shared settings panel", () => {
     const cancelled = vi.fn<() => void>();
-    const rail = createSettingsCategoryRail({
+    const rail = createSettingsCategoryPanel({
       categories: ["profiles", "appearance", "advanced"],
       selected: "appearance",
       label: (category) => category,
       description: (category) => `${category} settings`,
-      select: (category, open) => selections.push({ category, open }),
       cancel: cancelled,
     });
     rail.setMaxVisible(5);
@@ -138,28 +136,22 @@ describe("settings shared component migrations", () => {
     const regions: RenderedRegion[] = [];
     const lines = rail.render(20, renderContext(regions));
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
-    expect(regions.some((region) => region.id === "select-item-1")).toBe(true);
+    expect(regions.some((region) => region.id === "settings-item-category:appearance")).toBe(true);
 
     regions
-      .find((region) => region.id === "select-item-2")
+      .find((region) => region.id === "settings-item-category:advanced")
       ?.handlePointer({ kind: "hover", column: 0, row: 0 });
-    regions
-      .find((region) => region.id === "select-item-2")
-      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
-    expect(selections).toEqual([
-      { category: "advanced", open: false },
-      { category: "advanced", open: true },
-    ]);
+    expect(rail.selectedItemId()).toBe("category:advanced");
 
     rail.handleInput("\u001b");
     expect(cancelled).toHaveBeenCalledOnce();
   });
 
-  it("keeps grouped dynamic settings immediate and nested through the shared picker adapter", () => {
+  it("keeps grouped dynamic settings immediate and nested through the shared settings panel", () => {
     const changes: { readonly id: string; readonly value: string }[] = [];
     const submenuInputs: string[] = [];
     const close = vi.fn<() => void>();
-    const list = createCategorySettingsList({
+    const list = createCategorySettingsPanel({
       categoryLabel: "advanced",
       items: [
         {

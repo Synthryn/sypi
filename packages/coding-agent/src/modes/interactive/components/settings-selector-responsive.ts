@@ -1,4 +1,5 @@
-import { type RenderContext, type SelectList, truncateToWidth } from "@synthryn/sypi-tui";
+import { type RenderContext, truncateToWidth } from "@synthryn/sypi-tui";
+import { boardShell, type SettingsPanel } from "../../../core/tui/index.ts";
 import type { ProfileWorkspaceComponent } from "./profile-workspace.ts";
 import type { SettingsCategory } from "./settings-catalog.ts";
 import {
@@ -16,7 +17,6 @@ export function renderProfileFocusPane(options: {
   readonly hasProfileWorkspace: boolean;
   readonly workspace: ProfileWorkspaceComponent | undefined;
 }): string[] {
-  const viewportRows = settingsViewportRows();
   const footer = settingsFooterLines({
     width: options.width,
     focus: options.focus,
@@ -24,16 +24,22 @@ export function renderProfileFocusPane(options: {
     hasProfileWorkspace: options.hasProfileWorkspace,
     submenuOpen: false,
   });
-  const header = [theme.bold(theme.fg("accent", `settings · ${options.activeCategory}`))];
-  const bodyRows = Math.max(1, viewportRows - header.length - footer.length);
-  options.workspace?.setMaxVisible(bodyRows);
-  const content =
-    options.workspace?.render(options.width, options.context?.offset(header.length, 0)) ?? [];
-  return [
-    ...header,
-    ...Array.from({ length: bodyRows }, (_, index) => content[index] ?? ""),
-    ...footer,
-  ];
+  const renderBody = (width: number, bodyRows: number, context?: RenderContext): string[] => {
+    options.workspace?.setMaxVisible(bodyRows);
+    const content = options.workspace?.render(width, context) ?? [];
+    return Array.from({ length: bodyRows }, (_, index) => content[index] ?? "");
+  };
+  return boardShell({
+    title: theme.bold(theme.fg("accent", `settings · ${options.activeCategory}`)),
+    body: {
+      render: (width, context) => renderBody(width, settingsViewportRows(), context),
+      renderViewport: renderBody,
+      invalidate: () => options.workspace?.invalidate(),
+    },
+    legend: () => footer,
+    placement: "full",
+    childOwnership: "borrowed",
+  }).renderViewport(options.width, settingsViewportRows(), options.context);
 }
 
 export function renderNarrowPane(options: {
@@ -45,7 +51,7 @@ export function renderNarrowPane(options: {
   readonly hasProfileWorkspace: boolean;
   readonly submenuOpen: boolean;
   readonly contentOwnsFooter: boolean;
-  readonly categoryList: SelectList;
+  readonly categoryList: SettingsPanel;
   readonly setSettingsViewport: (
     bodyRows: number,
     width: number,
@@ -54,10 +60,8 @@ export function renderNarrowPane(options: {
   readonly settingsContent: (width: number, context?: RenderContext) => string[];
   readonly paneContext: (context: RenderContext, focus: SettingsFocus) => RenderContext;
 }): string[] {
-  const viewportRows = settingsViewportRows();
   const inCategories = options.focus === "categories";
   const title = inCategories ? "settings · categories" : `settings · ${options.categoryLabel}`;
-  const header = [theme.bold(theme.fg("accent", truncateToWidth(title, options.width, "…")))];
   const footer = settingsFooterLines({
     width: options.width,
     focus: options.focus,
@@ -66,22 +70,26 @@ export function renderNarrowPane(options: {
     submenuOpen: options.submenuOpen,
     contentOwnsFooter: options.contentOwnsFooter,
   });
-  const bodyRows = Math.max(1, viewportRows - header.length - footer.length);
-  options.setSettingsViewport(bodyRows, options.width, !inCategories);
-  options.categoryList.setMaxVisible(bodyRows);
-  const contentContext =
-    options.context === undefined
-      ? undefined
-      : options.paneContext(
-          options.context.offset(header.length, 0),
-          inCategories ? "categories" : "settings",
-        );
-  const lines = inCategories
-    ? options.categoryList.render(options.width, contentContext)
-    : options.settingsContent(options.width, contentContext);
-  return [
-    ...header,
-    ...Array.from({ length: bodyRows }, (_, index) => lines[index] ?? ""),
-    ...footer,
-  ];
+  const renderBody = (width: number, bodyRows: number, context?: RenderContext): string[] => {
+    options.setSettingsViewport(bodyRows, width, !inCategories);
+    const contentContext =
+      context === undefined
+        ? undefined
+        : options.paneContext(context, inCategories ? "categories" : "settings");
+    const lines = inCategories
+      ? options.categoryList.renderViewport(width, bodyRows, contentContext)
+      : options.settingsContent(width, contentContext);
+    return Array.from({ length: bodyRows }, (_, index) => lines[index] ?? "");
+  };
+  return boardShell({
+    title: theme.bold(theme.fg("accent", truncateToWidth(title, options.width, "…"))),
+    body: {
+      render: (width, context) => renderBody(width, settingsViewportRows(), context),
+      renderViewport: renderBody,
+      invalidate: () => options.categoryList.invalidate(),
+    },
+    legend: () => footer,
+    placement: "full",
+    childOwnership: "borrowed",
+  }).renderViewport(options.width, settingsViewportRows(), options.context);
 }

@@ -471,7 +471,7 @@ describe("Settings permissions surface", () => {
     const hoverRegions: RenderedRegion[] = [];
     selector.render(80, context(hoverRegions));
     hoverRegions
-      .find((region) => region.id === "select-item-0")
+      .find((region) => region.id === "settings-item-category:profiles")
       ?.handlePointer({ kind: "hover", column: 0, row: 0 });
     expect(selector.getSettingsList().isSubmenuOpen()).toBe(true);
     expect(selector.render(80).join("\n")).toContain("add rule");

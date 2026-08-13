@@ -1,13 +1,13 @@
 import {
   Container,
+  getKeybindings,
   type RenderContext,
-  type SelectList,
   type SettingItem,
-  type SettingsList,
   type TuiInputEvent,
   type TuiInputLayer,
   truncateToWidth,
 } from "@synthryn/sypi-tui";
+import { boardShell, type SettingsPanel } from "../../../core/tui/index.ts";
 import { theme } from "../theme/theme.ts";
 import { ProfileWorkspaceComponent } from "./profile-workspace.ts";
 import { profileSettingRows } from "./profile-setting-rows.ts";
@@ -25,8 +25,8 @@ import { buildSettingsRowCatalog } from "./settings-rows.ts";
 import { applySettingChange } from "./settings-apply.ts";
 import { categoryIconSet } from "./settings-selector-presentation.ts";
 import {
-  createCategorySettingsList,
-  createSettingsCategoryRail,
+  createCategorySettingsPanel,
+  createSettingsCategoryPanel,
   SettingsDirectContentController,
 } from "./settings-direct-content.ts";
 import { settingsWorkspaceInspectorLines } from "./settings-selector-inspector.ts";
@@ -57,8 +57,8 @@ export type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
 export class SettingsSelectorComponent extends Container {
   private allItems: SettingItem[] = [];
   private readonly rebuildAllItems: () => void;
-  private categoryList: SelectList;
-  private settingsList: SettingsList;
+  private categoryList: SettingsPanel;
+  private settingsList: SettingsPanel;
   private activeCategory: SettingsCategory;
   private focus: SettingsFocus;
   private categories: readonly SettingsCategory[];
@@ -66,6 +66,7 @@ export class SettingsSelectorComponent extends Container {
   private readonly categoryById: Map<string, SettingsCategory>;
   private readonly directContent: SettingsDirectContentController;
   private readonly changeSetting: (id: string, newValue: string) => void;
+  private readonly cancelSettings: () => void;
   private readonly categoryIcons: Readonly<Record<string, string>>;
   private profilesWorkspace: ProfileWorkspaceComponent | undefined;
   private searchPalette: SettingsSearchComponent | undefined;
@@ -77,9 +78,7 @@ export class SettingsSelectorComponent extends Container {
   constructor(config: SettingsConfig, callbacks: SettingsCallbacks) {
     super();
     const debug = config.debug;
-    const liveDebug = withDebugModeRefresh(debug, (enabled) =>
-      this.refreshDebugMode(enabled, callbacks),
-    );
+    const liveDebug = withDebugModeRefresh(debug, (enabled) => this.refreshDebugMode(enabled));
     const catalog = buildSettingsRowCatalog(
       liveDebug === undefined ? config : { ...config, debug: liveDebug },
       callbacks,
@@ -114,6 +113,7 @@ export class SettingsSelectorComponent extends Container {
     this.rebuildAllItems();
     this.changeSetting = (id, newValue) =>
       applySettingChange(id, newValue, callbacks, catalog.contributions);
+    this.cancelSettings = callbacks.onCancel;
     this.activeCategory = deepLink?.category ?? "profiles";
     this.focus = deepLink === undefined ? "categories" : "settings";
     this.profilesWorkspace =
@@ -132,25 +132,30 @@ export class SettingsSelectorComponent extends Container {
     if (deepLink?.category === "profiles" && deepLink.settingId?.startsWith("profile:")) {
       this.profilesWorkspace?.openField(deepLink.settingId.slice("profile:".length));
     }
-    this.categoryList = this.createCategoryList(callbacks);
+    this.categoryList = this.createCategoryList();
     const initialItemId = deepLink?.settingId ?? this.itemsForCategory(this.activeCategory)[0]?.id;
     this.settingsList = this.createSettingsList(initialItemId);
   }
 
-  getSettingsList(): SettingsList {
+  getSettingsList(): SettingsPanel {
     return this.settingsList;
   }
 
   override invalidate(): void {
     super.invalidate();
+    this.categoryList.invalidate();
+    this.settingsList.invalidate();
     this.directContent.invalidate();
   }
 
   dispose(): void {
+    this.categoryList.dispose();
+    this.settingsList.dispose();
     this.directContent.dispose();
   }
 
   override render(width: number, context?: RenderContext): string[] {
+    this.syncPanelFocus();
     if (this.searchPalette !== undefined) return this.renderSearch(width, context);
     if (
       width < SETTINGS_THREE_PANE_MIN_COLUMNS &&
@@ -168,6 +173,7 @@ export class SettingsSelectorComponent extends Container {
   }
 
   handleInput(data: string): void {
+    this.syncPanelFocus();
     if (this.searchPalette !== undefined) {
       this.searchPalette.handleInput(data);
       return;
@@ -206,7 +212,14 @@ export class SettingsSelectorComponent extends Container {
         return;
       }
     }
-    (this.focus === "categories" ? this.categoryList : this.settingsList).handleInput(data);
+    if (this.focus === "categories") {
+      const confirm = getKeybindings().matches(data, "tui.select.confirm");
+      this.categoryList.handleInput(data);
+      this.syncCategorySelection(confirm);
+    } else {
+      this.settingsList.handleInput(data);
+    }
+    this.syncPanelFocus();
   }
 
   private contentCapturesInput(): boolean {
@@ -230,6 +243,7 @@ export class SettingsSelectorComponent extends Container {
       onSelect: (id) => this.jumpToSetting(id),
       onClose: () => {
         this.searchPalette = undefined;
+        this.replaceCategoryList();
       },
     });
   }
@@ -239,7 +253,7 @@ export class SettingsSelectorComponent extends Container {
     if (!this.categories.includes(category)) return;
     this.searchPalette = undefined;
     this.activeCategory = category;
-    this.categoryList.setSelectedIndex(this.categories.indexOf(category));
+    this.replaceCategoryList();
     if (
       category === "profiles" &&
       id.startsWith("profile:") &&
@@ -249,8 +263,9 @@ export class SettingsSelectorComponent extends Container {
       this.focus = "settings";
       return;
     }
-    this.settingsList = this.createSettingsList(id);
+    this.replaceSettingsList(id);
     this.focus = "settings";
+    this.syncPanelFocus();
   }
 
   private handleTuiInput(event: TuiInputEvent): void {
@@ -265,14 +280,18 @@ export class SettingsSelectorComponent extends Container {
           handlePointer: (intent) => {
             this.focus = focus;
             region.handlePointer(intent);
+            if (focus === "categories") {
+              this.syncCategorySelection(intent.kind === "activate");
+            }
+            this.syncPanelFocus();
           },
         }),
       offset: (rows, columns = 0) => this.paneContext(context.offset(rows, columns), focus),
     };
   }
 
-  private createCategoryList(callbacks: SettingsCallbacks): SelectList {
-    return createSettingsCategoryRail({
+  private createCategoryList(): SettingsPanel {
+    return createSettingsCategoryPanel({
       categories: this.categories,
       selected: this.activeCategory,
       label: (category) => this.categoryDisplayLabel(category),
@@ -281,14 +300,13 @@ export class SettingsSelectorComponent extends Container {
           ? "profile workspace"
           : (this.directContent.description(category) ??
             `${this.itemsForCategory(category).length} settings`),
-      select: (category, open) => this.selectCategory(category, open),
-      cancel: callbacks.onCancel,
+      cancel: this.cancelSettings,
     });
   }
 
-  private createSettingsList(initialItemId: string | undefined): SettingsList {
+  private createSettingsList(initialItemId: string | undefined): SettingsPanel {
     const categoryLabel = settingsCategoryLabel(this.activeCategory, this.settingsTabMap);
-    return createCategorySettingsList({
+    return createCategorySettingsPanel({
       items: this.itemsForCategory(this.activeCategory),
       categoryLabel,
       changeSetting: this.changeSetting,
@@ -299,31 +317,61 @@ export class SettingsSelectorComponent extends Container {
     });
   }
 
+  private replaceCategoryList(): void {
+    const previous = this.categoryList;
+    this.categoryList = this.createCategoryList();
+    previous.dispose();
+    this.syncPanelFocus();
+  }
+
+  private replaceSettingsList(initialItemId: string | undefined): void {
+    const previous = this.settingsList;
+    this.settingsList = this.createSettingsList(initialItemId);
+    previous.dispose();
+    this.syncPanelFocus();
+  }
+
+  private syncCategorySelection(open: boolean): void {
+    const selectedId = this.categoryList.selectedItemId();
+    const category = this.categories.find((candidate) => `category:${candidate}` === selectedId);
+    if (category !== undefined) this.selectCategory(category, open);
+  }
+
+  private syncPanelFocus(): void {
+    const searching = this.searchPalette !== undefined;
+    this.categoryList.focused = !searching && this.focus === "categories";
+    this.settingsList.focused = !searching && this.focus === "settings";
+  }
+
   private selectCategory(category: SettingsCategory, open: boolean): void {
     if (category !== this.activeCategory) {
       if (this.settingsList.isSubmenuOpen()) {
         // An open submenu may hold unsaved edits (JSON editors, add-rule
         // input); keep the pane and snap the category highlight back.
-        this.categoryList.setSelectedIndex(this.categories.indexOf(this.activeCategory));
+        this.replaceCategoryList();
         return;
       }
       this.activeCategory = category;
-      this.settingsList = this.createSettingsList(undefined);
+      this.replaceSettingsList(undefined);
     }
-    if (open) this.focus = "settings";
+    if (open) {
+      this.focus = "settings";
+      this.syncPanelFocus();
+    }
   }
 
   private refreshSettingsList(): void {
+    const selectedItemId = this.settingsList.selectedItemId();
     this.rebuildAllItems();
-    this.settingsList = this.createSettingsList(this.settingsList.selectedItemId());
+    this.replaceSettingsList(selectedItemId);
   }
 
-  private refreshDebugMode(enabled: boolean, callbacks: SettingsCallbacks): void {
+  private refreshDebugMode(enabled: boolean): void {
     this.settingsList.updateValue("debug-mode", enabled ? "true" : "false");
     this.categories = settingsCategories([...this.settingsTabMap.values()]).filter(
       (category) => category !== "debug" || enabled,
     );
-    this.categoryList = this.createCategoryList(callbacks);
+    this.replaceCategoryList();
   }
 
   private itemsForCategory(category: SettingsCategory): SettingItem[] {
@@ -406,6 +454,7 @@ export class SettingsSelectorComponent extends Container {
       close: () => {
         this.searchPalette = undefined;
         this.focus = "categories";
+        this.replaceCategoryList();
       },
       focus: () => {
         this.focus = "settings";
@@ -447,7 +496,6 @@ export class SettingsSelectorComponent extends Container {
   }
 
   private renderThreePane(width: number, context?: RenderContext): string[] {
-    const viewportRows = settingsViewportRows();
     const sidebarWidth = Math.min(SETTINGS_SIDEBAR_COLUMNS, Math.max(22, Math.floor(width * 0.22)));
     const detailWidth = Math.max(34, Math.floor(width * 0.34));
     const settingsWidth = Math.max(
@@ -467,101 +515,116 @@ export class SettingsSelectorComponent extends Container {
       submenuOpen: this.settingsList.isSubmenuOpen(),
       contentOwnsFooter: this.focus === "settings" && this.directContent.has(this.activeCategory),
     });
-    const header = [
-      theme.bold(theme.fg("accent", truncateToWidth("settings", width, ""))),
-      fullMainPane
-        ? twoPaneLabelsRow(
-            sidebarWidth,
-            width - sidebarWidth - SETTINGS_COLUMN_GUTTER,
-            inCategories,
-            this.categoryDisplayLabel(this.activeCategory),
-          )
-        : threePaneLabelsRow(
-            sidebarWidth,
-            settingsWidth,
-            detailWidth,
-            inCategories,
-            this.categoryDisplayLabel(this.activeCategory),
-          ),
-    ];
-    publishRailRegions(
-      context,
-      header.length - 1,
-      sidebarWidth,
-      fullMainPane ? width - sidebarWidth - SETTINGS_COLUMN_GUTTER : settingsWidth,
-      () => {
-        this.focus = "categories";
-      },
-      () => {
-        this.focus = "settings";
-      },
-    );
-    const bodyRows = Math.max(1, viewportRows - header.length - footer.length - 1);
-    this.categoryList.setMaxVisible(bodyRows);
-    const categories = this.categoryList.render(
-      sidebarWidth,
-      context === undefined
-        ? undefined
-        : this.paneContext(context.offset(header.length, 0), "categories"),
-    );
-    const body: string[] = [];
-
-    if (fullMainPane) {
-      const mainWidth = width - sidebarWidth - SETTINGS_COLUMN_GUTTER;
-      this.setSettingsViewport(bodyRows, mainWidth, false);
-      const main = this.settingsContent(
-        mainWidth,
-        context === undefined
-          ? undefined
-          : this.paneContext(context.offset(header.length, sidebarWidth + 3), "settings"),
-        false,
+    const renderBody = (
+      _bodyWidth: number,
+      bodyRows: number,
+      bodyContext?: RenderContext,
+    ): string[] => {
+      const categories = this.categoryList.renderViewport(
+        sidebarWidth,
+        bodyRows,
+        bodyContext === undefined ? undefined : this.paneContext(bodyContext, "categories"),
       );
-      for (let index = 0; index < bodyRows; index += 1) {
-        const left = settingsPaneLine(categories[index] ?? "", sidebarWidth, inCategories);
-        const right = settingsPaneLine(main[index] ?? "", mainWidth, !inCategories);
-        const border = theme.fg(inCategories ? "borderAccent" : "borderMuted", "│");
-        body.push(`${left} ${border} ${right}`);
+      if (fullMainPane) {
+        const mainWidth = width - sidebarWidth - SETTINGS_COLUMN_GUTTER;
+        this.setSettingsViewport(bodyRows, mainWidth, false);
+        const main = this.settingsContent(
+          mainWidth,
+          bodyContext === undefined
+            ? undefined
+            : this.paneContext(
+                bodyContext.offset(0, sidebarWidth + SETTINGS_COLUMN_GUTTER),
+                "settings",
+              ),
+          false,
+        );
+        return Array.from({ length: bodyRows }, (_, index) => {
+          const left = settingsPaneLine(categories[index] ?? "", sidebarWidth, inCategories);
+          const right = settingsPaneLine(main[index] ?? "", mainWidth, !inCategories);
+          const border = theme.fg(inCategories ? "borderAccent" : "borderMuted", "│");
+          return `${left} ${border} ${right}`;
+        });
       }
-    } else {
+
       this.setSettingsViewport(bodyRows, settingsWidth, false);
-      const settings = this.settingsList.render(
+      const settings = this.settingsList.renderViewport(
         settingsWidth,
-        context === undefined
+        bodyRows,
+        bodyContext === undefined
           ? undefined
           : this.paneContext(
-              context.offset(header.length, sidebarWidth + SETTINGS_COLUMN_GUTTER),
+              bodyContext.offset(0, sidebarWidth + SETTINGS_COLUMN_GUTTER),
               "settings",
             ),
       );
       const details = this.inspectorLines(detailWidth);
-      if (context !== undefined) {
-        context
-          .offset(
-            header.length,
-            sidebarWidth + SETTINGS_COLUMN_GUTTER + settingsWidth + SETTINGS_COLUMN_GUTTER,
-          )
-          .publish({
-            id: "settings-inspector",
-            column: 0,
-            row: 0,
-            width: detailWidth,
-            height: bodyRows,
-            handlePointer: (intent) => {
-              if (intent.kind !== "dismiss") this.focus = "settings";
-            },
-          });
-      }
-      for (let index = 0; index < bodyRows; index += 1) {
+      bodyContext
+        ?.offset(0, sidebarWidth + SETTINGS_COLUMN_GUTTER + settingsWidth + SETTINGS_COLUMN_GUTTER)
+        .publish({
+          id: "settings-inspector",
+          column: 0,
+          row: 0,
+          width: detailWidth,
+          height: bodyRows,
+          handlePointer: (intent) => {
+            if (intent.kind !== "dismiss") this.focus = "settings";
+          },
+        });
+      return Array.from({ length: bodyRows }, (_, index) => {
         const left = settingsPaneLine(categories[index] ?? "", sidebarWidth, inCategories);
         const middle = settingsPaneLine(settings[index] ?? "", settingsWidth, !inCategories);
         const right = settingsPaneLine(details[index] ?? "", detailWidth, !inCategories);
         const leftBorder = theme.fg(inCategories ? "borderAccent" : "borderMuted", "│");
         const rightBorder = theme.fg(inCategories ? "borderMuted" : "borderAccent", "│");
-        body.push(`${left} ${leftBorder} ${middle} ${rightBorder} ${right}`);
-      }
-    }
-
-    return [...header, ...body, "", ...footer];
+        return `${left} ${leftBorder} ${middle} ${rightBorder} ${right}`;
+      });
+    };
+    return boardShell({
+      title: theme.bold(theme.fg("accent", truncateToWidth("settings", width, ""))),
+      header: (_headerWidth, headerContext) => {
+        publishRailRegions(
+          headerContext,
+          0,
+          sidebarWidth,
+          fullMainPane ? width - sidebarWidth - SETTINGS_COLUMN_GUTTER : settingsWidth,
+          () => {
+            this.focus = "categories";
+          },
+          () => {
+            this.focus = "settings";
+          },
+        );
+        return [
+          fullMainPane
+            ? twoPaneLabelsRow(
+                sidebarWidth,
+                width - sidebarWidth - SETTINGS_COLUMN_GUTTER,
+                inCategories,
+                this.categoryDisplayLabel(this.activeCategory),
+              )
+            : threePaneLabelsRow(
+                sidebarWidth,
+                settingsWidth,
+                detailWidth,
+                inCategories,
+                this.categoryDisplayLabel(this.activeCategory),
+              ),
+        ];
+      },
+      body: {
+        render: (bodyWidth, bodyContext) =>
+          renderBody(bodyWidth, settingsViewportRows(), bodyContext),
+        renderViewport: renderBody,
+        invalidate: () => {
+          this.categoryList.invalidate();
+          this.settingsList.invalidate();
+          this.directContent.invalidate();
+        },
+      },
+      legend: () => ["", ...footer],
+      placement: "full",
+      childOwnership: "borrowed",
+    }).renderViewport(width, settingsViewportRows(), context);
   }
 
   private renderNarrow(width: number, context?: RenderContext): string[] {

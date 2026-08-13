@@ -11,10 +11,7 @@ import {
   type SettingsCallbacks,
   type SettingsConfig,
 } from "../src/modes/interactive/components/settings-selector.ts";
-import {
-  categorizeSetting,
-  settingsCategories,
-} from "../src/modes/interactive/components/settings-catalog.ts";
+import { categorizeSetting } from "../src/modes/interactive/components/settings-catalog.ts";
 import { applySettingChange } from "../src/modes/interactive/components/settings-apply.ts";
 import { buildSettingsRowCatalog } from "../src/modes/interactive/components/settings-rows.ts";
 import { debugEnvironmentRows } from "../src/modes/interactive/components/settings-debug.ts";
@@ -559,9 +556,8 @@ describe("Settings consolidation", () => {
       const pointer = new SettingsSelectorComponent({ ...config(), ...modelConfig() }, callbacks());
       const categories: RenderedRegion[] = [];
       pointer.render(width, context(categories));
-      const modelsIndex = settingsCategories().indexOf("models");
       categories
-        .find((region) => region.id === `select-item-${modelsIndex}`)
+        .find((region) => region.id === "settings-item-category:models")
         ?.handlePointer({
           kind: "activate",
           column: 0,
@@ -615,7 +611,7 @@ describe("Settings consolidation", () => {
         const categories: RenderedRegion[] = [];
         pointer.render(width, context(categories));
         categories
-          .find((region) => region.id === "select-item-0")
+          .find((region) => region.id === "settings-item-category:profiles")
           ?.handlePointer({
             kind: "activate",
             column: 0,
