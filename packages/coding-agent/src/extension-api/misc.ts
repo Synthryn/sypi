@@ -5,6 +5,9 @@
  */
 
 import { createHashlineToolDefinition as createCoreHashlineToolDefinition } from "../core/tools/hashline.ts";
+import type { FormTheme } from "../core/tui/form.ts";
+import { createFormTheme as createBoundFormTheme } from "../core/tui/theme-factories.ts";
+import { theme } from "../modes/interactive/theme/theme.ts";
 
 // ── hashline tooling ──
 
@@ -292,8 +295,32 @@ export { sessionCost } from "../core/session-usage.ts";
 /** Theme and its color token type. */
 export type { Theme } from "../modes/interactive/theme/theme-model.ts";
 export type { ThemeColor } from "../modes/interactive/theme/theme-palette.ts";
-/** Resolve the select-list theme used by package boards. */
-export { getSelectListTheme } from "../modes/interactive/theme/theme.ts";
+/** Build picker, form, settings-list, and Markdown themes around a host theme. */
+export {
+  createFormTheme,
+  createMarkdownTheme,
+  createPickerTheme,
+  createSettingsListTheme,
+} from "../core/tui/theme-factories.ts";
+/** Theme-host contracts accepted by the bound theme factories. */
+export type {
+  FormThemeHost,
+  MarkdownThemeHost,
+  MarkdownThemeOptions,
+  PickerThemeHost,
+  SettingsListThemeHost,
+  ThemeFactoryHost,
+} from "../core/tui/theme-factories.ts";
+/** Resolve the package defaults for picker, form, settings-list, and Markdown themes. */
+export {
+  getMarkdownTheme,
+  getSelectListTheme,
+  getSettingsListTheme,
+} from "../modes/interactive/theme/theme.ts";
+/** Resolve the package-default form theme. */
+export function getFormTheme(): FormTheme {
+  return createBoundFormTheme(theme);
+}
 
 // ── session ledger and style ──
 

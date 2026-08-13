@@ -26,6 +26,33 @@ export type {
   EntryRenderOptions,
 } from "../core/extensions/types.ts";
 
+// ── safe terminal primitives ──
+
+/** Stateless terminal components for extension-owned surfaces. */
+export {
+  Box,
+  CancellableLoader,
+  Loader,
+  Markdown,
+  Spacer,
+  Text,
+  TruncatedText,
+} from "@synthryn/sypi-tui";
+export type {
+  Component,
+  DefaultTextStyle,
+  LoaderIndicatorOptions,
+  LoaderMessageRenderer,
+  LoaderMotion,
+  LoaderScheduler,
+  MarkdownOptions,
+  MarkdownTheme,
+  TUI,
+} from "@synthryn/sypi-tui";
+/** Responsive line-building helpers for stateless extension surfaces. */
+export { box, fitLine, vstack } from "../core/tui/layout.ts";
+export type { Align, BoxOptions, LineBuilder, Padding } from "../core/tui/layout.ts";
+
 // ── board selection and forms ──
 
 /** Height of a package-routed board: "anchored" | "full" | "centered". */
