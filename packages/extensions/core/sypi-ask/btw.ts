@@ -34,7 +34,7 @@ const BTW_NARROW_COPY = "ask a short question";
 const BTW_INPUT_REGION = "btw-question-input";
 const BTW_SUBMIT_REGION = "btw-submit";
 
-export const BTW_BOARD_HINT = "enter submit · click field · esc cancel";
+export const BTW_BOARD_HINT = "enter ask · click ask · esc close";
 
 export type BtwStyle = Pick<Theme, "fg" | "bg" | "bold">;
 
@@ -53,10 +53,10 @@ function legendCandidate(width: number): string {
   const room = Math.max(1, Math.floor(width) - 2);
   const candidates = [
     BTW_BOARD_HINT,
-    "enter submit · esc cancel",
-    "enter/esc submit/cancel",
-    "esc cancel",
-    "enter submit",
+    "enter/click ask · esc close",
+    "enter ask · esc close",
+    "enter/esc ask/close",
+    "enter ask · esc",
     "esc",
   ];
   const candidate = candidates.find((text) => visibleWidth(text) <= room);
@@ -65,6 +65,10 @@ function legendCandidate(width: number): string {
 
 export function btwLegend(width: number): string[] {
   return [legendCandidate(Number.isFinite(width) ? width : 1)];
+}
+
+function btwTitle(model: ExtensionCommandContext["model"]): string {
+  return model === undefined ? BTW_TITLE : `${BTW_TITLE} · ${model.provider}/${model.id}`;
 }
 
 function pointerAction(
@@ -141,21 +145,27 @@ export function createBtwBoard(
     render(width: number, context?: RenderContext): string[] {
       const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
       const copy = columns < 32 ? BTW_NARROW_COPY : BTW_COPY;
-      const lines: string[] = [style.bold("side question"), ""];
-      lines.push(...wrapTextWithAnsi(style.fg("muted", copy), columns));
+      const lines = [...wrapTextWithAnsi(style.fg("muted", copy), columns)];
       lines.push("");
 
       const inputRow = lines.length;
-      const inputLines = input
-        .render(Math.max(2, columns))
-        .map((line) => style.bg("selectedBg", style.fg("text", line)));
-      lines.push(...inputLines);
+      const showSubmit = columns >= 8;
+      const submitWidth = showSubmit ? 5 : 0;
+      const inputWidth = Math.max(2, columns - submitWidth - (showSubmit ? 1 : 0));
+      const rawInput = input.render(inputWidth)[0] ?? "";
+      const inputLine = rawInput.startsWith("> ")
+        ? `${style.fg("accent", ">")}${rawInput.slice(1)}`
+        : rawInput;
+      const submitText = submitHovered
+        ? style.bg("selectedBg", style.bold(style.fg("accent", "[ask]")))
+        : style.fg("accent", " ask ");
+      lines.push(showSubmit ? `${inputLine} ${submitText}` : inputLine);
       context?.publish({
         id: BTW_INPUT_REGION,
         column: 0,
         row: inputRow,
-        width: columns,
-        height: inputLines.length,
+        width: Math.min(columns, inputWidth),
+        height: 1,
         handlePointer: (intent): void =>
           pointerAction(
             intent,
@@ -168,32 +178,27 @@ export function createBtwBoard(
             cancel,
           ),
       });
-
-      lines.push("");
-      const submitRow = lines.length;
-      const submitText = submitHovered
-        ? style.bg("selectedBg", style.bold(style.fg("accent", "→ submit")))
-        : style.fg("muted", "  submit");
-      lines.push(submitText);
-      context?.publish({
-        id: BTW_SUBMIT_REGION,
-        column: 0,
-        row: submitRow,
-        width: columns,
-        height: 1,
-        handlePointer: (intent): void =>
-          pointerAction(
-            intent,
-            "submit",
-            (hovered) => {
-              submitHovered = hovered;
-              requestRender();
-            },
-            focusInput,
-            submit,
-            cancel,
-          ),
-      });
+      if (showSubmit) {
+        context?.publish({
+          id: BTW_SUBMIT_REGION,
+          column: inputWidth + 1,
+          row: inputRow,
+          width: submitWidth,
+          height: 1,
+          handlePointer: (intent): void =>
+            pointerAction(
+              intent,
+              "submit",
+              (hovered) => {
+                submitHovered = hovered;
+                requestRender();
+              },
+              focusInput,
+              submit,
+              cancel,
+            ),
+        });
+      }
       return clampLines(lines, columns);
     },
     handleInput,
@@ -232,7 +237,7 @@ async function runBtwBoard(ctx: ExtensionCommandContext): Promise<string | undef
           return board;
         },
         frame: {
-          title: BTW_TITLE,
+          title: btwTitle(ctx.model),
           legend: btwLegend,
           cancelValue: (): undefined => undefined,
         },
@@ -261,7 +266,7 @@ async function runBtwBoard(ctx: ExtensionCommandContext): Promise<string | undef
       return board;
     },
     {
-      title: BTW_TITLE,
+      title: btwTitle(ctx.model),
       legend: btwLegend,
       cancelValue: (): undefined => undefined,
     },

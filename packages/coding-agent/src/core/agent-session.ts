@@ -496,7 +496,7 @@ export class AgentSession {
     });
     this.cheapQueryHost = createCheapQueryHost({
       enabled: () => process.env["SYPI_OFFLINE"] === undefined,
-      getLivePrefix: () => this.liveSideRequestPrefix,
+      getLivePrefix: () => this.resolveLiveSideRequestPrefix(),
       complete: (prefix, context, options) =>
         this.modelRuntimeValue.completeSimple(prefix.model, context, options),
       getSignal: () => this.agent.signal,
@@ -657,6 +657,20 @@ export class AgentSession {
       providerCacheKey: options.sessionId,
       cacheRetention: options.cacheRetention,
       transport: options.transport,
+    });
+  }
+
+  /** Retarget cached context when model selection changed after its provider request. */
+  private resolveLiveSideRequestPrefix(): LiveSideRequestPrefix | undefined {
+    const prefix = this.liveSideRequestPrefix;
+    const model = this.model;
+    if (prefix === undefined || model === undefined || modelsAreEqual(prefix.model, model)) {
+      return prefix;
+    }
+    return createLiveSideRequestPrefix(model, prefix.context, {
+      providerCacheKey: prefix.providerCacheKey,
+      cacheRetention: prefix.cacheRetention,
+      transport: prefix.transport,
     });
   }
 

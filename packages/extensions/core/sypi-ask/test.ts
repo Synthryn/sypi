@@ -745,7 +745,10 @@ describe("sypi-ask /btw", () => {
     await btwHarness.runCommand("btw");
     expect(requests).toEqual(["where is the setting?"]);
     expect(btwHarness.boardFrames).toEqual([
-      expect.objectContaining({ title: "btw", legend: [BTW_BOARD_HINT] }),
+      expect.objectContaining({
+        title: "btw · anthropic/claude-test",
+        legend: [BTW_BOARD_HINT],
+      }),
     ]);
     expect(btwHarness.notifications.at(-1)?.message).toBe("btw: answer");
   });
@@ -763,14 +766,18 @@ describe("sypi-ask /btw", () => {
     const wide = pointerBoard.render(80, pointerContext(regions));
     const narrow = pointerBoard.render(20);
     expect(wide.join("\n")).toContain("ask without changing the main conversation");
+    expect(wide.join("\n")).not.toContain("side question");
+    expect(wide).toHaveLength(3);
     expect(narrow.every((line) => visibleWidth(line) <= 20)).toBe(true);
     expect(regions.map((region) => region.id)).toEqual(["btw-question-input", "btw-submit"]);
+    expect(regions[1]?.row).toBe(regions[0]?.row);
+    expect(regions[1]?.column).toBeGreaterThan(regions[0]?.column ?? 0);
     expect(pointerBoard.inputLayer.pointerPolicy).toBe("full");
     expect(pointerBoard.cancelClaim.isActive()).toBe(true);
 
     const submit = regions.find((region) => region.id === "btw-submit");
     submit?.handlePointer({ kind: "hover", column: 0, row: 0 });
-    expect(pointerBoard.render(80).join("\n")).toContain("→ submit");
+    expect(pointerBoard.render(80).join("\n")).toContain("[ask]");
     submit?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(pointerResults).toEqual(["where is the setting?"]);
   });
@@ -786,8 +793,8 @@ describe("sypi-ask /btw", () => {
   });
   it("collapses the legend without losing the narrow escape hatch", () => {
     expect(btwLegend(80)).toEqual([BTW_BOARD_HINT]);
-    expect(btwLegend(40)[0]).toContain("esc cancel");
-    expect(btwLegend(20)[0]).toBe("esc cancel");
+    expect(btwLegend(40)[0]).toContain("esc close");
+    expect(btwLegend(20)[0]).toBe("enter ask · esc");
   });
   it("reports unavailable results", async () => {
     await btwHarness.load((api) =>

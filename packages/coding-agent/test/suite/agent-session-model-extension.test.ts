@@ -4,7 +4,7 @@ import type { AgentTool } from "@synthryn/sypi-agent-core";
 import type { Api, Model } from "@synthryn/sypi-ai";
 import { fauxAssistantMessage, fauxToolCall, type Usage } from "@synthryn/sypi-ai/compat";
 import { Type } from "typebox";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { EffortPreferences, THINKING_LEVELS } from "../../src/core/effort.ts";
 import { setActiveProfile } from "../../src/core/profile.ts";
 import type { BuildSystemPromptOptions, ExtensionAPI } from "../../src/index.ts";
@@ -65,6 +65,51 @@ describe("AgentSession model and extension characterization", () => {
         .filter((entry) => entry.type === "model_change")
         .map((entry) => `${entry.provider}/${entry.modelId}`),
     ).toEqual([`${nextModel.provider}/${nextModel.id}`]);
+  });
+
+  it("runs cached side queries with the active model after a model change", async () => {
+    const harness = await createHarness({
+      models: [
+        { id: "faux-1", name: "One", reasoning: true },
+        { id: "faux-2", name: "Two", reasoning: true },
+      ],
+      extensionFactories: [
+        (api) => {
+          api.registerCommand("side-query", {
+            description: "run a side query",
+            handler: async (_args, ctx) => {
+              await ctx.cheapQuery({ prompt: "side question" });
+            },
+          });
+        },
+      ],
+    });
+    harnesses.push(harness);
+    const initialModel = harness.getModel("faux-1");
+    const nextModel = harness.getModel("faux-2");
+    if (initialModel === undefined || nextModel === undefined) {
+      throw new Error("expected both configured models");
+    }
+    harness.session.captureLiveSideRequestPrefix(
+      initialModel,
+      { systemPrompt: "live system", messages: [] },
+      { sessionId: "main-session", cacheRetention: "short", transport: undefined },
+    );
+    await harness.session.setModel(nextModel);
+    const complete = vi.spyOn(harness.session.modelRuntime, "completeSimple");
+    harness.setResponses([fauxAssistantMessage("side answer")]);
+
+    const offline = process.env["SYPI_OFFLINE"];
+    delete process.env["SYPI_OFFLINE"];
+    try {
+      await harness.session.prompt("/side-query");
+    } finally {
+      if (offline === undefined) delete process.env["SYPI_OFFLINE"];
+      else process.env["SYPI_OFFLINE"] = offline;
+    }
+
+    expect(complete).toHaveBeenCalledOnce();
+    expect(complete.mock.calls[0]?.[0].id).toBe("faux-2");
   });
 
   it("clamps thinking levels to model capabilities and cycles available levels", async () => {
