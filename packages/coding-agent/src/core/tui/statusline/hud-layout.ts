@@ -34,12 +34,17 @@ export function wrapSegments(
   const separatorWidth = visibleWidth(separator);
   const rows: Segment[][] = [];
   let row: Segment[] = [];
+  let rowWidth = 0;
   for (const segment of segments) {
-    if (row.length > 0 && segmentsWidth([...row, segment], separatorWidth, pad) > width) {
+    const nextWidth = segmentWidth(segment) + pad;
+    if (row.length > 0 && rowWidth + separatorWidth + nextWidth > width) {
       rows.push(row);
       row = [];
+      rowWidth = 0;
     }
+    if (row.length > 0) rowWidth += separatorWidth;
     row.push(segment);
+    rowWidth += nextWidth;
   }
   if (row.length > 0) rows.push(row);
   return rows;

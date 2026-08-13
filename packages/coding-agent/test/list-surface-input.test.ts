@@ -3,6 +3,7 @@ import {
   BindingTable,
   KEY_DOWN,
   STANDARD_BINDINGS,
+  type Binding,
   type SgrMouseEvent,
 } from "../src/core/tui/list-surface-event.ts";
 import { FocusCursor, FocusStack } from "../src/core/tui/list-surface-focus.ts";
@@ -29,6 +30,31 @@ describe("package list-surface input runtime", () => {
 
   it("keeps the standard table free of keyboard or pointer parity gaps", () => {
     expect(new BindingTable(STANDARD_BINDINGS).gaps()).toEqual([]);
+  });
+
+  it("indexes pointer forms once instead of rescanning bindings per event", () => {
+    let pointerReads = 0;
+    const binding: Binding = {
+      kind: "move",
+      capability: "cursor",
+      keys: [],
+      keyHint: "",
+      get pointers() {
+        pointerReads += 1;
+        return ["hover"];
+      },
+      pointerHint: "hover",
+      action: "move",
+    };
+    const table = new BindingTable([binding]);
+    const indexedReads = pointerReads;
+
+    for (let index = 0; index < 50; index += 1) {
+      expect(table.claims("hover")).toBe(true);
+      expect(table.pointer(HOVER, { index, zone: "item" })?.index).toBe(index);
+    }
+
+    expect(pointerReads).toBe(indexedReads);
   });
 
   it("drops motion for a click-only layer without dropping pointer activation", () => {

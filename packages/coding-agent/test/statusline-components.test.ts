@@ -6,8 +6,10 @@ import {
   renderHud,
   STATUSLINE_SEGMENT_IDS,
   type HudState,
+  type Segment,
   type Span,
 } from "../src/core/tui/statusline/hud-render.ts";
+import { wrapSegments } from "../src/core/tui/statusline/hud-layout.ts";
 import { WORKING_FRAME_TOKENS } from "../src/core/tui/statusline/tool-signals.ts";
 import {
   buildState,
@@ -35,6 +37,19 @@ function lineText(lines: Span[][], index: number): string {
 }
 
 describe("package-owned statusline components", () => {
+  it("measures each segment once while wrapping a row", () => {
+    let spanReads = 0;
+    const segments: Segment[] = Array.from({ length: 20 }, () => ({
+      get spans(): Span[] {
+        spanReads += 1;
+        return [{ color: "text", text: "cell" }];
+      },
+    }));
+
+    expect(wrapSegments(segments, 200, " · ")).toHaveLength(1);
+    expect(spanReads).toBe(segments.length);
+  });
+
   it("renders a bounded HUD without an extension", () => {
     const state: HudState = {
       modelName: "test-model",

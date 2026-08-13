@@ -237,12 +237,16 @@ export class BindingTable {
   readonly rows: readonly Binding[];
 
   private readonly byKey = new Map<string, { readonly binding: Binding; readonly delta: number }>();
+  private readonly byPointer = new Map<PointerForm, Binding>();
 
   constructor(rows: readonly Binding[] = STANDARD_BINDINGS) {
     this.rows = rows;
     for (const binding of rows) {
       for (const [data, delta] of binding.keys) {
         if (!this.byKey.has(data)) this.byKey.set(data, { binding, delta });
+      }
+      for (const form of binding.pointers) {
+        if (!this.byPointer.has(form)) this.byPointer.set(form, binding);
       }
     }
   }
@@ -294,7 +298,7 @@ export class BindingTable {
   }
 
   private withPointer(form: PointerForm): Binding | undefined {
-    return this.rows.find((binding) => binding.pointers.includes(form));
+    return this.byPointer.get(form);
   }
 
   /** The intent for the first binding carrying `form`, or undefined when none does. */

@@ -142,6 +142,8 @@ export class ListSurface {
   private items: readonly SurfaceItem[] = [];
   private readonly options: ListSurfaceOptions;
   private readonly bindings: readonly Binding[];
+  private readonly advertisedBindings: readonly Binding[];
+  private legendCache: { readonly width: number; readonly text: string } | undefined;
   private offset = 0;
   /** Bumped on every {@link setItems}. The render memo keys on
    *  {@link stateHash}, and swapping the entries for a different list of the
@@ -157,6 +159,7 @@ export class ListSurface {
     this.table = new BindingTable(this.bindings);
     this.layer = { id: options.id, pointer: options.pointer };
     this.cursor = options.cursor ?? new FocusCursor(0);
+    this.advertisedBindings = this.advertised();
   }
 
   get count(): number {
@@ -210,7 +213,10 @@ export class ListSurface {
    * policy drops pointer input must not advertise a wheel it will ignore.
    */
   legend(width: number): string {
-    return legendText(this.advertised(), width);
+    if (this.legendCache?.width === width) return this.legendCache.text;
+    const text = legendText(this.advertisedBindings, width);
+    this.legendCache = { width, text };
+    return text;
   }
 
   /**

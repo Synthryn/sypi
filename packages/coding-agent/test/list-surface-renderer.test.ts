@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Binding } from "../src/core/tui/list-surface-event.ts";
 import { adaptLegacySurfaceItem, ListSurface } from "../src/core/tui/list-surface.ts";
 
 const fg = (role: string, text: string): string => `<${role}>${text}</${role}>`;
@@ -39,6 +40,37 @@ describe("package list-surface renderer", () => {
     // Same count, same cursor, same offset: a hash that only counted entries
     // would match and the render memo would serve the old rows.
     expect(surface.stateHash()).not.toBe(before);
+  });
+
+  it("reuses immutable legend work at the same width", () => {
+    let hintReads = 0;
+    const binding: Binding = {
+      kind: "activate",
+      capability: "commit",
+      keys: [["\r", 0]],
+      get keyHint() {
+        hintReads += 1;
+        return "enter";
+      },
+      pointers: ["click"],
+      pointerHint: "click",
+      action: "open",
+    };
+    const surface = new ListSurface({
+      id: "picker",
+      pointer: "full",
+      fg,
+      emptyState: "empty",
+      bindings: [binding],
+    });
+
+    surface.render(40);
+    const firstRenderReads = hintReads;
+    surface.render(40);
+    expect(hintReads).toBe(firstRenderReads);
+
+    surface.render(20);
+    expect(hintReads).toBeGreaterThan(firstRenderReads);
   });
 
   it("uses the rendered row map for framed pointer hits", () => {
