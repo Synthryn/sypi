@@ -124,7 +124,8 @@ function spendChart(report: ContextReport): ShareChart {
     })),
   ].toSorted((a, b) => b.value - a.value || a.label.localeCompare(b.label));
   const totalCost = costs.reduce((sum, datum) => sum + datum.value, 0);
-  if (totalCost > 0) {
+  const hasUnknownCost = report.subagents.some((row) => row.cost === undefined);
+  if (!hasUnknownCost && totalCost > 0) {
     return {
       title: "cost share",
       total: fmtCost(totalCost),

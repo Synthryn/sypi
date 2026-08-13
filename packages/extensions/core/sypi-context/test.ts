@@ -848,6 +848,22 @@ describe("sypi-context board (Convention A)", () => {
       board.handleInput?.("v");
     }
   });
+
+  it("uses token load when any subagent cost is unknown", () => {
+    const subagent = visualReport.subagents[0];
+    if (subagent === undefined) throw new Error("missing visual subagent fixture");
+    const board = createContextBoard(
+      "spend",
+      { ...visualReport, subagents: [{ ...subagent, cost: undefined }] },
+      FAKE_LIST_THEME,
+      FAKE_FG,
+      () => {},
+    );
+
+    const rendered = board.render(80).join("\n");
+    expect(rendered).toContain("token load");
+    expect(rendered).not.toContain("cost share");
+  });
 });
 
 describe("sypi-context extension wiring", () => {
