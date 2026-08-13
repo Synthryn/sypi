@@ -1,5 +1,6 @@
 /** Settings extensions board with grouped state, selected details, and inline install progress. */
 import {
+  type CancelClaim,
   type Component,
   getKeybindings,
   type PointerIntent,
@@ -97,6 +98,12 @@ export class ExtensionPicker implements Component {
   private viewportRows: number | undefined;
 
   readonly inputLayer = createPickerInputLayer((data) => this.handleInput(data));
+  readonly cancelClaim: CancelClaim = {
+    rung: "focused-layer",
+    isActive: () =>
+      this.mode === "confirm" || this.mode === "bulk-confirm" || this.mode === "result",
+    settle: (gesture) => this.handleInput(gesture.data),
+  };
 
   constructor(options: ExtensionPickerOptions) {
     this.rows = [...options.rows].toSorted(comparePickerRows);

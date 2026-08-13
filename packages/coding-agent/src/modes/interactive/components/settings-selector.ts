@@ -182,7 +182,7 @@ export class SettingsSelectorComponent extends Container {
     }
     if (this.focus === "settings" && this.directContent.has(this.activeCategory)) {
       if (data === "\u001b") {
-        this.directContent.dismiss(this.activeCategory);
+        this.directContent.cancelOrDismiss(this.activeCategory, data);
         return;
       }
       this.directContent.handleInput(this.activeCategory, data);

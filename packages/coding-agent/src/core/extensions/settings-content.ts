@@ -33,7 +33,31 @@ export function createGuardedSettingsContent(
     if (!failed) options.report(event, error);
     failed = true;
   };
+  const cancelClaim =
+    content.cancelClaim === undefined
+      ? undefined
+      : {
+          rung: content.cancelClaim.rung,
+          isActive: (): boolean => {
+            if (failed) return false;
+            try {
+              return content.cancelClaim?.isActive() ?? false;
+            } catch (error: unknown) {
+              fail("settings content cancel state", error);
+              return false;
+            }
+          },
+          settle: (gesture: Parameters<NonNullable<typeof content.cancelClaim>["settle"]>[0]) => {
+            if (failed) return;
+            try {
+              content.cancelClaim?.settle(gesture);
+            } catch (error: unknown) {
+              fail("settings content cancel", error);
+            }
+          },
+        };
   return {
+    ...(cancelClaim === undefined ? {} : { cancelClaim }),
     render: (width, context) => {
       if (failed) return unavailableContent(options.host).render(width, context);
       try {

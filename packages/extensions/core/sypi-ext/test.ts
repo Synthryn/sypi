@@ -1688,7 +1688,9 @@ describe("sypi-ext picker", () => {
 
   it("enters the inline confirm step with disclosure and integrity on enter", () => {
     const { picker, render } = makePicker({ rows: [availableRow()] });
+    expect(picker.cancelClaim.isActive()).toBe(false);
     picker.handleInput("\r");
+    expect(picker.cancelClaim.isActive()).toBe(true);
     const text = render().join("\n");
     expect(text).toContain("install sample");
     expect(collapsedPickerText(text)).toContain("declared external requirements:");
@@ -1698,6 +1700,8 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("  script install");
     expect(text).toContain("cancel");
     expect(text).toContain("↑↓ choose · enter confirms · esc back");
+    picker.cancelClaim.settle({ kind: "keyboard", data: "\u001b" });
+    expect(picker.cancelClaim.isActive()).toBe(false);
   });
 
   it("shows a local checkout as the development install channel", () => {

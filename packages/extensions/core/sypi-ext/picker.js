@@ -69,6 +69,12 @@ export class ExtensionPicker {
   installResults = [];
   viewportRows;
   inputLayer = createPickerInputLayer((data) => this.handleInput(data));
+  cancelClaim = {
+    rung: "focused-layer",
+    isActive: () =>
+      this.mode === "confirm" || this.mode === "bulk-confirm" || this.mode === "result",
+    settle: (gesture) => this.handleInput(gesture.data),
+  };
   constructor(options) {
     this.rows = [...options.rows].toSorted(comparePickerRows);
     this.tokenFacts = options.tokenFacts;

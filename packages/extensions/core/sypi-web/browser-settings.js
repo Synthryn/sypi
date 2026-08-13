@@ -52,7 +52,13 @@ export class BrowserRuntimeBoard {
   scrollTop = 0;
   detailFocused = false;
   detailScroll = 0;
+  detailMaxScroll = 0;
   inputLayer = createInputLayer((data) => this.handleInput(data));
+  cancelClaim = {
+    rung: "focused-layer",
+    isActive: () => this.mode !== "browse" || this.detailFocused,
+    settle: (gesture) => this.handleInput(gesture.data),
+  };
   constructor(options) {
     this.ctx = options.ctx;
     this.fg = options.foreground;
@@ -86,6 +92,9 @@ export class BrowserRuntimeBoard {
     const next = (this.selectedIndex() + delta + rows.length) % rows.length;
     this.selectedId = rows[next]?.id ?? this.selectedId;
     this.detailScroll = 0;
+  }
+  scrollDetails(delta) {
+    this.detailScroll = Math.max(0, Math.min(this.detailScroll + delta, this.detailMaxScroll));
   }
   persist() {
     const next = [...this.chain];
@@ -233,9 +242,9 @@ export class BrowserRuntimeBoard {
         this.detailFocused = false;
         this.detailScroll = 0;
       } else if (keys.matches(data, "tui.select.up")) {
-        this.detailScroll = Math.max(0, this.detailScroll - 1);
+        this.scrollDetails(-1);
       } else if (keys.matches(data, "tui.select.down")) {
-        this.detailScroll += 1;
+        this.scrollDetails(1);
       }
       this.requestRender();
       return;
@@ -259,14 +268,17 @@ export class BrowserRuntimeBoard {
       return;
     }
     if (intent.kind === "hover") {
+      this.detailFocused = false;
       this.selectedId = id;
       this.detailScroll = 0;
     } else if (intent.kind === "activate") {
+      this.detailFocused = false;
       this.selectedId = id;
       this.beginAction();
     } else if (intent.kind === "dismiss") {
       this.closeBoard();
     } else if (intent.kind === "scroll") {
+      this.detailFocused = false;
       this.select(intent.delta);
     }
     this.requestRender();
@@ -287,6 +299,17 @@ export class BrowserRuntimeBoard {
       this.controller?.abort();
     } else if (intent.kind === "activate" && this.mode === "browse") {
       this.beginAction();
+    }
+    this.requestRender();
+  }
+  detailPointer(intent) {
+    if (intent.kind === "dismiss") {
+      this.handleInput("\u001b");
+    } else if (intent.kind === "scroll") {
+      this.detailFocused = true;
+      this.scrollDetails(intent.delta);
+    } else if (intent.kind === "hover" || intent.kind === "activate") {
+      this.detailFocused = true;
     }
     this.requestRender();
   }
@@ -416,7 +439,10 @@ export class BrowserRuntimeBoard {
       const listWidth = Math.min(42, Math.max(32, Math.floor(safeWidth * 0.4)));
       const detailWidth = Math.max(1, safeWidth - listWidth - 3);
       const list = this.listLines(listWidth, bodyRows, context?.offset(header.length));
-      const details = this.detailLines(detailWidth).slice(
+      const detailLines = this.detailLines(detailWidth);
+      this.detailMaxScroll = Math.max(0, detailLines.length - bodyRows);
+      this.detailScroll = Math.min(this.detailScroll, this.detailMaxScroll);
+      const details = detailLines.slice(
         this.detailFocused ? this.detailScroll : 0,
         (this.detailFocused ? this.detailScroll : 0) + bodyRows,
       );
@@ -425,15 +451,41 @@ export class BrowserRuntimeBoard {
         const right = details[index] ?? "";
         return `${truncateToWidth(left, listWidth, "")}${" ".repeat(Math.max(0, listWidth - visibleWidth(left)))} ${this.fg("dim", "|")} ${truncateToWidth(right, detailWidth, "")}`;
       });
+      context?.publish({
+        id: "browser-runtime-details",
+        column: listWidth + 3,
+        row: header.length,
+        width: detailWidth,
+        height: bodyRows,
+        handlePointer: (intent) => this.detailPointer(intent),
+      });
     } else {
-      const listRows = Math.max(2, Math.min(this.rows().length, Math.floor(bodyRows * 0.55)));
-      const list = this.listLines(safeWidth, listRows, context?.offset(header.length));
-      const detailBudget = Math.max(0, bodyRows - list.length - 1);
-      const details = this.detailLines(safeWidth).slice(
+      const listRows = this.detailFocused
+        ? 0
+        : Math.max(2, Math.min(this.rows().length, Math.floor(bodyRows * 0.55)));
+      const list =
+        listRows === 0 ? [] : this.listLines(safeWidth, listRows, context?.offset(header.length));
+      const detailBudget = this.detailFocused ? bodyRows : Math.max(0, bodyRows - list.length - 1);
+      const detailLines = this.detailLines(safeWidth);
+      this.detailMaxScroll = Math.max(0, detailLines.length - detailBudget);
+      this.detailScroll = Math.min(this.detailScroll, this.detailMaxScroll);
+      const details = detailLines.slice(
         this.detailFocused ? this.detailScroll : 0,
         (this.detailFocused ? this.detailScroll : 0) + detailBudget,
       );
-      body = [...list, this.fg("dim", "-".repeat(safeWidth)), ...fitLines(details, detailBudget)];
+      body = this.detailFocused
+        ? fitLines(details, detailBudget)
+        : [...list, this.fg("dim", "-".repeat(safeWidth)), ...fitLines(details, detailBudget)];
+      if (detailBudget > 0) {
+        context?.publish({
+          id: "browser-runtime-details",
+          column: 0,
+          row: header.length + (this.detailFocused ? 0 : list.length + 1),
+          width: safeWidth,
+          height: detailBudget,
+          handlePointer: (intent) => this.detailPointer(intent),
+        });
+      }
     }
     context?.publish({
       id: "browser-runtime-actions",

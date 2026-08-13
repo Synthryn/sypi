@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { ExtensionCommandContext } from "@synthryn/sypi-coding-agent/extension-api";
-import { visibleWidth } from "@synthryn/sypi-tui";
+import { visibleWidth, type RenderContext, type RenderedRegion } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 
 import { createHarness } from "../../../../test/harness.ts";
@@ -33,6 +33,18 @@ import { tieredFetch } from "./tiered.ts";
 
 function temporaryDirectory(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix));
+}
+
+function pointerContext(regions: RenderedRegion[]): RenderContext {
+  return {
+    publish: (region) => regions.push(region),
+    offset: (rows, columns = 0) => ({
+      publish: (region) =>
+        regions.push({ ...region, row: region.row + rows, column: region.column + columns }),
+      offset: (nestedRows, nestedColumns = 0) =>
+        pointerContext(regions).offset(rows + nestedRows, columns + nestedColumns),
+    }),
+  };
 }
 
 function smallArtifact(bytes: Uint8Array): BrowserArtifact {
@@ -356,6 +368,11 @@ describe("browser fallback settings", () => {
     });
     const lines = board.render(20);
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    board.handleInput("\t");
+    expect(board.cancelClaim.isActive()).toBe(true);
+    expect(board.render(20).join("\n")).toContain("use an installed");
+    board.cancelClaim.settle({ kind: "keyboard", data: "\u001b" });
+    expect(board.cancelClaim.isActive()).toBe(false);
     board.handleInput("\r");
     expect(harness.scopedSettings.get("web")?.["browserFallbacks"]).toEqual(["system-chrome"]);
     board.handleInput(" ");
@@ -368,7 +385,27 @@ describe("browser fallback settings", () => {
     expect(confirmation).toContain("Download:");
     expect(confirmation).toContain("Install location:");
     expect(board.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
-    board.handleInput("\u001b");
+    expect(board.cancelClaim.isActive()).toBe(true);
+    board.cancelClaim.settle({ kind: "keyboard", data: "\u001b" });
+    expect(board.cancelClaim.isActive()).toBe(false);
+
+    board.setViewportRows(10);
+    const regions: RenderedRegion[] = [];
+    board.render(100, pointerContext(regions));
+    const details = regions.find((region) => region.id === "browser-runtime-details");
+    if (details === undefined) throw new Error("test: browser detail region missing");
+    details.handlePointer({
+      kind: "scroll",
+      column: details.column,
+      row: details.row,
+      delta: 1,
+    });
+    expect(board.cancelClaim.isActive()).toBe(true);
+    const listRow = regions.find((region) => region.id === "browser-runtime-chrome-headless-shell");
+    if (listRow === undefined) throw new Error("test: browser list region missing");
+    listRow.handlePointer({ kind: "hover", column: listRow.column, row: listRow.row });
+    expect(board.cancelClaim.isActive()).toBe(false);
+
     board.handleInput("\u001b");
     expect(closed).toBe(true);
     rmSync(parent, { recursive: true, force: true });

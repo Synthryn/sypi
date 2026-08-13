@@ -110,6 +110,17 @@ export class SettingsDirectContentController {
     this.requestRender();
   }
 
+  cancelOrDismiss(category: SettingsCategory, data: string): void {
+    const content = this.component(category, true);
+    const claim = content?.cancelClaim;
+    if (claim?.isActive() === true) {
+      claim.settle({ kind: "keyboard", data });
+      this.requestRender();
+      return;
+    }
+    this.dismiss(category);
+  }
+
   render(
     category: SettingsCategory,
     width: number,

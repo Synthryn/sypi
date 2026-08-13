@@ -270,4 +270,48 @@ describe("Settings extensions surface", () => {
     expect(disposed).toBe(true);
     expect(selector.render(80).join("\n")).not.toContain("direct extension catalog");
   });
+
+  it("settles direct content cancellation before leaving the tab", () => {
+    let nested = true;
+    let disposed = false;
+    const selector = new SettingsSelectorComponent(
+      {
+        ...config(),
+        settingsDeepLink: "extensions",
+        contributions: [
+          {
+            id: "extension-nested-content",
+            tab: "extensions",
+            category: "extensions",
+            label: "nested content",
+            description: "exercise nested cancellation",
+            currentValue: "open",
+            open: noop,
+            content: () => ({
+              cancelClaim: {
+                rung: "focused-layer",
+                isActive: () => nested,
+                settle: () => {
+                  nested = false;
+                },
+              },
+              invalidate: noop,
+              render: () => [nested ? "nested state" : "root state"],
+              dispose: () => {
+                disposed = true;
+              },
+            }),
+          },
+        ],
+      },
+      callbacks(),
+    );
+
+    expect(selector.render(80).join("\n")).toContain("nested state");
+    selector.handleInput("\u001b");
+    expect(selector.render(80).join("\n")).toContain("root state");
+    expect(disposed).toBe(false);
+    selector.handleInput("\u001b");
+    expect(disposed).toBe(true);
+  });
 });
