@@ -61,7 +61,7 @@ export {
 const REFRESH_INTERVAL_MS = 1_000;
 const TPS_THROTTLE_MS = 250;
 const WORKING_INTERVAL_MS = 140;
-const WAITING_FOR_MODEL = "thinking · waiting for model";
+const WAITING_FOR_MODEL = "thinking | waiting for model";
 
 export type { StatuslineLiveHookOptions } from "./hud-pointer.ts";
 
@@ -184,7 +184,7 @@ export function createStatuslineLiveHooks(
     }
     const message =
       workStartedAt !== undefined
-        ? `${label} · ${Math.max(0, Math.floor((now - workStartedAt) / 1000))}s`
+        ? `${label} | ${Math.max(0, Math.floor((now - workStartedAt) / 1000))}s`
         : label;
     if (message !== lastWorking) {
       lastWorking = message;

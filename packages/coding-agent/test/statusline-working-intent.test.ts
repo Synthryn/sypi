@@ -153,7 +153,7 @@ describe("statusline working indicator intent path", () => {
     await hooks.sessionStart({ type: "session_start", reason: "new" }, context);
     await hooks.agentStart({ type: "agent_start" }, context);
 
-    expect(lastWorking(setWorkingMessage)).toMatch(/^thinking · waiting for model · \d+s$/);
+    expect(lastWorking(setWorkingMessage)).toMatch(/^thinking \| waiting for model \| \d+s$/);
   });
 
   it("updates the phase as assistant content starts streaming", async () => {
@@ -179,7 +179,7 @@ describe("statusline working indicator intent path", () => {
       },
       context,
     );
-    expect(lastWorking(setWorkingMessage)).toMatch(/^thinking · receiving reasoning/);
+    expect(lastWorking(setWorkingMessage)).toMatch(/^thinking \| receiving reasoning/);
 
     const response = assistantMessage([{ type: "text", text: "answer" }]);
     await hooks.messageUpdate(
@@ -195,7 +195,7 @@ describe("statusline working indicator intent path", () => {
       },
       context,
     );
-    expect(lastWorking(setWorkingMessage)).toMatch(/^thinking · receiving response/);
+    expect(lastWorking(setWorkingMessage)).toMatch(/^thinking \| receiving response/);
   });
 
   it("names a tool while its call is being prepared", async () => {
@@ -223,6 +223,6 @@ describe("statusline working indicator intent path", () => {
       context,
     );
 
-    expect(lastWorking(setWorkingMessage)).toMatch(/^thinking · preparing bash/);
+    expect(lastWorking(setWorkingMessage)).toMatch(/^thinking \| preparing bash/);
   });
 });

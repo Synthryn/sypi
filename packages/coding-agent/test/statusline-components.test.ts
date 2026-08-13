@@ -47,7 +47,7 @@ describe("package-owned statusline components", () => {
       },
     }));
 
-    expect(wrapSegments(segments, 200, " · ")).toHaveLength(1);
+    expect(wrapSegments(segments, 200, " | ")).toHaveLength(1);
     expect(spanReads).toBe(segments.length);
   });
 
@@ -88,6 +88,7 @@ describe("package-owned statusline components", () => {
 
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("mock-mo");
+    expect(lines[0]).toContain(" | ");
     expect(visibleWidth(lines[0] ?? "")).toBeLessThanOrEqual(20);
   });
 
@@ -121,7 +122,7 @@ describe("package-owned statusline components", () => {
     const now = Date.UTC(2026, 0, 1);
     const lines = renderHud(
       {
-        modelName: "no model · /model",
+        modelName: "no model | /model",
         profile: "trusted",
         usage: [],
         contextPercent: 0,
@@ -141,13 +142,15 @@ describe("package-owned statusline components", () => {
     expect(text[0]).toContain("↑33");
     expect(text[0]).toContain(`${ICONS.elapsed} <1m`);
     expect(allText).not.toMatch(/[\uE000-\uF8FF]/);
+    expect(allText).not.toContain("·");
+    expect(allText).not.toContain("▏");
   });
 
   it("uses spare primary-row width for elapsed time and directory", () => {
     const now = Date.UTC(2026, 0, 1, 0, 1, 0);
     const lines = renderHud(
       {
-        modelName: "no model · /model",
+        modelName: "no model | /model",
         profile: "trusted",
         usage: [],
         contextPercent: 0,
@@ -164,6 +167,35 @@ describe("package-owned statusline components", () => {
     expect(lines[0]).toContain(`${ICONS.elapsed} 1m`);
     expect(lines[0]).toContain(`${ICONS.directory} ~/work/sypi`);
     expect(visibleWidth(lines[0] ?? "")).toBeLessThanOrEqual(100);
+  });
+
+  it("packs session metadata as space permits", () => {
+    const now = Date.UTC(2026, 0, 1, 0, 1, 0);
+    const state: HudState = {
+      modelName: "no model | /model",
+      profile: "trusted",
+      usage: [],
+      contextPercent: 0,
+      contextWindow: 200_000,
+      sessionStartMs: now - 60_000,
+      dir: "~/work/sypi",
+      sessionMode: "auto",
+    };
+
+    for (const columns of [80, 100, 120, 160]) {
+      const lines = renderHud(state, now, columns).map((line) =>
+        line.map((span) => span.text).join(""),
+      );
+      const text = lines.join("\n");
+      expect(text).toContain("auto | no prompts");
+      expect(text).toContain(`${ICONS.elapsed} 1m`);
+      expect(text).toContain(`${ICONS.directory} ~/work/sypi`);
+      expect(text).not.toContain("·");
+      expect(text).not.toContain("▏");
+      expect(lines.every((line) => visibleWidth(line) <= columns)).toBe(true);
+      expect(columns < 100 || lines[0]?.includes("auto | no prompts")).toBe(true);
+      expect(columns < 120 || lines[0]?.includes(`${ICONS.directory} ~/work/sypi`)).toBe(true);
+    }
   });
 
   it("uses icon-first labels for the default HUD vocabulary", () => {
@@ -188,15 +220,16 @@ describe("package-owned statusline components", () => {
       160,
     ).map((line) => line.map((span) => span.text).join(""));
 
-    expect(lines[0]).toContain(`${ICONS.context} 42% 200k`);
-    expect(lines[0]).toContain(`${ICONS.branch} main`);
-    expect(lines[0]).toContain(`${ICONS.profile} personal`);
-    expect(lines[1]).toContain(`${ICONS.cache} 87%`);
-    expect(lines[1]).toContain(`↑4.0k ${ICONS.tokensDown} ↓1.0k`);
-    expect(lines[0]).toContain(`${ICONS.elapsed} <1m`);
-    expect(lines[1]).not.toContain(" session");
-    expect(lines[1]).not.toContain("cache ");
-    expect(lines[1]).not.toContain("elapsed ");
+    const allText = lines.join("\n");
+    expect(allText).toContain(`${ICONS.context} 42% 200k`);
+    expect(allText).toContain(`${ICONS.branch} main`);
+    expect(allText).toContain(`${ICONS.profile} personal`);
+    expect(allText).toContain(`${ICONS.cache} 87%`);
+    expect(allText).toContain(`↑4.0k ${ICONS.tokensDown} ↓1.0k`);
+    expect(allText).toContain(`${ICONS.elapsed} <1m`);
+    expect(allText).not.toContain(" session");
+    expect(allText).not.toContain("cache ");
+    expect(allText).not.toContain("elapsed ");
   });
 
   it("keeps persistent statuses out of the HUD footer", () => {
@@ -234,18 +267,18 @@ describe("package-owned statusline components", () => {
         sessionStartMs: now - 60_000,
       },
       now,
-      38,
+      42,
     ).map((line) => line.map((span) => span.text).join(""));
 
     expect(lines.length).toBeLessThanOrEqual(2);
-    expect(lines.every((line) => visibleWidth(line) <= 38)).toBe(true);
+    expect(lines.every((line) => visibleWidth(line) <= 42)).toBe(true);
     expect(lines[0]).toContain(`${ICONS.profile} personal`);
     expect(lines[0]).not.toContain("feature/statusline");
     expect(lines[1]).toContain("$1.23");
-    expect(lines.every((line) => !line.startsWith(" · "))).toBe(true);
+    expect(lines.every((line) => !line.startsWith(" | "))).toBe(true);
   });
 
-  it("compacts provider rows before wrapping a mostly empty soft row", () => {
+  it("keeps each provider usage row separate", () => {
     const now = Date.UTC(2026, 0, 1);
     const lines = renderHud(
       {
@@ -295,9 +328,15 @@ describe("package-owned statusline components", () => {
       160,
     ).map((line) => line.map((span) => span.text).join(""));
 
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(`${ICONS.claude} `);
-    expect(lines[0]).not.toContain("Claude");
+    const providerLines = lines.filter((line) =>
+      [ICONS.claude, ICONS.openai, ICONS.grok].some((icon) => line.includes(icon)),
+    );
+    expect(providerLines).toHaveLength(3);
+    expect(providerLines.every((line) => line.includes("5h") && line.includes("7d"))).toBe(true);
+    expect(providerLines[0]).toContain("Claude");
+    expect(providerLines[1]).toContain("OpenAI");
+    expect(providerLines[2]).toContain("Grok");
+    expect(lines.join("\n")).not.toContain("·");
   });
 
   it("keeps provider names when the labeled usage row fits", () => {
@@ -328,9 +367,9 @@ describe("package-owned statusline components", () => {
       240,
     ).map((line) => line.map((span) => span.text).join(""));
 
-    expect(lines).toHaveLength(1);
+    expect(lines).toHaveLength(2);
     expect(lines[0]).toContain("Claude");
-    expect(lines[0]).toContain("OpenAI");
+    expect(lines[1]).toContain("OpenAI");
   });
 
   it("reserves warning color for cautionary statusline state", () => {
@@ -354,7 +393,7 @@ describe("package-owned statusline components", () => {
     expect(colorOf("↑2")).toBe("accent");
     expect(colorOf("2 agents live")).toBe("accent");
     expect(colorOf("!example.com")).toBe("warning");
-    expect(colorOf("plan ·")).toBe("warning");
+    expect(colorOf("plan | ")).toBe("warning");
     expect(WORKING_FRAME_TOKENS).not.toContain("warning");
   });
 
@@ -379,7 +418,7 @@ describe("package-owned statusline components", () => {
       } as never),
       live,
     );
-    expect(sentinel.modelName).toBe("no model · /model");
+    expect(sentinel.modelName).toBe("no model | /model");
     expect(sentinel.effort).toBeUndefined();
 
     const real = await buildState(
@@ -434,10 +473,14 @@ describe("package-owned statusline components", () => {
       dir: "~/work",
     };
     const now = Date.UTC(2026, 0, 1);
-    const soft = (state: HudState): string => lineText(renderHud(state, now, 160), 1);
-    expect(soft({ ...base, sessionMode: "normal" })).toContain("normal · asks");
-    expect(soft({ ...base, sessionMode: "plan" })).toContain("plan · read-only");
-    expect(soft({ ...base, sessionMode: "auto" })).toContain("auto · no prompts");
+    const soft = (state: HudState): string =>
+      renderHud(state, now, 160)
+        .flat()
+        .map((span) => span.text)
+        .join("");
+    expect(soft({ ...base, sessionMode: "normal" })).toContain("normal | asks");
+    expect(soft({ ...base, sessionMode: "plan" })).toContain("plan | read-only");
+    expect(soft({ ...base, sessionMode: "auto" })).toContain("auto | no prompts");
   });
 
   it("renders profile-ordered segments and hides unlisted ones", () => {
@@ -457,28 +500,34 @@ describe("package-owned statusline components", () => {
 
     const defaultLines = renderHud(base, now, 160);
     const defaultCell = lineText(defaultLines, 0);
-    const defaultSoft = lineText(defaultLines, 1);
+    const defaultText = defaultLines
+      .flat()
+      .map((span) => span.text)
+      .join("\n");
     // built-in order: model before branch before profile on line 1
     expect(defaultCell.indexOf("test-model")).toBeLessThan(defaultCell.indexOf("main"));
     expect(defaultCell.indexOf("main")).toBeLessThan(defaultCell.indexOf("personal"));
-    // cost (sticky) leads line 2, while elapsed and dir use the spare primary
-    // row after the profile cell.
-    expect(defaultSoft.indexOf("$1.23")).toBeLessThan(defaultSoft.indexOf("↑4.0k"));
-    expect(defaultCell.indexOf("1m")).toBeLessThan(defaultCell.indexOf("~/work"));
+    // The configured soft order remains stable even when the segments share
+    // the spare primary row.
+    expect(defaultText.indexOf("$1.23")).toBeLessThan(defaultText.indexOf("↑4.0k"));
+    expect(defaultText.indexOf("1m")).toBeLessThan(defaultText.indexOf("~/work"));
 
     const reordered: HudState = {
       ...base,
       order: ["dir", "cost", "model"],
     };
     const lines = renderHud(reordered, now, 160);
-    // whitelist: only model survives on line 1; dir then cost on line 2
-    expect(lineText(lines, 0)).toContain("test-model");
-    expect(lineText(lines, 0)).not.toContain("main");
-    expect(lineText(lines, 0)).not.toContain("personal");
-    const soft = lineText(lines, 1);
-    expect(soft.indexOf("~/work")).toBeLessThan(soft.indexOf("$1.23"));
-    expect(soft).not.toContain("↑4.0k");
-    expect(soft).not.toContain("<1m");
+    // whitelist: only model, dir, and cost survive, in the configured order.
+    const reorderedText = lines
+      .flat()
+      .map((span) => span.text)
+      .join("\n");
+    expect(reorderedText).toContain("test-model");
+    expect(reorderedText).not.toContain("main");
+    expect(reorderedText).not.toContain("personal");
+    expect(reorderedText.indexOf("~/work")).toBeLessThan(reorderedText.indexOf("$1.23"));
+    expect(reorderedText).not.toContain("↑4.0k");
+    expect(reorderedText).not.toContain("<1m");
   });
 
   it("omits a HUD line whose segments are all unlisted, rather than a blank row", () => {
@@ -504,8 +553,8 @@ describe("package-owned statusline components", () => {
     expect(cellsOnly).toHaveLength(1);
     expect(cellsOnly[0]).toContain("test-model");
 
-    // Both lines populated still render both, in line order.
-    expect(text({ ...base, order: ["model", "cost"] })).toHaveLength(2);
+    // Spare width lets the metadata follow the primary cell on the same row.
+    expect(text({ ...base, order: ["model", "cost"] })).toHaveLength(1);
 
     // Nothing listed at all renders nothing — no rule row on its own either.
     expect(text({ ...base, order: ["none"], overlayOpen: true })).toEqual([]);

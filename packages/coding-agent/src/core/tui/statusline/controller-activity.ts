@@ -43,9 +43,9 @@ export function assistantWorkingPhase(message: unknown): string | undefined {
       { verb: "preparing", subject: toolName },
       Math.max(1, WORKING_MAX_COLUMNS - 11),
     );
-    return `thinking · ${detail}`;
+    return `thinking | ${detail}`;
   }
-  if (hasThinking) return "thinking · receiving reasoning";
-  if (hasText) return "thinking · receiving response";
+  if (hasThinking) return "thinking | receiving reasoning";
+  if (hasText) return "thinking | receiving response";
   return undefined;
 }

@@ -18,12 +18,30 @@ import {
   truncateSpans,
 } from "./hud-layout.ts";
 import { buildCells, buildSoft, warningsRow } from "./hud-segments.ts";
-import { ICONS, type HudAction, type HudState, type HudStyle, type Span } from "./hud-types.ts";
+import {
+  ICONS,
+  type HudAction,
+  type HudState,
+  type HudStyle,
+  type Segment,
+  type Span,
+} from "./hud-types.ts";
 
 /** Provider rows use a shorter icon-led form below this width. */
 const COMPACT_COLUMNS = 96;
 const NARROW_COLUMNS = 20;
-const INLINE_SOFT_IDS = new Set(["elapsed", "dir"]);
+const INLINE_SOFT_IDS = new Set(["plan", "elapsed", "dir"]);
+const INLINE_SOFT_ORDER = ["plan", "elapsed", "dir"] as const;
+
+interface SoftGroup {
+  readonly id: string;
+  readonly segments: readonly Segment[];
+}
+
+interface SoftPack {
+  readonly inline: readonly Segment[];
+  readonly remaining: readonly SoftGroup[];
+}
 
 export {
   ICONS,
@@ -100,20 +118,75 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
 
   const softOrder =
     state.order === undefined || state.order.length === 0 ? SOFT_ORDER_DEFAULT : state.order;
-  const inlineOrder = softOrder.filter((id) => INLINE_SOFT_IDS.has(id));
-  const regularOrder = softOrder.filter((id) => !INLINE_SOFT_IDS.has(id));
-  const buildSoftFor = (order: readonly string[]) =>
-    order.length === 0 ? [] : buildSoft(state, now, cells, columns < COMPACT_COLUMNS, order);
-  const inlineSoft = buildSoftFor(inlineOrder);
+  const usingDefaultOrder = state.order === undefined || state.order.length === 0;
+  const buildSoftGroups = (compact: boolean): SoftGroup[] =>
+    softOrder
+      .map(
+        (id): SoftGroup => ({
+          id,
+          segments: buildSoft(state, now, cells, compact, [id]),
+        }),
+      )
+      .filter((group) => group.segments.length > 0);
   const primaryWidth = segmentsWidth(cellSegments, visibleWidth(CELL_SEP.text), 2);
-  const inlineWidth = segmentsWidth(inlineSoft, visibleWidth(SEP.text), 0);
-  const inlineSoftTail =
-    l1.length > 0 && inlineSoft.length > 0
-      ? primaryWidth + visibleWidth(SEP.text) + inlineWidth <= columns
-      : false;
-  if (inlineSoftTail) {
+  const packSoft = (groups: readonly SoftGroup[]): SoftPack => {
+    const priority = INLINE_SOFT_ORDER.map((id) => groups.find((group) => group.id === id)).filter(
+      (group): group is SoftGroup => group !== undefined,
+    );
+    const candidates = usingDefaultOrder
+      ? [...priority, ...groups.filter((group) => !INLINE_SOFT_IDS.has(group.id))]
+      : [...groups];
+    const inlineGroups: SoftGroup[] = [];
+    let width = primaryWidth;
+    for (const group of candidates) {
+      if (group.id === "usage") continue;
+      const groupWidth = segmentsWidth(group.segments, visibleWidth(SEP.text), 0);
+      const separatorWidth = visibleWidth(inlineGroups.length === 0 ? CELL_SEP.text : SEP.text);
+      if (l1.length === 0 || width + separatorWidth + groupWidth > columns) continue;
+      inlineGroups.push(group);
+      width += separatorWidth + groupWidth;
+    }
+    const inlineIds = new Set(inlineGroups.map((group) => group.id));
+    return {
+      inline: inlineGroups.flatMap((group) => group.segments),
+      remaining: groups.filter((group) => !inlineIds.has(group.id)),
+    };
+  };
+
+  const wrapSoftGroups = (groups: readonly SoftGroup[]): Segment[][] => {
+    const rows: Segment[][] = [];
+    let pending: Segment[] = [];
+    const flush = (): void => {
+      const row = fitSegments(pending, columns, SEP.text);
+      if (row.length > 0) rows.push(row);
+      pending = [];
+    };
+    for (const group of groups) {
+      if (group.id === "usage") {
+        if (pending.length > 0) flush();
+        for (const segment of group.segments) rows.push([segment]);
+      } else {
+        pending.push(...group.segments);
+      }
+    }
+    if (pending.length > 0) flush();
+    return rows;
+  };
+
+  const fullPack = packSoft(buildSoftGroups(columns < COMPACT_COLUMNS));
+  let selectedPack = fullPack;
+  let softRows = wrapSoftGroups(fullPack.remaining);
+  if (columns >= COMPACT_COLUMNS && softRows.length > 1) {
+    const compactPack = packSoft(buildSoftGroups(true));
+    const compactRows = wrapSoftGroups(compactPack.remaining);
+    if (compactRows.length < softRows.length) {
+      selectedPack = compactPack;
+      softRows = compactRows;
+    }
+  }
+  if (selectedPack.inline.length > 0) {
     const last = l1.length - 1;
-    l1[last] = [...(l1[last] ?? []), { ...SEP }, ...joinSoft(inlineSoft)];
+    l1[last] = [...(l1[last] ?? []), { ...CELL_SEP }, ...joinSoft(selectedPack.inline)];
   }
 
   // separator rule between an open Convention-A board and the footer, so the
@@ -123,19 +196,7 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
       ? [[{ color: "dim", text: rule()(columns)[0] ?? "" }]]
       : [];
 
-  const softOrderForLayout = inlineSoftTail ? regularOrder : softOrder;
-  let softSegments = fitSegments(buildSoftFor(softOrderForLayout), columns, SEP.text);
-  if (columns >= COMPACT_COLUMNS && state.usage.length > 1) {
-    // Keep provider names while they fit; compact only when the shorter form
-    // preserves more readings in the fixed row.
-    const compactSegments = fitSegments(
-      softOrderForLayout.length === 0 ? [] : buildSoft(state, now, cells, true, softOrderForLayout),
-      columns,
-      SEP.text,
-    );
-    if (compactSegments.length > softSegments.length) softSegments = compactSegments;
-  }
-  const l2 = softSegments.length > 0 ? [truncateSpans(joinSoft(softSegments), columns)] : [];
+  const l2 = softRows.map((row) => truncateSpans(joinSoft(row), columns));
 
   // An order can list only line-1 ids or only line-2 ids; a line with no
   // segments is left out rather than reserving a blank footer row.
@@ -154,7 +215,7 @@ function renderNarrowHud(state: HudState, columns: number): Span[][] {
       : `${ICONS.context} ${Math.round(state.contextPercent)}%${
           state.contextWindow === undefined ? "" : ` ${formatTokens(state.contextWindow)}`
         }`;
-  const separator = " · ";
+  const separator = " | ";
   const modelWidth = Math.max(1, columns - visibleWidth(separator) - visibleWidth(context));
   const model = truncateToWidth(state.modelName, modelWidth, "…");
   return [

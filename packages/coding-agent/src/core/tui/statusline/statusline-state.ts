@@ -135,7 +135,7 @@ export async function buildState(
     ctx.model.id === "unknown" &&
     ctx.model.api === "unknown";
   const modelName = noModel
-    ? "no model · /model"
+    ? "no model | /model"
     : typeof ctx.model?.name === "string"
       ? ctx.model.name
       : "model";

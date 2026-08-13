@@ -2,16 +2,16 @@
  * sypi-statusline/hud-layout — the segment registry and the width math over it:
  * the default id order per line, the profile whitelist walk, responsive
  * segment packing, and the two join idioms (hard chip cells on primary rows,
- * soft ` · ` separators on detail rows). Knows segment widths, never segment
+ * soft ` | ` separators on detail rows). Knows segment widths, never segment
  * contents.
  */
 import { visibleWidth } from "../../../extension-api.ts";
 import { truncateToWidth } from "../width.ts";
 import type { Segment, Span, ThemeBgToken } from "./hud-types.ts";
 
-export const SEP: Span = { color: "dim", text: " · " };
-/** Hard cell separator for line 1 (U+258F LEFT ONE EIGHTH BLOCK). */
-export const CELL_SEP: Span = { color: "dim", text: "▏" };
+export const SEP: Span = { color: "dim", text: " | " };
+/** Hard cell separator for line 1. */
+export const CELL_SEP: Span = { color: "dim", text: " | " };
 /** Chip background for line-1 segment cells (subtle, theme-driven). */
 const CELL_BG: ThemeBgToken = "customMessageBg";
 
@@ -128,7 +128,7 @@ export function wrapSegments(
   return rows;
 }
 
-/** Join line-2 segments with soft ` · ` separators. */
+/** Join line-2 segments with soft ` | ` separators. */
 export function joinSoft(segments: readonly Segment[]): Span[] {
   const line: Span[] = [];
   segments.forEach((segment, i) => {
@@ -138,7 +138,7 @@ export function joinSoft(segments: readonly Segment[]): Span[] {
   return line;
 }
 
-/** Join line-1 segments as hard chip cells: `▏`-separated, each on CELL_BG. */
+/** Join line-1 segments as hard chip cells: ` | `-separated, each on CELL_BG. */
 export function joinCells(segments: readonly Segment[]): Span[] {
   const line: Span[] = [];
   segments.forEach((segment, i) => {

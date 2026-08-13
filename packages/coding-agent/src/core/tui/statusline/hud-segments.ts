@@ -35,12 +35,12 @@ import {
 /** fa-lock - the plan-mode read-only gate (NF-patched terminal). */
 const PLAN_LOCK = "\u{f023}";
 
-/** tempo segment: `ttft 420ms · gen 78/s` (either half `—` when unavailable). */
+/** tempo segment: `ttft 420ms | gen 78/s` (either half `—` when unavailable). */
 export function tempoSpans(tempo: HudTempo): Span[] {
   const spans: Span[] = [
     { color: "muted", text: "ttft " },
     { color: "text", text: tempo.ttftMs !== undefined ? formatDuration(tempo.ttftMs) : TPS_NONE },
-    { color: "dim", text: " · " },
+    { color: "dim", text: " | " },
     { color: "muted", text: "gen " },
     {
       color: "text",
@@ -81,11 +81,11 @@ export interface UsageRowOptions {
   cells: number;
   thresholds: Thresholds;
   freshnessMs: number;
-  /** Narrow form: icon-only provider, no inner `·`, reset countdown, or age label. */
+  /** Narrow form: icon-only provider, no reset countdown or age label. */
   compact?: boolean;
 }
 
-/** One provider's usage as a line-2 segment: `<icon> Claude 5h <bar> 42% · 7d
+/** One provider's usage as a line-2 segment: `<icon> Claude 5h <bar> 42% | 7d
  *  <bar> 18%  <reset>  stale 18m`. The `?` marker survives the compact form —
  *  an aged number must never read as a current one at any width. */
 export function providerRow(reading: UsageReading, options: UsageRowOptions): Span[] {
@@ -96,7 +96,7 @@ export function providerRow(reading: UsageReading, options: UsageRowOptions): Sp
   const name = icon === undefined ? reading.label : compact ? icon : `${icon} ${reading.label}`;
   const spans: Span[] = [{ color: "text", text: name }];
   reading.windows.forEach((cell, i) => {
-    spans.push({ color: "dim", text: i === 0 ? " " : compact ? " " : " · " });
+    spans.push({ color: "dim", text: i === 0 ? " " : " | " });
     spans.push(...windowSpans(cell, now, cells, stale, thresholds));
   });
   if (compact) return spans;
@@ -349,7 +349,7 @@ export function buildSoft(
         ? [
             {
               color: "warning",
-              text: ` ${PLAN_LOCK} plan · `,
+              text: ` ${PLAN_LOCK} plan | `,
               bg: "toolPendingBg",
               action: "plan",
             },
@@ -357,10 +357,10 @@ export function buildSoft(
           ]
         : state.sessionMode === "auto"
           ? [
-              { color: "warning", text: " auto · ", bg: "toolPendingBg", action: "plan" },
+              { color: "warning", text: " auto | ", bg: "toolPendingBg", action: "plan" },
               { color: "text", text: "no prompts ", bg: "toolPendingBg", action: "plan" },
             ]
-          : [{ color: "muted", text: "mode normal · asks", action: "plan" }];
+          : [{ color: "muted", text: "mode normal | asks", action: "plan" }];
     soft["plan"] = [
       {
         spans: modeSpans,
