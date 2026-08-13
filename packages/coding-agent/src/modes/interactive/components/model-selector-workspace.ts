@@ -14,6 +14,8 @@ export interface ModelItem {
   model: Model<Api>;
 }
 
+type FastModelMetadata = Pick<Model<Api>, "id" | "serviceTier" | "speed">;
+
 export interface ProviderItem {
   id: string | undefined;
   count: number;
@@ -23,6 +25,7 @@ export type ModelPaneFocus = "providers" | "models";
 
 const MODEL_PANE_GUTTER = 3;
 const MODEL_LIST_ROW_BUDGET = 10;
+const FAST_MODEL_ID = /(?:^|-)fast(?:-|$)/iu;
 
 function padPane(line: string, width: number): string {
   const clipped = truncateToWidth(line, width, "…");
@@ -40,6 +43,20 @@ function providerIcon(provider: string): string {
     default:
       return ICONS.agent;
   }
+}
+
+export function isFastModel(model: FastModelMetadata): boolean {
+  return model.speed === "fast" || model.serviceTier === "priority" || FAST_MODEL_ID.test(model.id);
+}
+
+export function fastModelMarker(model: FastModelMetadata): string {
+  return isFastModel(model) ? theme.fg("warning", ICONS.warning) : "";
+}
+
+export function fastModelPricingNotice(model: FastModelMetadata): string | undefined {
+  return isFastModel(model)
+    ? theme.fg("warning", `${ICONS.warning} fast pricing may cost more`)
+    : undefined;
 }
 
 export function getProviderItems(models: readonly ModelItem[]): ProviderItem[] {
@@ -203,7 +220,8 @@ function renderModelLines(width: number, state: ModelSelectorWorkspaceState): st
     const modelText = `${marker}${providerIcon(item.provider)} ${name}`;
     const providerText = theme.fg("muted", `[${item.provider}]`);
     const check = modelsAreEqual(state.currentModel, item.model) ? theme.fg("success", " ✓") : "";
-    const line = `${selected ? theme.bold(theme.fg("accent", modelText)) : modelText} ${providerText}${check}`;
+    const fastMarker = fastModelMarker(item.model);
+    const line = `${selected ? theme.bold(theme.fg("accent", modelText)) : modelText}${fastMarker} ${providerText}${check}`;
     lines.push(truncateToWidth(line, width, "…"));
   }
   if (startIndex > 0 || endIndex < state.filteredModels.length) {
@@ -228,10 +246,13 @@ function selectedModelDetail(width: number, state: ModelSelectorWorkspaceState):
     ...(selected.model.input?.includes("image") ? ["vision"] : []),
   ];
   const detail = `${selected.provider}/${selected.id} · ${capabilities.join(" · ")}`;
-  return [
+  const lines = [
     theme.bold(theme.fg("accent", `${providerIcon(selected.provider)} ${selected.model.name}`)),
     ...wrapTextWithAnsi(theme.fg("muted", detail), Math.max(1, width)),
   ];
+  const pricingNotice = fastModelPricingNotice(selected.model);
+  if (pricingNotice !== undefined) lines.push(pricingNotice);
+  return lines;
 }
 
 function publishWideRegions(
