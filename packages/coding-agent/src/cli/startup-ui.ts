@@ -37,6 +37,10 @@ import {
   type AppliedTerminalTheme,
   type Theme,
 } from "../modes/interactive/theme/theme.ts";
+import {
+  paintTerminalCanvas,
+  terminalCanvasBackgroundColor,
+} from "../modes/interactive/theme/terminal-canvas.ts";
 
 const OFFICIAL_PACKAGE_NAME = "@synthryn/sypi-coding-agent";
 const OFFICIAL_APP_NAME = "sypi";
@@ -45,7 +49,7 @@ const OFFICIAL_CONFIG_DIR_NAME = ".sypi";
 type BrowserLauncher = (url: string) => Promise<void>;
 
 function syncTerminalCanvas(ui: TUI): void {
-  ui.setTerminalBackgroundColor(theme.getBgRgb("canvasBg"));
+  ui.setTerminalBackgroundColor(terminalCanvasBackgroundColor(theme));
 }
 
 async function createStartupFirstRunProviderRoute(): Promise<FirstRunProviderRoute> {
@@ -150,7 +154,7 @@ export async function createStartupTui(settingsManager: SettingsManager): Promis
   ui.setClearOnShrink(settingsManager.getClearOnShrink());
   // Fullscreen startup surfaces (first-run setup) paint the themed canvas
   // background, matching the main TUI host (interactive-mode.ts).
-  ui.setLinePainter((line, width) => theme.surface("canvasBg", line, width));
+  ui.setLinePainter((line, width) => paintTerminalCanvas(theme, line, width));
   syncTerminalCanvas(ui);
   return ui;
 }
