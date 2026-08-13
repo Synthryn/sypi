@@ -1,9 +1,12 @@
 import type { Container, EditorComponent, TUI } from "@synthryn/sypi-tui";
 import type { ExtensionUIDialogOptions } from "../../core/extensions/index.ts";
 import type { KeybindingsManager } from "../../core/keybindings.ts";
+import { ConfirmDialog } from "../../core/tui/index.ts";
+import { CountdownTimer } from "./components/countdown-timer.ts";
 import { ExtensionEditorComponent } from "./components/extension-editor.ts";
 import { ExtensionInputComponent } from "./components/extension-input.ts";
 import { ExtensionSelectorComponent } from "./components/extension-selector.ts";
+import { theme } from "./theme/theme.ts";
 
 export interface InteractiveExtensionDialogsHost {
   readonly ui: TUI;
@@ -19,6 +22,8 @@ export class InteractiveExtensionDialogs {
   private readonly host: InteractiveExtensionDialogsHost;
   private selector: ExtensionSelectorComponent | undefined;
   private input: ExtensionInputComponent | undefined;
+  private confirmation: ConfirmDialog<true> | undefined;
+  private confirmationCountdown: CountdownTimer | undefined;
   private editor: ExtensionEditorComponent | undefined;
   private readonly terminalInputUnsubscribers = new Set<() => void>();
 
@@ -50,6 +55,9 @@ export class InteractiveExtensionDialogs {
     }
     if (this.input) {
       this.hideInput();
+    }
+    if (this.confirmation) {
+      this.hideConfirmation();
     }
     if (this.editor) {
       this.hideEditor();
@@ -111,13 +119,66 @@ export class InteractiveExtensionDialogs {
     this.host.ui.requestRender();
   }
 
-  async showConfirm(
-    title: string,
-    message: string,
-    opts?: ExtensionUIDialogOptions,
-  ): Promise<boolean> {
-    const result = await this.showSelector(`${title}\n${message}`, ["Yes", "No"], opts);
-    return result === "Yes";
+  showConfirm(title: string, message: string, opts?: ExtensionUIDialogOptions): Promise<boolean> {
+    return new Promise((resolve) => {
+      if (opts?.signal?.aborted) {
+        resolve(false);
+        return;
+      }
+
+      let settled = false;
+      const finish = (confirmed: boolean): void => {
+        if (settled) return;
+        settled = true;
+        opts?.signal?.removeEventListener("abort", onAbort);
+        this.hideConfirmation();
+        resolve(confirmed);
+      };
+      const onAbort = (): void => finish(false);
+      opts?.signal?.addEventListener("abort", onAbort, { once: true });
+
+      let displayTitle = title;
+      const timeout = opts?.timeout;
+      if (timeout !== undefined && timeout > 0) {
+        this.confirmationCountdown = new CountdownTimer(
+          timeout,
+          this.host.ui,
+          (seconds) => {
+            displayTitle = `${title} (${seconds}s)`;
+          },
+          () => finish(false),
+        );
+      }
+
+      this.confirmation = new ConfirmDialog({
+        title: displayTitle,
+        message,
+        severity: "reversible",
+        theme,
+        confirmLabel: "Yes",
+        cancelLabel: "No",
+        defaultAction: "confirm",
+        confirmValue: true,
+        onResult: (result) => finish(result.action === "confirm"),
+      });
+
+      this.host.editorContainer.clear();
+      this.host.editorContainer.addChild(this.confirmation);
+      this.host.ui.setFocus(this.confirmation);
+      this.host.ui.requestRender();
+    });
+  }
+
+  private hideConfirmation(): void {
+    this.confirmationCountdown?.dispose();
+    this.confirmationCountdown = undefined;
+    this.confirmation?.dispose();
+    const editor = this.host.getEditor();
+    this.host.editorContainer.clear();
+    this.host.editorContainer.addChild(editor);
+    this.confirmation = undefined;
+    this.host.ui.setFocus(editor);
+    this.host.ui.requestRender();
   }
 
   showInput(
