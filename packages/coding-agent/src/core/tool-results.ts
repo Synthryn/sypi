@@ -87,8 +87,7 @@ export class ToolResultReadCache {
   /** Return the unchanged-read stub, or leave a first/changed read untouched. */
   apply(input: ToolResultReadCacheInput): string | undefined {
     const path = toolResultReadPath(input.input);
-    // The path re-check is what matches() already proved; it is here for the narrowing.
-    if (!this.matches(input) || path === undefined) return undefined;
+    if (input.toolName !== "read" || input.isError || path === undefined) return undefined;
     const hash = createHash("sha256").update(input.text).digest("hex").slice(0, 16);
     const seen = this.ledger.get(path);
     if (seen === hash) {

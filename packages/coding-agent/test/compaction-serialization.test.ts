@@ -76,4 +76,37 @@ describe("serializeConversation", () => {
     expect(result).not.toContain("truncated");
     expect(result).toContain(longText);
   });
+
+  it("visits each assistant content block once", () => {
+    let typeReads = 0;
+    const textBlock = {
+      get type(): "text" {
+        typeReads += 1;
+        return "text";
+      },
+      text: "answer",
+    };
+    const messages: Message[] = [
+      {
+        role: "assistant",
+        content: [textBlock],
+        api: "anthropic",
+        provider: "anthropic",
+        model: "test",
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "stop",
+        timestamp: 1,
+      },
+    ];
+
+    expect(serializeConversation(messages)).toBe("[Assistant]: answer");
+    expect(typeReads).toBe(1);
+  });
 });
