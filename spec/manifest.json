@@ -79,8 +79,8 @@
       ]
     },
     "packages.md": {
-      "revision": 47,
-      "hash": "sha256:735d37128691534c76d7805c526a4d8c505768938fb718762f7e9985f6f635d6",
+      "revision": 48,
+      "hash": "sha256:79cb83e4b37eb4c4bf2ae8e219bd2f5fa136bbb9c799c465a019c7848a48efee",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -135,9 +135,9 @@
       ]
     },
     "profile.md": {
-      "revision": 9,
-      "hash": "sha256:4839ae4e7f0edeb6b04cf99b5c2b9f3d07a0154dbf5be12a1047890bd75175eb",
-      "compat": "breaking",
+      "revision": 10,
+      "hash": "sha256:a003d74947f57f4505c4f389a3eef0d6e8f04e0b7f229c9955e49b436c8294f1",
+      "compat": "compatible",
       "status": "provisional",
       "editorial": [
         {

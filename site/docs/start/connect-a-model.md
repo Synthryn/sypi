@@ -149,6 +149,10 @@ permissions. Environment credentials are not copied into the profile and do
 not appear in `sypi auth list`. `SYPI_CODING_AGENT_DIR` moves all profile
 stores with the state root.
 
+The profile-aware CLI uses the profile `auth.json` path above. SDK callers that
+do not provide an explicit profile path use the state-root protected store at
+`~/.sypi/credentials.sqlite` when SQLite is available; the file is mode `0600`.
+
 The legacy root `~/.sypi/auth.json` and `~/.sypi/models.json` are caller-owned
 compatibility paths. They are used only when an SDK or migration caller
 explicitly supplies them; normal sessions and logins do not fall back to

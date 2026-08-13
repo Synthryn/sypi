@@ -21,6 +21,7 @@ const INHERITED_PRODUCT_IDENTITY = /\bpi\b|\.pi\b|earendil-works|mariozechner/iu
 const INHERITED_PRODUCT_PROSE =
   /\bPi\b|(?<!sy)pi-coding-agent|pi-mono|earendil-works\/pi(?:-mono)?|badlogic\/pi|`pi(?:\s|`)|\bpi\s+--/u;
 const PROJECT_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
+const GENERATED_PROSE_PATHS = new Set(["packages/extensions/optional/sypi-remote/web/app.js"]);
 const PROSE_ROOTS = ["packages", "site", "scripts"] as const;
 const PROSE_SUFFIXES = [".ts", ".tsx", ".js", ".mjs", ".md"] as const;
 const ROOT_TEST_CONFIGS = ["vitest.config.ts", "vitest.natives.config.ts"] as const;
@@ -90,6 +91,7 @@ describe("product identity surfaces", () => {
     const violations: string[] = [];
     for (const root of PROSE_ROOTS) {
       for (const path of proseFiles(join(PROJECT_ROOT, root))) {
+        if (GENERATED_PROSE_PATHS.has(relative(PROJECT_ROOT, path))) continue;
         const source = readFileSync(path, "utf8");
         const prose = path.endsWith(".md") ? source : sourceComments(source);
         if (INHERITED_PRODUCT_PROSE.test(prose)) {

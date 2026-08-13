@@ -5,6 +5,28 @@
       "type": "string",
       "description": "one line saying who this profile is for; shown beside its name in the picker"
     },
+    "prompt": {
+      "type": "object",
+      "properties": {
+        "custom": {
+          "type": "string",
+          "description": "replace sypi's generated base instructions; project context, skills, tools, and the working directory are still appended"
+        },
+        "append": {
+          "type": "string",
+          "description": "append these instructions after the selected base prompt"
+        }
+      },
+      "description": "system prompt customization"
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "tool names active for this profile; absent uses the session default tool set"
+    },
     "extensions": {
       "type": "object",
       "properties": {
@@ -124,6 +146,10 @@
         "threshold": {
           "type": "number",
           "description": "context fraction that triggers compaction"
+        },
+        "protectedRecentTokens": {
+          "type": "number",
+          "description": "recent tokens protected from compaction when a profile cut is applied"
         },
         "maxToolResultChars": {
           "type": "number",
@@ -1347,6 +1373,10 @@
         "mcpTailLines": {
           "type": "number",
           "description": "trailing lines kept when non-JSON MCP output is collapsed (default 5)"
+        },
+        "virtualRead": {
+          "type": "boolean",
+          "description": "allow trusted sessions to re-read spilled tool results through sypi://toolresult paths"
         },
         "hardResultBytes": {
           "type": "number",

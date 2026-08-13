@@ -134,7 +134,13 @@ export class LoginDialogComponent extends Container implements Focusable {
       this.contentContainer.addChild(new Text(theme.fg("accent", instructions), 1, 0));
     }
 
-    openBrowser(url);
+    void openBrowser(url).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      this.contentContainer.addChild(
+        new Text(theme.fg("warning", `browser: could not open browser: ${message}`), 1, 0),
+      );
+      this.tui.requestRender();
+    });
     this.tui.requestRender();
   }
 

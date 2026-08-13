@@ -29,16 +29,20 @@ export function browserLaunchCommand(target: string): [string, string[]] | undef
       : ["xdg-open", [target]];
 }
 
-/** Open an http(s) URL in the platform browser, best-effort. */
-export function openBrowser(target: string): void {
+/** Open an http(s) URL in the platform browser. */
+export function openBrowser(target: string): Promise<void> {
   const command = browserLaunchCommand(target);
-  if (command === undefined) return;
+  if (command === undefined) {
+    return Promise.reject(new Error("browser: only http and https targets are opened"));
+  }
   const [cmd, args] = command;
 
-  // spawn reports launcher failures (for example, missing xdg-open) via an
-  // error event. Browser launch is best-effort: callers still present the target
-  // to the user, so keep the launcher failure from becoming a process crash.
-  spawn(cmd, args, { stdio: "ignore", detached: true })
-    .on("error", () => {})
-    .unref();
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: "ignore", detached: true });
+    child.once("error", reject);
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+  });
 }

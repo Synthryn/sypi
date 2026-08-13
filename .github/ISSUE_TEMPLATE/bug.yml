@@ -28,6 +28,7 @@ body:
         - goal
         - google-oauth
         - hashline
+        - lazygit
         - loopguard
         - mcp
         - memory

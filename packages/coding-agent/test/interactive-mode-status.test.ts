@@ -396,6 +396,7 @@ describe("InteractiveMode cancellation claims", () => {
         setCancelKeyMatcher(next: (data: string) => boolean): void;
         registerCancelClaim(claim: CancelClaim): () => void;
       };
+      readonly chatContainer: { readonly cancelClaim: CancelClaim };
       readonly keybindings: { matches(data: string, action: string): boolean };
       readonly defaultEditor: { onEscape(): void };
       restoreQueuedMessagesToEditor(options: { abort: true }): number;
@@ -422,6 +423,13 @@ describe("InteractiveMode cancellation claims", () => {
     const restoreQueuedMessagesToEditor = vi.fn<() => number>(() => 0);
     const context: CancellationContext = {
       session,
+      chatContainer: {
+        cancelClaim: {
+          rung: "request",
+          isActive: () => false,
+          settle: () => {},
+        },
+      },
       ui: {
         setCancelKeyMatcher: (next: (data: string) => boolean) => {
           matcher = next;
@@ -443,10 +451,10 @@ describe("InteractiveMode cancellation claims", () => {
 
     privatePrototype.configureCancellation.call(context);
     expect(matcher?.("cancel")).toBe(true);
-    expect(claims.map((claim) => claim.rung)).toEqual(["live-operation", "shell-mode"]);
+    expect(claims.map((claim) => claim.rung)).toEqual(["request", "live-operation", "shell-mode"]);
 
-    const live = claims[0];
-    const shell = claims[1];
+    const live = claims[1];
+    const shell = claims[2];
     expect(live?.isActive()).toBe(false);
     session.isStreaming = true;
     expect(live?.isActive()).toBe(true);

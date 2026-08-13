@@ -6,7 +6,7 @@ import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../../../src/utils/ansi.ts";
 
 vi.mock("../../../src/utils/open-browser.ts", () => ({
-  openBrowser: vi.fn<(target: string) => void>(),
+  openBrowser: vi.fn<(target: string) => Promise<void>>().mockResolvedValue(undefined),
 }));
 
 function createDialog(): LoginDialogComponent {

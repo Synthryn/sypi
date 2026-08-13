@@ -337,7 +337,7 @@ describe("first-run state inspection", () => {
       expect(() => expectNoCheckoutPath(stateRoot)).not.toThrow();
 
       writeFileSync(join(stateRoot, "settings.json"), JSON.stringify({ cwd: ROOT }), "utf8");
-      expect(() => expectNoCheckoutPath(stateRoot)).toThrow("not to contain");
+      expect(() => expectNoCheckoutPath(stateRoot)).toThrow(`state retained checkout path ${ROOT}`);
     } finally {
       rmSync(stateRoot, { recursive: true, force: true });
     }
@@ -527,7 +527,7 @@ describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () 
           name: "external-sdk-proof",
           private: true,
           type: "module",
-          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.js"] },
+          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.js"] },
         })}\n`,
         "utf8",
       );
@@ -561,7 +561,7 @@ describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () 
       expect(probe.status).toBe(0);
       expect(probe.stderr).toBe("");
       expect(probe.stdout).toContain("--external-sdk-proof");
-      expect(probe.stdout).toContain("public-sdk-0.3");
+      expect(probe.stdout).toContain("public-sdk-0.4");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -784,6 +784,8 @@ describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () 
       await firstRun.terminal.waitForText("continue offline", { timeoutMs: 25_000 });
       firstRun.terminal.type("o");
 
+      await firstRun.terminal.waitForText("setup · official extensions", { timeoutMs: 25_000 });
+      firstRun.terminal.press("enter");
       const receipt = await waitForSettings(settings);
       expect(receipt["enableAnalytics"]).toBe(true);
       expect(receipt["firstRun"]).toMatchObject({ completedAt: expect.any(Number) });
@@ -842,6 +844,8 @@ describe("packed npm artifact", { timeout: 300_000 }, () => {
       await firstRun.terminal.waitForText("continue offline", { timeoutMs: 25_000 });
       firstRun.terminal.type("o");
 
+      await firstRun.terminal.waitForText("setup · official extensions", { timeoutMs: 25_000 });
+      firstRun.terminal.press("enter");
       const receipt = await waitForSettings(settings);
       expect(receipt["enableAnalytics"]).toBe(true);
       expect(receipt["firstRun"]).toMatchObject({ completedAt: expect.any(Number) });

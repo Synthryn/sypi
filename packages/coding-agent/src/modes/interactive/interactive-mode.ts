@@ -1039,7 +1039,9 @@ export class InteractiveMode {
       return;
     }
     if (action === "openStar") {
-      openBrowser(STAR_REPO_URL);
+      void openBrowser(STAR_REPO_URL).catch((error: unknown) => {
+        this.showError(error instanceof Error ? error.message : String(error));
+      });
       return;
     }
     if (action === "settings") {

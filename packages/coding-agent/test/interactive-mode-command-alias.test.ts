@@ -141,7 +141,7 @@ describe("InteractiveMode canonical command aliases", () => {
     await interactiveModePrototype.routeEditorSubmit.call(context, "/clone");
 
     expect(context.showUserMessageSelector).toHaveBeenCalledOnce();
-    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).toContain("fork");
+    expect(getSlashCommandAliasNames("fork")).toContain("clone");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("clone");
   });
 

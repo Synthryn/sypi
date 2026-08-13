@@ -57,6 +57,24 @@ describe("package-owned statusline components", () => {
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 
+  it("keeps the narrow HUD to one row so the transcript retains space", () => {
+    const lines = renderHud(
+      {
+        modelName: "mock-model",
+        profile: "personal",
+        contextPercent: 0,
+        contextWindow: 200_000,
+        usage: [],
+      },
+      Date.UTC(2026, 0, 1),
+      20,
+    ).map((line) => line.map((span) => span.text).join(""));
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("mock-mo");
+    expect(visibleWidth(lines[0] ?? "")).toBeLessThanOrEqual(20);
+  });
+
   it("keeps primary footer labels readable without private-use glyphs", () => {
     const now = Date.UTC(2026, 0, 1);
     const lines = renderHud(

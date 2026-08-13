@@ -56,7 +56,7 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
             terminal.press("escape");
             await waitForText(
               terminal,
-              "settings · categorie",
+              "settings · categori",
               `${artifact.kind} profile route category return`,
             );
             terminal.press("escape");

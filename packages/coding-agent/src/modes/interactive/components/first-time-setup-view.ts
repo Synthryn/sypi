@@ -106,6 +106,7 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
     const windowed = entries.filter(
       (entry) => entry.option === undefined || (entry.option >= start && entry.option < end),
     );
+    while (windowed.at(-1)?.text === "") windowed.pop();
     windowed.push({
       text: theme.fg("dim", `  (${this.selectionIndex + 1}/${optionCount})`),
       fit: true,
@@ -362,7 +363,7 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
   private compactHint(hint: string, columns: number): string {
     if (columns > 20) return hint;
     if (hint.includes("setup options")) {
-      if (hint.includes("continue")) return "enter continue  esc back";
+      if (hint.includes("continue")) return "enter continue esc";
       return "enter choose  esc back";
     }
     if (hint.includes("begin")) return "enter begin  esc";

@@ -13,11 +13,11 @@ export type ExternalEditorResult = { status: "complete"; content: string } | { s
 /**
  * Characters a shell reads as syntax rather than as part of a file name:
  * cmd.exe's operators and escapes (`&`, `|`, `<`, `>`, `^`, `!`) plus the
- * POSIX ones (`;`, `$`, backtick, quotes, newline). Parentheses are left out
+ * POSIX ones (`;`, `$`, backtick, newline). Parentheses are left out
  * because Windows install paths legitimately contain them and neither shell
  * can chain a command with them alone.
  */
-const SHELL_METACHARACTER = /[&|;<>^`$"'!\r\n]/u;
+const SHELL_METACHARACTER = /[&|;<>^`$!\r\n]/u;
 
 /** Terminal notice shown while the editor owns the session input. */
 export function externalEditorLaunchNotice(command: string): string {
@@ -27,15 +27,54 @@ export function externalEditorLaunchNotice(command: string): string {
 /**
  * Whether an `externalEditorCommand` is safe to launch.
  *
- * The command is split on spaces into an argv array, so shell syntax in it was
- * never honoured as the user intended anyway — but on Windows the editor is
- * spawned through cmd.exe (the only way a `.cmd`/`.bat` shim such as `code`
- * resolves), and cmd.exe re-reads that argv as a command line. A setting
- * carrying `&`, `|` or a backtick would run a second command there, so such a
- * value is refused on every platform instead.
+ * The command is parsed into an argv array without invoking a shell. On
+ * Windows the editor is spawned through cmd.exe (the only way a `.cmd`/`.bat`
+ * shim such as `code` resolves), and cmd.exe re-reads that argv as a command
+ * line. A setting carrying `&`, `|` or a backtick would run a second command
+ * there, so such a value is refused on every platform instead.
  */
 export function isSpawnableEditorCommand(command: string): boolean {
-  return !SHELL_METACHARACTER.test(command);
+  return !SHELL_METACHARACTER.test(command) && parseEditorCommand(command) !== undefined;
+}
+
+function parseEditorCommand(command: string): string[] | undefined {
+  const args: string[] = [];
+  let current = "";
+  let quote: '"' | "'" | undefined;
+  let tokenStarted = false;
+
+  for (let index = 0; index < command.length; index += 1) {
+    const character = command[index];
+    if (character === undefined) continue;
+
+    if (quote !== undefined) {
+      if (character === quote) {
+        quote = undefined;
+      } else {
+        current += character;
+      }
+      tokenStarted = true;
+      continue;
+    }
+
+    if (character === '"' || character === "'") {
+      quote = character;
+      tokenStarted = true;
+    } else if (/\s/u.test(character)) {
+      if (tokenStarted) {
+        args.push(current);
+        current = "";
+        tokenStarted = false;
+      }
+    } else {
+      current += character;
+      tokenStarted = true;
+    }
+  }
+
+  if (quote !== undefined) return undefined;
+  if (tokenStarted) args.push(current);
+  return args;
 }
 
 export async function editInExternalEditor(
@@ -51,7 +90,9 @@ export async function editInExternalEditor(
   const filePath = join(directory, "prompt.md");
   try {
     writeFileSync(filePath, options.content, "utf-8");
-    const [editor, ...editorArgs] = options.command.split(" ");
+    const parsedCommand = parseEditorCommand(options.command);
+    const editor = parsedCommand?.[0];
+    const editorArgs = parsedCommand?.slice(1) ?? [];
     process.stdout.write(externalEditorLaunchNotice(options.command));
     if (editor === undefined || editor.length === 0) return { status: "failed" };
 

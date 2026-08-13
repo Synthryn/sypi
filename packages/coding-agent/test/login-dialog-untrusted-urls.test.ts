@@ -5,7 +5,7 @@ import { LoginDialogComponent } from "../src/modes/interactive/components/login-
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 vi.mock("../src/utils/open-browser.ts", () => ({
-  openBrowser: vi.fn<(target: string) => void>(),
+  openBrowser: vi.fn<(target: string) => Promise<void>>().mockResolvedValue(undefined),
 }));
 
 /** An OSC sequence that retitles the window - harmless to demonstrate, not to run. */

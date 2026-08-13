@@ -189,10 +189,10 @@ function seedApprovalRules(
   agentDir: string,
   rules: readonly { action: "allow"; tool: string; command?: string; path?: string }[],
 ): void {
-  const permissionsDir = join(agentDir, "permissions");
+  const permissionsDir = join(agentDir, "profiles", "personal", "permissions");
   mkdirSync(permissionsDir, { recursive: true });
   writeFileSync(
-    join(permissionsDir, "personal.jsonl"),
+    join(permissionsDir, "trusted.jsonl"),
     `${rules.map((rule) => JSON.stringify(rule)).join("\n")}\n`,
     "utf8",
   );

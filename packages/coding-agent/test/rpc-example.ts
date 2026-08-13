@@ -1,10 +1,13 @@
-/* eslint-disable no-console -- interactive example that prints to a terminal it owns */
 import { dirname, join } from "node:path";
 import * as readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { RpcClient } from "../src/modes/rpc/rpc-client.ts";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
+
+function writeLine(message = ""): void {
+  process.stdout.write(`${message}\n`);
+}
 
 /**
  * Interactive example of using coding-agent via RpcClient.
@@ -32,19 +35,19 @@ async function main() {
     }
 
     if (event.type === "tool_execution_start") {
-      console.log(`\n[Tool: ${event.toolName}]`);
+      writeLine(`\n[Tool: ${event.toolName}]`);
     }
 
     if (event.type === "tool_execution_end") {
-      console.log(`[Result: ${JSON.stringify(event.result).slice(0, 200)}...]\n`);
+      writeLine(`[Result: ${JSON.stringify(event.result).slice(0, 200)}...]\n`);
     }
   });
 
   await client.start();
 
   const state = await client.getState();
-  console.log(`Model: ${state.model?.provider}/${state.model?.id}`);
-  console.log(`Thinking: ${state.thinkingLevel ?? "off"}\n`);
+  writeLine(`Model: ${state.model?.provider}/${state.model?.id}`);
+  writeLine(`Thinking: ${state.thinkingLevel ?? "off"}\n`);
 
   // Handle user input
   const rl = readline.createInterface({
@@ -72,9 +75,9 @@ async function main() {
     isWaiting = true;
     try {
       await client.promptAndWait(line);
-      console.log("\n");
+      writeLine();
     } catch (error: unknown) {
-      console.error(error instanceof Error ? error.message : String(error));
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     } finally {
       isWaiting = false;
       prompt();
@@ -83,7 +86,7 @@ async function main() {
 
   rl.on("SIGINT", () => {
     if (isWaiting) {
-      console.log("\n[Aborting...]");
+      writeLine("\n[Aborting...]");
       void client.abort();
     } else {
       void client.stop();
@@ -91,8 +94,11 @@ async function main() {
     }
   });
 
-  console.log("Interactive RPC example. Type 'exit' to quit.\n");
+  writeLine("Interactive RPC example. Type 'exit' to quit.\n");
   prompt();
 }
 
-main().catch((error: unknown) => console.error(error));
+main().catch((error: unknown) => {
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
+});

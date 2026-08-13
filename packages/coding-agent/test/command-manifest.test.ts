@@ -308,8 +308,6 @@ describe("command manifest", () => {
       "import",
       "name",
       "session",
-      "fork",
-      "tree",
       "trust",
       "login",
       "logout",

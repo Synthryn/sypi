@@ -52,6 +52,7 @@ export class TrustSelectorComponent extends Container {
     this.onCancelCallback = options.onCancel;
 
     this.addChild(new Spacer(1));
+    this.addChild(new Text(theme.fg("muted", "project trust"), 1, 0));
     this.addChild(new Text(theme.fg("muted", options.cwd), 1, 0));
     this.addChild(new Spacer(1));
     this.addChild(

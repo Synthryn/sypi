@@ -377,6 +377,9 @@ function main(): void {
           "--compile",
           `--target=${target.triple}`,
           "--loader=.asset:file",
+          // ssh2 treats cpu-features as optional, but Bun resolves its native
+          // require even when the runtime catch would safely disable it.
+          "--external=cpu-features",
           "--env=SYPI_BUILD_*",
           ...inputs.map((input) => resolve(PACKAGE, input)),
           "--outfile",

@@ -100,9 +100,7 @@ function setupOptions(
       ];
     }),
     copyText: copyToClipboard,
-    openUrl: async (url) => {
-      openBrowser(url);
-    },
+    openUrl: (url) => openBrowser(url),
     onThemePreview: (themeName) => host.themeController.preview(themeName),
     onRequestRender: () => host.ui.requestRender(),
   };

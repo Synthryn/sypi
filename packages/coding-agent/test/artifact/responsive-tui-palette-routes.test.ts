@@ -30,12 +30,13 @@ describe(
     it.each(VIEWPORTS)(
       "drives current home, command palette, settings board, and local Escape at $columns columns",
       async (viewport) => {
+        const paletteHint = viewport.columns <= 20 ? "enter/esc" : "tab choose";
         for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
           await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
             await waitForText(terminal, "enter send", `${artifact.kind} composer`);
             await waitForText(terminal, "Ask anything", `${artifact.kind} home surface`);
             await openSettingsPalette(terminal, `${artifact.kind} slash palette`);
-            await waitForText(terminal, "tab choose", `${artifact.kind} slash palette legend`);
+            await waitForText(terminal, paletteHint, `${artifact.kind} slash palette legend`);
             assertViewport(terminal, viewport.columns);
             await stabilizeFrame(terminal, `${artifact.kind} pointer-selected palette`);
             await clickUntil(
@@ -47,7 +48,7 @@ describe(
             terminal.press("escape");
             await waitForText(terminal, "Ask anything", `${artifact.kind} settings cancel`);
             await openSettingsPalette(terminal, `${artifact.kind} reopened slash palette`);
-            await waitForText(terminal, "tab choose", `${artifact.kind} reopened slash palette`);
+            await waitForText(terminal, paletteHint, `${artifact.kind} reopened slash palette`);
             terminal.press("escape");
             await waitForText(terminal, "enter send", `${artifact.kind} palette cancel`);
             terminal.press("escape");

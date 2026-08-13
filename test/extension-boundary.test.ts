@@ -102,8 +102,8 @@ const DOCUMENTATION_EXAMPLE_SOURCE_DIRECTORIES = new Set([
   join(ROOT, "site/docs/extend/extension-examples"),
 ]);
 
-const BUNDLED_EXTENSION_API_RANGE = ">=0.3 <0.4";
-const NEXT_EXTENSION_API_REVISION = "0.4";
+const BUNDLED_EXTENSION_API_RANGE = ">=0.4 <0.5";
+const NEXT_EXTENSION_API_REVISION = "0.5";
 
 /**
  * Optional commands the documentation may name. Each pair is a proof
@@ -116,6 +116,7 @@ const PUBLIC_OPTIONAL_COMMANDS = [
   ["budget", "budget"],
   ["context", "context"],
   ["goal", "goal"],
+  ["git", "lazygit"],
   ["mcp", "mcp"],
   ["md", "view"],
   ["memory", "memory"],

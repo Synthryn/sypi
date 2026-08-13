@@ -53,7 +53,11 @@ describe("responsive TUI real artifact parity: repair and streaming", { timeout:
           terminal.run("stream proof");
           await vi.waitFor(
             () => {
-              expect(fixture.mock.requests.length).toBeGreaterThan(requestCount);
+              expect(
+                fixture.mock.requests
+                  .slice(requestCount)
+                  .some(({ path }) => path.endsWith("/messages")),
+              ).toBe(true);
             },
             { timeout: 25_000, interval: 50 },
           );

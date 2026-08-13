@@ -43,6 +43,17 @@ import { createHarness } from "../../../test/harness.ts";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
+function seatbeltAvailable(): boolean {
+  try {
+    execSync("sandbox-exec -p '(version 1) (allow default)' /bin/sh -c 'true'", {
+      stdio: "ignore",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The trusted profile document path the sandbox tests write raw bodies to. */
 function profilePath(name: string): string {
   return join(getAgentDir(), "profiles", `${name}.json`);
@@ -320,27 +331,32 @@ describe("shadow analyzer", () => {
 // denies out-of-root writes and permits in-root writes, not just that the
 // command string is shaped right.
 describe("seatbelt kernel enforcement (macOS)", () => {
-  it("denies out-of-root writes, allows in-root writes", () => {
-    if (process.platform !== "darwin") return; // no-op off macOS
-    const rootA = canonicalRoot(mkdtempSync(join(tmpdir(), "sbx-a-")));
-    const outB = canonicalRoot(mkdtempSync(join(tmpdir(), "sbx-b-")));
-    try {
-      // Write inside the only allowed root: succeeds.
-      execSync(wrapCommandWithRoots(`printf hi > ${rootA}/ok.txt`, [rootA]), { stdio: "pipe" });
-      expect(existsSync(join(rootA, "ok.txt"))).toBe(true);
-
-      // Write outside the allowed root: the kernel denies it (non-zero exit).
-      let denied = false;
+  it.skipIf(process.platform === "darwin" && !seatbeltAvailable())(
+    "denies out-of-root writes, allows in-root writes",
+    () => {
+      if (process.platform !== "darwin") return; // no-op off macOS
+      const rootA = canonicalRoot(mkdtempSync(join(tmpdir(), "sbx-a-")));
+      const outB = canonicalRoot(mkdtempSync(join(tmpdir(), "sbx-b-")));
       try {
-        execSync(wrapCommandWithRoots(`printf hi > ${outB}/nope.txt`, [rootA]), { stdio: "pipe" });
-      } catch {
-        denied = true;
+        // Write inside the only allowed root: succeeds.
+        execSync(wrapCommandWithRoots(`printf hi > ${rootA}/ok.txt`, [rootA]), { stdio: "pipe" });
+        expect(existsSync(join(rootA, "ok.txt"))).toBe(true);
+
+        // Write outside the allowed root: the kernel denies it (non-zero exit).
+        let denied = false;
+        try {
+          execSync(wrapCommandWithRoots(`printf hi > ${outB}/nope.txt`, [rootA]), {
+            stdio: "pipe",
+          });
+        } catch {
+          denied = true;
+        }
+        expect(denied).toBe(true);
+        expect(existsSync(join(outB, "nope.txt"))).toBe(false);
+      } finally {
+        rmSync(rootA, { recursive: true, force: true });
+        rmSync(outB, { recursive: true, force: true });
       }
-      expect(denied).toBe(true);
-      expect(existsSync(join(outB, "nope.txt"))).toBe(false);
-    } finally {
-      rmSync(rootA, { recursive: true, force: true });
-      rmSync(outB, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 });

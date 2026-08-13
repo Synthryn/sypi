@@ -85,7 +85,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "authority.subagent-ceiling",
     domain: "core",
-    source: "packages/coding-agent/src/core/tool-authority.ts",
+    source: "packages/coding-agent/src/core/tool-authority-guards.ts",
     seam: "authority",
     shape: "reject",
     gateClass: "security",

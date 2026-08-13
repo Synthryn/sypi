@@ -5,13 +5,15 @@
  * callers keep importing one module.
  */
 import { rule } from "../../../extension-api.ts";
-import { inlineBarCells } from "./hud-format.ts";
+import { truncateToWidth, visibleWidth } from "../width.ts";
+import { formatTokens, inlineBarCells } from "./hud-format.ts";
 import { CELL_SEP, joinCells, joinSoft, SEP, wrapSegments } from "./hud-layout.ts";
 import { buildCells, buildSoft, warningsRow } from "./hud-segments.ts";
-import type { HudState, HudStyle, Span } from "./hud-types.ts";
+import { ICONS, type HudState, type HudStyle, type Span } from "./hud-types.ts";
 
 /** Provider rows use a shorter icon-led form below this width. */
 const COMPACT_COLUMNS = 96;
+const NARROW_COLUMNS = 20;
 
 export {
   ICONS,
@@ -42,6 +44,7 @@ export { providerRow, tempoSpans, warningsRow, type UsageRowOptions } from "./hu
 
 /** Pure HUD renderer: state → lines of colored spans (no ANSI, no I/O). */
 export function renderHud(state: HudState, now: number, columns: number): Span[][] {
+  if (columns <= NARROW_COLUMNS) return renderNarrowHud(state, columns);
   const cells = inlineBarCells(columns);
 
   const l1 = wrapSegments(buildCells(state, now, state.order), columns, CELL_SEP.text, 2).map(
@@ -69,6 +72,19 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
   if (warn.length > 0) body.push(warn);
   // The rule only separates a board from the footer, so it needs a footer.
   return body.length === 0 ? [] : [...ruleRow, ...body];
+}
+
+function renderNarrowHud(state: HudState, columns: number): Span[][] {
+  const context =
+    state.contextPercent === undefined
+      ? `${ICONS.profile} ${state.profile}`
+      : `${ICONS.context} ${Math.round(state.contextPercent)}%${
+          state.contextWindow === undefined ? "" : ` ${formatTokens(state.contextWindow)}`
+        }`;
+  const separator = " · ";
+  const modelWidth = Math.max(1, columns - visibleWidth(separator) - visibleWidth(context));
+  const model = truncateToWidth(state.modelName, modelWidth, "…");
+  return [[{ color: "accent", text: `${model}${separator}${context}` }]];
 }
 
 /** Apply theme colors to rendered span lines (chip bg when the style has one). */

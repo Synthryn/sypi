@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { ProcessTerminal, setKeybindings, type OverlayHandle, TUI } from "@synthryn/sypi-tui";
 import { APP_NAME, CONFIG_DIR_NAME, getAgentDir, PACKAGE_NAME } from "../config.ts";
 import { KeybindingsManager } from "../core/keybindings.ts";
@@ -22,7 +21,7 @@ import {
   type FirstTimeSetupResult,
 } from "../modes/interactive/components/first-time-setup.ts";
 import { copyToClipboard } from "../utils/clipboard.ts";
-import { browserLaunchCommand } from "../utils/open-browser.ts";
+import { openBrowser } from "../utils/open-browser.ts";
 import {
   detectTerminalBackgroundFromEnv,
   DEFAULT_THEME,
@@ -74,22 +73,6 @@ function startupFirstRunExtensions(): readonly FirstRunExtension[] {
         ),
       },
     ];
-  });
-}
-
-function launchBrowser(url: string): Promise<void> {
-  const launch = browserLaunchCommand(url);
-  if (launch === undefined) {
-    return Promise.reject(new Error("only http and https targets are opened"));
-  }
-  const [command, args] = launch;
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: "ignore", detached: true });
-    child.once("error", reject);
-    child.once("spawn", () => {
-      child.unref();
-      resolve();
-    });
   });
 }
 
@@ -418,7 +401,7 @@ export async function showFirstTimeSetup(
         providerRoute,
         extensions: startupFirstRunExtensions(),
         copyText: options.copyText ?? copyToClipboard,
-        openUrl: options.openUrl ?? launchBrowser,
+        openUrl: options.openUrl ?? openBrowser,
         onThemePreview: (themeName) => {
           setTheme(themeName);
           ui.requestRender();

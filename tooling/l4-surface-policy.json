@@ -56,6 +56,7 @@
       "goal",
       "hashline",
       "loopguard",
+      "lazygit",
       "mcp",
       "memory",
       "mysql",
