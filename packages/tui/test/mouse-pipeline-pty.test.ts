@@ -29,11 +29,13 @@ void describe("real PTY mouse pipeline", () => {
 
         const events = [];
         let ui;
+        let renderedWidth = 0;
         let initialFrameReported = false;
         let resizedFrameReported = false;
         const surface = {
           pointerPolicy: "full",
           render(width, context) {
+            renderedWidth = width;
             context?.publish({
               id: "pty-drag",
               column: 0,
@@ -42,7 +44,7 @@ void describe("real PTY mouse pipeline", () => {
               height: 1,
               supportsDrag: true,
               handlePointer(intent) {
-                events.push(intent);
+                events.push({ ...intent, frameWidth: renderedWidth });
                 if (intent.kind === "drag" && intent.phase === "end") {
                   queueMicrotask(() => {
                     ui.stop();
@@ -140,12 +142,36 @@ void describe("real PTY mouse pipeline", () => {
         assert.equal(stage, "done", output);
         const encoded = /PTY_RESULT:([A-Za-z0-9+/=]+)/.exec(output)?.[1];
         assert.ok(encoded, output);
-        assert.deepStrictEqual(JSON.parse(Buffer.from(encoded, "base64").toString("utf8")), [
-          { kind: "key", data: "x" },
-          { kind: "activate", column: 0, row: 0 },
-          { kind: "drag", phase: "move", column: 0, row: 0 },
-          { kind: "drag", phase: "end", column: 0, row: 0 },
-        ]);
+        type ReceivedEvent = {
+          readonly kind: string;
+          readonly data?: string;
+          readonly phase?: string;
+          readonly column?: number;
+          readonly row?: number;
+          readonly frameWidth?: number;
+        };
+        const events = JSON.parse(
+          Buffer.from(encoded, "base64").toString("utf8"),
+        ) as ReceivedEvent[];
+        assert.deepStrictEqual(events[0], { kind: "key", data: "x" });
+        assert.deepStrictEqual(events[1], {
+          kind: "activate",
+          column: 0,
+          row: 0,
+          frameWidth: 20,
+        });
+        const dragEvents = events.slice(2);
+        assert.ok(dragEvents.length >= 2, output);
+        assert.deepStrictEqual(dragEvents.at(-1), {
+          kind: "drag",
+          phase: "end",
+          column: 0,
+          row: 0,
+          frameWidth: 30,
+        });
+        for (const event of dragEvents) {
+          assert.equal(event.frameWidth, 30, output);
+        }
         assert.ok(output.includes(POINTER_TRACKING_OFF), output);
         assert.equal(output.includes(PRESS), false, output);
         assert.equal(output.includes(MOVE), false, output);
