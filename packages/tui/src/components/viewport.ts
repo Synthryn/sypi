@@ -186,7 +186,7 @@ export class ViewportLayout implements Component {
       // wheel notches to the elastic scroll so the transcript scrolls no
       // matter where the pointer rests. Published first so any component
       // region (buttons, autocomplete items) hit-tests above it.
-      if (this.hasElasticContent && typeof scrollable.scrollBy === "function") {
+      if (hasElasticContent && typeof scrollable.scrollBy === "function") {
         context.publish({
           id: "app-frame-scroll",
           column: 0,
@@ -225,7 +225,7 @@ export class ViewportLayout implements Component {
         ),
       );
       if (
-        this.hasElasticContent &&
+        hasElasticContent &&
         width > 0 &&
         visibleElastic.length > 0 &&
         maxScrollOffset > 0 &&

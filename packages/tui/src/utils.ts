@@ -66,6 +66,43 @@ function isPrintableAscii(str: string): boolean {
   return true;
 }
 
+function normalizeWidthInput(str: string): string {
+  const fragments: string[] = [];
+  let sourceStart = 0;
+  let index = 0;
+  let changed = false;
+
+  while (index < str.length) {
+    const character = str[index];
+    if (character === "\t") {
+      if (sourceStart < index) fragments.push(str.slice(sourceStart, index));
+      fragments.push("   ");
+      index += 1;
+      sourceStart = index;
+      changed = true;
+      continue;
+    }
+    if (character !== ESC) {
+      index += 1;
+      continue;
+    }
+
+    const ansi = extractAnsiCode(str, index);
+    if (ansi === null) {
+      index += 1;
+      continue;
+    }
+    if (sourceStart < index) fragments.push(str.slice(sourceStart, index));
+    index += ansi.length;
+    sourceStart = index;
+    changed = true;
+  }
+
+  if (!changed) return str;
+  if (sourceStart < str.length) fragments.push(str.slice(sourceStart));
+  return fragments.join("");
+}
+
 function truncateFragmentToWidth(text: string, maxWidth: number): { text: string; width: number } {
   if (maxWidth <= 0 || text.length === 0) {
     return { text: "", width: 0 };
@@ -238,28 +275,9 @@ export function visibleWidth(str: string): number {
     return cached;
   }
 
-  // Normalize: tabs to 3 spaces, strip ANSI escape codes
-  let clean = str;
-  if (str.includes("\t")) {
-    clean = clean.replace(/\t/g, "   ");
-  }
-  if (clean.includes("\x1b")) {
-    // Strip supported ANSI/OSC/APC escape sequences in one pass.
-    // This covers CSI styling/cursor codes, OSC hyperlinks and prompt markers,
-    // and APC sequences like CURSOR_MARKER.
-    let stripped = "";
-    let i = 0;
-    while (i < clean.length) {
-      const ansi = extractAnsiCode(clean, i);
-      if (ansi) {
-        i += ansi.length;
-        continue;
-      }
-      stripped += clean[i];
-      i++;
-    }
-    clean = stripped;
-  }
+  // Strip terminal sequences and expand tabs by jumping between candidate
+  // positions, avoiding one escape-parser call per styled code unit.
+  const clean = normalizeWidthInput(str);
 
   // Calculate width
   let width = 0;

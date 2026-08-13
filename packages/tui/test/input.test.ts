@@ -34,6 +34,22 @@ void describe("Input component", () => {
     assert.strictEqual(input.getValue(), "\\x");
   });
 
+  void it("moves across and deletes one extended grapheme at a time", () => {
+    const input = new Input();
+    const family = "👨‍👩‍👧‍👦";
+    input.setValue(`a${family}b`);
+
+    input.handleInput("\x05");
+    input.handleInput("\x1b[D");
+    input.handleInput("\x1b[D");
+    input.handleInput("X");
+    assert.strictEqual(input.getValue(), `aX${family}b`);
+
+    input.handleInput("\x7f");
+    input.handleInput("\x1b[3~");
+    assert.strictEqual(input.getValue(), "ab");
+  });
+
   void describe("render", () => {
     void it("does not overflow with wide CJK and fullwidth text", () => {
       const width = 93;

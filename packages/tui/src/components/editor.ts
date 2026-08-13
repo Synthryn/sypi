@@ -117,6 +117,17 @@ function segmentWithMarkers(
   return result;
 }
 
+function firstSegment(segments: Iterable<Intl.SegmentData>): Intl.SegmentData | undefined {
+  const next = segments[Symbol.iterator]().next();
+  return next.done ? undefined : next.value;
+}
+
+function lastSegment(segments: Iterable<Intl.SegmentData>): Intl.SegmentData | undefined {
+  let last: Intl.SegmentData | undefined;
+  for (const segment of segments) last = segment;
+  return last;
+}
+
 /**
  * Represents a chunk of text for word-wrap layout.
  * Tracks both the text content and its position in the original line.
@@ -662,11 +673,9 @@ export class Editor implements Component, Focusable {
 
   /** Segment text with paste-marker awareness, only merging markers with valid IDs. */
   private segment(text: string, mode: "word" | "grapheme"): Iterable<Intl.SegmentData> {
-    return segmentWithMarkers(
-      text,
-      mode === "word" ? wordSegmenter : graphemeSegmenter,
-      this.validPasteIds(),
-    );
+    const baseSegmenter = mode === "word" ? wordSegmenter : graphemeSegmenter;
+    if (this.pastes.size === 0 || !text.includes("[paste #")) return baseSegmenter.segment(text);
+    return segmentWithMarkers(text, baseSegmenter, this.validPasteIds());
   }
 
   getPaddingX(): number {
@@ -882,8 +891,7 @@ export class Editor implements Component, Focusable {
         if (after.length > 0) {
           // Cursor is on a character (grapheme) - replace it with highlighted version
           // Get the first grapheme from 'after'
-          const afterGraphemes = [...this.segment(after, "grapheme")];
-          const firstGrapheme = afterGraphemes[0]?.segment || "";
+          const firstGrapheme = firstSegment(this.segment(after, "grapheme"))?.segment ?? "";
           const restAfter = after.slice(firstGrapheme.length);
           const cursor = `\x1b[7m${firstGrapheme}\x1b[0m`;
           displayText = before + marker + cursor + restAfter;
@@ -1712,8 +1720,7 @@ export class Editor implements Component, Focusable {
       const beforeCursor = line.slice(0, this.state.cursorCol);
 
       // Find the last grapheme in the text before cursor
-      const graphemes = [...this.segment(beforeCursor, "grapheme")];
-      const lastGrapheme = graphemes[graphemes.length - 1];
+      const lastGrapheme = lastSegment(this.segment(beforeCursor, "grapheme"));
       const graphemeLength = lastGrapheme ? lastGrapheme.segment.length : 1;
       const isPastedSegmented = lastGrapheme
         ? PASTE_MARKER_SINGLE.exec(lastGrapheme.segment)
@@ -2139,8 +2146,7 @@ export class Editor implements Component, Focusable {
       const afterCursor = currentLine.slice(this.state.cursorCol);
 
       // Find the first grapheme at cursor
-      const graphemes = [...this.segment(afterCursor, "grapheme")];
-      const firstGrapheme = graphemes[0];
+      const firstGrapheme = firstSegment(this.segment(afterCursor, "grapheme"));
       const graphemeLength = firstGrapheme ? firstGrapheme.segment.length : 1;
 
       const before = currentLine.slice(0, this.state.cursorCol);
@@ -2270,8 +2276,7 @@ export class Editor implements Component, Focusable {
         // Moving right - move by one grapheme (handles emojis, combining characters, etc.)
         if (this.state.cursorCol < currentLine.length) {
           const afterCursor = currentLine.slice(this.state.cursorCol);
-          const graphemes = [...this.segment(afterCursor, "grapheme")];
-          const firstGrapheme = graphemes[0];
+          const firstGrapheme = firstSegment(this.segment(afterCursor, "grapheme"));
           this.setCursorCol(
             this.state.cursorCol + (firstGrapheme ? firstGrapheme.segment.length : 1),
           );
@@ -2290,8 +2295,7 @@ export class Editor implements Component, Focusable {
         // Moving left - move by one grapheme (handles emojis, combining characters, etc.)
         if (this.state.cursorCol > 0) {
           const beforeCursor = currentLine.slice(0, this.state.cursorCol);
-          const graphemes = [...this.segment(beforeCursor, "grapheme")];
-          const lastGrapheme = graphemes[graphemes.length - 1];
+          const lastGrapheme = lastSegment(this.segment(beforeCursor, "grapheme"));
           this.setCursorCol(
             this.state.cursorCol - (lastGrapheme ? lastGrapheme.segment.length : 1),
           );

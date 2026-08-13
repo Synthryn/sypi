@@ -178,6 +178,12 @@ void describe("wrapTextWithAnsi", () => {
       assert.strictEqual(visibleWidth(text), 5);
     });
 
+    void it("measures mixed tabs, Unicode, and terminal sequences exactly", () => {
+      const text = "a\x1b[31m\u0301\x1b[0m\t界\x1b]8;;https://example.com\x07x\x1b]8;;\x07\x1b!";
+
+      assert.strictEqual(visibleWidth(text), 8);
+    });
+
     void it("should treat isolated regional indicators as width 2", () => {
       assert.strictEqual(visibleWidth("🇨"), 2);
       assert.strictEqual(visibleWidth("🇨🇳"), 2);

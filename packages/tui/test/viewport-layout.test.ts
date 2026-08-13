@@ -115,6 +115,7 @@ class ScrollableTranscript implements Component {
 class WheelScrollableElastic implements Component {
   offset = 0;
   wheelNotches = 0;
+  hasContentChecks = 0;
   readonly lines = ["one", "two", "three", "four", "five", "six", "seven"];
 
   render(): string[] {
@@ -122,6 +123,7 @@ class WheelScrollableElastic implements Component {
   }
 
   hasContent(): boolean {
+    this.hasContentChecks += 1;
     return true;
   }
 
@@ -214,6 +216,19 @@ class RecordingTerminal extends VirtualTerminal {
 }
 
 void describe("ViewportLayout", () => {
+  void it("checks elastic content once per frame", () => {
+    const elastic = new WheelScrollableElastic();
+    const layout = new ViewportLayout(new Lines(["context"]), elastic, new Lines(["footer"]));
+    const context: RenderContext = {
+      publish: () => {},
+      offset: () => context,
+    };
+
+    layout.renderViewport(20, 5, context);
+
+    assert.strictEqual(elastic.hasContentChecks, 1);
+  });
+
   void it("keeps trailing controls at bottom while transcript grows", async () => {
     const terminal = new VirtualTerminal(20, 6);
     const layout = new ViewportLayout(
