@@ -35,9 +35,49 @@ describe("composeSessionPrompt", () => {
     expect(prompt).toContain(MINIMAL_SOLUTION_RULE);
   });
 
+  it("keeps style choices as a deterministic tail after shared prompt content", () => {
+    const paths = { readme: "/pkg/README.md", docs: "/pkg/docs", examples: "/pkg/examples" };
+    const withoutStyle = composeSessionPrompt(
+      "host",
+      "codex-test",
+      {
+        ...DEFAULT_SESSION_PROMPT_SWITCHES,
+        docs: true,
+        terseOutput: false,
+        minimalSolution: false,
+      },
+      paths,
+    );
+    const withStyle = composeSessionPrompt(
+      "host",
+      "codex-test",
+      { ...DEFAULT_SESSION_PROMPT_SWITCHES, docs: true },
+      paths,
+    );
+
+    expect(withStyle.startsWith(`${withoutStyle}\n\n`)).toBe(true);
+    expect(
+      composeSessionPrompt(
+        "host",
+        "codex-test",
+        { ...DEFAULT_SESSION_PROMPT_SWITCHES, docs: true },
+        paths,
+      ),
+    ).toBe(withStyle);
+  });
+
+  it.each(["claude-fable-5", "gpt-5.6-terra"])(
+    "keeps each strict style block small for %s",
+    (modelId) => {
+      const family = tokenizerFamily(modelId);
+      expect(estimateTokens(TERSE_OUTPUT_RULE, family)).toBeLessThanOrEqual(90);
+      expect(estimateTokens(MINIMAL_SOLUTION_RULE, family)).toBeLessThanOrEqual(100);
+    },
+  );
+
   it.each([
-    ["claude-fable-5", 608, 821],
-    ["gpt-5.6-terra", 601, 782],
+    ["claude-fable-5", 374, 505],
+    ["gpt-5.6-terra", 373, 485],
   ])(
     "measures the all-enabled %s sealed prefix within budget",
     (modelId, expectedEstimate, expectedWorstCase) => {

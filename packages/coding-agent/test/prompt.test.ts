@@ -75,16 +75,27 @@ describe("session prompt", () => {
       minimalSolution: false,
       docs: false,
     });
-    expect(bothOff).not.toContain("Output style");
-    expect(bothOff).not.toContain("Solution scope");
+    expect(bothOff).not.toContain("Response discipline");
+    expect(bothOff).not.toContain("Change discipline");
     expect(bothOff).toContain("sypi:");
   });
 
-  it("states solution scope once — the ladder owns it, the bullets never restate it", () => {
-    const prompt = composeSystemPrompt("", "claude-opus");
-    const bulletBlock = prompt.slice(0, prompt.indexOf(TERSE_OUTPUT_RULE));
-    expect(bulletBlock).not.toContain("simplest change");
-    expect(prompt.split("smallest change that works")).toHaveLength(2);
+  it("keeps direct output strict without branded modes or repeated summaries", () => {
+    expect(TERSE_OUTPUT_RULE).toContain("Answer first.");
+    expect(TERSE_OUTPUT_RULE).toContain("List only real peers or steps");
+    expect(TERSE_OUTPUT_RULE).toContain("Preserve technical meaning");
+    expect(TERSE_OUTPUT_RULE).not.toMatch(/caveman|kiss|ponytail|skimmable|tldr/iu);
+  });
+
+  it("keeps minimum-change scope strict without asking the model to narrate it", () => {
+    expect(MINIMAL_SOLUTION_RULE).toContain("smallest coherent change");
+    expect(MINIMAL_SOLUTION_RULE).toContain("at its root");
+    expect(MINIMAL_SOLUTION_RULE).toContain("only for a demonstrated need");
+    expect(MINIMAL_SOLUTION_RULE).not.toMatch(/name the rung|explain your choice/iu);
+  });
+
+  it("leaves prompt placement and caching to the harness", () => {
+    expect(`${TERSE_OUTPUT_RULE}\n${MINIMAL_SOLUTION_RULE}`).not.toMatch(/cache|prompt|token/iu);
   });
 
   it("swaps the model-family rule with the active model, never naming the family", () => {

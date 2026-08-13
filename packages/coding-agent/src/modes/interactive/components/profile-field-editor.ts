@@ -54,6 +54,8 @@ export function humanizeProfileField(value: string): string {
 export function profileFieldLabel(field: ProfileField): string {
   if (field.path === "prompt.custom") return "system prompt";
   if (field.path === "prompt.append") return "prompt append";
+  if (field.path === "style.terseOutput") return "direct output";
+  if (field.path === "style.minimalSolution") return "minimum correct change";
   return humanizeProfileField(field.leaf);
 }
 

@@ -165,7 +165,7 @@ export function composeSessionPrompt(
       .join("\n\n");
   }
   const docs = switches.docs ? sessionDocsBlock(docsPaths ?? bundledSessionDocsPaths()) : "";
-  return [current, rulesBlock(modelId, switches), ...sessionStyleBlocks(switches), docs]
+  return [current, rulesBlock(modelId, switches), docs, ...sessionStyleBlocks(switches)]
     .filter((part) => part !== "")
     .join("\n\n");
 }

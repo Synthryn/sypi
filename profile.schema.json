@@ -452,14 +452,14 @@
       "properties": {
         "terseOutput": {
           "type": "boolean",
-          "description": "terse-prose rule in the system prompt (default on)"
+          "description": "direct-response rule in the system prompt (default on)"
         },
         "minimalSolution": {
           "type": "boolean",
-          "description": "smallest-change rule in the system prompt (default on)"
+          "description": "minimum-correct-change rule in the system prompt (default on)"
         }
       },
-      "description": "standing style rules appended to every system prompt, subagents included; each is independent and on unless set to false"
+      "description": "standing response and change rules appended to every system prompt, subagents included; each is independent and on unless set to false"
     },
     "hooks": {
       "type": "object",

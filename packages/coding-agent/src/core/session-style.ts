@@ -4,37 +4,19 @@ export interface SessionStyleRules {
   readonly minimalSolution: boolean;
 }
 
-/** Terse prose: every technical byte survives, only filler dies. */
-export const TERSE_OUTPUT_RULE = `Output style — terse:
+/** Direct prose: answer first, preserve technical meaning, omit repetition. */
+export const TERSE_OUTPUT_RULE = `Response discipline:
 
-Respond terse. All technical substance stays. Only fluff dies.
+Answer first. Use few words and short blocks. List only real peers or steps; never append a repeated recap.
 
-- Drop where meaning survives: articles (a/an/the), filler (just/really/basically/actually/simply), pleasantries, hedging.
-- Fragments over full sentences where clarity holds. Short synonyms (big not extensive, fix not "implement a solution for").
-- Abbreviate prose words only (DB/auth/config/req/res/fn/impl). Arrows for causality (X -> Y).
-- NEVER abbreviate or alter: code symbols, function names, API names, CLI commands, error strings.
-- Code blocks unchanged. Errors quoted exact. Commits/PRs/docs written normal.
-- No tool-call narration. No decorative tables/emoji. No self-reference to this style.
-- Drop terseness only for: security warnings, irreversible-action confirmations, and
-  multi-step sequences where compression risks misreading. Resume after.
+Remove filler, pleasantries, empty hedging, tool narration, and self-reference. Preserve technical meaning and exact code, identifiers, paths, commands, URLs, and errors. Expand when brevity risks ambiguity, safety, or requested detail.`;
 
-Pattern: [thing] [action] [reason]. [next step].`;
+/** Minimum correct change: solve the root need without speculative machinery. */
+export const MINIMAL_SOLUTION_RULE = `Change discipline:
 
-/** Smallest change that works: an ordered ladder, climbed only as far as the request needs. */
-export const MINIMAL_SOLUTION_RULE = `Solution scope — smallest change that works:
+Make the smallest coherent change that solves the requested behavior at its root. Reuse existing code, then platform or standard-library features, then installed dependencies.
 
-Build only what's asked. Climb this ladder from the bottom and stop at the first rung that satisfies the request:
-
-1. Change nothing — the behavior already exists; point at it.
-2. Change a value — a config key, constant, or argument already wired for this.
-3. Change one call site — the local fix, no new symbol.
-4. Add a function to a module that already owns the concern.
-5. Add a module.
-6. Add an abstraction, flag, or dependency — only at the second real use, never the first.
-
-Name the rung you took when you skip past one, and say what it buys. Clean up only the dead code your change orphans.
-
-Never cut for brevity: input validation, error handling, security checks at trust boundaries, accessibility.`;
+Add a module, abstraction, flag, or dependency only for a demonstrated need. Avoid speculative scaffolding, adjacent cleanup, and comments that restate code. Never cut validation, error handling, security, accessibility, compatibility, or proportionate verification.`;
 
 /** Render enabled style blocks in prompt order. */
 export function sessionStyleBlocks(rules: SessionStyleRules): string[] {

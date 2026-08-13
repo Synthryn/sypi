@@ -223,12 +223,12 @@ export const PROFILE_FIELDS = {
   style: Type.Optional(
     Type.Object(
       {
-        terseOutput: optBool("terse-prose rule in the system prompt (default on)"),
-        minimalSolution: optBool("smallest-change rule in the system prompt (default on)"),
+        terseOutput: optBool("direct-response rule in the system prompt (default on)"),
+        minimalSolution: optBool("minimum-correct-change rule in the system prompt (default on)"),
       },
       {
         description:
-          "standing style rules appended to every system prompt, subagents included; each is independent and on unless set to false",
+          "standing response and change rules appended to every system prompt, subagents included; each is independent and on unless set to false",
       },
     ),
   ),

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { profileFieldCatalog } from "../src/core/profile-catalog.ts";
 import { PROFILE_FIELDS, STRICT_FIELDS } from "../src/core/profile-registry.ts";
 import { PROFILE_TAIL_FIELDS } from "../src/core/profile-registry-tail.ts";
+import { profileFieldLabel } from "../src/modes/interactive/components/profile-field-editor.ts";
 
 const PROFILE_SCHEMA = Type.Object(PROFILE_FIELDS);
 
@@ -60,5 +61,17 @@ describe("profile field registry", () => {
     expect(fields.get("subagentTools")).toMatchObject({ kind: "stringList" });
     expect(fields.get("sandbox.mode")).toMatchObject({ kind: "string" });
     expect(fields.get("statusline.order")?.kind).toBe("opaque");
+  });
+
+  it("uses neutral settings labels for strict response and change policies", () => {
+    const fields = new Map(profileFieldCatalog().map((field) => [field.path, field]));
+    const directOutput = fields.get("style.terseOutput");
+    const minimumChange = fields.get("style.minimalSolution");
+    if (directOutput === undefined || minimumChange === undefined) {
+      throw new Error("style fields missing from profile registry");
+    }
+
+    expect(profileFieldLabel(directOutput)).toBe("direct output");
+    expect(profileFieldLabel(minimumChange)).toBe("minimum correct change");
   });
 });
