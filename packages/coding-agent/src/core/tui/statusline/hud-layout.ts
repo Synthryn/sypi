@@ -1,7 +1,7 @@
 /**
  * sypi-statusline/hud-layout — the segment registry and the width math over it:
  * the default id order per line, the profile whitelist walk, responsive
- * segment wrapping, and the two join idioms (hard chip cells on primary rows,
+ * segment packing, and the two join idioms (hard chip cells on primary rows,
  * soft ` · ` separators on detail rows). Knows segment widths, never segment
  * contents.
  */

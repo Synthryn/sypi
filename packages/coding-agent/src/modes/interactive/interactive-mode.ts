@@ -1560,7 +1560,11 @@ export class InteractiveMode {
     delete this.defaultEditor.onExtensionShortcut;
     this.updateTerminalTitle();
     this.workingMessage = undefined;
-    this.setWorkingVisible(this.settingsManager.getShowWorkingStatus());
+    if (this.runtimeHost === undefined) {
+      this.workingVisible = true;
+    } else {
+      this.setWorkingVisible(this.settingsManager.getShowWorkingStatus());
+    }
     this.setWorkingIndicator();
     if (this.activeStatusIndicator?.kind === "working") {
       this.activeStatusIndicator.setMessage(
