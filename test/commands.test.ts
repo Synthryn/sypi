@@ -99,7 +99,7 @@ describe("commands registry", () => {
       schemaMeasurement,
     );
     expect(failures).toEqual([]);
-    expect(counted).toBe(29);
+    expect(counted).toBe(27);
     expect(counted).toBe(registry.budget.max);
     expect(toolCounted).toBe(registry.budget.tools.max);
     expect(coreSchemaBytes).toBe(registry.budget.tools.maxBytes);
