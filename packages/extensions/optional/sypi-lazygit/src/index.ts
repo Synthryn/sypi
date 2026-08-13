@@ -6,6 +6,7 @@ import type {
 } from "@synthryn/sypi-coding-agent/extension-api";
 
 const LAZYGIT_COMMAND = "lazygit";
+const LEGACY_SLASH_COMMAND = "git";
 const HeadlessTerminal = xterm.Terminal;
 
 export type LazyGitResult =
@@ -344,7 +345,7 @@ export function openLazygit(
 function reportResult(ctx: ExtensionCommandContext, result: LazyGitResult | undefined): void {
   if (result === undefined || (result.kind === "exit" && result.code === 0)) return;
   if (result.kind === "error") {
-    ctx.ui.notify(`git: could not launch lazygit — ${result.message}`, "error");
+    ctx.ui.notify(`lazygit: could not launch lazygit — ${result.message}`, "error");
     return;
   }
   const status =
@@ -353,7 +354,7 @@ function reportResult(ctx: ExtensionCommandContext, result: LazyGitResult | unde
       : result.code === null
         ? "without an exit code"
         : `exit code ${result.code}`;
-  ctx.ui.notify(`git: lazygit exited with ${status}`, "warning");
+  ctx.ui.notify(`lazygit: lazygit exited with ${status}`, "warning");
 }
 
 export function registerLazygit(
@@ -364,20 +365,20 @@ export function registerLazygit(
     dependencies.isInstalled ?? ((cwd: string) => isLazygitInstalled(api, cwd));
   const open = dependencies.open ?? openLazygit;
 
-  api.registerCommand("git", {
+  const command = {
     description: "Open lazygit for the current project",
-    handler: async (args, ctx): Promise<void> => {
+    handler: async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
       if (args.trim() !== "") {
-        ctx.ui.notify("git: usage /git", "warning");
+        ctx.ui.notify("lazygit: usage /lazygit", "warning");
         return;
       }
       if (ctx.mode !== "tui" || !ctx.hasUI) {
-        ctx.ui.notify("git: /git requires an interactive terminal", "warning");
+        ctx.ui.notify("lazygit: /lazygit requires an interactive terminal", "warning");
         return;
       }
       if (!(await checkInstalled(ctx.cwd))) {
         ctx.ui.notify(
-          "git: lazygit is not installed or not on PATH — install lazygit, then run /git again",
+          "lazygit: lazygit is not installed or not on PATH — install lazygit, then run /lazygit again",
           "warning",
         );
         return;
@@ -385,10 +386,12 @@ export function registerLazygit(
       try {
         reportResult(ctx, await open(ctx));
       } catch (error) {
-        ctx.ui.notify(`git: ${errorMessage(error)}`, "error");
+        ctx.ui.notify(`lazygit: ${errorMessage(error)}`, "error");
       }
     },
-  });
+  };
+  api.registerCommand(LAZYGIT_COMMAND, command);
+  api.registerCommand(LEGACY_SLASH_COMMAND, { ...command, hidden: true });
 }
 
 export default function lazygit(api: ExtensionAPI): void {

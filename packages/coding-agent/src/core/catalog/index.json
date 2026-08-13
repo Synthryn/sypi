@@ -503,12 +503,12 @@
     {
       "name": "lazygit",
       "extension": "@synthryn/sypi-lazygit",
-      "summary": "Optional extension: Show the installed lazygit terminal UI over SyPi for the current project with /git. Use it when git work needs a focused terminal workspace. Primary capability: PTY-backed lazygit overlay; lazygit must be installed on PATH.",
+      "summary": "Optional extension: Show the installed lazygit terminal UI over SyPi for the current project with /lazygit. Use it when git work needs a focused terminal workspace. Primary capability: PTY-backed lazygit overlay; lazygit must be installed on PATH.",
       "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-lazygit@0.5.0",
-        "integrity": "sha512-QhL+JruLTsJAKljwJfv0bfl85HfJCXMwWKBAxIonJ9ofVZNKmUVZcBiAXygjkCPBBVTekjAuLysWIGvo2sQ7Tw=="
+        "integrity": "sha512-tVgv4xlIlsq6MgVbg9vgg+ld85IRYPzX4EbyIHHNzypX6mQm8kDth9tIZsF+DM2ONdhpR9d2RvUaE/9ifzz4NA=="
       },
       "requirements": [
         {

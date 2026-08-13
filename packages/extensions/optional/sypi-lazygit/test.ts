@@ -53,7 +53,7 @@ class FakePty extends EventEmitter implements LazyGitPty {
 afterEach(cleanupActiveHarnesses);
 
 describe("sypi-lazygit", () => {
-  it("registers /git and reports a missing optional binary", async () => {
+  it("registers /lazygit and reports a missing optional binary", async () => {
     const harness = createHarness();
     await harness.load((api) =>
       registerLazygit(api, {
@@ -61,12 +61,15 @@ describe("sypi-lazygit", () => {
       }),
     );
 
-    await harness.runCommand("git");
+    expect(harness.commands.get("lazygit")?.hidden).toBeUndefined();
+    expect(harness.commands.get("git")?.hidden).toBe(true);
+
+    await harness.runCommand("lazygit");
 
     expect(harness.notifications).toEqual([
       {
         message:
-          "git: lazygit is not installed or not on PATH — install lazygit, then run /git again",
+          "lazygit: lazygit is not installed or not on PATH — install lazygit, then run /lazygit again",
         level: "warning",
       },
     ]);
@@ -85,7 +88,7 @@ describe("sypi-lazygit", () => {
       }),
     );
 
-    await harness.runCommand("git");
+    await harness.runCommand("lazygit");
 
     expect(openedCwd).toBe(harness.cwd);
     expect(harness.notifications).toEqual([]);
@@ -102,10 +105,10 @@ describe("sypi-lazygit", () => {
       }),
     );
 
-    await harness.runCommand("git");
+    await harness.runCommand("lazygit");
 
     expect(harness.notifications).toEqual([
-      { message: "git: /git requires an interactive terminal", level: "warning" },
+      { message: "lazygit: /lazygit requires an interactive terminal", level: "warning" },
     ]);
   });
 
