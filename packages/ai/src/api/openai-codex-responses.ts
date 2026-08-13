@@ -595,7 +595,7 @@ function buildRequestBody(
   });
 
   const body: RequestBody = {
-    model: model.id,
+    model: model.requestModelId ?? model.id,
     store: false,
     stream: true,
     instructions: context.systemPrompt || "You are a helpful assistant.",
@@ -611,8 +611,9 @@ function buildRequestBody(
     body.temperature = options.temperature;
   }
 
-  if (options?.serviceTier !== undefined) {
-    body.service_tier = options.serviceTier;
+  const serviceTier = options?.serviceTier !== undefined ? options.serviceTier : model.serviceTier;
+  if (serviceTier !== undefined) {
+    body.service_tier = serviceTier;
   }
 
   if (toolPlacement.immediate.length > 0) {
@@ -640,14 +641,15 @@ function buildRequestBody(
 }
 
 function getServiceTierCostMultiplier(
-  model: Pick<Model<"openai-codex-responses">, "id">,
+  model: Pick<Model<"openai-codex-responses">, "id" | "requestModelId">,
   serviceTier: ResponseCreateParamsStreaming["service_tier"] | undefined,
 ): number {
+  const modelId = model.requestModelId ?? model.id;
   switch (serviceTier) {
     case "flex":
       return 0.5;
     case "priority":
-      return model.id === "gpt-5.5" ? 2.5 : 2;
+      return modelId === "gpt-5.5" ? 2.5 : 2;
     default:
       return 1;
   }
@@ -656,7 +658,7 @@ function getServiceTierCostMultiplier(
 function applyServiceTierPricing(
   usage: Usage,
   serviceTier: ResponseCreateParamsStreaming["service_tier"] | undefined,
-  model: Pick<Model<"openai-codex-responses">, "id">,
+  model: Pick<Model<"openai-codex-responses">, "id" | "requestModelId">,
 ) {
   const multiplier = getServiceTierCostMultiplier(model, serviceTier);
   if (multiplier === 1) return;
@@ -705,17 +707,18 @@ async function processStream(
   grammarToolInputProperties: ReadonlyMap<string, string>,
   options?: OpenAICodexResponsesOptions,
 ): Promise<void> {
+  const serviceTier = options?.serviceTier !== undefined ? options.serviceTier : model.serviceTier;
   await processResponsesStream(
     mapCodexEvents(parseSSE(response, options?.signal)),
     output,
     eventStream,
     model,
     {
-      serviceTier: options?.serviceTier,
+      serviceTier,
       grammarToolInputProperties,
       resolveServiceTier: resolveCodexServiceTier,
-      applyServiceTierPricing: (usage, serviceTier) =>
-        applyServiceTierPricing(usage, serviceTier, model),
+      applyServiceTierPricing: (usage, resolvedServiceTier) =>
+        applyServiceTierPricing(usage, resolvedServiceTier, model),
     },
   );
 }
@@ -1617,6 +1620,7 @@ async function processWebSocketStream(
   const fullBody = body;
   const requestBody =
     useCachedContext && entry ? buildCachedWebSocketRequestBody(entry, fullBody) : fullBody;
+  const serviceTier = options?.serviceTier !== undefined ? options.serviceTier : model.serviceTier;
   const stats = cacheSessionId ? getOrCreateWebSocketDebugStats(cacheSessionId) : undefined;
   if (stats) {
     stats.requests++;
@@ -1646,11 +1650,11 @@ async function processWebSocketStream(
       eventStream,
       model,
       {
-        serviceTier: options?.serviceTier,
+        serviceTier,
         grammarToolInputProperties,
         resolveServiceTier: resolveCodexServiceTier,
-        applyServiceTierPricing: (usage, serviceTier) =>
-          applyServiceTierPricing(usage, serviceTier, model),
+        applyServiceTierPricing: (usage, resolvedServiceTier) =>
+          applyServiceTierPricing(usage, resolvedServiceTier, model),
       },
     );
     if (options?.signal?.aborted) {

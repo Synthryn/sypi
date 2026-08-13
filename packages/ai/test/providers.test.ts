@@ -73,6 +73,16 @@ describe("builtin providers", () => {
     expect(getBuiltinModel("anthropic", "claude-haiku-4-5").compat?.supportsStrictTools).toBe(true);
   });
 
+  it("registers OpenAI fast variants as priority aliases", () => {
+    for (const provider of ["openai", "openai-codex"] as const) {
+      expect(getBuiltinModel(provider, "gpt-5.4-fast")).toMatchObject({
+        id: "gpt-5.4-fast",
+        requestModelId: "gpt-5.4",
+        serviceTier: "priority",
+      });
+    }
+  });
+
   it("uses official Kimi K3 pricing for Moonshot providers", () => {
     const models = builtinModels();
     for (const provider of ["moonshotai", "moonshotai-cn"]) {

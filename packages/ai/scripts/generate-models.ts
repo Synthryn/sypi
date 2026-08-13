@@ -142,6 +142,14 @@ interface ModelsDevModel {
   provider?: {
     npm?: string;
   };
+  experimental?: {
+    modes?: Record<
+      string,
+      {
+        provider?: { body?: { service_tier?: string } };
+      }
+    >;
+  };
 }
 
 interface ModelsDevProvider {
@@ -317,6 +325,14 @@ const ANT_LING_RING_THINKING_LEVEL_MAP = {
 
 const BEDROCK_INFERENCE_PROFILE_ONLY_MODEL_IDS = new Set(["anthropic.claude-opus-5"]);
 const MODELS_DEV_OPENAI_UNSUPPORTED_MODEL_IDS = new Set(["gpt-5.6"]);
+const OPENAI_FAST_MODEL_IDS = new Set([
+  "gpt-5.4",
+  "gpt-5.4-mini",
+  "gpt-5.5",
+  "gpt-5.6-sol",
+  "gpt-5.6-terra",
+  "gpt-5.6-luna",
+]);
 const OPENAI_TOOL_SEARCH_MODEL_IDS = new Set([
   "gpt-5.4",
   "gpt-5.4-mini",
@@ -429,6 +445,29 @@ function mergeThinkingLevelMap(
 }
 
 const modelsDevReasoningOptions = new Map<string, ModelsDevReasoningOption[]>();
+
+function addOpenAIFastVariants(models: Model<Api>[]): void {
+  const baseModels = models.filter(
+    (model) =>
+      OPENAI_FAST_MODEL_IDS.has(model.id) &&
+      ((model.provider === "openai" && model.api === "openai-responses") ||
+        (model.provider === "openai-codex" && model.api === "openai-codex-responses")),
+  );
+
+  for (const model of baseModels) {
+    const id = `${model.id}-fast`;
+    if (models.some((candidate) => candidate.provider === model.provider && candidate.id === id)) {
+      continue;
+    }
+    models.push({
+      ...model,
+      id,
+      name: `${model.name} Fast`,
+      requestModelId: model.id,
+      serviceTier: "priority",
+    });
+  }
+}
 
 function catalogConstName(providerId: string): string {
   return `${providerId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_MODELS`;
@@ -1338,6 +1377,9 @@ async function loadModelsDevData(): Promise<Model<Api>[]> {
           contextWindow: m.limit?.context || 4096,
           maxTokens: m.limit?.output || 4096,
         });
+        if (m.experimental?.modes?.fast?.provider?.body?.service_tier === "priority") {
+          OPENAI_FAST_MODEL_IDS.add(modelId);
+        }
         recordModelsDevReasoningOptions("openai", modelId, m);
       }
     }
@@ -2698,6 +2740,8 @@ async function generateModels() {
     applyOpenAIToolSearchMetadata(model);
     applyOpenAIExplicitPromptCacheMetadata(model);
   }
+
+  addOpenAIFastVariants(allModels);
 
   // Group by provider and deduplicate by model ID
   const providers: Record<string, Record<string, Model<Api>>> = {};

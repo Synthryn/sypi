@@ -773,11 +773,15 @@ export interface ModelCost extends ModelCostRates {
 // Model interface for the unified model system
 export interface Model<TApi extends Api> {
   id: string;
+  /** Model id sent to the provider when it differs from the local model id. */
+  requestModelId?: string;
   name: string;
   api: TApi;
   provider: ProviderId;
   baseUrl: string;
   reasoning: boolean;
+  /** Default provider service tier for this model variant. */
+  serviceTier?: "priority";
   /**
    * Maps SyPi thinking levels to provider/model-specific values.
    * Missing keys use provider defaults. null marks a level as unsupported.

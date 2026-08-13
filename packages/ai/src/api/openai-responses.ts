@@ -148,6 +148,8 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
         context.tools,
         compat.supportsOpenAIGrammarTools,
       );
+      const serviceTier =
+        options?.serviceTier !== undefined ? options.serviceTier : model.serviceTier;
       const client = createClient(
         model,
         context,
@@ -181,10 +183,10 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
       eventStream.push({ type: "start", partial: output });
 
       await processResponsesStream(openaiStream, output, eventStream, model, {
-        serviceTier: options?.serviceTier,
+        serviceTier,
         grammarToolInputProperties,
-        applyServiceTierPricing: (usage, serviceTier) =>
-          applyServiceTierPricing(usage, serviceTier, model),
+        applyServiceTierPricing: (usage, resolvedServiceTier) =>
+          applyServiceTierPricing(usage, resolvedServiceTier, model),
       });
 
       if (options?.signal?.aborted) {
@@ -305,7 +307,7 @@ function buildParams(
   const disableImplicitPromptCache =
     cacheRetention === "none" && compat.supportsExplicitPromptCacheMode;
   const params: ResponseCreateParamsStreaming & { prompt_cache_options?: { mode: "explicit" } } = {
-    model: model.id,
+    model: model.requestModelId ?? model.id,
     input: messages,
     stream: true,
     prompt_cache_key:
@@ -328,8 +330,9 @@ function buildParams(
     params.temperature = options?.temperature;
   }
 
-  if (options?.serviceTier !== undefined) {
-    params.service_tier = options.serviceTier;
+  const serviceTier = options?.serviceTier !== undefined ? options.serviceTier : model.serviceTier;
+  if (serviceTier !== undefined) {
+    params.service_tier = serviceTier;
   }
 
   if (toolPlacement.immediate.length > 0) {
@@ -367,14 +370,15 @@ function buildParams(
 }
 
 function getServiceTierCostMultiplier(
-  model: Pick<Model<"openai-responses">, "id">,
+  model: Pick<Model<"openai-responses">, "id" | "requestModelId">,
   serviceTier: ResponseCreateParamsStreaming["service_tier"] | undefined,
 ): number {
+  const modelId = model.requestModelId ?? model.id;
   switch (serviceTier) {
     case "flex":
       return 0.5;
     case "priority":
-      return model.id === "gpt-5.5" ? 2.5 : 2;
+      return modelId === "gpt-5.5" ? 2.5 : 2;
     default:
       return 1;
   }
@@ -383,7 +387,7 @@ function getServiceTierCostMultiplier(
 function applyServiceTierPricing(
   usage: Usage,
   serviceTier: ResponseCreateParamsStreaming["service_tier"] | undefined,
-  model: Pick<Model<"openai-responses">, "id">,
+  model: Pick<Model<"openai-responses">, "id" | "requestModelId">,
 ) {
   const multiplier = getServiceTierCostMultiplier(model, serviceTier);
   if (multiplier === 1) return;

@@ -11,8 +11,10 @@ import type { Model } from "../src/types.ts";
 type CapturedHeaders = RequestInit["headers"];
 
 interface CapturedResponsesPayload {
+  model?: string;
   prompt_cache_key?: string;
   session_id?: string;
+  service_tier?: string;
   text?: { verbosity?: string };
 }
 
@@ -551,9 +553,31 @@ describe("openai-responses provider defaults", () => {
     expect(captured.clientRequestId).toBeNull();
   });
 
+  it("routes fast model variants to the base model at priority tier", async () => {
+    const model = getModel("openai", "gpt-5.4-fast");
+
+    expect(model.requestModelId).toBe("gpt-5.4");
+    expect(model.serviceTier).toBe("priority");
+
+    const payload = await captureSerializedOpenAIResponse(() =>
+      streamOpenAIResponses(
+        model,
+        {
+          systemPrompt: "sys",
+          messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
+        },
+        { apiKey: "test-key" },
+      ),
+    );
+
+    expect(payload.model).toBe("gpt-5.4");
+    expect(payload.service_tier).toBe("priority");
+  });
+
   it.each([
     ["gpt-5.4", "priority", 2],
     ["gpt-5.5", "priority", 2.5],
+    ["gpt-5.5-fast", "priority", 2.5],
     ["gpt-5.5", "flex", 0.5],
   ] as const)(
     "applies %s %s service-tier cost multiplier",
