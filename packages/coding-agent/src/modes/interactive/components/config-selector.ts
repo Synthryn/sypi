@@ -9,7 +9,6 @@ import {
   Container,
   type Focusable,
   getKeybindings,
-  Input,
   type PointerIntent,
   type RenderContext,
   Spacer,
@@ -27,6 +26,7 @@ import type { Binding } from "../../../core/tui/list-surface-event.ts";
 import { legendLine } from "../../../core/tui/legend.ts";
 import type { PickerItem } from "../../../core/tui/picker.ts";
 import { SearchablePicker } from "../../../core/tui/searchable-picker.ts";
+import { TextPrompt } from "../../../core/tui/text-prompt.ts";
 import { canonicalizePath, isLocalPath, resolvePath } from "../../../utils/paths.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
@@ -311,6 +311,7 @@ class ResourceList implements Component, Focusable {
   private agentDir: string;
   private writeScope: ConfigWriteScope;
   private inheritedEnabledByKey: Map<string, boolean>;
+  private readonly searchPrompt: TextPrompt;
 
   public onCancel?: () => void;
   public onToggle?: (item: ResourceItem, newEnabled: boolean) => void;
@@ -322,6 +323,7 @@ class ResourceList implements Component, Focusable {
   }
   set focused(value: boolean) {
     this.isFocused = value;
+    this.searchPrompt.focused = value;
   }
 
   constructor(
@@ -346,6 +348,11 @@ class ResourceList implements Component, Focusable {
     this.buildFlatList();
     this.filterItems("");
     this.picker = this.createPicker();
+    this.searchPrompt = new TextPrompt({
+      theme,
+      onSubmit: (): void => this.toggleSelectedResource(),
+      onCancel: (): void => this.onCancel?.(),
+    });
   }
 
   setWriteScope(writeScope: ConfigWriteScope): void {
@@ -506,10 +513,12 @@ class ResourceList implements Component, Focusable {
 
   invalidate(): void {
     this.picker.invalidate();
+    this.searchPrompt.invalidate();
   }
 
   dispose(): void {
     this.picker.dispose();
+    this.searchPrompt.dispose();
   }
 
   render(width: number, context?: RenderContext): string[] {
@@ -685,11 +694,10 @@ class ResourceList implements Component, Focusable {
   }
 
   private renderSearchInput(width: number): string {
-    const input = new Input();
-    input.focused = this.focused;
     const query = this.picker.getQuery();
-    if (query !== "") input.handleInput(query);
-    return input.render(width)[0] ?? "";
+    if (this.searchPrompt.getValue() !== query) this.searchPrompt.setValue(query);
+    this.searchPrompt.focused = this.focused;
+    return this.searchPrompt.renderViewport(width, 1)[0] ?? "";
   }
 
   private toggleResource(item: ResourceItem): boolean | undefined {
