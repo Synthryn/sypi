@@ -65,11 +65,12 @@ export class SearchablePicker<Value> implements Component {
   readonly inputLayer: TuiInputLayer;
 
   private readonly options: SearchablePickerOptions<Value>;
-  private readonly items: readonly PickerItem<Value>[];
+  private items: readonly PickerItem<Value>[];
   private readonly theme: SearchablePickerTheme;
   private input: Input;
   private picker: Picker<SearchMatch<Value>>;
   private selectedSourceIndex: number;
+  private selectedIdentity: { readonly value: Value } | undefined;
   private disposed = false;
 
   constructor(options: SearchablePickerOptions<Value>) {
@@ -77,6 +78,8 @@ export class SearchablePicker<Value> implements Component {
     this.items = [...options.items];
     this.theme = options.theme ?? getSelectListTheme();
     this.selectedSourceIndex = this.initialSourceIndex(options);
+    const selectedItem = this.items[this.selectedSourceIndex];
+    this.selectedIdentity = selectedItem === undefined ? undefined : { value: selectedItem.value };
     this.input = this.createInput(options.initialQuery ?? "");
     this.picker = this.createPicker();
 
@@ -104,6 +107,28 @@ export class SearchablePicker<Value> implements Component {
   getSelection(): PickerSelection<Value> | undefined {
     const selection = this.picker.getSelection();
     return selection === undefined ? undefined : this.sourceSelection(selection);
+  }
+
+  getItems(): readonly PickerItem<Value>[] {
+    return this.items;
+  }
+
+  setItems(items: readonly PickerItem<Value>[]): void {
+    if (this.disposed) return;
+    this.items = [...items];
+    const selectedIdentity = this.selectedIdentity;
+    const selectedIndex =
+      selectedIdentity === undefined
+        ? -1
+        : this.items.findIndex((item) => Object.is(item.value, selectedIdentity.value));
+    if (selectedIndex >= 0) {
+      this.selectedSourceIndex = selectedIndex;
+    } else if (this.items.length > 0) {
+      this.selectedSourceIndex = Math.min(this.selectedSourceIndex, this.items.length - 1);
+    } else {
+      this.selectedSourceIndex = 0;
+    }
+    this.rebuildPicker();
   }
 
   setQuery(query: string): void {
@@ -171,12 +196,14 @@ export class SearchablePicker<Value> implements Component {
       onSelect: (selection: PickerSelection<SearchMatch<Value>>): void => {
         const source = this.sourceSelection(selection);
         this.selectedSourceIndex = source.index;
+        this.selectedIdentity = { value: source.value };
         this.options.onSelect(source);
       },
       onCancel: this.options.onCancel,
       onSelectionChange: (selection: PickerSelection<SearchMatch<Value>>): void => {
         const source = this.sourceSelection(selection);
         this.selectedSourceIndex = source.index;
+        this.selectedIdentity = { value: source.value };
         this.options.onSelectionChange?.(source);
       },
       ...(this.options.title === undefined ? {} : { title: this.options.title }),
@@ -190,7 +217,10 @@ export class SearchablePicker<Value> implements Component {
         ? new Picker<SearchMatch<Value>>({ ...common, selectedIndex: 0 })
         : new Picker<SearchMatch<Value>>({ ...common, selectedValue });
     const selection = picker.getSelection();
-    if (selection !== undefined) this.selectedSourceIndex = selection.value.sourceIndex;
+    if (selection !== undefined) {
+      this.selectedSourceIndex = selection.value.sourceIndex;
+      this.selectedIdentity = { value: selection.value.item.value };
+    }
     return picker;
   }
 

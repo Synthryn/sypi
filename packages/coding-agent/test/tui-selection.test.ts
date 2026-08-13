@@ -7,7 +7,13 @@ import type {
 } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
 import type { ExtensionContext } from "../src/core/extensions/types.ts";
-import { INPUT_STEP_HINT, mountBoard, runForm, type BoardHost } from "../src/core/tui/selection.ts";
+import {
+  INPUT_STEP_HINT,
+  mountBoard,
+  runConfirm,
+  runForm,
+  type BoardHost,
+} from "../src/core/tui/selection.ts";
 import type { BoundTheme } from "../src/core/tui/span.ts";
 
 const identityTheme: BoundTheme = {
@@ -145,6 +151,108 @@ describe("core/tui selection mountBoard", () => {
       "centered",
     );
     expect(result).toEqual({ aborted: false, values: { name: "q" } });
+  });
+
+  it("starts a centered text step from its initial value", async () => {
+    const ctx = boardCtx((component) => {
+      component.handleInput?.("!");
+      component.handleInput?.("\r");
+    });
+    const result = await runForm(
+      ctx,
+      [{ kind: "input", key: "name", title: "name", initialValue: "Ada" }],
+      undefined,
+      "centered",
+    );
+    expect(result).toEqual({ aborted: false, values: { name: "Ada!" } });
+  });
+
+  it("keeps confirm, decline, and dismissal as distinct typed results", async () => {
+    const options = {
+      title: "publish",
+      message: "publish this release?",
+      confirmValue: "yes",
+      cancelValue: "no",
+      confirmLabel: "yes",
+      cancelLabel: "no",
+      height: "centered" as const,
+    };
+
+    await expect(
+      runConfirm(
+        boardCtx((component) => component.handleInput?.("\r")),
+        options,
+      ),
+    ).resolves.toBe("yes");
+    await expect(
+      runConfirm(
+        boardCtx((component) => {
+          component.handleInput?.("\t");
+          component.handleInput?.("\r");
+        }),
+        options,
+      ),
+    ).resolves.toBe("no");
+    await expect(
+      runConfirm(
+        boardCtx((component) => component.handleInput?.("\x1b")),
+        options,
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  it("treats a form's no choice as a value while escape still aborts", async () => {
+    const declined = await runForm(
+      boardCtx((component) => {
+        component.handleInput?.("\t");
+        component.handleInput?.("\r");
+      }),
+      [{ kind: "confirm", key: "publish", title: "publish?", yes: "ship", no: "hold" }],
+      undefined,
+      "centered",
+    );
+    expect(declined).toEqual({ aborted: false, values: { publish: "hold" } });
+
+    const aborted = await runForm(
+      boardCtx((component) => component.handleInput?.("\x1b")),
+      [{ kind: "confirm", key: "publish", title: "publish?" }],
+      undefined,
+      "centered",
+    );
+    expect(aborted).toEqual({ aborted: true });
+  });
+
+  it("keeps confirm pointer cancellation distinct from choosing the cancel action", async () => {
+    const options = {
+      title: "publish",
+      message: "publish this release?",
+      confirmValue: "yes",
+      cancelValue: "no",
+      height: "centered" as const,
+    };
+    const chooseNo = await runConfirm(
+      boardCtx((component) => {
+        const regions: RenderedRegion[] = [];
+        component.render(60, regionsInto(regions));
+        regions
+          .find((region) => region.id === "confirm-dialog-action-cancel")
+          ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+      }),
+      options,
+    );
+    expect(chooseNo).toBe("no");
+
+    const dismissed = await runConfirm(
+      boardCtx((component) => {
+        const regions: RenderedRegion[] = [];
+        component.render(60, regionsInto(regions));
+        regions
+          .find((region) => region.id === "confirm-dialog-action-cancel")
+          ?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
+      }),
+      options,
+    );
+    expect(dismissed).toBeUndefined();
   });
 
   it("keeps the default centered hint when no legend is passed (back-compat)", async () => {
