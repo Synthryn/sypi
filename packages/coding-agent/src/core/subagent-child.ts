@@ -14,7 +14,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
-import { getAgentDir } from "../config.ts";
+import { getAgentDir, isBunBinary } from "../config.ts";
 import type { ProfileIdentity } from "./profile-context.ts";
 import { readProfileDocument } from "./profile.ts";
 import { AUTHORITY_CEILING_ENV, authorityCeiling, childCeiling } from "./tool-authority.ts";
@@ -365,6 +365,28 @@ export function childFailureReason(
   return tail === "" ? `${where} — (no output — child died at startup)` : `${where} — ${tail}`;
 }
 
+export interface SubagentLaunchCommandOptions {
+  readonly environment?: NodeJS.ProcessEnv;
+  readonly executablePath?: string;
+  readonly entryPath?: string;
+  readonly bunBinary?: boolean;
+}
+
+/** Reuse the running CLI so child launch never depends on a second PATH install. */
+export function subagentLaunchCommand(options: SubagentLaunchCommandOptions = {}): {
+  readonly command: string;
+  readonly prefixArgs: readonly string[];
+} {
+  const override = (options.environment ?? process.env)["SYPI_SUBAGENT_CMD"];
+  if (override !== undefined && override !== "") return { command: override, prefixArgs: [] };
+  const executablePath = options.executablePath ?? process.execPath;
+  if (options.bunBinary ?? isBunBinary) return { command: executablePath, prefixArgs: [] };
+  const entryPath = options.entryPath ?? process.argv[1];
+  return entryPath === undefined || entryPath === ""
+    ? { command: "sypi", prefixArgs: [] }
+    : { command: executablePath, prefixArgs: [entryPath] };
+}
+
 /** Failure recorded when a bundled role exits cleanly without its result block. */
 export function childHandoffFailureReason(name: string): string {
   return `failed — ${name} ended without a valid structured result`;
@@ -393,17 +415,21 @@ export function launchChild(
   effectiveProfile?: SubagentProfile,
   identity?: SubagentProfileIdentity,
 ): ChildHandle {
-  const command = process.env["SYPI_SUBAGENT_CMD"] ?? "sypi";
+  const invocation = subagentLaunchCommand();
   const prompt = buildChildPrompt(def, profile, defs, effectiveProfile);
   // Replies flow down via this per-child reply dir (not stdin — stdin must
   // end for `--mode json` to build the initial prompt from it, so the
   // parent can't use it as an ongoing channel; the child's gate polls here).
   const replyDir = mkdtempSync(join(extensionStateDir("subagents"), "chan-"));
-  const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def, profile, effectiveProfile)], {
-    cwd: record.worktree,
-    stdio: ["pipe", "pipe", "pipe"],
-    env: childEnv(process.env, def, replyDir, profile, identity, effectiveProfile),
-  });
+  const child = spawn(
+    invocation.command,
+    [...invocation.prefixArgs, ...JSON_MODE_ARGS, ...childArgs(def, profile, effectiveProfile)],
+    {
+      cwd: record.worktree,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: childEnv(process.env, def, replyDir, profile, identity, effectiveProfile),
+    },
+  );
   // A child that dies while we write its stdin EPIPEs the pipe; an unhandled
   // 'error' on a writable stream would take the host down with it.
   child.stdin?.on("error", () => {});

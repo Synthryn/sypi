@@ -16,6 +16,7 @@ import {
   childArgs,
   childEnv,
   DEFAULT_CHILD_TOOLS,
+  subagentLaunchCommand,
   SUBAGENT_PROFILE_IDENTITY_ENV,
   type SubagentProfileIdentity,
 } from "../src/core/subagent-child.ts";
@@ -74,6 +75,32 @@ afterEach(() => {
 });
 
 describe("subagent authority ceiling", () => {
+  it("reuses the running CLI instead of requiring sypi on PATH", () => {
+    expect(
+      subagentLaunchCommand({
+        environment: {},
+        executablePath: "/usr/bin/node",
+        entryPath: "/opt/sypi/dist/cli.js",
+        bunBinary: false,
+      }),
+    ).toEqual({ command: "/usr/bin/node", prefixArgs: ["/opt/sypi/dist/cli.js"] });
+    expect(
+      subagentLaunchCommand({
+        environment: {},
+        executablePath: "/opt/sypi/sypi",
+        bunBinary: true,
+      }),
+    ).toEqual({ command: "/opt/sypi/sypi", prefixArgs: [] });
+    expect(
+      subagentLaunchCommand({
+        environment: { SYPI_SUBAGENT_CMD: "/tmp/test-sypi" },
+        executablePath: "/usr/bin/node",
+        entryPath: "/opt/sypi/dist/cli.js",
+        bunBinary: false,
+      }),
+    ).toEqual({ command: "/tmp/test-sypi", prefixArgs: [] });
+  });
+
   it("resolves named profile style switches through package state", () => {
     const agentDir = mkdtempSync(join(tmpdir(), "sypi-subagent-profile-"));
     const previous = process.env["SYPI_CODING_AGENT_DIR"];
