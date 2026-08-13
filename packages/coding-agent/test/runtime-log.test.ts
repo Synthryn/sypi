@@ -24,6 +24,26 @@ describe("RuntimeLog", () => {
     expect(Object.isFrozen(log.snapshot())).toBe(true);
   });
 
+  it("removes terminal controls while preserving multiline detail", () => {
+    const log = new RuntimeLog({ now: () => 10 });
+
+    const entry = log.record({
+      level: "error",
+      source: "  extension \x1b[31m hook\x1b[0m\u202e ",
+      message: " request\u0007 failed ",
+      detail: "Error: failed\x1b]2;forged title\x07\r\n\tat hook.ts\u202e:1:1",
+    });
+
+    expect(entry).toMatchObject({
+      source: "extension hook",
+      message: "request failed",
+      detail: "Error: failed\n\tat hook.ts :1:1",
+    });
+    expect(entry.detail).not.toContain("\u001b");
+    expect(entry.detail).not.toContain("\u0007");
+    expect(entry.detail).not.toContain("\u202e");
+  });
+
   it("keeps a bounded FIFO history and preserves sequence across clear", () => {
     const log = new RuntimeLog({ capacity: 2, now: () => 100 });
 

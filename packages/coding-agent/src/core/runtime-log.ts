@@ -1,3 +1,5 @@
+import { stripAnsi } from "../utils/ansi.ts";
+
 export type RuntimeLogLevel = "debug" | "info" | "warning" | "error";
 
 interface RuntimeLogEntryFields {
@@ -35,9 +37,18 @@ export interface RuntimeLogOptions {
 
 const DEFAULT_CAPACITY = 200;
 const DISPLAY_WHITESPACE = /\s+/g;
+const DISPLAY_CONTROLS = /[\p{Cc}\p{Cf}]/gu;
 
 function normalizeDisplayText(value: string): string {
-  return value.trim().replace(DISPLAY_WHITESPACE, " ");
+  return stripAnsi(value).replace(DISPLAY_CONTROLS, " ").trim().replace(DISPLAY_WHITESPACE, " ");
+}
+
+function normalizeDetail(value: string): string {
+  return stripAnsi(value)
+    .replace(/\r\n?/gu, "\n")
+    .replace(DISPLAY_CONTROLS, (character) =>
+      character === "\n" || character === "\t" ? character : " ",
+    );
 }
 
 function stringifyUnknown(value: unknown): string {
@@ -92,7 +103,7 @@ function makeEntry(input: RuntimeLogInput, sequence: number, timestamp: number):
     timestamp,
     source: normalizeDisplayText(input.source),
     message: normalizeDisplayText(input.message),
-    ...(input.detail === undefined ? {} : { detail: input.detail }),
+    ...(input.detail === undefined ? {} : { detail: normalizeDetail(input.detail) }),
   };
 
   switch (input.level) {
