@@ -132,6 +132,7 @@ describe("home surface", () => {
       "home-settings",
       "home-sessions",
     ]);
+    expect(regions.every((region) => region.clickOnly)).toBe(true);
     const activate: PointerIntent = { kind: "activate", column: 0, row: 0 };
     for (const region of regions) region.handlePointer(activate);
     expect(actions).toEqual(["commands", "settings", "sessions"]);

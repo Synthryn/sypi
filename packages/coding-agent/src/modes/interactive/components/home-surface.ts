@@ -167,6 +167,7 @@ export class HomeSurfaceComponent implements Component {
         row,
         width: visibleWidth(hint.label),
         height: 1,
+        clickOnly: true,
         handlePointer: (intent) => this.handlePointer(hint.action, intent),
       });
       column += visibleWidth(hint.label) + separatorWidth;

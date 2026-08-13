@@ -210,6 +210,7 @@ describe("LoginDialogComponent SSH URL actions", () => {
     dialog.showAuth("https://radius.example/authorize");
     const region = authUrlRegion(dialog);
 
+    expect(region.clickOnly).toBe(true);
     expect(region.supportsDrag).toBe(true);
     expect(region.textSelectionSurface).toBe(true);
     region.handlePointer({ kind: "activate", column: 0, row: 0 });
