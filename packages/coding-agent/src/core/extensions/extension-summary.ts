@@ -16,9 +16,35 @@ export interface ExtensionSummary {
   source: string;
 }
 
+interface ExtensionManifestSummary {
+  packageRoot: string;
+  manifest: Record<string, unknown>;
+}
+
+function readExtensionManifest(
+  directory: string,
+  cache: Map<string, ExtensionManifestSummary | null>,
+): ExtensionManifestSummary | undefined {
+  const cached = cache.get(directory);
+  if (cached !== undefined) return cached ?? undefined;
+
+  let summary: ExtensionManifestSummary | null = null;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(directory, "package.json"), "utf-8"));
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      summary = { packageRoot: directory, manifest: parsed as Record<string, unknown> };
+    }
+  } catch {
+    // Nested entries inherit the nearest readable package manifest.
+  }
+  cache.set(directory, summary);
+  return summary ?? undefined;
+}
+
 /** Summaries for registry surfaces: name and description come from the
  *  package.json manifest, with the source spec kept secondary. */
 export function buildExtensionSummaries(extensions: readonly Extension[]): ExtensionSummary[] {
+  const manifestCache = new Map<string, ExtensionManifestSummary | null>();
   return extensions.map((ext) => {
     const source = ext.sourceInfo?.source ?? "";
     const isInline = ext.resolvedPath.startsWith("<inline:");
@@ -35,18 +61,11 @@ export function buildExtensionSummaries(extensions: readonly Extension[]): Exten
       let directory = resolvedIsDirectory ? ext.resolvedPath : dirname(ext.resolvedPath);
       const maxDepth = resolvedIsDirectory ? 1 : 3;
       for (let depth = 0; depth < maxDepth; depth += 1) {
-        try {
-          const parsed: unknown = JSON.parse(
-            readFileSync(join(directory, "package.json"), "utf-8"),
-          );
-          if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-            packageRoot = directory;
-            manifest = parsed as Record<string, unknown>;
-            break;
-          }
-        } catch {
-          // Nested extension entries, such as sypi-plan/tasks/index.js, inherit
-          // the package manifest from their nearest parent directory.
+        const summary = readExtensionManifest(directory, manifestCache);
+        if (summary !== undefined) {
+          packageRoot = summary.packageRoot;
+          manifest = summary.manifest;
+          break;
         }
         const parent = dirname(directory);
         if (parent === directory) break;

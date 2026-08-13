@@ -143,11 +143,18 @@ export class PackageResourceResolver {
         const patterns = filter[resourceType];
         const target = this.getTargetMap(accumulator, resourceType);
         if (filter.autoload === false) {
-          this.applyPackageDeltaFilter(packageRoot, patterns ?? [], resourceType, target, metadata);
+          this.applyPackageDeltaFilter(
+            packageRoot,
+            manifest,
+            patterns ?? [],
+            resourceType,
+            target,
+            metadata,
+          );
         } else if (patterns !== undefined) {
-          this.applyPackageFilter(packageRoot, patterns, resourceType, target, metadata);
+          this.applyPackageFilter(packageRoot, manifest, patterns, resourceType, target, metadata);
         } else {
-          this.collectDefaultResources(packageRoot, resourceType, target, metadata);
+          this.collectDefaultResources(packageRoot, manifest, resourceType, target, metadata);
         }
       }
       return true;
@@ -441,11 +448,11 @@ export class PackageResourceResolver {
 
   private collectDefaultResources(
     packageRoot: string,
+    manifest: SypiPackageManifest | null,
     resourceType: ResourceType,
     target: Map<string, ResourceEntry>,
     metadata: PathMetadata,
   ): void {
-    const manifest = this.readSypiManifest(packageRoot);
     const entries = manifest === null ? undefined : manifestEntries(manifest, resourceType);
     if (entries) {
       this.addManifestEntries(entries, packageRoot, resourceType, target, metadata);
@@ -462,12 +469,13 @@ export class PackageResourceResolver {
 
   private applyPackageFilter(
     packageRoot: string,
+    manifest: SypiPackageManifest | null,
     userPatterns: string[],
     resourceType: ResourceType,
     target: Map<string, ResourceEntry>,
     metadata: PathMetadata,
   ): void {
-    const allFiles = this.collectManifestFiles(packageRoot, resourceType);
+    const allFiles = this.collectManifestFiles(packageRoot, manifest, resourceType);
 
     if (userPatterns.length === 0) {
       // Empty array explicitly disables all resources of this type
@@ -487,6 +495,7 @@ export class PackageResourceResolver {
 
   private applyPackageDeltaFilter(
     packageRoot: string,
+    manifest: SypiPackageManifest | null,
     userPatterns: string[],
     resourceType: ResourceType,
     target: Map<string, ResourceEntry>,
@@ -496,7 +505,7 @@ export class PackageResourceResolver {
       return;
     }
 
-    const allFiles = this.collectManifestFiles(packageRoot, resourceType);
+    const allFiles = this.collectManifestFiles(packageRoot, manifest, resourceType);
     const enabledByUser = applyAutoloadDisabledPatterns(allFiles, userPatterns, packageRoot);
     for (const [filePath, enabled] of enabledByUser) {
       this.addResource(target, filePath, metadata, enabled);
@@ -504,8 +513,11 @@ export class PackageResourceResolver {
   }
 
   /** The files a package contributes for a resource type, after its manifest's own patterns. */
-  private collectManifestFiles(packageRoot: string, resourceType: ResourceType): string[] {
-    const manifest = this.readSypiManifest(packageRoot);
+  private collectManifestFiles(
+    packageRoot: string,
+    manifest: SypiPackageManifest | null,
+    resourceType: ResourceType,
+  ): string[] {
     const entries = manifest === null ? undefined : manifestEntries(manifest, resourceType);
     if (entries && entries.length > 0) {
       const allFiles = this.collectFilesFromManifestEntries(entries, packageRoot, resourceType);
