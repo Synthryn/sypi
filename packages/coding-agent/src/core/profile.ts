@@ -436,6 +436,13 @@ function mergeProfileBodies(
   for (const [key, value] of Object.entries(override)) {
     if (key === "$schema" || key === "name") continue;
     const current = merged[key];
+    if (key === "tools" || key === "subagentTools") {
+      const requested = Array.isArray(value) ? value : [];
+      merged[key] = Array.isArray(current)
+        ? current.filter((tool) => requested.includes(tool))
+        : requested;
+      continue;
+    }
     merged[key] = isObject(current) && isObject(value) ? { ...current, ...value } : value;
   }
   return merged;
@@ -516,14 +523,19 @@ export function readProfileToolNames(
 export function readSubagentToolNames(
   options: EffectiveProfileOptions,
 ): readonly string[] | undefined {
-  return readProfileToolList(options, "subagentTools");
+  const body = resolveEffectiveProfile(options).body;
+  if (!Object.hasOwn(body, "subagentTools")) return undefined;
+  return readToolNames(body["subagentTools"]) ?? [];
 }
 
 function readProfileToolList(
   options: EffectiveProfileOptions,
   field: "tools" | "subagentTools",
 ): readonly string[] | undefined {
-  const raw = resolveEffectiveProfile(options).body[field];
+  return readToolNames(resolveEffectiveProfile(options).body[field]);
+}
+
+function readToolNames(raw: unknown): readonly string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   return [
     ...new Set(

@@ -191,7 +191,9 @@ describe("subagent authority ceiling", () => {
     });
     resetToolAuthority();
     // The def asks for more than this process was granted; only the overlap survives.
-    const ceiling = publishedCeiling(def({ tools: ["read", "bash", "write"] }));
+    const nested = def({ tools: ["read", "bash", "write"] });
+    const ceiling = publishedCeiling(nested);
+    expect(argvTools(nested)).toEqual(["read"]);
     expect(ceiling["tools"]).toEqual(["read"]);
   });
 
@@ -228,7 +230,9 @@ describe("subagent authority ceiling", () => {
     resetToolAuthority();
     expect(authorityCeiling().bypassAllowed).toBe(false);
     expect(authorityCeiling().posture).toBe("suggest");
-    expect(publishedCeiling(def({ tools: ["bash"] }))["posture"]).toBe("suggest");
+    const nested = def({ tools: ["bash"] });
+    expect(argvTools(nested)).toEqual([]);
+    expect(publishedCeiling(nested)["posture"]).toBe("suggest");
   });
 
   it("clamps the published posture to the parent's, never above it", () => {

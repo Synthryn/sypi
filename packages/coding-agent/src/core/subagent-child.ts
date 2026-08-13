@@ -17,7 +17,7 @@ import type { Readable } from "node:stream";
 import { getAgentDir } from "../config.ts";
 import type { ProfileIdentity } from "./profile-context.ts";
 import { readProfileDocument } from "./profile.ts";
-import { AUTHORITY_CEILING_ENV, childCeiling } from "./tool-authority.ts";
+import { AUTHORITY_CEILING_ENV, authorityCeiling, childCeiling } from "./tool-authority.ts";
 import { extensionStateDir } from "./state-paths.ts";
 import { sessionStyleBlocks } from "./session-style.ts";
 import {
@@ -121,10 +121,14 @@ export function allowedToolsFor(
     def.delegate === true || def.handoffRequired === true
       ? declaredWithParentChannel
       : declaredWithParentChannel.filter((tool) => tool !== "agent");
-  return applySubagentProfileToolLimits(
+  const profileAllowed = applySubagentProfileToolLimits(
     allowed.length > 0 ? allowed : DEFAULT_CHILD_TOOLS,
     effectiveProfile,
   );
+  const parentTools = authorityCeiling().tools;
+  return parentTools === undefined
+    ? profileAllowed
+    : profileAllowed.filter((tool) => parentTools.includes(tool));
 }
 
 /** Apply profile ceilings after role resolution; a ceiling may narrow to zero tools. */

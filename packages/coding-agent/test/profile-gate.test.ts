@@ -105,6 +105,28 @@ describe("effective profile state", () => {
     expect(readSubagentToolNames(options())).toEqual([]);
   });
 
+  it("lets trusted project tool overrides narrow but never widen the profile", () => {
+    setActive("work");
+    writeProfile("work", {
+      tools: ["read", "grep"],
+      subagentTools: ["read"],
+    });
+    mkdirSync(join(cwd, ".sypi"), { recursive: true });
+    writeFileSync(
+      join(cwd, ".sypi", "profile.json"),
+      JSON.stringify({ tools: ["read", "bash"], subagentTools: ["read", "agent"] }),
+    );
+
+    expect(readProfileToolNames(options(true))).toEqual(["read"]);
+    expect(readSubagentToolNames(options(true))).toEqual(["read"]);
+  });
+
+  it("fails a malformed subagent tool ceiling closed", () => {
+    setActive("work");
+    writeProfile("work", { subagentTools: "read" });
+    expect(readSubagentToolNames(options())).toEqual([]);
+  });
+
   it("reads project pins and layers only when the caller confirms trust", () => {
     setActive("personal");
     writeProfile("personal", { theme: { name: "day", contrast: "low" }, model: "global" });

@@ -174,7 +174,8 @@ function readToolNames(
   field: "tools" | "subagentTools",
 ): readonly string[] | undefined {
   const raw = body[field];
-  if (!Array.isArray(raw)) return undefined;
+  if (!Array.isArray(raw))
+    return Object.hasOwn(body, field) && field === "subagentTools" ? [] : undefined;
   return [
     ...new Set(
       raw

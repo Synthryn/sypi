@@ -36,6 +36,12 @@ describe("subagent facade", () => {
       style: { terseOutput: false },
     });
   });
+
+  it("fails a malformed profile-owned child tool ceiling closed", () => {
+    expect(
+      toSubagentProfile({ name: "locked", body: { subagentTools: "read" } }).subagentTools,
+    ).toEqual([]);
+  });
 });
 
 describe("subagent auth policy", () => {
