@@ -2,11 +2,11 @@ import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import {
-  clampLines,
+  ActionBar,
+  BoardShell,
   legendLine,
+  ListDetail,
   mountBoard,
-  padTo,
-  Picker,
   type BoardHost,
   type ExtensionAPI,
   type ExtensionCommandContext,
@@ -22,6 +22,7 @@ import {
 const DIRECTORY_LIST_MAX_VISIBLE = 8;
 const DIRECTORY_PREVIEW_MAX_VISIBLE = 6;
 const DIRECTORY_SPLIT_MIN_WIDTH = 72;
+const DIRECTORY_ACTION_KEYS = new Set(["c", "h", "l", "r"]);
 const CD_BOARD_BINDINGS = [
   {
     kind: "move",
@@ -80,6 +81,15 @@ const CD_BOARD_BINDINGS = [
     action: "current",
   },
   {
+    kind: "activate",
+    capability: "commit",
+    keys: [["r", 0]],
+    keyHint: "r",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "refresh",
+  },
+  {
     kind: "cancel",
     capability: "dismiss",
     keys: [
@@ -117,6 +127,8 @@ interface DirectoryPreview {
   readonly error?: string;
   readonly loading?: boolean;
 }
+
+type DirectoryAction = "current" | "open" | "parent" | "refresh";
 
 export interface DirectoryPickerOptions {
   readonly initialDirectory: string;
@@ -188,12 +200,16 @@ function previewError(error: unknown): string {
   return errorMessage(error).replace(/[\r\n]+/gu, " ");
 }
 
+function compactActionLabel(text: string): string {
+  return text.replace(/^(?:> | {2})\[([^\]]+)\]\s+/u, "$1 ");
+}
+
 export function createDirectoryPicker(options: DirectoryPickerOptions): Component {
   const listDirectory = options.listDirectory ?? readDirectory;
   const keybindings = getKeybindings();
   let currentPath = resolve(options.initialDirectory);
   let items: readonly DirectoryPickerItem[] = [];
-  let list: Picker<DirectoryPickerItem> | undefined;
+  let list: ListDetail<DirectoryPickerItem> | undefined;
   let loading = true;
   let error: string | undefined;
   let status: string | undefined;
@@ -237,11 +253,11 @@ export function createDirectoryPicker(options: DirectoryPickerOptions): Componen
       });
   };
 
-  const buildList = (nextEntries: readonly DirectoryEntry[]): Picker<DirectoryPickerItem> => {
+  const buildList = (nextEntries: readonly DirectoryEntry[]): ListDetail<DirectoryPickerItem> => {
     items = pickerItems(currentPath, nextEntries);
     const firstDirectory = items.findIndex((item) => item.kind === "directory" && !item.parent);
     const fallbackDirectory = items.findIndex((item) => item.kind === "directory");
-    return new Picker<DirectoryPickerItem>({
+    return new ListDetail<DirectoryPickerItem>({
       items: items.map((item, index) => ({
         value: item,
         label: treeLabel(item, index, items.length),
@@ -249,14 +265,23 @@ export function createDirectoryPicker(options: DirectoryPickerOptions): Componen
         ...(item.kind === "file" ? { disabled: true } : {}),
       })),
       maxVisibleRows: DIRECTORY_LIST_MAX_VISIBLE,
-      ...(options.listTheme === undefined ? {} : { theme: options.listTheme }),
-      layout: {
+      ...(options.listTheme === undefined ? {} : { listTheme: options.listTheme }),
+      listLayout: {
         minPrimaryColumnWidth: 24,
         maxPrimaryColumnWidth: 44,
         regionIdPrefix: "select-item",
       },
-      legend: false,
+      listLegend: false,
+      listEmptyState: "(empty directory)",
       selectedIndex: firstDirectory >= 0 ? firstDirectory : fallbackDirectory,
+      breakpoint: DIRECTORY_SPLIT_MIN_WIDTH,
+      gap: 3,
+      narrowMode: "active",
+      listSize: { kind: "fraction", fraction: 56, minimum: 24 },
+      detailSize: { kind: "fraction", fraction: 44, minimum: 1 },
+      detailEmptyState: "select a directory to preview",
+      renderDetail: (selection, context): readonly string[] =>
+        renderPreview(selection.value, context.columns),
       onSelect: (selection): void => finish(selection.value.path),
       onCancel: (): void => finish(undefined),
       onSelectionChange: (): void => {
@@ -270,11 +295,13 @@ export function createDirectoryPicker(options: DirectoryPickerOptions): Componen
     const sequence = ++loadSequence;
     currentPath = resolve(directory);
     items = [];
-    list = undefined;
     loading = true;
     error = undefined;
     status = undefined;
     preview = undefined;
+    previewSequence += 1;
+    list?.dispose();
+    list = undefined;
     options.host.requestRender();
     void listDirectory(currentPath)
       .then((nextEntries) => {
@@ -314,9 +341,7 @@ export function createDirectoryPicker(options: DirectoryPickerOptions): Componen
     loadDirectory(parent);
   };
 
-  const renderPreview = (width: number): string[] => {
-    const selected = selectedItem();
-    if (selected === undefined) return [options.host.fg("dim", "select a directory to preview")];
+  function renderPreview(selected: DirectoryPickerItem, width: number): string[] {
     if (selected.kind !== "directory") return [options.host.fg("dim", "files cannot be opened")];
     if (preview === undefined || preview.path !== selected.path || preview.loading === true) {
       return [options.host.fg("dim", "loading preview …")];
@@ -336,63 +361,90 @@ export function createDirectoryPicker(options: DirectoryPickerOptions): Componen
       }
     }
     return lines.map((line) => truncateToWidth(line, width, "…"));
+  }
+
+  const listSurface: Component = {
+    pointerPolicy: "full",
+    render(width: number, context?: RenderContext): string[] {
+      return list?.render(width, context) ?? [];
+    },
+    renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+      return list?.renderViewport(width, rows, context) ?? [];
+    },
+    handleInput(data: string): void {
+      list?.handleInput(data);
+    },
+    invalidate(): void {
+      list?.invalidate();
+    },
   };
 
-  const renderBody = (width: number, context?: RenderContext): string[] => {
-    const pathLine = `${options.host.fg("accent", "current")} ${options.host.fg("muted", formatDirectoryPath(currentPath))}`;
-    const lines = [pathLine];
-    if (status !== undefined) lines.push(options.host.fg("warning", status));
-    if (loading) {
-      lines.push("", options.host.fg("dim", "loading directory …"));
-      return lines;
-    }
-    if (error !== undefined) {
-      lines.push("", options.host.fg("warning", `cd: ${error}`));
-      return lines;
-    }
-
-    lines.push("");
-    if (list === undefined || items.length === 0) {
-      lines.push(options.host.fg("dim", "(empty directory)"));
-      return lines;
-    }
-
-    const listContext = context?.offset(2 + (status === undefined ? 0 : 1));
-    if (width < DIRECTORY_SPLIT_MIN_WIDTH) {
-      lines.push(...list.render(width, listContext));
-      return lines;
-    }
-
-    const gap = 3;
-    const listWidth = Math.max(24, Math.floor((width - gap) * 0.56));
-    const previewWidth = Math.max(1, width - gap - listWidth);
-    const left = list.render(listWidth, listContext);
-    const right = renderPreview(previewWidth);
-    const rowCount = Math.max(left.length, right.length);
-    for (let row = 0; row < rowCount; row += 1) {
-      const leftLine = padTo(left[row] ?? "", listWidth);
-      const rightLine = right[row] ?? "";
-      lines.push(`${leftLine}  ${options.host.fg("dim", "│")} ${rightLine}`);
-    }
-    return lines;
-  };
+  const actions = new ActionBar<DirectoryAction, DirectoryPickerItem | undefined>({
+    actions: [
+      { id: "parent", value: "parent", keys: ["h"], label: "parent" },
+      {
+        id: "open",
+        value: "open",
+        keys: ["l"],
+        label: "open",
+        enabled: (selected): boolean => selected !== undefined,
+      },
+      { id: "current", value: "current", keys: ["c"], label: "current" },
+      { id: "refresh", value: "refresh", keys: ["r"], label: "refresh" },
+    ],
+    getState: selectedItem,
+    onAction: ({ value }): void => {
+      if (value === "parent") goParent();
+      else if (value === "open") openSelected();
+      else if (value === "current") finish(currentPath);
+      else loadDirectory(currentPath);
+    },
+    onCancel: (): void => finish(undefined),
+    onFocusChange: (): void => options.host.requestRender(),
+    regionIdPrefix: "cd-action",
+    legend: false,
+    theme: {
+      action: (text): string => options.host.fg("dim", compactActionLabel(text)),
+      focused: (text): string => options.host.fg("accent", text),
+      disabled: (text): string => options.host.fg("dim", text),
+    },
+  });
+  const shell = new BoardShell({
+    childOwnership: "borrowed",
+    header: (): string[] => [
+      `${options.host.fg("accent", "current")} ${options.host.fg("muted", formatDirectoryPath(currentPath))}`,
+      ...(status === undefined ? [] : [options.host.fg("warning", status)]),
+      "",
+    ],
+    body: listSurface,
+    footer: (width, context): string[] => actions.render(width, context),
+    state: () => {
+      if (loading) return { kind: "loading", message: "loading directory …" };
+      if (error !== undefined) return { kind: "error", message: `cd: ${error}` };
+      return items.length === 0
+        ? { kind: "empty", message: "(empty directory)" }
+        : { kind: "ready" };
+    },
+    loading: (): string[] => [options.host.fg("dim", "loading directory …")],
+    error: (): string[] => [options.host.fg("warning", `cd: ${error ?? "directory unavailable"}`)],
+    empty: (): string[] => [options.host.fg("dim", "(empty directory)")],
+    minimumBodyRows: 1,
+  });
 
   loadDirectory(currentPath);
 
   return {
     pointerPolicy: "full",
     render(width: number, context?: RenderContext): string[] {
-      const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-      return clampLines(renderBody(columns, context), columns);
+      return shell.render(width, context);
+    },
+    renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+      return shell.renderViewport(width, rows, context);
     },
     handleInput(data: string): void {
       if (settled || disposed) return;
       if (data === "q" || keybindings.matches(data, "tui.select.cancel")) {
-        finish(undefined);
-        return;
-      }
-      if (data === "c") {
-        finish(currentPath);
+        actions.handleInput(data);
         return;
       }
       if (
@@ -407,6 +459,10 @@ export function createDirectoryPicker(options: DirectoryPickerOptions): Componen
         openSelected();
         return;
       }
+      if (DIRECTORY_ACTION_KEYS.has(data)) {
+        actions.handleInput(data);
+        return;
+      }
       if (list === undefined) return;
       if (data === "j") {
         list.handleInput("down");
@@ -419,12 +475,17 @@ export function createDirectoryPicker(options: DirectoryPickerOptions): Componen
       list.handleInput(data);
     },
     invalidate(): void {
-      list?.invalidate();
+      shell.invalidate();
+      actions.invalidate();
     },
     dispose(): void {
+      if (disposed) return;
       disposed = true;
       loadSequence += 1;
       previewSequence += 1;
+      shell.dispose();
+      list?.dispose();
+      actions.dispose();
     },
   };
 }

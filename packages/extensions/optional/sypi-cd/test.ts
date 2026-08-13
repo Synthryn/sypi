@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanupActiveHarnesses, createHarness } from "../../../../test/harness.ts";
-import { type RenderContext, visibleWidth } from "@synthryn/sypi-tui";
+import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
 import {
   cdBoardLegend,
   createDirectoryPicker,
@@ -49,6 +49,7 @@ describe("sypi-cd", () => {
       { name: "child", path: child, kind: "directory" },
       { name: "notes.txt", path: join(harness.cwd, "notes.txt"), kind: "file" },
     ];
+    const reads: string[] = [];
     const renders: string[] = [];
     const component = createDirectoryPicker({
       initialDirectory: harness.cwd,
@@ -59,7 +60,10 @@ describe("sypi-cd", () => {
         fg: (_color, text) => text,
         requestRender: () => {},
       },
-      listDirectory: async (directory) => (directory === harness.cwd ? treeEntries : []),
+      listDirectory: async (directory) => {
+        reads.push(directory);
+        return directory === harness.cwd ? treeEntries : [];
+      },
       listTheme: {
         selectedPrefix: (text) => text,
         selectedText: (text) => text,
@@ -76,15 +80,24 @@ describe("sypi-cd", () => {
     expect(component.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
     expect(cdBoardLegend(20)).toContain("esc");
 
-    const regionIds: string[] = [];
+    const regions: RenderedRegion[] = [];
     const context: RenderContext = {
       publish: (region): void => {
-        regionIds.push(region.id);
+        regions.push(region);
       },
       offset: (): RenderContext => context,
     };
     component.render(80, context);
-    expect(regionIds).toContain("select-item-0");
+    expect(regions.map((region) => region.id)).toEqual(
+      expect.arrayContaining(["select-item-0", "cd-action-parent", "cd-action-refresh"]),
+    );
+
+    regions
+      .find((region) => region.id === "cd-action-refresh")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(reads.filter((directory) => directory === harness.cwd)).toHaveLength(2);
 
     component.handleInput?.("l");
     await Promise.resolve();
@@ -93,6 +106,70 @@ describe("sypi-cd", () => {
 
     expect(renders).toEqual([`selected:${child}`]);
     component.dispose?.();
+  });
+
+  it("chooses the highlighted directory with enter", async () => {
+    const harness = createHarness();
+    const child = join(harness.cwd, "child");
+    const selected: Array<string | undefined> = [];
+    const component = createDirectoryPicker({
+      initialDirectory: harness.cwd,
+      done: (directory) => selected.push(directory),
+      host: {
+        fg: (_color, text) => text,
+        requestRender: () => {},
+      },
+      listDirectory: async (directory) =>
+        directory === harness.cwd ? [{ name: "child", path: child, kind: "directory" }] : [],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    component.handleInput?.("\r");
+
+    expect(selected).toEqual([child]);
+    component.dispose?.();
+  });
+
+  it("keeps empty and failed directory states cancellable", async () => {
+    const harness = createHarness();
+    const emptyResults: Array<string | undefined> = [];
+    const empty = createDirectoryPicker({
+      initialDirectory: parse(harness.cwd).root,
+      done: (directory) => emptyResults.push(directory),
+      host: {
+        fg: (_color, text) => text,
+        requestRender: () => {},
+      },
+      listDirectory: async () => [],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(empty.render(80).join("\n")).toContain("(empty directory)");
+    empty.handleInput?.("q");
+    expect(emptyResults).toEqual([undefined]);
+    empty.dispose?.();
+
+    const failedResults: Array<string | undefined> = [];
+    const failed = createDirectoryPicker({
+      initialDirectory: harness.cwd,
+      done: (directory) => failedResults.push(directory),
+      host: {
+        fg: (_color, text) => text,
+        requestRender: () => {},
+      },
+      listDirectory: async () => {
+        throw new Error("permission denied");
+      },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(failed.render(80).join("\n")).toContain("cd: permission denied");
+    failed.handleInput?.("\x1b");
+    expect(failedResults).toEqual([undefined]);
+    failed.dispose?.();
   });
 
   it("lists directories before files and keeps tree names readable", async () => {
