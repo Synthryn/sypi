@@ -6,6 +6,8 @@ export const LONG_PASTE_MAX_LINES = 10;
 export const LONG_PASTE_MAX_CHARS = 1_000;
 
 const CSI_U_CONTROL_PASTE = new RegExp(`${String.fromCharCode(27)}\\[(\\d+);5u`, "gu");
+// oxlint-disable-next-line no-control-regex -- these are exactly the paste controls being normalized
+const PASTE_NORMALIZATION = /\r\n?|\t|[\u0000-\u0008\u000b\u000c\u000e-\u001f]/gu;
 
 export function extractBracketedPaste(data: string): string | undefined {
   if (!data.startsWith(BRACKETED_PASTE_START) || !data.endsWith(BRACKETED_PASTE_END)) {
@@ -22,17 +24,20 @@ export function normalizePastedText(text: string): string {
     return match;
   });
 
-  return decoded
-    .replace(/\r\n/gu, "\n")
-    .replace(/\r/gu, "\n")
-    .replace(/\t/gu, "    ")
-    .split("")
-    .filter((character) => character === "\n" || character.charCodeAt(0) >= 32)
-    .join("");
+  return decoded.replace(PASTE_NORMALIZATION, (match) => {
+    if (match === "\t") return "    ";
+    return match.charCodeAt(0) === 13 ? "\n" : "";
+  });
 }
 
 export function isLongPaste(text: string): boolean {
-  return text.split("\n").length > LONG_PASTE_MAX_LINES || text.length > LONG_PASTE_MAX_CHARS;
+  if (text.length > LONG_PASTE_MAX_CHARS) return true;
+  let newline = -1;
+  for (let count = 0; count < LONG_PASTE_MAX_LINES; count += 1) {
+    newline = text.indexOf("\n", newline + 1);
+    if (newline === -1) return false;
+  }
+  return true;
 }
 
 export function fingerprint(text: string): string {

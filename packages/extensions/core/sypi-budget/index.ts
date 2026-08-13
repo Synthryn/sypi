@@ -61,6 +61,11 @@ interface PrefixFingerprint {
   readonly system: string;
 }
 
+interface MeasuredMessage {
+  readonly kind: ResidentItem["kind"];
+  readonly estimate: number;
+}
+
 /** Live per-session accounting, rebuilt on every assembled request. */
 interface LiveState {
   count: TokenCount;
@@ -351,11 +356,6 @@ export function registerBudget(api: ExtensionAPI, deps: BudgetDeps = {}): void {
     const toolText = tools
       .map((tool) => `${tool.name}\n${tool.description}\n${tool.parametersJson}`)
       .join("\n");
-    const rawMessages = (event.messages as readonly unknown[]).map((entry) =>
-      typeof entry === "object" && entry !== null ? (entry as Record<string, unknown>) : {},
-    );
-    const messages = rawMessages.map((entry) => messageText(entry["content"]));
-
     // The chain, once per request. A provider count never exists preflight, so
     // this resolves to the model's tokenizer, or to the conservative walk when
     // the model matches no calibrated family — and the board says which.
@@ -366,10 +366,20 @@ export function registerBudget(api: ExtensionAPI, deps: BudgetDeps = {}): void {
     });
     const family = state.count.family;
 
+    const messages: MeasuredMessage[] = [];
+    let messageTokens = 0;
+    for (const raw of event.messages as readonly unknown[]) {
+      const entry =
+        typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+      const estimate = estimateTokens(messageText(entry["content"]), family);
+      messageTokens += estimate;
+      messages.push({ kind: messageKind(entry), estimate });
+    }
+
     state.sizes = {
       tools: estimateTokens(toolText, family),
       system: estimateTokens(systemPrompt, family),
-      messages: messages.reduce((sum, text) => sum + estimateTokens(text, family), 0),
+      messages: messageTokens,
     };
     // Counted over the joined prefix rather than summed per source: the two
     // paths only agree if attribution missed nothing.
@@ -423,15 +433,16 @@ export function registerBudget(api: ExtensionAPI, deps: BudgetDeps = {}): void {
     // every later request until compaction releases it.
     const ledger = state.ledger;
     if (ledger !== undefined) {
-      ledger.release(ledger.ranked().map((item) => item.id));
-      messages.forEach((text, index) => {
-        const estimate = estimateTokens(text, family);
+      ledger.clear();
+      let index = 0;
+      for (const message of messages) {
         ledger.append({
           id: `msg:${index}`,
-          kind: messageKind(rawMessages[index] ?? {}),
-          worstCase: worstCaseTokens(estimate, family),
+          kind: message.kind,
+          worstCase: worstCaseTokens(message.estimate, family),
         });
-      });
+        index += 1;
+      }
       releaseValve(ctx);
     }
 

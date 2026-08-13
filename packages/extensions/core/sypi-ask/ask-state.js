@@ -59,10 +59,9 @@ export function keyOf(data) {
   }
   if (data.includes(ESC)) return undefined;
   // Printable text: a single keypress or a paste (feeds the "Other" editor).
-  if (data.length > 0 && !Array.from(data).some((ch) => ch < " " || ch === DEL)) {
-    return { kind: "text", text: data };
-  }
-  return undefined;
+  if (data.length === 0) return undefined;
+  for (const ch of data) if (ch < " " || ch === DEL) return undefined;
+  return { kind: "text", text: data };
 }
 export function createState(questions) {
   return {

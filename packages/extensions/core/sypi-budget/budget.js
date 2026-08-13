@@ -179,6 +179,11 @@ export class ConversationLedger {
     }
     return freed;
   }
+  /** Drop the complete resident window before rebuilding it from host context. */
+  clear() {
+    this.items.clear();
+    this.residentTokens = 0;
+  }
   /** Resident items, most expensive first — what compaction should release. */
   ranked() {
     return [...this.items.values()].toSorted((a, b) => b.worstCase - a.worstCase);

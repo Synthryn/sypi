@@ -337,8 +337,10 @@ describe("sypi-ask", () => {
     it("treats printable input (including paste) as text and drops the rest", () => {
       expect(keyOf("x")).toEqual({ kind: "text", text: "x" });
       expect(keyOf("pasted words")).toEqual({ kind: "text", text: "pasted words" });
+      expect(keyOf("😀")).toEqual({ kind: "text", text: "😀" });
       expect(keyOf(`${ESC}[5~`)).toBeUndefined();
       expect(keyOf("\u0001")).toBeUndefined();
+      expect(keyOf(`text${DEL}tail`)).toBeUndefined();
       expect(keyOf("")).toBeUndefined();
     });
   });

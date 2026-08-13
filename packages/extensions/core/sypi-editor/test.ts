@@ -18,7 +18,12 @@ import {
   installBoxedEditor,
   installDoublePaste,
 } from "./index.ts";
-import { BRACKETED_PASTE_END, BRACKETED_PASTE_START, normalizePastedText } from "./paste.ts";
+import {
+  BRACKETED_PASTE_END,
+  BRACKETED_PASTE_START,
+  isLongPaste,
+  normalizePastedText,
+} from "./paste.ts";
 
 /** A plain, un-colored palette so assertions can read the box glyphs directly. */
 const plainPalette: BoxPalette = {
@@ -258,6 +263,21 @@ describe("session wiring", () => {
 
 const longPaste = (prefix = "line"): string =>
   Array.from({ length: 11 }, (_, index) => `${prefix} ${index + 1}`).join("\n");
+
+describe("paste classification", () => {
+  it("normalizes terminal whitespace and strips C0 controls", () => {
+    expect(normalizePastedText("a\r\nb\rc\td\u0000\u0008\u000b\u000c\u000e\u001f\n\u007f😀")).toBe(
+      "a\nb\nc    d\n\u007f😀",
+    );
+  });
+
+  it("detects long pastes at the exact line and character boundaries", () => {
+    expect(isLongPaste(`${"x\n".repeat(9)}x`)).toBe(false);
+    expect(isLongPaste(`${"x\n".repeat(10)}x`)).toBe(true);
+    expect(isLongPaste("x".repeat(1_000))).toBe(false);
+    expect(isLongPaste("x".repeat(1_001))).toBe(true);
+  });
+});
 
 const bracketedPaste = (text: string): string =>
   `${BRACKETED_PASTE_START}${text}${BRACKETED_PASTE_END}`;
