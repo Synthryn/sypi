@@ -9,12 +9,13 @@ import { truncateToWidth, visibleWidth } from "../width.ts";
 import { formatTokens, inlineBarCells } from "./hud-format.ts";
 import {
   CELL_SEP,
+  fitSegments,
   joinCells,
   joinSoft,
   segmentsWidth,
   SEP,
   SOFT_ORDER_DEFAULT,
-  wrapSegments,
+  truncateSpans,
 } from "./hud-layout.ts";
 import { buildCells, buildSoft, warningsRow } from "./hud-segments.ts";
 import { ICONS, type HudAction, type HudState, type HudStyle, type Span } from "./hud-types.ts";
@@ -94,8 +95,8 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
   if (columns <= NARROW_COLUMNS) return renderNarrowHud(state, columns);
   const cells = inlineBarCells(columns);
 
-  const primaryRows = wrapSegments(buildCells(state, now, state.order), columns, CELL_SEP.text, 2);
-  const l1 = primaryRows.map(joinCells);
+  const cellSegments = fitSegments(buildCells(state, now, state.order), columns, CELL_SEP.text, 2);
+  const l1 = cellSegments.length > 0 ? [truncateSpans(joinCells(cellSegments), columns)] : [];
 
   const softOrder =
     state.order === undefined || state.order.length === 0 ? SOFT_ORDER_DEFAULT : state.order;
@@ -104,7 +105,7 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
   const buildSoftFor = (order: readonly string[]) =>
     order.length === 0 ? [] : buildSoft(state, now, cells, columns < COMPACT_COLUMNS, order);
   const inlineSoft = buildSoftFor(inlineOrder);
-  const primaryWidth = segmentsWidth(primaryRows.at(-1) ?? [], visibleWidth(CELL_SEP.text), 2);
+  const primaryWidth = segmentsWidth(cellSegments, visibleWidth(CELL_SEP.text), 2);
   const inlineWidth = segmentsWidth(inlineSoft, visibleWidth(SEP.text), 0);
   const inlineSoftTail =
     l1.length > 0 && inlineSoft.length > 0
@@ -123,18 +124,18 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
       : [];
 
   const softOrderForLayout = inlineSoftTail ? regularOrder : softOrder;
-  let softRows = wrapSegments(buildSoftFor(softOrderForLayout), columns, SEP.text);
-  if (columns >= COMPACT_COLUMNS && softRows.length > 1) {
+  let softSegments = fitSegments(buildSoftFor(softOrderForLayout), columns, SEP.text);
+  if (columns >= COMPACT_COLUMNS && state.usage.length > 1) {
     // Keep provider names while the full rows fit; compact them only when that
     // removes a wrapped row and recovers the unused trailing width.
-    const compactRows = wrapSegments(
+    const compactSegments = fitSegments(
       softOrderForLayout.length === 0 ? [] : buildSoft(state, now, cells, true, softOrderForLayout),
       columns,
       SEP.text,
     );
-    if (compactRows.length < softRows.length) softRows = compactRows;
+    if (compactSegments.length >= softSegments.length) softSegments = compactSegments;
   }
-  const l2 = softRows.map(joinSoft);
+  const l2 = softSegments.length > 0 ? [truncateSpans(joinSoft(softSegments), columns)] : [];
 
   // An order can list only line-1 ids or only line-2 ids; a line with no
   // segments is left out rather than reserving a blank footer row.
@@ -142,17 +143,8 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
   body.push(...l1, ...l2);
   const warn = warningsRow(state);
   if (warn.length > 0) body.push(warn);
-  const status = footerStatusRow(state, columns);
-  if (status.length > 0) body.push(status);
   // The rule only separates a board from the footer, so it needs a footer.
   return body.length === 0 ? [] : [...ruleRow, ...body];
-}
-
-function footerStatusRow(state: HudState, columns: number): Span[] {
-  const statuses = state.footerStatuses;
-  if (statuses === undefined || statuses.length === 0) return [];
-  const text = truncateToWidth(statuses.join(" · "), Math.max(1, columns), "...");
-  return text === "" ? [] : [{ color: "dim", text }];
 }
 
 function renderNarrowHud(state: HudState, columns: number): Span[][] {

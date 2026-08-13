@@ -234,6 +234,7 @@ export function buildCells(state: HudState, now: number, order?: readonly string
   cells["profile"] = [
     {
       spans: [{ color: "success", text: `${ICONS.profile} ${state.profile}`, action: "profile" }],
+      sticky: true,
     },
   ];
   if (state.activeAgent !== undefined) {

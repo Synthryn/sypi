@@ -12,9 +12,12 @@ import {
   moveStatuslineSegment,
   statuslineSegmentDisplayName,
   statuslineSegmentGroups,
+  statuslinePresetOrder,
+  statuslinePresets,
   STATUSLINE_SEGMENT_IDS,
   STATUSLINE_ORDER_NONE,
   STATUSLINE_SEGMENT_LABELS,
+  type StatuslinePresetId,
   toggleStatuslineSegment,
 } from "../../../core/tui/statusline/statusline-order.ts";
 import { paint, renderHud, type HudStyle } from "../../../core/tui/statusline/controller.ts";
@@ -101,9 +104,9 @@ export class StatuslineOrderSubmenu extends Container {
   private readonly pinnedBy: string | undefined;
   private order: readonly string[];
   private savedOrder: readonly string[];
-  // The ordered checklist is the stable editing surface; categories remain a
-  // useful finder behind `v` without changing the mental model on enter.
-  private view: EditorView = "order";
+  // Categories are the stable editing surface; the ordered checklist remains
+  // available behind `v` without making order management the default task.
+  private view: EditorView = "category";
   /** Category tabs: owns the active group, tab/arrow navigation, and the chip
    *  strip; the rows under it stay this component's own (they need pointer
    *  regions the body-less LineBuilders cannot publish). */
@@ -177,7 +180,7 @@ export class StatuslineOrderSubmenu extends Container {
     }
     // Category tabs own tab/arrow navigation while the grouped view is up; any
     // other key falls through to the row handling below.
-    if (this.view === "category" && !this.compact) {
+    if (this.view === "category") {
       const signal = this.tabs.handleInput(data);
       if (signal === "cancel") {
         this.cancel();
@@ -190,6 +193,11 @@ export class StatuslineOrderSubmenu extends Container {
     }
     if (keybindings.matches(data, "tui.select.cancel")) {
       this.cancel();
+      return;
+    }
+    if (data === "1" || data === "2" || data === "3") {
+      const preset = statuslinePresets()[Number(data) - 1];
+      if (preset !== undefined) this.applyPreset(preset.id);
       return;
     }
     if (data === "v" || data === "V") {
@@ -240,6 +248,11 @@ export class StatuslineOrderSubmenu extends Container {
       ...(minimal ? [header[1] ?? header[0] ?? ""] : header),
       ...(minimal ? [] : ["", ...this.previewLines(width).slice(0, compact ? 1 : 4), ""]),
     ];
+    if (!minimal) {
+      lines.push(theme.fg("muted", "quick layouts"));
+      lines.push(this.presetLine(width, lines.length, context));
+      lines.push("");
+    }
     if (tabbed) {
       // The tab strip (Tabs' first line) heads the grouped view; the active
       // group's rows are rendered by this method so they can publish pointer
@@ -269,21 +282,30 @@ export class StatuslineOrderSubmenu extends Container {
       }
       const id = row.id;
       const selected = id === this.selectedId;
-      const position = effective.includes(id)
-        ? String(effective.indexOf(id) + 1).padStart(2, "0")
-        : "--";
-      const enabled = position !== "--";
+      const enabled = effective.includes(id);
       const cursor = selected ? theme.fg("accent", "→") : theme.fg("dim", " ");
-      const positionText = theme.fg(enabled ? "muted" : "dim", position);
       const displayName = statuslineSegmentDisplayName(id);
       const nameText = selected
         ? theme.bold(theme.fg("text", displayName))
         : theme.fg("text", displayName);
-      const marker = enabled ? "shown" : "hidden";
+      const marker = enabled ? "on" : "off";
       const markerText = theme.fg(enabled ? "success" : "dim", marker);
-      const rowLead = `${cursor} ${positionText} ${nameText}`;
-      const gap = " ".repeat(Math.max(2, width - visibleWidth(rowLead) - visibleWidth(marker)));
-      lines.push(truncateToWidth(`${rowLead}${gap}${markerText}`, width, ""));
+      if (tabbed) {
+        const description = STATUSLINE_SEGMENT_LABELS[id] ?? "";
+        lines.push(
+          truncateToWidth(
+            `${cursor} ${markerText} ${nameText} ${theme.fg("muted", `· ${description}`)}`,
+            width,
+            "",
+          ),
+        );
+      } else {
+        const position = enabled ? String(effective.indexOf(id) + 1).padStart(2, "0") : "--";
+        const positionText = theme.fg(enabled ? "muted" : "dim", position);
+        const rowLead = `${cursor} ${positionText} ${nameText}`;
+        const gap = " ".repeat(Math.max(2, width - visibleWidth(rowLead) - visibleWidth(marker)));
+        lines.push(truncateToWidth(`${rowLead}${gap}${markerText}`, width, ""));
+      }
       context?.publish({
         id: `statusline-item-${id}`,
         column: 0,
@@ -390,9 +412,7 @@ export class StatuslineOrderSubmenu extends Container {
   }
 
   private displayView(): EditorView {
-    // A short settings pane cannot carry the category strip, so it presents
-    // the same ordered checklist used by the compact Codex-style editor.
-    return this.compact ? "order" : this.view;
+    return this.view;
   }
 
   /** The whitelist the HUD renders from; an empty editor order means defaults. */
@@ -415,6 +435,48 @@ export class StatuslineOrderSubmenu extends Container {
       theme.fg("dim", `preview · ${count}/${STATUSLINE_SEGMENT_IDS.length} shown · sample values`),
       ...rendered,
     ];
+  }
+
+  private presetLine(width: number, row: number, context?: RenderContext): string {
+    const presets = statuslinePresets();
+    let line = "  ";
+    let column = 2;
+    for (const [index, preset] of presets.entries()) {
+      const label = `${index + 1} ${preset.label}`;
+      const start = column;
+      const colored = theme.fg(this.orderMatches(preset.id) ? "success" : "text", label);
+      const labelWidth = visibleWidth(label);
+      if (this.pinnedBy === undefined) {
+        context?.publish({
+          id: `statusline-preset-${preset.id}`,
+          column: start,
+          row,
+          width: labelWidth,
+          height: 1,
+          handlePointer: (intent) => {
+            if (intent.kind === "activate") this.applyPreset(preset.id);
+          },
+        });
+      }
+      line += `${index === 0 ? "" : "    "}${colored}`;
+      column += labelWidth + (index === presets.length - 1 ? 0 : 4);
+    }
+    return truncateToWidth(line, width, "");
+  }
+
+  private orderMatches(preset: StatuslinePresetId): boolean {
+    const expected = statuslinePresetOrder(preset);
+    return (
+      expected.length === this.effective().length &&
+      expected.every((id, index) => id === this.effective()[index])
+    );
+  }
+
+  private applyPreset(preset: StatuslinePresetId): void {
+    if (this.pinnedBy !== undefined || this.confirmingRestore) return;
+    this.updateOrder(statuslinePresetOrder(preset));
+    this.selectedId = firstSegmentId(this.rows());
+    this.scrollTop = 0;
   }
 
   private updateOrder(next: readonly string[]): void {

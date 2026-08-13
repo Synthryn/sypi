@@ -1,7 +1,9 @@
 import { visibleWidth } from "@synthryn/sypi-tui";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { ReadonlyFooterDataProvider } from "../src/core/footer-data-provider.ts";
 import { NoticesComponent } from "../src/modes/interactive/components/notices.ts";
+import { NotificationCenter } from "../src/modes/interactive/components/notification-center.ts";
+import { StatusNoticesComponent } from "../src/modes/interactive/components/status-notices.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
 
@@ -85,5 +87,20 @@ describe("NoticesComponent", () => {
         expect(visibleWidth(line)).toBeLessThanOrEqual(width);
       }
     }
+  });
+
+  it("composes persistent statuses and transient notifications in the floating rail", () => {
+    const notifications = new NotificationCenter({ requestRender: vi.fn<() => void>() });
+    notifications.publish("info", "session ready");
+    const rail = new StatusNoticesComponent(
+      notifications,
+      footerData({ core: new Map([["native", "sqlite-vec: fallback pure-js"]]) }),
+    );
+
+    const lines = rail.render(120).map((line) => stripAnsi(line));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("session ready");
+    expect(lines[1]).toContain("sqlite-vec: fallback pure-js");
+    rail.dispose();
   });
 });

@@ -6,6 +6,7 @@
  * contents.
  */
 import { visibleWidth } from "../../../extension-api.ts";
+import { truncateToWidth } from "../width.ts";
 import type { Segment, Span, ThemeBgToken } from "./hud-types.ts";
 
 export const SEP: Span = { color: "dim", text: " · " };
@@ -21,6 +22,83 @@ function segmentWidth(segment: Segment): number {
 export function segmentsWidth(segments: readonly Segment[], sepWidth: number, pad: number): number {
   const content = segments.reduce((acc, segment) => acc + segmentWidth(segment) + pad, 0);
   return content + Math.max(0, segments.length - 1) * sepWidth;
+}
+
+/**
+ * Fit a band to one row. Important readings are marked sticky by the segment
+ * builder; when one of them arrives late, the least important visible chips
+ * make room instead of creating another footer row.
+ */
+export function fitSegments(
+  segments: readonly Segment[],
+  columns: number,
+  separator: string,
+  pad: number = 0,
+): Segment[] {
+  const width = Math.max(1, Math.floor(columns));
+  const separatorWidth = visibleWidth(separator);
+  const fits = (candidate: readonly Segment[]): boolean =>
+    segmentsWidth(candidate, separatorWidth, pad) <= width;
+  const chosen: Segment[] = [];
+
+  for (const segment of segments) {
+    const candidate = [...chosen, segment];
+    if (fits(candidate)) {
+      chosen.push(segment);
+      continue;
+    }
+
+    if (segment.sticky === true) {
+      while (!fits([...chosen, segment])) {
+        let removable = -1;
+        for (let index = chosen.length - 1; index >= 0; index -= 1) {
+          if (chosen[index]?.sticky !== true) {
+            removable = index;
+            break;
+          }
+        }
+        if (removable === -1) break;
+        chosen.splice(removable, 1);
+      }
+      if (fits([...chosen, segment])) chosen.push(segment);
+      continue;
+    }
+  }
+  // Keep a useful value even when the first segment alone is wider than the
+  // terminal; truncateSpans() below makes that single value safe.
+  if (chosen.length === 0 && segments[0] !== undefined) chosen.push(segments[0]);
+  return chosen;
+}
+
+/** Truncate a painted span line without losing the spans that fit before it. */
+export function truncateSpans(spans: readonly Span[], columns: number): Span[] {
+  const width = Math.max(1, Math.floor(columns));
+  if (spans.reduce((acc, span) => acc + visibleWidth(span.text), 0) <= width) {
+    return spans.map((span) => ({ ...span }));
+  }
+
+  const marker = "…";
+  const markerWidth = visibleWidth(marker);
+  const textWidth = Math.max(0, width - markerWidth);
+  const out: Span[] = [];
+  let remaining = textWidth;
+  for (const span of spans) {
+    if (remaining <= 0) break;
+    const spanWidth = visibleWidth(span.text);
+    if (spanWidth <= remaining) {
+      out.push({ ...span });
+      remaining -= spanWidth;
+      continue;
+    }
+    const text = truncateToWidth(span.text, remaining, "");
+    if (text !== "") out.push({ ...span, text });
+    remaining = 0;
+  }
+
+  const source = out.at(-1) ?? spans[0];
+  if (source === undefined) return [];
+  const { action: _action, ...markerSource } = source;
+  return [...out, { ...markerSource, color: "dim", text: marker }];
 }
 
 /** Pack complete segments into rows without splitting a chip or separator. */

@@ -199,23 +199,23 @@ describe("package-owned statusline components", () => {
     expect(lines[1]).not.toContain("elapsed ");
   });
 
-  it("keeps persistent statuses inside the HUD footer", () => {
+  it("keeps persistent statuses out of the HUD footer", () => {
     const lines = renderHud(
       {
         modelName: "test-model",
         profile: "personal",
         usage: [],
-        footerStatuses: ["caffeinate: display awake", "sqlite-vec: fallback pure-js"],
       },
       Date.UTC(2026, 0, 1),
       160,
     ).map((line) => line.map((span) => span.text).join(""));
 
-    expect(lines.at(-1)).toBe("caffeinate: display awake · sqlite-vec: fallback pure-js");
+    expect(lines.join("\n")).not.toContain("caffeinate: display awake");
+    expect(lines.join("\n")).not.toContain("sqlite-vec: fallback pure-js");
     expect(lines.every((line) => visibleWidth(line) <= 160)).toBe(true);
   });
 
-  it("wraps complete segments instead of dropping overflow", () => {
+  it("fits the HUD into two stable rows instead of wrapping overflow", () => {
     const now = Date.UTC(2026, 0, 1, 0, 1, 0);
     const lines = renderHud(
       {
@@ -237,15 +237,11 @@ describe("package-owned statusline components", () => {
       38,
     ).map((line) => line.map((span) => span.text).join(""));
 
-    expect(lines.length).toBeGreaterThan(2);
+    expect(lines.length).toBeLessThanOrEqual(2);
     expect(lines.every((line) => visibleWidth(line) <= 38)).toBe(true);
-    const text = lines.join("\n");
-    expect(text).toContain("feature/statusline");
-    expect(text).toContain("↑2");
-    expect(text).toContain("+24");
-    expect(text).toContain("-6");
-    expect(text).toContain("$1.23");
-    expect(text).toContain("~/work/sypi");
+    expect(lines[0]).toContain(`${ICONS.profile} personal`);
+    expect(lines[0]).not.toContain("feature/statusline");
+    expect(lines[1]).toContain("$1.23");
     expect(lines.every((line) => !line.startsWith(" · "))).toBe(true);
   });
 

@@ -122,8 +122,6 @@ export interface HudState {
   activeAgent?: string;
   /** The subagents footer pill set via ctx.ui.setStatus (read off FooterDataProvider). */
   agentsPill?: string;
-  /** Persistent extension/core statuses rendered inside the HUD footer. */
-  footerStatuses?: readonly string[];
   /** One ledger reading per provider that has something to say. */
   usage: UsageReading[];
   /** The session-wide permission bypass is active. */
