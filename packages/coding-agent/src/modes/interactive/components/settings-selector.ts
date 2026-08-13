@@ -42,6 +42,7 @@ import {
   type SettingsFocus,
 } from "./settings-selector-layout.ts";
 import { renderNarrowPane, renderProfileFocusPane } from "./settings-selector-responsive.ts";
+import { renderSettingsTwoPane } from "./settings-selector-two-pane.ts";
 import { withDebugModeRefresh } from "./settings-debug.ts";
 import {
   renderSettingsSearch,
@@ -420,62 +421,25 @@ export class SettingsSelectorComponent extends Container {
   }
 
   private renderTwoPane(width: number, context?: RenderContext): string[] {
-    const viewportRows = settingsViewportRows();
-    const sidebarWidth = Math.min(SETTINGS_SIDEBAR_COLUMNS, Math.max(20, Math.floor(width * 0.28)));
-    const contentWidth = Math.max(20, width - sidebarWidth - SETTINGS_COLUMN_GUTTER);
-    const inCategories = this.focus === "categories";
-    const footer = settingsFooterLines({
+    return renderSettingsTwoPane({
       width,
+      context,
       focus: this.focus,
       activeCategory: this.activeCategory,
+      categoryLabel: this.categoryDisplayLabel(this.activeCategory),
       hasProfileWorkspace: this.profilesWorkspace !== undefined,
       submenuOpen: this.settingsList.isSubmenuOpen(),
       contentOwnsFooter: this.focus === "settings" && this.directContent.has(this.activeCategory),
+      categoryList: this.categoryList,
+      focusPane: (focus) => {
+        this.focus = focus;
+      },
+      setSettingsViewport: (bodyRows, contentWidth) =>
+        this.setSettingsViewport(bodyRows, contentWidth, this.shouldRenderInlineInspector()),
+      settingsContent: (contentWidth, contentContext) =>
+        this.settingsContent(contentWidth, contentContext),
+      paneContext: (paneContext, focus) => this.paneContext(paneContext, focus),
     });
-    const header = [
-      theme.bold(theme.fg("accent", truncateToWidth("settings", width, ""))),
-      twoPaneLabelsRow(
-        sidebarWidth,
-        contentWidth,
-        inCategories,
-        this.categoryDisplayLabel(this.activeCategory),
-      ),
-    ];
-    publishRailRegions(
-      context,
-      header.length - 1,
-      sidebarWidth,
-      contentWidth,
-      () => {
-        this.focus = "categories";
-      },
-      () => {
-        this.focus = "settings";
-      },
-    );
-    const bodyRows = Math.max(1, viewportRows - header.length - footer.length - 1);
-    this.setSettingsViewport(bodyRows, contentWidth, this.shouldRenderInlineInspector());
-    this.categoryList.setMaxVisible(bodyRows);
-    const categories = this.categoryList.render(
-      sidebarWidth,
-      context === undefined
-        ? undefined
-        : this.paneContext(context.offset(header.length, 0), "categories"),
-    );
-    const settings = this.settingsContent(
-      contentWidth,
-      context === undefined
-        ? undefined
-        : this.paneContext(context.offset(header.length, sidebarWidth + 3), "settings"),
-    );
-    const body: string[] = [];
-    for (let index = 0; index < bodyRows; index += 1) {
-      const left = settingsPaneLine(categories[index] ?? "", sidebarWidth, inCategories);
-      const right = settingsPaneLine(settings[index] ?? "", contentWidth, !inCategories);
-      const border = theme.fg(inCategories ? "borderAccent" : "borderMuted", "│");
-      body.push(`${left} ${border} ${right}`);
-    }
-    return [...header, ...body, "", ...footer];
   }
 
   private renderThreePane(width: number, context?: RenderContext): string[] {
