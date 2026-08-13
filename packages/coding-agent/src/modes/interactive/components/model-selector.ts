@@ -4,7 +4,6 @@ import {
   type Focusable,
   fuzzyFilter,
   getKeybindings,
-  Input,
   Spacer,
   Text,
   type RenderContext,
@@ -13,7 +12,9 @@ import {
 import type { ModelRuntime } from "../../../core/model-runtime.ts";
 import type { SettingsManager } from "../../../core/settings-manager.ts";
 import { FocusScope } from "../../../core/tui/focus-scope.ts";
+import { composeComponent } from "../../../core/tui/interaction.ts";
 import { Picker } from "../../../core/tui/picker.ts";
+import { TextPrompt } from "../../../core/tui/text-prompt.ts";
 import { getModelSelectorSearchText } from "../model-search.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
@@ -57,7 +58,7 @@ class ModelPaneController {
  */
 export class ModelSelectorComponent extends Container implements Focusable {
   readonly pointerPolicy = "full" as const;
-  private searchInput: Input;
+  private searchInput: TextPrompt;
 
   // Focusable implementation - propagate to searchInput for IME cursor positioning
   private isFocused = false;
@@ -125,17 +126,26 @@ export class ModelSelectorComponent extends Container implements Focusable {
     this.addChild(new Text(theme.fg("warning", hintText), 0, 0));
     this.addChild(new Spacer(1));
 
-    // Create search input
-    this.searchInput = new Input();
-    if (initialSearchInput) {
-      this.searchInput.setValue(initialSearchInput);
-    }
-    this.searchInput.onSubmit = () => {
-      // Enter on search input selects the first filtered item
-      const selected = this.filteredModels[this.selectedIndex];
-      if (selected !== undefined) this.handleSelect(selected.model);
-    };
-    this.addChild(this.searchInput);
+    this.searchInput = new TextPrompt({
+      theme,
+      ...(initialSearchInput === undefined ? {} : { initialValue: initialSearchInput }),
+      requestRender: () => this.tui.requestRender(),
+      onSubmit: () => {
+        const selected = this.filteredModels[this.selectedIndex];
+        if (selected !== undefined) this.handleSelect(selected.model);
+      },
+      onCancel: () => {
+        this.close();
+        this.onCancelCallback();
+      },
+    });
+    this.searchInput.focused = this.isFocused;
+    this.addChild(
+      composeComponent(this.searchInput, {
+        childOwnership: "borrowed",
+        render: (prompt, width, context) => prompt.renderViewport(width, 1, context),
+      }),
+    );
 
     this.paneScope = new FocusScope(
       [
@@ -383,7 +393,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
     return renderModelSelectorWorkspace(
       safeWidth,
       context,
-      this.searchInput.render(safeWidth),
+      this.searchInput.renderViewport(safeWidth, 1),
       {
         allModels: this.allModels,
         filteredModels: this.filteredModels,
@@ -511,6 +521,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
   }
 
   private updateSearch(keyData: string): void {
+    if (keyData === "\t" || keyData === "\u001b[Z") return;
     this.searchInput.handleInput(keyData);
     this.filterModels(this.searchInput.getValue());
   }

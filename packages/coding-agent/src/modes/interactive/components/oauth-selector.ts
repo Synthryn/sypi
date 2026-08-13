@@ -5,7 +5,6 @@ import {
   type Focusable,
   fuzzyFilter,
   getKeybindings,
-  Input,
   type PointerIntent,
   type RenderContext,
   Spacer,
@@ -13,6 +12,7 @@ import {
   type TuiInputLayer,
   TruncatedText,
 } from "@synthryn/sypi-tui";
+import { composeComponent } from "../../../core/tui/interaction.ts";
 import { legendComponent } from "../../../core/tui/legend.ts";
 import {
   COMMIT_BINDING,
@@ -21,6 +21,7 @@ import {
   KEY_ESC,
 } from "../../../core/tui/list-surface-event.ts";
 import { Picker } from "../../../core/tui/picker.ts";
+import { TextPrompt } from "../../../core/tui/text-prompt.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 
@@ -258,7 +259,7 @@ export function formatAuthSelectorProviderType(authType: AuthSelectorProvider["a
  * Component that renders an auth provider selector
  */
 export class OAuthSelectorComponent extends Container implements Focusable {
-  private searchInput: Input;
+  private searchInput: TextPrompt;
 
   // Focusable implementation - propagate to search input for IME cursor positioning
   private isFocused = false;
@@ -318,17 +319,24 @@ export class OAuthSelectorComponent extends Container implements Focusable {
     this.addChild(new TruncatedText(theme.fg("accent", theme.bold(title)), 1, 0));
     this.addChild(new Spacer(1));
 
-    this.searchInput = new Input();
-    if (initialSearchInput) {
-      this.searchInput.setValue(initialSearchInput);
-    }
-    this.searchInput.onSubmit = () => {
-      const selectedProvider = this.filteredProviders[this.selectedIndex];
-      if (selectedProvider) {
-        void this.onSelectCallback(selectedProvider.id, selectedProvider.authType);
-      }
-    };
-    this.addChild(this.searchInput);
+    this.searchInput = new TextPrompt({
+      theme,
+      ...(initialSearchInput === undefined ? {} : { initialValue: initialSearchInput }),
+      onSubmit: () => {
+        const selectedProvider = this.filteredProviders[this.selectedIndex];
+        if (selectedProvider !== undefined) {
+          void this.onSelectCallback(selectedProvider.id, selectedProvider.authType);
+        }
+      },
+      onCancel: this.onCancelCallback,
+    });
+    this.searchInput.focused = this.isFocused;
+    this.addChild(
+      composeComponent(this.searchInput, {
+        childOwnership: "borrowed",
+        render: (prompt, width, context) => prompt.renderViewport(width, 1, context),
+      }),
+    );
     this.addChild(new Spacer(1));
 
     // Create list container
@@ -483,6 +491,7 @@ export class OAuthSelectorComponent extends Container implements Focusable {
     }
     // Pass everything else to search input
     else {
+      if (keyData === "\t" || keyData === "\u001b[Z") return;
       this.searchInput.handleInput(keyData);
       this.filterProviders(this.searchInput.getValue());
     }
