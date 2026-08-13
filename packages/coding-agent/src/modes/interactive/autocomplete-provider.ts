@@ -45,6 +45,7 @@ export interface AutocompleteExtensionCommand {
   readonly name: string;
   readonly invocationName: string;
   readonly sourceInfo: SourceInfo;
+  readonly commandPalette?: "inherited";
   readonly description?: string;
   readonly hidden?: boolean;
   readonly disabled?: boolean;
@@ -61,8 +62,9 @@ export interface AutocompleteSkillCommand {
   readonly sourceInfo: SourceInfo;
 }
 
-type ExtensionPaletteCommand = PaletteSlashCommand & {
-  readonly hiddenFromExtensionPalette?: boolean;
+type RoutedExtensionCommand = PaletteSlashCommand & {
+  readonly commandPalette?: "inherited";
+  readonly hiddenFromInheritedPalette?: boolean;
 };
 
 export interface InteractiveAutocompleteProviderOptions {
@@ -84,8 +86,8 @@ export interface InteractiveAutocompleteProviderOptions {
 const SETTINGS_CANDIDATE_PREFIX = "settings:";
 const SETTINGS_PREFIX = ":";
 const SETTINGS_ROUTE_PATTERN = /^\s*:([^\s]*)$/u;
-const EXTENSION_PREFIX = ">";
-const EXTENSION_ROUTE_PATTERN = /^\s*>([^\s]*)$/u;
+const INHERITED_PREFIX = ">";
+const INHERITED_ROUTE_PATTERN = /^\s*>([^\s]*)$/u;
 const CONTEXT_CANDIDATE_PREFIX = "context:";
 
 function replacePrefix(
@@ -283,7 +285,6 @@ export function createInteractiveAutocompleteProvider(
       ...(command.argumentHint ? { argumentHint: command.argumentHint } : {}),
       ...(command.description ? { inlineHint: command.description } : {}),
     },
-    hiddenFromCommandPalette: true,
   }));
 
   const builtinCommandNames = new Set([
@@ -291,7 +292,7 @@ export function createInteractiveAutocompleteProvider(
     profileRoute.candidate.invocationText,
     ...BUILTIN_SLASH_COMMAND_ALIASES.map((command) => command.name),
   ]);
-  const extensionCommands: ExtensionPaletteCommand[] = options.extensionCommands
+  const extensionCommands: RoutedExtensionCommand[] = options.extensionCommands
     .filter((command) => !builtinCommandNames.has(command.name) && command.name !== "provider")
     .map((command) => ({
       candidate: {
@@ -304,16 +305,19 @@ export function createInteractiveAutocompleteProvider(
         ...(command.disabledRemedy ? { disabledRemedy: command.disabledRemedy } : {}),
         ...(command.description ? { inlineHint: command.description } : {}),
       },
-      hiddenFromCommandPalette: true,
-      ...(command.hidden === true ? { hiddenFromExtensionPalette: true } : {}),
+      ...(command.commandPalette === "inherited" || command.hidden === true
+        ? { hiddenFromCommandPalette: true }
+        : {}),
+      ...(command.commandPalette === "inherited" ? { commandPalette: "inherited" } : {}),
+      ...(command.hidden === true ? { hiddenFromInheritedPalette: true } : {}),
       ...(command.getArgumentCompletions === undefined
         ? {}
         : { getArgumentCompletions: command.getArgumentCompletions }),
     }));
-  const extensionPaletteCommands: PaletteSlashCommand[] = [
-    ...extensionCommands.filter((command) => command.hiddenFromExtensionPalette !== true),
-    ...templateCommands,
-  ];
+  const inheritedPaletteCommands: PaletteSlashCommand[] = extensionCommands.filter(
+    (command) =>
+      command.commandPalette === "inherited" && command.hiddenFromInheritedPalette !== true,
+  );
 
   options.skillCommands.clear();
   const launcherSkills: AutocompleteSkillCommand[] = [];
@@ -334,7 +338,7 @@ export function createInteractiveAutocompleteProvider(
   provider = createContextReferenceProvider(provider);
   provider = createSkillLauncherProvider(provider, launcherSkills);
   provider = createSettingsRouteProvider(provider, options.getSettingValue);
-  provider = createExtensionLauncherProvider(provider, extensionPaletteCommands);
+  provider = createInheritedLauncherProvider(provider, inheritedPaletteCommands);
   return createShellLauncherProvider(
     provider,
     options.getComposerHistory,
@@ -440,7 +444,7 @@ function recentShellCommands(history: readonly string[]): ComposerShellCommand[]
   });
 }
 
-function createExtensionLauncherProvider(
+function createInheritedLauncherProvider(
   provider: AutocompleteProvider,
   commands: readonly PaletteSlashCommand[],
 ): AutocompleteProvider {
@@ -448,12 +452,12 @@ function createExtensionLauncherProvider(
     triggerCharacters: [
       ...new Set([
         ...(provider.triggerCharacters ?? []),
-        ...(commands.length === 0 ? [] : [EXTENSION_PREFIX]),
+        ...(commands.length === 0 ? [] : [INHERITED_PREFIX]),
       ]),
     ],
     getSuggestions: async (lines, cursorLine, cursorCol, requestOptions) => {
       const beforeCursor = (lines[cursorLine] ?? "").slice(0, cursorCol);
-      const launcherMatch = EXTENSION_ROUTE_PATTERN.exec(beforeCursor);
+      const launcherMatch = INHERITED_ROUTE_PATTERN.exec(beforeCursor);
       if (launcherMatch === null) {
         return provider.getSuggestions(lines, cursorLine, cursorCol, requestOptions);
       }
@@ -486,11 +490,11 @@ function createExtensionLauncherProvider(
             candidate: command.candidate,
           };
         }),
-        prefix: EXTENSION_PREFIX + query,
+        prefix: INHERITED_PREFIX + query,
       };
     },
     applyCompletion: (lines, cursorLine, cursorCol, item, prefix) => {
-      if (!prefix.startsWith(EXTENSION_PREFIX)) {
+      if (!prefix.startsWith(INHERITED_PREFIX)) {
         return provider.applyCompletion(lines, cursorLine, cursorCol, item, prefix);
       }
       return replacePrefix(lines, cursorLine, cursorCol, prefix, "/" + item.value);

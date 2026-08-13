@@ -111,7 +111,6 @@ const NEXT_EXTENSION_API_REVISION = "0.5";
  * command registers, so a name reaches the docs only with a working route.
  */
 const PUBLIC_OPTIONAL_COMMANDS = [
-  ["ast-edit", "ast-edit"],
   ["atlassian", "atlassian"],
   ["budget", "budget"],
   ["caffeinate", "caffeinate"],

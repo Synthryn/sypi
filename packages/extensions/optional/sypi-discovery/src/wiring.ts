@@ -145,23 +145,35 @@ export function expandMarkdownArgs(content: string, args: string[]): string {
   );
 }
 
+type NativeCommandOptions = Parameters<ExtensionAPI["registerCommand"]>[1];
+type InheritedCommandOptions = NativeCommandOptions & {
+  readonly commandPalette: "inherited";
+};
+
+function inheritedCommand(options: NativeCommandOptions): InheritedCommandOptions {
+  return { ...options, commandPalette: "inherited" };
+}
+
 function registerDiscoveredCommand(api: ExtensionAPI, item: CommandCapability): void {
-  api.registerCommand(item.name, {
-    description: `discovered ${item.source} ${item.format} command (${item.path})`,
-    handler: async (args, ctx): Promise<void> => {
-      const content = readCommandMarkdown(item.path);
-      if (content === null) {
-        // A file removed since the scan; the command stays registered but
-        // tells the user why it cannot run.
-        ctx.ui.notify(
-          `discovery: command ${item.name} no longer readable at ${item.path}`,
-          "warning",
-        );
-        return;
-      }
-      api.sendUserMessage(expandMarkdownArgs(content, splitArgs(args)));
-    },
-  });
+  api.registerCommand(
+    item.name,
+    inheritedCommand({
+      description: `discovered ${item.source} ${item.format} command (${item.path})`,
+      handler: async (args, ctx): Promise<void> => {
+        const content = readCommandMarkdown(item.path);
+        if (content === null) {
+          // A file removed since the scan; the command stays registered but
+          // tells the user why it cannot run.
+          ctx.ui.notify(
+            `discovery: command ${item.name} no longer readable at ${item.path}`,
+            "warning",
+          );
+          return;
+        }
+        api.sendUserMessage(expandMarkdownArgs(content, splitArgs(args)));
+      },
+    }),
+  );
 }
 
 const EXEC_TOOL_TIMEOUT_MS = 60_000;

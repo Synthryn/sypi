@@ -68,7 +68,11 @@ function seedFullLayout(homeDir: string, cwd: string): void {
     ".claude/skills/user-skill/SKILL.md",
     "---\nname: user-skill\ndescription: user skill\n---\nDo the user thing.\n",
   );
-  write(homeDir, ".claude/commands/greet.md", "---\nname: greet\n---\nSay hello to $ARGUMENTS.\n");
+  write(
+    homeDir,
+    ".claude/commands/plannanator.md",
+    "---\nname: plannanator\n---\nPlan $ARGUMENTS.\n",
+  );
   writeJson(homeDir, ".claude/mcp.json", {
     mcpServers: { "user-db": { command: "node", args: ["user-db.js"] } },
   });
@@ -264,7 +268,10 @@ describe("sypi-discovery enabled + trusted project", () => {
         .toSorted(),
     ).toEqual(["proj-db", "root-db", "user-db"]);
     expect(getExternalMcpServers()[0]?.transport.command).toBeDefined();
-    expect([...h.commands.keys()].toSorted()).toEqual(["discovery", "greet", "projcmd"]);
+    expect([...h.commands.keys()].toSorted()).toEqual(["discovery", "plannanator", "projcmd"]);
+    expect(h.commands.get("plannanator")).toMatchObject({ commandPalette: "inherited" });
+    expect(h.commands.get("projcmd")).toMatchObject({ commandPalette: "inherited" });
+    expect(h.commands.get("discovery")).not.toMatchObject({ commandPalette: "inherited" });
     expect([...h.tools.keys()].toSorted()).toEqual(["user-tool"]);
   });
 
@@ -275,10 +282,10 @@ describe("sypi-discovery enabled + trusted project", () => {
     trustAll(h);
     await h.emit("session_start", { type: "session_start" });
 
-    await h.runCommand("greet", "world");
+    await h.runCommand("plannanator", "world");
     const sent = h.sentMessages.at(-1);
     // The prompt body keeps the file's bytes, trailing newline included.
-    expect(sent?.content).toBe("Say hello to world.\n");
+    expect(sent?.content).toBe("Plan world.\n");
   });
 
   it("a discovered exec tool runs its script and reports output", async () => {
@@ -336,7 +343,7 @@ describe("sypi-discovery project-trust gate", () => {
     );
     expect(getExternalSkillRoots()).toEqual([]);
     expect(getExternalMcpServers()).toEqual([]);
-    expect(h.commands.has("greet")).toBe(false);
+    expect(h.commands.has("plannanator")).toBe(false);
     expect(h.tools.has("user-tool")).toBe(false);
 
     await h.runCommand("discovery");
@@ -433,7 +440,7 @@ describe("sypi-discovery command-name collisions", () => {
     const status = applyDiscovery(h.pi, h.ctx, { homeDir, agentDir: h.home });
     expect(status.skippedCommands.toSorted()).toEqual(["discovery", "trust"]);
     expect(status.registeredCommands).toBe(2);
-    expect(h.commands.has("greet")).toBe(true);
+    expect(h.commands.has("plannanator")).toBe(true);
     // The winner survives: "discovery" still resolves to the extension command.
     expect(h.commands.get("discovery")?.description).toContain("External harness discovery");
 

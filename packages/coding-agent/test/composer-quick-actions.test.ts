@@ -18,6 +18,10 @@ describe("composer quick actions", () => {
       "controls",
       "history",
     ]);
+    expect(composerHelpItems().find((item) => item.value === ">")?.label).toBe("> inherited");
+    expect(composerHelpItems().find((item) => item.value === "/")?.description).toContain(
+      "installed extension",
+    );
   });
 
   it("deduplicates history and narrows to shell entries from a shell draft", () => {

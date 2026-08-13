@@ -163,7 +163,7 @@ describe("package composer", () => {
     expect(composer.render(80).join("\n")).not.toContain("Make it yours now");
   });
 
-  it("advertises the quick-entry prefixes when space allows", () => {
+  it("keeps the idle hint concise and leaves launcher inventory to help", () => {
     initTheme("dark");
     const composer = new ComposerEditor(
       new TUI(new VirtualTerminal(100, 8)),
@@ -172,14 +172,16 @@ describe("package composer", () => {
     );
 
     const bottom = stripSgr(composer.render(100).at(-1) ?? "");
-    expect(bottom).toContain("/ commands");
-    expect(bottom).toContain(": settings");
-    expect(bottom).toContain("> extensions");
-    expect(bottom).toContain("$ skills");
-    expect(bottom).toContain("@ context");
-    expect(bottom).toContain("! shell");
+    expect(bottom).toContain("enter send");
     expect(bottom).toContain("? help");
-    expect(bottom).toContain("= controls");
+    expect(bottom).toContain("shift+tab plan");
+    expect(bottom).not.toContain("/ commands");
+    expect(bottom).not.toContain(": settings");
+    expect(bottom).not.toContain("> inherited");
+    expect(bottom).not.toContain("$ skills");
+    expect(bottom).not.toContain("@ context");
+    expect(bottom).not.toContain("! shell");
+    expect(bottom).not.toContain("= controls");
   });
 
   it("reserves ? and = only for an empty composer and keeps ctrl+r global", () => {

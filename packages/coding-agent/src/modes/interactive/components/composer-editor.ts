@@ -191,22 +191,15 @@ export class ComposerEditor extends CustomEditor {
    */
   private idleHint(width: number): string {
     const selectionKey = getKeybindings().getKeys("tui.pointer.textSelection")[0];
-    const base =
-      width < 30
-        ? "enter send  /  ?"
-        : width < 50
-          ? "enter send  / commands  ? help"
-          : width < 70
-            ? "enter send  / commands  @ context  ! shell  ? help"
-            : width < 90
-              ? "enter send  / commands  @ context  ! shell  ? help  shift+tab plan"
-              : "enter send  / commands  : settings  > extensions  $ skills  @ context  ! shell  ? help  = controls";
-    const completion = width >= 120 ? `${base}  tab complete  shift+tab plan` : base;
+    const base = "enter send  ? help";
+    const completion = width >= 70 ? `${base}  shift+tab plan` : base;
     const selection =
-      selectionKey === undefined ? "" : `  ${formatKeyText(selectionKey)} select text`;
+      width < 120 || selectionKey === undefined
+        ? ""
+        : `  ${formatKeyText(selectionKey)} select text`;
     return visibleWidth(completion + selection) <= Math.max(0, width - 4)
       ? completion + selection
-      : completion;
+      : base;
   }
 
   /**

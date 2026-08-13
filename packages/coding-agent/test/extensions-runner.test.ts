@@ -1535,6 +1535,34 @@ describe("ExtensionRunner", () => {
       expect(missing).toBeUndefined();
     });
 
+    it("preserves inherited command routing metadata through resolution", async () => {
+      const runtime = createExtensionRuntime();
+      const extension = await loadExtensionFromFactory(
+        (api) => {
+          const inheritedCommand = {
+            commandPalette: "inherited" as const,
+            handler: async (): Promise<void> => {},
+          };
+          api.registerCommand("plannanator", inheritedCommand);
+        },
+        tempDir,
+        createEventBus(),
+        runtime,
+        "<inline:inherited-command>",
+      );
+      const runner = new ExtensionRunner(
+        [extension],
+        runtime,
+        tempDir,
+        sessionManager,
+        modelRegistry,
+      );
+      const command = runner.getCommand("plannanator");
+      if (command === undefined) throw new Error("expected inherited command");
+
+      expect(Reflect.get(command, "commandPalette")).toBe("inherited");
+    });
+
     it("suffixes duplicate extension commands in insertion order", async () => {
       fs.writeFileSync(path.join(extensionsDir, "cmd-a.ts"), sharedCommandCode("First command"));
       fs.writeFileSync(path.join(extensionsDir, "cmd-b.ts"), sharedCommandCode("Second command"));

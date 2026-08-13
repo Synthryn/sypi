@@ -220,6 +220,15 @@ describe("InteractiveMode canonical command aliases", () => {
     expect(context.showSettingsSelector).not.toHaveBeenCalled();
   });
 
+  it("passes /doctor through to its registered SyPi command", async () => {
+    const context = createContext(["doctor"]);
+
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/doctor");
+
+    expect(context.pendingUserInputs).toEqual([{ text: "/doctor", images: [] }]);
+    expect(context.showSettingsSelector).not.toHaveBeenCalled();
+  });
+
   it("defers a direct theme selection to the extension that owns /theme", async () => {
     const context = createContext(["theme"]);
 
@@ -326,10 +335,22 @@ describe("InteractiveMode canonical command aliases", () => {
     expect(canonical?.description).toContain("via /quit");
   });
 
-  it("keeps installed commands out of the core palette and in the extension palette", async () => {
-    const sourceInfo = {
-      path: "packages/extensions/core/sypi-ext",
+  it("routes SyPi commands through slash and inherited commands through greater-than", async () => {
+    const sypiSourceInfo = {
+      path: "packages/extensions/core/sypi-doctor",
       source: "local",
+      scope: "user",
+      origin: "package",
+    } satisfies SourceInfo;
+    const inheritedSourceInfo = {
+      path: "/tmp/.claude/commands/plannanator.md",
+      source: "claude",
+      scope: "project",
+      origin: "top-level",
+    } satisfies SourceInfo;
+    const thirdPartySourceInfo = {
+      path: "/tmp/node_modules/@acme/sypi-sync/index.js",
+      source: "npm:@acme/sypi-sync@1.0.0",
       scope: "user",
       origin: "package",
     } satisfies SourceInfo;
@@ -337,24 +358,43 @@ describe("InteractiveMode canonical command aliases", () => {
       createAutocompleteProviderOptions({
         extensionCommands: [
           {
-            name: "ast-grep",
-            invocationName: "ast-grep",
-            description: "Search code structurally",
-            sourceInfo,
+            name: "doctor",
+            invocationName: "doctor",
+            description: "Run health diagnostics",
+            sourceInfo: sypiSourceInfo,
+          },
+          {
+            name: "atlassian",
+            invocationName: "atlassian",
+            description: "Open Atlassian accounts",
+            sourceInfo: sypiSourceInfo,
+          },
+          {
+            name: "plannanator",
+            invocationName: "plannanator",
+            commandPalette: "inherited",
+            description: "Inherited planning command",
+            sourceInfo: inheritedSourceInfo,
+          },
+          {
+            name: "third-party-sync",
+            invocationName: "third-party-sync",
+            description: "Third-party SyPi command",
+            sourceInfo: thirdPartySourceInfo,
           },
           {
             name: "ext",
             invocationName: "ext",
-            description: "An installed extension command",
+            description: "Hidden compatibility command",
             hidden: true,
-            sourceInfo,
+            sourceInfo: sypiSourceInfo,
           },
         ],
         promptTemplates: [
           {
             name: "markdown-review",
-            description: "Review a change from a Markdown prompt",
-            sourceInfo,
+            description: "Native SyPi prompt template",
+            sourceInfo: sypiSourceInfo,
           },
         ],
       }),
@@ -365,24 +405,27 @@ describe("InteractiveMode canonical command aliases", () => {
     });
 
     const names = suggestions?.items.map((item) => item.value) ?? [];
-    expect(names).not.toContain("ast-grep");
-    expect(names).not.toContain("markdown-review");
+    expect(names).toContain("doctor");
+    expect(names).toContain("atlassian");
+    expect(names).toContain("markdown-review");
+    expect(names).toContain("third-party-sync");
+    expect(names).not.toContain("plannanator");
+    expect(names).not.toContain("ast-edit");
     expect(names).not.toContain("ext");
 
-    const extensionPalette = await provider.getSuggestions([">ast"], 0, 4, {
+    const inheritedPalette = await provider.getSuggestions([">plan"], 0, 5, {
       signal: new AbortController().signal,
       force: false,
     });
-    expect(extensionPalette?.prefix).toBe(">ast");
+    expect(inheritedPalette?.prefix).toBe(">plan");
     expect(provider.triggerCharacters).toContain(">");
-    expect(extensionPalette?.items.map((item) => item.value)).toContain("ast-grep");
-    expect(extensionPalette?.items.map((item) => item.value)).not.toContain("ext");
-    const extensionItem = extensionPalette?.items.find((item) => item.value === "ast-grep");
-    if (extensionPalette === null || extensionItem === undefined) {
-      throw new Error("extension palette suggestion missing");
+    expect(inheritedPalette?.items.map((item) => item.value)).toEqual(["plannanator"]);
+    const inheritedItem = inheritedPalette?.items[0];
+    if (inheritedPalette === null || inheritedItem === undefined) {
+      throw new Error("inherited palette suggestion missing");
     }
     expect(
-      provider.applyCompletion([">ast"], 0, 4, extensionItem, extensionPalette.prefix).lines,
-    ).toEqual(["/ast-grep"]);
+      provider.applyCompletion([">plan"], 0, 5, inheritedItem, inheritedPalette.prefix).lines,
+    ).toEqual(["/plannanator"]);
   });
 });

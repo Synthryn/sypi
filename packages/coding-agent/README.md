@@ -145,7 +145,8 @@ The editor can be temporarily replaced by other UI, like built-in `/settings` or
 | External editor    | Ctrl+G opens `externalEditor`, `$VISUAL`, `$EDITOR`, Notepad on Windows, or `nano` elsewhere |
 | Clipboard          | Ctrl+V to paste an image or text (Alt+V on Windows), or drag images onto terminal            |
 | Skills             | Type `$` to fuzzy-search installed skills                                                    |
-| Extension commands | Type `>` to fuzzy-search installed extension commands and prompt templates                   |
+| SyPi commands      | Type `/` to fuzzy-search built-in, installed extension, and prompt-template commands         |
+| Inherited commands | Type `>` to fuzzy-search commands imported from supported external agent configurations      |
 | Bash commands      | Type `!` for recent commands and project scripts; `!!` excludes output from model context    |
 | Quick access       | On empty input, `?` opens help and `=` opens live controls; Ctrl+R searches sent input       |
 
@@ -156,11 +157,12 @@ opens the same picker or settings destination available from the keyboard.
 
 ### Commands
 
-Type `/` in the editor to trigger built-in commands. Installed [extensions](#extensions) and [prompt
-templates](#prompt-templates) remain directly invokable as `/name` without adding rows to the core
-palette. Type `>` to search installed extension commands and prompt templates; choosing one invokes
-its `/name` command. Type `:` to search settings by name, category, or current value and deep-link
-to the selected row. [Skills](#skills) are available as `$name`.
+Type `/` in the editor to search built-in commands, installed [extension](#extensions) commands,
+and native [prompt templates](#prompt-templates). Official, optional, and third-party SyPi
+extensions all use this palette. Type `>` to search commands inherited from supported external
+agent configurations; choosing one invokes its `/name` command. Type `:` to search settings by
+name, category, or current value and deep-link to the selected row. [Skills](#skills) are available
+as `$name`.
 
 | Command                       | Description                                                                |
 | ----------------------------- | -------------------------------------------------------------------------- |

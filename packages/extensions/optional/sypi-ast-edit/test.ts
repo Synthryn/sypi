@@ -84,7 +84,7 @@ describe("sypi-ast-edit", () => {
     const output = optionalAstGrepPath("darwin-arm64", harness.home) ?? "";
     expect(existsSync(output)).toBe(true);
     expect(readFileSync(output)).toEqual(binary);
-    expect(astGrepInstallRemedy()).toContain("/ast-edit install");
+    expect(astGrepInstallRemedy()).toBe("ast-grep is not installed - install ast-grep on PATH");
   });
 
   it("uses named host settings and preserves the structural argv contract", () => {
@@ -160,15 +160,13 @@ describe("sypi-ast-edit", () => {
     );
     const result = await harness.callTool("ast_edit", { op: "search", pattern: "x" });
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("/ast-edit install");
+    expect(result.content[0]?.text).toContain("install ast-grep on PATH");
   });
 
-  it("asks before optional installation and reports cancellation", async () => {
+  it("registers only the ast_edit tool", async () => {
     await harness.load((await import("./index.js")).default);
-    harness.queueConfirm(false);
-    await harness.runCommand("ast-edit", "install");
-    expect(harness.confirmations[0]?.title).toBe("install optional ast-grep");
-    expect(harness.notifications.at(-1)?.message).toBe("ast-grep optional install cancelled");
+    expect(harness.tools.has("ast_edit")).toBe(true);
+    expect(harness.commands.size).toBe(0);
   });
 
   it("runs a hermetic argv-only ast-grep executable through the shared host harness", async () => {

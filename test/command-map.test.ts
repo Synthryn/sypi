@@ -72,13 +72,10 @@ describe("command map", () => {
     expect(row("cost")).toMatchObject({ kind: "alias", aliasOf: "usage" });
   });
 
-  it.each([["ast-edit", "packages/extensions/optional/sypi-ast-edit"]])(
-    "records optional command /%s under its package surface",
-    (name, surface) => {
-      expect(discovered.commands.get(name)).toBe(surface);
-      expect(row(name)).toMatchObject({ kind: "command", optional: true, surface, bar: FULL_BAR });
-    },
-  );
+  it("keeps ast-edit tool-only", () => {
+    expect(discovered.commands.has("ast-edit")).toBe(false);
+    expect(row("ast-edit")).toBeUndefined();
+  });
 });
 
 describe("tool map", () => {

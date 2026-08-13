@@ -410,19 +410,6 @@
       "why": "The cost spelling remains a compatibility route to the canonical usage surface."
     },
     {
-      "name": "ast-edit",
-      "kind": "command",
-      "optional": true,
-      "surface": "packages/extensions/optional/sypi-ast-edit",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Installing the optional ast-grep binary requires a person's consent; model ast_edit operations can only use an already available tool."
-    },
-    {
       "name": "review",
       "kind": "command",
       "surface": "builtin",

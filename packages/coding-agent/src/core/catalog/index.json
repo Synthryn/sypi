@@ -222,7 +222,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-ast-edit@0.5.0",
-        "integrity": "sha512-RhIApHZDqbBpoi2TaC2/dOInaPkxHjUIE2dg1Nfora9ZePdg+gUJOD2b8Vd+1ltEx2gf4vFVmmVAdhRpVMCGJA=="
+        "integrity": "sha512-HgB4TdRNHTavLFZDoeORh+FS57PndyRuEqECUIvKPvGNvgmDDkQbU1ke2q7kX55JvxLMhleD8sHs1lH/4VvlPA=="
       },
       "requirements": [
         {
@@ -231,7 +231,7 @@
         },
         {
           "kind": "system-tool",
-          "name": "pinned ast-grep optional binary (explicit consent; PATH remains supported)"
+          "name": "ast-grep on PATH"
         }
       ],
       "official": true,
