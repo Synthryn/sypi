@@ -52,7 +52,7 @@ Install these before they run. Context cost is the tokens an entry's tools add t
 
 | Name         | What it does                                                             | Adds                                    | Needs                                                                               | Context cost |
 | ------------ | ------------------------------------------------------------------------ | --------------------------------------- | ----------------------------------------------------------------------------------- | ------------ |
-| `ast-edit`   | structural search and project-authorized rewrites with ast-grep          | `/ast-edit`, tool `ast_edit`            | pinned ast-grep binary, or ast-grep on `PATH`                                       | ~180         |
+| `ast-edit`   | structural search and project-authorized rewrites with ast-grep          | tool `ast_edit`                         | ast-grep on `PATH`                                                                  | ~180         |
 | `atlassian`  | host-owned Jira and Confluence access through Atlassian OAuth            | `/atlassian`, tool `atlassian`          | Atlassian account                                                                   | 0            |
 | `caffeinate` | keep the system awake during long agent runs                             | `/caffeinate`                           | native inhibitor: caffeinate, systemd-inhibit, or PowerShell                        | 0            |
 | `cd`         | change the active working directory without restarting SyPi              | `/cd`                                   | none                                                                                | 0            |

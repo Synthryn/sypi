@@ -106,7 +106,7 @@ function zipEntry(bytes, wanted) {
 }
 
 export function astGrepInstallRemedy() {
-  return "ast-grep is not installed - run /ast-edit install to download the pinned optional tool, or install ast-grep on PATH";
+  return "ast-grep is not installed - install ast-grep on PATH";
 }
 
 export async function installOptionalAstGrep(options) {
@@ -132,13 +132,13 @@ export async function installOptionalAstGrep(options) {
   } catch (error) {
     return {
       ok: false,
-      message: `ast-grep download failed - retry /ast-edit install or install it on PATH: ${error instanceof Error ? error.message : String(error)}`,
+      message: `ast-grep download failed - retry the optional install or install it on PATH: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
   if (!response.ok)
     return {
       ok: false,
-      message: `ast-grep download returned ${response.status} - retry /ast-edit install or install it on PATH`,
+      message: `ast-grep download returned ${response.status} - retry the optional install or install it on PATH`,
     };
   const archive = Buffer.from(await response.arrayBuffer());
   const digest = createHash("sha256").update(archive).digest("hex");
@@ -154,7 +154,7 @@ export async function installOptionalAstGrep(options) {
   } catch (error) {
     return {
       ok: false,
-      message: `ast-grep archive is invalid - retry /ast-edit install or install it on PATH: ${error instanceof Error ? error.message : String(error)}`,
+      message: `ast-grep archive is invalid - retry the optional install or install it on PATH: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
   const directory = dirname(output);

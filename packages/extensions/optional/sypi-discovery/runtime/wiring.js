@@ -97,23 +97,29 @@ export function expandMarkdownArgs(content, args) {
     },
   );
 }
+function inheritedCommand(options) {
+  return { ...options, commandPalette: "inherited" };
+}
 function registerDiscoveredCommand(api, item) {
-  api.registerCommand(item.name, {
-    description: `discovered ${item.source} ${item.format} command (${item.path})`,
-    handler: async (args, ctx) => {
-      const content = readCommandMarkdown(item.path);
-      if (content === null) {
-        // A file removed since the scan; the command stays registered but
-        // tells the user why it cannot run.
-        ctx.ui.notify(
-          `discovery: command ${item.name} no longer readable at ${item.path}`,
-          "warning",
-        );
-        return;
-      }
-      api.sendUserMessage(expandMarkdownArgs(content, splitArgs(args)));
-    },
-  });
+  api.registerCommand(
+    item.name,
+    inheritedCommand({
+      description: `discovered ${item.source} ${item.format} command (${item.path})`,
+      handler: async (args, ctx) => {
+        const content = readCommandMarkdown(item.path);
+        if (content === null) {
+          // A file removed since the scan; the command stays registered but
+          // tells the user why it cannot run.
+          ctx.ui.notify(
+            `discovery: command ${item.name} no longer readable at ${item.path}`,
+            "warning",
+          );
+          return;
+        }
+        api.sendUserMessage(expandMarkdownArgs(content, splitArgs(args)));
+      },
+    }),
+  );
 }
 const EXEC_TOOL_TIMEOUT_MS = 60_000;
 function registerDiscoveredTool(api, item) {

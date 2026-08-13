@@ -63,9 +63,9 @@ export function openComposerQuickPalette(options: OpenComposerQuickPaletteOption
 
 export function composerHelpItems(): readonly ComposerQuickPaletteItem[] {
   return [
-    paletteItem("/", "/ commands", "built-in commands and command arguments"),
+    paletteItem("/", "/ commands", "built-in, installed extension, and prompt commands"),
     paletteItem(":", ": settings", "deep-link to a settings category or row"),
-    paletteItem(">", "> extensions", "installed extension commands and prompt templates"),
+    paletteItem(">", "> inherited", "commands imported from other agents"),
     paletteItem("$", "$ skills", "invoke an installed skill inline"),
     paletteItem(
       "@",

@@ -147,7 +147,6 @@ const BUILTIN_COMMANDS = [
 
 const EXTENSION_COMMANDS = [
   "agents",
-  "ast-edit",
   "atlassian",
   "budget",
   "context",

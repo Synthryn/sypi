@@ -106,6 +106,7 @@ export interface RegisteredTool {
 
 export interface RegisteredCommand {
   description?: string;
+  commandPalette?: "inherited";
   hidden?: boolean;
   handler: (args: string, ctx: ExtensionContext) => Promise<void> | void;
 }

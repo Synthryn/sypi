@@ -5,7 +5,7 @@ Every command you can type in a session, what it does, and which extension owns 
 Type `/` at the start of a message to open the palette. It filters as you type. `tab` completes the
 highlighted match, `enter` accepts it, `esc` closes the palette and keeps your text.
 
-SyPi registers 48 commands and 17 aliases. A command whose owner is an optional extension appears
+SyPi registers 47 commands and 17 aliases. A command whose owner is an optional extension appears
 only after you install that extension.
 
 ## Every command
@@ -13,7 +13,6 @@ only after you install that extension.
 | Command                                                  | What it does                                                                      | Comes from                   |
 | -------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------- |
 | `/agents`                                                | opens the subagent roster; `/agents ultra [on\|off]` toggles orchestration mode   | `sypi-subagents`             |
-| `/ast-edit install`                                      | installs the pinned ast-grep binary                                               | `sypi-ast-edit` (optional)   |
 | `/atlassian`                                             | opens the Atlassian board: sign-in state, scopes, tools, write step-up            | `sypi-atlassian` (optional)  |
 | `/btw [<question>]`                                      | asks a bounded side question without changing the main conversation               | `sypi-ask`                   |
 | `/budget`                                                | prefix budget, conversation window, and prompt-cache state                        | `sypi-budget`                |

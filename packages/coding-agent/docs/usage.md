@@ -25,7 +25,8 @@ The editor can be replaced temporarily by built-in UI such as `/settings` or by 
 | Copy response        | Ctrl+X copies the last assistant message; in `/tree`, it copies the selected message         |
 | Images               | Paste with Ctrl+V, Alt+V on Windows, or drag into the terminal                               |
 | Skills               | Type `$` to fuzzy-search installed skills                                                    |
-| Extension commands   | Type `>` to fuzzy-search installed extension commands and prompt templates                   |
+| SyPi commands        | Type `/` to fuzzy-search built-in, installed extension, and prompt-template commands         |
+| Inherited commands   | Type `>` to fuzzy-search commands imported from supported external agent configurations      |
 | Shell command        | Type `!` for recent commands and package scripts; output is sent to the model                |
 | Hidden shell command | Type `!!` for the same launcher without sending output to the model                          |
 | Settings deep links  | Type `:` to fuzzy-search a settings category or row                                          |
@@ -49,11 +50,11 @@ model, effort, plan, and project-trust controls also have immediate actions in `
 
 ## Slash Commands
 
-Type `/` in the editor to open the built-in command palette. Installed extension commands and
-prompt templates remain directly invokable as `/name`, but do not add rows to this core palette.
-Type `>` to search installed extension commands and prompt templates; choosing one invokes its
-`/name` command. Type `:` to search settings categories and rows; choosing one inserts `/settings`
-at that location. Skills are available as `$name`.
+Type `/` in the editor to search built-in commands, installed SyPi extension commands, and native
+prompt templates. Official, optional, and third-party SyPi extensions all use this palette. Type
+`>` to search commands inherited from supported external agent configurations; choosing one invokes
+its `/name` command. Type `:` to search settings categories and rows; choosing one inserts
+`/settings` at that location. Skills are available as `$name`.
 
 | Command                  | Description                                                                |
 | ------------------------ | -------------------------------------------------------------------------- |
