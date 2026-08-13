@@ -2,13 +2,13 @@ import {
   ConfirmDialog,
   Form,
   Picker,
+  createFormTheme,
+  createPickerTheme,
   type AgentManager,
   type ChildMessage,
   type ExtensionContext,
-  type FormTheme,
   type PermDecision,
   type PermQuery,
-  type PickerTheme,
   type RemoteAgentCommand,
   type SubagentAgentRecord,
   type SubagentMergeResult,
@@ -20,7 +20,6 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 
 type CurrentContext = () => ExtensionContext | undefined;
-type UiTheme = ExtensionContext["ui"]["theme"];
 
 const PICKER_BINDINGS = [
   {
@@ -58,34 +57,6 @@ const PICKER_BINDINGS = [
   },
 ] as const;
 
-function pickerTheme(theme: UiTheme): PickerTheme {
-  return {
-    selectedPrefix: (text): string => theme.fg("accent", text),
-    selectedText: (text): string => theme.fg("accent", text),
-    description: (text): string => theme.fg("muted", text),
-    scrollInfo: (text): string => theme.fg("muted", text),
-    noMatch: (text): string => theme.fg("muted", text),
-    title: (text): string => theme.bold(theme.fg("accent", text)),
-    legend: (text): string => theme.fg("dim", text),
-    emptyState: (text): string => theme.fg("muted", text),
-  };
-}
-
-function formTheme(theme: UiTheme): FormTheme {
-  return {
-    ...pickerTheme(theme),
-    label: (text, focused): string =>
-      focused ? theme.bold(theme.fg("accent", text)) : theme.bold(text),
-    value: (text, focused): string =>
-      focused ? theme.fg("accent", text) : theme.fg("muted", text),
-    fieldDescription: (text): string => theme.fg("muted", text),
-    error: (text): string => theme.fg("error", text),
-    action: (text, enabled): string =>
-      enabled ? theme.bold(theme.fg("accent", text)) : theme.fg("dim", text),
-    legend: (text): string => theme.fg("dim", text),
-  };
-}
-
 function sharedTuiAvailable(ctx: ExtensionContext): boolean {
   return ctx.hasUI && ctx.mode === "tui";
 }
@@ -109,7 +80,7 @@ async function selectPermission(
     (_tui, theme, _keybindings, done) => {
       const picker = new Picker<string>({
         items: options.map((value) => ({ value, label: value })),
-        theme: pickerTheme(theme),
+        theme: createPickerTheme(theme),
         maxVisibleRows: Math.min(Math.max(options.length, 1), 12),
         legend: false,
         onSelect: (selection): void => done(selection.value),
@@ -166,7 +137,7 @@ async function inputResponse(ctx: ExtensionContext, title: string): Promise<stri
       ] as const;
       const form = new Form({
         fields,
-        theme: formTheme(theme),
+        theme: createFormTheme(theme),
         requestRender: (): void => tui.requestRender(),
         onSubmit: (values): void => done(values.response),
         onCancel: (): void => done(undefined),

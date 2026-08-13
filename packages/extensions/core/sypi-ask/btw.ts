@@ -8,6 +8,7 @@ import {
 } from "@synthryn/sypi-tui";
 import {
   Form,
+  createFormTheme,
   legend,
   mountBoard,
   type BoardHost,
@@ -50,24 +51,6 @@ export interface BtwDependencies {
 
 function btwTitle(model: ExtensionCommandContext["model"]): string {
   return model === undefined ? BTW_TITLE : `${BTW_TITLE} · ${model.provider}/${model.id}`;
-}
-
-function btwFormTheme(style: BtwStyle): FormTheme {
-  return {
-    selectedPrefix: (text): string => style.fg("accent", text),
-    selectedText: (text): string => style.fg("accent", text),
-    description: (text): string => style.fg("muted", text),
-    scrollInfo: (text): string => style.fg("muted", text),
-    noMatch: (text): string => style.fg("muted", text),
-    label: (text, focused): string =>
-      focused ? style.bold(style.fg("accent", text)) : style.bold(text),
-    value: (text, focused): string => style.fg(focused ? "accent" : "muted", text),
-    fieldDescription: (text): string => style.fg("muted", text),
-    error: (text): string => style.fg("error", text),
-    action: (_text, enabled): string =>
-      enabled ? style.bold(style.fg("accent", "[ask]")) : style.fg("dim", "[ask]"),
-    legend: (text): string => style.fg("dim", text),
-  };
 }
 
 function formRenderContext(
@@ -116,9 +99,14 @@ export function createBtwBoard(
       placeholder: BTW_NARROW_COPY,
     },
   ] as const;
+  const formTheme: FormTheme = {
+    ...createFormTheme(style),
+    action: (_text: string, enabled: boolean): string =>
+      enabled ? style.bold(style.fg("accent", "[ask]")) : style.fg("dim", "[ask]"),
+  };
   const form = new Form({
     fields,
-    theme: btwFormTheme(style),
+    theme: formTheme,
     requestRender,
     onSubmit: ({ question }): void => finish(question),
     onCancel: (): void => finish(undefined),
