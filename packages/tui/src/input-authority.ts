@@ -34,13 +34,13 @@ export type TuiInputEvent = TuiKeyInputEvent | TuiPointerInputEvent;
 /** Typed input contract supplied by a component that accepts pointer input. */
 export interface TuiInputLayer {
   readonly pointerPolicy: PointerPolicy;
-  readonly wantsKeyRelease?: boolean;
+  readonly wantsKeyRelease?: boolean | undefined;
   /**
    * Transitional opt-in for a component that predates rendered regions. TUI
    * surfaces should publish regions instead; raw pointer events stay isolated
    * from ordinary keyboard handlers either way.
    */
-  readonly directPointer?: boolean;
+  readonly directPointer?: boolean | undefined;
   handleInput(event: TuiInputEvent): void;
 }
 
