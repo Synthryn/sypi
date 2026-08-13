@@ -5,6 +5,7 @@ type RebindContext = {
   session: RebindSession;
   herdrReporter: { bindSession: () => void };
   herdrSessionBound: boolean;
+  notificationCenter: { clear(): void };
   unsubscribe?: () => void;
   applyRuntimeSettings: () => void;
   renderCurrentSessionState: () => void;
@@ -60,6 +61,7 @@ describe("overlapping startup and replacement session rebinds", () => {
       session: startupSession,
       herdrReporter: { bindSession: () => {} },
       herdrSessionBound: false,
+      notificationCenter: { clear: () => {} },
       applyRuntimeSettings: () => {},
       renderCurrentSessionState: () => {},
       bindCurrentSessionExtensions: () => {

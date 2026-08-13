@@ -5,7 +5,6 @@ import {
 } from "@synthryn/sypi-tui";
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import { type Component, Container, type Focusable, TUI } from "../../tui/src/tui.ts";
-import type { Spacer, Text } from "../../tui/src/index.ts";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
 import type {
   AutocompleteProviderFactory,
@@ -25,12 +24,6 @@ import {
 } from "../src/modes/interactive/components/startup-diagnostics-inbox.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
-
-function renderLastLine(container: Container, width = 120): string {
-  const last = container.children[container.children.length - 1];
-  if (!last) return "";
-  return last.render(width).join("\n");
-}
 
 function renderAll(container: Container, width = 120): string {
   return container.children.flatMap((child) => child.render(width)).join("\n");
@@ -76,13 +69,6 @@ const usageRuntimeHost = {
     agentDir: "/tmp/sypi-test",
     modelRuntime: { getAuth: async () => undefined },
   },
-};
-
-type ShowStatusThis = {
-  chatContainer: Container;
-  ui: { requestRender(): void };
-  lastStatusSpacer: Spacer | undefined;
-  lastStatusText: Text | undefined;
 };
 
 type ShowLoadedResourcesOptions = {
@@ -169,7 +155,6 @@ type SetupAutocompleteThis = {
 };
 
 const interactivePrototype = InteractiveMode.prototype as unknown as {
-  showStatus(this: ShowStatusThis, message: string): void;
   showLoadedResources(this: StartupSurfaceThis, options?: ShowLoadedResourcesOptions): void;
   collectResourceDiagnostics(this: StartupSurfaceThis): StartupDiagnostic[];
   replaceResourceDiagnostics(
@@ -191,53 +176,6 @@ const interactivePrototype = InteractiveMode.prototype as unknown as {
   ): Promise<T>;
   setupAutocompleteProvider(this: SetupAutocompleteThis): void;
 };
-
-describe("InteractiveMode.showStatus", () => {
-  beforeAll(() => {
-    // showStatus uses the global theme instance
-    initTheme("dark");
-  });
-
-  test("coalesces immediately-sequential status messages", () => {
-    const fakeThis: ShowStatusThis = {
-      chatContainer: new Container(),
-      ui: { requestRender: vi.fn<() => void>() },
-      lastStatusSpacer: undefined,
-      lastStatusText: undefined,
-    };
-
-    interactivePrototype.showStatus.call(fakeThis, "STATUS_ONE");
-    expect(fakeThis.chatContainer.children).toHaveLength(2);
-    expect(renderLastLine(fakeThis.chatContainer)).toContain("STATUS_ONE");
-
-    interactivePrototype.showStatus.call(fakeThis, "STATUS_TWO");
-    // second status updates the previous line instead of appending
-    expect(fakeThis.chatContainer.children).toHaveLength(2);
-    expect(renderLastLine(fakeThis.chatContainer)).toContain("STATUS_TWO");
-    expect(renderLastLine(fakeThis.chatContainer)).not.toContain("STATUS_ONE");
-  });
-
-  test("appends a new status line if something else was added in between", () => {
-    const fakeThis: ShowStatusThis = {
-      chatContainer: new Container(),
-      ui: { requestRender: vi.fn<() => void>() },
-      lastStatusSpacer: undefined,
-      lastStatusText: undefined,
-    };
-
-    interactivePrototype.showStatus.call(fakeThis, "STATUS_ONE");
-    expect(fakeThis.chatContainer.children).toHaveLength(2);
-
-    // Something else gets added to the chat in between status updates
-    fakeThis.chatContainer.addChild({ render: () => ["OTHER"], invalidate: () => {} });
-    expect(fakeThis.chatContainer.children).toHaveLength(3);
-
-    interactivePrototype.showStatus.call(fakeThis, "STATUS_TWO");
-    // adds spacer + text
-    expect(fakeThis.chatContainer.children).toHaveLength(5);
-    expect(renderLastLine(fakeThis.chatContainer)).toContain("STATUS_TWO");
-  });
-});
 
 describe("InteractiveMode startup surface", () => {
   beforeAll(() => {

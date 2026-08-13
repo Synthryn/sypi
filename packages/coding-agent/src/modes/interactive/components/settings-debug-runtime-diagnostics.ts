@@ -333,3 +333,34 @@ export function diagnosticRows(host: DebugRuntimeHost): readonly DebugSnapshotSe
     },
   ];
 }
+
+function runtimeLogTimestamp(timestamp: number): string {
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? String(timestamp) : date.toISOString();
+}
+
+export function runtimeLogRows(host: DebugRuntimeHost): readonly DebugSnapshotSection[] {
+  const entries = host.runtimeHost.runtimeLog.snapshot().toReversed();
+  return [
+    {
+      title: "runtime log",
+      rows:
+        entries.length === 0
+          ? [
+              {
+                label: "status",
+                value: "empty",
+                detail: "no recoverable runtime notices were recorded in this session",
+              },
+            ]
+          : entries.map((entry) => ({
+              label: `${entry.sequence} · ${entry.level} · ${entry.source}`,
+              value: compactRuntimeValue(entry.message),
+              detail:
+                entry.detail === undefined
+                  ? runtimeLogTimestamp(entry.timestamp)
+                  : `${runtimeLogTimestamp(entry.timestamp)}\n${entry.detail}`,
+            })),
+    },
+  ];
+}

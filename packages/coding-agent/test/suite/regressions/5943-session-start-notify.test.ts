@@ -104,6 +104,7 @@ type RebindContext = {
   session: AgentSession;
   herdrReporter: { bindSession: () => void };
   herdrSessionBound: boolean;
+  notificationCenter: { clear(): void };
   unsubscribe?: () => void;
   applyRuntimeSettings: () => void;
   renderCurrentSessionState: () => void;
@@ -354,6 +355,7 @@ describe("regression #5943: session_start transient UI", () => {
         session: harness.session,
         herdrReporter: { bindSession: () => {} },
         herdrSessionBound: false,
+        notificationCenter: { clear: () => events.push("clear") },
         applyRuntimeSettings: () => events.push("apply"),
         renderCurrentSessionState: () => events.push("render"),
         bindCurrentSessionExtensions: async () => {
@@ -371,7 +373,14 @@ describe("regression #5943: session_start transient UI", () => {
 
       await interactiveModePrototype.rebindCurrentSession.call(context, { renderBeforeBind: true });
 
-      expect(events).toEqual(["apply", "render", "subscribe", "bind", "notify:Hello Error"]);
+      expect(events).toEqual([
+        "clear",
+        "apply",
+        "render",
+        "subscribe",
+        "bind",
+        "notify:Hello Error",
+      ]);
     } finally {
       harness.cleanup();
     }
@@ -398,6 +407,7 @@ describe("regression #5943: session_start transient UI", () => {
         session: harness.session,
         herdrReporter: { bindSession: () => {} },
         herdrSessionBound: false,
+        notificationCenter: { clear: () => {} },
         applyRuntimeSettings: () => {},
         renderCurrentSessionState: () => events.push("render"),
         bindCurrentSessionExtensions: async () => {
@@ -453,6 +463,7 @@ describe("regression #5943: session_start transient UI", () => {
         session: harness.session,
         herdrReporter: { bindSession: () => {} },
         herdrSessionBound: false,
+        notificationCenter: { clear: () => {} },
         applyRuntimeSettings: () => {},
         renderCurrentSessionState: () => events.push("render"),
         bindCurrentSessionExtensions: async () => {

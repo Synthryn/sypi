@@ -154,9 +154,11 @@ describe("AgentSessionRuntime session lifecycle events", () => {
     await runtimeHost.session.prompt("hello");
     const originalSessionFile = runtimeHost.session.sessionFile;
     expect(originalSessionFile).toBeTruthy();
+    runtimeHost.runtimeLog.record({ level: "info", source: "test", message: "first session" });
 
     const newSessionResult = await runtimeHost.newSession();
     expect(newSessionResult.cancelled).toBe(false);
+    expect(runtimeHost.runtimeLog.snapshot()).toEqual([]);
     await runtimeHost.session.bindExtensions({});
     const secondSessionFile = runtimeHost.session.sessionFile;
     expect(events).toEqual([
@@ -167,12 +169,14 @@ describe("AgentSessionRuntime session lifecycle events", () => {
 
     events.length = 0;
     expect(secondSessionFile).toBeTruthy();
+    runtimeHost.runtimeLog.record({ level: "warning", source: "test", message: "second session" });
 
     if (!originalSessionFile) {
       throw new Error("expected original session file");
     }
     const switchResult = await runtimeHost.switchSession(originalSessionFile);
     expect(switchResult.cancelled).toBe(false);
+    expect(runtimeHost.runtimeLog.snapshot()).toEqual([]);
     await runtimeHost.session.bindExtensions({});
     expect(events).toEqual([
       { type: "session_before_switch", reason: "resume", targetSessionFile: originalSessionFile },

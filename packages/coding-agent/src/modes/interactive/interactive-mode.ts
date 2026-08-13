@@ -176,6 +176,7 @@ import {
   collectResourceDiagnostics,
   replaceResourceDiagnostics,
 } from "./components/resource-diagnostics.ts";
+import { NotificationCenter, type NotificationLevel } from "./components/notification-center.ts";
 import { NoticesComponent } from "./components/notices.ts";
 import { PendingQueueHintsComponent } from "./components/pending-queue-hints.ts";
 import { PresentationProfileSelectorComponent } from "./components/presentation-profile-selector.ts";
@@ -426,6 +427,7 @@ export class InteractiveMode {
   private autocompleteProviderWrappers: AutocompleteProviderFactory[] = [];
   private fdPath: string | undefined;
   private editorContainer: Container;
+  private notificationCenter: NotificationCenter;
   private notices: NoticesComponent;
   private footerDataProvider: FooterDataProvider;
   private statuslineHooks: StatuslineLiveHooks | undefined;
@@ -447,10 +449,6 @@ export class InteractiveMode {
 
   private lastSigintTime = 0;
   private anthropicSubscriptionWarningShown = false;
-
-  // Status line tracking (for mutating immediately-sequential status updates)
-  private lastStatusSpacer: Spacer | undefined = undefined;
-  private lastStatusText: Text | undefined = undefined;
 
   // Streaming message tracking
   private streamingComponent: AssistantMessageComponent | undefined = undefined;
@@ -573,6 +571,7 @@ export class InteractiveMode {
       this.settingsManager.getShowHardwareCursor(),
       getAgentDir(),
     );
+    this.notificationCenter = new NotificationCenter(this.ui);
     this.streamingRenderGate = new StreamingRenderGate(
       (message) => this.streamingComponent?.updateContent(message),
       () => this.ui.requestRender(),
@@ -678,8 +677,8 @@ export class InteractiveMode {
     this.viewportTrailing.addChild(this.widgetContainerAbove);
     this.viewportTrailing.addChild(this.editorContainer);
     this.viewportTrailing.addChild(this.widgetContainerBelow);
-    // Notices only; the HUD statusline is the bottom chrome and mounts at the
-    // UI root through setFooter.
+    this.viewportTrailing.addChild(this.notificationCenter);
+    // Passive chrome only; the HUD statusline mounts at the UI root through setFooter.
     this.viewportTrailing.addChild(this.notices);
     this.viewport = new ViewportLayout(
       this.viewportLeading,
@@ -939,7 +938,9 @@ export class InteractiveMode {
       void this.session.modelRuntime
         .refresh()
         .then(() => this.updateAvailableProviderCount())
-        .catch(() => {});
+        .catch((error: unknown) => {
+          this.runtimeHost.runtimeLog.recordError("model refresh", error, "warning");
+        });
     }
 
     // Check tmux keyboard setup asynchronously
@@ -1209,7 +1210,7 @@ export class InteractiveMode {
         }
       },
       onError: (error) => {
-        this.showExtensionError(error.extensionPath, error.error, error.stack);
+        this.showExtensionError(error.extensionPath, error.event, error.error, error.stack);
       },
     });
 
@@ -1246,6 +1247,8 @@ export class InteractiveMode {
 
   private async rebindCurrentSession(options: { renderBeforeBind?: boolean } = {}): Promise<void> {
     const session = this.session;
+
+    if (options.renderBeforeBind) this.notificationCenter.clear();
 
     this.herdrReporter.bindSession(
       {
@@ -1289,10 +1292,12 @@ export class InteractiveMode {
 
   private async handleFatalRuntimeError(prefix: string, error: unknown): Promise<never> {
     const message = error instanceof Error ? error.message : String(error);
-    this.showError(`${prefix}: ${message}`);
+    const summary = `${prefix}: ${message}`;
+    this.runtimeHost.runtimeLog.recordError("fatal runtime", error, "error", summary);
     stopThemeWatcher();
     await this.finishPerformanceProfile();
     this.stop();
+    process.stderr.write(`sypi: ${summary}\n`);
     process.exit(1);
   }
 
@@ -1301,8 +1306,12 @@ export class InteractiveMode {
     try {
       await this.profiler.start();
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : `performance: ${String(error)}`;
-      process.stderr.write(`${message}\n`);
+      this.runtimeHost.runtimeLog.recordError(
+        "performance",
+        error,
+        "warning",
+        "profile failed to start",
+      );
     }
   }
 
@@ -1310,10 +1319,14 @@ export class InteractiveMode {
     if (!this.profiler.active) return;
     try {
       const result = await this.profiler.stop();
-      process.stderr.write(`performance: report saved to ${result.report.reportPath}\n`);
+      this.runtimeHost.runtimeLog.record({
+        level: "info",
+        source: "performance",
+        message: "report saved",
+        detail: result.report.reportPath,
+      });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : `performance: ${String(error)}`;
-      process.stderr.write(`${message}\n`);
+      this.runtimeHost.runtimeLog.recordError("performance", error, "warning", "report failed");
     }
   }
 
@@ -1912,13 +1925,7 @@ export class InteractiveMode {
    * Show a notification for extensions.
    */
   private showExtensionNotify(message: string, type?: "info" | "warning" | "error"): void {
-    if (type === "error") {
-      this.showError(message);
-    } else if (type === "warning") {
-      this.showWarning(message);
-    } else {
-      this.showStatus(message);
-    }
+    this.publishNotice(type ?? "info", "extension", message);
   }
 
   private cancelCustomSurfaceMounts(): void {
@@ -1940,22 +1947,14 @@ export class InteractiveMode {
   /**
    * Show an extension error in the UI.
    */
-  private showExtensionError(extensionPath: string, error: string, stack?: string): void {
-    const errorMsg = `Extension "${extensionPath}" error: ${error}`;
-    const errorText = new Text(theme.fg("error", errorMsg), 1, 0);
-    this.chatContainer.addChild(errorText);
-    if (stack) {
-      // Show stack trace in dim color, indented
-      const stackLines = stack
-        .split("\n")
-        .slice(1) // Skip first line (duplicates error message)
-        .map((line) => theme.fg("dim", `  ${line.trim()}`))
-        .join("\n");
-      if (stackLines) {
-        this.chatContainer.addChild(new Text(stackLines, 1, 0));
-      }
-    }
-    this.ui.requestRender();
+  private showExtensionError(
+    extensionPath: string,
+    event: string,
+    error: string,
+    stack?: string,
+  ): void {
+    const detail = stack === undefined ? extensionPath : `${extensionPath}\n${stack}`;
+    this.publishNotice("error", `extension:${event}`, `extension: ${error}`, detail);
   }
 
   private setupKeyHandlers(): void {
@@ -2527,8 +2526,7 @@ export class InteractiveMode {
           if (event.reason === "manual") {
             this.showError(event.errorMessage);
           } else {
-            this.chatContainer.addChild(new Spacer(1));
-            this.chatContainer.addChild(new Text(theme.fg("error", event.errorMessage), 1, 0));
+            this.publishNotice("error", "compaction", event.errorMessage);
           }
         }
         void this.flushCompactionQueue({ willRetry: event.willRetry });
@@ -2623,35 +2621,23 @@ export class InteractiveMode {
     return textBlocks.map((c) => (c as { text: string }).text).join("");
   }
 
-  /**
-   * Show a status message in the chat.
-   *
-   * If multiple status messages are emitted back-to-back (without anything else being added to the chat),
-   * we update the previous status line instead of appending new ones to avoid log spam.
-   */
+  private publishNotice(
+    level: NotificationLevel,
+    source: string,
+    message: string,
+    detail?: string,
+  ): void {
+    this.runtimeHost.runtimeLog.record({
+      level,
+      source,
+      message,
+      ...(detail === undefined ? {} : { detail }),
+    });
+    this.notificationCenter.publish(level, message);
+  }
+
   private showStatus(message: string): void {
-    const children = this.chatContainer.children;
-    const last = children.length > 0 ? children[children.length - 1] : undefined;
-    const secondLast = children.length > 1 ? children[children.length - 2] : undefined;
-
-    if (
-      last &&
-      secondLast &&
-      last === this.lastStatusText &&
-      secondLast === this.lastStatusSpacer
-    ) {
-      this.lastStatusText.setText(theme.fg("dim", message));
-      this.ui.requestRender();
-      return;
-    }
-
-    const spacer = new Spacer(1);
-    const text = new Text(theme.fg("dim", message), 1, 0);
-    this.chatContainer.addChild(spacer);
-    this.chatContainer.addChild(text);
-    this.lastStatusSpacer = spacer;
-    this.lastStatusText = text;
-    this.ui.requestRender();
+    this.publishNotice("info", "interactive", message);
   }
 
   private addCustomEntryToChat(entry: Extract<SessionEntry, { type: "custom" }>): void {
@@ -3084,6 +3070,7 @@ export class InteractiveMode {
   private uncaughtCrash(error: Error): void {
     if (this.isShuttingDown) process.exit(1);
     this.isShuttingDown = true;
+    this.runtimeHost.runtimeLog.recordError("uncaught exception", error);
     try {
       this.unregisterSignalHandlers();
     } catch {}
@@ -3466,15 +3453,11 @@ export class InteractiveMode {
   }
 
   showError(errorMessage: string): void {
-    this.chatContainer.addChild(new Spacer(1));
-    this.chatContainer.addChild(new Text(theme.fg("error", `error: ${errorMessage}`), 1, 0));
-    this.ui.requestRender();
+    this.publishNotice("error", "interactive", errorMessage);
   }
 
   showWarning(warningMessage: string): void {
-    this.chatContainer.addChild(new Spacer(1));
-    this.chatContainer.addChild(new Text(theme.fg("warning", `warning: ${warningMessage}`), 1, 0));
-    this.ui.requestRender();
+    this.publishNotice("warning", "interactive", warningMessage);
   }
 
   private showSearchFallbackWarnings(fdPath: string | undefined, rgPath: string | undefined): void {
@@ -4403,6 +4386,7 @@ export class InteractiveMode {
     this.clearStatusIndicator();
     this.themeController.disableAutoSync();
     this.clearExtensionTerminalInputListeners();
+    this.notificationCenter.dispose();
     this.footerDataProvider.dispose();
     if (this.unsubscribe) {
       this.unsubscribe();

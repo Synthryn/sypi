@@ -81,12 +81,9 @@ const SURFACES: ReadonlyArray<{
     mustNotMatch: /description: ["`][A-Z]/u,
   },
   {
-    // showError/showWarning own the literal "error:"/"warning:" prefix on
-    // every notice in the chat transcript; a regression here recapitalizes
-    // the single most-seen notice prefix in the app.
-    path: "../src/modes/interactive/interactive-mode.ts",
-    mustContain: ['theme.fg("error", `error: ${errorMessage}`)', "`warning: ${warningMessage}`"],
-    mustNotMatch: /theme\.fg\("error", `Error: |theme\.fg\("warning", `Warning: /u,
+    path: "../src/modes/interactive/components/notification-center.ts",
+    mustContain: ['warning: "warning"', 'error: "error"', "`[${notice.level}]`"],
+    mustNotMatch: /\[(?:Info|Warning|Error)\]/u,
   },
   {
     path: "../src/modes/interactive/components/oauth-selector.ts",

@@ -238,11 +238,7 @@ export class CommandHandlers {
         `session name was normalized from ${JSON.stringify(name)} to ${JSON.stringify(sessionName)}`,
       );
     }
-    this.host.chat().addChild(new Spacer(1));
-    this.host
-      .chat()
-      .addChild(new Text(theme.fg("dim", `session name set: ${sessionName ?? name}`), 1, 0));
-    this.host.ui.requestRender();
+    this.host.showStatus(`session name set: ${sessionName ?? name}`);
   }
 
   handleSessionCommand(): void {
@@ -383,17 +379,7 @@ export class CommandHandlers {
     fs.mkdirSync(path.dirname(debugLogPath), { recursive: true });
     fs.writeFileSync(debugLogPath, debugData);
 
-    this.host.chat().addChild(new Spacer(1));
-    this.host
-      .chat()
-      .addChild(
-        new Text(
-          `${theme.fg("accent", "✓ debug log written")}\n${theme.fg("muted", debugLogPath)}`,
-          1,
-          1,
-        ),
-      );
-    this.host.ui.requestRender();
+    this.host.showStatus(`debug: log written to ${debugLogPath}`);
   }
 
   handleArminSaysHi(): void {

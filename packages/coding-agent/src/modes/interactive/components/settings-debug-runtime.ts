@@ -30,6 +30,7 @@ import {
   networkRows,
   processPerformanceRows,
   recoveryRows,
+  runtimeLogRows,
   subagentRows,
 } from "./settings-debug-runtime-diagnostics.ts";
 import {
@@ -257,6 +258,7 @@ export function debugRuntimeSections(host: DebugRuntimeHost): readonly DebugSnap
     ...lifecycleRows(host),
     ...recoveryRows(host),
     ...diagnosticRows(host),
+    ...runtimeLogRows(host),
     ...processPerformanceRows(),
     {
       title: "launch flags",
@@ -342,7 +344,7 @@ function safeRuntimeSections(
   runtime: readonly DebugSnapshotSection[],
 ): readonly DebugSnapshotSection[] {
   return runtime
-    .filter((section) => section.title !== "paths")
+    .filter((section) => section.title !== "paths" && section.title !== "runtime log")
     .map((section) => ({
       title: section.title,
       rows: section.rows.filter(

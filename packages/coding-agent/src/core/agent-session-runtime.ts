@@ -15,6 +15,7 @@ import type {
 import { emitSessionShutdownEvent } from "./extensions/runner.ts";
 import type { CreateAgentSessionResult } from "./sdk.ts";
 import { resolveEffectiveProfile, setActiveProfile } from "./profile.ts";
+import { RuntimeLog } from "./runtime-log.ts";
 import { assertSessionCwdExists } from "./session-cwd.ts";
 import { getProfileSessionDir, SessionManager } from "./session-manager.ts";
 
@@ -91,6 +92,7 @@ function extractUserMessageText(content: string | Array<{ type: string; text?: s
  * caller. The caller is responsible for user-facing error handling.
  */
 export class AgentSessionRuntime {
+  readonly runtimeLog = new RuntimeLog();
   private rebindSession?: ((session: AgentSession) => Promise<void>) | undefined;
   private beforeSessionInvalidate?: (() => void) | undefined;
   private sessionValue: AgentSession;
@@ -209,6 +211,7 @@ export class AgentSessionRuntime {
   }
 
   private apply(result: CreateAgentSessionRuntimeResult): void {
+    this.runtimeLog.clear();
     this.sessionValue = result.session;
     this.servicesValue = result.services;
     this.diagnosticsValue = result.diagnostics;

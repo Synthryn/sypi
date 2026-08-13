@@ -196,6 +196,7 @@ function configureStopContext(fixture: SurfaceFixture): ReturnType<typeof vi.spy
     streamingRenderGate: { clear: vi.fn<() => void>() },
     themeController: { disableAutoSync: vi.fn<() => void>() },
     clearExtensionTerminalInputListeners: vi.fn<() => void>(),
+    notificationCenter: { dispose: vi.fn<() => void>() },
     herdrReporter: { dispose: vi.fn<() => Promise<void>>().mockResolvedValue(undefined) },
     footerDataProvider: { dispose: vi.fn<() => void>() },
     unsubscribe: undefined,

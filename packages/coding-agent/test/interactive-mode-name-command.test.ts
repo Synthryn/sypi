@@ -87,13 +87,14 @@ function type(component: OverlayComponent, text: string): void {
 
 describe("CommandHandlers /name", () => {
   it("keeps the fast path for /name <value> without mounting a modal", async () => {
-    const { handlers, overlay, named, rows } = harness(undefined);
+    const { handlers, overlay, named, statuses, rows } = harness(undefined);
 
     await handlers.handleNameCommand("/name shipping-lane");
 
     expect(named).toEqual(["shipping-lane"]);
     expect(overlay.mounted).toBeUndefined();
-    expect(rows).toHaveLength(2);
+    expect(statuses).toEqual(["session name set: shipping-lane"]);
+    expect(rows).toEqual([]);
   });
 
   it("opens a bordered prompt with an empty state and a legend for a bare /name", async () => {
