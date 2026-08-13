@@ -1,9 +1,9 @@
 /**
  * sypi-slop/board — the `/slop` board: a `SelectList` mounted as a centered
- * card, listing flagged items (row = `file:line`, subtitle = rule + fix).
+ * card, listing flagged items (row = `file:line`, subtitle = evidence + fix).
  * Space toggles selection, `a` selects/clears all, Enter with a selection
  * dispatches those items for fixing (never edits directly); Enter on an
- * unselected list drills into a diff-like detail view. Esc dismisses.
+ * unselected list drills into an evidence detail view. Esc dismisses.
  */
 import { basename } from "node:path";
 import { SelectList } from "@synthryn/sypi-tui";
@@ -14,30 +14,49 @@ const LAYOUT = {
   maxPrimaryColumnWidth: 32,
 };
 /** One-line key hint shown under the list. */
-export const SLOP_BOARD_HINT = "space select · a all · enter fix/detail · q/esc close";
+export const SLOP_BOARD_HINT = "space select · a all · enter review/fix · q/esc close";
 /** Back-out hint shown under the drill-in detail view. */
 export const SLOP_DETAIL_HINT = "enter/q/esc back";
-/** Board rows: value = `file:line`, label = `basename:line`, subtitle = rule + fix. */
+function itemKey(item) {
+  return `${item.file}:${item.line}:${item.ruleId}`;
+}
+/** Board rows use rule identity so two findings on one line remain independent. */
 export function buildSlopRows(items) {
   return items.map((item) => {
     const fixHint = item.fix.split("\n", 1)[0] ?? "";
     return {
-      value: `${item.file}:${item.line}`,
+      value: itemKey(item),
       label: `${basename(item.file)}:${item.line}`,
-      description: fixHint === "" ? item.ruleName : `${item.ruleName} — ${fixHint}`,
+      description:
+        fixHint === ""
+          ? `${item.confidence} · ${item.ruleName}`
+          : `${item.confidence} · ${item.ruleName} — ${fixHint}`,
     };
   });
 }
 /** Plain-text readout for non-UI / subagent contexts (the board fallback). */
 export function renderSlopText(items) {
   if (items.length === 0) return "slop: no items flagged";
-  const lines = items.map((item) => `${item.file}:${item.line}  ${item.ruleName}`);
+  const lines = items.map(
+    (item) => `${item.file}:${item.line}  [${item.confidence} ${item.ruleId}] ${item.ruleName}`,
+  );
   return `slop: ${items.length} flagged\n${lines.join("\n")}`;
 }
-/** Diff-like readout of one flagged item — its snippet marked for removal. */
+/** Evidence-first readout of one candidate; it does not presume the fix is valid. */
 export function renderSlopDetail(item) {
-  const lines = [`${item.file}:${item.line}`, `rule  ${item.ruleName}`, ""];
-  for (const snippetLine of item.snippet.split("\n")) lines.push(`- ${snippetLine}`);
+  const lines = [
+    `${item.file}:${item.line}`,
+    `rule     ${item.ruleId} · ${item.ruleName}`,
+    `signal   ${item.confidence} · ${item.evidence}`,
+    `matches  ${item.occurrences}`,
+    "",
+  ];
+  for (const sample of item.samples) {
+    lines.push(`line ${sample.line}  ${sample.snippet}`);
+  }
+  if (item.occurrences > item.samples.length) {
+    lines.push(`          … ${item.occurrences - item.samples.length} more match(es)`);
+  }
   const fixLines = item.fix.split("\n").filter((fixLine) => fixLine.trim() !== "");
   if (fixLines.length > 0) {
     lines.push("");
@@ -69,7 +88,7 @@ export function createSlopBoard(items, listTheme, done, framed = false) {
     };
     built.onSelect = () => {
       if (selected.size > 0) {
-        done({ items: items.filter((item) => selected.has(`${item.file}:${item.line}`)) });
+        done({ items: items.filter((item) => selected.has(itemKey(item))) });
         return;
       }
       mode = "detail";
@@ -101,7 +120,7 @@ export function createSlopBoard(items, listTheme, done, framed = false) {
     },
     handleInput(data) {
       if (mode === "detail") {
-        if (data === "\r" || data === "\n" || data === "\x1b") {
+        if (data === "\r" || data === "\n" || data === "\x1b" || data === "q") {
           mode = "list";
           list.invalidate();
         }
@@ -118,7 +137,7 @@ export function createSlopBoard(items, listTheme, done, framed = false) {
       }
       if (data === "a") {
         if (selected.size === items.length) selected.clear();
-        else for (const row of items) selected.add(`${row.file}:${row.line}`);
+        else for (const row of items) selected.add(itemKey(row));
         rebuild();
         return;
       }

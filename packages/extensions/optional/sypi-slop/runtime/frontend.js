@@ -1,9 +1,6 @@
 /**
- * sypi-slop/frontend: frontend-file and frontend-repository detection. About 30
- * seeded
- * tropes are CSS/Tailwind/JSX defaults (`scope:'frontend'`); firing them on a
- * backend repo is noise, so those rules run only on a frontend file or a repo
- * that signals frontend (framework dep, tailwind config, `index.html`).
+ * sypi-slop/frontend: narrow frontend-file and repository detection. A repo
+ * dependency alone never makes every TypeScript file a UI surface.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +15,9 @@ const FRONTEND_EXTENSIONS = [
   ".svelte",
   ".html",
   ".htm",
+  ".mdx",
+  ".astro",
+  ".svg",
 ];
 /** True when a path's extension is a frontend one (pure). */
 export function isFrontendFile(path) {
@@ -32,6 +32,20 @@ const TAILWIND_CONFIGS = [
 ];
 const FRONTEND_DEP_PATTERN =
   /^(?:react|react-dom|preact|solid-js|vue|@vue\/|svelte|@sveltejs\/|next|nuxt|astro|@angular\/core|tailwindcss|@remix-run\/)/;
+const FRONTEND_SOURCE_EXTENSIONS = [".ts", ".js", ".mts", ".mjs", ".cts", ".cjs"];
+const FRONTEND_PATH_SEGMENTS = new Set([
+  "app",
+  "client",
+  "components",
+  "frontend",
+  "pages",
+  "routes",
+  "styles",
+  "ui",
+  "web",
+]);
+const FRONTEND_CONTENT_PATTERN =
+  /(?:\bclassName\s*=|\bcreateRoot\s*\(|\bhydrateRoot\s*\(|\bdefineComponent\s*\(|\bcreateApp\s*\(|from\s+["'](?:react|preact|solid-js|vue|svelte|next\/|@angular\/core))/u;
 /** Dependency + devDependency names declared in a parsed package.json. */
 function dependencyNames(pkg) {
   if (typeof pkg !== "object" || pkg === null) return [];
@@ -63,6 +77,20 @@ export function detectRepoFrontend(cwd) {
  * Whether a `scope:'frontend'` rule may fire on `path` given the repo signal.
  * `scope:'any'` callers never consult this — they always run.
  */
-export function frontendGateOpen(path, repoIsFrontend) {
-  return repoIsFrontend || isFrontendFile(path);
+export function frontendGateOpen(path, repoIsFrontend, text = "") {
+  if (isFrontendFile(path)) return true;
+  if (!repoIsFrontend) return false;
+  const normalized = path.replace(/\\/g, "/").toLowerCase();
+  const segments = normalized.split("/");
+  const base = segments.at(-1) ?? "";
+  const sourceExtension = FRONTEND_SOURCE_EXTENSIONS.some((extension) => base.endsWith(extension));
+  if (!sourceExtension) return false;
+  const stem = base.slice(0, base.lastIndexOf("."));
+  if (
+    FRONTEND_PATH_SEGMENTS.has(stem) ||
+    segments.some((segment) => FRONTEND_PATH_SEGMENTS.has(segment))
+  ) {
+    return true;
+  }
+  return FRONTEND_CONTENT_PATTERN.test(text.slice(0, 32_000));
 }
