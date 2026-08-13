@@ -7,6 +7,7 @@ import {
   getAgentDir,
   legend,
 } from "@synthryn/sypi-coding-agent/extension-api";
+import { truncateToWidth, type RenderContext, visibleWidth } from "@synthryn/sypi-tui";
 import {
   entrySource,
   isInstalled,
@@ -30,6 +31,9 @@ type Notify = (message: string, level: "info" | "warning" | "error") => void;
 
 export const UNREADABLE_LIST = "ext cannot read the install list - fix settings.json, then retry";
 const EMPTY_FRAME_LEGEND = legend({ bindings: [] });
+const DETAIL_OVERFLOW_HINT = "↓ more details · tab to inspect";
+const INSTALL_ACTION_OVERFLOW_HINT = "action  enter/click to install";
+const REMOVE_ACTION_OVERFLOW_HINT = "action  enter/click to remove";
 
 export interface ExtensionSettingsActions {
   install(
@@ -56,14 +60,47 @@ interface PickerSetup {
   readonly debugInstallAll: boolean;
 }
 
-interface DirectSettingsHost {
+interface ExtensionPickerRenderHost {
   readonly foreground: Fg;
   requestRender(): void;
+}
+
+interface ExtensionPickerSurfaceHost extends ExtensionPickerRenderHost {
+  complete(result: PickerResult | undefined): void;
+}
+
+interface DirectSettingsHost extends ExtensionPickerRenderHost {
   close(): void;
 }
 
 interface DirectSettingsRoute extends SettingsRouteRegistration {
   readonly content: (ctx: ExtensionCommandContext, host: DirectSettingsHost) => ExtensionPicker;
+}
+
+function detailOverflowHint(width: number): string {
+  if (width >= 20) return "↓ more · tab inspect";
+  if (width >= 12) return "↓ more · tab";
+  return truncateToWidth("↓ more", width, "");
+}
+
+function actionOverflowHint(width: number, action: "install" | "remove"): string {
+  const clickHint = `enter/click ${action}s`;
+  return width >= clickHint.length ? clickHint : truncateToWidth(`enter ${action}`, width, "");
+}
+
+function fitSurfaceLine(line: string, width: number): string {
+  const responsive = line
+    .replace(DETAIL_OVERFLOW_HINT, detailOverflowHint(width))
+    .replace(INSTALL_ACTION_OVERFLOW_HINT, actionOverflowHint(width, "install"))
+    .replace(REMOVE_ACTION_OVERFLOW_HINT, actionOverflowHint(width, "remove"));
+  return visibleWidth(responsive) <= width ? responsive : truncateToWidth(responsive, width, "");
+}
+
+class ExtensionPickerSurface extends ExtensionPicker {
+  override render(width: number, context?: RenderContext): string[] {
+    const columns = Math.max(1, Math.floor(width));
+    return super.render(columns, context).map((line) => fitSurfaceLine(line, columns));
+  }
 }
 
 function catalogRows(cwd: string, projectTrusted: boolean): PickerCatalog | undefined {
@@ -116,20 +153,18 @@ function preparePicker(
   };
 }
 
-function buildPicker(
+function createExtensionPickerSurface(
   ctx: ExtensionCommandContext,
   setup: PickerSetup,
   actions: ExtensionSettingsActions,
-  done: (value: PickerResult | undefined) => void,
-  requestRender: () => void,
-  foreground: Fg,
+  host: ExtensionPickerSurfaceHost,
 ): ExtensionPicker {
-  return new ExtensionPicker({
+  return new ExtensionPickerSurface({
     rows: setup.rows,
     tokenFacts: setup.tokenFacts,
-    fg: foreground,
-    requestRender,
-    done,
+    fg: host.foreground,
+    requestRender: () => host.requestRender(),
+    done: (result) => host.complete(result),
     performInstall: (row, onStage) => actions.install(ctx, row, onStage),
     performRemove: (row) => actions.remove(ctx, row),
     catalogNote: setup.catalogNote,
@@ -163,14 +198,11 @@ async function runBoard(
     ? ctx.ui
         .runBoard<PickerResult | undefined>({
           factory: (tui, theme, _keybindings, done) =>
-            buildPicker(
-              ctx,
-              setup,
-              actions,
-              done,
-              (): void => tui.requestRender(),
-              (color, text) => theme.fg(color, text),
-            ),
+            createExtensionPickerSurface(ctx, setup, actions, {
+              foreground: (color, text) => theme.fg(color, text),
+              requestRender: (): void => tui.requestRender(),
+              complete: done,
+            }),
           frame: {
             title: "extensions",
             size: "fullscreen",
@@ -183,14 +215,11 @@ async function runBoard(
         .then((run) => run.value)
     : ctx.ui.custom<PickerResult | undefined>(
         (tui, theme, _keybindings, done) =>
-          buildPicker(
-            ctx,
-            setup,
-            actions,
-            done,
-            (): void => tui.requestRender(),
-            (color, text) => theme.fg(color, text),
-          ),
+          createExtensionPickerSurface(ctx, setup, actions, {
+            foreground: (color, text) => theme.fg(color, text),
+            requestRender: (): void => tui.requestRender(),
+            complete: done,
+          }),
         { overlay: true },
       ));
   if (chosen === undefined) return;
@@ -222,11 +251,10 @@ export function registerExtensionSettings(
       else if (prepared.rows.length === 0) {
         notify("ext lists no installable optional extensions", "info");
       }
-      return buildPicker(
-        ctx,
-        setup,
-        actions,
-        (chosen) => {
+      return createExtensionPickerSurface(ctx, setup, actions, {
+        foreground: host.foreground,
+        requestRender: (): void => host.requestRender(),
+        complete: (chosen) => {
           host.close();
           if (chosen === undefined) return;
           notify(chosen.message, chosen.ok ? "info" : "warning");
@@ -235,9 +263,7 @@ export function registerExtensionSettings(
             notify(error instanceof Error ? error.message : String(error), "warning");
           });
         },
-        () => host.requestRender(),
-        host.foreground,
-      );
+      });
     },
     open: async (ctx) => {
       const notify: Notify = (message, level) => ctx.ui.notify(message, level);

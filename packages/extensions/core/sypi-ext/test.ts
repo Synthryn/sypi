@@ -58,12 +58,33 @@ import {
   ExtensionPicker,
   measureTokenFacts,
   toolWireTokens,
+  type Fg,
   type PerformInstall,
   type PerformRemove,
   type PickerResult,
   type PickerRow,
   type TokenFact,
 } from "./picker.ts";
+
+interface RegisteredExtensionSettingsRoute {
+  readonly content: (
+    ctx: ExtensionContext,
+    host: {
+      readonly foreground: Fg;
+      requestRender(): void;
+      close(): void;
+    },
+  ) => ExtensionPicker;
+  open(ctx: ExtensionContext): Promise<void>;
+}
+
+function extensionSettingsRoute(h: Harness): RegisteredExtensionSettingsRoute {
+  const route = h.settingsRoutes.get("extension-ext-catalog") as
+    | RegisteredExtensionSettingsRoute
+    | undefined;
+  if (route === undefined) throw new Error("extension settings route not registered");
+  return route;
+}
 
 /**
  * Run the hidden compatibility command with a scripted command ctx: `reload` stubbed and counted.
@@ -117,10 +138,7 @@ async function runExtBoard(
   drive: (component: Component) => void | Promise<void>,
   materialize: (receipt: RequirementDisclosure) => Promise<void>,
 ): Promise<{ reloads: number }> {
-  const route = h.settingsRoutes.get("extension-ext-catalog") as
-    | { open(ctx: ExtensionContext): Promise<void> }
-    | undefined;
-  if (route === undefined) throw new Error("extension settings route not registered");
+  const route = extensionSettingsRoute(h);
   let reloads = 0;
   const base = h.ctx as unknown as Record<string, unknown>;
   const ui = base["ui"] as Record<string, unknown>;
@@ -163,10 +181,7 @@ async function runExtBoard(
 }
 
 async function runExtSettings(h: Harness): Promise<{ reloads: number }> {
-  const route = h.settingsRoutes.get("extension-ext-catalog") as
-    | { open(ctx: ExtensionContext): Promise<void> }
-    | undefined;
-  if (route === undefined) throw new Error("extension settings route not registered");
+  const route = extensionSettingsRoute(h);
   let reloads = 0;
   const base = h.ctx as unknown as Record<string, unknown>;
   const ctx = {
@@ -963,6 +978,45 @@ describe("sypi-ext command and settings route", () => {
     expect(h.notifications.at(-1)?.message).toContain("does not know");
     await h.runCommand("extensions", "frobnicate");
     expect(h.notifications.at(-1)?.message).toContain("settings > extensions");
+  });
+
+  it("keeps the specialized picker contract when embedded in Settings", async () => {
+    const h = createHarness();
+    writeRemoteIndex();
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
+    await h.load(registerExt);
+    const route = extensionSettingsRoute(h);
+    let closes = 0;
+    let renders = 0;
+    const picker = route.content(h.ctx, {
+      foreground: identity,
+      requestRender: (): void => {
+        renders += 1;
+      },
+      close: (): void => {
+        closes += 1;
+      },
+    });
+
+    const regions: RenderedRegion[] = [];
+    const wide = picker.render(100, regionsAt(regions, 0)).join("\n");
+    expect(wide).toContain("  third-party");
+    expect(wide).toContain("description");
+    expect(regions.map((region) => region.id)).toEqual(["select-item-0", "extension-picker-pane"]);
+
+    picker.handleInput(" ");
+    expect(picker.render(100).join("\n")).toContain("i/I install 1");
+    expect(renders).toBeGreaterThan(0);
+    expect(
+      picker
+        .render(20)
+        .filter((line) => visibleWidth(line) > 20)
+        .map(plainPickerText),
+    ).toEqual([]);
+
+    picker.handleInput("\u001b");
+    expect(closes).toBe(1);
+    picker.dispose();
   });
 
   it("installs a published index name and reloads so the host picks it up", async () => {
