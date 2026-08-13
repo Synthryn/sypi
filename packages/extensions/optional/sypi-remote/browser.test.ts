@@ -14,6 +14,18 @@ describe("remote PWA browser quality gates", () => {
     expect(pwaSource.styles).toMatch(/@media\s*\(width\s*<=/u);
   });
 
+  it("keeps mobile rails horizontal and respects safe areas and landscape height", () => {
+    expect(pwaSource.styles).toContain("--sypi-safe-bottom: env(safe-area-inset-bottom");
+    expect(pwaSource.styles).toMatch(
+      /@media\s*\(width <= 900px\)[\s\S]*?\.session-list\s*\{[\s\S]*?touch-action:\s*pan-x/u,
+    );
+    expect(pwaSource.styles).toMatch(
+      /@media\s*\(width <= 900px\)[\s\S]*?\.right-sidebar-rail\s*\{[\s\S]*?flex-direction:\s*row/u,
+    );
+    expect(pwaSource.styles).toMatch(/@media\s*\(width <= 900px\) and \(orientation: landscape\)/u);
+    expect(pwaSource.styles).toContain("max-height: calc(100dvh - var(--sypi-safe-top)");
+  });
+
   it("keeps Work mobile order as transcript, composer, then context", () => {
     expect(pwaSource.application).toContain("session");
     expect(pwaSource.application).toContain("composer");

@@ -1,13 +1,11 @@
 const CACHE_PREFIX = "sypi-remote-";
-const CACHE = "sypi-remote-1.9";
+const CACHE = "sypi-remote-2.0";
 const SHELL = [
   "./",
   "index.html",
   "app.css",
-  "responsive.css",
   "terminal.css",
   "app.js",
-  "responsive.js",
   "terminal-island.js",
   "offline-queue.js",
   "send-state.js",

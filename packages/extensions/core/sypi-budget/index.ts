@@ -369,8 +369,7 @@ export function registerBudget(api: ExtensionAPI, deps: BudgetDeps = {}): void {
     const messages: MeasuredMessage[] = [];
     let messageTokens = 0;
     for (const raw of event.messages as readonly unknown[]) {
-      const entry =
-        typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+      const entry = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
       const estimate = estimateTokens(messageText(entry["content"]), family);
       messageTokens += estimate;
       messages.push({ kind: messageKind(entry), estimate });

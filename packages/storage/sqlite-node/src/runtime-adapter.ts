@@ -150,10 +150,7 @@ class RuntimeDatabaseAdapter implements SqliteDatabase {
   }
 
   prepare(sql: string): SqliteStatement {
-    return this.statements.get(
-      sql,
-      () => new RuntimeStatementAdapter(this.database.prepare(sql)),
-    );
+    return this.statements.get(sql, () => new RuntimeStatementAdapter(this.database.prepare(sql)));
   }
 
   async transaction<T>(fn: () => Promise<T>): Promise<T> {
