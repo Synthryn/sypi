@@ -816,6 +816,10 @@ describe("sypi-context board (Convention A)", () => {
     expect(board.pointerPolicy).toBe("full");
     expect(regions.length).toBeGreaterThan(0);
     expect(closed).toBe(0);
+    regions
+      .find((region) => region.id === "select-item-0")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(closed).toBe(1);
   });
 
   it("framed (hint ref) routes the per-view legend to the footer, not inline", () => {
@@ -837,6 +841,9 @@ describe("sypi-context board (Convention A)", () => {
     const spend = board.render(80).join("\n");
     expect(hint.text).toBe(BOARD_HINT);
     expect(spend).not.toContain(BOARD_HINT);
+    board.render(20);
+    expect(hint.text).toContain("esc");
+    expect(visibleWidth(hint.text)).toBeLessThanOrEqual(20);
     for (let i = 0; i < 4; i += 1) board.handleInput?.("v");
     expect(board.render(80).join("\\n")).toContain("token routing");
   });

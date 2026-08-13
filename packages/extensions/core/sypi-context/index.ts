@@ -12,6 +12,9 @@ import {
   bindTheme,
   clampLines,
   genericToolCard,
+  legendLine,
+  Picker,
+  type PickerItem,
   readSessionLedgerHistory,
   getSelectListTheme,
   toolCardRenderers,
@@ -20,10 +23,8 @@ import {
 import {
   type Component,
   type RenderContext,
-  type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
-  SelectList,
 } from "@synthryn/sypi-tui";
 
 import { boardChart, rowTokens } from "./charts.ts";
@@ -103,8 +104,54 @@ const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 16,
   maxPrimaryColumnWidth: 32,
+  regionIdPrefix: "select-item",
 };
-export const BOARD_HINT = "↑↓ move · v/tab cycle view · enter/esc close";
+const BOARD_BINDINGS = [
+  {
+    kind: "move",
+    capability: "cursor",
+    keys: [
+      ["\x1b[A", -1],
+      ["\x1b[B", 1],
+    ],
+    keyHint: "↑↓",
+    pointers: ["wheel", "hover"],
+    pointerHint: "wheel",
+    action: "move",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [
+      ["v", 0],
+      ["\t", 0],
+    ],
+    keyHint: "v/tab",
+    pointers: [],
+    pointerHint: "",
+    action: "cycle view",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "close",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [["\x1b", 0]],
+    keyHint: "esc",
+    pointers: [],
+    pointerHint: "",
+    action: "close",
+  },
+] as const satisfies Parameters<typeof legendLine>[0];
+
+export const BOARD_HINT = legendLine(BOARD_BINDINGS, Number.MAX_SAFE_INTEGER);
 
 function stringArgument(args: unknown, key: string): string | undefined {
   if (typeof args !== "object" || args === null) return undefined;
@@ -116,7 +163,7 @@ function countNoun(count: number, singular: string, plural = `${singular}s`): st
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
-function auditRows(audit: McpAudit): SelectItem[] {
+function auditRows(audit: McpAudit): PickerItem<string>[] {
   if (audit.servers.length === 0) return [{ value: "none", label: "(no MCP servers active)" }];
   const denom = Math.max(1, audit.totalTokens);
   return audit.servers.map((s) => ({
@@ -126,7 +173,7 @@ function auditRows(audit: McpAudit): SelectItem[] {
   }));
 }
 
-function savingsRows(ledger: SavingsLedger): SelectItem[] {
+function savingsRows(ledger: SavingsLedger): PickerItem<string>[] {
   if (ledger.sources.length === 0)
     return [{ value: "none", label: "(no savings sources reported)" }];
   const denom = Math.max(1, ...ledger.sources.map((s) => s.tokensSaved));
@@ -139,7 +186,7 @@ function savingsRows(ledger: SavingsLedger): SelectItem[] {
   }));
 }
 
-function meteredRows(ledger: MeteredLedger): SelectItem[] {
+function meteredRows(ledger: MeteredLedger): PickerItem<string>[] {
   if (ledger.rows.length === 0)
     return [{ value: "none", label: "(all subscription — $0 metered)" }];
   const denom = Math.max(Number.EPSILON, ...ledger.rows.map((row) => row.cost));
@@ -150,7 +197,7 @@ function meteredRows(ledger: MeteredLedger): SelectItem[] {
   }));
 }
 
-function routingRows(ledger: RoutingLedger): SelectItem[] {
+function routingRows(ledger: RoutingLedger): PickerItem<string>[] {
   if (ledger.rows.length === 0)
     return [{ value: "none", label: "(no provider-reported usage yet)" }];
   const denom = Math.max(1, ...ledger.rows.map((row) => rowTokens(row)));
@@ -161,7 +208,7 @@ function routingRows(ledger: RoutingLedger): SelectItem[] {
   }));
 }
 
-function historyRows(ledger: HistoryLedger): SelectItem[] {
+function historyRows(ledger: HistoryLedger): PickerItem<string>[] {
   if (ledger.rows.length === 0)
     return [{ value: "none", label: "(no persisted ledger entries yet)" }];
   const denom = Math.max(1, ...ledger.rows.map((row) => rowTokens(row)));
@@ -172,8 +219,11 @@ function historyRows(ledger: HistoryLedger): SelectItem[] {
   }));
 }
 
-function spendRows(turns: readonly TurnSpend[], subagents: readonly SubagentSpend[]): SelectItem[] {
-  const rows: SelectItem[] = [];
+function spendRows(
+  turns: readonly TurnSpend[],
+  subagents: readonly SubagentSpend[],
+): PickerItem<string>[] {
+  const rows: PickerItem<string>[] = [];
   const denom = Math.max(
     1,
     ...turns.map((turn) => rowTokens(turn)),
@@ -222,8 +272,11 @@ function boardHeader(view: ContextView, report: ContextReport): string[] {
   return [`metered spend — ${fmtCost(report.metered.total)} on paid providers`];
 }
 
-/** Board rows for a SelectList view (composition mounts its own component). */
-function viewRows(view: Exclude<ContextView, "composition">, report: ContextReport): SelectItem[] {
+/** Board rows for a picker view (composition mounts its own component). */
+function viewRows(
+  view: Exclude<ContextView, "composition">,
+  report: ContextReport,
+): PickerItem<string>[] {
   if (view === "spend") return spendRows(report.turns, report.subagents);
   if (view === "audit") return auditRows(report.audit);
   if (view === "savings") return savingsRows(report.savings);
@@ -255,14 +308,16 @@ export function createContextBoard(
           : { snapshot: report.usage, fg, done },
       );
     }
-    const list = new SelectList(viewRows(view, report), BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
-    list.onSelect = (): void => {
-      done();
-    };
-    list.onCancel = (): void => {
-      done();
-    };
-    return list;
+    return new Picker<string>({
+      items: viewRows(view, report),
+      maxVisibleRows: BOARD_MAX_VISIBLE,
+      theme: listTheme,
+      layout: BOARD_LAYOUT,
+      legend: false,
+      emptyState: "  no matching commands",
+      onSelect: done,
+      onCancel: done,
+    });
   };
   let inner = build();
   return {
@@ -274,12 +329,13 @@ export function createContextBoard(
       );
       const chart = boardChart(view, report, width, fg);
       const body = inner.render(width, context?.offset(head.length + chart.length));
+      const boardHint = legendLine(BOARD_BINDINGS, width);
       // Framed: the legend goes to the frame footer; standalone: inline it.
       if (hint !== undefined) {
-        hint.text = BOARD_HINT;
+        hint.text = boardHint;
         return clampLines([...head, ...chart, ...body], width);
       }
-      return clampLines([...head, ...chart, ...body, BOARD_HINT], width);
+      return clampLines([...head, ...chart, ...body, boardHint], width);
     },
     handleInput(data: string): void {
       if (data === "q") return;
