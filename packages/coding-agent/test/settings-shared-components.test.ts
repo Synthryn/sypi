@@ -14,7 +14,11 @@ import {
   DebugCopyComponent,
   DebugLogComponent,
 } from "../src/modes/interactive/components/settings-debug.ts";
-import { SettingsDirectContentController } from "../src/modes/interactive/components/settings-direct-content.ts";
+import {
+  createCategorySettingsList,
+  createSettingsCategoryRail,
+  SettingsDirectContentController,
+} from "../src/modes/interactive/components/settings-direct-content.ts";
 import { SettingsSearchComponent } from "../src/modes/interactive/components/settings-search.ts";
 import type { SettingsCategory } from "../src/modes/interactive/components/settings-catalog.ts";
 import {
@@ -116,6 +120,116 @@ describe("settings shared component migrations", () => {
     submenu.handleInput("\r");
     expect(previews).toEqual(["one"]);
     expect(selections).toEqual(["one"]);
+  });
+
+  it("adapts the category rail to the shared picker without changing its contract", () => {
+    const selections: { readonly category: SettingsCategory; readonly open: boolean }[] = [];
+    const cancelled = vi.fn<() => void>();
+    const rail = createSettingsCategoryRail({
+      categories: ["profiles", "appearance", "advanced"],
+      selected: "appearance",
+      label: (category) => category,
+      description: (category) => `${category} settings`,
+      select: (category, open) => selections.push({ category, open }),
+      cancel: cancelled,
+    });
+    rail.setMaxVisible(5);
+
+    const regions: RenderedRegion[] = [];
+    const lines = rail.render(20, renderContext(regions));
+    expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(regions.some((region) => region.id === "select-item-1")).toBe(true);
+
+    regions
+      .find((region) => region.id === "select-item-2")
+      ?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    regions
+      .find((region) => region.id === "select-item-2")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(selections).toEqual([
+      { category: "advanced", open: false },
+      { category: "advanced", open: true },
+    ]);
+
+    rail.handleInput("\u001b");
+    expect(cancelled).toHaveBeenCalledOnce();
+  });
+
+  it("keeps grouped dynamic settings immediate and nested through the shared picker adapter", () => {
+    const changes: { readonly id: string; readonly value: string }[] = [];
+    const submenuInputs: string[] = [];
+    const close = vi.fn<() => void>();
+    const list = createCategorySettingsList({
+      categoryLabel: "advanced",
+      items: [
+        {
+          id: "mode",
+          group: "advanced",
+          label: "mode",
+          currentValue: "off",
+          values: ["off", "on"],
+        },
+        {
+          id: "network-timeout",
+          group: "network",
+          label: "network timeout",
+          currentValue: "30 sec",
+          searchTerms: "idle transport",
+          values: ["30 sec", "60 sec"],
+        },
+        {
+          id: "custom",
+          group: "network",
+          label: "custom value",
+          currentValue: "before",
+          submenu: (currentValue, done) => ({
+            render: () => [`nested ${currentValue}`],
+            invalidate: () => {},
+            handleInput: (data) => {
+              submenuInputs.push(data);
+              if (data === "x") done("after");
+            },
+          }),
+        },
+      ],
+      changeSetting: (id, value) => changes.push({ id, value }),
+      close,
+      initialItemId: "mode",
+    });
+    list.setMaxVisible(8);
+
+    const regions: RenderedRegion[] = [];
+    const rendered = list.render(40, renderContext(regions));
+    expect(rendered.join("\n")).toContain("── network");
+    expect(regions.some((region) => region.id === "settings-item-network-timeout")).toBe(true);
+
+    regions
+      .find((region) => region.id === "settings-item-mode")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(changes).toEqual([{ id: "mode", value: "on" }]);
+
+    regions
+      .find((region) => region.id === "settings-item-custom")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(list.isSubmenuOpen()).toBe(true);
+    expect(list.render(40).join("\n")).toContain("nested before");
+    list.handleInput("x");
+    expect(submenuInputs).toEqual(["x"]);
+    expect(list.isSubmenuOpen()).toBe(false);
+    expect(list.selectedItemId()).toBe("custom");
+    expect(changes.at(-1)).toEqual({ id: "custom", value: "after" });
+
+    list.handleInput("i");
+    list.handleInput("d");
+    list.handleInput("l");
+    expect(list.selectedItemId()).toBe("network-timeout");
+    const narrow = list.render(20);
+    expect(narrow.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(narrow.join("\n")).toContain("network");
+
+    list.clearSearch();
+    list.handleInput("\u001b");
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it("defaults debug capture dialogs to cancel and runs explicit confirmations", async () => {
