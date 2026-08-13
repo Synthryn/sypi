@@ -37,6 +37,8 @@
     "tasks/interactive.ts",
     "tasks/kanban-controls.js",
     "tasks/kanban-controls.ts",
+    "tasks/kanban-layout.js",
+    "tasks/kanban-layout.ts",
     "tasks/kanban-support.js",
     "tasks/kanban-support.ts",
     "tasks/kanban.js",

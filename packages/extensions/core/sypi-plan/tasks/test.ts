@@ -33,6 +33,7 @@ import { createHarness, type Harness } from "../../../../../test/harness.ts";
 import { cardLabel, createTaskKanban, KANBAN_HINT, PLAIN_STYLE, renderKanban } from "./board.ts";
 import { findOrdnaRoot, readConfig } from "./config.ts";
 import { parseTask, serializeTask, type TaskMeta } from "./frontmatter.ts";
+import { taskFilterItems } from "./kanban-support.ts";
 import {
   assignTask,
   blockingDeps,
@@ -987,25 +988,66 @@ describe("board / Kanban", () => {
     ]);
   });
 
-  it("interactive Kanban keeps cards clickable and stacks safely at 20 columns", () => {
+  it("interactive Kanban expands the focused column safely at 20 columns", () => {
     const store = openStore(makeProject());
     createTask(store, { title: "first", status: "todo" });
     createTask(store, { title: "second", status: "doing" });
     const results: Array<BoardAction | undefined> = [];
-    const regions: RenderedRegion[] = [];
     const board = createTaskKanbanBoard(buildBoard(store), (result) => results.push(result), {
       fullScreen: true,
     });
-    const lines = board.renderViewport?.(20, 12, shiftedContext(regions)) ?? [];
-    expect(lines).toHaveLength(12);
-    expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
-    expect(lines.join("\n")).toContain("q close");
+    const firstRegions: RenderedRegion[] = [];
+    const firstLines = board.renderViewport?.(20, 12, shiftedContext(firstRegions)) ?? [];
+    const firstText = firstLines.join("\n");
+    expect(firstLines).toHaveLength(12);
+    expect(firstLines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(firstText).toContain("T-001");
+    expect(firstText).not.toContain("T-002");
+    expect(firstText).toContain("q close");
+    expect(firstRegions.some((region) => region.id === "task-T-001")).toBe(true);
+    expect(firstRegions.some((region) => region.id === "task-T-002")).toBe(false);
 
-    const second = regions.find((region) => region.id === "task-T-002");
+    board.handleInput?.("l");
+    const secondRegions: RenderedRegion[] = [];
+    const secondLines = board.renderViewport?.(20, 12, shiftedContext(secondRegions)) ?? [];
+    const secondText = secondLines.join("\n");
+    expect(secondText).toContain("T-002");
+    expect(secondText).not.toContain("T-001");
+    expect(secondRegions.some((region) => region.id === "task-T-001")).toBe(false);
+    const second = secondRegions.find((region) => region.id === "task-T-002");
     expect(second).toBeDefined();
-    second?.handlePointer({ kind: "hover", column: 0, row: 0 });
     second?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(results).toEqual([{ kind: "show", id: "T-002" }]);
+  });
+
+  it("reuses one board snapshot for input and reads fresh data once per render", () => {
+    const data = {
+      statuses: ["todo", "doing"],
+      columns: new Map([
+        ["todo", [sidebarTestTask("T-001", "todo", [])]],
+        ["doing", [sidebarTestTask("T-002", "doing", [])]],
+      ]),
+      blocked: [],
+      skipped: [],
+    };
+    let reads = 0;
+    const board = createTaskKanbanBoard(data, () => undefined, {
+      fullScreen: true,
+      readData: () => {
+        reads += 1;
+        return data;
+      },
+    });
+    expect(reads).toBe(1);
+
+    board.renderViewport?.(80, 20);
+    expect(reads).toBe(2);
+    board.handleInput?.("j");
+    board.handleInput?.("l");
+    expect(reads).toBe(2);
+
+    board.renderViewport?.(80, 20);
+    expect(reads).toBe(3);
   });
 
   it("windows a 500-ticket board, searches it, and keeps ticket opening nested", () => {
@@ -1090,6 +1132,82 @@ describe("board / Kanban", () => {
     doneFilter?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(board.renderViewport?.(160, 20).join("\n")).toContain("1/2 tickets");
     expect(board.renderViewport?.(160, 20).join("\n")).toContain("T-002");
+  });
+
+  it("renders dependency-held tickets as openable cards in the deps-pending filter", () => {
+    const store = openStore(makeProject());
+    seed(store.tasksDir, { id: "T-001", title: "base", status: "todo" });
+    seed(store.tasksDir, {
+      id: "T-002",
+      title: "waiting on base",
+      status: "todo",
+      depends_on: ["T-001"],
+    });
+    const results: Array<BoardAction | undefined> = [];
+    const board = createTaskKanbanBoard(buildBoard(store), (result) => results.push(result), {
+      fullScreen: true,
+    });
+
+    board.handleInput?.("f");
+    const filterRegions: RenderedRegion[] = [];
+    board.renderViewport?.(120, 20, shiftedContext(filterRegions));
+    const blockedFilter = filterRegions.find((region) => region.id === "task-filter-blocked");
+    expect(blockedFilter).toBeDefined();
+    blockedFilter?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    const ticketRegions: RenderedRegion[] = [];
+    const text = board.renderViewport?.(120, 20, shiftedContext(ticketRegions)).join("\n") ?? "";
+    expect(text).toContain("DEPS PENDING  1");
+    expect(text).toContain("T-002");
+    const blockedTicket = ticketRegions.find((region) => region.id === "task-T-002");
+    expect(blockedTicket).toBeDefined();
+    blockedTicket?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(results).toEqual([{ kind: "show", id: "T-002" }]);
+  });
+
+  it("counts searched filter facets without double-counting repeated tags", () => {
+    const todo = parseTask(
+      taskMd({
+        id: "T-001",
+        title: "needle todo",
+        status: "todo",
+        priority: "high",
+        assignee: "jarod",
+        tags: ["ui", "ui"],
+      }),
+    );
+    const done = parseTask(taskMd({ id: "T-002", title: "other", status: "done", tags: ["api"] }));
+    const blocked = parseTask(
+      taskMd({
+        id: "T-003",
+        title: "needle held",
+        status: "todo",
+        assignee: "kim",
+        tags: ["ui"],
+      }),
+    );
+    const items = taskFilterItems(
+      {
+        statuses: ["todo", "done"],
+        columns: new Map([
+          ["todo", [todo]],
+          ["done", [done]],
+        ]),
+        blocked: [blocked],
+        skipped: [],
+      },
+      "needle",
+    );
+    const counts = new Map(items.map((item) => [item.key, item.count]));
+    expect(counts.get("all")).toBe(2);
+    expect(counts.get("blocked")).toBe(1);
+    expect(counts.get("status:todo")).toBe(1);
+    expect(counts.get("status:done")).toBe(0);
+    expect(counts.get("priority:high")).toBe(1);
+    expect(counts.get("priority:none")).toBe(1);
+    expect(counts.get("tag:ui")).toBe(2);
+    expect(counts.get("assignee:jarod")).toBe(1);
+    expect(counts.get("assignee:kim")).toBe(1);
   });
 
   it("cancels the filter menu with Esc without closing the board", () => {

@@ -1,8 +1,8 @@
 import { getKeybindings, clampLines } from "@synthryn/sypi-tui";
 import { renderFilterButton, renderFilterMenu, renderSearchBar } from "./kanban-controls.js";
+import { renderKanbanColumns } from "./kanban-layout.js";
 import {
   filteredBoard,
-  interactiveColumn,
   padKanbanLine,
   taskFilterItems,
   taskFilterKey,
@@ -10,11 +10,7 @@ import {
   ticketCount,
 } from "./kanban-support.js";
 import {
-  KANBAN_CARD_ROWS,
-  KANBAN_COLUMN_GAP,
-  KANBAN_HEADER_ROWS,
   KANBAN_LEGEND_SEGMENTS,
-  KANBAN_MIN_COLUMN,
   TASK_DOWN_KEYS,
   TASK_FILTER_MENU_MAX_ROWS,
   TASK_LEFT_KEYS,
@@ -22,7 +18,6 @@ import {
   TASK_UP_KEYS,
   taskBoardOptions,
   taskBoardViewportRows,
-  truncateTaskText,
   wrapBoardLegend,
 } from "./surface-shared.js";
 /** Interactive multi-column board used by the bare `/tasks` command. */
@@ -32,16 +27,16 @@ export function createTaskKanbanBoard(data, done, optionsInput = {}) {
   const requestRender = options.requestRender ?? (() => undefined);
   const paint = options.fg ?? ((_color, text) => text);
   const sourceData = () => options.readData?.() ?? data;
+  let latestData = sourceData();
   let renderSnapshot;
-  const boardData = () => renderSnapshot ?? sourceData();
+  const boardData = () => renderSnapshot ?? latestData;
   let filter = { kind: "all" };
   let searchQuery = "";
   let searchMode = false;
   let filterMenuOpen = false;
   let focus = "board";
-  const initialData = sourceData();
-  let selectedColumn = initialData.statuses.findIndex(
-    (status) => (initialData.columns.get(status)?.length ?? 0) > 0,
+  let selectedColumn = latestData.statuses.findIndex(
+    (status) => (latestData.columns.get(status)?.length ?? 0) > 0,
   );
   if (selectedColumn < 0) selectedColumn = 0;
   let selectedRow = 0;
@@ -54,7 +49,21 @@ export function createTaskKanbanBoard(data, done, optionsInput = {}) {
     }
     done(action);
   };
-  const currentBoard = () => filteredBoard(boardData(), filter, searchQuery);
+  let viewCache;
+  const currentBoard = () => {
+    const currentData = boardData();
+    const currentFilter = taskFilterKey(filter);
+    if (
+      viewCache?.data === currentData &&
+      viewCache.filter === currentFilter &&
+      viewCache.query === searchQuery
+    ) {
+      return viewCache.view;
+    }
+    const view = filteredBoard(currentData, filter, searchQuery);
+    viewCache = { data: currentData, filter: currentFilter, query: searchQuery, view };
+    return view;
+  };
   const sidebarItems = () => taskFilterItems(boardData(), searchQuery);
   const clampSidebarIndex = (items) => {
     sidebarIndex = Math.max(0, Math.min(sidebarIndex, Math.max(0, items.length - 1)));
@@ -79,9 +88,11 @@ export function createTaskKanbanBoard(data, done, optionsInput = {}) {
     return status === undefined ? [] : (view.columns.get(status) ?? []);
   };
   const select = (column, row) => {
-    const tasks = tasksFor(column);
-    if (tasks.length === 0) return;
-    const nextRow = Math.max(0, Math.min(row, tasks.length - 1));
+    const view = currentBoard();
+    const status = view.statuses[column];
+    if (status === undefined) return;
+    const tasks = view.columns.get(status) ?? [];
+    const nextRow = tasks.length === 0 ? 0 : Math.max(0, Math.min(row, tasks.length - 1));
     if (column === selectedColumn && nextRow === selectedRow) return;
     selectedColumn = column;
     selectedRow = nextRow;
@@ -95,22 +106,15 @@ export function createTaskKanbanBoard(data, done, optionsInput = {}) {
     select(selectedColumn, next < 0 ? tasks.length - 1 : next >= tasks.length ? 0 : next);
   };
   const moveHorizontal = (delta) => {
-    const statuses = sourceData().statuses;
+    const statuses = currentBoard().statuses;
     if (statuses.length === 0) return;
-    for (let step = 1; step <= statuses.length; step += 1) {
-      const next = (selectedColumn + delta * step + statuses.length) % statuses.length;
-      const tasks = tasksFor(next);
-      if (tasks.length > 0) {
-        select(next, Math.min(selectedRow, tasks.length - 1));
-        return;
-      }
-    }
+    const next = (selectedColumn + delta + statuses.length) % statuses.length;
+    select(next, selectedRow);
   };
   const open = (id, mode = "view") => {
     if (options.openTicket !== undefined) options.openTicket(id, mode);
     else finish({ kind: "show", id });
   };
-  const selectPointer = (column, row) => select(column, row);
   const setFilter = (next) => {
     filter = next;
     resetSelection();
@@ -158,121 +162,7 @@ export function createTaskKanbanBoard(data, done, optionsInput = {}) {
     const lines = wrapBoardLegend(width, segments);
     return fullScreen ? lines.map((line) => paint("muted", line)) : lines;
   };
-  const renderColumns = (width, budget, context, view, minimumColumn) => {
-    const statuses = view.statuses;
-    if (statuses.length === 0 || ticketCount(view) === 0) {
-      const hasTasks = ticketCount(boardData()) > 0;
-      const emptyTitle = hasTasks ? "no tickets match this view" : "no tickets yet";
-      const emptyHint = hasTasks
-        ? "press r to reset filters · / to search"
-        : "press c to create the first ticket";
-      const empty = [
-        paint("mdHeading", emptyTitle),
-        paint("muted", emptyHint),
-        paint("dim", "tickets stay in markdown files"),
-      ].map((line) => truncateTaskText(line, width, "…"));
-      context?.publish({
-        id: "tasks-empty",
-        column: 0,
-        row: 1,
-        width: Math.max(1, width),
-        height: 1,
-        handlePointer: (intent) => {
-          if (intent.kind === "activate") finish({ kind: "create" });
-          else if (intent.kind === "dismiss") finish(undefined);
-        },
-      });
-      return empty.slice(0, Math.max(1, budget));
-    }
-    const footerRows = (view.blocked.length > 0 ? 2 : 0) + (view.skipped.length > 0 ? 1 : 0);
-    const maxCards = Math.max(
-      1,
-      Math.floor(Math.max(1, budget - footerRows - KANBAN_HEADER_ROWS) / KANBAN_CARD_ROWS),
-    );
-    const sideBySideFloor =
-      statuses.length * minimumColumn + KANBAN_COLUMN_GAP * Math.max(0, statuses.length - 1);
-    const lines = [];
-    if (width < sideBySideFloor) {
-      statuses.forEach((status, index) => {
-        if (index > 0) lines.push("");
-        const column = interactiveColumn(
-          status,
-          view.columns.get(status) ?? [],
-          width,
-          index,
-          selectedColumn,
-          selectedRow,
-          maxCards,
-          lines.length,
-          0,
-          context,
-          paint,
-          selectPointer,
-          open,
-        );
-        lines.push(...column);
-      });
-    } else {
-      const columnWidth = Math.max(
-        minimumColumn,
-        Math.floor((width - KANBAN_COLUMN_GAP * (statuses.length - 1)) / statuses.length),
-      );
-      const columns = statuses.map((status, index) =>
-        interactiveColumn(
-          status,
-          view.columns.get(status) ?? [],
-          columnWidth,
-          index,
-          selectedColumn,
-          selectedRow,
-          maxCards,
-          0,
-          index * (columnWidth + KANBAN_COLUMN_GAP),
-          context,
-          paint,
-          selectPointer,
-          open,
-        ),
-      );
-      const height = Math.max(...columns.map((column) => column.length));
-      for (let row = 0; row < height; row += 1) {
-        lines.push(
-          columns
-            .map((column) => padKanbanLine(column[row] ?? "", columnWidth))
-            .join(" ".repeat(KANBAN_COLUMN_GAP))
-            .trimEnd(),
-        );
-      }
-    }
-    if (view.blocked.length > 0) {
-      lines.push("");
-      lines.push(
-        paint(
-          "dim",
-          truncateTaskText(
-            `blocked ${view.blocked.length} (deps pending): ${view.blocked.map((doc) => doc.meta.id).join(", ")}`,
-            width,
-            "…",
-          ),
-        ),
-      );
-    }
-    if (view.skipped.length > 0) {
-      lines.push(
-        paint(
-          "dim",
-          truncateTaskText(
-            `skipped ${view.skipped.length} unreadable: ${view.skipped.map((entry) => entry.file).join(", ")}`,
-            width,
-            "…",
-          ),
-        ),
-      );
-    }
-    return lines.slice(0, Math.max(1, budget));
-  };
-  const renderBoardBody = (width, budget, context) => {
-    const view = currentBoard();
+  const renderBoardBody = (width, budget, context, view, allData) => {
     const menuRows = filterMenuOpen
       ? Math.min(
           TASK_FILTER_MENU_MAX_ROWS,
@@ -281,7 +171,24 @@ export function createTaskKanbanBoard(data, done, optionsInput = {}) {
         )
       : 0;
     const boardBudget = Math.max(1, budget - menuRows - 1);
-    const columns = renderColumns(width, boardBudget, context, view, KANBAN_MIN_COLUMN);
+    selectedColumn =
+      view.statuses.length === 0
+        ? 0
+        : Math.max(0, Math.min(selectedColumn, view.statuses.length - 1));
+    const columns = renderKanbanColumns({
+      width,
+      budget: boardBudget,
+      context,
+      view,
+      allData,
+      selectedColumn,
+      selectedRow,
+      paint,
+      select,
+      open,
+      create: () => finish({ kind: "create" }),
+      dismiss: () => finish(undefined),
+    });
     const board = [...columns];
     while (board.length < boardBudget) board.push("");
     const controls = filterMenuOpen
@@ -305,7 +212,7 @@ export function createTaskKanbanBoard(data, done, optionsInput = {}) {
             width,
             context: context?.offset(boardBudget + menuRows),
             view,
-            allData: boardData(),
+            allData,
             filterLabel: taskFilterLabel(filter),
             paint,
             sidebarFocused: focus === "sidebar",
@@ -321,7 +228,7 @@ export function createTaskKanbanBoard(data, done, optionsInput = {}) {
           width,
           context: context?.offset(boardBudget),
           view,
-          allData: boardData(),
+          allData,
           filterLabel: taskFilterLabel(filter),
           paint,
           sidebarFocused: focus === "sidebar",
@@ -335,12 +242,14 @@ export function createTaskKanbanBoard(data, done, optionsInput = {}) {
     return [...board.slice(0, boardBudget), ...controls].slice(0, Math.max(1, budget));
   };
   const renderSurface = (width, rows, context) => {
-    renderSnapshot = sourceData();
+    latestData = sourceData();
+    renderSnapshot = latestData;
+    viewCache = undefined;
     try {
       const availableWidth = Math.max(1, Math.floor(width));
       const viewportRows = taskBoardViewportRows(rows);
       const view = currentBoard();
-      const total = ticketCount(boardData());
+      const total = ticketCount(latestData);
       const shown = ticketCount(view);
       const searchBar = renderSearchBar({
         width: availableWidth,
@@ -362,7 +271,13 @@ export function createTaskKanbanBoard(data, done, optionsInput = {}) {
       const body =
         bodyBudget === 0
           ? []
-          : renderBoardBody(availableWidth, bodyBudget, context?.offset(searchBar.length));
+          : renderBoardBody(
+              availableWidth,
+              bodyBudget,
+              context?.offset(searchBar.length),
+              view,
+              latestData,
+            );
       if (!fullScreen) {
         return clampLines([...searchBar, ...body, ...legend], availableWidth).slice(
           0,

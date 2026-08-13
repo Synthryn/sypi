@@ -3,6 +3,7 @@ import type { TaskDoc } from "./frontmatter.ts";
 import type { BoardData } from "./store.ts";
 import {
   KANBAN_CARD_ROWS,
+  KANBAN_HEADER_ROWS,
   TASK_FILTER_ITEM_LIMIT,
   truncateTaskText,
   type Fg,
@@ -99,7 +100,7 @@ export function taskFilterLabel(filter: TaskFilter): string {
     case "all":
       return "all tickets";
     case "blocked":
-      return "blocked";
+      return "deps pending";
     case "status":
       return filter.value;
     case "priority":
@@ -146,27 +147,47 @@ function taskMatchesFilter(record: BoardRecord, filter: TaskFilter): boolean {
   }
 }
 
-function filterCount(records: readonly BoardRecord[], filter: TaskFilter, query: string): number {
-  return records.filter(
-    (record) => taskMatchesQuery(record.doc, query) && taskMatchesFilter(record, filter),
-  ).length;
+function increment(counts: Map<string, number>, key: string): void {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
 }
 
 export function taskFilterItems(data: BoardData, query: string): TaskFilterItem[] {
   const records = boardRecords(data);
+  const statuses = new Map<string, number>();
+  const priorities = new Map<string, number>();
+  const tagCounts = new Map<string, number>();
+  const assigneeCounts = new Map<string, number>();
+  const tags = new Set<string>();
+  const assignees = new Set<string>();
+  let matching = 0;
+  let blocked = 0;
+
+  for (const record of records) {
+    for (const tag of record.doc.meta.tags) tags.add(tag);
+    if (record.doc.meta.assignee !== null) assignees.add(record.doc.meta.assignee);
+    if (!taskMatchesQuery(record.doc, query)) continue;
+
+    matching += 1;
+    if (record.blocked) blocked += 1;
+    else increment(statuses, record.doc.meta.status);
+    increment(priorities, record.doc.meta.priority ?? "none");
+    for (const tag of new Set(record.doc.meta.tags)) increment(tagCounts, tag);
+    if (record.doc.meta.assignee !== null) increment(assigneeCounts, record.doc.meta.assignee);
+  }
+
   const items: TaskFilterItem[] = [
     {
       key: "all",
       label: "all",
-      count: filterCount(records, { kind: "all" }, query),
+      count: matching,
       filter: { kind: "all" },
     },
   ];
   if (data.blocked.length > 0) {
     items.push({
       key: "blocked",
-      label: "blocked",
-      count: filterCount(records, { kind: "blocked" }, query),
+      label: "deps pending",
+      count: blocked,
       filter: { kind: "blocked" },
     });
   }
@@ -175,7 +196,7 @@ export function taskFilterItems(data: BoardData, query: string): TaskFilterItem[
     items.push({
       key: taskFilterKey(filter),
       label: status,
-      count: filterCount(records, filter, query),
+      count: statuses.get(status) ?? 0,
       filter,
     });
   }
@@ -184,17 +205,11 @@ export function taskFilterItems(data: BoardData, query: string): TaskFilterItem[
     items.push({
       key: taskFilterKey(filter),
       label: priority === "none" ? "no priority" : `${priority} priority`,
-      count: filterCount(records, filter, query),
+      count: priorities.get(priority) ?? 0,
       filter,
     });
   }
 
-  const tags = new Set<string>();
-  const assignees = new Set<string>();
-  for (const record of records) {
-    for (const tag of record.doc.meta.tags) tags.add(tag);
-    if (record.doc.meta.assignee !== null) assignees.add(record.doc.meta.assignee);
-  }
   for (const tag of [...tags]
     .toSorted((a, b) => a.localeCompare(b))
     .slice(0, TASK_FILTER_ITEM_LIMIT)) {
@@ -202,7 +217,7 @@ export function taskFilterItems(data: BoardData, query: string): TaskFilterItem[
     items.push({
       key: taskFilterKey(filter),
       label: `#${tag}`,
-      count: filterCount(records, filter, query),
+      count: tagCounts.get(tag) ?? 0,
       filter,
     });
   }
@@ -213,7 +228,7 @@ export function taskFilterItems(data: BoardData, query: string): TaskFilterItem[
     items.push({
       key: taskFilterKey(filter),
       label: `@${assignee}`,
-      count: filterCount(records, filter, query),
+      count: assigneeCounts.get(assignee) ?? 0,
       filter,
     });
   }
@@ -221,6 +236,15 @@ export function taskFilterItems(data: BoardData, query: string): TaskFilterItem[
 }
 
 export function filteredBoard(data: BoardData, filter: TaskFilter, query: string): BoardData {
+  if (filter.kind === "blocked") {
+    const status = "deps pending";
+    return {
+      statuses: [status],
+      columns: new Map([[status, data.blocked.filter((doc) => taskMatchesQuery(doc, query))]]),
+      blocked: [],
+      skipped: data.skipped,
+    };
+  }
   const columns = new Map<string, TaskDoc[]>();
   for (const status of data.statuses) {
     columns.set(
@@ -254,11 +278,29 @@ export function interactiveColumn(
   paint: Fg,
   select: (column: number, row: number) => void,
   open: (id: string) => void,
+  showOverflow = true,
+  columnPosition?: string,
 ): string[] {
   const rule = paint("dim", "-".repeat(Math.max(1, width)));
+  const position = columnPosition === undefined ? "" : ` · ${columnPosition}`;
+  const columnLabel = `${status.toUpperCase()}  ${tasks.length}${position}`;
+  context?.publish({
+    id: `task-column-${columnIndex}`,
+    column: columnOffset,
+    row: rowOffset,
+    width: Math.max(1, width),
+    height: KANBAN_HEADER_ROWS,
+    handlePointer: (intent): void => {
+      if (intent.kind === "hover" || intent.kind === "activate" || intent.kind === "dismiss") {
+        select(columnIndex, selectedRow);
+      } else if (intent.kind === "scroll") {
+        select(columnIndex, selectedRow + intent.delta);
+      }
+    },
+  });
   if (tasks.length === 0) {
     return [
-      paint("mdHeading", padKanbanLine(`${status.toUpperCase()}  0`, width)),
+      paint("mdHeading", padKanbanLine(columnLabel, width)),
       rule,
       paint("dim", padKanbanLine("no tickets", width)),
     ];
@@ -271,10 +313,7 @@ export function interactiveColumn(
   );
   const end = Math.min(tasks.length, start + visible);
   const range = tasks.length > visible ? ` · ${start + 1}-${end}` : "";
-  const header = paint(
-    "mdHeading",
-    padKanbanLine(`${status.toUpperCase()}  ${tasks.length}${range}`, width),
-  );
+  const header = paint("mdHeading", padKanbanLine(`${columnLabel}${range}`, width));
   const lines: string[] = [header, rule];
   for (let row = start; row < end; row += 1) {
     const task = tasks[row];
@@ -302,7 +341,7 @@ export function interactiveColumn(
       },
     });
   }
-  if (start > 0 || end < tasks.length) {
+  if (showOverflow && (start > 0 || end < tasks.length)) {
     const below = tasks.length - end;
     const above = start;
     const remaining =
@@ -314,6 +353,33 @@ export function interactiveColumn(
     lines.push(paint("dim", padKanbanLine(remaining, width)));
   }
   return lines;
+}
+
+export function collapsedColumn(
+  status: string,
+  tasks: readonly TaskDoc[],
+  width: number,
+  columnIndex: number,
+  rowOffset: number,
+  context: RenderContext | undefined,
+  paint: Fg,
+  select: (column: number, row: number) => void,
+): string {
+  context?.publish({
+    id: `task-column-${columnIndex}`,
+    column: 0,
+    row: rowOffset,
+    width: Math.max(1, width),
+    height: 1,
+    handlePointer: (intent): void => {
+      if (intent.kind === "activate") {
+        select(columnIndex, 0);
+      } else if (intent.kind === "scroll") {
+        select(columnIndex, Math.max(0, intent.delta));
+      }
+    },
+  });
+  return paint("dim", padKanbanLine(`+ ${status.toUpperCase()}  ${tasks.length}`, width));
 }
 
 export function ticketCount(data: BoardData): number {

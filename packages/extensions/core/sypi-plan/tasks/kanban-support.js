@@ -1,5 +1,10 @@
 import { visibleWidth } from "@synthryn/sypi-tui";
-import { KANBAN_CARD_ROWS, TASK_FILTER_ITEM_LIMIT, truncateTaskText } from "./surface-shared.js";
+import {
+  KANBAN_CARD_ROWS,
+  KANBAN_HEADER_ROWS,
+  TASK_FILTER_ITEM_LIMIT,
+  truncateTaskText,
+} from "./surface-shared.js";
 function taskPriorityMark(priority) {
   if (priority === "high") return "!!";
   if (priority === "medium") return "!";
@@ -64,7 +69,7 @@ export function taskFilterLabel(filter) {
     case "all":
       return "all tickets";
     case "blocked":
-      return "blocked";
+      return "deps pending";
     case "status":
       return filter.value;
     case "priority":
@@ -108,26 +113,43 @@ function taskMatchesFilter(record, filter) {
       return doc.meta.assignee === filter.value;
   }
 }
-function filterCount(records, filter, query) {
-  return records.filter(
-    (record) => taskMatchesQuery(record.doc, query) && taskMatchesFilter(record, filter),
-  ).length;
+function increment(counts, key) {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
 }
 export function taskFilterItems(data, query) {
   const records = boardRecords(data);
+  const statuses = new Map();
+  const priorities = new Map();
+  const tagCounts = new Map();
+  const assigneeCounts = new Map();
+  const tags = new Set();
+  const assignees = new Set();
+  let matching = 0;
+  let blocked = 0;
+  for (const record of records) {
+    for (const tag of record.doc.meta.tags) tags.add(tag);
+    if (record.doc.meta.assignee !== null) assignees.add(record.doc.meta.assignee);
+    if (!taskMatchesQuery(record.doc, query)) continue;
+    matching += 1;
+    if (record.blocked) blocked += 1;
+    else increment(statuses, record.doc.meta.status);
+    increment(priorities, record.doc.meta.priority ?? "none");
+    for (const tag of new Set(record.doc.meta.tags)) increment(tagCounts, tag);
+    if (record.doc.meta.assignee !== null) increment(assigneeCounts, record.doc.meta.assignee);
+  }
   const items = [
     {
       key: "all",
       label: "all",
-      count: filterCount(records, { kind: "all" }, query),
+      count: matching,
       filter: { kind: "all" },
     },
   ];
   if (data.blocked.length > 0) {
     items.push({
       key: "blocked",
-      label: "blocked",
-      count: filterCount(records, { kind: "blocked" }, query),
+      label: "deps pending",
+      count: blocked,
       filter: { kind: "blocked" },
     });
   }
@@ -136,7 +158,7 @@ export function taskFilterItems(data, query) {
     items.push({
       key: taskFilterKey(filter),
       label: status,
-      count: filterCount(records, filter, query),
+      count: statuses.get(status) ?? 0,
       filter,
     });
   }
@@ -145,15 +167,9 @@ export function taskFilterItems(data, query) {
     items.push({
       key: taskFilterKey(filter),
       label: priority === "none" ? "no priority" : `${priority} priority`,
-      count: filterCount(records, filter, query),
+      count: priorities.get(priority) ?? 0,
       filter,
     });
-  }
-  const tags = new Set();
-  const assignees = new Set();
-  for (const record of records) {
-    for (const tag of record.doc.meta.tags) tags.add(tag);
-    if (record.doc.meta.assignee !== null) assignees.add(record.doc.meta.assignee);
   }
   for (const tag of [...tags]
     .toSorted((a, b) => a.localeCompare(b))
@@ -162,7 +178,7 @@ export function taskFilterItems(data, query) {
     items.push({
       key: taskFilterKey(filter),
       label: `#${tag}`,
-      count: filterCount(records, filter, query),
+      count: tagCounts.get(tag) ?? 0,
       filter,
     });
   }
@@ -173,13 +189,22 @@ export function taskFilterItems(data, query) {
     items.push({
       key: taskFilterKey(filter),
       label: `@${assignee}`,
-      count: filterCount(records, filter, query),
+      count: assigneeCounts.get(assignee) ?? 0,
       filter,
     });
   }
   return items;
 }
 export function filteredBoard(data, filter, query) {
+  if (filter.kind === "blocked") {
+    const status = "deps pending";
+    return {
+      statuses: [status],
+      columns: new Map([[status, data.blocked.filter((doc) => taskMatchesQuery(doc, query))]]),
+      blocked: [],
+      skipped: data.skipped,
+    };
+  }
   const columns = new Map();
   for (const status of data.statuses) {
     columns.set(
@@ -212,11 +237,29 @@ export function interactiveColumn(
   paint,
   select,
   open,
+  showOverflow = true,
+  columnPosition,
 ) {
   const rule = paint("dim", "-".repeat(Math.max(1, width)));
+  const position = columnPosition === undefined ? "" : ` · ${columnPosition}`;
+  const columnLabel = `${status.toUpperCase()}  ${tasks.length}${position}`;
+  context?.publish({
+    id: `task-column-${columnIndex}`,
+    column: columnOffset,
+    row: rowOffset,
+    width: Math.max(1, width),
+    height: KANBAN_HEADER_ROWS,
+    handlePointer: (intent) => {
+      if (intent.kind === "hover" || intent.kind === "activate" || intent.kind === "dismiss") {
+        select(columnIndex, selectedRow);
+      } else if (intent.kind === "scroll") {
+        select(columnIndex, selectedRow + intent.delta);
+      }
+    },
+  });
   if (tasks.length === 0) {
     return [
-      paint("mdHeading", padKanbanLine(`${status.toUpperCase()}  0`, width)),
+      paint("mdHeading", padKanbanLine(columnLabel, width)),
       rule,
       paint("dim", padKanbanLine("no tickets", width)),
     ];
@@ -228,10 +271,7 @@ export function interactiveColumn(
   );
   const end = Math.min(tasks.length, start + visible);
   const range = tasks.length > visible ? ` · ${start + 1}-${end}` : "";
-  const header = paint(
-    "mdHeading",
-    padKanbanLine(`${status.toUpperCase()}  ${tasks.length}${range}`, width),
-  );
+  const header = paint("mdHeading", padKanbanLine(`${columnLabel}${range}`, width));
   const lines = [header, rule];
   for (let row = start; row < end; row += 1) {
     const task = tasks[row];
@@ -259,7 +299,7 @@ export function interactiveColumn(
       },
     });
   }
-  if (start > 0 || end < tasks.length) {
+  if (showOverflow && (start > 0 || end < tasks.length)) {
     const below = tasks.length - end;
     const above = start;
     const remaining =
@@ -271,6 +311,32 @@ export function interactiveColumn(
     lines.push(paint("dim", padKanbanLine(remaining, width)));
   }
   return lines;
+}
+export function collapsedColumn(
+  status,
+  tasks,
+  width,
+  columnIndex,
+  rowOffset,
+  context,
+  paint,
+  select,
+) {
+  context?.publish({
+    id: `task-column-${columnIndex}`,
+    column: 0,
+    row: rowOffset,
+    width: Math.max(1, width),
+    height: 1,
+    handlePointer: (intent) => {
+      if (intent.kind === "activate") {
+        select(columnIndex, 0);
+      } else if (intent.kind === "scroll") {
+        select(columnIndex, Math.max(0, intent.delta));
+      }
+    },
+  });
+  return paint("dim", padKanbanLine(`+ ${status.toUpperCase()}  ${tasks.length}`, width));
 }
 export function ticketCount(data) {
   return data.statuses.reduce(

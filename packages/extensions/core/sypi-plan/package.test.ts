@@ -30,6 +30,7 @@ const TASK_MODULES = [
   "index",
   "interactive",
   "kanban-controls",
+  "kanban-layout",
   "kanban-support",
   "kanban",
   "modal",
