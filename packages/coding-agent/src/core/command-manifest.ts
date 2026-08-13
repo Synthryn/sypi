@@ -392,8 +392,12 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
   { id: "interactive.compact", description: "shorten this chat", slash: { name: "compact" } },
   {
     id: "interactive.usage",
-    description: "show usage details",
-    slash: { name: "usage", aliases: ["cost"], hiddenFromAutocomplete: true },
+    description: "show local usage history",
+    slash: {
+      name: "usage",
+      aliases: [{ name: "cost", route: "provider" }],
+      argumentHint: "[provider [<provider>]]",
+    },
   },
   {
     id: "interactive.reload",

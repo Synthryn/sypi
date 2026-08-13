@@ -57,8 +57,8 @@ describe("findUnknownSlashCommand", () => {
     expect(resolveBuiltinSlashCommandAlias("/setup")).toBe("/settings models");
     expect(resolveBuiltinSlashCommandAlias("/setup providers")).toBe("/setup providers");
     expect(resolveBuiltinSlashCommandAlias("/code-review changes")).toBe("/review changes");
-    expect(resolveBuiltinSlashCommandAlias("/cost")).toBe("/usage");
-    expect(resolveBuiltinSlashCommandAlias("/cost anthropic")).toBe("/usage anthropic");
+    expect(resolveBuiltinSlashCommandAlias("/cost")).toBe("/usage provider");
+    expect(resolveBuiltinSlashCommandAlias("/cost anthropic")).toBe("/usage provider anthropic");
     expect(resolveBuiltinSlashCommandAlias("/model anthropic/sonnet")).toBe(
       "/model anthropic/sonnet",
     );

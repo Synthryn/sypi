@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { stateDir } from "./paths.ts";
 import { openSqlite, type SqliteDatabase, type SqliteHandle } from "./sqlite.ts";
 
@@ -6,6 +6,11 @@ export const MAX_TELEMETRY_RUNS = 2_000;
 export const MAX_TELEMETRY_TURNS = 20_000;
 export const MAX_TELEMETRY_TOOL_CALLS = 50_000;
 export const MAX_TELEMETRY_PROVIDER_REQUESTS = 50_000;
+
+/** Stable local telemetry database path without creating product state. */
+export function localTelemetryDatabasePath(agentDir: string): string {
+  return join(resolve(agentDir), "telemetry", "telemetry.db");
+}
 
 const SCHEMA = [
   `create table if not exists runs(
@@ -258,7 +263,8 @@ export class LocalTelemetryStore {
   }
 
   async #openDatabase(): Promise<SqliteDatabase> {
-    const path = join(stateDir("telemetry", this.#agentDir), "telemetry.db");
+    stateDir("telemetry", this.#agentDir);
+    const path = localTelemetryDatabasePath(this.#agentDir);
     const handle = await this.#open(path);
     handle.db.exec("pragma busy_timeout = 5000");
     handle.db.exec("pragma journal_mode = WAL");

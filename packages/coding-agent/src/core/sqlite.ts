@@ -54,6 +54,10 @@ export interface SqliteHandle {
   readonly extensions: boolean;
 }
 
+export interface OpenSqliteOptions {
+  readonly readOnly?: boolean;
+}
+
 /** Raised when neither runtime builtin is available to open a database. */
 export class SqliteUnavailableError extends Error {
   override name = "SqliteUnavailableError";
@@ -163,7 +167,7 @@ export async function sqliteVecLibrary(): Promise<string | undefined> {
 interface NodeSqliteModule {
   DatabaseSync: new (
     path: string,
-    options?: { allowExtension?: boolean },
+    options?: { allowExtension?: boolean; readOnly?: boolean },
   ) => SqliteDatabase & { loadExtension(path: string): void };
 }
 
@@ -181,7 +185,9 @@ interface BunDatabase {
 }
 
 interface BunSqliteModule {
-  Database: (new (path: string) => BunDatabase) & { setCustomSQLite(path: string): void };
+  Database: (new (path: string, options?: { readonly?: boolean }) => BunDatabase) & {
+    setCustomSQLite(path: string): void;
+  };
 }
 
 /** Bun's driver returns plain objects already; the cast records that contract. */
@@ -239,7 +245,10 @@ async function loadModule(specifier: string): Promise<unknown> {
  * caller may load `vec0`; it is false rather than fatal when the platform
  * cannot, so a vector store degrades to a scan instead of refusing to start.
  */
-export async function openSqlite(path: string): Promise<SqliteHandle> {
+export async function openSqlite(
+  path: string,
+  options: OpenSqliteOptions = {},
+): Promise<SqliteHandle> {
   const failures: string[] = [];
 
   // Driver availability is resolved before anything is opened, so a genuine
@@ -253,7 +262,10 @@ export async function openSqlite(path: string): Promise<SqliteHandle> {
   }
   if (nodeSqlite !== undefined) {
     return {
-      db: new nodeSqlite.DatabaseSync(path, { allowExtension: true }),
+      db: new nodeSqlite.DatabaseSync(path, {
+        allowExtension: true,
+        readOnly: options.readOnly === true,
+      }),
       runtime: "node",
       extensions: true,
     };
@@ -271,7 +283,9 @@ export async function openSqlite(path: string): Promise<SqliteHandle> {
     const vanilla = await vanillaSqliteLibrary();
     const custom = vanilla === undefined ? false : installCustomSqlite(bunSqlite.Database, vanilla);
     return {
-      db: wrapBun(new bunSqlite.Database(path)),
+      db: wrapBun(
+        new bunSqlite.Database(path, options.readOnly === true ? { readonly: true } : undefined),
+      ),
       runtime: "bun",
       extensions: platform() !== "darwin" || custom,
     };

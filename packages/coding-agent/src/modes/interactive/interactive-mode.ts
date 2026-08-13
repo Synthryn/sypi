@@ -99,6 +99,7 @@ import {
   createRuntimeUsageSnapshotReader,
 } from "../../core/usage-runtime.ts";
 import { usageProviderSummary } from "../../core/usage-surface.ts";
+import { readLocalUsageHistory } from "../../core/local-usage-history.ts";
 import {
   listProfileNames,
   setActiveProfile,
@@ -196,6 +197,7 @@ import {
   WorkingStatusIndicator,
 } from "./components/status-indicator.ts";
 import { ToolExecutionComponent } from "./components/tool-execution.ts";
+import { createUsageHistoryBoard, usageHistoryLegend } from "./components/usage-history-board.ts";
 import {
   claimToolCallOwner,
   createToolCallPresentation,
@@ -2124,7 +2126,8 @@ export class InteractiveMode {
         handleProfileCommand: (profileName) => this.handleProfileCommand(profileName),
         handleReloadCommand: () => this.handleReloadCommand(),
         handleThemeCommand: (themeName) => this.handleThemeCommand(themeName),
-        handleUsageCommand: (providerRef) => this.handleUsageCommand(providerRef),
+        handleLocalUsageCommand: () => this.handleLocalUsageCommand(),
+        handleProviderUsageCommand: (providerRef) => this.handleProviderUsageCommand(providerRef),
         hasExtensionCommand: (name) => this.session.extensionRunner.getCommand(name) !== undefined,
         recordBuiltinCommand: (name) =>
           this.options.telemetry?.record({ kind: "command", name, count: 1 }),
@@ -3933,7 +3936,37 @@ export class InteractiveMode {
     }
   }
 
-  private async handleUsageCommand(providerRef: string): Promise<void> {
+  private async handleLocalUsageCommand(): Promise<void> {
+    const history = await readLocalUsageHistory({
+      agentDir: this.runtimeHost.services.agentDir,
+    });
+    await runBoard<void>({
+      runtime: { hasUI: true, mode: "tui" },
+      host: this.overlayHost(),
+      factory: (tui, boardTheme, _keybindings, done) =>
+        createUsageHistoryBoard({
+          history,
+          telemetryEnabled: this.settingsManager.getEnableTelemetry(),
+          theme: boardTheme,
+          done,
+          requestRender: () => tui.requestRender(),
+        }),
+      frame: {
+        title: "local usage",
+        legend: usageHistoryLegend,
+        pointerPolicy: "full",
+        cancelValue: () => undefined,
+        viewport: () => ({
+          columns: process.stdout.columns,
+          rows: process.stdout.rows,
+        }),
+      },
+      dialog: async (): Promise<void> => undefined,
+      headless: (): void => undefined,
+    });
+  }
+
+  private async handleProviderUsageCommand(providerRef: string): Promise<void> {
     if (providerRef === "") {
       this.showSettingsSelector("usage");
       return;

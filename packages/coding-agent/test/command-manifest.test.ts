@@ -316,14 +316,19 @@ describe("command manifest", () => {
       "exit",
       "review",
       "effort",
+      "usage",
     ]);
   });
 
-  it("keeps hidden slash commands in the manifest and out of autocomplete", () => {
+  it("keeps hidden slash commands in the manifest and exposes local usage", () => {
     expect(getBuiltinSlashCommandNames()).toContain("debug");
     expect(getBuiltinSlashCommandNames()).toContain("usage");
     expect(getBuiltinSlashCommands().map((command) => command.name)).not.toContain("debug");
-    expect(getBuiltinSlashCommands().map((command) => command.name)).not.toContain("usage");
+    expect(getBuiltinSlashCommands()).toContainEqual({
+      name: "usage",
+      description: "show local usage history",
+      argumentHint: "[provider [<provider>]]",
+    });
   });
 
   it("keeps compatibility aliases hidden and collision-free", () => {
@@ -350,7 +355,7 @@ describe("command manifest", () => {
       { name: "providers", canonicalName: "settings", bare: true, route: "models" },
       { name: "setup", canonicalName: "settings", bare: true, route: "models" },
       { name: "code-review", canonicalName: "review" },
-      { name: "cost", canonicalName: "usage" },
+      { name: "cost", canonicalName: "usage", route: "provider" },
       { name: "quit", canonicalName: "exit" },
       { name: "q", canonicalName: "exit", bare: true },
     ]);

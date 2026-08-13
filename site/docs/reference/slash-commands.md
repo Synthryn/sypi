@@ -58,11 +58,13 @@ only after you install that extension.
 | `/tree`                                                  | opens the history board with navigation as the default; hidden route              | built in                     |
 | `/trust`                                                 | records a project trust decision                                                  | built in                     |
 | `/undo [older\|newer\|ref]`                              | hidden compatibility route to `/history files`                                    | `sypi-checkpoint`            |
-| `/usage [<provider>]`                                    | opens usage settings or refreshes one provider's subscription limits              | built in                     |
+| `/usage [provider [<provider>]]`                         | shows local run history; `provider` opens or refreshes subscription limits        | built in                     |
 
 `/history` is the shared history command. Bare `/history` opens a flat, latest-first list of user prompts with the active path first and alternate-path turns after it. Use `t` to navigate, `f` to fork, or `r` to open bidirectional file restore; Enter navigates by default. `/history files`, `/history tree`, and `/history fork` remain direct routes. `/undo` remains a hidden files-only compatibility command and does not rewind the conversation.
 
-`/debug`, `/extensions`, and `/usage` are hidden from autocomplete. Type them in full.
+Bare `/usage` opens read-only local run history from `~/.sypi/telemetry/telemetry.db`, including totals and recent run metrics. It never reads prompts, context, file contents, or credentials. `/usage provider` retains the subscription-limit board, and `/usage provider <provider>` refreshes one provider. Existing `/usage <provider>` input remains accepted as a compatibility route.
+
+`/debug` and `/extensions` are hidden from autocomplete. Type them in full.
 
 ## Aliases
 
@@ -73,7 +75,7 @@ only after you install that extension.
 | `/config`       | `/settings`                           |
 | `/context`      | `/tokens`                             |
 | `/continue`     | `/resume`                             |
-| `/cost`         | `/usage`                              |
+| `/cost`         | `/usage provider`                     |
 | `/export`       | `/session`                            |
 | `/ext`          | `/extensions`                         |
 | `/import`       | `/session`                            |

@@ -52,7 +52,8 @@ interface InteractiveSubmitHost {
   handleProfileCommand(profileName: string): Promise<void>;
   handleReloadCommand(): Promise<void>;
   handleThemeCommand(themeName: string): Promise<void>;
-  handleUsageCommand(providerRef: string): Promise<void>;
+  handleLocalUsageCommand(): Promise<void>;
+  handleProviderUsageCommand(providerRef: string): Promise<void>;
   hasExtensionCommand(name: string): boolean;
   recordBuiltinCommand(name: string): void;
   showPresentationProfileSelector(): void;
@@ -111,10 +112,17 @@ export async function routeInteractiveSubmit(
     await host.handleThemeCommand(themeName.trim());
     return;
   }
-  if (text === "/usage" || text.startsWith("/usage ")) {
-    const providerRef = text.slice(6).trim();
+  if (text === "/usage") {
     host.editor.setText("");
-    await host.handleUsageCommand(providerRef);
+    await host.handleLocalUsageCommand();
+    return;
+  }
+  if (text.startsWith("/usage ")) {
+    const route = text.slice(7).trim();
+    const providerRoute = /^provider(?:\s+(.+))?$/u.exec(route);
+    const providerRef = providerRoute === null ? route : (providerRoute[1]?.trim() ?? "");
+    host.editor.setText("");
+    await host.handleProviderUsageCommand(providerRef);
     return;
   }
   if (text === "/presentation") {

@@ -29,7 +29,8 @@ type CommandContext = {
   handleModelCommand: (searchTerm?: string) => Promise<void>;
   handleProfileCommand: (name: string) => Promise<void>;
   handleThemeCommand: (name: string) => Promise<void>;
-  handleUsageCommand: (providerRef: string) => Promise<void>;
+  handleLocalUsageCommand: () => Promise<void>;
+  handleProviderUsageCommand: (providerRef: string) => Promise<void>;
   showSettingsSelector: (settingsDeepLink?: string) => void;
   showUserMessageSelector: () => void;
   shutdown: () => Promise<void>;
@@ -107,7 +108,8 @@ function createContext(ownedCommands: readonly string[] = []): CommandContext {
     handleModelCommand: vi.fn<(searchTerm?: string) => Promise<void>>(async () => {}),
     handleProfileCommand: vi.fn<(name: string) => Promise<void>>(async () => {}),
     handleThemeCommand: vi.fn<(name: string) => Promise<void>>(async () => {}),
-    handleUsageCommand: vi.fn<(providerRef: string) => Promise<void>>(async () => {}),
+    handleLocalUsageCommand: vi.fn<() => Promise<void>>(async () => {}),
+    handleProviderUsageCommand: vi.fn<(providerRef: string) => Promise<void>>(async () => {}),
     showSettingsSelector: vi.fn<(settingsDeepLink?: string) => void>(),
     showUserMessageSelector: vi.fn<() => void>(),
     shutdown: vi.fn<() => Promise<void>>(async () => {}),
@@ -148,17 +150,23 @@ describe("InteractiveMode canonical command aliases", () => {
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("clone");
   });
 
-  it("routes bare and provider usage through the package command handler", async () => {
+  it("keeps local history separate from provider subscription usage", async () => {
     const context = createContext();
 
     await interactiveModePrototype.routeEditorSubmit.call(context, "/usage");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/usage provider");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/usage provider anthropic");
     await interactiveModePrototype.routeEditorSubmit.call(context, "/usage anthropic");
     await interactiveModePrototype.routeEditorSubmit.call(context, "/cost");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/cost anthropic");
 
-    expect(context.handleUsageCommand).toHaveBeenCalledTimes(3);
-    expect(context.handleUsageCommand).toHaveBeenNthCalledWith(1, "");
-    expect(context.handleUsageCommand).toHaveBeenCalledWith("anthropic");
-    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("usage");
+    expect(context.handleLocalUsageCommand).toHaveBeenCalledOnce();
+    expect(context.handleProviderUsageCommand).toHaveBeenNthCalledWith(1, "");
+    expect(context.handleProviderUsageCommand).toHaveBeenNthCalledWith(2, "anthropic");
+    expect(context.handleProviderUsageCommand).toHaveBeenNthCalledWith(3, "anthropic");
+    expect(context.handleProviderUsageCommand).toHaveBeenNthCalledWith(4, "");
+    expect(context.handleProviderUsageCommand).toHaveBeenNthCalledWith(5, "anthropic");
+    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).toContain("usage");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("cost");
   });
 
