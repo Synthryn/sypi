@@ -215,13 +215,12 @@ function renderNarrowHud(state: HudState, columns: number): Span[][] {
       : `${ICONS.context} ${Math.round(state.contextPercent)}%${
           state.contextWindow === undefined ? "" : ` ${formatTokens(state.contextWindow)}`
         }`;
-  const separator = " | ";
-  const modelWidth = Math.max(1, columns - visibleWidth(separator) - visibleWidth(context));
+  const modelWidth = Math.max(1, columns - visibleWidth(CELL_SEP.text) - visibleWidth(context));
   const model = truncateToWidth(state.modelName, modelWidth, "…");
   return [
     [
       { color: "accent", text: model, action: "model" },
-      { color: "accent", text: separator },
+      { ...CELL_SEP },
       {
         color: "accent",
         text: context,

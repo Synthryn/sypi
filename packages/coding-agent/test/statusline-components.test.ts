@@ -232,6 +232,29 @@ describe("package-owned statusline components", () => {
     expect(allText).not.toContain("elapsed ");
   });
 
+  it("keeps separators distinct from adjacent status colors", () => {
+    const lines = renderHud(
+      {
+        modelName: "test-model",
+        effort: "high",
+        profile: "trusted",
+        usage: [],
+        sessionMode: "normal",
+      },
+      Date.UTC(2026, 0, 1),
+      160,
+    );
+    const spans = lines.flat();
+    const separators = spans.filter((span) => span.text.includes("|"));
+
+    expect(separators.length).toBeGreaterThan(0);
+    expect(separators.every((span) => span.color === "borderMuted")).toBe(true);
+    expect(spans.some((span) => span.text === " | " && span.color === "borderMuted")).toBe(true);
+    expect(spans.find((span) => span.text === "mode ")?.color).toBe("muted");
+    expect(spans.find((span) => span.text === "normal")?.color).toBe("text");
+    expect(spans.find((span) => span.text === "asks")?.color).toBe("muted");
+  });
+
   it("keeps persistent statuses out of the HUD footer", () => {
     const lines = renderHud(
       {
@@ -393,7 +416,7 @@ describe("package-owned statusline components", () => {
     expect(colorOf("↑2")).toBe("accent");
     expect(colorOf("2 agents live")).toBe("accent");
     expect(colorOf("!example.com")).toBe("warning");
-    expect(colorOf("plan | ")).toBe("warning");
+    expect(colorOf("plan")).toBe("warning");
     expect(WORKING_FRAME_TOKENS).not.toContain("warning");
   });
 

@@ -9,9 +9,9 @@ import { visibleWidth } from "../../../extension-api.ts";
 import { truncateToWidth } from "../width.ts";
 import type { Segment, Span, ThemeBgToken } from "./hud-types.ts";
 
-export const SEP: Span = { color: "dim", text: " | " };
+export const SEP: Span = { color: "borderMuted", text: " | " };
 /** Hard cell separator for line 1. */
-export const CELL_SEP: Span = { color: "dim", text: " | " };
+export const CELL_SEP: Span = { color: "borderMuted", text: " | " };
 /** Chip background for line-1 segment cells (subtle, theme-driven). */
 const CELL_BG: ThemeBgToken = "customMessageBg";
 

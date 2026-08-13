@@ -16,7 +16,7 @@ import {
   formatTokens,
   tpsText,
 } from "./hud-format.ts";
-import { CELL_ORDER_DEFAULT, orderedSegments, SOFT_ORDER_DEFAULT } from "./hud-layout.ts";
+import { CELL_ORDER_DEFAULT, orderedSegments, SEP, SOFT_ORDER_DEFAULT } from "./hud-layout.ts";
 import { ICONS, type HudState, type HudTempo, type Segment, type Span } from "./hud-types.ts";
 import {
   blockedFor,
@@ -40,7 +40,7 @@ export function tempoSpans(tempo: HudTempo): Span[] {
   const spans: Span[] = [
     { color: "muted", text: "ttft " },
     { color: "text", text: tempo.ttftMs !== undefined ? formatDuration(tempo.ttftMs) : TPS_NONE },
-    { color: "dim", text: " | " },
+    { ...SEP },
     { color: "muted", text: "gen " },
     {
       color: "text",
@@ -96,7 +96,7 @@ export function providerRow(reading: UsageReading, options: UsageRowOptions): Sp
   const name = icon === undefined ? reading.label : compact ? icon : `${icon} ${reading.label}`;
   const spans: Span[] = [{ color: "text", text: name }];
   reading.windows.forEach((cell, i) => {
-    spans.push({ color: "dim", text: i === 0 ? " " : " | " });
+    spans.push(i === 0 ? { color: "dim", text: " " } : { ...SEP });
     spans.push(...windowSpans(cell, now, cells, stale, thresholds));
   });
   if (compact) return spans;
@@ -150,9 +150,15 @@ export function buildCells(state: HudState, now: number, order?: readonly string
   const model: Span[] = [];
   if (state.modelIcon !== undefined)
     model.push({ color: "accent", text: `${state.modelIcon} `, action: "model" });
-  model.push({ color: "accent", text: state.modelName, action: "model" });
-  if (state.effort !== undefined)
-    model.push({ color: "muted", text: ` ${ICONS.effort} ${state.effort}`, action: "effort" });
+  const modelParts = state.modelName.split(SEP.text);
+  modelParts.forEach((part, index) => {
+    if (index > 0) model.push({ ...SEP });
+    model.push({ color: "accent", text: part, action: "model" });
+  });
+  if (state.effort !== undefined) {
+    model.push({ ...SEP });
+    model.push({ color: "muted", text: `${ICONS.effort} ${state.effort}`, action: "effort" });
+  }
   cells["model"] = [{ spans: model, sticky: true }];
 
   if (state.contextPercent !== undefined) {
@@ -349,18 +355,25 @@ export function buildSoft(
         ? [
             {
               color: "warning",
-              text: ` ${PLAN_LOCK} plan | `,
+              text: ` ${PLAN_LOCK} plan`,
               bg: "toolPendingBg",
               action: "plan",
             },
-            { color: "text", text: "read-only ", bg: "toolPendingBg", action: "plan" },
+            { ...SEP, bg: "toolPendingBg" },
+            { color: "text", text: "read-only", bg: "toolPendingBg", action: "plan" },
           ]
         : state.sessionMode === "auto"
           ? [
-              { color: "warning", text: " auto | ", bg: "toolPendingBg", action: "plan" },
-              { color: "text", text: "no prompts ", bg: "toolPendingBg", action: "plan" },
+              { color: "warning", text: " auto", bg: "toolPendingBg", action: "plan" },
+              { ...SEP, bg: "toolPendingBg" },
+              { color: "text", text: "no prompts", bg: "toolPendingBg", action: "plan" },
             ]
-          : [{ color: "muted", text: "mode normal | asks", action: "plan" }];
+          : [
+              { color: "muted", text: "mode ", action: "plan" },
+              { color: "text", text: "normal", action: "plan" },
+              { ...SEP },
+              { color: "muted", text: "asks", action: "plan" },
+            ];
     soft["plan"] = [
       {
         spans: modeSpans,
