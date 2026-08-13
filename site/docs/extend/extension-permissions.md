@@ -9,7 +9,7 @@ Three gates exist. None of them limits what extension code can do. They decide w
 **API range gate.** The package declares `sypi.extensionApi`. The host checks the range before it imports the module, on every load. A missing, malformed, unreadable, or incompatible declaration fails closed: the extension does not load. The refusal names the remedy:
 
 ```
-tally needs extension api >=0.2 <0.3 but this build is 0.3 - update the extension, or run a build in its range
+tally needs extension api >=0.3 <0.4 but this build is 0.4 - update the extension, or run a build in its range
 ```
 
 **Enable gate.** The active profile's `extensions` block decides what runs among what is installed. `enabled` is a whitelist; `disabled` is a blacklist; an absent gate means enabled. A disabled extension never loads. See [Extension lifecycle](extension-lifecycle.md) for the gate shape.

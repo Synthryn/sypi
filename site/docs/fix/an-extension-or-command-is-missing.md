@@ -152,10 +152,10 @@ No permission rule overrides the safety floor, including a blanket allow. Every 
 
 ## If the extension refuses to load
 
-The loader checks the package's declared API range before it imports the module. This build is extension API `0.3`, and every shipped package declares `>=0.3 <0.4`. The refusal names the extension and both ranges:
+The loader checks the package's declared API range before it imports the module. This build is extension API `0.4`, and every shipped package declares `>=0.4 <0.5`. The refusal names the extension and both ranges:
 
 ```
-<name> needs extension api <range> but this build is 0.3 - update the extension, or run a build in its range
+<name> needs extension api <range> but this build is 0.4 - update the extension, or run a build in its range
 ```
 
 A package with no declaration is refused too: `<name> does not declare sypi.extensionApi - update the extension package for this build`.

@@ -7,7 +7,7 @@ The extension runner resolves the declared entries from the package manifest. Ea
 ```json
 {
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": ["index.ts"]
   }
 }

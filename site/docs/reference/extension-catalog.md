@@ -2,7 +2,7 @@
 
 Every extension SyPi knows by name, what it does, what it adds to a session, and whether it ships in the box.
 
-The installable catalog holds 52 entries: 28 core entries run without an install, and 24 optional entries do nothing until you install them. The source seed carries one additional `mysql` row, but this build withholds it from the installable catalog and refuses direct installs.
+The installable catalog holds 53 entries: 28 core entries run without an install, and 25 optional entries do nothing until you install them. The source seed carries one additional `mysql` row, but this build withholds it from the installable catalog and refuses direct installs.
 
 Open the same list inside a session in Settings > Extensions.
 
@@ -54,9 +54,12 @@ Install these before they run. Context cost is the tokens an entry's tools add t
 | ------------ | ------------------------------------------------------------------------ | ------------------------------ | ----------------------------------------------------------------------------------- | ------------ |
 | `ast-edit`   | structural search and project-authorized rewrites with ast-grep          | `/ast-edit`, tool `ast_edit`   | pinned ast-grep binary, or ast-grep on `PATH`                                       | ~180         |
 | `atlassian`  | host-owned Jira and Confluence access through Atlassian OAuth            | `/atlassian`, tool `atlassian` | Atlassian account                                                                   | 0            |
+| `caffeinate` | keep the system awake during long agent runs                             | `/caffeinate`                  | native inhibitor: caffeinate, systemd-inhibit, or PowerShell                        | 0            |
+| `cd`         | change the active working directory without restarting SyPi              | `/cd`                          | none                                                                                | 0            |
 | `code-intel` | lsp intelligence as one tool — rename, diagnostics, defs, refs, hover    | tool `code_intel`              | `typescript-language-server` for TS and JS; a configured server for other languages | ~544         |
 | `codegraph`  | local TypeScript and JavaScript structural code graph                    | tool `codegraph`               | —                                                                                   | ~305         |
 | `digest`     | session-start recap of commits since this machine last visited a project | —                              | `git` on `PATH`                                                                     | 0            |
+| `discovery`  | import supported external-harness skills, MCP servers, commands, tools   | `/discovery`                   | none                                                                                | 0            |
 | `drift`      | ask-before-assume classifier and deterministic detour nudges             | —                              | —                                                                                   | 0            |
 | `lazygit`    | show the installed lazygit workspace over SyPi for the current project   | `/git`                         | `lazygit` on `PATH`                                                                 | 0            |
 | `memory`     | local vector memory with semantic search and auto-capture                | `/memory`, tool `memory`       | —                                                                                   | —            |
@@ -64,13 +67,13 @@ Install these before they run. Context cost is the tokens an entry's tools add t
 | `openrouter` | per-model upstream routing controls for OpenRouter                       | `/provider`                    | OpenRouter account                                                                  | 0            |
 | `playbook`   | deterministic task guidance injected once on matching tool input         | —                              | —                                                                                   | 0            |
 | `plumber`    | bounded JSON and CSV SQL queries                                         | tool `plumber`                 | —                                                                                   | ~502         |
+| `remote`     | authenticated web and mobile control for a running session               | `/remote`                      | none                                                                                | 0            |
 | `scheduler`  | persistent cron, interval, and one-time prompts                          | `/schedule`, tool `schedule`   | —                                                                                   | ~373         |
 | `scope`      | guard unread edits, oversized batches, and declared change scope         | —                              | —                                                                                   | 0            |
 | `slop`       | scan a repo or diff for ai-slop tells against editable rules             | `/slop`, tool `slop`           | `git` on `PATH`                                                                     | ~246         |
 | `survey`     | deterministic repository maps injected once at session start             | —                              | `git` on `PATH`                                                                     | 0            |
 | `swagger`    | bounded OpenAPI document loading and compact endpoint queries            | tool `swagger`                 | —                                                                                   | ~249         |
 | `tasks`      | local markdown task boards and task tooling                              | `/tasks`, tool `tasks`         | —                                                                                   | ~234         |
-| `telemetry`  | durable local metrics about sessions, tools and spend                    | —                              | Node.js 22.5.0 or later for SQLite recording                                        | 0            |
 | `tracker`    | GitHub issue tracker behind one profile-scoped tool                      | tool `tracker`                 | GitHub CLI (`gh`) on `PATH`, signed in with `gh auth login`                         | ~233         |
 | `verify`     | verification receipts and trusted configured gates                       | —                              | —                                                                                   | 0            |
 | `view`       | render project markdown as a display-only transcript entry               | `/md`, tool `md`               | —                                                                                   | ~73          |
@@ -78,6 +81,8 @@ Install these before they run. Context cost is the tokens an entry's tools add t
 The npm route needs `npm`; the script route needs a cloned package and the `sypi` command.
 
 The `tasks` entry ships inside the core `sypi-plan` package. The task board is already in a default session. Installing `tasks` fetches the same package a second time.
+
+Local session, tool, and spend telemetry is a core setting named `enableTelemetry`. It writes only to the product state directory and is not an installable extension.
 
 ## What is not in the catalog
 
@@ -115,7 +120,7 @@ Set `SYPI_BUNDLED_EXTENSIONS_DIR` to read the core set from somewhere else.
 
 ## Extension API version
 
-This build is extension API `0.3`. Every shipped package declares the range `>=0.3 <0.4`. A package outside the running build's range is refused before its module loads.
+This build is extension API `0.4`. Every shipped package declares the range `>=0.4 <0.5`. A package outside the running build's range is refused before its module loads.
 
 ## Next
 

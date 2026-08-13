@@ -123,7 +123,7 @@ One source string lands in the `packages` array of `~/.sypi/settings.json`:
 
 ```json
 {
-  "packages": ["npm:@synthryn/sypi-scope@0.4.0"]
+  "packages": ["npm:@synthryn/sypi-scope@0.5.0"]
 }
 ```
 
@@ -131,7 +131,7 @@ An entry that came from the catalog carries the API range as well:
 
 ```json
 {
-  "packages": [{ "source": "npm:@synthryn/sypi-scope@0.4.0", "extensionApi": ">=0.3 <0.4" }]
+  "packages": [{ "source": "npm:@synthryn/sypi-scope@0.5.0", "extensionApi": ">=0.4 <0.5" }]
 }
 ```
 
@@ -175,7 +175,7 @@ Run the command again and read the last line. The receipt names the source and t
 
 ```
 npm error 404 Not Found - GET https://registry.npmjs.org/@synthryn%2fsypi-scope - Not found
-Error: npm install @synthryn/sypi-scope@0.4.0 --prefix ~/.sypi/npm --legacy-peer-deps failed with code 1
+Error: npm install @synthryn/sypi-scope@0.5.0 --prefix ~/.sypi/npm --legacy-peer-deps failed with code 1
 ```
 
 A failed fetch also removes the entry the attempt wrote, so a retry is not treated as an already-installed package. If the entry survives, the receipt says `- <source> is still in the install list, remove it before retrying`.
@@ -188,7 +188,7 @@ Error: /path/to/pkg does not declare sypi.extensionApi - update the extension pa
 
 Add `"sypi": { "extensionApi": "<range>", "extensions": ["index.js"] }` to the package's `package.json`.
 
-**The range excludes this build.** This build is extension API `0.3`. An entry outside that range is refused before any module loads: `ext <name> needs extension api <range> but this build is 0.3 - update the index or use a compatible build`.
+**The range excludes this build.** This build is extension API `0.4`. An entry outside that range is refused before any module loads: `ext <name> needs extension api <range> but this build is 0.4 - update the index or use a compatible build`.
 
 **The package and the catalog disagree.** A local package whose declared range differs from the catalog entry is refused: `<dir> declares extension api <a> but the index says <b> - update the index or package so they agree`.
 
