@@ -1,4 +1,3 @@
-import type { RgbColor } from "@synthryn/sypi-tui";
 import { type Static, Type } from "typebox";
 import { ansi256ToHex, truecolorBg, truecolorFg } from "./ansi-palette.ts";
 
@@ -261,17 +260,6 @@ function ansi16Index(color: number): number {
   if (color < 16) return color;
   const { r, g, b } = hexToRgb(ansi256ToHex(color));
   return rgbTo16(r, g, b);
-}
-
-export function terminalRgb(color: string | number, mode: ColorMode): RgbColor | undefined {
-  if (mode === "none" || mode === "16color" || color === "") return undefined;
-  if (typeof color === "number") {
-    if (color < 16) return undefined;
-    return hexToRgb(ansi256ToHex(color));
-  }
-  if (!color.startsWith("#")) throw new Error(`Invalid color value: ${color}`);
-  if (mode === "truecolor") return hexToRgb(color);
-  return hexToRgb(ansi256ToHex(hexTo256(color)));
 }
 
 export function fgAnsi(color: string | number, mode: ColorMode): string {

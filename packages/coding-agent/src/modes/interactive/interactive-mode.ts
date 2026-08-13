@@ -232,7 +232,7 @@ import {
   theme,
 } from "./theme/theme.ts";
 import { InteractiveThemeController } from "./theme/theme-controller.ts";
-import { paintTerminalCanvas, terminalCanvasBackgroundColor } from "./theme/terminal-canvas.ts";
+import { paintTerminalCanvas } from "./theme/terminal-canvas.ts";
 import {
   PresentationProfileController,
   PresentationProfileStore,
@@ -719,13 +719,9 @@ export class InteractiveMode {
       this.ui,
       this.settingsManager,
       (message) => this.showError(message),
-      () => {
-        this.ui.setTerminalBackgroundColor(terminalCanvasBackgroundColor(theme));
-        this.updateEditorBorderColor();
-      },
+      () => this.updateEditorBorderColor(),
     );
     this.ui.setLinePainter((line, width) => paintTerminalCanvas(theme, line, width));
-    this.ui.setTerminalBackgroundColor(terminalCanvasBackgroundColor(theme));
 
     this.loginFlow = new LoginFlow({
       ui: this.ui,
@@ -926,7 +922,6 @@ export class InteractiveMode {
     // Set up theme file watcher
     onThemeChange(() => {
       this.ui.invalidate();
-      this.ui.setTerminalBackgroundColor(terminalCanvasBackgroundColor(theme));
       this.updateEditorBorderColor();
       this.ui.requestRender();
     });

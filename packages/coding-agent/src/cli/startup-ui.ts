@@ -37,20 +37,13 @@ import {
   type AppliedTerminalTheme,
   type Theme,
 } from "../modes/interactive/theme/theme.ts";
-import {
-  paintTerminalCanvas,
-  terminalCanvasBackgroundColor,
-} from "../modes/interactive/theme/terminal-canvas.ts";
+import { paintTerminalCanvas } from "../modes/interactive/theme/terminal-canvas.ts";
 
 const OFFICIAL_PACKAGE_NAME = "@synthryn/sypi-coding-agent";
 const OFFICIAL_APP_NAME = "sypi";
 const OFFICIAL_CONFIG_DIR_NAME = ".sypi";
 
 type BrowserLauncher = (url: string) => Promise<void>;
-
-function syncTerminalCanvas(ui: TUI): void {
-  ui.setTerminalBackgroundColor(terminalCanvasBackgroundColor(theme));
-}
 
 async function createStartupFirstRunProviderRoute(): Promise<FirstRunProviderRoute> {
   const agentDir = getAgentDir();
@@ -155,7 +148,6 @@ export async function createStartupTui(settingsManager: SettingsManager): Promis
   // Fullscreen startup surfaces (first-run setup) paint the themed canvas
   // background, matching the main TUI host (interactive-mode.ts).
   ui.setLinePainter((line, width) => paintTerminalCanvas(theme, line, width));
-  syncTerminalCanvas(ui);
   return ui;
 }
 
@@ -192,7 +184,6 @@ async function applyDetectedStartupTheme(ui: TUI, settingsManager: SettingsManag
 
   const terminalTheme = await detectTerminalThemeForAuto({ ui, timeoutMs: 100 });
   setTheme(resolveStartupTheme(settingsManager, terminalTheme));
-  syncTerminalCanvas(ui);
   ui.invalidate();
   ui.requestRender();
 }
@@ -393,7 +384,6 @@ export async function showFirstTimeSetup(
       ui.start();
       const detectedTheme = await detectTerminalThemeForAuto({ ui, timeoutMs: 100 });
       setTheme(resolveStartupTheme(settingsManager, detectedTheme));
-      syncTerminalCanvas(ui);
       let providerRoute = options.providerRoute;
       if (providerRoute === undefined) {
         try {
@@ -415,7 +405,6 @@ export async function showFirstTimeSetup(
         openUrl: options.openUrl ?? openBrowser,
         onThemePreview: (themeName) => {
           setTheme(themeName);
-          syncTerminalCanvas(ui);
           ui.requestRender();
         },
         onRequestRender: () => ui.requestRender(),

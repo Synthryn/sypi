@@ -1,5 +1,5 @@
 import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
-import { truncateToWidth, visibleWidth, type RgbColor } from "@synthryn/sypi-tui";
+import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import chalk from "chalk";
 import { type Static, Type } from "typebox";
 import { Compile } from "typebox/compile";
@@ -8,7 +8,6 @@ import {
   bgAnsi,
   ColorValueSchema,
   fgAnsi,
-  terminalRgb,
   THEME_SURFACE_ROLES,
   type ColorMode,
   type ThemeBg,
@@ -112,7 +111,6 @@ export class Theme {
   sourceInfo: SourceInfo | undefined;
   private fgColors: Map<ThemeColor, string>;
   private bgColors: Map<ThemeBg, string>;
-  private bgRgbColors: Map<ThemeBg, RgbColor | undefined>;
   private mode: ColorMode;
   private readonly baseForeground: string;
 
@@ -139,10 +137,8 @@ export class Theme {
     if (baseForeground === undefined) throw new Error("Theme is missing its text foreground");
     this.baseForeground = baseForeground;
     this.bgColors = new Map();
-    this.bgRgbColors = new Map();
     for (const [key, value] of Object.entries(bgColors) as [ThemeBg, string | number][]) {
       this.bgColors.set(key, bgAnsi(value, mode));
-      this.bgRgbColors.set(key, terminalRgb(value, mode));
     }
   }
 
@@ -224,11 +220,6 @@ export class Theme {
     const ansi = this.bgColors.get(color);
     if (ansi === undefined) throw new Error(`Unknown theme background color: ${color}`);
     return ansi;
-  }
-
-  getBgRgb(color: ThemeBg): RgbColor | undefined {
-    const rgb = this.bgRgbColors.get(color);
-    return rgb === undefined ? undefined : { ...rgb };
   }
 
   getColorMode(): ColorMode {
