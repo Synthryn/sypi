@@ -1,10 +1,8 @@
 /**
- * The optional, key-free power backend. Lifecycle: the Python venv + headless
- * Chromium under `<state>/web/crawl4ai` provision after first-use human
- * approval (single-flight, disk only, nothing runs). The crawler
- * process then spawns lazily on that same call, reaped after an idle TTL and
- * on `session_shutdown`, never a daemon. The default fetch/search tier never
- * touches any of this.
+ * Optional user-managed backend. SyPi does not install its Python package or
+ * browser. When an existing environment is explicitly selected, the crawler
+ * process spawns lazily, is reaped after an idle TTL and on
+ * `session_shutdown`, and never becomes a daemon.
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";

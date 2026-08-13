@@ -8,7 +8,6 @@ import { createHarness } from "../../../../test/harness.ts";
 import {
   Crawl4aiManager,
   CRAWL4AI_PROVISIONING_CONTRACT,
-  CRAWL4AI_REQUIREMENTS,
   crawl4aiInstalled,
   crawl4aiPaths,
   crawl4aiPlatformRefusal,
@@ -918,6 +917,7 @@ describe("sypi-web config", () => {
   it("defaults to plain fetch + the keyless search chain without settings", () => {
     expect(webConfig(undefined)).toEqual({
       fetchBackend: "plain",
+      browserFallbacks: [],
       searchChain: DEFAULT_SEARCH_CHAIN,
     });
     // Nothing self-hosted is assumed, and nothing in the default chain has a key slot.
@@ -1214,7 +1214,7 @@ describe("sypi-web crawl4ai", () => {
     );
   });
 
-  it("registers no slash command; provisioning is automatic, not a command", async () => {
+  it("registers no slash command; runtime management lives in Settings", async () => {
     const h = createHarness();
     await h.load(extension);
     expect(h.commands.has("crawl4ai-install")).toBe(false);
@@ -1376,44 +1376,35 @@ describe("sypi-web crawl4ai", () => {
     expect(crawler.running).toBe(false);
   });
 
-  it("runs an injected approved provisioner inline on the first crawl4ai call, then skips", async () => {
+  it("never provisions Crawl4AI during a web call", async () => {
     const h = createHarness();
     crawlProfile(h, { fetchBackend: "crawl4ai" });
-    let installed = false;
     let provisionCalls = 0;
     const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
     const crawler = new Crawl4aiManager({
       spawner,
-      isInstalled: () => installed,
+      isInstalled: () => false,
       idleTtlMs: 60_000,
       provision: async () => {
         provisionCalls += 1;
-        installed = true;
       },
     });
     registerWeb(h.pi, fakeIO({}).io, crawler);
 
-    const first = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/app" });
-    expect(first.isError).toBeFalsy();
-    expect(first.content[0]?.text).toContain("Crawled Page");
-    expect(provisionCalls).toBe(1);
-    expect(procs).toHaveLength(1); // crawler spawns only AFTER provisioning
-    // the one-time headline surfaced to the user
-    expect(h.notifications.some((note) => note.message.includes("provisioning crawl4ai"))).toBe(
-      true,
-    );
-    const second = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/two" });
-    expect(second.isError).toBeFalsy();
-    expect(procs).toHaveLength(1); // warm crawler reused; install NOT repeated
-    expect(procs[0]?.sent).toHaveLength(2);
-    expect(provisionCalls).toBe(1); // provisioning did not re-run
-    crawler.shutdown();
+    const result = await h.callTool("web", {
+      op: "fetch",
+      url: "https://js-heavy.example/app",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("install and manage it outside SyPi");
+    expect(provisionCalls).toBe(0);
+    expect(procs).toHaveLength(0);
+    expect(h.confirmations).toHaveLength(0);
   });
 
-  it("requires human approval before an injected Crawl4AI provisioner runs", async () => {
+  it("does not prompt for external runtime installation from a search leg", async () => {
     const h = createHarness();
-    h.queueConfirm(false);
-    crawlProfile(h, { fetchBackend: "crawl4ai" });
+    crawlProfile(h, { searchBackend: "crawl4ai" });
     let provisionCalls = 0;
     const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
     const crawler = new Crawl4aiManager({
@@ -1425,23 +1416,13 @@ describe("sypi-web crawl4ai", () => {
     });
     registerWeb(h.pi, fakeIO({}).io, crawler);
 
-    const result = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/app" });
+    const result = await h.callTool("web", { op: "search", query: "pi agent" });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("requires explicit acceptance");
+    expect(result.content[0]?.text).toContain("crawl4ai is not ready");
     expect(provisionCalls).toBe(0);
     expect(procs).toHaveLength(0);
-    expect(h.notifications).toHaveLength(0);
-    expect(existsSync(join(h.home, "web"))).toBe(false);
-    expect(h.confirmations).toEqual([
-      {
-        title: "install crawl4ai?",
-        message: expect.stringContaining("Playwright browser"),
-      },
-    ]);
-    const disclosure = h.confirmations[0]?.message ?? "";
-    expect(disclosure.toLowerCase()).toContain("no account or api key");
-    for (const requirement of CRAWL4AI_REQUIREMENTS) expect(disclosure).toContain(requirement);
+    expect(h.confirmations).toHaveLength(0);
   });
 
   it("refuses altered consent before any Crawl4AI materialization", async () => {
@@ -1475,71 +1456,56 @@ describe("sypi-web crawl4ai", () => {
     expect(existsSync(join(crawl4aiPaths().root, "venv"))).toBe(false);
   });
 
-  it("single-flights concurrent provisioning: installs once for simultaneous calls", async () => {
+  it("refuses simultaneous external-runtime calls without provisioning either", async () => {
     const h = createHarness();
     crawlProfile(h, { fetchBackend: "crawl4ai", searchBackend: "crawl4ai" });
-    let installed = false;
     let provisionCalls = 0;
-    let resolveGate: (() => void) | undefined;
-    const gate = new Promise<void>((resolve) => {
-      resolveGate = resolve;
-    });
     const { spawner } = fakeCrawler((url) =>
       url.includes("duckduckgo") ? { ...CRAWL_OK, markdown: "", html: DDG_HTML } : CRAWL_OK,
     );
     const crawler = new Crawl4aiManager({
       spawner,
-      isInstalled: () => installed,
+      isInstalled: () => false,
       idleTtlMs: 60_000,
       provision: async () => {
         provisionCalls += 1;
-        await gate; // hold provisioning open until both calls have arrived
-        installed = true;
       },
     });
     registerWeb(h.pi, fakeIO({}).io, crawler);
 
     const fetching = h.callTool("web", { op: "fetch", url: "https://js-heavy.example/app" });
     const searching = h.callTool("web", { op: "search", query: "pi agent" });
-    resolveGate?.();
     const [fetched, searched] = await Promise.all([fetching, searching]);
-    expect(fetched.isError).toBeFalsy();
-    expect(searched.isError).toBeFalsy();
-    expect(provisionCalls).toBe(1); // both waited on ONE install
-    expect(h.confirmations).toHaveLength(1); // concurrent calls share one approval
-    crawler.shutdown();
+    expect(fetched.isError).toBe(true);
+    expect(searched.isError).toBe(true);
+    expect(provisionCalls).toBe(0);
+    expect(h.confirmations).toHaveLength(0);
   });
 
-  it("surfaces a provisioning failure, names the install dir, and retries next call", async () => {
+  it("repeats the Settings remedy without retrying an external provisioner", async () => {
     const h = createHarness();
     crawlProfile(h, { fetchBackend: "crawl4ai" });
-    let installed = false;
     let attempts = 0;
     const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
     const crawler = new Crawl4aiManager({
       spawner,
-      isInstalled: () => installed,
+      isInstalled: () => false,
       idleTtlMs: 60_000,
       provision: async () => {
         attempts += 1;
-        if (attempts === 1) throw new Error("pip install crawl4ai failed: network down");
-        installed = true; // the retry succeeds
       },
     });
     registerWeb(h.pi, fakeIO({}).io, crawler);
 
     const failed = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/app" });
     expect(failed.isError).toBe(true);
-    expect(failed.content[0]?.text).toContain("provisioning failed");
-    expect(failed.content[0]?.text).toContain("network down");
-    expect(failed.content[0]?.text).toContain(crawl4aiPaths().root); // names the install location
-    expect(procs).toHaveLength(0); // never spawned on a failed install
+    expect(failed.content[0]?.text).toContain("Settings > tools > browser runtimes");
+    expect(procs).toHaveLength(0);
 
-    const recovered = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/two" });
-    expect(recovered.isError).toBeFalsy();
-    expect(attempts).toBe(2); // the next call retried provisioning
-    expect(procs).toHaveLength(1);
-    crawler.shutdown();
+    const retry = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/two" });
+    expect(retry.isError).toBe(true);
+    expect(attempts).toBe(0);
+    expect(procs).toHaveLength(0);
   });
 
   it("applies the SSRF policy before any URL reaches the crawler", async () => {
@@ -1752,7 +1718,7 @@ describe("sypi-web tiered fetch", () => {
     const result = await tieredFetch("https://js-only.example/", DEFAULT_MAX_CHARS, io, crawler);
     expect(result.backend).toBe("plain");
     expect(result.escalated).toBe(false);
-    expect(result.note).toContain("web.fetchBackend");
+    expect(result.note).toContain("Settings > tools > browser runtimes");
     expect(isKnownSpaDomain("js-only.example")).toBe(true); // still remembered for later
     expect(procs).toHaveLength(0);
     crawler.shutdown();
@@ -2029,6 +1995,7 @@ describe("sypi-web research/map ops", () => {
 
   it("op:fetch escalates a JS-shell page to the browser tier and records it in details", async () => {
     const h = createHarness();
+    crawlProfile(h, { browserFallbacks: ["crawl4ai"] });
     const { io } = fakeIO({
       "https://spa.example/app": { headers: { "content-type": "text/html" }, body: SPA_HTML },
     });

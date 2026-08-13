@@ -65,6 +65,7 @@ answer the modal prompt reading the store may raise.
 | unpacked libraries  | `<root>/lib/`                     |
 | transpile cache     | `<root>/cache/transpile/`         |
 | session summaries   | `<root>/cache/sessions.json`      |
+| web domain state    | `<root>/web/`                     |
 
 Two domains never invent competing homes for one kind of resource.
 
@@ -152,6 +153,24 @@ and therefore purges its ledger records; there is no silent age or count
 retention policy and no aggregate token-history file. Version 3 sessions are
 migrated by changing only their header to version 4, because the new entry
 kinds are additive and old message usage remains readable.
+
+### Web browser runtimes
+
+`<root>/web/spa-domains.json` remembers domains whose plain page required a
+browser. Entries expire and contain no page content.
+
+Managed browser artifacts live at
+`<root>/web/browsers/<runtime-id>/<version>/`. `ready.json` has on-disk
+revision `1` and records the runtime id, fixed version, platform, artifact
+SHA-256, and relative executable path. The version directory becomes visible
+only after download, integrity verification, extraction, and ready-marker
+creation succeed in a sibling temporary directory. A failed or cancelled
+install removes its temporary directory.
+
+Browser artifacts are machine-wide and outside profile control. The ordered
+list that enables them remains profile-scoped. Removing one version deletes
+only its exact version directory. System-detected and user-managed browsers
+are never copied into or removed from this collection.
 
 ## 3. Profile namespaces
 

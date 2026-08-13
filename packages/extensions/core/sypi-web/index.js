@@ -6,6 +6,8 @@
  */
 import { Type } from "typebox";
 import { genericToolCard, toolCardRenderers } from "@synthryn/sypi-coding-agent/extension-api";
+import { BrowserFetcher } from "./browser-runtime.js";
+import { browserFallbacksFromSettings, registerBrowserSettings } from "./browser-settings.js";
 import { runSearchChain } from "./chain.js";
 import {
   DEFAULT_MAX_CHARS,
@@ -40,6 +42,7 @@ export const DEFAULT_SEARCH_CHAIN = ["native", "ddg", "ddg-lite", "mojeek"];
 export function webConfig(settings) {
   const config = {
     fetchBackend: "plain",
+    browserFallbacks: browserFallbacksFromSettings(settings),
     searchChain: DEFAULT_SEARCH_CHAIN,
   };
   if (typeof settings !== "object" || settings === null) return config;
@@ -139,13 +142,30 @@ function fail(message) {
  * One fetch honoring the configured tier: crawl4ai goes straight to the
  * browser; plain runs the tiered plain→browser escalation. Shared by fetch ops.
  */
-async function resolveFetch(rawUrl, maxChars, io, crawler, config, provision, signal) {
+async function resolveFetch(
+  rawUrl,
+  maxChars,
+  io,
+  crawler,
+  browsers,
+  config,
+  ensureBackend,
+  signal,
+) {
   if (config.fetchBackend === "crawl4ai") {
-    await provision("crawl4ai");
+    await ensureBackend("crawl4ai");
     const page = await crawl4aiFetchPage(rawUrl, maxChars, io, crawler, signal);
     return { page, backend: "crawl4ai", escalated: false };
   }
-  const tiered = await tieredFetch(rawUrl, maxChars, io, crawler, signal);
+  const fallbacks = config.browserFallbacks.map((id) => ({
+    id,
+    ready: browsers.runtimes.status(id, crawler.installed).state === "ready",
+    fetch: () =>
+      id === "crawl4ai"
+        ? crawl4aiFetchPage(rawUrl, maxChars, io, crawler, signal)
+        : browsers.fetch(id, rawUrl, maxChars, io, signal),
+  }));
+  const tiered = await tieredFetch(rawUrl, maxChars, io, crawler, signal, fallbacks);
   const resolved = {
     page: tiered.page,
     backend: tiered.backend,
@@ -181,20 +201,20 @@ function formatResearch(items, hits) {
   }
   return text;
 }
-/** Turn the configured chain into legs, provisioning a leg only if it runs. */
-function searchChain(request, provision) {
+/** Turn the configured chain into legs, checking an external leg only if it runs. */
+function searchChain(request, ensureBackend) {
   return request.config.searchChain.map((name) => ({
     backend: name,
     run: async () => {
-      await provision(name);
+      await ensureBackend(name);
       return await SEARCH_BACKENDS[name].search(request);
     },
   }));
 }
 /** search-then-extract: rank hits, then fetch full content for the top-k in one op. */
-async function runResearch(request, topK, maxChars, provision) {
+async function runResearch(request, topK, maxChars, ensureBackend, browsers) {
   const { io, crawler, config, signal } = request;
-  const chain = await runSearchChain(searchChain(request, provision), signal);
+  const chain = await runSearchChain(searchChain(request, ensureBackend), signal);
   const items = chain.items;
   const hits = await Promise.all(
     items.slice(0, topK).map(async (item) => {
@@ -204,8 +224,9 @@ async function runResearch(request, topK, maxChars, provision) {
           maxChars,
           io,
           crawler,
+          browsers,
           config,
-          provision,
+          ensureBackend,
           signal,
         );
         return { item, page: resolved.page, backend: resolved.backend };
@@ -220,22 +241,14 @@ async function runResearch(request, topK, maxChars, provision) {
  * Wire the `web` tool onto SyPi with an injected network surface plus the
  * optional Crawl4AI tier (reaped on `session_shutdown`).
  */
-export function registerWeb(api, io, crawler = new Crawl4aiManager()) {
+export function registerWeb(
+  api,
+  io,
+  crawler = new Crawl4aiManager(),
+  browsers = new BrowserFetcher(),
+) {
+  registerBrowserSettings(api, browsers.runtimes, () => crawler.installed);
   if (typeof api.registerSettingsRow === "function") {
-    api.registerSettingsRow({
-      id: "extension-web-fetch-backend",
-      tab: "tools",
-      group: "web access",
-      label: "page fetch backend",
-      description: "use plain HTTP or the optional browser-backed Crawl4AI tier for JS-heavy pages",
-      currentValue: () => webConfig(api.readRegistrationScopedSettings("web")).fetchBackend,
-      values: ["plain", "crawl4ai"],
-      change: (value, ctx) => {
-        if (value === "plain" || value === "crawl4ai") {
-          ctx.updateScopedSettings("web", (current) => ({ ...current, fetchBackend: value }));
-        }
-      },
-    });
     api.registerSettingsRow({
       id: "extension-web-search-backend",
       tab: "tools",
@@ -261,6 +274,7 @@ export function registerWeb(api, io, crawler = new Crawl4aiManager()) {
   }
   api.on("session_shutdown", () => {
     crawler.shutdown();
+    browsers.shutdown();
   });
   api.registerTool({
     ...toolCardRenderers(
@@ -287,27 +301,13 @@ export function registerWeb(api, io, crawler = new Crawl4aiManager()) {
       "addresses are always refused (SafeHttp guard).",
     parameters,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      // Crawl4AI-tier calls ask before provisioning (venv + browser) inline;
-      // single-flight lives in the crawler, so concurrent calls share one
-      // decision and install. No default-chain leg triggers this.
-      const provisionIfCrawl4ai = async (backendName) => {
+      const ensureCrawl4aiReady = async (backendName) => {
         if (backendName !== "crawl4ai") return;
-        await crawler.ensureProvisioned(
-          (command, args, options) => api.exec(command, args, options),
-          (message) => {
-            ctx.ui.notify(message, "info");
-          },
-          async (disclosure) => {
-            const accepted = await ctx.ui.confirm(
-              "install crawl4ai?",
-              "Crawl4AI is optional. It requires:\n- " +
-                disclosure.requirements.join("\n- ") +
-                `\n\nInstall location: ${disclosure.installDir}\n` +
-                "No account or API key is needed. Continue?",
-            );
-            return accepted ? { disclosure, accepted: true } : undefined;
-          },
-        );
+        if (!crawler.installed) {
+          throw new Error(
+            "web: crawl4ai is not ready; install and manage it outside SyPi, then enable it in Settings > tools > browser runtimes",
+          );
+        }
       };
       const activeIo = io ?? hostWebIo(ctx);
       const config = webConfig(ctx.readScopedSettings("web"));
@@ -339,8 +339,9 @@ export function registerWeb(api, io, crawler = new Crawl4aiManager()) {
             maxChars,
             activeIo,
             crawler,
+            browsers,
             config,
-            provisionIfCrawl4ai,
+            ensureCrawl4aiReady,
             signal,
           );
           const text =
@@ -390,7 +391,8 @@ export function registerWeb(api, io, crawler = new Crawl4aiManager()) {
             },
             clampTopK(params.topK),
             params.maxChars === undefined ? DEFAULT_RESEARCH_CHARS : clampChars(params.maxChars),
-            provisionIfCrawl4ai,
+            ensureCrawl4aiReady,
+            browsers,
           );
           return ok(research.text + maxCharsCeilingNote(params.maxChars), {
             op: "research",
@@ -410,7 +412,7 @@ export function registerWeb(api, io, crawler = new Crawl4aiManager()) {
           access: await nativeAccess(ctx),
           signal,
         };
-        const chain = await runSearchChain(searchChain(request, provisionIfCrawl4ai), signal);
+        const chain = await runSearchChain(searchChain(request, ensureCrawl4aiReady), signal);
         return ok(formatResults(chain.items), {
           op: "search",
           backend: chain.backend,

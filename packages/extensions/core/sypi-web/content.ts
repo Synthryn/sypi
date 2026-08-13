@@ -96,6 +96,26 @@ async function htmlToBody(html: string, url: string): Promise<{ title?: string; 
   return { body };
 }
 
+/** Render browser-produced HTML through the same readability and output cap as plain fetches. */
+export async function renderHtmlPage(
+  html: string,
+  url: string,
+  maxChars: number,
+  status = 200,
+): Promise<PageResult> {
+  const extracted = await htmlToBody(html, url);
+  const capped = capChars(extracted.body, maxChars);
+  const header = extracted.title === undefined ? url : `# ${extracted.title}\n${url}`;
+  return {
+    url,
+    status,
+    contentType: "html",
+    markdown: `${header}\n\n${capped.text}`,
+    truncated: capped.truncated,
+    totalChars: capped.totalChars,
+  };
+}
+
 /**
  * Fetch one URL through the host's SafeHttp guard and render it as compact
  * markdown. Throws (SafeHttpError or Error) on refusal, HTTP errors, or
@@ -127,12 +147,12 @@ export async function fetchPage(
     title = `PDF · ${totalPages} page${totalPages === 1 ? "" : "s"}`;
     body = squeezeText(text);
   } else if (kind === "html") {
-    const extracted = await htmlToBody(
+    return await renderHtmlPage(
       new TextDecoder("utf-8", { fatal: false }).decode(bytes),
       response.url,
+      maxChars,
+      response.status,
     );
-    title = extracted.title;
-    body = extracted.body;
   } else {
     body = squeezeText(new TextDecoder("utf-8", { fatal: false }).decode(bytes));
   }

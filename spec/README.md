@@ -38,13 +38,14 @@ A file earns a place when all three hold:
 
 ## Current set
 
-| File                 | Covers                                          | Status      |
-| -------------------- | ----------------------------------------------- | ----------- |
-| `extension-api.md`   | how an extension is declared, loaded, activated | provisional |
-| `extension-index.md` | the published extension index document          | provisional |
-| `state-layout.md`    | every path written into a user's home           | provisional |
-| `profile.md`         | the profile document's fields and precedence    | provisional |
-| `packages.md`        | published package names, entry points, versions | provisional |
+| File                  | Covers                                          | Status      |
+| --------------------- | ----------------------------------------------- | ----------- |
+| `browser-runtimes.md` | optional browser artifacts and runtime policy   | provisional |
+| `extension-api.md`    | how an extension is declared, loaded, activated | provisional |
+| `extension-index.md`  | the published extension index document          | provisional |
+| `state-layout.md`     | every path written into a user's home           | provisional |
+| `profile.md`          | the profile document's fields and precedence    | provisional |
+| `packages.md`         | published package names, entry points, versions | provisional |
 
 `provisional` is honest, not decorative. Every file in the initial set was
 derived from what the tree observably does today plus current shipping

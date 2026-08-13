@@ -10,6 +10,9 @@ import {
   toolCardRenderers,
   type ExtensionAPI,
 } from "@synthryn/sypi-coding-agent/extension-api";
+import type { BrowserRuntimeId } from "./browser-catalog.ts";
+import { BrowserFetcher } from "./browser-runtime.ts";
+import { browserFallbacksFromSettings, registerBrowserSettings } from "./browser-settings.ts";
 import { runSearchChain, type ChainEntry } from "./chain.ts";
 import {
   DEFAULT_MAX_CHARS,
@@ -25,7 +28,7 @@ import { fetchLlmsTxt, isRootUrl } from "./llms.ts";
 import { nativeAccess, type NativeSearchAccess } from "./native.ts";
 import type { SearchItem } from "./search.ts";
 import { formatSiteMap, mapSite } from "./sitemap.ts";
-import { tieredFetch } from "./tiered.ts";
+import { tieredFetch, type BrowserFallback } from "./tiered.ts";
 import { asSearchBackendName, SEARCH_BACKENDS, SEARCH_BACKEND_NAMES } from "./backends.ts";
 
 export type FetchBackendName = "plain" | "crawl4ai";
@@ -50,6 +53,8 @@ export const DEFAULT_SEARCH_CHAIN: readonly SearchBackendName[] = [
  */
 export interface WebConfig {
   fetchBackend: FetchBackendName;
+  /** Ordered, explicitly enabled browser fallbacks for JS-heavy pages. */
+  browserFallbacks: readonly BrowserRuntimeId[];
   /** Ordered chain; the first leg that returns results wins. */
   searchChain: readonly SearchBackendName[];
   /** Base URL of a self-hosted SearXNG instance (chain leg "searxng"). */
@@ -69,6 +74,7 @@ export interface WebConfig {
 export function webConfig(settings: unknown): WebConfig {
   const config: WebConfig = {
     fetchBackend: "plain",
+    browserFallbacks: browserFallbacksFromSettings(settings),
     searchChain: DEFAULT_SEARCH_CHAIN,
   };
   if (typeof settings !== "object" || settings === null) return config;
@@ -212,7 +218,7 @@ function fail(message: string): {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
 
-type ProvisionFn = (backendName: string) => Promise<void>;
+type EnsureBackendFn = (backendName: string) => Promise<void>;
 
 interface ResolvedFetch {
   page: PageResult;
@@ -230,16 +236,25 @@ async function resolveFetch(
   maxChars: number,
   io: WebIo,
   crawler: Crawl4aiManager,
+  browsers: BrowserFetcher,
   config: WebConfig,
-  provision: ProvisionFn,
+  ensureBackend: EnsureBackendFn,
   signal?: AbortSignal,
 ): Promise<ResolvedFetch> {
   if (config.fetchBackend === "crawl4ai") {
-    await provision("crawl4ai");
+    await ensureBackend("crawl4ai");
     const page = await crawl4aiFetchPage(rawUrl, maxChars, io, crawler, signal);
     return { page, backend: "crawl4ai", escalated: false };
   }
-  const tiered = await tieredFetch(rawUrl, maxChars, io, crawler, signal);
+  const fallbacks: BrowserFallback[] = config.browserFallbacks.map((id) => ({
+    id,
+    ready: browsers.runtimes.status(id, crawler.installed).state === "ready",
+    fetch: () =>
+      id === "crawl4ai"
+        ? crawl4aiFetchPage(rawUrl, maxChars, io, crawler, signal)
+        : browsers.fetch(id, rawUrl, maxChars, io, signal),
+  }));
+  const tiered = await tieredFetch(rawUrl, maxChars, io, crawler, signal, fallbacks);
   const resolved: ResolvedFetch = {
     page: tiered.page,
     backend: tiered.backend,
@@ -284,12 +299,12 @@ function formatResearch(items: readonly SearchItem[], hits: readonly ResearchHit
   return text;
 }
 
-/** Turn the configured chain into legs, provisioning a leg only if it runs. */
-function searchChain(request: SearchRequest, provision: ProvisionFn): ChainEntry[] {
+/** Turn the configured chain into legs, checking an external leg only if it runs. */
+function searchChain(request: SearchRequest, ensureBackend: EnsureBackendFn): ChainEntry[] {
   return request.config.searchChain.map((name) => ({
     backend: name,
     run: async (): Promise<SearchItem[]> => {
-      await provision(name);
+      await ensureBackend(name);
       return await SEARCH_BACKENDS[name].search(request);
     },
   }));
@@ -300,10 +315,11 @@ async function runResearch(
   request: SearchRequest,
   topK: number,
   maxChars: number,
-  provision: ProvisionFn,
+  ensureBackend: EnsureBackendFn,
+  browsers: BrowserFetcher,
 ): Promise<{ text: string; count: number; backend: string }> {
   const { io, crawler, config, signal } = request;
-  const chain = await runSearchChain(searchChain(request, provision), signal);
+  const chain = await runSearchChain(searchChain(request, ensureBackend), signal);
   const items = chain.items;
   const hits = await Promise.all(
     items.slice(0, topK).map(async (item): Promise<ResearchHit> => {
@@ -313,8 +329,9 @@ async function runResearch(
           maxChars,
           io,
           crawler,
+          browsers,
           config,
-          provision,
+          ensureBackend,
           signal,
         );
         return { item, page: resolved.page, backend: resolved.backend };
@@ -334,22 +351,10 @@ export function registerWeb(
   api: ExtensionAPI,
   io?: WebIo,
   crawler: Crawl4aiManager = new Crawl4aiManager(),
+  browsers: BrowserFetcher = new BrowserFetcher(),
 ): void {
+  registerBrowserSettings(api, browsers.runtimes, () => crawler.installed);
   if (typeof api.registerSettingsRow === "function") {
-    api.registerSettingsRow({
-      id: "extension-web-fetch-backend",
-      tab: "tools",
-      group: "web access",
-      label: "page fetch backend",
-      description: "use plain HTTP or the optional browser-backed Crawl4AI tier for JS-heavy pages",
-      currentValue: () => webConfig(api.readRegistrationScopedSettings("web")).fetchBackend,
-      values: ["plain", "crawl4ai"],
-      change: (value, ctx): void => {
-        if (value === "plain" || value === "crawl4ai") {
-          ctx.updateScopedSettings("web", (current) => ({ ...current, fetchBackend: value }));
-        }
-      },
-    });
     api.registerSettingsRow({
       id: "extension-web-search-backend",
       tab: "tools",
@@ -378,6 +383,7 @@ export function registerWeb(
   }
   api.on("session_shutdown", () => {
     crawler.shutdown();
+    browsers.shutdown();
   });
   api.registerTool({
     ...toolCardRenderers(
@@ -404,27 +410,13 @@ export function registerWeb(
       "addresses are always refused (SafeHttp guard).",
     parameters,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      // Crawl4AI-tier calls ask before provisioning (venv + browser) inline;
-      // single-flight lives in the crawler, so concurrent calls share one
-      // decision and install. No default-chain leg triggers this.
-      const provisionIfCrawl4ai = async (backendName: string): Promise<void> => {
+      const ensureCrawl4aiReady = async (backendName: string): Promise<void> => {
         if (backendName !== "crawl4ai") return;
-        await crawler.ensureProvisioned(
-          (command, args, options) => api.exec(command, args, options),
-          (message) => {
-            ctx.ui.notify(message, "info");
-          },
-          async (disclosure) => {
-            const accepted = await ctx.ui.confirm(
-              "install crawl4ai?",
-              "Crawl4AI is optional. It requires:\n- " +
-                disclosure.requirements.join("\n- ") +
-                `\n\nInstall location: ${disclosure.installDir}\n` +
-                "No account or API key is needed. Continue?",
-            );
-            return accepted ? { disclosure, accepted: true } : undefined;
-          },
-        );
+        if (!crawler.installed) {
+          throw new Error(
+            "web: crawl4ai is not ready; install and manage it outside SyPi, then enable it in Settings > tools > browser runtimes",
+          );
+        }
       };
       const activeIo = io ?? hostWebIo(ctx);
       const config = webConfig(ctx.readScopedSettings("web"));
@@ -456,8 +448,9 @@ export function registerWeb(
             maxChars,
             activeIo,
             crawler,
+            browsers,
             config,
-            provisionIfCrawl4ai,
+            ensureCrawl4aiReady,
             signal,
           );
           const text =
@@ -507,7 +500,8 @@ export function registerWeb(
             },
             clampTopK(params.topK),
             params.maxChars === undefined ? DEFAULT_RESEARCH_CHARS : clampChars(params.maxChars),
-            provisionIfCrawl4ai,
+            ensureCrawl4aiReady,
+            browsers,
           );
           return ok(research.text + maxCharsCeilingNote(params.maxChars), {
             op: "research",
@@ -527,7 +521,7 @@ export function registerWeb(
           access: await nativeAccess(ctx),
           signal,
         };
-        const chain = await runSearchChain(searchChain(request, provisionIfCrawl4ai), signal);
+        const chain = await runSearchChain(searchChain(request, ensureCrawl4aiReady), signal);
         return ok(formatResults(chain.items), {
           op: "search",
           backend: chain.backend,

@@ -19,6 +19,18 @@
     "chain.js",
     "backends.ts",
     "backends.js",
+    "browser-catalog.ts",
+    "browser-catalog.js",
+    "browser-install.ts",
+    "browser-install.js",
+    "browser-proxy.ts",
+    "browser-proxy.js",
+    "browser-runtime.ts",
+    "browser-runtime.js",
+    "browser-settings.ts",
+    "browser-settings.js",
+    "browser-settings-support.ts",
+    "browser-settings-support.js",
     "content.ts",
     "content.js",
     "crawl4ai.ts",
@@ -52,6 +64,7 @@
   },
   "peerDependencies": {
     "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
   "engines": {

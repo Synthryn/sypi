@@ -2,6 +2,20 @@
   "specSet": "0.5",
   "extensionApi": "0.4",
   "files": {
+    "browser-runtimes.md": {
+      "revision": 2,
+      "hash": "sha256:c447aac9e508315fee3676c9130cf9b13f4fa6ab1b6b731d2a4a8dd90e9aca8e",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": [
+        {
+          "revision": 2,
+          "from": "sha256:a0ee77a132b541b8f0fb3c99d573b9c0bd88c174620205987ffc3a689669d945",
+          "to": "sha256:c447aac9e508315fee3676c9130cf9b13f4fa6ab1b6b731d2a4a8dd90e9aca8e",
+          "reason": "normalize the artifact table after formatting"
+        }
+      ]
+    },
     "extension-api.md": {
       "revision": 38,
       "hash": "sha256:78b041de533761daed291ddbd973e6693bcbe8d38c1f4ec8b8742bd31478fbc7",
@@ -187,9 +201,9 @@
       ]
     },
     "state-layout.md": {
-      "revision": 10,
-      "hash": "sha256:37db3787375869a5ca46e21f6caacdeebdb85d3f88aba246fde59c3bfd1d2387",
-      "compat": "breaking",
+      "revision": 11,
+      "hash": "sha256:a621840c85338ed52bba154865d4e9afc03a255c0eed88d83356d5e552a79c4c",
+      "compat": "compatible",
       "status": "provisional",
       "editorial": [
         {
