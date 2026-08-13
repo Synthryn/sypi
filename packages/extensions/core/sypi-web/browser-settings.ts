@@ -1,15 +1,21 @@
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-  SettingsRouteRegistration,
+import {
+  ActionBar,
+  BoardShell,
+  createPickerTheme,
+  ListDetail,
+  type ActionBarAction,
+  type ActionBarInvocation,
+  type Component,
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  type ListDetailPane,
+  type ListDetailSelection,
+  type SettingsRouteRegistration,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   type CancelClaim,
   getKeybindings,
-  truncateToWidth,
-  visibleWidth,
   wrapTextWithAnsi,
-  type Component,
   type PointerIntent,
   type RenderContext,
   type TuiInputLayer,
@@ -31,7 +37,6 @@ import {
   browserActionLines,
   browserDetailLines,
   type BoardMode,
-  fitLines,
   type Fg,
   stateColor,
   stateLabel,
@@ -80,6 +85,78 @@ function createInputLayer(onKey: (data: string) => void): TuiInputLayer {
   };
 }
 
+type BrowserBoardAction = "primary" | "toggle" | "earlier" | "later" | "remove";
+
+interface BrowserBoardActionState {
+  readonly enabledIndex: number;
+  readonly enabledCount: number;
+  readonly ready: boolean;
+  readonly removable: boolean;
+  readonly selectedEnabled: boolean;
+  readonly state: BrowserRuntimeStatus["state"];
+}
+
+class BrowserRuntimeSurface implements Component {
+  private current: ListDetail<BrowserRuntimeId>;
+  private disposed = false;
+
+  constructor(current: ListDetail<BrowserRuntimeId>) {
+    this.current = current;
+  }
+
+  get inputLayer(): TuiInputLayer {
+    return this.current.inputLayer;
+  }
+
+  get cancelClaim(): CancelClaim {
+    return this.current.cancelClaim;
+  }
+
+  get pointerPolicy() {
+    return this.current.pointerPolicy;
+  }
+
+  get activePane(): ListDetailPane {
+    return this.current.activePane;
+  }
+
+  replace(next: ListDetail<BrowserRuntimeId>): void {
+    if (this.disposed) {
+      next.dispose();
+      return;
+    }
+    const previous = this.current;
+    this.current = next;
+    previous.dispose();
+  }
+
+  setActivePane(pane: ListDetailPane): boolean {
+    return this.current.setActivePane(pane);
+  }
+
+  handleInput(data: string): void {
+    this.current.handleInput(data);
+  }
+
+  render(width: number, context?: RenderContext): string[] {
+    return this.current.render(width, context);
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    return this.current.renderViewport(width, rows, context);
+  }
+
+  invalidate(): void {
+    this.current.invalidate();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.current.dispose();
+  }
+}
+
 export class BrowserRuntimeBoard implements Component {
   private readonly ctx: ExtensionCommandContext;
   private readonly fg: Fg;
@@ -95,15 +172,14 @@ export class BrowserRuntimeBoard implements Component {
   private result = "";
   private controller: AbortController | undefined;
   private viewportRows = 30;
-  private scrollTop = 0;
-  private detailFocused = false;
-  private detailScroll = 0;
-  private detailMaxScroll = 0;
+  private readonly runtimeSurface: BrowserRuntimeSurface;
+  private readonly actions: ActionBar<BrowserBoardAction, BrowserBoardActionState>;
+  private readonly shell: BoardShell;
 
   readonly inputLayer = createInputLayer((data) => this.handleInput(data));
   readonly cancelClaim: CancelClaim = {
     rung: "focused-layer",
-    isActive: () => this.mode !== "browse" || this.detailFocused,
+    isActive: () => this.mode !== "browse" || this.runtimeSurface.activePane === "detail",
     settle: (gesture) => this.handleInput(gesture.data),
   };
 
@@ -116,6 +192,38 @@ export class BrowserRuntimeBoard implements Component {
     this.crawl4aiInstalled = options.crawl4aiInstalled;
     this.chain = [...browserFallbacksFromSettings(this.ctx.readScopedSettings("web"))];
     this.selectedId = this.chain[0] ?? BROWSER_RUNTIMES[0]?.id ?? "system-chrome";
+    this.runtimeSurface = new BrowserRuntimeSurface(this.createRuntimeList("list"));
+    this.actions = new ActionBar({
+      actions: this.browserActions(),
+      getState: () => this.actionState(),
+      onAction: (invocation) => this.invokeAction(invocation),
+      onCancel: () => this.closeBoard(),
+      regionIdPrefix: "browser-runtime-action",
+      legend: (_state, width) =>
+        width >= 58
+          ? "up/down move · enter/click action · space enable · shift+up/down order · r remove · tab details · esc back"
+          : "up/down · enter/click · space · shift+up/down · r · tab · esc",
+      theme: {
+        action: (text) => this.fg("text", text),
+        focused: (text) => this.fg("accent", text),
+        disabled: (text) => this.fg("dim", text),
+        legend: (text) => this.fg("dim", text),
+      },
+    });
+    this.shell = new BoardShell({
+      title: this.fg("accent", "browser runtimes"),
+      header: (width) => [
+        ...wrapTextWithAnsi(
+          "plain HTTP stays first; enabled runtimes run in numbered order only when a page needs JavaScript",
+          Math.max(1, width),
+        ),
+        "",
+      ],
+      body: this.runtimeSurface,
+      footer: (width, context) => this.footerLines(width, context),
+      placement: "full",
+      minimumBodyRows: 3,
+    });
   }
 
   private rows(): readonly BrowserRuntimeDefinition[] {
@@ -132,23 +240,157 @@ export class BrowserRuntimeBoard implements Component {
     return browserRuntimeDefinition(this.selectedId);
   }
 
-  private selectedIndex(): number {
-    return Math.max(
-      0,
-      this.rows().findIndex((runtime) => runtime.id === this.selectedId),
-    );
+  private createRuntimeList(activePane: ListDetailPane): ListDetail<BrowserRuntimeId> {
+    const items = this.rows().map((runtime) => {
+      const status = this.status(runtime.id);
+      const priority = this.chain.indexOf(runtime.id);
+      return {
+        value: runtime.id,
+        label: `${priority < 0 ? "[ ]" : `[${priority + 1}]`} ${runtime.label}`,
+        description: this.fg(stateColor(status), stateLabel(status)),
+      };
+    });
+    return new ListDetail({
+      id: "browser-runtime",
+      items,
+      selectedValue: this.selectedId,
+      activePane,
+      breakpoint: 88,
+      narrowMode: "stack",
+      maxVisibleRows: 30,
+      listEmptyState: "no browser runtimes are registered",
+      listLegend: false,
+      listTheme: createPickerTheme({
+        fg: this.fg,
+        bold: (text) => text,
+      }),
+      renderDetail: (selection, context) => this.runtimeDetail(selection, context.columns),
+      onSelectionChange: (selection) => this.selectRuntime(selection),
+      onSelect: (selection) => {
+        this.selectRuntime(selection);
+        this.beginAction();
+      },
+      onActivePaneChange: () => this.requestRender(),
+      onCancel: () => {
+        if (this.runtimeSurface?.activePane === "detail") {
+          this.runtimeSurface.setActivePane("list");
+          this.requestRender();
+          return;
+        }
+        this.closeBoard();
+      },
+    });
   }
 
-  private select(delta: -1 | 1): void {
-    const rows = this.rows();
-    if (rows.length === 0) return;
-    const next = (this.selectedIndex() + delta + rows.length) % rows.length;
-    this.selectedId = rows[next]?.id ?? this.selectedId;
-    this.detailScroll = 0;
+  private runtimeDetail(
+    selection: ListDetailSelection<BrowserRuntimeId>,
+    width: number,
+  ): readonly string[] {
+    const runtime = browserRuntimeDefinition(selection.value);
+    return browserDetailLines({
+      fg: this.fg,
+      manager: this.runtimes,
+      runtime,
+      status: this.status(runtime.id),
+      width,
+    });
   }
 
-  private scrollDetails(delta: -1 | 1): void {
-    this.detailScroll = Math.max(0, Math.min(this.detailScroll + delta, this.detailMaxScroll));
+  private selectRuntime(selection: ListDetailSelection<BrowserRuntimeId>): void {
+    if (selection.value === this.selectedId) return;
+    this.selectedId = selection.value;
+    this.requestRender();
+  }
+
+  private refreshRuntimeList(): void {
+    const activePane = this.runtimeSurface.activePane;
+    this.runtimeSurface.replace(this.createRuntimeList(activePane));
+  }
+
+  private actionState(): BrowserBoardActionState {
+    const status = this.status(this.selectedId);
+    const enabledIndex = this.chain.indexOf(this.selectedId);
+    return {
+      enabledIndex,
+      enabledCount: this.chain.length,
+      ready: status.state === "ready",
+      removable: status.definition.kind === "managed" && this.runtimes.canRemove(this.selectedId),
+      selectedEnabled: enabledIndex >= 0,
+      state: status.state,
+    };
+  }
+
+  private browserActions(): readonly ActionBarAction<
+    BrowserBoardAction,
+    BrowserBoardActionState
+  >[] {
+    return [
+      {
+        id: "primary",
+        value: "primary",
+        keys: ["\u001b[13~"],
+        keyHint: "enter",
+        label: (state) => {
+          if (state.state === "not-installed") return "install";
+          if (!state.ready) return "inspect";
+          return state.selectedEnabled ? "disable" : "enable";
+        },
+      },
+      {
+        id: "toggle",
+        value: "toggle",
+        keys: [" "],
+        keyHint: "space",
+        label: (state) => (state.selectedEnabled ? "disable" : "enable"),
+      },
+      {
+        id: "earlier",
+        value: "earlier",
+        keys: ["\u001b[1;2A"],
+        keyHint: "shift+up",
+        label: "earlier",
+        enabled: (state) => state.enabledIndex > 0,
+      },
+      {
+        id: "later",
+        value: "later",
+        keys: ["\u001b[1;2B"],
+        keyHint: "shift+down",
+        label: "later",
+        enabled: (state) => state.enabledIndex >= 0 && state.enabledIndex < state.enabledCount - 1,
+      },
+      {
+        id: "remove",
+        value: "remove",
+        keys: ["r", "R"],
+        keyHint: "r",
+        label: "remove",
+        enabled: (state) => state.removable,
+      },
+    ];
+  }
+
+  private invokeAction(
+    invocation: ActionBarInvocation<BrowserBoardAction, BrowserBoardActionState>,
+  ): void {
+    switch (invocation.value) {
+      case "primary":
+        this.beginAction();
+        break;
+      case "toggle":
+        this.toggle();
+        break;
+      case "earlier":
+        this.reorder(-1);
+        break;
+      case "later":
+        this.reorder(1);
+        break;
+      case "remove":
+        this.beginRemove();
+        break;
+    }
+    this.requestRender();
   }
 
   private persist(): void {
@@ -164,6 +406,7 @@ export class BrowserRuntimeBoard implements Component {
     if (index >= 0) {
       this.chain.splice(index, 1);
       this.persist();
+      this.refreshRuntimeList();
       return;
     }
     const status = this.status(this.selectedId);
@@ -173,6 +416,7 @@ export class BrowserRuntimeBoard implements Component {
     }
     this.chain.push(this.selectedId);
     this.persist();
+    this.refreshRuntimeList();
   }
 
   private reorder(delta: -1 | 1): void {
@@ -184,6 +428,7 @@ export class BrowserRuntimeBoard implements Component {
     this.chain[next] = this.selectedId;
     this.chain[index] = other;
     this.persist();
+    this.refreshRuntimeList();
   }
 
   private unavailableNotice(status: BrowserRuntimeStatus): void {
@@ -242,6 +487,7 @@ export class BrowserRuntimeBoard implements Component {
       this.mode = "result";
     } finally {
       this.controller = undefined;
+      this.refreshRuntimeList();
       this.requestRender();
     }
   }
@@ -255,6 +501,7 @@ export class BrowserRuntimeBoard implements Component {
       const removed = await this.runtimes.remove(id);
       this.chain = this.chain.filter((entry) => entry !== id);
       this.persist();
+      this.refreshRuntimeList();
       this.result = removed
         ? `web: removed ${browserRuntimeDefinition(id).label}`
         : `web: ${browserRuntimeDefinition(id).label} was already absent`;
@@ -295,56 +542,18 @@ export class BrowserRuntimeBoard implements Component {
       this.requestRender();
       return;
     }
-    if (data === "\t" || data === "\u001b[Z") {
-      this.detailFocused = !this.detailFocused;
+    if (
+      data === " " ||
+      data === "r" ||
+      data === "R" ||
+      data === "\u001b[1;2A" ||
+      data === "\u001b[1;2B"
+    ) {
+      this.actions.handleInput(data);
       this.requestRender();
       return;
     }
-    if (this.detailFocused) {
-      if (keys.matches(data, "tui.select.cancel")) {
-        this.detailFocused = false;
-        this.detailScroll = 0;
-      } else if (keys.matches(data, "tui.select.up")) {
-        this.scrollDetails(-1);
-      } else if (keys.matches(data, "tui.select.down")) {
-        this.scrollDetails(1);
-      }
-      this.requestRender();
-      return;
-    }
-    if (keys.matches(data, "tui.select.cancel") || data === "q") {
-      this.closeBoard();
-      return;
-    }
-    if (data === " ") this.toggle();
-    else if (data === "r" || data === "R") this.beginRemove();
-    else if (data === "\u001b[1;2A") this.reorder(-1);
-    else if (data === "\u001b[1;2B") this.reorder(1);
-    else if (keys.matches(data, "tui.select.up")) this.select(-1);
-    else if (keys.matches(data, "tui.select.down")) this.select(1);
-    else if (keys.matches(data, "tui.select.confirm")) this.beginAction();
-    this.requestRender();
-  }
-
-  private pointer(id: BrowserRuntimeId, intent: PointerIntent): void {
-    if (this.mode !== "browse") {
-      if (intent.kind === "dismiss") this.handleInput("\u001b");
-      return;
-    }
-    if (intent.kind === "hover") {
-      this.detailFocused = false;
-      this.selectedId = id;
-      this.detailScroll = 0;
-    } else if (intent.kind === "activate") {
-      this.detailFocused = false;
-      this.selectedId = id;
-      this.beginAction();
-    } else if (intent.kind === "dismiss") {
-      this.closeBoard();
-    } else if (intent.kind === "scroll") {
-      this.detailFocused = false;
-      this.select(intent.delta);
-    }
+    this.runtimeSurface.handleInput(data);
     this.requestRender();
   }
 
@@ -352,7 +561,8 @@ export class BrowserRuntimeBoard implements Component {
     if (intent.kind === "dismiss") {
       this.handleInput("\u001b");
     } else if (intent.kind === "scroll") {
-      this.select(intent.delta);
+      this.runtimeSurface.setActivePane("list");
+      this.runtimeSurface.handleInput(intent.delta < 0 ? "\u001b[A" : "\u001b[B");
     } else if (this.mode === "confirm-install" || this.mode === "confirm-remove") {
       if (intent.kind === "hover" || intent.kind === "activate") {
         this.confirmAction = intent.column < width / 2 ? 0 : 1;
@@ -366,60 +576,6 @@ export class BrowserRuntimeBoard implements Component {
       this.beginAction();
     }
     this.requestRender();
-  }
-
-  private detailPointer(intent: PointerIntent): void {
-    if (intent.kind === "dismiss") {
-      this.handleInput("\u001b");
-    } else if (intent.kind === "scroll") {
-      this.detailFocused = true;
-      this.scrollDetails(intent.delta);
-    } else if (intent.kind === "hover" || intent.kind === "activate") {
-      this.detailFocused = true;
-    }
-    this.requestRender();
-  }
-
-  private listLines(width: number, rows: number, context?: RenderContext): string[] {
-    const entries = this.rows();
-    if (entries.length === 0) return [this.fg("dim", "no browser runtimes are registered")];
-    const selected = this.selectedIndex();
-    if (selected < this.scrollTop) this.scrollTop = selected;
-    if (selected >= this.scrollTop + rows) this.scrollTop = selected - rows + 1;
-    this.scrollTop = Math.max(0, Math.min(this.scrollTop, Math.max(0, entries.length - rows)));
-    const visible = entries.slice(this.scrollTop, this.scrollTop + rows);
-    return visible.map((runtime, index) => {
-      const status = this.status(runtime.id);
-      const priority = this.chain.indexOf(runtime.id);
-      const active = runtime.id === this.selectedId;
-      const lead = `${active ? ">" : " "} ${priority < 0 ? "[ ]" : `[${priority + 1}]`} ${runtime.label}`;
-      const state = stateLabel(status);
-      const gap = Math.max(1, width - visibleWidth(lead) - visibleWidth(state));
-      context?.publish({
-        id: `browser-runtime-${runtime.id}`,
-        column: 0,
-        row: index,
-        width: Math.max(1, width),
-        height: 1,
-        handlePointer: (intent) => this.pointer(runtime.id, intent),
-      });
-      return truncateToWidth(
-        `${this.fg(active ? "accent" : "text", lead)}${" ".repeat(gap)}${this.fg(stateColor(status), state)}`,
-        width,
-        "",
-      );
-    });
-  }
-
-  private detailLines(width: number): string[] {
-    const runtime = this.selected();
-    return browserDetailLines({
-      fg: this.fg,
-      manager: this.runtimes,
-      runtime,
-      status: this.status(runtime.id),
-      width,
-    });
   }
 
   private actionLines(width: number): string[] {
@@ -438,90 +594,60 @@ export class BrowserRuntimeBoard implements Component {
     });
   }
 
-  render(width: number, context?: RenderContext): string[] {
-    const safeWidth = Math.max(1, width);
-    const header = [
-      this.fg("accent", "browser runtimes"),
-      ...wrapTextWithAnsi(
-        "plain HTTP stays first; enabled runtimes run in numbered order only when a page needs JavaScript",
-        safeWidth,
-      ),
-      "",
-    ];
-    const footer = ["", ...this.actionLines(safeWidth)];
-    const bodyRows = Math.max(3, this.viewportRows - header.length - footer.length);
-    let body: string[];
-    if (safeWidth >= 88) {
-      const listWidth = Math.min(42, Math.max(32, Math.floor(safeWidth * 0.4)));
-      const detailWidth = Math.max(1, safeWidth - listWidth - 3);
-      const list = this.listLines(listWidth, bodyRows, context?.offset(header.length));
-      const detailLines = this.detailLines(detailWidth);
-      this.detailMaxScroll = Math.max(0, detailLines.length - bodyRows);
-      this.detailScroll = Math.min(this.detailScroll, this.detailMaxScroll);
-      const details = detailLines.slice(
-        this.detailFocused ? this.detailScroll : 0,
-        (this.detailFocused ? this.detailScroll : 0) + bodyRows,
-      );
-      body = Array.from({ length: bodyRows }, (_, index) => {
-        const left = list[index] ?? "";
-        const right = details[index] ?? "";
-        return `${truncateToWidth(left, listWidth, "")}${" ".repeat(Math.max(0, listWidth - visibleWidth(left)))} ${this.fg("dim", "|")} ${truncateToWidth(right, detailWidth, "")}`;
-      });
-      context?.publish({
-        id: "browser-runtime-details",
-        column: listWidth + 3,
-        row: header.length,
-        width: detailWidth,
-        height: bodyRows,
-        handlePointer: (intent) => this.detailPointer(intent),
-      });
-    } else {
-      const listRows = this.detailFocused
-        ? 0
-        : Math.max(2, Math.min(this.rows().length, Math.floor(bodyRows * 0.55)));
-      const list =
-        listRows === 0 ? [] : this.listLines(safeWidth, listRows, context?.offset(header.length));
-      const detailBudget = this.detailFocused ? bodyRows : Math.max(0, bodyRows - list.length - 1);
-      const detailLines = this.detailLines(safeWidth);
-      this.detailMaxScroll = Math.max(0, detailLines.length - detailBudget);
-      this.detailScroll = Math.min(this.detailScroll, this.detailMaxScroll);
-      const details = detailLines.slice(
-        this.detailFocused ? this.detailScroll : 0,
-        (this.detailFocused ? this.detailScroll : 0) + detailBudget,
-      );
-      body = this.detailFocused
-        ? fitLines(details, detailBudget)
-        : [...list, this.fg("dim", "-".repeat(safeWidth)), ...fitLines(details, detailBudget)];
-      if (detailBudget > 0) {
-        context?.publish({
-          id: "browser-runtime-details",
-          column: 0,
-          row: header.length + (this.detailFocused ? 0 : list.length + 1),
-          width: safeWidth,
-          height: detailBudget,
-          handlePointer: (intent) => this.detailPointer(intent),
-        });
-      }
-    }
+  private footerLines(width: number, context?: RenderContext): string[] {
+    const lines = this.mode === "browse" ? this.actions.render(width) : this.actionLines(width);
     context?.publish({
       id: "browser-runtime-actions",
       column: 0,
-      row: header.length + body.length,
-      width: safeWidth,
-      height: footer.length,
-      handlePointer: (intent) => this.footerPointer(intent, safeWidth),
+      row: 0,
+      width: Math.max(1, width),
+      height: Math.max(1, lines.length),
+      handlePointer: (intent) => this.footerPointer(intent, width),
     });
-    return [...header, ...body, ...footer];
+    return this.mode === "browse" ? this.actions.render(width, context) : lines;
+  }
+
+  private renderContext(context: RenderContext | undefined): RenderContext | undefined {
+    if (context === undefined) return undefined;
+    const runtimes = this.rows();
+    const regionId = (id: string): string => {
+      if (id === "browser-runtime-detail") return "browser-runtime-details";
+      const match = /^browser-runtime-item-(\d+)$/u.exec(id);
+      const index = match?.[1] === undefined ? undefined : Number(match[1]);
+      const runtime = index === undefined ? undefined : runtimes[index];
+      return runtime === undefined ? id : `browser-runtime-${runtime.id}`;
+    };
+    const wrap = (target: RenderContext): RenderContext => ({
+      publish: (region): void => target.publish({ ...region, id: regionId(region.id) }),
+      offset: (rows, columns = 0): RenderContext => wrap(target.offset(rows, columns)),
+      ...(target.setBounds === undefined
+        ? {}
+        : {
+            setBounds: (bounds, anchor): void => target.setBounds?.(bounds, anchor),
+          }),
+    });
+    return wrap(context);
+  }
+
+  render(width: number, context?: RenderContext): string[] {
+    return this.shell.renderViewport(
+      Math.max(1, width),
+      this.viewportRows,
+      this.renderContext(context),
+    );
   }
 
   setViewportRows(rows: number): void {
     this.viewportRows = Math.max(8, Math.floor(rows));
   }
 
-  invalidate(): void {}
+  invalidate(): void {
+    this.shell.invalidate();
+  }
 
   dispose(): void {
     this.controller?.abort();
+    this.shell.dispose();
   }
 }
 
