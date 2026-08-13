@@ -80,6 +80,10 @@ describe("package-owned statusline HUD", () => {
     const setWorkingIndicator = vi.fn<ExtensionUIContext["setWorkingIndicator"]>();
     const setWorkingMessage = vi.fn<ExtensionUIContext["setWorkingMessage"]>();
     const onActivate = vi.fn<(action: HudAction) => void>();
+    const footerStatuses = new Map([
+      ["caffeinate", "caffeinate: display awake"],
+      ["subagents", "2 agents live"],
+    ]);
     const hooks = createStatuslineLiveHooks(
       {
         exec: async () => ({ stdout: "", stderr: "", code: 1, killed: false }),
@@ -121,11 +125,12 @@ describe("package-owned statusline HUD", () => {
       { requestRender: vi.fn<() => void>() } as unknown as TUI,
       { fg: (_color: string, text: string) => text } as unknown as Theme,
       {
-        getExtensionStatuses: () => new Map<string, string>(),
+        getExtensionStatuses: () => footerStatuses,
       } as unknown as ReadonlyFooterDataProvider,
     );
     const regions: RenderedRegion[] = [];
-    footer.render(120, pointerContext(regions));
+    const lines = footer.render(120, pointerContext(regions));
+    expect(lines.join("\n")).toContain("caffeinate: display awake");
     const model = regions.find((region) => region.id.startsWith("statusline-model-"));
     expect(model).toBeDefined();
     model?.handlePointer({ kind: "activate", column: 0, row: 0 });

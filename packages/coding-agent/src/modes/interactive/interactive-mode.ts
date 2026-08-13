@@ -16,6 +16,7 @@ import {
   type KeyId,
   type MarkdownTheme,
   type Component,
+  type OverlayHandle,
   Container,
   Loader,
   matchesKey,
@@ -177,7 +178,6 @@ import {
   replaceResourceDiagnostics,
 } from "./components/resource-diagnostics.ts";
 import { NotificationCenter, type NotificationLevel } from "./components/notification-center.ts";
-import { NoticesComponent } from "./components/notices.ts";
 import { PendingQueueHintsComponent } from "./components/pending-queue-hints.ts";
 import { PresentationProfileSelectorComponent } from "./components/presentation-profile-selector.ts";
 import { ReloadProgressComponent } from "./components/reload-progress.ts";
@@ -428,7 +428,7 @@ export class InteractiveMode {
   private fdPath: string | undefined;
   private editorContainer: Container;
   private notificationCenter: NotificationCenter;
-  private notices: NoticesComponent;
+  private notificationOverlay: OverlayHandle | undefined;
   private footerDataProvider: FooterDataProvider;
   private statuslineHooks: StatuslineLiveHooks | undefined;
   // Stored so the same manager can be injected into custom editors, selectors, and extension UI.
@@ -670,22 +670,28 @@ export class InteractiveMode {
       options.getNativeSelectionStatuses,
       options.getToolResolutionStatuses,
     );
-    this.notices = new NoticesComponent(this.footerDataProvider);
     this.viewportTrailing = new Container();
     this.viewportTrailing.addChild(this.pendingMessagesContainer);
     this.viewportTrailing.addChild(this.statusContainer);
     this.viewportTrailing.addChild(this.widgetContainerAbove);
     this.viewportTrailing.addChild(this.editorContainer);
     this.viewportTrailing.addChild(this.widgetContainerBelow);
-    this.viewportTrailing.addChild(this.notificationCenter);
-    // Passive chrome only; the HUD statusline mounts at the UI root through setFooter.
-    this.viewportTrailing.addChild(this.notices);
     this.viewport = new ViewportLayout(
       this.viewportLeading,
       this.chatContainer,
       this.viewportTrailing,
     );
     this.ui.setApplicationViewport(true);
+    // Keep transient feedback terminal-anchored so it never changes the
+    // composer viewport or competes with the HUD's footer rows.
+    this.notificationOverlay = this.ui.showOverlay(this.notificationCenter, {
+      anchor: "top-right",
+      width: "45%",
+      maxHeight: 1,
+      margin: { top: 1, right: 1 },
+      nonCapturing: true,
+      pointerPolicy: "none",
+    });
 
     // Load hide thinking block setting
     this.hideThinkingBlock = this.settingsManager.getHideThinkingBlock();
@@ -4386,6 +4392,7 @@ export class InteractiveMode {
     this.clearStatusIndicator();
     this.themeController.disableAutoSync();
     this.clearExtensionTerminalInputListeners();
+    this.notificationOverlay?.hide();
     this.notificationCenter.dispose();
     this.footerDataProvider.dispose();
     if (this.unsubscribe) {

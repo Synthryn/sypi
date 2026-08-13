@@ -108,8 +108,17 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
   body.push(...l1, ...l2);
   const warn = warningsRow(state);
   if (warn.length > 0) body.push(warn);
+  const status = footerStatusRow(state, columns);
+  if (status.length > 0) body.push(status);
   // The rule only separates a board from the footer, so it needs a footer.
   return body.length === 0 ? [] : [...ruleRow, ...body];
+}
+
+function footerStatusRow(state: HudState, columns: number): Span[] {
+  const statuses = state.footerStatuses;
+  if (statuses === undefined || statuses.length === 0) return [];
+  const text = truncateToWidth(statuses.join(" · "), Math.max(1, columns), "...");
+  return text === "" ? [] : [{ color: "dim", text }];
 }
 
 function renderNarrowHud(state: HudState, columns: number): Span[][] {
