@@ -1,19 +1,31 @@
 import {
+  type CancelClaim,
   type Component,
+  getKeybindings,
+  type PointerIntent,
+  type PointerPolicy,
   type RenderContext,
   type SelectItem,
   type SelectListTheme,
-  Input,
-  SelectList,
+  type TuiInputEvent,
+  type TuiInputLayer,
   wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
 
-import { getSelectListTheme } from "../../modes/interactive/theme/theme.ts";
+import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import type { ExtensionContext } from "../extensions/types.ts";
 import { card } from "./card.ts";
 import type { LineBuilder } from "./component.ts";
+import {
+  ConfirmDialog,
+  type ConfirmDialogAction,
+  type ConfirmDialogResult,
+  type ConfirmDialogSeverity,
+} from "./confirm-dialog.ts";
 import { modalOverlayOptions } from "./overlay.ts";
+import { Picker } from "./picker.ts";
 import { bindTheme, span, type BoundTheme } from "./span.ts";
+import { TextPrompt } from "./text-prompt.ts";
 
 export type BoardHeight = "anchored" | "full" | "centered";
 
@@ -74,6 +86,7 @@ function forwardComponent(inner: Component): Partial<Component> {
       : { handleInput: (data: string): void => inner.handleInput?.(data) }),
     ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
     ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
+    ...(inner.dispose === undefined ? {} : { dispose: (): void => inner.dispose?.() }),
   };
 }
 
@@ -188,6 +201,7 @@ export interface InputStep {
   readonly kind: "input";
   readonly key: string;
   readonly title: string;
+  readonly initialValue?: string;
   readonly placeholder?: string;
   readonly validate?: (value: string) => string | undefined;
 }
@@ -203,6 +217,7 @@ export interface ConfirmStep {
   readonly kind: "confirm";
   readonly key: string;
   readonly title: string;
+  readonly message?: string;
   readonly yes?: string;
   readonly no?: string;
 }
@@ -218,14 +233,14 @@ function pickerComponent(
   theme: SelectListTheme | undefined,
   done: (value: string | undefined) => void,
 ): Component {
-  const list = new SelectList(
-    [...items],
-    Math.min(Math.max(items.length, 1), 12),
-    theme ?? getSelectListTheme(),
-  );
-  list.onSelect = (item): void => done(item.value);
-  list.onCancel = (): void => done(undefined);
-  return list;
+  return new Picker({
+    items,
+    maxVisibleRows: 13,
+    legend: false,
+    ...(theme === undefined ? {} : { theme }),
+    onSelect: (selection): void => done(selection.value),
+    onCancel: (): void => done(undefined),
+  });
 }
 
 const PERMISSION_BOARD_LEGEND = "up/down/wheel move · enter/click select · esc close";
@@ -239,19 +254,20 @@ export function permissionRequestBoard(
   return mountBoard<string | undefined>(
     ctx,
     (done, host) => {
-      const list = new SelectList(
-        options.map((value) => ({ value, label: value })),
-        Math.min(Math.max(options.length, 1), 12),
-        {
+      const picker = new Picker({
+        items: options.map((value) => ({ value, label: value })),
+        maxVisibleRows: 13,
+        legend: false,
+        theme: {
           selectedPrefix: (text: string): string => host.fg("accent", text),
           selectedText: (text: string): string => host.fg("accent", text),
           description: (text: string): string => host.fg("muted", text),
           scrollInfo: (text: string): string => host.fg("muted", text),
           noMatch: (text: string): string => host.fg("muted", text),
         },
-      );
-      list.onSelect = (item): void => done(item.value);
-      list.onCancel = (): void => done(undefined);
+        onSelect: (selection): void => done(selection.value),
+        onCancel: (): void => done(undefined),
+      });
       return {
         render: (width: number, context?: RenderContext): string[] => {
           const message = title
@@ -260,13 +276,14 @@ export function permissionRequestBoard(
           return [
             ...message.map((line) => host.fg("text", line)),
             "",
-            ...list.render(width, context?.offset(0, message.length + 1)),
+            ...picker.render(width, context?.offset(0, message.length + 1)),
           ];
         },
-        invalidate: (): void => list.invalidate(),
-        handleInput: (data: string): void => list.handleInput(data),
-        cancelClaim: list.cancelClaim,
-        inputLayer: list.inputLayer,
+        invalidate: (): void => picker.invalidate(),
+        handleInput: (data: string): void => picker.handleInput(data),
+        cancelClaim: picker.cancelClaim,
+        inputLayer: picker.inputLayer,
+        pointerPolicy: picker.pointerPolicy,
       };
     },
     {
@@ -305,27 +322,16 @@ function centeredInput(
 ): Promise<string | undefined> {
   return mountBoard<string | undefined>(
     ctx,
-    (done, host) => {
-      const input = new Input();
-      input.focused = true;
-      let issue: string | undefined;
-      input.onSubmit = (value: string): void => {
-        issue = step.validate?.(value);
-        if (issue === undefined) done(value);
-        else host.requestRender();
-      };
-      input.onEscape = (): void => done(undefined);
-      return {
-        render: (width: number): string[] => {
-          const hint = issue ?? (input.getValue() === "" ? step.placeholder : undefined);
-          return hint === undefined
-            ? input.render(width)
-            : [...input.render(width), host.theme.fg("error", hint)];
-        },
-        invalidate: (): void => input.invalidate(),
-        handleInput: (data: string): void => input.handleInput(data),
-      };
-    },
+    (done, host) =>
+      new TextPrompt({
+        theme: host.theme,
+        ...(step.initialValue === undefined ? {} : { initialValue: step.initialValue }),
+        ...(step.placeholder === undefined ? {} : { placeholder: step.placeholder }),
+        ...(step.validate === undefined ? {} : { validate: step.validate }),
+        requestRender: host.requestRender,
+        onSubmit: done,
+        onCancel: (): void => done(undefined),
+      }),
     { height: "centered", title: step.title, legend: () => [INPUT_STEP_HINT] },
   );
 }
@@ -346,6 +352,170 @@ async function runInput(
   }
 }
 
+export interface RunConfirmOptions<Value> {
+  readonly title: string;
+  readonly message: string;
+  readonly confirmValue: Value;
+  readonly cancelValue: Value;
+  readonly confirmLabel?: string;
+  readonly cancelLabel?: string;
+  readonly severity?: ConfirmDialogSeverity;
+  readonly defaultAction?: ConfirmDialogAction;
+  readonly height?: BoardHeight;
+}
+
+class ConfirmChoice<Value> implements Component {
+  readonly inputLayer: TuiInputLayer = {
+    pointerPolicy: "full",
+    handleInput: (event) => this.handleTypedInput(event),
+  };
+  readonly cancelClaim: CancelClaim = {
+    rung: "request",
+    isActive: () => !this.settled && !this.disposed,
+    settle: () => this.abort(),
+  };
+
+  private readonly dialog: ConfirmDialog<Value>;
+  private readonly done: (value: Value | undefined) => void;
+  private readonly requestRender: () => void;
+  private readonly cancelValue: Value;
+  private settled = false;
+  private disposed = false;
+
+  constructor(
+    options: RunConfirmOptions<Value> & {
+      readonly theme: Theme;
+      readonly done: (value: Value | undefined) => void;
+      readonly requestRender: () => void;
+    },
+  ) {
+    this.done = options.done;
+    this.requestRender = options.requestRender;
+    this.cancelValue = options.cancelValue;
+    this.dialog = new ConfirmDialog({
+      title: options.title,
+      message: options.message,
+      severity: options.severity ?? "reversible",
+      theme: options.theme,
+      ...(options.confirmLabel === undefined ? {} : { confirmLabel: options.confirmLabel }),
+      ...(options.cancelLabel === undefined ? {} : { cancelLabel: options.cancelLabel }),
+      ...(options.defaultAction === undefined ? {} : { defaultAction: options.defaultAction }),
+      confirmValue: options.confirmValue,
+      onResult: (result): void => this.handleResult(result),
+    });
+  }
+
+  get pointerPolicy(): PointerPolicy {
+    return this.inputLayer.pointerPolicy;
+  }
+
+  render(width: number, context?: RenderContext): string[] {
+    return this.dialog.render(width, this.abortAwareContext(context));
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    return this.dialog.renderViewport(width, rows, this.abortAwareContext(context));
+  }
+
+  handleInput(data: string): void {
+    if (this.settled || this.disposed) return;
+    const keybindings = getKeybindings();
+    if (data === "q" || keybindings.matches(data, "tui.select.cancel")) {
+      this.abort();
+      return;
+    }
+    this.dialog.handleInput(data);
+    this.requestRender();
+  }
+
+  invalidate(): void {
+    this.dialog.invalidate();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.dialog.dispose();
+  }
+
+  private handleTypedInput(event: TuiInputEvent): void {
+    if (event.type === "key") this.handleInput(event.data);
+  }
+
+  private handleResult(result: ConfirmDialogResult<Value>): void {
+    if (result.action === "confirm") this.settle(result.value);
+    else this.settle(this.cancelValue);
+  }
+
+  private abort(): void {
+    this.settle(undefined);
+  }
+
+  private settle(value: Value | undefined): void {
+    if (this.settled || this.disposed) return;
+    this.settled = true;
+    this.done(value);
+  }
+
+  private abortAwareContext(context: RenderContext | undefined): RenderContext | undefined {
+    if (context === undefined) return undefined;
+    return {
+      publish: (region): void => {
+        context.publish({
+          ...region,
+          handlePointer: (intent): void =>
+            this.handlePointer(intent, (forwarded) => region.handlePointer(forwarded)),
+        });
+      },
+      offset: (rows, columns = 0): RenderContext => {
+        const child = context.offset(rows, columns);
+        return this.abortAwareContext(child) ?? child;
+      },
+      ...(context.setBounds === undefined
+        ? {}
+        : {
+            setBounds: (bounds, anchor): void => context.setBounds?.(bounds, anchor),
+          }),
+    };
+  }
+
+  private handlePointer(intent: PointerIntent, forward: (intent: PointerIntent) => void): void {
+    if (intent.kind === "dismiss" && !intent.copyMode) {
+      this.abort();
+      return;
+    }
+    forward(intent);
+    this.requestRender();
+  }
+}
+
+/** Run a typed yes/no choice while keeping dismissal distinct from the cancel value. */
+export function runConfirm<Value>(
+  ctx: Pick<ExtensionContext, "ui">,
+  options: RunConfirmOptions<Value>,
+): Promise<Value | undefined> {
+  const centered = options.height === "centered";
+  return ctx.ui.custom<Value | undefined>(
+    (tui, theme, _keybindings, done) =>
+      new ConfirmChoice({
+        ...options,
+        theme,
+        done,
+        requestRender: (): void => tui.requestRender(),
+      }),
+    centered
+      ? {
+          overlay: true,
+          overlayOptions: (): ReturnType<typeof modalOverlayOptions> =>
+            modalOverlayOptions("normal", {
+              columns: process.stdout.columns,
+              rows: process.stdout.rows,
+            }),
+        }
+      : { overlay: false },
+  );
+}
+
 async function runStep(
   ctx: Pick<ExtensionContext, "ui">,
   step: FormStep,
@@ -356,15 +526,15 @@ async function runStep(
   if (step.kind === "pick") return pickValue(ctx, step.items, theme, height);
   const yes = step.yes ?? "yes";
   const no = step.no ?? "no";
-  return pickValue(
-    ctx,
-    [
-      { value: yes, label: yes },
-      { value: no, label: no },
-    ],
-    theme,
+  return runConfirm(ctx, {
+    title: step.title,
+    message: step.message ?? step.title,
+    confirmValue: yes,
+    cancelValue: no,
+    confirmLabel: yes,
+    cancelLabel: no,
     height,
-  );
+  });
 }
 
 /** Run a linear form, aborting without committing values when any step closes. */
