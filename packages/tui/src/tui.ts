@@ -246,7 +246,7 @@ function acceptsEffectivePointer(
 /** Collects one frame's regions while components render, before screen placement. */
 class RegionCollector {
   private readonly regions: PublishedPointerRegion[] = [];
-  private readonly bounds = new Map<Component, RenderedBounds & { row: number; column: number }>();
+  private readonly bounds = new Map<object, RenderedBounds & { row: number; column: number }>();
   private shiftCount = 0;
   private shiftDelta = 0;
 
@@ -261,7 +261,7 @@ class RegionCollector {
     return {
       publish: (region) => this.publish(owner, row, column, region),
       offset: (rows, columns = 0) => this.context(owner, row + rows, column + columns),
-      setBounds: (bounds) => this.setBounds(owner, row, column, bounds),
+      setBounds: (bounds, anchor = owner) => this.setBounds(anchor, row, column, bounds),
     };
   }
 
@@ -326,7 +326,7 @@ class RegionCollector {
   }
 
   private setBounds(
-    owner: Component,
+    owner: object,
     rowOffset: number,
     columnOffset: number,
     bounds: RenderedBounds,

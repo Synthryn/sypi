@@ -81,6 +81,6 @@ export interface RenderContext {
   publish(region: RenderedRegion): void;
   /** Translate a child context by rendered rows and columns. */
   offset(rows: number, columns?: number): RenderContext;
-  /** Record this component's rendered size for a component-anchored overlay. */
-  setBounds?(bounds: RenderedBounds): void;
+  /** Record rendered size for a component-anchored overlay. */
+  setBounds?(bounds: RenderedBounds, anchor?: object): void;
 }

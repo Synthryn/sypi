@@ -933,7 +933,7 @@ export class Editor implements Component, Focusable {
     // The autocomplete palette renders as an overlay (see
     // showAutocompleteOverlay), never inside the editor's own layout.
     this.lastRenderHeight = result.length;
-    context?.setBounds?.({ width, height: result.length });
+    context?.setBounds?.({ width, height: result.length }, this);
     if (this.paletteOverlayOptions !== undefined) {
       this.paletteOverlayOptions.offsetY = -(this.lastRenderHeight + 1);
       this.paletteOverlayOptions.width = this.paletteOverlayFramed

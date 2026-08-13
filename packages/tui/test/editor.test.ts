@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 import { type AutocompleteProvider, CombinedAutocompleteProvider } from "../src/autocomplete.ts";
 import { Editor, wordWrapLine } from "../src/components/editor.ts";
-import { TUI, type Component } from "../src/tui.ts";
+import { Container, TUI, type Component } from "../src/tui.ts";
 import { visibleWidth } from "../src/utils.ts";
 import { defaultEditorTheme } from "./test-themes.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
@@ -102,9 +102,11 @@ async function renderAnchoredPalette(
     }),
     applyCompletion,
   });
-  tui.addChild(fixedRows(rowsAbove));
-  tui.addChild(editor);
-  tui.addChild(fixedRows(rowsBelow));
+  const frame = new Container();
+  frame.addChild(fixedRows(rowsAbove));
+  frame.addChild(editor);
+  frame.addChild(fixedRows(rowsBelow));
+  tui.addChild(frame);
   tui.setFocus(editor);
   tui.start();
 
@@ -2559,7 +2561,7 @@ void describe("Editor component", () => {
       assert.strictEqual(editor.getText(), "/");
     });
 
-    void it("keeps the draft below a compact palette at 20x10", async () => {
+    void it("keeps the nested draft below a compact palette at 20x10", async () => {
       const viewport = await renderAnchoredPalette(20, 10, 6, 1);
       const top = viewport.findIndex((line) => line.startsWith("╭"));
       const bottom = viewport.findIndex((line, index) => index > top && line.startsWith("╰"));

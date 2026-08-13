@@ -96,7 +96,7 @@ export class ComposerEditor extends CustomEditor {
       // plain top/bottom rules (no corners, no verticals, no status/legend)
       // rather than draw a box that would truncate its own walls away.
       const rendered = super.render(width, context).map((line) => this.paint(line, width));
-      context?.setBounds?.({ width, height: rendered.length });
+      context?.setBounds?.({ width, height: rendered.length }, this);
       return rendered;
     }
 
@@ -125,7 +125,7 @@ export class ComposerEditor extends CustomEditor {
       this.renderBottomEdge(width),
       ...trailing.map((line) => " ".repeat(RAIL_PAD) + line),
     ].map((line) => this.paint(line, width));
-    context?.setBounds?.({ width, height: rendered.length });
+    context?.setBounds?.({ width, height: rendered.length }, this);
     return rendered;
   }
 
