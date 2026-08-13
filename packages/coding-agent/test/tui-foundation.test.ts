@@ -49,6 +49,8 @@ import type {
 import type { BoundTheme } from "../src/core/tui/span.ts";
 import type { Theme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
+import { TUI as RuntimeTUI } from "../../tui/src/tui.ts";
+import { RecordingTerminal } from "../../tui/test/recording-terminal.ts";
 
 const theme: BoundTheme = {
   fg: (color, text) => `<${color}>${text}</${color}>`,
@@ -552,13 +554,16 @@ describe("mountFramedOverlay", () => {
     const invalidate = vi.fn<() => void>();
     const dispose = vi.fn<() => void>();
     const activate = vi.fn<(intent: PointerIntent) => void>();
-    let pointerPolicy: "click-only" | "full" = "click-only";
-    const inputLayer: TuiInputLayer = { pointerPolicy: "full", handleInput: typedInput };
-    const cancelClaim: CancelClaim = {
+    let pointerPolicy: "click-only" | "full" | undefined;
+    const activeInputLayer: TuiInputLayer = { pointerPolicy: "full", handleInput: typedInput };
+    const activeCancelClaim: CancelClaim = {
       rung: "focused-layer",
       isActive: () => true,
       settle: () => {},
     };
+    let inputLayer: TuiInputLayer | undefined;
+    let cancelClaim: CancelClaim | undefined;
+    let wantsKeyRelease: boolean | undefined;
     const controller = mountFramedOverlay(
       {
         custom: async <T>(
@@ -598,14 +603,20 @@ describe("mountFramedOverlay", () => {
             return render(width);
           },
           handleInput: input,
-          inputLayer,
-          cancelClaim,
-          get pointerPolicy(): "click-only" | "full" {
+          get inputLayer(): TuiInputLayer | undefined {
+            return inputLayer;
+          },
+          get cancelClaim(): CancelClaim | undefined {
+            return cancelClaim;
+          },
+          get pointerPolicy(): "click-only" | "full" | undefined {
             return pointerPolicy;
           },
           invalidate,
           dispose,
-          wantsKeyRelease: true,
+          get wantsKeyRelease(): boolean | undefined {
+            return wantsKeyRelease;
+          },
         };
       },
       {
@@ -642,14 +653,20 @@ describe("mountFramedOverlay", () => {
     expect(regions).toEqual([
       expect.objectContaining({ id: "choice", column: 5, row: 3, width: 8, height: 1 }),
     ]);
-    expect(mounted?.inputLayer).toBe(inputLayer);
-    mounted?.inputLayer?.handleInput({ type: "key", data: "x" });
     regions.at(0)?.handlePointer({ kind: "activate", column: 5, row: 3 });
-    expect(typedInput).toHaveBeenCalledWith({ type: "key", data: "x" });
     expect(activate).toHaveBeenCalledWith({ kind: "activate", column: 5, row: 3 });
-    expect(mounted?.cancelClaim).toBe(cancelClaim);
-    expect(mounted?.pointerPolicy).toBe("click-only");
+    expect(mounted?.inputLayer).toBeUndefined();
+    expect(mounted?.cancelClaim).toBeUndefined();
+    expect(mounted?.pointerPolicy).toBeUndefined();
+    expect(mounted?.wantsKeyRelease).toBeUndefined();
+    inputLayer = activeInputLayer;
+    cancelClaim = activeCancelClaim;
     pointerPolicy = "full";
+    wantsKeyRelease = true;
+    expect(mounted?.inputLayer).toBe(activeInputLayer);
+    mounted?.inputLayer?.handleInput({ type: "key", data: "x" });
+    expect(typedInput).toHaveBeenCalledWith({ type: "key", data: "x" });
+    expect(mounted?.cancelClaim).toBe(activeCancelClaim);
     expect(mounted?.pointerPolicy).toBe("full");
     expect(mounted?.wantsKeyRelease).toBe(true);
     mounted?.handleInput?.("x");
@@ -661,6 +678,81 @@ describe("mountFramedOverlay", () => {
     expect(dispose).toHaveBeenCalledOnce();
     submit?.();
     expect(await controller.result).toBe("submitted");
+  });
+
+  it("restores pointer dismissal when a framed modal becomes interactive", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const runtime = new RuntimeTUI(terminal);
+    runtime.start();
+    let mounted: OverlayComponent | undefined;
+    let active = false;
+    try {
+      const controller = mountFramedOverlay(
+        {
+          custom: async <T>(
+            factory: OverlayFactory<T>,
+            options?: OverlayHostOptions & { overlay?: boolean },
+          ): Promise<T> =>
+            new Promise<T>((resolve) => {
+              let handle: OverlayHandle | undefined;
+              void factory(
+                runtime,
+                {
+                  fg: (_color: string, text: string): string => text,
+                  bg: (_color: string, text: string): string => text,
+                  bold: (text: string): string => text,
+                } as Theme,
+                {} as KeybindingsManager,
+                (value): void => {
+                  handle?.hide();
+                  resolve(value);
+                },
+              ).then((component) => {
+                mounted = component;
+                const overlayOptions =
+                  typeof options?.overlayOptions === "function"
+                    ? options.overlayOptions()
+                    : options?.overlayOptions;
+                handle = runtime.showOverlay(component, overlayOptions);
+                return component;
+              });
+            }),
+        },
+        (_tui, _theme, _keybindings, done) => {
+          const pointer = vi.fn<TuiInputLayer["handleInput"]>();
+          const cancelClaim: CancelClaim = {
+            rung: "focused-layer",
+            isActive: () => active,
+            settle: () => done("dismissed"),
+          };
+          return {
+            render: () => ["loading"],
+            invalidate: () => {},
+            get cancelClaim(): CancelClaim | undefined {
+              return active ? cancelClaim : undefined;
+            },
+            get inputLayer(): TuiInputLayer | undefined {
+              return active ? { pointerPolicy: "full", handleInput: pointer } : undefined;
+            },
+            get pointerPolicy(): "full" | undefined {
+              return active ? "full" : undefined;
+            },
+          };
+        },
+        { title: "loading", cancelValue: () => "cancelled" },
+      );
+
+      await vi.waitFor(() => expect(mounted).toBeDefined());
+      active = true;
+      runtime.requestRender();
+      await runtime.waitForRenderForTest();
+      expect(mounted?.pointerPolicy).toBe("full");
+
+      terminal.sendInput("\x1b[<0;1;1M");
+      await expect(controller.result).resolves.toBe("dismissed");
+    } finally {
+      runtime.stop();
+    }
   });
 
   it("retries once as anchored after centered rejection", async () => {

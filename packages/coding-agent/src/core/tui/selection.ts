@@ -23,6 +23,7 @@ import {
   type ConfirmDialogSeverity,
 } from "./confirm-dialog.ts";
 import { modalOverlayOptions } from "./overlay.ts";
+import { forwardInteractionContracts } from "./interaction.ts";
 import { Picker } from "./picker.ts";
 import { bindTheme, span, type BoundTheme } from "./span.ts";
 import { TextPrompt } from "./text-prompt.ts";
@@ -78,25 +79,13 @@ function hostFor(
   };
 }
 
-/** Forward fixed interaction fields; pointer policy stays live across board modes. */
-function forwardComponent(inner: Component): Partial<Component> {
-  return {
-    ...(inner.handleInput === undefined
-      ? {}
-      : { handleInput: (data: string): void => inner.handleInput?.(data) }),
-    ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
-    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
-    ...(inner.dispose === undefined ? {} : { dispose: (): void => inner.dispose?.() }),
-  };
-}
-
-function forwardPointerPolicy(outer: Component, inner: Component): void {
-  if (inner.pointerPolicy === undefined) return;
-  Object.defineProperty(outer, "pointerPolicy", {
-    configurable: true,
-    enumerable: true,
-    get: () => inner.pointerPolicy,
-  });
+/** Forward interaction contracts while leaving rendering and ownership local. */
+function forwardComponent(outer: Component, inner: Component): void {
+  forwardInteractionContracts(outer, inner);
+  if (inner.handleInput !== undefined) {
+    outer.handleInput = (data: string): void => inner.handleInput?.(data);
+  }
+  if (inner.dispose !== undefined) outer.dispose = (): void => inner.dispose?.();
 }
 
 function frame(
@@ -120,9 +109,8 @@ function frame(
       })(width);
     },
     invalidate: (): void => inner.invalidate(),
-    ...forwardComponent(inner),
   };
-  forwardPointerPolicy(framed, inner);
+  forwardComponent(framed, inner);
   return framed;
 }
 
@@ -142,9 +130,8 @@ function boardWithLegend(inner: Component, options: BoardOptions): Component {
       ...(anchored ? [""] : []),
     ],
     invalidate: (): void => inner.invalidate(),
-    ...forwardComponent(inner),
   };
-  forwardPointerPolicy(wrapped, inner);
+  forwardComponent(wrapped, inner);
   return wrapped;
 }
 

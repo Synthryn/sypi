@@ -11,6 +11,7 @@ import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import { withManagedCommandOutputCapture } from "../output-guard.ts";
 import { card } from "./card.ts";
 import type { LineBuilder } from "./component.ts";
+import { forwardInteractionContracts } from "./interaction.ts";
 import { bindSurfacePainter, bindTheme, span } from "./span.ts";
 
 export type OverlayComponent = Component & { dispose?(): void };
@@ -228,22 +229,13 @@ function framedOverlay(
     invalidate(): void {
       inner.invalidate();
     },
-    ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
-    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
   };
-  if (inner.pointerPolicy !== undefined) {
-    Object.defineProperty(framed, "pointerPolicy", {
-      configurable: true,
-      enumerable: true,
-      get: () => inner.pointerPolicy,
-    });
-  }
+  forwardInteractionContracts(framed, inner);
   if (inner.handleInput !== undefined) {
     framed.handleInput = (data: string): void => {
       inner.handleInput?.(data);
     };
   }
-  if (inner.wantsKeyRelease !== undefined) framed.wantsKeyRelease = inner.wantsKeyRelease;
   if (inner.dispose !== undefined) {
     framed.dispose = (): void => {
       if (disposed) return;

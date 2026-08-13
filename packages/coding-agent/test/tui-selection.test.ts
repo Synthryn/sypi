@@ -1,8 +1,11 @@
 import type {
+  CancelClaim,
   Component,
   KeybindingsManager,
+  PointerPolicy,
   RenderContext,
   RenderedRegion,
+  TuiInputLayer,
   TUI,
 } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
@@ -266,24 +269,72 @@ describe("core/tui selection mountBoard", () => {
   });
 
   it("keeps a centered board's mode-dependent pointer policy live", async () => {
-    let policy: "full" | "none" = "full";
+    let policy: PointerPolicy | undefined;
     const ctx = boardCtx((component) => {
-      expect(component.pointerPolicy).toBe("full");
+      expect(component.pointerPolicy).toBeUndefined();
       component.handleInput?.("x");
-      expect(component.pointerPolicy).toBe("none");
+      expect(component.pointerPolicy).toBe("full");
       component.handleInput?.("\x1b");
     });
     await mountBoard<string | undefined>(
       ctx,
       (done) => ({
-        get pointerPolicy(): "full" | "none" {
+        get pointerPolicy(): PointerPolicy | undefined {
           return policy;
         },
         render: () => ["row"],
         invalidate: () => {},
         handleInput: (data) => {
-          if (data === "x") policy = "none";
+          if (data === "x") policy = "full";
           else if (data === "\x1b") done(undefined);
+        },
+      }),
+      { height: "centered" },
+    );
+  });
+
+  it("forwards centered-board contracts that appear after mount", async () => {
+    const typedInput = vi.fn<TuiInputLayer["handleInput"]>();
+    const claim: CancelClaim = {
+      rung: "focused-layer",
+      isActive: () => true,
+      settle: () => {},
+    };
+    const layer: TuiInputLayer = { pointerPolicy: "full", handleInput: typedInput };
+    let active = false;
+    const ctx = boardCtx((component) => {
+      expect(component.cancelClaim).toBeUndefined();
+      expect(component.inputLayer).toBeUndefined();
+      expect(component.wantsKeyRelease).toBeUndefined();
+
+      active = true;
+      expect(component.cancelClaim).toBe(claim);
+      expect(component.inputLayer).toBe(layer);
+      expect(component.pointerPolicy).toBe("full");
+      expect(component.wantsKeyRelease).toBe(true);
+      component.inputLayer?.handleInput({ type: "key", data: "x" });
+      expect(typedInput).toHaveBeenCalledWith({ type: "key", data: "x" });
+      component.handleInput?.("\x1b");
+    });
+    await mountBoard<string | undefined>(
+      ctx,
+      (done) => ({
+        get cancelClaim(): CancelClaim | undefined {
+          return active ? claim : undefined;
+        },
+        get inputLayer(): TuiInputLayer | undefined {
+          return active ? layer : undefined;
+        },
+        get pointerPolicy(): PointerPolicy | undefined {
+          return active ? "full" : undefined;
+        },
+        get wantsKeyRelease(): boolean | undefined {
+          return active || undefined;
+        },
+        render: () => ["row"],
+        invalidate: () => {},
+        handleInput: (data): void => {
+          if (data === "\x1b") done(undefined);
         },
       }),
       { height: "centered" },

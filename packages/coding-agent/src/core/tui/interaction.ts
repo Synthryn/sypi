@@ -26,6 +26,16 @@ function rendererFor(inner: Component): ComponentRenderer {
   };
 }
 
+/** Keep wrapper-owned input contracts synchronized with a stateful child. */
+export function forwardInteractionContracts(outer: Component, inner: Component): void {
+  Object.defineProperties(outer, {
+    cancelClaim: { configurable: true, enumerable: true, get: () => inner.cancelClaim },
+    inputLayer: { configurable: true, enumerable: true, get: () => inner.inputLayer },
+    pointerPolicy: { configurable: true, enumerable: true, get: () => inner.pointerPolicy },
+    wantsKeyRelease: { configurable: true, enumerable: true, get: () => inner.wantsKeyRelease },
+  });
+}
+
 /** Compose component rendering while retaining the child's interaction and lifecycle contract. */
 export function composeComponent(inner: Component, options: ComponentComposition): Component {
   const child = rendererFor(inner);
@@ -56,30 +66,7 @@ export function composeComponent(inner: Component, options: ComponentComposition
   if (inner.handleInput !== undefined) {
     wrapped.handleInput = (data): void => inner.handleInput?.(data);
   }
-  if (inner.cancelClaim !== undefined) {
-    Object.defineProperty(wrapped, "cancelClaim", {
-      enumerable: true,
-      get: () => inner.cancelClaim,
-    });
-  }
-  if (inner.inputLayer !== undefined) {
-    Object.defineProperty(wrapped, "inputLayer", {
-      enumerable: true,
-      get: () => inner.inputLayer,
-    });
-  }
-  if (inner.pointerPolicy !== undefined) {
-    Object.defineProperty(wrapped, "pointerPolicy", {
-      enumerable: true,
-      get: () => inner.pointerPolicy,
-    });
-  }
-  if (inner.wantsKeyRelease !== undefined) {
-    Object.defineProperty(wrapped, "wantsKeyRelease", {
-      enumerable: true,
-      get: () => inner.wantsKeyRelease,
-    });
-  }
+  forwardInteractionContracts(wrapped, inner);
 
   if (options.childOwnership === "owned" && inner.dispose !== undefined) {
     let disposed = false;

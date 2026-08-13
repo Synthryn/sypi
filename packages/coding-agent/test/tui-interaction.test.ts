@@ -18,26 +18,35 @@ describe("core/tui interaction composition", () => {
     const handleTypedInput = vi.fn<NonNullable<Component["inputLayer"]>["handleInput"]>();
     const invalidate = vi.fn<() => void>();
     const dispose = vi.fn<() => void>();
-    const cancelClaim: NonNullable<Component["cancelClaim"]> = {
+    const activeClaim: NonNullable<Component["cancelClaim"]> = {
       rung: "focused-layer",
       isActive: () => true,
       settle: () => {},
     };
-    const inputLayer: NonNullable<Component["inputLayer"]> = {
+    const activeInputLayer: NonNullable<Component["inputLayer"]> = {
       pointerPolicy: "full",
       handleInput: handleTypedInput,
     };
-    let pointerPolicy: NonNullable<Component["pointerPolicy"]> = "click-only";
+    let cancelClaim: Component["cancelClaim"];
+    let inputLayer: Component["inputLayer"];
+    let pointerPolicy: Component["pointerPolicy"];
+    let wantsKeyRelease: Component["wantsKeyRelease"];
     const child: Component = {
       render: (width): string[] => [`body ${width}`],
       renderViewport: (width, rows): string[] => [`viewport ${width}x${rows}`],
       handleInput,
-      cancelClaim,
-      inputLayer,
-      get pointerPolicy(): NonNullable<Component["pointerPolicy"]> {
+      get cancelClaim(): Component["cancelClaim"] {
+        return cancelClaim;
+      },
+      get inputLayer(): Component["inputLayer"] {
+        return inputLayer;
+      },
+      get pointerPolicy(): Component["pointerPolicy"] {
         return pointerPolicy;
       },
-      wantsKeyRelease: true,
+      get wantsKeyRelease(): Component["wantsKeyRelease"] {
+        return wantsKeyRelease;
+      },
       invalidate,
       dispose,
     };
@@ -45,14 +54,23 @@ describe("core/tui interaction composition", () => {
 
     expect(wrapped.render(20)).toEqual(["body 20"]);
     expect(wrapped.renderViewport?.(20, 5)).toEqual(["viewport 20x5"]);
-    expect(wrapped.cancelClaim).toBe(cancelClaim);
-    expect(wrapped.inputLayer).toBe(inputLayer);
-    expect(wrapped.wantsKeyRelease).toBe(true);
+    expect(wrapped.cancelClaim).toBeUndefined();
+    expect(wrapped.inputLayer).toBeUndefined();
+    expect(wrapped.pointerPolicy).toBeUndefined();
+    expect(wrapped.wantsKeyRelease).toBeUndefined();
     wrapped.handleInput?.("x");
     expect(handleInput).toHaveBeenCalledWith("x");
-    expect(wrapped.pointerPolicy).toBe("click-only");
+
+    cancelClaim = activeClaim;
+    inputLayer = activeInputLayer;
     pointerPolicy = "full";
+    wantsKeyRelease = true;
+    expect(wrapped.cancelClaim).toBe(activeClaim);
+    expect(wrapped.inputLayer).toBe(activeInputLayer);
     expect(wrapped.pointerPolicy).toBe("full");
+    expect(wrapped.wantsKeyRelease).toBe(true);
+    wrapped.inputLayer?.handleInput({ type: "key", data: "y" });
+    expect(handleTypedInput).toHaveBeenCalledWith({ type: "key", data: "y" });
   });
 
   it("composes viewport rendering with child context offsets", () => {
