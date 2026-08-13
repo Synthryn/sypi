@@ -8,6 +8,23 @@ describe("token accounting", () => {
     expect(resolveTokenizer("vendor/unknown")).toEqual({ family: "cl100k", calibrated: false });
   });
 
+  it("applies only own family overrides before built-in rules", () => {
+    const overrides = Object.create({ gpt: "claude" }) as Record<
+      string,
+      "claude" | "o200k" | "cl100k"
+    >;
+    overrides.vendor = "o200k";
+
+    expect(resolveTokenizer("vendor/model", overrides)).toEqual({
+      family: "o200k",
+      calibrated: true,
+    });
+    expect(resolveTokenizer("gpt-4o", overrides)).toEqual({
+      family: "o200k",
+      calibrated: true,
+    });
+  });
+
   it("uses provider counts before local estimates", () => {
     const reported = countTokens("ignored", { model: "gpt-4o", reported: 17 });
     expect(reported).toMatchObject({ tokens: 17, source: "provider", bound: 0 });

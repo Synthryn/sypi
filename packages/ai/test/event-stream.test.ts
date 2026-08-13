@@ -43,4 +43,34 @@ describe("EventStream", () => {
     for await (const event of stream) seen.push(event);
     expect(seen).toEqual(["chunk"]);
   });
+
+  it("preserves a large buffered stream in FIFO order", async () => {
+    const stream = createStream();
+    const expected = Array.from({ length: 4096 }, (_, index) => `chunk-${index}`);
+    for (const event of expected) stream.push(event);
+    stream.push("done");
+    stream.end();
+
+    const seen: string[] = [];
+    for await (const event of stream) seen.push(event);
+
+    expect(seen).toEqual([...expected, "done"]);
+    await expect(stream.result()).resolves.toBe("done");
+  });
+
+  it("wakes pending iterators in FIFO order when the stream ends", async () => {
+    const stream = createStream();
+    const firstIterator = stream[Symbol.asyncIterator]();
+    const secondIterator = stream[Symbol.asyncIterator]();
+    const first = firstIterator.next();
+    const second = secondIterator.next();
+    await Promise.resolve();
+
+    stream.push("first");
+    stream.push("second");
+    stream.end("done");
+
+    await expect(first).resolves.toEqual({ value: "first", done: false });
+    await expect(second).resolves.toEqual({ value: "second", done: false });
+  });
 });

@@ -135,6 +135,7 @@ export const UNKNOWN_MODEL_BOUND = 0.5;
  * conservative of the three; it is a proxy, never a claim of calibration.
  */
 const UNCALIBRATED_PROXY: TokenizerFamily = "cl100k";
+const EMPTY_FAMILY_OVERRIDES: Readonly<Record<string, TokenizerFamily>> = {};
 
 /** Model-id substrings that pin a family, in precedence order. */
 const FAMILY_RULES: readonly {
@@ -161,12 +162,16 @@ export interface TokenizerChoice {
  */
 export function resolveTokenizer(
   modelId: string | undefined,
-  overrides: Readonly<Record<string, TokenizerFamily>> = {},
+  overrides: Readonly<Record<string, TokenizerFamily>> = EMPTY_FAMILY_OVERRIDES,
 ): TokenizerChoice {
   if (modelId === undefined) return { family: DEFAULT_FAMILY, calibrated: true };
   const id = modelId.toLowerCase();
-  for (const [needle, family] of Object.entries(overrides)) {
-    if (needle !== "" && id.includes(needle.toLowerCase())) return { family, calibrated: true };
+  for (const needle in overrides) {
+    if (!Object.hasOwn(overrides, needle) || needle === "") continue;
+    const family = overrides[needle];
+    if (family !== undefined && id.includes(needle.toLowerCase())) {
+      return { family, calibrated: true };
+    }
   }
   for (const rule of FAMILY_RULES) {
     if (rule.match.some((needle) => id.includes(needle))) {
@@ -463,7 +468,7 @@ function isCredibleReportedCount(reported: number | undefined, text: string): re
  * inferred.
  */
 export function countTokens(text: string, options: CountOptions = {}): TokenCount {
-  const choice = resolveTokenizer(options.model, options.families ?? {});
+  const choice = resolveTokenizer(options.model, options.families);
   const reported = options.reported;
   if (isCredibleReportedCount(reported, text)) {
     const tokens = Math.ceil(reported);

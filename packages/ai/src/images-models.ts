@@ -158,7 +158,19 @@ class ImagesModelsImpl implements MutableImagesModels {
   }
 
   getModel(provider: string, id: string): ImagesModel<ImagesApi> | undefined {
-    return this.getModels(provider).find((model) => model.id === id);
+    const entry = this.providers.get(provider);
+    if (!entry) return undefined;
+    let models: readonly ImagesModel<ImagesApi>[];
+    try {
+      models = entry.getModels();
+    } catch {
+      return undefined;
+    }
+    for (let index = 0; index < models.length; index += 1) {
+      const model = models[index];
+      if (model?.id === id) return model;
+    }
+    return undefined;
   }
 
   async refresh(provider?: string): Promise<void> {

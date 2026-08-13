@@ -287,7 +287,19 @@ class ModelsImpl implements MutableModels {
   }
 
   getModel(provider: string, id: string): Model<Api> | undefined {
-    return this.getModels(provider).find((model) => model.id === id);
+    const entry = this.providers.get(provider);
+    if (!entry) return undefined;
+    let models: readonly Model<Api>[];
+    try {
+      models = entry.getModels();
+    } catch {
+      return undefined;
+    }
+    for (let index = 0; index < models.length; index += 1) {
+      const model = models[index];
+      if (model?.id === id) return model;
+    }
+    return undefined;
   }
 
   async refresh(options: ModelsRefreshOptions = {}): Promise<ModelsRefreshResult> {
@@ -635,20 +647,29 @@ export function defineProviderDeclarations<
 export function createProvider<TApi extends Api = Api>(
   input: CreateProviderOptions<TApi>,
 ): Provider<TApi> {
-  const baselineModels = input.models;
+  const baselineModels = [...input.models];
   validateProviderIdentity(input.id, input.headers);
   for (const model of baselineModels) validateProviderIdentity(input.id, model.headers);
-  let dynamicModels: readonly Model<TApi>[] = [];
+  let mergedModels = baselineModels;
   let inflightRefresh: Promise<void> | undefined;
   const fetchModels = input.fetchModels;
-  const currentModels = (): readonly Model<TApi>[] => {
+  const setDynamicModels = (dynamicModels: readonly Model<TApi>[]): void => {
     const merged = [...baselineModels];
-    for (const model of dynamicModels) {
-      const index = merged.findIndex((entry) => entry.id === model.id);
-      if (index >= 0) merged[index] = model;
-      else merged.push(model);
+    const indexes = new Map<string, number>();
+    for (let index = 0; index < merged.length; index += 1) {
+      const id = merged[index]?.id;
+      if (id !== undefined && !indexes.has(id)) indexes.set(id, index);
     }
-    return merged;
+    for (const model of dynamicModels) {
+      const index = indexes.get(model.id);
+      if (index !== undefined) {
+        merged[index] = model;
+      } else {
+        indexes.set(model.id, merged.length);
+        merged.push(model);
+      }
+    }
+    mergedModels = merged;
   };
   const single =
     typeof (input.api as ProviderStreams).stream === "function"
@@ -680,22 +701,24 @@ export function createProvider<TApi extends Api = Api>(
     baseUrl: input.baseUrl,
     headers: input.headers,
     auth: input.auth,
-    getModels: currentModels,
+    getModels: () => mergedModels,
     refreshModels: fetchModels
       ? (context) => {
           inflightRefresh ??= (async () => {
             try {
               const stored = await context.store.read();
               if (stored) {
-                dynamicModels = stored.models
-                  .filter((model) => model.provider === input.id)
-                  .map((model) => model as Model<TApi>);
+                const restored: Model<TApi>[] = [];
+                for (const model of stored.models) {
+                  if (model.provider === input.id) restored.push(model as Model<TApi>);
+                }
+                setDynamicModels(restored);
               }
               if (!context.allowNetwork || context.signal?.aborted) return;
               const refreshed = await fetchModels(context);
               if (context.signal?.aborted) return;
               for (const model of refreshed) validateProviderIdentity(input.id, model.headers);
-              dynamicModels = refreshed;
+              setDynamicModels(refreshed);
               await context.store.write({ models: refreshed, checkedAt: Date.now() });
             } finally {
               inflightRefresh = undefined;

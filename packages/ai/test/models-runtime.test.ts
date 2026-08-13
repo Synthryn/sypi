@@ -227,6 +227,31 @@ describe("Models runtime", () => {
     expect(found.id).toBe("m3");
   });
 
+  it("does not rescan a static provider catalog on repeated reads", () => {
+    let catalogIterations = 0;
+    const catalog = new Proxy([testModel("static", "model-a")], {
+      get(target, property, receiver): unknown {
+        if (property === Symbol.iterator) catalogIterations += 1;
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    const provider = createProvider({
+      id: "static",
+      auth: { apiKey: ambientAuth },
+      models: catalog,
+      api: {
+        stream: () => new AssistantMessageEventStream(),
+        streamSimple: () => new AssistantMessageEventStream(),
+      },
+    });
+    catalogIterations = 0;
+
+    provider.getModels();
+    provider.getModels();
+
+    expect(catalogIterations).toBe(0);
+  });
+
   it("swallows provider source failures for both all-provider and single-provider listing", () => {
     const models = createModels();
     models.setProvider(
