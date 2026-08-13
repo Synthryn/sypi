@@ -14,6 +14,7 @@ import {
   legendLine,
   Picker,
   type ExtensionContext,
+  type PickerItem,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
 import {
@@ -229,6 +230,22 @@ interface BoardRow<A> {
   readonly action: A;
 }
 
+function createPickerBoard<Value>(
+  items: readonly PickerItem<Value>[],
+  listTheme: SelectListTheme,
+  done: (result: Value | undefined) => void,
+): Picker<Value> {
+  return new Picker<Value>({
+    items,
+    maxVisibleRows: BOARD_MAX_VISIBLE,
+    theme: listTheme,
+    layout: BOARD_LAYOUT,
+    legend: false,
+    onSelect: (selection): void => done(selection.value),
+    onCancel: (): void => done(undefined),
+  });
+}
+
 export function keyDirLabel(keyDir: string | undefined): string {
   return `${KEY_DIR}: ${keyDir ?? "(not set)"}`;
 }
@@ -290,15 +307,11 @@ export function createMysqlBoard(
   listTheme: SelectListTheme,
   done: (result: MysqlAction | undefined) => void,
 ): Picker<MysqlAction> {
-  return new Picker<MysqlAction>({
-    items: rows.map((row) => ({ ...row.item, value: row.action })),
-    maxVisibleRows: BOARD_MAX_VISIBLE,
-    theme: listTheme,
-    layout: BOARD_LAYOUT,
-    legend: false,
-    onSelect: (selection): void => done(selection.value),
-    onCancel: (): void => done(undefined),
-  });
+  return createPickerBoard(
+    rows.map((row) => ({ ...row.item, value: row.action })),
+    listTheme,
+    done,
+  );
 }
 
 export function createConnectionBoard(
@@ -306,15 +319,11 @@ export function createConnectionBoard(
   listTheme: SelectListTheme,
   done: (result: ConnAction | undefined) => void,
 ): Picker<ConnAction> {
-  return new Picker<ConnAction>({
-    items: rows.map((row) => ({ ...row.item, value: row.action })),
-    maxVisibleRows: BOARD_MAX_VISIBLE,
-    theme: listTheme,
-    layout: BOARD_LAYOUT,
-    legend: false,
-    onSelect: (selection): void => done(selection.value),
-    onCancel: (): void => done(undefined),
-  });
+  return createPickerBoard(
+    rows.map((row) => ({ ...row.item, value: row.action })),
+    listTheme,
+    done,
+  );
 }
 
 export function createSchemaBoard(
@@ -322,13 +331,9 @@ export function createSchemaBoard(
   listTheme: SelectListTheme,
   done: (result: string | undefined) => void,
 ): Picker<string> {
-  return new Picker<string>({
-    items: values.map((value) => ({ value, label: value })),
-    maxVisibleRows: BOARD_MAX_VISIBLE,
-    theme: listTheme,
-    layout: BOARD_LAYOUT,
-    legend: false,
-    onSelect: (selection): void => done(selection.value),
-    onCancel: (): void => done(undefined),
-  });
+  return createPickerBoard(
+    values.map((value) => ({ value, label: value })),
+    listTheme,
+    done,
+  );
 }

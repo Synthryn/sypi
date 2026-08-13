@@ -8,6 +8,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { Type } from "typebox";
 import {
+  ActionBar,
+  BoardShell,
   type CredentialStore,
   CredentialStoreUnavailableError,
   type ExtensionAPI,
@@ -16,7 +18,6 @@ import {
   keyringStore,
   legendLine,
   mountBoard,
-  Picker,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { type Component } from "@synthryn/sypi-tui";
@@ -339,11 +340,18 @@ function centeredBoard<T>(
   build: (done: (result: T) => void) => Component,
   spec: { readonly title: string; readonly legend: (width: number) => string },
 ): Promise<T> {
-  return mountBoard<T>(c as unknown as Pick<ExtensionContext, "ui">, build, {
-    height: "centered",
-    title: spec.title,
-    legend: (width) => [spec.legend(width)],
-  });
+  return mountBoard<T>(
+    c as unknown as Pick<ExtensionContext, "ui">,
+    (done): Component =>
+      new BoardShell({
+        body: build(done),
+      }),
+    {
+      height: "centered",
+      title: spec.title,
+      legend: (width) => [spec.legend(width)],
+    },
+  );
 }
 
 const CANCEL_BOARD_BINDINGS = [
@@ -410,17 +418,19 @@ async function cancellableFlow<T>(
     c,
     (done) => {
       closeBoard = done;
-      return new Picker<"cancel">({
-        items: [{ value: "cancel", label: "cancel" }],
-        maxVisibleRows: 1,
-        theme: getSelectListTheme(),
-        layout: {
-          minPrimaryColumnWidth: 12,
-          maxPrimaryColumnWidth: 72,
-          regionIdPrefix: "select-item",
-        },
+      return new ActionBar<"cancel", undefined>({
+        actions: [
+          {
+            id: "cancel",
+            value: "cancel",
+            keys: ["\u0000"],
+            keyHint: "enter",
+            label: "cancel",
+          },
+        ],
+        getState: (): undefined => undefined,
+        onAction: (): void => done("cancel"),
         legend: false,
-        onSelect: (): void => done("cancel"),
         onCancel: (): void => done("cancel"),
       });
     },
