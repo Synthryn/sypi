@@ -1333,6 +1333,11 @@ describe("sypi-ext command and settings route", () => {
     expect(reloads).toBe(1);
     expect(h.notifications.at(-1)?.message).toBe("ext added npm:sypi-extra@0.2.0");
     expect(h.notifications.at(-1)?.level).toBe("info");
+    expect(h.boardFrames.at(-1)).toEqual({
+      size: "fullscreen",
+      title: "extensions",
+      legend: [],
+    });
   });
 
   it("warns without reloading when the picker returns a refusal receipt", async () => {

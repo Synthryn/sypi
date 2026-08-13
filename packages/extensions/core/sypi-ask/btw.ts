@@ -1,22 +1,21 @@
 import {
-  Input,
   clampLines,
   type CancelClaim,
   type Component,
-  type PointerIntent,
   type RenderContext,
-  type TuiInputEvent,
   type TuiInputLayer,
-  truncateToWidth,
-  visibleWidth,
   wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
 import {
-  mountFramedOverlay,
+  Form,
+  legend,
+  mountBoard,
+  type BoardHost,
   type CheapQueryHost,
   type CheapQueryUnavailableReason,
   type ExtensionAPI,
   type ExtensionCommandContext,
+  type FormTheme,
   type Theme,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
@@ -34,7 +33,7 @@ const BTW_NARROW_COPY = "ask a short question";
 const BTW_INPUT_REGION = "btw-question-input";
 const BTW_SUBMIT_REGION = "btw-submit";
 
-export const BTW_BOARD_HINT = "enter ask · click ask · esc close";
+const EMPTY_FRAME_LEGEND = legend({ bindings: [] });
 
 export type BtwStyle = Pick<Theme, "fg" | "bg" | "bold">;
 
@@ -49,53 +48,51 @@ export interface BtwDependencies {
   readonly query?: CheapQueryHost;
 }
 
-function legendCandidate(width: number): string {
-  const room = Math.max(1, Math.floor(width) - 2);
-  const candidates = [
-    BTW_BOARD_HINT,
-    "enter/click ask · esc close",
-    "enter ask · esc close",
-    "enter/esc ask/close",
-    "enter ask · esc",
-    "esc",
-  ];
-  const candidate = candidates.find((text) => visibleWidth(text) <= room);
-  return candidate ?? truncateToWidth(candidates.at(-1) ?? "esc", room, "…");
-}
-
-export function btwLegend(width: number): string[] {
-  return [legendCandidate(Number.isFinite(width) ? width : 1)];
-}
-
 function btwTitle(model: ExtensionCommandContext["model"]): string {
   return model === undefined ? BTW_TITLE : `${BTW_TITLE} · ${model.provider}/${model.id}`;
 }
 
-function pointerAction(
-  intent: PointerIntent,
-  target: "input" | "submit",
-  setSubmitHovered: (hovered: boolean) => void,
-  focusInput: () => void,
-  submit: () => void,
-  cancel: () => void,
-): void {
-  if (intent.kind === "dismiss") {
-    cancel();
-    return;
-  }
-  if (target === "input") {
-    if (intent.kind === "hover" || intent.kind === "activate") {
-      setSubmitHovered(false);
-      focusInput();
-    }
-    return;
-  }
-  if (intent.kind === "hover") {
-    setSubmitHovered(true);
-  } else if (intent.kind === "activate") {
-    setSubmitHovered(true);
-    submit();
-  }
+function btwFormTheme(style: BtwStyle): FormTheme {
+  return {
+    selectedPrefix: (text): string => style.fg("accent", text),
+    selectedText: (text): string => style.fg("accent", text),
+    description: (text): string => style.fg("muted", text),
+    scrollInfo: (text): string => style.fg("muted", text),
+    noMatch: (text): string => style.fg("muted", text),
+    label: (text, focused): string =>
+      focused ? style.bold(style.fg("accent", text)) : style.bold(text),
+    value: (text, focused): string => style.fg(focused ? "accent" : "muted", text),
+    fieldDescription: (text): string => style.fg("muted", text),
+    error: (text): string => style.fg("error", text),
+    action: (_text, enabled): string =>
+      enabled ? style.bold(style.fg("accent", "[ask]")) : style.fg("dim", "[ask]"),
+    legend: (text): string => style.fg("dim", text),
+  };
+}
+
+function formRenderContext(
+  context: RenderContext,
+  rowOffset: number,
+  columnOffset = 0,
+): RenderContext {
+  return {
+    publish(region): void {
+      context.publish({
+        ...region,
+        id:
+          region.id === "form-field-0"
+            ? BTW_INPUT_REGION
+            : region.id === "form-submit"
+              ? BTW_SUBMIT_REGION
+              : region.id,
+        row: rowOffset + region.row,
+        column: columnOffset + region.column,
+      });
+    },
+    offset(rows, columns = 0): RenderContext {
+      return formRenderContext(context, rowOffset + rows, columnOffset + columns);
+    },
+  };
 }
 
 export function createBtwBoard(
@@ -103,106 +100,55 @@ export function createBtwBoard(
   done: (question: string | undefined) => void,
   requestRender: () => void = () => {},
 ): BtwBoard {
-  const input = new Input();
-  input.focused = true;
   let settled = false;
-  let submitHovered = false;
 
   const finish = (question: string | undefined): void => {
     if (settled) return;
     settled = true;
     done(question);
   };
-  const cancel = (): void => finish(undefined);
-  const submit = (): void => finish(input.getValue());
-  const focusInput = (): void => {
-    input.focused = true;
-    requestRender();
-  };
-  input.onSubmit = submit;
-  input.onEscape = cancel;
-
-  const handleInput = (data: string): void => {
-    input.handleInput(data);
-    requestRender();
-  };
-  const inputLayer: TuiInputLayer = {
-    pointerPolicy: "full",
-    handleInput: (event: TuiInputEvent): void => {
-      if (event.type === "key") handleInput(event.data);
+  const fields = [
+    {
+      kind: "text",
+      key: "question",
+      label: "question",
+      initialValue: "",
+      placeholder: BTW_NARROW_COPY,
     },
-  };
-  const cancelClaim: CancelClaim = {
-    rung: "focused-layer",
-    isActive: (): boolean => !settled,
-    settle: cancel,
+  ] as const;
+  const form = new Form({
+    fields,
+    theme: btwFormTheme(style),
+    requestRender,
+    onSubmit: ({ question }): void => finish(question),
+    onCancel: (): void => finish(undefined),
+  });
+  const cancel = (): void => {
+    form.cancel();
   };
 
   return {
-    inputLayer,
-    cancelClaim,
+    inputLayer: form.inputLayer,
+    cancelClaim: form.cancelClaim,
     cancel,
     render(width: number, context?: RenderContext): string[] {
       const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
       const copy = columns < 32 ? BTW_NARROW_COPY : BTW_COPY;
       const lines = [...wrapTextWithAnsi(style.fg("muted", copy), columns)];
       lines.push("");
-
-      const inputRow = lines.length;
-      const showSubmit = columns >= 8;
-      const submitWidth = showSubmit ? 5 : 0;
-      const inputWidth = Math.max(2, columns - submitWidth - (showSubmit ? 1 : 0));
-      const rawInput = input.render(inputWidth)[0] ?? "";
-      const inputLine = rawInput.startsWith("> ")
-        ? `${style.fg("accent", ">")}${rawInput.slice(1)}`
-        : rawInput;
-      const submitText = submitHovered
-        ? style.bg("selectedBg", style.bold(style.fg("accent", "[ask]")))
-        : style.fg("accent", " ask ");
-      lines.push(showSubmit ? `${inputLine} ${submitText}` : inputLine);
-      context?.publish({
-        id: BTW_INPUT_REGION,
-        column: 0,
-        row: inputRow,
-        width: Math.min(columns, inputWidth),
-        height: 1,
-        handlePointer: (intent): void =>
-          pointerAction(
-            intent,
-            "input",
-            (hovered) => {
-              submitHovered = hovered;
-            },
-            focusInput,
-            submit,
-            cancel,
-          ),
-      });
-      if (showSubmit) {
-        context?.publish({
-          id: BTW_SUBMIT_REGION,
-          column: inputWidth + 1,
-          row: inputRow,
-          width: submitWidth,
-          height: 1,
-          handlePointer: (intent): void =>
-            pointerAction(
-              intent,
-              "submit",
-              (hovered) => {
-                submitHovered = hovered;
-                requestRender();
-              },
-              focusInput,
-              submit,
-              cancel,
-            ),
-        });
-      }
+      lines.push(
+        ...form.render(
+          columns,
+          context === undefined ? undefined : formRenderContext(context, lines.length),
+        ),
+      );
       return clampLines(lines, columns);
     },
-    handleInput,
-    invalidate: (): void => input.invalidate(),
+    handleInput: (data): void => form.handleInput(data),
+    invalidate: (): void => form.invalidate(),
+    dispose: (): void => {
+      form.dispose();
+    },
   };
 }
 
@@ -220,61 +166,31 @@ async function runBtwBoard(ctx: ExtensionCommandContext): Promise<string | undef
 
   if (ctx.mode !== "tui" || !ctx.hasUI) return fallback();
 
-  if (typeof ctx.ui.runBoard === "function") {
-    let board: BtwBoard | undefined;
-    let cancelled = false;
-    const onAbort = (): void => {
-      cancelled = true;
-      board?.cancel();
-    };
-    ctx.signal?.addEventListener("abort", onAbort, { once: true });
-    if (ctx.signal?.aborted === true) onAbort();
-    try {
-      const run = await ctx.ui.runBoard<string | undefined>({
-        factory: (tui, theme, _keybindings, done): BtwBoard => {
-          board = btwBoardFactory(done, () => tui.requestRender(), theme);
-          if (cancelled) board.cancel();
-          return board;
-        },
-        frame: {
-          title: btwTitle(ctx.model),
-          legend: btwLegend,
-          cancelValue: (): undefined => undefined,
-        },
-        dialog: fallback,
-        headless: (): undefined => undefined,
-      });
-      return run.value;
-    } finally {
-      ctx.signal?.removeEventListener("abort", onAbort);
-    }
-  }
-
   let board: BtwBoard | undefined;
-  let controller: ReturnType<typeof mountFramedOverlay<string | undefined>> | undefined;
   let cancelled = false;
   const onAbort = (): void => {
     cancelled = true;
-    controller?.cancel();
     board?.cancel();
   };
-  controller = mountFramedOverlay<string | undefined>(
-    ctx.ui,
-    (tui, theme, _keybindings, done): BtwBoard => {
-      board = btwBoardFactory(done, () => tui.requestRender(), theme);
-      if (cancelled) board.cancel();
-      return board;
-    },
-    {
-      title: btwTitle(ctx.model),
-      legend: btwLegend,
-      cancelValue: (): undefined => undefined,
-    },
-  );
   ctx.signal?.addEventListener("abort", onAbort, { once: true });
   if (ctx.signal?.aborted === true) onAbort();
   try {
-    return await controller.result;
+    return await mountBoard<string | undefined>(
+      ctx,
+      (done, host: BoardHost): BtwBoard => {
+        board = btwBoardFactory(done, host.requestRender, host.theme);
+        if (cancelled) board.cancel();
+        return board;
+      },
+      {
+        height: "centered",
+        title: btwTitle(ctx.model),
+        legend: EMPTY_FRAME_LEGEND,
+        cancelValue: (): undefined => undefined,
+        dialog: fallback,
+        headless: (): undefined => undefined,
+      },
+    );
   } finally {
     ctx.signal?.removeEventListener("abort", onAbort);
   }

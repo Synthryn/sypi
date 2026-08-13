@@ -5,6 +5,7 @@ import {
   type SettingsRouteRegistration,
   type ToolInfo,
   getAgentDir,
+  legend,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   entrySource,
@@ -28,6 +29,7 @@ import { sourceRoutesForEntries } from "./source-routes.ts";
 type Notify = (message: string, level: "info" | "warning" | "error") => void;
 
 export const UNREADABLE_LIST = "ext cannot read the install list - fix settings.json, then retry";
+const EMPTY_FRAME_LEGEND = legend({ bindings: [] });
 
 export interface ExtensionSettingsActions {
   install(
@@ -172,6 +174,7 @@ async function runBoard(
           frame: {
             title: "extensions",
             size: "fullscreen",
+            legend: EMPTY_FRAME_LEGEND,
             cancelValue: (): undefined => undefined,
           },
           dialog: async (): Promise<undefined> => undefined,
