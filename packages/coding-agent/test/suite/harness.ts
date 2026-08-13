@@ -68,6 +68,7 @@ export function getAssistantTexts(harness: Harness): string[] {
 }
 
 export interface HarnessOptions {
+  provider?: string;
   models?: FauxModelDefinition[];
   settings?: Partial<Settings>;
   systemPrompt?: string;
@@ -114,6 +115,7 @@ function createTempDir(): string {
 export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
   const tempDir = createTempDir();
   const fauxProvider: FauxProviderRegistration = registerFauxProvider({
+    ...(options.provider === undefined ? {} : { provider: options.provider }),
     models: options.models,
   });
   fauxProvider.setResponses([]);

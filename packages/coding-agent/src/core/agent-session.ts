@@ -165,6 +165,7 @@ import {
 } from "./tools/index.ts";
 import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
 import { addUsageToTotals, createUsageTotals } from "./usage-totals.ts";
+import { getProviderPricingNotice } from "./provider-pricing.ts";
 
 export type { AgentSessionEvent, AgentSessionEventListener } from "./agent-session-lifecycle.ts";
 export type { DebugTraceEntry } from "./debug-trace.ts";
@@ -406,6 +407,7 @@ export class AgentSession {
   private profileSwitchHandler: ((name: string) => Promise<void>) | undefined;
 
   private modelRuntimeValue: ModelRuntime;
+  private providerPricingNoticeKey: string | undefined;
   private agentDir: string;
   private readonly projectWriteAuthority: ProjectWriteAuthority;
   private readonly effortPreferences: EffortPreferences;
@@ -1411,6 +1413,8 @@ export class AgentSession {
         throw new Error(formatNoApiKeyFoundMessage(this.model.provider));
       }
 
+      this.notifyProviderPricingStatus();
+
       // Check if we need to compact before sending (catches aborted responses).
       // The user's new prompt is sent below, so do not call agent.continue() here.
       const lastAssistant = this.lifecycle.findLastAssistantMessage();
@@ -1901,6 +1905,24 @@ export class AgentSession {
     });
   }
 
+  private notifyProviderPricingStatus(): void {
+    const model = this.model;
+    if (model === undefined) {
+      this.providerPricingNoticeKey = undefined;
+      return;
+    }
+
+    const notice = getProviderPricingNotice(model);
+    if (notice === undefined) {
+      this.providerPricingNoticeKey = undefined;
+      return;
+    }
+    if (!this.extensionRunnerValue.hasUI() || notice.key === this.providerPricingNoticeKey) return;
+
+    this.providerPricingNoticeKey = notice.key;
+    this.extensionRunnerValue.getUIContext().notify(notice.message, "warning");
+  }
+
   /**
    * Set model directly.
    * Validates that auth is configured, saves to session and settings.
@@ -1921,6 +1943,7 @@ export class AgentSession {
     this.setThinkingLevel(thinkingLevel);
 
     await this.emitModelSelect(model, previousModel, "set");
+    this.notifyProviderPricingStatus();
   }
 
   /**
@@ -1959,6 +1982,7 @@ export class AgentSession {
     this.setThinkingLevel(thinkingLevel);
 
     await this.emitModelSelect(nextModel, currentModel, "cycle");
+    this.notifyProviderPricingStatus();
 
     return { model: nextModel, thinkingLevel: this.thinkingLevel };
   }
@@ -2154,6 +2178,7 @@ export class AgentSession {
     this.runOptionalExtensionLifecycle();
     await this.surfaceAuthNote();
     await this.extensionRunnerValue.emit(this.sessionStartEvent);
+    this.notifyProviderPricingStatus();
     await this.runSessionDigest();
     await this.extendResourcesFromExtensions(
       this.sessionStartEvent.reason === "reload" ? "reload" : "startup",

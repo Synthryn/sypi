@@ -6,6 +6,7 @@ import { fauxAssistantMessage, fauxToolCall, type Usage } from "@synthryn/sypi-a
 import { Type } from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EffortPreferences, THINKING_LEVELS } from "../../src/core/effort.ts";
+import type { ExtensionUIContext } from "../../src/core/extensions/index.ts";
 import { setActiveProfile } from "../../src/core/profile.ts";
 import type { BuildSystemPromptOptions, ExtensionAPI } from "../../src/index.ts";
 import { createHarness, getAssistantTexts, type Harness } from "./harness.ts";
@@ -65,6 +66,42 @@ describe("AgentSession model and extension characterization", () => {
         .filter((entry) => entry.type === "model_change")
         .map((entry) => `${entry.provider}/${entry.modelId}`),
     ).toEqual([`${nextModel.provider}/${nextModel.id}`]);
+  });
+
+  it("warns once per peak pricing window for the active provider", async () => {
+    vi.useFakeTimers({ now: new Date("2026-08-13T02:00:00.000Z") });
+    try {
+      const notices: Array<{ message: string; type: string | undefined }> = [];
+      const harness = await createHarness({
+        provider: "deepseek",
+        models: [{ id: "deepseek-v4-flash", name: "DeepSeek V4 Flash" }],
+      });
+      harnesses.push(harness);
+
+      await harness.session.bindExtensions({
+        uiContext: {
+          notify: (message: string, type?: "info" | "warning" | "error") =>
+            notices.push({ message, type }),
+        } as unknown as ExtensionUIContext,
+      });
+      expect(notices).toEqual([
+        {
+          message:
+            "pricing: deepseek/deepseek-v4-flash is in peak hours (01:00–04:00, 06:00–10:00 UTC); requests may cost more",
+          type: "warning",
+        },
+      ]);
+
+      const model = harness.getModel();
+      await harness.session.setModel(model);
+      expect(notices).toHaveLength(1);
+
+      vi.setSystemTime(new Date("2026-08-13T06:00:00.000Z"));
+      await harness.session.setModel(model);
+      expect(notices).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("runs cached side queries with the active model after a model change", async () => {
