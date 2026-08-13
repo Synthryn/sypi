@@ -32,6 +32,7 @@ const MODAL_THEME = {
 export interface ExtensionInputOptions {
   tui?: TUI;
   timeout?: number;
+  initialValue?: string;
 }
 
 type ExtensionInputFields = readonly [TextFormField<"value">];
@@ -77,7 +78,7 @@ export class ExtensionInputComponent extends Container implements Focusable {
       kind: "text",
       key: "value",
       label: "value",
-      initialValue: "",
+      initialValue: opts?.initialValue ?? "",
       ...(placeholder === undefined || placeholder === "" ? {} : { placeholder }),
     };
     this.form = new Form({

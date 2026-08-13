@@ -1,13 +1,14 @@
 import {
   type Component,
   Container,
+  type CancelClaim,
   type Focusable,
   getKeybindings,
-  Input,
   type Keybinding,
   type RenderContext,
   Spacer,
   Text,
+  type TuiInputLayer,
   truncateToWidth,
   visibleWidth,
   wrapTextWithAnsi,
@@ -21,7 +22,8 @@ import {
 } from "../../../core/tui/tree.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
-import { formatKeyText, keyHint } from "./keybinding-hints.ts";
+import { ExtensionInputComponent } from "./extension-input.ts";
+import { formatKeyText } from "./keybinding-hints.ts";
 import {
   renderTreeList,
   type FilterMode,
@@ -571,75 +573,24 @@ function compactRawKeys(keys: string[]): string {
     : keys.join("/");
 }
 
-/** Label input component shown when editing a label */
-class LabelInput implements Component, Focusable {
-  private input: Input;
-  private entryId: string;
-  public onSubmit?: (entryId: string, label: string | undefined) => void;
-  public onCancel?: () => void;
-
-  // Focusable implementation - propagate to input for IME cursor positioning
-  private isFocused = false;
-  get focused(): boolean {
-    return this.isFocused;
-  }
-  set focused(value: boolean) {
-    this.isFocused = value;
-    this.input.focused = value;
-  }
-
-  constructor(entryId: string, currentLabel: string | undefined) {
-    this.entryId = entryId;
-    this.input = new Input();
-    if (currentLabel) {
-      this.input.setValue(currentLabel);
-    }
-  }
-
-  invalidate(): void {}
-
-  render(width: number): string[] {
-    const lines: string[] = [];
-    const indent = "  ";
-    const availableWidth = width - indent.length;
-    lines.push(truncateToWidth(`${indent}${theme.fg("muted", "label (empty to remove):")}`, width));
-    lines.push(
-      ...this.input
-        .render(availableWidth)
-        .map((line) => truncateToWidth(`${indent}${line}`, width)),
-    );
-    lines.push(
-      truncateToWidth(
-        `${indent}${keyHint("tui.select.confirm", "save")}  ${keyHint("tui.select.cancel", "close")}`,
-        width,
-      ),
-    );
-    return lines;
-  }
-
-  handleInput(keyData: string): void {
-    const kb = getKeybindings();
-    if (kb.matches(keyData, "tui.select.confirm")) {
-      const value = this.input.getValue().trim();
-      this.onSubmit?.(this.entryId, value || undefined);
-    } else if (kb.matches(keyData, "tui.select.cancel")) {
-      this.onCancel?.();
-    } else {
-      this.input.handleInput(keyData);
-    }
-  }
-}
-
 /**
  * Component that renders a session tree selector for navigation
  */
 export class TreeSelectorComponent extends Container implements Focusable {
+  get cancelClaim(): CancelClaim | undefined {
+    return this.labelInput?.cancelClaim;
+  }
+
+  get inputLayer(): TuiInputLayer | undefined {
+    return this.labelInput?.inputLayer;
+  }
+
   get pointerPolicy(): "full" | "none" {
     return this.labelInput === null ? "full" : "none";
   }
 
   private treeList: SessionTreeAdapter;
-  private labelInput: LabelInput | null = null;
+  private labelInput: ExtensionInputComponent | null = null;
   private labelInputContainer: Container;
   private treeContainer: Container;
   private onLabelChangeCallback: ((entryId: string, label: string | undefined) => void) | undefined;
@@ -711,15 +662,21 @@ export class TreeSelectorComponent extends Container implements Focusable {
   }
 
   private showLabelInput(entryId: string, currentLabel: string | undefined): void {
-    this.labelInput = new LabelInput(entryId, currentLabel);
-    this.labelInput.onSubmit = (id, label) => {
-      this.treeList.updateNodeLabel(id, label);
-      this.onLabelChangeCallback?.(id, label);
-      this.hideLabelInput();
-    };
-    this.labelInput.onCancel = () => this.hideLabelInput();
+    this.labelInput?.dispose();
+    this.labelInput = new ExtensionInputComponent(
+      "edit session label",
+      "empty to remove",
+      (value) => {
+        const label = value.trim() || undefined;
+        this.treeList.updateNodeLabel(entryId, label);
+        this.onLabelChangeCallback?.(entryId, label);
+        this.hideLabelInput();
+      },
+      () => this.hideLabelInput(),
+      { initialValue: currentLabel ?? "" },
+    );
 
-    // Propagate current focused state to the new labelInput
+    // Propagate current focused state to the new label input.
     this.labelInput.focused = this.isFocused;
 
     this.treeContainer.clear();
@@ -728,6 +685,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
   }
 
   private hideLabelInput(): void {
+    this.labelInput?.dispose();
     this.labelInput = null;
     this.labelInputContainer.clear();
     this.treeContainer.clear();

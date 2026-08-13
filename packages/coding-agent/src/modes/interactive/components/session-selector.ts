@@ -5,13 +5,13 @@ import * as os from "node:os";
 import {
   type Component,
   Container,
+  type CancelClaim,
   type Focusable,
   getKeybindings,
-  Input,
   type RenderContext,
   type RenderedRegion,
   Spacer,
-  Text,
+  type TuiInputLayer,
   truncateToWidth,
   visibleWidth,
 } from "@synthryn/sypi-tui";
@@ -28,6 +28,7 @@ import {
 import { canonicalizePath as _canonicalizePath } from "../../../utils/paths.ts";
 import { getSelectListTheme, theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
+import { ExtensionInputComponent } from "./extension-input.ts";
 import { keyHint, keyText, rawKeyHint } from "./keybinding-hints.ts";
 import {
   filterAndSortSessions,
@@ -789,6 +790,14 @@ async function deleteSessionFile(
  * Component that renders a session selector
  */
 export class SessionSelectorComponent extends Container implements Focusable {
+  get cancelClaim(): CancelClaim | undefined {
+    return this.renameInput?.cancelClaim;
+  }
+
+  get inputLayer(): TuiInputLayer | undefined {
+    return this.renameInput?.inputLayer;
+  }
+
   get pointerPolicy(): "full" | "none" {
     return this.mode === "list" ? "full" : "none";
   }
@@ -800,7 +809,7 @@ export class SessionSelectorComponent extends Container implements Focusable {
         this.exitRenameMode();
         return;
       }
-      this.renameInput.handleInput(data);
+      this.renameInput?.handleInput(data);
       return;
     }
 
@@ -829,7 +838,7 @@ export class SessionSelectorComponent extends Container implements Focusable {
   private loadSeq: Record<SessionScope, number> = { current: 0, all: 0 };
 
   private mode: "list" | "rename" = "list";
-  private renameInput = new Input();
+  private renameInput: ExtensionInputComponent | undefined;
   private renameTargetPath: string | null = null;
 
   // Focusable implementation - propagate to sessionList for IME cursor positioning
@@ -840,9 +849,11 @@ export class SessionSelectorComponent extends Container implements Focusable {
   set focused(value: boolean) {
     this.isFocused = value;
     this.sessionList.focused = value;
-    this.renameInput.focused = value;
-    if (value && this.mode === "rename") {
-      this.renameInput.focused = true;
+    if (this.renameInput !== undefined) {
+      this.renameInput.focused = value;
+      if (value && this.mode === "rename") {
+        this.renameInput.focused = true;
+      }
     }
   }
 
@@ -903,10 +914,6 @@ export class SessionSelectorComponent extends Container implements Focusable {
     );
 
     this.buildBaseLayout(this.sessionList);
-
-    this.renameInput.onSubmit = (value) => {
-      void this.confirmRename(value);
-    };
 
     // Dispose on the way out so status timeouts and background transcript
     // hydration do not outlive the selector
@@ -991,24 +998,20 @@ export class SessionSelectorComponent extends Container implements Focusable {
   private enterRenameMode(sessionPath: string, currentName: string | undefined): void {
     this.mode = "rename";
     this.renameTargetPath = sessionPath;
-    this.renameInput.setValue(currentName ?? "");
+    this.renameInput?.dispose();
+    this.renameInput = new ExtensionInputComponent(
+      "rename session",
+      "enter a session name",
+      (value) => {
+        void this.confirmRename(value);
+      },
+      () => this.exitRenameMode(),
+      { initialValue: currentName ?? "" },
+    );
     this.renameInput.focused = true;
 
     const panel = new Container();
-    panel.addChild(new Text(theme.bold("rename session"), 1, 0));
-    panel.addChild(new Spacer(1));
     panel.addChild(this.renameInput);
-    panel.addChild(new Spacer(1));
-    panel.addChild(
-      new Text(
-        theme.fg(
-          "muted",
-          `${keyText("tui.select.confirm")} save · ${keyText("tui.select.cancel")} close`,
-        ),
-        1,
-        0,
-      ),
-    );
 
     this.buildBaseLayout(panel, { showHeader: false });
     this.requestRender();
@@ -1017,6 +1020,8 @@ export class SessionSelectorComponent extends Container implements Focusable {
   private exitRenameMode(): void {
     this.mode = "list";
     this.renameTargetPath = null;
+    this.renameInput?.dispose();
+    this.renameInput = undefined;
 
     this.buildBaseLayout(this.sessionList);
 
@@ -1182,6 +1187,8 @@ export class SessionSelectorComponent extends Container implements Focusable {
   /** Release background work: transcript hydration reads and status timeouts. */
   dispose(): void {
     this.header.setStatusMessage(null);
+    this.renameInput?.dispose();
+    this.renameInput = undefined;
     this.sessionList.dispose();
   }
 

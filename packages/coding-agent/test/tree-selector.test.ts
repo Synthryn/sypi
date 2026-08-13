@@ -438,6 +438,9 @@ describe("TreeSelectorComponent", () => {
 
         selector.handleInput("L");
         expect(selector.pointerPolicy).toBe("none");
+        const inputOutput = selector.render(80).join("\n");
+        expect(inputOutput).toContain("edit session label");
+        expect(inputOutput).toContain("empty to remove");
         for (const character of "checkpoint") selector.handleInput(character);
         selector.handleInput("\r");
 

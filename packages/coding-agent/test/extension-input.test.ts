@@ -83,4 +83,17 @@ describe("ExtensionInputComponent", () => {
     cancellable.cancelClaim?.settle({ kind: "keyboard", data: "\x1b" });
     expect(cancelled).toHaveBeenCalledOnce();
   });
+
+  it("prefills the shared modal input when editing existing text", () => {
+    const component = new ExtensionInputComponent(
+      "edit value",
+      "type a value",
+      () => {},
+      () => {},
+      { initialValue: "existing" },
+    );
+
+    expect(stripAnsi(component.render(60).join("\n"))).toContain("existing");
+    component.dispose();
+  });
 });

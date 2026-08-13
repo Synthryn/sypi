@@ -100,6 +100,8 @@ describe("session selector rename", () => {
     // Rename mode layout
     const output = selector.render(120).join("\n");
     expect(output).toContain("rename session");
+    expect(output).toContain("enter a session name");
+    expect(output).toContain("Old");
     expect(output).not.toContain("resume session");
 
     // Type and submit
