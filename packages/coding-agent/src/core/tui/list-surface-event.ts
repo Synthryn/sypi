@@ -287,10 +287,13 @@ export class BindingTable {
       if (hit.index === undefined || this.withPointer("hover") === undefined) return undefined;
       return intent("point", "pointer", 0, hit.index, "");
     }
-    // A press only establishes capture. Mounted surfaces emit the click form
-    // on the matching release; accepting it here would reintroduce press-only
-    // activation for callers that bypass the mount.
-    return undefined;
+    if (!event.leftClick) return undefined;
+    if (hit.zone === "outside") return this.emit("outside", "pointer", 0, undefined);
+    if (hit.index === undefined) return undefined;
+    // The mounted bridge deliberately defers this form until release so a
+    // drag-away cannot activate a row. Direct table consumers retain the
+    // original immediate decoder contract.
+    return this.emit(hit.zone === "chrome" ? "chrome" : "click", "pointer", 0, hit.index);
   }
 
   /** Whether a left-button press on `hit` can own its matching release. */
