@@ -678,6 +678,19 @@
       "why": "A person deliberately moves the live workspace; no existing surface does it, the rebind reports its destination, and cd is the established terminal command."
     },
     {
+      "name": "refine",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-refine",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "A person may want to improve their own draft before submitting it; the optional review flow makes the model call and editor replacement explicit without adding a model tool."
+    },
+    {
       "name": "git",
       "kind": "command",
       "optional": true,

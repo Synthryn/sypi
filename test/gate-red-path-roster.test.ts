@@ -89,6 +89,10 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     test: "packages/extensions/optional/sypi-verify/test.ts",
     title: "re-runs the gate after unverified edits and blocks on failure",
   },
+  "refine.empty-draft": {
+    test: "packages/extensions/optional/sypi-refine/test.ts",
+    title: "refuses an empty marked draft with an actionable warning",
+  },
 };
 
 /** Quality gates that can accumulate advisory debt need the same red evidence. */

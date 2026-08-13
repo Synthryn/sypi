@@ -984,6 +984,33 @@
       "license": "MIT"
     },
     {
+      "name": "refine",
+      "extension": "@synthryn/sypi-refine",
+      "summary": "Optional extension: Rewrite a text draft into a tighter coding-agent prompt, compare the original and rewrite, and accept, edit, retry, or keep the original. Use it when a rough request needs tighter wording without surrendering control of the submitted prompt. Primary capability: /refine and an exact trailing -refine marker; it registers no model-facing tool, defaults to the current session model, and may incur that model provider's normal usage cost.",
+      "extensionApi": ">=0.4 <0.5",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-refine@0.5.0",
+        "integrity": "sha512-l8Ur6dE+Hvqt6TLGiMDzV2UDpIMovkPjLkWdnfpJdN/1uRI8C6PgnkG24ozbL0yRelg7ATsqBIgRd/53RNRRRw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["prompt", "rewrite", "review"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-refine",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-refine/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
       "name": "caffeinate",
       "extension": "@synthryn/sypi-caffeinate",
       "summary": "Optional extension: Keep the system awake during long agent runs with the platform's native inhibitor. Use it when unattended work must not be interrupted by sleep. Primary capability: /caffeinate; it uses caffeinate, systemd-inhibit, or PowerShell when available and fails open if no inhibitor exists.",

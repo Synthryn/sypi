@@ -4,7 +4,7 @@ One owning package per extension, in one of two tiers:
 
 - `core/` — 28 packages that ship with the product. The build stages them into
   the product, so a user installs nothing to get them.
-- `optional/` — 23 packages a user installs on demand through the catalog.
+- `optional/` — 26 packages a user installs on demand through the catalog.
 
 Each package uses the public extension API, owns its own dependencies and
 tests, and stays out of core runtime behavior.

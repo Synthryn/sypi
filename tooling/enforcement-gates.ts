@@ -271,6 +271,17 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "re-running the named command green is the remedy, and it is only reachable because this is not replayed",
     remedy: ["Re-run it and fix the failure before claiming done"],
   },
+  {
+    id: "refine.empty-draft",
+    domain: "sypi-refine",
+    source: "packages/extensions/optional/sypi-refine/src/index.ts",
+    seam: "input",
+    shape: "handled",
+    gateClass: "correctness",
+    rationale:
+      "an empty marker has no draft to rewrite, so forwarding it would submit an unintended blank prompt",
+    remedy: ["add a draft before -refine"],
+  },
 ];
 
 export interface NonGate {

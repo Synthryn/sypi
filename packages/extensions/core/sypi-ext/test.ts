@@ -254,6 +254,7 @@ const OFFICIAL_NAMES = [
   "tracker",
   "openrouter",
   "netpeek",
+  "refine",
   "caffeinate",
   "scheduler",
   "view",

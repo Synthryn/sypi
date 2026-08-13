@@ -89,7 +89,7 @@
       "view",
       "web"
     ],
-    "model-provider": ["google-oauth", "openrouter"],
+    "model-provider": ["google-oauth", "openrouter", "refine"],
     "optional-account": ["atlassian", "tracker"],
     "product-owned": []
   }
