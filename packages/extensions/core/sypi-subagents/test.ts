@@ -4844,7 +4844,7 @@ describe("subagents heartbeat freshness", () => {
 });
 
 describe("subagents owner-UI channel hooks", () => {
-  it("onPermissionRequest drives ctx.ui.select and maps the reused 4-choice prompt", async () => {
+  it("routes owner permission and message prompts through the shared surfaces", async () => {
     const h = createHarness();
     let hooks: SubagentControlHooks | undefined;
     const wiring: SubagentWiring = {
@@ -4876,14 +4876,25 @@ describe("subagents owner-UI channel hooks", () => {
       summary: "s",
       startedAt: 0,
     };
-    h.queueSelect("allow once");
+    h.queueCustom("allow once");
     expect(await hooks.onPermissionRequest(record, { tool: "bash", command: "x" })).toBe("allow");
-    h.queueSelect("always allow"); // collapses to a one-shot allow (no persistRule)
+    h.queueCustom("always allow"); // collapses to a one-shot allow (no persistRule)
     expect(await hooks.onPermissionRequest(record, { tool: "bash", command: "x" })).toBe("allow");
-    h.queueSelect("deny once");
+    h.queueCustom("deny once");
     expect(await hooks.onPermissionRequest(record, { tool: "bash", command: "x" })).toBe("deny");
-    h.queueSelect("always deny");
+    h.queueCustom("always deny");
     expect(await hooks.onPermissionRequest(record, { tool: "bash", command: "x" })).toBe("deny");
+    h.queueCustom(true);
+    expect(await hooks.onMessage(record, { kind: "confirm", text: "continue?" })).toBe("yes");
+    h.queueCustom("owner response");
+    expect(await hooks.onMessage(record, { kind: "question", text: "what next?" })).toBe(
+      "owner response",
+    );
+    await hooks.onMessage(record, { kind: "progress", text: "halfway" });
+    expect(h.notifications).toContainEqual({
+      message: "subagent reviewer: halfway",
+      level: "info",
+    });
   });
 });
 
@@ -5771,7 +5782,7 @@ describe("subagents lifecycle cards", () => {
     registerSubagents(h.pi, wiring);
     await h.callTool("agent", { op: "list" }); // materializes the manager + hooks
     if (hooks === undefined) throw new Error("managerFor never received control hooks");
-    h.queueSelect("allow once");
+    h.queueCustom("allow once");
     await hooks.onPermissionRequest(
       {
         id: "agent-1",

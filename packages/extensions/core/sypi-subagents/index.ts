@@ -46,7 +46,6 @@ import {
   type SubagentToolDetails,
   type SubagentUsageReporter,
   describeSubagentStep,
-  describeQuery,
   resolveSubagentProfile,
   rule,
   mountBoard,
@@ -103,6 +102,8 @@ import {
   confirmRemoteModelSpawn,
   invalidateRemoteAgents,
   registerRemoteAgentProvider,
+  requestAgentMessage,
+  requestAgentPermission,
 } from "./remote.ts";
 import { type AgentSettingsInput, agentSettingsSummary, formatToolList } from "./widget.ts";
 
@@ -446,38 +447,17 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
   // Reads the CURRENT liveCtx at call time (like setPill). Every failure
   // path (no live ctx, stale ctx) FAILS CLOSED: deny.
   const controlHooks: SubagentControlHooks = {
-    onPermissionRequest: async (record, query): Promise<PermDecision> => {
-      emitCard({ kind: "blocked", id: record.id, name: record.name, query: describeQuery(query) });
-      const ctx = liveCtx;
-      if (ctx === undefined) return "deny";
-      try {
-        // Reuse sypi-permissions' 4-choice prompt; "always" collapses to a
-        // one-shot decision.
-        const choice = await ctx.ui.select(
-          `subagent ${record.name} — allow ${describeQuery(query)}?`,
-          ["allow once", "deny once", "always allow", "always deny"],
-        );
-        return choice === "allow once" || choice === "always allow" ? "allow" : "deny";
-      } catch {
-        return "deny";
-      }
-    },
-    onMessage: async (record, message): Promise<string | void> => {
-      const ctx = liveCtx;
-      if (message.kind === "progress") {
-        ctx?.ui.notify(`subagent ${record.name}: ${message.text}`, "info");
-        return;
-      }
-      if (ctx === undefined) return "";
-      try {
-        if (message.kind === "confirm") {
-          return (await ctx.ui.confirm(`subagent ${record.name}`, message.text)) ? "yes" : "no";
-        }
-        return (await ctx.ui.input(`subagent ${record.name}: ${message.text}`)) ?? "";
-      } catch {
-        return "";
-      }
-    },
+    onPermissionRequest: (record, query): Promise<PermDecision> =>
+      requestAgentPermission(
+        record,
+        query,
+        () => liveCtx,
+        (description) => {
+          emitCard({ kind: "blocked", id: record.id, name: record.name, query: description });
+        },
+      ),
+    onMessage: (record, message): Promise<string | void> =>
+      requestAgentMessage(record, message, () => liveCtx),
     // Carries the full result so the transcript card can expand it inline;
     // collapsed cards show their first line.
     onFinish: (record, outcome): void => {
