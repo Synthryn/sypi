@@ -2,7 +2,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanupActiveHarnesses, createHarness } from "../../../../test/harness.ts";
-import { registerCd, resolveDirectory } from "./src/index.ts";
+import {
+  CD_BOARD_HINT,
+  createDirectoryPicker,
+  readDirectory,
+  registerCd,
+  resolveDirectory,
+  type DirectoryEntry,
+} from "./src/index.ts";
 
 afterEach(cleanupActiveHarnesses);
 
@@ -23,12 +30,69 @@ describe("sypi-cd", () => {
     const harness = createHarness();
     const target = join(harness.cwd, "prompted");
     mkdirSync(target);
-    harness.queueInput(target);
+    harness.queueCustom(target);
     await harness.load(registerCd);
 
     await harness.runCommand("cd");
 
     expect(harness.cwd).toBe(target);
+    expect(harness.boardFrames).toEqual([
+      { size: undefined, title: "cd", legend: [CD_BOARD_HINT] },
+    ]);
+  });
+
+  it("renders a tree and can open the highlighted directory", async () => {
+    const harness = createHarness();
+    const child = join(harness.cwd, "child");
+    const treeEntries: readonly DirectoryEntry[] = [
+      { name: "child", path: child, kind: "directory" },
+      { name: "notes.txt", path: join(harness.cwd, "notes.txt"), kind: "file" },
+    ];
+    const renders: string[] = [];
+    const component = createDirectoryPicker({
+      initialDirectory: harness.cwd,
+      done: (directory) => {
+        if (directory !== undefined) renders.push(`selected:${directory}`);
+      },
+      host: {
+        fg: (_color, text) => text,
+        requestRender: () => {},
+      },
+      listDirectory: async (directory) => (directory === harness.cwd ? treeEntries : []),
+      listTheme: {
+        selectedPrefix: (text) => text,
+        selectedText: (text) => text,
+        description: (text) => text,
+        scrollInfo: (text) => text,
+        noMatch: (text) => text,
+      },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(component.render(80).join("\n")).toContain("child/");
+    expect(component.render(80).join("\n")).toContain("notes.txt");
+
+    component.handleInput?.("l");
+    await Promise.resolve();
+    await Promise.resolve();
+    component.handleInput?.("c");
+
+    expect(renders).toEqual([`selected:${child}`]);
+    component.dispose?.();
+  });
+
+  it("lists directories before files and keeps tree names readable", async () => {
+    const harness = createHarness();
+    mkdirSync(join(harness.cwd, "z-folder"));
+    mkdirSync(join(harness.cwd, "a-folder"));
+    writeFileSync(join(harness.cwd, "a-file.txt"), "file\n");
+
+    await expect(readDirectory(harness.cwd)).resolves.toEqual([
+      { name: "a-folder", path: join(harness.cwd, "a-folder"), kind: "directory" },
+      { name: "z-folder", path: join(harness.cwd, "z-folder"), kind: "directory" },
+      { name: "a-file.txt", path: join(harness.cwd, "a-file.txt"), kind: "file" },
+    ]);
   });
 
   it("keeps the current directory when the target is missing", async () => {
