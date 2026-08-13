@@ -16,6 +16,7 @@ import { cleanupActiveHarnesses, createHarness } from "../../../../test/harness.
 import {
   resetExtConfigWarnings,
   type CredentialStore,
+  type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
 import {
@@ -2011,6 +2012,45 @@ describe("/mysql without a UI", () => {
     h.hasUI = false;
     await h.runCommand("mysql", "");
     expect(h.notifications.at(-1)?.message).toContain("dev-acme");
+  });
+});
+
+describe("/mysql modal routing", () => {
+  it("keeps the cancellable activity surface centered", async () => {
+    const h = setup({
+      config: {
+        connections: { "dev-acme": { host: "h", port: 3306, user: "u", schema: "acme" } },
+      },
+      store: fakeStore({ "dev-acme": "pw" }),
+    });
+    const values: unknown[] = [
+      { kind: "connection", name: "dev-acme" } satisfies MysqlAction,
+      { kind: "test" } satisfies ConnAction,
+      undefined,
+      { kind: "back" } satisfies ConnAction,
+      { kind: "done" } satisfies MysqlAction,
+    ];
+    const overlays: Array<boolean | undefined> = [];
+    const base = h.ctx as unknown as Record<string, unknown>;
+    const ui = base["ui"] as Record<string, unknown>;
+    const ctx = {
+      ...base,
+      ui: {
+        ...ui,
+        custom: async (
+          _factory: unknown,
+          options?: { readonly overlay?: boolean },
+        ): Promise<unknown> => {
+          overlays.push(options?.overlay);
+          return values.shift();
+        },
+      },
+    } as unknown as ExtensionContext;
+
+    await h.commands.get("mysql")?.handler("", ctx);
+
+    expect(overlays).toEqual([true, true, true, true, true]);
+    expect(h.ran).toEqual(["SELECT 1"]);
   });
 });
 

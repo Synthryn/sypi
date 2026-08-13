@@ -37,6 +37,30 @@ function readTaskFile(cwd: string, name: string): string {
 /** Placeholder review-choice resolver, replaced synchronously before any use. */
 function noopReviewChoice(_action: string | undefined): void {}
 
+function fallbackBoardContext(
+  h: Harness,
+  values: readonly unknown[],
+  overlays: Array<boolean | undefined>,
+): ExtensionContext {
+  const queue = [...values];
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ui = base["ui"] as Record<string, unknown>;
+  return {
+    ...base,
+    ui: {
+      ...ui,
+      runBoard: undefined,
+      custom: async (
+        _factory: unknown,
+        options?: { readonly overlay?: boolean },
+      ): Promise<unknown> => {
+        overlays.push(options?.overlay);
+        return queue.shift();
+      },
+    },
+  } as unknown as ExtensionContext;
+}
+
 describe("sypi-plan", () => {
   let h: Harness;
 
@@ -203,6 +227,19 @@ describe("sypi-plan", () => {
     board.render(80);
     board.handleInput?.("q");
     expect(picked).toBeUndefined();
+  });
+
+  it("keeps the goal input centered when the host has no runBoard seam", async () => {
+    const overlays: Array<boolean | undefined> = [];
+    const command = h.commands.get("plan");
+    if (command === undefined) throw new Error("plan command not registered");
+
+    await command.handler(
+      "start",
+      fallbackBoardContext(h, ["add rate limiting to the API"], overlays),
+    );
+
+    expect(overlays).toEqual([true]);
   });
 
   // ── /plan command: inline review + edit before approval ──────────────────────

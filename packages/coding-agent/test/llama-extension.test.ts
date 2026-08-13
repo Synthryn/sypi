@@ -13,6 +13,7 @@ import {
 import { findHuggingFaceToken, HuggingFaceClient } from "../src/extensions/llama/huggingface.ts";
 import llamaExtension, { formatLlamaActionError } from "../src/extensions/llama/index.ts";
 import { createLlamaProvider, LLAMA_PROVIDER_ID } from "../src/extensions/llama/provider.ts";
+import { showLlamaUi } from "../src/extensions/llama/ui.ts";
 
 const servers: Server[] = [];
 
@@ -57,6 +58,29 @@ describe("llama.cpp extension", () => {
     expect(runtime.pendingNativeProviderRegistrations.map((entry) => entry.provider.id)).toEqual([
       LLAMA_PROVIDER_ID,
     ]);
+  });
+
+  it("opens the model manager in a centered modal", async () => {
+    let options:
+      | {
+          readonly overlay?: boolean;
+          readonly overlayOptions?: unknown;
+        }
+      | undefined;
+    const ctx = {
+      ui: {
+        custom: async (_factory: unknown, received: typeof options): Promise<void> => {
+          options = received;
+        },
+      },
+    } as unknown as Parameters<typeof showLlamaUi>[0];
+
+    await showLlamaUi(ctx, async () => {});
+
+    expect(options?.overlay).toBe(true);
+    const overlayOptions = options?.overlayOptions;
+    const resolved = typeof overlayOptions === "function" ? overlayOptions() : overlayOptions;
+    expect(resolved).toMatchObject({ anchor: "center", dimBackground: true });
   });
 
   it("normalizes management and inference URLs", () => {

@@ -14,6 +14,7 @@ import {
 } from "@synthryn/sypi-tui";
 import type { ExtensionCommandContext } from "../../core/extensions/types.ts";
 import type { KeybindingsManager } from "../../core/keybindings.ts";
+import { modalOverlayOptions } from "../../core/tui/overlay.ts";
 import { DynamicBorder } from "../../modes/interactive/components/dynamic-border.ts";
 import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
@@ -508,20 +509,33 @@ export async function showLlamaUi(
   ctx: ExtensionCommandContext,
   run: (ui: LlamaUi) => Promise<void>,
 ): Promise<void> {
-  await ctx.ui.custom<void>((tui, theme, keybindings, done) => {
-    const view = new LlamaView(tui, theme, keybindings);
-    const finish = async (): Promise<void> => {
-      try {
-        await run(view);
-      } catch (error: unknown) {
-        ctx.ui.notify(`llama: ${error instanceof Error ? error.message : String(error)}`, "error");
-      } finally {
-        done();
-      }
-    };
-    void finish();
-    return view;
-  });
+  await ctx.ui.custom<void>(
+    (tui, theme, keybindings, done) => {
+      const view = new LlamaView(tui, theme, keybindings);
+      const finish = async (): Promise<void> => {
+        try {
+          await run(view);
+        } catch (error: unknown) {
+          ctx.ui.notify(
+            `llama: ${error instanceof Error ? error.message : String(error)}`,
+            "error",
+          );
+        } finally {
+          done();
+        }
+      };
+      void finish();
+      return view;
+    },
+    {
+      overlay: true,
+      overlayOptions: () =>
+        modalOverlayOptions("large", {
+          columns: process.stdout.columns,
+          rows: process.stdout.rows,
+        }),
+    },
+  );
 }
 
 export async function runWithProgress<T>(

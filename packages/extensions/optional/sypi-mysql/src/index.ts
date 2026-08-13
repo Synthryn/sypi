@@ -341,28 +341,6 @@ function centeredBoard<T>(
   });
 }
 
-/**
- * Anchored-board chrome for the cancellable-flow overlay: the trailing blank
- * line and the universal `q`→Esc translation the root board wrapper provided.
- * Inlined because `boardWithSeparator` lives in the product's private board
- * module, not the extension API; the host overlay owns the open/close signal.
- */
-function anchoredBoard(inner: Component): Component {
-  const wrapper: Component = {
-    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
-    render: (width: number): string[] => [...inner.render(width), ""],
-    invalidate: (): void => {
-      inner.invalidate();
-    },
-  };
-  if (inner.handleInput !== undefined) {
-    wrapper.handleInput = (data: string): void => {
-      inner.handleInput?.(data === "q" ? "\x1b" : data);
-    };
-  }
-  return wrapper;
-}
-
 /** Edit the SSH key directory used as a fallback for stale `ssh.keyFile`
  * paths. Blank clears it. Stored in the mysql config, never an env var. */
 async function keyDirFlow(c: CommandCtx, config: Config): Promise<void> {
@@ -395,18 +373,19 @@ async function cancellableFlow<T>(
   );
   if (!c.hasUI) return flow;
   let closeBoard: ((result: "settled" | "cancel" | undefined) => void) | undefined;
-  const board = c.ui.custom<"settled" | "cancel" | undefined>(
-    (_tui, _theme, _keybindings, done) => {
+  const board = centeredBoard<"settled" | "cancel" | undefined>(
+    c,
+    (done) => {
       closeBoard = done;
-      const list = new SelectList([{ value: "cancel", label }], 1, getSelectListTheme(), {
+      const list = new SelectList([{ value: "cancel", label: "cancel" }], 1, getSelectListTheme(), {
         minPrimaryColumnWidth: 12,
         maxPrimaryColumnWidth: 72,
       });
       list.onSelect = (): void => done("cancel");
       list.onCancel = (): void => done("cancel");
-      return anchoredBoard(list);
+      return list;
     },
-    { overlay: false },
+    { title: label, legend: "enter/q/esc cancel" },
   );
   const first = await Promise.race([
     flow.then(() => "flow" as const),
@@ -1352,7 +1331,7 @@ export default function sypiMysql(api: ExtensionAPI, deps: Deps = {}): void {
   async function testFlow(c: CommandCtx, name: string): Promise<void> {
     const prepared = await prepare(name, c.readScopedSettings("mysql"));
     if ("error" in prepared) return c.ui.notify(prepared.error, "error");
-    const outcome = await cancellableFlow(c, `Testing '${name}' — enter/esc to cancel`, (signal) =>
+    const outcome = await cancellableFlow(c, `Testing '${name}'`, (signal) =>
       runner(prepared.conn, prepared.password, "SELECT 1", { signal }, prepared.tunnel),
     );
     if (outcome.kind === "cancelled") return c.ui.notify(`Test of '${name}' cancelled.`, "info");
@@ -1370,11 +1349,8 @@ export default function sypiMysql(api: ExtensionAPI, deps: Deps = {}): void {
   async function tablesFlow(c: CommandCtx, name: string): Promise<void> {
     const prepared = await prepare(name, c.readScopedSettings("mysql"));
     if ("error" in prepared) return c.ui.notify(prepared.error, "error");
-    const outcome = await cancellableFlow(
-      c,
-      `Listing tables on '${name}' — enter/esc to cancel`,
-      (signal) =>
-        runner(prepared.conn, prepared.password, "SHOW TABLES", { signal }, prepared.tunnel),
+    const outcome = await cancellableFlow(c, `Listing tables on '${name}'`, (signal) =>
+      runner(prepared.conn, prepared.password, "SHOW TABLES", { signal }, prepared.tunnel),
     );
     if (outcome.kind === "cancelled") {
       return c.ui.notify(`Table listing on '${name}' cancelled.`, "info");

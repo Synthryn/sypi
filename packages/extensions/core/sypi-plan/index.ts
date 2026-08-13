@@ -128,6 +128,7 @@ async function promptInput(
       };
     },
     {
+      height: "centered",
       title,
       // No `q` here: the surface is a text field, so `q` types a literal
       // character rather than closing anything.

@@ -80,6 +80,7 @@ async function pickValue(
       return list;
     },
     {
+      height: "centered",
       title,
       cancelValue: (): undefined => undefined,
       dialog: async (): Promise<string | undefined> => {
@@ -131,6 +132,7 @@ async function askInput(
       };
     },
     {
+      height: "centered",
       title,
       // No `q` here: the surface is a text field, so `q` types a literal
       // character rather than closing anything.

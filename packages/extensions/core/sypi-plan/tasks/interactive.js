@@ -56,6 +56,7 @@ async function pickValue(ctx, items, listTheme = getSelectListTheme(), title) {
       return list;
     },
     {
+      height: "centered",
       title,
       cancelValue: () => undefined,
       dialog: async () => {
@@ -101,6 +102,7 @@ async function askInput(ctx, title, placeholder, prefill = false) {
       };
     },
     {
+      height: "centered",
       title,
       // No `q` here: the surface is a text field, so `q` types a literal
       // character rather than closing anything.

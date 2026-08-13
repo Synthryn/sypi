@@ -1462,6 +1462,30 @@ function boardCtx(
   } as unknown as ExtensionContext;
 }
 
+function fallbackBoardCtx(
+  h: Harness,
+  actions: readonly (BoardAction | string | undefined)[],
+  overlays: Array<boolean | undefined>,
+): ExtensionContext {
+  const queue = [...actions];
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ui = base["ui"] as Record<string, unknown>;
+  return {
+    ...base,
+    ui: {
+      ...ui,
+      runBoard: undefined,
+      custom: async (
+        _factory: unknown,
+        options?: { readonly overlay?: boolean },
+      ): Promise<unknown> => {
+        overlays.push(options?.overlay);
+        return queue.shift();
+      },
+    },
+  } as unknown as ExtensionContext;
+}
+
 function shiftedContext(regions: RenderedRegion[]): RenderContext {
   const build = (rowOffset: number, columnOffset: number): RenderContext => ({
     publish: (region): void => {
@@ -1634,6 +1658,23 @@ describe("/tasks board", () => {
       }),
     );
     expect(frames).toEqual(["fullscreen"]);
+  });
+
+  it("keeps task inputs and pickers centered when the host has no runBoard seam", async () => {
+    const root = makeProject();
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    const overlays: Array<boolean | undefined> = [];
+
+    await h.commands
+      .get("tasks")
+      ?.handler(
+        "",
+        fallbackBoardCtx(h, [{ kind: "create" }, "A new task", "high", undefined], overlays),
+      );
+
+    expect(overlays).toEqual([true, true, true, true]);
+    expect(readTask(openStore(root), "T-001").meta.title).toBe("A new task");
   });
 
   it("the board's advertised `q` actually closes", () => {
