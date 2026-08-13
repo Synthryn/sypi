@@ -12,6 +12,8 @@ import {
 } from "@synthryn/sypi-tui";
 import type { ModelRuntime } from "../../../core/model-runtime.ts";
 import type { SettingsManager } from "../../../core/settings-manager.ts";
+import { FocusScope } from "../../../core/tui/focus-scope.ts";
+import { Picker } from "../../../core/tui/picker.ts";
 import { getModelSelectorSearchText } from "../model-search.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
@@ -30,6 +32,24 @@ function errorMessage(error: unknown): string {
 
 type ModelSelectionResult = boolean | void | Promise<boolean | void>;
 
+class ModelPaneController {
+  private readonly routeInput: (data: string) => void;
+
+  constructor(routeInput: (data: string) => void) {
+    this.routeInput = routeInput;
+  }
+
+  render(): string[] {
+    return [];
+  }
+
+  handleInput(data: string): void {
+    this.routeInput(data);
+  }
+
+  invalidate(): void {}
+}
+
 /**
  * Component that renders a model selector with search
  */
@@ -44,7 +64,8 @@ export class ModelSelectorComponent extends Container implements Focusable {
   }
   set focused(value: boolean) {
     this.isFocused = value;
-    this.searchInput.focused = value && this.paneFocus === "models";
+    this.paneScope.focused = value;
+    this.syncSearchFocus();
   }
   private listContainer: Container;
   private allModels: ModelItem[] = [];
@@ -67,6 +88,8 @@ export class ModelSelectorComponent extends Container implements Focusable {
   private providerIndex = 0;
   private paneFocus: ModelPaneFocus = "models";
   private splitMode = false;
+  private readonly paneScope: FocusScope;
+  private modelPicker: Picker<ModelItem> | undefined;
 
   constructor(
     tui: TUI,
@@ -112,6 +135,21 @@ export class ModelSelectorComponent extends Container implements Focusable {
     };
     this.addChild(this.searchInput);
 
+    this.paneScope = new FocusScope(
+      [
+        new ModelPaneController((data) => this.handleProviderPaneInput(data)),
+        new ModelPaneController((data) => this.handleModelPaneInput(data)),
+      ],
+      {
+        childOwnership: "owned",
+        initialFocus: 1,
+        onActiveChange: (index) => {
+          this.paneFocus = index === 0 ? "providers" : "models";
+          this.syncSearchFocus();
+        },
+      },
+    );
+
     this.addChild(new Spacer(1));
 
     // Create list container
@@ -135,6 +173,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
 
   override render(width: number, context?: RenderContext): string[] {
     this.splitMode = this.framed && width >= MODEL_SPLIT_MIN_WIDTH;
+    this.syncSearchFocus();
     return this.splitMode ? this.renderWide(width, context) : super.render(width, context);
   }
 
@@ -246,6 +285,11 @@ export class ModelSelectorComponent extends Container implements Focusable {
   }
 
   private updateList(): void {
+    this.rebuildModelPicker();
+    this.renderNarrowList();
+  }
+
+  private renderNarrowList(): void {
     this.listContainer.clear();
 
     const maxVisible = 10;
@@ -356,6 +400,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
         },
         selectModel: (index) => {
           this.selectedIndex = index;
+          this.updateList();
         },
         activateModel: (model) => this.handleSelect(model),
         dismiss: () => this.onCancelCallback(),
@@ -378,8 +423,8 @@ export class ModelSelectorComponent extends Container implements Focusable {
       this.onCancelCallback();
       return;
     }
-    if (kb.matches(keyData, "tui.input.tab") || keyData === "\u001b[Z") {
-      this.setPaneFocus(this.paneFocus === "providers" ? "models" : "providers");
+    if (kb.matches(keyData, "tui.input.tab") && keyData !== "\t") {
+      this.paneScope.focusNext();
       return;
     }
     if (kb.matches(keyData, "tui.editor.cursorRight")) {
@@ -390,59 +435,21 @@ export class ModelSelectorComponent extends Container implements Focusable {
       this.setPaneFocus("providers");
       return;
     }
-    if (this.paneFocus === "providers") {
-      if (kb.matches(keyData, "tui.select.up")) {
-        this.moveProvider(-1);
-        return;
-      }
-      if (kb.matches(keyData, "tui.select.down")) {
-        this.moveProvider(1);
-        return;
-      }
-      if (kb.matches(keyData, "tui.select.confirm")) {
-        this.setPaneFocus("models");
-        return;
-      }
-    } else {
-      if (kb.matches(keyData, "tui.select.up")) {
-        this.moveModel(-1);
-        return;
-      }
-      if (kb.matches(keyData, "tui.select.down")) {
-        this.moveModel(1);
-        return;
-      }
-      if (kb.matches(keyData, "tui.select.confirm")) {
-        const selectedModel = this.filteredModels[this.selectedIndex];
-        if (selectedModel !== undefined) this.handleSelect(selectedModel.model);
-        return;
-      }
-    }
-    this.searchInput.handleInput(keyData);
-    this.filterModels(this.searchInput.getValue());
+    this.paneScope.handleInput(keyData);
   }
 
   private handleNarrowInput(keyData: string): void {
     const kb = getKeybindings();
     if (kb.matches(keyData, "tui.select.up")) {
-      if (this.filteredModels.length === 0) return;
-      this.selectedIndex =
-        this.selectedIndex === 0 ? this.filteredModels.length - 1 : this.selectedIndex - 1;
-      this.updateList();
+      this.modelPicker?.handleInput(keyData);
     }
     // Down arrow - wrap to top when at bottom
     else if (kb.matches(keyData, "tui.select.down")) {
-      if (this.filteredModels.length === 0) return;
-      this.selectedIndex =
-        this.selectedIndex === this.filteredModels.length - 1 ? 0 : this.selectedIndex + 1;
-      this.updateList();
+      this.modelPicker?.handleInput(keyData);
     }
     // Enter
     else if (kb.matches(keyData, "tui.select.confirm")) {
-      const selectedModel = this.filteredModels[this.selectedIndex];
-      if (selectedModel) {
-        this.handleSelect(selectedModel.model);
-      }
+      this.modelPicker?.handleInput(keyData);
     }
     // Escape or Ctrl+C
     else if (kb.matches(keyData, "tui.select.cancel")) {
@@ -457,8 +464,66 @@ export class ModelSelectorComponent extends Container implements Focusable {
   }
 
   private setPaneFocus(focus: ModelPaneFocus): void {
+    this.paneScope.setActive(focus === "providers" ? 0 : 1);
     this.paneFocus = focus;
-    this.searchInput.focused = this.isFocused && focus === "models";
+    this.syncSearchFocus();
+  }
+
+  private syncSearchFocus(): void {
+    this.searchInput.focused = this.isFocused && (!this.splitMode || this.paneFocus === "models");
+  }
+
+  private handleProviderPaneInput(keyData: string): void {
+    const keybindings = getKeybindings();
+    if (keybindings.matches(keyData, "tui.select.up")) {
+      this.moveProvider(-1);
+      return;
+    }
+    if (keybindings.matches(keyData, "tui.select.down")) {
+      this.moveProvider(1);
+      return;
+    }
+    if (keybindings.matches(keyData, "tui.select.confirm")) {
+      this.setPaneFocus("models");
+      return;
+    }
+    this.updateSearch(keyData);
+  }
+
+  private handleModelPaneInput(keyData: string): void {
+    const keybindings = getKeybindings();
+    if (
+      keybindings.matches(keyData, "tui.select.up") ||
+      keybindings.matches(keyData, "tui.select.down") ||
+      keybindings.matches(keyData, "tui.select.confirm")
+    ) {
+      this.modelPicker?.handleInput(keyData);
+      return;
+    }
+    this.updateSearch(keyData);
+  }
+
+  private updateSearch(keyData: string): void {
+    this.searchInput.handleInput(keyData);
+    this.filterModels(this.searchInput.getValue());
+  }
+
+  private rebuildModelPicker(): void {
+    this.modelPicker = new Picker<ModelItem>({
+      items: this.filteredModels.map((item) => ({ value: item, label: item.id })),
+      selectedIndex: this.selectedIndex,
+      maxVisibleRows: 10,
+      legend: false,
+      onSelect: ({ value }) => this.handleSelect(value.model),
+      onCancel: () => {
+        this.close();
+        this.onCancelCallback();
+      },
+      onSelectionChange: ({ index }) => {
+        this.selectedIndex = index;
+        this.renderNarrowList();
+      },
+    });
   }
 
   private moveProvider(delta: -1 | 1, wrap = true): void {

@@ -5,6 +5,7 @@ import {
   type RenderedRegion,
   setKeybindings,
   type TUI,
+  visibleWidth,
 } from "@synthryn/sypi-tui";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
@@ -14,7 +15,10 @@ import type {
   OverlayHost,
   OverlayHostOptions,
 } from "../src/core/tui/overlay.ts";
-import { OAuthSelectorComponent } from "../src/modes/interactive/components/oauth-selector.ts";
+import {
+  AuthMethodSelectorComponent,
+  OAuthSelectorComponent,
+} from "../src/modes/interactive/components/oauth-selector.ts";
 import { LoginFlow, type LoginFlowHost } from "../src/modes/interactive/login-flow.ts";
 import { initTheme, theme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
@@ -397,4 +401,60 @@ describe("OAuthSelectorComponent", () => {
       expect(pointerSelections).toEqual(keyboardSelections);
     },
   );
+
+  it("preserves clamped provider and authentication-method navigation", () => {
+    const providerSelections: string[] = [];
+    const provider = new OAuthSelectorComponent(
+      "login",
+      [
+        { id: "alpha", name: "Alpha", authType: "oauth" },
+        { id: "beta", name: "Beta", authType: "api_key" },
+      ],
+      (id) => void providerSelections.push(id),
+      () => {},
+    );
+    provider.handleInput("\u001b[A");
+    provider.handleInput("\r");
+    provider.handleInput("\u001b[B");
+    provider.handleInput("\u001b[B");
+    provider.handleInput("\r");
+
+    const methodSelections: string[] = [];
+    const method = new AuthMethodSelectorComponent(
+      "method",
+      [
+        { id: "browser", label: "Browser" },
+        { id: "device", label: "Device" },
+      ],
+      (id) => methodSelections.push(id),
+      () => {},
+    );
+    method.handleInput("k");
+    method.handleInput("\r");
+    method.handleInput("j");
+    method.handleInput("j");
+    method.handleInput("\r");
+
+    expect(providerSelections).toEqual(["alpha", "beta"]);
+    expect(methodSelections).toEqual(["browser", "device"]);
+  });
+
+  it("renders the fullscreen legend responsively from shared bindings", () => {
+    const selector = new OAuthSelectorComponent(
+      "login",
+      [{ id: "alpha", name: "Alpha", authType: "oauth" }],
+      () => {},
+      () => {},
+      undefined,
+      { fullscreen: true },
+    );
+
+    const wide = stripAnsi(selector.render(120).join("\n"));
+    expect(wide).toContain("↑↓/wheel move · type to filter · enter/click configure · esc close");
+    for (const width of [20, 80, 120]) {
+      const lines = selector.render(width);
+      expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+      expect(stripAnsi(lines.join("\n"))).toContain("esc");
+    }
+  });
 });

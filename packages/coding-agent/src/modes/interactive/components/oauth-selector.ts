@@ -9,11 +9,18 @@ import {
   type PointerIntent,
   type RenderContext,
   Spacer,
-  Text,
   type TuiInputEvent,
   type TuiInputLayer,
   TruncatedText,
 } from "@synthryn/sypi-tui";
+import { legendComponent } from "../../../core/tui/legend.ts";
+import {
+  COMMIT_BINDING,
+  CURSOR_BINDING,
+  type Binding,
+  KEY_ESC,
+} from "../../../core/tui/list-surface-event.ts";
+import { Picker } from "../../../core/tui/picker.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 
@@ -30,8 +37,37 @@ export interface AuthSelectorOptions {
   readonly fullscreen?: boolean;
 }
 
-/** Fullscreen catalog legend — the frame owns no chrome for fullscreen boards. */
-const FULLSCREEN_LEGEND = "↑↓/wheel move · type to filter · enter/click configure · esc close";
+const FILTER_BINDING: Binding = {
+  kind: "text",
+  capability: "type",
+  keys: [],
+  keyHint: "type",
+  pointers: [],
+  pointerHint: "",
+  action: "to filter",
+};
+
+const CONFIGURE_BINDING: Binding = {
+  ...COMMIT_BINDING,
+  action: "configure",
+};
+
+const CLOSE_BINDING: Binding = {
+  kind: "cancel",
+  capability: "dismiss",
+  keys: [[KEY_ESC, 0]],
+  keyHint: "esc",
+  pointers: [],
+  pointerHint: "",
+  action: "close",
+};
+
+const FULLSCREEN_BINDINGS = [
+  CURSOR_BINDING,
+  FILTER_BINDING,
+  CONFIGURE_BINDING,
+  CLOSE_BINDING,
+] as const;
 
 export interface AuthMethodSelectorOption {
   readonly id: string;
@@ -52,6 +88,7 @@ export class AuthMethodSelectorComponent implements Component {
   private readonly onSelect: (id: string) => void;
   private readonly onCancel: () => void;
   private selectedIndex = 0;
+  private picker: Picker<AuthMethodSelectorOption>;
 
   constructor(
     title: string,
@@ -63,6 +100,7 @@ export class AuthMethodSelectorComponent implements Component {
     this.options = options;
     this.onSelect = onSelect;
     this.onCancel = onCancel;
+    this.picker = this.createPicker();
   }
 
   render(width: number, context?: RenderContext): string[] {
@@ -78,14 +116,22 @@ export class AuthMethodSelectorComponent implements Component {
   handleInput(keyData: string): void {
     const keybindings = getKeybindings();
     if (keybindings.matches(keyData, "tui.select.up") || keyData === "k") {
-      this.setSelectedIndex(this.selectedIndex - 1);
+      if (this.selectedIndex === 0) return;
+      if (keyData === "k") this.setSelectedIndex(this.selectedIndex - 1);
+      else this.picker.handleInput(keyData);
     } else if (keybindings.matches(keyData, "tui.select.down") || keyData === "j") {
-      this.setSelectedIndex(this.selectedIndex + 1);
+      if (this.selectedIndex >= this.options.length - 1) return;
+      if (keyData === "j") this.setSelectedIndex(this.selectedIndex + 1);
+      else this.picker.handleInput(keyData);
     } else if (keybindings.matches(keyData, "tui.select.confirm") || keyData === "\n") {
-      const selected = this.options[this.selectedIndex];
-      if (selected !== undefined) this.onSelect(selected.id);
+      if (keyData === "\n") {
+        const selected = this.options[this.selectedIndex];
+        if (selected !== undefined) this.onSelect(selected.id);
+      } else {
+        this.picker.handleInput(keyData);
+      }
     } else if (keybindings.matches(keyData, "tui.select.cancel")) {
-      this.onCancel();
+      this.picker.handleInput(keyData);
     }
   }
 
@@ -165,6 +211,21 @@ export class AuthMethodSelectorComponent implements Component {
 
   private setSelectedIndex(index: number): void {
     this.selectedIndex = Math.max(0, Math.min(index, Math.max(0, this.options.length - 1)));
+    this.picker = this.createPicker();
+  }
+
+  private createPicker(): Picker<AuthMethodSelectorOption> {
+    return new Picker<AuthMethodSelectorOption>({
+      items: this.options.map((option) => ({ value: option, label: option.label })),
+      selectedIndex: this.selectedIndex,
+      legend: false,
+      maxVisibleRows: Math.max(1, this.options.length),
+      onSelect: ({ value }) => this.onSelect(value.id),
+      onCancel: this.onCancel,
+      onSelectionChange: ({ index }) => {
+        this.selectedIndex = index;
+      },
+    });
   }
 
   private handleOptionPointer(index: number, intent: PointerIntent): void {
@@ -221,6 +282,7 @@ export class OAuthSelectorComponent extends Container implements Focusable {
   ) => void | Promise<void>;
   private onCancelCallback: () => void;
   private showAuthTypeLabels: boolean;
+  private providerPicker: Picker<AuthSelectorProvider> | undefined;
   readonly inputLayer: TuiInputLayer = {
     pointerPolicy: "full",
     handleInput: (event) => this.handleTuiInput(event),
@@ -282,7 +344,12 @@ export class OAuthSelectorComponent extends Container implements Focusable {
     // for fullscreen, so the key legend lives inside the component.
     if (this.fullscreen) {
       this.addChild(new Spacer(1));
-      this.addChild(new Text(theme.fg("muted", FULLSCREEN_LEGEND), 1, 0));
+      this.addChild(
+        legendComponent({
+          bindings: FULLSCREEN_BINDINGS,
+          style: (text) => theme.fg("muted", ` ${text}`),
+        }),
+      );
     }
 
     // Initial render
@@ -302,6 +369,7 @@ export class OAuthSelectorComponent extends Container implements Focusable {
       0,
       Math.min(this.selectedIndex, Math.max(0, this.filteredProviders.length - 1)),
     );
+    this.rebuildProviderPicker();
     this.updateList();
   }
 
@@ -396,25 +464,22 @@ export class OAuthSelectorComponent extends Container implements Focusable {
     // Up arrow
     if (kb.matches(keyData, "tui.select.up")) {
       if (this.filteredProviders.length === 0) return;
-      this.selectedIndex = Math.max(0, this.selectedIndex - 1);
-      this.updateList();
+      if (this.selectedIndex === 0) return;
+      this.providerPicker?.handleInput(keyData);
     }
     // Down arrow
     else if (kb.matches(keyData, "tui.select.down")) {
       if (this.filteredProviders.length === 0) return;
-      this.selectedIndex = Math.min(this.filteredProviders.length - 1, this.selectedIndex + 1);
-      this.updateList();
+      if (this.selectedIndex >= this.filteredProviders.length - 1) return;
+      this.providerPicker?.handleInput(keyData);
     }
     // Enter
     else if (kb.matches(keyData, "tui.select.confirm")) {
-      const selectedProvider = this.filteredProviders[this.selectedIndex];
-      if (selectedProvider) {
-        void this.onSelectCallback(selectedProvider.id, selectedProvider.authType);
-      }
+      this.providerPicker?.handleInput(keyData);
     }
     // Escape or Ctrl+C
     else if (kb.matches(keyData, "tui.select.cancel")) {
-      this.onCancelCallback();
+      this.providerPicker?.handleInput(keyData);
     }
     // Pass everything else to search input
     else {
@@ -452,13 +517,33 @@ export class OAuthSelectorComponent extends Container implements Focusable {
         0,
         Math.min(this.filteredProviders.length - 1, this.selectedIndex + intent.delta),
       );
+      this.rebuildProviderPicker();
       this.updateList();
       return;
     }
     this.selectedIndex = index;
+    this.rebuildProviderPicker();
     this.updateList();
     if (intent.kind !== "activate") return;
     const provider = this.filteredProviders[this.selectedIndex];
     if (provider !== undefined) void this.onSelectCallback(provider.id, provider.authType);
+  }
+
+  private rebuildProviderPicker(): void {
+    this.providerPicker = new Picker<AuthSelectorProvider>({
+      items: this.filteredProviders.map((provider) => ({
+        value: provider,
+        label: provider.name,
+      })),
+      selectedIndex: this.selectedIndex,
+      legend: false,
+      maxVisibleRows: this.fullscreen ? 20 : 8,
+      onSelect: ({ value }) => void this.onSelectCallback(value.id, value.authType),
+      onCancel: this.onCancelCallback,
+      onSelectionChange: ({ index }) => {
+        this.selectedIndex = index;
+        this.updateList();
+      },
+    });
   }
 }

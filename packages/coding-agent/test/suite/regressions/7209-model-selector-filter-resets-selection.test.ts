@@ -115,6 +115,36 @@ describe("model selector filter resets selection to top", () => {
     expect(rendered).toContain('no models matching "zzz" — backspace to clear');
   });
 
+  it("preserves wrapped model navigation through the shared picker adapter", async () => {
+    const harness = await createHarness({
+      models: [
+        { id: "alpha-1", name: "Alpha One", reasoning: true },
+        { id: "beta-1", name: "Beta One", reasoning: true },
+      ],
+    });
+    harnesses.push(harness);
+
+    const current = harness.getModel("alpha-1");
+    if (!current) throw new Error("Expected alpha-1 in harness models");
+    const selector = new ModelSelectorComponent(
+      createFakeTui(),
+      current,
+      harness.settingsManager,
+      harness.session.modelRuntime,
+      () => {},
+      () => {},
+    );
+
+    await vi.waitFor(() => {
+      expect(stripAnsi(selector.render(120).join("\n"))).toContain("model catalogs refreshed");
+    });
+
+    selector.handleInput("\x1b[A");
+    expect(selectedModelId(stripAnsi(selector.render(120).join("\n")))).toBe("beta-1");
+    selector.handleInput("\x1b[B");
+    expect(selectedModelId(stripAnsi(selector.render(120).join("\n")))).toBe("alpha-1");
+  });
+
   it("renders the framed picker as provider and model panes", async () => {
     const harness = await createHarness({
       models: [
