@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import {
+  type CancelClaim,
   type Component,
   type RenderContext,
   type SelectItem,
@@ -37,11 +38,11 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 48,
 };
 export const OPEN_REPORTS_HINT =
-  "↑↓/wheel move · enter/click view · y/c copy all + archive · n new · d delete · a archived · q/esc close";
+  "↑↓/wheel move · enter/click view · y/c copy all + archive · n new · d delete · a archived · q/esc/click outside close";
 export const ARCHIVED_REPORTS_HINT =
-  "↑↓/wheel move · enter/click view · d delete · a open · q/esc close";
+  "↑↓/wheel move · enter/click view · d delete · a open · q/esc/click outside close";
 /** Legend while a delete is armed: only `y` destroys, so every other key is safe. */
-export const DELETE_REPORT_HINT = "y delete for good · n/esc keep";
+export const DELETE_REPORT_HINT = "y delete for good · n/esc/click outside keep";
 const DELETE_ACTIONS = "[ delete ]  [ keep ]";
 const MAX_LABEL = 60;
 
@@ -81,6 +82,8 @@ export function buildReportBoardRows(
 export interface ReportBoard extends Component {
   /** Legend for the step the board is on; a framed host draws it as the footer. */
   legend(): string;
+  /** Close the board, or back out of its armed delete step, from pointer dismissal. */
+  readonly cancelClaim: CancelClaim;
 }
 
 /** Report-list board shared by the open and archived views. */
@@ -114,8 +117,20 @@ export function createReportBoard(
     armed = undefined;
     if (target !== undefined) done({ kind: "delete", id: target.value });
   };
+  const cancelClaim: CancelClaim = {
+    rung: "focused-layer",
+    isActive: () => true,
+    settle: () => {
+      if (armed !== undefined) {
+        armed = undefined;
+        return;
+      }
+      done(undefined);
+    },
+  };
   return {
     legend,
+    cancelClaim,
     get pointerPolicy(): "full" | "click-only" {
       return armed === undefined ? "full" : "click-only";
     },

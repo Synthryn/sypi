@@ -6,6 +6,8 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
+import { TUI } from "../../tui/src/tui.ts";
+import { RecordingTerminal } from "../../tui/test/recording-terminal.ts";
 import {
   ARCHIVED_REPORTS_HINT,
   buildReportBoardRows,
@@ -59,14 +61,44 @@ describe("report board", () => {
     ]);
   });
 
-  it("closes on the q the legend advertises", () => {
+  it("advertises and settles pointer dismissal", () => {
     for (const archivedView of [false, true]) {
       const results: Array<ReportBoardAction | undefined> = [];
       const board = createReportBoard(items, theme, archivedView, (result) => results.push(result));
-      expect(board.legend()).toContain("q/esc close");
-      board.handleInput?.("q");
+      expect(board.legend()).toContain("click outside close");
+      board.cancelClaim.settle({ kind: "pointer", data: "mouse", column: 0, row: 0 });
       expect(results).toEqual([undefined]);
     }
+  });
+
+  it("uses outside dismissal to leave delete confirmation safely", () => {
+    const results: Array<ReportBoardAction | undefined> = [];
+    const board = createReportBoard(items, theme, false, (result) => results.push(result));
+
+    board.handleInput?.("d");
+    expect(board.legend()).toContain("click outside keep");
+    board.cancelClaim.settle({ kind: "pointer", data: "mouse", column: 0, row: 0 });
+
+    expect(results).toEqual([]);
+    expect(board.legend()).toContain("click outside close");
+    board.cancelClaim.settle({ kind: "pointer", data: "mouse", column: 0, row: 0 });
+    expect(results).toEqual([undefined]);
+  });
+
+  it("settles an outside click through the mounted overlay", async () => {
+    const terminal = new RecordingTerminal(40, 12);
+    const tui = new TUI(terminal);
+    const results: Array<ReportBoardAction | undefined> = [];
+    const board = createReportBoard(items, theme, false, (result) => results.push(result), true);
+    tui.start();
+    const handle = tui.showOverlay(board, { row: 0, col: 0, width: 40 });
+    await tui.waitForRenderForTest();
+
+    terminal.sendInput("\x1b[<0;40;12M");
+
+    expect(results).toEqual([undefined]);
+    handle.hide();
+    tui.stop();
   });
 
   it("forwards pointer selection and exposes only safe confirmation actions while armed", () => {
