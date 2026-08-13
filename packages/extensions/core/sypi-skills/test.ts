@@ -20,11 +20,12 @@ import {
   type Skill,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
-import type {
-  RenderContext,
-  RenderedRegion,
-  SelectItem,
-  SelectListTheme,
+import {
+  type RenderContext,
+  type RenderedRegion,
+  type SelectItem,
+  type SelectListTheme,
+  visibleWidth,
 } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanupActiveHarnesses, createHarness, Harness } from "../../../../test/harness.ts";
@@ -793,20 +794,17 @@ const FAKE_LIST_THEME: SelectListTheme = {
  */
 async function runSkillsPicker(
   h: Harness,
-  overlays: Array<SkillsAction | string | undefined>,
+  overlays: Array<SkillsAction | string | boolean | undefined>,
 ): Promise<number> {
   const command = h.commands.get("skills");
   if (command === undefined) throw new Error("skills command not registered");
   let reloads = 0;
+  for (const overlay of overlays) h.queueCustom(overlay);
   const base = h.ctx as unknown as Record<string, unknown>;
   const ctx = {
     ...base,
     reload: async (): Promise<void> => {
       reloads += 1;
-    },
-    ui: {
-      ...(base["ui"] as Record<string, unknown>),
-      custom: async (): Promise<SkillsAction | string | undefined> => overlays.shift(),
     },
   } as unknown as ExtensionCommandContext;
   await command.handler("", ctx);
@@ -841,7 +839,8 @@ describe("sypi-skills /skills toggle picker", () => {
       publish: (region) => regions.push(region),
       offset: () => context,
     };
-    expect(picker.render(40, context).at(-1)).toBe(PICKER_HINT);
+    expect(picker.render(40, context).at(-1)).toBe("↑↓/wheel · q/esc");
+    expect(picker.render(120).at(-1)).toBe(PICKER_HINT);
     expect(picker.pointerPolicy).toBe("full");
 
     regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
@@ -868,6 +867,21 @@ describe("sypi-skills /skills toggle picker", () => {
     picker.handleInput?.("q");
     expect(calls).toBe(1);
     expect(resolved).toBeUndefined();
+  });
+
+  it("filters skills live and keeps every row within a narrow terminal", () => {
+    const items: SelectItem[] = [
+      { value: "demo", label: "demo", description: "on · user" },
+      { value: "alpha", label: "alpha", description: "off · project" },
+    ];
+    const picker = createSkillsPicker(items, 0, FAKE_LIST_THEME, (): void => undefined);
+
+    picker.handleInput?.("alpha");
+    const lines = picker.render(20);
+
+    expect(lines.join("\n")).toContain("alpha");
+    expect(lines.join("\n")).not.toContain("demo");
+    expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 
   it("keeps search rows compact and preserves install counts", () => {
@@ -1304,8 +1318,7 @@ describe("sypi-skills install flows", () => {
     writeSkill(src, DEMO_SKILL);
     await h.load(extension);
 
-    h.queueConfirm(true); // trust-gate confirm
-    const reloads = await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
+    const reloads = await runSkillsPicker(h, [{ kind: "install" }, src, true, undefined]);
 
     expect(reloads).toBe(1);
     const installed = join(h.home, "skills", "demo", "SKILL.md");
@@ -1320,10 +1333,25 @@ describe("sypi-skills install flows", () => {
     writeSkill(src, DEMO_SKILL);
     await h.load(extension);
 
-    h.queueConfirm(false); // decline
+    const reloads = await runSkillsPicker(h, [{ kind: "install" }, src, false, undefined]);
+
+    expect(reloads).toBe(0);
+    expect(existsSync(join(h.home, "skills", "demo"))).toBe(false);
+  });
+
+  it("board install: non-TUI hosts retain the dialog confirmation fallback", async () => {
+    const h = createHarness();
+    h.mode = "rpc";
+    const src = join(h.home, "src", "demo");
+    writeSkill(src, DEMO_SKILL);
+    await h.load(extension);
+
+    h.queueConfirm(false);
     const reloads = await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
 
     expect(reloads).toBe(0);
+    expect(h.confirmations).toHaveLength(1);
+    expect(h.confirmations[0]?.title).toBe("install skills");
     expect(existsSync(join(h.home, "skills", "demo"))).toBe(false);
   });
 
@@ -1362,13 +1390,11 @@ describe("sypi-skills install flows", () => {
     writeSkill(src, DEMO_SKILL);
     await h.load(extension);
 
-    h.queueConfirm(true);
-    await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
+    await runSkillsPicker(h, [{ kind: "install" }, src, true, undefined]);
 
     // Change the source, then update from the remembered origin (no re-entry).
     writeSkill(src, "---\nname: demo\ndescription: updated demo\n---\nNew steps.");
-    h.queueConfirm(true);
-    const reloads = await runSkillsPicker(h, [{ kind: "update", name: "demo" }, undefined]);
+    const reloads = await runSkillsPicker(h, [{ kind: "update", name: "demo" }, true, undefined]);
 
     expect(reloads).toBe(1);
     const installed = readFileSync(join(h.home, "skills", "demo", "SKILL.md"), "utf8");
@@ -1381,8 +1407,7 @@ describe("sypi-skills install flows", () => {
     writeSkill(src, DEMO_SKILL);
     await h.load(extension);
 
-    h.queueConfirm(true);
-    await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
+    await runSkillsPicker(h, [{ kind: "install" }, src, true, undefined]);
     // Installed skill is discoverable and enabled by default.
     expect(buildSkillsMenu(h.ctx).map((i) => i.value)).toEqual(["demo"]);
 

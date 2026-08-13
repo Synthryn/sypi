@@ -1,9 +1,12 @@
-import { SelectList, type SelectItem } from "@synthryn/sypi-tui";
+import { type Component, type TuiInputLayer } from "@synthryn/sypi-tui";
 import {
+  legend,
   mountBoard,
+  SearchablePicker,
   type ExtensionAPI,
   type ExtensionCommandContext,
   type ExtensionContext,
+  type PickerItem,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
 interface HistoryCheckpointRow {
@@ -37,7 +40,43 @@ interface SessionPoint {
   readonly savedLabel: string | undefined;
 }
 
-const HISTORY_LEGEND = "up/down/wheel move · enter/click restore · esc close";
+const HISTORY_LEGEND = legend({
+  bindings: [
+    {
+      kind: "move",
+      capability: "cursor",
+      keys: [
+        ["\u001b[A", -1],
+        ["\u001b[B", 1],
+      ],
+      keyHint: "↑↓",
+      pointers: ["wheel"],
+      pointerHint: "wheel",
+      action: "move",
+    },
+    {
+      kind: "activate",
+      capability: "commit",
+      keys: [["\r", 0]],
+      keyHint: "enter",
+      pointers: ["click"],
+      pointerHint: "click",
+      action: "restore",
+    },
+    {
+      kind: "cancel",
+      capability: "dismiss",
+      keys: [
+        ["q", 0],
+        ["\u001b", 0],
+      ],
+      keyHint: "q/esc",
+      pointers: [],
+      pointerHint: "",
+      action: "close",
+    },
+  ],
+});
 
 function isHistoryDirection(value: string): value is HistoryDirection {
   return (
@@ -129,32 +168,68 @@ function sessionHistoryLegend(width: number): string[] {
   ];
 }
 
+function pickerComponent<Value>(
+  picker: SearchablePicker<Value>,
+  handleHotkey: (data: string) => boolean,
+): Component {
+  const handleKey = (data: string): void => {
+    if (!handleHotkey(data)) picker.handleInput(data);
+  };
+  const inputLayer: TuiInputLayer = {
+    pointerPolicy: "full",
+    handleInput: (event): void => {
+      if (event.type === "key") handleKey(event.data);
+      else picker.inputLayer.handleInput(event);
+    },
+  };
+  return {
+    cancelClaim: picker.cancelClaim,
+    inputLayer,
+    pointerPolicy: "full",
+    render: (width, context): string[] => picker.render(width, context),
+    renderViewport: (width, rows, context): string[] => picker.renderViewport(width, rows, context),
+    handleInput: handleKey,
+    invalidate: (): void => picker.invalidate(),
+    dispose: (): void => picker.dispose(),
+  };
+}
+
 function selectHistoryItem(
   ctx: ExtensionCommandContext,
   title: string,
-  items: readonly SelectItem[],
+  items: readonly PickerItem<string>[],
   initialIndex: number,
-  legend: string,
 ): Promise<string | undefined> {
   return mountBoard<string | undefined>(
     ctx,
     (done, host) => {
-      const list = new SelectList([...items], Math.min(Math.max(items.length, 1), 12), {
-        selectedPrefix: (text: string): string => host.fg("accent", text),
-        selectedText: (text: string): string => host.fg("accent", text),
-        description: (text: string): string => host.fg("muted", text),
-        scrollInfo: (text: string): string => host.fg("muted", text),
-        noMatch: (text: string): string => host.fg("muted", text),
+      const picker = new SearchablePicker<string>({
+        items,
+        selectedIndex: Math.min(Math.max(initialIndex, 0), Math.max(items.length - 1, 0)),
+        maxVisibleRows: Math.min(Math.max(items.length, 1), 12),
+        legend: false,
+        noMatches: "no matching checkpoints",
+        theme: {
+          selectedPrefix: (text: string): string => host.fg("accent", text),
+          selectedText: (text: string): string => host.fg("accent", text),
+          description: (text: string): string => host.fg("muted", text),
+          scrollInfo: (text: string): string => host.fg("muted", text),
+          noMatch: (text: string): string => host.fg("muted", text),
+          match: (text: string): string => host.fg("accent", text),
+        },
+        onSelect: ({ value }): void => done(value),
+        onCancel: (): void => done(undefined),
       });
-      list.setSelectedIndex(Math.min(Math.max(initialIndex, 0), Math.max(items.length - 1, 0)));
-      list.onSelect = (item): void => done(item.value);
-      list.onCancel = (): void => done(undefined);
-      return list;
+      return pickerComponent(picker, (data) => {
+        if (data !== "q") return false;
+        done(undefined);
+        return true;
+      });
     },
     {
       height: "centered",
       title,
-      legend: (): string[] => [legend],
+      legend: HISTORY_LEGEND,
       cancelValue: (): string | undefined => undefined,
     },
   );
@@ -167,7 +242,7 @@ function selectSessionHistoryItem(
   defaultAction: SessionHistoryAction,
 ): Promise<SessionHistorySelection | undefined> {
   let activeIndex = 0;
-  const items: SelectItem[] = points.map((point) => {
+  const items: PickerItem<string>[] = points.map((point) => {
     const status = sessionPointStatus(point, activeIndex);
     if (point.active) activeIndex += 1;
     return {
@@ -180,48 +255,51 @@ function selectSessionHistoryItem(
   return mountBoard<SessionHistorySelection | undefined>(
     ctx,
     (done, host) => {
-      const list = new SelectList(
-        [...items],
-        Math.min(Math.max(items.length, 1), 12),
-        {
+      const picker = new SearchablePicker<string>({
+        items,
+        selectedIndex: Math.min(Math.max(initialIndex, 0), Math.max(items.length - 1, 0)),
+        maxVisibleRows: Math.min(Math.max(items.length, 1), 12),
+        legend: false,
+        noMatches: "no matching session points",
+        theme: {
           selectedPrefix: (text: string): string => host.fg("accent", text),
           selectedText: (text: string): string => host.fg("accent", text),
           description: (text: string): string => host.fg("muted", text),
           scrollInfo: (text: string): string => host.fg("muted", text),
           noMatch: (text: string): string => host.fg("muted", text),
+          match: (text: string): string => host.fg("accent", text),
         },
-        {
+        layout: {
           minPrimaryColumnWidth: 24,
           maxPrimaryColumnWidth: 56,
         },
-      );
-      list.setSelectedIndex(Math.min(Math.max(initialIndex, 0), Math.max(items.length - 1, 0)));
-
+        onSelect: ({ value }): void => done({ action: defaultAction, entryId: value }),
+        onCancel: (): void => done(undefined),
+      });
       const choose = (action: SessionHistoryAction): void => {
-        const selected = list.getSelectedItem();
-        if (selected === null) return;
+        const selected = picker.getSelection();
+        if (selected === undefined) return;
         done({ action, entryId: selected.value });
       };
-
-      list.onSelect = (): void => choose(defaultAction);
-      list.onCancel = (): void => done(undefined);
-      const handleInput = list.handleInput.bind(list);
-      list.handleInput = (keyData: string): void => {
+      return pickerComponent(picker, (keyData) => {
         if (keyData === "t") {
           choose("tree");
-          return;
+          return true;
         }
         if (keyData === "f") {
           choose("fork");
-          return;
+          return true;
         }
         if (keyData === "r") {
           done({ action: "files" });
-          return;
+          return true;
         }
-        handleInput(keyData);
-      };
-      return list;
+        if (keyData === "q") {
+          done(undefined);
+          return true;
+        }
+        return false;
+      });
     },
     {
       height: "centered",
@@ -254,7 +332,7 @@ export function registerHistoryCommands(api: ExtensionAPI, storeFor: HistoryStor
       let commit: string | undefined;
 
       if (raw === "") {
-        const items: SelectItem[] = rows.map((row, index) => {
+        const items: PickerItem<string>[] = rows.map((row, index) => {
           const bookmarks = row.labels.length > 0 ? ` @${row.labels.join(" @")}` : "";
           return {
             value: String(index),
@@ -265,13 +343,7 @@ export function registerHistoryCommands(api: ExtensionAPI, storeFor: HistoryStor
         const initialIndex = historyIndexByCwd.has(ctx.cwd)
           ? currentIndex
           : Math.min(1, rows.length - 1);
-        const selected = await selectHistoryItem(
-          ctx,
-          "file history",
-          items,
-          initialIndex,
-          HISTORY_LEGEND,
-        );
+        const selected = await selectHistoryItem(ctx, "file history", items, initialIndex);
         if (selected === undefined) return;
         const index = Number(selected);
         if (!Number.isInteger(index) || index < 0 || index >= rows.length) {

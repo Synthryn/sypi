@@ -30,27 +30,29 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
   clampLines,
+  ConfirmDialog,
+  Form,
   getAgentDir,
   getSelectListTheme,
+  legend,
   mountBoard,
   parseToggleGate,
-  pickValue,
   projectOverrideDir,
-  runForm,
+  resolveModalGeometry,
+  SearchablePicker,
   SettingsManager,
   stripFrontmatter,
   type ExtensionAPI,
   type ExtensionCommandContext,
   type ExtensionContext,
-  type FormStep,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
-  SelectList,
   type Component,
   type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
+  type TuiInputLayer,
 } from "@synthryn/sypi-tui";
 import {
   type DiscoveredSkill,
@@ -98,7 +100,53 @@ const PICKER_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 18,
   maxPrimaryColumnWidth: 40,
 };
-export const PICKER_HINT = "↑↓/wheel move · enter/click · u · q/esc";
+const SKILLS_PICKER_LEGEND = legend({
+  bindings: [
+    {
+      kind: "move",
+      capability: "cursor",
+      keys: [
+        ["\u001b[A", -1],
+        ["\u001b[B", 1],
+      ],
+      keyHint: "↑↓",
+      pointers: ["wheel"],
+      pointerHint: "wheel",
+      action: "move",
+    },
+    {
+      kind: "activate",
+      capability: "commit",
+      keys: [["\r", 0]],
+      keyHint: "enter",
+      pointers: ["click"],
+      pointerHint: "click",
+      action: "select",
+    },
+    {
+      kind: "pin",
+      capability: "pin",
+      keys: [["u", 0]],
+      keyHint: "u",
+      pointers: [],
+      pointerHint: "",
+      action: "update",
+    },
+    {
+      kind: "cancel",
+      capability: "dismiss",
+      keys: [
+        ["q", 0],
+        ["\u001b", 0],
+      ],
+      keyHint: "q/esc",
+      pointers: [],
+      pointerHint: "",
+      action: "close",
+    },
+  ],
+});
+export const PICKER_HINT = SKILLS_PICKER_LEGEND(120)[0] ?? "";
 
 /**
  * Sentinel row values for the two always-present action rows. A NUL prefix can
@@ -155,9 +203,8 @@ function actionForValue(value: string): SkillsAction {
 }
 
 /**
- * Wire a `SelectList` overlay with a key-hint footer: resolves an action on
- * Enter (toggle/install/search), `{ kind: "update" }` on `u`, or undefined on
- * Esc. The caller re-renders a fresh picker after each action to keep the board open.
+ * Wire a searchable shared picker with a responsive key legend: Enter resolves
+ * toggle/install/search, `u` resolves update, and q/Esc closes the board.
  */
 export function createSkillsPicker(
   items: SelectItem[],
@@ -166,43 +213,55 @@ export function createSkillsPicker(
   done: (action: SkillsAction | undefined) => void,
   framed = false,
 ): Component {
-  const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
-  if (activeIndex >= 0) list.setSelectedIndex(activeIndex);
-  list.onSelect = (item): void => {
-    done(actionForValue(item.value));
+  const picker = new SearchablePicker<string>({
+    items,
+    selectedIndex: activeIndex,
+    maxVisibleRows: PICKER_MAX_VISIBLE,
+    theme: listTheme,
+    layout: PICKER_LAYOUT,
+    legend: false,
+    noMatches: "no matching skills",
+    onSelect: ({ value }): void => done(actionForValue(value)),
+    onCancel: (): void => done(undefined),
+  });
+  const handleKey = (data: string): void => {
+    if (data === "q") {
+      done(undefined);
+      return;
+    }
+    if (data === "u") {
+      const value = picker.getSelection()?.value;
+      if (value !== undefined && value !== INSTALL_VALUE && value !== SEARCH_VALUE) {
+        done({ kind: "update", name: value });
+      }
+      return;
+    }
+    picker.handleInput(data);
   };
-  list.onCancel = (): void => {
-    done(undefined);
+  const inputLayer: TuiInputLayer = {
+    pointerPolicy: "full",
+    handleInput: (event): void => {
+      if (event.type === "key") handleKey(event.data);
+      else picker.inputLayer.handleInput(event);
+    },
   };
   return {
+    cancelClaim: picker.cancelClaim,
+    inputLayer,
     pointerPolicy: "full",
     render(width: number, context?: RenderContext): string[] {
-      // framed: the overlay frame already draws the legend — drop the in-body hint.
       const lines = framed
-        ? list.render(width, context)
-        : [...list.render(width, context), PICKER_HINT];
+        ? picker.render(width, context)
+        : [...picker.render(width, context), ...SKILLS_PICKER_LEGEND(width)];
       return clampLines(lines, width);
     },
     handleInput(data: string): void {
-      // `q` dismisses alongside Esc (host DISMISS_BINDING: a soft keyboard has
-      // no Esc). Safe on a list, never on a text field where it would type.
-      if (data === "q") {
-        done(undefined);
-        return;
-      }
-      // `u` re-fetches the hovered skill from its origin; inert on an action row.
-      if (data === "u") {
-        const value = list.getSelectedItem()?.value;
-        if (value !== undefined && value !== INSTALL_VALUE && value !== SEARCH_VALUE) {
-          done({ kind: "update", name: value });
-        }
-        return;
-      }
-      list.handleInput(data);
+      handleKey(data);
     },
     invalidate(): void {
-      list.invalidate();
+      picker.invalidate();
     },
+    dispose: (): void => picker.dispose(),
   };
 }
 
@@ -219,7 +278,7 @@ function persistSkillToggle(
 
 /**
  * Reopen the board until Esc; every action is applied and persisted, then the
- * rows are rebuilt — the SelectList itself closes on Enter, so this loop is
+ * rows are rebuilt — each picker resolves on Enter, so this loop is
  * what keeps the board "open". Returns whether anything changed.
  */
 async function skillsToggleLoop(api: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
@@ -244,7 +303,12 @@ async function skillsToggleLoop(api: ExtensionAPI, ctx: ExtensionContext): Promi
           done,
           true,
         ),
-      { height: "centered", title: "skills", legend: () => [PICKER_HINT] },
+      {
+        height: "centered",
+        title: "skills",
+        legend: SKILLS_PICKER_LEGEND,
+        cancelValue: (): SkillsAction | undefined => undefined,
+      },
     );
     if (action === undefined) return dirty;
     switch (action.kind) {
@@ -271,6 +335,66 @@ async function skillsToggleLoop(api: ExtensionAPI, ctx: ExtensionContext): Promi
 }
 
 // ── install / search / update flows ──────────────────────────────────
+
+async function promptText(
+  ctx: ExtensionContext,
+  title: string,
+  label: string,
+  placeholder: string,
+): Promise<string | undefined> {
+  const fields = [
+    {
+      kind: "text",
+      key: "value",
+      label,
+      initialValue: "",
+      placeholder,
+    },
+  ] as const;
+  return mountBoard<string | undefined>(
+    ctx,
+    (done, host) =>
+      new Form({
+        fields,
+        requestRender: host.requestRender,
+        onSubmit: (values): void => done(values.value),
+        onCancel: (): void => done(undefined),
+      }),
+    {
+      height: "centered",
+      title,
+      legend: (): string[] => [],
+      cancelValue: (): string | undefined => undefined,
+      dialog: (): Promise<string | undefined> => ctx.ui.input(title, placeholder),
+      headless: (): undefined => undefined,
+    },
+  );
+}
+
+async function confirmSkillInstall(ctx: ExtensionContext, message: string): Promise<boolean> {
+  if (ctx.mode !== "tui") return ctx.ui.confirm("install skills", message);
+  return ctx.ui.custom<boolean>(
+    (_tui, theme, _keybindings, done) =>
+      new ConfirmDialog({
+        title: "install skills",
+        message,
+        severity: "permission",
+        theme,
+        confirmLabel: "install",
+        cancelLabel: "cancel",
+        confirmValue: true,
+        onResult: (result): void => done(result.action === "confirm"),
+      }),
+    {
+      overlay: true,
+      overlayOptions: (): ReturnType<typeof resolveModalGeometry> =>
+        resolveModalGeometry("large", {
+          columns: process.stdout.columns,
+          rows: process.stdout.rows,
+        }),
+    },
+  );
+}
 
 /**
  * Resolve a source (local path or GitHub repo), discover skills in it, show
@@ -318,7 +442,7 @@ async function installFromSource(
     ctx.ui.notify("skills: no SKILL.md skill found at that source", "warning");
     return false;
   }
-  const ok = await ctx.ui.confirm("install skills", installPreview(discovered, skillsRoot));
+  const ok = await confirmSkillInstall(ctx, installPreview(discovered, skillsRoot));
   if (!ok) {
     cleanup?.();
     ctx.ui.notify("skills: install cancelled", "info");
@@ -343,14 +467,12 @@ async function installFromSource(
 
 /** The board's install action: ask for a source, then install from it. */
 async function runInstallFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
-  const sourceStep: FormStep = {
-    kind: "input",
-    key: "source",
-    title: "install skill — github url or local path",
-    placeholder: "owner/repo or ~/path/to/skill",
-  };
-  const result = await runForm(ctx, [sourceStep], getSelectListTheme(), "centered");
-  const source = result.aborted ? undefined : result.values["source"];
+  const source = await promptText(
+    ctx,
+    "install skill — github url or local path",
+    "source",
+    "owner/repo or ~/path/to/skill",
+  );
   if (source === undefined || source.trim() === "") {
     ctx.ui.notify("skills: install cancelled", "info");
     return false;
@@ -363,18 +485,108 @@ export function formatSearchHitDescription(hit: SkillSearchHit): string {
   return `${hit.repository} · ${formatInstallCount(hit.installs)}`;
 }
 
-const SEARCH_PICKER_HINT = "↑↓/wheel move · enter/click install · q/esc";
+const SEARCH_PICKER_LEGEND = legend({
+  bindings: [
+    {
+      kind: "move",
+      capability: "cursor",
+      keys: [
+        ["\u001b[A", -1],
+        ["\u001b[B", 1],
+      ],
+      keyHint: "↑↓",
+      pointers: ["wheel"],
+      pointerHint: "wheel",
+      action: "move",
+    },
+    {
+      kind: "activate",
+      capability: "commit",
+      keys: [["\r", 0]],
+      keyHint: "enter",
+      pointers: ["click"],
+      pointerHint: "click",
+      action: "install",
+    },
+    {
+      kind: "cancel",
+      capability: "dismiss",
+      keys: [
+        ["q", 0],
+        ["\u001b", 0],
+      ],
+      keyHint: "q/esc",
+      pointers: [],
+      pointerHint: "",
+      action: "close",
+    },
+  ],
+});
+
+function selectSearchHit(
+  ctx: ExtensionContext,
+  items: readonly SelectItem[],
+): Promise<string | undefined> {
+  return mountBoard<string | undefined>(
+    ctx,
+    (done) => {
+      const picker = new SearchablePicker<string>({
+        items,
+        maxVisibleRows: 12,
+        theme: getSelectListTheme(),
+        legend: false,
+        noMatches: "no matching skills",
+        onSelect: ({ value }): void => done(value),
+        onCancel: (): void => done(undefined),
+      });
+      const handleKey = (data: string): void => {
+        if (data === "q") done(undefined);
+        else picker.handleInput(data);
+      };
+      const inputLayer: TuiInputLayer = {
+        pointerPolicy: "full",
+        handleInput: (event): void => {
+          if (event.type === "key") handleKey(event.data);
+          else picker.inputLayer.handleInput(event);
+        },
+      };
+      return {
+        cancelClaim: picker.cancelClaim,
+        inputLayer,
+        pointerPolicy: "full",
+        render: (width, context): string[] => picker.render(width, context),
+        renderViewport: (width, rows, context): string[] =>
+          picker.renderViewport(width, rows, context),
+        handleInput: handleKey,
+        invalidate: (): void => picker.invalidate(),
+        dispose: (): void => picker.dispose(),
+      };
+    },
+    {
+      height: "centered",
+      title: "skill search",
+      legend: SEARCH_PICKER_LEGEND,
+      cancelValue: (): string | undefined => undefined,
+      dialog: async (): Promise<string | undefined> => {
+        const label = await ctx.ui.select(
+          "skill search",
+          items.map((item) => item.label),
+        );
+        return items.find((item) => item.label === label)?.value;
+      },
+      headless: (): undefined => undefined,
+    },
+  );
+}
 
 /** The board's search action: query skills.sh, fall back to GitHub, then install from it. */
 async function runSearchFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
-  const queryStep: FormStep = {
-    kind: "input",
-    key: "query",
-    title: "search skills.sh for skills",
-    placeholder: "e.g. claude agent skills",
-  };
-  const result = await runForm(ctx, [queryStep], getSelectListTheme(), "centered");
-  const query = result.aborted ? undefined : result.values["query"];
+  const query = await promptText(
+    ctx,
+    "search skills.sh for skills",
+    "query",
+    "e.g. claude agent skills",
+  );
   if (query === undefined || query.trim() === "") {
     ctx.ui.notify("skills: search cancelled", "info");
     return false;
@@ -393,7 +605,7 @@ async function runSearchFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<
     label: hit.name,
     description: formatSearchHitDescription(hit),
   }));
-  const chosen = await pickValue(ctx, items, undefined, "centered", () => [SEARCH_PICKER_HINT]);
+  const chosen = await selectSearchHit(ctx, items);
   if (chosen === undefined) return false;
   const hit = hits.find((candidate) => candidate.id === chosen);
   if (hit === undefined) {
@@ -415,14 +627,12 @@ async function runUpdateFlow(
 ): Promise<boolean> {
   const stored = readOrigins()[name];
   if (stored !== undefined) return installFromSource(api, ctx, stored, name);
-  const sourceStep: FormStep = {
-    kind: "input",
-    key: "source",
-    title: `update ${name} — source`,
-    placeholder: "owner/repo or ~/path/to/skill",
-  };
-  const result = await runForm(ctx, [sourceStep], getSelectListTheme(), "centered");
-  const source = result.aborted ? undefined : result.values["source"];
+  const source = await promptText(
+    ctx,
+    `update ${name} — source`,
+    "source",
+    "owner/repo or ~/path/to/skill",
+  );
   if (source === undefined || source.trim() === "") {
     ctx.ui.notify("skills: update cancelled", "info");
     return false;
