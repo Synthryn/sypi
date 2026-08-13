@@ -56,7 +56,7 @@ function customEntry(id: string): SessionTreeEntry {
 class IterationCountingMap<TKey, TValue> extends Map<TKey, TValue> {
   iterations = 0;
 
-  override [Symbol.iterator](): IterableIterator<[TKey, TValue]> {
+  override [Symbol.iterator](): MapIterator<[TKey, TValue]> {
     this.iterations += 1;
     return super[Symbol.iterator]();
   }
