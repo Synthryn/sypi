@@ -2,21 +2,16 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { visibleWidth } from "@synthryn/sypi-tui";
 import {
-  type RenderContext,
-  type RenderedRegion,
-  type SelectItem,
-  type SelectListTheme,
-  visibleWidth,
-} from "@synthryn/sypi-tui";
-
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
+  AsyncSearchablePicker,
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  type PickerItem,
+  type PickerTheme,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import extension, {
   applyRouting,
-  FilterableList,
   loadPins,
   openrouterModels,
   parseProviders,
@@ -387,133 +382,63 @@ describe("extension wiring", () => {
   });
 });
 
-describe("FilterableList type-to-filter", () => {
-  // Identity theme: assert on the raw filtered/rendered text, colors aside.
-  const listTheme: SelectListTheme = {
-    selectedPrefix: (t) => t,
-    selectedText: (t) => t,
-    description: (t) => t,
-    scrollInfo: (t) => t,
-    noMatch: (t) => t,
+describe("AsyncSearchablePicker provider state", () => {
+  const theme: PickerTheme = {
+    selectedPrefix: (text) => text,
+    selectedText: (text) => text,
+    description: (text) => text,
+    scrollInfo: (text) => text,
+    noMatch: (text) => text,
   };
-  const items: SelectItem[] = [
+  const items: readonly PickerItem<string>[] = [
     { value: "deepinfra", label: "deepinfra" },
     { value: "deepseek", label: "deepseek" },
     { value: "together", label: "together" },
   ];
 
-  function make(): {
-    filter: FilterableList;
-    renders: () => number;
-    result: () => { called: boolean; value: string | undefined };
-  } {
-    let renderCount = 0;
-    let called = false;
-    let value: string | undefined;
-    const filter = new FilterableList(
+  it("keeps shared filtering and selection values", () => {
+    const picker = new AsyncSearchablePicker<string>({
       items,
-      0,
-      listTheme,
-      () => {
-        renderCount += 1;
-      },
-      (next) => {
-        called = true;
-        value = next;
-      },
-    );
-    return {
-      filter,
-      renders: () => renderCount,
-      result: () => ({ called, value }),
-    };
-  }
+      autoLoad: false,
+      loadItems: async (): Promise<readonly PickerItem<string>[]> => items,
+      theme,
+      onSelect: () => {},
+      onCancel: () => {},
+      noMatches: "no matching options",
+    });
 
-  it("narrows the shared picker as printable keys are typed", () => {
-    const { filter, renders } = make();
-    filter.handleInput("t");
-    expect(filter.getFilter()).toBe("t");
-    expect(filter.getSelectedValue()).toBe("together");
-    const view = filter.render(80).join("\n");
-    expect(view).toContain("together");
-    expect(view).not.toContain("deepinfra");
-    expect(renders()).toBe(1); // each keystroke repaints
+    picker.handleInput("t");
+    expect(picker.getQuery()).toBe("t");
+    expect(picker.getSelection()?.value).toBe("together");
+    expect(picker.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
+    picker.dispose();
   });
 
-  it("prefix-matches the item value case-insensitively", () => {
-    const { filter } = make();
-    filter.handleInput("D");
-    filter.handleInput("E");
-    filter.handleInput("E");
-    expect(filter.getFilter()).toBe("DEE");
-    expect(filter.getSelectedValue()).toBe("deepinfra"); // first of the deep* matches
-  });
+  it("aborts stale refreshes and keeps the newest provider result", async () => {
+    const requests: Array<{
+      readonly signal: AbortSignal;
+      readonly resolve: (next: readonly PickerItem<string>[]) => void;
+    }> = [];
+    const picker = new AsyncSearchablePicker<string>({
+      items: [],
+      autoLoad: false,
+      loadItems: ({ signal }) =>
+        new Promise<readonly PickerItem<string>[]>((resolve) => {
+          requests.push({ signal, resolve });
+        }),
+      theme,
+      onSelect: () => {},
+      onCancel: () => {},
+    });
 
-  it("shows the shared no-match state without crashing", () => {
-    const { filter } = make();
-    filter.handleInput("z");
-    expect(filter.getSelectedValue()).toBeUndefined();
-    expect(filter.render(80).some((line) => line.includes("no matching"))).toBe(true);
-  });
-
-  it("backspace trims the filter one char at a time, restoring the list when empty", () => {
-    const { filter } = make();
-    filter.handleInput("t");
-    filter.handleInput("o");
-    expect(filter.getFilter()).toBe("to");
-    filter.handleInput("\x7f"); // backspace
-    expect(filter.getFilter()).toBe("t");
-    expect(filter.getSelectedValue()).toBe("together");
-    filter.handleInput("\x7f"); // backspace to empty
-    expect(filter.getFilter()).toBe("");
-    expect(filter.getSelectedValue()).toBe("together");
-  });
-
-  it("Esc clears a non-empty filter first, then closes on the next Esc", () => {
-    const { filter, result } = make();
-    filter.handleInput("t");
-    filter.handleInput("\x1b"); // esc → clears the filter, does NOT close
-    expect(filter.getFilter()).toBe("");
-    expect(result().called).toBe(false);
-    expect(filter.getSelectedValue()).toBe("together");
-    filter.handleInput("\x1b"); // esc again (empty filter) → close
-    expect(result()).toEqual({ called: true, value: undefined });
-  });
-
-  it("passes Enter through to the shared picker", () => {
-    const { filter, result } = make();
-    filter.handleInput("t"); // narrow to "together"
-    filter.handleInput("\r");
-    expect(result()).toEqual({ called: true, value: "together" });
-  });
-
-  it("publishes pointer rows and activates the same filtered choice", () => {
-    const { filter, result } = make();
-    const regions: RenderedRegion[] = [];
-    const context: RenderContext = {
-      publish: (region): void => {
-        regions.push(region);
-      },
-      offset: (rows, columns = 0): RenderContext => ({
-        publish: (region): void => {
-          regions.push({ ...region, row: region.row + rows, column: region.column + columns });
-        },
-        // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
-        offset: context.offset,
-      }),
-    };
-    filter.handleInput("t");
-    filter.render(80, context);
-    expect(regions).toHaveLength(1);
-    expect(regions[0]?.id).toBe("select-item-0");
-    expect(regions[0]?.row).toBe(1);
-    regions[0]?.handlePointer({ kind: "activate", column: 1, row: 1 });
-    expect(result()).toEqual({ called: true, value: "together" });
-  });
-
-  it("keeps every searchable-picker line within 20 columns", () => {
-    const { filter } = make();
-    filter.handleInput("deep");
-    expect(filter.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
+    const first = picker.refresh();
+    const second = picker.refresh();
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.signal.aborted).toBe(true);
+    requests[0]?.resolve([{ value: "stale", label: "stale" }]);
+    requests[1]?.resolve([{ value: "current", label: "current" }]);
+    await Promise.all([first, second]);
+    expect(picker.getItems().map((item) => item.value)).toEqual(["current"]);
+    picker.dispose();
   });
 });
