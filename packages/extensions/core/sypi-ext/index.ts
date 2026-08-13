@@ -15,7 +15,6 @@ import {
   type ExtensionCommandContext,
   type ToolInfo,
   EXTENSION_API_VERSION,
-  getAgentDir,
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
@@ -24,33 +23,21 @@ import {
   declarationRefusal,
   editInstallList,
   entrySource,
-  gitSourceForEntry,
   gateNamesFor,
   type IndexEntry,
   type ExtensionRequirement,
-  isInstalled,
   isRemoteSource,
   type ListEdit,
   looksLikeSource,
   readIndex,
-  readSeedCatalog,
-  readInstallList,
   recordChoice,
   resolveGitSourceForCwd,
   seedIndex,
-  synthesizeEntry,
   undoInstallListAdd,
   unshippedSourceRefusal,
 } from "./catalog.ts";
-import {
-  ExtensionPicker,
-  measureTokenFacts,
-  requirementDisclosure,
-  type Fg,
-  type InstallStage,
-  type PickerResult,
-  type PickerRow,
-} from "./picker.ts";
+import { requirementDisclosure, type InstallStage, type PickerRow } from "./picker.ts";
+import { registerExtensionSettings, UNREADABLE_LIST } from "./settings-route.ts";
 
 export { requirementDisclosure } from "./picker.ts";
 
@@ -92,8 +79,6 @@ interface RequirementDisclosure {
 
 type Notify = (message: string, level: "info" | "warning" | "error") => void;
 
-const UNREADABLE_LIST = "ext cannot read the install list - fix settings.json, then retry";
-
 /**
  * The receipt for a fetch that failed, after undoing the install-list entry
  * the attempt recorded. A recorded-but-unfetched source reads as installed
@@ -122,39 +107,6 @@ function installFailure(
       ? ` - ${source} is still in the install list, remove it before retrying`
       : "";
   return `ext install failed for ${source}: ${reason}${residue}`;
-}
-
-function rows(cwd: string, projectTrusted: boolean): PickerRow[] | undefined {
-  const list = readInstallList();
-  if (list === undefined) return undefined;
-  const all: PickerRow[] = readIndex(cwd, projectTrusted).extensions.map((entry) => {
-    const npmSource = entrySource(entry);
-    const checkoutSource = checkoutSourceForEntry(entry, cwd);
-    const gitSource = gitSourceForEntry(entry, cwd);
-    const installedSource = [npmSource, checkoutSource, gitSource].find(
-      (source): source is string => source !== undefined && isInstalled(list, source),
-    );
-    const source = installedSource ?? npmSource;
-    return {
-      entry,
-      source,
-      installed: installedSource !== undefined,
-      ...(checkoutSource === undefined ? {} : { localSource: checkoutSource }),
-      ...(gitSource === undefined ? {} : { gitSource }),
-    };
-  });
-  // A source installed straight through the package layer is not in the index;
-  // without a synthesized row it would be invisible in the board and could not
-  // be removed from it. Refused identities stay out entirely.
-  const covered = new Set(
-    all.flatMap((row) => [row.source, entrySource(row.entry), row.localSource, row.gitSource]),
-  );
-  for (const source of list.sources) {
-    if (covered.has(source)) continue;
-    if (unshippedSourceRefusal(source) !== undefined) continue;
-    all.push({ entry: synthesizeEntry(source, getAgentDir()), source, installed: true });
-  }
-  return all;
 }
 
 /**
@@ -296,104 +248,6 @@ async function installRow(
 
 function removeRow(ctx: ExtensionCommandContext, row: PickerRow): { message: string; ok: boolean } {
   return apply(row.source, false, ctx.cwd, ctx.isProjectTrusted(), row.entry);
-}
-
-async function runBoard(
-  ctx: ExtensionCommandContext,
-  notify: Notify,
-  getAllTools: () => readonly ToolInfo[],
-): Promise<void> {
-  const projectTrusted = ctx.isProjectTrusted();
-  const all = rows(ctx.cwd, projectTrusted);
-  if (all === undefined) {
-    notify(UNREADABLE_LIST, "error");
-    return;
-  }
-  if (all.length === 0) {
-    notify(
-      "ext lists no installable optional extensions - add one to the catalog, then reopen Settings > extensions",
-      "info",
-    );
-    return;
-  }
-
-  const tokenFacts = measureTokenFacts(all, getAllTools());
-  const indexed = readIndex(ctx.cwd, projectTrusted);
-  const indexedCount = indexed.extensions.length;
-  const indexedNames = new Set(indexed.extensions.map((entry) => entry.name));
-  const withheldCount = readSeedCatalog().extensions.filter(
-    (entry) => unshippedSourceRefusal(entry.name) !== undefined && !indexedNames.has(entry.name),
-  ).length;
-  const catalogNote = `${indexedCount} available${withheldCount === 0 ? "" : ` · ${withheldCount} withheld`}`;
-  const build = (
-    done: (value: PickerResult | undefined) => void,
-    requestRender: () => void,
-    fg: Fg,
-  ): ExtensionPicker =>
-    new ExtensionPicker({
-      rows: all,
-      tokenFacts,
-      fg,
-      requestRender,
-      done,
-      performInstall: (row, onStage) => installRow(ctx, row, onStage),
-      performRemove: (row) => removeRow(ctx, row),
-      catalogNote,
-      debugInstallAll: all.some(
-        (row) => row.localSource !== undefined && !row.installed && row.entry.core !== true,
-      ),
-    });
-  // The fullscreen frame sizes the board to the terminal, so descriptions
-  // wrap at the surface width instead of a centered card's capped column.
-  // The picker draws its own legend inside the board, where it can wrap
-  // instead of being truncated; the frame's default hint is never shown.
-  const chosen = await (typeof ctx.ui.runBoard === "function"
-    ? ctx.ui
-        .runBoard<PickerResult | undefined>({
-          factory: (tui, theme, _keybindings, done) =>
-            build(
-              done,
-              (): void => tui.requestRender(),
-              (color, text) => theme.fg(color, text),
-            ),
-          frame: {
-            title: "extensions",
-            size: "fullscreen",
-            cancelValue: (): undefined => undefined,
-          },
-          dialog: async (): Promise<undefined> => undefined,
-          headless: (): undefined => undefined,
-        })
-        .then((run) => run.value)
-    : ctx.ui.custom<PickerResult | undefined>(
-        (tui, theme, _keybindings, done) =>
-          build(
-            done,
-            (): void => tui.requestRender(),
-            (color, text) => theme.fg(color, text),
-          ),
-        { overlay: true },
-      ));
-
-  if (chosen === undefined) return;
-  notify(chosen.message, chosen.ok ? "info" : "warning");
-  if (chosen.ok || chosen.results?.some((result) => result.ok) === true) {
-    await reloadAfterExtensionChange(ctx);
-  }
-}
-
-function registerSettingsRoute(api: ExtensionAPI, getAllTools: () => readonly ToolInfo[]): void {
-  api.registerSettingsRoute({
-    id: "extension-ext-catalog",
-    category: "extensions",
-    label: "extensions",
-    description: "browse, install, and remove optional extensions",
-    currentValue: () => "open",
-    open: async (ctx) => {
-      const notify: Notify = (message, level) => ctx.ui.notify(message, level);
-      await runBoard(ctx, notify, getAllTools);
-    },
-  });
 }
 
 /**
@@ -556,7 +410,11 @@ export function registerExt(api: ExtensionAPI): void {
       await runArgument(ctx, notify, args);
     },
   };
-  registerSettingsRoute(api, getAllTools);
+  registerExtensionSettings(api, getAllTools, {
+    install: installRow,
+    remove: removeRow,
+    reload: reloadAfterExtensionChange,
+  });
   // Keep explicit install/remove arguments for scripts, but the catalog board
   // now lives under Settings > extensions instead of the command palette.
   api.registerCommand("extensions", { ...command, hidden: true });

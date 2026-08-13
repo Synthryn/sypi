@@ -44,6 +44,7 @@ export function renderNarrowPane(options: {
   readonly categoryLabel: string;
   readonly hasProfileWorkspace: boolean;
   readonly submenuOpen: boolean;
+  readonly contentOwnsFooter: boolean;
   readonly categoryList: SelectList;
   readonly setSettingsViewport: (
     bodyRows: number,
@@ -63,6 +64,7 @@ export function renderNarrowPane(options: {
     activeCategory: options.activeCategory,
     hasProfileWorkspace: options.hasProfileWorkspace,
     submenuOpen: options.submenuOpen,
+    contentOwnsFooter: options.contentOwnsFooter,
   });
   const bodyRows = Math.max(1, viewportRows - header.length - footer.length);
   options.setSettingsViewport(bodyRows, options.width, !inCategories);

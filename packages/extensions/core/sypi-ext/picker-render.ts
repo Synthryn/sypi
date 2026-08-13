@@ -230,9 +230,17 @@ export function renderPickerList(options: {
   const { items, selected, selectedNames, searchQuery, width, budget, fg } = options;
   const count = items.length;
   if (count === 0) {
+    const query = searchQuery.trim();
     return [
-      fg("muted", truncateToWidth(`no extensions match ${searchQuery.trim()}`, width, "…")),
-      fg("muted", "esc clears"),
+      fg(
+        "muted",
+        truncateToWidth(
+          query === "" ? "no installable extensions" : `no extensions match ${query}`,
+          width,
+          "…",
+        ),
+      ),
+      fg("muted", query === "" ? "esc back" : "esc clears"),
     ];
   }
 

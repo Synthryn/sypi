@@ -34,7 +34,9 @@
     "picker-layout.ts",
     "picker-layout.js",
     "picker.ts",
-    "picker.js"
+    "picker.js",
+    "settings-route.ts",
+    "settings-route.js"
   ],
   "type": "module",
   "sideEffects": false,

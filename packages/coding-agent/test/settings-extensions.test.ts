@@ -223,4 +223,45 @@ describe("Settings extensions surface", () => {
     activate(selector, regions, "settings-item-installed-extensions");
     expect(selector.render(80).join("\n")).toContain("no extensions loaded");
   });
+
+  it("mounts extension-owned catalog content directly in the tab", () => {
+    const { seam } = extensionsSeam();
+    const inputs: string[] = [];
+    const selector = new SettingsSelectorComponent(
+      {
+        ...config(),
+        extensions: seam,
+        settingsDeepLink: "extensions",
+        contributions: [
+          {
+            id: "extension-ext-catalog",
+            tab: "extensions",
+            category: "extensions",
+            label: "extensions",
+            description: "browse, install, and remove optional extensions",
+            currentValue: "open",
+            open: noop,
+            content: (host) => ({
+              invalidate: noop,
+              render: () => ["direct extension catalog"],
+              handleInput: (data) => {
+                inputs.push(data);
+                if (data === "\u001b") host.close();
+              },
+            }),
+          },
+        ],
+      },
+      callbacks(),
+    );
+
+    const text = selector.render(80).join("\n");
+    expect(text).toContain("direct extension catalog");
+    expect(text).not.toContain("loaded extensions");
+    expect(text).not.toContain("extension packages");
+    selector.handleInput("x");
+    expect(inputs).toEqual(["x"]);
+    selector.handleInput("\u001b");
+    expect(selector.render(80).join("\n")).not.toContain("direct extension catalog");
+  });
 });

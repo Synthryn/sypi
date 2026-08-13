@@ -94,6 +94,7 @@ export class ExtensionPicker implements Component {
   private installAllTargets: readonly InstallTarget[] = [];
   private installIndex = 0;
   private installResults: PickerInstallResult[] = [];
+  private viewportRows: number | undefined;
 
   readonly inputLayer = createPickerInputLayer((data) => this.handleInput(data));
 
@@ -462,8 +463,12 @@ export class ExtensionPicker implements Component {
     this.stopTicker();
   }
 
+  setViewportRows(rows: number): void {
+    this.viewportRows = Math.max(1, Math.floor(rows));
+  }
+
   render(width: number, context?: RenderContext): string[] {
-    const viewport = pickerViewportRows();
+    const viewport = this.viewportRows ?? pickerViewportRows();
     const footer = renderPickerFooter({
       fg: this.fg,
       width,

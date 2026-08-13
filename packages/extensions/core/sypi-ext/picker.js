@@ -67,6 +67,7 @@ export class ExtensionPicker {
   installAllTargets = [];
   installIndex = 0;
   installResults = [];
+  viewportRows;
   inputLayer = createPickerInputLayer((data) => this.handleInput(data));
   constructor(options) {
     this.rows = [...options.rows].toSorted(comparePickerRows);
@@ -409,8 +410,11 @@ export class ExtensionPicker {
   dispose() {
     this.stopTicker();
   }
+  setViewportRows(rows) {
+    this.viewportRows = Math.max(1, Math.floor(rows));
+  }
   render(width, context) {
-    const viewport = pickerViewportRows();
+    const viewport = this.viewportRows ?? pickerViewportRows();
     const footer = renderPickerFooter({
       fg: this.fg,
       width,

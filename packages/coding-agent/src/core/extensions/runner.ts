@@ -107,6 +107,8 @@ import type {
 import { STALE_EXTENSION_CONTEXT_MESSAGE } from "./runtime-types.ts";
 import type {
   SettingsContribution,
+  SettingsContentComponent,
+  SettingsContentHost,
   SettingsTabContribution,
 } from "../tui/settings-contributions.ts";
 import type { StatuslineLiveHooks } from "../statusline-live-hooks.ts";
@@ -115,6 +117,13 @@ import { ExtensionEventDispatcher } from "./runner-events.ts";
 import { ExtensionRegistrationBindings } from "./runner-registrations.ts";
 
 type ExtensionErrorInput = Omit<ExtensionError, "stack"> & { stack?: string | undefined };
+
+interface InternalSettingsRoute extends SettingsRouteRegistration {
+  readonly content?: (
+    ctx: ExtensionCommandContext,
+    host: SettingsContentHost,
+  ) => SettingsContentComponent;
+}
 
 /** Content-free authority state for diagnostics owned by the active session. */
 export interface ToolAuthoritySnapshot {
@@ -959,18 +968,29 @@ export class ExtensionRunner {
     const routes: SettingsRouteRegistration[] = [];
     for (const extension of this.extensions) routes.push(...extension.settingsRoutes.values());
     rows.push(
-      ...routes.map((route) => ({
-        id: route.id,
-        tab: route.category,
-        category: route.category,
-        label: route.label,
-        description: route.description,
-        currentValue: this.readSettingsValue(route.id, () => route.currentValue()),
-        open: () =>
-          this.runSettingsCallback(route.id, "settings route", () =>
-            route.open(this.createCommandContext()),
-          ),
-      })),
+      ...routes.map((route) => {
+        // Bundled routes may carry host-only direct content without widening
+        // the published extension API's compatibility registration.
+        const content = (route as InternalSettingsRoute).content;
+        return {
+          id: route.id,
+          tab: route.category,
+          category: route.category,
+          label: route.label,
+          description: route.description,
+          currentValue: this.readSettingsValue(route.id, () => route.currentValue()),
+          open: () =>
+            this.runSettingsCallback(route.id, "settings route", () =>
+              route.open(this.createCommandContext()),
+            ),
+          ...(content === undefined
+            ? {}
+            : {
+                content: (host: SettingsContentHost): SettingsContentComponent =>
+                  content(this.createCommandContext(), host),
+              }),
+        };
+      }),
     );
     return rows;
   }

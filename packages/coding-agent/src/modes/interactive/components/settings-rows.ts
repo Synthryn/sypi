@@ -27,6 +27,7 @@ import { extensionSettingRows } from "./settings-extension-rows.ts";
 import { resourcePathSettingRows } from "./settings-resource-rows.ts";
 import { settingsCoreRows } from "./settings-core-rows.ts";
 import { SettingsDocumentEditorComponent } from "./settings-document.ts";
+import { settingsContentByCategory } from "./settings-direct-content.ts";
 import { themePackagesSettingRow } from "./settings-theme-package-rows.ts";
 import {
   branchSummarySettingRows,
@@ -64,6 +65,8 @@ function settingsDocumentSummary(document: Readonly<Record<string, unknown>>): s
 export interface SettingsRowCatalog {
   readonly tabs: readonly SettingsTabContribution[];
   readonly categoryById: Map<string, SettingsCategory>;
+  /** At most one extension-owned direct surface per Settings tab. */
+  readonly contentByCategory: ReadonlyMap<SettingsCategory, SettingsContribution>;
   /** Host-registered rows, keyed by id, so a row open reaches its owner. */
   readonly contributions: ReadonlyMap<string, SettingsContribution>;
   /**
@@ -551,6 +554,7 @@ export function buildSettingsRowCatalog(
   for (const contribution of contributions.values()) {
     contributionCategories.set(contribution.id, settingsContributionTab(contribution));
   }
+  const contentByCategory = settingsContentByCategory(contributions);
   for (const contribution of contributions.values()) {
     items.push({
       id: contribution.id,
@@ -567,6 +571,7 @@ export function buildSettingsRowCatalog(
     tabs: [...tabs.values()],
     categoryById: contributionCategories,
     contributions,
+    contentByCategory,
     build: (onChanged) => {
       const rows = [...items];
       const permissions = config.permissions;
@@ -576,7 +581,9 @@ export function buildSettingsRowCatalog(
         rows.push(...permissionRows);
       }
       const extensions = config.extensions;
-      if (extensions !== undefined) rows.push(...extensionSettingRows(extensions));
+      if (extensions !== undefined && !contentByCategory.has("extensions")) {
+        rows.push(...extensionSettingRows(extensions));
+      }
       const resources = config.resources;
       if (resources !== undefined) rows.push(...resourcePathSettingRows(resources));
       return orderSettingsWithCategories(rows, contributionCategories, tabs);

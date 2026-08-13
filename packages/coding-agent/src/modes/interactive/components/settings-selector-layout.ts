@@ -30,6 +30,7 @@ export interface SettingsFooterOptions {
   readonly activeCategory: string;
   readonly hasProfileWorkspace: boolean;
   readonly submenuOpen: boolean;
+  readonly contentOwnsFooter?: boolean;
 }
 
 export function settingsFooterLines(options: SettingsFooterOptions): string[] {
@@ -56,6 +57,7 @@ function footerLines(width: number, actions: readonly string[]): string[] {
 }
 
 function footerActions(options: SettingsFooterOptions): readonly string[] {
+  if (options.contentOwnsFooter === true) return [];
   if (options.focus === "categories") {
     return ["↑↓ move", "enter/click/→ open", "/ search all", "tab switch", "esc close"];
   }

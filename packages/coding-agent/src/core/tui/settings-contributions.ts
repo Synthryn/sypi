@@ -1,4 +1,6 @@
+import type { Component } from "@synthryn/sypi-tui";
 import type { StatuslineIconName } from "./statusline/hud-types.ts";
+import type { Foreground } from "./span.ts";
 
 export type SettingsBuiltinTab =
   | "profiles"
@@ -33,6 +35,19 @@ export interface SettingsTabContribution {
   readonly order?: number;
 }
 
+/** Host services available to extension-owned content mounted inside Settings. */
+export interface SettingsContentHost {
+  readonly foreground: Foreground;
+  requestRender(): void;
+  /** Return focus to the Settings category rail. */
+  close(): void;
+}
+
+/** A Settings tab component that can accept the pane's current row budget. */
+export interface SettingsContentComponent extends Component {
+  setViewportRows?(rows: number): void;
+}
+
 export interface SettingsContribution {
   /** Stable, host-reserved row id. Prefix prevents collisions with core rows. */
   readonly id: `extension-${string}`;
@@ -45,6 +60,8 @@ export interface SettingsContribution {
   readonly description: string;
   readonly currentValue: string;
   readonly values?: readonly string[];
+  /** Mount extension-owned content directly in the target tab. */
+  readonly content?: (host: SettingsContentHost) => SettingsContentComponent;
   /** Opens the owning extension route; row input is handled by Settings. */
   readonly open?: () => void;
   /** Changes a declarative row value; the host supplies the selected value. */

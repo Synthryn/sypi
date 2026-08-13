@@ -51,6 +51,7 @@ import {
   undoInstallListAdd,
   type IndexEntry,
 } from "./catalog.ts";
+import { sourceRoutesForEntries } from "./source-routes.ts";
 import { registerExt, requirementDisclosure } from "./index.ts";
 import { HEADER_ROWS, requirementsText } from "./picker-support.ts";
 import {
@@ -328,6 +329,36 @@ describe("sypi-ext index", () => {
     const entry = pickerEntry();
     expect(checkoutSourceForEntry(entry, h.cwd)).toBe(packageDir);
     expect(installSourceForEntry(entry, "git", h.cwd)).toBe(packageDir);
+  });
+
+  it("resolves a catalog batch from one checkout snapshot", () => {
+    const h = createHarness();
+    execFileSync("git", ["init", "--initial-branch=feature/lazygit"], {
+      cwd: h.cwd,
+      stdio: "ignore",
+    });
+    execFileSync("git", ["remote", "add", "origin", "https://github.com/Synthryn/sypi"], {
+      cwd: h.cwd,
+      stdio: "ignore",
+    });
+    writeFileSync(join(h.cwd, "package.json"), JSON.stringify({ name: "sypi" }));
+    mkdirSync(join(h.cwd, "packages/coding-agent"), { recursive: true });
+    const packagePath = join(h.cwd, "packages/extensions/optional/sypi-sample");
+    mkdirSync(packagePath, { recursive: true });
+    writeFileSync(join(packagePath, "package.json"), JSON.stringify({ name: "sypi-sample" }));
+
+    expect(sourceRoutesForEntries([pickerEntry(), pickerEntry()], h.cwd)).toEqual([
+      {
+        localSource: realpathSync(packagePath),
+        gitSource:
+          "git:github.com/Synthryn/sypi@feature/lazygit#packages/extensions/optional/sypi-sample",
+      },
+      {
+        localSource: realpathSync(packagePath),
+        gitSource:
+          "git:github.com/Synthryn/sypi@feature/lazygit#packages/extensions/optional/sypi-sample",
+      },
+    ]);
   });
 
   it("uses master for the SyPi Git source outside a matching checkout", () => {
@@ -922,6 +953,10 @@ describe("sypi-ext command and settings route", () => {
     expect(h.commands.get("ext")?.hidden).toBe(true);
     expect(h.commands.get("extensions")?.hidden).toBe(true);
     expect(h.settingsRoutes.has("extension-ext-catalog")).toBe(true);
+    const route = h.settingsRoutes.get("extension-ext-catalog") as
+      | { readonly content?: unknown }
+      | undefined;
+    expect(route?.content).toBeTypeOf("function");
     await h.runCommand("ext", "frobnicate");
     expect(h.notifications.at(-1)?.message).toContain("does not know");
     await h.runCommand("extensions", "frobnicate");

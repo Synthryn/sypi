@@ -110,13 +110,25 @@ function currentSypiBranch(repository, cwd) {
   if (localRepository === undefined || !isSypiRepository(localRepository)) return undefined;
   return decodeSafePath(gitOutput(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]) ?? "");
 }
-function resolvedRef(repository, catalogRef, cwd) {
-  return (
-    currentSypiBranch(repository, cwd) ??
-    (isSypiRepository(repository) ? PRODUCTION_BRANCH : catalogRef)
-  );
+/** Snapshot repository facts once before resolving a catalog-sized batch. */
+function sourceRouteContext(cwd) {
+  const checkoutRoot = currentSypiCheckoutRoot(cwd);
+  const sypiBranch = currentSypiBranch(SYPI_REPOSITORY, cwd);
+  return {
+    ...(checkoutRoot === undefined ? {} : { checkoutRoot }),
+    ...(sypiBranch === undefined ? {} : { sypiBranch }),
+  };
 }
-function rewriteGitSourceRef(source, cwd) {
+function resolvedRef(repository, catalogRef, cwd, context) {
+  const branch =
+    context === undefined
+      ? currentSypiBranch(repository, cwd)
+      : isSypiRepository(repository)
+        ? context.sypiBranch
+        : undefined;
+  return branch ?? (isSypiRepository(repository) ? PRODUCTION_BRANCH : catalogRef);
+}
+function rewriteGitSourceRef(source, cwd, context) {
   if (!source.startsWith("git:")) return source;
   const withoutPrefix = source.slice("git:".length);
   const directorySeparator = withoutPrefix.indexOf("#");
@@ -128,7 +140,7 @@ function rewriteGitSourceRef(source, cwd) {
   const ref = base.slice(refSeparator + 1);
   if (repository === undefined || ref === "" || !isSypiRepository(repository)) return source;
   const nextRef =
-    ref === "main" || ref === PRODUCTION_BRANCH ? resolvedRef(repository, ref, cwd) : ref;
+    ref === "main" || ref === PRODUCTION_BRANCH ? resolvedRef(repository, ref, cwd, context) : ref;
   return nextRef === ref
     ? source
     : `git:${repository.host}/${repository.path}@${nextRef}${directory}`;
@@ -137,27 +149,46 @@ function rewriteGitSourceRef(source, cwd) {
 export function resolveGitSourceForCwd(source, cwd) {
   return rewriteGitSourceRef(source, cwd);
 }
-/** Return the matching package inside the active checkout, when one exists. */
-export function checkoutSourceForEntry(entry, cwd) {
+function checkoutSourceWithContext(entry, cwd, context) {
   const repository = entry.repository === undefined ? undefined : parseRepository(entry.repository);
   if (repository === undefined || !isSypiRepository(repository)) return undefined;
   const tree = parseHomepageTree(entry.homepage);
-  const root = currentSypiCheckoutRoot(cwd);
+  const root =
+    context?.checkoutRoot ?? (context === undefined ? currentSypiCheckoutRoot(cwd) : undefined);
   if (tree?.directory === undefined || root === undefined) return undefined;
   const packageDir = resolve(root, tree.directory);
   return existsSync(join(packageDir, "package.json")) ? packageDir : undefined;
 }
-/** The Git source for an indexed package, including its monorepo directory. */
-export function gitSourceForEntry(entry, cwd) {
+/** Return the matching package inside the active checkout, when one exists. */
+export function checkoutSourceForEntry(entry, cwd) {
+  return checkoutSourceWithContext(entry, cwd);
+}
+function gitSourceWithContext(entry, cwd, context) {
   if (entry.source.kind === "remote" && entry.source.spec.startsWith("git:")) {
-    return rewriteGitSourceRef(entry.source.spec, cwd);
+    return rewriteGitSourceRef(entry.source.spec, cwd, context);
   }
   const repository = entry.repository === undefined ? undefined : parseRepository(entry.repository);
   if (repository === undefined) return undefined;
   const tree = parseHomepageTree(entry.homepage);
   if (tree === undefined) return undefined;
-  const ref = resolvedRef(repository, tree.ref, cwd);
+  const ref = resolvedRef(repository, tree.ref, cwd, context);
   return `git:${repository.host}/${repository.path}@${ref}${tree.directory === undefined ? "" : `#${tree.directory}`}`;
+}
+/** The Git source for an indexed package, including its monorepo directory. */
+export function gitSourceForEntry(entry, cwd) {
+  return gitSourceWithContext(entry, cwd);
+}
+/** Resolve local and Git channels for a catalog with one repository probe. */
+export function sourceRoutesForEntries(entries, cwd) {
+  const context = sourceRouteContext(cwd);
+  return entries.map((entry) => {
+    const localSource = checkoutSourceWithContext(entry, cwd, context);
+    const gitSource = gitSourceWithContext(entry, cwd, context);
+    return {
+      ...(localSource === undefined ? {} : { localSource }),
+      ...(gitSource === undefined ? {} : { gitSource }),
+    };
+  });
 }
 /** The selected install channel's source, always retaining the prefix. */
 export function installSourceForEntry(entry, method, cwd) {

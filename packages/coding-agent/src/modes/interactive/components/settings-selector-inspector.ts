@@ -8,6 +8,7 @@ import {
 import type { SettingsCategory } from "./settings-catalog.ts";
 import type { SettingsTabContribution } from "../../../core/tui/settings-contributions.ts";
 import { theme } from "../theme/theme.ts";
+import type { SettingsFocus } from "./settings-selector-layout.ts";
 
 export function settingInspectorLines(options: {
   readonly width: number;
@@ -59,4 +60,28 @@ export function categoryInspectorLines(options: {
     "",
     truncateToWidth(theme.fg("dim", "action   enter open category"), safeWidth, "…"),
   ];
+}
+
+export function settingsWorkspaceInspectorLines(options: {
+  readonly width: number;
+  readonly focus: SettingsFocus;
+  readonly submenuOpen: boolean;
+  readonly selectedId: string | undefined;
+  readonly items: readonly SettingItem[];
+  readonly categoryIcon: string;
+  readonly count: number;
+  readonly label: string;
+  readonly category: SettingsCategory;
+  readonly settingsTabMap: ReadonlyMap<string, SettingsTabContribution>;
+}): string[] {
+  if (options.submenuOpen) return [];
+  if (options.focus === "categories") {
+    return categoryInspectorLines(options);
+  }
+  const selected = options.items.find((item) => item.id === options.selectedId);
+  return settingInspectorLines({
+    width: options.width,
+    selected,
+    categoryIcon: options.categoryIcon,
+  });
 }
