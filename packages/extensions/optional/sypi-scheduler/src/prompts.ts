@@ -18,10 +18,17 @@ import {
   BOARD_HINT,
   buildPromptRows,
   createPromptBoard,
+  promptBoardLegend,
   type PromptBoardAction,
 } from "./prompt-board.ts";
 
-export { BOARD_HINT, buildPromptRows, createPromptBoard, type PromptBoardAction };
+export {
+  BOARD_HINT,
+  buildPromptRows,
+  createPromptBoard,
+  promptBoardLegend,
+  type PromptBoardAction,
+};
 
 export const PROMPT_STATE_VERSION = 1;
 export const MAX_PROMPT_NAME_CHARS = 80;
@@ -447,7 +454,7 @@ async function openPromptBoard(store: PromptStore, ctx: ExtensionCommandContext)
       {
         height: "centered",
         title: "prompts",
-        legend: () => [BOARD_HINT],
+        legend: promptBoardLegend,
         cancelValue: (): undefined => undefined,
       },
     );

@@ -20,6 +20,7 @@ import {
   MAX_PROMPT_STATE_BYTES,
   PromptStore,
   PROMPT_STATE_VERSION,
+  promptBoardLegend,
   promptsPath,
   registerPrompt,
 } from "./src/prompts.ts";
@@ -311,5 +312,22 @@ describe("prompt board", () => {
     const board = createPromptBoard([], FAKE_LIST_THEME, (action) => actions.push(action), true);
     board.handleInput?.("q");
     expect(actions).toEqual([undefined]);
+  });
+
+  it("focuses shared action rows and keeps a responsive way out", () => {
+    const prompt = testStore().upsert("Review", "check the diff").prompt;
+    const actions: Array<{ readonly kind: string } | undefined> = [];
+    const board = createPromptBoard(
+      [prompt],
+      FAKE_LIST_THEME,
+      (action) => actions.push(action),
+      true,
+    );
+    board.handleInput?.("\t");
+    board.handleInput?.("\r");
+    expect(actions).toEqual([{ kind: "add" }]);
+    const narrowLegend = promptBoardLegend(20);
+    expect(narrowLegend.join(" ")).toContain("q/esc");
+    expect(narrowLegend.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 });
