@@ -124,6 +124,10 @@ export interface SubagentChildUsage {
   readonly output: number;
   readonly cacheRead: number;
   readonly cacheWrite: number;
+  readonly provider?: string;
+  readonly model?: string;
+  /** Provider-reported billed cost for this completed assistant message. */
+  readonly costUsd?: number;
 }
 
 export interface SubagentUsageAccount {

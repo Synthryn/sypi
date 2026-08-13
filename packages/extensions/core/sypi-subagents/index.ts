@@ -383,11 +383,18 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
   // can escalate an ambiguous fork to its parent via op:ask; absent ⇒ op:ask
   // fails closed (no parent to ask).
   const askChannel = wiring.askChannel ?? autoQuestionChannel();
+  let liveCtx: ExtensionContext | undefined;
   // Shared across every cwd's manager, so token usage aggregates across
   // concurrent agents and flows back to the parent session via appendEntry.
   const accountant: SubagentUsageReporter = new SubagentUsageAccountant({
     appendEntry: (type, data) => api.appendEntry(type, data),
     now: () => Date.now(),
+    isOAuth: (provider, modelId) => {
+      const ctx = liveCtx;
+      if (ctx === undefined) return false;
+      const model = ctx.modelRegistry.find(provider, modelId);
+      return model !== undefined && ctx.modelRegistry.isUsingOAuth(model);
+    },
   });
   // Display-only lifecycle cards in the chat transcript; never joins LLM context.
   const emitCard: CardEmitter = (card) => {
@@ -409,7 +416,6 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
   // Writes through whatever ctx is current, never a captured one — a
   // `/reload` invalidates the old ctx, and a late-finishing agent must not
   // write to it.
-  let liveCtx: ExtensionContext | undefined;
   let sessionGeneration = 0;
   // The belowEditor live-agent strip re-renders via `pokeWidget`, poked on
   // every record change and once a second while an agent is active.

@@ -19,7 +19,7 @@ export const STATUSLINE_SEGMENT_LABELS: Readonly<Record<string, string>> = {
   profile: "profile name",
   agent: "active subagent",
   agentsPill: "subagents pill",
-  cost: "session cost",
+  cost: "main + subagent cost",
   cache: "cache hit rate",
   tokens: "token totals",
   latency: "turn latency",

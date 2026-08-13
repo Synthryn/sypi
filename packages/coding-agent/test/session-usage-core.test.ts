@@ -118,6 +118,30 @@ describe("core/session-usage foldSessionUsage (single-pass)", () => {
     });
   });
 
+  it("adds completed and running subagent cost without summing old heartbeats", () => {
+    const costEntries = [
+      ...entries,
+      {
+        type: "custom",
+        customType: "sypi.subagents.usage",
+        data: { active: 2, activeCostUsd: 9, at: 2_000 },
+      },
+      {
+        type: "custom",
+        customType: "sypi.subagents.complete",
+        data: { agent: "reviewer", costUsd: 0.1 },
+      },
+      {
+        type: "custom",
+        customType: "sypi.subagents.usage",
+        data: { active: 1, activeCostUsd: 0.2, at: 3_000 },
+      },
+    ];
+
+    expect(foldSessionUsage(costEntries, 3_000, neverOAuth).cost).toBeCloseTo(0.6);
+    expect(foldSessionUsage(costEntries, 99_000, neverOAuth).cost).toBeCloseTo(0.6);
+  });
+
   it("drops a stale subagent heartbeat but keeps the now-independent fields", () => {
     // 40s past the heartbeat's `at` → stale (>30s) → no tok/s, rest unchanged
     const fold = foldSessionUsage(entries, 41_000, neverOAuth);
