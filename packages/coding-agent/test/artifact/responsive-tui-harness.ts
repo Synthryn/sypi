@@ -436,8 +436,8 @@ export async function openSettingsPalette(terminal: TerminalSession, label: stri
   // A surface teardown right after the palette closes can drop keystrokes:
   // a dropped ctrl+u doubles the draft and empties the filter, and a dropped
   // retype leaves the composer without a palette. Settle the frame first,
-  // then re-clear-and-retype once before the real timeout; a missed clear is
-  // side-effect free (the filter matches nothing), so the retry is safe.
+  // then require the selected row to survive stabilization. Re-clear-and-retype
+  // once if startup churn closes the palette while preserving its draft.
   await settleBoard(terminal, `${label} composer settle`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     terminal.send("\x15");
@@ -448,11 +448,13 @@ export async function openSettingsPalette(terminal: TerminalSession, label: stri
         intervalMs: 50,
         message: label,
       });
-      return;
+      await stabilizeFrame(terminal, label);
+      if (terminal.screen().toLowerCase().includes("→ settings")) return;
     } catch (error) {
       if (attempt === 1) throw error;
     }
   }
+  throw new Error(`settings palette did not survive frame stabilization\n${terminal.screen()}`);
 }
 
 export function assertPaletteAboveComposer(terminal: TerminalSession, label: string): void {
