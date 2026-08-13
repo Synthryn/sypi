@@ -300,6 +300,39 @@ describe("package-owned statusline components", () => {
     expect(lines[0]).not.toContain("Claude");
   });
 
+  it("keeps provider names when the labeled usage row fits", () => {
+    const now = Date.UTC(2026, 0, 1);
+    const lines = renderHud(
+      {
+        modelName: "test-model",
+        profile: "personal",
+        usage: [
+          {
+            label: "Claude",
+            icon: ICONS.claude,
+            observedAt: now,
+            wasStale: false,
+            windows: [{ label: "5h", utilization: 50 }],
+          },
+          {
+            label: "OpenAI",
+            icon: ICONS.openai,
+            observedAt: now,
+            wasStale: false,
+            windows: [{ label: "5h", utilization: 20 }],
+          },
+        ],
+        order: ["usage"],
+      },
+      now,
+      240,
+    ).map((line) => line.map((span) => span.text).join(""));
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("Claude");
+    expect(lines[0]).toContain("OpenAI");
+  });
+
   it("reserves warning color for cautionary statusline state", () => {
     const lines = renderHud(
       {

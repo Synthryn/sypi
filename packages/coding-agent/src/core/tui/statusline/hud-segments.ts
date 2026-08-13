@@ -347,7 +347,12 @@ export function buildSoft(
     const modeSpans: Span[] =
       state.sessionMode === "plan"
         ? [
-            { color: "warning", text: ` ${PLAN_LOCK} plan · `, bg: "toolPendingBg", action: "plan" },
+            {
+              color: "warning",
+              text: ` ${PLAN_LOCK} plan · `,
+              bg: "toolPendingBg",
+              action: "plan",
+            },
             { color: "text", text: "read-only ", bg: "toolPendingBg", action: "plan" },
           ]
         : state.sessionMode === "auto"

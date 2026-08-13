@@ -126,14 +126,14 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
   const softOrderForLayout = inlineSoftTail ? regularOrder : softOrder;
   let softSegments = fitSegments(buildSoftFor(softOrderForLayout), columns, SEP.text);
   if (columns >= COMPACT_COLUMNS && state.usage.length > 1) {
-    // Keep provider names while the full rows fit; compact them only when that
-    // removes a wrapped row and recovers the unused trailing width.
+    // Keep provider names while they fit; compact only when the shorter form
+    // preserves more readings in the fixed row.
     const compactSegments = fitSegments(
       softOrderForLayout.length === 0 ? [] : buildSoft(state, now, cells, true, softOrderForLayout),
       columns,
       SEP.text,
     );
-    if (compactSegments.length >= softSegments.length) softSegments = compactSegments;
+    if (compactSegments.length > softSegments.length) softSegments = compactSegments;
   }
   const l2 = softSegments.length > 0 ? [truncateSpans(joinSoft(softSegments), columns)] : [];
 
