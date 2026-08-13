@@ -49,6 +49,30 @@ const KEYWORDS = new Set([
 ]);
 const CALLABLE_KINDS = new Set(["function", "class"]);
 const cache = new Map();
+let analysisCache = new WeakMap();
+const EXPORTED_DEFINITION = /^\s*export\b/;
+const DEFINITION_PATTERNS = [
+  ["interface", /^\s*(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)/],
+  ["type", /^\s*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)/],
+  ["enum", /^\s*(?:export\s+)?(?:const\s+)?enum\s+([A-Za-z_$][\w$]*)/],
+  ["class", /^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/],
+  [
+    "function",
+    /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/,
+  ],
+  [
+    "function",
+    /^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>/,
+  ],
+  [
+    "function",
+    /^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?function\b/,
+  ],
+  ["const", /^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*[:=]/],
+  ["variable", /^\s*(?:export\s+)?(?:let|var)\s+([A-Za-z_$][\w$]*)\s*[:=]/],
+];
+const METHOD_DEFINITION =
+  /^\s*(?:(?:public|private|protected|static|readonly|async|get|set|override)\s+|\*\s*)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\([^;{]*\)\s*(?::[^={]+)?\{/;
 
 function extensionOf(name) {
   const dot = name.lastIndexOf(".");
@@ -162,35 +186,12 @@ function stripCode(lines) {
 }
 
 function definitionHead(line) {
-  const exported = /^\s*export\b/.test(line);
-  const patterns = [
-    ["interface", /^\s*(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)/],
-    ["type", /^\s*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)/],
-    ["enum", /^\s*(?:export\s+)?(?:const\s+)?enum\s+([A-Za-z_$][\w$]*)/],
-    ["class", /^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/],
-    [
-      "function",
-      /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/,
-    ],
-    [
-      "function",
-      /^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>/,
-    ],
-    [
-      "function",
-      /^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?function\b/,
-    ],
-    ["const", /^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*[:=]/],
-    ["variable", /^\s*(?:export\s+)?(?:let|var)\s+([A-Za-z_$][\w$]*)\s*[:=]/],
-  ];
-  for (const [kind, pattern] of patterns) {
+  const exported = EXPORTED_DEFINITION.test(line);
+  for (const [kind, pattern] of DEFINITION_PATTERNS) {
     const name = pattern.exec(line)?.[1];
     if (name !== undefined) return { name, kind, exported };
   }
-  const method =
-    /^\s*(?:(?:public|private|protected|static|readonly|async|get|set|override)\s+|\*\s*)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\([^;{]*\)\s*(?::[^={]+)?\{/.exec(
-      line,
-    )?.[1];
+  const method = METHOD_DEFINITION.exec(line)?.[1];
   if (method !== undefined && !KEYWORDS.has(method))
     return { name: method, kind: "method", exported: false };
   return undefined;
@@ -308,10 +309,52 @@ export function getIndex(cwd, now, refresh) {
 
 export function clearIndexCache() {
   cache.clear();
+  analysisCache = new WeakMap();
 }
 
-function score(query, name) {
-  const wanted = query.toLowerCase();
+function appendLookup(lookup, key, value) {
+  const current = lookup.get(key);
+  if (current === undefined) lookup.set(key, [value]);
+  else current.push(value);
+}
+
+function analyzeIndex(index) {
+  const cached = analysisCache.get(index);
+  if (cached !== undefined) return cached;
+  const defsByName = new Map();
+  const defsByFile = new Map();
+  const definitionCounts = new Map();
+  for (const definition of index.defs) {
+    appendLookup(defsByName, definition.name, definition);
+    appendLookup(defsByFile, definition.file, definition);
+    definitionCounts.set(definition.file, (definitionCounts.get(definition.file) ?? 0) + 1);
+  }
+  const analysis = {
+    defsByName,
+    defsByFile,
+    definitionCounts,
+    knownNames: new Set(defsByName.keys()),
+    callersByName: new Map(),
+    references: undefined,
+  };
+  analysisCache.set(index, analysis);
+  return analysis;
+}
+
+function analyzeReferences(index, analysis) {
+  if (analysis.references !== undefined) return analysis.references;
+  const refsByName = new Map();
+  const refsByFile = new Map();
+  for (const reference of index.refs) {
+    appendLookup(refsByName, reference.name, reference);
+    appendLookup(refsByFile, reference.file, reference);
+  }
+  const references = { refsByName, refsByFile };
+  analysis.references = references;
+  return references;
+}
+
+function score(wanted, name) {
   const actual = name.toLowerCase();
   if (wanted === actual) return 1000;
   if (actual.includes(wanted)) return 500 - (actual.length - wanted.length);
@@ -329,8 +372,9 @@ function score(query, name) {
 }
 
 export function searchSymbols(index, query, limit) {
+  const wanted = query.toLowerCase();
   return index.defs
-    .map((definition) => ({ definition, score: score(query, definition.name) }))
+    .map((definition) => ({ definition, score: score(wanted, definition.name) }))
     .filter((entry) => entry.score >= 0)
     .toSorted(
       (left, right) =>
@@ -341,46 +385,52 @@ export function searchSymbols(index, query, limit) {
 }
 
 export function getNode(index, name) {
-  return index.defs.filter((definition) => definition.name === name);
+  return [...(analyzeIndex(index).defsByName.get(name) ?? [])];
 }
 
 function callers(index, name) {
-  const own = getNode(index, name);
-  return index.refs
-    .filter(
-      (reference) =>
-        reference.name === name &&
-        !own.some(
-          (definition) =>
-            definition.file === reference.file &&
-            reference.line >= definition.line &&
-            reference.line <= definition.endLine,
-        ),
+  const analysis = analyzeIndex(index);
+  const cached = analysis.callersByName.get(name);
+  if (cached !== undefined) return cached;
+  const references = analyzeReferences(index, analysis);
+  const own = analysis.defsByName.get(name) ?? [];
+  const found = [];
+  for (const reference of references.refsByName.get(name) ?? []) {
+    if (
+      own.some(
+        (definition) =>
+          definition.file === reference.file &&
+          reference.line >= definition.line &&
+          reference.line <= definition.endLine,
+      )
     )
-    .map((reference) => {
-      const enclosing = index.defs
-        .filter(
-          (definition) =>
-            definition.file === reference.file &&
-            reference.line >= definition.line &&
-            reference.line <= definition.endLine,
-        )
-        .toSorted((left, right) => right.line - left.line)[0];
-      return { ...reference, enclosing: enclosing?.name };
-    });
+      continue;
+    let enclosing;
+    for (const definition of analysis.defsByFile.get(reference.file) ?? []) {
+      if (
+        reference.line >= definition.line &&
+        reference.line <= definition.endLine &&
+        (enclosing === undefined || definition.line > enclosing.line)
+      )
+        enclosing = definition;
+    }
+    found.push({ ...reference, enclosing: enclosing?.name });
+  }
+  analysis.callersByName.set(name, found);
+  return found;
 }
 
 function callees(index, name) {
-  const known = new Set(index.defs.map((definition) => definition.name));
+  const analysis = analyzeIndex(index);
+  const references = analyzeReferences(index, analysis);
   const found = new Set();
   for (const definition of getNode(index, name)) {
-    for (const reference of index.refs) {
+    for (const reference of references.refsByFile.get(definition.file) ?? []) {
       if (
-        reference.file === definition.file &&
         reference.line >= definition.line &&
         reference.line <= definition.endLine &&
         reference.name !== name &&
-        known.has(reference.name)
+        analysis.knownNames.has(reference.name)
       )
         found.add(reference.name);
     }
@@ -419,10 +469,11 @@ function deadSymbols(index) {
 }
 
 function listFiles(index) {
+  const definitionCounts = analyzeIndex(index).definitionCounts;
   return index.files
     .map((file) => ({
       file,
-      defs: index.defs.filter((definition) => definition.file === file).length,
+      defs: definitionCounts.get(file) ?? 0,
     }))
     .toSorted((left, right) => right.defs - left.defs || left.file.localeCompare(right.file));
 }
@@ -433,20 +484,18 @@ function estimateTokens(characters) {
 
 export function repoMap(index, focus, budget) {
   const fragments = focus.filter((value) => value.length > 0);
-  // Sort key computed once per definition, not per comparison: `callers` scans
-  // every ref (and, per match, every def) to answer for one name, so calling
-  // it from inside the comparator re-runs that scan on the order of n log n
-  // times instead of n — quadratic-and-a-bit in the defs/refs count, and slow
-  // enough to look hung on a real repository.
-  const callerCounts = new Map(
-    index.defs.map((definition) => [definition, callers(index, definition.name).length]),
-  );
+  const callerCounts = new Map();
+  for (const definition of index.defs) {
+    if (!callerCounts.has(definition.name)) {
+      callerCounts.set(definition.name, callers(index, definition.name).length);
+    }
+  }
   const ranked = [...index.defs].toSorted((left, right) => {
     const leftFocus = fragments.some((fragment) => left.file.includes(fragment)) ? 1 : 0;
     const rightFocus = fragments.some((fragment) => right.file.includes(fragment)) ? 1 : 0;
     return (
       rightFocus - leftFocus ||
-      callerCounts.get(right) - callerCounts.get(left) ||
+      callerCounts.get(right.name) - callerCounts.get(left.name) ||
       left.file.localeCompare(right.file)
     );
   });

@@ -120,11 +120,7 @@ describe("sypi-codegraph", () => {
     }
   });
 
-  it("repoMap computes each symbol's caller count once, not once per sort comparison", () => {
-    // Eight symbols is enough that Array#toSorted runs well over eight
-    // comparisons — a per-comparison implementation would call `callers()`
-    // (and so `index.refs.filter`) more than eight times; the fixed
-    // once-per-symbol precompute calls it exactly `defs.length` times.
+  it("repoMap builds reference lookups once and reuses them across queries", () => {
     const source = Array.from(
       { length: 8 },
       (_, index) => `export function sym${index}() { return sym${(index + 1) % 8}(); }`,
@@ -132,15 +128,48 @@ describe("sypi-codegraph", () => {
     const index = buildIndex(new Map([["a.ts", source]]), 1000);
     expect(index.defs).toHaveLength(8);
 
-    let filterCalls = 0;
+    let iterations = 0;
     const tracedRefs = new Proxy(index.refs, {
       get(target, prop, receiver): unknown {
-        if (prop === "filter") filterCalls += 1;
+        if (prop === Symbol.iterator) iterations += 1;
         return Reflect.get(target, prop, receiver);
       },
     });
-    repoMap({ ...index, refs: tracedRefs }, [], 1_000_000);
-    expect(filterCalls).toBe(index.defs.length);
+    const tracedIndex = { ...index, refs: tracedRefs };
+    repoMap(tracedIndex, [], 1_000_000);
+    repoMap(tracedIndex, [], 1_000_000);
+    expect(iterations).toBe(1);
+  });
+
+  it("keeps declaration extraction behavior across every supported definition kind", () => {
+    const source = [
+      "export interface Shape {}",
+      "export type Name = string;",
+      "export const enum Mode { On }",
+      "export abstract class Base {}",
+      "export async function load() {}",
+      "export const arrow = async () => {};",
+      "export const expression = function () {};",
+      "export const value = 1;",
+      "export let mutable = 1;",
+      "class Methods {",
+      "  protected async run() {}",
+      "}",
+    ].join("\n");
+    const index = buildIndex(new Map([["definitions.ts", source]]), 1000);
+    expect(index.defs.map(({ kind, name }) => `${kind}:${name}`)).toEqual([
+      "interface:Shape",
+      "type:Name",
+      "enum:Mode",
+      "class:Base",
+      "function:load",
+      "function:arrow",
+      "function:expression",
+      "const:value",
+      "variable:mutable",
+      "class:Methods",
+      "method:run",
+    ]);
   });
 
   it("builds only after enabled session start", async () => {
