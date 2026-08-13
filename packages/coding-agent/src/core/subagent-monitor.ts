@@ -434,6 +434,8 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
     readMode = false;
     deps.requestRender();
   };
+  const clampHint = (hint: string, width: number): string =>
+    deps.fg("dim", clampLines([hint], width)[0] ?? hint);
   const pointerAction = (index: number): void => {
     switch (index) {
       case POINTER_STOP:
@@ -475,7 +477,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
             width,
           ),
           deps.fg("dim", clampLines(["actions · esc back"], width)[0] ?? ""),
-          legendLine(MONITOR_READ_BINDINGS, width, (hint) => deps.fg("dim", hint)),
+          clampHint(SUBAGENT_MONITOR_READ_HINT, width),
         ];
         pointerActions.set(lines.length - 2, POINTER_BACK);
         context?.publish({
@@ -508,7 +510,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
           [
             deps.fg("dim", "no subagents this session"),
             deps.fg("dim", "start background work from /agents"),
-            legendLine(MONITOR_BINDINGS, width, (hint) => deps.fg("dim", hint)),
+            clampHint(SUBAGENT_MONITOR_HINT, width),
           ],
           width,
         );
@@ -533,7 +535,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
           ],
           width,
         ),
-        legendLine(MONITOR_BINDINGS, width, (hint) => deps.fg("dim", hint)),
+        clampHint(SUBAGENT_MONITOR_HINT, width),
       ];
       const actionRow =
         (currentPersona === undefined ? 0 : 1) + listLines.length + 1 + detail.length;

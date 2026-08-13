@@ -191,7 +191,7 @@ function framedOverlay(
     const frameInner = Math.max(1, width - 4);
     const contentWidth = Math.max(1, frameInner - CENTERED_BODY_PADDING);
     const indentation = " ".repeat(CENTERED_BODY_PADDING);
-    const legend = options.legend?.(frameInner)[0];
+    const legend = options.legend?.(Math.max(1, frameInner - 2))[0];
     const bodyRows = rows === undefined ? undefined : Math.max(1, rows - 4);
     const panelBackground = bindSurfacePainter(theme, "panelBg", width);
     return card({

@@ -100,7 +100,7 @@ export function modalComponent(inner: Component, options: ModalComponentOptions)
     const body = renderInner(contentWidth, bodyRows, bodyContext).map(
       (line) => `${" ".repeat(BODY_PADDING)}${line}`,
     );
-    const legend = options.legend?.(frameInner)[0];
+    const legend = options.legend?.(Math.max(1, frameInner - 2))[0];
     const panelBackground = bindSurfacePainter(options.theme, "panelBg", width);
     return card({
       title: span("accent", options.title),

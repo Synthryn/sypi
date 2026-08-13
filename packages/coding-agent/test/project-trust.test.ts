@@ -1,8 +1,15 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Component, RenderContext, RenderedRegion, TUI } from "@synthryn/sypi-tui";
+import {
+  type Component,
+  type RenderContext,
+  type RenderedRegion,
+  type TUI,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { APP_NAME, CONFIG_DIR_NAME } from "../src/config.ts";
 import type { ExtensionUIContext, ProjectTrustContext } from "../src/core/extensions/types.ts";
 import { createProjectTrustPicker, resolveProjectTrusted } from "../src/core/project-trust.ts";
 import type { OverlayFactory } from "../src/core/tui/overlay.ts";
@@ -124,7 +131,7 @@ describe("project trust shared picker", () => {
 
   it("uses shared modal chrome when the TUI host exposes custom boards", async () => {
     const ui = customUi((component) => {
-      expect(component.render(20).every((line) => line.length <= 20)).toBe(true);
+      expect(component.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
       const rendered = regions();
       const lines = component.render(80, rendered.context);
       expect(lines.join("\n")).toContain("Trust project folder?");
@@ -161,7 +168,7 @@ describe("project trust host fallbacks", () => {
       resolveProjectTrusted({ cwd, trustStore, projectTrustContext: context(ui) }),
     ).resolves.toBe(true);
     expect(ui.select).toHaveBeenCalledWith(
-      `Trust project folder?\n${cwd}\n\nThis allows SyPi to load .sypi settings and resources, install missing project packages, and execute project extensions.`,
+      `Trust project folder?\n${cwd}\n\nThis allows ${APP_NAME} to load ${CONFIG_DIR_NAME} settings and resources, install missing project packages, and execute project extensions.`,
       expect.arrayContaining(["trust", "trust (this session only)", "do not trust"]),
     );
     expect(trustStore.get(cwd)).toBeNull();
