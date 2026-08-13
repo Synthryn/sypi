@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
+import type { ThinkingLevel, ToolExecutionMode } from "@synthryn/sypi-agent-core";
 import type { Transport } from "@synthryn/sypi-ai";
 import type { TUI } from "@synthryn/sypi-tui";
 import type { AppearanceMode } from "../../../core/appearance.ts";
@@ -93,6 +93,8 @@ export interface SettingsConfig {
   steeringMode: "all" | "one-at-a-time";
   followUpMode: "all" | "one-at-a-time";
   workingIndicator: "derived" | "model-intent";
+  showWorkingStatus: boolean;
+  toolExecutionMode: ToolExecutionMode;
   transport: Transport;
   httpIdleTimeoutMs: number;
   thinkingLevel: ThinkingLevel;
@@ -102,6 +104,7 @@ export interface SettingsConfig {
   terminalTheme: TerminalTheme;
   availableThemes: string[];
   hideThinkingBlock: boolean;
+  toolOutputExpanded: boolean;
   showCacheMissNotices: boolean;
   collapseChangelog: boolean;
   enableInstallTelemetry: boolean;
@@ -109,10 +112,13 @@ export interface SettingsConfig {
   treeFilterMode: "default" | "no-tools" | "user-only" | "labeled-only" | "all";
   showHardwareCursor: boolean;
   editorPaddingX: number;
+  composerPlaceholder: string;
   outputPad: 0 | 1;
   autocompleteMaxVisible: number;
+  composerHistoryLimit: number;
   quietStartup: boolean;
   updateCheck: boolean;
+  showStarInvite: boolean;
   defaultProjectTrust: DefaultProjectTrust;
   clearOnShrink: boolean;
   showTerminalProgress: boolean;
@@ -239,6 +245,8 @@ export interface SettingsCallbacks {
   onSteeringModeChange: (mode: "all" | "one-at-a-time") => void;
   onFollowUpModeChange: (mode: "all" | "one-at-a-time") => void;
   onWorkingIndicatorChange: (mode: "derived" | "model-intent") => void;
+  onShowWorkingStatusChange: (shown: boolean) => void;
+  onToolExecutionModeChange: (mode: ToolExecutionMode) => void;
   onTransportChange: (transport: Transport) => void;
   onHttpIdleTimeoutMsChange: (timeoutMs: number) => void;
   onThinkingLevelChange: (level: ThinkingLevel) => void;
@@ -246,6 +254,7 @@ export interface SettingsCallbacks {
   onAppearanceChange: (appearance: AppearanceMode) => void;
   onThemePreview?: (theme: string) => void;
   onHideThinkingBlockChange: (hidden: boolean) => void;
+  onToolOutputExpandedChange: (expanded: boolean) => void;
   onShowCacheMissNoticesChange: (shown: boolean) => void;
   onCollapseChangelogChange: (collapsed: boolean) => void;
   onEnableInstallTelemetryChange: (enabled: boolean) => void;
@@ -255,10 +264,13 @@ export interface SettingsCallbacks {
   ) => void;
   onShowHardwareCursorChange: (enabled: boolean) => void;
   onEditorPaddingXChange: (padding: number) => void;
+  onComposerPlaceholderChange: (placeholder: string | undefined) => void;
   onOutputPadChange: (padding: 0 | 1) => void;
   onAutocompleteMaxVisibleChange: (maxVisible: number) => void;
+  onComposerHistoryLimitChange: (limit: number) => void;
   onQuietStartupChange: (enabled: boolean) => void;
   onUpdateCheckChange: (enabled: boolean) => void;
+  onShowStarInviteChange: (enabled: boolean) => void;
   onDefaultProjectTrustChange: (defaultProjectTrust: DefaultProjectTrust) => void;
   onClearOnShrinkChange: (enabled: boolean) => void;
   onShowTerminalProgressChange: (enabled: boolean) => void;

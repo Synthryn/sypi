@@ -11,6 +11,10 @@ import type {
 } from "./settings-config.ts";
 import { SelectSubmenu, TextSettingSubmenu, ThemeSubmenu } from "./settings-submenus.ts";
 import { StatuslineOrderSubmenu, statuslineOrderSummary } from "./statusline-order.ts";
+import {
+  DEFAULT_COMPOSER_PLACEHOLDER,
+  normalizeComposerPlaceholder,
+} from "../../../core/composer-placeholder.ts";
 
 const THINKING_DESCRIPTIONS: Record<ThinkingLevel, string> = {
   off: "no reasoning",
@@ -33,6 +37,18 @@ export interface SettingsRowSnapshots {
   budgets: ThinkingBudgetsSettings;
   branchSummary: { reserveTokens: number; skipPrompt: boolean };
   compactionTokens: { reserveTokens: number; keepRecentTokens: number };
+}
+
+export function composerHistorySettingRow(config: SettingsConfig): SettingItem {
+  return {
+    id: "composer-history-limit",
+    label: "prompt history limit",
+    description:
+      "prompts kept in memory for up/down recall; 0 disables recall but does not change saved sessions (0-500)",
+    searchTerms: "composer prompt history recall up down memory limit disable",
+    currentValue: String(config.composerHistoryLimit),
+    values: ["0", "25", "50", "100", "250", "500"],
+  };
 }
 
 export function compactionSettingRows(
@@ -209,6 +225,28 @@ export function externalEditorSettingRow(config: SettingsConfig): SettingItem {
         "command run when opening the current message externally; empty restores $VISUAL/$EDITOR or nano",
         config.externalEditorCommand,
         (value) => done(value === "" ? "default" : value),
+        () => done(),
+      ),
+  };
+}
+
+export function composerPlaceholderSettingRow(config: SettingsConfig): SettingItem {
+  const currentValue =
+    config.composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER
+      ? "default"
+      : config.composerPlaceholder;
+  return {
+    id: "composer-placeholder",
+    label: "composer placeholder",
+    description: "hint shown only while the message composer is empty; it is never sent",
+    searchTerms: "editor input message prompt starter empty hint",
+    currentValue,
+    submenu: (value: string, done: (selectedValue?: string) => void) =>
+      new TextSettingSubmenu(
+        "composer placeholder",
+        "single-line hint for an empty message; empty restores the built-in text",
+        value === "default" ? "" : value,
+        (next) => done(normalizeComposerPlaceholder(next) ?? "default"),
         () => done(),
       ),
   };

@@ -406,6 +406,7 @@ export async function createAgentSession(
       tools: [],
     },
     convertToLlm: convertToLlmWithBlockImages,
+    toolExecution: settingsManager.getToolExecutionMode(),
     streamFn: async (streamModel, context, streamOptions) => {
       session?.captureLiveSideRequestPrefix(streamModel, context, {
         sessionId: streamOptions?.sessionId,

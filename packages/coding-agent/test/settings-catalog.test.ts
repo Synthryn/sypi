@@ -91,6 +91,7 @@ describe("Settings catalog", () => {
 
   it("categorizes update-check as an interaction setting", () => {
     expect(categorizeSetting("update-check")).toBe("interaction");
+    expect(categorizeSetting("star-invite")).toBe("advanced");
   });
 
   it("gives context, tools, files, and shell their own host tabs", () => {

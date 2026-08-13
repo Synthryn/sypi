@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
+import type { ThinkingLevel, ToolExecutionMode } from "@synthryn/sypi-agent-core";
 import type { Transport } from "@synthryn/sypi-ai";
 import type { AppearanceMode } from "./appearance.ts";
 import type { MotionLevel } from "./tui/motion.ts";
@@ -20,7 +20,7 @@ export type {
   FirstRunOutcome,
   FirstRunState,
 };
-export type { AppearanceMode, MotionLevel, ThinkingLevel };
+export type { AppearanceMode, MotionLevel, ThinkingLevel, ToolExecutionMode };
 
 export interface CompactionSettings {
   enabled?: boolean; // default: true
@@ -124,17 +124,21 @@ export interface Settings {
   transport?: TransportSetting; // default: "auto"
   steeringMode?: "all" | "one-at-a-time";
   followUpMode?: "all" | "one-at-a-time";
+  toolExecution?: ToolExecutionMode; // default: "parallel"
   workingIndicator?: "derived" | "model-intent"; // default: "derived"; "model-intent" adds an intent phrase to every tool call
+  showWorkingStatus?: boolean; // default: true - show the live working indicator while the agent runs
   theme?: string;
   compaction?: CompactionSettings;
   branchSummary?: BranchSummarySettings;
   retry?: RetrySettings;
   hideThinkingBlock?: boolean;
+  toolOutputExpanded?: boolean; // default: false - initial expansion state for tool cards
   showCacheMissNotices?: boolean; // default: false - show transcript notices for significant prompt-cache misses
   externalEditor?: string; // Command for Ctrl+G external editor; takes precedence over VISUAL/EDITOR
   shellPath?: string; // Custom shell path (e.g., for Cygwin users on Windows); supports leading ~ expansion
   quietStartup?: boolean;
   updateCheck?: boolean; // default: true - check for a new version once a day at launch
+  showStarInvite?: boolean; // default: true - occasionally show the dismissible GitHub star invite
   defaultProjectTrust?: DefaultProjectTrust; // default: "ask"; global setting only
   discovery?: DiscoverySettings; // discovery feature switchboard (defaults in getDiscoverySettings)
   shellCommandPrefix?: string; // Prefix prepended to every bash command (e.g., "shopt -s expand_aliases" for alias support)
@@ -156,8 +160,10 @@ export interface Settings {
   treeFilterMode?: "default" | "no-tools" | "user-only" | "labeled-only" | "all"; // Default filter when opening /tree
   thinkingBudgets?: ThinkingBudgetsSettings; // Custom token budgets for thinking levels
   editorPaddingX?: number; // Horizontal padding for input editor (default: 0)
+  composerPlaceholder?: string; // Single-line hint shown while the message composer is empty
   outputPad?: 0 | 1; // Horizontal padding for chat message output (default: 1)
   autocompleteMaxVisible?: number; // Max visible items in autocomplete dropdown (default: 5)
+  composerHistoryLimit?: number; // In-memory prompt recall entries (default: 100, max: 500, 0 disables)
   showHardwareCursor?: boolean; // Show terminal cursor while still positioning it for IME
   markdown?: MarkdownSettings;
   warnings?: WarningSettings;

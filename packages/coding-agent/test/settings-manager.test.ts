@@ -324,6 +324,38 @@ describe("SettingsManager", () => {
     });
   });
 
+  describe("composer history limit", () => {
+    it("defaults malformed values and clamps numeric bounds", () => {
+      expect(SettingsManager.inMemory().getComposerHistoryLimit()).toBe(100);
+      expect(SettingsManager.inMemory({ composerHistoryLimit: -4 }).getComposerHistoryLimit()).toBe(
+        0,
+      );
+      expect(
+        SettingsManager.inMemory({ composerHistoryLimit: 14.9 }).getComposerHistoryLimit(),
+      ).toBe(14);
+      expect(
+        SettingsManager.inMemory({ composerHistoryLimit: 900 }).getComposerHistoryLimit(),
+      ).toBe(500);
+
+      writeFileSync(
+        join(agentDir, "settings.json"),
+        JSON.stringify({ composerHistoryLimit: "unbounded" }),
+      );
+      expect(SettingsManager.create(projectDir, agentDir).getComposerHistoryLimit()).toBe(100);
+    });
+
+    it("persists the bounded value", async () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+      manager.setComposerHistoryLimit(900);
+      await manager.flush();
+
+      expect(manager.getComposerHistoryLimit()).toBe(500);
+      expect(
+        JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")).composerHistoryLimit,
+      ).toBe(500);
+    });
+  });
+
   describe("first-run reset", () => {
     it("clears the first-run receipt so the next launch replays onboarding", async () => {
       const settingsPath = join(agentDir, "settings.json");
@@ -542,6 +574,62 @@ describe("SettingsManager", () => {
     });
   });
 
+  describe("toolOutputExpanded", () => {
+    it("defaults to collapsed and persists expansion", async () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+
+      expect(manager.getToolOutputExpanded()).toBe(false);
+
+      manager.setToolOutputExpanded(true);
+      await manager.flush();
+
+      expect(manager.getToolOutputExpanded()).toBe(true);
+      const savedSettings = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf-8"));
+      expect(savedSettings.toolOutputExpanded).toBe(true);
+    });
+
+    it("treats malformed values as collapsed", () => {
+      writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ toolOutputExpanded: "yes" }));
+
+      expect(SettingsManager.create(projectDir, agentDir).getToolOutputExpanded()).toBe(false);
+    });
+  });
+
+  describe("composerPlaceholder", () => {
+    it("falls back when the stored value is malformed", () => {
+      writeFileSync(
+        join(agentDir, "settings.json"),
+        JSON.stringify({ composerPlaceholder: { text: "not a string" } }),
+      );
+
+      expect(SettingsManager.create(projectDir, agentDir).getComposerPlaceholder()).toBe(
+        "Ask anything, edit files, run tools",
+      );
+    });
+
+    it("defaults, sanitizes terminal control text, and restores the default", async () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+
+      expect(manager.getComposerPlaceholder()).toBe("Ask anything, edit files, run tools");
+
+      manager.setComposerPlaceholder("\x1b[31m  Make this mine\r\nplease  \x1b[0m");
+      await manager.flush();
+
+      expect(manager.getComposerPlaceholder()).toBe("Make this mine please");
+      expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8"))).toMatchObject({
+        composerPlaceholder: "Make this mine please",
+      });
+
+      manager.setComposerPlaceholder(" \t\n ");
+      await manager.flush();
+
+      expect(manager.getComposerPlaceholder()).toBe("Ask anything, edit files, run tools");
+      expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8"))).not.toHaveProperty(
+        "composerPlaceholder",
+      );
+    });
+  });
+
   describe("outputPad", () => {
     it("should default to 1 and persist binary values", async () => {
       const manager = SettingsManager.create(projectDir, agentDir);
@@ -695,6 +783,52 @@ describe("SettingsManager", () => {
     });
   });
 
+  describe("working status", () => {
+    it("defaults to visible when unset or malformed", () => {
+      expect(SettingsManager.create(projectDir, agentDir).getShowWorkingStatus()).toBe(true);
+
+      writeFileSync(
+        join(agentDir, "settings.json"),
+        JSON.stringify({ showWorkingStatus: "false" }),
+      );
+      expect(SettingsManager.create(projectDir, agentDir).getShowWorkingStatus()).toBe(true);
+    });
+
+    it("persists the visibility preference", async () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+      manager.setShowWorkingStatus(false);
+      await manager.flush();
+
+      const savedSettings = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8"));
+      expect(savedSettings.showWorkingStatus).toBe(false);
+      expect(SettingsManager.create(projectDir, agentDir).getShowWorkingStatus()).toBe(false);
+    });
+  });
+
+  describe("GitHub star invite", () => {
+    it("defaults to enabled and ignores malformed values", () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+      expect(manager.getShowStarInvite()).toBe(true);
+
+      writeFileSync(
+        join(agentDir, "settings.json"),
+        JSON.stringify({ showStarInvite: "sometimes" }),
+      );
+      expect(SettingsManager.create(projectDir, agentDir).getShowStarInvite()).toBe(true);
+    });
+
+    it("persists the preference", async () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+
+      manager.setShowStarInvite(false);
+      await manager.flush();
+
+      const savedSettings = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf-8"));
+      expect(savedSettings.showStarInvite).toBe(false);
+      expect(SettingsManager.create(projectDir, agentDir).getShowStarInvite()).toBe(false);
+    });
+  });
+
   describe("surfaced settings setters", () => {
     it("persists proxy, editor, shell, session, network, and budget settings", async () => {
       const manager = SettingsManager.create(projectDir, agentDir);
@@ -804,6 +938,28 @@ describe("SettingsManager", () => {
       writeFileSync(settingsPath, JSON.stringify({ steeringMode: "all" }));
       const manager = SettingsManager.create(projectDir, agentDir);
       expect(manager.getWorkingIndicator()).toBe("derived");
+    });
+  });
+
+  describe("tool execution mode", () => {
+    it("defaults malformed or absent values to parallel", () => {
+      expect(SettingsManager.create(projectDir, agentDir).getToolExecutionMode()).toBe("parallel");
+
+      writeFileSync(
+        join(agentDir, "settings.json"),
+        JSON.stringify({ toolExecution: "interleaved" }),
+      );
+      expect(SettingsManager.create(projectDir, agentDir).getToolExecutionMode()).toBe("parallel");
+    });
+
+    it("persists sequential execution", async () => {
+      const manager = SettingsManager.create(projectDir, agentDir);
+      manager.setToolExecutionMode("sequential");
+      await manager.flush();
+
+      expect(SettingsManager.create(projectDir, agentDir).getToolExecutionMode()).toBe(
+        "sequential",
+      );
     });
   });
 });

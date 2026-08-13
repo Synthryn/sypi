@@ -14,6 +14,10 @@ import { stripAnsi } from "../../../utils/ansi.ts";
 import { FRAME_GLYPHS } from "../../../core/tui/frame.ts";
 import { theme } from "../theme/theme.ts";
 import { CustomEditor } from "./custom-editor.ts";
+import {
+  DEFAULT_COMPOSER_PLACEHOLDER,
+  normalizeComposerPlaceholder,
+} from "../../../core/composer-placeholder.ts";
 
 const { tl: TL, tr: TR, bl: BL, br: BR, h: H, v: V } = FRAME_GLYPHS.rounded;
 
@@ -30,8 +34,11 @@ const RAIL_PAD = 2;
  * absent, never half-drawn.
  */
 const FRAME_MIN_COLUMNS = RAIL_COLUMNS + 1;
-const PROMPT_STARTER = "Ask anything, edit files, run tools";
 const GOAL_ICON = "";
+
+export interface ComposerEditorOptions extends EditorOptions {
+  readonly placeholder?: string;
+}
 
 function padToWidth(value: string, width: number): string {
   const clipped = truncateToWidth(value, width, "");
@@ -49,14 +56,17 @@ export class ComposerEditor extends CustomEditor {
   private queueActive = false;
   private planMode = false;
   private goal: string | undefined;
+  private placeholder: string;
 
   constructor(
     tui: TUI,
     editorTheme: EditorTheme,
     keybindings: KeybindingsManager,
-    options?: EditorOptions,
+    options?: ComposerEditorOptions,
   ) {
     super(tui, editorTheme, keybindings, options);
+    this.placeholder =
+      normalizeComposerPlaceholder(options?.placeholder) ?? DEFAULT_COMPOSER_PLACEHOLDER;
     this.composerTheme = editorTheme.composer ?? {
       frame: editorTheme.borderColor,
       label: editorTheme.borderColor,
@@ -88,6 +98,13 @@ export class ComposerEditor extends CustomEditor {
     if (this.goal === normalized) return;
     this.goal = normalized;
     this.invalidate();
+  }
+
+  setPlaceholder(placeholder: string): void {
+    const normalized = normalizeComposerPlaceholder(placeholder) ?? DEFAULT_COMPOSER_PLACEHOLDER;
+    if (this.placeholder === normalized) return;
+    this.placeholder = normalized;
+    this.tui.requestRender();
   }
 
   override render(width: number, context?: RenderContext): string[] {
@@ -161,7 +178,7 @@ export class ComposerEditor extends CustomEditor {
     const contentWidth = Math.max(1, width - paddingX * 2);
     const cursor = this.focused ? `${CURSOR_MARKER}\x1b[7m \x1b[0m` : "";
     const available = Math.max(0, contentWidth - visibleWidth(cursor));
-    const starter = theme.fg("muted", truncateToWidth(PROMPT_STARTER, available, ""));
+    const starter = theme.fg("muted", truncateToWidth(this.placeholder, available, ""));
     return `${" ".repeat(paddingX)}${cursor}${starter}${" ".repeat(
       Math.max(0, contentWidth - visibleWidth(cursor) - visibleWidth(starter)),
     )}${" ".repeat(paddingX)}`;

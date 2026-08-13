@@ -294,6 +294,7 @@ export interface EditorTheme {
 export interface EditorOptions {
   paddingX?: number;
   autocompleteMaxVisible?: number;
+  historyLimit?: number;
 }
 
 const COMMAND_PALETTE_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
@@ -315,6 +316,14 @@ const PALETTE_SIDE_MARGIN = 2;
 const PALETTE_FRAME_MIN_WIDTH = 5;
 
 const ATTACHMENT_AUTOCOMPLETE_DEBOUNCE_MS = 20;
+const DEFAULT_HISTORY_LIMIT = 100;
+const MAX_HISTORY_LIMIT = 500;
+
+function normalizeHistoryLimit(limit: number): number {
+  return Number.isFinite(limit)
+    ? Math.max(0, Math.min(MAX_HISTORY_LIMIT, Math.floor(limit)))
+    : DEFAULT_HISTORY_LIMIT;
+}
 const DEFAULT_AUTOCOMPLETE_TRIGGER_CHARACTERS = ["@", "#"];
 
 function isCommandPalettePrefix(prefix: string): boolean {
@@ -617,6 +626,7 @@ export class Editor implements Component, Focusable {
 
   // Prompt history for up/down navigation
   private history: string[] = [];
+  private historyLimit: number;
   private historyIndex: number = -1; // -1 = not browsing, 0 = most recent, 1 = older, etc.
   private historyDraft: EditorState | null = null;
 
@@ -651,6 +661,7 @@ export class Editor implements Component, Focusable {
     this.tui = tui;
     this.theme = theme;
     this.borderColor = theme.borderColor;
+    this.historyLimit = normalizeHistoryLimit(options.historyLimit ?? DEFAULT_HISTORY_LIMIT);
     const paddingX = options.paddingX ?? 0;
     this.paddingX = Number.isFinite(paddingX) ? Math.max(0, Math.floor(paddingX)) : 0;
     const maxVisible = options.autocompleteMaxVisible ?? 5;
@@ -709,6 +720,18 @@ export class Editor implements Component, Focusable {
     }
   }
 
+  getHistoryLimit(): number {
+    return this.historyLimit;
+  }
+
+  setHistoryLimit(limit: number): void {
+    const normalized = normalizeHistoryLimit(limit);
+    if (this.historyLimit === normalized) return;
+    this.historyLimit = normalized;
+    this.history.splice(normalized);
+    this.exitHistoryBrowsing();
+  }
+
   setAutocompleteProvider(provider: AutocompleteProvider): void {
     if (this.isDisposed) return;
     // Swapping the provider (startup extension rebind) must not discard an
@@ -729,15 +752,13 @@ export class Editor implements Component, Focusable {
    * Called after successful submission.
    */
   addToHistory(text: string): void {
+    if (this.historyLimit === 0) return;
     const trimmed = text.trim();
     if (!trimmed) return;
     // Don't add consecutive duplicates
     if (this.history.length > 0 && this.history[0] === trimmed) return;
     this.history.unshift(trimmed);
-    // Limit history size
-    if (this.history.length > 100) {
-      this.history.pop();
-    }
+    this.history.splice(this.historyLimit);
   }
 
   /** Read-only composer history for host-owned fuzzy recall surfaces. */

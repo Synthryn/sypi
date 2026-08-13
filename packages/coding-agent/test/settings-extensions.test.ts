@@ -29,7 +29,9 @@ function config(): SettingsConfig {
     enableSkillCommands: true,
     steeringMode: "all",
     followUpMode: "all",
+    toolExecutionMode: "parallel",
     workingIndicator: "derived",
+    showWorkingStatus: true,
     transport: "auto",
     httpIdleTimeoutMs: 30_000,
     thinkingLevel: "off",
@@ -39,6 +41,7 @@ function config(): SettingsConfig {
     terminalTheme: "dark",
     availableThemes: ["dark"],
     hideThinkingBlock: false,
+    toolOutputExpanded: false,
     showCacheMissNotices: true,
     collapseChangelog: false,
     enableInstallTelemetry: false,
@@ -46,10 +49,13 @@ function config(): SettingsConfig {
     treeFilterMode: "default",
     showHardwareCursor: false,
     editorPaddingX: 0,
+    composerPlaceholder: "Ask anything, edit files, run tools",
     outputPad: 0,
     autocompleteMaxVisible: 5,
+    composerHistoryLimit: 100,
     quietStartup: false,
     updateCheck: true,
+    showStarInvite: true,
     defaultProjectTrust: "ask",
     clearOnShrink: false,
     showTerminalProgress: true,
@@ -84,13 +90,16 @@ function callbacks(): SettingsCallbacks {
     onEnableSkillCommandsChange: noop,
     onSteeringModeChange: noop,
     onFollowUpModeChange: noop,
+    onToolExecutionModeChange: noop,
     onWorkingIndicatorChange: noop,
+    onShowWorkingStatusChange: noop,
     onTransportChange: noop,
     onHttpIdleTimeoutMsChange: noop,
     onThinkingLevelChange: noop,
     onThemeChange: noop,
     onAppearanceChange: noop,
     onHideThinkingBlockChange: noop,
+    onToolOutputExpandedChange: noop,
     onShowCacheMissNoticesChange: noop,
     onCollapseChangelogChange: noop,
     onEnableInstallTelemetryChange: noop,
@@ -98,10 +107,13 @@ function callbacks(): SettingsCallbacks {
     onTreeFilterModeChange: noop,
     onShowHardwareCursorChange: noop,
     onEditorPaddingXChange: noop,
+    onComposerPlaceholderChange: noop,
     onOutputPadChange: noop,
     onAutocompleteMaxVisibleChange: noop,
+    onComposerHistoryLimitChange: noop,
     onQuietStartupChange: noop,
     onUpdateCheckChange: noop,
+    onShowStarInviteChange: noop,
     onDefaultProjectTrustChange: noop,
     onClearOnShrinkChange: noop,
     onShowTerminalProgressChange: noop,
@@ -269,6 +281,41 @@ describe("Settings extensions surface", () => {
     expect(inputs).toEqual(["x"]);
     expect(disposed).toBe(true);
     expect(selector.render(80).join("\n")).not.toContain("direct extension catalog");
+  });
+
+  it("keeps an omitted extension value renderable while preserving empty values", () => {
+    const selector = new SettingsSelectorComponent(
+      {
+        ...config(),
+        contributions: [
+          {
+            id: "extension-empty-value",
+            tab: "extensions",
+            category: "extensions",
+            label: "empty value",
+            description: "exercise the extension value boundary",
+            currentValue: undefined as unknown as string,
+            open: noop,
+          },
+          {
+            id: "extension-space-value",
+            tab: "extensions",
+            category: "extensions",
+            label: "space value",
+            description: "preserve a valid space-only value",
+            currentValue: " ",
+            open: noop,
+          },
+        ],
+        settingsDeepLink: "extensions",
+      },
+      callbacks(),
+    );
+
+    expect(() => selector.render(160)).not.toThrow();
+    const text = selector.render(160).join("\n");
+    expect(text).toContain("empty value");
+    expect(text).toContain("space value");
   });
 
   it("settles direct content cancellation before leaving the tab", () => {

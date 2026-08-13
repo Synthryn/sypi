@@ -161,6 +161,7 @@ function settings(state: WorkspaceState): Record<string, unknown> {
     defaultModel: "mock-model",
     quietStartup: true,
     updateCheck: true,
+    showStarInvite: true,
     theme: "dark",
     ui: { motion: "none" },
     firstRun: completed,

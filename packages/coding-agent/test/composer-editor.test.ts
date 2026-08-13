@@ -138,6 +138,31 @@ describe("package composer", () => {
     expect(composer.render(80).join("\n")).not.toContain("Ask anything, edit files, run tools");
   });
 
+  it("renders a live, inert custom placeholder without changing composer input", () => {
+    initTheme("dark");
+    const tui = new TUI(new VirtualTerminal(160, 24));
+    const requestRender = vi.spyOn(tui, "requestRender");
+    const composer = new ComposerEditor(tui, getEditorTheme(), KeybindingsManager.create(), {
+      placeholder: "Start with the smallest useful change",
+    });
+    composer.focused = true;
+
+    for (const width of [20, 80, 160]) {
+      const lines = composer.render(width);
+      expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+    }
+    expect(composer.render(80).join("\n")).toContain("Start with the smallest useful change");
+
+    composer.setPlaceholder("\x1b[31m  Make it yours\nnow  \x1b[0m");
+    expect(requestRender).toHaveBeenCalledOnce();
+    expect(composer.getText()).toBe("");
+    expect(composer.render(80).join("\n")).toContain("Make it yours now");
+    expect(composer.render(80).join("\n")).not.toContain("[31m");
+
+    composer.handleInput("x");
+    expect(composer.render(80).join("\n")).not.toContain("Make it yours now");
+  });
+
   it("advertises the quick-entry prefixes when space allows", () => {
     initTheme("dark");
     const composer = new ComposerEditor(

@@ -38,6 +38,11 @@ export interface EditorComponent extends Component {
   /** Add text to history for up/down navigation */
   addToHistory?(text: string): void;
 
+  /** Bound in-memory prompt recall; zero disables it. */
+  setHistoryLimit?(limit: number): void;
+
+  getHistoryLimit?(): number;
+
   insertTextAtCursor?(text: string): void;
 
   /**

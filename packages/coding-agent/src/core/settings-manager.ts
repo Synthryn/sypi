@@ -34,6 +34,10 @@ import {
   type FirstRunState,
 } from "./first-run.ts";
 import { migrateSettings } from "./settings-migrations.ts";
+import {
+  DEFAULT_COMPOSER_PLACEHOLDER,
+  normalizeComposerPlaceholder,
+} from "./composer-placeholder.ts";
 
 import type {
   AppearanceMode,
@@ -45,6 +49,7 @@ import type {
   Settings,
   ThinkingBudgetsSettings,
   ThinkingLevel,
+  ToolExecutionMode,
   TransportSetting,
   WarningSettings,
 } from "./settings-types.ts";
@@ -170,6 +175,17 @@ export class SettingsManager extends SettingsManagerStorage {
     this.save();
   }
 
+  getToolExecutionMode(): ToolExecutionMode {
+    const value = this.settings.toolExecution;
+    return value === "sequential" || value === "parallel" ? value : "parallel";
+  }
+
+  setToolExecutionMode(mode: ToolExecutionMode): void {
+    this.globalSettings.toolExecution = mode;
+    this.markModified("toolExecution");
+    this.save();
+  }
+
   getWorkingIndicator(): "derived" | "model-intent" {
     return this.settings.workingIndicator || "derived";
   }
@@ -177,6 +193,18 @@ export class SettingsManager extends SettingsManagerStorage {
   setWorkingIndicator(mode: "derived" | "model-intent"): void {
     this.globalSettings.workingIndicator = mode;
     this.markModified("workingIndicator");
+    this.save();
+  }
+
+  getShowWorkingStatus(): boolean {
+    return typeof this.settings.showWorkingStatus === "boolean"
+      ? this.settings.showWorkingStatus
+      : true;
+  }
+
+  setShowWorkingStatus(show: boolean): void {
+    this.globalSettings.showWorkingStatus = show;
+    this.markModified("showWorkingStatus");
     this.save();
   }
 
@@ -478,6 +506,11 @@ export class SettingsManager extends SettingsManagerStorage {
     return this.settings.hideThinkingBlock ?? false;
   }
 
+  getToolOutputExpanded(): boolean {
+    const value: unknown = this.settings.toolOutputExpanded;
+    return typeof value === "boolean" ? value : false;
+  }
+
   getShowCacheMissNotices(): boolean {
     return this.settings.showCacheMissNotices ?? false;
   }
@@ -511,6 +544,12 @@ export class SettingsManager extends SettingsManagerStorage {
   setHideThinkingBlock(hide: boolean): void {
     this.globalSettings.hideThinkingBlock = hide;
     this.markModified("hideThinkingBlock");
+    this.save();
+  }
+
+  setToolOutputExpanded(expanded: boolean): void {
+    this.globalSettings.toolOutputExpanded = expanded;
+    this.markModified("toolOutputExpanded");
     this.save();
   }
 
@@ -549,6 +588,16 @@ export class SettingsManager extends SettingsManagerStorage {
   setUpdateCheckEnabled(enabled: boolean): void {
     this.globalSettings.updateCheck = enabled;
     this.markModified("updateCheck");
+    this.save();
+  }
+
+  getShowStarInvite(): boolean {
+    return typeof this.settings.showStarInvite === "boolean" ? this.settings.showStarInvite : true;
+  }
+
+  setShowStarInvite(enabled: boolean): void {
+    this.globalSettings.showStarInvite = enabled;
+    this.markModified("showStarInvite");
     this.save();
   }
 
@@ -964,6 +1013,24 @@ export class SettingsManager extends SettingsManagerStorage {
     this.save();
   }
 
+  getComposerPlaceholder(): string {
+    return (
+      normalizeComposerPlaceholder(this.settings.composerPlaceholder) ??
+      DEFAULT_COMPOSER_PLACEHOLDER
+    );
+  }
+
+  setComposerPlaceholder(placeholder: string | undefined): void {
+    const normalized = normalizeComposerPlaceholder(placeholder);
+    if (normalized === undefined) {
+      delete this.globalSettings.composerPlaceholder;
+    } else {
+      this.globalSettings.composerPlaceholder = normalized;
+    }
+    this.markModified("composerPlaceholder");
+    this.save();
+  }
+
   getOutputPad(): 0 | 1 {
     return this.settings.outputPad === 0 ? 0 : 1;
   }
@@ -981,6 +1048,21 @@ export class SettingsManager extends SettingsManagerStorage {
   setAutocompleteMaxVisible(maxVisible: number): void {
     this.globalSettings.autocompleteMaxVisible = Math.max(3, Math.min(20, Math.floor(maxVisible)));
     this.markModified("autocompleteMaxVisible");
+    this.save();
+  }
+
+  getComposerHistoryLimit(): number {
+    const limit = this.settings.composerHistoryLimit;
+    if (typeof limit !== "number" || !Number.isFinite(limit)) return 100;
+    return Math.max(0, Math.min(500, Math.floor(limit)));
+  }
+
+  setComposerHistoryLimit(limit: number): void {
+    this.globalSettings.composerHistoryLimit =
+      typeof limit === "number" && Number.isFinite(limit)
+        ? Math.max(0, Math.min(500, Math.floor(limit)))
+        : 100;
+    this.markModified("composerHistoryLimit");
     this.save();
   }
 

@@ -79,16 +79,17 @@ export default function (sypi: ExtensionAPI): void {
 }
 ```
 
-| Method                           | Signature                                                                                                                               |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `registerCommand(name, options)` | `registerCommand(name: string, options: Omit<RegisteredCommand, "name" \| "sourceInfo">): void`                                         |
-| `registerTool(tool)`             | `registerTool<TParams extends TSchema, TDetails, TState>(tool: ToolDefinition<TParams, TDetails, TState>): void`                        |
-| `registerShortcut(key, options)` | `registerShortcut(shortcut: KeyId, options: { description?: string; handler: (ctx: ExtensionContext) => Promise<void> \| void }): void` |
-| `registerFlag(name, options)`    | `registerFlag(name: string, options: { description?: string; type: "boolean" \| "string"; default?: boolean \| string }): void`         |
-| `registerSettingsTab(tab)`       | `registerSettingsTab(tab: SettingsTabRegistration): void`                                                                               |
-| `registerSettingsRow(row)`       | `registerSettingsRow(row: SettingsRowRegistration): void`                                                                               |
-| `registerSettingsRoute(route)`   | `registerSettingsRoute(route: SettingsRouteRegistration): void`                                                                         |
-| `on(event, handler)`             | `on(event: ExtensionEvent, handler: ExtensionHandler<E, R>): void`                                                                      |
+| Method                                 | Signature                                                                                                                               |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `readRegistrationScopedSettings(name)` | `readRegistrationScopedSettings(name: string): Readonly<Record<string, unknown>> \| undefined`                                          |
+| `registerCommand(name, options)`       | `registerCommand(name: string, options: Omit<RegisteredCommand, "name" \| "sourceInfo">): void`                                         |
+| `registerTool(tool)`                   | `registerTool<TParams extends TSchema, TDetails, TState>(tool: ToolDefinition<TParams, TDetails, TState>): void`                        |
+| `registerShortcut(key, options)`       | `registerShortcut(shortcut: KeyId, options: { description?: string; handler: (ctx: ExtensionContext) => Promise<void> \| void }): void` |
+| `registerFlag(name, options)`          | `registerFlag(name: string, options: { description?: string; type: "boolean" \| "string"; default?: boolean \| string }): void`         |
+| `registerSettingsTab(tab)`             | `registerSettingsTab(tab: SettingsTabRegistration): void`                                                                               |
+| `registerSettingsRow(row)`             | `registerSettingsRow(row: SettingsRowRegistration): void`                                                                               |
+| `registerSettingsRoute(route)`         | `registerSettingsRoute(route: SettingsRouteRegistration): void`                                                                         |
+| `on(event, handler)`                   | `on(event: ExtensionEvent, handler: ExtensionHandler<E, R>): void`                                                                      |
 
 The command options carry `description`, `hidden`, `getArgumentCompletions`, and the `handler`. The handler receives the rest of the line as one string and a command context. Set `hidden: true` for a compatibility name that dispatches but stays out of the palette.
 
@@ -124,6 +125,81 @@ keep related rows together. `currentValue()` should read through
 `ctx.updateScopedSettings()` so global and trusted project layering remains intact. Keep a custom
 route for richer boards and pickers, or use it as a single "manage details" row alongside simple
 declarative toggles.
+
+### Extension-owned Settings example
+
+This extension registers its own tab, a two-value toggle, and a bounded select. Replace
+`review-notes` in every `extension-` identifier with a slug unique to your extension. The host
+rejects malformed or colliding tab and row registrations.
+
+```ts
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
+
+const SETTINGS_SCOPE = "extension-review-notes";
+const TAB_ID = "extension-review-notes";
+const ENABLED_VALUES = ["on", "off"] as const;
+const DETAIL_VALUES = ["compact", "balanced", "detailed"] as const;
+
+function detailValue(value: unknown): (typeof DETAIL_VALUES)[number] {
+  return DETAIL_VALUES.find((candidate) => candidate === value) ?? "balanced";
+}
+
+export default function (sypi: ExtensionAPI): void {
+  sypi.registerSettingsTab({
+    id: TAB_ID,
+    label: "Review notes",
+    description: "Configure how review notes are prepared",
+    order: 100,
+  });
+
+  sypi.registerSettingsRow({
+    id: "extension-review-notes-enabled",
+    tab: TAB_ID,
+    group: "Behavior",
+    label: "Enabled",
+    description: "Prepare review notes after a run",
+    values: ENABLED_VALUES,
+    currentValue: () =>
+      sypi.readRegistrationScopedSettings(SETTINGS_SCOPE)?.["enabled"] === false ? "off" : "on",
+    change: (value, ctx) => {
+      ctx.updateScopedSettings(SETTINGS_SCOPE, (current) => ({
+        ...(current ?? {}),
+        enabled: value === "on",
+      }));
+    },
+  });
+
+  sypi.registerSettingsRow({
+    id: "extension-review-notes-detail",
+    tab: TAB_ID,
+    group: "Behavior",
+    label: "Detail",
+    description: "Choose how much detail each note includes",
+    values: DETAIL_VALUES,
+    currentValue: () =>
+      detailValue(sypi.readRegistrationScopedSettings(SETTINGS_SCOPE)?.["detail"]),
+    change: (value, ctx) => {
+      ctx.updateScopedSettings(SETTINGS_SCOPE, (current) => ({
+        ...(current ?? {}),
+        detail: detailValue(value),
+      }));
+    },
+  });
+}
+```
+
+The named scope belongs to the active profile. `readRegistrationScopedSettings()` returns that
+global profile block with any trusted project override layered on top. `updateScopedSettings()`
+updates only the active global profile block and preserves its sibling fields; it never rewrites a
+project override. Consequently, a trusted project value continues to win after a global update,
+and switching profiles selects a different global block.
+
+Use rows for values that fit a short, fixed `values` list. Use `registerSettingsRoute()` when the
+interaction needs a custom board, picker, validation flow, or several dependent fields.
+
+> Warning: Settings values are visible to the user. Never expose credentials, tokens, or values
+> derived from secrets in a row, description, label, or custom route. Keep them behind the host
+> credential and authentication boundaries.
 
 The full catalog of events, contexts, and options is in [Write an extension](../build/write-an-extension.md).
 

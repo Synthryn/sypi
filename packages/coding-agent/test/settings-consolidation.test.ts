@@ -41,7 +41,9 @@ function config(): SettingsConfig {
     enableSkillCommands: true,
     steeringMode: "all",
     followUpMode: "all",
+    toolExecutionMode: "parallel",
     workingIndicator: "derived",
+    showWorkingStatus: true,
     transport: "auto",
     httpIdleTimeoutMs: 30_000,
     thinkingLevel: "off",
@@ -51,6 +53,7 @@ function config(): SettingsConfig {
     terminalTheme: "dark",
     availableThemes: ["dark"],
     hideThinkingBlock: false,
+    toolOutputExpanded: false,
     showCacheMissNotices: true,
     collapseChangelog: false,
     enableInstallTelemetry: false,
@@ -58,10 +61,13 @@ function config(): SettingsConfig {
     treeFilterMode: "default",
     showHardwareCursor: false,
     editorPaddingX: 0,
+    composerPlaceholder: "Ask anything, edit files, run tools",
     outputPad: 0,
     autocompleteMaxVisible: 5,
+    composerHistoryLimit: 100,
     quietStartup: false,
     updateCheck: true,
+    showStarInvite: true,
     defaultProjectTrust: "ask",
     clearOnShrink: false,
     showTerminalProgress: true,
@@ -96,13 +102,16 @@ function callbacks(): SettingsCallbacks {
     onEnableSkillCommandsChange: noop,
     onSteeringModeChange: noop,
     onFollowUpModeChange: noop,
+    onToolExecutionModeChange: noop,
     onWorkingIndicatorChange: noop,
+    onShowWorkingStatusChange: noop,
     onTransportChange: noop,
     onHttpIdleTimeoutMsChange: noop,
     onThinkingLevelChange: noop,
     onThemeChange: noop,
     onAppearanceChange: noop,
     onHideThinkingBlockChange: noop,
+    onToolOutputExpandedChange: noop,
     onShowCacheMissNoticesChange: noop,
     onCollapseChangelogChange: noop,
     onEnableInstallTelemetryChange: noop,
@@ -110,10 +119,13 @@ function callbacks(): SettingsCallbacks {
     onTreeFilterModeChange: noop,
     onShowHardwareCursorChange: noop,
     onEditorPaddingXChange: noop,
+    onComposerPlaceholderChange: noop,
     onOutputPadChange: noop,
     onAutocompleteMaxVisibleChange: noop,
+    onComposerHistoryLimitChange: noop,
     onQuietStartupChange: noop,
     onUpdateCheckChange: noop,
+    onShowStarInviteChange: noop,
     onDefaultProjectTrustChange: noop,
     onClearOnShrinkChange: noop,
     onShowTerminalProgressChange: noop,
@@ -227,7 +239,11 @@ describe("Settings consolidation", () => {
     const catalog = buildSettingsRowCatalog(config(), callbacks());
     const rows = catalog.build(noop);
     const expected: ReadonlyArray<readonly [string, string]> = [
+      ["working-status", "interaction"],
+      ["tool-execution-mode", "tools"],
+      ["tool-output-expanded", "interaction"],
       ["double-escape-action", "interaction"],
+      ["composer-placeholder", "interaction"],
       ["external-editor", "interaction"],
       ["branch-summary-skip-prompt", "context"],
       ["branch-summary-reserve", "context"],
@@ -249,6 +265,7 @@ describe("Settings consolidation", () => {
       ["npm-command", "shell"],
       ["session-dir", "files"],
       ["code-block-indent", "appearance"],
+      ["star-invite", "advanced"],
       ["budget-minimal", "context"],
       ["budget-low", "context"],
       ["budget-medium", "context"],
@@ -260,6 +277,10 @@ describe("Settings consolidation", () => {
       expect(categorizeSetting(id), `category of ${id}`).toBe(category);
       expect(row?.description, `description of ${id}`).not.toBe("");
     }
+    expect(rows.find((item) => item.id === "composer-placeholder")).toMatchObject({
+      currentValue: "default",
+      description: expect.stringContaining("never sent"),
+    });
     expect(rows.find((item) => item.id === "compaction-reserve")).toBeDefined();
     expect(rows.find((item) => item.id === "compaction-keep-recent")).toBeDefined();
     for (const nestedGroupId of [
@@ -426,16 +447,25 @@ describe("Settings consolidation", () => {
     const callbacksWithRoutes: SettingsCallbacks = {
       ...callbacks(),
       onDoubleEscapeActionChange: (action) => routes.push(`double-escape:${action}`),
+      onToolExecutionModeChange: (mode) => routes.push(`tool-execution:${mode}`),
+      onShowWorkingStatusChange: (shown) => routes.push(`working-status:${shown}`),
       onEnableAnalyticsChange: (enabled) => routes.push(`analytics:${enabled}`),
       onEnableTelemetryChange: (enabled) => routes.push(`telemetry:${enabled}`),
       onWebSocketConnectTimeoutMsChange: (timeoutMs) => routes.push(`websocket:${timeoutMs}`),
       onHttpProxyChange: (proxy) => routes.push(`proxy:${String(proxy)}`),
       onSessionDirChange: (dir) => routes.push(`session:${String(dir)}`),
       onExternalEditorChange: (command) => routes.push(`editor:${String(command)}`),
+      onComposerPlaceholderChange: (placeholder) =>
+        routes.push(`placeholder:${String(placeholder)}`),
       onCodeBlockIndentChange: (indent) => routes.push(`indent:${indent}`),
+      onShowStarInviteChange: (enabled) => routes.push(`star-invite:${enabled}`),
+      onToolOutputExpandedChange: (expanded) => routes.push(`tools:${expanded}`),
+      onComposerHistoryLimitChange: (limit) => routes.push(`history:${String(limit)}`),
     };
     const contributions: ReadonlyMap<string, SettingsContribution> = new Map();
     applySettingChange("double-escape-action", "fork", callbacksWithRoutes, contributions);
+    applySettingChange("tool-execution-mode", "sequential", callbacksWithRoutes, contributions);
+    applySettingChange("working-status", "hidden", callbacksWithRoutes, contributions);
     applySettingChange("analytics", "true", callbacksWithRoutes, contributions);
     applySettingChange("telemetry", "true", callbacksWithRoutes, contributions);
     applySettingChange("websocket-timeout", "0", callbacksWithRoutes, contributions);
@@ -443,9 +473,16 @@ describe("Settings consolidation", () => {
     applySettingChange("http-proxy", "http://127.0.0.1:8080", callbacksWithRoutes, contributions);
     applySettingChange("session-dir", "unset", callbacksWithRoutes, contributions);
     applySettingChange("external-editor", "default", callbacksWithRoutes, contributions);
+    applySettingChange("composer-placeholder", "Make it mine", callbacksWithRoutes, contributions);
+    applySettingChange("composer-placeholder", "default", callbacksWithRoutes, contributions);
     applySettingChange("code-block-indent", "    ", callbacksWithRoutes, contributions);
+    applySettingChange("star-invite", "false", callbacksWithRoutes, contributions);
+    applySettingChange("tool-output-expanded", "expanded", callbacksWithRoutes, contributions);
+    applySettingChange("composer-history-limit", "250", callbacksWithRoutes, contributions);
     expect(routes).toEqual([
       "double-escape:fork",
+      "tool-execution:sequential",
+      "working-status:false",
       "analytics:true",
       "telemetry:true",
       "websocket:0",
@@ -453,8 +490,36 @@ describe("Settings consolidation", () => {
       "proxy:http://127.0.0.1:8080",
       "session:undefined",
       "editor:undefined",
+      "placeholder:Make it mine",
+      "placeholder:undefined",
       "indent:    ",
+      "star-invite:false",
+      "tools:true",
+      "history:250",
     ]);
+  });
+
+  it.each(widths)("keeps the working-status control width-safe at %i columns", (width) => {
+    const selector = new SettingsSelectorComponent(
+      { ...config(), settingsDeepLink: "interaction/working-status" },
+      callbacks(),
+    );
+    const lines = selector.render(width);
+
+    expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+    expect(lines.join("\n")).toContain("working status");
+  });
+
+  it.each(widths)("keeps the star invite preference usable at %i columns", (width) => {
+    const selector = new SettingsSelectorComponent(
+      { ...config(), settingsDeepLink: "advanced/star-invite" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    const lines = selector.render(width, context(regions));
+
+    expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+    expect(regions.some((region) => region.id === "settings-item-star-invite")).toBe(true);
   });
 
   it("keeps customization aliases out of autocomplete and routes their bare forms into Settings", () => {

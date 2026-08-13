@@ -1,3 +1,4 @@
+import type { ToolExecutionMode } from "@synthryn/sypi-agent-core";
 import type { Transport } from "@synthryn/sypi-ai";
 import type { SettingsContribution } from "../../../core/tui/settings-contributions.ts";
 import { HTTP_IDLE_TIMEOUT_CHOICES } from "../../../core/http-dispatcher.ts";
@@ -43,6 +44,12 @@ export function applySettingChange(
     case "working-indicator":
       callbacks.onWorkingIndicatorChange(newValue as "derived" | "model-intent");
       break;
+    case "working-status":
+      callbacks.onShowWorkingStatusChange(newValue === "shown");
+      break;
+    case "tool-execution-mode":
+      callbacks.onToolExecutionModeChange(newValue as ToolExecutionMode);
+      break;
     case "follow-up-mode":
       callbacks.onFollowUpModeChange(newValue as "all" | "one-at-a-time");
       break;
@@ -59,6 +66,9 @@ export function applySettingChange(
     case "hide-thinking":
       callbacks.onHideThinkingBlockChange(newValue === "true");
       break;
+    case "tool-output-expanded":
+      callbacks.onToolOutputExpandedChange(newValue === "expanded");
+      break;
     case "cache-miss-notices":
       callbacks.onShowCacheMissNoticesChange(newValue === "true");
       break;
@@ -70,6 +80,9 @@ export function applySettingChange(
       break;
     case "update-check":
       callbacks.onUpdateCheckChange(newValue === "true");
+      break;
+    case "star-invite":
+      callbacks.onShowStarInviteChange(newValue === "true");
       break;
     case "install-telemetry":
       callbacks.onEnableInstallTelemetryChange(newValue === "true");
@@ -95,11 +108,17 @@ export function applySettingChange(
     case "editor-padding":
       callbacks.onEditorPaddingXChange(parseInt(newValue, 10));
       break;
+    case "composer-placeholder":
+      callbacks.onComposerPlaceholderChange(newValue === "default" ? undefined : newValue);
+      break;
     case "output-padding":
       callbacks.onOutputPadChange(newValue === "0" ? 0 : 1);
       break;
     case "autocomplete-max-visible":
       callbacks.onAutocompleteMaxVisibleChange(parseInt(newValue, 10));
+      break;
+    case "composer-history-limit":
+      callbacks.onComposerHistoryLimitChange(parseInt(newValue, 10));
       break;
     case "clear-on-shrink":
       callbacks.onClearOnShrinkChange(newValue === "true");

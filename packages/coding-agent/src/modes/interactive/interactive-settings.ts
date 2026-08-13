@@ -67,6 +67,7 @@ export interface InteractiveSettingsHost {
   readonly streamingComponent: AssistantMessageComponent | undefined;
   hideThinkingBlock: boolean;
   outputPad: number;
+  setToolsExpanded(expanded: boolean): void;
   profileOptions(): EffectiveProfileOptions;
   presentationSettingSummary(): string;
   createPresentationProfileSelector(onDone: () => void): PresentationProfileSelectorComponent;
@@ -81,6 +82,8 @@ export interface InteractiveSettingsHost {
   setupAutocompleteProvider(): void;
   updateEditorBorderColor(): void;
   rebuildChatFromMessages(): void;
+  setWorkingVisible(visible: boolean): void;
+  renderStartupSurface(): void;
   startFirstRunSetup(intent: "onboarding" | "defaults"): Promise<void>;
 }
 
@@ -147,6 +150,8 @@ export function showInteractiveSettings(
           steeringMode: host.session.steeringMode,
           followUpMode: host.session.followUpMode,
           workingIndicator: host.settingsManager.getWorkingIndicator(),
+          showWorkingStatus: host.settingsManager.getShowWorkingStatus(),
+          toolExecutionMode: host.session.agent.toolExecution,
           transport: host.settingsManager.getTransport(),
           httpIdleTimeoutMs: host.settingsManager.getHttpIdleTimeoutMs(),
           thinkingLevel: host.session.thinkingLevel,
@@ -160,6 +165,7 @@ export function showInteractiveSettings(
           terminalTheme: host.themeController.getTerminalTheme(),
           availableThemes: getAvailableThemes(),
           hideThinkingBlock: host.hideThinkingBlock,
+          toolOutputExpanded: host.settingsManager.getToolOutputExpanded(),
           collapseChangelog: host.settingsManager.getCollapseChangelog(),
           enableInstallTelemetry: host.settingsManager.getEnableInstallTelemetry(),
           enableTelemetry: host.settingsManager.getEnableTelemetry(),
@@ -168,10 +174,13 @@ export function showInteractiveSettings(
           showCacheMissNotices: host.settingsManager.getShowCacheMissNotices(),
           defaultProjectTrust: host.settingsManager.getDefaultProjectTrust(),
           editorPaddingX: host.settingsManager.getEditorPaddingX(),
+          composerPlaceholder: host.settingsManager.getComposerPlaceholder(),
           outputPad: host.settingsManager.getOutputPad(),
           autocompleteMaxVisible: host.settingsManager.getAutocompleteMaxVisible(),
+          composerHistoryLimit: host.settingsManager.getComposerHistoryLimit(),
           quietStartup: host.settingsManager.getQuietStartup(),
           updateCheck: host.settingsManager.getUpdateCheckEnabled(),
+          showStarInvite: host.settingsManager.getShowStarInvite(),
           clearOnShrink: host.settingsManager.getClearOnShrink(),
           showTerminalProgress: host.settingsManager.getShowTerminalProgress(),
           warnings: host.settingsManager.getWarnings(),
@@ -367,6 +376,14 @@ export function showInteractiveSettings(
           onWorkingIndicatorChange: (mode) => {
             host.settingsManager.setWorkingIndicator(mode);
           },
+          onShowWorkingStatusChange: (shown) => {
+            host.settingsManager.setShowWorkingStatus(shown);
+            host.setWorkingVisible(shown);
+          },
+          onToolExecutionModeChange: (mode) => {
+            host.settingsManager.setToolExecutionMode(mode);
+            host.session.agent.toolExecution = mode;
+          },
           onTransportChange: (transport) => {
             host.settingsManager.setTransport(transport);
             host.session.agent.transport = transport;
@@ -400,6 +417,10 @@ export function showInteractiveSettings(
             host.chatContainer.clear();
             host.rebuildChatFromMessages();
           },
+          onToolOutputExpandedChange: (expanded) => {
+            host.settingsManager.setToolOutputExpanded(expanded);
+            host.setToolsExpanded(expanded);
+          },
           onShowCacheMissNoticesChange: (shown) => {
             host.settingsManager.setShowCacheMissNotices(shown);
             host.rebuildChatFromMessages();
@@ -419,6 +440,10 @@ export function showInteractiveSettings(
           onUpdateCheckChange: (enabled) => {
             host.settingsManager.setUpdateCheckEnabled(enabled);
           },
+          onShowStarInviteChange: (enabled) => {
+            host.settingsManager.setShowStarInvite(enabled);
+            host.renderStartupSurface();
+          },
           onDefaultProjectTrustChange: (defaultProjectTrust) => {
             host.settingsManager.setDefaultProjectTrust(defaultProjectTrust);
           },
@@ -435,6 +460,10 @@ export function showInteractiveSettings(
             if (host.editor !== host.defaultEditor && host.editor.setPaddingX !== undefined) {
               host.editor.setPaddingX(padding);
             }
+          },
+          onComposerPlaceholderChange: (placeholder) => {
+            host.settingsManager.setComposerPlaceholder(placeholder);
+            host.defaultEditor.setPlaceholder(host.settingsManager.getComposerPlaceholder());
           },
           onOutputPadChange: (padding) => {
             host.settingsManager.setOutputPad(padding);
@@ -465,6 +494,13 @@ export function showInteractiveSettings(
               host.editor.setAutocompleteMaxVisible !== undefined
             ) {
               host.editor.setAutocompleteMaxVisible(maxVisible);
+            }
+          },
+          onComposerHistoryLimitChange: (limit) => {
+            host.settingsManager.setComposerHistoryLimit(limit);
+            host.defaultEditor.setHistoryLimit(limit);
+            if (host.editor !== host.defaultEditor) {
+              host.editor.setHistoryLimit?.(limit);
             }
           },
           onClearOnShrinkChange: (enabled) => {

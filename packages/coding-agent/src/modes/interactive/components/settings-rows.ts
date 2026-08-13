@@ -32,6 +32,8 @@ import { themePackagesSettingRow } from "./settings-theme-package-rows.ts";
 import {
   branchSummarySettingRows,
   compactionSettingRows,
+  composerPlaceholderSettingRow,
+  composerHistorySettingRow,
   externalEditorSettingRow,
   presentationSettingRow,
   retrySettingRows,
@@ -60,6 +62,10 @@ export const DEFAULT_PROJECT_TRUST_BY_LABEL = new Map(
 function settingsDocumentSummary(document: Readonly<Record<string, unknown>>): string {
   const count = Object.keys(document).length;
   return `${count} key${count === 1 ? "" : "s"}`;
+}
+
+function normalizeContributionValue(value: unknown): string {
+  return typeof value === "string" ? value : "";
 }
 
 export interface SettingsRowCatalog {
@@ -197,6 +203,7 @@ export function buildSettingsRowCatalog(
       currentValue: String(config.editorPaddingX),
       values: ["0", "1", "2", "3"],
     },
+    composerPlaceholderSettingRow(config),
     {
       id: "output-padding",
       label: "output padding",
@@ -211,6 +218,7 @@ export function buildSettingsRowCatalog(
       currentValue: String(config.autocompleteMaxVisible),
       values: ["3", "5", "7", "10", "15", "20"],
     },
+    composerHistorySettingRow(config),
     {
       id: "clear-on-shrink",
       label: "clear on shrink",
@@ -255,6 +263,22 @@ export function buildSettingsRowCatalog(
       values: ["derived", "model-intent"],
     },
     {
+      id: "working-status",
+      label: "working status",
+      description: "show the live activity indicator while the agent is running",
+      currentValue: config.showWorkingStatus ? "shown" : "hidden",
+      values: ["shown", "hidden"],
+    },
+    {
+      id: "tool-execution-mode",
+      label: "tool call scheduling",
+      description:
+        "run independent tool calls in parallel, or execute every call sequentially in response order",
+      searchTerms: "tools calls execution concurrency parallel sequential order",
+      currentValue: config.toolExecutionMode,
+      values: ["parallel", "sequential"],
+    },
+    {
       id: "follow-up-mode",
       label: "follow-up mode",
       description: `${followUpKey} queues follow-up messages until agent stops. 'one-at-a-time': deliver one, wait for response. 'all': deliver all at once.`,
@@ -284,6 +308,15 @@ export function buildSettingsRowCatalog(
       values: ["true", "false"],
     },
     {
+      id: "tool-output-expanded",
+      label: "tool output default",
+      description:
+        "choose whether tool cards start expanded or collapsed; the live expand shortcut still overrides the current session",
+      searchTerms: "tools results cards expand collapse default",
+      currentValue: config.toolOutputExpanded ? "expanded" : "collapsed",
+      values: ["collapsed", "expanded"],
+    },
+    {
       id: "cache-miss-notices",
       label: "cache miss notices",
       description: "show transcript notices for significant prompt-cache misses",
@@ -309,6 +342,14 @@ export function buildSettingsRowCatalog(
       label: "update check",
       description: "check for a new version once a day at launch",
       currentValue: config.updateCheck ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
+      id: "star-invite",
+      label: "GitHub star invite",
+      description: "occasionally show a dismissible GitHub star invite on the idle home screen",
+      searchTerms: "startup home promotion repository",
+      currentValue: config.showStarInvite ? "true" : "false",
       values: ["true", "false"],
     },
     {
@@ -556,13 +597,13 @@ export function buildSettingsRowCatalog(
   }
   const contentByCategory = settingsContentByCategory(contributions);
   for (const contribution of contributions.values()) {
+    const currentValue = normalizeContributionValue(contribution.currentValue);
     items.push({
       id: contribution.id,
       label: contribution.label,
       description: contribution.description,
-      currentValue: contribution.currentValue,
-      values:
-        contribution.values === undefined ? [contribution.currentValue] : [...contribution.values],
+      currentValue,
+      values: contribution.values === undefined ? [currentValue] : [...contribution.values],
       ...(contribution.group === undefined ? {} : { group: contribution.group }),
     });
   }

@@ -121,6 +121,14 @@ type SetToolsExpandedThis = {
   showStatus(message: string): void;
 };
 
+type SetWorkingVisibleThis = {
+  workingVisible: boolean;
+  session: { isStreaming: boolean };
+  activeStatusIndicator: { kind: string } | undefined;
+  clearStatusIndicator(kind?: string): void;
+  ui: { requestRender(): void };
+};
+
 type CreateExtensionUIContextThis = {
   runtimeHost: typeof usageRuntimeHost;
   session: { settingsManager: { getTheme(): string | undefined; setTheme(theme: string): void } };
@@ -163,6 +171,7 @@ const interactivePrototype = InteractiveMode.prototype as unknown as {
   ): void;
   renderStartupSurface(this: StartupSurfaceThis): void;
   setToolsExpanded(this: SetToolsExpandedThis, expanded: boolean): void;
+  setWorkingVisible(this: SetWorkingVisibleThis, visible: boolean): void;
   createExtensionUIContext(this: CreateExtensionUIContextThis): ExtensionUIContext;
   showExtensionCustom<T>(
     this: ShowExtensionCustomThis,
@@ -466,6 +475,26 @@ describe("InteractiveMode.setToolsExpanded", () => {
     expect(loadedResourcesChild.setExpanded).toHaveBeenCalledWith(true);
     expect(chatChild.setExpanded).toHaveBeenCalledWith(true);
     expect(showStatus).toHaveBeenCalledWith("tool output: expanded");
+  });
+});
+
+describe("InteractiveMode.setWorkingVisible", () => {
+  test("hides an active working indicator immediately", () => {
+    const clearStatusIndicator = vi.fn<(kind?: string) => void>();
+    const requestRender = vi.fn<() => void>();
+    const fakeThis: SetWorkingVisibleThis = {
+      workingVisible: true,
+      session: { isStreaming: true },
+      activeStatusIndicator: { kind: "working" },
+      clearStatusIndicator,
+      ui: { requestRender },
+    };
+
+    interactivePrototype.setWorkingVisible.call(fakeThis, false);
+
+    expect(fakeThis.workingVisible).toBe(false);
+    expect(clearStatusIndicator).toHaveBeenCalledWith("working");
+    expect(requestRender).toHaveBeenCalledOnce();
   });
 });
 

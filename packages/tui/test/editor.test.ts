@@ -316,6 +316,38 @@ void describe("Editor component", () => {
       assert.strictEqual(editor.getText(), "prompt 5");
     });
 
+    void it("uses a configured prompt history limit", () => {
+      const editor = new Editor(createTestTUI(), defaultEditorTheme, { historyLimit: 2 });
+
+      editor.addToHistory("first");
+      editor.addToHistory("second");
+      editor.addToHistory("third");
+
+      editor.handleInput("\x1b[A");
+      editor.handleInput("\x1b[A");
+      editor.handleInput("\x1b[A");
+
+      assert.strictEqual(editor.getText(), "second");
+    });
+
+    void it("can disable prompt recall and trim existing history live", () => {
+      const editor = new Editor(createTestTUI(), defaultEditorTheme);
+      editor.addToHistory("first");
+      editor.addToHistory("second");
+
+      editor.setHistoryLimit(1);
+      assert.strictEqual(editor.getHistoryLimit(), 1);
+      editor.handleInput("\x1b[A");
+      editor.handleInput("\x1b[A");
+      assert.strictEqual(editor.getText(), "second");
+
+      editor.setText("");
+      editor.setHistoryLimit(0);
+      editor.addToHistory("third");
+      editor.handleInput("\x1b[A");
+      assert.strictEqual(editor.getText(), "");
+    });
+
     void it("places cursor at start after browsing history upward", () => {
       const editor = new Editor(createTestTUI(), defaultEditorTheme);
 

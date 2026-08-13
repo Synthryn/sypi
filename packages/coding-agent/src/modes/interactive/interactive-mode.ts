@@ -412,6 +412,7 @@ export class InteractiveMode {
   private readonly starInvite = new StarInvite({
     cachePath: starInviteStatePath(getAgentDir()),
     offline: process.env["SYPI_OFFLINE"] !== undefined,
+    isEnabled: () => this.settingsManager.getShowStarInvite(),
     notice: {
       text: `star sypi on github · ${STAR_REPO_URL} · s open · d dismiss`,
       url: STAR_REPO_URL,
@@ -621,9 +622,12 @@ export class InteractiveMode {
     setKeybindings(this.keybindings);
     const editorPaddingX = this.settingsManager.getEditorPaddingX();
     const autocompleteMaxVisible = this.settingsManager.getAutocompleteMaxVisible();
+    const composerHistoryLimit = this.settingsManager.getComposerHistoryLimit();
     this.defaultEditor = new ComposerEditor(this.ui, getEditorTheme(), this.keybindings, {
       paddingX: editorPaddingX,
       autocompleteMaxVisible,
+      historyLimit: composerHistoryLimit,
+      placeholder: this.settingsManager.getComposerPlaceholder(),
     });
     this.editor = this.defaultEditor;
     this.editorContainer = new Container();
@@ -695,6 +699,8 @@ export class InteractiveMode {
 
     // Load hide thinking block setting
     this.hideThinkingBlock = this.settingsManager.getHideThinkingBlock();
+    this.toolOutputExpanded = this.settingsManager.getToolOutputExpanded();
+    this.workingVisible = this.settingsManager.getShowWorkingStatus();
     this.outputPad = this.settingsManager.getOutputPad();
 
     // Register themes from resource loader and initialize
@@ -1232,6 +1238,8 @@ export class InteractiveMode {
     configureHttpDispatcher(this.settingsManager.getHttpIdleTimeoutMs());
     this.footerDataProvider.setCwd(this.sessionManager.getCwd());
     this.hideThinkingBlock = this.settingsManager.getHideThinkingBlock();
+    this.setToolsExpanded(this.settingsManager.getToolOutputExpanded());
+    this.setWorkingVisible(this.settingsManager.getShowWorkingStatus());
     this.outputPad = this.settingsManager.getOutputPad();
     this.ui.setShowHardwareCursor(this.settingsManager.getShowHardwareCursor());
     const clearOnShrink = this.settingsManager.getClearOnShrink();
@@ -1241,13 +1249,17 @@ export class InteractiveMode {
     }
     const editorPaddingX = this.settingsManager.getEditorPaddingX();
     const autocompleteMaxVisible = this.settingsManager.getAutocompleteMaxVisible();
+    const composerHistoryLimit = this.settingsManager.getComposerHistoryLimit();
     this.defaultEditor.setPaddingX(editorPaddingX);
     this.defaultEditor.setAutocompleteMaxVisible(autocompleteMaxVisible);
+    this.defaultEditor.setHistoryLimit(composerHistoryLimit);
+    this.defaultEditor.setPlaceholder(this.settingsManager.getComposerPlaceholder());
     this.defaultEditor.setQueueActive(this.session.isStreaming || this.session.isCompacting);
     this.updateGoalDisplay();
     if (this.editor !== this.defaultEditor) {
       this.editor.setPaddingX?.(editorPaddingX);
       this.editor.setAutocompleteMaxVisible?.(autocompleteMaxVisible);
+      this.editor.setHistoryLimit?.(composerHistoryLimit);
     }
   }
 
@@ -1423,7 +1435,7 @@ export class InteractiveMode {
     }
   }
 
-  private setWorkingVisible(visible: boolean): void {
+  setWorkingVisible(visible: boolean): void {
     this.workingVisible = visible;
     if (!visible) {
       this.clearStatusIndicator("working");
@@ -1539,7 +1551,7 @@ export class InteractiveMode {
     delete this.defaultEditor.onExtensionShortcut;
     this.updateTerminalTitle();
     this.workingMessage = undefined;
-    this.workingVisible = true;
+    this.setWorkingVisible(this.settingsManager.getShowWorkingStatus());
     this.setWorkingIndicator();
     if (this.activeStatusIndicator?.kind === "working") {
       this.activeStatusIndicator.setMessage(
@@ -1909,6 +1921,7 @@ export class InteractiveMode {
     editor.setGoal?.(readActiveGoal(this.sessionManager.getEntries()));
     editor.setPaddingX?.(this.defaultEditor.getPaddingX());
     editor.setAutocompleteMaxVisible?.(this.defaultEditor.getAutocompleteMaxVisible());
+    editor.setHistoryLimit?.(this.defaultEditor.getHistoryLimit());
     if (this.autocompleteProvider) editor.setAutocompleteProvider?.(this.autocompleteProvider);
 
     const customEditor = editor as unknown as Record<string, unknown>;
@@ -3398,7 +3411,7 @@ export class InteractiveMode {
     this.setToolsExpanded(!this.toolOutputExpanded);
   }
 
-  private setToolsExpanded(expanded: boolean): void {
+  setToolsExpanded(expanded: boolean): void {
     this.toolOutputExpanded = expanded;
     const activeHeader = this.customHeader ?? this.builtInHeader;
     if (isExpandable(activeHeader)) {
@@ -4275,6 +4288,7 @@ export class InteractiveMode {
         return;
       }
       this.hideThinkingBlock = this.settingsManager.getHideThinkingBlock();
+      this.setToolsExpanded(this.settingsManager.getToolOutputExpanded());
       this.outputPad = this.settingsManager.getOutputPad();
       this.rebuildChatFromMessages();
       chatRestoredBeforeSessionStart = true;
@@ -4293,11 +4307,15 @@ export class InteractiveMode {
       await this.themeController.applyFromSettings();
       const editorPaddingX = this.settingsManager.getEditorPaddingX();
       const autocompleteMaxVisible = this.settingsManager.getAutocompleteMaxVisible();
+      const composerHistoryLimit = this.settingsManager.getComposerHistoryLimit();
       this.defaultEditor.setPaddingX(editorPaddingX);
       this.defaultEditor.setAutocompleteMaxVisible(autocompleteMaxVisible);
+      this.defaultEditor.setHistoryLimit(composerHistoryLimit);
+      this.defaultEditor.setPlaceholder(this.settingsManager.getComposerPlaceholder());
       if (this.editor !== this.defaultEditor) {
         this.editor.setPaddingX?.(editorPaddingX);
         this.editor.setAutocompleteMaxVisible?.(autocompleteMaxVisible);
+        this.editor.setHistoryLimit?.(composerHistoryLimit);
       }
       this.ui.setShowHardwareCursor(this.settingsManager.getShowHardwareCursor());
       const clearOnShrink = this.settingsManager.getClearOnShrink();
