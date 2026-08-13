@@ -162,10 +162,10 @@ Type `/` in the editor to trigger commands. [Extensions](#extensions) can regist
 | `/new`                        | Start a new session                                                        |
 | `/name <name>`                | Set session display name                                                   |
 | `/session`                    | Show session info (file, ID, messages, tokens, cost)                       |
-| `/history`                    | Restore files, navigate the session tree, or fork from a user message      |
-| `/tree`                       | Jump to any point in the session and continue from there (`/history tree`) |
+| `/history`                    | Open one history board: `t` navigate, `f` fork, or `r` restore files       |
+| `/tree`                       | Open the history board with navigation as the default (`/history tree`)    |
 | `/trust`                      | Save project trust decision for future sessions (restart required)         |
-| `/fork`                       | Create a new session from a previous user message (`/history fork`)        |
+| `/fork`                       | Open the history board with fork as the default (`/history fork`)          |
 | `/clone`                      | Duplicate the current active branch into a new session                     |
 | `/compact [prompt]`           | Manually compact context, optional custom instructions                     |
 | `/export [file]`              | Export session to HTML or JSONL file                                       |
@@ -228,9 +228,9 @@ Use `/session` in interactive mode to see the current session ID before reusing 
 
 ### Branching
 
-**`/history`** - Open the shared history action picker. Choose file checkpoints, the session tree, or forking from a user message.
+**`/history`** - Open the shared history board. Select a session point, then press `t` to navigate, `f` to fork from a user message, or `r` to restore files. Enter uses the default navigation action; `/history files`, `/history tree`, and `/history fork` remain direct routes.
 
-**`/tree`** - Hidden compatibility route to `/history tree`. Navigate the session tree in-place. Select any previous point, continue from there, and switch between branches. All history preserved in a single file.
+**`/tree`** - Hidden compatibility route to `/history tree`. Open the shared history board with navigation as the default. Select any previous point, continue from there, and switch between branches. All history is preserved in a single file.
 
 <p align="center"><img src="docs/images/tree-view.png" alt="Tree View" width="600"></p>
 
@@ -239,7 +239,7 @@ Use `/session` in interactive mode to see the current session ID before reusing 
 - Press Ctrl+X to copy the selected message
 - Press Shift+L to label entries as bookmarks and Shift+T to toggle label timestamps
 
-**`/fork`** - Hidden compatibility route to `/history fork`. Create a new session file from a previous user message on the active branch. Opens a selector, copies the active path up to that point, and places the selected prompt in the editor for modification.
+**`/fork`** - Hidden compatibility route to `/history fork`. Open the shared history board with forking as the default. Select a user message to create a new session file, copying the active path up to that point and placing the selected prompt in the editor for modification.
 
 **`/clone`** - Duplicate the current active branch into a new session file at the current position. The new session keeps the full active-path history and opens with an empty editor.
 

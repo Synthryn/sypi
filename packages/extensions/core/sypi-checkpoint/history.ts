@@ -21,35 +21,23 @@ interface HistoryStore {
 type HistoryStoreFor = (ctx: ExtensionContext) => HistoryStore;
 type HistoryDirection = "older" | "newer";
 type HistoryAction = "files" | "tree" | "fork";
+type SessionHistoryAction = Exclude<HistoryAction, "files">;
 type SessionTreeNode = ReturnType<ExtensionContext["sessionManager"]["getTree"]>[number];
 type SessionEntry = SessionTreeNode["entry"];
+
+type SessionHistorySelection =
+  | { readonly action: SessionHistoryAction; readonly entryId: string }
+  | { readonly action: "files" };
 
 interface SessionPoint {
   readonly entryId: string;
   readonly depth: number;
   readonly label: string;
   readonly description: string;
+  readonly forkable: boolean;
 }
 
 const HISTORY_LEGEND = "up/down move · enter/click restore · esc close";
-const HISTORY_ACTION_LEGEND = "up/down move · enter/click open · esc close";
-const HISTORY_ACTION_ITEMS: readonly SelectItem[] = [
-  {
-    value: "files",
-    label: "restore files",
-    description: "move older or newer through checkpoint snapshots",
-  },
-  {
-    value: "tree",
-    label: "navigate session",
-    description: "move the conversation to another point",
-  },
-  {
-    value: "fork",
-    label: "fork session",
-    description: "start a new session from a user message",
-  },
-];
 
 function isHistoryDirection(value: string): value is HistoryDirection {
   return (
@@ -100,15 +88,23 @@ function sessionEntryDescription(entry: SessionEntry): string {
 function flattenSessionTree(nodes: readonly SessionTreeNode[], depth = 0): SessionPoint[] {
   const points: SessionPoint[] = [];
   for (const node of nodes) {
+    const message = userMessageText(node.entry);
     points.push({
       entryId: node.entry.id,
       depth,
       label: node.label ?? node.entry.type.replace(/_/gu, " "),
       description: sessionEntryDescription(node.entry),
+      forkable: message !== undefined && message !== "",
     });
     points.push(...flattenSessionTree(node.children, depth + 1));
   }
   return points;
+}
+
+function sessionHistoryLegend(width: number): string[] {
+  if (width < 32) return ["t nav · f fork · r files · enter · esc"];
+  if (width < 58) return ["up/down · t nav · f fork · r files · enter/click · esc"];
+  return ["up/down move · t navigate · f fork · r restore · enter/click navigate · esc close"];
 }
 
 function selectHistoryItem(
@@ -138,6 +134,71 @@ function selectHistoryItem(
       title,
       legend: (): string[] => [legend],
       cancelValue: (): string | undefined => undefined,
+    },
+  );
+}
+
+function selectSessionHistoryItem(
+  ctx: ExtensionCommandContext,
+  points: readonly SessionPoint[],
+  initialIndex: number,
+  defaultAction: SessionHistoryAction,
+): Promise<SessionHistorySelection | undefined> {
+  const items: SelectItem[] = points.map((point) => ({
+    value: point.entryId,
+    label: `${"  ".repeat(point.depth)}${point.label}`,
+    description: point.description,
+  }));
+  const pointById = new Map(points.map((point) => [point.entryId, point]));
+
+  return mountBoard<SessionHistorySelection | undefined>(
+    ctx,
+    (done, host) => {
+      const list = new SelectList([...items], Math.min(Math.max(items.length, 1), 12), {
+        selectedPrefix: (text: string): string => host.fg("accent", text),
+        selectedText: (text: string): string => host.fg("accent", text),
+        description: (text: string): string => host.fg("muted", text),
+        scrollInfo: (text: string): string => host.fg("muted", text),
+        noMatch: (text: string): string => host.fg("muted", text),
+      });
+      list.setSelectedIndex(Math.min(Math.max(initialIndex, 0), Math.max(items.length - 1, 0)));
+
+      const choose = (action: SessionHistoryAction): void => {
+        const selected = list.getSelectedItem();
+        const point = selected === null ? undefined : pointById.get(selected.value);
+        if (point === undefined) return;
+        if (action === "fork" && !point.forkable) {
+          ctx.ui.notify("history: select a user message before forking", "info");
+          return;
+        }
+        done({ action, entryId: point.entryId });
+      };
+
+      list.onSelect = (): void => choose(defaultAction);
+      list.onCancel = (): void => done(undefined);
+      const handleInput = list.handleInput.bind(list);
+      list.handleInput = (keyData: string): void => {
+        if (keyData === "t") {
+          choose("tree");
+          return;
+        }
+        if (keyData === "f") {
+          choose("fork");
+          return;
+        }
+        if (keyData === "r") {
+          done({ action: "files" });
+          return;
+        }
+        handleInput(keyData);
+      };
+      return list;
+    },
+    {
+      height: "centered",
+      title: "history",
+      legend: sessionHistoryLegend,
+      cancelValue: (): SessionHistorySelection | undefined => undefined,
     },
   );
 }
@@ -237,39 +298,15 @@ export function registerHistoryCommands(api: ExtensionAPI, storeFor: HistoryStor
     ctx: ExtensionCommandContext,
   ): Promise<void> => {
     try {
-      const points = flattenSessionTree(ctx.sessionManager.getTree());
-      if (points.length === 0) {
-        ctx.ui.notify("history: no session entries yet — nothing to navigate", "info");
+      const argument = args.trim();
+      if (argument === "") {
+        await openSessionHistory("tree", ctx);
         return;
       }
-
-      const argument = args.trim();
-      let targetId: string | undefined;
-      if (argument !== "") {
-        targetId = ctx.sessionManager.getEntry(argument)?.id;
-        if (targetId === undefined) {
-          ctx.ui.notify(`history: unknown session point: ${argument}`, "error");
-          return;
-        }
-      } else {
-        const items: SelectItem[] = points.map((point) => ({
-          value: point.entryId,
-          label: `${"  ".repeat(point.depth)}${point.label}`,
-          description: point.description,
-        }));
-        const leafId = ctx.sessionManager.getLeafId();
-        const initialIndex = Math.max(
-          0,
-          points.findIndex((point) => point.entryId === leafId),
-        );
-        targetId = await selectHistoryItem(
-          ctx,
-          "session history",
-          items,
-          initialIndex,
-          "up/down move · enter/click navigate · esc close",
-        );
-        if (targetId === undefined) return;
+      const targetId = ctx.sessionManager.getEntry(argument)?.id;
+      if (targetId === undefined) {
+        ctx.ui.notify(`history: unknown session point: ${argument}`, "error");
+        return;
       }
 
       if (targetId === ctx.sessionManager.getLeafId()) {
@@ -300,27 +337,14 @@ export function registerHistoryCommands(api: ExtensionAPI, storeFor: HistoryStor
       }
 
       const argument = args.trim();
-      let selectedId: string | undefined;
-      if (argument !== "") {
-        selectedId = messages.find((message) => message.entryId === argument)?.entryId;
-        if (selectedId === undefined) {
-          ctx.ui.notify(`history: unknown user message: ${argument}`, "error");
-          return;
-        }
-      } else {
-        const items: SelectItem[] = messages.map((message, index) => ({
-          value: message.entryId,
-          label: `message ${index + 1}`,
-          description: message.text,
-        }));
-        selectedId = await selectHistoryItem(
-          ctx,
-          "fork history",
-          items,
-          messages.length - 1,
-          "up/down move · enter/click fork · esc close",
-        );
-        if (selectedId === undefined) return;
+      if (argument === "") {
+        await openSessionHistory("fork", ctx);
+        return;
+      }
+      const selectedId = messages.find((message) => message.entryId === argument)?.entryId;
+      if (selectedId === undefined) {
+        ctx.ui.notify(`history: unknown user message: ${argument}`, "error");
+        return;
       }
 
       const selectedText = messages.find((message) => message.entryId === selectedId)?.text ?? "";
@@ -331,6 +355,41 @@ export function registerHistoryCommands(api: ExtensionAPI, storeFor: HistoryStor
         },
       });
       if (result.cancelled) ctx.ui.notify("history: fork cancelled", "info");
+    } catch (error) {
+      ctx.ui.notify(`history: ${error instanceof Error ? error.message : String(error)}`, "error");
+    }
+  };
+
+  const openSessionHistory = async (
+    defaultAction: SessionHistoryAction,
+    ctx: ExtensionCommandContext,
+  ): Promise<void> => {
+    try {
+      const points = flattenSessionTree(ctx.sessionManager.getTree());
+      if (points.length === 0) {
+        ctx.ui.notify("history: no session entries yet — nothing to browse", "info");
+        return;
+      }
+
+      const leafId = ctx.sessionManager.getLeafId();
+      const leafIndex = points.findIndex((point) => point.entryId === leafId);
+      const lastForkableIndex = points.reduce(
+        (last, point, index) => (point.forkable ? index : last),
+        -1,
+      );
+      const initialIndex =
+        defaultAction === "fork" && lastForkableIndex >= 0
+          ? lastForkableIndex
+          : Math.max(0, leafIndex);
+      const selected = await selectSessionHistoryItem(ctx, points, initialIndex, defaultAction);
+      if (selected === undefined) return;
+      if (selected.action === "files") {
+        await restoreFilesHistory("", ctx);
+      } else if (selected.action === "tree") {
+        await navigateSessionHistory(selected.entryId, ctx);
+      } else {
+        await forkSessionHistory(selected.entryId, ctx);
+      }
     } catch (error) {
       ctx.ui.notify(`history: ${error instanceof Error ? error.message : String(error)}`, "error");
     }
@@ -348,8 +407,14 @@ export function registerHistoryCommands(api: ExtensionAPI, storeFor: HistoryStor
     if (action !== undefined) {
       const remaining = rest.join(" ");
       if (action === "files") await restoreFilesHistory(remaining, ctx);
-      else if (action === "tree") await navigateSessionHistory(remaining, ctx);
-      else await forkSessionHistory(remaining, ctx);
+      else if (action === "tree") {
+        if (remaining === "") await openSessionHistory("tree", ctx);
+        else await navigateSessionHistory(remaining, ctx);
+      } else if (remaining === "") {
+        await openSessionHistory("fork", ctx);
+      } else {
+        await forkSessionHistory(remaining, ctx);
+      }
       return;
     }
     if (argument !== "") {
@@ -357,21 +422,7 @@ export function registerHistoryCommands(api: ExtensionAPI, storeFor: HistoryStor
       return;
     }
 
-    const selected = await selectHistoryItem(
-      ctx,
-      "history",
-      HISTORY_ACTION_ITEMS,
-      0,
-      HISTORY_ACTION_LEGEND,
-    );
-    if (selected === undefined) return;
-    if (!isHistoryAction(selected)) {
-      ctx.ui.notify("history: selected action is no longer available", "error");
-      return;
-    }
-    if (selected === "files") await restoreFilesHistory("", ctx);
-    else if (selected === "tree") await navigateSessionHistory("", ctx);
-    else await forkSessionHistory("", ctx);
+    await openSessionHistory("tree", ctx);
   };
 
   api.registerCommand("history", {

@@ -92,18 +92,18 @@ Modifier combinations: `ctrl+shift+x`, `alt+ctrl+x`, `ctrl+shift+alt+x`, `ctrl+1
 
 ### Sessions
 
-| Keybinding id                   | Default          | Description                                   |
-| ------------------------------- | ---------------- | --------------------------------------------- |
-| `app.session.new`               | _(none)_         | Start a new session (`/new`)                  |
-| `app.session.tree`              | _(none)_         | Open session tree navigator (`/history tree`) |
-| `app.session.fork`              | _(none)_         | Fork current session (`/history fork`)        |
-| `app.session.resume`            | _(none)_         | Open session resume picker (`/resume`)        |
-| `app.session.togglePath`        | `ctrl+p`         | Toggle path display                           |
-| `app.session.toggleSort`        | `ctrl+s`         | Toggle sort mode                              |
-| `app.session.toggleNamedFilter` | `ctrl+n`         | Toggle named-only filter                      |
-| `app.session.rename`            | `ctrl+r`         | Rename session                                |
-| `app.session.delete`            | `ctrl+d`         | Delete session                                |
-| `app.session.deleteNoninvasive` | `ctrl+backspace` | Delete session when query is empty            |
+| Keybinding id                   | Default          | Description                                                  |
+| ------------------------------- | ---------------- | ------------------------------------------------------------ |
+| `app.session.new`               | _(none)_         | Start a new session (`/new`)                                 |
+| `app.session.tree`              | _(none)_         | Open history board with navigation default (`/history tree`) |
+| `app.session.fork`              | _(none)_         | Open history board with fork default (`/history fork`)       |
+| `app.session.resume`            | _(none)_         | Open session resume picker (`/resume`)                       |
+| `app.session.togglePath`        | `ctrl+p`         | Toggle path display                                          |
+| `app.session.toggleSort`        | `ctrl+s`         | Toggle sort mode                                             |
+| `app.session.toggleNamedFilter` | `ctrl+n`         | Toggle named-only filter                                     |
+| `app.session.rename`            | `ctrl+r`         | Rename session                                               |
+| `app.session.delete`            | `ctrl+d`         | Delete session                                               |
+| `app.session.deleteNoninvasive` | `ctrl+backspace` | Delete session when query is empty                           |
 
 ### Models and Thinking
 

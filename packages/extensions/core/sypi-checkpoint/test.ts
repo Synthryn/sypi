@@ -207,30 +207,29 @@ describe("sypi-checkpoint", () => {
   it("/history navigates to a selected session point", async () => {
     h.addUserMessage("u1", "first message");
     h.addUserMessage("u2", "second message", "u1");
-    h.queueCustom("u1");
+    h.queueCustom({ action: "tree", entryId: "u1" });
 
     await h.runCommand("history", "tree");
 
     expect(h.navigationTargets).toEqual(["u1"]);
-    expect(h.boardFrames[0]?.title).toBe("session history");
-    expect(h.boardFrames[0]?.legend?.[0]).toContain("click");
+    expect(h.boardFrames[0]?.title).toBe("history");
+    expect(h.boardFrames[0]?.legend?.[0]).toContain("fork");
   });
 
-  it("bare /history opens the action picker", async () => {
+  it("bare /history opens the session board with inline actions", async () => {
     h.addUserMessage("u1", "first message");
     h.addUserMessage("u2", "second message", "u1");
-    h.queueCustom("tree");
-    h.queueCustom("u1");
+    h.queueCustom({ action: "tree", entryId: "u1" });
 
     await h.runCommand("history");
 
-    expect(h.boardFrames.map((frame) => frame.title)).toEqual(["history", "session history"]);
+    expect(h.boardFrames.map((frame) => frame.title)).toEqual(["history"]);
     expect(h.navigationTargets).toEqual(["u1"]);
   });
 
   it("/history forks from a selected user message", async () => {
     h.addUserMessage("u1", "first message");
-    h.queueCustom("u1");
+    h.queueCustom({ action: "fork", entryId: "u1" });
 
     await h.runCommand("history", "fork");
 

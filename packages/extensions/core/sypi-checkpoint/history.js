@@ -1,24 +1,6 @@
 import { SelectList } from "@synthryn/sypi-tui";
 import { mountBoard } from "@synthryn/sypi-coding-agent/extension-api";
 const HISTORY_LEGEND = "up/down move · enter/click restore · esc close";
-const HISTORY_ACTION_LEGEND = "up/down move · enter/click open · esc close";
-const HISTORY_ACTION_ITEMS = [
-  {
-    value: "files",
-    label: "restore files",
-    description: "move older or newer through checkpoint snapshots",
-  },
-  {
-    value: "tree",
-    label: "navigate session",
-    description: "move the conversation to another point",
-  },
-  {
-    value: "fork",
-    label: "fork session",
-    description: "start a new session from a user message",
-  },
-];
 function isHistoryDirection(value) {
   return (
     value === "older" ||
@@ -61,15 +43,22 @@ function sessionEntryDescription(entry) {
 function flattenSessionTree(nodes, depth = 0) {
   const points = [];
   for (const node of nodes) {
+    const message = userMessageText(node.entry);
     points.push({
       entryId: node.entry.id,
       depth,
       label: node.label ?? node.entry.type.replace(/_/gu, " "),
       description: sessionEntryDescription(node.entry),
+      forkable: message !== undefined && message !== "",
     });
     points.push(...flattenSessionTree(node.children, depth + 1));
   }
   return points;
+}
+function sessionHistoryLegend(width) {
+  if (width < 32) return ["t nav · f fork · r files · enter · esc"];
+  if (width < 58) return ["up/down · t nav · f fork · r files · enter/click · esc"];
+  return ["up/down move · t navigate · f fork · r restore · enter/click navigate · esc close"];
 }
 function selectHistoryItem(ctx, title, items, initialIndex, legend) {
   return mountBoard(
@@ -91,6 +80,62 @@ function selectHistoryItem(ctx, title, items, initialIndex, legend) {
       height: "centered",
       title,
       legend: () => [legend],
+      cancelValue: () => undefined,
+    },
+  );
+}
+function selectSessionHistoryItem(ctx, points, initialIndex, defaultAction) {
+  const items = points.map((point) => ({
+    value: point.entryId,
+    label: `${"  ".repeat(point.depth)}${point.label}`,
+    description: point.description,
+  }));
+  const pointById = new Map(points.map((point) => [point.entryId, point]));
+  return mountBoard(
+    ctx,
+    (done, host) => {
+      const list = new SelectList([...items], Math.min(Math.max(items.length, 1), 12), {
+        selectedPrefix: (text) => host.fg("accent", text),
+        selectedText: (text) => host.fg("accent", text),
+        description: (text) => host.fg("muted", text),
+        scrollInfo: (text) => host.fg("muted", text),
+        noMatch: (text) => host.fg("muted", text),
+      });
+      list.setSelectedIndex(Math.min(Math.max(initialIndex, 0), Math.max(items.length - 1, 0)));
+      const choose = (action) => {
+        const selected = list.getSelectedItem();
+        const point = selected === null ? undefined : pointById.get(selected.value);
+        if (point === undefined) return;
+        if (action === "fork" && !point.forkable) {
+          ctx.ui.notify("history: select a user message before forking", "info");
+          return;
+        }
+        done({ action, entryId: point.entryId });
+      };
+      list.onSelect = () => choose(defaultAction);
+      list.onCancel = () => done(undefined);
+      const handleInput = list.handleInput.bind(list);
+      list.handleInput = (keyData) => {
+        if (keyData === "t") {
+          choose("tree");
+          return;
+        }
+        if (keyData === "f") {
+          choose("fork");
+          return;
+        }
+        if (keyData === "r") {
+          done({ action: "files" });
+          return;
+        }
+        handleInput(keyData);
+      };
+      return list;
+    },
+    {
+      height: "centered",
+      title: "history",
+      legend: sessionHistoryLegend,
       cancelValue: () => undefined,
     },
   );
@@ -182,38 +227,15 @@ export function registerHistoryCommands(api, storeFor) {
   };
   const navigateSessionHistory = async (args, ctx) => {
     try {
-      const points = flattenSessionTree(ctx.sessionManager.getTree());
-      if (points.length === 0) {
-        ctx.ui.notify("history: no session entries yet — nothing to navigate", "info");
+      const argument = args.trim();
+      if (argument === "") {
+        await openSessionHistory("tree", ctx);
         return;
       }
-      const argument = args.trim();
-      let targetId;
-      if (argument !== "") {
-        targetId = ctx.sessionManager.getEntry(argument)?.id;
-        if (targetId === undefined) {
-          ctx.ui.notify(`history: unknown session point: ${argument}`, "error");
-          return;
-        }
-      } else {
-        const items = points.map((point) => ({
-          value: point.entryId,
-          label: `${"  ".repeat(point.depth)}${point.label}`,
-          description: point.description,
-        }));
-        const leafId = ctx.sessionManager.getLeafId();
-        const initialIndex = Math.max(
-          0,
-          points.findIndex((point) => point.entryId === leafId),
-        );
-        targetId = await selectHistoryItem(
-          ctx,
-          "session history",
-          items,
-          initialIndex,
-          "up/down move · enter/click navigate · esc close",
-        );
-        if (targetId === undefined) return;
+      const targetId = ctx.sessionManager.getEntry(argument)?.id;
+      if (targetId === undefined) {
+        ctx.ui.notify(`history: unknown session point: ${argument}`, "error");
+        return;
       }
       if (targetId === ctx.sessionManager.getLeafId()) {
         ctx.ui.notify("history: already at this session point", "info");
@@ -241,27 +263,14 @@ export function registerHistoryCommands(api, storeFor) {
         return;
       }
       const argument = args.trim();
-      let selectedId;
-      if (argument !== "") {
-        selectedId = messages.find((message) => message.entryId === argument)?.entryId;
-        if (selectedId === undefined) {
-          ctx.ui.notify(`history: unknown user message: ${argument}`, "error");
-          return;
-        }
-      } else {
-        const items = messages.map((message, index) => ({
-          value: message.entryId,
-          label: `message ${index + 1}`,
-          description: message.text,
-        }));
-        selectedId = await selectHistoryItem(
-          ctx,
-          "fork history",
-          items,
-          messages.length - 1,
-          "up/down move · enter/click fork · esc close",
-        );
-        if (selectedId === undefined) return;
+      if (argument === "") {
+        await openSessionHistory("fork", ctx);
+        return;
+      }
+      const selectedId = messages.find((message) => message.entryId === argument)?.entryId;
+      if (selectedId === undefined) {
+        ctx.ui.notify(`history: unknown user message: ${argument}`, "error");
+        return;
       }
       const selectedText = messages.find((message) => message.entryId === selectedId)?.text ?? "";
       const result = await ctx.fork(selectedId, {
@@ -271,6 +280,36 @@ export function registerHistoryCommands(api, storeFor) {
         },
       });
       if (result.cancelled) ctx.ui.notify("history: fork cancelled", "info");
+    } catch (error) {
+      ctx.ui.notify(`history: ${error instanceof Error ? error.message : String(error)}`, "error");
+    }
+  };
+  const openSessionHistory = async (defaultAction, ctx) => {
+    try {
+      const points = flattenSessionTree(ctx.sessionManager.getTree());
+      if (points.length === 0) {
+        ctx.ui.notify("history: no session entries yet — nothing to browse", "info");
+        return;
+      }
+      const leafId = ctx.sessionManager.getLeafId();
+      const leafIndex = points.findIndex((point) => point.entryId === leafId);
+      const lastForkableIndex = points.reduce(
+        (last, point, index) => (point.forkable ? index : last),
+        -1,
+      );
+      const initialIndex =
+        defaultAction === "fork" && lastForkableIndex >= 0
+          ? lastForkableIndex
+          : Math.max(0, leafIndex);
+      const selected = await selectSessionHistoryItem(ctx, points, initialIndex, defaultAction);
+      if (selected === undefined) return;
+      if (selected.action === "files") {
+        await restoreFilesHistory("", ctx);
+      } else if (selected.action === "tree") {
+        await navigateSessionHistory(selected.entryId, ctx);
+      } else {
+        await forkSessionHistory(selected.entryId, ctx);
+      }
     } catch (error) {
       ctx.ui.notify(`history: ${error instanceof Error ? error.message : String(error)}`, "error");
     }
@@ -287,29 +326,21 @@ export function registerHistoryCommands(api, storeFor) {
     if (action !== undefined) {
       const remaining = rest.join(" ");
       if (action === "files") await restoreFilesHistory(remaining, ctx);
-      else if (action === "tree") await navigateSessionHistory(remaining, ctx);
-      else await forkSessionHistory(remaining, ctx);
+      else if (action === "tree") {
+        if (remaining === "") await openSessionHistory("tree", ctx);
+        else await navigateSessionHistory(remaining, ctx);
+      } else if (remaining === "") {
+        await openSessionHistory("fork", ctx);
+      } else {
+        await forkSessionHistory(remaining, ctx);
+      }
       return;
     }
     if (argument !== "") {
       await restoreFilesHistory(argument, ctx);
       return;
     }
-    const selected = await selectHistoryItem(
-      ctx,
-      "history",
-      HISTORY_ACTION_ITEMS,
-      0,
-      HISTORY_ACTION_LEGEND,
-    );
-    if (selected === undefined) return;
-    if (!isHistoryAction(selected)) {
-      ctx.ui.notify("history: selected action is no longer available", "error");
-      return;
-    }
-    if (selected === "files") await restoreFilesHistory("", ctx);
-    else if (selected === "tree") await navigateSessionHistory("", ctx);
-    else await forkSessionHistory("", ctx);
+    await openSessionHistory("tree", ctx);
   };
   api.registerCommand("history", {
     description: "move through files and session history: restore, navigate, or fork",
