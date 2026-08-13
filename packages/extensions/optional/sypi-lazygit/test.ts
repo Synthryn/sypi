@@ -173,27 +173,56 @@ describe("sypi-lazygit", () => {
     });
   });
 
-  it("frames and fits the PTY viewport from 20 columns through large terminals", async () => {
+  it("frames and fits short, normal, and large PTY viewports", async () => {
     const cases = [
+      {
+        terminal: { columns: 80, rows: 20 },
+        modal: { columns: 80, rows: 20 },
+        inner: { columns: 74, rows: 16 },
+        overlay: {
+          fullscreen: true,
+          dimBackground: true,
+          pointerPolicy: "full",
+        },
+        legend: "esc close · other keys + mouse control lazygit",
+      },
       {
         terminal: { columns: 80, rows: 24 },
         modal: { columns: 72, rows: 21 },
         inner: { columns: 66, rows: 17 },
-        maxHeight: "90%",
+        overlay: {
+          anchor: "center",
+          width: 72,
+          maxHeight: "90%",
+          dimBackground: true,
+          pointerPolicy: "full",
+        },
         legend: "esc close · other keys + mouse control lazygit",
       },
       {
         terminal: { columns: 120, rows: 40 },
         modal: { columns: 108, rows: 36 },
         inner: { columns: 102, rows: 32 },
-        maxHeight: "90%",
+        overlay: {
+          anchor: "center",
+          width: 108,
+          maxHeight: "90%",
+          dimBackground: true,
+          pointerPolicy: "full",
+        },
         legend: "esc close · other keys + mouse control lazygit",
       },
       {
         terminal: { columns: 200, rows: 60 },
         modal: { columns: 120, rows: 54 },
         inner: { columns: 114, rows: 50 },
-        maxHeight: "90%",
+        overlay: {
+          anchor: "center",
+          width: 120,
+          maxHeight: "90%",
+          dimBackground: true,
+          pointerPolicy: "full",
+        },
         legend: "esc close · other keys + mouse control lazygit",
       },
     ] as const;
@@ -240,14 +269,7 @@ describe("sypi-lazygit", () => {
           {},
           (value) => resolveDone?.(value),
         );
-        expect(overlayOptions()).toEqual({
-          anchor: "center",
-          width: testCase.modal.columns,
-          maxHeight: testCase.maxHeight,
-          dimBackground: true,
-          pointerPolicy: "full",
-        });
-        expect(overlayOptions()).not.toHaveProperty("fullscreen");
+        expect(overlayOptions()).toEqual(testCase.overlay);
 
         const initialLines = surface.renderViewport?.(testCase.modal.columns, testCase.modal.rows);
         if (initialLines === undefined) throw new Error("expected lazygit viewport renderer");
@@ -326,8 +348,10 @@ describe("sypi-lazygit", () => {
 
   it("shows a resize prompt instead of launching lazygit below its minimum height", async () => {
     const pty = new FakePty();
+    const terminalSize = { columns: 80, rows: 12 };
+    let spawnedWith: LazyGitPtyOptions | undefined;
     const tui = {
-      terminal: { columns: 80, rows: 12 },
+      terminal: terminalSize,
       requestRender: (): void => undefined,
     } as unknown as TUI;
     const custom = async (
@@ -369,13 +393,72 @@ describe("sypi-lazygit", () => {
       });
       const lines = surface.renderViewport?.(80, 12);
       if (lines === undefined) throw new Error("expected lazygit viewport renderer");
-      expect(lines.join("\n")).toContain("lazygit");
+      expect(lines).toHaveLength(12);
+      expect(lines.every((line) => visibleWidth(line) === 80)).toBe(true);
+      expect(lines[0]).toContain("lazygit · repo");
+      expect(lines.join("\n")).toContain("terminal too short");
+      expect(lines.join("\n")).toContain("resize to 16+ rows");
+      expect(lines.at(-1)).toContain("esc close");
       expect(surface.cancelClaim?.isActive()).toBe(true);
       expect(pty.killed).toBe(false);
+
+      terminalSize.columns = 20;
+      const narrowLines = surface.renderViewport?.(20, 12);
+      if (narrowLines === undefined) throw new Error("expected narrow resize prompt renderer");
+      expect(narrowLines.every((line) => visibleWidth(line) === 20)).toBe(true);
+      expect(narrowLines.join("\n")).toContain("need 16+ rows");
+      expect(narrowLines.at(-1)).toContain("esc close");
+
+      terminalSize.columns = 80;
+      terminalSize.rows = 20;
+      expect(overlayOptions()).toEqual({
+        fullscreen: true,
+        dimBackground: true,
+        pointerPolicy: "full",
+      });
+      const activeLines = surface.renderViewport?.(80, 20);
+      if (activeLines === undefined) throw new Error("expected resized lazygit renderer");
+      await Promise.resolve();
+      expect(spawnedWith?.cols).toBe(74);
+      expect(spawnedWith?.rows).toBe(16);
+      expect(activeLines).toHaveLength(20);
+      expect(activeLines[0]).toContain("lazygit · repo");
+      expect(activeLines.at(-1)).toContain("esc close");
+      surface.inputLayer?.handleInput({ type: "key", data: "j" });
+      expect(pty.writes).toEqual(["j"]);
+
+      terminalSize.rows = 24;
+      expect(overlayOptions()).toEqual({
+        anchor: "center",
+        width: 72,
+        maxHeight: "90%",
+        dimBackground: true,
+        pointerPolicy: "full",
+      });
+      surface.renderViewport?.(72, 21);
+      expect(pty.resizes).toEqual([[66, 17]]);
+      surface.inputLayer?.handleInput({
+        type: "pointer",
+        action: "press",
+        button: 0,
+        rawButton: 0,
+        column: 10,
+        row: 6,
+        data: "",
+      });
+      expect(pty.writes).toEqual(["j", "\u001b[<0;3;4M"]);
+
+      terminalSize.rows = 12;
+      const blockedAgain = surface.renderViewport?.(80, 12);
+      if (blockedAgain === undefined) throw new Error("expected resized prompt renderer");
+      expect(blockedAgain.join("\n")).toContain("terminal too short");
+      surface.inputLayer?.handleInput({ type: "key", data: "k" });
+      expect(pty.writes).toEqual(["j", "\u001b[<0;3;4M"]);
       surface.inputLayer?.handleInput({ type: "key", data: "\u001b" });
       const result = await done;
       expect(result).toBeUndefined();
       expect(surface.cancelClaim?.isActive()).toBe(false);
+      surface.dispose?.();
       return result;
     };
     const ctx = {
@@ -383,8 +466,15 @@ describe("sypi-lazygit", () => {
       ui: { custom },
     } as unknown as ExtensionCommandContext;
 
-    await expect(openLazygit(ctx, { ptySpawn: () => pty })).resolves.toBeUndefined();
-    expect(pty.writes).toEqual([]);
+    await expect(
+      openLazygit(ctx, {
+        ptySpawn: (_command, _args, spawnOptions) => {
+          spawnedWith = spawnOptions;
+          return pty;
+        },
+      }),
+    ).resolves.toBeUndefined();
+    expect(pty.killSignals).toEqual([process.platform === "win32" ? undefined : "SIGTERM"]);
   });
 
   it("settles Escape and disposes the running lazygit PTY without forwarding it", async () => {

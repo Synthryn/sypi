@@ -11,7 +11,7 @@ import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import { withManagedCommandOutputCapture } from "../output-guard.ts";
 import { card } from "./card.ts";
 import type { LineBuilder } from "./component.ts";
-import { bindTheme, span } from "./span.ts";
+import { bindSurfacePainter, bindTheme, span } from "./span.ts";
 
 export type OverlayComponent = Component & { dispose?(): void };
 
@@ -193,6 +193,7 @@ function framedOverlay(
     const indentation = " ".repeat(CENTERED_BODY_PADDING);
     const legend = options.legend?.(frameInner)[0];
     const bodyRows = rows === undefined ? undefined : Math.max(1, rows - 4);
+    const panelBackground = bindSurfacePainter(theme, "panelBg", width);
     return card({
       title: span("accent", options.title),
       body: [
@@ -203,9 +204,7 @@ function framedOverlay(
         "",
       ],
       theme: bound,
-      ...(typeof theme.surface === "function"
-        ? { panelBackground: (line: string) => theme.surface("panelBg", line, width) }
-        : {}),
+      ...(panelBackground === undefined ? {} : { panelBackground }),
       ...(legend === undefined || legend === "" ? {} : { hint: legend }),
     })(width);
   };

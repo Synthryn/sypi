@@ -3,7 +3,7 @@ import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import { card } from "./card.ts";
 import type { LineBuilder } from "./component.ts";
 import { modalOverlayMaxHeight, modalOverlayWidth, type ModalSize } from "./overlay.ts";
-import { bindTheme, span } from "./span.ts";
+import { bindSurfacePainter, bindTheme, span } from "./span.ts";
 import { clampLines } from "./width.ts";
 
 export type { ModalSize };
@@ -101,16 +101,12 @@ export function modalComponent(inner: Component, options: ModalComponentOptions)
       (line) => `${" ".repeat(BODY_PADDING)}${line}`,
     );
     const legend = options.legend?.(frameInner)[0];
-    const surface = options.theme.surface;
+    const panelBackground = bindSurfacePainter(options.theme, "panelBg", width);
     return card({
       title: span("accent", options.title),
       body: ["", ...body, ""],
       theme,
-      ...(surface === undefined
-        ? {}
-        : {
-            panelBackground: (line: string): string => surface("panelBg", line, width),
-          }),
+      ...(panelBackground === undefined ? {} : { panelBackground }),
       ...(legend === undefined || legend === "" ? {} : { hint: legend }),
     })(width);
   };
@@ -129,22 +125,17 @@ export function modalComponent(inner: Component, options: ModalComponentOptions)
         ? renderInner(columns, viewportRows, context)
         : renderFramed(columns, viewportRows, context);
     },
-    get cancelClaim() {
-      return inner.cancelClaim;
-    },
-    get inputLayer() {
-      return inner.inputLayer;
-    },
-    get pointerPolicy() {
-      return inner.pointerPolicy;
-    },
-    get wantsKeyRelease() {
-      return inner.wantsKeyRelease;
-    },
     invalidate(): void {
       inner.invalidate();
     },
   };
+
+  Object.defineProperties(component, {
+    cancelClaim: { configurable: true, enumerable: true, get: () => inner.cancelClaim },
+    inputLayer: { configurable: true, enumerable: true, get: () => inner.inputLayer },
+    pointerPolicy: { configurable: true, enumerable: true, get: () => inner.pointerPolicy },
+    wantsKeyRelease: { configurable: true, enumerable: true, get: () => inner.wantsKeyRelease },
+  });
 
   if (inner.handleInput !== undefined) {
     component.handleInput = (data: string): void => {

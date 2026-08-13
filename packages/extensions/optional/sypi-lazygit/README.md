@@ -2,10 +2,11 @@
 
 Optional `/lazygit` integration for SyPi. When invoked from the interactive
 terminal, it checks that `lazygit` is available on `PATH` and shows the
-installed lazygit session in a framed, centered PTY modal. Escape closes the
-modal; other keys and pointer input control lazygit. SyPi keeps its TUI and
-agent session alive underneath. SyPi does not bundle, reimplement, download,
-or configure lazygit.
+installed lazygit session in a framed PTY modal. The frame is centered when
+there is room, fills a short usable terminal, and shows a resize prompt before
+launching if the terminal is too short. Escape closes the modal; other keys and
+pointer input control lazygit. SyPi keeps its TUI and agent session alive
+underneath. SyPi does not bundle, reimplement, download, or configure lazygit.
 
 Install lazygit separately with the package manager for your platform, then
 install this extension. If lazygit is missing, `/lazygit` reports the missing

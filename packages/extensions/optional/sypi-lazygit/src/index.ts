@@ -66,19 +66,17 @@ function modalViewport(
   terminalRows: number,
   columns: number,
   rows: number,
-  framed: boolean,
 ): LazyGitViewport {
-  const modalColumns = framed ? columns + MODAL_FRAME_COLUMNS : columns;
-  const modalRows = framed ? rows + MODAL_FRAME_ROWS : rows;
+  const modalColumns = columns + MODAL_FRAME_COLUMNS;
+  const modalRows = rows + MODAL_FRAME_ROWS;
   return {
     columns,
     rows,
-    screenColumn: framed
-      ? Math.max(0, Math.floor((terminalColumns - modalColumns) / 2) + MODAL_CONTENT_COLUMN)
-      : Math.max(0, Math.floor((terminalColumns - modalColumns) / 2)),
-    screenRow: framed
-      ? Math.max(0, Math.floor((terminalRows - modalRows) / 2) + MODAL_CONTENT_ROW)
-      : Math.max(0, Math.floor((terminalRows - modalRows) / 2)),
+    screenColumn: Math.max(
+      0,
+      Math.floor((terminalColumns - modalColumns) / 2) + MODAL_CONTENT_COLUMN,
+    ),
+    screenRow: Math.max(0, Math.floor((terminalRows - modalRows) / 2) + MODAL_CONTENT_ROW),
   };
 }
 
@@ -140,38 +138,19 @@ export interface LazyGitCommandDependencies {
   readonly open?: (ctx: ExtensionCommandContext) => Promise<LazyGitResult | undefined>;
 }
 
-function tooSmallSurface(done: (value: LazyGitResult | undefined) => void): Component {
-  const body = tuiComponent({
-    render: () => [
-      "lazygit needs more room",
-      `resize terminal to at least ${LAZYGIT_MIN_ROWS} rows`,
-      "esc close",
-    ],
-  });
-  let closed = false;
-  const close = (): void => {
-    if (closed) return;
-    closed = true;
-    done(undefined);
-  };
-  const cancelClaim: CancelClaim = {
-    rung: "focused-layer",
-    isActive: () => !closed,
-    settle: close,
-  };
-  return {
-    cancelClaim,
-    inputLayer: {
-      pointerPolicy: "full",
-      directPointer: true,
-      handleInput: (event: TuiInputEvent): void => {
-        if (event.type === "key" && matchesKey(event.data, "escape")) close();
-      },
-    },
-    render: (width: number): string[] => body.render(width),
-    renderViewport: (width: number): string[] => body.render(width),
-    invalidate: (): void => body.invalidate(),
-  };
+function resizePrompt(width: number, rows?: number): string[] {
+  const minimum = `${LAZYGIT_MIN_ROWS}+ rows`;
+  const message =
+    width >= 18 ? ["terminal too short", `resize to ${minimum}`] : [`need ${minimum}`];
+  if (rows === undefined) return message;
+  const available = Math.max(1, Math.floor(rows));
+  const shown = message.slice(0, available);
+  const before = Math.max(0, Math.floor((available - shown.length) / 2));
+  return [
+    ...Array<string>(before).fill(""),
+    ...shown,
+    ...Array<string>(available - before - shown.length).fill(""),
+  ];
 }
 
 type HeadlessCell = ReturnType<HeadlessTerminalType["buffer"]["active"]["getNullCell"]>;
@@ -356,17 +335,7 @@ export function openLazygit(
     ctx.ui,
     (tui, theme, _keybindings, done) => {
       hostTui = tui;
-      const layout = lazygitLayout(tui.terminal.rows);
-      if (layout === "blocked") {
-        return modalComponent(tooSmallSurface(done), {
-          title: `lazygit · ${basename(ctx.cwd) || "repository"}`,
-          theme,
-          size: "large",
-          legend: lazygitLegend,
-        });
-      }
-      const framed = layout === "framed";
-      let viewport = modalViewport(tui.terminal.columns, tui.terminal.rows, 1, 1, framed);
+      let viewport = modalViewport(tui.terminal.columns, tui.terminal.rows, 1, 1);
       const terminal = new HeadlessTerminal({
         allowProposedApi: true,
         cols: viewport.columns,
@@ -409,7 +378,7 @@ export function openLazygit(
       const resizePty = (rawColumns: number, rawRows: number): void => {
         const columns = Math.max(1, Math.floor(rawColumns));
         const rows = Math.max(1, Math.floor(rawRows));
-        viewport = modalViewport(tui.terminal.columns, tui.terminal.rows, columns, rows, framed);
+        viewport = modalViewport(tui.terminal.columns, tui.terminal.rows, columns, rows);
         if (columns === lastColumns && rows === lastRows) return;
         if (columns !== terminal.cols || rows !== terminal.rows) terminal.resize(columns, rows);
         if (pty === undefined) {
@@ -481,6 +450,7 @@ export function openLazygit(
               close();
               return;
             }
+            if (lazygitLayout(tui.terminal.rows) === "blocked") return;
             const data = inputData(event, viewport);
             if (data === undefined) return;
             if (pty === undefined) {
@@ -498,6 +468,7 @@ export function openLazygit(
           },
         },
         render: (width: number): string[] => {
+          if (lazygitLayout(tui.terminal.rows) === "blocked") return resizePrompt(width);
           resizePty(width, terminal.rows);
           if (!launchScheduled) {
             launchScheduled = true;
@@ -506,6 +477,7 @@ export function openLazygit(
           return managed.render(width);
         },
         renderViewport: (width: number, rows: number): string[] => {
+          if (lazygitLayout(tui.terminal.rows) === "blocked") return resizePrompt(width, rows);
           resizePty(width, rows);
           if (!launchScheduled) {
             launchScheduled = true;
@@ -519,8 +491,8 @@ export function openLazygit(
       return modalComponent(surface, {
         title: `lazygit · ${basename(ctx.cwd) || "repository"}`,
         theme,
-        size: framed ? "large" : "fullscreen",
-        ...(framed ? { legend: lazygitLegend } : {}),
+        size: "large",
+        legend: lazygitLegend,
       });
     },
     {

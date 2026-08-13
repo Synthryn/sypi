@@ -14,7 +14,9 @@ import {
   type ModalGeometry,
   type ModalSize,
 } from "../src/core/tui/modal.ts";
-import type { Theme } from "../src/modes/interactive/theme/theme.ts";
+import { loadThemeFromPath, type Theme } from "../src/modes/interactive/theme/theme.ts";
+
+const THEME_PATH = new URL("../src/modes/interactive/theme/dark.json", import.meta.url);
 
 const theme = {
   fg: (_color: string, text: string): string => text,
@@ -89,6 +91,43 @@ describe("modal geometry", () => {
 });
 
 describe("modal component", () => {
+  it("binds and paints the real interactive theme surface", () => {
+    const interactiveTheme = loadThemeFromPath(THEME_PATH.pathname, "truecolor");
+    const modal = modalComponent(
+      {
+        render: () => ["body"],
+        renderViewport: (_width, rows) => Array<string>(rows).fill("body"),
+        invalidate: () => {},
+      },
+      { title: "lazygit · repository", theme: interactiveTheme },
+    );
+
+    const lines = modal.renderViewport(40, 8);
+    const panelBackground = interactiveTheme.getBgAnsi("panelBg");
+    const text = interactiveTheme.getFgAnsi("text");
+    expect(lines).toHaveLength(8);
+    expect(lines.every((line) => line.startsWith(`${panelBackground}${text}`))).toBe(true);
+    expect(lines.join("\n")).toContain("lazygit");
+  });
+
+  it("keeps modal chrome usable when semantic surface paint is unavailable", () => {
+    const unavailableSurfaceTheme = {
+      fg: (_color: string, text: string): string => text,
+      bg: (_color: string, text: string): string => text,
+      bold: (text: string): string => text,
+      surface: (): string => {
+        throw new Error("Unknown theme background color: panelBg");
+      },
+    } as unknown as Theme;
+    const modal = modalComponent(
+      { render: () => ["body"], invalidate: () => {} },
+      { title: "fallback", theme: unavailableSurfaceTheme },
+    );
+
+    expect(() => modal.renderViewport(30, 8)).not.toThrow();
+    expect(modal.renderViewport(30, 8).join("\n")).toContain("fallback");
+  });
+
   it("owns width-safe chrome, viewport budgets, and pointer offsets", () => {
     const regions: Array<RenderedRegion & { readonly column: number; readonly row: number }> = [];
     const render = vi.fn<(width: number, context?: RenderContext) => string[]>((width, context) => {
