@@ -2,7 +2,9 @@ import { basename } from "node:path";
 import xterm from "@xterm/headless";
 import { matchesKey } from "@synthryn/sypi-tui";
 import {
-  mountFramedOverlay,
+  modalComponent,
+  modalOverlayOptions,
+  mountOverlay,
   tuiComponent,
   visibleWidth,
 } from "@synthryn/sypi-coding-agent/extension-api";
@@ -13,6 +15,8 @@ const MODAL_FRAME_COLUMNS = 6;
 const MODAL_FRAME_ROWS = 4;
 const MODAL_CONTENT_COLUMN = 4;
 const MODAL_CONTENT_ROW = 2;
+const LAZYGIT_MIN_ROWS = 16;
+const LAZYGIT_FRAMED_MIN_TERMINAL_ROWS = 24;
 const LAZYGIT_LEGENDS = [
   "esc close · other keys + mouse control lazygit",
   "esc close · keys + mouse to lazygit",
@@ -36,22 +40,61 @@ function pointerData(event, viewport) {
 function inputData(event, viewport) {
   return event.type === "key" ? event.data : pointerData(event, viewport);
 }
-function modalViewport(terminalColumns, terminalRows, columns, rows) {
-  const modalColumns = columns + MODAL_FRAME_COLUMNS;
-  const modalRows = rows + MODAL_FRAME_ROWS;
+function modalViewport(terminalColumns, terminalRows, columns, rows, framed) {
+  const modalColumns = framed ? columns + MODAL_FRAME_COLUMNS : columns;
+  const modalRows = framed ? rows + MODAL_FRAME_ROWS : rows;
   return {
     columns,
     rows,
-    screenColumn: Math.max(
-      0,
-      Math.floor((terminalColumns - modalColumns) / 2) + MODAL_CONTENT_COLUMN,
-    ),
-    screenRow: Math.max(0, Math.floor((terminalRows - modalRows) / 2) + MODAL_CONTENT_ROW),
+    screenColumn: framed
+      ? Math.max(0, Math.floor((terminalColumns - modalColumns) / 2) + MODAL_CONTENT_COLUMN)
+      : Math.max(0, Math.floor((terminalColumns - modalColumns) / 2)),
+    screenRow: framed
+      ? Math.max(0, Math.floor((terminalRows - modalRows) / 2) + MODAL_CONTENT_ROW)
+      : Math.max(0, Math.floor((terminalRows - modalRows) / 2)),
   };
+}
+function lazygitLayout(rows) {
+  if (rows < LAZYGIT_MIN_ROWS) return "blocked";
+  if (rows < LAZYGIT_FRAMED_MIN_TERMINAL_ROWS) return "fullscreen";
+  return "framed";
 }
 function lazygitLegend(width) {
   const available = Math.max(0, Math.floor(width) - 2);
   return [LAZYGIT_LEGENDS.find((legend) => visibleWidth(legend) <= available) ?? ""];
+}
+function tooSmallSurface(done) {
+  const body = tuiComponent({
+    render: () => [
+      "lazygit needs more room",
+      `resize terminal to at least ${LAZYGIT_MIN_ROWS} rows`,
+      "esc close",
+    ],
+  });
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    done(undefined);
+  };
+  const cancelClaim = {
+    rung: "focused-layer",
+    isActive: () => !closed,
+    settle: close,
+  };
+  return {
+    cancelClaim,
+    inputLayer: {
+      pointerPolicy: "full",
+      directPointer: true,
+      handleInput: (event) => {
+        if (event.type === "key" && matchesKey(event.data, "escape")) close();
+      },
+    },
+    render: (width) => body.render(width),
+    renderViewport: (width) => body.render(width),
+    invalidate: () => body.invalidate(),
+  };
 }
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
@@ -209,11 +252,21 @@ export async function runLazygit(cwd, options = {}) {
 /** Keep SyPi alive while a PTY-backed lazygit surface owns a centered overlay. */
 export function openLazygit(ctx, options = {}) {
   let hostTui;
-  const controller = mountFramedOverlay(
+  const controller = mountOverlay(
     ctx.ui,
-    (tui, _theme, _keybindings, done) => {
+    (tui, theme, _keybindings, done) => {
       hostTui = tui;
-      let viewport = modalViewport(tui.terminal.columns, tui.terminal.rows, 1, 1);
+      const layout = lazygitLayout(tui.terminal.rows);
+      if (layout === "blocked") {
+        return modalComponent(tooSmallSurface(done), {
+          title: `lazygit · ${basename(ctx.cwd) || "repository"}`,
+          theme,
+          size: "large",
+          legend: lazygitLegend,
+        });
+      }
+      const framed = layout === "framed";
+      let viewport = modalViewport(tui.terminal.columns, tui.terminal.rows, 1, 1, framed);
       const terminal = new HeadlessTerminal({
         allowProposedApi: true,
         cols: viewport.columns,
@@ -253,7 +306,7 @@ export function openLazygit(ctx, options = {}) {
       const resizePty = (rawColumns, rawRows) => {
         const columns = Math.max(1, Math.floor(rawColumns));
         const rows = Math.max(1, Math.floor(rawRows));
-        viewport = modalViewport(tui.terminal.columns, tui.terminal.rows, columns, rows);
+        viewport = modalViewport(tui.terminal.columns, tui.terminal.rows, columns, rows, framed);
         if (columns === lastColumns && rows === lastRows) return;
         if (columns !== terminal.cols || rows !== terminal.rows) terminal.resize(columns, rows);
         if (pty === undefined) {
@@ -356,18 +409,33 @@ export function openLazygit(ctx, options = {}) {
         invalidate: () => managed.invalidate(),
         dispose: () => managed.dispose?.(),
       };
-      return surface;
+      return modalComponent(surface, {
+        title: `lazygit · ${basename(ctx.cwd) || "repository"}`,
+        theme,
+        size: framed ? "large" : "fullscreen",
+        ...(framed ? { legend: lazygitLegend } : {}),
+      });
     },
     {
-      title: `lazygit · ${basename(ctx.cwd) || "repository"}`,
-      size: "large",
-      pointerPolicy: "full",
-      legend: lazygitLegend,
+      overlayOptions: () => {
+        const viewport =
+          hostTui === undefined
+            ? {}
+            : { columns: hostTui.terminal.columns, rows: hostTui.terminal.rows };
+        const layout = lazygitLayout(viewport.rows ?? LAZYGIT_FRAMED_MIN_TERMINAL_ROWS);
+        if (layout !== "framed") {
+          return {
+            fullscreen: true,
+            dimBackground: true,
+            pointerPolicy: "full",
+          };
+        }
+        return {
+          ...modalOverlayOptions("large", viewport),
+          pointerPolicy: "full",
+        };
+      },
       cancelValue: () => undefined,
-      viewport: () =>
-        hostTui === undefined
-          ? {}
-          : { columns: hostTui.terminal.columns, rows: hostTui.terminal.rows },
     },
   );
   return controller.result;

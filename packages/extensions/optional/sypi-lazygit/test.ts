@@ -176,13 +176,6 @@ describe("sypi-lazygit", () => {
   it("frames and fits the PTY viewport from 20 columns through large terminals", async () => {
     const cases = [
       {
-        terminal: { columns: 20, rows: 12 },
-        modal: { columns: 20, rows: 12 },
-        inner: { columns: 14, rows: 8 },
-        maxHeight: "100%",
-        legend: "esc close",
-      },
-      {
         terminal: { columns: 80, rows: 24 },
         modal: { columns: 72, rows: 21 },
         inner: { columns: 66, rows: 17 },
@@ -329,6 +322,69 @@ describe("sypi-lazygit", () => {
       expect(pty.resizes).toEqual([]);
       expect(pty.killed).toBe(false);
     }
+  });
+
+  it("shows a resize prompt instead of launching lazygit below its minimum height", async () => {
+    const pty = new FakePty();
+    const tui = {
+      terminal: { columns: 80, rows: 12 },
+      requestRender: (): void => undefined,
+    } as unknown as TUI;
+    const custom = async (
+      factory: unknown,
+      options: unknown,
+    ): Promise<LazyGitResult | undefined> => {
+      if (typeof options !== "object" || options === null) {
+        throw new Error("expected lazygit modal options");
+      }
+      const create = factory as (
+        hostTui: TUI,
+        theme: unknown,
+        keybindings: unknown,
+        done: (value: LazyGitResult | undefined) => void,
+      ) => Component | Promise<Component>;
+      let surface: Component | undefined;
+      let resolveDone: ((value: LazyGitResult | undefined) => void) | undefined;
+      const done = new Promise<LazyGitResult | undefined>((resolve) => {
+        resolveDone = resolve;
+      });
+      surface = await create(
+        tui,
+        {
+          fg: (_color: string, text: string): string => text,
+          bg: (_color: string, text: string): string => text,
+          bold: (text: string): string => text,
+        },
+        {},
+        (value) => resolveDone?.(value),
+      );
+      const overlayOptions = Reflect.get(options, "overlayOptions");
+      if (typeof overlayOptions !== "function") {
+        throw new Error("expected lazygit overlay options function");
+      }
+      expect(overlayOptions()).toEqual({
+        fullscreen: true,
+        dimBackground: true,
+        pointerPolicy: "full",
+      });
+      const lines = surface.renderViewport?.(80, 12);
+      if (lines === undefined) throw new Error("expected lazygit viewport renderer");
+      expect(lines.join("\n")).toContain("lazygit");
+      expect(surface.cancelClaim?.isActive()).toBe(true);
+      expect(pty.killed).toBe(false);
+      surface.inputLayer?.handleInput({ type: "key", data: "\u001b" });
+      const result = await done;
+      expect(result).toBeUndefined();
+      expect(surface.cancelClaim?.isActive()).toBe(false);
+      return result;
+    };
+    const ctx = {
+      cwd: "/repo",
+      ui: { custom },
+    } as unknown as ExtensionCommandContext;
+
+    await expect(openLazygit(ctx, { ptySpawn: () => pty })).resolves.toBeUndefined();
+    expect(pty.writes).toEqual([]);
   });
 
   it("settles Escape and disposes the running lazygit PTY without forwarding it", async () => {
