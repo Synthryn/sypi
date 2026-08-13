@@ -44,7 +44,8 @@ Type `/` in the editor to open command completion. Extensions can register custo
 | `/new`                   | Start a new session                                                        |
 | `/name <name>`           | Set session display name                                                   |
 | `/session`               | Show session file, ID, messages, tokens, and cost                          |
-| `/tree`                  | Jump to any point in the session and continue from there                   |
+| `/history`               | Browse recent turns; navigate, fork, or restore files                      |
+| `/tree`                  | Open history with navigation as the default                                |
 | `/trust`                 | Save project trust decision for future sessions                            |
 | `/fork`                  | Create a new session from a previous user message                          |
 | `/clone`                 | Duplicate the current active branch into a new session                     |

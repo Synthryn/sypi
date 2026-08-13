@@ -28,8 +28,9 @@ For the JSONL file format and SessionManager API, see [Session Format](session-f
 | `/new`              | Start a new session                                      |
 | `/name <name>`      | Set the current session display name                     |
 | `/session`          | Show session info                                        |
-| `/tree`             | Navigate the current session tree                        |
-| `/fork`             | Create a new session from a previous user message        |
+| `/history`          | Browse recent turns; navigate, fork, or restore files    |
+| `/tree`             | Open history with navigation as the default              |
+| `/fork`             | Open history with forking as the default                 |
 | `/clone`            | Duplicate the current active branch into a new session   |
 | `/compact [prompt]` | Summarize older context; see [Compaction](compaction.md) |
 | `/export [file]`    | Export session to HTML                                   |

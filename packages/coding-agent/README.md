@@ -162,7 +162,7 @@ Type `/` in the editor to trigger commands. [Extensions](#extensions) can regist
 | `/new`                        | Start a new session                                                        |
 | `/name <name>`                | Set session display name                                                   |
 | `/session`                    | Show session info (file, ID, messages, tokens, cost)                       |
-| `/history`                    | Open one history board: `t` navigate, `f` fork, or `r` restore files       |
+| `/history`                    | Browse recent turns: `t` navigate, `f` fork, or `r` restore files          |
 | `/tree`                       | Open the history board with navigation as the default (`/history tree`)    |
 | `/trust`                      | Save project trust decision for future sessions (restart required)         |
 | `/fork`                       | Open the history board with fork as the default (`/history fork`)          |

@@ -25,7 +25,7 @@ only after you install that extension.
 | `/fork`                                                  | opens the history board with fork as the default; hidden compatibility route      | built in                     |
 | `/git`                                                   | opens the installed lazygit workspace over SyPi for the current project           | `sypi-lazygit` (optional)    |
 | `/goal [<text> \| clear \| done]`                        | shows, sets, or clears the standing goal                                          | `sypi-goal`                  |
-| `/history [files\|tree\|fork]`                           | opens one history board; `t` navigates, `f` forks, and `r` restores files         | `sypi-checkpoint`            |
+| `/history [files\|tree\|fork]`                           | browses recent turns; `t` navigates, `f` forks, and `r` restores files            | `sypi-checkpoint`            |
 | `/import <path>`                                         | opens a session file                                                              | built in                     |
 | `/login [<provider>]`                                    | signs in to a model provider                                                      | built in                     |
 | `/logout`                                                | signs out of a provider                                                           | built in                     |
