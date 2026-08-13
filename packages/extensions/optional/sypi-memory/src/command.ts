@@ -5,15 +5,23 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   BOARD_HINT,
-  buildMemoryBoardRows,
+  buildMemoryBoardItems,
   createMemoryBoard,
   type MemoryBoardAction,
 } from "./board.ts";
+import { sessionIdOf } from "./capture.ts";
 import { EmbedderUnavailableError } from "./embed.ts";
-import type { MemoryRecord, SearchHit } from "./store.ts";
+import type { MemoryRecord, MemorySource, SearchHit } from "./store.ts";
 import type { MemoryDepsReader } from "./wiring.ts";
 
 interface MemoryCommandOps {
+  add(
+    deps: Awaited<ReturnType<MemoryDepsReader>>,
+    cwd: string,
+    text: string,
+    scope: "project" | "global" | undefined,
+    source: MemorySource,
+  ): Promise<{ id: string; namespace: string }>;
   list(deps: Awaited<ReturnType<MemoryDepsReader>>, cwd: string, limit: number): MemoryRecord[];
   search(
     deps: Awaited<ReturnType<MemoryDepsReader>>,
@@ -37,17 +45,19 @@ export function registerMemoryCommand(
 ): void {
   // Human-facing /memory shares the one `getDeps` closure with the tool above,
   // so command and tool never diverge. Bare and `<query>` forms open a
-  // Convention-A board; `forget <id>` stays a direct fast path. Non-TUI/no-UI
-  // falls back to a plain-text notify dump for all three forms.
+  // centered board, including when the store has no matching rows. `forget
+  // <id>` stays a direct fast path. Non-TUI/no-UI falls back to a plain-text
+  // notify dump for all three forms.
   api.registerCommand("memory", {
-    description: "List, search, or forget memories: /memory [<query> | forget <id>]",
+    description: "Browse, search, add, or forget memories: /memory [<query> | forget <id>]",
     handler: async (args, ctx): Promise<void> => {
       const trimmed = args.trim();
       const deps = await getDeps(ctx);
       // Degradation is announced where a user is already looking at memory,
       // rather than left to be inferred from notes quietly not coming back.
       if (deps.notice !== undefined) ctx.ui.notify(deps.notice, "warning");
-      // A query with no embedder ends here; the warning above already said why.
+      // Text-only fallback returns after the warning when search cannot run;
+      // TUI mode still opens the board so `/memory` remains a modal entry point.
       const searchOrNothing = async (query: string): Promise<SearchHit[] | undefined> => {
         try {
           return await ops.search(deps, ctx.cwd, query, searchK);
@@ -84,16 +94,26 @@ export function registerMemoryCommand(
         );
         return;
       }
-      const rows: MemoryRecord[] | SearchHit[] | undefined =
+      const rows =
         trimmed === "" ? ops.list(deps, ctx.cwd, listLimit) : await searchOrNothing(trimmed);
-      if (rows === undefined) return;
-      if (rows.length === 0) {
-        ctx.ui.notify(trimmed === "" ? "no memories" : "no matching notes", "info");
-        return;
-      }
+      const emptyMessage =
+        rows === undefined
+          ? "memory search unavailable"
+          : rows.length === 0
+            ? trimmed === ""
+              ? "no memories"
+              : "no matching notes"
+            : undefined;
       const action = await mountBoard<MemoryBoardAction | undefined>(
         ctx,
-        (done) => createMemoryBoard(buildMemoryBoardRows(rows), getSelectListTheme(), done, true),
+        (done) =>
+          createMemoryBoard(
+            buildMemoryBoardItems(rows ?? []),
+            getSelectListTheme(),
+            done,
+            true,
+            emptyMessage,
+          ),
         {
           height: "centered",
           title: trimmed === "" ? "memory" : `memory: ${trimmed}`,
@@ -101,8 +121,33 @@ export function registerMemoryCommand(
         },
       );
       if (action === undefined) return;
+      if (action.kind === "add") {
+        const entered = await ctx.ui.input("add memory", "enter a note to save");
+        if (entered === undefined) return;
+        const text = entered.trim();
+        if (text === "") {
+          ctx.ui.notify("memory: enter text", "error");
+          return;
+        }
+        try {
+          const sessionId = sessionIdOf(ctx);
+          const source: MemorySource = {
+            trigger: "manual",
+            ...(sessionId === undefined ? {} : { sessionId }),
+          };
+          const saved = await ops.add(deps, ctx.cwd, text, undefined, source);
+          ctx.ui.notify(`memory: saved to ${saved.namespace}`, "info");
+        } catch (error) {
+          if (error instanceof EmbedderUnavailableError) {
+            ctx.ui.notify(error.message, "warning");
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
       if (action.kind === "view") {
-        const row = rows.find((note) => note.id === action.id);
+        const row = rows?.find((note) => note.id === action.id);
         ctx.ui.notify(row?.text ?? `no note with id ${action.id}`, "info");
         return;
       }

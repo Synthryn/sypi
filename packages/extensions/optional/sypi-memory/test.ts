@@ -13,7 +13,9 @@ import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { resetNativeSelections } from "./src/natives.ts";
 import { cleanupActiveHarnesses, createHarness, type Harness } from "../../../../test/harness.ts";
 import {
+  ADD_MEMORY_ITEM,
   BOARD_HINT,
+  buildMemoryBoardItems,
   buildMemoryBoardRows,
   createMemoryBoard,
   type MemoryBoardAction,
@@ -862,11 +864,26 @@ describe("sypi-memory /memory command", () => {
     expect(shown.split("\n")).toHaveLength(LIST_LIMIT);
   });
 
-  it("bare /memory on an empty store reports no memories", async () => {
+  it("bare /memory on an empty store opens a modal with an add action", async () => {
+    installBareTheme();
     const h = createHarness();
     registerMemory(h.pi, async () => memDeps());
-    await h.runCommand("memory");
-    expect(h.notifications.at(-1)?.message).toBe("no memories");
+    const captured = { lines: [] as string[] };
+    await h.commands.get("memory")?.handler("", captureBoardCtx(h, captured));
+    expect(captured.lines.some((line) => line.includes("no memories"))).toBe(true);
+    expect(captured.lines.some((line) => line.includes("add memory"))).toBe(true);
+    expect(h.notifications).toHaveLength(0);
+  });
+
+  it("a search with no matches opens a modal with an add action", async () => {
+    installBareTheme();
+    const h = createHarness();
+    registerMemory(h.pi, async () => memDeps());
+    const captured = { lines: [] as string[] };
+    await h.commands.get("memory")?.handler("unknown note", captureBoardCtx(h, captured));
+    expect(captured.lines.some((line) => line.includes("no matching notes"))).toBe(true);
+    expect(captured.lines.some((line) => line.includes("add memory"))).toBe(true);
+    expect(h.notifications).toHaveLength(0);
   });
 
   it("non-TUI: /memory <query> semantically searches the shared store", async () => {
@@ -1137,6 +1154,10 @@ describe("sypi-memory board rows", () => {
     expect(row.label.length).toBeLessThanOrEqual(60);
     expect(row.label.endsWith("…")).toBe(true);
   });
+
+  it("appends an add-memory action after stored rows", () => {
+    expect(buildMemoryBoardItems([])).toEqual([ADD_MEMORY_ITEM]);
+  });
 });
 
 describe("sypi-memory board component", () => {
@@ -1147,11 +1168,13 @@ describe("sypi-memory board component", () => {
     ];
     const results: Array<MemoryBoardAction | undefined> = [];
     const board = createMemoryBoard(items, FAKE_BOARD_THEME, (r) => results.push(r));
-    expect(board.render(40).at(-1)).toBe(BOARD_HINT);
+    expect(board.render(80).at(-1)).toBe(BOARD_HINT);
+    board.handleInput?.("a"); // add a user-authored note
     board.handleInput?.("f"); // forget the hovered (first) row
     board.handleInput?.("\r"); // enter -> view
     board.handleInput?.(""); // esc -> cancel
     expect(results).toEqual([
+      { kind: "add" },
       { kind: "forget", id: "id-1" },
       { kind: "view", id: "id-1" },
       undefined,
@@ -1255,6 +1278,23 @@ describe("sypi-memory /memory command board", () => {
     expect(h.notifications.at(-1)?.message).toBe(FACTS[0]);
     const search = await h.callTool("memory", { op: "search", query: "deploy to production" });
     expect(search.content[0]?.text).toContain("Deploy to production");
+  });
+
+  it("add action saves a manual note entered from the board", async () => {
+    const h = createHarness();
+    const deps = memDeps();
+    registerMemory(h.pi, async () => deps);
+    h.queueInput("Remember to run the release check");
+    await h.commands.get("memory")?.handler("", boardActionCtx(h, { kind: "add" }));
+    const notes = opList(deps, h.cwd, LIST_LIMIT);
+    expect(notes.map((note) => note.text)).toContain("Remember to run the release check");
+    expect(notes.find((note) => note.text === "Remember to run the release check")?.source).toEqual(
+      {
+        trigger: "manual",
+        sessionId: "session",
+      },
+    );
+    expect(h.notifications.at(-1)?.message).toBe(`memory: saved to ${projectStateKey(h.cwd)}`);
   });
 
   it("forget action removes the hovered row from the shared store", async () => {

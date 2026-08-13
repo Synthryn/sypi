@@ -61,8 +61,8 @@ import {
  * single sqlite-vec file under `~/.sypi/memory/`. Nothing is ever
  * written into the user's repo. The store/embedder are injected so the
  * whole surface is testable without a model download. A human-facing `/memory`
- * command (bare = list recent · `<query>` = search · `forget <id>` = delete)
- * shares the same store closure, so tool and command never diverge.
+ * command (bare = open recent notes · `<query>` = search · `forget <id>` =
+ * delete) shares the same store closure, so tool and command never diverge.
  */
 
 export { type MemoryDeps, sessionIdOf } from "./capture.ts";
@@ -445,7 +445,7 @@ export function registerMemory(
   registerMemoryCommand(
     api,
     getDeps,
-    { list: opList, search: opSearch, forget: opForget },
+    { add: opAdd, list: opList, search: opSearch, forget: opForget },
     LIST_LIMIT,
     SEARCH_K,
   );

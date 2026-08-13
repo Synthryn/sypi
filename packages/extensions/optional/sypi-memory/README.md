@@ -37,11 +37,12 @@ keeps validation, deduplication, namespace boundaries, failure-safe hooks, and
 the injection-time prompt-injection scan. The level does not change explicit
 `memory` tool searches or manual writes.
 
-A human-facing `/memory` command inspects and prunes stored notes. Bare
-`/memory` lists the most recent notes, compact and newest first.
-`/memory <query>` runs the same semantic search as the tool. `/memory forget
-<id>` deletes one. The command and the tool share one store closure, so they
-never diverge.
+A human-facing `/memory` command opens a centered board for inspecting and
+pruning stored notes. Bare `/memory` shows the most recent notes, compact and
+newest first; `/memory <query>` runs the same semantic search as the tool. Use
+`a` or the `add memory` row to save a note from the board. `/memory forget <id>`
+deletes one as a direct fast path. The command and the tool share one store
+closure, so they never diverge.
 
 ## Where notes live
 

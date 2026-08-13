@@ -2,8 +2,9 @@
  * sypi-memory/board: the `/memory` board.
  *
  * `/memory` and `/memory <query>` render a `SelectList`-backed board. Rows show
- * recent or search-ranked notes. Enter resolves `view` for the selected row's
- * full text. `f` resolves `forget` without retyping the ID.
+ * recent or search-ranked notes, with an add action at the bottom. Enter
+ * resolves `view` for a selected note or `add` for the action. `f` resolves
+ * `forget` without retyping the ID.
  */
 import {
   type Component,
@@ -20,7 +21,10 @@ import type { MemoryRecord } from "./store.ts";
 export type MemoryBoardRow = MemoryRecord & { score?: number };
 
 /** One row action the board resolves to (`undefined` = esc/cancel). */
-export type MemoryBoardAction = { kind: "view"; id: string } | { kind: "forget"; id: string };
+export type MemoryBoardAction =
+  | { kind: "view"; id: string }
+  | { kind: "forget"; id: string }
+  | { kind: "add" };
 
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT: SelectListLayoutOptions = {
@@ -28,9 +32,17 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 48,
 };
 /** One-line key hint shown under the rows. */
-export const BOARD_HINT = "enter view · f forget · q/esc close";
+export const BOARD_HINT = "enter view · a add · f forget · q/esc close";
 /** Longest label shown per row before truncation. */
 const MAX_LABEL = 60;
+/** Sentinel used by the board-only add action. */
+export const ADD_MEMORY_VALUE = "__sypi_memory_add__";
+/** Selectable board row for saving a user-authored note. */
+export const ADD_MEMORY_ITEM: SelectItem = {
+  value: ADD_MEMORY_VALUE,
+  label: "add memory",
+  description: "save a note",
+};
 
 /** Flatten whitespace and cap length so a row's label stays one readable line. */
 function collapse(text: string): string {
@@ -47,6 +59,11 @@ export function buildMemoryBoardRows(rows: readonly MemoryBoardRow[]): SelectIte
   }));
 }
 
+/** Add the user-authored action after the stored rows. */
+export function buildMemoryBoardItems(rows: readonly MemoryBoardRow[]): SelectItem[] {
+  return [...buildMemoryBoardRows(rows), ADD_MEMORY_ITEM];
+}
+
 /**
  * `framed` (centered-overlay boards): the frame draws the key legend on its
  * own bottom rule, so the inner board must not repeat `BOARD_HINT`. Anchored
@@ -57,23 +74,32 @@ export function createMemoryBoard(
   listTheme: SelectListTheme,
   done: (result: MemoryBoardAction | undefined) => void,
   framed: boolean = false,
+  emptyMessage?: string,
 ): Component {
   const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
   list.onSelect = (item): void => {
-    done({ kind: "view", id: item.value });
+    done(item.value === ADD_MEMORY_VALUE ? { kind: "add" } : { kind: "view", id: item.value });
   };
   list.onCancel = (): void => {
     done(undefined);
   };
   return {
     render(width: number): string[] {
-      const lines = framed ? [...list.render(width)] : [...list.render(width), BOARD_HINT];
+      const body =
+        emptyMessage === undefined ? list.render(width) : [emptyMessage, "", ...list.render(width)];
+      const lines = framed ? [...body] : [...body, BOARD_HINT];
       return clampLines(lines, width);
     },
     handleInput(data: string): void {
+      if (data === "a") {
+        done({ kind: "add" });
+        return;
+      }
       if (data === "f") {
         const item = list.getSelectedItem();
-        if (item !== null) done({ kind: "forget", id: item.value });
+        if (item !== null && item.value !== ADD_MEMORY_VALUE) {
+          done({ kind: "forget", id: item.value });
+        }
         return;
       }
       list.handleInput(data);
