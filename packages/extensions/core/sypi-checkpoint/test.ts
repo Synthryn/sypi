@@ -214,6 +214,7 @@ describe("sypi-checkpoint", () => {
     expect(h.navigationTargets).toEqual(["u1"]);
     expect(h.boardFrames[0]?.title).toBe("history");
     expect(h.boardFrames[0]?.legend?.[0]).toContain("fork");
+    expect(h.boardFrames[0]?.narrowLegend).toEqual(["t go · f fork · esc"]);
   });
 
   it("bare /history opens the session board with inline actions", async () => {
@@ -225,6 +226,22 @@ describe("sypi-checkpoint", () => {
 
     expect(h.boardFrames.map((frame) => frame.title)).toEqual(["history"]);
     expect(h.navigationTargets).toEqual(["u1"]);
+  });
+
+  it("presents session history as a flat prompt-first list", async () => {
+    h.addUserMessage("u1", "starting point");
+    h.addUserMessage("alt", "alternate direction", "u1");
+    h.addUserMessage("u2", "current direction", "u1");
+
+    await h.runCommand("history");
+
+    const body = h.boardBodies[0]?.join("\n") ?? "";
+    expect(body).toContain("current direction");
+    expect(body).toContain("active · latest");
+    expect(body).toContain("alternate direction");
+    expect(body).toContain("alternate");
+    const alternateRow = h.boardBodies[0]?.find((row) => row.includes("alternate direction"));
+    expect(alternateRow?.startsWith("  alternate direction")).toBe(true);
   });
 
   it("/history forks from a selected user message", async () => {

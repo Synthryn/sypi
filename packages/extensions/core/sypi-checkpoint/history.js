@@ -35,29 +35,44 @@ function userMessageText(entry) {
       .join(""),
   );
 }
-function sessionEntryDescription(entry) {
-  const text = entry.type === "message" ? compactText(userMessageText(entry) ?? "") : "";
-  if (text !== "") return text;
-  return entry.type.replace(/_/gu, " ");
+function newestSessionPointFirst(left, right) {
+  if (left.timestamp !== right.timestamp) return left.timestamp < right.timestamp ? 1 : -1;
+  if (left.entryId === right.entryId) return 0;
+  return left.entryId < right.entryId ? 1 : -1;
 }
-function flattenSessionTree(nodes, depth = 0) {
+function collectSessionPoints(nodes, activeEntryIds) {
   const points = [];
-  for (const node of nodes) {
-    const message = userMessageText(node.entry);
+  const pending = [...nodes];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (node === undefined) continue;
+    pending.push(...node.children);
+    const prompt = userMessageText(node.entry);
+    if (prompt === undefined || prompt === "") continue;
     points.push({
       entryId: node.entry.id,
-      depth,
-      label: node.label ?? node.entry.type.replace(/_/gu, " "),
-      description: sessionEntryDescription(node.entry),
-      forkable: message !== undefined && message !== "",
+      prompt,
+      timestamp: node.entry.timestamp,
+      active: activeEntryIds.has(node.entry.id),
+      savedLabel: node.label,
     });
-    points.push(...flattenSessionTree(node.children, depth + 1));
   }
-  return points;
+  const active = points.filter((point) => point.active).toSorted(newestSessionPointFirst);
+  const alternate = points.filter((point) => !point.active).toSorted(newestSessionPointFirst);
+  return [...active, ...alternate];
+}
+function sessionPointStatus(point, activeIndex) {
+  const position = point.active
+    ? activeIndex === 0
+      ? "active · latest"
+      : `active · ${activeIndex} back`
+    : "alternate";
+  return point.savedLabel === undefined ? position : `${position} · ${point.savedLabel}`;
 }
 function sessionHistoryLegend(width) {
-  if (width < 32) return ["t nav · f fork · r files · enter · esc"];
-  if (width < 58) return ["up/down · t nav · f fork · r files · enter/click · esc"];
+  if (width < 24) return ["t go · f fork · esc"];
+  if (width < 48) return ["up/down · t go · f fork · r files · esc"];
+  if (width < 68) return ["up/down · t navigate · f fork · r files · enter · esc"];
   return ["up/down move · t navigate · f fork · r restore · enter/click navigate · esc close"];
 }
 function selectHistoryItem(ctx, title, items, initialIndex, legend) {
@@ -85,32 +100,39 @@ function selectHistoryItem(ctx, title, items, initialIndex, legend) {
   );
 }
 function selectSessionHistoryItem(ctx, points, initialIndex, defaultAction) {
-  const items = points.map((point) => ({
-    value: point.entryId,
-    label: `${"  ".repeat(point.depth)}${point.label}`,
-    description: point.description,
-  }));
-  const pointById = new Map(points.map((point) => [point.entryId, point]));
+  let activeIndex = 0;
+  const items = points.map((point) => {
+    const status = sessionPointStatus(point, activeIndex);
+    if (point.active) activeIndex += 1;
+    return {
+      value: point.entryId,
+      label: point.prompt,
+      description: status,
+    };
+  });
   return mountBoard(
     ctx,
     (done, host) => {
-      const list = new SelectList([...items], Math.min(Math.max(items.length, 1), 12), {
-        selectedPrefix: (text) => host.fg("accent", text),
-        selectedText: (text) => host.fg("accent", text),
-        description: (text) => host.fg("muted", text),
-        scrollInfo: (text) => host.fg("muted", text),
-        noMatch: (text) => host.fg("muted", text),
-      });
+      const list = new SelectList(
+        [...items],
+        Math.min(Math.max(items.length, 1), 12),
+        {
+          selectedPrefix: (text) => host.fg("accent", text),
+          selectedText: (text) => host.fg("accent", text),
+          description: (text) => host.fg("muted", text),
+          scrollInfo: (text) => host.fg("muted", text),
+          noMatch: (text) => host.fg("muted", text),
+        },
+        {
+          minPrimaryColumnWidth: 24,
+          maxPrimaryColumnWidth: 56,
+        },
+      );
       list.setSelectedIndex(Math.min(Math.max(initialIndex, 0), Math.max(items.length - 1, 0)));
       const choose = (action) => {
         const selected = list.getSelectedItem();
-        const point = selected === null ? undefined : pointById.get(selected.value);
-        if (point === undefined) return;
-        if (action === "fork" && !point.forkable) {
-          ctx.ui.notify("history: select a user message before forking", "info");
-          return;
-        }
-        done({ action, entryId: point.entryId });
+        if (selected === null) return;
+        done({ action, entryId: selected.value });
       };
       list.onSelect = () => choose(defaultAction);
       list.onCancel = () => done(undefined);
@@ -286,22 +308,13 @@ export function registerHistoryCommands(api, storeFor) {
   };
   const openSessionHistory = async (defaultAction, ctx) => {
     try {
-      const points = flattenSessionTree(ctx.sessionManager.getTree());
+      const activeEntryIds = new Set(ctx.sessionManager.getBranch().map((entry) => entry.id));
+      const points = collectSessionPoints(ctx.sessionManager.getTree(), activeEntryIds);
       if (points.length === 0) {
-        ctx.ui.notify("history: no session entries yet — nothing to browse", "info");
+        ctx.ui.notify("history: no user turns yet — nothing to browse", "info");
         return;
       }
-      const leafId = ctx.sessionManager.getLeafId();
-      const leafIndex = points.findIndex((point) => point.entryId === leafId);
-      const lastForkableIndex = points.reduce(
-        (last, point, index) => (point.forkable ? index : last),
-        -1,
-      );
-      const initialIndex =
-        defaultAction === "fork" && lastForkableIndex >= 0
-          ? lastForkableIndex
-          : Math.max(0, leafIndex);
-      const selected = await selectSessionHistoryItem(ctx, points, initialIndex, defaultAction);
+      const selected = await selectSessionHistoryItem(ctx, points, 0, defaultAction);
       if (selected === undefined) return;
       if (selected.action === "files") {
         await restoreFilesHistory("", ctx);

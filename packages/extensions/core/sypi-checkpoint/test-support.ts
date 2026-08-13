@@ -60,6 +60,28 @@ interface SentMessage {
   readonly options?: unknown;
 }
 
+interface TestBoardComponent {
+  render(width: number): string[];
+}
+
+interface TestBoardOptions {
+  readonly factory: (
+    tui: { requestRender(): void },
+    theme: {
+      fg(role: string, text: string): string;
+      bg(role: string, text: string): string;
+      bold(text: string): string;
+    },
+    keybindings: undefined,
+    done: (value: unknown) => void,
+  ) => TestBoardComponent;
+  readonly frame: {
+    readonly size?: string;
+    readonly title?: string;
+    readonly legend?: (width: number) => string[];
+  };
+}
+
 const activeHarnesses: CheckpointHarness[] = [];
 let initialStateDir: string | undefined;
 
@@ -80,10 +102,12 @@ export class CheckpointHarness {
   readonly navigationTargets: string[] = [];
   readonly forkTargets: string[] = [];
   readonly editorTexts: string[] = [];
+  readonly boardBodies: string[][] = [];
   readonly boardFrames: Array<{
     readonly size: string | undefined;
     readonly title: string | undefined;
     readonly legend: string[] | undefined;
+    readonly narrowLegend: string[] | undefined;
   }> = [];
   readonly scopedSettings = new Map<string, Readonly<Record<string, unknown>>>();
   hasUI = true;
@@ -123,7 +147,7 @@ export class CheckpointHarness {
       type: "message",
       id,
       parentId,
-      timestamp: "2026-01-01T00:00:00.000Z",
+      timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, this.entries.length)).toISOString(),
       message: { role: "user", content: text },
     };
     this.entries.push(entry);
@@ -165,6 +189,38 @@ export class CheckpointHarness {
   }
 
   private get context(): ExtensionContext {
+    const messages = (): UserMessageEntry[] =>
+      this.entries.filter((entry): entry is UserMessageEntry => entry.type === "message");
+    const getLeafId = (): string | null => messages().at(-1)?.id ?? null;
+    const getBranch = (fromId?: string): UserMessageEntry[] => {
+      const byId = new Map(messages().map((entry) => [entry.id, entry]));
+      const branch: UserMessageEntry[] = [];
+      const visited = new Set<string>();
+      let currentId: string | null = fromId ?? getLeafId();
+      while (currentId !== null && !visited.has(currentId)) {
+        visited.add(currentId);
+        const entry = byId.get(currentId);
+        if (entry === undefined) break;
+        branch.push(entry);
+        currentId = entry.parentId;
+      }
+      return branch.toReversed();
+    };
+    const getTree = (): SessionTreeNode[] => {
+      const entries = messages();
+      const nodes = new Map<string, SessionTreeNode>(
+        entries.map((entry) => [entry.id, { entry, children: [] }]),
+      );
+      const roots: SessionTreeNode[] = [];
+      for (const entry of entries) {
+        const node = nodes.get(entry.id);
+        if (node === undefined) continue;
+        const parent = entry.parentId === null ? undefined : nodes.get(entry.parentId);
+        if (parent === undefined) roots.push(node);
+        else parent.children.push(node);
+      }
+      return roots;
+    };
     const context = {
       cwd: this.cwd,
       hasUI: this.hasUI,
@@ -178,15 +234,11 @@ export class CheckpointHarness {
       },
       sessionManager: {
         getEntries: (): Entry[] => [...this.entries],
-        getTree: (): SessionTreeNode[] =>
-          this.entries
-            .filter((entry): entry is UserMessageEntry => entry.type === "message")
-            .map((entry) => ({ entry, children: [] })),
+        getBranch,
+        getTree,
         getEntry: (id: string): Entry | undefined =>
           this.entries.find((entry) => entry.type === "message" && entry.id === id),
-        getLeafId: (): string | null =>
-          this.entries.findLast((entry): entry is UserMessageEntry => entry.type === "message")
-            ?.id ?? null,
+        getLeafId,
       },
       ui: {
         notify: (message: string, level?: string): void => {
@@ -199,18 +251,24 @@ export class CheckpointHarness {
           this.editorTexts.push(text);
         },
         custom: async (): Promise<unknown> => this.customQueue.shift(),
-        runBoard: async (options: {
-          readonly frame: {
-            readonly size?: string;
-            readonly title?: string;
-            readonly legend?: (width: number) => string[];
-          };
-        }): Promise<unknown> => {
+        runBoard: async (options: TestBoardOptions): Promise<unknown> => {
           this.boardFrames.push({
             size: options.frame.size,
             title: options.frame.title,
             legend: options.frame.legend?.(80),
+            narrowLegend: options.frame.legend?.(20),
           });
+          const component = options.factory(
+            { requestRender: (): void => {} },
+            {
+              fg: (_role: string, text: string): string => text,
+              bg: (_role: string, text: string): string => text,
+              bold: (text: string): string => text,
+            },
+            undefined,
+            (): void => {},
+          );
+          this.boardBodies.push(component.render(80));
           return { value: this.customQueue.shift() };
         },
       },
