@@ -776,7 +776,6 @@ export class DefaultPackageManager implements PackageManager {
     if (!existsSync(resolved)) {
       return;
     }
-    this.assertIndexedExtensionApiAgreement(resolved, pkg);
 
     let stats: ReturnType<typeof statSync>;
     try {
@@ -785,11 +784,28 @@ export class DefaultPackageManager implements PackageManager {
       return;
     }
     if (stats.isFile()) {
-      metadata.baseDir = dirname(resolved);
+      const packageRoot = dirname(resolved);
+      if (
+        typeof pkg !== "string" &&
+        Object.hasOwn(pkg, "extensionApi") &&
+        !existsSync(join(packageRoot, "package.json"))
+      ) {
+        return;
+      }
+      this.assertIndexedExtensionApiAgreement(packageRoot, pkg);
+      metadata.baseDir = packageRoot;
       this.resourceResolver.addResource(accumulator.extensions, resolved, metadata, true);
       return;
     }
     if (stats.isDirectory()) {
+      if (
+        typeof pkg !== "string" &&
+        Object.hasOwn(pkg, "extensionApi") &&
+        !existsSync(join(resolved, "package.json"))
+      ) {
+        return;
+      }
+      this.assertIndexedExtensionApiAgreement(resolved, pkg);
       metadata.baseDir = resolved;
       const resources = this.resourceResolver.collectPackageResources(
         resolved,

@@ -366,6 +366,35 @@ describe("DefaultPackageManager", () => {
       );
     });
 
+    it("should ignore an indexed local directory after its manifest is removed", async () => {
+      const packageRoot = join(agentDir, "indexed-extension");
+      mkdirSync(packageRoot, { recursive: true });
+      settingsManager.setPackages([{ source: "indexed-extension", extensionApi: ">=0.2 <0.3" }]);
+
+      const result = await packageManager.resolve();
+
+      expect(result.extensions).toEqual([]);
+    });
+
+    it("should compare an indexed local file with its containing manifest", async () => {
+      const packageRoot = join(agentDir, "indexed-extension");
+      const extensionPath = join(packageRoot, "index.ts");
+      mkdirSync(packageRoot, { recursive: true });
+      writeFileSync(extensionPath, "export default function() {}");
+      writeFileSync(
+        join(packageRoot, "package.json"),
+        JSON.stringify({
+          name: "indexed-extension",
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+        }),
+      );
+      settingsManager.setPackages([{ source: extensionPath, extensionApi: ">=0.2 <0.3" }]);
+
+      await expect(packageManager.resolve()).rejects.toThrow(
+        `${extensionPath} declares extension api >=0.3 <0.4 but the persisted index says >=0.2 <0.3`,
+      );
+    });
+
     it("should fail closed on malformed persisted index metadata", async () => {
       const packageRoot = join(agentDir, "indexed-extension");
       mkdirSync(packageRoot, { recursive: true });
