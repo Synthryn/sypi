@@ -3,10 +3,10 @@ import {
   Key,
   matchesKey,
   type RenderContext,
-  SelectList,
   type SelectListTheme,
   Text,
 } from "@synthryn/sypi-tui";
+import { Picker } from "../../../core/tui/picker.ts";
 import { ScrollFrame } from "../../../core/tui/scroll-frame.ts";
 
 export type SessionBoardAction = "export" | "import";
@@ -35,8 +35,8 @@ export function createSessionBoard(
       thumb: listTheme.selectedText,
     },
   });
-  const actions = new SelectList(
-    [
+  const actions = new Picker<SessionBoardAction>({
+    items: [
       {
         value: "export",
         label: "export",
@@ -48,18 +48,17 @@ export function createSessionBoard(
         description: "replace this session from a JSONL file",
       },
     ],
-    ACTION_ROWS,
-    listTheme,
-    {
+    theme: listTheme,
+    layout: {
       minPrimaryColumnWidth: 12,
       maxPrimaryColumnWidth: 20,
       regionIdPrefix: "session-action",
     },
-  );
-  actions.onSelect = (item): void => {
-    if (item.value === "export" || item.value === "import") done(item.value);
-  };
-  actions.onCancel = (): void => done(undefined);
+    maxVisibleRows: ACTION_ROWS,
+    legend: false,
+    onSelect: ({ value }): void => done(value),
+    onCancel: (): void => done(undefined),
+  });
 
   const handleInput = (data: string): void => {
     if (
@@ -76,10 +75,9 @@ export function createSessionBoard(
 
   const renderViewport = (width: number, rows: number, context?: RenderContext): string[] => {
     const availableRows = Math.max(1, Math.floor(rows));
-    actions.setMaxVisible(availableRows <= ACTION_ROWS ? 1 : ACTION_ROWS);
     const actionLines = actions.render(width);
     if (availableRows <= ACTION_ROWS) {
-      return actions.render(width, context).slice(0, availableRows);
+      return actions.renderViewport(width, availableRows, context);
     }
 
     const separatorRows = availableRows > actionLines.length + 1 ? 1 : 0;
@@ -103,12 +101,7 @@ export function createSessionBoard(
       actions.invalidate();
     },
     cancelClaim: actions.cancelClaim,
-    inputLayer: {
-      pointerPolicy: "full",
-      handleInput: (event): void => {
-        if (event.type === "key") handleInput(event.data);
-      },
-    },
+    inputLayer: actions.inputLayer,
   };
 }
 
