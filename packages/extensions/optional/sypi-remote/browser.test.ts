@@ -74,6 +74,17 @@ describe("remote PWA browser quality gates", () => {
     expect(pwaSource.styles).toContain("prefers-reduced-motion");
   });
 
+  it("centers fully bordered toast banners in every workspace state", () => {
+    const toastStyles = pwaSource.styles.slice(
+      pwaSource.styles.indexOf(".toast-stack {"),
+      pwaSource.styles.indexOf("@keyframes toast-in"),
+    );
+    expect(toastStyles).toContain("align-items: center;");
+    expect(toastStyles).toContain("width: min(620px, 100%);");
+    expect(toastStyles).toContain("border: 1px solid var(--line-strong);");
+    expect(toastStyles).not.toContain("border-inline-start");
+  });
+
   it("has deterministic capability gating semantics for rendered modules", () => {
     expect(
       enabledCapabilitiesOnly({

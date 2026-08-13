@@ -6207,7 +6207,7 @@ pre.conversation-code-block {
   z-index: 30;
   pointer-events: none;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: center;
   gap: 6px;
   width: min(900px, 100% - 48px);
   max-height: min(32dvh, 240px);
@@ -6228,7 +6228,7 @@ pre.conversation-code-block {
 .toast {
   border: 1px solid var(--line-strong);
   background: var(--surface);
-  width: fit-content;
+  width: min(620px, 100%);
   max-width: 100%;
   color: var(--ink);
   box-shadow: var(--shadow-soft);
@@ -6246,27 +6246,26 @@ pre.conversation-code-block {
 }
 .toast.notice,
 .toast.info {
-  border-inline-start: 3px solid var(--secondary);
+  border-color: color-mix(in srgb, var(--secondary) 52%, var(--line));
 }
 .toast.warning {
   border-color: color-mix(in srgb, var(--warning) 62%, var(--line));
-  border-inline-start: 3px solid var(--warning);
   background: color-mix(in srgb, var(--warning) 11%, var(--surface));
   color: var(--warning-strong);
 }
 .toast.success {
   border-color: color-mix(in srgb, var(--success) 62%, var(--line));
-  border-inline-start: 3px solid var(--success);
   background: var(--success-soft);
   color: var(--success);
 }
 .toast.error {
   border-color: var(--danger);
-  border-inline-start: 3px solid var(--danger);
   background: var(--danger-soft);
   color: var(--danger);
 }
 .toast-message {
+  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .toast-dismiss {
