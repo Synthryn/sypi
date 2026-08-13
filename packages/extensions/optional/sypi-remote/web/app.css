@@ -6244,8 +6244,25 @@ pre.conversation-code-block {
   animation: 0.16s ease-out toast-in;
   display: flex;
 }
+.toast.notice,
+.toast.info {
+  border-inline-start: 3px solid var(--secondary);
+}
+.toast.warning {
+  border-color: color-mix(in srgb, var(--warning) 62%, var(--line));
+  border-inline-start: 3px solid var(--warning);
+  background: color-mix(in srgb, var(--warning) 11%, var(--surface));
+  color: var(--warning-strong);
+}
+.toast.success {
+  border-color: color-mix(in srgb, var(--success) 62%, var(--line));
+  border-inline-start: 3px solid var(--success);
+  background: var(--success-soft);
+  color: var(--success);
+}
 .toast.error {
   border-color: var(--danger);
+  border-inline-start: 3px solid var(--danger);
   background: var(--danger-soft);
   color: var(--danger);
 }

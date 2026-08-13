@@ -60,6 +60,20 @@ describe("remote PWA browser quality gates", () => {
     expect(pwaSource.styles).toContain("notice");
   });
 
+  it("keeps toast severity and lifecycle behavior centralized and accessible", () => {
+    const toastSource = pwaSource.application.slice(
+      pwaSource.application.indexOf("function nl({ onDismiss"),
+      pwaSource.application.indexOf("function al("),
+    );
+    expect(pwaSource.application).toContain("toastLimit");
+    expect(pwaSource.application).toContain("dismissTimers");
+    expect(pwaSource.application).toContain('"aria-atomic": `true`');
+    expect(toastSource).not.toContain('"aria-live": `polite`');
+    expect(pwaSource.styles).toContain(".toast.warning");
+    expect(pwaSource.styles).toContain(".toast.success");
+    expect(pwaSource.styles).toContain("prefers-reduced-motion");
+  });
+
   it("has deterministic capability gating semantics for rendered modules", () => {
     expect(
       enabledCapabilitiesOnly({

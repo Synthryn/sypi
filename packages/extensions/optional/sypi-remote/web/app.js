@@ -18244,8 +18244,6 @@ function nl({ onDismiss: e, standalone: t = !1, toasts: n }) {
     ? null
     : (0, W.jsx)(`div`, {
         "aria-label": `Notifications`,
-        "aria-live": `polite`,
-        "aria-relevant": `additions removals`,
         className: `toast-stack${t ? ` toast-stack-standalone` : ``}`,
         children: n.map((t) => (0, W.jsx)(rl, { onDismiss: e, toast: t }, t.id)),
       });
@@ -18254,6 +18252,7 @@ function rl({ onDismiss: e, toast: t }) {
   return (0, W.jsxs)(`div`, {
     className: `toast ${t.kind}${t.dismissing ? ` dismissing` : ``}`,
     role: t.kind === `error` ? `alert` : `status`,
+    "aria-atomic": `true`,
     children: [
       (0, W.jsx)(`span`, { className: `toast-message`, children: t.message }),
       (0, W.jsx)(`button`, {
@@ -18267,7 +18266,8 @@ function rl({ onDismiss: e, toast: t }) {
     ],
   });
 }
-var il = 3e3;
+var il = 3e3,
+  toastLimit = 4;
 function al(e) {
   return `${e.kind}\u0000${e.sessionId ?? ``}\u0000${e.message}`;
 }
@@ -43216,16 +43216,22 @@ function sM({ remoteIdentity: e }) {
   rt.current = oe;
   let st = (0, y.useRef)(new Set()),
     lt = (0, y.useRef)(new Map()),
+    dismissTimers = (0, y.useRef)(new Map()),
     ut = (0, y.useRef)(new Map()),
     dt = (0, y.useRef)(!1),
     ft = (0, y.useRef)(!1),
     pt = (0, y.useCallback)((e) => {
-      st.current.has(e) ||
-        (st.current.add(e),
-        V((t) => t.map((t) => (t.id === e ? { ...t, dismissing: !0 } : t))),
-        window.setTimeout(() => {
-          (V((t) => t.filter((t) => t.id !== e)), st.current.delete(e));
-        }, 160));
+      if (st.current.has(e)) return;
+      st.current.add(e);
+      const existingTimer = dismissTimers.current.get(e);
+      if (existingTimer !== void 0) window.clearTimeout(existingTimer);
+      V((t) => t.map((t) => (t.id === e ? { ...t, dismissing: !0 } : t)));
+      const timer = window.setTimeout(() => {
+        (dismissTimers.current.delete(e),
+          V((t) => t.filter((t) => t.id !== e)),
+          st.current.delete(e));
+      }, 160);
+      dismissTimers.current.set(e, timer);
     }, []),
     U = (0, y.useCallback)(
       (e, t, n = ze.current) => {
@@ -43246,8 +43252,8 @@ function sM({ remoteIdentity: e }) {
         let s = { id: crypto.randomUUID(), kind: e, message: t, sessionId: i },
           c = () => {
             (lt.current.delete(s.id),
-              V((e) =>
-                e.some(
+              V((e) => {
+                const next = e.some(
                   (e) =>
                     e.kind === s.kind &&
                     e.message === s.message &&
@@ -43255,9 +43261,17 @@ function sM({ remoteIdentity: e }) {
                     !e.dismissing,
                 )
                   ? e
-                  : [...e, s],
-              ),
-              e !== `error` && window.setTimeout(() => pt(s.id), 3e3));
+                  : [...e, s];
+                return next.length > toastLimit ? next.slice(-toastLimit) : next;
+              }),
+              e !== `error` &&
+                dismissTimers.current.set(
+                  s.id,
+                  window.setTimeout(() => {
+                    dismissTimers.current.delete(s.id);
+                    pt(s.id);
+                  }, il),
+                ));
           };
         if (e === `error` && t === Qj) {
           let e = window.setTimeout(c, $j);
@@ -43273,11 +43287,24 @@ function sM({ remoteIdentity: e }) {
       (lt.current.clear(),
         (dt.current = !1),
         (ft.current = !1),
-        V((e) => e.filter((e) => e.message !== Qj && e.message !== tM && e.message !== eM)));
+        V((e) => {
+          const next = e.filter((e) => e.message !== Qj && e.message !== tM && e.message !== eM);
+          for (const toast of e) {
+            if (next.includes(toast)) continue;
+            const timer = dismissTimers.current.get(toast.id);
+            if (timer !== void 0) {
+              window.clearTimeout(timer);
+              dismissTimers.current.delete(toast.id);
+            }
+          }
+          return next;
+        }));
     }, []);
   (0, y.useEffect)(
     () => () => {
       for (let e of lt.current.values()) window.clearTimeout(e);
+      for (let e of dismissTimers.current.values()) window.clearTimeout(e);
+      (lt.current.clear(), dismissTimers.current.clear(), st.current.clear());
     },
     [],
   );
