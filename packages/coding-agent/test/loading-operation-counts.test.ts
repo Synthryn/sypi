@@ -12,7 +12,7 @@ import {
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { createSyntheticSourceInfo } from "../src/core/source-info.ts";
 
-const readFileSync = vi.fn<typeof fs.readFileSync>();
+const readFileSync = vi.hoisted(() => vi.fn<typeof fs.readFileSync>());
 const realFs = vi.hoisted(() => ({
   readFileSync: undefined as typeof fs.readFileSync | undefined,
 }));

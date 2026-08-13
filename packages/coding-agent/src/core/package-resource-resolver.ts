@@ -1,7 +1,6 @@
 import type { ProviderAuthPackageMode } from "@synthryn/sypi-ai";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { globSync } from "glob";
 import { canonicalizePath, resolvePath } from "../utils/paths.ts";
 import {
   parseSypiPackageManifest,
@@ -9,6 +8,7 @@ import {
   type SypiPackageManifest,
   type SypiResourceManifest,
 } from "./package-manifest.ts";
+import { resolveManifestEntryPaths } from "./package-resource-manifest-paths.ts";
 import { readExtensionGate } from "./profile.ts";
 import type { SettingsManager } from "./settings-manager.ts";
 import type { SourceScope } from "./package-install-context.ts";
@@ -21,7 +21,6 @@ import {
   collectAutoThemeEntries,
   collectResourceFiles,
   getHomeDir,
-  hasGlobPattern,
   isEnabledByOverrides,
   isOverridePattern,
   manifestEntries,
@@ -520,7 +519,10 @@ export class PackageResourceResolver {
   ): string[] {
     const entries = manifest === null ? undefined : manifestEntries(manifest, resourceType);
     if (entries && entries.length > 0) {
-      const allFiles = this.collectFilesFromManifestEntries(entries, packageRoot, resourceType);
+      const allFiles = this.collectFilesFromPaths(
+        resolveManifestEntryPaths(entries, packageRoot),
+        resourceType,
+      );
       const manifestPatterns = entries.filter(isOverridePattern);
       if (manifestPatterns.length === 0) return allFiles;
       return Array.from(applyPatterns(allFiles, manifestPatterns, packageRoot));
@@ -556,7 +558,10 @@ export class PackageResourceResolver {
   ): void {
     if (!entries) return;
 
-    const allFiles = this.collectFilesFromManifestEntries(entries, root, resourceType);
+    const allFiles = this.collectFilesFromPaths(
+      resolveManifestEntryPaths(entries, root),
+      resourceType,
+    );
     const patterns = entries.filter(isOverridePattern);
     const enabledPaths = applyPatterns(allFiles, patterns, root);
 
@@ -565,27 +570,6 @@ export class PackageResourceResolver {
         this.addResource(target, file, metadata, true);
       }
     }
-  }
-
-  private collectFilesFromManifestEntries(
-    entries: string[],
-    root: string,
-    resourceType: ResourceType,
-  ): string[] {
-    const sourceEntries = entries.filter((entry) => !isOverridePattern(entry));
-    const resolved = sourceEntries.flatMap((entry) => {
-      if (!hasGlobPattern(entry)) {
-        return [resolve(root, entry)];
-      }
-
-      return globSync(entry, {
-        cwd: root,
-        absolute: true,
-        dot: false,
-        nodir: false,
-      }).map((match) => resolve(match));
-    });
-    return this.collectFilesFromPaths(resolved, resourceType);
   }
 
   private collectFilesFromPaths(paths: string[], resourceType: ResourceType): string[] {
