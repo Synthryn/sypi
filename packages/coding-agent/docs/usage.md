@@ -19,20 +19,38 @@ The editor can be replaced temporarily by built-in UI such as `/settings` or by 
 
 | Feature              | How                                                                                          |
 | -------------------- | -------------------------------------------------------------------------------------------- |
-| File reference       | Type `@` to fuzzy-search project files                                                       |
+| Context reference    | Type `@` for files, diff, diagnostics, clipboard, latest output, or indexed symbols          |
 | Path completion      | Press Tab to complete paths                                                                  |
 | Multi-line input     | Shift+Enter, or Ctrl+Enter on Windows Terminal                                               |
 | Copy response        | Ctrl+X copies the last assistant message; in `/tree`, it copies the selected message         |
 | Images               | Paste with Ctrl+V, Alt+V on Windows, or drag into the terminal                               |
-| Shell command        | `!command` runs and sends output to the model                                                |
-| Hidden shell command | `!!command` runs without sending output to the model                                         |
+| Skills               | Type `$` to fuzzy-search installed skills                                                    |
+| Shell command        | Type `!` for recent commands and package scripts; output is sent to the model                |
+| Hidden shell command | Type `!!` for the same launcher without sending output to the model                          |
+| Contextual help      | Type `?` on empty input                                                                      |
+| Quick controls       | Type `=` on empty input                                                                      |
+| History search       | Ctrl+R fuzzy-searches sent prompts, or shell history when the draft starts with `!`          |
 | External editor      | Ctrl+G opens `externalEditor`, `$VISUAL`, `$EDITOR`, Notepad on Windows, or `nano` elsewhere |
 
 See [Keybindings](keybindings.md) for all shortcuts and customization.
 
+Virtual context references are resolved only when a prompt is sent:
+
+- `@diff` attaches the current Git status and diff.
+- `@diagnostics` attaches active startup diagnostics.
+- `@clipboard` attaches clipboard text or an image.
+- `@last-output` attaches the latest shell or tool result.
+- `@symbol:Name` asks CodeGraph for an indexed symbol when CodeGraph is available in the project.
+
+Click model, effort, profile, plan, context, or usage in the footer to open its live control. Every
+click target has the same keyboard-accessible destination in `=` quick controls.
+
 ## Slash Commands
 
-Type `/` in the editor to open command completion. Extensions can register custom commands, skills are available as `/skill:name`, and prompt templates expand via `/templatename`.
+Type `/` in the editor to open command completion. The same palette searches individual settings
+rows and displays their current values; choosing one opens `/settings` at that row. Extensions can
+register custom commands, skills are available as `/skill:name`, and prompt templates expand via
+`/templatename`.
 
 | Command                  | Description                                                                |
 | ------------------------ | -------------------------------------------------------------------------- |

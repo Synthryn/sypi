@@ -318,7 +318,7 @@ const ATTACHMENT_AUTOCOMPLETE_DEBOUNCE_MS = 20;
 const DEFAULT_AUTOCOMPLETE_TRIGGER_CHARACTERS = ["@", "#"];
 
 function isCommandPalettePrefix(prefix: string): boolean {
-  return prefix.startsWith("/") || prefix.startsWith("$");
+  return prefix.startsWith("/") || prefix.startsWith("$") || prefix.startsWith("!");
 }
 
 function escapeCharacterClass(value: string): string {
@@ -733,6 +733,11 @@ export class Editor implements Component, Focusable {
     if (this.history.length > 100) {
       this.history.pop();
     }
+  }
+
+  /** Read-only composer history for host-owned fuzzy recall surfaces. */
+  getHistory(): readonly string[] {
+    return this.history;
   }
 
   private isEditorEmpty(): boolean {
@@ -2973,6 +2978,8 @@ export class Editor implements Component, Focusable {
     const beforeCursor = currentLine.slice(0, this.state.cursorCol);
     if (this.isInSlashCommandContext(beforeCursor) && !beforeCursor.trimStart().includes(" ")) {
       this.handleSlashCommandCompletion();
+    } else if (this.autocompleteTriggerPattern.test(beforeCursor)) {
+      this.tryTriggerAutocomplete();
     }
   }
 

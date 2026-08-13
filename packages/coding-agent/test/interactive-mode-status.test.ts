@@ -819,6 +819,9 @@ function createAutocompleteProviderOptions(
     skills: [],
     enableSkillCommands: false,
     skillCommands: new Map(),
+    getComposerHistory: () => [],
+    getShellCommands: () => [],
+    getSettingValue: () => undefined,
     cwd: "/tmp",
     fdPath: undefined,
     ...overrides,
@@ -897,7 +900,7 @@ describe("createInteractiveAutocompleteProvider", () => {
     );
     const signal = new AbortController().signal;
 
-    expect(provider.triggerCharacters).toEqual(["$"]);
+    expect(provider.triggerCharacters).toEqual(["@", "!", "$"]);
     const slash = await provider.getSuggestions(["/skill"], 0, 6, { signal });
     expect(slash?.items.some((item) => item.value === "skill:review-code") ?? false).toBe(false);
     const slashArgument = "/model $review";
@@ -926,5 +929,65 @@ describe("createInteractiveAutocompleteProvider", () => {
     expect(provider.applyCompletion(["$review"], 0, 7, item, launcher.prefix).lines[0]).toBe(
       "$review-code",
     );
+  });
+
+  test("searches settings rows from the slash palette and shows current values", async () => {
+    const provider = createInteractiveAutocompleteProvider(
+      createAutocompleteProviderOptions({
+        getSettingValue: (id) => (id === "cache-miss-notices" ? "on" : undefined),
+      }),
+    );
+    const line = "/cache";
+    const suggestions = await provider.getSuggestions([line], 0, line.length, {
+      signal: new AbortController().signal,
+    });
+    const item = suggestions?.items.find(
+      (candidate) => candidate.candidate?.id === "settings:cache-miss-notices",
+    );
+
+    expect(item).toMatchObject({
+      value: "interaction/cache-miss-notices",
+      description: expect.stringContaining("current on"),
+    });
+    if (suggestions === null || item === undefined) throw new Error("settings row missing");
+    expect(provider.applyCompletion([line], 0, line.length, item, suggestions.prefix)).toEqual({
+      lines: ["/settings interaction/cache-miss-notices"],
+      cursorLine: 0,
+      cursorCol: 40,
+    });
+  });
+
+  test("merges virtual context references with @file completion", async () => {
+    const provider = createInteractiveAutocompleteProvider(createAutocompleteProviderOptions());
+    const line = "review @diag";
+    const suggestions = await provider.getSuggestions([line], 0, line.length, {
+      signal: new AbortController().signal,
+    });
+
+    expect(suggestions?.items).toContainEqual(
+      expect.objectContaining({ value: "@diagnostics", label: "diagnostics" }),
+    );
+  });
+
+  test("offers recent and project shell commands while preserving !!", async () => {
+    const provider = createInteractiveAutocompleteProvider(
+      createAutocompleteProviderOptions({
+        getComposerHistory: () => ["!npm test", "!!git status"],
+        getShellCommands: () => [
+          { command: "npm run check", label: "check", description: "project script" },
+        ],
+      }),
+    );
+    const line = "!!check";
+    const suggestions = await provider.getSuggestions([line], 0, line.length, {
+      signal: new AbortController().signal,
+    });
+    const item = suggestions?.items.find((candidate) => candidate.value === "npm run check");
+
+    expect(item).toMatchObject({ label: "check", description: "project script" });
+    if (suggestions === null || item === undefined) throw new Error("shell command missing");
+    expect(
+      provider.applyCompletion([line], 0, line.length, item, suggestions.prefix).lines,
+    ).toEqual(["!!npm run check"]);
   });
 });

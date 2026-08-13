@@ -139,18 +139,26 @@ The editor can be temporarily replaced by other UI, like built-in `/settings` or
 
 | Feature         | How                                                                                          |
 | --------------- | -------------------------------------------------------------------------------------------- |
-| File reference  | Type `@` to fuzzy-search project files                                                       |
+| Context         | Type `@` for files, diff, diagnostics, clipboard, latest output, or indexed symbols          |
 | Path completion | Tab to complete paths                                                                        |
 | Multi-line      | Shift+Enter (or Ctrl+Enter on Windows Terminal)                                              |
 | External editor | Ctrl+G opens `externalEditor`, `$VISUAL`, `$EDITOR`, Notepad on Windows, or `nano` elsewhere |
 | Clipboard       | Ctrl+V to paste an image or text (Alt+V on Windows), or drag images onto terminal            |
-| Bash commands   | `!command` runs and sends output to LLM, `!!command` runs without sending                    |
+| Skills          | Type `$` to fuzzy-search installed skills                                                    |
+| Bash commands   | Type `!` for recent commands and project scripts; `!!` excludes output from model context    |
+| Quick access    | On empty input, `?` opens help and `=` opens live controls; Ctrl+R searches sent input       |
 
 Standard editing keybindings for delete word, undo, etc. See [docs/keybindings.md](docs/keybindings.md).
 
+The model, effort, profile, plan, context, and usage sections of the footer are clickable. Each
+opens the same picker or settings destination available from the keyboard.
+
 ### Commands
 
-Type `/` in the editor to trigger commands. [Extensions](#extensions) can register custom commands, [skills](#skills) are available as `/skill:name`, and [prompt templates](#prompt-templates) expand via `/templatename`.
+Type `/` in the editor to trigger commands. It also searches individual settings by name, category,
+and current value, then deep-links to the selected row. [Extensions](#extensions) can register custom
+commands, [skills](#skills) are available as `/skill:name`, and [prompt templates](#prompt-templates)
+expand via `/templatename`.
 
 | Command                       | Description                                                                |
 | ----------------------------- | -------------------------------------------------------------------------- |

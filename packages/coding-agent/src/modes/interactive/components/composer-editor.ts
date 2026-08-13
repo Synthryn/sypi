@@ -151,7 +151,7 @@ export class ComposerEditor extends CustomEditor {
         ? "enter steer  alt+enter follow-up"
         : this.planMode
           ? "plan: read-only  shift+tab normal"
-          : this.idleHint();
+          : this.idleHint(width);
     return this.edge(this.composerTheme.hint(text), width, BL, BR);
   }
 
@@ -172,12 +172,24 @@ export class ComposerEditor extends CustomEditor {
    * key: the composer legend is the always-visible advertisement of the
    * escape hatch (the transcript legend shows only while it is empty).
    */
-  private idleHint(): string {
+  private idleHint(width: number): string {
     const selectionKey = getKeybindings().getKeys("tui.pointer.textSelection")[0];
-    const base = "enter send  / palette  tab complete  shift+tab plan";
-    return selectionKey === undefined
-      ? base
-      : `${base}  ${formatKeyText(selectionKey)} select text`;
+    const base =
+      width < 30
+        ? "enter send  /  ?"
+        : width < 50
+          ? "enter send  / actions  ? help"
+          : width < 70
+            ? "enter send  / actions  @ context  ! shell  ? help"
+            : width < 90
+              ? "enter send  / actions  @ context  ! shell  ? help  shift+tab plan"
+              : "enter send  / actions  $ skills  @ context  ! shell  ? help  = controls";
+    const completion = width >= 120 ? `${base}  tab complete  shift+tab plan` : base;
+    const selection =
+      selectionKey === undefined ? "" : `  ${formatKeyText(selectionKey)} select text`;
+    return visibleWidth(completion + selection) <= Math.max(0, width - 4)
+      ? completion + selection
+      : completion;
   }
 
   /**

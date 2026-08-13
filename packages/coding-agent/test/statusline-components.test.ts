@@ -4,6 +4,7 @@ import {
   ICONS,
   formatTokens,
   renderHud,
+  renderHudLayout,
   STATUSLINE_SEGMENT_IDS,
   type HudState,
   type Segment,
@@ -88,6 +89,32 @@ describe("package-owned statusline components", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("mock-mo");
     expect(visibleWidth(lines[0] ?? "")).toBeLessThanOrEqual(20);
+  });
+
+  it("derives exact quick-control regions from the rendered spans", () => {
+    const layout = renderHudLayout(
+      {
+        modelName: "mock-model",
+        effort: "high",
+        profile: "personal",
+        contextPercent: 42,
+        contextWindow: 200_000,
+        costUsd: 1.25,
+        planMode: true,
+        usage: [],
+      },
+      Date.UTC(2026, 0, 1),
+      160,
+    );
+
+    expect(new Set(layout.regions.map((region) => region.action))).toEqual(
+      new Set(["model", "effort", "profile", "context", "usage", "plan"]),
+    );
+    expect(
+      layout.regions.every(
+        (region) => region.column >= 0 && region.width > 0 && region.column + region.width <= 160,
+      ),
+    ).toBe(true);
   });
 
   it("keeps primary footer labels readable without private-use glyphs", () => {

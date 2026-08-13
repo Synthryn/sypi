@@ -12,6 +12,14 @@ export interface SettingsDeepLink {
   readonly settingId?: string;
 }
 
+export interface SettingsRouteCandidate {
+  readonly id: string;
+  readonly route: string;
+  readonly label: string;
+  readonly category: SettingsCategory;
+  readonly group: string;
+}
+
 export const SETTINGS_CATEGORY_ORDER: readonly SettingsBuiltinTab[] = [
   "profiles",
   "models",
@@ -327,6 +335,22 @@ export function categorizeSetting(id: string): SettingsCategory {
 
 export function profileSettingCategory(id: string): SettingsCategory {
   return id.startsWith("profile:") ? "agent" : "advanced";
+}
+
+/** Stable Settings routes for command-palette search without constructing the Settings board. */
+export function settingsRouteCandidates(includeDebug = false): readonly SettingsRouteCandidate[] {
+  return Object.entries(CATEGORY_BY_SETTING).flatMap(([id, category]) => {
+    if (!includeDebug && category === "debug") return [];
+    return [
+      {
+        id,
+        route: id === category ? category : `${category}/${id}`,
+        label: id.replaceAll("-", " "),
+        category,
+        group: GROUP_BY_SETTING[id] ?? settingsCategoryLabel(category),
+      },
+    ];
+  });
 }
 
 function settingsGroup(

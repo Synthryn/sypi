@@ -72,6 +72,9 @@ function createAutocompleteProviderOptions(
     skills: [],
     enableSkillCommands: false,
     skillCommands: new Map(),
+    getComposerHistory: () => [],
+    getShellCommands: () => [],
+    getSettingValue: () => undefined,
     cwd: "/tmp",
     fdPath: undefined,
     ...overrides,
@@ -169,9 +172,8 @@ describe("InteractiveMode canonical command aliases", () => {
     await interactiveModePrototype.routeEditorSubmit.call(context, "/provider");
     await interactiveModePrototype.routeEditorSubmit.call(context, "/providers");
     await interactiveModePrototype.routeEditorSubmit.call(context, "/setup");
-    await interactiveModePrototype.routeEditorSubmit.call(context, "/permissions");
 
-    expect(context.showSettingsSelector).toHaveBeenCalledTimes(8);
+    expect(context.showSettingsSelector).toHaveBeenCalledTimes(7);
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(1, undefined);
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(2, "profiles");
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(3, "appearance/theme");
@@ -179,7 +181,6 @@ describe("InteractiveMode canonical command aliases", () => {
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(5, "models");
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(6, "models");
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(7, "models");
-    expect(context.showSettingsSelector).toHaveBeenNthCalledWith(8, "permissions");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("config");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("profile");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("theme");
@@ -294,7 +295,6 @@ describe("InteractiveMode canonical command aliases", () => {
       "presentation",
       "provider",
       "providers",
-      "permissions",
       "setup",
     ]);
     expect(getSlashCommandAliasNames("review")).toEqual(["code-review"]);

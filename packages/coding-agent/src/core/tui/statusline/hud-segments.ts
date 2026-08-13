@@ -148,10 +148,11 @@ export function buildCells(state: HudState, now: number, order?: readonly string
   }
 
   const model: Span[] = [];
-  if (state.modelIcon !== undefined) model.push({ color: "accent", text: `${state.modelIcon} ` });
-  model.push({ color: "accent", text: state.modelName });
+  if (state.modelIcon !== undefined)
+    model.push({ color: "accent", text: `${state.modelIcon} `, action: "model" });
+  model.push({ color: "accent", text: state.modelName, action: "model" });
   if (state.effort !== undefined)
-    model.push({ color: "muted", text: ` ${ICONS.effort} ${state.effort}` });
+    model.push({ color: "muted", text: ` ${ICONS.effort} ${state.effort}`, action: "effort" });
   cells["model"] = [{ spans: model, sticky: true }];
 
   if (state.contextPercent !== undefined) {
@@ -165,6 +166,7 @@ export function buildCells(state: HudState, now: number, order?: readonly string
             {
               color: thresholdColor(pct, thresholds),
               text: `${ICONS.context} ${bar(pct)} ${pct}%${window}`,
+              action: "context",
             },
           ],
           sticky: true,
@@ -173,7 +175,13 @@ export function buildCells(state: HudState, now: number, order?: readonly string
     } else {
       cells["context"] = [
         {
-          spans: [{ color: contextColor(pct), text: `${ICONS.context} ${pct}%${window}` }],
+          spans: [
+            {
+              color: contextColor(pct),
+              text: `${ICONS.context} ${pct}%${window}`,
+              action: "context",
+            },
+          ],
           sticky: true,
         },
       ];
@@ -193,6 +201,7 @@ export function buildCells(state: HudState, now: number, order?: readonly string
                 ? "muted"
                 : thresholdColor(peak.utilization, usageThresholdsOf(state)),
               text: `${ICONS.gauge} ${peak.stale ? "?" : ""}${Math.round(peak.utilization)}%`,
+              action: "usage",
             },
           ],
           sticky: true,
@@ -222,7 +231,11 @@ export function buildCells(state: HudState, now: number, order?: readonly string
     cells["branch"] = [{ spans }];
   }
 
-  cells["profile"] = [{ spans: [{ color: "success", text: `${ICONS.profile} ${state.profile}` }] }];
+  cells["profile"] = [
+    {
+      spans: [{ color: "success", text: `${ICONS.profile} ${state.profile}`, action: "profile" }],
+    },
+  ];
   if (state.activeAgent !== undefined) {
     cells["agent"] = [
       { spans: [{ color: "accent", text: `${ICONS.agent} ${state.activeAgent}` }] },
@@ -245,12 +258,23 @@ export function buildSoft(
   const soft: Record<string, Segment[]> = {};
   if (state.costUsd !== undefined) {
     const cost = `$${state.costUsd.toFixed(2)}`;
-    soft["cost"] = [{ spans: [{ color: "text", text: `${ICONS.cost} ${cost}` }], sticky: true }];
+    soft["cost"] = [
+      {
+        spans: [{ color: "text", text: `${ICONS.cost} ${cost}`, action: "usage" }],
+        sticky: true,
+      },
+    ];
   }
   if (state.cacheHitPercent !== undefined) {
     soft["cache"] = [
       {
-        spans: [{ color: "muted", text: `${ICONS.cache} ${Math.round(state.cacheHitPercent)}%` }],
+        spans: [
+          {
+            color: "muted",
+            text: `${ICONS.cache} ${Math.round(state.cacheHitPercent)}%`,
+            action: "usage",
+          },
+        ],
         sticky: true,
       },
     ];
@@ -262,6 +286,7 @@ export function buildSoft(
           {
             color: "muted",
             text: `${ICONS.tokensUp} ↑${formatTokens(state.tokensUp ?? 0)} ${ICONS.tokensDown} ↓${formatTokens(state.tokensDown ?? 0)}`,
+            action: "usage",
           },
         ],
       },
@@ -290,7 +315,10 @@ export function buildSoft(
   };
   const usageSegments: Segment[] = [];
   state.usage.forEach((reading, i) => {
-    usageSegments.push({ spans: providerRow(reading, usageOptions), sticky: i === 0 });
+    usageSegments.push({
+      spans: providerRow(reading, usageOptions).map((span) => ({ ...span, action: "usage" })),
+      sticky: i === 0,
+    });
   });
   if (usageSegments.length > 0) soft["usage"] = usageSegments;
   if (state.sessionStartMs !== undefined) {
@@ -318,8 +346,13 @@ export function buildSoft(
     soft["plan"] = [
       {
         spans: [
-          { color: "warning", text: ` ${PLAN_LOCK} plan · `, bg: "toolPendingBg" },
-          { color: "text", text: "read-only ", bg: "toolPendingBg" },
+          {
+            color: "warning",
+            text: ` ${PLAN_LOCK} plan · `,
+            bg: "toolPendingBg",
+            action: "plan",
+          },
+          { color: "text", text: "read-only ", bg: "toolPendingBg", action: "plan" },
         ],
         sticky: true,
       },

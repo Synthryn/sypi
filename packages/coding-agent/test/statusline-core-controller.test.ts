@@ -1,11 +1,23 @@
+import type { RenderContext, RenderedRegion, TUI } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
 import {
   configuredUsageSurface,
   createStatuslineLiveHooks,
   createTpsHold,
+  type HudAction,
 } from "../src/core/tui/statusline/controller.ts";
 import type { ExtensionContext, ExtensionUIContext } from "../src/core/extensions/types.ts";
+import type { ReadonlyFooterDataProvider } from "../src/core/footer-data-provider.ts";
 import type { UsageSurface } from "../src/core/usage-surface.ts";
+import type { Theme } from "../src/modes/interactive/theme/theme-model.ts";
+
+function pointerContext(regions: RenderedRegion[], row = 0, column = 0): RenderContext {
+  return {
+    publish: (region) =>
+      regions.push({ ...region, row: region.row + row, column: region.column + column }),
+    offset: (rows, columns = 0) => pointerContext(regions, row + rows, column + columns),
+  };
+}
 
 const USAGE_SURFACE: UsageSurface = {
   rows: ["anthropic", "openai", "xai"].map((id) => ({
@@ -67,9 +79,13 @@ describe("package-owned statusline HUD", () => {
     const setFooter = vi.fn<ExtensionUIContext["setFooter"]>();
     const setWorkingIndicator = vi.fn<ExtensionUIContext["setWorkingIndicator"]>();
     const setWorkingMessage = vi.fn<ExtensionUIContext["setWorkingMessage"]>();
-    const hooks = createStatuslineLiveHooks({
-      exec: async () => ({ stdout: "", stderr: "", code: 1, killed: false }),
-    });
+    const onActivate = vi.fn<(action: HudAction) => void>();
+    const hooks = createStatuslineLiveHooks(
+      {
+        exec: async () => ({ stdout: "", stderr: "", code: 1, killed: false }),
+      },
+      { onActivate },
+    );
     const context = {
       mode: "tui",
       cwd: process.cwd(),
@@ -98,6 +114,24 @@ describe("package-owned statusline HUD", () => {
     expect(setFooter).toHaveBeenCalledOnce();
     expect(setWorkingIndicator).toHaveBeenCalledOnce();
     expect(setFooter.mock.calls[0]?.[0]).toBeTypeOf("function");
+
+    const footerFactory = setFooter.mock.calls[0]?.[0];
+    if (footerFactory === undefined) throw new Error("statusline footer factory missing");
+    const footer = footerFactory(
+      { requestRender: vi.fn<() => void>() } as unknown as TUI,
+      { fg: (_color: string, text: string) => text } as unknown as Theme,
+      {
+        getExtensionStatuses: () => new Map<string, string>(),
+      } as unknown as ReadonlyFooterDataProvider,
+    );
+    const regions: RenderedRegion[] = [];
+    footer.render(120, pointerContext(regions));
+    const model = regions.find((region) => region.id.startsWith("statusline-model-"));
+    expect(model).toBeDefined();
+    model?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(onActivate).toHaveBeenCalledWith("model");
+    model?.handlePointer({ kind: "activate", column: 0, row: 0, copyMode: true });
+    expect(onActivate).toHaveBeenCalledOnce();
 
     await hooks.sessionShutdown({ type: "session_shutdown", reason: "quit" }, context);
     expect(setWorkingMessage).not.toHaveBeenCalled();

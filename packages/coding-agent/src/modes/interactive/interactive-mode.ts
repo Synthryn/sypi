@@ -113,7 +113,7 @@ import {
 import { isPlanMode, setPlanMode } from "../../core/plan-mode.ts";
 import { readActiveGoal } from "../../core/session-usage.ts";
 import { FooterSlot } from "../../core/tui/footer-slot.ts";
-import { createStatuslineLiveHooks } from "../../core/tui/statusline/controller.ts";
+import { createStatuslineLiveHooks, type HudAction } from "../../core/tui/statusline/controller.ts";
 import { formatTokens } from "../../core/tui/statusline/hud-render.ts";
 import type { StatuslineLiveHooks } from "../../core/statusline-live-hooks.ts";
 import { readClipboardText } from "../../utils/clipboard.ts";
@@ -122,6 +122,19 @@ import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
 import { preloadSyPiLogo } from "./assets/sypi-logo.ts";
 import { createInteractiveAutocompleteProvider } from "./autocomplete-provider.ts";
+import { expandComposerContexts, type ComposerContextResolver } from "./composer-context.ts";
+import { createComposerContextResolver } from "./composer-context-runtime.ts";
+import {
+  discoverComposerShellCommands,
+  type ComposerShellCommand,
+} from "./composer-project-commands.ts";
+import {
+  composerHelpItems,
+  composerHistoryPalette,
+  openComposerQuickPalette,
+  quickControlItems,
+} from "./composer-quick-actions.ts";
+import { composerSettingValue } from "./composer-setting-values.ts";
 import { CommandHandlers } from "./command-handlers.ts";
 import {
   cancelInteractiveCustomSurfaces,
@@ -336,7 +349,7 @@ interface PendingUserPrompt {
 }
 
 /**
- * Expand @file mentions in composer text into pinned file context.
+ * Expand virtual context and @file mentions into pinned composer context.
  * Returns undefined when a mention cannot be pinned; errors are shown via the
  * given callback and the caller must keep the text in the composer (no send).
  * Slash commands route through extension/command machinery, so they pass through.
@@ -346,12 +359,23 @@ async function pinFileMentions(
   text: string,
   getCwd: () => string,
   showError: (message: string) => void,
+  getContextResolver: () => ComposerContextResolver,
 ): Promise<PendingUserPrompt | undefined> {
   if (text.startsWith("/")) {
     return { text, images: [] };
   }
 
-  const expansion = await expandFileMentions(text, { cwd: getCwd() });
+  const contextExpansion = await expandComposerContexts(text, {
+    resolve: (kind, argument) => getContextResolver().resolve(kind, argument),
+  });
+  if (!contextExpansion.ok) {
+    for (const error of contextExpansion.errors) {
+      showError(`context: could not attach ${error.reference}: ${error.message}`);
+    }
+    return undefined;
+  }
+
+  const expansion = await expandFileMentions(contextExpansion.text, { cwd: getCwd() });
   if (!expansion.ok) {
     for (const error of expansion.errors) {
       showError(`could not pin ${error.mention}: ${error.message}`);
@@ -359,7 +383,10 @@ async function pinFileMentions(
     return undefined;
   }
 
-  return { text: expansion.text, images: expansion.images };
+  return {
+    text: expansion.text,
+    images: [...contextExpansion.images, ...expansion.images],
+  };
 }
 
 /** No-op SIGINT handler while the TUI is suspended in the background. */
@@ -445,6 +472,7 @@ export class InteractiveMode {
 
   // Skill commands: command name -> skill file path
   private skillCommands = new Map<string, string>();
+  private shellCommandDiscoveryWarning: string | undefined;
 
   // Agent subscription unsubscribe function
   private unsubscribe: (() => void) | undefined = undefined;
@@ -760,8 +788,43 @@ export class InteractiveMode {
       skills: this.session.resourceLoader.getSkills().skills,
       enableSkillCommands: this.settingsManager.getEnableSkillCommands(),
       skillCommands: this.skillCommands,
+      getComposerHistory: () => this.defaultEditor.getHistory(),
+      getShellCommands: () => this.projectShellCommands(),
+      getSettingValue: (id) =>
+        composerSettingValue(id, {
+          settings: this.settingsManager,
+          activeProfile: this.session.getActiveProfileName(),
+          model: this.session.model,
+          thinkingLevel: this.session.thinkingLevel,
+        }),
       cwd: this.sessionManager.getCwd(),
       fdPath: this.fdPath,
+    });
+  }
+
+  private projectShellCommands(): readonly ComposerShellCommand[] {
+    try {
+      const commands = discoverComposerShellCommands(this.sessionManager.getCwd());
+      this.shellCommandDiscoveryWarning = undefined;
+      return commands;
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message !== this.shellCommandDiscoveryWarning) {
+        this.shellCommandDiscoveryWarning = message;
+        this.showWarning(`shell: could not read project scripts - ${message}`);
+      }
+      return [];
+    }
+  }
+
+  private composerContextResolver(): ComposerContextResolver {
+    return createComposerContextResolver({
+      cwd: () => this.sessionManager.getCwd(),
+      diagnostics: () => [...this.startupDiagnostics.values()],
+      messages: () => this.session.messages,
+      exec: execCommand,
+      readClipboardText,
+      readClipboardImage,
     });
   }
 
@@ -1061,10 +1124,15 @@ export class InteractiveMode {
    */
   private async bindCurrentSessionExtensions(): Promise<void> {
     const uiContext = this.createExtensionUIContext();
-    this.statuslineHooks = createStatuslineLiveHooks({
-      exec: (command, args, options) =>
-        execCommand(command, args, this.sessionManager.getCwd(), options),
-    });
+    this.statuslineHooks = createStatuslineLiveHooks(
+      {
+        exec: (command, args, options) =>
+          execCommand(command, args, this.sessionManager.getCwd(), options),
+      },
+      {
+        onActivate: (action) => this.openStatuslineAction(action),
+      },
+    );
     await this.session.bindExtensions({
       uiContext,
       mode: "tui",
@@ -1918,6 +1986,9 @@ export class InteractiveMode {
     this.ui.onDebug = () => this.commandHandlers.handleDebugCommand();
     this.defaultEditor.onAction("app.model.select", () => this.showModelSelector());
     this.defaultEditor.onAction("app.thinking.toggle", () => this.toggleThinkingBlockVisibility());
+    this.defaultEditor.onAction("app.composer.help", () => this.showComposerHelp());
+    this.defaultEditor.onAction("app.composer.controls", () => this.showQuickControls());
+    this.defaultEditor.onAction("app.history.search", () => this.showHistorySearch());
     this.defaultEditor.onAction("app.editor.external", () => void this.handleOpenExternalEditor());
     this.defaultEditor.onAction(
       "app.message.copy",
@@ -1997,6 +2068,7 @@ export class InteractiveMode {
             input,
             () => this.sessionManager.getCwd(),
             (message) => this.showError(message),
+            () => this.composerContextResolver(),
           ),
         queueCompactionMessage: (prompt, originalText, mode) =>
           this.queueCompactionMessage(prompt, originalText, mode),
@@ -3155,6 +3227,7 @@ export class InteractiveMode {
         text,
         () => this.sessionManager.getCwd(),
         (message) => this.showError(message),
+        () => this.composerContextResolver(),
       );
       if (pinned === undefined) {
         this.editor.setText(text);
@@ -3171,6 +3244,7 @@ export class InteractiveMode {
         text,
         () => this.sessionManager.getCwd(),
         (message) => this.showError(message),
+        () => this.composerContextResolver(),
       );
       if (pinned === undefined) {
         this.editor.setText(text);
@@ -3712,6 +3786,129 @@ export class InteractiveMode {
     this.editorContainer.addChild(component);
     this.ui.setFocus(focus);
     this.ui.requestRender();
+  }
+
+  private openStatuslineAction(action: HudAction): void {
+    switch (action) {
+      case "model":
+        this.showModelSelector();
+        return;
+      case "effort":
+        void this.commandHandlers.handleEffortCommand("");
+        return;
+      case "profile":
+        this.showSettingsSelector("profiles");
+        return;
+      case "plan":
+        this.togglePlanMode();
+        return;
+      case "context":
+        this.showSettingsSelector("context");
+        return;
+      case "usage":
+        this.showSettingsSelector("usage");
+    }
+  }
+
+  private openComposerPrefix(prefix: string): void {
+    this.editor.setText(prefix);
+    this.defaultEditor.retriggerAutocomplete();
+    this.ui.requestRender();
+  }
+
+  private showComposerHelp(): void {
+    openComposerQuickPalette({
+      host: this.overlayHost(),
+      title: "composer help",
+      prompt: "search a shortcut, then open it",
+      emptyLabel: "no composer shortcuts match",
+      items: composerHelpItems(),
+      onSelect: (item) => {
+        if (item.value === "controls") {
+          this.showQuickControls();
+        } else if (item.value === "history") {
+          this.showHistorySearch();
+        } else {
+          this.openComposerPrefix(item.value);
+        }
+      },
+      onError: (error) => this.showError(error instanceof Error ? error.message : String(error)),
+    });
+  }
+
+  private showQuickControls(): void {
+    const model = this.session.model;
+    const context = this.session.getContextUsage();
+    const stats = this.session.getSessionStats();
+    const contextValue =
+      context === undefined
+        ? "unavailable"
+        : `${context.tokens === null ? "pending" : formatTokens(context.tokens)} / ${formatTokens(context.contextWindow)}${
+            context.percent === null ? "" : ` · ${Math.round(context.percent)}%`
+          }`;
+    openComposerQuickPalette({
+      host: this.overlayHost(),
+      title: "quick controls",
+      prompt: "search a live control",
+      emptyLabel: "no controls match",
+      items: quickControlItems({
+        model: model === undefined ? "not selected" : `${model.provider}/${model.id}`,
+        effort: this.session.thinkingLevel,
+        profile: this.session.getActiveProfileName(),
+        plan: isPlanMode() ? "on · edits and side effects blocked" : "off",
+        permissions: this.settingsManager.isProjectTrusted() ? "trusted" : "untrusted",
+        theme: this.settingsManager.getTheme() ?? "default",
+        context: contextValue,
+        usage: `${formatTokens(stats.tokens.total)} tokens · $${stats.cost.toFixed(3)}`,
+      }),
+      onSelect: (item) => {
+        switch (item.value) {
+          case "model":
+            this.showModelSelector();
+            return;
+          case "effort":
+            void this.commandHandlers.handleEffortCommand("");
+            return;
+          case "profile":
+            this.showSettingsSelector("profiles");
+            return;
+          case "plan":
+            this.togglePlanMode();
+            return;
+          case "permissions":
+            this.showTrustSelector();
+            return;
+          case "theme":
+            this.showSettingsSelector("appearance/theme");
+            return;
+          case "context":
+            this.showSettingsSelector("context");
+            return;
+          case "usage":
+            this.showSettingsSelector("usage");
+            return;
+          case "settings":
+            this.showSettingsSelector();
+        }
+      },
+      onError: (error) => this.showError(error instanceof Error ? error.message : String(error)),
+    });
+  }
+
+  private showHistorySearch(): void {
+    const palette = composerHistoryPalette(this.defaultEditor.getHistory(), this.editor.getText());
+    openComposerQuickPalette({
+      host: this.overlayHost(),
+      title: palette.title,
+      prompt: "type to fuzzy-search sent input",
+      emptyLabel: palette.emptyLabel,
+      items: palette.items,
+      onSelect: (item) => {
+        this.editor.setText(item.value);
+        this.ui.requestRender();
+      },
+      onError: (error) => this.showError(error instanceof Error ? error.message : String(error)),
+    });
   }
 
   private showSettingsSelector(settingsDeepLink?: string): void {

@@ -18,11 +18,15 @@ export type ThemeBgToken = Parameters<Theme["bg"]>[0];
 export type HudStyle = Pick<Parameters<FooterFactory>[1], "fg"> &
   Partial<Pick<Parameters<FooterFactory>[1], "bg">>;
 
+export type HudAction = "model" | "effort" | "profile" | "plan" | "context" | "usage";
+
 /** One colored fragment of a statusline line (optional chip background). */
 export interface Span {
   color: ThemeColor;
   text: string;
   bg?: ThemeBgToken;
+  /** Optional pointer action attached to this exact visible text span. */
+  action?: HudAction;
 }
 
 /** One footer segment: spans plus whether width degradation may drop it. */

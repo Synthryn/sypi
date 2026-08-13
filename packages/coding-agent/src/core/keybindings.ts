@@ -22,6 +22,9 @@ export interface AppKeybindings {
   "app.model.select": true;
   "app.tools.expand": true;
   "app.thinking.toggle": true;
+  "app.composer.help": true;
+  "app.composer.controls": true;
+  "app.history.search": true;
   "app.session.toggleNamedFilter": true;
   "app.editor.external": true;
   "app.message.copy": true;
@@ -92,6 +95,18 @@ export const KEYBINDINGS = {
   "app.thinking.toggle": {
     defaultKeys: "ctrl+t",
     description: "Toggle thinking blocks",
+  },
+  "app.composer.help": {
+    defaultKeys: "?",
+    description: "Open contextual composer help when input is empty",
+  },
+  "app.composer.controls": {
+    defaultKeys: "=",
+    description: "Open quick controls when input is empty",
+  },
+  "app.history.search": {
+    defaultKeys: "ctrl+r",
+    description: "Search prompt or shell history",
   },
   "app.session.toggleNamedFilter": {
     defaultKeys: "ctrl+n",

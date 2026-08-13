@@ -138,6 +138,53 @@ describe("package composer", () => {
     expect(composer.render(80).join("\n")).not.toContain("Ask anything, edit files, run tools");
   });
 
+  it("advertises the quick-entry prefixes when space allows", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(100, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+
+    const bottom = stripSgr(composer.render(100).at(-1) ?? "");
+    expect(bottom).toContain("/ actions");
+    expect(bottom).toContain("$ skills");
+    expect(bottom).toContain("@ context");
+    expect(bottom).toContain("! shell");
+    expect(bottom).toContain("? help");
+    expect(bottom).toContain("= controls");
+  });
+
+  it("reserves ? and = only for an empty composer and keeps ctrl+r global", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(80, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    const help = vi.fn<() => void>();
+    const controls = vi.fn<() => void>();
+    const history = vi.fn<() => void>();
+    composer.onAction("app.composer.help", help);
+    composer.onAction("app.composer.controls", controls);
+    composer.onAction("app.history.search", history);
+
+    composer.handleInput("?");
+    composer.handleInput("=");
+    expect(help).toHaveBeenCalledOnce();
+    expect(controls).toHaveBeenCalledOnce();
+    expect(composer.getText()).toBe("");
+
+    composer.handleInput("x");
+    composer.handleInput("?");
+    composer.handleInput("=");
+    composer.handleInput("\u0012");
+    expect(help).toHaveBeenCalledOnce();
+    expect(controls).toHaveBeenCalledOnce();
+    expect(history).toHaveBeenCalledOnce();
+    expect(composer.getText()).toBe("x?=");
+  });
+
   it("keeps the active goal on the right side of the composer frame", () => {
     initTheme("dark");
     const composer = new ComposerEditor(

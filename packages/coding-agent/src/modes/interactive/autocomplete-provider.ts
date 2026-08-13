@@ -21,6 +21,12 @@ import {
   getLoginProviderSearchText,
 } from "./login-provider-completions.ts";
 import { getModelSearchText } from "./model-search.ts";
+import {
+  COMPOSER_CONTEXT_REFERENCES,
+  type ComposerContextReferenceItem,
+} from "./composer-context.ts";
+import type { ComposerShellCommand } from "./composer-project-commands.ts";
+import { SETTINGS_CATEGORY_ORDER, settingsRouteCandidates } from "./components/settings-catalog.ts";
 
 export interface AutocompleteModel {
   readonly id: string;
@@ -64,8 +70,72 @@ export interface InteractiveAutocompleteProviderOptions {
   readonly skills: readonly AutocompleteSkillCommand[];
   readonly enableSkillCommands: boolean;
   readonly skillCommands: Map<string, string>;
+  readonly getComposerHistory: () => readonly string[];
+  readonly getShellCommands: () => readonly ComposerShellCommand[];
+  readonly getSettingValue: (id: string) => string | undefined;
   readonly cwd: string;
   readonly fdPath: string | undefined;
+}
+
+const SETTINGS_CANDIDATE_PREFIX = "settings:";
+const CONTEXT_CANDIDATE_PREFIX = "context:";
+
+function replacePrefix(
+  lines: string[],
+  cursorLine: number,
+  cursorCol: number,
+  prefix: string,
+  replacement: string,
+): { lines: string[]; cursorLine: number; cursorCol: number } {
+  const currentLine = lines[cursorLine] ?? "";
+  const beforePrefix = currentLine.slice(0, cursorCol - prefix.length);
+  const afterCursor = currentLine.slice(cursorCol);
+  const next = [...lines];
+  next[cursorLine] = `${beforePrefix}${replacement}${afterCursor}`;
+  return { lines: next, cursorLine, cursorCol: beforePrefix.length + replacement.length };
+}
+
+function settingAutocompleteItems(
+  prefix: string,
+  getValue: (id: string) => string | undefined,
+): AutocompleteItem[] {
+  const includeDebug = getValue("debug-mode") === "true";
+  const candidates = [
+    ...SETTINGS_CATEGORY_ORDER.filter((category) => includeDebug || category !== "debug").map(
+      (category) => ({
+        id: `category:${category}`,
+        route: category,
+        label: category.replaceAll("-", " "),
+        description: "settings category",
+        searchText: category,
+      }),
+    ),
+    ...settingsRouteCandidates(includeDebug)
+      .filter((route) => route.id !== route.category)
+      .map((route) => {
+        const current = getValue(route.id);
+        return {
+          id: route.id,
+          route: route.route,
+          label: route.label,
+          description: `${route.group}${current === undefined ? "" : ` · current ${current}`}`,
+          searchText: `${route.id} ${route.label} ${route.category} ${route.group}`,
+        };
+      }),
+  ];
+  return fuzzyFilter(candidates, prefix, (candidate) => candidate.searchText).map((candidate) => ({
+    value: candidate.route,
+    label: candidate.label,
+    description: candidate.description,
+    candidate: {
+      kind: "argument",
+      id: `${SETTINGS_CANDIDATE_PREFIX}${candidate.id}`,
+      displayLabel: candidate.label,
+      invocationText: candidate.route,
+      source: "settings",
+      inlineHint: candidate.description,
+    },
+  }));
 }
 
 export function formatAutocompleteSourceTag(sourceInfo?: SourceInfo): string | undefined {
@@ -162,6 +232,16 @@ export function createInteractiveAutocompleteProvider(
       effortArgumentCompletions(prefix);
   }
 
+  const settingsCommand = slashCommands.find(
+    (command) => command.candidate.invocationText === "settings",
+  );
+  if (settingsCommand) {
+    settingsCommand.getArgumentCompletions = (prefix: string): AutocompleteItem[] | null => {
+      const items = settingAutocompleteItems(prefix, options.getSettingValue);
+      return items.length === 0 ? null : items;
+    };
+  }
+
   const profileRoute: PaletteSlashCommand = {
     candidate: {
       kind: "command",
@@ -231,13 +311,172 @@ export function createInteractiveAutocompleteProvider(
     }
   }
 
-  const provider = new CombinedAutocompleteProvider(
+  let provider: AutocompleteProvider = new CombinedAutocompleteProvider(
     [...slashCommands, profileRoute, ...templateCommands, ...extensionCommands],
     options.cwd,
     options.fdPath,
   );
 
+  provider = createSettingsRouteProvider(provider, options.getSettingValue);
+  provider = createContextReferenceProvider(provider);
+  provider = createShellLauncherProvider(
+    provider,
+    options.getComposerHistory,
+    options.getShellCommands,
+  );
+
   return createSkillLauncherProvider(provider, launcherSkills);
+}
+
+function createSettingsRouteProvider(
+  provider: AutocompleteProvider,
+  getValue: (id: string) => string | undefined,
+): AutocompleteProvider {
+  return {
+    ...(provider.triggerCharacters === undefined
+      ? {}
+      : { triggerCharacters: provider.triggerCharacters }),
+    getSuggestions: async (lines, cursorLine, cursorCol, requestOptions) => {
+      const currentLine = lines[cursorLine] ?? "";
+      const beforeCursor = currentLine.slice(0, cursorCol);
+      const match = /^\s*\/([^\s]*)$/u.exec(beforeCursor);
+      const base = await provider.getSuggestions(lines, cursorLine, cursorCol, requestOptions);
+      const query = match?.[1];
+      if (query === undefined || query.length < 2) return base;
+      const settings = settingAutocompleteItems(query, getValue);
+      if (settings.length === 0) return base;
+      const existing = new Set(base?.items.map((item) => item.candidate?.id ?? item.value) ?? []);
+      const merged = [
+        ...(base?.items ?? []),
+        ...settings.filter((item) => !existing.has(item.candidate?.id ?? item.value)),
+      ];
+      return { items: merged, prefix: `/${query}` };
+    },
+    applyCompletion: (lines, cursorLine, cursorCol, item, prefix) => {
+      if (item.candidate?.id.startsWith(SETTINGS_CANDIDATE_PREFIX) === true) {
+        return replacePrefix(lines, cursorLine, cursorCol, prefix, `/settings ${item.value}`);
+      }
+      return provider.applyCompletion(lines, cursorLine, cursorCol, item, prefix);
+    },
+    shouldTriggerFileCompletion: (lines, cursorLine, cursorCol) =>
+      provider.shouldTriggerFileCompletion?.(lines, cursorLine, cursorCol) ?? true,
+  };
+}
+
+function createContextReferenceProvider(provider: AutocompleteProvider): AutocompleteProvider {
+  return {
+    triggerCharacters: [...new Set([...(provider.triggerCharacters ?? []), "@"])],
+    getSuggestions: async (lines, cursorLine, cursorCol, requestOptions) => {
+      const beforeCursor = (lines[cursorLine] ?? "").slice(0, cursorCol);
+      const match = /(?:^|\s)(@[^\s]*)$/u.exec(beforeCursor);
+      if (match === null) {
+        return provider.getSuggestions(lines, cursorLine, cursorCol, requestOptions);
+      }
+      const prefix = match[1] ?? "@";
+      const query = prefix.slice(1);
+      const base = await provider.getSuggestions(lines, cursorLine, cursorCol, requestOptions);
+      const symbolTemplate = COMPOSER_CONTEXT_REFERENCES.find((item) => item.value === "@symbol:");
+      const references: readonly ComposerContextReferenceItem[] =
+        query.startsWith("symbol:") && symbolTemplate !== undefined
+          ? [{ ...symbolTemplate, value: `@${query}`, label: query }]
+          : fuzzyFilter(
+              [...COMPOSER_CONTEXT_REFERENCES],
+              query,
+              (item) => `${item.value.slice(1)} ${item.label} ${item.description}`,
+            );
+      const referenceItems: AutocompleteItem[] = references.map((item) => ({
+        value: item.value,
+        label: item.label,
+        description: item.description,
+        candidate: {
+          kind: "reference",
+          id: `${CONTEXT_CANDIDATE_PREFIX}${item.value}`,
+          displayLabel: item.label,
+          invocationText: item.value,
+          source: "session",
+          inlineHint: item.description,
+        },
+      }));
+      const fileItems = base?.prefix === prefix ? base.items : [];
+      return { items: [...referenceItems, ...fileItems], prefix };
+    },
+    applyCompletion: (lines, cursorLine, cursorCol, item, prefix) => {
+      if (item.candidate?.id.startsWith(CONTEXT_CANDIDATE_PREFIX) === true) {
+        const continues = item.value.endsWith(":");
+        return replacePrefix(
+          lines,
+          cursorLine,
+          cursorCol,
+          prefix,
+          `${item.value}${continues ? "" : " "}`,
+        );
+      }
+      return provider.applyCompletion(lines, cursorLine, cursorCol, item, prefix);
+    },
+    shouldTriggerFileCompletion: (lines, cursorLine, cursorCol) =>
+      provider.shouldTriggerFileCompletion?.(lines, cursorLine, cursorCol) ?? true,
+  };
+}
+
+function recentShellCommands(history: readonly string[]): ComposerShellCommand[] {
+  return history.flatMap((entry) => {
+    const trimmed = entry.trim();
+    if (!trimmed.startsWith("!")) return [];
+    const excluded = trimmed.startsWith("!!");
+    const command = trimmed.slice(excluded ? 2 : 1).trim();
+    return command === ""
+      ? []
+      : [{ command, label: command, description: excluded ? "recent · excluded" : "recent" }];
+  });
+}
+
+function createShellLauncherProvider(
+  provider: AutocompleteProvider,
+  getHistory: () => readonly string[],
+  getCommands: () => readonly ComposerShellCommand[],
+): AutocompleteProvider {
+  return {
+    triggerCharacters: [...new Set([...(provider.triggerCharacters ?? []), "!"])],
+    getSuggestions: async (lines, cursorLine, cursorCol, requestOptions) => {
+      const beforeCursor = (lines[cursorLine] ?? "").slice(0, cursorCol);
+      const match = /^\s*(!!?)([^\n]*)$/u.exec(beforeCursor);
+      if (match === null) {
+        return provider.getSuggestions(lines, cursorLine, cursorCol, requestOptions);
+      }
+      const marker = match[1] ?? "!";
+      const query = (match[2] ?? "").trimStart();
+      const seen = new Set<string>();
+      const commands = [...recentShellCommands(getHistory()), ...getCommands()].filter(
+        (command) => {
+          if (seen.has(command.command)) return false;
+          seen.add(command.command);
+          return true;
+        },
+      );
+      const matches = fuzzyFilter(
+        commands,
+        query,
+        (command) => `${command.command} ${command.label} ${command.description}`,
+      );
+      return {
+        items: matches.map((command) => ({
+          value: command.command,
+          label: command.label,
+          description: command.description,
+        })),
+        prefix: `${marker}${match[2] ?? ""}`,
+      };
+    },
+    applyCompletion: (lines, cursorLine, cursorCol, item, prefix) => {
+      if (prefix.startsWith("!")) {
+        const marker = prefix.startsWith("!!") ? "!!" : "!";
+        return replacePrefix(lines, cursorLine, cursorCol, prefix, `${marker}${item.value}`);
+      }
+      return provider.applyCompletion(lines, cursorLine, cursorCol, item, prefix);
+    },
+    shouldTriggerFileCompletion: (lines, cursorLine, cursorCol) =>
+      provider.shouldTriggerFileCompletion?.(lines, cursorLine, cursorCol) ?? true,
+  };
 }
 
 function createSkillLauncherProvider(
@@ -256,7 +495,9 @@ function createSkillLauncherProvider(
   }));
 
   return {
-    ...(commands.length === 0 ? {} : { triggerCharacters: ["$"] }),
+    triggerCharacters: [
+      ...new Set([...(provider.triggerCharacters ?? []), ...(commands.length === 0 ? [] : ["$"])]),
+    ],
     getSuggestions: async (lines, cursorLine, cursorCol, requestOptions) => {
       if ((lines[0] ?? "").trimStart().startsWith("/")) {
         return provider.getSuggestions(lines, cursorLine, cursorCol, requestOptions);

@@ -14,7 +14,7 @@ import type { StatuslineLiveHooks } from "../../statusline-live-hooks.ts";
 import {
   ICONS,
   paint,
-  renderHud,
+  renderHudLayout,
   type FooterFactory,
   type HudState,
   type HudTempo,
@@ -42,6 +42,7 @@ import {
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
 import { loadTempoCache, saveTempoCache } from "./tempo-cache.ts";
 import { createTpsHold } from "./tps-hold.ts";
+import { publishHudActionRegions, type StatuslineLiveHookOptions } from "./hud-pointer.ts";
 
 export * from "./hud-render.ts";
 export * from "./statusline-state.ts";
@@ -62,8 +63,13 @@ const TPS_THROTTLE_MS = 250;
 const WORKING_INTERVAL_MS = 140;
 const WAITING_FOR_MODEL = "thinking · waiting for model";
 
+export type { StatuslineLiveHookOptions } from "./hud-pointer.ts";
+
 /** Create the package-owned HUD lifecycle handlers for one interactive session. */
-export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): StatuslineLiveHooks {
+export function createStatuslineLiveHooks(
+  pi: StatuslineCommandRunner,
+  options: StatuslineLiveHookOptions = {},
+): StatuslineLiveHooks {
   let state: HudState | undefined;
   let requestRender: (() => void) | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -237,7 +243,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
       tui.requestRender();
     };
     return {
-      render(width: number): string[] {
+      render(width: number, context): string[] {
         if (state === undefined) return [];
         // the subagents pill is live footer data (ctx.ui.setStatus), read per render
         const pill = footerData.getExtensionStatuses().get("subagents");
@@ -248,7 +254,9 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
           // separator rule when a Convention-A board is open (core seam).
           ...(openBoardCount() > 0 ? { overlayOpen: true } : {}),
         };
-        return clampLines(paint(renderHud(hud, Date.now(), width), theme), width);
+        const layout = renderHudLayout(hud, Date.now(), width);
+        publishHudActionRegions(context, layout.regions, options.onActivate);
+        return clampLines(paint(layout.lines, theme), width);
       },
       invalidate(): void {},
     };

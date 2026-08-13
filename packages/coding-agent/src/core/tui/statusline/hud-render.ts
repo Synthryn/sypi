@@ -9,7 +9,7 @@ import { truncateToWidth, visibleWidth } from "../width.ts";
 import { formatTokens, inlineBarCells } from "./hud-format.ts";
 import { CELL_SEP, joinCells, joinSoft, SEP, wrapSegments } from "./hud-layout.ts";
 import { buildCells, buildSoft, warningsRow } from "./hud-segments.ts";
-import { ICONS, type HudState, type HudStyle, type Span } from "./hud-types.ts";
+import { ICONS, type HudAction, type HudState, type HudStyle, type Span } from "./hud-types.ts";
 
 /** Provider rows use a shorter icon-led form below this width. */
 const COMPACT_COLUMNS = 96;
@@ -23,6 +23,7 @@ export {
   type HudState,
   type HudStyle,
   type HudTempo,
+  type HudAction,
   type Segment,
   type Span,
 } from "./hud-types.ts";
@@ -41,6 +42,43 @@ export {
 } from "./hud-format.ts";
 export { CELL_ORDER_DEFAULT, SOFT_ORDER_DEFAULT, STATUSLINE_SEGMENT_IDS } from "./hud-layout.ts";
 export { providerRow, tempoSpans, warningsRow, type UsageRowOptions } from "./hud-segments.ts";
+
+export interface HudActionRegion {
+  readonly action: HudAction;
+  readonly row: number;
+  readonly column: number;
+  readonly width: number;
+}
+
+export interface HudLayout {
+  readonly lines: Span[][];
+  readonly regions: readonly HudActionRegion[];
+}
+
+/** Render spans and exact semantic hit regions from the same layout pass. */
+export function renderHudLayout(state: HudState, now: number, columns: number): HudLayout {
+  const lines = renderHud(state, now, columns);
+  const regions: HudActionRegion[] = [];
+  lines.forEach((line, row) => {
+    let column = 0;
+    for (const span of line) {
+      const width = visibleWidth(span.text);
+      const previous = regions[regions.length - 1];
+      if (
+        span.action !== undefined &&
+        previous?.action === span.action &&
+        previous.row === row &&
+        previous.column + previous.width === column
+      ) {
+        regions[regions.length - 1] = { ...previous, width: previous.width + width };
+      } else if (span.action !== undefined && width > 0) {
+        regions.push({ action: span.action, row, column, width });
+      }
+      column += width;
+    }
+  });
+  return { lines, regions };
+}
 
 /** Pure HUD renderer: state → lines of colored spans (no ANSI, no I/O). */
 export function renderHud(state: HudState, now: number, columns: number): Span[][] {
@@ -84,7 +122,17 @@ function renderNarrowHud(state: HudState, columns: number): Span[][] {
   const separator = " · ";
   const modelWidth = Math.max(1, columns - visibleWidth(separator) - visibleWidth(context));
   const model = truncateToWidth(state.modelName, modelWidth, "…");
-  return [[{ color: "accent", text: `${model}${separator}${context}` }]];
+  return [
+    [
+      { color: "accent", text: model, action: "model" },
+      { color: "accent", text: separator },
+      {
+        color: "accent",
+        text: context,
+        action: state.contextPercent === undefined ? "profile" : "context",
+      },
+    ],
+  ];
 }
 
 /** Apply theme colors to rendered span lines (chip bg when the style has one). */
