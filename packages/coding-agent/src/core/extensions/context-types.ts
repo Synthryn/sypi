@@ -153,6 +153,12 @@ export interface ExtensionCommandContext extends ExtensionContext {
     options?: { withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
   ): Promise<{ cancelled: boolean }>;
 
+  /** Rebind the active session and its cwd-scoped resources to another directory. */
+  changeDirectory(
+    cwd: string,
+    options?: { withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
+  ): Promise<void>;
+
   /** Reload extensions, skills, prompts, themes, and context files. */
   reload(): Promise<void>;
 

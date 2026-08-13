@@ -1121,6 +1121,12 @@ export class InteractiveMode {
         switchSession: async (sessionPath, options) => {
           return this.handleResumeSession(sessionPath, options);
         },
+        changeDirectory: async (cwd, options) => {
+          await this.runtimeHost.changeDirectory(cwd, {
+            ...(options?.withSession === undefined ? {} : { withSession: options.withSession }),
+            projectTrustContextFactory: (targetCwd) => this.createProjectTrustContext(targetCwd),
+          });
+        },
         reload: async () => {
           await this.handleReloadCommand();
         },

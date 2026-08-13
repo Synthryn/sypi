@@ -11,6 +11,7 @@ export {
   loadExtensions,
 } from "./loader.ts";
 export type {
+  ChangeDirectoryHandler,
   ExtensionErrorListener,
   ForkHandler,
   NavigateTreeHandler,

@@ -163,7 +163,7 @@ export function cleanupActiveHarnesses(): void {
 const STALE_CTX_MESSAGE =
   "This extension ctx is stale after session replacement or reload. Do not use a " +
   "captured extension API or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), " +
-  "or ctx.reload().";
+  "ctx.changeDirectory(), or ctx.reload().";
 
 export interface ModelInfo {
   provider: string;
@@ -517,7 +517,15 @@ export class Harness {
       compact: (options?: unknown): void => {
         this.compactCalls.push(options);
       },
+      changeDirectory: async (
+        cwd: string,
+        options?: { withSession?: (ctx: unknown) => Promise<void> },
+      ): Promise<void> => {
+        this.cwd = cwd;
+        await options?.withSession?.(this.ctx);
+      },
       sessionManager: {
+        getCwd: (): string => this.cwd,
         getEntries: (): CustomEntry[] => [...this.entries],
         buildContextEntries: (): CustomEntry[] => [...this.entries],
         getBranch: (): CustomEntry[] => [...this.entries],

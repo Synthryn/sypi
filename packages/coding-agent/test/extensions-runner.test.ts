@@ -19,6 +19,7 @@ import {
   loadExtensions,
 } from "../src/core/extensions/loader.ts";
 import {
+  type ChangeDirectoryHandler,
   ExtensionRunner,
   type ForkHandler,
   emitProjectTrustEvent,
@@ -41,6 +42,8 @@ import { createEventBus } from "../src/core/event-bus.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import type { TelemetryRecorder } from "../src/core/telemetry-projection.ts";
 import { setSessionPosture } from "../src/core/tool-authority.ts";
+
+async function noOpWithSession(): Promise<void> {}
 
 function writeRunnerProfile(agentDir: string, body: unknown): void {
   const profilesDir = path.join(agentDir, "profiles");
@@ -2285,6 +2288,7 @@ describe("ExtensionRunner", () => {
       const runtime = createExtensionRuntime();
       const runner = new ExtensionRunner([], runtime, tempDir, sessionManager, modelRegistry);
       const fork = vi.fn<ForkHandler>(async () => ({ cancelled: false }));
+      const changeDirectory = vi.fn<ChangeDirectoryHandler>(async () => {});
 
       runner.bindCommandContext({
         waitForIdle: async () => {},
@@ -2292,6 +2296,7 @@ describe("ExtensionRunner", () => {
         fork,
         navigateTree: async () => ({ cancelled: false }),
         switchSession: async () => ({ cancelled: false }),
+        changeDirectory,
         materializeOptionalPackage: async () => {},
         reload: async () => {},
       });
@@ -2302,6 +2307,9 @@ describe("ExtensionRunner", () => {
 
       await commandContext.fork("entry-2", { position: "at" });
       expect(fork).toHaveBeenLastCalledWith("entry-2", { position: "at" });
+
+      await commandContext.changeDirectory("/next", { withSession: noOpWithSession });
+      expect(changeDirectory).toHaveBeenCalledWith("/next", { withSession: noOpWithSession });
     });
   });
 

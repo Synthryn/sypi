@@ -172,6 +172,13 @@ writes package settings. A command must still ask the user before it constructs
 an accepted receipt; reload remains separate, so a cancelled command does not
 touch the network or package state.
 
+`ExtensionCommandContext.changeDirectory(cwd, options)` rebinds the active
+conversation to an existing directory without replacing its session file. The
+host reloads cwd-scoped tools, system-prompt input, settings, trust, resources,
+and extensions before the promise resolves. That replacement makes the calling
+context stale; post-rebind work belongs in `options.withSession`, which receives
+a fresh command context for the new directory.
+
 `ExtensionContext.cheapQuery(request)` runs one bounded background side request.
 An extension supplies prompt content and may supply an instruction or Typebox
 result schema. It cannot supply a model, provider, credential, token limit,

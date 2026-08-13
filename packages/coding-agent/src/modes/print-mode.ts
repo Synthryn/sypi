@@ -222,6 +222,9 @@ export async function runPrintMode(
         switchSession: async (sessionPath, switchOptions) => {
           return runtimeHost.switchSession(sessionPath, switchOptions);
         },
+        changeDirectory: async (cwd, changeOptions) => {
+          await runtimeHost.changeDirectory(cwd, changeOptions);
+        },
         reload: async () => {
           await session.reload();
         },

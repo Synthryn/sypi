@@ -1,0 +1,40 @@
+{
+  "name": "@synthryn/sypi-cd",
+  "version": "0.5.0",
+  "description": "Optional extension: Change SyPi's active working directory in place with /cd while keeping the current conversation and terminal session open.",
+  "keywords": [
+    "cd",
+    "directory",
+    "extension",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "runtime"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./runtime/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && oxfmt runtime",
+    "prepublishOnly": "npm run build"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.5.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "sypi": {
+    "extensionApi": ">=0.4 <0.5",
+    "extensions": [
+      "runtime/index.js"
+    ]
+  }
+}

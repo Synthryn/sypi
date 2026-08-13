@@ -25,6 +25,8 @@ style_accent=""
 style_success=""
 brand_violet=""
 brand_orange=""
+brand_ground=""
+brand_lift=""
 spinner_pid=""
 
 if [ -t 1 ] && [ "${TERM:-dumb}" != "dumb" ]; then
@@ -40,10 +42,24 @@ if [ -t 1 ] && [ "${TERM:-dumb}" != "dumb" ]; then
 		truecolor | 24bit)
 			brand_violet=$(printf '\033[38;2;74;68;153m')
 			brand_orange=$(printf '\033[38;2;232;98;61m')
+			brand_ground=$(printf '\033[38;2;27;24;64m')
+			brand_lift=$(printf '\033[38;2;135;131;201m')
 			;;
 		*)
-			brand_violet=$(printf '\033[35m')
-			brand_orange=$(printf '\033[91m')
+			case "${TERM:-}" in
+			*256color*)
+				brand_violet=$(printf '\033[38;5;60m')
+				brand_orange=$(printf '\033[38;5;167m')
+				brand_ground=$(printf '\033[38;5;17m')
+				brand_lift=$(printf '\033[38;5;104m')
+				;;
+			*)
+				brand_violet=$(printf '\033[35m')
+				brand_orange=$(printf '\033[91m')
+				brand_ground=$(printf '\033[34m')
+				brand_lift=$(printf '\033[95m')
+				;;
+			esac
 			;;
 		esac
 	fi
@@ -70,17 +86,64 @@ fi
 print_logo() {
 	[ "$is_terminal" -eq 1 ] || return 0
 	printf '\n'
-	printf '       %s/%s\\%s\n' "$brand_violet" "$brand_orange" "$style_reset"
-	printf '      %s/| \\%s\n' "$brand_violet" "$style_reset"
-	printf '     %s/ |  \\%s\n' "$brand_violet" "$style_reset"
-	printf '    %s/__%s|%s___\\%s\n' "$brand_violet" "$brand_orange" "$brand_violet" "$style_reset"
-	printf '   %s/ \\ | / \\%s\n' "$brand_violet" "$style_reset"
-	printf '  %s/___\\%s|%s/___\\%s\n' "$brand_violet" "$brand_orange" "$brand_violet" "$style_reset"
-	printf '  %s\\   /|\\   /%s\n' "$brand_violet" "$style_reset"
-	printf '   %s\\ / | \\ /%s\n' "$brand_violet" "$style_reset"
-	printf '    %s\\__%s|%s__/%s\n' "$brand_violet" "$brand_orange" "$brand_violet" "$style_reset"
-	printf '      %s\\|/%s\n' "$brand_violet" "$style_reset"
-	printf '\n      %s%sSyPi%s %sinstaller%s\n\n' \
+	if [ -z "$brand_violet" ]; then
+		printf '             ▄▄\n'
+		printf '           ▄%%%%++▄\n'
+		printf '         ▄%%%%%%%%++++▄\n'
+		printf '      ▄▄%%%%%%%%%%%%++++++▄▄\n'
+		printf '    ▄%%%%%%%%%%%%%%%%%%+++++++++▄\n'
+		printf '    ###%%%%%%%%%%%%%%+++++++%%%%%%\n'
+		printf '   ##########%%+%%%%%%%%%%%%%%%%%%%%\n'
+		printf '   #########..##%%%%%%%%%%%%%%%%%%\n'
+		printf '  #######.....#####%%%%%%%%%%%%%%\n'
+		printf '  ####........########%%%%%%%%\n'
+		printf ' ##...........###########%%%%\n'
+		printf '  ▀...........###########▀\n'
+		printf '     ▀........########▀\n'
+		printf '        ▀.....#####▀\n'
+		printf '          ▀▀..##▀▀\n'
+		printf '             ▀▀\n'
+	else
+		printf '             %s▄%s%s▄%s\n' \
+			"$brand_violet" "$style_reset" "$brand_orange" "$style_reset"
+		printf '           %s▄██%s%s██▄%s\n' \
+			"$brand_violet" "$style_reset" "$brand_orange" "$style_reset"
+		printf '         %s▄████%s%s████▄%s\n' \
+			"$brand_violet" "$style_reset" "$brand_orange" "$style_reset"
+		printf '      %s▄▄██████%s%s██████▄▄%s\n' \
+			"$brand_violet" "$style_reset" "$brand_orange" "$style_reset"
+		printf '    %s▄█████████%s%s█████████▄%s\n' \
+			"$brand_violet" "$style_reset" "$brand_orange" "$style_reset"
+		printf '    %s███%s%s███████%s%s███████%s%s███%s\n' \
+			"$brand_ground" "$style_reset" "$brand_violet" "$style_reset" \
+			"$brand_orange" "$style_reset" "$brand_violet" "$style_reset"
+		printf '   %s██████████%s%s█%s%s█%s%s██████████%s\n' \
+			"$brand_ground" "$style_reset" "$brand_violet" "$style_reset" \
+			"$brand_orange" "$style_reset" "$brand_violet" "$style_reset"
+		printf '   %s█████████%s%s██%s%s██%s%s█████████%s\n' \
+			"$brand_ground" "$style_reset" "$brand_lift" "$style_reset" \
+			"$brand_ground" "$style_reset" "$brand_violet" "$style_reset"
+		printf '  %s███████%s%s█████%s%s█████%s%s███████%s\n' \
+			"$brand_ground" "$style_reset" "$brand_lift" "$style_reset" \
+			"$brand_ground" "$style_reset" "$brand_violet" "$style_reset"
+		printf '  %s████%s%s████████%s%s████████%s%s████%s\n' \
+			"$brand_ground" "$style_reset" "$brand_lift" "$style_reset" \
+			"$brand_ground" "$style_reset" "$brand_violet" "$style_reset"
+		printf ' %s██%s%s███████████%s%s███████████%s%s██%s\n' \
+			"$brand_ground" "$style_reset" "$brand_lift" "$style_reset" \
+			"$brand_ground" "$style_reset" "$brand_violet" "$style_reset"
+		printf '  %s▀███████████%s%s███████████▀%s\n' \
+			"$brand_lift" "$style_reset" "$brand_ground" "$style_reset"
+		printf '     %s▀████████%s%s████████▀%s\n' \
+			"$brand_lift" "$style_reset" "$brand_ground" "$style_reset"
+		printf '        %s▀█████%s%s█████▀%s\n' \
+			"$brand_lift" "$style_reset" "$brand_ground" "$style_reset"
+		printf '          %s▀▀██%s%s██▀▀%s\n' \
+			"$brand_lift" "$style_reset" "$brand_ground" "$style_reset"
+		printf '             %s▀%s%s▀%s\n' \
+			"$brand_lift" "$style_reset" "$brand_ground" "$style_reset"
+	fi
+	printf '\n       %s%sSyPi%s %sinstaller%s\n\n' \
 		"$style_bold" "$brand_orange" "$style_reset" "$style_muted" "$style_reset"
 }
 

@@ -137,6 +137,7 @@ function terminalInstall(base: string, installDir: string): Promise<TerminalSess
   env["SYPI_RELEASE_BASE"] = base;
   env["TMPDIR"] = installDir;
   env["TERM"] = "xterm-256color";
+  delete env["COLORTERM"];
   delete env["NO_COLOR"];
   delete env["SYPI_NO_ANIMATION"];
   return TerminalSession.start({
@@ -145,7 +146,8 @@ function terminalInstall(base: string, installDir: string): Promise<TerminalSess
     cwd: dirname(INSTALLER),
     env,
     cols: 60,
-    rows: 30,
+    rows: 40,
+    terminalName: "xterm",
   });
 }
 
@@ -279,6 +281,15 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
       await terminal.waitForText("installed sypi 9.9.9");
       expect(await terminal.exited).toBe(0);
       expect(terminal.screen()).toContain("SyPi installer");
+      expect(
+        terminal
+          .screen()
+          .split("\n")
+          .filter((line) => /[█▄▀]/u.test(line)),
+      ).toHaveLength(16);
+      for (const color of ["35", "91", "34", "95"]) {
+        expect(terminal.bytes()).toContain(`\u001B[${color}m`);
+      }
       expect(terminal.screen()).not.toMatch(/\[(?:-|\\|\||\/)\] install: downloading/u);
       expect(terminal.bytes().match(/install: downloading sypi/g)?.length).toBeGreaterThan(1);
     } finally {
