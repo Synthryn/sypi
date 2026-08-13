@@ -1168,8 +1168,13 @@ export default function(api: ExtensionAPI) {
     const writeKit = (): void => {
       bundledDir = join(tempDir, "bundled");
       mkdirSync(join(bundledDir, "sypi-ask"), { recursive: true });
+      mkdirSync(join(bundledDir, "sypi-doctor", "runtime"), { recursive: true });
       mkdirSync(join(bundledDir, "sypi-sessions"), { recursive: true });
       writeFileSync(join(bundledDir, "sypi-ask", "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(bundledDir, "sypi-doctor", "runtime", "index.ts"),
+        "export default function() {}",
+      );
       writeFileSync(join(bundledDir, "sypi-sessions", "index.ts"), "export default function() {}");
       for (const name of ["sypi-ask", "sypi-sessions"]) {
         writeFileSync(
@@ -1182,13 +1187,25 @@ export default function(api: ExtensionAPI) {
         );
       }
       writeFileSync(
+        join(bundledDir, "sypi-doctor", "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-doctor",
+          version: "0.3.0",
+          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["runtime/index.ts"] },
+        }),
+      );
+      writeFileSync(
         join(bundledDir, "package.json"),
         JSON.stringify({
           name: "sypi-bundled-core",
           version: "0.0.0",
           sypi: {
             extensionApi: ">=0.4 <0.5",
-            extensions: ["sypi-ask/index.ts", "sypi-sessions/index.ts"],
+            extensions: [
+              "sypi-ask/index.ts",
+              "sypi-doctor/runtime/index.ts",
+              "sypi-sessions/index.ts",
+            ],
           },
         }),
       );
@@ -1216,6 +1233,13 @@ export default function(api: ExtensionAPI) {
       mkdirSync(join(cliExtDir, "sypi-ask"), { recursive: true });
       writeFileSync(join(cliExtDir, "sypi-ask", "index.ts"), "export default function() {}");
       writeFileSync(
+        join(cliExtDir, "sypi-ask", "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-ask",
+          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.ts"] },
+        }),
+      );
+      writeFileSync(
         join(cliExtDir, "package.json"),
         JSON.stringify({
           name: "cli-ext",
@@ -1239,6 +1263,32 @@ export default function(api: ExtensionAPI) {
       expect(paths).toContain(join(cliExtDir, "sypi-ask", "index.ts"));
       expect(paths).not.toContain(join(bundledDir, "sypi-ask", "index.ts"));
       expect(paths).toContain(join(bundledDir, "sypi-sessions", "index.ts"));
+    });
+
+    it("loads unrelated configured and bundled runtime entries together", async () => {
+      writeKit();
+      const verifyDir = join(tempDir, "sypi-verify");
+      mkdirSync(join(verifyDir, "runtime"), { recursive: true });
+      writeFileSync(join(verifyDir, "runtime", "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(verifyDir, "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-verify",
+          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["runtime/index.ts"] },
+        }),
+      );
+      const loader = new DefaultResourceLoader({
+        cwd,
+        agentDir,
+        settingsManager: SettingsManager.inMemory({ packages: [verifyDir] }),
+        bundledCoreSources: [bundledDir],
+      });
+
+      await loader.reload();
+
+      const paths = loader.getExtensions().extensions.map((extension) => extension.path);
+      expect(paths).toContain(join(verifyDir, "runtime", "index.ts"));
+      expect(paths).toContain(join(bundledDir, "sypi-doctor", "runtime", "index.ts"));
     });
   });
 });

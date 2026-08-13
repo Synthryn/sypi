@@ -10,12 +10,12 @@ import { getEnv, spawnProcess } from "../utils/child-process.ts";
 import { gitSourceIdentity, type GitSource, parseGitUrl } from "../utils/git.ts";
 import { isLocalPath, resolvePath } from "../utils/paths.ts";
 import { extensionApiRefusal } from "./extension-api-gate.ts";
+import { createExtensionIdentityResolver } from "./extension-identity.ts";
 import {
   parseSypiPackageManifest,
   type SypiExtensionManifest,
   type SypiResourceManifest,
 } from "./package-manifest.ts";
-import { extensionGateName } from "./profile.ts";
 import type { PackageSource, SettingsManager } from "./settings-manager.ts";
 import { bundledCoreEntries } from "./bundled-extensions.ts";
 import {
@@ -673,15 +673,16 @@ export class DefaultPackageManager implements PackageManager {
    * same extension name suppresses the bundled copy.
    */
   private resolveBundledSources(accumulator: ResourceAccumulator): void {
+    const identities = createExtensionIdentityResolver();
     const provided = new Set<string>();
-    for (const path of accumulator.extensions.keys()) {
-      provided.add(extensionGateName(path));
+    for (const [path, resource] of accumulator.extensions) {
+      provided.add(identities.resolve(path, resource.metadata.baseDir));
     }
     for (const source of this.bundledCoreSources) {
       const sourceStr = typeof source === "string" ? source : source.source;
       const parsed = this.parseSource(sourceStr);
       if (parsed.type !== "local") continue;
-      const filter = this.suppressedBundledFilter(source, parsed, provided);
+      const filter = this.suppressedBundledFilter(source, parsed, provided, identities);
       if (filter === undefined) continue;
       const metadata: PathMetadata = { source: sourceStr, scope: "user", origin: "package" };
       this.resolveLocalExtensionSource(
@@ -703,17 +704,18 @@ export class DefaultPackageManager implements PackageManager {
     source: PackageSource,
     parsed: LocalSource,
     provided: ReadonlySet<string>,
+    identities: ReturnType<typeof createExtensionIdentityResolver>,
   ): PackageFilter | undefined {
     const resolvedDir = this.resolvePath(parsed.path);
     const entries =
       typeof source === "object" && source.extensions !== undefined
         ? source.extensions.filter(
-            (entry) => !provided.has(extensionGateName(resolve(resolvedDir, entry))),
+            (entry) => !provided.has(identities.resolve(resolve(resolvedDir, entry), resolvedDir)),
           )
         : bundledCoreEntries(resolvedDir).filter(
             (entry) =>
               existsSync(join(resolvedDir, entry)) &&
-              !provided.has(extensionGateName(join(resolvedDir, entry))),
+              !provided.has(identities.resolve(join(resolvedDir, entry), resolvedDir)),
           );
     if (entries.length === 0) return undefined;
     return { extensions: entries };
