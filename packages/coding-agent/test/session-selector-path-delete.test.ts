@@ -159,12 +159,38 @@ describe("session selector path/delete interactions", () => {
     expect(secondRegion).toBeDefined();
 
     firstRegion?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    selector.getSessionList().handleInput("\x1b[A");
+    expect(selector.getSessionList().getSelectedSessionPath()).toBe(sessions[0]?.path);
     firstRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
     expect(selector.getSessionList().getSelectedSessionPath()).toBe(sessions[0]?.path);
     firstRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
     expect(selector.getSessionList().getSelectedSessionPath()).toBe(sessions[1]?.path);
+    selector.getSessionList().handleInput("\x1b[B");
+    expect(selector.getSessionList().getSelectedSessionPath()).toBe(sessions[1]?.path);
     secondRegion?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(selectedPaths).toEqual([sessions[1]?.path]);
+  });
+
+  it("preserves regex query semantics through the shared searchable picker", async () => {
+    const alpha = makeSession({ id: "alpha", name: "Alpha session" });
+    const beta = makeSession({ id: "beta", name: "Beta session" });
+    const selector = new SessionSelectorComponent(
+      async () => [alpha, beta],
+      async () => [],
+      () => {},
+      () => {},
+      () => {},
+      () => {},
+      { keybindings },
+    );
+    await flushPromises();
+
+    const list = selector.getSessionList();
+    for (const character of "re:^beta") list.handleInput(character);
+
+    const output = stripAnsi(selector.render(120).join("\n"));
+    expect(output).toContain("Beta session");
+    expect(output).not.toContain("Alpha session");
   });
 
   it("enters confirmation mode on Ctrl+D even with a non-empty search query", async () => {
