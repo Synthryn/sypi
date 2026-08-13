@@ -761,7 +761,7 @@
 }
 
 .sypi-diff-scope-control {
-  min-height: 36px !important;
+  min-height: 44px !important;
   padding-inline: 7px !important;
   border-color: var(--sypi-diff-line) !important;
   color: var(--sypi-diff-quiet) !important;

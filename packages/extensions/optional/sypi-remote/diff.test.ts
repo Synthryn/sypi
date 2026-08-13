@@ -340,6 +340,8 @@ describe("remote diff viewer model", () => {
       ".sypi-diff-controls {\n    flex: 0 0 auto;\n    min-width: 0;\n    max-width: min(158px, calc(100% - 6rem));",
     );
     expect(stylesheet).toContain("overflow-x: auto;\n    overflow-y: hidden;");
+    expect(stylesheet).toContain(".sypi-diff-scope-control {\n  min-height: 44px !important;");
+    expect(stylesheet).not.toContain(".sypi-diff-scope-control {\n  min-height: 36px !important;");
   });
 
   it("parses multi-file git patches and preserves review metadata", () => {
