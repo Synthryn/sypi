@@ -102,6 +102,12 @@ describe("remote PWA browser quality gates", () => {
     expect(pwaSource.styles).toContain(".composer");
   });
 
+  it("opts mobile browsers into safe-area and keyboard-aware layout", () => {
+    const html = readFileSync(new URL("./web/index.html", import.meta.url), "utf8");
+    expect(html).toContain("viewport-fit=cover");
+    expect(html).toContain("interactive-widget=resizes-content");
+  });
+
   it("keeps every runtime style write behind the bounded external stylesheet bridge", () => {
     for (const source of [pwaSource.application]) {
       expect(source).not.toContain('document.createElement("style")');

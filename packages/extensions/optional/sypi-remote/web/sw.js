@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "sypi-remote-";
-const CACHE = "sypi-remote-2.0";
+const CACHE = "sypi-remote-2.1";
 const SHELL = [
   "./",
   "index.html",
