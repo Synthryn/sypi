@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SelectItem, SelectListTheme, TUI } from "@synthryn/sypi-tui";
+import type { Component, SelectListTheme, TUI } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EffortPreferences, migrateEffortFromModels, THINKING_LEVELS } from "../src/core/effort.ts";
 import {
@@ -58,6 +58,27 @@ function overlayResolving(value: string | undefined): OverlayHost {
         );
         // Simulate the picker resolving after the board mounts.
         done(value as T);
+      }),
+  };
+}
+
+function overlayDriving(drive: (component: Component) => void): OverlayHost {
+  const identityTheme = {
+    fg: (_color: string, text: string): string => text,
+    bg: (_color: string, text: string): string => text,
+    bold: (text: string): string => text,
+  };
+  return {
+    custom: <T>(factory: OverlayFactory<T>): Promise<T> =>
+      new Promise<T>((resolve) => {
+        void Promise.resolve(
+          factory(
+            { requestRender: (): void => {} } as unknown as TUI,
+            identityTheme as never,
+            {} as never,
+            resolve,
+          ),
+        ).then(drive);
       }),
   };
 }
@@ -127,18 +148,20 @@ describe("effort picker helpers", () => {
     const menu = buildEffortMenu("high", "medium", THINKING_LEVELS);
 
     let resolved: string | undefined = "sentinel";
-    const list = createEffortPicker(menu.items, menu.activeIndex, FAKE_THEME, (value) => {
+    const picker = createEffortPicker(menu.items, menu.activeIndex, FAKE_THEME, (value) => {
       resolved = value;
     });
 
-    expect(list.getSelectedItem()?.value).toBe("high");
+    expect(picker.getSelection()?.value).toBe("high");
 
-    const pick: SelectItem = { value: "low", label: "low" };
-    list.onSelect?.(pick);
-    expect(resolved).toBe("low");
+    picker.handleInput("\r");
+    expect(resolved).toBe("high");
 
     resolved = "sentinel";
-    list.onCancel?.();
+    const cancelled = createEffortPicker(menu.items, menu.activeIndex, FAKE_THEME, (value) => {
+      resolved = value;
+    });
+    cancelled.handleInput("\x1b");
     expect(resolved).toBeUndefined();
   });
 
@@ -221,6 +244,25 @@ describe("builtin /effort command", () => {
       message: "effort: xhigh (saved to profile personal)",
       level: "info",
     });
+  });
+
+  it("mounts the shared picker in responsive modal chrome", async () => {
+    const state: HostState = { applied: [], notifications: [] };
+    const preference = preferences();
+    const h = host(state, preference, {
+      getCurrentLevel: () => "high",
+      overlay: overlayDriving((component) => {
+        const narrow = component.render(20);
+        expect(narrow.join("\n")).toContain("effort");
+        expect(narrow.join("\n")).toContain("esc");
+        expect(narrow.every((line) => line.length <= 20)).toBe(true);
+        component.handleInput?.("\r");
+      }),
+    });
+
+    await runBuiltinEffort(h, "");
+
+    expect(state.applied).toEqual(["high"]);
   });
 });
 
