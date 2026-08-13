@@ -124,6 +124,16 @@ describe("report board", () => {
     expect(results).toEqual([{ kind: "delete", id: "id-1" }, { kind: "toggle" }]);
   });
 
+  it("keeps both empty report views actionable", () => {
+    const open = createReportBoard([], theme, false, () => {});
+    const archived = createReportBoard([], theme, true, () => {});
+
+    expect(open.render(40).join("\n")).toContain("no open reports");
+    expect(open.render(160).at(-1)).toBe(OPEN_REPORTS_HINT);
+    expect(archived.render(40).join("\n")).toContain("no archived reports");
+    expect(archived.render(160).at(-1)).toBe(ARCHIVED_REPORTS_HINT);
+  });
+
   it("arms delete behind a confirm and keeps the report on every other key", () => {
     for (const cancelKey of ["n", "q", "\u001b"]) {
       const results: Array<ReportBoardAction | undefined> = [];

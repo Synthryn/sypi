@@ -2,7 +2,6 @@ import { basename } from "node:path";
 import {
   type Component,
   type RenderContext,
-  SelectList,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
@@ -11,6 +10,7 @@ import {
   isStructuredReportRecord,
   type StructuredReportRecord,
 } from "../../../core/report-model.ts";
+import { Picker } from "../../../core/tui/picker.ts";
 import { clampLines } from "../../../core/tui/width.ts";
 
 export interface LegacyReportBoardRecord {
@@ -91,16 +91,20 @@ export function createReportBoard(
   done: (result: ReportBoardAction | undefined) => void,
   framed = false,
 ): ReportBoard {
-  const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
+  const list = new Picker<string>({
+    items,
+    selectedIndex: 0,
+    theme: listTheme,
+    layout: { ...BOARD_LAYOUT, regionIdPrefix: "select-item" },
+    maxVisibleRows: BOARD_MAX_VISIBLE,
+    legend: false,
+    emptyState: archivedView ? "no archived reports" : "no open reports",
+    onSelect: ({ value }): void => done({ kind: "view", id: value }),
+    onCancel: (): void => done(undefined),
+  });
   // A report has no undo and no backup, so `d` only arms the delete; nothing
   // leaves the store until `y` is pressed against this row.
   let armed: SelectItem | undefined;
-  list.onSelect = (item): void => {
-    done({ kind: "view", id: item.value });
-  };
-  list.onCancel = (): void => {
-    done(undefined);
-  };
   const legend = (): string => {
     if (armed !== undefined) return DELETE_REPORT_HINT;
     return archivedView ? ARCHIVED_REPORTS_HINT : OPEN_REPORTS_HINT;
@@ -165,7 +169,7 @@ export function createReportBoard(
         return;
       }
       if (data === "d") {
-        armed = list.getSelectedItem() ?? undefined;
+        armed = list.getSelection()?.item;
         return;
       }
       if (data === "a") {

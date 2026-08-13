@@ -1,16 +1,13 @@
 import {
   type CancelClaim,
-  Container,
-  decodeKittyPrintable,
-  getKeybindings,
+  type Component,
   type PointerIntent,
+  type PointerPolicy,
   type RenderContext,
-  SelectList,
-  type SelectItem,
-  type TuiInputEvent,
   type TuiInputLayer,
   truncateToWidth,
 } from "@synthryn/sypi-tui";
+import { SearchablePicker } from "../../../core/tui/searchable-picker.ts";
 import {
   DEFAULT_PRESENTATION_SELECTION,
   presentationSemanticCues,
@@ -68,26 +65,8 @@ function displayed(text: string, width: number): string {
   return truncateToWidth(text, Math.max(1, width), "");
 }
 
-function isPrintableInput(data: string): string | undefined {
-  const kitty = decodeKittyPrintable(data);
-  if (kitty !== undefined) return kitty;
-  if (
-    !data ||
-    Array.from(data).some(
-      (character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
-    )
-  ) {
-    return undefined;
-  }
-  return data;
-}
-
 /** Searchable, reversible theme surface. Preview changes never persist before explicit acceptance. */
-export class ThemeGalleryComponent extends Container {
-  readonly inputLayer: TuiInputLayer = {
-    pointerPolicy: "full",
-    handleInput: (event) => this.handleTuiInput(event),
-  };
+export class ThemeGalleryComponent implements Component {
   readonly cancelClaim: CancelClaim = {
     rung: "focused-layer",
     isActive: () => !this.settled,
@@ -99,17 +78,15 @@ export class ThemeGalleryComponent extends Container {
   private readonly presentation: PresentationSelection;
   private readonly capabilities: TerminalPresentationCapabilities;
   private readonly initialTheme: string;
-  private query = "";
   private selectedTheme: string;
-  private selectedValue: string;
   private previewedSelection: string | undefined;
   private settled = false;
-  private selectList: SelectList;
+  private picker: SearchablePicker<ThemeGalleryEntry>;
+  private readonly layer: TuiInputLayer;
   /** Resolved preview themes per file name (never re-reads a theme per render). */
   private readonly previewCache = new Map<string, Theme | undefined>();
 
   constructor(options: ThemeGalleryOptions) {
-    super();
     this.options = options;
     this.presentation = options.presentation ?? DEFAULT_PRESENTATION_SELECTION;
     this.capabilities = options.presentationCapabilities ?? DEFAULT_PRESENTATION_CAPABILITIES;
@@ -121,29 +98,44 @@ export class ThemeGalleryComponent extends Container {
     this.selectedTheme = this.entries.some((entry) => entry.name === this.initialTheme)
       ? this.initialTheme
       : (this.entries[0]?.name ?? this.initialTheme);
-    this.selectedValue = this.selectedTheme;
-    this.selectList = this.createSelectList();
+    this.picker = this.createPicker();
+    this.layer = {
+      pointerPolicy: this.picker.inputLayer.pointerPolicy,
+      handleInput: (event): void => {
+        if (event.type === "key") this.handleInput(event.data);
+        else this.picker.inputLayer.handleInput(event);
+      },
+    };
   }
 
-  getSelectList(): SelectList {
-    return this.selectList;
+  get inputLayer(): TuiInputLayer {
+    return this.layer;
+  }
+
+  get pointerPolicy(): PointerPolicy {
+    return this.picker.pointerPolicy;
+  }
+
+  getSelectList(): SearchablePicker<ThemeGalleryEntry> {
+    return this.picker;
   }
 
   getQuery(): string {
-    return this.query;
+    return this.picker.getQuery();
   }
 
   getEntries(): readonly ThemeGalleryEntry[] {
-    return searchThemeGallery(this.entries, this.query);
+    return searchThemeGallery(this.entries, this.getQuery());
   }
 
   setQuery(query: string): void {
-    if (this.settled || query === this.query) return;
-    this.query = query;
-    this.replaceSelectList(true);
+    if (this.settled || query === this.getQuery()) return;
+    this.picker.setQuery(query);
+    this.replacePicker(this.picker.getQuery());
+    this.previewSelected();
   }
 
-  override render(width: number, context?: RenderContext): string[] {
+  render(width: number, context?: RenderContext): string[] {
     const safeWidth = Math.max(1, Math.floor(width));
     const selected = this.selectedEntry();
     const selectionCue = presentationSemanticCues(
@@ -151,17 +143,15 @@ export class ThemeGalleryComponent extends Container {
       this.capabilities,
     ).selection;
     const focusGlyph = resolvePresentationGlyph(this.presentation.font, "focus", this.capabilities);
-    const search = this.query ? this.query : "all themes";
     const header = [
       theme.bold(theme.fg("accent", "theme gallery")),
       theme.fg("muted", "shared canvas"),
-      theme.fg("muted", `search ${search}`),
     ];
-    const listLines = this.selectList.render(safeWidth);
+    const listLines = this.picker.render(safeWidth, context?.offset(header.length));
     // The selection tracks the previous query, so gate facts and preview on
     // the filtered result set: a zero-match query must show the empty state,
     // not the stale selected theme
-    const hasMatches = this.getEntries().length > 0;
+    const hasMatches = this.picker.getSelection() !== undefined;
     const facts =
       hasMatches && selected
         ? [
@@ -192,38 +182,48 @@ export class ThemeGalleryComponent extends Container {
       height: Math.max(1, lines.length),
       handlePointer: (intent) => this.handleSurfacePointer(intent),
     });
-    if (context !== undefined) this.selectList.render(safeWidth, context.offset(header.length));
     return lines;
   }
 
-  override invalidate(): void {
-    this.selectList.invalidate();
+  invalidate(): void {
+    this.picker.invalidate();
   }
 
-  private createSelectList(): SelectList {
-    const entries = this.getEntries();
-    const items: SelectItem[] = entries.map((entry) => ({
-      value: entry.name,
-      label: entry.label,
-      description: this.description(entry),
-    }));
-    const list = new SelectList(items, 6, getSelectListTheme(), {
-      minPrimaryColumnWidth: 12,
-      maxPrimaryColumnWidth: 28,
+  dispose(): void {
+    this.picker.dispose();
+  }
+
+  private createPicker(query = ""): SearchablePicker<ThemeGalleryEntry> {
+    const entries = searchThemeGallery(this.entries, query);
+    const selectedIndex = entries.findIndex((entry) => entry.name === this.selectedTheme);
+    return new SearchablePicker<ThemeGalleryEntry>({
+      items: entries.map((entry) => ({
+        value: entry,
+        label: entry.label,
+        description: this.description(entry),
+      })),
+      selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
+      initialQuery: query,
+      theme: getSelectListTheme(),
+      layout: {
+        minPrimaryColumnWidth: 12,
+        maxPrimaryColumnWidth: 28,
+        regionIdPrefix: "select-item",
+      },
+      maxVisibleRows: 6,
+      legend: false,
+      noMatches: "no themes match search",
+      searchText: () => query,
+      onSelectionChange: ({ value }): void => this.handleListSelection(value.name),
+      onSelect: ({ value }): void => this.accept(value.name),
+      onCancel: (): void => this.cancel(),
     });
-    const selectedIndex = items.findIndex((item) => item.value === this.selectedValue);
-    list.setSelectedIndex(selectedIndex === -1 ? 0 : selectedIndex);
-    const selected = list.getSelectedItem();
-    if (selected !== null) this.selectedValue = selected.value;
-    list.onSelectionChange = (item) => this.handleListSelection(item.value);
-    list.onSelect = (item) => this.accept(item.value);
-    list.onCancel = () => this.cancel();
-    return list;
   }
 
-  private replaceSelectList(preview: boolean): void {
-    this.selectList = this.createSelectList();
-    if (preview) this.previewSelected();
+  private replacePicker(query: string): void {
+    const previous = this.picker;
+    this.picker = this.createPicker(query);
+    previous.dispose();
   }
 
   private description(entry: ThemeGalleryEntry): string {
@@ -293,35 +293,15 @@ export class ThemeGalleryComponent extends Container {
     ];
   }
 
-  private handleTuiInput(event: TuiInputEvent): void {
-    if (event.type !== "key") return;
-    this.handleInput(event.data);
-  }
-
   handleInput(data: string): void {
     if (this.settled) return;
-    const keybindings = getKeybindings();
-    if (keybindings.matches(data, "tui.select.cancel")) {
-      this.cancel();
-      return;
+    const previousQuery = this.getQuery();
+    this.picker.handleInput(data);
+    const nextQuery = this.getQuery();
+    if (nextQuery !== previousQuery) {
+      this.replacePicker(nextQuery);
+      this.previewSelected();
     }
-    if (
-      keybindings.matches(data, "tui.select.up") ||
-      keybindings.matches(data, "tui.select.down") ||
-      keybindings.matches(data, "tui.select.confirm") ||
-      data === "\n"
-    ) {
-      this.selectList.handleInput(data);
-      return;
-    }
-    if (keybindings.matches(data, "tui.editor.deleteCharBackward")) {
-      const characters = Array.from(this.query);
-      characters.pop();
-      this.setQuery(characters.join(""));
-      return;
-    }
-    const printable = isPrintableInput(data);
-    if (printable !== undefined) this.setQuery(this.query + printable);
   }
 
   private handleSurfacePointer(intent: PointerIntent): void {
@@ -329,12 +309,11 @@ export class ThemeGalleryComponent extends Container {
   }
 
   private previewSelected(): void {
-    const selected = this.selectList.getSelectedItem();
-    if (selected !== null) this.handleListSelection(selected.value);
+    const selected = this.picker.getSelection();
+    if (selected !== undefined) this.handleListSelection(selected.value.name);
   }
 
   private handleListSelection(value: string): void {
-    this.selectedValue = value;
     this.selectedTheme = value;
     this.preview(value);
   }
