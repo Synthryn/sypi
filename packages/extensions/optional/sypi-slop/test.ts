@@ -19,7 +19,12 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import {
+  type RenderContext,
+  type RenderedRegion,
+  type SelectListTheme,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import {
   cleanupActiveHarnesses,
   createHarness,
@@ -877,6 +882,16 @@ const BOARD_THEME: SelectListTheme = {
   noMatch: (text) => text,
 };
 
+function boardRegions(regions: RenderedRegion[], rows = 0, columns = 0): RenderContext {
+  return {
+    publish: (region): void => {
+      regions.push({ ...region, row: region.row + rows, column: region.column + columns });
+    },
+    offset: (moreRows: number, moreColumns = 0): RenderContext =>
+      boardRegions(regions, rows + moreRows, columns + moreColumns),
+  };
+}
+
 const ITEM_A: BoardItem = {
   file: "src/a.ts",
   line: 12,
@@ -1030,5 +1045,38 @@ describe("slop board selection + drill-in", () => {
     const { called, result } = outcome();
     expect(called).toBe(true);
     expect(result).toBeUndefined();
+  });
+
+  it("preserves list and detail pointer IDs with click/Enter parity", () => {
+    const { board, outcome } = mount();
+    const listRegions: RenderedRegion[] = [];
+    board.render(80, boardRegions(listRegions));
+    expect(listRegions.map((region) => region.id)).toEqual(["select-item-0", "select-item-1"]);
+
+    listRegions
+      .find((region) => region.id === "select-item-0")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(outcome().called).toBe(false);
+    const detailRegions: RenderedRegion[] = [];
+    expect(board.render(80, boardRegions(detailRegions)).join("\n")).toContain(
+      "line 12  This robust solution seamlessly scales.",
+    );
+    expect(detailRegions.map((region) => region.id)).toEqual(["slop-detail"]);
+    detailRegions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    board.handleInput(" ");
+    const submitRegions: RenderedRegion[] = [];
+    board.render(80, boardRegions(submitRegions));
+    submitRegions
+      .find((region) => region.id === "select-item-1")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(outcome().result?.items.map((item) => item.file)).toEqual(["src/a.ts"]);
+  });
+
+  it("keeps list and detail rows within a 20-column terminal", () => {
+    const { board } = mount();
+    expect(board.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
+    board.handleInput("\r");
+    expect(board.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 });

@@ -8,14 +8,16 @@
 import { basename } from "node:path";
 import {
   type Component,
-  type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
-  SelectList,
 } from "@synthryn/sypi-tui";
 
-import { clampLines } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  MultiSelect,
+  type MultiSelectItem,
+  type MultiSelectState,
+} from "@synthryn/sypi-coding-agent/extension-api";
 
 const MAX_VISIBLE = 14;
 const LAYOUT: SelectListLayoutOptions = {
@@ -125,102 +127,55 @@ export function createSlopBoard(
   done: (result: SlopBoardResult) => void,
   framed: boolean = false,
 ): SlopBoard {
-  const selected = new Set<string>();
-  let mode: "list" | "detail" = "list";
-  let hover = 0;
-
-  const buildList = (): SelectList => {
-    const rows = buildSlopRows(items).map((row) => ({
-      ...row,
-      label: `${selected.has(row.value) ? "[x]" : "[ ]"} ${row.label}`,
-    }));
-    const built = new SelectList(rows, MAX_VISIBLE, listTheme, LAYOUT);
-    built.setSelectedIndex(hover);
-    built.onSelectionChange = (item): void => {
-      const index = rows.findIndex((row) => row.value === item.value);
-      if (index >= 0) hover = index;
-    };
-    built.onSelect = (): void => {
-      if (selected.size > 0) {
-        done({ items: items.filter((item) => selected.has(itemKey(item))) });
-        return;
-      }
-      mode = "detail";
-      built.invalidate();
-    };
-    built.onCancel = (): void => {
-      done(undefined);
-    };
-    return built;
-  };
-
-  let list = buildList();
-  const rebuild = (): void => {
-    list = buildList();
-    list.invalidate();
-  };
-  const hint = (): string =>
-    selected.size > 0
-      ? `${selected.size} selected · ↑↓/wheel · space select · click/enter fix/detail · a all · q/esc`
+  const hint = (count: number): string =>
+    count > 0
+      ? `${count} selected · ↑↓/wheel · space select · click/enter fix/detail · a all · q/esc`
       : SLOP_BOARD_HINT;
+  const rows: readonly MultiSelectItem<string>[] = buildSlopRows(items).flatMap((row, index) => {
+    const item = items[index];
+    return item === undefined
+      ? []
+      : [
+          {
+            value: row.value,
+            label: row.label,
+            ...(row.description === undefined ? {} : { description: row.description }),
+            detail: (): readonly string[] => renderSlopDetail(item),
+          },
+        ];
+  });
+  const board = new MultiSelect<string>({
+    items: rows,
+    maxVisibleRows: MAX_VISIBLE,
+    layout: LAYOUT,
+    theme: listTheme,
+    legend: framed
+      ? false
+      : (state: MultiSelectState<string>): string => hint(state.selected.length),
+    detailRegionId: "slop-detail",
+    rowActivation: "submit",
+    onSubmit: (submission): void => {
+      const selected = new Set(submission.values);
+      done({ items: items.filter((item) => selected.has(itemKey(item))) });
+    },
+    onCancel: (): void => done(undefined),
+  });
 
   return {
-    get pointerPolicy(): "full" | "click-only" {
-      return mode === "list" ? "full" : "click-only";
+    get pointerPolicy() {
+      return board.pointerPolicy;
     },
-    render(width: number, context?: RenderContext): string[] {
-      const item = items[hover];
-      if (mode === "detail" && item !== undefined) {
-        const lines = clampLines(renderSlopDetail(item), width);
-        context?.publish({
-          id: "slop-detail",
-          column: 0,
-          row: 0,
-          width: Math.max(1, width),
-          height: Math.max(1, lines.length),
-          clickOnly: true,
-          handlePointer: (intent) => {
-            if (intent.kind !== "activate" && intent.kind !== "dismiss") return;
-            mode = "list";
-            list.invalidate();
-          },
-        });
-        return lines;
-      }
-      const listLines = list.render(width, context);
-      const lines = framed ? [...listLines] : [...listLines, hint()];
-      return clampLines(lines, width);
-    },
+    inputLayer: board.inputLayer,
+    cancelClaim: board.cancelClaim,
+    render: (width, context) => board.render(width, context),
     currentHint(): string {
-      return hint();
+      return hint(board.getSelectedCount());
     },
     handleInput(data: string): void {
-      if (mode === "detail") {
-        if (data === "\r" || data === "\n" || data === "\x1b" || data === "q") {
-          mode = "list";
-          list.invalidate();
-        }
-        return;
-      }
-      if (data === " ") {
-        const current = list.getSelectedItem();
-        if (current !== null) {
-          if (selected.has(current.value)) selected.delete(current.value);
-          else selected.add(current.value);
-          rebuild();
-        }
-        return;
-      }
-      if (data === "a") {
-        if (selected.size === items.length) selected.clear();
-        else for (const row of items) selected.add(itemKey(row));
-        rebuild();
-        return;
-      }
-      list.handleInput(data);
+      board.handleInput(data);
     },
     invalidate(): void {
-      list.invalidate();
+      board.invalidate();
     },
   };
 }

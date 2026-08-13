@@ -11,15 +11,14 @@ import type { ExtensionContext } from "./extensions/types.ts";
 import type { LineBuilder } from "./tui/component.ts";
 import { legendLine } from "./tui/legend.ts";
 import type { Binding } from "./tui/list-surface-event.ts";
+import { MultiSelect, type MultiSelectState } from "./tui/multi-select.ts";
 import { SearchablePicker } from "./tui/searchable-picker.ts";
 import {
   type Component,
-  getKeybindings,
   type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
-  SelectList,
   type TuiInputLayer,
 } from "@synthryn/sypi-tui";
 
@@ -265,83 +264,37 @@ export function createToolsToggle(
   done: (result: ToolsPickResult) => void,
 ): Component {
   const chrome = toolsToggleChrome(scope);
-  const save = (): void =>
-    done({ kind: "save", tools: options.filter((name) => checked.has(name)) });
-  let selectedIndex = 0;
-  const toggle = (name: string): void => {
-    if (checked.has(name)) checked.delete(name);
-    else checked.add(name);
+  const syncChecked = (state: MultiSelectState<string>): void => {
+    checked.clear();
+    for (const selection of state.selected) checked.add(selection.value);
   };
-  const build = (): SelectList => {
-    const nextList = new SelectList(
-      options.map((name) => ({
-        value: name,
-        label: `${checked.has(name) ? "[x]" : "[ ]"} ${name}`,
-      })),
-      14,
-      listTheme,
-    );
-    nextList.setSelectedIndex(selectedIndex);
-    nextList.onSelectionChange = (item): void => {
-      selectedIndex = options.indexOf(item.value);
-    };
-    nextList.onCancel = (): void => done({ kind: "cancel" });
-    nextList.onSelect = (item): void => {
-      toggle(item.value);
-      list = build();
-    };
-    return nextList;
-  };
-  let list = build();
-  return {
-    pointerPolicy: "full",
-    render(width, context?: RenderContext): string[] {
-      const listLines = list.render(width, context?.offset(1));
-      const lines = [chrome.title, ...listLines, ...chrome.hint];
-      const actionRow = lines.length;
-      lines.push("[ save ]");
-      context?.publish({
-        id: "tools-save",
-        column: 0,
-        row: actionRow,
-        width: Math.max(1, Math.min(8, Math.floor(width))),
-        height: 1,
-        clickOnly: true,
-        handlePointer: (intent) => {
-          if (intent.kind === "activate") save();
-          else if (intent.kind === "dismiss") done({ kind: "cancel" });
-        },
-      });
-      return clampLines(lines, width);
-    },
-    handleInput(data): void {
-      if (data === " ") {
-        const item = list.getSelectedItem();
-        if (item !== null) {
-          toggle(item.value);
-          list = build();
+  return new MultiSelect<string>({
+    items: options.map((name) => ({ value: name, label: name })),
+    initialSelectedValues: options.filter((name) => checked.has(name)),
+    title: chrome.title,
+    maxVisibleRows: 14,
+    theme: listTheme,
+    legend: chrome.hint,
+    rowActivation: "toggle",
+    allowEmptySubmit: true,
+    submitAction: { label: "[ save ]", regionId: "tools-save" },
+    ...(scope.canEditBase && !scope.editingBase
+      ? {
+          actions: [
+            {
+              keys: ["b", "B"],
+              run: (): void => done({ kind: "editBase" }),
+            },
+          ],
         }
-        return;
-      }
-      if (getKeybindings().matches(data, "tui.select.confirm")) {
-        save();
-        return;
-      }
-      if ((data === "b" || data === "B") && scope.canEditBase && !scope.editingBase) {
-        done({ kind: "editBase" });
-        return;
-      }
-      if (data === "q") {
-        done({ kind: "cancel" });
-        return;
-      }
-      list.handleInput(data);
+      : {}),
+    onSubmit: (submission): void => {
+      syncChecked(submission);
+      done({ kind: "save", tools: [...submission.values] });
     },
-    invalidate(): void {
-      list.invalidate();
-    },
-    cancelClaim: list.cancelClaim,
-  };
+    onCancel: (): void => done({ kind: "cancel" }),
+    onSelectionChange: syncChecked,
+  });
 }
 function sameTools(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && b.every((name) => new Set(a).has(name));

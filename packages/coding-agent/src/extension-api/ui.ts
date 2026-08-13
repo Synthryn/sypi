@@ -123,6 +123,21 @@ export type {
   PickerSelection,
   PickerTheme,
 } from "../core/tui/picker.ts";
+/** Typed multi-selection with bulk actions and detail drill-in. */
+export { MultiSelect } from "../core/tui/multi-select.ts";
+/** Multi-select item, state, submission, legend, and theme contracts. */
+export type {
+  MultiSelectAction,
+  MultiSelectActionRow,
+  MultiSelectDetail,
+  MultiSelectItem,
+  MultiSelectLegend,
+  MultiSelectOptions,
+  MultiSelectSelection,
+  MultiSelectState,
+  MultiSelectSubmission,
+  MultiSelectTheme,
+} from "../core/tui/multi-select.ts";
 /** Picker with live query filtering and match highlighting. */
 export { SearchablePicker } from "../core/tui/searchable-picker.ts";
 /** Searchable picker configuration and theme contracts. */

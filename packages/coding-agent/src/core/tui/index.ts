@@ -43,6 +43,19 @@ export {
   type PickerTheme,
 } from "./picker.ts";
 export {
+  MultiSelect,
+  type MultiSelectAction,
+  type MultiSelectActionRow,
+  type MultiSelectDetail,
+  type MultiSelectItem,
+  type MultiSelectLegend,
+  type MultiSelectOptions,
+  type MultiSelectSelection,
+  type MultiSelectState,
+  type MultiSelectSubmission,
+  type MultiSelectTheme,
+} from "./multi-select.ts";
+export {
   SearchablePicker,
   type SearchablePickerOptions,
   type SearchablePickerTheme,
