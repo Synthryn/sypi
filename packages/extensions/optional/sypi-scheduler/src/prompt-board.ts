@@ -1,11 +1,12 @@
 import {
+  ActionBar,
+  BoardShell,
   FocusScope,
   Picker,
   type PickerItem,
   legend,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
-  clampLines,
   type Component,
   type RenderContext,
   type SelectListLayoutOptions,
@@ -82,6 +83,8 @@ const MAX_LABEL_CHARS = 60;
 
 type PromptBoardControl = "add" | "edit" | "delete" | "close";
 
+const ACTION_KEYS = new Set(["a", "e", "d"]);
+
 export type PromptBoardAction =
   | { readonly kind: "use"; readonly id: string }
   | { readonly kind: "edit"; readonly id: string }
@@ -91,6 +94,12 @@ export type PromptBoardAction =
 function collapse(text: string): string {
   const flat = text.replace(/\s+/gu, " ").trim();
   return flat.length > MAX_LABEL_CHARS ? `${flat.slice(0, MAX_LABEL_CHARS - 1)}…` : flat;
+}
+
+function formatActionRow(text: string): string {
+  return text.replace(/^(> |  )\[[^\]]+\] /u, (_match: string, marker: string): string =>
+    marker === "> " ? "→ " : "  ",
+  );
 }
 
 export function buildPromptRows(prompts: readonly SavedPrompt[]): PickerItem<string>[] {
@@ -120,22 +129,6 @@ export function createPromptBoard(
     onSelect: ({ value }): void => done({ kind: "use", id: value }),
     onCancel: (): void => done(undefined),
   });
-  const actionItems: PickerItem<PromptBoardControl>[] = [
-    { value: "add", label: "add prompt", description: "a" },
-    {
-      value: "edit",
-      label: "edit selected",
-      description: "e",
-      disabled: selectedPromptId === undefined,
-    },
-    {
-      value: "delete",
-      label: "delete selected",
-      description: "d",
-      disabled: selectedPromptId === undefined,
-    },
-    { value: "close", label: "close board", description: "q/esc" },
-  ];
   const performControl = (control: PromptBoardControl): void => {
     if (control === "add") {
       done({ kind: "add" });
@@ -148,14 +141,44 @@ export function createPromptBoard(
     if (selectedPromptId === undefined) return;
     done({ kind: control, id: selectedPromptId });
   };
-  const actions = new Picker<PromptBoardControl>({
-    items: actionItems,
-    theme: listTheme,
-    layout: { ...BOARD_LAYOUT, regionIdPrefix: "action-select-item" },
-    maxVisibleRows: actionItems.length,
-    legend: false,
-    onSelect: ({ value }): void => performControl(value),
+  const actions = new ActionBar<PromptBoardControl, string | undefined>({
+    actions: [
+      { id: "0", value: "add", keys: ["a"], label: "add prompt" },
+      {
+        id: "1",
+        value: "edit",
+        keys: ["e"],
+        label: "edit selected",
+        enabled: (selectedId): boolean => selectedId !== undefined,
+      },
+      {
+        id: "2",
+        value: "delete",
+        keys: ["d"],
+        label: "delete selected",
+        enabled: (selectedId): boolean => selectedId !== undefined,
+      },
+      {
+        id: "3",
+        value: "close",
+        // q and escape are reserved cancellation keys; activation and pointer
+        // selection still expose the same close row without adding a shortcut.
+        keys: ["\u0000"],
+        keyHint: "q/esc",
+        label: "close board",
+      },
+    ],
+    getState: (): string | undefined => selectedPromptId,
+    onAction: ({ value }): void => performControl(value),
     onCancel: (): void => done(undefined),
+    layout: "list",
+    legend: false,
+    regionIdPrefix: "action-select-item",
+    theme: {
+      action: formatActionRow,
+      focused: formatActionRow,
+      disabled: formatActionRow,
+    },
   });
   const renderChild = (
     child: Component,
@@ -176,20 +199,17 @@ export function createPromptBoard(
     renderActive: renderChild,
     renderInactive: renderChild,
   });
+  const shell = new BoardShell({
+    body: scope,
+    childOwnership: "borrowed",
+    ...(framed ? {} : { legend: promptBoardLegend }),
+  });
   const handleInput = (data: string): void => {
-    if (data === "q") {
-      done(undefined);
+    if (ACTION_KEYS.has(data)) {
+      actions.handleInput(data);
       return;
     }
-    if (data === "a") {
-      done({ kind: "add" });
-      return;
-    }
-    if ((data === "e" || data === "d") && selectedPromptId !== undefined) {
-      done({ kind: data === "e" ? "edit" : "delete", id: selectedPromptId });
-      return;
-    }
-    scope.handleInput(data);
+    shell.handleInput(data);
   };
   const inputLayer: TuiInputLayer = {
     pointerPolicy: "full",
@@ -199,18 +219,18 @@ export function createPromptBoard(
     },
   };
   return {
-    cancelClaim: list.cancelClaim,
+    cancelClaim: scope.cancelClaim,
     inputLayer,
-    render(width: number, context?: RenderContext): string[] {
-      const lines = scope.render(width, context);
-      if (!framed) lines.push(...promptBoardLegend(width));
-      return clampLines(lines, width);
-    },
+    pointerPolicy: "full",
+    render: (width: number, context?: RenderContext): string[] => shell.render(width, context),
+    renderViewport: (width: number, rows: number, context?: RenderContext): string[] =>
+      shell.renderViewport(width, rows, context),
     handleInput,
     invalidate(): void {
-      scope.invalidate();
+      shell.invalidate();
     },
     dispose(): void {
+      shell.dispose();
       scope.dispose();
     },
   };
