@@ -3,26 +3,22 @@
  *
  * Lists configured servers as active, inactive, or failed. The detail panel
  * shows the full tool count, error, or inactive reason without truncation.
- * Enter requests a reconnect. Esc closes the board. The implementation uses
- * the shared picker with a package-owned detail panel.
+ * Enter requests a reconnect. Esc closes the board. Shared board, list-detail,
+ * and action components own layout, viewport, and interaction behavior.
  */
 import {
-  clampLines,
+  ActionBar,
+  BoardShell,
+  type Component,
   keyValue,
   legendLine,
-  Picker,
-  type PickerItem,
-  rule,
+  ListDetail,
+  type ListDetailItem,
+  type PickerTheme,
   span,
   type KeyValueRow,
   type ThemeColor,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import {
-  type Component,
-  type RenderContext,
-  type SelectListLayoutOptions,
-  type SelectListTheme,
-} from "@synthryn/sypi-tui";
 
 /** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
 export type Fg = (color: ThemeColor, text: string) => string;
@@ -90,12 +86,15 @@ export function statusLabel(status: McpRowStatus): string {
 const BOARD_MAX_VISIBLE = 10;
 // The centered frame gives the list room; a wider name column keeps the
 // `name · transport · status` shape legible without squeezing.
-const BOARD_LAYOUT: SelectListLayoutOptions = {
+const BOARD_LAYOUT = {
   minPrimaryColumnWidth: 16,
   maxPrimaryColumnWidth: 36,
   regionIdPrefix: "select-item",
-};
-const BOARD_SEP_WIDTH = 64;
+} as const;
+
+const ADD_KEY = "a";
+const REMOVE_KEY = "d";
+const BOARD_ACTION_KEYS = new Set([ADD_KEY, REMOVE_KEY]);
 
 const MOVE_BINDING = {
   kind: "move",
@@ -121,7 +120,7 @@ const RECONNECT_BINDING = {
 const ADD_BINDING = {
   kind: "activate",
   capability: "commit",
-  keys: [["a", 0]],
+  keys: [[ADD_KEY, 0]],
   keyHint: "a",
   pointers: [],
   pointerHint: "",
@@ -130,7 +129,7 @@ const ADD_BINDING = {
 const REMOVE_BINDING = {
   kind: "activate",
   capability: "commit",
-  keys: [["d", 0]],
+  keys: [[REMOVE_KEY, 0]],
   keyHint: "d",
   pointers: [],
   pointerHint: "",
@@ -205,7 +204,7 @@ function renderRowDetail(row: McpRow, fg: Fg, width: number): string[] {
 }
 
 /** Plain picker items from board rows — colour lives only in the detail panel. */
-function rowsToItems(rows: readonly McpRow[]): PickerItem<string>[] {
+function rowsToItems(rows: readonly McpRow[]): ListDetailItem<string>[] {
   return rows.map((row) => ({
     value: row.name,
     label: `${statusGlyph(row.status)} ${row.name}`,
@@ -217,7 +216,7 @@ function rowsToItems(rows: readonly McpRow[]): PickerItem<string>[] {
 export interface McpBoardDeps {
   rows: readonly McpRow[];
   fg: Fg;
-  listTheme: SelectListTheme;
+  listTheme: PickerTheme;
   /** Close the board (esc) or resolve a reconnect request (enter). */
   done: (result: McpBoardAction | undefined) => void;
   /**
@@ -229,19 +228,23 @@ export interface McpBoardDeps {
 }
 
 /**
- * The `/mcp` board: a shared picker of the configured servers (Esc closes,
- * arrows move) with the hovered server's full detail rendered below, and
- * Enter requesting a reconnect of the hovered server.
+ * The `/mcp` board: a responsive server inspector (Esc closes, arrows move)
+ * with full selected-server detail and shared add/remove actions.
  */
 export function createMcpBoard(deps: McpBoardDeps): Component {
   const rows = deps.rows;
-  const picker = new Picker<string>({
+  const listDetail = new ListDetail<string>({
     items: rowsToItems(rows),
+    renderDetail: (selection, context): readonly string[] => {
+      const row = rows.find((candidate) => candidate.name === selection.value);
+      return row === undefined ? [] : renderRowDetail(row, deps.fg, context.columns);
+    },
     maxVisibleRows: BOARD_MAX_VISIBLE,
-    theme: deps.listTheme,
-    layout: BOARD_LAYOUT,
-    legend: false,
-    emptyState: "  no matching commands",
+    listTheme: deps.listTheme,
+    listLayout: BOARD_LAYOUT,
+    listLegend: false,
+    listEmptyState: "  no matching commands",
+    detailEmptyState: deps.fg("dim", "no server selected — a add · q/esc close"),
     onSelect: (selection): void => {
       deps.done({ kind: "reconnect", name: selection.value });
     },
@@ -251,39 +254,73 @@ export function createMcpBoard(deps: McpBoardDeps): Component {
   });
 
   const selectedRow = (): McpRow | undefined => {
-    const value = picker.getSelection()?.value;
+    const value = listDetail.getSelection()?.value;
     return value === undefined ? undefined : rows.find((row) => row.name === value);
   };
 
-  return {
+  const actions = new ActionBar<"add" | "remove", McpRow | undefined>({
+    actions: [
+      { id: "add", value: "add", keys: [ADD_KEY], keyHint: ADD_KEY, label: "add" },
+      {
+        id: "remove",
+        value: "remove",
+        keys: [REMOVE_KEY],
+        keyHint: REMOVE_KEY,
+        label: "remove",
+        enabled: (row): boolean => row !== undefined,
+      },
+    ],
+    getState: selectedRow,
+    onAction: ({ value, state }): void => {
+      if (value === "add") {
+        deps.done({ kind: "add" });
+      } else if (state !== undefined) {
+        deps.done({ kind: "remove", name: state.name });
+      }
+    },
+    onCancel: (): void => deps.done(undefined),
+    regionIdPrefix: "mcp-action",
+    legend: false,
+    theme: {
+      action: (text): string => deps.fg("dim", text),
+      focused: (text): string => deps.fg("accent", text),
+      disabled: (text): string => deps.fg("dim", text),
+    },
+  });
+
+  const shell = new BoardShell({
+    body: listDetail,
+    footer: (width, context): string[] => actions.render(width, context),
+    ...(deps.framed === true
+      ? {}
+      : { legend: (width: number): string[] => [boardLegend(width, deps.fg)] }),
+    state: rows.length === 0 ? { kind: "empty" } : { kind: "ready" },
+    empty: (): string[] => [deps.fg("dim", "  no matching commands")],
+  });
+
+  let disposed = false;
+  const board: Component = {
     pointerPolicy: "full",
-    render(width: number, context?: RenderContext): string[] {
-      const row = selectedRow();
-      const detail =
-        row === undefined
-          ? [deps.fg("dim", "no server selected — a add · q/esc close")]
-          : renderRowDetail(row, deps.fg, width);
-      const sep = deps.fg("dim", rule()(Math.min(Math.max(1, width), BOARD_SEP_WIDTH))[0] ?? "");
-      const lines = [...picker.render(width, context), sep, ...detail];
-      if (deps.framed !== true) lines.push(boardLegend(width, deps.fg));
-      return clampLines(lines, width);
+    render(width, context): string[] {
+      return shell.render(width, context);
+    },
+    renderViewport(width, height, context): string[] {
+      return shell.renderViewport(width, height, context);
     },
     handleInput(data: string): void {
-      // `a` adds a server (no hovered row needed); `d` removes the hovered one.
-      // Everything else (arrows, enter, esc) belongs to the picker.
-      if (data === "a") {
-        deps.done({ kind: "add" });
-        return;
-      }
-      if (data === "d") {
-        const row = selectedRow();
-        if (row !== undefined) deps.done({ kind: "remove", name: row.name });
-        return;
-      }
-      picker.handleInput(data);
+      if (BOARD_ACTION_KEYS.has(data)) actions.handleInput(data);
+      else listDetail.handleInput(data);
     },
     invalidate(): void {
-      picker.invalidate();
+      shell.invalidate();
+      actions.invalidate();
+    },
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      shell.dispose();
+      actions.dispose();
     },
   };
+  return board;
 }
