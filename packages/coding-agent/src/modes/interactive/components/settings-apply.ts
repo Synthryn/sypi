@@ -74,6 +74,9 @@ export function applySettingChange(
     case "install-telemetry":
       callbacks.onEnableInstallTelemetryChange(newValue === "true");
       break;
+    case "telemetry":
+      callbacks.onEnableTelemetryChange(newValue === "true");
+      break;
     case "default-project-trust": {
       const defaultProjectTrust = DEFAULT_PROJECT_TRUST_BY_LABEL.get(newValue);
       if (defaultProjectTrust) {

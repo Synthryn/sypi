@@ -6,14 +6,10 @@
 import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getAgentDir } from "../config.ts";
-import {
-  extensionStateDir,
-  productStateDir,
-  projectStateDir,
-  projectStateKey,
-} from "./state-paths.ts";
+import { productStateDir, projectStateDir, projectStateKey } from "./state-paths.ts";
 
 const DAY_MS = 86_400_000;
+const STATE_DOMAIN = /^[a-z][a-z0-9-]*$/u;
 
 /** The shipped binary used to launch a child session. */
 const HOST_BINARY = "sypi";
@@ -43,9 +39,11 @@ export function projectSlug(cwd: string): string {
 }
 
 /** Global state subdir, created on demand: `<home>/<sub>`. */
-export function stateDir(sub: string): string {
-  if (sub === ".") return productStateDir();
-  const root = productStateDir();
+export function stateDir(sub: string, productRoot: string = productStateDir()): string {
+  const root = resolve(productRoot);
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  chmodSync(root, 0o700);
+  if (sub === ".") return root;
   const directory = resolve(root, sub);
   const stateRelative = relative(root, directory);
   if (
@@ -57,8 +55,9 @@ export function stateDir(sub: string): string {
     throw new Error("state directory must stay below product state root");
   }
   const [domain] = stateRelative.split(sep);
-  if (domain === undefined) throw new Error("state directory requires a domain");
-  extensionStateDir(domain);
+  if (domain === undefined || !STATE_DOMAIN.test(domain)) {
+    throw new Error("state directory requires a lowercase domain");
+  }
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   chmodSync(directory, 0o700);
   return directory;

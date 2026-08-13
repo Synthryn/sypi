@@ -26,7 +26,7 @@ export interface ResourceLoaderExtensionOptions {
   eventBus: EventBus;
   packageManager: DefaultPackageManager;
   additionalExtensionPaths: string[];
-  extensionFactories: InlineExtension[];
+  extensionFactories: () => readonly InlineExtension[];
   bundledCoreSources: PackageSource[];
   noExtensions: boolean;
   createHostExtensionRuntime: () => ExtensionRuntime;
@@ -38,7 +38,7 @@ export class ResourceLoaderExtensions {
   private readonly eventBus: EventBus;
   private readonly packageManager: DefaultPackageManager;
   private readonly additionalExtensionPaths: string[];
-  private readonly extensionFactories: InlineExtension[];
+  private readonly extensionFactories: () => readonly InlineExtension[];
   private readonly bundledCoreSources: PackageSource[];
   private readonly noExtensions: boolean;
   private readonly createHostExtensionRuntime: () => ExtensionRuntime;
@@ -269,7 +269,7 @@ export class ResourceLoaderExtensions {
     const extensions: Extension[] = [];
     const errors: Array<{ path: string; error: string }> = [];
 
-    for (const [index, input] of this.extensionFactories.entries()) {
+    for (const [index, input] of this.extensionFactories().entries()) {
       const isNamed = typeof input !== "function";
       const factory = isNamed ? input.factory : input;
       const extensionPath = "<inline:" + (isNamed ? input.name : index + 1) + ">";

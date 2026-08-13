@@ -12,6 +12,7 @@ import type {
   InlineExtension,
   LoadExtensionsResult,
 } from "./extensions/types.ts";
+import { createLocalTelemetryExtension } from "./local-telemetry.ts";
 import {
   DefaultPackageManager,
   isExactMaterializationReceipt,
@@ -235,7 +236,17 @@ export class DefaultResourceLoader implements ResourceLoader {
       eventBus: this.eventBus,
       packageManager: this.packageManager,
       additionalExtensionPaths: this.additionalExtensionPaths,
-      extensionFactories: this.extensionFactories,
+      extensionFactories: () => [
+        ...(this.settingsManager.getEnableTelemetry()
+          ? [
+              createLocalTelemetryExtension({
+                agentDir: this.agentDir,
+                enabled: () => this.settingsManager.getEnableTelemetry(),
+              }),
+            ]
+          : []),
+        ...this.extensionFactories,
+      ],
       bundledCoreSources: this.bundledCoreSources,
       noExtensions: this.noExtensions,
       createHostExtensionRuntime: () => this.createHostExtensionRuntime(),

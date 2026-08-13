@@ -90,6 +90,7 @@ export interface SettingsConfig {
   showCacheMissNotices: boolean;
   collapseChangelog: boolean;
   enableInstallTelemetry: boolean;
+  enableTelemetry: boolean;
   treeFilterMode: "default" | "no-tools" | "user-only" | "labeled-only" | "all";
   showHardwareCursor: boolean;
   editorPaddingX: number;
@@ -228,6 +229,7 @@ export interface SettingsCallbacks {
   onShowCacheMissNoticesChange: (shown: boolean) => void;
   onCollapseChangelogChange: (collapsed: boolean) => void;
   onEnableInstallTelemetryChange: (enabled: boolean) => void;
+  onEnableTelemetryChange: (enabled: boolean) => void;
   onTreeFilterModeChange: (
     mode: "default" | "no-tools" | "user-only" | "labeled-only" | "all",
   ) => void;

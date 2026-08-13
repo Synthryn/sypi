@@ -162,6 +162,7 @@ export function showInteractiveSettings(
           hideThinkingBlock: host.hideThinkingBlock,
           collapseChangelog: host.settingsManager.getCollapseChangelog(),
           enableInstallTelemetry: host.settingsManager.getEnableInstallTelemetry(),
+          enableTelemetry: host.settingsManager.getEnableTelemetry(),
           treeFilterMode: host.settingsManager.getTreeFilterMode(),
           showHardwareCursor: host.settingsManager.getShowHardwareCursor(),
           showCacheMissNotices: host.settingsManager.getShowCacheMissNotices(),
@@ -405,6 +406,9 @@ export function showInteractiveSettings(
           },
           onEnableInstallTelemetryChange: (enabled) => {
             host.settingsManager.setEnableInstallTelemetry(enabled);
+          },
+          onEnableTelemetryChange: (enabled) => {
+            host.settingsManager.setEnableTelemetry(enabled);
           },
           onQuietStartupChange: (enabled) => {
             host.settingsManager.setQuietStartup(enabled);

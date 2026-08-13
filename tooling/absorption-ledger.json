@@ -363,8 +363,8 @@
     },
     {
       "formerRoot": "sypi-telemetry",
-      "outcome": "optional-package",
-      "survivors": ["packages/extensions/optional/sypi-telemetry"]
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/local-telemetry.ts"]
     },
     {
       "formerRoot": "sypi-theme",

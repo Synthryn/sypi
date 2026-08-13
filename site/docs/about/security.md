@@ -313,7 +313,7 @@ The events:
 - **tool invoked:** the tool name only, never arguments. Built-in tools and the well-known extension tools are reported.
 - **unhandled error and crash:** when the interactive session's last-resort handler catches an uncaught exception: the error type and the error's own message (scrubbed), plus the projected stack above. Caught and surfaced errors are never reported.
 
-`/report` writes to `~/.sypi/reports/reports.jsonl` and sends nothing anywhere. The optional telemetry extension writes to `~/.sypi/telemetry/telemetry.db` and sends nothing anywhere. Sessions, checkpoints, and caches stay under the state directory.
+`/report` writes to `~/.sypi/reports/reports.jsonl` and sends nothing anywhere. When the core `enableTelemetry` setting is on, local telemetry writes to `~/.sypi/telemetry/telemetry.db` and sends nothing anywhere. Sessions, checkpoints, and caches stay under the state directory.
 
 ## Supply chain
 

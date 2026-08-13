@@ -605,6 +605,16 @@ export class SettingsManager extends SettingsManagerStorage {
     this.save();
   }
 
+  getEnableTelemetry(): boolean {
+    return this.settings.enableTelemetry === true;
+  }
+
+  setEnableTelemetry(enabled: boolean): void {
+    this.globalSettings.enableTelemetry = enabled;
+    this.markModified("enableTelemetry");
+    this.save();
+  }
+
   getEnableAnalytics(): boolean {
     return this.settings["enableAnalytics"] ?? false;
   }

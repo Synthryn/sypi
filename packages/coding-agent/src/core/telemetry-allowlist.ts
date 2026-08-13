@@ -95,7 +95,6 @@ const OPTIONAL_EXTENSIONS = [
   "sypi-slop",
   "sypi-survey",
   "sypi-swagger",
-  "sypi-telemetry",
   "sypi-tracker",
   "sypi-verify",
   "sypi-view",

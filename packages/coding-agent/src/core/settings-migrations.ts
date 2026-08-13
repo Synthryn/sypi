@@ -8,6 +8,26 @@ import {
 } from "./first-run.ts";
 import type { Settings } from "./settings-types.ts";
 
+const TELEMETRY_PACKAGE = /^(?:npm:)?@synthryn\/sypi-telemetry(?:@[^/]+)?$/u;
+
+function telemetryPackageSource(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  if (!isRecord(value) || typeof value["source"] !== "string") return undefined;
+  return value["source"];
+}
+
+function migrateTelemetryPackage(settings: Record<string, unknown>): void {
+  const packages = settings["packages"];
+  if (!Array.isArray(packages)) return;
+  const retained = packages.filter((entry) => {
+    const source = telemetryPackageSource(entry);
+    return source === undefined || !TELEMETRY_PACKAGE.test(source);
+  });
+  if (retained.length === packages.length) return;
+  settings["packages"] = retained;
+  if (settings["enableTelemetry"] === undefined) settings["enableTelemetry"] = true;
+}
+
 /** Deep merge settings: project/overrides take precedence, nested objects merge recursively */
 export function deepMergeSettings(base: Settings, overrides: Settings): Settings {
   const result: Settings = { ...base };
@@ -75,6 +95,8 @@ export function migrateSettings(settings: Record<string, unknown>): Settings {
     settings["packages"] = packages;
     delete settings["extensions"];
   }
+
+  migrateTelemetryPackage(settings);
 
   // Migrate queueMode -> steeringMode
   if ("queueMode" in settings && !("steeringMode" in settings)) {

@@ -141,6 +141,7 @@ export interface Settings {
   npmCommand?: string[]; // Command used for npm package lookup/install operations, argv-style (e.g., ["mise", "exec", "node@20", "--", "npm"])
   collapseChangelog?: boolean; // Show condensed changelog after update
   enableInstallTelemetry?: boolean; // default: false - provider attribution headers on OpenRouter, Cloudflare, and NVIDIA NIM requests
+  enableTelemetry?: boolean; // default: false - durable local run metrics in the product state directory
   enableAnalytics?: boolean; // default: false - opt-in analytics data sharing
   debug?: boolean; // default: false - enable the interactive debug surface and richer debug logs
   firstRun?: FirstRunCompletion;

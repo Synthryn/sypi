@@ -58,7 +58,6 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/extensions/core/sypi-subagents", name: "@synthryn/sypi-subagents" },
   { path: "packages/extensions/optional/sypi-survey", name: "@synthryn/sypi-survey" },
   { path: "packages/extensions/optional/sypi-swagger", name: "@synthryn/sypi-swagger" },
-  { path: "packages/extensions/optional/sypi-telemetry", name: "@synthryn/sypi-telemetry" },
   { path: "packages/extensions/core/sypi-theme", name: "@synthryn/sypi-theme" },
   { path: "packages/extensions/optional/sypi-verify", name: "@synthryn/sypi-verify" },
   { path: "packages/extensions/optional/sypi-tracker", name: "@synthryn/sypi-tracker" },

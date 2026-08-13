@@ -423,7 +423,7 @@ export const PARITY_LIST: readonly ParityFeature[] = [
   {
     id: "telemetry",
     capability: "durable SQLite metrics, fails open",
-    carrier: "sypi-telemetry",
+    carrier: "core",
     tool: null,
     prefix: "none",
   },

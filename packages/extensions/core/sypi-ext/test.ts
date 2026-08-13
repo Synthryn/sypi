@@ -246,7 +246,6 @@ const OFFICIAL_NAMES = [
   "slop",
   "tasks",
   "plan",
-  "telemetry",
   "digest",
   "drift",
   "discovery",
@@ -397,20 +396,6 @@ describe("sypi-ext index", () => {
         spec: "npm:@synthryn/sypi-codegraph@0.5.0",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
-      official: true,
-    });
-    expect(index.extensions.find((entry) => entry.name === "telemetry")).toMatchObject({
-      name: "telemetry",
-      extension: "@synthryn/sypi-telemetry",
-      extensionApi: ">=0.4 <0.5",
-      source: {
-        kind: "remote",
-        spec: "npm:@synthryn/sypi-telemetry@0.5.0",
-      },
-      requirements: [
-        { kind: "system-tool", name: "npm" },
-        { kind: "system-tool", name: "Node.js >=22.5.0 for SQLite recording" },
-      ],
       official: true,
     });
     expect(index.extensions.find((entry) => entry.name === "digest")).toMatchObject({

@@ -54,6 +54,7 @@ function config(): SettingsConfig {
     showCacheMissNotices: true,
     collapseChangelog: false,
     enableInstallTelemetry: false,
+    enableTelemetry: false,
     treeFilterMode: "default",
     showHardwareCursor: false,
     editorPaddingX: 0,
@@ -105,6 +106,7 @@ function callbacks(): SettingsCallbacks {
     onShowCacheMissNoticesChange: noop,
     onCollapseChangelogChange: noop,
     onEnableInstallTelemetryChange: noop,
+    onEnableTelemetryChange: noop,
     onTreeFilterModeChange: noop,
     onShowHardwareCursorChange: noop,
     onEditorPaddingXChange: noop,
@@ -226,6 +228,7 @@ describe("Settings consolidation", () => {
       ["retry-provider-retries", "diagnostics"],
       ["retry-provider-max-delay", "diagnostics"],
       ["analytics", "diagnostics"],
+      ["telemetry", "diagnostics"],
       ["transport", "integrations"],
       ["http-idle-timeout", "integrations"],
       ["http-proxy", "integrations"],
@@ -269,6 +272,9 @@ describe("Settings consolidation", () => {
     );
     expect(rows.find((item) => item.id === "analytics")?.description).toContain(
       "never source code, file contents, paths, prompts",
+    );
+    expect(rows.find((item) => item.id === "telemetry")?.description).toContain(
+      "~/.sypi/telemetry/telemetry.db",
     );
   });
 
@@ -398,6 +404,7 @@ describe("Settings consolidation", () => {
       ...callbacks(),
       onDoubleEscapeActionChange: (action) => routes.push(`double-escape:${action}`),
       onEnableAnalyticsChange: (enabled) => routes.push(`analytics:${enabled}`),
+      onEnableTelemetryChange: (enabled) => routes.push(`telemetry:${enabled}`),
       onWebSocketConnectTimeoutMsChange: (timeoutMs) => routes.push(`websocket:${timeoutMs}`),
       onHttpProxyChange: (proxy) => routes.push(`proxy:${String(proxy)}`),
       onSessionDirChange: (dir) => routes.push(`session:${String(dir)}`),
@@ -407,6 +414,7 @@ describe("Settings consolidation", () => {
     const contributions: ReadonlyMap<string, SettingsContribution> = new Map();
     applySettingChange("double-escape-action", "fork", callbacksWithRoutes, contributions);
     applySettingChange("analytics", "true", callbacksWithRoutes, contributions);
+    applySettingChange("telemetry", "true", callbacksWithRoutes, contributions);
     applySettingChange("websocket-timeout", "0", callbacksWithRoutes, contributions);
     applySettingChange("http-proxy", "unset", callbacksWithRoutes, contributions);
     applySettingChange("http-proxy", "http://127.0.0.1:8080", callbacksWithRoutes, contributions);
@@ -416,6 +424,7 @@ describe("Settings consolidation", () => {
     expect(routes).toEqual([
       "double-escape:fork",
       "analytics:true",
+      "telemetry:true",
       "websocket:0",
       "proxy:undefined",
       "proxy:http://127.0.0.1:8080",

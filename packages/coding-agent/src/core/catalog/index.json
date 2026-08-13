@@ -779,37 +779,6 @@
       "license": "MIT"
     },
     {
-      "name": "telemetry",
-      "extension": "@synthryn/sypi-telemetry",
-      "summary": "Optional extension: Record session, turn, tool-call, provider-request, and usage totals in a local SQLite database. Use it when you need durable run summaries without sending telemetry over the network. Primary capability: display-only local metrics; recording uses Node.js 22.5 or later when SQLite is available.",
-      "extensionApi": ">=0.4 <0.5",
-      "source": {
-        "kind": "remote",
-        "spec": "npm:@synthryn/sypi-telemetry@0.5.0",
-        "integrity": "sha512-8zZiJxWQLWdk72pDl/T58Mq2XywPJbBNqhMMtWmzYL4d5QYKhWmf2iP/1/DnA8mGRPO+7y7VgLbUqxjAInC0mg=="
-      },
-      "requirements": [
-        {
-          "kind": "system-tool",
-          "name": "npm"
-        },
-        {
-          "kind": "system-tool",
-          "name": "Node.js >=22.5.0 for SQLite recording"
-        }
-      ],
-      "official": true,
-      "core": false,
-      "tokenCost": 0,
-      "category": "productivity",
-      "tags": ["telemetry", "metrics", "spend"],
-      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-telemetry",
-      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-telemetry/README.md",
-      "repository": "https://github.com/Synthryn/sypi",
-      "author": "Synthryn",
-      "license": "MIT"
-    },
-    {
       "name": "digest",
       "extension": "@synthryn/sypi-digest",
       "summary": "Optional extension: Report commits since the previous visit to a project at session start. Use it when you need a compact history handoff between sessions. Primary capability: a local git digest marker; git must be available on PATH and no data leaves the machine.",

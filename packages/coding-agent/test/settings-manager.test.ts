@@ -200,6 +200,41 @@ describe("SettingsManager", () => {
         skills: [],
       });
     });
+
+    it("moves the former telemetry package to the core setting", () => {
+      const settingsPath = join(agentDir, "settings.json");
+      writeFileSync(
+        settingsPath,
+        JSON.stringify({
+          packages: [
+            "npm:other-package",
+            "npm:@synthryn/sypi-telemetry@0.5.0",
+            { source: "@synthryn/sypi-telemetry", extensions: ["index.js"] },
+          ],
+        }),
+      );
+
+      const manager = SettingsManager.create(projectDir, agentDir);
+
+      expect(manager.getEnableTelemetry()).toBe(true);
+      expect(manager.getPackages()).toEqual(["npm:other-package"]);
+    });
+
+    it("preserves an explicit disabled telemetry setting during package migration", () => {
+      const settingsPath = join(agentDir, "settings.json");
+      writeFileSync(
+        settingsPath,
+        JSON.stringify({
+          enableTelemetry: false,
+          packages: ["npm:@synthryn/sypi-telemetry@0.5.0"],
+        }),
+      );
+
+      const manager = SettingsManager.create(projectDir, agentDir);
+
+      expect(manager.getEnableTelemetry()).toBe(false);
+      expect(manager.getPackages()).toEqual([]);
+    });
   });
 
   describe("reload", () => {

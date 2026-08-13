@@ -135,15 +135,15 @@ overrides the package-owned composer with a boxed variant, and budget's
 banners disrupt the streamed transcript, so both stay explicitly installed
 opt-ins.)
 
-The 23 installable optional entries under `packages/extensions/optional/`: sypi-swagger,
-sypi-verify, sypi-survey, sypi-plumber,
-sypi-atlassian, sypi-ast-edit, sypi-code-intel,
-sypi-codegraph, sypi-lazygit, sypi-scope, sypi-playbook, sypi-slop, sypi-telemetry,
-sypi-digest, sypi-drift, sypi-tracker, sypi-openrouter, sypi-netpeek,
-sypi-scheduler, sypi-view, sypi-memory, sypi-mysql (de-published test source,
-filtered from the installable view). The catalog also indexes a `tasks` alias
-entry that resolves to `@synthryn/sypi-plan` - the task tooling ships inside
-the bundled sypi-plan package.
+The 23 installable optional entries under `packages/extensions/optional/`:
+sypi-ast-edit, sypi-atlassian, sypi-caffeinate, sypi-code-intel,
+sypi-codegraph, sypi-digest, sypi-discovery, sypi-drift, sypi-lazygit,
+sypi-memory, sypi-netpeek, sypi-openrouter, sypi-playbook, sypi-plumber,
+sypi-remote, sypi-scheduler, sypi-scope, sypi-slop, sypi-survey, sypi-swagger,
+sypi-tracker, sypi-verify, and sypi-view. `sypi-mysql` remains a de-published
+test source and is filtered from the installable view. The catalog also
+indexes a `tasks` alias entry that resolves to `@synthryn/sypi-plan` - the task
+tooling ships inside the bundled sypi-plan package.
 
 ## Loader and install chain
 
