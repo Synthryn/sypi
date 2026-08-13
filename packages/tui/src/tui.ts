@@ -744,6 +744,7 @@ export class TUI extends Container {
   private overlayFocusRestore: OverlayFocusRestoreState = { status: "inactive" };
   private altScreenActive = false;
   private altPreviousLines: string[] = [];
+  private alternateScreenSurface: "application" | "fullscreen" | undefined;
   private applicationViewport = false;
 
   constructor(terminal: Terminal, showHardwareCursor?: boolean, logDirectory?: string) {
@@ -1923,6 +1924,7 @@ export class TUI extends Container {
     this.previousAppWidth = 0;
     this.previousAppHeight = 0;
     this.altPreviousLines = [];
+    this.alternateScreenSurface = undefined;
     this.lastRenderAt = 0;
     this.renderIntervalMs = TUI.MIN_RENDER_INTERVAL_MS;
     this.slowRenderStreak = 0;
@@ -2807,9 +2809,14 @@ export class TUI extends Container {
 
   /** Fullscreen destinations repaint only their isolated alternate buffer. */
   private renderFullscreenOverlay(entry: OverlayStackEntry, width: number, height: number): void {
-    // The next application frame must not diff against this different canvas.
-    this.previousAppWidth = 0;
-    this.previousAppHeight = 0;
+    const enteringFullscreen = this.alternateScreenSurface !== "fullscreen";
+    if (enteringFullscreen) {
+      // The next application frame must not diff against this different canvas.
+      this.previousAppWidth = 0;
+      this.previousAppHeight = 0;
+      this.altPreviousLines = [];
+      this.alternateScreenSurface = "fullscreen";
+    }
     if (!this.altScreenActive && this.terminal.supportsAlternateScreen !== false) {
       this.terminal.write("\x1b[?1049h");
       this.altScreenActive = true;
@@ -2851,7 +2858,8 @@ export class TUI extends Container {
     // buffer beyond the new height; a plain per-row 2K rewrite cannot reach
     // them, so the terminal keeps showing stale full-width cells. Clear the
     // whole screen once whenever the dimensions changed.
-    const sizeChanged = this.previousAppWidth !== width || this.previousAppHeight !== height;
+    const sizeChanged =
+      enteringFullscreen || this.previousAppWidth !== width || this.previousAppHeight !== height;
     this.paintAlternateScreenViewport(lines, this.altPreviousLines, height, sizeChanged);
     this.previousAppWidth = width;
     this.previousAppHeight = height;
@@ -2860,6 +2868,13 @@ export class TUI extends Container {
 
   /** Render owned app frame in one terminal viewport, preserving scrollback on exit. */
   private renderApplicationViewport(width: number, height: number): void {
+    const enteringApplication = this.alternateScreenSurface !== "application";
+    if (enteringApplication) {
+      this.altPreviousLines = [];
+      this.previousAppWidth = 0;
+      this.previousAppHeight = 0;
+      this.alternateScreenSurface = "application";
+    }
     if (!this.altScreenActive && this.terminal.supportsAlternateScreen !== false) {
       this.terminal.write("\x1b[?1049h");
       this.altScreenActive = true;
@@ -2903,7 +2918,8 @@ export class TUI extends Container {
       lines.every((line, index) => line === this.altPreviousLines[index])
     )
       return;
-    const sizeChanged = this.previousAppWidth !== width || this.previousAppHeight !== height;
+    const sizeChanged =
+      enteringApplication || this.previousAppWidth !== width || this.previousAppHeight !== height;
     this.paintAlternateScreenViewport(lines, this.altPreviousLines, height, sizeChanged);
     this.previousAppWidth = width;
     this.previousAppHeight = height;
@@ -2948,6 +2964,7 @@ export class TUI extends Container {
       this.altScreenActive = false;
       this.altPreviousLines = [];
     }
+    this.alternateScreenSurface = undefined;
     const widthChanged = this.previousWidth !== 0 && this.previousWidth !== width;
     const heightChanged = this.previousHeight !== 0 && this.previousHeight !== height;
     const previousBufferLength =

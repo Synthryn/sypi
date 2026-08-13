@@ -20,6 +20,10 @@ class StaticOverlay implements Component {
     return this.lines;
   }
 
+  setLines(lines: string[]): void {
+    this.lines = lines;
+  }
+
   invalidate(): void {}
 }
 
@@ -155,6 +159,28 @@ void describe("TUI overlay options", () => {
         `expected S3 at row 6, got ${JSON.stringify(viewport)}`,
       );
       assert.strictEqual(viewport[7], "");
+      tui.stop();
+    });
+
+    void it("repaints only changed rows while navigating fullscreen content", async () => {
+      const terminal = new RecordingTerminal(40, 10);
+      const tui = new TUI(terminal);
+      const board = new StaticOverlay(["row 0", "row 1", "row 2"]);
+      tui.addChild(new EmptyContent());
+      tui.start();
+      await terminal.waitForRender();
+      tui.showOverlay(board, { fullscreen: true });
+      await renderAndFlush(tui, terminal);
+
+      const previousBytes = terminal.written().length;
+      board.setLines(["row 0", "row 1 selected", "row 2"]);
+      tui.requestRender();
+      await terminal.waitForRender();
+
+      const repaint = terminal.written().slice(previousBytes);
+      assert.ok(repaint.includes("row 1 selected"));
+      assert.ok(repaint.includes("\x1b[2K"));
+      assert.ok(!repaint.includes("\x1b[2J"));
       tui.stop();
     });
 
