@@ -2646,6 +2646,16 @@ export class Editor implements Component, Focusable {
     );
   }
 
+  private isBareCommandPaletteContext(textBeforeCursor: string): boolean {
+    const trimmed = textBeforeCursor.trimStart();
+    const isDollarLauncher =
+      trimmed.startsWith("$") && this.autocompleteTriggerCharacters.includes("$");
+    return (
+      (this.isInCommandPaletteContext(textBeforeCursor) || isDollarLauncher) &&
+      !trimmed.includes(" ")
+    );
+  }
+
   private getCommandPalettePrefix(snapshot: AutocompleteRequestSnapshot): string | undefined {
     if (snapshot.cursor.line !== 0) return undefined;
     const line = snapshot.lines[snapshot.cursor.line] ?? "";
@@ -2803,6 +2813,9 @@ export class Editor implements Component, Focusable {
 
     const currentLine = this.state.lines[this.state.cursorLine] || "";
     const textBeforeCursor = currentLine.slice(0, this.state.cursorCol);
+    if (this.isBareCommandPaletteContext(textBeforeCursor)) {
+      return 0;
+    }
     return this.autocompleteDebouncePattern.test(textBeforeCursor)
       ? ATTACHMENT_AUTOCOMPLETE_DEBOUNCE_MS
       : 0;
@@ -3013,7 +3026,7 @@ export class Editor implements Component, Focusable {
     if (!this.autocompleteProvider || this.isDisposed) return;
     const currentLine = this.state.lines[this.state.cursorLine] ?? "";
     const beforeCursor = currentLine.slice(0, this.state.cursorCol);
-    if (this.isInCommandPaletteContext(beforeCursor) && !beforeCursor.trimStart().includes(" ")) {
+    if (this.isBareCommandPaletteContext(beforeCursor)) {
       this.handleCommandPaletteCompletion();
     } else if (this.autocompleteTriggerPattern.test(beforeCursor)) {
       this.tryTriggerAutocomplete();

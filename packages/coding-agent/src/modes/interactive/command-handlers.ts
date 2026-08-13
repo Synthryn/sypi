@@ -30,6 +30,7 @@ import {
   type SessionBoardAction,
   SESSION_BOARD_LEGEND,
 } from "./components/session-board.ts";
+import { appendTranscriptLive, finalizeTranscript } from "./interactive-transcript.ts";
 import { getSelectListTheme, theme } from "./theme/theme.ts";
 
 /** What the command handlers need from interactive mode. Accessors are live. */
@@ -450,18 +451,20 @@ export class CommandHandlers {
     // path only renders and records it, never reaching session.executeBash.
     if (eventResult?.result) {
       const result = eventResult.result;
+      const isDeferred = session.isStreaming;
 
-      this.bashComponent = new BashExecutionComponent(command, this.host.ui, excludeFromContext);
-      if (session.isStreaming) {
-        this.host.mountPendingBash(this.bashComponent);
+      const bashComponent = new BashExecutionComponent(command, this.host.ui, excludeFromContext);
+      this.bashComponent = bashComponent;
+      if (isDeferred) {
+        this.host.mountPendingBash(bashComponent);
       } else {
-        this.host.chat().addChild(this.bashComponent);
+        appendTranscriptLive(this.host.chat(), bashComponent);
       }
 
       if (result.output) {
-        this.bashComponent.appendOutput(result.output);
+        bashComponent.appendOutput(result.output);
       }
-      this.bashComponent.setComplete(
+      bashComponent.setComplete(
         result.exitCode,
         result.cancelled,
         result.truncated
@@ -469,6 +472,13 @@ export class CommandHandlers {
           : undefined,
         result.fullOutputPath,
       );
+      if (!isDeferred) {
+        finalizeTranscript(
+          this.host.chat(),
+          bashComponent,
+          result.cancelled ? "interrupted" : result.exitCode === 0 ? "complete" : "failed",
+        );
+      }
 
       session.recordBashResult(command, result, { excludeFromContext });
       this.bashComponent = undefined;
@@ -477,12 +487,14 @@ export class CommandHandlers {
     }
 
     const isDeferred = session.isStreaming;
-    this.bashComponent = new BashExecutionComponent(command, this.host.ui, excludeFromContext);
+    const bashComponent = new BashExecutionComponent(command, this.host.ui, excludeFromContext);
+    this.bashComponent = bashComponent;
+    const chat = this.host.chat();
 
     if (isDeferred) {
-      this.host.mountPendingBash(this.bashComponent);
+      this.host.mountPendingBash(bashComponent);
     } else {
-      this.host.chat().addChild(this.bashComponent);
+      appendTranscriptLive(chat, bashComponent);
     }
     this.host.ui.requestRender();
 
@@ -501,20 +513,24 @@ export class CommandHandlers {
         },
       );
 
-      if (this.bashComponent) {
-        this.bashComponent.setComplete(
-          result.exitCode,
-          result.cancelled,
-          result.truncated
-            ? ({ truncated: true, content: result.output } as TruncationResult)
-            : undefined,
-          result.fullOutputPath,
+      bashComponent.setComplete(
+        result.exitCode,
+        result.cancelled,
+        result.truncated
+          ? ({ truncated: true, content: result.output } as TruncationResult)
+          : undefined,
+        result.fullOutputPath,
+      );
+      if (!isDeferred) {
+        finalizeTranscript(
+          chat,
+          bashComponent,
+          result.cancelled ? "interrupted" : result.exitCode === 0 ? "complete" : "failed",
         );
       }
     } catch (error) {
-      if (this.bashComponent) {
-        this.bashComponent.setComplete(undefined, false);
-      }
+      bashComponent.setComplete(undefined, false);
+      if (!isDeferred) finalizeTranscript(chat, bashComponent, "failed");
       this.host.showError(
         `bash command failed: ${error instanceof Error ? error.message : "unknown error"}`,
       );

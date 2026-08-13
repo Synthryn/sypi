@@ -855,7 +855,7 @@ export class InteractiveMode {
 
   private setupAutocompleteProvider(): void {
     let provider = this.createBaseAutocompleteProvider();
-    const triggerCharacters: string[] = [];
+    const triggerCharacters = [...(provider.triggerCharacters ?? [])];
     for (const wrapProvider of this.autocompleteProviderWrappers) {
       provider = wrapProvider(provider);
       triggerCharacters.push(...(provider.triggerCharacters ?? []));

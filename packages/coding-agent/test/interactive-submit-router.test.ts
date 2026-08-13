@@ -145,3 +145,23 @@ describe("routeInteractiveSubmit session routes", () => {
     expect(state.editorText).toBe("");
   });
 });
+
+describe("routeInteractiveSubmit shell routes", () => {
+  it.each([
+    ["!printf hi", "printf hi", false],
+    ["!!git status", "git status", true],
+  ] as const)("dispatches %s to bash", async (input, command, excluded) => {
+    const { host } = createHost();
+    const handleBashCommand = vi.fn<(command: string, excluded: boolean) => Promise<void>>(
+      async () => {},
+    );
+    const setBashMode = vi.fn<(enabled: boolean) => void>();
+    host.commandHandlers = { ...host.commandHandlers, handleBashCommand };
+    host.setBashMode = setBashMode;
+
+    await routeInteractiveSubmit(host, input);
+
+    expect(handleBashCommand).toHaveBeenCalledWith(command, excluded);
+    expect(setBashMode).toHaveBeenCalledWith(false);
+  });
+});

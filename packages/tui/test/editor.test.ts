@@ -2622,6 +2622,25 @@ void describe("Editor component", () => {
       assert.strictEqual(editor.getText(), "/");
     });
 
+    void it("opens every command palette on its bare launcher prefix", async () => {
+      for (const trigger of ["/", "$", "!", ":", ">"] as const) {
+        const editor = new Editor(createTestTUI(), defaultEditorTheme);
+        editor.setAutocompleteProvider({
+          triggerCharacters: ["$", "!", ":", ">"],
+          getSuggestions: async () => ({
+            items: [{ value: "help", label: "help" }],
+            prefix: trigger,
+          }),
+          applyCompletion,
+        });
+
+        editor.handleInput(trigger);
+        await flushAutocomplete();
+
+        assert.strictEqual(editor.isShowingAutocomplete(), true, `${trigger} palette should open`);
+      }
+    });
+
     void it("keeps the nested draft below a compact palette at 20x10", async () => {
       const viewport = await renderAnchoredPalette(20, 10, 6, 1);
       const top = viewport.findIndex((line) => line.startsWith("╭"));

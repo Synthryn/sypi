@@ -772,6 +772,35 @@ describe("InteractiveMode.setupAutocompleteProvider", () => {
       .calls[0]?.[0] as AutocompleteProvider;
     expect(provider.triggerCharacters).toEqual(["$", "!"]);
   });
+
+  test("preserves base launcher triggerCharacters when wrappers are installed", () => {
+    const defaultEditor = {
+      setAutocompleteProvider: vi.fn<(provider: AutocompleteProvider) => void>(),
+    };
+    const customEditor = {
+      setAutocompleteProvider: vi.fn<(provider: AutocompleteProvider) => void>(),
+    };
+    const base = new CombinedAutocompleteProvider([], "/tmp/project", undefined);
+    const baseProvider: AutocompleteProvider = {
+      triggerCharacters: ["!", ":", ">", "$"],
+      getSuggestions: (lines, cursorLine, cursorCol, options) =>
+        base.getSuggestions(lines, cursorLine, cursorCol, options),
+      applyCompletion: (lines, cursorLine, cursorCol, item, prefix) =>
+        base.applyCompletion(lines, cursorLine, cursorCol, item, prefix),
+    };
+    const fakeThis: SetupAutocompleteThis = {
+      createBaseAutocompleteProvider: () => baseProvider,
+      defaultEditor,
+      editor: customEditor,
+      autocompleteProviderWrappers: [withTriggerCharacters(["@"])],
+    };
+
+    interactivePrototype.setupAutocompleteProvider.call(fakeThis);
+
+    const provider = defaultEditor.setAutocompleteProvider.mock
+      .calls[0]?.[0] as AutocompleteProvider;
+    expect(provider.triggerCharacters).toEqual(["!", ":", ">", "$", "@"]);
+  });
 });
 
 function createAutocompleteProviderOptions(
