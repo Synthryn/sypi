@@ -47,14 +47,23 @@ export class AuthMethodSelectorComponent implements Component {
     pointerPolicy: "full",
     handleInput: (event) => this.handleTuiInput(event),
   };
+  private readonly title: string;
+  private readonly options: readonly AuthMethodSelectorOption[];
+  private readonly onSelect: (id: string) => void;
+  private readonly onCancel: () => void;
   private selectedIndex = 0;
 
   constructor(
-    private readonly title: string,
-    private readonly options: readonly AuthMethodSelectorOption[],
-    private readonly onSelect: (id: string) => void,
-    private readonly onCancel: () => void,
-  ) {}
+    title: string,
+    options: readonly AuthMethodSelectorOption[],
+    onSelect: (id: string) => void,
+    onCancel: () => void,
+  ) {
+    this.title = title;
+    this.options = options;
+    this.onSelect = onSelect;
+    this.onCancel = onCancel;
+  }
 
   render(width: number, context?: RenderContext): string[] {
     return this.renderWithin(width, Number.POSITIVE_INFINITY, context);
