@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { resolvePath } from "../utils/paths.ts";
 import type { AgentSession } from "./agent-session.ts";
@@ -301,6 +301,40 @@ export class AgentSessionRuntime {
     );
     await this.finishSessionReplacement(options?.withSession);
     return { cancelled: false };
+  }
+
+  async changeDirectory(
+    cwd: string,
+    options?: {
+      withSession?: (ctx: ReplacedSessionContext) => Promise<void>;
+      projectTrustContextFactory?: (cwd: string) => ProjectTrustContext;
+    },
+  ): Promise<void> {
+    const targetCwd = resolvePath(cwd, this.cwd, { trim: true });
+    if (!statSync(targetCwd).isDirectory()) {
+      throw new Error(`Not a directory: ${targetCwd}`);
+    }
+    if (targetCwd === this.cwd) {
+      await options?.withSession?.(this.session.createReplacedSessionContext());
+      return;
+    }
+
+    const sessionManager = this.session.sessionManager;
+    await this.teardownCurrent("reload");
+    sessionManager.setRuntimeCwd(targetCwd);
+    this.apply(
+      await this.createRuntime({
+        cwd: targetCwd,
+        agentDir: this.services.agentDir,
+        sessionManager,
+        runtimeGeneration: this.nextRuntimeGeneration(),
+        sessionStartEvent: sessionStartEvent("reload", undefined),
+        ...(options?.projectTrustContextFactory === undefined
+          ? {}
+          : { projectTrustContext: options.projectTrustContextFactory(targetCwd) }),
+      }),
+    );
+    await this.finishSessionReplacement(options?.withSession);
   }
 
   async newSession(options?: {

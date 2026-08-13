@@ -532,6 +532,33 @@
       "license": "MIT"
     },
     {
+      "name": "cd",
+      "extension": "@synthryn/sypi-cd",
+      "summary": "Optional extension: Change SyPi's active working directory in place with /cd while keeping the conversation and terminal session open. Use it when work needs to continue in another project or folder without restarting SyPi. Primary capability: live cwd rebinding for tools, project resources, and terminal commands.",
+      "extensionApi": ">=0.4 <0.5",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-cd@0.5.0",
+        "integrity": "sha512-ojh2buHLHHMDGYu7aEehAt8MrUfhfHfnGPAYS1BwAQrUXuaMFOYWjgfIuOGekIBK+6Rw+bd4bcxKriYQzYqkMA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "developer-tools",
+      "tags": ["directory", "navigation", "terminal", "workflow"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-cd",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-cd/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
       "name": "scope",
       "extension": "@synthryn/sypi-scope",
       "summary": "Optional extension: Block unread edits, require a deliberate repeat for oversized writes, and flag changes outside the active goal or task paths. Use it when edits need an explicit scope boundary. Primary capability: profile-driven edit hooks with no command and no project state.",

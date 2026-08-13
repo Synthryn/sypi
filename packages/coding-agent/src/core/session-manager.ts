@@ -318,6 +318,11 @@ export class SessionManager {
     return this.cwd;
   }
 
+  /** Change the live cwd without rewriting the session's original on-disk header. */
+  setRuntimeCwd(cwd: string): void {
+    this.cwd = resolvePath(cwd);
+  }
+
   getSessionDir(): string {
     return this.sessionDir;
   }

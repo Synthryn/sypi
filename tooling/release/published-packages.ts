@@ -16,6 +16,7 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/extensions/optional/sypi-atlassian", name: "@synthryn/sypi-atlassian" },
   { path: "packages/extensions/core/sypi-budget", name: "@synthryn/sypi-budget" },
   { path: "packages/extensions/optional/sypi-caffeinate", name: "@synthryn/sypi-caffeinate" },
+  { path: "packages/extensions/optional/sypi-cd", name: "@synthryn/sypi-cd" },
   { path: "packages/extensions/core/sypi-checkpoint", name: "@synthryn/sypi-checkpoint" },
   { path: "packages/extensions/optional/sypi-code-intel", name: "@synthryn/sypi-code-intel" },
   { path: "packages/extensions/optional/sypi-codegraph", name: "@synthryn/sypi-codegraph" },

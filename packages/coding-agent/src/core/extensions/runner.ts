@@ -274,6 +274,11 @@ export type SwitchSessionHandler = (
   options?: { withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
 ) => Promise<{ cancelled: boolean }>;
 
+export type ChangeDirectoryHandler = (
+  cwd: string,
+  options?: { withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
+) => Promise<void>;
+
 export type ReloadHandler = () => Promise<void>;
 
 export type ShutdownHandler = () => void;
@@ -472,6 +477,7 @@ export class ExtensionRunner {
   private forkHandler: ForkHandler = async () => ({ cancelled: false });
   private navigateTreeHandler: NavigateTreeHandler = async () => ({ cancelled: false });
   private switchSessionHandler: SwitchSessionHandler = async () => ({ cancelled: false });
+  private changeDirectoryHandler: ChangeDirectoryHandler = async () => {};
   private reloadHandler: ReloadHandler = async () => {};
   private materializeOptionalPackageHandler: (receipt: RequirementDisclosure) => Promise<void> =
     async () => {};
@@ -662,6 +668,7 @@ export class ExtensionRunner {
       this.forkHandler = actions.fork;
       this.navigateTreeHandler = actions.navigateTree;
       this.switchSessionHandler = actions.switchSession;
+      this.changeDirectoryHandler = actions.changeDirectory;
       this.reloadHandler = actions.reload;
       this.materializeOptionalPackageHandler = actions.materializeOptionalPackage;
       return;
@@ -672,6 +679,7 @@ export class ExtensionRunner {
     this.forkHandler = async () => ({ cancelled: false });
     this.navigateTreeHandler = async () => ({ cancelled: false });
     this.switchSessionHandler = async () => ({ cancelled: false });
+    this.changeDirectoryHandler = async () => {};
     this.reloadHandler = async () => {};
     this.materializeOptionalPackageHandler = async () => {};
   }
@@ -1254,6 +1262,10 @@ export class ExtensionRunner {
     context.switchSession = (sessionPath, options) => {
       this.assertActive();
       return this.switchSessionHandler(sessionPath, options);
+    };
+    context.changeDirectory = (cwd, options) => {
+      this.assertActive();
+      return this.changeDirectoryHandler(cwd, options);
     };
     context.reload = () => {
       this.assertActive();

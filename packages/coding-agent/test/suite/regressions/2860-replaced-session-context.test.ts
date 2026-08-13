@@ -136,6 +136,9 @@ describe("regression #2860: replaced session callbacks", () => {
           },
           switchSession: async (sessionPath, options) =>
             runtime.switchSession(sessionPath, options),
+          changeDirectory: async (cwd, options) => {
+            await runtime.changeDirectory(cwd, options);
+          },
           materializeOptionalPackage: async (receipt) => {
             await session.materializeOptionalPackage(receipt);
           },

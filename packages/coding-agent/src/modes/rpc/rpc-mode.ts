@@ -106,6 +106,9 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
           switchSession: async (sessionPath, options) => {
             return runtimeHost.switchSession(sessionPath, options);
           },
+          changeDirectory: async (cwd, options) => {
+            await runtimeHost.changeDirectory(cwd, options);
+          },
           reload: async () => {
             await session.reload();
           },

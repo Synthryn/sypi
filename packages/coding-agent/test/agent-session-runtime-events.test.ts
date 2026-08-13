@@ -196,6 +196,54 @@ describe("AgentSessionRuntime session lifecycle events", () => {
     );
   });
 
+  it("rebinds the active session and cwd-scoped runtime in place", async () => {
+    const events: RecordedSessionEvent[] = [];
+    const { runtimeHost } = await createRuntimeHost((api) => {
+      api.on("session_shutdown", (event) => {
+        events.push(event);
+      });
+      api.on("session_start", (event) => {
+        events.push(event);
+      });
+    });
+    const targetCwd = join(runtimeHost.services.agentDir, "next-project");
+    mkdirSync(targetCwd);
+    await runtimeHost.session.prompt("keep this history");
+    const sessionManager = runtimeHost.session.sessionManager;
+    const sessionFile = runtimeHost.session.sessionFile;
+    const storedCwd = sessionManager.getHeader()?.cwd;
+    const oldContext = runtimeHost.session.extensionRunner.createCommandContext();
+    let reboundCwd: string | undefined;
+    runtimeHost.setRebindSession(async (session) => {
+      await session.bindExtensions({});
+    });
+
+    await runtimeHost.changeDirectory(targetCwd, {
+      withSession: async (ctx) => {
+        reboundCwd = ctx.cwd;
+      },
+    });
+
+    expect(runtimeHost.cwd).toBe(targetCwd);
+    expect(runtimeHost.session.sessionManager).toBe(sessionManager);
+    expect(sessionManager.getCwd()).toBe(targetCwd);
+    expect(sessionManager.getHeader()?.cwd).toBe(storedCwd);
+    expect(runtimeHost.session.sessionFile).toBe(sessionFile);
+    expect(runtimeHost.session.state.messages).toContainEqual(
+      expect.objectContaining({
+        role: "user",
+        content: [{ type: "text", text: "keep this history" }],
+      }),
+    );
+    expect(reboundCwd).toBe(targetCwd);
+    expect(runtimeHost.session.systemPrompt).toContain(`Current working directory: ${targetCwd}`);
+    expect(events.slice(-2)).toEqual([
+      { type: "session_shutdown", reason: "reload" },
+      { type: "session_start", reason: "reload" },
+    ]);
+    expect(() => oldContext.cwd).toThrow("ctx.changeDirectory()");
+  });
+
   it("honors session_before_switch cancellation", async () => {
     const events: RecordedSessionEvent[] = [];
     const { runtimeHost } = await createRuntimeHost((api) => {
@@ -257,7 +305,7 @@ describe("AgentSessionRuntime session lifecycle events", () => {
 
     expect(phases).toEqual(["session_shutdown", "beforeSessionInvalidate", "rebindSession"]);
     expect(() => oldSession.extensionRunner.createContext().cwd).toThrow(
-      "This extension ctx is stale after session replacement or reload. Do not use a captured extension API or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().",
+      "This extension ctx is stale after session replacement or reload. Do not use a captured extension API or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), ctx.changeDirectory(), or ctx.reload(). For newSession, fork, switchSession, and changeDirectory, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().",
     );
     runtimeHost.setBeforeSessionInvalidate(undefined);
     runtimeHost.setRebindSession(undefined);

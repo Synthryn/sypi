@@ -47,6 +47,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-atlassian`           | `.`                                                              | -         |
 | `@synthryn/sypi-budget`              | `.`                                                              | -         |
 | `@synthryn/sypi-caffeinate`          | `.`                                                              | -         |
+| `@synthryn/sypi-cd`                  | `.`                                                              | -         |
 | `@synthryn/sypi-checkpoint`          | `.`                                                              | -         |
 | `@synthryn/sypi-code-intel`          | `.`                                                              | -         |
 | `@synthryn/sypi-codegraph`           | `.`                                                              | -         |
@@ -93,7 +94,7 @@ The subpath export map is the contract. A consumer imports a declared
 subpath; anything reachable only by a deep path into the package's internal
 file layout is not a contract and may move in a patch.
 
-Public export-map SHA-256: `sha256:ad82a32363f70336317a8c4203da0f4981ee39162478b80e8d9c9b323385994d`.
+Public export-map SHA-256: `sha256:71a79b357d59f610589e09034691d9e476889e61515f504f63099896cc967fa9`.
 
 The digest is over the sorted public subpath keys for every package in the
 release inventory. It binds manifest export additions and removals to this

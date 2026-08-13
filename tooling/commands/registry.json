@@ -672,6 +672,19 @@
       "why": "A long agent run may need a user's machine to stay awake; the optional board exposes that platform-specific choice without adding a model tool."
     },
     {
+      "name": "cd",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-cd",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "A person deliberately moves the live workspace; no existing surface does it, the rebind reports its destination, and cd is the established terminal command."
+    },
+    {
       "name": "git",
       "kind": "command",
       "optional": true,
