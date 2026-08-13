@@ -212,6 +212,49 @@ describe("ExtensionRunner", () => {
     ]);
   });
 
+  it("contains extension-owned Settings content failures", async () => {
+    const runtime = createExtensionRuntime();
+    const extension = await loadExtensionFromFactory(
+      (api) => {
+        const route = {
+          id: "extension-broken-content",
+          category: "diagnostics",
+          label: "broken content",
+          description: "exercise the host boundary",
+          currentValue: () => "open",
+          content: () => {
+            throw new Error("content factory failed");
+          },
+          open: async () => {},
+        } as const;
+        api.registerSettingsRoute(route);
+      },
+      tempDir,
+      createEventBus(),
+      runtime,
+    );
+    const runner = new ExtensionRunner(
+      [extension],
+      runtime,
+      tempDir,
+      sessionManager,
+      modelRegistry,
+    );
+    const errors: string[] = [];
+    runner.onError((error) => errors.push(`${error.event}: ${error.error}`));
+    const contribution = runner.getSettingsContributions()[0];
+    if (contribution?.content === undefined) throw new Error("missing Settings content");
+
+    const content = contribution.content({
+      foreground: (_color, text) => text,
+      requestRender: () => {},
+      close: () => {},
+    });
+
+    expect(content.render(80)).toEqual(["settings: extension content unavailable"]);
+    expect(errors).toEqual(["settings content create: content factory failed"]);
+  });
+
   it("runs configured hooks through lifecycle event dispatch", async () => {
     const agentDir = path.join(tempDir, "agent");
     const receipt = path.join(tempDir, "hook-receipt.json");

@@ -115,6 +115,7 @@ import type { StatuslineLiveHooks } from "../statusline-live-hooks.ts";
 import { CoreStatuslineHooks } from "./core-statusline-hooks.ts";
 import { ExtensionEventDispatcher } from "./runner-events.ts";
 import { ExtensionRegistrationBindings } from "./runner-registrations.ts";
+import { createGuardedSettingsContent } from "./settings-content.ts";
 
 type ExtensionErrorInput = Omit<ExtensionError, "stack"> & { stack?: string | undefined };
 
@@ -999,7 +1000,17 @@ export class ExtensionRunner {
             ? {}
             : {
                 content: (host: SettingsContentHost): SettingsContentComponent =>
-                  content(this.createCommandContext(), host),
+                  createGuardedSettingsContent({
+                    host,
+                    create: () => content(this.createCommandContext(), host),
+                    report: (event, error) => {
+                      this.emitError({
+                        extensionPath: `settings:${route.id}`,
+                        event,
+                        error: error instanceof Error ? error.message : String(error),
+                      });
+                    },
+                  }),
               }),
         };
       }),

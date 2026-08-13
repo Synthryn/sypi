@@ -227,6 +227,7 @@ describe("Settings extensions surface", () => {
   it("mounts extension-owned catalog content directly in the tab", () => {
     const { seam } = extensionsSeam();
     const inputs: string[] = [];
+    let disposed = false;
     const selector = new SettingsSelectorComponent(
       {
         ...config(),
@@ -241,12 +242,14 @@ describe("Settings extensions surface", () => {
             description: "browse, install, and remove optional extensions",
             currentValue: "open",
             open: noop,
-            content: (host) => ({
+            content: () => ({
               invalidate: noop,
               render: () => ["direct extension catalog"],
               handleInput: (data) => {
                 inputs.push(data);
-                if (data === "\u001b") host.close();
+              },
+              dispose: () => {
+                disposed = true;
               },
             }),
           },
@@ -257,11 +260,14 @@ describe("Settings extensions surface", () => {
 
     const text = selector.render(80).join("\n");
     expect(text).toContain("direct extension catalog");
+    expect(text).toContain("esc back");
     expect(text).not.toContain("loaded extensions");
     expect(text).not.toContain("extension packages");
     selector.handleInput("x");
     expect(inputs).toEqual(["x"]);
     selector.handleInput("\u001b");
+    expect(inputs).toEqual(["x"]);
+    expect(disposed).toBe(true);
     expect(selector.render(80).join("\n")).not.toContain("direct extension catalog");
   });
 });

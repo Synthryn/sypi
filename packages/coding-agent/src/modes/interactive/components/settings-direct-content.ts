@@ -79,7 +79,7 @@ export class SettingsDirectContentController {
   private readonly mounted = new Map<SettingsCategory, SettingsContentComponent>();
   private readonly contributions: ReadonlyMap<SettingsCategory, SettingsContribution>;
   private readonly requestRender: () => void;
-  private readonly close: () => void;
+  private readonly closeSettings: () => void;
 
   constructor(
     contributions: ReadonlyMap<SettingsCategory, SettingsContribution>,
@@ -88,7 +88,7 @@ export class SettingsDirectContentController {
   ) {
     this.contributions = contributions;
     this.requestRender = requestRender;
-    this.close = close;
+    this.closeSettings = close;
   }
 
   has(category: SettingsCategory): boolean {
@@ -101,6 +101,13 @@ export class SettingsDirectContentController {
 
   handleInput(category: SettingsCategory, data: string): void {
     this.component(category, true)?.handleInput?.(data);
+  }
+
+  dismiss(category: SettingsCategory): void {
+    this.mounted.get(category)?.dispose?.();
+    this.mounted.delete(category);
+    this.closeSettings();
+    this.requestRender();
   }
 
   render(
@@ -140,10 +147,7 @@ export class SettingsDirectContentController {
       requestRender: this.requestRender,
       close: () => {
         closed = true;
-        this.mounted.get(category)?.dispose?.();
-        this.mounted.delete(category);
-        this.close();
-        this.requestRender();
+        this.dismiss(category);
       },
     });
     if (closed) {

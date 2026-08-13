@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getBuiltinSlashCommands } from "../src/core/command-manifest.ts";
 import { resolveBuiltinSlashCommandAlias } from "../src/core/slash-commands.ts";
 import type { SettingsContribution } from "../src/core/tui/settings-contributions.ts";
@@ -149,7 +149,18 @@ function modelConfig(): Pick<SettingsConfig, "models"> {
 }
 
 describe("Settings consolidation", () => {
-  beforeEach(() => initTheme("dark"));
+  let stdoutRows: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    initTheme("dark");
+    stdoutRows = Object.getOwnPropertyDescriptor(process.stdout, "rows");
+    Object.defineProperty(process.stdout, "rows", { value: 40, configurable: true });
+  });
+
+  afterEach(() => {
+    if (stdoutRows === undefined) delete (process.stdout as { rows?: number }).rows;
+    else Object.defineProperty(process.stdout, "rows", stdoutRows);
+  });
 
   it("opens inline slash search and jumps to a setting across categories", () => {
     const selector = new SettingsSelectorComponent(config(), callbacks());

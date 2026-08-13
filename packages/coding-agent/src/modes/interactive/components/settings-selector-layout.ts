@@ -57,7 +57,7 @@ function footerLines(width: number, actions: readonly string[]): string[] {
 }
 
 function footerActions(options: SettingsFooterOptions): readonly string[] {
-  if (options.contentOwnsFooter === true) return [];
+  if (options.contentOwnsFooter === true) return ["esc back"];
   if (options.focus === "categories") {
     return ["↑↓ move", "enter/click/→ open", "/ search all", "tab switch", "esc close"];
   }
