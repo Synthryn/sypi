@@ -931,7 +931,7 @@ describe("slop fix dispatch", () => {
     const deps = memDeps({ [join(h.cwd, "x.ts")]: "lorem ipsum" });
     await h.load(buildSlop(deps));
     h.queueCustom({ items: BOARD_ITEMS } satisfies SlopBoardResult);
-    h.queueSelect("This session");
+    h.queueCustom("This session");
     await h.runCommand("slop", "");
     expect(h.sentMessages).toHaveLength(1);
     expect(h.sentMessages[0]?.content).toContain("with your edit tools");
@@ -943,7 +943,7 @@ describe("slop fix dispatch", () => {
     const deps = memDeps({ [join(h.cwd, "x.ts")]: "lorem ipsum" });
     await h.load(buildSlop(deps));
     h.queueCustom({ items: BOARD_ITEMS } satisfies SlopBoardResult);
-    h.queueSelect("Background subagent");
+    h.queueCustom("Background subagent");
     await h.runCommand("slop", "");
     expect(h.sentMessages[0]?.content).toContain("Spawn a background subagent");
     expect(h.notifications.at(-1)?.message).toContain("a background subagent");

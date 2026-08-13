@@ -7,7 +7,7 @@ import {
   type RenderedRegion,
   type SelectItem,
   type SelectListTheme,
-  SelectList,
+  visibleWidth,
 } from "@synthryn/sypi-tui";
 
 import type {
@@ -402,91 +402,93 @@ describe("FilterableList type-to-filter", () => {
     { value: "together", label: "together" },
   ];
 
-  function make(): { list: SelectList; filter: FilterableList; renders: () => number } {
+  function make(): {
+    filter: FilterableList;
+    renders: () => number;
+    result: () => { called: boolean; value: string | undefined };
+  } {
     let renderCount = 0;
-    const list = new SelectList(
-      items.map((item) => ({ ...item })),
-      12,
-      listTheme,
-      {},
-    );
+    let called = false;
+    let value: string | undefined;
     const filter = new FilterableList(
-      list,
+      items,
+      0,
+      listTheme,
       () => {
         renderCount += 1;
       },
-      (text) => text,
+      (next) => {
+        called = true;
+        value = next;
+      },
     );
-    return { list, filter, renders: () => renderCount };
+    return {
+      filter,
+      renders: () => renderCount,
+      result: () => ({ called, value }),
+    };
   }
 
-  it("narrows the list as printable keys are typed and shows a dim filter line", () => {
-    const { list, filter, renders } = make();
+  it("narrows the shared picker as printable keys are typed", () => {
+    const { filter, renders } = make();
     filter.handleInput("t");
     expect(filter.getFilter()).toBe("t");
-    expect(list.getSelectedItem()?.value).toBe("together"); // only "together" survives
-    expect(filter.render(80).some((line) => line.includes("filter: t"))).toBe(true);
+    expect(filter.getSelectedValue()).toBe("together");
+    const view = filter.render(80).join("\n");
+    expect(view).toContain("together");
+    expect(view).not.toContain("deepinfra");
     expect(renders()).toBe(1); // each keystroke repaints
   });
 
   it("prefix-matches the item value case-insensitively", () => {
-    const { list, filter } = make();
+    const { filter } = make();
     filter.handleInput("D");
     filter.handleInput("E");
     filter.handleInput("E");
     expect(filter.getFilter()).toBe("DEE");
-    expect(list.getSelectedItem()?.value).toBe("deepinfra"); // first of the deep* matches
+    expect(filter.getSelectedValue()).toBe("deepinfra"); // first of the deep* matches
   });
 
-  it("shows the SelectList no-match state (and no crash) when nothing matches", () => {
-    const { list, filter } = make();
+  it("shows the shared no-match state without crashing", () => {
+    const { filter } = make();
     filter.handleInput("z");
-    expect(list.getSelectedItem()).toBeNull();
+    expect(filter.getSelectedValue()).toBeUndefined();
     expect(filter.render(80).some((line) => line.includes("no matching"))).toBe(true);
   });
 
   it("backspace trims the filter one char at a time, restoring the list when empty", () => {
-    const { list, filter } = make();
+    const { filter } = make();
     filter.handleInput("t");
     filter.handleInput("o");
     expect(filter.getFilter()).toBe("to");
     filter.handleInput("\x7f"); // backspace
     expect(filter.getFilter()).toBe("t");
-    expect(list.getSelectedItem()?.value).toBe("together");
+    expect(filter.getSelectedValue()).toBe("together");
     filter.handleInput("\x7f"); // backspace to empty
     expect(filter.getFilter()).toBe("");
-    expect(filter.render(80).some((line) => line.includes("filter:"))).toBe(false); // no line when empty
+    expect(filter.getSelectedValue()).toBe("together");
   });
 
   it("Esc clears a non-empty filter first, then closes on the next Esc", () => {
-    const { list, filter } = make();
-    let cancelled = false;
-    list.onCancel = (): void => {
-      cancelled = true;
-    };
+    const { filter, result } = make();
     filter.handleInput("t");
     filter.handleInput("\x1b"); // esc → clears the filter, does NOT close
     expect(filter.getFilter()).toBe("");
-    expect(cancelled).toBe(false);
-    expect(list.getSelectedItem()?.value).toBe("deepinfra"); // full list restored
+    expect(result().called).toBe(false);
+    expect(filter.getSelectedValue()).toBe("together");
     filter.handleInput("\x1b"); // esc again (empty filter) → close
-    expect(cancelled).toBe(true);
+    expect(result()).toEqual({ called: true, value: undefined });
   });
 
-  it("passes Enter through to the wrapped list, selecting the filtered item", () => {
-    const { list, filter } = make();
-    let chosen: string | undefined;
-    list.onSelect = (item): void => {
-      chosen = item.value;
-    };
+  it("passes Enter through to the shared picker", () => {
+    const { filter, result } = make();
     filter.handleInput("t"); // narrow to "together"
-    filter.handleInput("\r"); // enter → fall through to the list
-    expect(chosen).toBe("together");
+    filter.handleInput("\r");
+    expect(result()).toEqual({ called: true, value: "together" });
   });
 
   it("publishes pointer rows and activates the same filtered choice", () => {
-    const { list, filter } = make();
-    let chosen: string | undefined;
+    const { filter, result } = make();
     const regions: RenderedRegion[] = [];
     const context: RenderContext = {
       publish: (region): void => {
@@ -500,14 +502,18 @@ describe("FilterableList type-to-filter", () => {
         offset: context.offset,
       }),
     };
-    list.onSelect = (item): void => {
-      chosen = item.value;
-    };
     filter.handleInput("t");
     filter.render(80, context);
     expect(regions).toHaveLength(1);
+    expect(regions[0]?.id).toBe("select-item-0");
     expect(regions[0]?.row).toBe(1);
     regions[0]?.handlePointer({ kind: "activate", column: 1, row: 1 });
-    expect(chosen).toBe("together");
+    expect(result()).toEqual({ called: true, value: "together" });
+  });
+
+  it("keeps every searchable-picker line within 20 columns", () => {
+    const { filter } = make();
+    filter.handleInput("deep");
+    expect(filter.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 });

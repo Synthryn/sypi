@@ -29,18 +29,22 @@ import { join } from "node:path";
 import {
   extensionStateDir,
   getSelectListTheme,
+  legendLine,
+  mountBoard,
+  SearchablePicker,
   type ExtensionAPI,
   type ExtensionCommandContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  type CancelClaim,
   type Component,
+  type PointerPolicy,
   type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
-  decodeKittyPrintable,
+  type TuiInputLayer,
   getKeybindings,
-  SelectList,
 } from "@synthryn/sypi-tui";
 
 import { Type } from "typebox";
@@ -192,6 +196,7 @@ const PICKER_MAX_VISIBLE = 12;
 const PICKER_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 16,
   maxPrimaryColumnWidth: 40,
+  regionIdPrefix: "select-item",
 };
 
 /** Structural view of the model registry. */
@@ -208,109 +213,158 @@ export function openrouterModels(registry: AvailableModels): string[] {
 }
 
 /**
- * A printable-character test matching the native input behavior: reject C0/C1 control
- * bytes and DEL; everything else is filter text. Keeps arrow/enter/escape
- * sequences (all control-prefixed) out of the filter string.
- */
-function isPrintable(text: string): boolean {
-  if (text === "") return false;
-  return !Array.from(text).some((ch) => {
-    const code = ch.charCodeAt(0);
-    return code < 32 || code === 0x7f || (code >= 0x80 && code <= 0x9f);
-  });
-}
-
-/**
- * Type-to-filter wrapper around a `SelectList`, mirroring native `/model`.
+ * Searchable picker adapter mirroring native `/model` cancellation.
  * Esc clears a non-empty filter before a second Esc closes the board.
  */
 export class FilterableList implements Component {
-  readonly pointerPolicy = "full" as const;
-  private filter = "";
-  private readonly list: SelectList;
-  private readonly requestRender: () => void;
-  private readonly styleFilter: (text: string) => string;
+  readonly inputLayer: TuiInputLayer;
 
-  constructor(list: SelectList, requestRender: () => void, styleFilter: (text: string) => string) {
-    this.list = list;
+  private readonly picker: SearchablePicker<string>;
+  private readonly requestRender: () => void;
+
+  constructor(
+    items: readonly SelectItem[],
+    activeIndex: number,
+    listTheme: SelectListTheme,
+    requestRender: () => void,
+    done: (value: string | undefined) => void,
+  ) {
     this.requestRender = requestRender;
-    this.styleFilter = styleFilter;
+    this.picker = new SearchablePicker<string>({
+      items: items.map((item) => ({
+        value: item.value,
+        label: item.label,
+        ...(item.description === undefined ? {} : { description: item.description }),
+        ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
+      })),
+      selectedIndex: activeIndex,
+      theme: listTheme,
+      layout: PICKER_LAYOUT,
+      maxVisibleRows: PICKER_MAX_VISIBLE,
+      legend: false,
+      noMatches: "no matching options",
+      onSelect: ({ value }): void => done(value),
+      onCancel: (): void => done(undefined),
+    });
+    this.inputLayer = {
+      pointerPolicy: this.picker.inputLayer.pointerPolicy,
+      handleInput: (event): void => {
+        if (event.type === "pointer") {
+          this.picker.inputLayer.handleInput(event);
+          return;
+        }
+        this.handleInput(event.data);
+      },
+    };
   }
 
-  /** Current filter text — a test seam (SelectList keeps its filtered set private). */
+  get cancelClaim(): CancelClaim {
+    return this.picker.cancelClaim;
+  }
+
+  get pointerPolicy(): PointerPolicy {
+    return this.picker.pointerPolicy;
+  }
+
+  /** Current filter text retained as a direct regression seam. */
   getFilter(): string {
-    return this.filter;
+    return this.picker.getQuery();
+  }
+
+  getSelectedValue(): string | undefined {
+    return this.picker.getSelection()?.value;
   }
 
   render(width: number, context?: RenderContext): string[] {
-    const lines = this.list.render(width, this.filter === "" ? context : context?.offset(1));
-    if (this.filter === "") return lines;
-    return [this.styleFilter(`  filter: ${this.filter}`), ...lines];
+    return this.picker.render(width, context);
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    return this.picker.renderViewport(width, rows, context);
   }
 
   invalidate(): void {
-    this.list.invalidate();
+    this.picker.invalidate();
+  }
+
+  dispose(): void {
+    this.picker.dispose();
   }
 
   handleInput(data: string): void {
     const kb = getKeybindings();
-    // Esc: clear a non-empty filter first; a second Esc (empty filter) closes.
     if (kb.matches(data, "tui.select.cancel")) {
-      if (this.filter !== "") {
-        this.apply("");
+      if (this.getFilter() !== "") {
+        this.picker.setQuery("");
+        this.requestRender();
         return;
       }
-      this.list.handleInput(data); // onCancel → done(undefined)
+      this.picker.handleInput(data);
       return;
     }
-    // Backspace edits the filter (a no-op once empty).
-    if (kb.matches(data, "tui.editor.deleteCharBackward")) {
-      if (this.filter !== "") this.apply(this.filter.slice(0, -1));
-      return;
-    }
-    // Printable keys extend the filter (Kitty CSI-u decoded first); everything
-    // else (navigation, confirm) passes straight through to the wrapped list.
-    const char = decodeKittyPrintable(data) ?? data;
-    if (isPrintable(char)) {
-      this.apply(this.filter + char);
-      return;
-    }
-    this.list.handleInput(data);
-  }
-
-  private apply(next: string): void {
-    this.filter = next;
-    this.list.setFilter(next);
-    this.requestRender();
+    const previous = this.getFilter();
+    this.picker.handleInput(data);
+    if (this.getFilter() !== previous) this.requestRender();
   }
 }
 
-/** A one-shot filterable `SelectList` board; `done(undefined)` on Esc (after clearing any filter). */
+/** A one-shot shared searchable picker; `done(undefined)` on Esc after clearing any filter. */
 function createPicker(
   items: SelectItem[],
   activeIndex: number,
   listTheme: SelectListTheme,
   requestRender: () => void,
-  styleFilter: (text: string) => string,
   done: (value: string | undefined) => void,
 ): FilterableList {
-  const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
-  if (activeIndex >= 0) list.setSelectedIndex(activeIndex);
-  list.onSelect = (item): void => {
-    done(item.value);
-  };
-  list.onCancel = (): void => {
-    done(undefined);
-  };
-  return new FilterableList(list, requestRender, styleFilter);
+  return new FilterableList(items, activeIndex, listTheme, requestRender, done);
 }
 
 const CLEAR_PIN = "\u0000clear"; // sentinel value for the "automatic" row
 const REFRESH_PROVIDERS = "\u0000refresh";
 const EMPTY_MODELS = "\u0000empty";
 
-/** Key legend for both picker steps — the frame draws it on its bottom rule. */
-const PICKER_HINT = "type filter · ↑↓/wheel move · enter/click pick · esc close";
+/** Bindings for both picker steps; the frame derives a responsive legend from them. */
+const PICKER_BINDINGS = [
+  {
+    kind: "text",
+    capability: "type",
+    keys: [],
+    keyHint: "type",
+    pointers: [],
+    pointerHint: "",
+    action: "filter",
+  },
+  {
+    kind: "move",
+    capability: "cursor",
+    keys: [
+      ["\x1b[A", -1],
+      ["\x1b[B", 1],
+    ],
+    keyHint: "↑↓",
+    pointers: ["wheel", "hover"],
+    pointerHint: "wheel",
+    action: "move",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "pick",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [["\x1b", 0]],
+    keyHint: "esc",
+    pointers: [],
+    pointerHint: "",
+    action: "close",
+  },
+] as const satisfies Parameters<typeof legendLine>[0];
 
 async function pick(
   ctx: ExtensionCommandContext,
@@ -326,25 +380,19 @@ async function pick(
     return items.find((item) => item.label === label)?.value;
   };
   if (typeof ctx.ui.runBoard !== "function") return dialog();
-  const result = await ctx.ui.runBoard<string | undefined>({
-    factory: (tui, _theme, _keybindings, done) =>
-      createPicker(
-        items,
-        activeIndex,
-        getSelectListTheme(),
-        () => tui.requestRender(),
-        (text) => ctx.ui.theme.fg("dim", text),
-        done,
-      ),
-    frame: {
+  return mountBoard<string | undefined>(
+    ctx,
+    (done, host) =>
+      createPicker(items, activeIndex, getSelectListTheme(), host.requestRender, done),
+    {
+      height: "centered",
       title,
-      legend: () => [PICKER_HINT],
+      legend: (width) => [legendLine(PICKER_BINDINGS, width)],
       cancelValue: (): undefined => undefined,
+      dialog,
+      headless: (): undefined => undefined,
     },
-    dialog,
-    headless: (): undefined => undefined,
-  });
-  return result.value;
+  );
 }
 
 async function runPicker(ctx: ExtensionCommandContext): Promise<void> {

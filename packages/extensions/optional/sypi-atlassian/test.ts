@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import {
+  type RenderContext,
+  type RenderedRegion,
+  type SelectListTheme,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import type {
   ExtensionContext,
   ExtensionOAuthHost,
@@ -1054,6 +1059,37 @@ describe("sypi-atlassian", () => {
       await Promise.resolve();
       expect(state.auth).toBeDefined();
       expect(state.auth?.scopes).toEqual([...READ_SCOPES]);
+    });
+
+    it("pointer activation runs the same auth action through the shared picker", async () => {
+      const state = { auth: undefined as StoredAuth | undefined, readOnly: false };
+      const { deps } = boardDeps(state);
+      const board = createAtlassianBoard(deps);
+      const regions: RenderedRegion[] = [];
+      const contextAt = (rowOffset: number, columnOffset: number): RenderContext => ({
+        publish: (region): void => {
+          regions.push({
+            ...region,
+            row: region.row + rowOffset,
+            column: region.column + columnOffset,
+          });
+        },
+        offset: (rows, columns = 0): RenderContext =>
+          contextAt(rowOffset + rows, columnOffset + columns),
+      });
+      board.render(60, contextAt(0, 0));
+      expect(regions[0]?.id).toBe("select-item-0");
+      regions[0]?.handlePointer({ kind: "activate", column: 1, row: 0 });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(state.auth).toBeDefined();
+    });
+
+    it("keeps the shared picker and inline legend within 20 columns", () => {
+      const state = { auth: { ...baseAuth() } as StoredAuth | undefined, readOnly: false };
+      const { deps } = boardDeps(state);
+      const lines = createAtlassianBoard(deps).render(20);
+      expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
     });
 
     it("write step-up row calls login(write: true)", async () => {

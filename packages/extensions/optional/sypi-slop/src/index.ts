@@ -14,11 +14,12 @@ import { Type, type Static } from "typebox";
 
 import {
   getSelectListTheme,
+  legendLine,
+  mountBoard,
+  Picker,
   type ExtensionAPI,
   type ExtensionCommandContext,
-  type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { Component } from "@synthryn/sypi-tui";
 import {
   type BoardItem,
   type SlopBoard,
@@ -340,13 +341,14 @@ export function buildSlop(deps: SlopDeps): (api: ExtensionAPI) => void {
         // see the board's live selection count on its own, so the legend
         // reads it back off the mounted board.
         let board: SlopBoard | undefined;
-        const result = await mountSlopBoard<SlopBoardResult>(
+        const result = await mountBoard<SlopBoardResult>(
           ctx,
           (done) => {
             board = createSlopBoard(items, getSelectListTheme(), done, true);
             return board;
           },
           {
+            height: "centered",
             title: "slop",
             legend: () => [board?.currentHint() ?? ""],
             cancelValue: (): undefined => undefined,
@@ -360,27 +362,6 @@ export function buildSlop(deps: SlopDeps): (api: ExtensionAPI) => void {
   };
 }
 
-async function mountSlopBoard<T>(
-  ctx: ExtensionContext,
-  build: (done: (value: T) => void) => Component,
-  options: {
-    readonly title: string;
-    readonly legend: (width: number) => string[];
-    readonly cancelValue: () => T;
-  },
-): Promise<T> {
-  if (typeof ctx.ui.runBoard === "function") {
-    const result = await ctx.ui.runBoard({
-      factory: (_tui, _theme, _keybindings, done) => build(done),
-      frame: options,
-      dialog: async (): Promise<T> => options.cancelValue(),
-      headless: options.cancelValue,
-    });
-    return result.value;
-  }
-  return ctx.ui.custom((_tui, _theme, _keybindings, done) => build(done), { overlay: true });
-}
-
 /**
  * Ask where to fix the selected findings — this session or a background
  * subagent — then hand the agent an actionable task. The board never edits
@@ -391,7 +372,67 @@ async function dispatchFix(
   ctx: ExtensionCommandContext,
   items: readonly BoardItem[],
 ): Promise<void> {
-  const choice = await ctx.ui.select("slop: fix with", ["This session", "Background subagent"]);
+  const bindings = [
+    {
+      kind: "move",
+      capability: "cursor",
+      keys: [
+        ["\x1b[A", -1],
+        ["\x1b[B", 1],
+      ],
+      keyHint: "↑↓",
+      pointers: ["wheel", "hover"],
+      pointerHint: "wheel",
+      action: "move",
+    },
+    {
+      kind: "activate",
+      capability: "commit",
+      keys: [["\r", 0]],
+      keyHint: "enter",
+      pointers: ["click"],
+      pointerHint: "click",
+      action: "pick",
+    },
+    {
+      kind: "cancel",
+      capability: "dismiss",
+      keys: [
+        ["q", 0],
+        ["\x1b", 0],
+      ],
+      keyHint: "q/esc",
+      pointers: [],
+      pointerHint: "",
+      action: "close",
+    },
+  ] as const satisfies Parameters<typeof legendLine>[0];
+  const choices = ["This session", "Background subagent"] as const;
+  const dialog = (): Promise<string | undefined> => ctx.ui.select("slop: fix with", [...choices]);
+  const choice =
+    typeof ctx.ui.runBoard !== "function"
+      ? await dialog()
+      : await mountBoard<string | undefined>(
+          ctx,
+          (done) =>
+            new Picker<string>({
+              items: choices.map((value) => ({ value, label: value })),
+              theme: getSelectListTheme(),
+              layout: { regionIdPrefix: "select-item" },
+              maxVisibleRows: choices.length,
+              legend: false,
+              onSelect: ({ value }): void => done(value),
+              onCancel: (): void => done(undefined),
+            }),
+          {
+            height: "centered",
+            title: "slop: fix with",
+            legend: (width) => [legendLine(bindings, width)],
+            cancelValue: (): undefined => undefined,
+            dialog,
+            headless: (): undefined => undefined,
+          },
+        );
   if (choice === undefined) return;
   const viaSubagent = choice === "Background subagent";
   api.sendUserMessage(buildFixTask(items, viaSubagent));
