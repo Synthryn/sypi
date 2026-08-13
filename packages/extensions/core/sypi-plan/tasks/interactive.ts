@@ -1,21 +1,19 @@
 import {
-  getSelectListTheme,
+  Form,
+  SearchablePicker,
+  legend,
   mountBoard,
   modalComponent,
   modalOverlayOptions,
+  type BoardHost,
   type ExtensionCommandContext,
+  type FormTheme,
+  type PickerItem,
+  type SearchablePickerTheme,
   type Theme,
   type ThemeColor,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import {
-  type Component,
-  type TUI,
-  Input,
-  SelectList,
-  type SelectListLayoutOptions,
-  type SelectListTheme,
-  type SelectItem,
-} from "@synthryn/sypi-tui";
+import { type Component, type TUI, type SelectListLayoutOptions } from "@synthryn/sypi-tui";
 
 import {
   assignTask,
@@ -40,15 +38,42 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 12,
   maxPrimaryColumnWidth: 48,
 };
+const EMPTY_MODAL_LEGEND = (): string[] => [""];
 
-const PRIORITY_ITEMS: SelectItem[] = [
+function pickerTheme(host: BoardHost): SearchablePickerTheme {
+  return {
+    selectedPrefix: (text): string => host.fg("accent", text),
+    selectedText: (text): string => host.fg("accent", text),
+    description: (text): string => host.fg("muted", text),
+    scrollInfo: (text): string => host.fg("muted", text),
+    noMatch: (text): string => host.fg("muted", text),
+    match: (text): string => host.fg("accent", host.bold(text)),
+    legend: (text): string => host.fg("dim", text),
+  };
+}
+
+function textFormTheme(host: BoardHost): FormTheme {
+  return {
+    ...pickerTheme(host),
+    label: (text, focused): string =>
+      focused ? host.fg("accent", host.bold(text)) : host.bold(text),
+    value: (text, focused): string => host.fg(focused ? "accent" : "muted", text),
+    fieldDescription: (text): string => host.fg("muted", text),
+    error: (text): string => host.fg("error", text),
+    action: (text, enabled): string =>
+      enabled ? host.fg("accent", host.bold(text)) : host.fg("dim", text),
+    legend: (text): string => host.fg("dim", text),
+  };
+}
+
+const PRIORITY_ITEMS: PickerItem<string>[] = [
   { value: "high", label: "!! high" },
   { value: "medium", label: "! medium" },
   { value: "low", label: "low" },
   { value: "none", label: "none" },
 ];
 
-const EDIT_FIELDS: SelectItem[] = [
+const EDIT_FIELDS: PickerItem<string>[] = [
   { value: "title", label: "title" },
   { value: "description", label: "description" },
   { value: "priority", label: "priority" },
@@ -57,31 +82,41 @@ const EDIT_FIELDS: SelectItem[] = [
   { value: "assignee", label: "assignee" },
 ];
 
-function statusItems(store: TaskStore): SelectItem[] {
+function statusItems(store: TaskStore): PickerItem<string>[] {
   return store.config.statuses.map((status) => ({ value: status, label: status }));
 }
 
 async function pickValue(
   ctx: ExtensionCommandContext,
-  items: readonly SelectItem[],
-  listTheme: SelectListTheme = getSelectListTheme(),
+  items: readonly PickerItem<string>[],
+  listTheme: SearchablePickerTheme | undefined,
   title: string,
 ): Promise<string | undefined> {
   return mountBoard(
     ctx,
-    (done) => {
-      const list = new SelectList([...items], BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
-      list.onSelect = (item): void => {
-        done(item.value);
-      };
-      list.onCancel = (): void => {
-        done(undefined);
-      };
-      return list;
+    (done, host) => {
+      return new SearchablePicker({
+        items,
+        theme: listTheme ?? pickerTheme(host),
+        layout: BOARD_LAYOUT,
+        maxVisibleRows: BOARD_MAX_VISIBLE,
+        onSelect: ({ value }): void => {
+          done(value);
+        },
+        onCancel: (): void => {
+          done(undefined);
+        },
+        onSelectionChange: (): void => {
+          host.requestRender();
+        },
+      });
     },
     {
       height: "centered",
       title,
+      // SearchablePicker owns its responsive legend; suppress the board's
+      // list default because printable keys filter instead of dismissing.
+      legend: EMPTY_MODAL_LEGEND,
       cancelValue: (): undefined => undefined,
       dialog: async (): Promise<string | undefined> => {
         const label = await ctx.ui.select(
@@ -108,35 +143,32 @@ async function askInput(
   return mountBoard(
     ctx,
     (done, host) => {
-      const input = new Input();
-      if (prefill && placeholder !== undefined) input.setValue(placeholder);
-      input.focused = true;
-      input.onSubmit = (value): void => {
-        done(value);
-      };
-      input.onEscape = (): void => {
-        done(undefined);
-      };
-      return {
-        render: (width): string[] => {
-          const lines = input.render(width);
-          if (prefill || placeholder === undefined || input.getValue() !== "") return lines;
-          return [...lines, host.fg("dim", placeholder)];
+      const fields = [
+        {
+          kind: "text",
+          key: "value",
+          label: "value",
+          initialValue: prefill ? (placeholder ?? "") : "",
+          ...(!prefill && placeholder !== undefined ? { placeholder } : {}),
         },
-        invalidate: (): void => {
-          input.invalidate();
+      ] as const;
+      return new Form({
+        fields,
+        theme: textFormTheme(host),
+        requestRender: host.requestRender,
+        onSubmit: ({ value }): void => {
+          done(value);
         },
-        handleInput: (data): void => {
-          input.handleInput(data);
+        onCancel: (): void => {
+          done(undefined);
         },
-      };
+      });
     },
     {
       height: "centered",
       title,
-      // No `q` here: the surface is a text field, so `q` types a literal
-      // character rather than closing anything.
-      legend: (): string[] => ["enter submit · esc cancel"],
+      // Form owns field focus, validation, and its responsive legend.
+      legend: EMPTY_MODAL_LEGEND,
       cancelValue: (): undefined => undefined,
       dialog: async (): Promise<string | undefined> => ctx.ui.input(title, placeholder),
     },
@@ -240,7 +272,34 @@ function buildInteractiveTaskBoard(
   });
 }
 
-const TASK_MODAL_HINT = "↑↓/wheel scroll · q/esc close";
+const TASK_MODAL_LEGEND = legend({
+  bindings: [
+    {
+      kind: "move",
+      capability: "cursor",
+      keys: [
+        ["\x1b[A", -1],
+        ["\x1b[B", 1],
+      ],
+      keyHint: "↑↓",
+      pointers: ["wheel"],
+      pointerHint: "wheel",
+      action: "scroll",
+    },
+    {
+      kind: "cancel",
+      capability: "dismiss",
+      keys: [
+        ["q", 0],
+        ["\x1b", 0],
+      ],
+      keyHint: "q/esc",
+      pointers: ["outside"],
+      pointerHint: "click outside",
+      action: "close",
+    },
+  ],
+});
 
 function openNestedTaskModal(
   store: TaskStore,
@@ -271,7 +330,7 @@ function openNestedTaskModal(
       title: `tasks · ${doc.meta.id}`,
       theme,
       size: "large",
-      legend: () => [TASK_MODAL_HINT],
+      legend: TASK_MODAL_LEGEND,
     });
     const handle = tui.showOverlay(overlay, {
       ...modalOverlayOptions("large", {
@@ -307,7 +366,7 @@ async function openTaskModal(
     {
       height: "centered",
       title: `tasks · ${doc.meta.id}`,
-      legend: () => [TASK_MODAL_HINT],
+      legend: TASK_MODAL_LEGEND,
       cancelValue: (): undefined => undefined,
       dialog: async (): Promise<TaskModalAction | undefined> => {
         fallbackNotified = true;

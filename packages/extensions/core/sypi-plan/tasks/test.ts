@@ -20,9 +20,16 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { type ExtensionContext, projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  Form,
+  SearchablePicker,
+  type ExtensionContext,
+  projectStateKey,
+  type Theme,
+} from "@synthryn/sypi-coding-agent/extension-api";
 
 import {
+  type Component,
   type RenderContext,
   type RenderedRegion,
   type SelectListTheme,
@@ -1800,6 +1807,61 @@ describe("/tasks board", () => {
       }),
     );
     expect(frames).toEqual(["fullscreen"]);
+  });
+
+  it("uses shared Form and SearchablePicker components for task creation", async () => {
+    const root = makeProject();
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    const base = h.ctx as unknown as Record<string, unknown>;
+    const ui = base["ui"] as Record<string, unknown>;
+    const theme = ui["theme"] as Theme;
+    let route = 0;
+    const mounted: Component[] = [];
+    const ctx = {
+      ...base,
+      ui: {
+        ...ui,
+        runBoard: async (rawOptions: unknown): Promise<unknown> => {
+          route += 1;
+          if (route === 1) return { route: "overlay", value: { kind: "create" } };
+          if (route === 4) return { route: "overlay", value: undefined };
+          const options = rawOptions as {
+            readonly factory: (
+              tui: { requestRender(): void },
+              theme: Theme,
+              keybindings: unknown,
+              done: (value: unknown) => void,
+            ) => Component;
+          };
+          return new Promise((resolve) => {
+            const component = options.factory(
+              { requestRender: (): void => {} },
+              theme,
+              undefined,
+              (value): void => resolve({ route: "overlay", value }),
+            );
+            mounted.push(component);
+            if (route === 2) {
+              component.handleInput?.("shared task");
+            } else {
+              component.handleInput?.("hi");
+            }
+            component.handleInput?.("\r");
+          });
+        },
+      },
+    } as unknown as ExtensionContext;
+
+    await h.commands.get("tasks")?.handler("", ctx);
+
+    expect(h.notifications.at(-1)?.message).toBe("tasks: T-001 created");
+    expect(route).toBe(4);
+    expect(mounted[0]).toBeInstanceOf(Form);
+    expect(mounted[1]).toBeInstanceOf(SearchablePicker);
+    const created = readTask(openStore(root), "T-001");
+    expect(created.meta.title).toBe("shared task");
+    expect(created.meta.priority).toBe("high");
   });
 
   it("keeps task inputs and pickers centered when the host has no runBoard seam", async () => {

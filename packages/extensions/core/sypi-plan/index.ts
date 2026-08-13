@@ -16,20 +16,18 @@
  */
 import { type Static, Type } from "typebox";
 import {
-  getSelectListTheme,
+  Form,
+  SearchablePicker,
+  legend,
   mountBoard,
+  type BoardHost,
   type ExtensionAPI,
   type ExtensionContext,
+  type FormTheme,
+  type PickerItem,
+  type SearchablePickerTheme,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import {
-  type Component,
-  type RenderContext,
-  type SelectItem,
-  type SelectListTheme,
-  Input,
-  SelectList,
-  truncateToWidth,
-} from "@synthryn/sypi-tui";
+import { type Component, type RenderContext, truncateToWidth } from "@synthryn/sypi-tui";
 
 import { materializeTasks } from "./tasks/store.ts";
 import { type DraftBlock, gateDraftToolCall } from "./gate.ts";
@@ -47,6 +45,71 @@ export interface PlanState {
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 48 } as const;
 const TASK_GROUP_SLUG_LENGTH = 48;
+const EMPTY_MODAL_LEGEND = (): string[] => [""];
+
+function pickerTheme(host: BoardHost): SearchablePickerTheme {
+  return {
+    selectedPrefix: (text): string => host.fg("accent", text),
+    selectedText: (text): string => host.fg("accent", text),
+    description: (text): string => host.fg("muted", text),
+    scrollInfo: (text): string => host.fg("muted", text),
+    noMatch: (text): string => host.fg("muted", text),
+    match: (text): string => host.fg("accent", host.bold(text)),
+    legend: (text): string => host.fg("dim", text),
+  };
+}
+
+function textFormTheme(host: BoardHost): FormTheme {
+  return {
+    ...pickerTheme(host),
+    label: (text, focused): string =>
+      focused ? host.fg("accent", host.bold(text)) : host.bold(text),
+    value: (text, focused): string => host.fg(focused ? "accent" : "muted", text),
+    fieldDescription: (text): string => host.fg("muted", text),
+    error: (text): string => host.fg("error", text),
+    action: (text, enabled): string =>
+      enabled ? host.fg("accent", host.bold(text)) : host.fg("dim", text),
+    legend: (text): string => host.fg("dim", text),
+  };
+}
+
+const REVIEW_LEGEND = legend({
+  bindings: [
+    {
+      kind: "move",
+      capability: "cursor",
+      keys: [
+        ["\x1b[A", -1],
+        ["\x1b[B", 1],
+      ],
+      keyHint: "↑↓",
+      pointers: ["wheel", "hover"],
+      pointerHint: "wheel",
+      action: "move",
+    },
+    {
+      kind: "activate",
+      capability: "commit",
+      keys: [["\r", 0]],
+      keyHint: "enter",
+      pointers: ["click"],
+      pointerHint: "click",
+      action: "select",
+    },
+    {
+      kind: "cancel",
+      capability: "dismiss",
+      keys: [
+        ["q", 0],
+        ["\x1b", 0],
+      ],
+      keyHint: "q/esc",
+      pointers: ["outside"],
+      pointerHint: "click outside",
+      action: "close",
+    },
+  ],
+});
 
 export function normalizeSteps(raw: readonly string[]): string[] {
   return raw.map((step) => step.trim().replace(/\s+/g, " ")).filter((step) => step !== "");
@@ -104,36 +167,35 @@ async function promptInput(
 ): Promise<string | undefined> {
   return mountBoard(
     ctx,
-    (done) => {
-      const input = new Input();
-      input.focused = true;
-      let problem: string | undefined;
-      input.onSubmit = (value): void => {
-        problem = validate?.(value);
-        if (problem === undefined) done(value);
-      };
-      input.onEscape = (): void => {
-        done(undefined);
-      };
-      return {
-        render: (width): string[] => {
-          const hint = problem ?? (input.getValue() === "" ? placeholder : undefined);
-          return hint === undefined ? input.render(width) : [...input.render(width), hint];
+    (done, host) => {
+      const fields = [
+        {
+          kind: "text",
+          key: "value",
+          label: "value",
+          initialValue: "",
+          ...(placeholder === undefined ? {} : { placeholder }),
+          ...(validate === undefined ? {} : { validate }),
         },
-        invalidate: (): void => {
-          input.invalidate();
+      ] as const;
+      return new Form({
+        fields,
+        theme: textFormTheme(host),
+        requestRender: host.requestRender,
+        onSubmit: ({ value }): void => {
+          done(value);
         },
-        handleInput: (data): void => {
-          input.handleInput(data);
+        onCancel: (): void => {
+          done(undefined);
         },
-      };
+      });
     },
     {
       height: "centered",
       title,
-      // No `q` here: the surface is a text field, so `q` types a literal
-      // character rather than closing anything.
-      legend: (): string[] => ["enter submit · esc cancel"],
+      // The Form renders its own responsive interaction legend. Suppress the
+      // centered board's list default because `q` is valid text here.
+      legend: EMPTY_MODAL_LEGEND,
       cancelValue: (): undefined => undefined,
       dialog: async (): Promise<string | undefined> => {
         for (;;) {
@@ -212,25 +274,28 @@ async function promptText(ctx: ExtensionContext, title: string): Promise<string 
 }
 
 /** The review board's action rows; plan steps shown above, these are the choices. */
-const REVIEW_ITEMS: readonly SelectItem[] = [
+const REVIEW_ITEMS: readonly PickerItem<string>[] = [
   { value: "approve", label: "approve", description: "add this task group to /tasks" },
   { value: "edit", label: "edit step", description: "change a step's text" },
   { value: "add", label: "add step", description: "append a new step" },
   { value: "delete", label: "delete step", description: "remove a step" },
 ];
 
-/** The review board's key legend (canonical form; escape leads with `q`). */
-const REVIEW_LEGEND = "↑↓/wheel move · enter/click select · q/esc cancel";
-
 /** Body lines truncate to the render width so the card can never wrap. */
 export function buildReviewBoard(
   current: PlanState,
-  listTheme: SelectListTheme,
+  listTheme: SearchablePickerTheme,
   done: (action: string | undefined) => void,
 ): Component {
-  const list = new SelectList([...REVIEW_ITEMS], BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
-  list.onSelect = (item): void => done(item.value);
-  list.onCancel = (): void => done(undefined);
+  const picker = new SearchablePicker({
+    items: REVIEW_ITEMS,
+    theme: listTheme,
+    layout: BOARD_LAYOUT,
+    maxVisibleRows: BOARD_MAX_VISIBLE,
+    legend: false,
+    onSelect: ({ value }): void => done(value),
+    onCancel: (): void => done(undefined),
+  });
   const bodyLines = renderPlan(current).split("\n");
   // The generated task list is the step list itself: tell the reviewer what
   // approve does with it before they confirm.
@@ -248,10 +313,10 @@ export function buildReviewBoard(
         "",
         ...footer.map((line) => truncateToWidth(line, width, "…")),
       ];
-      return [...introduction, ...list.render(width, context?.offset(introduction.length))];
+      return [...introduction, ...picker.render(width, context?.offset(introduction.length))];
     },
     invalidate: (): void => {
-      list.invalidate();
+      picker.invalidate();
     },
     handleInput: (data: string): void => {
       // `q` dismisses alongside Esc, matching the host's DISMISS_BINDING: a
@@ -261,7 +326,22 @@ export function buildReviewBoard(
         done(undefined);
         return;
       }
-      list.handleInput(data);
+      picker.handleInput(data);
+    },
+    inputLayer: {
+      pointerPolicy: "full",
+      handleInput: (event): void => {
+        if (event.type === "key") {
+          if (event.data === "q") done(undefined);
+          else picker.inputLayer.handleInput(event);
+          return;
+        }
+        picker.inputLayer.handleInput(event);
+      },
+    },
+    cancelClaim: picker.cancelClaim,
+    dispose: (): void => {
+      picker.dispose();
     },
   };
 }
@@ -392,7 +472,6 @@ export default function (api: ExtensionAPI): void {
   });
 
   const review = async (ctx: ExtensionContext): Promise<void> => {
-    const listTheme = getSelectListTheme();
     // A concurrent `plan op:draft` replaces the module-level `plan` while this
     // loop is awaiting user input on `current`. Re-checking identity at every
     // commit point (rather than trusting the stale `current` reference) means
@@ -410,10 +489,10 @@ export default function (api: ExtensionAPI): void {
       if (current === null) return;
       const action = await mountBoard<string | undefined>(
         ctx,
-        (done) => buildReviewBoard(current, listTheme, done),
+        (done, host) => buildReviewBoard(current, pickerTheme(host), done),
         {
           title: "plan review",
-          legend: () => [REVIEW_LEGEND],
+          legend: REVIEW_LEGEND,
           cancelValue: (): undefined => undefined,
         },
       );

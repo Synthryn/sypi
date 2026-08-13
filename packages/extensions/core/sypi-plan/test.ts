@@ -5,8 +5,8 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
-import type { RenderContext, RenderedRegion, SelectListTheme } from "@synthryn/sypi-tui";
+import { Form, type ExtensionContext, type Theme } from "@synthryn/sypi-coding-agent/extension-api";
+import type { Component, RenderContext, RenderedRegion, SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../../../test/harness.ts";
 import { materializeTasks, openStore } from "./tasks/store.ts";
@@ -250,6 +250,45 @@ describe("sypi-plan", () => {
     );
 
     expect(overlays).toEqual([true]);
+  });
+
+  it("uses the shared Form for goal text while keeping printable q as input", async () => {
+    const command = h.commands.get("plan");
+    if (command === undefined) throw new Error("plan command not registered");
+    const base = h.ctx as unknown as Record<string, unknown>;
+    const ui = base["ui"] as Record<string, unknown>;
+    const theme = ui["theme"] as Theme;
+    const ctx = {
+      ...base,
+      ui: {
+        ...ui,
+        runBoard: async (rawOptions: unknown): Promise<unknown> => {
+          const options = rawOptions as {
+            readonly factory: (
+              tui: { requestRender(): void },
+              theme: Theme,
+              keybindings: unknown,
+              done: (value: unknown) => void,
+            ) => Component;
+          };
+          return new Promise((resolve) => {
+            const component = options.factory(
+              { requestRender: (): void => {} },
+              theme,
+              undefined,
+              (value): void => resolve({ route: "overlay", value }),
+            );
+            expect(component).toBeInstanceOf(Form);
+            component.handleInput?.("q");
+            component.handleInput?.("\r");
+          });
+        },
+      },
+    } as unknown as ExtensionContext;
+
+    await command.handler("start", ctx);
+
+    expect(String(h.sentMessages.at(-1)?.content)).toContain("for: q");
   });
 
   // ── /plan command: inline review + edit before approval ──────────────────────
