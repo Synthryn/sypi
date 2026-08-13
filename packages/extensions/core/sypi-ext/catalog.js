@@ -96,6 +96,7 @@ export function entrySource(entry) {
   return entry.source.kind === "bundled" ? entry.source.path : entry.source.spec;
 }
 export {
+  checkoutSourceForEntry,
   gitSourceForEntry,
   installSourceForEntry,
   resolveGitSourceForCwd,

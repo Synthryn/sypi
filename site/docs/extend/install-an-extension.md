@@ -42,6 +42,12 @@ The pane names one selected entry:
 
 ## Install by name
 
+When running the checkout with `npm start`, an indexed extension whose package
+exists in the current SyPi checkout uses that local package. Choose `local
+checkout` in the install pane, or run `/extensions install <name>`, to test
+uncommitted extension changes without publishing or pushing the branch. The
+`npm start` build refreshes the extension runtime before launch.
+
 Select an available row and press `enter` to choose the install channel:
 
 - `npm install` passes the indexed `npm:` source to the package manager and uses its recorded integrity check. Official packages may return a structured `npm package is not published yet` warning until their release is uploaded.

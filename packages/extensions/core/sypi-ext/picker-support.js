@@ -115,7 +115,7 @@ export function rowAction(row) {
 /** Resolve the source shown and installed by the selected confirmation method. */
 export function installSourceForRow(row, method) {
   return method === "git"
-    ? (row.gitSource ?? installSourceForEntry(row.entry, method))
+    ? (row.localSource ?? row.gitSource ?? installSourceForEntry(row.entry, method))
     : installSourceForEntry(row.entry, method);
 }
 /** The pane's action row: the affordance, or why a shipped row has none. */
@@ -130,8 +130,10 @@ export function installConfirmLines(fg, row, width, selectedAction) {
   const license = licenseText(row.entry);
   const selectedMethod = selectedAction === 1 ? "git" : "npm";
   const selectedSource = installSourceForRow(row, selectedMethod);
+  const localCheckout =
+    selectedMethod === "git" && selectedSource !== undefined && !isRemoteSource(selectedSource);
   const requirements =
-    selectedMethod === "git" && row.entry.requirements !== undefined
+    selectedMethod === "git" && !localCheckout && row.entry.requirements !== undefined
       ? row.entry.requirements.some(
           (requirement) =>
             requirement.kind === "system-tool" && requirement.name.toLowerCase().includes("git"),
@@ -144,9 +146,11 @@ export function installConfirmLines(fg, row, width, selectedAction) {
   lines.push(
     fg(
       "dim",
-      selectedMethod === "git"
-        ? "repository source selected from indexed metadata - the git ref is not catalog-integrity checked."
-        : trustDisclosure(row.entry),
+      localCheckout
+        ? "local checkout selected - uncommitted extension changes will be loaded after reload."
+        : selectedMethod === "git"
+          ? "repository source selected from indexed metadata - the git ref is not catalog-integrity checked."
+          : trustDisclosure(row.entry),
     ),
   );
   lines.push(
@@ -179,7 +183,7 @@ export function installConfirmLines(fg, row, width, selectedAction) {
   const confirmLine = (label, action) =>
     selectedAction === action ? fg("accent", `› ${label}`) : fg("dim", `  ${label}`);
   lines.push(confirmLine("npm install", 0));
-  lines.push(confirmLine("script install", 1));
+  lines.push(confirmLine(localCheckout ? "local checkout" : "script install", 1));
   lines.push(confirmLine("cancel", 2));
   return lines;
 }

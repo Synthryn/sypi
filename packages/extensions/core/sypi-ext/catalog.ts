@@ -110,6 +110,7 @@ export function entrySource(entry: IndexEntry): string {
 }
 
 export {
+  checkoutSourceForEntry,
   gitSourceForEntry,
   installSourceForEntry,
   resolveGitSourceForCwd,

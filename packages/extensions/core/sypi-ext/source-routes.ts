@@ -4,6 +4,8 @@
  * monorepo, the package directory as a source fragment.
  */
 import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { IndexEntry } from "@synthryn/sypi-coding-agent/extension-api";
 
 const PRODUCTION_BRANCH = "master";
@@ -95,6 +97,32 @@ function gitOutput(cwd: string, args: readonly string[]): string | undefined {
   }
 }
 
+/** Locate a real SyPi checkout so development installs can use uncommitted files. */
+function currentSypiCheckoutRoot(cwd: string | undefined): string | undefined {
+  if (cwd === undefined) return undefined;
+  const root = gitOutput(cwd, ["rev-parse", "--show-toplevel"]);
+  if (root === undefined) return undefined;
+  const resolvedRoot = resolve(root);
+  if (
+    !existsSync(join(resolvedRoot, "packages", "coding-agent")) ||
+    !existsSync(join(resolvedRoot, "packages", "extensions"))
+  ) {
+    return undefined;
+  }
+  try {
+    const packageJson: unknown = JSON.parse(
+      readFileSync(join(resolvedRoot, "package.json"), "utf8"),
+    );
+    if (typeof packageJson !== "object" || packageJson === null || Array.isArray(packageJson)) {
+      return undefined;
+    }
+    const packageRecord = packageJson as { readonly name?: unknown };
+    return packageRecord.name === "sypi" ? resolvedRoot : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Use the checked-out branch only when the working tree is this repository. */
 function currentSypiBranch(repository: GitRepository, cwd: string | undefined): string | undefined {
   if (!isSypiRepository(repository) || cwd === undefined) return undefined;
@@ -139,6 +167,17 @@ export function resolveGitSourceForCwd(source: string, cwd: string): string {
   return rewriteGitSourceRef(source, cwd);
 }
 
+/** Return the matching package inside the active checkout, when one exists. */
+export function checkoutSourceForEntry(entry: IndexEntry, cwd?: string): string | undefined {
+  const repository = entry.repository === undefined ? undefined : parseRepository(entry.repository);
+  if (repository === undefined || !isSypiRepository(repository)) return undefined;
+  const tree = parseHomepageTree(entry.homepage);
+  const root = currentSypiCheckoutRoot(cwd);
+  if (tree?.directory === undefined || root === undefined) return undefined;
+  const packageDir = resolve(root, tree.directory);
+  return existsSync(join(packageDir, "package.json")) ? packageDir : undefined;
+}
+
 /** The Git source for an indexed package, including its monorepo directory. */
 export function gitSourceForEntry(entry: IndexEntry, cwd?: string): string | undefined {
   if (entry.source.kind === "remote" && entry.source.spec.startsWith("git:")) {
@@ -160,7 +199,7 @@ export function installSourceForEntry(
   method: "npm" | "git",
   cwd?: string,
 ): string | undefined {
-  if (method === "git") return gitSourceForEntry(entry, cwd);
+  if (method === "git") return checkoutSourceForEntry(entry, cwd) ?? gitSourceForEntry(entry, cwd);
   if (entry.source.kind === "remote" && entry.source.spec.startsWith("npm:")) {
     return entry.source.spec;
   }

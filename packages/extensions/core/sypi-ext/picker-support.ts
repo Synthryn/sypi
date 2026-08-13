@@ -86,6 +86,7 @@ export const SQ = FRAME_GLYPHS.square;
 export interface PickerRow {
   readonly entry: IndexEntry;
   readonly source: string;
+  readonly localSource?: string;
   readonly gitSource?: string;
   readonly installed: boolean;
 }
@@ -216,7 +217,7 @@ export function rowAction(row: PickerRow): RowAction {
 /** Resolve the source shown and installed by the selected confirmation method. */
 export function installSourceForRow(row: PickerRow, method: "npm" | "git"): string | undefined {
   return method === "git"
-    ? (row.gitSource ?? installSourceForEntry(row.entry, method))
+    ? (row.localSource ?? row.gitSource ?? installSourceForEntry(row.entry, method))
     : installSourceForEntry(row.entry, method);
 }
 
@@ -238,8 +239,10 @@ export function installConfirmLines(
   const license = licenseText(row.entry);
   const selectedMethod = selectedAction === 1 ? "git" : "npm";
   const selectedSource = installSourceForRow(row, selectedMethod);
+  const localCheckout =
+    selectedMethod === "git" && selectedSource !== undefined && !isRemoteSource(selectedSource);
   const requirements =
-    selectedMethod === "git" && row.entry.requirements !== undefined
+    selectedMethod === "git" && !localCheckout && row.entry.requirements !== undefined
       ? row.entry.requirements.some(
           (requirement) =>
             requirement.kind === "system-tool" && requirement.name.toLowerCase().includes("git"),
@@ -252,9 +255,11 @@ export function installConfirmLines(
   lines.push(
     fg(
       "dim",
-      selectedMethod === "git"
-        ? "repository source selected from indexed metadata - the git ref is not catalog-integrity checked."
-        : trustDisclosure(row.entry),
+      localCheckout
+        ? "local checkout selected - uncommitted extension changes will be loaded after reload."
+        : selectedMethod === "git"
+          ? "repository source selected from indexed metadata - the git ref is not catalog-integrity checked."
+          : trustDisclosure(row.entry),
     ),
   );
   lines.push(
@@ -287,7 +292,7 @@ export function installConfirmLines(
   const confirmLine = (label: string, action: 0 | 1 | 2): string =>
     selectedAction === action ? fg("accent", `› ${label}`) : fg("dim", `  ${label}`);
   lines.push(confirmLine("npm install", 0));
-  lines.push(confirmLine("script install", 1));
+  lines.push(confirmLine(localCheckout ? "local checkout" : "script install", 1));
   lines.push(confirmLine("cancel", 2));
   return lines;
 }

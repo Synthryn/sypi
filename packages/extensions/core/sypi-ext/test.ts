@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type ExtensionContext,
@@ -30,6 +30,7 @@ import {
   writeTestProfile,
 } from "../../../../test/harness.ts";
 import {
+  checkoutSourceForEntry,
   declarationRefusal,
   deriveEntryTags,
   editInstallList,
@@ -293,6 +294,31 @@ describe("sypi-ext index", () => {
         h.cwd,
       ),
     ).toBe("git:github.com/Synthryn/sypi@feature/lazygit#packages/extensions/optional/sypi-sample");
+  });
+
+  it("uses the local package for a checkout install", () => {
+    const h = createHarness();
+    execFileSync("git", ["init", "--initial-branch=feature/lazygit"], {
+      cwd: h.cwd,
+      stdio: "ignore",
+    });
+    writeFileSync(join(h.cwd, "package.json"), JSON.stringify({ name: "sypi" }));
+    mkdirSync(join(h.cwd, "packages/coding-agent"), { recursive: true });
+    mkdirSync(join(h.cwd, "packages/extensions"), { recursive: true });
+    const packagePath = join(h.cwd, "packages/extensions/optional/sypi-sample");
+    mkdirSync(packagePath, { recursive: true });
+    const packageDir = realpathSync(packagePath);
+    writeFileSync(
+      join(packageDir, "package.json"),
+      JSON.stringify({
+        name: "@synthryn/sypi-sample",
+        sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.js"] },
+      }),
+    );
+
+    const entry = pickerEntry();
+    expect(checkoutSourceForEntry(entry, h.cwd)).toBe(packageDir);
+    expect(installSourceForEntry(entry, "git", h.cwd)).toBe(packageDir);
   });
 
   it("uses master for the SyPi Git source outside a matching checkout", () => {
@@ -936,6 +962,37 @@ describe("sypi-ext command and settings route", () => {
       { source: "npm:sypi-extra@0.2.0", extensionApi: ">=0.4 <0.5" },
     ]);
     expect(h.notifications.at(-1)?.level).toBe("info");
+  });
+
+  it("installs an indexed extension from the current checkout without fetching", async () => {
+    const h = createHarness();
+    execFileSync("git", ["init", "--initial-branch=feature/lazygit"], {
+      cwd: h.cwd,
+      stdio: "ignore",
+    });
+    writeFileSync(join(h.cwd, "package.json"), JSON.stringify({ name: "sypi" }));
+    mkdirSync(join(h.cwd, "packages/coding-agent"), { recursive: true });
+    mkdirSync(join(h.cwd, "packages/extensions"), { recursive: true });
+    const packagePath = join(h.cwd, "packages/extensions/optional/sypi-extra");
+    mkdirSync(packagePath, { recursive: true });
+    const packageDir = realpathSync(packagePath);
+    writeFileSync(
+      join(packageDir, "package.json"),
+      JSON.stringify({
+        name: "sypi-extra",
+        sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.js"] },
+      }),
+    );
+    writeRemoteIndex();
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
+    await h.load(registerExt);
+
+    const { materializations, reloads } = await runExt(h, "install extra");
+
+    expect(materializations).toEqual([]);
+    expect(reloads).toBe(1);
+    expect(installedSources()).toEqual([packageDir]);
+    expect(h.notifications.at(-1)?.message).toContain(`ext added ${packageDir}`);
   });
 
   it("does not write or reload when optional install confirmation is declined", async () => {
@@ -1594,6 +1651,23 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("  script install");
     expect(text).toContain("cancel");
     expect(text).toContain("↑↓ choose · enter confirms · esc back");
+  });
+
+  it("shows a local checkout as the development install channel", () => {
+    const { picker, render } = makePicker({
+      rows: [
+        {
+          ...availableRow(),
+          localSource: "/checkout/packages/extensions/optional/sypi-sample",
+        },
+      ],
+    });
+    picker.handleInput("\r");
+    picker.handleInput("\u001b[B");
+    const text = render(200).join("\n");
+    expect(text).toContain("local checkout");
+    expect(text).toContain("/checkout/packages/extensions/optional/sypi-sample");
+    expect(text).not.toContain("script install");
   });
 
   it("shows staged progress inside the picker while installing, then resolves", async () => {

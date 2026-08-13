@@ -29,7 +29,7 @@ npm start
 
 `npm ci` runs the `prepare` script, which points the local `core.hooksPath` at `scripts/git-hooks`. If a different hooks path is already set, the script asks first and leaves it alone when you decline.
 
-`npm start` builds the workspace packages and launches the checkout with its core extensions loaded. Pass arguments after `--`:
+`npm start` refreshes extension runtimes, builds the workspace packages, and launches the checkout with its core extensions loaded. Pass arguments after `--`:
 
 ```bash
 npm start -- --model provider/model

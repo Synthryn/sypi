@@ -20,6 +20,7 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 
 import {
+  checkoutSourceForEntry,
   declarationRefusal,
   editInstallList,
   entrySource,
@@ -128,8 +129,9 @@ function rows(cwd: string, projectTrusted: boolean): PickerRow[] | undefined {
   if (list === undefined) return undefined;
   const all: PickerRow[] = readIndex(cwd, projectTrusted).extensions.map((entry) => {
     const npmSource = entrySource(entry);
+    const checkoutSource = checkoutSourceForEntry(entry, cwd);
     const gitSource = gitSourceForEntry(entry, cwd);
-    const installedSource = [npmSource, gitSource].find(
+    const installedSource = [npmSource, checkoutSource, gitSource].find(
       (source): source is string => source !== undefined && isInstalled(list, source),
     );
     const source = installedSource ?? npmSource;
@@ -137,6 +139,7 @@ function rows(cwd: string, projectTrusted: boolean): PickerRow[] | undefined {
       entry,
       source,
       installed: installedSource !== undefined,
+      ...(checkoutSource === undefined ? {} : { localSource: checkoutSource }),
       ...(gitSource === undefined ? {} : { gitSource }),
     };
   });
@@ -144,7 +147,7 @@ function rows(cwd: string, projectTrusted: boolean): PickerRow[] | undefined {
   // without a synthesized row it would be invisible in the board and could not
   // be removed from it. Refused identities stay out entirely.
   const covered = new Set(
-    all.flatMap((row) => [row.source, entrySource(row.entry), row.gitSource]),
+    all.flatMap((row) => [row.source, entrySource(row.entry), row.localSource, row.gitSource]),
   );
   for (const source of list.sources) {
     if (covered.has(source)) continue;
@@ -226,9 +229,8 @@ function resolveTarget(
   const entry = readIndex(cwd, projectTrusted).extensions.find(
     (candidate) => candidate.name === argument,
   );
-  return entry === undefined
-    ? { source: argument, indexed: undefined }
-    : { source: entrySource(entry), indexed: entry };
+  if (entry === undefined) return { source: argument, indexed: undefined };
+  return { source: checkoutSourceForEntry(entry, cwd) ?? entrySource(entry), indexed: entry };
 }
 
 /**
@@ -440,7 +442,7 @@ async function confirmInstall(
 ): Promise<boolean> {
   return ctx.ui.confirm(
     "install optional extension",
-    `add ${source} to your extension settings? ${trustDisclosureForConfirm(indexed)} remote sources may download and run third-party code. ${requirementDisclosure(source, indexed?.requirements)}`,
+    `add ${source} to your extension settings? ${trustDisclosureForConfirm(indexed)} ${isRemoteSource(source) ? "remote sources may download and run third-party code" : "the local checkout will run with your user privileges"}. ${requirementDisclosure(source, indexed?.requirements)}`,
   );
 }
 

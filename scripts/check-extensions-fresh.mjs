@@ -4,12 +4,11 @@
  *
  * The extension workspaces commit their compiled `.js` beside the `.ts`
  * source: tests import the source, while the bundled kit and npm tarballs
- * ship the compiled files. Nothing else rebuilds them. build-packages.mjs
- * deliberately omits the extension workspaces. An edited `.ts` without
- * the manual rebuild would ship stale runtime green. This step reruns every
- * extension build and fails when any tracked runtime file (`.js`, plus
- * build-copied `.json` data) comes out different from the tree as it stood
- * (not from HEAD, so uncommitted-but-consistent local work still passes).
+ * ship the compiled files. The development build mode below refreshes them
+ * before `npm start`; the check mode reruns every extension build and fails
+ * when any tracked runtime file (`.js`, plus build-copied `.json` data) comes
+ * out different from the tree as it stood (not from HEAD, so
+ * uncommitted-but-consistent local work still passes).
  *
  * Rebuilt files whose bytes did not change get their mtimes restored: the
  * extension tiers are cache inputs to the coding-agent package build, and a
@@ -27,9 +26,10 @@
  * concrete path in package.json `files` must exist. That catches a `.ts`
  * edit that deletes a module the hand-maintained runtime still imports.
  *
- * Usage: node scripts/check-extensions-fresh.mjs [<package-dir>...]
+ * Usage: node scripts/check-extensions-fresh.mjs [--write] [<package-dir>...]
  * With no arguments every extension package is checked; explicit directories
- * (the test's red path) are checked as given.
+ * (the test's red path) are checked as given. `--write` is local-development
+ * mode: it accepts changed runtime output so `npm start` can use the checkout.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -260,7 +260,13 @@ function elapsedSeconds(startedAt) {
 async function main() {
   const startedAt = performance.now();
   const args = process.argv.slice(2);
-  const targets = extensionPackages(args);
+  const writeRuntime = args[0] === "--write";
+  const targetArgs = writeRuntime ? args.slice(1) : args;
+  if (writeRuntime && process.env.CI !== undefined && process.env.CI !== "") {
+    console.error("extensions-fresh: --write is for local development; unset CI before rerunning");
+    process.exit(2);
+  }
+  const targets = extensionPackages(targetArgs);
   if (targets.length === 0) {
     console.error(
       "extensions-fresh: no extension packages found" +
@@ -300,7 +306,7 @@ async function main() {
 
   const packages = targets.filter(hasBuildScript);
   if (packages.length === 0) {
-    if (args.length === 0) {
+    if (targetArgs.length === 0) {
       console.error(
         "extensions-fresh: no buildable extension packages found" +
           " — restore the packages' build scripts and rerun npm run check:extensions",
@@ -335,6 +341,7 @@ async function main() {
   await Promise.all(Array.from({ length: limit }, pump));
 
   let failures = 0;
+  const finalSnapshots = new Map(snapshots);
   for (const result of results) {
     const name = relative(ROOT, result.dir);
     if (result.code !== 0) {
@@ -348,17 +355,22 @@ async function main() {
     }
     const before = snapshots.get(result.dir);
     const after = restoreUnchanged(result.dir, before);
+    finalSnapshots.set(result.dir, after);
     const stale = trackedRuntimeFiles(result.dir).filter((path) => {
       const previous = before.files.get(path);
       const rebuilt = after.files.get(path);
       return previous === undefined || rebuilt === undefined || previous.hash !== rebuilt.hash;
     });
     if (stale.length > 0) {
-      console.error(
-        `extensions-fresh: stale committed runtime in ${name}: ${stale.join(", ")} ` +
-          `(run \`npm --prefix ${name} run build\` and commit the result)`,
-      );
-      failures += 1;
+      if (writeRuntime) {
+        console.log(`extensions-fresh: updated runtime in ${name}: ${stale.join(", ")}`);
+      } else {
+        console.error(
+          `extensions-fresh: stale committed runtime in ${name}: ${stale.join(", ")} ` +
+            `(run \`npm --prefix ${name} run build\` and commit the result)`,
+        );
+        failures += 1;
+      }
     }
   }
 
@@ -368,10 +380,10 @@ async function main() {
   }
   if (CACHE_TRUSTED) {
     mkdirSync(dirname(CACHE_PATH), { recursive: true });
-    writeFileSync(CACHE_PATH, `${digest}\n`);
+    writeFileSync(CACHE_PATH, `${inputDigest(packages, finalSnapshots)}\n`);
   }
   console.log(
-    `extensions-fresh: ${packages.length} package(s) rebuilt with no runtime drift ` +
+    `extensions-fresh: ${packages.length} package(s) rebuilt${writeRuntime ? " for development" : " with no runtime drift"} ` +
       `in ${elapsedSeconds(startedAt)}`,
   );
 }
