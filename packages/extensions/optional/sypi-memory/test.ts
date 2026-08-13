@@ -1,8 +1,10 @@
+import { createRequire } from "node:module";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import type { FlagEmbedding } from "fastembed";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type ExtensionContext,
   extensionStateDir,
@@ -50,6 +52,7 @@ import {
   BGE_SMALL_DIM,
   type Embedder,
   EmbedderUnavailableError,
+  createFastEmbedder,
   hashEmbedder,
   LOCAL_EMBEDDER_MAX_FOOTPRINT_BYTES,
   localEmbedderFits,
@@ -134,6 +137,25 @@ describe("sypi-memory embed", () => {
     const [a] = await e.embedDocuments(["hello world"]);
     const b = await e.embedQuery("hello world");
     expect(a).toEqual(b);
+  });
+
+  it("loads fastembed through its CommonJS entry", async () => {
+    const fastembed = createRequire(import.meta.url)("fastembed") as {
+      readonly FlagEmbedding: typeof FlagEmbedding;
+    };
+    const model = {
+      passageEmbed: async function* (_texts: string[]): AsyncGenerator<number[][], void, unknown> {
+        yield [[1, 2]];
+      },
+      queryEmbed: async (_query: string): Promise<number[]> => [1, 2],
+    } as unknown as FlagEmbedding;
+    const init = vi.spyOn(fastembed.FlagEmbedding, "init").mockResolvedValue(model);
+    try {
+      const e = createFastEmbedder();
+      await expect(e.embedQuery("hello world")).resolves.toEqual(new Float32Array([1, 2]));
+    } finally {
+      init.mockRestore();
+    }
   });
 });
 
