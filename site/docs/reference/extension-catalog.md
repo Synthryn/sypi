@@ -13,14 +13,14 @@ Extensions cannot remove them.
 
 | Name           | What it does                                                             | Adds                                     |
 | -------------- | ------------------------------------------------------------------------ | ---------------------------------------- |
-| `ask`          | interactive 1–4 question prompt with validated options                   | tool `ask_user`                          |
+| `ask`          | interactive 1–4 question prompt with validated options                   | `/btw`, tool `ask_user`                  |
 | `budget`       | preflight token budgeting and prefix-cache accounting                    | `/budget`                                |
 | `checkpoint`   | working-tree checkpoints, session history, and read-only branch review   | `/history`, `/undo`, tool `checkpoint`   |
 | `compaction`   | model-requested compaction of the session at a natural task boundary     | tool `compact`                           |
 | `context`      | context composition, spend, routing, and cache-savings reports           | `/tokens`, tool `context_report`         |
 | `doctor`       | read-only health aggregator surfacing silent failure classes             | `/doctor`                                |
 | `editor`       | boxed prompt input that subclasses the host custom editor                | —                                        |
-| `ext`          | install and remove optional extensions through the catalog               | Settings > Extensions                    |
+| `ext`          | install and remove optional extensions through the catalog               | `/extensions`, Settings > Extensions     |
 | `goal`         | one active persistent goal with bounded continuation backstops           | `/goal`, tool `goal`                     |
 | `hashline`     | content-hash anchored edits with host-owned project trust                | tool `edit`                              |
 | `loopguard`    | block repeated non-read tool calls and configured session API-spend caps | —                                        |
@@ -50,34 +50,34 @@ Two need a program outside SyPi. `checkpoint` needs `git` on your `PATH`. `notif
 
 Install these before they run. Context cost is the tokens an entry's tools add to every request, as the catalog lists them.
 
-| Name         | What it does                                                             | Adds                           | Needs                                                                               | Context cost |
-| ------------ | ------------------------------------------------------------------------ | ------------------------------ | ----------------------------------------------------------------------------------- | ------------ |
-| `ast-edit`   | structural search and project-authorized rewrites with ast-grep          | `/ast-edit`, tool `ast_edit`   | pinned ast-grep binary, or ast-grep on `PATH`                                       | ~180         |
-| `atlassian`  | host-owned Jira and Confluence access through Atlassian OAuth            | `/atlassian`, tool `atlassian` | Atlassian account                                                                   | 0            |
-| `caffeinate` | keep the system awake during long agent runs                             | `/caffeinate`                  | native inhibitor: caffeinate, systemd-inhibit, or PowerShell                        | 0            |
-| `cd`         | change the active working directory without restarting SyPi              | `/cd`                          | none                                                                                | 0            |
-| `code-intel` | lsp intelligence as one tool — rename, diagnostics, defs, refs, hover    | tool `code_intel`              | `typescript-language-server` for TS and JS; a configured server for other languages | ~544         |
-| `codegraph`  | local TypeScript and JavaScript structural code graph                    | tool `codegraph`               | —                                                                                   | ~305         |
-| `digest`     | session-start recap of commits since this machine last visited a project | —                              | `git` on `PATH`                                                                     | 0            |
-| `discovery`  | import supported external-harness skills, MCP servers, commands, tools   | `/discovery`                   | none                                                                                | 0            |
-| `drift`      | ask-before-assume classifier and deterministic detour nudges             | —                              | —                                                                                   | 0            |
-| `lazygit`    | show the installed lazygit workspace over SyPi for the current project   | `/git`                         | `lazygit` on `PATH`                                                                 | 0            |
-| `memory`     | local vector memory with semantic search and auto-capture                | `/memory`, tool `memory`       | —                                                                                   | —            |
-| `netpeek`    | browser network capture with credential redaction                        | tool `netpeek`                 | —                                                                                   | ~363         |
-| `openrouter` | per-model upstream routing controls for OpenRouter                       | `/provider`                    | OpenRouter account                                                                  | 0            |
-| `playbook`   | deterministic task guidance injected once on matching tool input         | —                              | —                                                                                   | 0            |
-| `plumber`    | bounded JSON and CSV SQL queries                                         | tool `plumber`                 | —                                                                                   | ~502         |
-| `refine`     | reviewed prompt rewrites with accept, edit, retry, or keep controls      | `/refine`                      | configured model provider                                                           | 0            |
-| `remote`     | authenticated web and mobile control for a running session               | `/remote`                      | none                                                                                | 0            |
-| `scheduler`  | persistent cron, interval, and one-time prompts                          | `/schedule`, tool `schedule`   | —                                                                                   | ~373         |
-| `scope`      | guard unread edits, oversized batches, and declared change scope         | —                              | —                                                                                   | 0            |
-| `slop`       | scan a repo or diff for ai-slop tells against editable rules             | `/slop`, tool `slop`           | `git` on `PATH`                                                                     | ~246         |
-| `survey`     | deterministic repository maps injected once at session start             | —                              | `git` on `PATH`                                                                     | 0            |
-| `swagger`    | bounded OpenAPI document loading and compact endpoint queries            | tool `swagger`                 | —                                                                                   | ~249         |
-| `tasks`      | local markdown task boards and task tooling                              | `/tasks`, tool `tasks`         | —                                                                                   | ~234         |
-| `tracker`    | GitHub issue tracker behind one profile-scoped tool                      | tool `tracker`                 | GitHub CLI (`gh`) on `PATH`, signed in with `gh auth login`                         | ~233         |
-| `verify`     | verification receipts and trusted configured gates                       | —                              | —                                                                                   | 0            |
-| `view`       | render project markdown as a display-only transcript entry               | `/md`, tool `md`               | —                                                                                   | ~73          |
+| Name         | What it does                                                             | Adds                                    | Needs                                                                               | Context cost |
+| ------------ | ------------------------------------------------------------------------ | --------------------------------------- | ----------------------------------------------------------------------------------- | ------------ |
+| `ast-edit`   | structural search and project-authorized rewrites with ast-grep          | `/ast-edit`, tool `ast_edit`            | pinned ast-grep binary, or ast-grep on `PATH`                                       | ~180         |
+| `atlassian`  | host-owned Jira and Confluence access through Atlassian OAuth            | `/atlassian`, tool `atlassian`          | Atlassian account                                                                   | 0            |
+| `caffeinate` | keep the system awake during long agent runs                             | `/caffeinate`                           | native inhibitor: caffeinate, systemd-inhibit, or PowerShell                        | 0            |
+| `cd`         | change the active working directory without restarting SyPi              | `/cd`                                   | none                                                                                | 0            |
+| `code-intel` | lsp intelligence as one tool — rename, diagnostics, defs, refs, hover    | tool `code_intel`                       | `typescript-language-server` for TS and JS; a configured server for other languages | ~544         |
+| `codegraph`  | local TypeScript and JavaScript structural code graph                    | tool `codegraph`                        | —                                                                                   | ~305         |
+| `digest`     | session-start recap of commits since this machine last visited a project | —                                       | `git` on `PATH`                                                                     | 0            |
+| `discovery`  | import supported external-harness skills, MCP servers, commands, tools   | `/discovery`                            | none                                                                                | 0            |
+| `drift`      | ask-before-assume classifier and deterministic detour nudges             | —                                       | —                                                                                   | 0            |
+| `lazygit`    | show the installed lazygit workspace over SyPi for the current project   | `/git`                                  | `lazygit` on `PATH`                                                                 | 0            |
+| `memory`     | local vector memory with semantic search and auto-capture                | `/memory`, tool `memory`                | —                                                                                   | —            |
+| `netpeek`    | browser network capture with credential redaction                        | tool `netpeek`                          | —                                                                                   | ~363         |
+| `openrouter` | per-model upstream routing controls for OpenRouter                       | `/provider`                             | OpenRouter account                                                                  | 0            |
+| `playbook`   | deterministic task guidance injected once on matching tool input         | —                                       | —                                                                                   | 0            |
+| `plumber`    | bounded JSON and CSV SQL queries                                         | tool `plumber`                          | —                                                                                   | ~502         |
+| `refine`     | reviewed prompt rewrites with accept, edit, retry, or keep controls      | `/refine`                               | configured model provider                                                           | 0            |
+| `remote`     | authenticated web and mobile control for a running session               | `/remote`                               | none                                                                                | 0            |
+| `scheduler`  | persistent cron, interval, and one-time prompts                          | `/prompt`, `/schedule`, tool `schedule` | —                                                                                   | ~373         |
+| `scope`      | guard unread edits, oversized batches, and declared change scope         | —                                       | —                                                                                   | 0            |
+| `slop`       | scan a repo or diff for ai-slop tells against editable rules             | `/slop`, tool `slop`                    | `git` on `PATH`                                                                     | ~246         |
+| `survey`     | deterministic repository maps injected once at session start             | —                                       | `git` on `PATH`                                                                     | 0            |
+| `swagger`    | bounded OpenAPI document loading and compact endpoint queries            | tool `swagger`                          | —                                                                                   | ~249         |
+| `tasks`      | local markdown task boards and task tooling                              | `/tasks`, tool `tasks`                  | —                                                                                   | ~234         |
+| `tracker`    | GitHub issue tracker behind one profile-scoped tool                      | tool `tracker`                          | GitHub CLI (`gh`) on `PATH`, signed in with `gh auth login`                         | ~233         |
+| `verify`     | verification receipts and trusted configured gates                       | —                                       | —                                                                                   | 0            |
+| `view`       | render project markdown as a display-only transcript entry               | `/md`, tool `md`                        | —                                                                                   | ~73          |
 
 The npm route needs `npm`; the script route needs a cloned package and the `sypi` command.
 

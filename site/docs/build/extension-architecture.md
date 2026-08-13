@@ -16,8 +16,8 @@ extension system.
 
 Every extension is a package. One owning package per extension directory under
 `packages/extensions/`, split into `core/` (the bundled default set) and
-`optional/` (the installable set) - currently 28 bundled and 25 source packages
-(24 installable; `sypi-mysql` is withheld). There is no
+`optional/` (the installable set) - currently 28 bundled and 26 source packages
+(25 installable; `sypi-mysql` is withheld). There is no
 package-less form: a directory without an owning `package.json` is rejected by
 the boundary gate.
 
@@ -78,10 +78,10 @@ src/extension-api/`) groups the SDK surface an extension builds on:
 ## Core vs optional
 
 The directory taxonomy is the split: `packages/extensions/core/` holds the 28
-bundled packages, `packages/extensions/optional/` the 25 source packages (24 installable). The
-catalog annotates the same split with a `core` flag per entry: of the 52
+bundled packages, `packages/extensions/optional/` the 26 source packages (25 installable). The
+catalog annotates the same split with a `core` flag per entry: of the 55
 entries in `catalog/index.json`, the 28 flagged `"core": true` are exactly the
-core-tier packages; the 24 flagged `"core": false` cover the 23 optional
+core-tier packages; the 27 flagged `"core": false` cover the 26 optional
 packages plus the `tasks` alias (described below). Per
 `spec/extension-index.md`, the flag is a listing annotation so the
 shipped set is discoverable from the catalog - it is **not** the selector: the
@@ -135,12 +135,12 @@ overrides the package-owned composer with a boxed variant, and budget's
 banners disrupt the streamed transcript, so both stay explicitly installed
 opt-ins.)
 
-The 24 installable optional entries under `packages/extensions/optional/`:
+The 25 installable optional entries under `packages/extensions/optional/`:
 sypi-ast-edit, sypi-atlassian, sypi-caffeinate, sypi-cd, sypi-code-intel,
 sypi-codegraph, sypi-digest, sypi-discovery, sypi-drift, sypi-lazygit,
 sypi-memory, sypi-netpeek, sypi-openrouter, sypi-playbook, sypi-plumber,
-sypi-remote, sypi-scheduler, sypi-scope, sypi-slop, sypi-survey, sypi-swagger,
-sypi-tracker, sypi-verify, and sypi-view. `sypi-mysql` remains a de-published
+sypi-refine, sypi-remote, sypi-scheduler, sypi-scope, sypi-slop, sypi-survey,
+sypi-swagger, sypi-tracker, sypi-verify, and sypi-view. `sypi-mysql` remains a de-published
 test source and is filtered from the installable view. The catalog also
 indexes a `tasks` alias entry that resolves to `@synthryn/sypi-plan` - the task
 tooling ships inside the bundled sypi-plan package.

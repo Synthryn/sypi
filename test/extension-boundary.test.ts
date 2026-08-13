@@ -125,6 +125,7 @@ const PUBLIC_OPTIONAL_COMMANDS = [
   ["memory", "memory"],
   ["mysql", "mysql"],
   ["plan", "plan"],
+  ["prompt", "scheduler"],
   ["refine", "refine"],
   ["remote", "remote"],
   ["skills", "skills"],
@@ -167,6 +168,21 @@ function documentedSlashCommands(): string[] {
     }
   }
   return [...commands].toSorted();
+}
+
+function slashReferenceNames(section: "Every command" | "Aliases"): string[] {
+  const source = readFileSync(join(ROOT, "site/docs/reference/slash-commands.md"), "utf8");
+  const heading = `## ${section}`;
+  const start = source.indexOf(heading);
+  if (start < 0) return [];
+  const next = source.indexOf("\n## ", start + heading.length);
+  const body = source.slice(start, next < 0 ? undefined : next);
+  const names: string[] = [];
+  for (const match of body.matchAll(/^\| `\/([a-z][a-z0-9-]*)\b/gmu)) {
+    const name = match[1];
+    if (name !== undefined) names.push(name);
+  }
+  return names.toSorted();
 }
 
 const temporary: string[] = [];
@@ -223,6 +239,24 @@ describe("advertised command contracts", () => {
       .map((command) => command.name)
       .toSorted();
     expect(registered).toEqual(declared);
+  });
+
+  it("documents every registered slash command and alias", () => {
+    const commands = registry.commands
+      .filter((command) => command.kind === "command")
+      .map((command) => command.name)
+      .toSorted();
+    const aliases = registry.commands
+      .filter((command) => command.kind === "alias")
+      .map((command) => command.name)
+      .toSorted();
+    const reference = readFileSync(join(ROOT, "site/docs/reference/slash-commands.md"), "utf8");
+
+    expect(slashReferenceNames("Every command")).toEqual(commands);
+    expect(slashReferenceNames("Aliases")).toEqual(aliases);
+    expect(reference).toContain(
+      `SyPi registers ${commands.length} commands and ${aliases.length} aliases.`,
+    );
   });
 
   it("parses documented CLI examples", () => {
