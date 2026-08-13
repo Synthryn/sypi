@@ -41,8 +41,6 @@ export interface TranscriptOpenRequest {
   readonly row: TranscriptRow;
 }
 
-const EMPTY_TRANSCRIPT = "no messages yet — type a request and press enter";
-
 function transcriptLegend(): readonly string[] {
   const selectionKey = getKeybindings().getKeys("tui.pointer.textSelection")[0];
   return selectionKey === undefined
@@ -304,7 +302,7 @@ export class TranscriptComponent extends Container {
 
   /** Indexed row count for the application viewport's virtualized render path. */
   getContentRows(width: number): number {
-    if (this.rows.length === 0) return 2;
+    if (this.rows.length === 0) return 0;
     const columns = columnsFor(width);
     const index = this.lineIndexFor(columns);
     this.preparedLineIndexes.set(columns, index);
@@ -510,15 +508,7 @@ export class TranscriptComponent extends Container {
   override render(width: number, context?: RenderContext): string[] {
     const columns = columnsFor(width);
     this.selectionController.clearIfColumnsChanged(columns);
-    if (this.rows.length === 0) {
-      return this.paint(
-        clampLines(
-          [theme.fg("dim", EMPTY_TRANSCRIPT), theme.fg("dim", transcriptLegend().join(" · "))],
-          columns,
-        ),
-        columns,
-      );
-    }
+    if (this.rows.length === 0) return [];
     return this.paint(this.renderRows(columns, context), columns);
   }
 
@@ -528,19 +518,15 @@ export class TranscriptComponent extends Container {
     const budget = rowsFor(rows);
     const context = _context;
     if (this.rows.length === 0) {
-      const empty = clampLines(
-        [theme.fg("dim", EMPTY_TRANSCRIPT), theme.fg("dim", transcriptLegend().join(" · "))],
-        columns,
-      );
       this.scroll = 0;
       this.viewportIndex = undefined;
       this.viewportFrame.setViewport(columns, budget);
       this.viewportFrame.scrollToStart();
-      this.renderedRawLines = empty;
+      this.renderedRawLines = [];
       this.renderedLineRows = [];
       this.renderedLineOffset = 0;
       this.renderedColumns = columns;
-      return this.paint(empty, columns);
+      return [];
     }
 
     const contentColumns = Math.max(1, columns - 1);

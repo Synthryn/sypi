@@ -196,8 +196,8 @@ export class ComposerEditor extends CustomEditor {
 
   /**
    * Idle hint carries the live text-selection binding rather than a literal
-   * key: the composer legend is the always-visible advertisement of the
-   * escape hatch (the transcript legend shows only while it is empty).
+   * key so the always-visible composer legend advertises the current escape
+   * hatch.
    */
   private idleHint(width: number): string {
     const selectionKey = getKeybindings().getKeys("tui.pointer.textSelection")[0];

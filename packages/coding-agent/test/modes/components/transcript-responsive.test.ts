@@ -290,15 +290,13 @@ describe("responsive transcript", () => {
     expect(startThumb).toBe(0);
   });
 
-  it("renders useful empty guidance without taking input focus", () => {
+  it("leaves an empty transcript visually blank without taking input focus", () => {
     const transcript = new TranscriptComponent();
-    const lines = transcript.render(20);
-    expect(lines.join("\n")).toContain("no messages yet");
-    // The idle surface is where a user goes looking for how to copy, so the
-    // legend must carry the selection-mode key alongside the basics.
+    expect(transcript.render(20)).toEqual([]);
+    expect(transcript.renderViewport(20, 8)).toEqual([]);
+    expect(transcript.getContentRows(20)).toBe(0);
     expect(transcript.legend()).toEqual(["enter send", "esc cancel", "f2 select text"]);
     expect("inputLayer" in transcript).toBe(false);
-    expectWidthBound(lines, 20);
   });
 
   it("opens the same transcript row through keyboard and rendered pointer activation at 20 columns", () => {
