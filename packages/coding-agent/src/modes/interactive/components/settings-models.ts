@@ -5,13 +5,19 @@ import {
   Spacer,
   Text,
   truncateToWidth,
-  visibleWidth,
   type RenderContext,
   type SettingsListTheme,
   type SettingItem,
 } from "@synthryn/sypi-tui";
 import { getSettingsListTheme, theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
+import {
+  fitSettingsModelsViewport,
+  MODELS_SPLIT_MIN_COLUMNS,
+  padSettingsModelsPane,
+  settingsModelsListRowBudget,
+} from "./settings-models-layout.ts";
+import { formatModelContextWindow, formatModelCost } from "./settings-models-format.ts";
 
 /** A runtime model fact suitable for Settings presentation. */
 export interface SettingsModelFact {
@@ -60,32 +66,12 @@ export interface SettingsModelsOptions {
 type ModelScope = string;
 type PaneFocus = "providers" | "models";
 
-// Settings passes the content pane, not the full terminal width; 88 keeps a
-// 30-cell provider column and a useful model column inside a 120-cell board.
-const MODELS_SPLIT_MIN_COLUMNS = 88;
-
 function modelKey(model: Pick<SettingsModelFact, "provider" | "id">): string {
   return `${model.provider}/${model.id}`;
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function formatContextWindow(tokens: number | undefined): string | undefined {
-  if (tokens === undefined || !Number.isFinite(tokens) || tokens <= 0) return undefined;
-  if (tokens >= 1_000_000)
-    return `${(tokens / 1_000_000).toFixed(tokens % 1_000_000 === 0 ? 0 : 1)}m context`;
-  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}k context`;
-  return `${Math.round(tokens)} context`;
-}
-
-function formatCost(cost: SettingsModelFact["cost"]): string | undefined {
-  if (cost === undefined || !Number.isFinite(cost.input) || !Number.isFinite(cost.output)) {
-    return undefined;
-  }
-  if (cost.input === 0 && cost.output === 0) return "free";
-  return `$${cost.input}/$${cost.output} per 1m`;
 }
 
 function modelCapabilities(model: SettingsModelFact): string {
@@ -101,15 +87,15 @@ function modelDescription(model: SettingsModelFact): string {
     model.label,
     `${model.provider}/${model.id}`,
     modelCapabilities(model),
-    formatContextWindow(model.contextWindow),
-    formatCost(model.cost),
+    formatModelContextWindow(model.contextWindow),
+    formatModelCost(model.cost),
   ].filter((value): value is string => value !== undefined);
   return details.join(" · ");
 }
 
 function modelRowValue(model: SettingsModelFact, activeKey: string | undefined): string {
-  const context = formatContextWindow(model.contextWindow)?.replace(/ context$/, " ctx");
-  const cost = formatCost(model.cost)?.replace(/ per 1m$/, "/M");
+  const context = formatModelContextWindow(model.contextWindow)?.replace(/ context$/, " ctx");
+  const cost = formatModelCost(model.cost)?.replace(/ per 1m$/, "/M");
   return [
     modelKey(model) === activeKey ? "current" : "select",
     modelCapabilities(model),
@@ -141,11 +127,6 @@ function sortModels(
     const label = left.label.localeCompare(right.label);
     return label !== 0 ? label : left.id.localeCompare(right.id);
   });
-}
-
-function padPane(line: string, width: number): string {
-  const truncated = truncateToWidth(line, width, "");
-  return `${truncated}${" ".repeat(Math.max(0, width - visibleWidth(truncated)))}`;
 }
 
 /**
@@ -226,7 +207,9 @@ export class SettingsModelsComponent extends Container {
   override render(width: number, context?: RenderContext): string[] {
     this.#wide = width >= MODELS_SPLIT_MIN_COLUMNS;
     const lines = this.#wide ? this.renderWide(width, context) : super.render(width, context);
-    return this.fitViewport(lines);
+    return this.#viewportRows === undefined
+      ? lines
+      : fitSettingsModelsViewport(lines, this.#viewportRows);
   }
 
   renderViewport(width: number, rows: number, context?: RenderContext): string[] {
@@ -464,7 +447,7 @@ export class SettingsModelsComponent extends Container {
       this.#wideFocus === "models"
         ? theme.bold(theme.fg("accent", `models · ${scopeLabel} · focused`))
         : theme.fg("muted", `models · ${scopeLabel}`);
-    const paneTitle = `${padPane(leftTitle, leftWidth)}${theme.fg("borderAccent", "│")}  ${padPane(rightTitle, rightWidth)}`;
+    const paneTitle = `${padSettingsModelsPane(leftTitle, leftWidth)}${theme.fg("borderAccent", "│")}  ${padSettingsModelsPane(rightTitle, rightWidth)}`;
     const listRow = header.length + 2;
     const leftLines = providerList.render(
       leftWidth,
@@ -482,7 +465,7 @@ export class SettingsModelsComponent extends Container {
     const body: string[] = [];
     for (let index = 0; index < bodyRows; index += 1) {
       body.push(
-        `${padPane(leftLines[index] ?? "", leftWidth)}${theme.fg("borderAccent", "│")}  ${padPane(rightLines[index] ?? "", rightWidth)}`,
+        `${padSettingsModelsPane(leftLines[index] ?? "", leftWidth)}${theme.fg("borderAccent", "│")}  ${padSettingsModelsPane(rightLines[index] ?? "", rightWidth)}`,
       );
     }
     const focusHint =
@@ -552,22 +535,7 @@ export class SettingsModelsComponent extends Container {
   }
 
   private listRowBudget(): number {
-    const rows = this.#viewportRows ?? process.stdout.rows;
-    if (typeof rows !== "number" || !Number.isFinite(rows) || rows <= 0) return 10;
-    return Math.max(3, Math.floor(rows) - 16);
-  }
-
-  private fitViewport(lines: string[]): string[] {
-    const rows = this.#viewportRows;
-    if (rows === undefined || lines.length === rows) return lines;
-    if (rows === 1) return [lines[0] ?? ""];
-    const bottom = lines.at(-1) ?? "";
-    if (lines.length > rows) return [...lines.slice(0, rows - 1), bottom];
-    return [
-      ...lines.slice(0, -1),
-      ...Array.from({ length: rows - lines.length }, () => ""),
-      bottom,
-    ];
+    return settingsModelsListRowBudget(this.#viewportRows ?? process.stdout.rows);
   }
 
   private async refresh(): Promise<void> {
