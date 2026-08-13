@@ -8,6 +8,7 @@ import {
   presentGroup,
   removalDisclosure,
   rowAction,
+  type ConfirmAction,
   type Fg,
   type InstallStage,
   type PickerInstallResult,
@@ -29,7 +30,7 @@ export function renderPickerPane(options: {
   readonly tokenFacts: ReadonlyMap<string, TokenFact>;
   readonly detailState: PickerDetailState;
   readonly confirmKind: "install" | "remove";
-  readonly confirmAction: 0 | 1 | 2;
+  readonly confirmAction: ConfirmAction;
   readonly installStage: InstallStage;
   readonly elapsedMs: number;
   readonly installQueueLength: number;
@@ -94,7 +95,7 @@ function renderInstallAllConfirm(
   fg: Fg,
   width: number,
   count: number,
-  confirmAction: 0 | 1 | 2,
+  confirmAction: ConfirmAction,
 ): string[] {
   return [
     fg("accent", truncateToWidth("install all (debug)", width, "")),
@@ -113,7 +114,7 @@ function renderRemoveConfirm(
   fg: Fg,
   row: PickerRow,
   width: number,
-  confirmAction: 0 | 1 | 2,
+  confirmAction: ConfirmAction,
 ): string[] {
   return [
     fg("accent", truncateToWidth(`remove ${row.entry.name}`, width, "")),
@@ -180,7 +181,12 @@ export function buildInstallResult(
   return { source, message, ok: failed.length === 0, results };
 }
 
-function confirmLine(fg: Fg, label: string, selected: 0 | 1 | 2, action: 0 | 1 | 2): string {
+function confirmLine(
+  fg: Fg,
+  label: string,
+  selected: ConfirmAction,
+  action: ConfirmAction,
+): string {
   return selected === action ? fg("accent", `› ${label}`) : fg("dim", `  ${label}`);
 }
 

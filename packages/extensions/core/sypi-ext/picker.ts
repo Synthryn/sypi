@@ -11,6 +11,7 @@ import {
   authorText,
   batchInstallSourceForRow,
   comparePickerRows,
+  type ConfirmAction,
   HEADER_ROWS,
   INSTALL_TICK_MS,
   installSourceForRow,
@@ -84,7 +85,7 @@ export class ExtensionPicker implements Component {
   private searchQuery = "";
   private detailFocused = false;
   private detailScrollTop = 0;
-  private confirmAction: 0 | 1 | 2 = 0;
+  private confirmAction: ConfirmAction = 0;
   private installStage: InstallStage = "check";
   private installStartedAt = 0;
   private ticker: ReturnType<typeof setInterval> | undefined;
@@ -331,31 +332,32 @@ export class ExtensionPicker implements Component {
       this.mode = "browse";
       return;
     }
-    const optionCount = this.confirmKind === "install" ? 3 : 2;
+    const optionCount = this.confirmKind === "install" ? 4 : 2;
     if (kb.matches(key, "tui.select.up") || kb.matches(key, "tui.select.down")) {
       const delta = kb.matches(key, "tui.select.up") ? -1 : 1;
       const next = (this.confirmAction + delta + optionCount) % optionCount;
-      this.confirmAction = next as 0 | 1 | 2;
+      this.confirmAction = next as ConfirmAction;
       this.requestRender();
       return;
     }
     if (kb.matches(key, "tui.select.confirm")) {
       const row = this.selectedRow();
       if (row === undefined) return;
-      if (this.confirmAction === (this.confirmKind === "install" ? 2 : 1)) {
+      if (this.confirmAction === (this.confirmKind === "install" ? 3 : 1)) {
         this.mode = "browse";
         this.requestRender();
         return;
       }
       if (this.confirmKind === "remove") this.completeRemove(row);
       else {
-        const method = this.confirmAction === 1 ? "git" : "npm";
+        const method =
+          this.confirmAction === 1 ? "git" : this.confirmAction === 2 ? "local" : "npm";
         const source = installSourceForRow(row, method);
         if (source === undefined) {
           this.showInstallResult({
             name: row.entry.name,
             source: row.source,
-            message: `ext cannot install ${row.entry.name} - catalog has no ${method}: source`,
+            message: `ext cannot install ${row.entry.name} - catalog has no ${method} source`,
             ok: false,
           });
           return;
@@ -597,9 +599,9 @@ export class ExtensionPicker implements Component {
 
   private confirmPointerActions(
     lines: readonly string[],
-  ): Array<{ readonly action: 0 | 1 | 2; readonly row: number }> {
+  ): Array<{ readonly action: ConfirmAction; readonly row: number }> {
     const labels: ReadonlyArray<{
-      readonly action: 0 | 1 | 2;
+      readonly action: ConfirmAction;
       readonly values: readonly string[];
     }> =
       this.mode === "bulk-confirm"
@@ -615,8 +617,9 @@ export class ExtensionPicker implements Component {
           : this.mode === "confirm"
             ? [
                 { action: 0, values: ["npm install"] },
-                { action: 1, values: ["local checkout", "script install"] },
-                { action: 2, values: ["cancel"] },
+                { action: 1, values: ["script install"] },
+                { action: 2, values: ["local checkout"] },
+                { action: 3, values: ["cancel"] },
               ]
             : [];
     return labels.flatMap(({ action, values }) => {
@@ -630,7 +633,7 @@ export class ExtensionPicker implements Component {
     });
   }
 
-  private handleConfirmPointer(action: 0 | 1 | 2, intent: PointerIntent): void {
+  private handleConfirmPointer(action: ConfirmAction, intent: PointerIntent): void {
     if (intent.kind === "dismiss") {
       this.handleInput("\u001b");
       return;
@@ -645,10 +648,10 @@ export class ExtensionPicker implements Component {
   }
 
   private moveConfirmSelection(delta: -1 | 1): void {
-    const optionCount = this.mode === "confirm" && this.confirmKind === "install" ? 3 : 2;
+    const optionCount = this.mode === "confirm" && this.confirmKind === "install" ? 4 : 2;
     const next = Math.max(0, Math.min(this.confirmAction + delta, optionCount - 1));
     if (next === this.confirmAction) return;
-    this.confirmAction = next as 0 | 1 | 2;
+    this.confirmAction = next as ConfirmAction;
     this.requestRender();
   }
 

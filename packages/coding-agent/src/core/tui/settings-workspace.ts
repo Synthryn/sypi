@@ -5,6 +5,7 @@ import {
   type OverlayFactory,
   type OverlayHost,
 } from "./overlay.ts";
+import { withManagedCommandOutputCapture } from "../output-guard.ts";
 
 export type SettingsWorkspacePhase = "open" | "closed";
 
@@ -50,7 +51,7 @@ export function openSettingsWorkspace<T>(
     openSettingsWorkspaces = Math.max(0, openSettingsWorkspaces - 1);
     options.onClose?.();
   };
-  const result = controller.result.then(
+  const result = withManagedCommandOutputCapture(() => controller.result).then(
     (value) => {
       settle();
       return value;

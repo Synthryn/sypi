@@ -11,6 +11,7 @@ import {
 } from "@synthryn/sypi-tui";
 
 import { describe, expect, it, vi } from "vitest";
+import { isManagedCommandOutputCaptured } from "../src/core/output-guard.ts";
 import {
   activityMessage,
   ActivityService,
@@ -374,6 +375,7 @@ describe("mountFramedOverlay", () => {
     });
 
     expect(openSettingsWorkspaceCount()).toBe(1);
+    expect(isManagedCommandOutputCaptured()).toBe(true);
     expect(workspace.phase()).toBe("open");
     expect(hostOptions?.overlay).toBe(true);
     const overlayOptions = hostOptions?.overlayOptions;
@@ -390,6 +392,7 @@ describe("mountFramedOverlay", () => {
     expect(await workspace.result).toBeUndefined();
     expect(workspace.phase()).toBe("closed");
     expect(openSettingsWorkspaceCount()).toBe(0);
+    expect(isManagedCommandOutputCaptured()).toBe(false);
     expect(closed).toBe(1);
   });
 

@@ -117,11 +117,11 @@ export function rowAction(row) {
   if (row.installed) return "remove";
   return isCoreRow(row) ? "none" : "install";
 }
-/** Resolve the source shown and installed by the selected confirmation method. */
+/** Resolve one explicit install channel without silently substituting another. */
 export function installSourceForRow(row, method) {
-  return method === "git"
-    ? (row.localSource ?? row.gitSource ?? installSourceForEntry(row.entry, method))
-    : installSourceForEntry(row.entry, method);
+  if (method === "local") return row.localSource;
+  if (method === "git") return row.gitSource ?? installSourceForEntry(row.entry, method);
+  return installSourceForEntry(row.entry, method);
 }
 /** Prefer the checked-out package for batch actions, then the indexed npm source. */
 export function batchInstallSourceForRow(row) {
@@ -137,10 +137,9 @@ export function pickerActionLine(fg, row) {
 export function installConfirmLines(fg, row, width, selectedAction) {
   const author = authorText(row.entry);
   const license = licenseText(row.entry);
-  const selectedMethod = selectedAction === 1 ? "git" : "npm";
+  const selectedMethod = selectedAction === 1 ? "git" : selectedAction === 2 ? "local" : "npm";
   const selectedSource = installSourceForRow(row, selectedMethod);
-  const localCheckout =
-    selectedMethod === "git" && selectedSource !== undefined && !isRemoteSource(selectedSource);
+  const localCheckout = selectedMethod === "local" && selectedSource !== undefined;
   const requirements =
     selectedMethod === "git" && !localCheckout && row.entry.requirements !== undefined
       ? row.entry.requirements.some(
@@ -155,8 +154,10 @@ export function installConfirmLines(fg, row, width, selectedAction) {
   lines.push(
     fg(
       "dim",
-      localCheckout
-        ? "local checkout selected - uncommitted extension changes will be loaded after reload."
+      selectedMethod === "local"
+        ? localCheckout
+          ? "local checkout selected - uncommitted extension changes will be loaded after reload."
+          : "local checkout unavailable - run sypi from its repository checkout to use this channel."
         : selectedMethod === "git"
           ? "repository source selected from indexed metadata - the git ref is not catalog-integrity checked."
           : trustDisclosure(row.entry),
@@ -192,8 +193,14 @@ export function installConfirmLines(fg, row, width, selectedAction) {
   const confirmLine = (label, action) =>
     selectedAction === action ? fg("accent", `› ${label}`) : fg("dim", `  ${label}`);
   lines.push(confirmLine("npm install", 0));
-  lines.push(confirmLine(localCheckout ? "local checkout" : "script install", 1));
-  lines.push(confirmLine("cancel", 2));
+  lines.push(confirmLine("script install", 1));
+  lines.push(
+    confirmLine(
+      row.localSource === undefined ? "local checkout (unavailable)" : "local checkout",
+      2,
+    ),
+  );
+  lines.push(confirmLine("cancel", 3));
   return lines;
 }
 /** A printable character appends to the search; control sequences pass on. */

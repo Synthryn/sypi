@@ -279,7 +279,7 @@ export class ExtensionPicker {
       this.mode = "browse";
       return;
     }
-    const optionCount = this.confirmKind === "install" ? 3 : 2;
+    const optionCount = this.confirmKind === "install" ? 4 : 2;
     if (kb.matches(key, "tui.select.up") || kb.matches(key, "tui.select.down")) {
       const delta = kb.matches(key, "tui.select.up") ? -1 : 1;
       const next = (this.confirmAction + delta + optionCount) % optionCount;
@@ -290,20 +290,21 @@ export class ExtensionPicker {
     if (kb.matches(key, "tui.select.confirm")) {
       const row = this.selectedRow();
       if (row === undefined) return;
-      if (this.confirmAction === (this.confirmKind === "install" ? 2 : 1)) {
+      if (this.confirmAction === (this.confirmKind === "install" ? 3 : 1)) {
         this.mode = "browse";
         this.requestRender();
         return;
       }
       if (this.confirmKind === "remove") this.completeRemove(row);
       else {
-        const method = this.confirmAction === 1 ? "git" : "npm";
+        const method =
+          this.confirmAction === 1 ? "git" : this.confirmAction === 2 ? "local" : "npm";
         const source = installSourceForRow(row, method);
         if (source === undefined) {
           this.showInstallResult({
             name: row.entry.name,
             source: row.source,
-            message: `ext cannot install ${row.entry.name} - catalog has no ${method}: source`,
+            message: `ext cannot install ${row.entry.name} - catalog has no ${method} source`,
             ok: false,
           });
           return;

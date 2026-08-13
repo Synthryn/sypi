@@ -1698,27 +1698,67 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("integrity: sha512-AAAA");
     expect(text).toContain("› npm install");
     expect(text).toContain("  script install");
+    expect(text).toContain("  local checkout (unavailable)");
     expect(text).toContain("cancel");
     expect(text).toContain("↑↓/wheel choose · enter/click confirms · esc back");
     picker.cancelClaim.settle({ kind: "keyboard", data: "\u001b" });
     expect(picker.cancelClaim.isActive()).toBe(false);
   });
 
-  it("shows a local checkout as the development install channel", () => {
+  it("keeps npm, script, and local checkout as separate install channels", async () => {
+    const selectedSources: string[] = [];
+    const localSource = "/checkout/packages/extensions/optional/sypi-sample";
     const { picker, render } = makePicker({
       rows: [
         {
           ...availableRow(),
-          localSource: "/checkout/packages/extensions/optional/sypi-sample",
+          localSource,
         },
       ],
+      performInstall: async (row, onStage) => {
+        selectedSources.push(row.source);
+        onStage("done");
+        return { message: `ext added ${row.source}`, ok: true };
+      },
     });
     picker.handleInput("\r");
+    expect(render(200).join("\n")).toContain("  script install");
+    expect(render(200).join("\n")).toContain("  local checkout");
     picker.handleInput("\u001b[B");
-    const text = render(200).join("\n");
-    expect(text).toContain("local checkout");
-    expect(text).toContain("/checkout/packages/extensions/optional/sypi-sample");
-    expect(text).not.toContain("script install");
+    const scriptText = render(200).join("\n");
+    expect(scriptText).toContain("› script install");
+    expect(scriptText).toContain("  local checkout");
+    expect(scriptText).not.toContain(localSource);
+    picker.handleInput("\r");
+    await Promise.resolve();
+    expect(selectedSources).toEqual([
+      "git:github.com/Synthryn/sypi@master#packages/extensions/optional/sypi-sample",
+    ]);
+    picker.handleInput("\r");
+
+    const local = makePicker({
+      rows: [{ ...availableRow(), localSource }],
+      performInstall: async (row, onStage) => {
+        selectedSources.push(row.source);
+        onStage("done");
+        return { message: `ext added ${row.source}`, ok: true };
+      },
+    });
+    local.picker.handleInput("\r");
+    local.picker.handleInput("\u001b[B");
+    local.picker.handleInput("\u001b[B");
+    const localText = local.render(200).join("\n");
+    expect(localText).toContain("  script install");
+    expect(localText).toContain("› local checkout");
+    expect(localText).toContain(localSource);
+    local.picker.handleInput("\r");
+    await Promise.resolve();
+    expect(selectedSources).toEqual([
+      "git:github.com/Synthryn/sypi@master#packages/extensions/optional/sypi-sample",
+      localSource,
+    ]);
+    picker.dispose();
+    local.picker.dispose();
   });
 
   it("shows staged progress inside the picker while installing, then resolves", async () => {
@@ -2102,13 +2142,13 @@ describe("sypi-ext picker", () => {
     expect(picker.render(80).join("\n")).toContain("install other");
     const confirming: RenderedRegion[] = [];
     picker.render(80, regionsAt(confirming, 0));
-    expect(confirming.map((region) => region.id)).toContain("extension-picker-confirm-2");
+    expect(confirming.map((region) => region.id)).toContain("extension-picker-confirm-3");
     confirming
       .find((region) => region.id === "extension-picker-pane")
       ?.handlePointer({ kind: "activate", row: 0, column: 0 });
     expect(picker.render(80).join("\n")).toContain("install other");
     confirming
-      .find((region) => region.id === "extension-picker-confirm-2")
+      .find((region) => region.id === "extension-picker-confirm-3")
       ?.handlePointer({ kind: "activate", row: 0, column: 0 });
     expect(picker.render(80).join("\n")).not.toContain("install other");
   });
