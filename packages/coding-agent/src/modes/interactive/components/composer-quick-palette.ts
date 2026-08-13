@@ -1,15 +1,13 @@
 import {
   type Component,
   fuzzyFilter,
-  getKeybindings,
-  Input,
   type RenderContext,
-  SelectList,
   type TuiInputEvent,
   type TuiInputLayer,
   truncateToWidth,
 } from "@synthryn/sypi-tui";
-import { getSelectListTheme, theme } from "../theme/theme.ts";
+import { SearchablePicker } from "../../../core/tui/searchable-picker.ts";
+import { theme } from "../theme/theme.ts";
 
 export interface ComposerQuickPaletteItem {
   readonly value: string;
@@ -33,21 +31,21 @@ export class ComposerQuickPalette implements Component {
     handleInput: (event) => this.handleTuiInput(event),
   };
   private readonly options: ComposerQuickPaletteOptions;
-  private readonly input = new Input();
+  private picker: SearchablePicker<ComposerQuickPaletteItem>;
   private results: readonly ComposerQuickPaletteItem[];
-  private list: SelectList;
 
   constructor(options: ComposerQuickPaletteOptions) {
     this.options = options;
-    this.results = options.items;
-    this.input.focused = true;
-    this.input.onSubmit = () => this.selectCurrent();
-    this.input.onEscape = options.onClose;
-    this.list = this.makeList();
+    this.results = [];
+    this.picker = this.makePicker("");
   }
 
   invalidate(): void {
-    this.list.invalidate();
+    this.picker.invalidate();
+  }
+
+  dispose(): void {
+    this.picker.dispose();
   }
 
   render(width: number, context?: RenderContext): string[] {
@@ -59,83 +57,78 @@ export class ComposerQuickPalette implements Component {
   }
 
   handleInput(data: string): void {
-    const keybindings = getKeybindings();
-    if (
-      keybindings.matches(data, "tui.select.up") ||
-      keybindings.matches(data, "tui.select.down")
-    ) {
-      this.list.handleInput(data);
-      return;
-    }
-    const previous = this.input.getValue();
-    this.input.handleInput(data);
-    if (previous !== this.input.getValue()) this.refreshResults();
+    const previous = this.picker.getQuery();
+    this.picker.handleInput(data);
+    const query = this.picker.getQuery();
+    if (previous !== query) this.rebuildPicker(query);
   }
 
   private renderRows(width: number, rows: number, context?: RenderContext): string[] {
     const safeWidth = Math.max(1, Math.floor(width));
     const rowBudget = Math.max(1, Math.floor(rows));
+    const prompt = theme.fg("muted", truncateToWidth(this.options.prompt, safeWidth, "…"));
+    if (rowBudget === 1) return [prompt];
+
+    const dividerRows = rowBudget >= 4 ? 1 : 0;
+    const pickerRows = Math.max(1, rowBudget - 1 - dividerRows);
+    const pickerLines = this.picker.renderViewport(
+      safeWidth,
+      pickerRows,
+      context?.offset(1 + dividerRows, 0),
+    );
+    const input = pickerLines[0] ?? "> ";
     const lines = [
-      theme.fg("muted", truncateToWidth(this.options.prompt, safeWidth, "…")),
-      theme.fg("text", truncateToWidth(this.input.render(safeWidth)[0] ?? "> ", safeWidth, "")),
+      prompt,
+      theme.fg("text", truncateToWidth(input, safeWidth, "")),
+      ...(dividerRows === 0 ? [] : [theme.fg("borderAccent", "─".repeat(safeWidth))]),
+      ...pickerLines.slice(1),
     ];
-    if (rowBudget >= 4) lines.push(theme.fg("borderAccent", "─".repeat(safeWidth)));
-    const available = Math.max(0, rowBudget - lines.length);
-    if (available === 0) return lines.slice(0, rowBudget);
-    if (this.results.length === 0) {
-      lines.push(
-        theme.fg("muted", truncateToWidth(this.options.emptyLabel, safeWidth, "…")),
-        theme.fg("dim", truncateToWidth("backspace edit · esc close", safeWidth, "…")),
-      );
-      return lines.slice(0, rowBudget);
+    if (this.results.length === 0 && lines.length < rowBudget) {
+      lines.push(theme.fg("dim", truncateToWidth("backspace edit · esc close", safeWidth, "…")));
     }
-    this.list.setMaxVisible(available);
-    return [
-      ...lines,
-      ...this.list.render(safeWidth, context?.offset(lines.length, 0)).slice(0, available),
-    ];
+    return lines.slice(0, rowBudget);
   }
 
   private handleTuiInput(event: TuiInputEvent): void {
-    if (event.type === "key") this.handleInput(event.data);
+    if (event.type === "key") {
+      this.handleInput(event.data);
+      return;
+    }
+    this.picker.inputLayer.handleInput(event);
   }
 
-  private selectCurrent(): void {
-    const selected = this.list.getSelectedItem();
-    if (selected === null) return;
-    const item = this.results.find((candidate) => candidate.value === selected.value);
-    if (item !== undefined) this.options.onSelect(item);
-  }
-
-  private makeList(): SelectList {
-    const list = new SelectList(
-      this.results.map((item) => ({
-        value: item.value,
+  private makePicker(query: string): SearchablePicker<ComposerQuickPaletteItem> {
+    this.results = fuzzyFilter(
+      [...this.options.items],
+      query,
+      (item) => `${item.label} ${item.value} ${item.description} ${item.searchText ?? ""}`,
+    );
+    return new SearchablePicker({
+      items: this.results.map((item) => ({
+        value: item,
         label: item.label,
         description: item.description,
       })),
-      9,
-      getSelectListTheme(),
-      {
+      initialQuery: query,
+      searchText: () => query,
+      emptyState: this.options.emptyLabel,
+      noMatches: this.options.emptyLabel,
+      maxVisibleRows: 9,
+      legend: false,
+      selectedIndex: 0,
+      layout: {
         minPrimaryColumnWidth: 15,
         maxPrimaryColumnWidth: 30,
         regionIdPrefix: "composer-quick-palette",
       },
-    );
-    list.onSelect = (selected) => {
-      const item = this.results.find((candidate) => candidate.value === selected.value);
-      if (item !== undefined) this.options.onSelect(item);
-    };
-    list.onCancel = this.options.onClose;
-    return list;
+      onSelect: (selection) => this.options.onSelect(selection.value),
+      onCancel: this.options.onClose,
+    });
   }
 
-  private refreshResults(): void {
-    this.results = fuzzyFilter(
-      [...this.options.items],
-      this.input.getValue(),
-      (item) => `${item.label} ${item.value} ${item.description} ${item.searchText ?? ""}`,
-    );
-    this.list = this.makeList();
+  private rebuildPicker(query: string): void {
+    const previous = this.picker;
+    this.picker = this.makePicker(query);
+    previous.dispose();
   }
 }

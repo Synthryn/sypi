@@ -1,4 +1,4 @@
-import type { RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
+import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
 import {
   ComposerQuickPalette,
@@ -30,8 +30,8 @@ describe("composer quick palette", () => {
       onClose: vi.fn<() => void>(),
     });
 
-    palette.handleInput("u");
     palette.handleInput("s");
+    palette.handleInput("g");
     palette.handleInput("\n");
 
     expect(onSelect).toHaveBeenCalledWith(
@@ -56,6 +56,7 @@ describe("composer quick palette", () => {
     const lines = palette.renderViewport(20, 6, pointerContext(regions));
 
     expect(lines.length).toBeLessThanOrEqual(6);
+    expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
     expect(stripAnsi(lines.join("\n"))).toContain("search controls");
     const usage = regions.find((region) => region.id === "composer-quick-palette-1");
     usage?.handlePointer({ kind: "activate", column: 0, row: usage.row });
@@ -75,5 +76,21 @@ describe("composer quick palette", () => {
     const text = stripAnsi(palette.renderViewport(40, 6).join("\n"));
     expect(text).toContain("composer history is empty");
     expect(text).toContain("esc close");
+  });
+
+  it("preserves escape cancellation through the shared picker", () => {
+    initTheme("dark");
+    const onClose = vi.fn<() => void>();
+    const palette = new ComposerQuickPalette({
+      items: [{ value: "model", label: "model", description: "choose a model" }],
+      prompt: "search controls",
+      emptyLabel: "no controls match",
+      onSelect: vi.fn<(item: ComposerQuickPaletteItem) => void>(),
+      onClose,
+    });
+
+    palette.handleInput("\u001b");
+
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });
