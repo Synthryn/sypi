@@ -283,7 +283,7 @@ async function runLoop(
         const executedToolBatch =
           message.stopReason === "length"
             ? await failToolCallsFromTruncatedMessage(toolCalls, emit)
-            : await executeToolCalls(currentContext, message, config, signal, emit);
+            : await executeToolCalls(currentContext, message, toolCalls, config, signal, emit);
         toolResults.push(...executedToolBatch.messages);
         hasMoreToolCalls = !executedToolBatch.terminate;
 
@@ -483,19 +483,21 @@ async function failToolCallsFromTruncatedMessage(
 async function executeToolCalls(
   currentContext: AgentContext,
   assistantMessage: AssistantMessage,
+  toolCalls: AgentToolCall[],
   config: AgentLoopConfig,
   signal: AbortSignal | undefined,
   emit: AgentEventSink,
 ): Promise<ExecutedToolCallBatch> {
-  const toolCalls = assistantMessage.content.filter((c) => c.type === "toolCall");
+  const toolsByName = indexToolsByName(currentContext.tools);
   const hasSequentialToolCall = toolCalls.some(
-    (tc) => currentContext.tools?.find((t) => t.name === tc.name)?.executionMode === "sequential",
+    (toolCall) => toolsByName.get(toolCall.name)?.executionMode === "sequential",
   );
   if (config.toolExecution === "sequential" || hasSequentialToolCall) {
     return executeToolCallsSequential(
       currentContext,
       assistantMessage,
       toolCalls,
+      toolsByName,
       config,
       signal,
       emit,
@@ -505,10 +507,20 @@ async function executeToolCalls(
     currentContext,
     assistantMessage,
     toolCalls,
+    toolsByName,
     config,
     signal,
     emit,
   );
+}
+
+function indexToolsByName(tools: AgentTool[] | undefined): Map<string, AgentTool> {
+  const toolsByName = new Map<string, AgentTool>();
+  for (const tool of tools ?? []) {
+    const name = tool.name;
+    if (!toolsByName.has(name)) toolsByName.set(name, tool);
+  }
+  return toolsByName;
 }
 
 type ExecutedToolCallBatch = {
@@ -520,6 +532,7 @@ async function executeToolCallsSequential(
   currentContext: AgentContext,
   assistantMessage: AssistantMessage,
   toolCalls: AgentToolCall[],
+  toolsByName: ReadonlyMap<string, AgentTool>,
   config: AgentLoopConfig,
   signal: AbortSignal | undefined,
   emit: AgentEventSink,
@@ -539,6 +552,7 @@ async function executeToolCallsSequential(
       currentContext,
       assistantMessage,
       toolCall,
+      toolsByName,
       config,
       signal,
     );
@@ -582,6 +596,7 @@ async function executeToolCallsParallel(
   currentContext: AgentContext,
   assistantMessage: AssistantMessage,
   toolCalls: AgentToolCall[],
+  toolsByName: ReadonlyMap<string, AgentTool>,
   config: AgentLoopConfig,
   signal: AbortSignal | undefined,
   emit: AgentEventSink,
@@ -600,6 +615,7 @@ async function executeToolCallsParallel(
       currentContext,
       assistantMessage,
       toolCall,
+      toolsByName,
       config,
       signal,
     );
@@ -720,10 +736,11 @@ async function prepareToolCall(
   currentContext: AgentContext,
   assistantMessage: AssistantMessage,
   toolCall: AgentToolCall,
+  toolsByName: ReadonlyMap<string, AgentTool>,
   config: AgentLoopConfig,
   signal: AbortSignal | undefined,
 ): Promise<PreparedToolCall | ImmediateToolCallOutcome> {
-  const tool = currentContext.tools?.find((t) => t.name === toolCall.name);
+  const tool = toolsByName.get(toolCall.name);
   if (!tool) {
     return {
       kind: "immediate",

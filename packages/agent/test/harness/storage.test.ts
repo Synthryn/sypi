@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NodeExecutionEnv } from "../../src/harness/env/nodejs.ts";
 import {
   JsonlSessionStorage,
@@ -214,6 +214,34 @@ describe("InMemorySessionStorage", () => {
     ).toEqual(["compaction", "after-compaction"]);
     expect(await storage.getPathToRootOrCompaction(null)).toEqual([]);
   });
+
+  it("walks deep paths without front-inserting each entry", async () => {
+    const entries: MessageEntry[] = [];
+    for (let index = 0; index < 256; index++) {
+      entries.push({
+        type: "message",
+        id: `entry-${index}`,
+        parentId: index === 0 ? null : `entry-${index - 1}`,
+        timestamp: "2026-01-01T00:00:00.000Z",
+        message: createUserMessage(String(index)),
+      });
+    }
+    const storage = new InMemorySessionStorage({ entries });
+    const unshift = vi.spyOn(Array.prototype, "unshift");
+    let path: Awaited<ReturnType<typeof storage.getPathToRootOrCompaction>>;
+    let frontInsertions: number;
+    try {
+      path = await storage.getPathToRootOrCompaction("entry-255");
+      frontInsertions = unshift.mock.calls.length;
+    } finally {
+      unshift.mockRestore();
+    }
+
+    expect(frontInsertions).toBe(0);
+    expect(path).toHaveLength(entries.length);
+    expect(path[0]?.id).toBe("entry-0");
+    expect(path.at(-1)?.id).toBe("entry-255");
+  });
 });
 
 describe("JsonlSessionStorage", () => {
@@ -288,6 +316,41 @@ describe("JsonlSessionStorage", () => {
     await expect(JsonlSessionStorage.open(env, filePath)).rejects.toMatchObject({
       code: "invalid_entry",
     });
+  });
+
+  it("loads entries separated by blank JSONL lines in source order", async () => {
+    const dir = createTempDir();
+    const env = new NodeExecutionEnv({ cwd: dir });
+    const filePath = join(dir, "session.jsonl");
+    const header = {
+      type: "session",
+      version: 3,
+      id: "session-1",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      cwd: dir,
+    };
+    const root: MessageEntry = {
+      type: "message",
+      id: "root",
+      parentId: null,
+      timestamp: "2026-01-01T00:00:01.000Z",
+      message: createUserMessage("root"),
+    };
+    const child: MessageEntry = {
+      ...root,
+      id: "child",
+      parentId: "root",
+      timestamp: "2026-01-01T00:00:02.000Z",
+      message: createAssistantMessage("child"),
+    };
+    writeFileSync(
+      filePath,
+      `\n \t\n${JSON.stringify(header)}\n\n${JSON.stringify(root)}\n \r\n${JSON.stringify(child)}\n\n`,
+    );
+
+    const storage = await JsonlSessionStorage.open(env, filePath);
+    expect((await storage.getEntries()).map((entry) => entry.id)).toEqual(["root", "child"]);
+    expect(await storage.getLeafId()).toBe("child");
   });
 
   it.each([

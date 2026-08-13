@@ -418,6 +418,44 @@ describe("agentLoop with AgentMessage", () => {
     );
   });
 
+  it("indexes tool names once for a multi-call execution batch", async () => {
+    const toolSchema = Type.Object({ value: Type.String() });
+    const executed: number[] = [];
+    let nameReads = 0;
+    const tools = Array.from({ length: 12 }, (_, index) => {
+      const tool: AgentTool<typeof toolSchema, { index: number }> = {
+        name: `tool-${index}`,
+        label: `Tool ${index}`,
+        description: "Test tool",
+        parameters: toolSchema,
+        async execute() {
+          executed.push(index);
+          return {
+            content: [{ type: "text", text: `ran ${index}` }],
+            details: { index },
+          };
+        },
+      };
+      Object.defineProperty(tool, "name", {
+        configurable: true,
+        get() {
+          nameReads++;
+          return `tool-${index}`;
+        },
+      });
+      return tool;
+    });
+
+    await runToolCalls(tools, [
+      { type: "toolCall", id: "tool-1", name: "tool-11", arguments: { value: "one" } },
+      { type: "toolCall", id: "tool-2", name: "tool-11", arguments: { value: "two" } },
+      { type: "toolCall", id: "tool-3", name: "tool-11", arguments: { value: "three" } },
+    ]);
+
+    expect(executed).toEqual([11, 11, 11]);
+    expect(nameReads).toBe(tools.length);
+  });
+
   it("should not execute tool calls from a length-truncated assistant message", async () => {
     const toolSchema = Type.Object({ value: Type.String() });
     const executed: string[] = [];
