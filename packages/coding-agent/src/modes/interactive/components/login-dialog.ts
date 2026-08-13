@@ -1,23 +1,43 @@
 import type { AuthInfoLink, OAuthDeviceCodeInfo } from "@synthryn/sypi-ai";
 import {
+  type CancelClaim,
+  type Component,
   Container,
   type Focusable,
   getKeybindings,
-  Input,
+  type PointerPolicy,
   type PointerIntent,
   type RenderContext,
   Spacer,
   Text,
+  type TuiInputEvent,
+  type TuiInputLayer,
   type TUI,
 } from "@synthryn/sypi-tui";
+import {
+  FocusScope,
+  Form,
+  modalComponent,
+  ScrollFrame,
+  type ModalComponent,
+  type ScrollFrameState,
+  type TextFormField,
+} from "../../../core/tui/index.ts";
+import { modalBodyRows } from "../../../core/tui/overlay.ts";
 import { copyToClipboardVerified } from "../../../utils/clipboard.ts";
 import { openBrowser } from "../../../utils/open-browser.ts";
 import { theme } from "../theme/theme.ts";
-import { DynamicBorder } from "./dynamic-border.ts";
 import { keyHint, rawKeyHint } from "./keybinding-hints.ts";
 
 /** Control characters (C0 and C1), which a terminal reads as instructions. */
 const CONTROL_CHARACTERS = /\p{Cc}/gu;
+const MODAL_THEME = {
+  fg: (color: Parameters<typeof theme.fg>[0], text: string): string => theme.fg(color, text),
+  bg: (color: Parameters<typeof theme.bg>[0], text: string): string => theme.bg(color, text),
+  bold: (text: string): string => theme.bold(text),
+  surface: (color: Parameters<typeof theme.surface>[0], text: string, width?: number): string =>
+    theme.surface(color, text, width),
+};
 
 /**
  * An OSC-8 hyperlink around remote text.
@@ -42,6 +62,63 @@ interface AuthUrlActions {
   dismiss(): void;
   open(): Promise<void>;
   requestRender(): void;
+}
+
+type LoginInputFields = readonly [TextFormField<"value">];
+
+interface LoginDialogBodyHost {
+  readonly cancelClaim: CancelClaim;
+  readonly inputLayer: TuiInputLayer;
+  setFocused(focused: boolean): void;
+  render(width: number, rows: number, context?: RenderContext): string[];
+  invalidate(): void;
+  dispose(): void;
+}
+
+class LoginDialogBody implements Component, Focusable {
+  private readonly host: LoginDialogBodyHost;
+  private hasFocus = false;
+
+  constructor(host: LoginDialogBodyHost) {
+    this.host = host;
+  }
+
+  get focused(): boolean {
+    return this.hasFocus;
+  }
+
+  set focused(value: boolean) {
+    this.hasFocus = value;
+    this.host.setFocused(value);
+  }
+
+  get cancelClaim(): CancelClaim {
+    return this.host.cancelClaim;
+  }
+
+  get inputLayer(): TuiInputLayer {
+    return this.host.inputLayer;
+  }
+
+  get pointerPolicy(): PointerPolicy {
+    return this.host.inputLayer.pointerPolicy;
+  }
+
+  render(width: number, context?: RenderContext): string[] {
+    return this.host.render(width, modalBodyRows(), context);
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    return this.host.render(width, rows, context);
+  }
+
+  invalidate(): void {
+    this.host.invalidate();
+  }
+
+  dispose(): void {
+    this.host.dispose();
+  }
 }
 
 /** A URL row that keeps click-to-open and drag-to-copy distinct. */
@@ -162,12 +239,17 @@ class AuthUrlText extends Text {
  * Login dialog component - replaces editor during OAuth login flow
  */
 export class LoginDialogComponent extends Container implements Focusable {
-  private contentContainer: Container;
-  private input: Input;
-  private tui: TUI;
+  private readonly contentContainer: Container;
+  private readonly tui: TUI;
   private readonly copyText: ((text: string) => Promise<boolean>) | undefined;
   private readonly openUrl: ((url: string) => Promise<void>) | undefined;
+  private readonly bodyScroll: ScrollFrame;
+  private readonly bodyInputLayer: TuiInputLayer;
+  private readonly focusScope: FocusScope;
+  private readonly modal: ModalComponent;
+  private readonly dialogCancelClaim: CancelClaim;
   private abortController = new AbortController();
+  private activeForm: Form<LoginInputFields> | undefined;
   private inputResolver: ((value: string) => void) | undefined;
   private inputRejecter: ((error: Error) => void) | undefined;
   private onComplete: (success: boolean, message?: string) => void;
@@ -178,15 +260,27 @@ export class LoginDialogComponent extends Container implements Focusable {
   private inputHint: Text | undefined;
   private inputMode: "manual" | "prompt" | undefined;
   private urlEnterArmed = false;
+  private bodyFocused = false;
+  private disposed = false;
 
-  // Focusable implementation - propagate to input for IME cursor positioning
-  private isFocused = false;
   get focused(): boolean {
-    return this.isFocused;
+    return this.focusScope.focused;
   }
+
   set focused(value: boolean) {
-    this.isFocused = value;
-    this.input.focused = value;
+    this.focusScope.focused = value;
+  }
+
+  get cancelClaim(): CancelClaim | undefined {
+    return this.modal.cancelClaim;
+  }
+
+  get inputLayer(): TuiInputLayer | undefined {
+    return this.modal.inputLayer;
+  }
+
+  get pointerPolicy(): PointerPolicy | undefined {
+    return this.modal.pointerPolicy;
   }
 
   constructor(
@@ -212,36 +306,42 @@ export class LoginDialogComponent extends Container implements Focusable {
 
     const providerName = providerNameOverride || providerId;
     const title = titleOverride ?? `login to ${providerName}`;
-
-    // Top border
-    this.addChild(new DynamicBorder());
-
-    // Title
-    this.addChild(new Text(theme.fg("accent", theme.bold(title)), 1, 0));
-
-    // Dynamic content area
     this.contentContainer = new Container();
-    this.addChild(this.contentContainer);
-
-    // Input (always present, used when needed)
-    this.input = new Input();
-    this.input.onSubmit = () => {
-      if (this.inputResolver) {
-        const value = this.input.getValue();
-        this.replaceInputWithSubmittedText(value);
-        this.inputMode = undefined;
-        this.inputResolver(value);
-        this.inputResolver = undefined;
-        this.inputRejecter = undefined;
-        this.updateInteractionHints();
-      }
+    this.bodyScroll = new ScrollFrame({
+      child: this.contentContainer,
+      childOwnership: "borrowed",
+      columns: 1,
+      rows: modalBodyRows(),
+      id: "login-dialog-body",
+      overflowHint: (state): string => this.scrollHint(state),
+    });
+    this.dialogCancelClaim = {
+      rung: "focused-layer",
+      isActive: (): boolean => !this.abortController.signal.aborted,
+      settle: (): void => this.cancel(),
     };
-    this.input.onEscape = () => {
-      this.cancel();
+    this.bodyInputLayer = {
+      pointerPolicy: "full",
+      directPointer: true,
+      handleInput: (event): void => this.handleBodyInput(event),
     };
-
-    // Bottom border
-    this.addChild(new DynamicBorder());
+    const body = new LoginDialogBody({
+      cancelClaim: this.dialogCancelClaim,
+      inputLayer: this.bodyInputLayer,
+      setFocused: (focused): void => {
+        this.bodyFocused = focused;
+        if (this.activeForm !== undefined) this.activeForm.focused = focused;
+      },
+      render: (width, rows, context): string[] => this.renderBody(width, rows, context),
+      invalidate: (): void => this.bodyScroll.invalidate(),
+      dispose: (): void => this.disposeBody(),
+    });
+    this.focusScope = new FocusScope([body], { childOwnership: "owned" });
+    this.modal = modalComponent(this.focusScope, {
+      title,
+      theme: MODAL_THEME,
+      size: "normal",
+    });
   }
 
   get signal(): AbortSignal {
@@ -249,12 +349,17 @@ export class LoginDialogComponent extends Container implements Focusable {
   }
 
   private replaceInputWithSubmittedText(value: string): void {
+    const form = this.activeForm;
+    if (form === undefined) return;
     this.contentContainer.children = this.contentContainer.children.map((child) =>
-      child === this.input ? new Text(`> ${value}`, 0, 0) : child,
+      child === form ? new Text(`> ${value}`, 0, 0) : child,
     );
+    this.activeForm = undefined;
+    form.dispose();
   }
 
   private cancel(): void {
+    if (this.abortController.signal.aborted) return;
     this.abortController.abort();
     if (this.inputRejecter) {
       this.inputRejecter(new Error("Login cancelled"));
@@ -265,6 +370,8 @@ export class LoginDialogComponent extends Container implements Focusable {
   }
 
   private clearContent(): void {
+    this.activeForm?.dispose();
+    this.activeForm = undefined;
     this.currentAuthUrl = undefined;
     this.actionHint = undefined;
     this.actionStatus = undefined;
@@ -273,6 +380,7 @@ export class LoginDialogComponent extends Container implements Focusable {
     this.inputMode = undefined;
     this.urlEnterArmed = false;
     this.contentContainer.clear();
+    this.bodyScroll.scrollToStart();
   }
 
   private addAuthUrl(url: string): void {
@@ -316,7 +424,7 @@ export class LoginDialogComponent extends Container implements Focusable {
     return (
       this.currentAuthUrl !== undefined &&
       this.urlEnterArmed &&
-      (this.inputMode === undefined || this.input.getValue() === "")
+      (this.inputMode === undefined || this.inputValue() === "")
     );
   }
 
@@ -324,7 +432,7 @@ export class LoginDialogComponent extends Container implements Focusable {
     return (
       this.currentAuthUrl !== undefined &&
       this.copyText !== undefined &&
-      (this.inputMode === undefined || this.input.getValue() === "")
+      (this.inputMode === undefined || this.inputValue() === "")
     );
   }
 
@@ -484,20 +592,16 @@ export class LoginDialogComponent extends Container implements Focusable {
    * Show input for manual code/URL entry (for callback server providers)
    */
   showManualInput(prompt: string): Promise<string> {
-    this.input.setValue("");
     this.inputMode = "manual";
     this.contentContainer.addChild(new Spacer(1));
     this.contentContainer.addChild(new Text(theme.fg("dim", prompt), 1, 0));
-    this.contentContainer.addChild(this.input);
+    const promise = this.addInputForm();
     this.inputHint = new Text(this.inputActionHint(), 1, 0);
     this.contentContainer.addChild(this.inputHint);
     this.updateAuthActionHint();
+    this.bodyScroll.scrollToEnd();
     this.tui.requestRender();
-
-    return new Promise((resolve, reject) => {
-      this.inputResolver = resolve;
-      this.inputRejecter = reject;
-    });
+    return promise;
   }
 
   /**
@@ -511,18 +615,13 @@ export class LoginDialogComponent extends Container implements Focusable {
     if (placeholder) {
       this.contentContainer.addChild(new Text(theme.fg("dim", `e.g., ${placeholder}`), 1, 0));
     }
-    this.contentContainer.addChild(this.input);
+    const promise = this.addInputForm(placeholder);
     this.inputHint = new Text(this.inputActionHint(), 1, 0);
     this.contentContainer.addChild(this.inputHint);
-
-    this.input.setValue("");
     this.updateInteractionHints();
+    this.bodyScroll.scrollToEnd();
     this.tui.requestRender();
-
-    return new Promise((resolve, reject) => {
-      this.inputResolver = resolve;
-      this.inputRejecter = reject;
-    });
+    return promise;
   }
 
   /** Show informational text before another login step. */
@@ -569,6 +668,77 @@ export class LoginDialogComponent extends Container implements Focusable {
   }
 
   handleInput(data: string): void {
+    this.modal.handleInput?.(data);
+  }
+
+  override render(width: number, context?: RenderContext): string[] {
+    return this.modal.render(width, context);
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    return this.modal.renderViewport(width, rows, context);
+  }
+
+  override invalidate(): void {
+    this.modal.invalidate();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.modal.dispose?.();
+  }
+
+  private addInputForm(placeholder?: string): Promise<string> {
+    const promise = new Promise<string>((resolve, reject) => {
+      this.inputResolver = resolve;
+      this.inputRejecter = reject;
+    });
+    const field: TextFormField<"value"> = {
+      kind: "text",
+      key: "value",
+      label: "value",
+      initialValue: "",
+      ...(placeholder === undefined || placeholder === "" ? {} : { placeholder }),
+    };
+    const form = new Form<LoginInputFields>({
+      fields: [field],
+      requestRender: (): void => this.tui.requestRender(),
+      onSubmit: (values): void => this.submitInput(values.value),
+      onCancel: (): void => this.cancel(),
+    });
+    form.focused = this.bodyFocused;
+    this.activeForm = form;
+    this.contentContainer.addChild(form);
+    return promise;
+  }
+
+  private submitInput(value: string): void {
+    const resolve = this.inputResolver;
+    if (resolve === undefined || this.activeForm === undefined) return;
+    this.replaceInputWithSubmittedText(value);
+    this.inputMode = undefined;
+    this.inputResolver = undefined;
+    this.inputRejecter = undefined;
+    resolve(value);
+    this.updateInteractionHints();
+  }
+
+  private inputValue(): string {
+    return this.activeForm?.getValues().value ?? "";
+  }
+
+  private handleBodyInput(event: TuiInputEvent): void {
+    if (event.type === "pointer") {
+      const before = this.bodyScroll.scrollOffset;
+      this.bodyScroll.inputLayer.handleInput(event);
+      if (this.bodyScroll.scrollOffset !== before) this.tui.requestRender();
+      return;
+    }
+    this.handleKey(event.data);
+  }
+
+  private handleKey(data: string): void {
     const kb = getKeybindings();
 
     if (kb.matches(data, "tui.select.cancel")) {
@@ -590,8 +760,38 @@ export class LoginDialogComponent extends Container implements Focusable {
       return;
     }
 
-    // Pass to input
-    this.input.handleInput(data);
+    const before = this.bodyScroll.scrollOffset;
+    const shouldScroll =
+      data === "\x1b[5~" ||
+      data === "\x1b[6~" ||
+      (this.activeForm === undefined && this.bodyScroll.handleKey(data));
+    if (shouldScroll) {
+      if (data === "\x1b[5~" || data === "\x1b[6~") this.bodyScroll.handleKey(data);
+      if (this.bodyScroll.scrollOffset !== before) this.tui.requestRender();
+      return;
+    }
+
+    this.activeForm?.handleInput(data);
     this.updateInteractionHints();
+  }
+
+  private renderBody(width: number, rows: number, context?: RenderContext): string[] {
+    this.bodyScroll.setViewport(width, Math.max(1, rows));
+    return this.bodyScroll.render(width, context);
+  }
+
+  private scrollHint(state: ScrollFrameState): string {
+    const remaining = Math.max(0, state.contentRows - state.offset - state.viewportRows);
+    const hints = [
+      state.canScrollUp ? `↑ ${state.offset} more lines` : "",
+      state.canScrollDown ? `↓ ${remaining} more lines` : "",
+    ].filter((hint) => hint !== "");
+    return theme.fg("dim", hints.join(" · "));
+  }
+
+  private disposeBody(): void {
+    this.activeForm = undefined;
+    this.bodyScroll.dispose();
+    this.contentContainer.disposeChildren();
   }
 }

@@ -6,6 +6,7 @@ import {
   clampLines,
   visibleWidth,
 } from "@synthryn/sypi-tui";
+import { ScrollFrame, type ScrollFrameState } from "@synthryn/sypi-coding-agent/extension-api";
 import type { TaskDoc } from "./frontmatter.ts";
 import {
   MODAL_VIEWPORT_FRACTION,
@@ -33,7 +34,6 @@ export function createTaskModal(
   options: TaskModalOptions = {},
 ): Component {
   let closed = false;
-  let scrollOffset = 0;
   const requestRender = options.requestRender ?? (() => undefined);
   const finish = (action: TaskModalAction | undefined): void => {
     if (action === undefined) {
@@ -48,12 +48,44 @@ export function createTaskModal(
     { kind: "assign", label: "a assign" },
   ] as const;
   const bodyLines = doc.body.trim() === "" ? ["(no description)"] : doc.body.split("\n");
-  const scroll = (delta: number): void => {
-    const maximum = Math.max(0, bodyLines.length - taskModalBodyViewport());
-    const next = Math.max(0, Math.min(scrollOffset + delta, maximum));
-    if (next === scrollOffset) return;
-    scrollOffset = next;
-    requestRender();
+  const body: Component = {
+    getContentRows: (): number => bodyLines.length,
+    render: (width): string[] =>
+      clampLines(
+        bodyLines.map((raw) =>
+          raw.trim() === "" ? "" : fg("text", truncateTaskText(raw, width, "…")),
+        ),
+        width,
+      ),
+    invalidate: (): void => undefined,
+  };
+  const scrollHint = (state: ScrollFrameState): string => {
+    const remaining = Math.max(0, state.contentRows - state.offset - state.viewportRows);
+    const hints = [
+      state.canScrollUp ? `↑ ${state.offset} more lines` : "",
+      state.canScrollDown ? `↓ ${remaining} more lines` : "",
+    ].filter((hint) => hint !== "");
+    return fg("dim", hints.join(" · "));
+  };
+  const bodyScroll = new ScrollFrame({
+    child: body,
+    childOwnership: "borrowed",
+    columns: 1,
+    rows: 1,
+    id: "task-modal-body",
+    scrollbar: false,
+    overflowHint: scrollHint,
+  });
+  const scrollBy = (delta: number): void => {
+    const before = bodyScroll.scrollOffset;
+    bodyScroll.scrollBy(delta);
+    if (bodyScroll.scrollOffset !== before) requestRender();
+  };
+  const scrollKey = (data: string): boolean => {
+    const before = bodyScroll.scrollOffset;
+    const handled = bodyScroll.handleKey(data);
+    if (bodyScroll.scrollOffset !== before) requestRender();
+    return handled;
   };
   const render = (width: number, context?: RenderContext): string[] => {
     const inner = Math.max(1, width);
@@ -74,31 +106,29 @@ export function createTaskModal(
     }
     lines.push("", fg("dim", "-".repeat(inner)), fg("muted", "description"));
     const maxBody = taskModalBodyViewport();
-    const start = Math.max(0, Math.min(scrollOffset, Math.max(0, bodyLines.length - maxBody)));
-    scrollOffset = start;
-    const end = Math.min(bodyLines.length, start + maxBody);
-    const scrollHint = [
-      start > 0 ? `↑ ${start} more lines` : "",
-      end < bodyLines.length ? `↓ ${bodyLines.length - end} more lines` : "",
-    ]
-      .filter((hint) => hint !== "")
-      .join(" · ");
-    lines.push(fg("dim", scrollHint));
     const bodyStart = lines.length;
-    for (let index = start; index < end; index += 1) {
-      const raw = bodyLines[index] ?? "";
-      lines.push(raw.trim() === "" ? "" : fg("text", truncateTaskText(raw, inner, "…")));
-    }
-    context?.publish({
-      id: "task-modal-body",
-      column: 0,
-      row: bodyStart,
-      width: inner,
-      height: Math.max(1, end - start),
-      handlePointer: (intent): void => {
-        if (intent.kind === "scroll") scroll(intent.delta);
-      },
-    });
+    const scrollRows =
+      bodyLines.length > maxBody ? maxBody + 1 : Math.max(1, Math.min(bodyLines.length, maxBody));
+    bodyScroll.setViewport(inner, scrollRows);
+    const scrollContext =
+      context === undefined
+        ? undefined
+        : ({
+            publish: (region): void => {
+              context.publish({
+                ...region,
+                id: region.id === "task-modal-body-viewport" ? "task-modal-body" : region.id,
+                row: region.row + bodyStart,
+                handlePointer: (intent): void => {
+                  const before = bodyScroll.scrollOffset;
+                  region.handlePointer(intent);
+                  if (bodyScroll.scrollOffset !== before) requestRender();
+                },
+              });
+            },
+            offset: (rows, columns = 0): RenderContext => context.offset(bodyStart + rows, columns),
+          } satisfies RenderContext);
+    lines.push(...bodyScroll.render(inner, scrollContext));
     lines.push("", fg("muted", truncateTaskText("e edit  m move  a assign", inner, "…")));
     const actionRow = lines.length - 1;
     let column = 0;
@@ -130,12 +160,11 @@ export function createTaskModal(
     handleInput: (event): void => {
       if (event.type === "key") {
         if (event.data === "q" || event.data === "\x1b") finish(undefined);
-        else if (event.data === "\x1b[A" || event.data === "\x1b[OA" || event.data === "k")
-          scroll(-1);
-        else if (event.data === "\x1b[B" || event.data === "\x1b[OB" || event.data === "j")
-          scroll(1);
-        else if (event.data === "\x1b[5~") scroll(-taskModalBodyViewport());
-        else if (event.data === "\x1b[6~") scroll(taskModalBodyViewport());
+        else if (event.data === "k") scrollBy(-1);
+        else if (event.data === "j") scrollBy(1);
+        else if (event.data === "\x1b[5~") scrollBy(-taskModalBodyViewport());
+        else if (event.data === "\x1b[6~") scrollBy(taskModalBodyViewport());
+        else if (scrollKey(event.data)) return;
         else if (event.data === "e" || event.data === "m" || event.data === "a") {
           finish({
             kind: event.data === "e" ? "edit" : event.data === "m" ? "move" : "assign",
@@ -153,7 +182,11 @@ export function createTaskModal(
     render,
     handleInput,
     invalidate(): void {
+      bodyScroll.invalidate();
       requestRender();
+    },
+    dispose(): void {
+      bodyScroll.dispose();
     },
   };
 }
