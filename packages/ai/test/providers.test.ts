@@ -83,6 +83,22 @@ describe("builtin providers", () => {
     }
   });
 
+  it("registers provider-specific fast variants from model metadata", () => {
+    expect(getBuiltinModel("anthropic", "claude-opus-4-8-fast")).toMatchObject({
+      requestModelId: "claude-opus-4-8",
+      speed: "fast",
+      headers: { "anthropic-beta": "fast-mode-2026-02-01" },
+    });
+    expect(getBuiltinModel("github-copilot", "claude-opus-4.8-fast")).toMatchObject({
+      requestModelId: "claude-opus-4.8",
+      speed: "fast",
+    });
+    expect(getBuiltinModel("xai", "grok-4.6-fast")).toMatchObject({
+      requestModelId: "grok-4.6",
+      serviceTier: "priority",
+    });
+  });
+
   it("uses official Kimi K3 pricing for Moonshot providers", () => {
     const models = builtinModels();
     for (const provider of ["moonshotai", "moonshotai-cn"]) {

@@ -143,12 +143,18 @@ interface ModelsDevModel {
     npm?: string;
   };
   experimental?: {
-    modes?: Record<
-      string,
-      {
-        provider?: { body?: { service_tier?: string } };
-      }
-    >;
+    modes?: Record<string, ModelsDevMode>;
+  };
+}
+
+interface ModelsDevMode {
+  cost?: ModelsDevModel["cost"];
+  provider?: {
+    body?: {
+      service_tier?: string;
+      speed?: string;
+    };
+    headers?: Record<string, string>;
   };
 }
 
@@ -446,26 +452,75 @@ function mergeThinkingLevelMap(
 
 const modelsDevReasoningOptions = new Map<string, ModelsDevReasoningOption[]>();
 
-function addOpenAIFastVariants(models: Model<Api>[]): void {
-  const baseModels = models.filter(
-    (model) =>
-      OPENAI_FAST_MODEL_IDS.has(model.id) &&
-      ((model.provider === "openai" && model.api === "openai-responses") ||
-        (model.provider === "openai-codex" && model.api === "openai-codex-responses")),
-  );
+type FastVariantMetadata =
+  | { kind: "service-tier"; serviceTier: "priority" }
+  | {
+      kind: "speed";
+      speed: "fast";
+      headers?: Record<string, string>;
+      cost: Model<Api>["cost"];
+    };
+
+function getFastVariantMetadata(
+  model: Model<Api>,
+  data: ModelsDevCatalog,
+): FastVariantMetadata | undefined {
+  const source = data[model.provider]?.models?.[model.id];
+  const mode = source?.experimental?.modes?.fast;
+  const body = mode?.provider?.body;
+  if (
+    body?.service_tier === "priority" &&
+    (model.api === "openai-responses" || model.api === "openai-codex-responses")
+  ) {
+    return { kind: "service-tier", serviceTier: "priority" };
+  }
+  if (body?.speed === "fast" && model.api === "anthropic-messages") {
+    return {
+      kind: "speed",
+      speed: "fast",
+      ...(mode?.provider?.headers ? { headers: mode.provider.headers } : {}),
+      cost: mode.cost ? getModelsDevCost(mode.cost) : model.cost,
+    };
+  }
+
+  if (
+    OPENAI_FAST_MODEL_IDS.has(model.id) &&
+    ((model.provider === "openai" && model.api === "openai-responses") ||
+      (model.provider === "openai-codex" && model.api === "openai-codex-responses"))
+  ) {
+    return { kind: "service-tier", serviceTier: "priority" };
+  }
+  return undefined;
+}
+
+function addFastVariants(models: Model<Api>[], data: ModelsDevCatalog): void {
+  const baseModels = models.filter((model) => !model.id.endsWith("-fast"));
 
   for (const model of baseModels) {
+    const metadata = getFastVariantMetadata(model, data);
+    if (!metadata) continue;
+
     const id = `${model.id}-fast`;
     if (models.some((candidate) => candidate.provider === model.provider && candidate.id === id)) {
       continue;
     }
-    models.push({
+
+    const variant: Model<Api> = {
       ...model,
       id,
       name: `${model.name} Fast`,
       requestModelId: model.id,
-      serviceTier: "priority",
-    });
+    };
+    if (metadata.kind === "service-tier") {
+      variant.serviceTier = metadata.serviceTier;
+    } else {
+      variant.speed = metadata.speed;
+      variant.cost = metadata.cost;
+      if (metadata.headers) {
+        variant.headers = { ...model.headers, ...metadata.headers };
+      }
+    }
+    models.push(variant);
   }
 }
 
@@ -1190,7 +1245,12 @@ async function fetchAiGatewayModels(): Promise<Model<Api>[]> {
   }
 }
 
-async function loadModelsDevData(): Promise<Model<Api>[]> {
+interface ModelsDevLoadResult {
+  models: Model<Api>[];
+  data: ModelsDevCatalog;
+}
+
+async function loadModelsDevData(): Promise<ModelsDevLoadResult> {
   try {
     process.stderr.write("Fetching models from models.dev API...\n");
     const response = await fetch("https://models.dev/api.json");
@@ -2184,11 +2244,11 @@ async function loadModelsDevData(): Promise<Model<Api>[]> {
     }
 
     process.stderr.write(`Loaded ${models.length} tool-capable models from models.dev\n`);
-    return models;
+    return { models, data };
   } catch (error) {
     process.stderr.write(`Failed to load models.dev data: ${String(error)}\n`);
     if (generatorOptions.strict) throw error;
-    return [];
+    return { models: [], data: {} };
   }
 }
 
@@ -2197,7 +2257,7 @@ async function generateModels() {
   // models.dev: Anthropic, Google, OpenAI, Groq, Cerebras
   // OpenRouter: xAI and other providers (excluding Anthropic, Google, OpenAI)
   // AI Gateway: OpenAI-compatible catalog with tool-capable models
-  const modelsDevModels = await loadModelsDevData();
+  const { models: modelsDevModels, data: modelsDevData } = await loadModelsDevData();
   const openRouterModels = await fetchOpenRouterModels();
   const aiGatewayModels = await fetchAiGatewayModels();
 
@@ -2741,7 +2801,7 @@ async function generateModels() {
     applyOpenAIExplicitPromptCacheMetadata(model);
   }
 
-  addOpenAIFastVariants(allModels);
+  addFastVariants(allModels, modelsDevData);
 
   // Group by provider and deduplicate by model ID
   const providers: Record<string, Record<string, Model<Api>>> = {};

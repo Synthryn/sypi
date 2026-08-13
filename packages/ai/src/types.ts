@@ -782,6 +782,8 @@ export interface Model<TApi extends Api> {
   reasoning: boolean;
   /** Default provider service tier for this model variant. */
   serviceTier?: "priority";
+  /** Default provider speed for this model variant. */
+  speed?: "fast";
   /**
    * Maps SyPi thinking levels to provider/model-specific values.
    * Missing keys use provider defaults. null marks a level as unsupported.
