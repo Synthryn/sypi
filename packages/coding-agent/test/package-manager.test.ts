@@ -3873,12 +3873,23 @@ export default function(api) { api.registerTool({ name: "test", description: "te
     const writeKit = (): void => {
       bundledDir = join(tempDir, "bundled");
       mkdirSync(join(bundledDir, "sypi-ask"), { recursive: true });
+      mkdirSync(join(bundledDir, "sypi-doctor", "runtime"), { recursive: true });
+      mkdirSync(join(bundledDir, "sypi-plan", "tasks"), { recursive: true });
       mkdirSync(join(bundledDir, "sypi-sessions"), { recursive: true });
       // A directory without a package manifest is not a package: it never
       // joins the bundled set under the tier-directory taxonomy.
       mkdirSync(join(bundledDir, "sypi-debug"), { recursive: true });
       mkdirSync(join(bundledDir, "core"), { recursive: true });
       writeFileSync(join(bundledDir, "sypi-ask", "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(bundledDir, "sypi-doctor", "runtime", "index.ts"),
+        "export default function() {}",
+      );
+      writeFileSync(join(bundledDir, "sypi-plan", "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(bundledDir, "sypi-plan", "tasks", "index.ts"),
+        "export default function() {}",
+      );
       writeFileSync(join(bundledDir, "sypi-sessions", "index.ts"), "export default function() {}");
       writeFileSync(join(bundledDir, "sypi-debug", "index.ts"), "export default function() {}");
       writeFileSync(join(bundledDir, "core", "width.ts"), "export const width = 80;\n");
@@ -3893,13 +3904,35 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         );
       }
       writeFileSync(
+        join(bundledDir, "sypi-doctor", "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-doctor",
+          version: "0.3.0",
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["runtime/index.ts"] },
+        }),
+      );
+      writeFileSync(
+        join(bundledDir, "sypi-plan", "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-plan",
+          version: "0.3.0",
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts", "tasks/index.ts"] },
+        }),
+      );
+      writeFileSync(
         join(bundledDir, "package.json"),
         JSON.stringify({
           name: "sypi-bundled-core",
           version: "0.0.0",
           sypi: {
             extensionApi: ">=0.3 <0.4",
-            extensions: ["sypi-ask/index.ts", "sypi-sessions/index.ts"],
+            extensions: [
+              "sypi-ask/index.ts",
+              "sypi-doctor/runtime/index.ts",
+              "sypi-plan/index.ts",
+              "sypi-plan/tasks/index.ts",
+              "sypi-sessions/index.ts",
+            ],
           },
         }),
       );
@@ -3958,6 +3991,84 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       expect(enabledPaths).toContain(join(userPkg, "index.ts"));
       expect(enabledPaths).not.toContain(join(bundledDir, "sypi-ask", "index.ts"));
       expect(enabledPaths).toContain(join(bundledDir, "sypi-sessions", "index.ts"));
+    });
+
+    it("keeps unrelated packages whose entry files share a runtime directory name", async () => {
+      writeKit();
+      const userPkg = join(tempDir, "sypi-verify");
+      mkdirSync(join(userPkg, "runtime"), { recursive: true });
+      writeFileSync(join(userPkg, "runtime", "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(userPkg, "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-verify",
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["runtime/index.ts"] },
+        }),
+      );
+      settingsManager.setPackages([userPkg]);
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+        bundledCoreSources: [bundledDir],
+      });
+
+      const result = await manager.resolve();
+      const enabledPaths = result.extensions
+        .filter((resource) => resource.enabled)
+        .map((resource) => resource.path);
+      expect(enabledPaths).toContain(join(userPkg, "runtime", "index.ts"));
+      expect(enabledPaths).toContain(join(bundledDir, "sypi-doctor", "runtime", "index.ts"));
+    });
+
+    it("does not let an unowned nested filename suppress a bundled package", async () => {
+      writeKit();
+      const looseRuntime = join(tempDir, "loose", "runtime", "index.ts");
+      mkdirSync(dirname(looseRuntime), { recursive: true });
+      writeFileSync(looseRuntime, "export default function() {}");
+      settingsManager.setPackages([looseRuntime]);
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+        bundledCoreSources: [bundledDir],
+      });
+
+      const result = await manager.resolve();
+      const enabledPaths = result.extensions
+        .filter((resource) => resource.enabled)
+        .map((resource) => resource.path);
+      expect(enabledPaths).toContain(looseRuntime);
+      expect(enabledPaths).toContain(join(bundledDir, "sypi-doctor", "runtime", "index.ts"));
+    });
+
+    it("suppresses every bundled entry owned by a replacement package", async () => {
+      writeKit();
+      const userPkg = join(tempDir, "sypi-plan");
+      mkdirSync(userPkg, { recursive: true });
+      writeFileSync(join(userPkg, "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(userPkg, "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-plan",
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+        }),
+      );
+      settingsManager.setPackages([userPkg]);
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+        bundledCoreSources: [bundledDir],
+      });
+
+      const result = await manager.resolve();
+      const enabledPaths = result.extensions
+        .filter((resource) => resource.enabled)
+        .map((resource) => resource.path);
+      expect(enabledPaths).toContain(join(userPkg, "index.ts"));
+      expect(enabledPaths).not.toContain(join(bundledDir, "sypi-plan", "index.ts"));
+      expect(enabledPaths).not.toContain(join(bundledDir, "sypi-plan", "tasks", "index.ts"));
     });
 
     it("honors profile extension toggles for bundled core", async () => {

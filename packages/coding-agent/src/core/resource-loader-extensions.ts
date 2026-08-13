@@ -1,6 +1,7 @@
 import { loadProviderAuthPackage } from "@synthryn/sypi-ai";
 import type { EventBus } from "./event-bus.ts";
 import { extensionApiRefusal } from "./extension-api-gate.ts";
+import { createExtensionIdentityResolver } from "./extension-identity.ts";
 import {
   createExtensionModuleImporter,
   loadExtensionFromFactory,
@@ -17,7 +18,6 @@ import type {
   ResolvedProviderAuthPackage,
   ResolvedResource,
 } from "./package-manager.ts";
-import { extensionGateName } from "./profile.ts";
 import { resolvePath } from "../utils/paths.ts";
 import type { PackageSource } from "./settings-manager.ts";
 
@@ -58,11 +58,16 @@ export class ResourceLoaderExtensions {
 
   suppressBundledDuplicates(
     extensions: readonly ResolvedResource[],
-    cliNames: ReadonlySet<string>,
+    replacements: readonly ResolvedResource[],
   ): ResolvedResource[] {
+    const identities = createExtensionIdentityResolver();
+    const replacementIdentities = new Set(
+      replacements.map((resource) => identities.resolve(resource.path, resource.metadata.baseDir)),
+    );
     return extensions.filter(
       (resource) =>
-        !this.isBundledCoreResource(resource) || !cliNames.has(extensionGateName(resource.path)),
+        !this.isBundledCoreResource(resource) ||
+        !replacementIdentities.has(identities.resolve(resource.path, resource.metadata.baseDir)),
     );
   }
 
@@ -77,12 +82,9 @@ export class ResourceLoaderExtensions {
       },
     );
     const cliEnabledResources = cliExtensionPaths.extensions.filter((resource) => resource.enabled);
-    const cliGateNames = new Set(
-      cliEnabledResources.map((resource) => extensionGateName(resource.path)),
-    );
     const enabledExtensions = this.suppressBundledDuplicates(
       resolvedPaths.extensions.filter((resource) => resource.enabled),
-      cliGateNames,
+      cliEnabledResources,
     ).map((resource) => resource.path);
     const cliEnabledExtensions = cliEnabledResources.map((resource) => resource.path);
     const extensionPaths = this.noExtensions

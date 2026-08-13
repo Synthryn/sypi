@@ -19,7 +19,7 @@ import {
   type RequirementDisclosure,
 } from "./package-manager.ts";
 import type { PromptTemplate } from "./prompt-templates.ts";
-import { createScopedSettingsReader, extensionGateName, readExtensionGate } from "./profile.ts";
+import { createScopedSettingsReader, readExtensionGate } from "./profile.ts";
 import { SettingsManager, type PackageSource } from "./settings-manager.ts";
 import type { Skill } from "./skills.ts";
 import { resetTimings } from "./timings.ts";
@@ -347,9 +347,8 @@ export class DefaultResourceLoader implements ResourceLoader {
     const cliEnabledResources = this.resources.recordResolvedResources(
       cliExtensionPaths.extensions,
     );
-    const cliGateNames = new Set(cliEnabledResources.map((r) => extensionGateName(r.path)));
     const enabledExtensions = this.extensionLoader
-      .suppressBundledDuplicates(enabledResources, cliGateNames)
+      .suppressBundledDuplicates(enabledResources, cliEnabledResources)
       .map((r) => r.path);
     const cliEnabledExtensions = cliEnabledResources.map((r) => r.path);
     const cliEnabledSkills = this.resources.getEnabledPaths(cliExtensionPaths.skills);
