@@ -391,7 +391,7 @@ describe("package composer", () => {
     expect(narrowPlan.every((line) => visibleWidth(line) <= 20)).toBe(true);
     composer.setSessionMode("auto");
     const autoLines = composer.render(80);
-    expect(autoLines.some((line) => line.includes("auto: ordinary asks allowed"))).toBe(true);
+    expect(autoLines.some((line) => line.includes("auto: no prompts"))).toBe(true);
     expect(autoLines.some((line) => line.includes("shift+tab normal"))).toBe(true);
   });
 
