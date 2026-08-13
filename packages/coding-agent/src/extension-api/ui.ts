@@ -172,6 +172,74 @@ export type {
   SearchablePickerOptions,
   SearchablePickerTheme,
 } from "../core/tui/searchable-picker.ts";
+/** Focused single-line text prompt with validation and keyboard/mouse parity. */
+export { TextInput, TextPrompt } from "../core/tui/text-prompt.ts";
+/** Text prompt focus, status, and configuration contracts. */
+export type {
+  TextInputOptions,
+  TextPromptFocus,
+  TextPromptOptions,
+  TextPromptStatus,
+  TextPromptStatusValue,
+} from "../core/tui/text-prompt.ts";
+/** Responsive single-selection list with an inspector detail pane. */
+export { ListDetail } from "../core/tui/list-detail.ts";
+/** List-detail selection, rendering, pane, and configuration contracts. */
+export {
+  LIST_DETAIL_BREAKPOINT,
+  type ListDetailItem,
+  type ListDetailOptions,
+  type ListDetailPane,
+  type ListDetailRenderContext,
+  type ListDetailRenderer,
+  type ListDetailSelection,
+} from "../core/tui/list-detail.ts";
+/** Responsive board chrome with shared state, viewport, and legend slots. */
+export { BoardShell, boardShell, resolveBoardShellRowBudget } from "../core/tui/board-shell.ts";
+/** Board-shell placement, state, content, and row-budget contracts. */
+export type {
+  BoardShellChromeRows,
+  BoardShellComponent,
+  BoardShellContent,
+  BoardShellOptions,
+  BoardShellPlacement,
+  BoardShellRowBudget,
+  BoardShellState,
+  BoardShellStateSource,
+} from "../core/tui/board-shell.ts";
+/** Async picker with cancellable loading, retry, and stale-result protection. */
+export { AsyncSearchablePicker } from "../core/tui/async-searchable-picker.ts";
+/** Async picker loading context, state, and configuration contracts. */
+export type {
+  AsyncSearchablePickerLoadContext,
+  AsyncSearchablePickerOptions,
+  AsyncSearchablePickerState,
+} from "../core/tui/async-searchable-picker.ts";
+/** Responsive action surface with caller-owned state and derived legends. */
+export { ActionBar, ActionList } from "../core/tui/action-bar.ts";
+/** Action-bar labels, predicates, invocation, theme, and configuration contracts. */
+export type {
+  ActionBarAction,
+  ActionBarInputSignal,
+  ActionBarLabel,
+  ActionBarLayout,
+  ActionBarLegend,
+  ActionBarOptions,
+  ActionBarPredicate,
+  ActionBarTheme,
+  ActionBarInvocation,
+  ActionListOptions,
+  ResolvedActionBarAction,
+} from "../core/tui/action-bar.ts";
+/** Focusable settings surface with grouped search and submenu routing. */
+export { SettingsPanel } from "../core/tui/settings-panel.ts";
+/** Settings-panel values, themes, and configuration contracts. */
+export type {
+  SettingItem,
+  SettingsListTheme,
+  SettingsPanelOptions,
+  SettingsPanelTheme,
+} from "../core/tui/settings-panel.ts";
 /** Ordered focus trap that routes keyboard and pointer focus to one child. */
 export { FocusScope } from "../core/tui/focus-scope.ts";
 /** Focus scope rendering and lifecycle contracts. */
