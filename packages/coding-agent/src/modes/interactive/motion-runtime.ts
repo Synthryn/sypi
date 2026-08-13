@@ -20,6 +20,16 @@ export const LOADER_MOTION: MotionSpec = {
   still: "loading",
 };
 
+export const RELOAD_MOTION: MotionSpec = {
+  id: "interactive.reload",
+  intensity: "essential",
+  surface: "live",
+  periodMs: 80,
+  durationMs: "sustained",
+  reason: "reload progress distinguishes active resource replacement from an idle composer",
+  still: "reloading",
+};
+
 export const RETRY_COUNTDOWN_MOTION: MotionSpec = {
   id: "interactive.retry-countdown",
   intensity: "essential",

@@ -8,7 +8,9 @@ import type {
 } from "../../../src/core/extensions/index.ts";
 import type { StartupDiagnostic } from "../../../src/modes/interactive/components/startup-diagnostics-inbox.ts";
 import type { UsageSnapshotReader } from "../../../src/core/usage-snapshot.ts";
+import { ReloadProgressComponent } from "../../../src/modes/interactive/components/reload-progress.ts";
 import { InteractiveMode } from "../../../src/modes/interactive/interactive-mode.ts";
+import { MotionRuntime } from "../../../src/modes/interactive/motion-runtime.ts";
 import { initTheme, type Theme, theme } from "../../../src/modes/interactive/theme/theme.ts";
 import { createHarness } from "../harness.ts";
 
@@ -147,6 +149,7 @@ type ReloadCommandContext = {
     setAutocompleteMaxVisible: (maxVisible: number) => void;
   };
   themeController: { applyFromSettings: () => Promise<void> };
+  motion: MotionRuntime;
   resetExtensionUI: () => void;
   rebuildChatFromMessages: () => void;
   setupAutocompleteProvider: () => void;
@@ -240,6 +243,7 @@ function createReloadCommandContext(
       ...overrides.defaultEditor,
     },
     themeController: { applyFromSettings: async () => {}, ...overrides.themeController },
+    motion: overrides.motion ?? new MotionRuntime("none"),
     customHeader: overrides.customHeader,
     builtInHeader: overrides.builtInHeader,
     resetExtensionUI: overrides.resetExtensionUI ?? (() => {}),
@@ -578,7 +582,7 @@ describe("regression #5943: session_start transient UI", () => {
     await reloadWaiting;
 
     expect(chatRestored).toBe(true);
-    expect(focused).not.toBe(editor);
+    expect(focused).toBeInstanceOf(ReloadProgressComponent);
 
     finishReload();
     await reloadPromise;

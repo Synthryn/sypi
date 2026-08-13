@@ -153,7 +153,6 @@ import { CustomEntryComponent } from "./components/custom-entry.ts";
 import { CustomMessageComponent } from "./components/custom-message.ts";
 import { LOADER_MOTION, MotionRuntime } from "./motion-runtime.ts";
 import { isDeadTerminalError } from "./terminal-error.ts";
-import { DynamicBorder } from "./components/dynamic-border.ts";
 import { runFirstRunSetup } from "./first-run-setup-runner.ts";
 import { HomeSurfaceComponent, type HomeSurfaceAction } from "./components/home-surface.ts";
 import { keyDisplayText, keyText } from "./components/keybinding-hints.ts";
@@ -167,6 +166,7 @@ import {
 import { NoticesComponent } from "./components/notices.ts";
 import { PendingQueueHintsComponent } from "./components/pending-queue-hints.ts";
 import { PresentationProfileSelectorComponent } from "./components/presentation-profile-selector.ts";
+import { ReloadProgressComponent } from "./components/reload-progress.ts";
 import { SkillInvocationMessageComponent } from "./components/skill-invocation-message.ts";
 import {
   StartupDiagnosticsInboxComponent,
@@ -364,11 +364,6 @@ async function pinFileMentions(
 
 /** No-op SIGINT handler while the TUI is suspended in the background. */
 function ignoreSigint(): void {}
-
-/** Border color for the transient reload progress box. */
-function borderColor(s: string): string {
-  return theme.fg("border", s);
-}
 
 export class InteractiveMode {
   private runtimeHost: AgentSessionRuntime;
@@ -4088,30 +4083,17 @@ export class InteractiveMode {
 
     this.resetExtensionUI();
 
-    const reloadBox = new Container();
-    reloadBox.addChild(new DynamicBorder(borderColor));
-    reloadBox.addChild(new Spacer(1));
-    reloadBox.addChild(
-      new Text(
-        theme.fg(
-          "muted",
-          "Reloading keybindings, extensions, skills, prompts, themes, and context files...",
-        ),
-        1,
-        0,
-      ),
-    );
-    reloadBox.addChild(new Spacer(1));
-    reloadBox.addChild(new DynamicBorder(borderColor));
+    const reloadProgress = new ReloadProgressComponent(this.ui, this.motion);
 
     const previousEditor = this.editor;
     this.editorContainer.clear();
-    this.editorContainer.addChild(reloadBox);
-    this.ui.setFocus(reloadBox);
+    this.editorContainer.addChild(reloadProgress);
+    this.ui.setFocus(reloadProgress);
     this.ui.requestRender(true);
     await new Promise((resolve) => process.nextTick(resolve));
 
-    const dismissReloadBox = (editor: Component) => {
+    const dismissReloadProgress = (editor: Component) => {
+      reloadProgress.dispose();
       this.editorContainer.clear();
       this.editorContainer.addChild(editor);
       this.ui.setFocus(editor);
@@ -4119,7 +4101,7 @@ export class InteractiveMode {
     };
 
     let chatRestoredBeforeSessionStart = false;
-    let reloadBoxDismissed = false;
+    let reloadProgressDismissed = false;
     const restoreChatBeforeSessionStart = () => {
       if (chatRestoredBeforeSessionStart) {
         return;
@@ -4178,11 +4160,11 @@ export class InteractiveMode {
           ? "Reloaded keybindings, extensions, skills, prompts, themes, and context files; saved project trust"
           : "Reloaded keybindings, extensions, skills, prompts, themes, and context files",
       );
-      dismissReloadBox(this.editor as Component);
-      reloadBoxDismissed = true;
+      dismissReloadProgress(this.editor as Component);
+      reloadProgressDismissed = true;
     } catch (error) {
-      if (!reloadBoxDismissed) {
-        dismissReloadBox(previousEditor as Component);
+      if (!reloadProgressDismissed) {
+        dismissReloadProgress(previousEditor as Component);
       }
       this.showError(`Reload failed: ${error instanceof Error ? error.message : String(error)}`);
     }
