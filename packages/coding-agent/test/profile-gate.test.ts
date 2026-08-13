@@ -121,9 +121,10 @@ describe("effective profile state", () => {
     expect(readSubagentToolNames(options(true))).toEqual(["read"]);
   });
 
-  it("fails a malformed subagent tool ceiling closed", () => {
+  it("fails malformed profile tool ceilings closed", () => {
     setActive("work");
-    writeProfile("work", { subagentTools: "read" });
+    writeProfile("work", { tools: "read", subagentTools: "read" });
+    expect(readProfileToolNames(options())).toEqual([]);
     expect(readSubagentToolNames(options())).toEqual([]);
   });
 

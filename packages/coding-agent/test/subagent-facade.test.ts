@@ -37,10 +37,13 @@ describe("subagent facade", () => {
     });
   });
 
-  it("fails a malformed profile-owned child tool ceiling closed", () => {
-    expect(
-      toSubagentProfile({ name: "locked", body: { subagentTools: "read" } }).subagentTools,
-    ).toEqual([]);
+  it("fails malformed profile-owned tool ceilings closed", () => {
+    const profile = toSubagentProfile({
+      name: "locked",
+      body: { tools: "read", subagentTools: "read" },
+    });
+    expect(profile.tools).toEqual([]);
+    expect(profile.subagentTools).toEqual([]);
   });
 });
 

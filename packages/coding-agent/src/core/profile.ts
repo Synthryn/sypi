@@ -523,16 +523,16 @@ export function readProfileToolNames(
 export function readSubagentToolNames(
   options: EffectiveProfileOptions,
 ): readonly string[] | undefined {
-  const body = resolveEffectiveProfile(options).body;
-  if (!Object.hasOwn(body, "subagentTools")) return undefined;
-  return readToolNames(body["subagentTools"]) ?? [];
+  return readProfileToolList(options, "subagentTools");
 }
 
 function readProfileToolList(
   options: EffectiveProfileOptions,
   field: "tools" | "subagentTools",
 ): readonly string[] | undefined {
-  return readToolNames(resolveEffectiveProfile(options).body[field]);
+  const body = resolveEffectiveProfile(options).body;
+  if (!Object.hasOwn(body, field)) return undefined;
+  return readToolNames(body[field]) ?? [];
 }
 
 function readToolNames(raw: unknown): readonly string[] | undefined {
