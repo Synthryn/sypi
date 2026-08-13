@@ -131,19 +131,19 @@ export interface Component {
   handleInput?(data: string): void;
 
   /** Active semantic cancellation owned by this focused component. */
-  readonly cancelClaim?: CancelClaim;
+  readonly cancelClaim?: CancelClaim | undefined;
 
   /** Typed keyboard and pointer adapter used when this component owns focus. */
-  readonly inputLayer?: TuiInputLayer;
+  readonly inputLayer?: TuiInputLayer | undefined;
 
   /** Pointer mode needed while this component owns focus without an input layer. */
-  readonly pointerPolicy?: PointerPolicy;
+  readonly pointerPolicy?: PointerPolicy | undefined;
 
   /**
    * If true, component receives key release events (Kitty protocol).
    * Default is false - release events are filtered out.
    */
-  wantsKeyRelease?: boolean;
+  wantsKeyRelease?: boolean | undefined;
 
   /**
    * Invalidate any cached rendering state.

@@ -1,4 +1,5 @@
 import {
+  type CancelClaim,
   type Component,
   matchesKey,
   type PointerIntent,
@@ -149,6 +150,11 @@ export class ScrollFrame implements Component {
   private offsetValue = 0;
   private scrollbarGrabOffset = 0;
   private disposed = false;
+  private readonly inactiveCancelClaim: CancelClaim = {
+    rung: "focused-layer",
+    isActive: () => false,
+    settle: () => {},
+  };
   readonly inputLayer: TuiInputLayer;
 
   constructor(options: ScrollFrameOptions) {
@@ -203,8 +209,8 @@ export class ScrollFrame implements Component {
     return this.resolveLayout().maxOffset;
   }
 
-  get cancelClaim(): Component["cancelClaim"] {
-    return this.child?.cancelClaim;
+  get cancelClaim(): CancelClaim {
+    return this.child?.cancelClaim ?? this.inactiveCancelClaim;
   }
 
   get pointerPolicy(): PointerPolicy {

@@ -41,6 +41,11 @@ export class FocusScope implements Component {
   private hasFocus = false;
   private disposed = false;
   private readonly scopedInputLayer: TuiInputLayer;
+  private readonly inactiveCancelClaim: CancelClaim = {
+    rung: "focused-layer",
+    isActive: () => false,
+    settle: () => {},
+  };
 
   constructor(children: readonly Component[], options: FocusScopeOptions) {
     this.children = [...children];
@@ -95,8 +100,8 @@ export class FocusScope implements Component {
     return this.activeInputLayer?.pointerPolicy ?? this.activeChild?.pointerPolicy;
   }
 
-  get cancelClaim(): CancelClaim | undefined {
-    return this.activeChild?.cancelClaim;
+  get cancelClaim(): CancelClaim {
+    return this.activeChild?.cancelClaim ?? this.inactiveCancelClaim;
   }
 
   get wantsKeyRelease(): boolean | undefined {
