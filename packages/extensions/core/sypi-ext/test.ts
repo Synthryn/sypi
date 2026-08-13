@@ -238,6 +238,7 @@ const OFFICIAL_NAMES = [
   "goal",
   "loopguard",
   "lazygit",
+  "cd",
   "scope",
   "redact",
   "osc",
