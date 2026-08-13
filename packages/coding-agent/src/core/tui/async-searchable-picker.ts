@@ -305,6 +305,7 @@ export class AsyncSearchablePicker<Value> implements Component {
       ...(options.initialQuery === undefined ? {} : { initialQuery: options.initialQuery }),
       ...(options.noMatches === undefined ? {} : { noMatches: options.noMatches }),
       ...(options.searchText === undefined ? {} : { searchText: options.searchText }),
+      ...(options.matchesQuery === undefined ? {} : { matchesQuery: options.matchesQuery }),
     };
     if ("selectedValue" in options) {
       const selectedIndex = items.findIndex((item) => Object.is(item.value, options.selectedValue));

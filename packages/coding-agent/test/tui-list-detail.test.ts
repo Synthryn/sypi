@@ -219,6 +219,64 @@ describe("ListDetail", () => {
     expect(inspector.detailScrollOffset).toBe(0);
   });
 
+  it("replaces items without rebuilding focus, detail state, or pointer behavior", () => {
+    const onSelect = vi.fn<(selection: ListDetailSelection<string>) => void>();
+    const inspector = new ListDetail({
+      id: "catalog",
+      items,
+      selectedValue: "beta",
+      listTheme: identityTheme,
+      renderDetail: (selection) =>
+        Array.from({ length: 12 }, (_, index) => `${selection.item.label} detail ${index}`),
+      onSelect,
+      onCancel: vi.fn<() => void>(),
+    });
+    inspector.renderViewport(100, 4);
+    inspector.handleInput("\t");
+    inspector.handleInput("\x1b[F");
+    const detailScroll = inspector.detailScrollOffset;
+    const updatedBeta = { value: "beta", label: "Beta updated", description: "current" };
+
+    inspector.setItems([
+      { value: "gamma", label: "Gamma" },
+      updatedBeta,
+      { value: "alpha", label: "Alpha" },
+    ]);
+
+    expect(inspector.getSelection()).toEqual({ value: "beta", item: updatedBeta, index: 1 });
+    expect(inspector.activePane).toBe("detail");
+    expect(inspector.detailScrollOffset).toBe(detailScroll);
+    expect(inspector.renderViewport(100, 4).join("\n")).toContain("Beta updated");
+
+    const regions: RenderedRegion[] = [];
+    inspector.renderViewport(100, 4, renderContext(regions));
+    regions
+      .find((region) => region.id === "catalog-item-0")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ value: "gamma", index: 0 }));
+    inspector.handleInput("\x1b[B");
+    inspector.handleInput("\r");
+    expect(onSelect).toHaveBeenLastCalledWith({ value: "beta", item: updatedBeta, index: 1 });
+
+    inspector.setItems([]);
+    inspector.setItems([updatedBeta, { value: "alpha", label: "Alpha" }]);
+    expect(inspector.getSelection()?.value).toBe("beta");
+    inspector.updateItems((current) =>
+      current.map((item) => ({ ...item, label: `${item.label} refreshed` })),
+    );
+    expect(inspector.getSelection()?.item.label).toBe("Beta updated refreshed");
+    for (const width of [1, 20, 80]) {
+      expect(inspector.renderViewport(width, 4).every((line) => visibleWidth(line) <= width)).toBe(
+        true,
+      );
+    }
+
+    const retainedItems = inspector.getItems();
+    inspector.dispose();
+    inspector.setItems([{ value: "late", label: "Late" }]);
+    expect(inspector.getItems()).toBe(retainedItems);
+  });
+
   it("invalidates detail rendering and disposes owned scrolling exactly once", () => {
     const dispose = vi.spyOn(ScrollFrame.prototype, "dispose");
     const renderDetail = vi.fn<(selection: ListDetailSelection<string>) => string[]>(

@@ -35,6 +35,7 @@ export interface TextPromptOptions {
   readonly cancelLabel?: string;
   readonly regionIdPrefix?: string;
   readonly requestRender?: () => void;
+  readonly onChange?: (value: string) => void;
   readonly onSubmit: (value: string) => void;
   readonly onCancel: () => void;
 }
@@ -138,8 +139,11 @@ export class TextPrompt implements Component, Focusable {
 
   setValue(value: string): void {
     if (this.disposed) return;
+    const previous = this.input.getValue();
     this.setInputValue(value);
     this.issue = undefined;
+    const next = this.input.getValue();
+    if (next !== previous) this.options.onChange?.(next);
     this.requestRender();
   }
 
@@ -186,7 +190,11 @@ export class TextPrompt implements Component, Focusable {
     }
     const previous = this.input.getValue();
     this.input.handleInput(data);
-    if (this.input.getValue() !== previous) this.issue = undefined;
+    const next = this.input.getValue();
+    if (next !== previous) {
+      this.issue = undefined;
+      this.options.onChange?.(next);
+    }
     this.requestRender();
   }
 

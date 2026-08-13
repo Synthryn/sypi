@@ -85,6 +85,31 @@ describe("core/tui AsyncSearchablePicker", () => {
     expect(requestRender).toHaveBeenCalledTimes(3);
   });
 
+  it("forwards custom query matching across refresh and disposal", async () => {
+    const matchesQuery = vi.fn<
+      (item: PickerItem<string>, query: string, sourceIndex: number) => boolean
+    >((item: PickerItem<string>, query: string, sourceIndex: number): boolean =>
+      `${item.label} ${item.description ?? ""} ${sourceIndex}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    );
+    const picker = createPicker({ items: [], matchesQuery, loadItems: async () => ITEMS });
+
+    await picker.refresh();
+    picker.setQuery("third choice 2");
+    const lines = picker.renderViewport(13, 5);
+    expect(lines.join("\n")).toContain("Gamma");
+    expect(lines.join("\n")).not.toContain("Alpha");
+    expect(matchesQuery).toHaveBeenCalledWith(GAMMA, "third choice 2", 2);
+    expect(lines.every((line) => visibleWidth(line) <= 13)).toBe(true);
+
+    const callsBeforeDispose = matchesQuery.mock.calls.length;
+    picker.dispose();
+    picker.setQuery("alpha");
+    picker.setItems([ALPHA]);
+    expect(matchesQuery).toHaveBeenCalledTimes(callsBeforeDispose);
+  });
+
   it("aborts superseded loads and ignores their stale results", async () => {
     const requests: Array<ReturnType<typeof deferred<readonly PickerItem<string>[]>>> = [];
     const signals: AbortSignal[] = [];

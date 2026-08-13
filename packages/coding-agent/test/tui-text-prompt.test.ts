@@ -132,6 +132,39 @@ describe("core/tui TextPrompt", () => {
     expect(disposedCancel).not.toHaveBeenCalled();
   });
 
+  it("notifies only actual live value changes and stops after disposal", () => {
+    const onChange = vi.fn<(value: string) => void>();
+    const component = prompt({ initialValue: "seed", onChange });
+
+    expect(onChange).not.toHaveBeenCalled();
+    component.setValue("seed");
+    component.handleInput("\x1b[D");
+    expect(onChange).not.toHaveBeenCalled();
+
+    component.handleInput("!");
+    expect(onChange).toHaveBeenLastCalledWith("see!d");
+    component.setValue("next\nvalue");
+    expect(onChange).toHaveBeenLastCalledWith("next value");
+    component.setValue("next value");
+    expect(onChange).toHaveBeenCalledTimes(2);
+
+    const regions: RenderedRegion[] = [];
+    component.handleInput("\t");
+    component.render(20, regionsInto(regions));
+    regions
+      .find((region) => region.id === "text-prompt-input")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    component.inputLayer.handleInput({ type: "key", data: "?" });
+    expect(component.getFocusTarget()).toBe("input");
+    expect(onChange).toHaveBeenLastCalledWith("next value?");
+
+    const callsBeforeDispose = onChange.mock.calls.length;
+    component.dispose();
+    component.setValue("late");
+    component.handleInput("x");
+    expect(onChange).toHaveBeenCalledTimes(callsBeforeDispose);
+  });
+
   it("stays width-safe, row-bounded, and single-line with hostile values", () => {
     const component = prompt({
       initialValue: "first\r\nsecond\tvalue",

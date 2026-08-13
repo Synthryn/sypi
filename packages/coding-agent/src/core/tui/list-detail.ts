@@ -72,6 +72,11 @@ type ListDetailInitialSelection<Value> =
   | { readonly selectedValue?: never; readonly selectedIndex: number }
   | { readonly selectedValue?: never; readonly selectedIndex?: never };
 
+type ListDetailSelectionTarget<Value> =
+  | { readonly kind: "value"; readonly value: Value }
+  | { readonly kind: "index"; readonly index: number }
+  | { readonly kind: "default" };
+
 export type ListDetailOptions<Value> = ListDetailBaseOptions<Value> &
   ListDetailInitialSelection<Value>;
 
@@ -102,13 +107,27 @@ function hasSelectedValue<Value>(
   return Object.prototype.hasOwnProperty.call(options, "selectedValue");
 }
 
+function initialSelectionTarget<Value>(
+  options: ListDetailOptions<Value>,
+): ListDetailSelectionTarget<Value> {
+  if (hasSelectedValue(options)) return { kind: "value", value: options.selectedValue };
+  if (options.selectedIndex !== undefined) return { kind: "index", index: options.selectedIndex };
+  return { kind: "default" };
+}
+
+function disposeComponent(component: Component): void {
+  component.dispose?.();
+}
+
 function pickerFor<Value>(
   options: ListDetailOptions<Value>,
+  items: readonly ListDetailItem<Value>[],
+  target: ListDetailSelectionTarget<Value>,
   id: string,
   onSelectionChange: (selection: ListDetailSelection<Value>) => void,
 ): Picker<Value> {
   const common = {
-    items: options.items,
+    items,
     onSelect: (selection: ListDetailSelection<Value>): void => options.onSelect?.(selection),
     onCancel: options.onCancel,
     onSelectionChange,
@@ -123,13 +142,131 @@ function pickerFor<Value>(
     ...(options.maxVisibleRows === undefined ? {} : { maxVisibleRows: options.maxVisibleRows }),
   };
 
-  if (hasSelectedValue(options)) {
-    return new Picker({ ...common, selectedValue: options.selectedValue });
-  }
-  if (options.selectedIndex !== undefined) {
-    return new Picker({ ...common, selectedIndex: options.selectedIndex });
-  }
+  if (target.kind === "value") return new Picker({ ...common, selectedValue: target.value });
+  if (target.kind === "index") return new Picker({ ...common, selectedIndex: target.index });
   return new Picker(common);
+}
+
+class ListPane<Value> implements Component {
+  readonly cancelClaim: CancelClaim;
+  readonly inputLayer: TuiInputLayer;
+
+  private readonly options: ListDetailOptions<Value>;
+  private readonly id: string;
+  private readonly onSelectionChange: (selection: ListDetailSelection<Value>) => void;
+  private picker: Picker<Value>;
+  private items: readonly ListDetailItem<Value>[];
+  private selectedIdentity: { readonly value: Value } | undefined;
+  private selectedIndex = 0;
+  private disposed = false;
+
+  constructor(
+    options: ListDetailOptions<Value>,
+    id: string,
+    onSelectionChange: (selection: ListDetailSelection<Value>) => void,
+  ) {
+    this.options = options;
+    this.id = id;
+    this.onSelectionChange = onSelectionChange;
+    this.items = [...options.items];
+    this.picker = this.createPicker(initialSelectionTarget(options));
+    this.captureSelection(this.picker.getSelection());
+
+    const pointerPolicy = (): PointerPolicy => this.picker.inputLayer.pointerPolicy;
+    const wantsKeyRelease = (): boolean => this.picker.inputLayer.wantsKeyRelease ?? false;
+    const directPointer = (): boolean => this.picker.inputLayer.directPointer ?? false;
+    const activeClaim = (): CancelClaim => this.picker.cancelClaim;
+    this.inputLayer = {
+      get pointerPolicy(): PointerPolicy {
+        return pointerPolicy();
+      },
+      get wantsKeyRelease(): boolean {
+        return wantsKeyRelease();
+      },
+      get directPointer(): boolean {
+        return directPointer();
+      },
+      handleInput: (event): void => {
+        if (!this.disposed) this.picker.inputLayer.handleInput(event);
+      },
+    };
+    this.cancelClaim = {
+      get rung() {
+        const claim = activeClaim();
+        return claim.isActive() ? claim.rung : "focused-layer";
+      },
+      isActive: (): boolean => !this.disposed && this.picker.cancelClaim.isActive(),
+      settle: (gesture): void => {
+        if (!this.disposed) this.picker.cancelClaim.settle(gesture);
+      },
+    };
+  }
+
+  getItems(): readonly ListDetailItem<Value>[] {
+    return this.items;
+  }
+
+  getSelection(): ListDetailSelection<Value> | undefined {
+    return this.picker.getSelection();
+  }
+
+  setItems(items: readonly ListDetailItem<Value>[]): ListDetailSelection<Value> | undefined {
+    if (this.disposed) return this.getSelection();
+    this.items = [...items];
+    const selectedIdentity = this.selectedIdentity;
+    const selectedIndex =
+      selectedIdentity === undefined
+        ? -1
+        : this.items.findIndex((item) => Object.is(item.value, selectedIdentity.value));
+    const target: ListDetailSelectionTarget<Value> =
+      selectedIndex >= 0
+        ? { kind: "index", index: selectedIndex }
+        : {
+            kind: "index",
+            index: Math.min(this.selectedIndex, Math.max(0, this.items.length - 1)),
+          };
+    const previous = this.picker;
+    this.picker = this.createPicker(target);
+    disposeComponent(previous);
+    const selection = this.picker.getSelection();
+    this.captureSelection(selection);
+    return selection;
+  }
+
+  handleInput(data: string): void {
+    if (!this.disposed) this.picker.handleInput(data);
+  }
+
+  render(width: number, context?: RenderContext): string[] {
+    return this.picker.render(width, context);
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    return this.picker.renderViewport(width, rows, context);
+  }
+
+  invalidate(): void {
+    if (!this.disposed) this.picker.invalidate();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    disposeComponent(this.picker);
+  }
+
+  private createPicker(selection: ListDetailSelectionTarget<Value>): Picker<Value> {
+    return pickerFor(this.options, this.items, selection, this.id, (next): void => {
+      this.captureSelection(next);
+      this.onSelectionChange(next);
+    });
+  }
+
+  private captureSelection(selection: ListDetailSelection<Value> | undefined): void {
+    if (selection === undefined) return;
+    this.selectedIdentity = { value: selection.value };
+    this.selectedIndex = selection.index;
+  }
 }
 
 class DetailContent<Value> implements Component {
@@ -301,7 +438,7 @@ class DetailPane implements Component {
 export class ListDetail<Value> implements Component {
   readonly cancelClaim: CancelClaim;
   readonly inputLayer: TuiInputLayer;
-  private readonly picker: Picker<Value>;
+  private readonly listPane: ListPane<Value>;
   private readonly detailContent: DetailContent<Value>;
   private readonly detailPane: DetailPane;
   private readonly layout: SplitPaneComponent;
@@ -318,14 +455,14 @@ export class ListDetail<Value> implements Component {
     const id = options.id ?? DEFAULT_ID;
     let initialized = false;
     let pendingSelection: ListDetailSelection<Value> | undefined;
-    this.picker = pickerFor(options, id, (selection): void => {
+    this.listPane = new ListPane(options, id, (selection): void => {
       if (!initialized) {
         pendingSelection = selection;
         return;
       }
       this.changeSelection(selection);
     });
-    this.selectionValue = pendingSelection ?? this.picker.getSelection();
+    this.selectionValue = pendingSelection ?? this.listPane.getSelection();
     const initialPane = paneIndex(options.activePane);
     this.detailContent = new DetailContent(
       options.renderDetail,
@@ -346,7 +483,7 @@ export class ListDetail<Value> implements Component {
     this.layout = splitPane(
       [
         {
-          component: this.picker,
+          component: this.listPane,
           ownership: "owned",
           size: options.listSize ?? { kind: "fraction", fraction: 2, minimum: 20 },
         },
@@ -414,6 +551,31 @@ export class ListDetail<Value> implements Component {
 
   getSelection(): ListDetailSelection<Value> | undefined {
     return this.selectionValue;
+  }
+
+  getItems(): readonly ListDetailItem<Value>[] {
+    return this.listPane.getItems();
+  }
+
+  setItems(items: readonly ListDetailItem<Value>[]): void {
+    if (this.disposed) return;
+    const previous = this.selectionValue;
+    const selection = this.listPane.setItems(items);
+    this.selectionValue = selection;
+    this.detailContent.setSelection(selection);
+    const selectionChanged =
+      previous === undefined
+        ? selection !== undefined
+        : selection === undefined || !Object.is(previous.value, selection.value);
+    if (selectionChanged && this.resetDetailScrollOnSelection) this.detailPane.scrollToStart();
+    this.layout.invalidate();
+  }
+
+  updateItems(
+    update: (items: readonly ListDetailItem<Value>[]) => readonly ListDetailItem<Value>[],
+  ): void {
+    if (this.disposed) return;
+    this.setItems(update(this.listPane.getItems()));
   }
 
   setActivePane(pane: ListDetailPane): boolean {

@@ -1,6 +1,6 @@
 import { Input, type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Picker, type PickerSelection } from "../src/core/tui/picker.ts";
+import { Picker, type PickerItem, type PickerSelection } from "../src/core/tui/picker.ts";
 import { SearchablePicker, type SearchablePickerTheme } from "../src/core/tui/searchable-picker.ts";
 
 const identityTheme: SearchablePickerTheme = {
@@ -60,6 +60,35 @@ describe("core/tui SearchablePicker", () => {
     expect(rendered).toContain("Al[[ph]]a");
     expect(rendered).not.toContain("Beta");
     expect(rendered).not.toContain("Gamma");
+  });
+
+  it("supports caller-defined query matching with source indexes", () => {
+    const onSelect = vi.fn<(selection: PickerSelection<string>) => void>();
+    const matchesQuery = vi.fn<
+      (item: PickerItem<string>, query: string, sourceIndex: number) => boolean
+    >((item: PickerItem<string>, query: string, sourceIndex: number): boolean => {
+      const searchable = `${item.label} ${item.description ?? ""} ${sourceIndex}`.toLowerCase();
+      return query
+        .trim()
+        .toLowerCase()
+        .split(/\s+/u)
+        .filter(Boolean)
+        .every((token) => searchable.includes(token));
+    });
+    const picker = createPicker({ matchesQuery, onSelect });
+
+    picker.setQuery("beta second 1");
+    const regions: RenderedRegion[] = [];
+    const lines = picker.renderViewport(17, 5, regionsInto(regions));
+
+    expect(lines.join("\n")).toContain("Beta");
+    expect(lines.join("\n")).not.toContain("Alpha");
+    expect(matchesQuery).toHaveBeenCalledWith(items[1], "beta second 1", 1);
+    expect(lines.every((line) => visibleWidth(line) <= 17)).toBe(true);
+    regions
+      .find((region) => region.id === "picker-item-0")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(onSelect).toHaveBeenCalledWith({ value: "beta", item: items[1], index: 1 });
   });
 
   it("preserves the selected source value while filtering and reports its original index", () => {

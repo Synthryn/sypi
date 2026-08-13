@@ -31,6 +31,7 @@ export type SearchablePickerOptions<Value> = PickerOptions<Value> & {
   readonly initialQuery?: string;
   readonly noMatches?: string;
   readonly searchText?: (item: PickerItem<Value>, index: number) => string;
+  readonly matchesQuery?: (item: PickerItem<Value>, query: string, sourceIndex: number) => boolean;
   readonly theme?: SearchablePickerTheme;
 };
 
@@ -225,8 +226,12 @@ export class SearchablePicker<Value> implements Component {
   }
 
   private filteredMatches(): readonly SearchMatch<Value>[] {
-    const needle = this.getQuery().trim().toLowerCase();
+    const query = this.getQuery();
+    const needle = query.trim().toLowerCase();
     return this.items.flatMap((item, sourceIndex) => {
+      if (this.options.matchesQuery !== undefined) {
+        return this.options.matchesQuery(item, query, sourceIndex) ? [{ item, sourceIndex }] : [];
+      }
       if (needle === "") return [{ item, sourceIndex }];
       const haystack = (this.options.searchText ?? searchableText)(item, sourceIndex).toLowerCase();
       return haystack.includes(needle) ? [{ item, sourceIndex }] : [];
